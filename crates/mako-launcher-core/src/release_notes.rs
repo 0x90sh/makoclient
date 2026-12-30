@@ -1,5 +1,5 @@
-//! The launcher's changelog: the notes of this version's GitHub release, so the text never goes stale. They are
-//! fetched once per version and kept next to the preferences; an offline start shows the kept copy.
+//! The launcher's changelog: the notes of all releases, from our own server, so the text never goes stale. They are
+//! kept next to the preferences; an offline start shows the kept copy.
 
 use std::fs;
 use std::io::Read;
@@ -7,45 +7,48 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use mako_auth::MAKO_API;
 use serde::{Deserialize, Serialize};
 
-const RELEASES: &str = "https://api.github.com/repos/makoclient/makoclient/releases/tags/v";
-pub const RELEASES_PAGE: &str = "https://github.com/makoclient/makoclient/releases";
 const USER_AGENT: &str = concat!("MakoLauncher/", env!("MAKO_RELEASE_VERSION"));
-const CACHE: &str = "release-notes.json";
-/// Release notes are a few KB; anything far larger is not a release body.
-const MAX_BODY: u64 = 256 * 1024;
+const CACHE: &str = "releases.json";
+/// The copy of one release that older launchers kept.
+const OLD_CACHE: &str = "release-notes.json";
+/// Release notes are a few KB each; anything far larger is not a list of them.
+const MAX_BODY: u64 = 1024 * 1024;
 const MAX_NOTES: usize = 40;
+/// How long a kept copy that knows this launcher's version is used without asking again.
+const FRESH: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// One line of the notes: a section heading ("Fixes") or an entry under it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Note {
     pub text: String,
     pub heading: bool,
 }
 
-/// The notes of one release and the day it was published ("2026-12-15"), when GitHub said.
+/// The notes of one release and when it was published ("2026-12-15T17:00:36Z").
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Notes {
-    pub notes: Vec<Note>,
+pub struct Release {
+    pub version: String,
     pub published: Option<String>,
+    pub notes: Vec<Note>,
+}
+
+/// The server's answer, newest first. It is kept as it came, but only with the fields used here.
+#[derive(Serialize, Deserialize)]
+struct Answer {
+    releases: Vec<Published>,
 }
 
 #[derive(Serialize, Deserialize)]
-struct Cached {
+struct Published {
     version: String,
-    notes: Vec<Note>,
-    /// Missing in copies kept by older launchers.
-    #[serde(default)]
-    published: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Release {
-    #[serde(default)]
-    body: Option<String>,
     #[serde(default)]
     published_at: Option<String>,
+    /// Markdown.
+    #[serde(default)]
+    notes: String,
 }
 
 /// What kind of change a highlight is, from its section ("### Fixes") or, without one, from its words.
@@ -475,19 +478,50 @@ fn plain(text: &str) -> String {
     text
 }
 
-/// Opens the releases page in the browser.
-pub fn open_releases_page() -> std::io::Result<()> {
-    crate::crash::spawn_opener(std::ffi::OsStr::new(RELEASES_PAGE))
+fn is_version(text: &str) -> bool {
+    (1..=32).contains(&text.len())
+        && text
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".-+".contains(&c))
 }
 
-/// The kept notes when they belong to `version`.
-pub fn cached(dir: &Path, version: &str) -> Option<Notes> {
-    let bytes = fs::read(dir.join(CACHE)).ok()?;
-    let cached: Cached = serde_json::from_slice(&bytes).ok()?;
-    (cached.version == version).then_some(Notes {
-        notes: cached.notes,
-        published: cached.published,
-    })
+fn releases(answer: Answer) -> Vec<Release> {
+    answer
+        .releases
+        .into_iter()
+        .filter(|published| is_version(&published.version))
+        .map(|published| Release {
+            notes: parse(&published.notes),
+            version: published.version,
+            published: published.published_at,
+        })
+        .collect()
+}
+
+/// The kept releases, newest first; none before the first answer.
+pub fn kept(dir: &Path) -> Vec<Release> {
+    fs::read(dir.join(CACHE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .map(releases)
+        .unwrap_or_default()
+}
+
+/// Whether to ask the server: the kept copy is old, or it does not know this launcher yet.
+pub fn is_stale(dir: &Path, kept: &[Release], version: &str) -> bool {
+    let age = fs::metadata(dir.join(CACHE))
+        .and_then(|file| file.modified())
+        .ok()
+        .and_then(|at| at.elapsed().ok());
+    age.is_none_or(|age| age > FRESH) || !kept.iter().any(|release| release.version == version)
+}
+
+/// Which release is the one of `version`; the newest for a build that is not in the list.
+pub fn index_of(releases: &[Release], version: &str) -> usize {
+    releases
+        .iter()
+        .position(|release| release.version == version)
+        .unwrap_or(0)
 }
 
 /// Reads an answer up to the size limit and never more of a longer one.
@@ -503,45 +537,32 @@ fn read_body(answer: impl Read) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Fetches the notes of `version` from GitHub and keeps them in `dir`.
-pub fn fetch(dir: &Path, version: &str) -> Result<Notes> {
-    if version.is_empty()
-        || !version
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c))
-    {
-        bail!("This build has no release version.");
-    }
+/// Asks our server for all releases and keeps them in `dir`.
+pub fn fetch(dir: &Path) -> Result<Vec<Release>> {
+    fetch_from(MAKO_API, dir)
+}
+
+fn fetch_from(server: &str, dir: &Path) -> Result<Vec<Release>> {
     let http = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(15))
         .user_agent(USER_AGENT)
         .build()
         .context("Could not start the download client.")?;
     let response = http
-        .get(format!("{RELEASES}{version}"))
-        .header("Accept", "application/vnd.github+json")
+        .get(format!("{server}/v1/releases"))
         .send()
-        .context("Could not reach GitHub.")?;
+        .context("The Mako server did not answer.")?;
     if !response.status().is_success() {
-        bail!("GitHub has no release {version}.");
+        bail!("The Mako server answered {}.", response.status());
     }
-    let bytes = read_body(response)?;
-    let release: Release =
-        serde_json::from_slice(&bytes).context("The release notes could not be read.")?;
-    let notes = parse(release.body.as_deref().unwrap_or_default());
-    let cached = Cached {
-        version: version.to_owned(),
-        notes: notes.clone(),
-        published: release.published_at.clone(),
-    };
-    if let Ok(json) = serde_json::to_vec(&cached) {
+    let answer: Answer = serde_json::from_slice(&read_body(response)?)
+        .context("The release notes could not be read.")?;
+    if let Ok(json) = serde_json::to_vec(&answer) {
         let _ = fs::create_dir_all(dir);
         let _ = fs::write(dir.join(CACHE), json);
+        let _ = fs::remove_file(dir.join(OLD_CACHE));
     }
-    Ok(Notes {
-        notes,
-        published: release.published_at,
-    })
+    Ok(releases(answer))
 }
 
 #[cfg(test)]
@@ -603,25 +624,77 @@ mod tests {
         assert!(parse("## Only a heading").is_empty());
     }
 
+    const ANSWER: &str = r####"{"releases":[
+        {"version":"0.1.35","published_at":"2026-12-23T21:08:43Z","notes":"### Fixes\n- A (#1)."},
+        {"version":"<b>","notes":"- Not a version"},
+        {"version":"0.1.34","published_at":null,"notes":"","new_field":1}
+    ]}"####;
+
+    fn serve(answers: &'static [(u16, &'static str)]) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for (status, body) in answers {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+                let line = lines.next().unwrap().unwrap();
+                assert_eq!(line, "GET /v1/releases HTTP/1.1");
+                while !lines.next().unwrap().unwrap().is_empty() {}
+                let length = body.len();
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} Mock\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+                )
+                .unwrap();
+            }
+        });
+        base
+    }
+
     #[test]
-    fn the_cache_is_for_one_version() {
+    fn all_releases_come_from_our_server_and_are_kept_for_offline() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(cached(dir.path(), "0.1.31"), None);
-        // A copy kept by an older launcher has no date.
-        fs::write(
-            dir.path().join(CACHE),
-            r#"{"version":"0.1.31","notes":[{"text":"A","heading":false}]}"#,
-        )
-        .unwrap();
+        assert!(kept(dir.path()).is_empty());
+        assert!(is_stale(dir.path(), &[], "0.1.35"));
+        fs::write(dir.path().join(OLD_CACHE), "{}").unwrap();
+        let server = serve(&[(200, ANSWER), (404, "{}"), (200, "[]")]);
+        let fetched = fetch_from(&server, dir.path()).unwrap();
         assert_eq!(
-            cached(dir.path(), "0.1.31"),
-            Some(Notes {
-                notes: vec![entry("A")],
-                published: None,
-            })
+            fetched,
+            [
+                Release {
+                    version: "0.1.35".into(),
+                    published: Some("2026-12-23T21:08:43Z".into()),
+                    notes: vec![heading("Fixes"), entry("A.")],
+                },
+                Release {
+                    version: "0.1.34".into(),
+                    published: None,
+                    notes: Vec::new(),
+                },
+            ]
         );
-        assert_eq!(cached(dir.path(), "0.1.32"), None);
-        assert!(fetch(dir.path(), "../x").is_err());
+        assert_eq!(kept(dir.path()), fetched);
+        assert!(!dir.path().join(OLD_CACHE).exists());
+        assert!(!is_stale(dir.path(), &fetched, "0.1.35"));
+        assert!(is_stale(dir.path(), &fetched, "0.1.36"), "a new launcher");
+        for _ in 0..2 {
+            assert!(fetch_from(&server, dir.path()).is_err());
+            assert_eq!(kept(dir.path()), fetched, "a bad answer keeps the copy");
+        }
+    }
+
+    #[test]
+    fn a_build_that_is_not_released_shows_the_newest_release() {
+        let release = |version: &str| Release {
+            version: version.into(),
+            ..Release::default()
+        };
+        let all = [release("0.1.35"), release("0.1.34")];
+        assert_eq!(index_of(&all, "0.1.34"), 1);
+        assert_eq!(index_of(&all, "0.1.99"), 0);
+        assert_eq!(index_of(&[], "0.1.99"), 0);
     }
 
     fn pick(body: &str) -> Vec<(Kind, String, String)> {

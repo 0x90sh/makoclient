@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 use crate::{Auth, AuthError, GameSession, Secret, valid_name, valid_uuid};
 
@@ -195,6 +196,19 @@ struct Finish {
     token: String,
 }
 
+/// The id the player joins at Mojang to sign in with us. It is as long as the ids of the game itself (SHA-1), the only
+/// ones we know Mojang takes.
+fn login_id(server_id: &str) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"mako-login\0");
+    hash.update(server_id);
+    let digest = hash.finalize();
+    digest[..20]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 fn valid_server_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_hexdigit())
 }
@@ -273,8 +287,12 @@ impl Auth {
         if !valid_server_id(&start.server_id) {
             return Err(AuthError::Unexpected(BACKEND));
         }
-        self.join_server(session, &start.server_id)?;
-        let body = json!({"username": session.name, "server_id": start.server_id});
+        self.join_server(session, &login_id(&start.server_id))?;
+        let body = json!({
+            "username": session.name,
+            "server_id": start.server_id,
+            "bound": true,
+        });
         let reply = self.send(
             self.http()
                 .post(format!("{base}/v1/login/finish"))
@@ -511,14 +529,17 @@ impl Auth {
         }
     }
 
-    pub fn backend_lookup(&self, uuids: &[String]) -> Result<Lookup, AuthError> {
+    pub fn backend_lookup(&self, token: &Secret, uuids: &[String]) -> Result<Lookup, AuthError> {
         if uuids.len() > MAX_LOOKUP || !uuids.iter().all(|uuid| valid_uuid(uuid)) {
             return Err(AuthError::Unexpected(BACKEND));
         }
         let url = format!("{}/v1/cosmetics/lookup", self.endpoints().backend);
-        let reply = self.send(self.http().post(url).json(&json!({ "uuids": uuids })))?;
-        if !reply.status.is_success() {
-            return Err(status_error(reply.status.as_u16()));
+        let request = self.http().post(url).bearer_auth(token.expose());
+        let reply = self.send(request.json(&json!({ "uuids": uuids })))?;
+        match reply.status.as_u16() {
+            200..=299 => {}
+            401 => return Err(AuthError::InvalidSession),
+            status => return Err(status_error(status)),
         }
         let LookupReply { mut players, ttl } = reply.json(BACKEND)?;
         if players.len() > uuids.len() {
@@ -588,7 +609,7 @@ mod tests {
             "/v1/login/start" => json(200, serde_json::json!({"server_id": SERVER_ID})),
             "/session/minecraft/join" => {
                 assert_eq!(request.json()["accessToken"], "MC-TOKEN");
-                assert_eq!(request.json()["serverId"], SERVER_ID);
+                assert_eq!(request.json()["serverId"], login_id(SERVER_ID));
                 (204, Vec::new())
             }
             "/v1/login/finish" => {
@@ -596,7 +617,9 @@ mod tests {
                 assert!(request.header("authorization").is_none());
                 assert_eq!(
                     request.json(),
-                    serde_json::json!({"username": "Notch", "server_id": SERVER_ID})
+                    serde_json::json!({
+                        "username": "Notch", "server_id": SERVER_ID, "bound": true
+                    })
                 );
                 json(200, serde_json::json!({"token": "m1.payload.mac"}))
             }
@@ -611,6 +634,14 @@ mod tests {
                 "POST /session/minecraft/join",
                 "POST /v1/login/finish"
             ]
+        );
+    }
+
+    #[test]
+    fn the_login_id_is_the_one_the_server_expects() {
+        assert_eq!(
+            login_id(SERVER_ID),
+            "0bf1c0a7de3ff97066e09e83ee1c1f4bb624e674"
         );
     }
 
@@ -822,8 +853,9 @@ mod tests {
     #[test]
     fn lookup_keeps_only_requested_players_with_valid_items() {
         let other = "f".repeat(32);
+        let token = Secret::new("m1.a.b".into());
         let server = MockServer::start(move |request| {
-            assert!(request.header("authorization").is_none());
+            assert_eq!(request.header("authorization"), Some("Bearer m1.a.b"));
             assert_eq!(request.json()["uuids"].as_array().map(Vec::len), Some(2));
             json(
                 200,
@@ -834,7 +866,7 @@ mod tests {
             )
         });
         let found = auth(&server)
-            .backend_lookup(&[UUID.to_string(), other])
+            .backend_lookup(&token, &[UUID.to_string(), other])
             .unwrap();
         assert_eq!(found.age, None);
         assert_eq!(
@@ -851,6 +883,7 @@ mod tests {
     #[test]
     fn lookup_keeps_mako_players_without_a_cape() {
         let other = "f".repeat(32);
+        let token = Secret::new("m1.a.b".into());
         let server = MockServer::start(|_| {
             json(
                 200,
@@ -861,7 +894,7 @@ mod tests {
             )
         });
         let found = auth(&server)
-            .backend_lookup(&[UUID.to_string(), other.clone()])
+            .backend_lookup(&token, &[UUID.to_string(), other.clone()])
             .unwrap();
         let age = LookupAge {
             mako: 60,
@@ -1171,10 +1204,15 @@ mod tests {
 
     #[test]
     fn lookup_rejects_bad_requests_and_answers() {
+        let token = Secret::new("m1.a.b".into());
         let server = MockServer::start(|_| panic!("must not be called"));
         let too_many = vec![UUID.to_string(); MAX_LOOKUP + 1];
-        assert!(auth(&server).backend_lookup(&too_many).is_err());
-        assert!(auth(&server).backend_lookup(&["nope".into()]).is_err());
+        assert!(auth(&server).backend_lookup(&token, &too_many).is_err());
+        assert!(
+            auth(&server)
+                .backend_lookup(&token, &["nope".into()])
+                .is_err()
+        );
         let server = MockServer::start(|_| {
             json(
                 200,
@@ -1185,13 +1223,18 @@ mod tests {
             )
         });
         assert_eq!(
-            auth(&server).backend_lookup(&[UUID.to_string()]),
+            auth(&server).backend_lookup(&token, &[UUID.to_string()]),
             Err(AuthError::Unexpected(BACKEND))
         );
         let server = MockServer::start(|_| json(429, serde_json::json!({})));
         assert_eq!(
-            auth(&server).backend_lookup(&[UUID.to_string()]),
+            auth(&server).backend_lookup(&token, &[UUID.to_string()]),
             Err(AuthError::RateLimited)
+        );
+        let server = MockServer::start(|_| json(401, serde_json::json!({})));
+        assert_eq!(
+            auth(&server).backend_lookup(&token, &[UUID.to_string()]),
+            Err(AuthError::InvalidSession)
         );
     }
 }

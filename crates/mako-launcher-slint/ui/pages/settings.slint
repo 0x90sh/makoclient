@@ -1,7 +1,7 @@
 import { Theme, ThemeParts, ThemeArt, UiSound, Tip, Shade } from "../theme.slint";
 import { StudioPart, PickZone, StudioLayers } from "../pick.slint";
 import { ImportList, ImportState, MissingClientLink, DialogButton, LinkAction } from "import.slint";
-import { DiscordState, DiscordStep } from "discord.slint";
+import { DiscordCard, DiscordState } from "discord.slint";
 import { QuickSetupState } from "quick_setup.slint";
 import { UpdateState, PillKind } from "../updates.slint";
 import { Pressable } from "../pressable.slint";
@@ -1065,6 +1065,8 @@ component DataItem inherits VerticalLayout {
 component MenuItem inherits Rectangle {
     in property <string> label;
     in property <string> icon;
+    /// The icon is a filled shape instead of lines.
+    in property <bool> solid;
     in property <bool> active;
     /// Set when the arrow keys moved to this item: it takes the focus and calls `taken`.
     in property <bool> wanted;
@@ -1085,6 +1087,8 @@ component MenuItem inherits Rectangle {
     accessible-item-selected: root.active;
     accessible-action-default => { root.clicked(); }
 
+    property <color> ink: root.active ? (ThemeParts.sidebar-ink != 0 ? ThemeArt.side.text : Theme.text) : touch.has-hover ? ThemeArt.side.text : ThemeArt.side.muted;
+
     Path {
         x: 0.875 * Theme.rem;
         y: (root.height - self.height) / 2;
@@ -1093,8 +1097,10 @@ component MenuItem inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: root.icon;
-        stroke: root.active ? (ThemeParts.sidebar-ink != 0 ? ThemeArt.side.text : Theme.text) : touch.has-hover ? ThemeArt.side.text : ThemeArt.side.muted;
-        stroke-width: 1.5px * 18 / 24;
+        fill: root.solid ? root.ink : transparent;
+        fill-rule: evenodd;
+        stroke: root.ink;
+        stroke-width: root.solid ? 0px : 1.5px * 18 / 24;
         stroke-line-cap: round;
         stroke-line-join: round;
         animate stroke { duration: Theme.fast; }
@@ -1104,7 +1110,7 @@ component MenuItem inherits Rectangle {
         x: 2.75 * Theme.rem;
         height: root.height;
         text: root.label;
-        color: root.active ? (ThemeParts.sidebar-ink != 0 ? ThemeArt.side.text : Theme.text) : touch.has-hover ? ThemeArt.side.text : ThemeArt.side.muted;
+        color: root.ink;
         font-size: 0.875 * Theme.rem;
         font-weight: root.active ? Theme.semibold : Theme.regular;
         vertical-alignment: center;
@@ -1124,86 +1130,10 @@ component MenuItem inherits Rectangle {
     }
 }
 
-component DiscordText inherits Text {
-    color: Theme.soft;
-    font-size: 0.875 * Theme.rem;
-    wrap: word-wrap;
-}
-
 component DiscordSection inherits Section {
     title: "Discord";
 
-    init => {
-        if DiscordState.step != DiscordStep.browser {
-            DiscordState.refresh();
-        }
-    }
-
-    VerticalLayout {
-        padding: 1.25 * Theme.rem;
-        spacing: Theme.rem;
-
-        Text {
-            text: DiscordState.step == DiscordStep.linked ? "Linked to @\{DiscordState.discord-name}"
-                : DiscordState.step == DiscordStep.browser ? "Continue in your browser"
-                : "Link your Discord account";
-            color: Theme.text;
-            font-size: 1.0625 * Theme.rem;
-            font-weight: Theme.semibold;
-            wrap: word-wrap;
-        }
-
-        if DiscordState.step == DiscordStep.loading: DiscordText { text: "Loading…"; }
-
-        if DiscordState.step == DiscordStep.start: DiscordText {
-            text: "Connects your Discord account to your Minecraft account" + (DiscordState.minecraft-name != "" ? " \{DiscordState.minecraft-name}" : "") + ". Discord opens in your browser and we only see your name and ID there.";
-        }
-        if DiscordState.step == DiscordStep.start: HorizontalLayout {
-            alignment: start;
-
-            DialogButton {
-                width: 9 * Theme.rem;
-                label: "Link Discord";
-                accent: true;
-                clicked => { if !DiscordState.busy { DiscordState.connect(); } }
-            }
-        }
-
-        if DiscordState.step == DiscordStep.browser: DiscordText {
-            text: "Check that Discord shows your own account, then press Authorize. The launcher does the rest.";
-        }
-        if DiscordState.step == DiscordStep.browser: HorizontalLayout {
-            alignment: start;
-
-            DialogButton {
-                width: 7 * Theme.rem;
-                label: "Cancel";
-                clicked => { DiscordState.cancel(); }
-            }
-        }
-
-        if DiscordState.step == DiscordStep.linked: DiscordText {
-            text: "Your Discord and Minecraft accounts are connected.";
-        }
-        if DiscordState.step == DiscordStep.linked: LinkButton {
-            label: DiscordState.busy ? "Please wait…" : "Unlink";
-            enabled: !DiscordState.busy;
-            clicked => { DiscordState.unlink(); }
-        }
-
-        if DiscordState.error != "": Text {
-            text: DiscordState.error;
-            color: Theme.bad;
-            font-size: 0.875 * Theme.rem;
-            wrap: word-wrap;
-            accessible-role: text;
-        }
-        if DiscordState.step == DiscordStep.problem: LinkButton {
-            label: DiscordState.busy ? "Please wait…" : "Try again";
-            enabled: !DiscordState.busy;
-            clicked => { DiscordState.refresh(); }
-        }
-    }
+    DiscordCard { }
 }
 
 export component SettingsPage inherits Rectangle {
@@ -1358,7 +1288,8 @@ export component SettingsPage inherits Rectangle {
                     }
                     MenuItem {
                         label: "Discord";
-                        icon: "M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L12 7M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7L12 17";
+                        icon: DiscordState.logo;
+                        solid: true;
                         active: SettingsState.section == 7;
                         wanted: root.menu-focus == 5;
                         clicked => { SettingsState.section = 7; }
@@ -1632,19 +1563,27 @@ export component SettingsPage inherits Rectangle {
                                 }
                                 DataItem {
                                     term: "Crash reports";
-                                    detail: "Version, OS, graphics card, error text and backtrace, to telemetry.makoclient.com. On by default. No name, account or install ID. You can turn them off above.";
+                                    detail: "Version, OS, graphics card, error text and backtrace, to api.makoclient.com. On by default. No name, account or install ID. You can turn them off above.";
                                 }
                                 DataItem {
                                     term: "Usage statistics, benchmark results and Quick setup results";
-                                    detail: "Game version, exact OS version, CPU, graphics card, speed settings, FPS, slow frame counts and play time, to telemetry.makoclient.com and bench.makoclient.com. A random install ID goes with usage statistics only. Only if you allow it above.";
+                                    detail: "Game version, exact OS version, CPU, graphics card, speed settings, FPS, slow frame counts and play time, to api.makoclient.com. A random install ID goes with usage statistics only. Only if you allow it above.";
                                 }
                                 DataItem {
                                     term: "Beta access check";
-                                    detail: "Your Minecraft name, to account.makoclient.com, each time you sign in. Your Microsoft and Minecraft tokens never come to us.";
+                                    detail: "Your Minecraft name, to api.makoclient.com, each time you sign in. Your Microsoft and Minecraft tokens never come to us.";
                                 }
                                 DataItem {
                                     term: "Mako cosmetics";
-                                    detail: "While you play signed in: the cape you wear and the UUIDs of players you see, without names, to account.makoclient.com, to show Mako capes. Servers can turn this off.";
+                                    detail: "While you play signed in: the cape you wear and the UUIDs of players you see, without names, to api.makoclient.com, to show Mako capes. Servers can turn this off.";
+                                }
+                                DataItem {
+                                    term: "Discord";
+                                    detail: "Your Discord ID, name and picture, to api.makoclient.com. Only if you link your account.";
+                                }
+                                DataItem {
+                                    term: "Release notes";
+                                    detail: "A plain download from api.makoclient.com, without any data about you.";
                                 }
                                 DataItem {
                                     term: "Microsoft, Xbox and Mojang";

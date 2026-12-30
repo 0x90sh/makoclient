@@ -4,6 +4,7 @@ pub mod cores;
 #[allow(unsafe_code)]
 pub mod helpers;
 pub mod keyboard;
+pub mod motion;
 pub mod power;
 #[cfg(any(windows, test))]
 pub mod raw_mouse;
