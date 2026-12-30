@@ -444,6 +444,50 @@ mod tests {
         }
     }
 
+    /// The dead tip over on their side, and what is on the head with them.
+    #[test]
+    fn what_is_on_the_head_falls_with_the_dead() {
+        let _setting = hats_replace_helmets(true);
+        for (item, gear) in [
+            (Some(HAT), vec![]),
+            (None, vec![(worn_head::HEAD, SKULL)]),
+            (None, vec![(worn_head::HEAD, HELMET)]),
+        ] {
+            let mut world = world(&gear);
+            let mut client = client(item);
+            let mut standing = drawn_by(&mut client, &world, true);
+            let entity = world.entities.get_mut(ID).unwrap();
+            entity.metadata.insert(9, EntityDataValue::Float(0.0));
+            // One call plays ten ticks at most, and the fall takes thirteen.
+            for _ in 0..2 {
+                client.motions.advance(0.5, &world.entities);
+            }
+            let mut lying = drawn_by(&mut client, &world, false);
+            standing.toggle_worn();
+            lying.toggle_worn();
+            let (standing, lying) = (standing.vertices(), lying.vertices());
+            assert_eq!(standing.len(), lying.len());
+            assert_eq!(of_a_hat(&lying), item.map_or(0, |_| 2 * BOX));
+
+            let feet = Vec3::new(4.0, 0.0, 0.0);
+            let fall = death_fall("minecraft:player", 20.0, feet, 0.0).unwrap();
+            let mut on_the_head = 0;
+            for (up, down) in standing.iter().zip(&lying) {
+                let (up, down) = (Vec3::from(up.pos), Vec3::from(down.pos));
+                // Above the shoulders; the arms sway.
+                if up.y > 1.45 {
+                    on_the_head += 1;
+                    assert!(
+                        down.distance(fall.transform_point3(up)) < 1e-4,
+                        "{up} {down}"
+                    );
+                    assert!(down.y.abs() < 0.6, "{down}");
+                }
+            }
+            assert!(on_the_head >= BOX / 2, "{on_the_head}");
+        }
+    }
+
     #[test]
     fn a_helmet_stays_until_the_texture_of_the_hat_is_there() {
         let _setting = hats_replace_helmets(true);
