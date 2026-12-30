@@ -230,8 +230,8 @@ impl Drop for Place {
     }
 }
 
-/// Hands the player's packets to the server until one side ends it.
-/// Reads until the connection ends, or fails when the world lets go of the player.
+/// Hands the player's packets to the server until the connection ends. Fails when the world lets go
+/// of the player.
 pub(super) fn read_all(
     reader: &mut impl Read,
     codec: FrameCodec,
