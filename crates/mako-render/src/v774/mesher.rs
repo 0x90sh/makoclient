@@ -182,7 +182,8 @@ fn moved(vertex: PackedVertex, by: [i32; 3]) -> PackedVertex {
 }
 
 impl Surroundings {
-    /// Whether the cell hides the faces that look at it.
+    /// Whether the cell hides the faces that look at it, and a diagonal behind it from the corner
+    /// of a face. Leaves darken corners but hide no diagonal.
     fn is_solid(&self, i: usize) -> bool {
         self.cells[i] & cell::OCCLUDES != 0
     }
@@ -190,11 +191,6 @@ impl Surroundings {
     /// Whether the cell darkens the corners next to it.
     fn shades(&self, i: usize) -> bool {
         self.cells[i] & (cell::OCCLUDES | cell::SHADES) != 0
-    }
-
-    /// Whether the cell stops the light of a corner: an opaque full block or leaves.
-    fn blocks_corner(&self, i: usize) -> bool {
-        self.cells[i] & (cell::OCCLUDES | cell::LEAVES) != 0
     }
 
     fn flat_light(&self, i: usize) -> VertexLight {
@@ -224,7 +220,7 @@ impl Surroundings {
             return [VertexLight::flat(center); 4];
         }
         let or_center = |light: u8| spread(if light == 0 { center } else { light });
-        let beyond = |i: usize| self.blocks_corner(i.wrapping_add_signed(FACE_OFFSETS[face]));
+        let beyond = |i: usize| self.is_solid(i.wrapping_add_signed(FACE_OFFSETS[face]));
         let [fixed_a, fixed_b] = DROPPED_DIAGONAL[face];
         SIDE_CORNERS.map(|[a, b]| {
             // A diagonal hidden behind both sides is not sampled.
@@ -1322,10 +1318,21 @@ mod tests {
 
     /// Like [`floor_corners`] with the floor block and its walls moved along x, to `column`.
     fn floor_corners_at(column: i32, floor: u32, walls: &[[i32; 3]]) -> HashMap<(bool, bool), u32> {
+        let walls: Vec<_> = walls.iter().map(|&at| (at, 1)).collect();
+        floor_corners_among(column, floor, &walls)
+    }
+
+    /// Like [`floor_corners_at`] with walls of any block state.
+    fn floor_corners_among(
+        column: i32,
+        floor: u32,
+        walls: &[([i32; 3], u32)],
+    ) -> HashMap<(bool, bool), u32> {
         let report = br#"{
             "minecraft:air": {"states": [{"id": 0, "default": true}]},
             "minecraft:stone": {"states": [{"id": 1, "default": true}]},
-            "minecraft:glowstone": {"states": [{"id": 2, "default": true}]}
+            "minecraft:glowstone": {"states": [{"id": 2, "default": true}]},
+            "minecraft:oak_leaves": {"states": [{"id": 3, "default": true}]}
         }"#;
         let reg = BlockRegistry::from_blocks_report(report).unwrap();
         let mut assets = sample_assets();
@@ -1339,8 +1346,8 @@ mod tests {
             world.load_chunk(&empty_chunk(x, 0, 15, 0)).unwrap();
         }
         assert!(world.set_block(column, -63, 5, floor));
-        for &[x, y, z] in walls {
-            assert!(world.set_block(x + column - 5, y, z, 1));
+        for &([x, y, z], state) in walls {
+            assert!(world.set_block(x + column - 5, y, z, state));
         }
         let mut mesher = MesherV774::with_settings(TerrainSettings {
             smooth_lighting: 2,
@@ -1415,6 +1422,25 @@ mod tests {
         // With the east wall as one of the two, the stand-in is that wall.
         let east = [[6, -62, 5], [5, -62, 4], [6, -61, 5], [5, -61, 4]];
         assert_eq!(floor_corners(1, &east)[&(true, false)], 6);
+    }
+
+    /// A corner of a wall in the canopy of `1.21.11-shots-canopy` (`in_c`, oracle run 52821173911):
+    /// leaves on both sides and behind the corner, and beyond the sides leaves or a snow block. The
+    /// real client darkens it for all three.
+    #[test]
+    fn leaves_beyond_the_sides_do_not_hide_a_diagonal() {
+        const STONE: u32 = 1;
+        const LEAVES: u32 = 3;
+        let around = [[4, -62, 5], [5, -62, 4], [4, -62, 4]].map(|at| (at, LEAVES));
+        let corner = |beyond: [u32; 2]| {
+            let mut walls = around.to_vec();
+            walls.extend([([4, -61, 5], beyond[0]), ([5, -61, 4], beyond[1])]);
+            floor_corners_among(5, 1, &walls)[&(false, false)]
+        };
+        assert_eq!(corner([LEAVES, LEAVES]), 6);
+        assert_eq!(corner([STONE, LEAVES]), 6);
+        assert_eq!(corner([LEAVES, STONE]), 6);
+        assert_eq!(corner([STONE, STONE]), 4);
     }
 
     #[test]
