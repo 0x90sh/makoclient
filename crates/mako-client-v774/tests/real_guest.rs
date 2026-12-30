@@ -22,6 +22,7 @@ fn act(owner: &PlaySender, asked: &str) {
         run("time set 1000");
         run("weather clear");
         run("tp Owner 2.5 -60 6.5 160 10");
+        run(&format!("gamemode survival {GUEST}"));
         run(&format!("give {GUEST} minecraft:dirt 5"));
         run("summon minecraft:pig 0.5 -60 8.5");
         run("summon minecraft:cow -2.5 -60 8.5");
@@ -71,7 +72,9 @@ fn a_world_for_the_real_client() {
     let made = v774_host::saves().create("Real guest", 0, GameMode::Creative, flat, 1);
     let (folder, _) = made.unwrap();
     v774_host::saves().set_commands(&folder, true).unwrap();
-    let config = HostConfig::localhost(0);
+    // Our own client has no account here: it takes the door of the owner.
+    let port = std::env::var("MAKO_GUEST_PORT").map_or(0, |port| port.parse().unwrap());
+    let config = HostConfig::localhost(port);
     let distances = Distances::new(8, 8);
     let mut host =
         v774_host::open_world(&folder, config, None, &blocks, &items, distances).unwrap();

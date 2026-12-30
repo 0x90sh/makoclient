@@ -86,7 +86,14 @@ jobs:
           echo "$sha  $work/server.jar" | sha1sum -c -
           (cd "$work" && java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --output out > generator.log 2>&1) || { tail -n 30 "$work/generator.log"; exit 1; }
           cp "$work"/out/reports/blocks.json "$work"/out/reports/items.json "$work"/out/reports/registries.json "$reports/"
+      - name: Our own client plays the scene of the real one
+        if: ${{ inputs.scenario_dir == '1.21.11-lan-real-guest' }}
+        run: |
+          sudo apt-get install -yq --no-install-recommends xdotool imagemagick libfontconfig1-dev
+          cargo test -p mako-client-v774 --test real_guest --no-run
+          bash tools/lan-own-guest.sh target/release/mako-client out
       - name: Player name from the real run
+        if: ${{ inputs.scenario_dir != '1.21.11-lan-real-guest' }}
         env:
           GH_TOKEN: ${{ github.token }}
           STATE_RUN: ${{ inputs.state_run }}
@@ -120,7 +127,7 @@ jobs:
           [ -n "$(find real/state -name '*.json' -print -quit)" ] || { echo "no state file in run $STATE_RUN"; exit 1; }
           echo "STATE_DIR=real/state" >> "$GITHUB_ENV"
       - name: Render
-        if: ${{ !startsWith(inputs.scenario_dir, '1.8.9') }}
+        if: ${{ !startsWith(inputs.scenario_dir, '1.8.9') && inputs.scenario_dir != '1.21.11-lan-real-guest' }}
         shell: bash
         env:
           WGPU_BACKEND: vulkan
