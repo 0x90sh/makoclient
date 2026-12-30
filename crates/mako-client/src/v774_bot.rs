@@ -509,6 +509,7 @@ impl Bot {
             }
             PlayEvent::SetEquipment(p) => {
                 self.world.entities.apply_equipment(&p);
+                self.world.inventory.apply_mount_equipment(&p);
             }
             PlayEvent::PlayerInfoUpdate(p) => self.world.players.apply_update(&p),
             PlayEvent::PlayerInfoRemove(p) => {

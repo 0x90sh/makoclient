@@ -102,7 +102,7 @@ impl WornOn {
     }
 
     /// Its number in Set Equipment.
-    const fn equipment_slot(self) -> u8 {
+    pub(crate) const fn equipment_slot(self) -> u8 {
         match self {
             Self::MainHand => 0,
             Self::OffHand => 1,
