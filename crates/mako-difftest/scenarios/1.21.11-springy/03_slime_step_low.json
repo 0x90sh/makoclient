@@ -1,0 +1,188 @@
+{
+ "name": "slime_step_low",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    2,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    44
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    2
+   ],
+   "to": [
+    6,
+    3,
+    5
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    6
+   ],
+   "to": [
+    6,
+    4,
+    40
+   ],
+   "state": "minecraft:snow[layers=3]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "commands": [
+    "tp @p 0.5 4.3000 4.3"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "tp @p 0.5 4.3000 4.6"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "tp @p 0.5 4.6000 4.3"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "tp @p 0.5 4.6000 4.6"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "tp @p 0.5 5.0000 4.3"
+   ]
+  },
+  {
+   "tick": 114,
+   "commands": [
+    "tp @p 0.5 5.0000 4.6"
+   ]
+  },
+  {
+   "tick": 136,
+   "commands": [
+    "tp @p 0.5 5.6000 4.3"
+   ]
+  },
+  {
+   "tick": 158,
+   "commands": [
+    "tp @p 0.5 5.6000 4.6"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect give @p minecraft:instant_health 1 4 true",
+  "attribute @p minecraft:movement_efficiency base reset",
+  "attribute @p minecraft:step_height base reset"
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ]
+}
