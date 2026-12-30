@@ -47,10 +47,10 @@ import {
 } from "./import-ui.js";
 import {
   API_NAMES,
-  QUICK_SETUP_WAIT,
   canOfferQuickSetup,
   errorReport,
   fpsText,
+  quickSetupHint,
   resultDetails,
   resultLine,
   validMode,
@@ -128,7 +128,7 @@ const previewCatalogue = {
     name: `Minecraft ${id}`,
     summary: { "1.8.9": "Legacy PvP", "1.21.11": "Modern SMP" }[id] ?? "",
     // `?dev` mirrors a Dev build, where 1.21.11 is playable too.
-    available: id === "1.8.9" || (id === "1.21.11" && previewOptions.has("dev")),
+    available: id === "1.8.9" || id === "1.21.11",
   })),
   graphics_apis: ["dx12", "vulkan"],
 };
@@ -2382,6 +2382,7 @@ function quickSetupReady() {
     signedIn: signedIn(),
     devBuild: account().dev_build,
     filesPresent: gameFiles().present,
+    gameVersion: gameVersion(),
   });
 }
 
@@ -2421,7 +2422,7 @@ function renderQuickSetup() {
   const ready = quickSetupReady();
   $("#open-quick-setup").disabled =
     quickSetupRunning() || state?.session.running || !ready;
-  $("#open-quick-setup").title = ready ? "" : QUICK_SETUP_WAIT;
+  $("#open-quick-setup").title = quickSetupHint(ready, gameVersion());
   $("#quick-setup-battery").hidden = !info.on_battery;
   if (!quickDialog.open) return;
   if (progress.state === "running") {

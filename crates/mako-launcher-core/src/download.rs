@@ -964,12 +964,24 @@ pub fn resolve_version(
     if version_id == mako_assets::GAME_VERSION {
         return resolve(existing, own_dir);
     }
-    if existing.is_some_and(|dir| is_version_installed(dir.root(), version_id)) {
+    // The client gets one folder, and its title screen draws with the font and the widgets of 1.8.9.
+    if existing
+        .is_some_and(|dir| is_version_installed(dir.root(), version_id) && dir.has_game_files())
+    {
         GameFiles::Existing
-    } else if is_version_installed(own_dir, version_id) {
+    } else if is_version_installed(own_dir, version_id) && own_files_complete(own_dir) {
         GameFiles::Own(own_dir.to_path_buf())
     } else {
         GameFiles::Missing
+    }
+}
+
+/// The version to download next into the launcher's own folder when `resolve_version` found files missing.
+pub fn next_download<'a>(own_dir: &Path, version_id: &'a str) -> &'a str {
+    if version_id != mako_assets::GAME_VERSION && is_version_installed(own_dir, version_id) {
+        mako_assets::GAME_VERSION
+    } else {
+        version_id
     }
 }
 

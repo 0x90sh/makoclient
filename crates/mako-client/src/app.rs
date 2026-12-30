@@ -1896,8 +1896,7 @@ impl App {
                 if options.modern {
                     menu.set_version(mako_protocol::ProtocolVersion::V1_21_11);
                 }
-                // 1.21.11 is only in Dev builds, like in the launcher.
-                if crate::OFFLINE_ALLOWED && !options.checker && options.benchmark.is_none() {
+                if !options.checker && options.benchmark.is_none() {
                     menu.set_versions(crate::version_chip::choices());
                 }
                 menu

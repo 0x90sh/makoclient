@@ -640,18 +640,20 @@ async fn ensure_game_files(state: State<'_, Mutex<Launcher>>) -> CommandResult {
             launcher.preferences.game_version.clone(),
         ))
     })?;
-    let files = {
+    let (files, next) = {
         let own_dir = own_dir.clone();
-        let version_id = version_id.clone();
-        tauri::async_runtime::spawn_blocking(move || resolve_game_files(&own_dir, &version_id))
-            .await
-            .map_err(|_| "Could not check the Minecraft files.".to_string())?
+        tauri::async_runtime::spawn_blocking(move || {
+            let next = download::next_download(&own_dir, &version_id).to_owned();
+            (resolve_game_files(&own_dir, &version_id), next)
+        })
+        .await
+        .map_err(|_| "Could not check the Minecraft files.".to_string())?
     };
     with_launcher(state, |launcher| {
         let missing = files == download::GameFiles::Missing && launcher.needs_game_files();
         launcher.game_files_ready = !missing;
         if missing && !launcher.downloader.running() {
-            launcher.downloader.start(own_dir, version_id)?;
+            launcher.downloader.start(own_dir, next)?;
         }
         launcher.snapshot()
     })

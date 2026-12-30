@@ -59,7 +59,7 @@ In game, panels sit on a blurred, dimmed world.
 - Theme wallpaper, large brand lockup centred above the buttons.
 - Big **Singleplayer** and **Multiplayer** buttons, then a row of two: **Store** and **Themes**. Each has an icon and a label in the UI font.
 - Bottom centre: small square icon buttons for **Mods, Locker, Options, Quit** with tooltips. Quit turns red on hover.
-- Top right: account chip, small and quiet: dark glass 18 high, the head, the name in Mako's own font and an arrow. A notice for earned coins shows under it for five seconds, with two gold ingots (`coin_toast`). Left of it, in Dev builds, a version chip in the same style, without an icon; a click opens a list that switches between 1.8.9 and 1.21.11 at once. A version that is not installed is dimmed. Bottom corners: version and "Not affiliated with Mojang or Microsoft" in small grey text.
+- Top right: account chip, small and quiet: dark glass 18 high, the head, the name in Mako's own font and an arrow. A notice for earned coins shows under it for five seconds, with two gold ingots (`coin_toast`). Left of it a version chip in the same style, without an icon; a click opens a list that switches between 1.8.9 and 1.21.11 at once. A version that is not installed is dimmed. Bottom corners: version and "Not affiliated with Mojang or Microsoft" in small grey text.
 - Later: favourite servers as small icons with an online dot (one click to join).
 
 ### Mod menu (Right Shift)
