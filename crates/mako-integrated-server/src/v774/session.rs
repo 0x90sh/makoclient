@@ -96,8 +96,10 @@ const ACTION_DROP_STACK: i32 = 3;
 const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_SWAP_HANDS: i32 = 6;
 const ACTION_PERFORM_RESPAWN: i32 = 0;
+const ACTION_RELEASE_USE_ITEM: i32 = 5;
 /// Player Abilities (minecraft.wiki/w/Java_Edition_protocol).
 const ABILITY_FLYING: i8 = 0x02;
+mod food;
 mod held;
 #[cfg(test)]
 mod sign_tests;
@@ -432,6 +434,7 @@ pub struct Session {
     /// Ticks spent freezing in powder snow, 0 to 140 (entity data 7).
     frozen: i32,
     digging: Option<(BlockPos, u64)>,
+    eating: Option<food::Eating>,
     rng: Rng,
 }
 
@@ -692,6 +695,7 @@ impl Session {
             ticks: 0,
             frozen: 0,
             digging: None,
+            eating: None,
             rng: Rng::new(0),
         }
     }
@@ -840,6 +844,7 @@ impl Session {
         if !change.damaged {
             return Ok(());
         }
+        self.vitals.hurt_exhausts();
         out.woken |= self.sleep.is_some();
         let cause = event.map_or(super::mobs::DAMAGE_GENERIC, |e| e.source_type_id);
         if let Some(event) = event {
@@ -911,6 +916,12 @@ impl Session {
         })
     }
 
+    pub(super) fn attacked(&mut self) {
+        if self.mode.mortal() {
+            self.vitals.attacked();
+        }
+    }
+
     pub fn inventory(&self) -> &InventoryState {
         &self.inventory
     }
@@ -923,6 +934,7 @@ impl Session {
         self.ticks += 1;
         if self.phase == Phase::Play {
             self.check_recipe_unlocks(out)?;
+            self.tick_eating(out)?;
         }
         if self.phase != Phase::Play || !self.mode.mortal() {
             return Ok(());
@@ -1783,6 +1795,9 @@ impl Session {
         }
         if self.mode.mortal() {
             if let Some(from) = self.last_move {
+                if self.on_ground && !on_ground && position[1] > from[1] {
+                    self.vitals.jumped(self.sprinting);
+                }
                 let resets_fall = self.resetting_block(world, position);
                 let scale = self.landing_scale(world, position);
                 let fall = self.vitals.fall_distance + (from[1] - position[1]).max(0.0);
@@ -1933,6 +1948,9 @@ impl Session {
             }
             play_sb::SetHeldSlot::ID => {
                 let held = play_sb::SetHeldSlot::decode(payload)?;
+                if i32::from(held.slot) != i32::from(self.inventory.held_slot) {
+                    self.stop_eating_in(MAIN_HAND, out)?;
+                }
                 self.inventory.set_held_slot(i32::from(held.slot));
                 Ok(())
             }
@@ -1981,6 +1999,9 @@ impl Session {
             UseItem::ID => {
                 let used = UseItem::decode(payload)?;
                 if self.vitals.dead {
+                    return Ok(());
+                }
+                if self.start_eating(used.hand, out)? {
                     return Ok(());
                 }
                 self.put_on_held(&used, out)
@@ -2485,6 +2506,7 @@ impl Session {
                 }
                 out.send(&ack)
             }
+            (_, ACTION_RELEASE_USE_ITEM) => self.stop_eating(out),
             (_, ACTION_DROP_STACK) => self.drop_held(true, out),
             (_, ACTION_DROP_ITEM) => self.drop_held(false, out),
             (_, ACTION_SWAP_HANDS) => self.swap_hands(out),

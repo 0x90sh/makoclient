@@ -871,6 +871,7 @@ impl State {
             looting: peer.session.held_enchantment(super::mobs::LOOTING),
         };
         peer.last_attack = tick;
+        peer.session.attacked();
         let (_, out) =
             self.mobs
                 .player_attack(interact.target, attacker, base, speed, &self.config.items);
@@ -1285,6 +1286,7 @@ impl State {
         self.tell_pings();
         let mut sends: Vec<(u64, Vec<Vec<u8>>)> = Vec::new();
         let mut broadcasts = Vec::new();
+        let mut others: Vec<(u64, Vec<Vec<u8>>)> = Vec::new();
         let mut drops = Vec::new();
         let raining = self.weather.raining();
         let slept = self.sleep_tick();
@@ -1321,6 +1323,9 @@ impl State {
                 sends.push((*id, out.own));
             }
             broadcasts.extend(out.broadcast);
+            if !out.others.is_empty() {
+                others.push((*id, out.others));
+            }
             drops.extend(out.drops);
         }
         for (id, payloads) in sends {
@@ -1331,6 +1336,9 @@ impl State {
             }
         }
         self.broadcast(&broadcasts);
+        for (id, payloads) in others {
+            self.broadcast_except(id, &payloads);
+        }
         self.spawn_drops(drops);
         if slept {
             self.time_of_day = SleepConditions {
