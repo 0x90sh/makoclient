@@ -8,9 +8,9 @@ the launcher's own build script.
   windows  portable folder and zip, and the per-user NSIS installer (needs makensis; it also runs on Linux)
   linux    AppImage (needs appimagetool, or APPIMAGETOOL pointing at it)
 
-Without --launcher/--client the tool builds them with cargo (--release); with --client alone only the launcher. With --release it also signs the installer or
-AppImage with `cargo tauri signer sign --app-version`, using the key in TAURI_SIGNING_PRIVATE_KEY (text or file path)
-and TAURI_SIGNING_PRIVATE_KEY_PASSWORD. Nothing here prints or stores key material.
+Without --launcher/--client the tool builds them with cargo (--release); with --client alone only the launcher.
+With --release it also signs the installer or AppImage with `cargo tauri signer sign --app-version`, using the key in
+TAURI_SIGNING_PRIVATE_KEY (text or file path) and TAURI_SIGNING_PRIVATE_KEY_PASSWORD. Nothing here prints or stores key material.
 
 A release needs MAKO_UPDATE_ENDPOINT and MAKO_UPDATE_PUBKEY while the launcher is built: without them it could never
 update itself again. On Windows both and the key have the defaults of the founder's PC (~/.mako, updates.makoclient.com).

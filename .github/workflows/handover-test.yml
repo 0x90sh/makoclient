@@ -70,9 +70,12 @@ jobs:
           echo "127.0.0.1 makoclient.com" >> block.txt
           if [ "$RUNNER_OS" = Windows ]; then cat block.txt >> "$hosts"; else sudo tee -a "$hosts" < block.txt > /dev/null; fi
           rm block.txt
-      - name: Publishing script
+      # Here also on Windows, with the installer (ci.yml has no makensis).
+      - name: Tests of the release tools
         shell: bash
-        run: python tools/test-publish-updates.py
+        run: |
+          python tools/test-package-launcher-slint.py
+          python tools/test-publish-updates.py
       - name: Handover on Windows
         if: runner.os == 'Windows'
         run: python tools/test-handover.py --old old --out handover

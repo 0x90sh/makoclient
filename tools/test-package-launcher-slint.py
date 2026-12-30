@@ -100,6 +100,7 @@ class Packaging(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             run('windows', '--launcher', launcher, '--client', client, '--arch', 'x64', '--out', self.dir / 'out')
 
+    @unittest.skipUnless(os.name == 'posix', 'its stand-in for appimagetool is a script')
     def test_linux_appdir_layout(self):
         launcher = self.fake('launcher', b'\x7fELF launcher')
         client = self.fake('client', b'\x7fELF client')
@@ -142,6 +143,7 @@ class Packaging(unittest.TestCase):
                           'GDK_PIXBUF_MODULE_FILE': None, 'GIO_EXTRA_MODULES': None})
         self.assertEqual(seen['args'], '--one')
 
+    @unittest.skipUnless(os.name == 'posix', 'its stand-in for appimagetool is a script')
     def test_dev_linux_image_has_its_own_name_and_desktop_entry(self):
         launcher = self.fake('launcher', b'\x7fELF launcher')
         client = self.fake('client', b'\x7fELF client')
