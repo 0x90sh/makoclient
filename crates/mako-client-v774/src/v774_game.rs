@@ -74,6 +74,7 @@ use crate::game_options::{Clouds, GameOptions, SmoothLighting};
 use crate::keybinds::{Action, Bind};
 use crate::limiter::{FrameLimiter, Pace, WindowActivity, lower_cap, vanilla_inactivity_cap};
 use crate::net_types::{Target, parse_uuid};
+use crate::safe_mode;
 use crate::startup::mark;
 use crate::v774_ambient::{self, Ambient};
 use crate::v774_block_noises;
@@ -1320,6 +1321,10 @@ pub struct Game {
     pack_disconnect: Option<String>,
     /// Hosted by the title screen: ending returns there instead of closing.
     shell: bool,
+    /// Joined from the command line without a title screen: a lost connection ends in the world list.
+    ends_in_worlds: bool,
+    /// Off when the client was started with `--no-vsync`, whatever the option says.
+    vsync_allowed: bool,
     /// The graphics device, opening while the assets load.
     early_gpu: Option<EarlyGpu>,
     exit: Option<Exit>,
@@ -1376,9 +1381,41 @@ pub fn run_with(
 ) -> Result<()> {
     let stats = stats.or_else(FrameStats::from_env);
     mako_render::request_gpu_timing(stats.is_some());
+    let early_gpu = open_early_gpu();
+    let game = Game::new(start, freecam, load_assets()?, stats)?;
+    play(game, early_gpu, cosmetics)
+}
+
+/// Joins a server where there is no title screen to come back to: the world list tells why the join
+/// failed or the connection ended.
+pub fn run_join(target: Target, cosmetics: CosmeticsSync) -> Result<()> {
+    let early_gpu = open_early_gpu();
+    let assets = load_assets()?;
+    let (start, failed) = match connect_saved(&target, Cancel::default()) {
+        Ok(net) => (Start::Connected(target, net), None),
+        Err(error) => {
+            let address = format!("{}:{}", target.host, target.port);
+            let reason = v774_join::failure_text(&error, &address, &assets.language);
+            log::info!("the join failed: {reason}");
+            (Start::Singleplayer(target), Some(reason))
+        }
+    };
+    let mut game = Game::new(start, false, assets, None)?;
+    game.ends_in_worlds = true;
+    if let Some(reason) = failed
+        && let Some(worlds) = &mut game.worlds
+    {
+        worlds.show_error(reason);
+    }
+    play(game, early_gpu, cosmetics)
+}
+
+fn open_early_gpu() -> Option<EarlyGpu> {
     let backends = mako_render::backend_candidates();
-    let early_gpu = backends.first().copied().and_then(EarlyGpu::start);
-    let mut game = Game::new(start, freecam, load_assets()?, stats)?;
+    backends.first().copied().and_then(EarlyGpu::start)
+}
+
+fn play(mut game: Game, early_gpu: Option<EarlyGpu>, cosmetics: CosmeticsSync) -> Result<()> {
     game.early_gpu = early_gpu;
     game.lend_cosmetics(cosmetics);
     let event_loop = mako_client_base::platform_input::GameLoop::new()?;
@@ -1399,9 +1436,12 @@ impl Game {
         assets: Assets,
         frame_stats: Option<FrameStats>,
     ) -> Result<Self> {
-        let first_start = FirstStart::probe(crate::wheel::options_path().as_deref());
-        GameOptions::take_over_video(crate::wheel::options_path().as_deref());
-        let mut options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
+        let first_start = FirstStart::probe(crate::wheel::options_path().as_deref())
+            .filter(|_| !safe_mode::active());
+        if !safe_mode::active() {
+            GameOptions::take_over_video(crate::wheel::options_path().as_deref());
+        }
+        let mut options = safe_mode::modern_options(crate::wheel::options_path());
         if !options.sound_device.is_empty() {
             options.sound_device =
                 v774_devices::saved(&options.sound_device, &v774_devices::listed());
@@ -1459,7 +1499,7 @@ impl Game {
         // The Tab List, Scoreboard, Boss Bar and Nametag mods restyle the server
         // HUD only when the player turned them on; the defaults are vanilla.
         #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
-        let mut mods = crate::mods::Mods::load(crate::mods::mods_path(
+        let mut mods = safe_mode::mods(crate::mods::mods_path(
             player.session.as_ref().map(|session| session.uuid.as_str()),
             &player.name,
         ));
@@ -1720,6 +1760,8 @@ impl Game {
             first_start,
             quality: QualityControl::new(measured),
             shell: false,
+            ends_in_worlds: false,
+            vsync_allowed: true,
             early_gpu: None,
             exit: None,
         };
@@ -1838,7 +1880,7 @@ fn connection_ended(reason: &str) -> anyhow::Error {
 pub fn connect_saved(target: &Target, cancel: Cancel) -> Result<Net> {
     connect_until(
         target,
-        &GameOptions::load_modern(crate::wheel::options_path().as_deref()),
+        &safe_mode::modern_options(crate::wheel::options_path()),
         cancel,
     )
 }
@@ -1987,7 +2029,7 @@ fn stack_overlays(
 
 pub fn load_assets() -> Result<Assets> {
     let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
-    let options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
+    let options = safe_mode::modern_options(crate::wheel::options_path());
     let stamp = v774_packs::Stamp::now(&options);
     let packs = v774_packs::full_stack(&dir, &options);
     load_assets_with(&dir, packs, stamp)
@@ -4059,12 +4101,7 @@ impl Game {
                         }
                         return;
                     }
-                    if self.shell {
-                        self.exit = Some(Exit::Menu(Some(reason.to_string())));
-                    } else {
-                        self.failure = Some(connection_ended(&reason.to_string()));
-                        event_loop.exit();
-                    }
+                    self.connection_over(event_loop, reason.to_string());
                     return;
                 }
                 Err(TryRecvError::Empty) => return,
@@ -4073,7 +4110,11 @@ impl Game {
                         self.leave_world();
                         return;
                     }
-                    self.finish(event_loop, Exit::Menu(Some("Connection lost".into())));
+                    if self.ends_in_worlds {
+                        self.show_lost_connection("Connection lost");
+                    } else {
+                        self.finish(event_loop, Exit::Menu(Some("Connection lost".into())));
+                    }
                     return;
                 }
             }
@@ -6382,13 +6423,7 @@ impl Game {
         self.last_frame = now;
         self.frame_ms = raw_dt * 1000.0;
         if let Some(hook) = ACTIVITY_HOOK.get() {
-            hook(if self.worlds.is_some() {
-                0
-            } else if self.singleplayer {
-                1
-            } else {
-                2
-            });
+            hook(self.activity());
         }
         self.stats_begin(now);
         let mut lap = Lap::start(self.stats_live);
@@ -9378,12 +9413,7 @@ impl Game {
             self.show_download(note);
         }
         if let Some(reason) = self.pack_disconnect.take() {
-            if self.shell {
-                self.exit = Some(Exit::Menu(Some(reason)));
-            } else {
-                self.failure = Some(connection_ended(&reason));
-                event_loop.exit();
-            }
+            self.connection_over(event_loop, reason);
         }
     }
 
@@ -9429,9 +9459,7 @@ impl Game {
             self.options.resource_packs = screen.entries();
             self.mod_hud
                 .set_packs(self.options.resource_packs.iter().map(String::as_str));
-            if let Err(error) = self.options.save(crate::wheel::options_path().as_deref()) {
-                log::warn!("cannot save the options: {error}");
-            }
+            self.save_options();
             self.reload_packs();
         }
     }
@@ -10879,8 +10907,21 @@ impl Game {
         self.entities.cosmetics.give_back()
     }
 
+    pub fn allow_vsync(&mut self, allowed: bool) {
+        self.vsync_allowed = allowed;
+    }
+
     fn in_world(&self) -> bool {
         self.net.is_some() && self.worlds.is_none() && !self.loading.is_open()
+    }
+
+    /// The code the activity hook gets: a menu, an own world or a server.
+    pub fn activity(&self) -> u8 {
+        match (&self.worlds, self.singleplayer) {
+            (Some(_), _) => 0,
+            (None, true) => 1,
+            (None, false) => 2,
+        }
     }
 
     pub fn renderer_mut(&mut self) -> Option<&mut Renderer> {
@@ -10928,6 +10969,33 @@ impl Game {
             self.exit = Some(exit);
         } else {
             event_loop.exit();
+        }
+    }
+
+    /// The server is gone, or the player may not stay: the screen that comes next says why.
+    fn connection_over(&mut self, event_loop: &ActiveEventLoop, reason: String) {
+        if self.shell {
+            self.exit = Some(Exit::Menu(Some(reason)));
+        } else if self.ends_in_worlds {
+            self.show_lost_connection(&reason);
+        } else {
+            self.failure = Some(connection_ended(&reason));
+            event_loop.exit();
+        }
+    }
+
+    fn show_lost_connection(&mut self, reason: &str) {
+        let reason = reason.strip_prefix("disconnected: ").unwrap_or(reason);
+        log::info!("disconnected: {reason}");
+        self.leave_for(Label::Joining);
+        self.consent = None;
+        self.pop_pack(None);
+        self.leave_world();
+        self.loading = LoadingScreen::default();
+        self.singleplayer = true;
+        self.pause.set_singleplayer(true);
+        if let Some(worlds) = &mut self.worlds {
+            worlds.show_error(crate::connect_error::vanilla_disconnect_text(reason));
         }
     }
 
@@ -11456,7 +11524,8 @@ impl Game {
         self.sounds.set_volumes(&self.options);
         let clouds = cloud_settings(self.drawn_quality().clouds);
         if let Some(gfx) = &mut self.gfx {
-            gfx.renderer.set_vsync(self.options.vsync);
+            gfx.renderer
+                .set_vsync(self.options.vsync && self.vsync_allowed);
             gfx.renderer.set_low_latency(self.options.low_latency);
             gfx.renderer.set_brightness(self.options.gamma);
             gfx.renderer.set_cloud_settings(clouds);
@@ -11494,7 +11563,14 @@ impl Game {
             );
             self.sent_information = Some(information);
         }
-        if save && let Err(error) = self.options.save(crate::wheel::options_path().as_deref()) {
+        if save {
+            self.save_options();
+        }
+    }
+
+    fn save_options(&self) {
+        let path = safe_mode::options_save_path(crate::wheel::options_path());
+        if let Err(error) = self.options.save(path.as_deref()) {
             log::warn!("cannot save options: {error}");
         }
     }
@@ -13515,6 +13591,94 @@ mod second_game_tests {
 
     fn load(code: &str) -> Lang {
         Lang::from([("key".into(), code.into())])
+    }
+
+    #[test]
+    fn without_a_title_screen_the_world_list_tells_why_the_server_is_gone() {
+        let (_root, assets) = assets();
+        let player = Target::parse("127.0.0.1", "Steve").unwrap();
+        let mut game = Game::new(Start::Singleplayer(player), false, assets, None).unwrap();
+        game.ends_in_worlds = true;
+        game.worlds = None;
+        game.singleplayer = false;
+        game.pause.set_singleplayer(false);
+        assert_eq!(game.activity(), 2);
+        game.wait_for_server(Label::Joining);
+
+        game.show_lost_connection("disconnected: multiplayer.disconnect.server_shutdown");
+        let shown = game.worlds.as_ref().and_then(WorldScreen::message);
+        assert_eq!(shown, Some("Server closed"));
+        assert_eq!(game.activity(), 0);
+        assert!(game.singleplayer, "a world of the player's own comes next");
+        assert!(game.waiting.is_none() && !game.loading.is_open());
+        assert!(game.failure.is_none());
+    }
+
+    /// Set in a process of its own: the settings folder comes from the environment, and safe mode
+    /// lasts as long as the process.
+    const SAFE_MODE_TEST: &str = "MAKO_SAFE_MODE_TEST";
+
+    fn play(safe: bool) {
+        if safe {
+            safe_mode::enter();
+        }
+        let start = || {
+            let (root, assets) = assets();
+            let player = Target::parse("127.0.0.1", "Steve").unwrap();
+            (
+                root,
+                Game::hosted(Start::Singleplayer(player), assets).unwrap(),
+            )
+        };
+        let (_root, mut game) = start();
+        let defaults = GameOptions::default();
+        assert_eq!(game.options.max_fps == 40, !safe);
+        assert_eq!(game.options.max_fps == defaults.max_fps, safe);
+        assert_eq!(game.options.render_distance == 5, !safe);
+        assert_eq!(game.options.modern.on(Setting::ImprovedTransparency), !safe);
+        assert_eq!(game.options.fov, 95.0, "safe mode keeps the rest");
+        assert_eq!(game.mod_hud.mods.active(mako_mods::ZOOM), !safe);
+
+        game.options.max_fps = 60;
+        game.apply_options(true);
+        let (_root, game) = start();
+        assert_eq!(game.options.max_fps, 60, "a change lasts for the run");
+    }
+
+    #[test]
+    fn safe_mode_plays_without_mods_and_keeps_the_players_settings() {
+        if let Ok(mode) = std::env::var(SAFE_MODE_TEST) {
+            return play(mode == "safe");
+        }
+        for mode in ["normal", "safe"] {
+            let dir = tempfile::tempdir().unwrap();
+            let options = dir.path().join("options.txt");
+            let settings = "maxFps:40\nrenderDistance:5\nimprovedTransparency:true\nfov:95\n";
+            std::fs::write(&options, settings).unwrap();
+            let mods = dir.path().join("mods").join("offline-Steve.json");
+            let mut config = mako_mods::ModConfig::default();
+            config.set_enabled(mako_mods::ZOOM, true);
+            std::fs::create_dir_all(dir.path().join("mods")).unwrap();
+            config.save(&mods).unwrap();
+            let saved_mods = std::fs::read(&mods).unwrap();
+
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "--nocapture"])
+                .arg("v774_game::second_game_tests::safe_mode_plays_without_mods_and_keeps_the_players_settings")
+                .env(SAFE_MODE_TEST, mode)
+                .env("MAKO_CONFIG_DIR", dir.path())
+                .env("MAKO_MINECRAFT_DIR", dir.path())
+                .env("RUST_MIN_STACK", "67108864")
+                .output()
+                .unwrap();
+            let log =
+                String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{mode}: {log}");
+            assert!(log.contains("1 passed"), "{mode}: {log}");
+            let after = std::fs::read_to_string(&options).unwrap();
+            assert_eq!(after == settings, mode == "safe", "{mode}: {after}");
+            assert_eq!(std::fs::read(&mods).unwrap(), saved_mods);
+        }
     }
 
     #[test]

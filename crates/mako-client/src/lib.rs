@@ -4,10 +4,10 @@ use mako_client_base::{
     chat_history, chat_item, chat_view, chunk_borders, chunk_ram, clipboard, connect_error,
     crosshair, debug_screen, demo, font, fov, frame_graph, framestats, game_options, hand, heads,
     held_name, hitbox, hud, hud_mods, image_clipboard, items, keybinds, limiter, links, menu_theme,
-    mods, nametag, needles, net_types, owner_badge, picking, profile_chip, scoreboard_ui,
-    screenshot, screenshot_actions, screenshot_panel, screenshot_upload, server_ui, sign_editor,
-    skins, smooth_scroll, statistics, stats_data, text, text_field, titles, tooltip, ui_style,
-    unicode_font, v774_settings, visual, vitals, wheel, widgets,
+    mods, nametag, needles, net_types, owner_badge, picking, profile_chip, safe_mode,
+    scoreboard_ui, screenshot, screenshot_actions, screenshot_panel, screenshot_upload, server_ui,
+    sign_editor, skins, smooth_scroll, statistics, stats_data, text, text_field, titles, tooltip,
+    ui_style, unicode_font, v774_settings, visual, vitals, wheel, widgets,
 };
 #[allow(unused_imports)]
 use mako_client_cosmetics::{
@@ -83,7 +83,6 @@ mod perfrec;
 mod pickup;
 mod plugin_channels;
 mod projectiles;
-mod safe_mode;
 mod sandbox;
 mod saves;
 mod screen_effects;
@@ -156,6 +155,23 @@ pub fn run() -> Result<()> {
 /// its text names the server, so nothing is sent for it.
 fn startup_report(error: &anyhow::Error) -> Option<String> {
     (!connect_error::is_connection_end(error)).then(|| format!("{error:#}"))
+}
+
+/// Whether 1.21.11 starts in the title screen of 1.8.9, also to join a server: then the player comes
+/// back to it. A world of its own, a run without a window and a measured one go without.
+fn opens_title_screen(has: impl Fn(&str) -> bool, measured: bool) -> bool {
+    let alone = ["--benchmark", "--host", "--headless"];
+    let alone_with_server = ["--lan", "--freecam"];
+    !alone.into_iter().any(&has)
+        && !(has("--connect") && (measured || alone_with_server.into_iter().any(&has)))
+}
+
+/// A 1.21.11 window without the title screen closed. `App` notes the end of its own runs.
+fn ended(result: Result<()>) -> Result<()> {
+    if result.is_ok() {
+        telemetry::deliberate_exit();
+    }
+    result
 }
 
 fn run_client() -> Result<()> {
@@ -271,20 +287,13 @@ fn run_client() -> Result<()> {
     v774_mod_menu::set_mod_menu_host(v774_mod_menu_host::host);
     v774_shell::set_load_gate(startup::wait_on_few_cores);
     v774_game::set_activity_hook(|code| {
-        telemetry::heartbeat(match code {
-            1 => telemetry::Activity::Singleplayer,
-            2 => telemetry::Activity::Multiplayer,
-            _ => telemetry::Activity::Menu,
-        });
+        telemetry::heartbeat(telemetry::Activity::from_code(code));
     });
-    // 1.21.11 opens the same title screen as 1.8.9 unless it joins, hosts, runs headless or
-    // is measured; the title screen needs the 1.8.9 font and widgets.
-    let modern = game_version == ProtocolVersion::V1_21_11
-        && benchmark.is_none()
-        && connect.is_none()
-        && !has("--host")
-        && !has("--headless")
-        && game_files.found();
+    let measured = ["MAKO_FRAME_STATS", "MAKO_SHOT_SCENARIO"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some());
+    let wants_title = opens_title_screen(has, measured);
+    let modern = game_version == ProtocolVersion::V1_21_11 && wants_title && game_files.found();
     if game_version == ProtocolVersion::V1_21_11 && !modern {
         // A benchmark without a server to join measures a world of its own.
         let hosting = has("--host") || (benchmark.is_some() && connect.is_none());
@@ -299,7 +308,8 @@ fn run_client() -> Result<()> {
         }
         if connect.is_none() && !hosting && !has("--headless") {
             let player = Target::parse("127.0.0.1", name)?.with_session(session.clone());
-            return v774_game::run(v774_game::Start::Singleplayer(player), has("--freecam"));
+            let start = v774_game::Start::Singleplayer(player);
+            return ended(v774_game::run(start, has("--freecam")));
         }
         let mut hosted = None;
         let target = match connect {
@@ -343,8 +353,16 @@ fn run_client() -> Result<()> {
             } else {
                 cosmetics_sync::CosmeticsSync::disabled()
             };
+            if wants_title {
+                return ended(v774_game::run_join(target, cosmetics));
+            }
             let start = v774_game::Start::Connect(target);
-            return v774_game::run_with(start, has("--freecam"), stats, cosmetics);
+            return ended(v774_game::run_with(
+                start,
+                has("--freecam"),
+                stats,
+                cosmetics,
+            ));
         }
         let seconds = value("--seconds")
             .map(str::parse)
@@ -474,6 +492,29 @@ fn run_client() -> Result<()> {
 #[allow(clippy::unwrap_used)]
 mod startup_report_tests {
     use super::*;
+
+    #[test]
+    fn a_direct_join_of_1_21_11_has_the_title_screen_to_come_back_to() {
+        let opens = |args: &str, measured| {
+            let args: Vec<_> = args.split_whitespace().collect();
+            opens_title_screen(|flag| args.contains(&flag), measured)
+        };
+        assert!(opens("", false));
+        assert!(opens("--connect mc.example.org", false));
+        assert!(opens(
+            "--connect h --safe-mode --prefer-backend vulkan --no-vsync",
+            false
+        ));
+        // These draw nothing, open a world of their own or are measured: no menu may get in between.
+        for other in ["--headless", "--host", "--benchmark", "--lan", "--freecam"] {
+            assert!(!opens(&format!("--connect h {other}"), false), "{other}");
+        }
+        assert!(!opens("--connect h", true));
+        assert!(opens("", true));
+        for other in ["--headless", "--host", "--benchmark"] {
+            assert!(!opens(other, false), "{other}");
+        }
+    }
 
     #[test]
     fn a_failed_or_ended_connection_is_not_reported() {
