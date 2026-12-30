@@ -22,10 +22,11 @@ const MAX_OPTIONS_BYTES: u64 = 256 * 1024;
 const MAX_UNDO_BYTES: u64 = 16 * 1024;
 const MIN_VARIED_PERCENT: f64 = 5.0;
 const FALLBACK_TARGET: u32 = 240;
-const FALLBACK_REFRESH: u32 = 60;
 const CANCEL_EXIT_CODE: i32 = 3;
 const UNLIMITED_FPS: u32 = 260;
 const TIE_FRACTION: f64 = 0.05;
+const HELD_FRACTION: f64 = 0.03;
+const MAX_ERROR_CHARS: usize = 300;
 const REPORT_URL: &str = "https://telemetry.makoclient.com/v1/quick-setup";
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -37,11 +38,14 @@ pub enum Mode {
     PowerSaver,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Cap {
-    Uncapped,
-    Limit { fps: u32 },
+impl Mode {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Max => "Max performance",
+            Self::Balanced => "Balanced",
+            Self::PowerSaver => "Power saver",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -115,6 +119,7 @@ pub struct Gpu {
     pub name: String,
     pub backend: String,
     pub driver: String,
+    pub device_type: String,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -125,6 +130,10 @@ pub struct Measured {
     pub fps: f64,
     pub low1_fps: f64,
     pub gpu: Option<Gpu>,
+    pub present_mode: String,
+    pub resolution: String,
+    pub held: bool,
+    pub error: Option<String>,
 }
 
 impl Measured {
@@ -145,19 +154,13 @@ pub struct Machine {
 pub struct Choice {
     pub api: GraphicsApi,
     pub video: Video,
-    pub cap: Cap,
 }
 
 impl Choice {
     fn option_lines(self) -> Vec<(&'static str, String)> {
         let mut lines = self.video.option_lines().to_vec();
-        match self.cap {
-            Cap::Uncapped => {
-                lines.push(("maxFps", UNLIMITED_FPS.to_string()));
-                lines.push(("enableVsync", "false".into()));
-            }
-            Cap::Limit { fps } => lines.push(("maxFps", fps.to_string())),
-        }
+        lines.push(("maxFps", UNLIMITED_FPS.to_string()));
+        lines.push(("enableVsync", "false".into()));
         lines
     }
 }
@@ -171,15 +174,8 @@ enum Next {
 fn plan(mode: Mode, offered: &[GraphicsApi], runs: &[Measured], refresh_hz: Option<u32>) -> Next {
     match mode {
         Mode::Balanced => plan_balanced(offered, runs, balanced_target(refresh_hz)),
-        Mode::Max => plan_fixed(offered, runs, MAX_PERFORMANCE, Cap::Uncapped),
-        Mode::PowerSaver => plan_fixed(
-            offered,
-            runs,
-            LIGHTEST,
-            Cap::Limit {
-                fps: refresh_hz.unwrap_or(FALLBACK_REFRESH),
-            },
-        ),
+        Mode::Max => plan_fixed(offered, runs, MAX_PERFORMANCE),
+        Mode::PowerSaver => plan_fixed(offered, runs, LIGHTEST),
     }
 }
 
@@ -195,7 +191,7 @@ fn fastest<'a>(runs: impl Iterator<Item = &'a Measured>) -> Option<&'a Measured>
         })
 }
 
-fn plan_fixed(offered: &[GraphicsApi], runs: &[Measured], video: Video, cap: Cap) -> Next {
+fn plan_fixed(offered: &[GraphicsApi], runs: &[Measured], video: Video) -> Next {
     let on_api = |api: GraphicsApi| runs.iter().find(|run| run.api == api && run.video == video);
     for &api in offered {
         if on_api(api).is_none() {
@@ -206,7 +202,6 @@ fn plan_fixed(offered: &[GraphicsApi], runs: &[Measured], video: Video, cap: Cap
         fastest(offered.iter().filter_map(|&api| on_api(api))).map(|run| Choice {
             api: run.api,
             video,
-            cap,
         }),
     )
 }
@@ -230,25 +225,20 @@ fn plan_balanced(offered: &[GraphicsApi], runs: &[Measured], target: u32) -> Nex
     let api = winner.api;
     let holds =
         |video: Video| find(api, video).is_some_and(|run| run.ok() && run.fps >= f64::from(target));
-    // Balanced aims for twice the refresh rate, so it must not leave the game at its default 120 FPS limit
-    // with VSync on: it turns both off, like Max.
-    let pick = |video: Video| {
-        Next::Done(Some(Choice {
-            api,
-            video,
-            cap: Cap::Uncapped,
-        }))
-    };
+    let pick = |video: Video| Next::Done(Some(Choice { api, video }));
     if winner.fps >= f64::from(target) {
         if find(api, RICHER).is_none() {
             return Next::Run(api, RICHER);
         }
         return pick(if holds(RICHER) { RICHER } else { BASELINE });
     }
+    if winner.held {
+        return pick(BASELINE);
+    }
     if find(api, LIGHTER).is_none() {
         return Next::Run(api, LIGHTER);
     }
-    if holds(LIGHTER) {
+    if holds(LIGHTER) || find(api, LIGHTER).is_some_and(|run| run.held) {
         return pick(LIGHTER);
     }
     if find(api, LIGHTEST).is_none() {
@@ -278,8 +268,7 @@ fn reported_target(
 ) -> u32 {
     match mode {
         Mode::Balanced => balanced_target(refresh_hz),
-        Mode::PowerSaver => refresh_hz.unwrap_or(FALLBACK_REFRESH),
-        Mode::Max => choice
+        Mode::Max | Mode::PowerSaver => choice
             .and_then(|choice| {
                 runs.iter()
                     .find(|run| run.api == choice.api && run.video == choice.video)
@@ -301,6 +290,7 @@ pub enum Progress {
     Finished(Report),
     Failed {
         message: String,
+        copy_text: String,
     },
     Cancelled,
 }
@@ -313,6 +303,8 @@ pub struct Report {
     pub target_fps: u32,
     pub on_battery: bool,
     pub applied: bool,
+    pub refresh_hz: Option<u32>,
+    pub copy_text: String,
 }
 
 pub struct Job {
@@ -377,12 +369,17 @@ impl QuickSetup {
             let progress = match this.measure(&job, on_battery) {
                 Ok(Some((mut report, machine))) => {
                     report.applied = on_done(&report, &machine);
+                    report.copy_text = copy_text(&report);
                     Progress::Finished(report)
                 }
                 Ok(None) => Progress::Cancelled,
-                Err(error) => Progress::Failed {
-                    message: format!("{error:#}"),
-                },
+                Err(error) => {
+                    let message = format!("{error:#}");
+                    Progress::Failed {
+                        copy_text: error_report(&message),
+                        message,
+                    }
+                }
             };
             this.set(progress);
             this.running.store(false, Ordering::Release);
@@ -407,6 +404,8 @@ impl QuickSetup {
                         target_fps,
                         on_battery,
                         applied: false,
+                        refresh_hz: machine.refresh_hz,
+                        copy_text: String::new(),
                     };
                     return Ok(Some((report, machine)));
                 }
@@ -424,10 +423,10 @@ impl QuickSetup {
             );
             let result = job.work_dir.join(format!("run-{}.json", runs.len()));
             let _ = fs::remove_file(&result);
-            let Some(outcome) = self.run_client(job, api, video, &result, &step)? else {
+            let Some((outcome, ended)) = self.run_client(job, api, video, &result, &step)? else {
                 return Ok(None);
             };
-            let measured = read_result(&result, api, video, outcome);
+            let measured = read_result(&result, api, video, outcome, &ended);
             if measured.ok() && machine.cpu.is_empty() {
                 machine = read_machine(&result);
             }
@@ -442,7 +441,7 @@ impl QuickSetup {
         video: Video,
         result: &Path,
         step: &str,
-    ) -> Result<Option<Outcome>> {
+    ) -> Result<Option<(Outcome, String)>> {
         let mut command = Command::new(&job.client);
         command
             .args(arguments(api, video, result, job.crash_reports, step))
@@ -475,21 +474,23 @@ impl QuickSetup {
                 return Ok(None);
             }
             if let Some(status) = child.try_wait().context("Could not check the client.")? {
-                note(&process::describe_exit(&status));
+                let ended = process::describe_exit(&status);
+                note(&ended);
                 if status.code() == Some(CANCEL_EXIT_CODE) {
                     return Ok(None);
                 }
-                return Ok(Some(if status.success() {
+                let outcome = if status.success() {
                     Outcome::Ok
                 } else {
                     Outcome::Crashed
-                }));
+                };
+                return Ok(Some((outcome, ended)));
             }
             if started.elapsed() > RUN_TIMEOUT {
                 let _ = child.kill();
                 let _ = child.wait();
                 note("timeout");
-                return Ok(Some(Outcome::Timeout));
+                return Ok(Some((Outcome::Timeout, String::new())));
             }
             std::thread::sleep(POLL);
         }
@@ -561,44 +562,168 @@ fn text(value: &Value, max: usize) -> String {
         .collect()
 }
 
-fn read_result(path: &Path, api: GraphicsApi, video: Video, exit: Outcome) -> Measured {
-    let failed = |outcome| Measured {
-        api,
-        video,
-        outcome,
-        fps: 0.0,
-        low1_fps: 0.0,
-        gpu: None,
-    };
-    if exit != Outcome::Ok {
-        return failed(exit);
-    }
-    let Some(report) = read_json(path, MAX_RESULT_BYTES) else {
-        return failed(Outcome::Failed);
-    };
+fn read_result(
+    path: &Path,
+    api: GraphicsApi,
+    video: Video,
+    exit: Outcome,
+    ended: &str,
+) -> Measured {
+    let report = read_json(path, MAX_RESULT_BYTES).unwrap_or(Value::Null);
     let number = |value: &Value| value.as_f64().filter(|v| v.is_finite() && *v >= 0.0);
     let fps = number(&report["result"]["fps"]);
     let low1 = number(&report["result"]["low_1_percent_fps"]);
-    let varied = number(&report["screenshot_varied_percent"]);
-    let (Some(fps), Some(low1)) = (fps, low1) else {
-        return failed(Outcome::Failed);
+    let blank =
+        number(&report["screenshot_varied_percent"]).is_some_and(|v| v < MIN_VARIED_PERCENT);
+    let usable = report["error"].is_null() && !blank && fps.is_some_and(|fps| fps > 0.0);
+    let outcome = match exit {
+        Outcome::Ok if !usable || low1.is_none() => Outcome::Failed,
+        other => other,
     };
-    if !report["error"].is_null() || fps <= 0.0 || varied.is_some_and(|v| v < MIN_VARIED_PERCENT) {
-        return failed(Outcome::Failed);
-    }
+    let ok = outcome == Outcome::Ok;
+    let fps = fps.filter(|_| ok).unwrap_or(0.0);
+    let present_mode = text(&report["present_mode"], 16);
+    let held = ok
+        && (matches!(present_mode.as_str(), "Fifo" | "FifoRelaxed")
+            || refresh_hz(&report)
+                .is_some_and(|hz| (fps - f64::from(hz)).abs() <= f64::from(hz) * HELD_FRACTION));
+    let error = (!ok).then(|| match report["error"].as_str() {
+        Some(error) => scrub(error),
+        None => match outcome {
+            Outcome::Crashed => format!("the game closed with {ended}"),
+            Outcome::Timeout => "the test did not finish in time".into(),
+            _ if blank => "the test picture was blank".into(),
+            _ => "the test gave no result".into(),
+        },
+    });
     let gpu = &report["gpu"];
     Measured {
         api,
         video,
-        outcome: Outcome::Ok,
+        outcome,
         fps,
-        low1_fps: low1,
-        gpu: Some(Gpu {
+        low1_fps: low1.filter(|_| ok).unwrap_or(0.0),
+        gpu: gpu.is_object().then(|| Gpu {
             name: text(&gpu["name"], 128),
             backend: text(&gpu["backend"], 16),
             driver: text(&gpu["driver"], 128),
+            device_type: text(&gpu["device_type"], 16),
         }),
+        present_mode,
+        resolution: text(&report["resolution"], 16),
+        held,
+        error,
     }
+}
+
+fn refresh_hz(report: &Value) -> Option<u32> {
+    report["refresh_hz"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|hz| (1..=1000).contains(hz))
+}
+
+fn scrub(text: &str) -> String {
+    let lines: Vec<String> = mako_auth::redact(text)
+        .lines()
+        .map(|line| match line.find(['/', '\\']) {
+            None => line.to_string(),
+            Some(at) => {
+                let start = line[..at]
+                    .char_indices()
+                    .rev()
+                    .find(|(_, c)| c.is_whitespace())
+                    .map_or(0, |(index, c)| index + c.len_utf8());
+                format!("{}<path>", &line[..start])
+            }
+        })
+        .collect();
+    lines.join(" ").chars().take(MAX_ERROR_CHARS).collect()
+}
+
+fn report_header() -> String {
+    format!(
+        "Mako optimize report\nVersion: {} ({} {})",
+        env!("MAKO_RELEASE_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    )
+}
+
+pub fn error_report(message: &str) -> String {
+    format!("{}\nError: {}", report_header(), scrub(message))
+}
+
+fn settings_text(api: GraphicsApi, video: Video) -> String {
+    format!(
+        "{}, render distance {}, {} graphics, smooth lighting {}",
+        GraphicsApi::label(api),
+        video.render_distance,
+        video.graphics(),
+        video.smooth_flag()
+    )
+}
+
+fn copy_text(report: &Report) -> String {
+    let mut lines = vec![
+        report_header(),
+        format!("Mode: {}", report.mode.label()),
+        format!(
+            "Screen refresh rate: {}",
+            report
+                .refresh_hz
+                .map_or("unknown".into(), |hz| format!("{hz} Hz"))
+        ),
+        format!(
+            "On battery: {}",
+            if report.on_battery { "yes" } else { "no" }
+        ),
+        match report.choice {
+            Some(choice) => format!(
+                "Chosen: {}, no FPS limit, VSync off ({})",
+                settings_text(choice.api, choice.video),
+                if report.applied { "saved" } else { "not saved" }
+            ),
+            None => "Chosen: nothing".into(),
+        },
+    ];
+    for (index, run) in report.runs.iter().enumerate() {
+        lines.push(String::new());
+        lines.push(format!(
+            "Test {}: {}",
+            index + 1,
+            settings_text(run.api, run.video)
+        ));
+        lines.push(if run.ok() {
+            format!(
+                "Result: {:.0} FPS, 1% low {:.0} FPS{}",
+                run.fps,
+                run.low1_fps,
+                if run.held { ", held by the screen" } else { "" }
+            )
+        } else {
+            format!("Error: {}", run.error.as_deref().unwrap_or("unknown"))
+        });
+        if let Some(gpu) = &run.gpu {
+            let kind = match gpu.device_type.as_str() {
+                "DiscreteGpu" => "dedicated",
+                "IntegratedGpu" => "integrated",
+                "Cpu" => "software, on the processor",
+                "VirtualGpu" => "virtual",
+                _ => "unknown type",
+            };
+            lines.push(format!("Graphics card: {} ({kind})", gpu.name));
+            lines.push(format!("Driver: {}", gpu.driver));
+            lines.push(format!("Backend: {}", gpu.backend));
+        }
+        if !run.present_mode.is_empty() {
+            lines.push(format!(
+                "Present mode: {}, resolution {}",
+                run.present_mode, run.resolution
+            ));
+        }
+    }
+    lines.join("\n")
 }
 
 fn read_machine(path: &Path) -> Machine {
@@ -615,10 +740,7 @@ fn read_machine(path: &Path) -> Machine {
             .as_f64()
             .filter(|v| v.is_finite() && *v >= 0.0)
             .unwrap_or(0.0),
-        refresh_hz: report["refresh_hz"]
-            .as_u64()
-            .and_then(|n| u32::try_from(n).ok())
-            .filter(|hz| (1..=1000).contains(hz)),
+        refresh_hz: refresh_hz(&report),
     }
 }
 
@@ -696,6 +818,21 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+impl Undo {
+    fn keeping(mut self, later: Undo) -> Undo {
+        for (key, value) in later.options {
+            if !self.options.iter().any(|(known, _)| *known == key) {
+                self.options.push((key, value));
+            }
+        }
+        self
+    }
+}
+
+fn read_undo(path: &Path) -> Option<Undo> {
+    serde_json::from_str(&read_text(path, MAX_UNDO_BYTES).ok()?).ok()
+}
+
 pub fn apply(
     choice: Choice,
     preferences: &mut Preferences,
@@ -711,6 +848,9 @@ pub fn apply(
             edit_options(&read_text(path, MAX_OPTIONS_BYTES)?, &choice.option_lines());
         undo.options = previous;
         write_atomic(path, text.as_bytes()).context("Could not save the video settings.")?;
+    }
+    if let Some(first) = read_undo(undo_path) {
+        undo = first.keeping(undo);
     }
     write_atomic(undo_path, &serde_json::to_vec(&undo)?)
         .context("Could not save the undo data.")?;
@@ -761,7 +901,7 @@ pub fn report_body(report: &Report, machine: &Machine) -> Value {
         .iter()
         .map(|run| {
             let mut value = setting(run.api, run.video);
-            value["gpu"] = run.gpu.as_ref().map_or(
+            value["gpu"] = run.gpu.as_ref().filter(|_| run.ok()).map_or(
                 Value::Null,
                 |gpu| json!({ "name": gpu.name, "backend": gpu.backend, "driver": gpu.driver }),
             );
@@ -820,28 +960,29 @@ mod tests {
             fps,
             low1_fps: fps / 2.0,
             gpu: None,
+            present_mode: "Mailbox".into(),
+            resolution: "1920x1080".into(),
+            held: false,
+            error: None,
         }
     }
 
     const A: GraphicsApi = GraphicsApi::Vulkan;
     const B: GraphicsApi = GraphicsApi::Gl;
 
-    /// What Balanced picks: the video settings with no frame limit and VSync off.
     fn keep(api: GraphicsApi, video: Video) -> Next {
-        Next::Done(Some(Choice {
-            api,
-            video,
-            cap: Cap::Uncapped,
-        }))
+        Next::Done(Some(Choice { api, video }))
     }
 
-    fn finish(api: GraphicsApi, cap: Cap) -> Next {
-        let video = if matches!(cap, Cap::Uncapped) {
-            MAX_PERFORMANCE
-        } else {
-            LIGHTEST
-        };
-        Next::Done(Some(Choice { api, video, cap }))
+    fn finish(api: GraphicsApi) -> Next {
+        keep(api, MAX_PERFORMANCE)
+    }
+
+    fn held(api: GraphicsApi, video: Video, fps: f64) -> Measured {
+        Measured {
+            held: true,
+            ..run(api, video, fps)
+        }
     }
 
     fn measured(api: GraphicsApi, fps: f64, low1_fps: f64) -> Measured {
@@ -968,74 +1109,135 @@ mod tests {
             Next::Run(B, MAX_PERFORMANCE)
         );
         let runs = vec![measured(A, 400.0, 300.0), measured(B, 500.0, 200.0)];
-        assert_eq!(
-            plan(Mode::Max, &offered, &runs, Some(60)),
-            finish(B, Cap::Uncapped)
-        );
+        assert_eq!(plan(Mode::Max, &offered, &runs, Some(60)), finish(B));
     }
 
     #[test]
     fn max_performance_prefers_steadier_lows_when_the_fps_is_close() {
         let offered = [A, B];
         let runs = vec![measured(A, 480.0, 400.0), measured(B, 500.0, 200.0)];
-        assert_eq!(
-            plan(Mode::Max, &offered, &runs, None),
-            finish(A, Cap::Uncapped)
-        );
+        assert_eq!(plan(Mode::Max, &offered, &runs, None), finish(A));
         let runs = vec![measured(A, 300.0, 290.0), measured(B, 500.0, 200.0)];
-        assert_eq!(
-            plan(Mode::Max, &offered, &runs, None),
-            finish(B, Cap::Uncapped)
-        );
+        assert_eq!(plan(Mode::Max, &offered, &runs, None), finish(B));
     }
 
     #[test]
     fn max_performance_never_picks_a_crashed_api() {
         let offered = [A, B];
         let runs = vec![measured(A, 0.0, 0.0), measured(B, 100.0, 50.0)];
-        assert_eq!(
-            plan(Mode::Max, &offered, &runs, None),
-            finish(B, Cap::Uncapped)
-        );
+        assert_eq!(plan(Mode::Max, &offered, &runs, None), finish(B));
         let runs = vec![measured(A, 0.0, 0.0), measured(B, 0.0, 0.0)];
         assert_eq!(plan(Mode::Max, &offered, &runs, None), Next::Done(None));
     }
 
     #[test]
-    fn power_saver_caps_the_frame_rate_at_the_refresh_rate() {
+    fn power_saver_picks_the_lightest_settings() {
         let offered = [A];
         let runs = vec![measured_light(A, 400.0, 300.0)];
         assert_eq!(
             plan(Mode::PowerSaver, &offered, &runs, Some(144)),
-            finish(A, Cap::Limit { fps: 144 })
-        );
-        assert_eq!(
-            plan(Mode::PowerSaver, &offered, &runs, None),
-            finish(
-                A,
-                Cap::Limit {
-                    fps: FALLBACK_REFRESH
-                }
-            )
+            keep(A, LIGHTEST)
         );
     }
 
     #[test]
-    fn each_mode_writes_its_own_frame_rate_lines() {
-        let line = |cap| {
-            Choice {
-                api: A,
-                video: LIGHTEST,
-                cap,
-            }
-            .option_lines()
+    fn every_choice_removes_the_frame_limit_and_vsync() {
+        for video in [RICHER, BASELINE, LIGHTER, MAX_PERFORMANCE, LIGHTEST] {
+            let lines = Choice { api: A, video }.option_lines();
+            assert!(lines.contains(&("maxFps", "260".to_string())));
+            assert!(lines.contains(&("enableVsync", "false".to_string())));
+        }
+    }
+
+    #[test]
+    fn a_result_held_by_the_screen_never_lowers_balanced() {
+        let offered = [A];
+        let mut runs = vec![held(A, BASELINE, 60.0)];
+        assert_eq!(
+            plan(Mode::Balanced, &offered, &runs, Some(60)),
+            keep(A, BASELINE)
+        );
+        runs = vec![run(A, BASELINE, 45.0), held(A, LIGHTER, 60.0)];
+        assert_eq!(
+            plan(Mode::Balanced, &offered, &runs, Some(60)),
+            keep(A, LIGHTER)
+        );
+    }
+
+    #[test]
+    fn a_result_is_held_in_vsync_modes_and_near_the_refresh_rate() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("run.json");
+        for (mode, fps, expected) in [
+            ("Fifo", 400.0, true),
+            ("FifoRelaxed", 30.0, true),
+            ("Mailbox", 143.0, true),
+            ("Immediate", 147.0, true),
+            ("Mailbox", 400.0, false),
+            ("Immediate", 100.0, false),
+        ] {
+            let report = json!({
+                "result": { "fps": fps, "low_1_percent_fps": 20.0 },
+                "present_mode": mode,
+                "refresh_hz": 144,
+            });
+            fs::write(&path, report.to_string())?;
+            let run = read_result(&path, A, BASELINE, Outcome::Ok, "0");
+            assert_eq!(run.held, expected, "{mode} {fps}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn errors_lose_paths_and_keep_the_words() {
+        assert_eq!(
+            scrub("cannot open C:\\Users\\Jan Novak\\a.json: denied\nsecond line"),
+            "cannot open <path> second line"
+        );
+        assert_eq!(scrub("read /home/jan/x failed"), "read <path>");
+        assert_eq!(scrub("no adapter found"), "no adapter found");
+    }
+
+    #[test]
+    fn the_copied_report_names_the_hardware_and_the_failure() {
+        let failed = Measured {
+            error: Some("no adapter found".into()),
+            ..run(B, BASELINE, 0.0)
         };
-        let uncapped = line(Cap::Uncapped);
-        assert!(uncapped.contains(&("maxFps", "260".to_string())));
-        assert!(uncapped.contains(&("enableVsync", "false".to_string())));
-        let limited = line(Cap::Limit { fps: 60 });
-        assert!(limited.contains(&("maxFps", "60".to_string())));
-        assert!(!limited.iter().any(|(key, _)| *key == "enableVsync"));
+        let ok = Measured {
+            gpu: Some(Gpu {
+                name: "AMD Radeon".into(),
+                backend: "Vulkan".into(),
+                driver: "Mesa 25".into(),
+                device_type: "IntegratedGpu".into(),
+            }),
+            ..held(A, BASELINE, 60.0)
+        };
+        let text = copy_text(&Report {
+            mode: Mode::Balanced,
+            runs: vec![ok, failed],
+            choice: Some(Choice {
+                api: A,
+                video: BASELINE,
+            }),
+            target_fps: 120,
+            on_battery: false,
+            applied: true,
+            refresh_hz: Some(60),
+            copy_text: String::new(),
+        });
+        for part in [
+            "Mode: Balanced",
+            "Screen refresh rate: 60 Hz",
+            "Result: 60 FPS, 1% low 30 FPS, held by the screen",
+            "Graphics card: AMD Radeon (integrated)",
+            "Driver: Mesa 25",
+            "Backend: Vulkan",
+            "Present mode: Mailbox, resolution 1920x1080",
+            "Error: no adapter found",
+        ] {
+            assert!(text.contains(part), "{part}\n{text}");
+        }
     }
 
     #[test]
@@ -1044,7 +1246,6 @@ mod tests {
         let choice = Some(Choice {
             api: A,
             video: MAX_PERFORMANCE,
-            cap: Cap::Uncapped,
         });
         assert_eq!(reported_target(Mode::Max, choice, &runs, Some(60)), 412);
         assert_eq!(reported_target(Mode::Max, None, &[], Some(60)), 1);
@@ -1052,10 +1253,7 @@ mod tests {
             reported_target(Mode::Balanced, choice, &runs, Some(60)),
             120
         );
-        assert_eq!(
-            reported_target(Mode::PowerSaver, choice, &runs, Some(60)),
-            60
-        );
+        assert_eq!(reported_target(Mode::PowerSaver, None, &[], Some(60)), 1);
     }
 
     #[test]
@@ -1107,12 +1305,11 @@ mod tests {
         let choice = Choice {
             api: GraphicsApi::offered()[0],
             video: LIGHTER,
-            cap: Cap::Limit { fps: 75 },
         };
         apply(choice, &mut preferences, Some(&options), &undo_path)?;
         assert_eq!(preferences.graphics_api, Some(choice.api));
         let written = fs::read_to_string(&options)?;
-        assert!(written.contains("renderDistance:8") && written.contains("maxFps:75"));
+        assert!(written.contains("renderDistance:8") && written.contains("maxFps:260"));
         assert!(can_undo(&undo_path));
         undo(&mut preferences, Some(&options), &undo_path)?;
         assert_eq!(preferences.graphics_api, None);
@@ -1126,6 +1323,29 @@ mod tests {
     }
 
     #[test]
+    fn undo_returns_to_the_settings_before_the_first_of_several_runs() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let options = dir.path().join("options.txt");
+        let undo_path = dir.path().join("quick-setup-undo.json");
+        let before = "renderDistance:4\nmaxFps:120\nenableVsync:true\n";
+        fs::write(&options, before)?;
+        let mut preferences = Preferences::default();
+        let api = GraphicsApi::offered()[0];
+        for video in [LIGHTEST, RICHER] {
+            apply(
+                Choice { api, video },
+                &mut preferences,
+                Some(&options),
+                &undo_path,
+            )?;
+        }
+        undo(&mut preferences, Some(&options), &undo_path)?;
+        assert_eq!(preferences.graphics_api, None);
+        assert_eq!(fs::read_to_string(&options)?, before);
+        Ok(())
+    }
+
+    #[test]
     fn results_are_read_and_blank_or_broken_runs_fail() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("run.json");
@@ -1135,7 +1355,7 @@ mod tests {
                "gpu":{"name":"AMD Radeon","backend":"Vulkan","driver":"Mesa"},
                "cpu":"Ryzen","logical_cpus":12,"ram_gb":15.4,"refresh_hz":60}"#,
         )?;
-        let ok = read_result(&path, A, BASELINE, Outcome::Ok);
+        let ok = read_result(&path, A, BASELINE, Outcome::Ok, "0");
         assert_eq!(ok.outcome, Outcome::Ok);
         assert_eq!(ok.fps, 412.5);
         assert_eq!(
@@ -1152,7 +1372,7 @@ mod tests {
             }
         );
         assert_eq!(
-            read_result(&path, A, BASELINE, Outcome::Crashed).outcome,
+            read_result(&path, A, BASELINE, Outcome::Crashed, "1").outcome,
             Outcome::Crashed
         );
         fs::write(
@@ -1160,17 +1380,19 @@ mod tests {
             r#"{"result":{"fps":900.0,"low_1_percent_fps":800.0},"screenshot_varied_percent":0.5}"#,
         )?;
         assert_eq!(
-            read_result(&path, A, BASELINE, Outcome::Ok).outcome,
+            read_result(&path, A, BASELINE, Outcome::Ok, "0").outcome,
             Outcome::Failed
         );
         fs::write(&path, r#"{"error":"cannot start the renderer"}"#)?;
+        let failed = read_result(&path, A, BASELINE, Outcome::Crashed, "1");
+        assert_eq!(failed.error.as_deref(), Some("cannot start the renderer"));
         assert_eq!(
-            read_result(&path, A, BASELINE, Outcome::Ok).outcome,
+            read_result(&path, A, BASELINE, Outcome::Ok, "0").outcome,
             Outcome::Failed
         );
         fs::remove_file(&path)?;
         assert_eq!(
-            read_result(&path, A, BASELINE, Outcome::Ok).outcome,
+            read_result(&path, A, BASELINE, Outcome::Ok, "0").outcome,
             Outcome::Failed
         );
         Ok(())
@@ -1184,11 +1406,12 @@ mod tests {
             choice: Some(Choice {
                 api: A,
                 video: BASELINE,
-                cap: Cap::Uncapped,
             }),
             target_fps: 240,
             on_battery: false,
             applied: true,
+            refresh_hz: None,
+            copy_text: String::new(),
         };
         let body = report_body(&report, &Machine::default());
         let mut keys: Vec<&str> = body

@@ -213,3 +213,33 @@ fn sessions_signatures_and_signed_commands_have_the_bytes_of_the_real_client() {
     }
     assert_eq!((all.sessions, all.signed), (11, 25));
 }
+
+/// The same on the way through a limbo with its own registries, compressed, and after a second
+/// login, a second configuration and a transfer. Recorded by Oracle traces run 52752304370.
+#[test]
+fn a_limbo_before_the_server_changes_nothing_about_the_chat_session() {
+    let recorded = json("traces/1.21.11-network/online_checks.json");
+    let account = account(&recorded);
+    let mut ids = HashSet::new();
+    let mut counts = Vec::new();
+    for scenario in recorded["scenarios"].as_array().unwrap() {
+        let name = scenario["name"].as_str().unwrap();
+        for connection in scenario["connections"].as_array().unwrap() {
+            let count = replay(name, connection, &account, true, &mut ids);
+            assert_eq!(count.unsigned, 0, "{name}");
+            counts.push((name, count.sessions, count.signed));
+        }
+    }
+    assert_eq!(
+        counts,
+        [
+            ("warmup", 0, 0),
+            ("online_packed", 1, 2),
+            ("online_own_data_then_server", 2, 2),
+            ("online_own_data_then_rejoin", 2, 1),
+            ("online_own_data_then_transfer", 1, 0),
+            ("online_own_data_then_transfer", 1, 0),
+            ("online_captcha", 1, 1),
+        ]
+    );
+}

@@ -53,6 +53,8 @@ const BIG_SET: &str = "1.21.11-creative-big-stacks";
 /// Presses and releases on the bare panel between the slots and beside the window, with every mouse
 /// button, in the player's own inventory and in creative.
 const PANEL_SET: &str = "1.21.11-panel-clicks";
+/// Stacks whose own `equippable` component differs from that of their item, in the survival tab.
+const WEAR_SET: &str = "1.21.11-wear-creative";
 const GLFW_E: i64 = 69;
 
 fn dir(kind: &str, set: &str) -> PathBuf {
@@ -171,6 +173,26 @@ fn registry(path: &Path) -> Result<(ItemRegistry, HashMap<String, i32>)> {
     Ok((ItemRegistry::from_listing(listing), ids))
 }
 
+/// The numbers of entity types, sounds and the like that the hash of a component needs.
+fn name_static_registries(lookups: &mut RegistryLookups) -> Result {
+    let known = serde_json::from_slice::<Value>(&fs::read(dir(
+        "fixtures",
+        "static-registries-1211.json",
+    ))?)?;
+    for (registry, ids) in known.as_object().ok_or("static registries")? {
+        let mut names = Vec::new();
+        for (name, id) in ids.as_object().ok_or("ids")? {
+            let id = usize::try_from(id.as_u64().ok_or("id")?)?;
+            if names.len() <= id {
+                names.resize(id + 1, String::new());
+            }
+            names[id].clone_from(name);
+        }
+        lookups.set_names(registry, &names);
+    }
+    Ok(())
+}
+
 fn lookups(path: &Path) -> Result<RegistryLookups> {
     let names: Vec<String> = serde_json::from_slice(&fs::read(path)?)?;
     let registry = |id: &str, names: Vec<String>| Registry {
@@ -191,7 +213,9 @@ fn lookups(path: &Path) -> Result<RegistryLookups> {
         registry("minecraft:enchantment", names),
         registry("minecraft:item", items),
     ];
-    Ok(RegistryLookups::from_registries(&registries, &[])?)
+    let mut lookups = RegistryLookups::from_registries(&registries, &[])?;
+    name_static_registries(&mut lookups)?;
+    Ok(lookups)
 }
 
 fn stack(ids: &HashMap<String, i32>, lookups: &RegistryLookups, spec: &Value) -> Result<Slot> {
@@ -371,9 +395,12 @@ impl Player<'_> {
         if ui["open"].as_str() == Some("inventory") {
             let mut screen = Creative::new(self.items, &HashMap::new());
             screen.set_operator(self.operator);
-            if self.operator {
-                screen.resolve_variants(self.lookups, &|_| String::new());
-            }
+            let (items, lookups) = (self.items, self.lookups);
+            screen.resolve_variants(lookups, &|slot| {
+                let item = u16::try_from(slot.item_id).ok();
+                let item = item.and_then(|id| items.item(id));
+                item.map_or(String::new(), |item| item.short_name.replace('_', " "))
+            });
             self.screen = Some(screen);
             let writes = self.inventory.creative_changes();
             push(&mut out, writes);
@@ -623,6 +650,13 @@ fn clicks_on_bare_panel_match_the_real_client() -> Result {
 }
 
 #[test]
+fn stacks_the_server_makes_wearable_match_the_real_client() -> Result {
+    let (scenarios, packets) = replay(WEAR_SET)?;
+    assert!(scenarios == 4 && packets > 300, "{scenarios} {packets}");
+    Ok(())
+}
+
+#[test]
 fn rebound_menu_keys_and_mouse_buttons_match_the_real_client() -> Result {
     let (scenarios, packets) = replay(KEYS_SET)?;
     assert!(scenarios == 12 && packets > 120, "{scenarios} {packets}");
@@ -723,7 +757,9 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                             push(&mut ours, writes);
                         }
                     }
-                    "recv_container_set_content" if set == BIG_SET || set == PANEL_SET => {
+                    "recv_container_set_content"
+                        if matches!(set, BIG_SET | PANEL_SET | WEAR_SET) =>
+                    {
                         let packet =
                             body::<ContainerSetContent>(p["wire"].as_str().ok_or("wire")?)?;
                         player.inventory.apply_content(&packet, player.items);

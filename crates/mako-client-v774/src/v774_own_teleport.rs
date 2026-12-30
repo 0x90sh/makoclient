@@ -58,7 +58,7 @@ impl OwnTeleport {
 
     pub fn step(&mut self, player: &mut Player) {
         self.place
-            .step(&mut player.position, &mut player.yaw, &mut 0.0);
+            .step(&mut player.position, &mut player.yaw, &mut 0.0, |_| true);
         if self.steps == 0 {
             return;
         }

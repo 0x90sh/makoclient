@@ -8,7 +8,7 @@
 use mako_protocol::v774::play::serverbound::{MoveVehicle, SteerBoat};
 
 use crate::aabb::{Aabb, COLLISION_EPSILON};
-use crate::collision::{BlockKind, CollisionResult, CollisionWorld, collide_swept};
+use crate::collision::{BlockKind, CollisionResult, CollisionWorld, collide_swept, has_collision};
 use crate::math::{ceil_double, cos, floor_double, sin, wrap_degrees_f32};
 use crate::player::{Input, fluid_height_of};
 use crate::projectile::{FLOW_PUSH, water_touch};
@@ -156,14 +156,24 @@ impl Glide {
     }
 
     /// One step toward the target. What the vehicle moved and turned on its own since the last step
-    /// moves the target first (up and down too: `nautilus_turn_dash`, ticks 21 and 22).
-    pub fn step(&mut self, position: &mut [f64; 3], yaw: &mut f32, pitch: &mut f32) {
+    /// moves the target first (up and down too: `nautilus_turn_dash`, ticks 21 and 22). Where it does
+    /// not fit, the target stays: a horse that sank toward the floor does not end up in it (`lands_7`,
+    /// `lands_8` in `1.21.11-ride-late`).
+    pub fn step(
+        &mut self,
+        position: &mut [f64; 3],
+        yaw: &mut f32,
+        pitch: &mut f32,
+        fits: impl Fn([f64; 3]) -> bool,
+    ) {
         if self.steps == 0 {
             return;
         }
         if let Some(stepped) = self.stepped {
-            for (target, (now, was)) in self.target.iter_mut().zip(position.iter().zip(stepped)) {
-                *target += now - was;
+            let own: [f64; 3] = std::array::from_fn(|axis| position[axis] - stepped[axis]);
+            let moved = std::array::from_fn(|axis| self.target[axis] + own[axis]);
+            if own != [0.0; 3] && fits(moved) {
+                self.target = moved;
             }
             if let Some(to) = &mut self.yaw {
                 *to += wrap_degrees_f32(*yaw - self.stepped_yaw);
@@ -335,8 +345,15 @@ impl Boat {
         if !splashes {
             self.push_by_fluid(world);
         }
-        self.glide
-            .step(&mut self.position, &mut self.yaw, &mut self.pitch);
+        self.glide.step(
+            &mut self.position,
+            &mut self.yaw,
+            &mut self.pitch,
+            |[x, y, z]| {
+                let there = Aabb::from_feet(x, y, z, BOAT_WIDTH, BOAT_HEIGHT);
+                !has_collision(&there, world)
+            },
+        );
         self.float(previous, status, world);
         let paddles = self.steer();
         self.travel(world);

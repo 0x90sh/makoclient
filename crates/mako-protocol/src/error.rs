@@ -80,6 +80,10 @@ pub enum Error {
     EncryptionRepeated,
     #[error("could not verify the session: {0}")]
     SessionJoin(String),
+    #[error("Timed out")]
+    Silent,
+    #[error("the player cancelled the join")]
+    Cancelled,
     #[error("too many login packets")]
     LoginTooLong,
     #[error("connection closed")]

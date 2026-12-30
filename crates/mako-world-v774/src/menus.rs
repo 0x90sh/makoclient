@@ -5,6 +5,8 @@
 
 use std::ops::Range;
 
+use crate::worn::WornOn;
+
 /// Player storage slots in every menu that shows the inventory: 27 main, 9 hotbar.
 pub const PLAYER_STORAGE_SLOTS: usize = 36;
 
@@ -38,6 +40,8 @@ pub enum MenuKind {
     /// has no number in the registry: the saddle, what its body wears, `columns` columns of three
     /// slots in its chest. A mob without one of the first two keeps the slot, but does not show it.
     Mount {
+        /// The mob's entity type.
+        mob: &'static str,
         columns: u8,
         saddle: bool,
         body: Option<MountBody>,
@@ -52,20 +56,29 @@ pub enum MountBody {
     NautilusArmor,
 }
 
-impl MountBody {
-    /// Whether the item `name` goes there: any kind of armour for its mob, or one of the 16 carpets
-    /// of wool (oracle run 52212888706 for horse and llama).
-    pub fn takes(self, name: &str) -> bool {
-        match self {
-            Self::HorseArmor => name.ends_with("_horse_armor"),
-            Self::Carpet => name.ends_with("_carpet") && !name.ends_with("moss_carpet"),
-            Self::NautilusArmor => name.ends_with("_nautilus_armor"),
-        }
-    }
-}
+/// The mobs with a window of their own (oracle run 52211941181): whether it shows the saddle slot, and
+/// what the slot for the body shows.
+const MOUNTS: [(&str, bool, Option<MountBody>); 11] = [
+    ("minecraft:horse", true, Some(MountBody::HorseArmor)),
+    ("minecraft:zombie_horse", true, Some(MountBody::HorseArmor)),
+    ("minecraft:nautilus", true, Some(MountBody::NautilusArmor)),
+    (
+        "minecraft:zombie_nautilus",
+        true,
+        Some(MountBody::NautilusArmor),
+    ),
+    ("minecraft:donkey", true, None),
+    ("minecraft:mule", true, None),
+    ("minecraft:camel", true, None),
+    ("minecraft:camel_husk", true, None),
+    ("minecraft:skeleton_horse", true, None),
+    ("minecraft:llama", false, Some(MountBody::Carpet)),
+    ("minecraft:trader_llama", false, Some(MountBody::Carpet)),
+];
 
 /// The slots of a mount's window that are not its chest's.
 pub const MOUNT_SLOTS: usize = 2;
+pub(crate) const MOUNT_WEARS: [WornOn; MOUNT_SLOTS] = [WornOn::Saddle, WornOn::Body];
 const MOUNT_ROWS: usize = 3;
 /// More columns than the window has room for; the game's own mobs have at most 5.
 const MAX_MOUNT_COLUMNS: i32 = 5;
@@ -78,14 +91,12 @@ pub fn vehicle_has_inventory(name: &str) -> bool {
 
 /// The window of the mob `name`, `None` for one that has none (oracle run 52211941181).
 pub fn mount_menu(name: &str, columns: i32) -> Option<MenuKind> {
-    let (saddle, body) = match name.trim_start_matches("minecraft:") {
-        "horse" | "zombie_horse" => (true, Some(MountBody::HorseArmor)),
-        "nautilus" | "zombie_nautilus" => (true, Some(MountBody::NautilusArmor)),
-        "donkey" | "mule" | "camel" | "camel_husk" | "skeleton_horse" => (true, None),
-        "llama" | "trader_llama" => (false, Some(MountBody::Carpet)),
-        _ => return None,
-    };
+    let short = name.trim_start_matches("minecraft:");
+    let (mob, saddle, body) = MOUNTS
+        .into_iter()
+        .find(|(mob, ..)| mob.trim_start_matches("minecraft:") == short)?;
     Some(MenuKind::Mount {
+        mob,
         columns: columns.clamp(0, MAX_MOUNT_COLUMNS) as u8,
         saddle,
         body,

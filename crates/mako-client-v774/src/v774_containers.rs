@@ -1729,7 +1729,8 @@ impl ContainerScreen {
     /// The mouse moved over `slot` with a button held.
     pub fn menu_drag(&mut self, inventory: &InventoryState, items: &ItemRegistry, slot: i16) {
         if let Some(layout) = Layout::of(inventory) {
-            self.pointer.drag(inventory, items, layout, slot);
+            self.pointer
+                .drag(inventory, items, &self.lookups, layout, slot);
         }
     }
 

@@ -29,7 +29,7 @@ use mako_protocol::v774::entities::clientbound::{
 };
 use mako_protocol::v774::entities::serverbound::{
     COMMAND_START_SPRINTING, COMMAND_STOP_SPRINTING, CloseContainer, ContainerClick, PlayerAction,
-    PlayerCommand, UseItemOn,
+    PlayerCommand, UseItem, UseItemOn,
 };
 use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess, ProfileProperty};
@@ -1801,6 +1801,7 @@ impl Session {
                     | ContainerClick::ID
                     | play_sb::PlaceRecipe::ID
                     | play_sb::SignUpdate::ID
+                    | UseItem::ID
                     | UseItemOn::ID
             )
         {
@@ -1943,6 +1944,13 @@ impl Session {
                     return Ok(());
                 }
                 self.place_block(&action, world, out)
+            }
+            UseItem::ID => {
+                let used = UseItem::decode(payload)?;
+                if self.vitals.dead {
+                    return Ok(());
+                }
+                self.put_on_held(&used, out)
             }
             play_sb::SignUpdate::ID => {
                 let update = play_sb::SignUpdate::decode(payload)?;

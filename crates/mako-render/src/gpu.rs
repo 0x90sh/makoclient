@@ -75,6 +75,15 @@ struct HdCape {
     frame: Duration,
     started: Instant,
     shown: Option<usize>,
+    /// Which face lies where on the entity sheet of 1.21.11.
+    shown_v774: Option<(usize, [u32; 2])>,
+}
+
+impl HdCape {
+    fn face_at(&self, now: Instant) -> usize {
+        let ticks = now.saturating_duration_since(self.started).as_nanos() / self.frame.as_nanos();
+        (ticks % self.faces.len() as u128) as usize
+    }
 }
 
 fn split_faces(grid: &Image) -> Vec<Vec<u8>> {
@@ -2079,6 +2088,7 @@ impl Renderer {
                 frame,
                 started: Instant::now(),
                 shown: None,
+                shown_v774: None,
             },
         ));
         true
@@ -2086,23 +2096,32 @@ impl Renderer {
 
     fn animate_hd_capes(&mut self, now: Instant) {
         let hold = self.gui_entities.holds_capes();
+        let screen_v774 = self.gui_v774_at.map(|_| &self.gui_v774);
         for (index, cape) in &mut self.hd_capes {
-            if !self.entities.uses_hd_cape(*index) && !self.gui_entities.uses_hd_cape(*index) {
+            let classic =
+                self.entities.uses_hd_cape(*index) || self.gui_entities.uses_hd_cape(*index);
+            let modern = self
+                .entities_v774
+                .hd_front(*index)
+                .or_else(|| screen_v774?.hd_front(*index));
+            if !classic && modern.is_none() {
                 continue;
             }
-            let ticks =
-                now.saturating_duration_since(cape.started).as_nanos() / cape.frame.as_nanos();
-            let shown = if hold {
-                0
-            } else {
-                (ticks % cape.faces.len() as u128) as usize
+            let shown = if hold { 0 } else { cape.face_at(now) };
+            let Some(face) = cape.faces.get(shown) else {
+                continue;
             };
-            if cape.shown != Some(shown)
-                && let Some(face) = cape.faces.get(shown)
-            {
+            if classic && cape.shown != Some(shown) {
                 self.entity_renderer
                     .set_hd_cape_front(&self.queue, *index, face);
                 cape.shown = Some(shown);
+            }
+            if let Some(at) = modern
+                && cape.shown_v774 != Some((shown, at))
+            {
+                self.entities_v774_renderer
+                    .write_hd_front(&self.queue, at, face);
+                cape.shown_v774 = Some((shown, at));
             }
         }
     }
@@ -4515,6 +4534,63 @@ mod tests {
             pollster::block_on(Renderer::offscreen(&instance, (64, 48), &atlas)).ok()?;
         renderer.build_inline = true;
         Some(renderer)
+    }
+
+    fn solid(width: u32, height: u32) -> Image {
+        Image {
+            width,
+            height,
+            rgba: vec![255; (width * height * 4) as usize],
+        }
+    }
+
+    #[test]
+    fn every_face_of_an_hd_cape_is_shown_for_its_time_and_then_the_first_again() {
+        let started = Instant::now();
+        let cape = HdCape {
+            faces: vec![Vec::new(); 3],
+            frame: Duration::from_millis(125),
+            started,
+            shown: None,
+            shown_v774: None,
+        };
+        let at = |millis| cape.face_at(started + Duration::from_millis(millis));
+        assert_eq!([0, 124, 125, 374, 375, 500].map(at), [0, 0, 1, 2, 0, 1]);
+        assert_eq!(cape.face_at(started - Duration::from_millis(1)), 0);
+    }
+
+    #[test]
+    fn an_hd_cape_of_1_21_11_is_uploaded_only_while_it_shows_and_when_its_face_changes() {
+        use crate::v774::HdFront;
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).unwrap();
+        let (w, h) = HD_CAPE_FRONT;
+        let base = solid(crate::HD_CAPE_WIDTH, crate::HD_CAPE_HEIGHT);
+        let frame = Duration::from_millis(125);
+        assert!(renderer.set_hd_cape(1, &base, solid(2 * w, h), frame));
+        let started = renderer.hd_capes[0].1.started;
+        let shown = |renderer: &Renderer| {
+            let cape = &renderer.hd_capes[0].1;
+            (cape.shown, cape.shown_v774)
+        };
+        renderer.animate_hd_capes(started);
+        assert_eq!(shown(&renderer), (None, None), "nobody wears it");
+
+        let at = [1536, 3456];
+        let front = HdFront { index: 1, at };
+        renderer.entities_v774.show_hd_front(&mut [], 0, front);
+        renderer.animate_hd_capes(started);
+        assert_eq!(shown(&renderer), (None, Some((0, at))), "not for 1.8.9");
+        renderer.animate_hd_capes(started + frame);
+        assert_eq!(shown(&renderer).1, Some((1, at)));
+
+        // Out of view it stands still, and in a screen only while the screen is drawn.
+        renderer.entities_v774.clear();
+        renderer.gui_v774.show_hd_front(&mut [], 0, front);
+        renderer.animate_hd_capes(started + 2 * frame);
+        assert_eq!(shown(&renderer).1, Some((1, at)));
+        renderer.set_gui_v774_at(Some((1.0, 2.0)));
+        renderer.animate_hd_capes(started + 2 * frame);
+        assert_eq!(shown(&renderer).1, Some((0, at)));
     }
 
     fn shader_frame(programs: Arc<ProgramSet>) -> Option<ShaderFrame> {
