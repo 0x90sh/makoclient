@@ -32,6 +32,8 @@ use crate::error::ServerError;
 const LOGIN_TIME: Duration = Duration::from_secs(30);
 /// How often a login looks whether the door is still open.
 const LOOK: Duration = Duration::from_millis(250);
+/// How long the last packets for a guest may take that the world has let go of. They say why.
+const LAST_WORDS: Duration = Duration::from_secs(2);
 /// Guests that are still logging in, all together and from one address.
 const MAX_LOGINS: usize = 32;
 const MAX_LOGINS_PER_ADDRESS: usize = 8;
@@ -326,8 +328,7 @@ impl Gate {
         let first = wire.read()?;
         if Handshake::decode(&first)?.next_state == NextState::Status {
             let connection = self.entry.connect(Some((self.world.guests, None)))?;
-            connection.send(first)?;
-            return self.pass_on(wire, stream, connection, None);
+            return self.pass_on(wire, stream, connection, vec![first], None);
         }
         let guest = match self.log_in(&mut wire, &first) {
             Ok(guest) => guest,
@@ -345,9 +346,13 @@ impl Gate {
             uuid: guest.uuid,
         };
         let connection = self.entry.connect(Some((self.world.guests, Some(guest))))?;
-        connection.send(first)?;
-        connection.send(start.encode()?)?;
-        self.pass_on(wire, stream, connection, Some(slot))
+        self.pass_on(
+            wire,
+            stream,
+            connection,
+            vec![first, start.encode()?],
+            Some(slot),
+        )
     }
 
     /// The login up to the point where it is clear who the guest is.
@@ -393,12 +398,14 @@ impl Gate {
         Ok(guest)
     }
 
-    /// Hands packets on in both directions until one side ends it.
+    /// Hands packets on in both directions until one side ends it. `begun` is what the guest has
+    /// already said.
     fn pass_on(
         &self,
         wire: Wire,
         stream: &TcpStream,
         connection: LocalConnection,
+        begun: Vec<Vec<u8>>,
         login: Option<LoginSlot>,
     ) -> Result<(), LoginError> {
         let Wire {
@@ -410,23 +417,31 @@ impl Gate {
         let done = Arc::new(AtomicBool::new(false));
         let (from_world, writer_done, stop) = (connection.clone(), done.clone(), self.stop.clone());
         let closing = stream.try_clone()?;
+        let (writing, written) = std::sync::mpsc::channel::<()>();
         std::thread::Builder::new()
             .name("mako-host-write".into())
             .spawn(move || {
+                let _writing = writing;
                 write_all(writer, codec, &from_world, &writer_done, &stop);
                 let _ = closing.shutdown(Shutdown::Both);
             })?;
-        let read = || {
+        let read = || -> Result<(), LoginError> {
+            for packet in begun {
+                connection.send(packet)?;
+            }
             // The login ends when the guest says that it is in.
             if let Some(slot) = login {
                 connection.send(codec.read_frame(&mut reader)?)?;
                 login_is_over(&mut reader)?;
                 drop(slot);
             }
-            read_all(&mut reader, codec, &connection);
-            Ok(())
+            Ok(read_all(&mut reader, codec, &connection)?)
         };
         let result = read();
+        if matches!(result, Err(LoginError::Server(_))) {
+            // The writer ends by itself behind the last packet.
+            let _ = written.recv_timeout(LAST_WORDS);
+        }
         done.store(true, Ordering::Relaxed);
         result
     }
@@ -435,6 +450,56 @@ impl Gate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::v774::{FlatBlocks, LocalServer, PlayerMode, ServerConfig};
+
+    /// Also when the world has let go of it before its thread handed on the first packet.
+    #[test]
+    fn a_refused_guest_is_told_why() {
+        let server = LocalServer::spawn(ServerConfig::default(), FlatBlocks::default()).unwrap();
+        let login = Handshake {
+            protocol_version: PROTOCOL,
+            server_address: "localhost".into(),
+            server_port: 25565,
+            next_state: NextState::Login,
+        };
+        let start = LoginStart {
+            name: "Owner".into(),
+            uuid: 7,
+        };
+        let begun = vec![login.encode().unwrap(), start.encode().unwrap()];
+        let owner = server.connect().unwrap();
+        for packet in begun.clone() {
+            owner.send(packet).unwrap();
+        }
+        let guests = Guests {
+            mode: PlayerMode::Survival,
+            commands: false,
+        };
+        let world = OpenWorld {
+            owner: "Owner".into(),
+            motd: String::new(),
+            guests,
+            ask: Arc::new(|_, _| None),
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let gate = Gate::new(server.entry(), world, 7, stop.clone()).unwrap();
+        let guest = Guest::new("Owner".into(), None);
+        let connection = gate.entry.connect(Some((guests, Some(guest)))).unwrap();
+        while connection.send(Vec::new()).is_ok() {}
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let wire = Wire::new(&stream, Instant::now() + LOGIN_TIME, stop).unwrap();
+        assert!(
+            gate.pass_on(wire, &stream, connection, begun, None)
+                .is_err()
+        );
+        let _ = stream.shutdown(Shutdown::Both);
+        let last = FrameCodec::new().read_frame(&mut client).unwrap();
+        let reason = LoginDisconnect::decode(&last).unwrap().reason;
+        assert!(reason.contains(NAME_TAKEN), "{reason}");
+    }
 
     #[test]
     fn a_guest_has_the_file_of_its_account_or_one_of_its_name() {

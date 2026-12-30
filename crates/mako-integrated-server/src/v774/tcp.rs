@@ -231,12 +231,16 @@ impl Drop for Place {
 }
 
 /// Hands the player's packets to the server until one side ends it.
-pub(super) fn read_all(reader: &mut impl Read, codec: FrameCodec, connection: &LocalConnection) {
+/// Reads until the connection ends, or fails when the world lets go of the player.
+pub(super) fn read_all(
+    reader: &mut impl Read,
+    codec: FrameCodec,
+    connection: &LocalConnection,
+) -> Result<(), ServerError> {
     while let Ok(payload) = codec.read_frame(reader) {
-        if connection.send(payload).is_err() {
-            break;
-        }
+        connection.send(payload)?;
     }
+    Ok(())
 }
 
 /// Hands the server's packets to the player until one side ends it or the host stops.
@@ -284,7 +288,7 @@ fn bridge(
         .name("mako-host-read".into())
         .spawn(move || {
             let mut reader = BufReader::new(reader_stream);
-            read_all(&mut reader, FrameCodec::new(), &upstream);
+            let _ = read_all(&mut reader, FrameCodec::new(), &upstream);
             upstream_done.store(true, Ordering::Relaxed);
             drop(place);
             let _ = shutdown_stream.shutdown(Shutdown::Both);
