@@ -20,7 +20,8 @@ pub const COLOURS: [[u8; 3]; 6] = [
 ];
 /// Moves in every way the clients know, and shines.
 #[cfg(feature = "dev")]
-pub const MOVING: &str = r#","mako_animation":{"loop_seconds":4,"bob":1,"turns":1,"tilt":10,"glow":0.4,"sparkles":6}"#;
+pub const MOVING: &str =
+    r#","mako_animation":{"loop_seconds":4,"bob":1,"turns":1,"tilt":10,"glow":0.4,"sparkles":6}"#;
 
 /// `more` are further keys of the geometry file.
 pub fn hat(name: &str, attach: Attach, more: &str) -> anyhow::Result<ModelItem> {

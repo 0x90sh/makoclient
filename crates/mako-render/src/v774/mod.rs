@@ -67,10 +67,10 @@ pub use end_crystal::{
     CRYSTAL_TEXTURE, beam_cell, beam_end, beam_triangles, centre_height, crystal_age,
     crystal_quads,
 };
-pub(crate) use entities::glow::GlowOutline;
 pub use entities::cosmetics::{
     COSMETIC_CELLS, COSMETIC_PLACES, Wearer, body_parts, cosmetic_texture_at, cosmetic_white_at,
 };
+pub(crate) use entities::glow::GlowOutline;
 pub use entities::hd_capes::HdFront;
 pub use entities::{
     CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, FineCopy, GLINT_TEX_SIZE, GlintClock,

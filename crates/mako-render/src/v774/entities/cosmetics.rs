@@ -9,8 +9,7 @@ use super::{
 };
 use crate::cosmetic_model::CosmeticModel;
 use crate::entities::{
-    AURA, COSMETIC_TEXTURE_SIZE, SPARKLE_EDGE, SPARKLE_FAINTEST,
-    SPARKLE_SHARPEN, WornModel,
+    AURA, COSMETIC_TEXTURE_SIZE, SPARKLE_EDGE, SPARKLE_FAINTEST, SPARKLE_SHARPEN, WornModel,
 };
 use crate::player_model::FACE_POINTS;
 use crate::v774::entity_boxes::Cell;
@@ -372,8 +371,20 @@ mod tests {
             ..MobPose::default()
         };
         let poses = [
-            ("sneaking", MobPose { sneaking: true, ..still }),
-            ("riding", MobPose { riding: true, ..still }),
+            (
+                "sneaking",
+                MobPose {
+                    sneaking: true,
+                    ..still
+                },
+            ),
+            (
+                "riding",
+                MobPose {
+                    riding: true,
+                    ..still
+                },
+            ),
             (
                 "swimming",
                 MobPose {
@@ -407,8 +418,20 @@ mod tests {
                     ..still
                 },
             ),
-            ("spinning", MobPose { spinning: true, ..still }),
-            ("grown", MobPose { scale: 2.5, ..still }),
+            (
+                "spinning",
+                MobPose {
+                    spinning: true,
+                    ..still
+                },
+            ),
+            (
+                "grown",
+                MobPose {
+                    scale: 2.5,
+                    ..still
+                },
+            ),
             (
                 "upside down",
                 MobPose {
@@ -523,10 +546,7 @@ mod tests {
             let [x, y] = cosmetic_texture_at(FIRST, index);
             assert!(taken.insert([x, y]));
             let cell = |x: u32, y: u32| y / CELL_SIZE * (SHEET_SIZE / CELL_SIZE) + x / CELL_SIZE;
-            let last = cell(
-                x + COSMETIC_TEXTURE_SIZE - 1,
-                y + COSMETIC_TEXTURE_SIZE - 1,
-            );
+            let last = cell(x + COSMETIC_TEXTURE_SIZE - 1, y + COSMETIC_TEXTURE_SIZE - 1);
             assert_eq!(cell(x, y), last);
             assert!((u32::from(FIRST)..u32::from(FIRST + COSMETIC_CELLS - 1)).contains(&last));
         }

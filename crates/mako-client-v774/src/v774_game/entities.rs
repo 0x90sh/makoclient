@@ -2690,9 +2690,7 @@ impl EntitiesV774Client {
             let quads = &self.accessory_quads;
             mesh.push_alpha(quads, false, cell, size, 1.0, false, [1.0; 3], alpha);
         }
-        let hat = (!hands.hidden)
-            .then(|| self.own_hat(world, uuid))
-            .flatten();
+        let hat = (!hands.hidden).then(|| self.own_hat(world, uuid)).flatten();
         for piece in ArmourPiece::ALL {
             if hats::off(piece, &hat) {
                 continue;

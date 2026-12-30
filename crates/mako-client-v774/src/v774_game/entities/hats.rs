@@ -8,8 +8,8 @@ use glam::{Mat4, Vec3};
 use mako_client_cosmetics::model_cosmetics::{self, Slots};
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
-    ArmourPiece, COSMETIC_PLACES, EntityMeshV774, MobModel, Wearer, body_parts, cosmetic_texture_at,
-    cosmetic_white_at,
+    ArmourPiece, COSMETIC_PLACES, EntityMeshV774, MobModel, Wearer, body_parts,
+    cosmetic_texture_at, cosmetic_white_at,
 };
 use mako_render::{Attach, WornModel};
 use mako_world_v774::{Entity, World};
@@ -74,10 +74,7 @@ impl Hats {
 }
 
 #[cfg(feature = "dev")]
-fn read_hat(
-    name: &str,
-    folder: &std::path::Path,
-) -> anyhow::Result<model_cosmetics::ModelItem> {
+fn read_hat(name: &str, folder: &std::path::Path) -> anyhow::Result<model_cosmetics::ModelItem> {
     let file = |name: &str| std::fs::read(folder.join(name));
     let (geometry, png) = (file("geometry.json")?, file("texture.png")?);
     let (model, image) = model_cosmetics::read_art(name, &geometry, &png, Attach::Head)?;
@@ -249,12 +246,9 @@ mod tests {
     use mako_protocol::v774::configuration::{Registry, RegistryEntry};
     use mako_protocol::v774::entities::LpVec3;
     use mako_protocol::v774::entities::clientbound::{
-        ACTION_ADD_PLAYER, ACTION_UPDATE_GAME_MODE, PlayerInfoEntry,
-        PlayerInfoUpdate, SpawnEntity,
+        ACTION_ADD_PLAYER, ACTION_UPDATE_GAME_MODE, PlayerInfoEntry, PlayerInfoUpdate, SpawnEntity,
     };
-    use mako_render::v774::{
-        CELL_SIZE, COSMETIC_CELLS, EntityVertex, SHEET_HEIGHT, SHEET_SIZE,
-    };
+    use mako_render::v774::{CELL_SIZE, COSMETIC_CELLS, EntityVertex, SHEET_HEIGHT, SHEET_SIZE};
 
     use super::super::test_hat::hat;
     use super::super::*;
@@ -392,11 +386,10 @@ mod tests {
     fn of_a_hat(vertices: &[EntityVertex]) -> usize {
         let cells = hat_cells()..hat_cells() + COSMETIC_CELLS;
         let cell = |v: &&EntityVertex| {
-            let [x, y] = [
-                v.uv[0] * SHEET_SIZE as f32,
-                v.uv[1] * SHEET_HEIGHT as f32,
-            ];
-            cells.contains(&((y as u32 / CELL_SIZE) as u16 * COLUMNS + (x as u32 / CELL_SIZE) as u16))
+            let [x, y] = [v.uv[0] * SHEET_SIZE as f32, v.uv[1] * SHEET_HEIGHT as f32];
+            cells.contains(
+                &((y as u32 / CELL_SIZE) as u16 * COLUMNS + (x as u32 / CELL_SIZE) as u16),
+            )
         };
         vertices.iter().filter(cell).count()
     }
@@ -551,10 +544,7 @@ mod tests {
             let _setting = hats_replace_helmets(true);
             let hatted = doll(Some(HAT), None, false);
             assert_eq!(of_a_hat(&hatted), 2 * BOX);
-            assert_eq!(
-                text(&doll(Some(HAT), Some(HELMET), false)),
-                text(&hatted)
-            );
+            assert_eq!(text(&doll(Some(HAT), Some(HELMET), false)), text(&hatted));
             assert_eq!(of_a_hat(&doll(Some(HAT), Some(PUMPKIN), false)), 0);
             assert_eq!(of_a_hat(&doll(Some(HAT), None, true)), 0);
         }
