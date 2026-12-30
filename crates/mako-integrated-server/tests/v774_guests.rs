@@ -29,6 +29,12 @@ fn skin() -> Vec<ProfileProperty> {
     }]
 }
 
+fn host_skin() -> Vec<ProfileProperty> {
+    let mut skin = skin();
+    skin[0].value = "e31=".into();
+    skin
+}
+
 struct World {
     _owner: PlaySession,
     door: LanDoor,
@@ -48,6 +54,7 @@ fn world(ask: Arc<AskAccount>) -> World {
             commands: false,
         },
         ask,
+        skin: Arc::new(host_skin),
     };
     let door = host.open_to_lan(HostConfig::localhost(0), world).unwrap();
     World {
@@ -104,7 +111,7 @@ fn a_guest_gets_the_id_and_the_skin_of_its_account() {
     };
     // Its own idea of its id does not count.
     let port = world.door.port();
-    let (friend, _playing) = join_at(port, "Friend", 7, Some(&tell)).unwrap();
+    let (friend, mut playing) = join_at(port, "Friend", 7, Some(&tell)).unwrap();
     assert_eq!((friend.uuid, friend.name.as_str()), (FRIEND, "Friend"));
     assert_eq!(friend.properties, skin());
     let options = ConnectOptions::default();
@@ -118,6 +125,16 @@ fn a_guest_gets_the_id_and_the_skin_of_its_account() {
         }
     };
     assert_eq!(seen.entries[0].properties, skin());
+
+    let owner = loop {
+        assert!(Instant::now() < end, "the friend does not see the owner");
+        if let PlayEvent::PlayerInfoUpdate(info) = playing.next_event(&options).unwrap()
+            && let Some(owner) = info.entries.into_iter().find(|entry| entry.uuid == 7)
+        {
+            break owner;
+        }
+    };
+    assert_eq!(owner.properties, host_skin());
 
     // Somebody else under the same name, without the account.
     let (other, _playing) = join(&world, "Friend").unwrap();
