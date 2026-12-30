@@ -1,0 +1,116 @@
+# Get on with the use key while the player still walks or sprints: a horse, a pig that looks up at the player, and a minecart that was hit (scenes `1.21.11-mount-touch`).
+# expect-log: sat down while walking
+# expect-log: steering mount on
+# The player clicks before it touches the horse, so the horse stands still until the rider sits: docs/anticheat-testing.md, "Mounting a moving mount".
+# The player gets off before the mount is killed: the same file, "A mount that dies under its rider".
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /kill @e[type=minecraft:horse]
+3
+chat /kill @e[type=minecraft:pig]
+3
+chat /kill @e[type=minecraft:minecart]
+3
+repeat 2
+chat /tp Bot 200.5 67 -140.5 -90 20
+20
+chat /summon minecraft:horse 204.0 67 -140.5 {Rotation:[-90f,0f],attributes:[{id:"minecraft:movement_speed",base:0.0d}],Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+20
+chat /attribute @e[type=minecraft:horse,limit=1,sort=nearest] minecraft:movement_speed base set 0.225
+3 forward
+1 forward rclick
+40 forward
+20
+20 forward left
+20
+chat /ride Bot dismount
+20
+chat /kill @e[type=minecraft:horse]
+20
+chat /tp Bot 200.5 67 -140.5 -90 20
+20
+chat /summon minecraft:horse 204.5 67 -140.5 {Rotation:[-90f,0f],attributes:[{id:"minecraft:movement_speed",base:0.0d}],Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+20
+chat /attribute @e[type=minecraft:horse,limit=1,sort=nearest] minecraft:movement_speed base set 0.225
+5 forward sprint
+1 forward sprint rclick
+40 forward sprint
+20
+20 forward left
+20
+chat /ride Bot dismount
+20
+chat /kill @e[type=minecraft:horse]
+20
+end
+# The horses leave leather behind, and the carrot has to be in the hand.
+chat /kill @e[type=minecraft:item]
+3
+chat /clear Bot
+3
+chat /give Bot minecraft:carrot_on_a_stick 1
+3
+repeat 2
+chat /tp Bot 200.5 67 -140.5 -90 45
+20
+chat /summon minecraft:pig 203.0 67 -140.5 {Rotation:[90f,0f],attributes:[{id:"minecraft:movement_speed",base:0.0d}],equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+20
+3 forward
+1 forward rclick
+10 forward
+chat /attribute @e[type=minecraft:pig,limit=1,sort=nearest] minecraft:movement_speed base set 0.25
+40 forward
+20
+chat /ride Bot dismount
+20
+chat /kill @e[type=minecraft:pig]
+20
+chat /tp Bot 200.5 67 -140.5 -90 45
+20
+chat /summon minecraft:pig 203.0 67 -140.5 {Rotation:[90f,0f],attributes:[{id:"minecraft:movement_speed",base:0.0d}],equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+20
+7 forward
+1 forward rclick
+10 forward
+chat /attribute @e[type=minecraft:pig,limit=1,sort=nearest] minecraft:movement_speed base set 0.25
+40 forward
+20
+chat /ride Bot dismount
+20
+chat /kill @e[type=minecraft:pig]
+20
+end
+chat /clear Bot
+3
+repeat 2
+chat /tp Bot 200.5 67 -140.5 -90 50
+20
+chat /summon minecraft:minecart 200.94 67 -140.5
+2
+1 lclick
+2
+1 rclick
+20
+20 forward
+10 sneak
+chat /kill @e[type=minecraft:minecart]
+20
+chat /tp Bot 200.5 67 -140.5 -90 50
+20
+chat /summon minecraft:minecart 202.2 67 -140.5
+2
+20
+3 forward
+1 forward lclick
+2 forward
+1 forward rclick
+20
+20 forward
+10 sneak
+chat /kill @e[type=minecraft:minecart]
+20
+end
+chat /tp Bot 200.5 67 0.5 -90 0
+10

@@ -82,6 +82,7 @@ ride-horse 25
 ride-horse-gallop 20
 ride-horse-jump 29
 ride-minecart 18
+ride-mount-walking 75
 ride-pig 20
 ride-strider 20
 riptide-rain 18

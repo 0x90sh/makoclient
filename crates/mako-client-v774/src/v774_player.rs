@@ -14,7 +14,7 @@ use mako_physics_v774::{
     Aabb, BlockHit, BlockKind, Boat, Click, CollisionWorld, EntityHit, EntityUse, EntityUseState,
     Glide, Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
     MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pose,
-    Posture, Pusher, Rear, SpinTarget, Spot, UseAction, UseContext, Viewer, WithBorder,
+    Posture, Pusher, Rear, RiderKeys, SpinTarget, Spot, UseAction, UseContext, Viewer, WithBorder,
     WithEntityBoxes, WorldCollider, attack_knocks_back, attribute_value, boat_seat, clamp_to_boat,
     classify_block, click, entity_hit_point, floats, held_item_key, mob_seat, movement_flags,
     passenger_attachment, pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water,
@@ -842,6 +842,9 @@ pub struct LocalPlayer {
     border: WorldBorder,
     /// The held attack key was last over what the player may not dig.
     kept_out: bool,
+    /// The keys the player walked with in the last tick: a mount goes by them in the tick the
+    /// player sits down (`walk_horse` in `1.21.11-mount-touch`).
+    last_keys: RiderKeys,
     riding: Option<Riding>,
     /// Entity type names for the vehicle lookup when the world's registries have none.
     entity_names: Vec<String>,
@@ -1065,7 +1068,7 @@ struct MountRide {
 
 impl MountRide {
     /// The server's mob at its place, with the motion the server last gave it.
-    fn new(at: &Mount<'_>, drive: &Drive, waiting: Option<&Waiting>) -> Self {
+    fn new(at: &Mount<'_>, drive: &Drive, waiting: Option<&Waiting>, keys: RiderKeys) -> Self {
         let mut mount = mako_physics_v774::Mount::new(
             drive.kind,
             at.position,
@@ -1077,6 +1080,7 @@ impl MountRide {
         );
         mount.on_ground = drive.on_ground;
         mount.set_cold(drive.cold.unwrap_or(false));
+        mount.set_keys(keys);
         if let Some(waiting) = waiting {
             waiting.carry_into(&mut mount);
         }
@@ -1245,7 +1249,9 @@ impl LocalPlayer {
                 continue;
             };
             let boat = vehicle::is_boat(name);
-            let ridden_along = name.ends_with("nautilus") || name.ends_with("llama");
+            let ridden_along = ["nautilus", "llama", "minecart"]
+                .iter()
+                .any(|kind| name.ends_with(kind));
             if !boat && !ridden_along && MountKind::of(name).is_none() {
                 continue;
             }
@@ -1642,7 +1648,12 @@ impl LocalPlayer {
                 ride.set_seat(boat_seat(mount.name, mount.index, mount.count));
                 RideKind::Boat(Box::new(ride))
             } else if let Some(drive) = drive {
-                RideKind::Mount(Box::new(MountRide::new(&mount, &drive, waiting.as_ref())))
+                RideKind::Mount(Box::new(MountRide::new(
+                    &mount,
+                    &drive,
+                    waiting.as_ref(),
+                    self.last_keys,
+                )))
             } else {
                 RideKind::Passive(Box::new(PassiveRide::new(&mount, waiting.as_ref())))
             };
@@ -1890,6 +1901,7 @@ impl LocalPlayer {
             vehicle_boxes: Vec::new(),
             border: WorldBorder::default(),
             kept_out: false,
+            last_keys: RiderKeys::default(),
             riding: None,
             entity_names: Vec::new(),
             waiting: Vec::new(),
@@ -4861,6 +4873,7 @@ impl LocalPlayer {
             using_item: self.item_user.is_using(),
             ..input
         };
+        self.last_keys = rider_keys(input);
         self.expire_effects();
         self.sight.tick(
             self.effect_left("minecraft:blindness"),

@@ -113,6 +113,7 @@ pub enum BoatStatus {
 pub struct Glide {
     target: [f64; 3],
     yaw: Option<f32>,
+    pitch: Option<f32>,
     steps: u32,
     stepped: Option<[f64; 3]>,
     stepped_yaw: f32,
@@ -122,6 +123,7 @@ impl Glide {
     pub const NONE: Self = Self {
         target: [0.0; 3],
         yaw: None,
+        pitch: None,
         steps: 0,
         stepped: None,
         stepped_yaw: 0.0,
@@ -131,6 +133,7 @@ impl Glide {
         Self {
             target,
             yaw: None,
+            pitch: None,
             steps,
             stepped: None,
             stepped_yaw: 0.0,
@@ -140,6 +143,12 @@ impl Glide {
     /// The same walk turning toward `yaw` on the way.
     pub fn turning(mut self, yaw: f32) -> Self {
         self.yaw = Some(yaw);
+        self
+    }
+
+    /// The server turned its head up or down to `pitch` on the way.
+    pub fn nodding(mut self, pitch: f32) -> Self {
+        self.pitch = Some(pitch);
         self
     }
 
@@ -183,6 +192,12 @@ impl Glide {
             Some(to) if self.active() => to,
             _ => yaw,
         }
+    }
+
+    /// Like the place: a pig that looked up tells that until the walk is over (`stand_pig` in
+    /// `1.21.11-mount-touch`).
+    pub fn reported_pitch(&self, pitch: f32) -> f32 {
+        self.pitch.filter(|_| self.active()).unwrap_or(pitch)
     }
 }
 
