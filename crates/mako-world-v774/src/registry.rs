@@ -1326,6 +1326,7 @@ pub struct RegistryLookups {
     paintings: Vec<Painting>,
 }
 
+const REGISTRY_BIOME: &str = "minecraft:worldgen/biome";
 pub const REGISTRY_DIALOG: &str = "minecraft:dialog";
 
 pub const REGISTRY_JUKEBOX_SONG: &str = "minecraft:jukebox_song";
@@ -1666,7 +1667,7 @@ impl RegistryLookups {
             if registry.entries.len() > MAX_REGISTRY_ENTRIES {
                 return Err(RegistryError::TooManyEntries(registry.entries.len()));
             }
-            if registry.id == "minecraft:worldgen/biome" {
+            if registry.id == REGISTRY_BIOME {
                 biomes = registry
                     .entries
                     .iter()
@@ -1765,6 +1766,25 @@ impl RegistryLookups {
         let names: Vec<String> = entries.iter().map(|entry| entry.id.clone()).collect();
         self.set_names(PAINTING_VARIANTS, &names);
         self.paintings = entries.iter().map(Painting::of_entry).collect();
+    }
+
+    /// The dev shot harness gives a hosted world the biomes of a scene's own data pack. One the
+    /// server has already is described anew, the others come after them.
+    pub fn put_biomes(&mut self, entries: &[RegistryEntry]) {
+        let order = self.orders.entry(REGISTRY_BIOME.into()).or_default();
+        self.biomes.resize(order.names.len(), None);
+        for entry in entries {
+            let info = entry.data.as_ref().and_then(environment::biome_info);
+            match order.by_name.get(entry.id.as_str()) {
+                Some(&id) => self.biomes[id as usize] = info,
+                None => {
+                    let id = order.names.len() as u32;
+                    order.by_name.insert(entry.id.as_str().into(), id);
+                    order.names.push(entry.id.as_str().into());
+                    self.biomes.push(info);
+                }
+            }
+        }
     }
 
     pub fn painting(&self, variant: i32) -> Option<&Painting> {

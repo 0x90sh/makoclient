@@ -3908,6 +3908,7 @@ impl Game {
                             .registries
                             .set_names("minecraft:entity_type", &shots.entity_type_names());
                         self.world.registries.set_paintings(&shots.paintings());
+                        self.world.registries.put_biomes(shots.biomes());
                         for (registry, names) in [
                             (
                                 "minecraft:cat_variant",
