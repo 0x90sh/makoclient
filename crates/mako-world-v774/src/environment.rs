@@ -139,6 +139,13 @@ fn number(value: &Nbt) -> Option<f64> {
     })
 }
 
+/// A number that an `f32` can hold: neither NaN nor infinite.
+fn finite(value: &Nbt) -> Option<f32> {
+    number(value)
+        .map(|number| number as f32)
+        .filter(|number| number.is_finite())
+}
+
 /// A colour: `#rrggbb`, a number, or its three parts from 0 to 1, which the real client cuts off to
 /// whole bytes (`lobby:parts` of `1.21.11-shots-canopy`, oracle run 52821173911).
 fn colour(value: &Nbt) -> Option<[u8; 3]> {
@@ -280,7 +287,7 @@ fn biome_look(data: &Nbt) -> BiomeLook {
     };
     let water_fog_end =
         attribute("minecraft:visual/water_fog_end_distance").and_then(|(modifier, value)| {
-            let distance = (number(value)? as f32).max(0.0);
+            let distance = finite(value)?.max(0.0);
             match modifier {
                 "override" => Some(FogEnd::Blocks(distance)),
                 "multiply" => Some(FogEnd::Times(distance)),
@@ -288,7 +295,7 @@ fn biome_look(data: &Nbt) -> BiomeLook {
             }
         });
     BiomeLook {
-        downfall: data.get("downfall").and_then(number).unwrap_or(0.0) as f32,
+        downfall: data.get("downfall").and_then(finite).unwrap_or(0.0),
         grass: effect("grass_color").and_then(colour),
         grass_modifier: match effect("grass_color_modifier").and_then(Nbt::as_str) {
             Some("dark_forest") => GrassModifier::DarkForest,
@@ -312,7 +319,7 @@ pub fn biome_file(json: &[u8]) -> Option<BiomeInfo> {
 
 pub fn biome_info(data: &Nbt) -> Option<BiomeInfo> {
     Some(BiomeInfo {
-        temperature: number(data.get("temperature")?)? as f32,
+        temperature: finite(data.get("temperature")?)?,
         frozen: data.get("temperature_modifier").and_then(Nbt::as_str) == Some("frozen"),
         precipitation: data
             .get("has_precipitation")
@@ -429,5 +436,25 @@ mod tests {
         assert!(biome_info(&Nbt::Int(1)).is_none());
         let data = compound(vec![("attributes", Nbt::List(Vec::new()))]);
         assert_eq!(attributes(&data), Attributes::default());
+        // A number no `f32` can hold counts as missing.
+        for odd in [
+            Nbt::Float(f32::NAN),
+            Nbt::Float(f32::INFINITY),
+            Nbt::Double(f64::NEG_INFINITY),
+            Nbt::Double(1e300),
+        ] {
+            let fog_end = compound(vec![(
+                "minecraft:visual/water_fog_end_distance",
+                odd.clone(),
+            )]);
+            let data = compound(vec![
+                ("temperature", Nbt::Float(0.5)),
+                ("downfall", odd.clone()),
+                ("attributes", fog_end),
+            ]);
+            let look = biome_info(&data).unwrap().look;
+            assert_eq!((look.downfall, look.water_fog_end), (0.0, None), "{odd:?}");
+            assert!(biome_info(&compound(vec![("temperature", odd)])).is_none());
+        }
     }
 }

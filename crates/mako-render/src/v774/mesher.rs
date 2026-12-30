@@ -601,7 +601,6 @@ impl MesherV774 {
     }
 }
 
-/// Whether two states are of one block.
 /// Whether two states are of one block; all kinds of bars count as one.
 fn same_kind(registry: &BlockRegistry, a: BlockState, b: BlockState) -> bool {
     a == b
@@ -1570,10 +1569,57 @@ mod tests {
             "minecraft:dirt": {"states": [{"id": 2, "default": true}]},
             "minecraft:grass_block": {"states": [{"id": 3, "default": true}]},
             "minecraft:short_grass": {"states": [{"id": 4, "default": true}]},
-            "minecraft:poppy": {"states": [{"id": 5, "default": true}]}
+            "minecraft:poppy": {"states": [{"id": 5, "default": true}]},
+            "minecraft:stone_slab": {"states": [{"id": 6, "default": true}]},
+            "minecraft:snow": {"states": [{"id": 7, "default": true}]},
+            "minecraft:stone_stairs": {"states": [{"id": 8, "default": true}]}
         }"#;
         let reg = BlockRegistry::from_blocks_report(report).unwrap();
         let mut files = sample_assets();
+        let part = |low: [u8; 3], high: [u8; 3]| {
+            let side = |name: &str, at_edge: bool| {
+                let cull = if at_edge {
+                    format!(r#", "cullface": "{name}""#)
+                } else {
+                    String::new()
+                };
+                format!(r##""{name}": {{"texture": "#all"{cull}}}"##)
+            };
+            let sides = [
+                side("down", low[1] == 0),
+                side("up", high[1] == 16),
+                side("north", low[2] == 0),
+                side("south", high[2] == 16),
+                side("west", low[0] == 0),
+                side("east", high[0] == 16),
+            ];
+            format!(
+                r#"{{"from": {low:?}, "to": {high:?}, "faces": {{{}}}}}"#,
+                sides.join(", ")
+            )
+        };
+        for (name, parts) in [
+            ("stone_slab", vec![part([0; 3], [16, 8, 16])]),
+            ("snow", vec![part([0; 3], [16, 4, 16])]),
+            (
+                "stone_stairs",
+                vec![part([0; 3], [16, 8, 16]), part([8, 8, 0], [16; 3])],
+            ),
+        ] {
+            files.insert(
+                format!("assets/minecraft/blockstates/{name}.json"),
+                format!(r#"{{"variants": {{"": {{"model": "minecraft:block/{name}"}}}}}}"#)
+                    .into_bytes(),
+            );
+            files.insert(
+                format!("assets/minecraft/models/block/{name}.json"),
+                format!(
+                    r#"{{"textures": {{"all": "minecraft:block/stone"}}, "elements": [{}]}}"#,
+                    parts.join(", ")
+                )
+                .into_bytes(),
+            );
+        }
         for name in ["stone", "dirt", "grass_block"] {
             let model = format!(r#"{{"model": "minecraft:block/{name}""#);
             files.insert(
@@ -1635,10 +1681,21 @@ mod tests {
                     _ => 0,
                 };
                 assert!(world.set_block(x, -43, z, plant));
+                // Eight floors of slabs, snow and stairs in section -2.
+                for floor in 0..8 {
+                    let block = [6, 7, 8, 6]
+                        [(x.div_euclid(4) + z.div_euclid(4) + floor).rem_euclid(4) as usize];
+                    assert!(world.set_block(x, -32 + floor * 2, z, 1));
+                    assert!(world.set_block(x, -31 + floor * 2, z, block));
+                }
             }
         }
         let mut mesher = MesherV774::with_settings(TerrainSettings::default());
-        for (label, section) in [("stone", -4), ("grass plain", -3)] {
+        for (label, section) in [
+            ("stone", -4),
+            ("grass plain", -3),
+            ("slabs, stairs, snow", -2),
+        ] {
             let pos = SectionPos {
                 x: 0,
                 y: section,

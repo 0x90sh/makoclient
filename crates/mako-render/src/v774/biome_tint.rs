@@ -105,7 +105,7 @@ impl BiomeVisual {
             water_fog: look.water_fog,
             water_fog_end: match look.water_fog_end {
                 Some(FogEnd::Blocks(blocks)) => blocks,
-                Some(FogEnd::Times(part)) => WATER_END * part,
+                Some(FogEnd::Times(part)) => (WATER_END * part).min(f32::MAX),
                 None => WATER_END,
             },
             sky: look.sky,
@@ -436,6 +436,51 @@ mod tests {
         assert_eq!(t.biome(&world, 3), *t.visual("minecraft:swamp"));
         for nowhere in [4, 5, BiomeId::MAX] {
             assert_eq!(t.biome(&world, nowhere), BiomeVisual::plains());
+        }
+    }
+
+    #[test]
+    fn hostile_numbers_stay_inside_the_maps_and_leave_the_fog_finite() {
+        let t = tints();
+        for temperature in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX, 0.5] {
+            for downfall in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MIN, 0.5] {
+                let visual = BiomeVisual {
+                    temperature,
+                    downfall,
+                    ..BiomeVisual::plains()
+                };
+                for source in [Source::Grass, Source::Foliage, Source::DryFoliage] {
+                    t.colour(&visual, source, 0, 0);
+                }
+            }
+        }
+        let fog = |value: Value| {
+            serde_json::json!({
+                "temperature": 0.5, "downfall": 0.5,
+                "attributes": {"minecraft:visual/water_fog_end_distance": value}
+            })
+        };
+        for value in [
+            serde_json::json!(1e300),
+            serde_json::json!(3e38),
+            serde_json::json!({"modifier": "multiply", "argument": 3e38}),
+        ] {
+            let biomes = Registry {
+                id: BIOME_REGISTRY_NAME.into(),
+                entries: vec![RegistryEntry {
+                    id: "lobby:odd".into(),
+                    data: Nbt::from_json(&fog(value.clone())),
+                }],
+            };
+            let mut world = World::new(Dimension::OVERWORLD);
+            world.registries = RegistryLookups::from_registries(&[biomes], &[]).unwrap();
+            let visual = t.biome(&world, 0);
+            assert!(visual.water_fog_end.is_finite(), "{value}");
+            // Between two cells, where some weights are 0.
+            for at in [2.0, 3.0] {
+                let end = blend_around(&world, &t, [at; 3], |_| [visual.water_fog_end; 3])[0];
+                assert!(end.is_finite(), "{value} at {at}");
+            }
         }
     }
 
