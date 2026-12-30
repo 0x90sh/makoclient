@@ -83,6 +83,7 @@ import net.minecraft.network.protocol.game.ClientboundTrackedWaypointPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
@@ -1541,6 +1542,9 @@ public final class Oracle {
 			}
 			for (String hex : event.clientParticles) {
 				ClientboundLevelParticlesPacket.STREAM_CODEC.decode(body(mc, withIds(mc, hex))).handle(mc.getConnection());
+			}
+			for (String hex : event.clientEntityData) {
+				ClientboundSetEntityDataPacket.STREAM_CODEC.decode(body(mc, withIds(mc, hex))).handle(mc.getConnection());
 			}
 			for (String hex : event.clientAttributes) {
 				// Over the server's connection, so that the client treats an error in it as it would online.

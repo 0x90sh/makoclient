@@ -1,0 +1,112 @@
+{
+ "name": "23_every_type",
+ "harness_view_distance": 16,
+ "harness_tick_clock": true,
+ "record_model": true,
+ "shot_after_frame": true,
+ "start": {
+  "x": 0.5,
+  "y": 12.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 32.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -6
+   ],
+   "to": [
+    17,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    11,
+    0
+   ],
+   "to": [
+    0,
+    11,
+    0
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule minecraft:mob_drops false",
+    "gamerule minecraft:show_death_messages false",
+    "summon minecraft:stray 9.5 4 8.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[0f,0f],NoGravity:1b}",
+    "summon minecraft:strider 6.5 4 8.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[30f,0f],NoGravity:1b}",
+    "summon minecraft:tadpole 3.5 4 8.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[60f,0f],NoGravity:1b}",
+    "summon minecraft:trader_llama 0.5 4 8.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[90f,0f],NoGravity:1b}",
+    "summon minecraft:tropical_fish -2.5 4 8.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[120f,0f],NoGravity:1b}",
+    "summon minecraft:turtle -5.5 4 8.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[150f,0f],NoGravity:1b}",
+    "summon minecraft:vex -8.5 4 8.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[180f,0f],NoGravity:1b}",
+    "summon minecraft:villager 9.5 4 11.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[210f,0f],NoGravity:1b}",
+    "summon minecraft:vindicator 6.5 4 11.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[240f,0f],NoGravity:1b}",
+    "summon minecraft:wandering_trader 3.5 4 11.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[270f,0f],NoGravity:1b}",
+    "summon minecraft:witch 0.5 4 11.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[300f,0f],NoGravity:1b}",
+    "summon minecraft:wither_skeleton -2.5 4 11.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[330f,0f],NoGravity:1b}",
+    "summon minecraft:wolf -5.5 4 11.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[0f,0f],NoGravity:1b}",
+    "summon minecraft:zoglin -8.5 4 11.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[30f,0f],NoGravity:1b}",
+    "summon minecraft:zombie 9.5 4 14.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[60f,0f],NoGravity:1b}",
+    "summon minecraft:zombie_horse 6.5 4 14.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[90f,0f],NoGravity:1b}",
+    "summon minecraft:zombie_nautilus 3.5 4 14.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[120f,0f],NoGravity:1b}",
+    "summon minecraft:zombie_villager 0.5 4 14.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[150f,0f],NoGravity:1b}",
+    "summon minecraft:zombified_piglin -2.5 4 14.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[180f,0f],NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "kill @e[tag=d]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "before",
+   "f1": true
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t04"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t09"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t14"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t19"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t24"
+  }
+ ]
+}
