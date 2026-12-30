@@ -11,7 +11,7 @@ Outputs per seed and stage, in OUT:
   <seed>-<stage>.biomes.gz  header line (JSON) + 24 * 64 biome palette indices per chunk (CI only)
 
 Stage B0 keeps the vanilla multi-noise biome source (every other stage pins one biome) and writes
-only the biomes. --reports DIR also runs the server jar's data generator (`--reports`), which
+only the biomes. Stage T0 is S0 with the vanilla surface rule and biome source. --reports DIR also runs the server jar's data generator (`--reports`), which
 writes reports/biome_parameters/minecraft/overworld.json there; that file is never committed.
 
 Usage: oracle.py --work DIR --out DIR [--seeds 0 1 -1 mako] [--stages S0 P_NOCAVE] [--radius 8]
@@ -41,7 +41,7 @@ MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 MIN_SECTION = -4
 SECTIONS = 24
 # S0: terrain shape only. P_*: probes on top of S0 that isolate one part of the density.
-STAGES = ("B0", "S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "P_SC2", "P_3DLOW", "FULL")
+STAGES = ("B0", "S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "P_SC2", "P_3DLOW", "T0", "FULL")
 # The cave branch is a range_choice on sloped_cheese (overworld/ or overworld_amplified/, ...).
 SLOPED_SUFFIX = "/sloped_cheese"
 # World preset -> noise settings file it uses.
@@ -147,12 +147,13 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
         settings = json.loads(jar.read(settings_file))
         settings["aquifers_enabled"] = False
         settings["ore_veins_enabled"] = False
-        settings["surface_rule"] = {
-            "type": "minecraft:block",
-            "result_state": dict(settings["default_block"]),
-        }
+        if stage != "T0":
+            settings["surface_rule"] = {
+                "type": "minecraft:block",
+                "result_state": dict(settings["default_block"]),
+            }
         df = "data/minecraft/worldgen/density_function/"
-        if stage != "S0":
+        if stage not in ("S0", "T0"):
             router = settings["noise_router"]
             router["final_density"] = strip_caves(
                 router["final_density"],
@@ -208,7 +209,7 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
         # surface step that the surface rule does not control (seen at chunk 12000, -9000 in run
         # 48788881170). Biomes do not feed the noise router, so the shape is unchanged. B0 checks
         # the biomes themselves, so it keeps the vanilla multi-noise source.
-        if stage != "B0":
+        if stage not in ("B0", "T0"):
             preset_file = f"data/minecraft/worldgen/world_preset/{preset}.json"
             world_preset = json.loads(jar.read(preset_file))
             overworld = world_preset["dimensions"]["minecraft:overworld"]
@@ -225,7 +226,7 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
                 biome["features"] = []
                 files[name] = biome
     targets = [(pack, files)]
-    if export:
+    if export and stage != "T0":
         targets.append((export, shape_files))
     for root, chosen in targets:
         for name, value in chosen.items():

@@ -316,7 +316,10 @@ fn terrain_shape_matches_vanilla() {
             .expect("golden dir")
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.to_string_lossy().ends_with(".blocks.gz"))
+            .filter(|p| {
+                let s = p.to_string_lossy();
+                s.ends_with(".blocks.gz") && !s.contains("-T0")
+            })
             .collect();
         files.sort();
         if files.is_empty() {

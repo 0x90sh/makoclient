@@ -8,10 +8,11 @@ name: Worldgen oracle
 on:
   # Manual runs need this file on main; until then, pushes to worldgen branches run it with the defaults.
   push:
-    branches: ['feat/vanilla-worldgen*']
+    branches: ['feat/vanilla-worldgen*', 'feat/worldgen-surface']
     paths:
       - 'crates/mako-integrated-server/src/v774/worldgen/**'
       - 'crates/mako-difftest/tests/worldgen_1211.rs'
+      - 'crates/mako-difftest/tests/worldgen_surface_1211.rs'
       - 'tools/worldgen-oracle/**'
       - '.github/workflows/worldgen-oracle.yml'
   workflow_dispatch:
@@ -20,8 +21,8 @@ on:
         description: Seeds (space separated; text seeds use the Java string hash)
         default: 0 1 -1 mako 7489375462958107353
       stages:
-        description: Stage data packs (space separated; B0 biomes, S0, P_NOCAVE, P_NO3D, P_3D, P_3DRAW, FULL)
-        default: B0 S0
+        description: Stage data packs (space separated; B0 biomes, S0, P_NOCAVE, P_NO3D, P_3D, P_3DRAW, T0, FULL)
+        default: B0 S0 T0
       runs:
         description: JSON list of {preset, center, radius}; one job each
         default: '[{"preset":"normal","center":"0 0","radius":16}]'
@@ -57,7 +58,7 @@ jobs:
       - name: Golden worlds from the vanilla server
         env:
           SEEDS: ${{ inputs.seeds || '0 mako 7489375462958107353' }}
-          STAGES: ${{ inputs.stages || 'B0 S0 P_NOCAVE P_NO3D P_3D P_3DLOW' }}
+          STAGES: ${{ inputs.stages || 'B0 S0 T0 P_NOCAVE P_NO3D P_3D P_3DLOW' }}
           PRESET: ${{ matrix.run.preset }}
           CENTER: ${{ matrix.run.center }}
           RADIUS: ${{ matrix.run.radius }}
@@ -68,9 +69,9 @@ jobs:
           read -r -a seeds <<< "$SEEDS"
           read -r -a stages <<< "$STAGES"
           read -r -a center <<< "$CENTER"
-          # B0 needs the biome parameter list from the jar's data generator (never committed).
+          # B0 and T0 need the biome parameter list from the jar's data generator (never committed).
           reports=()
-          case " $STAGES " in *" B0 "*) reports=(--reports "$RUNNER_TEMP/wg/generated") ;; esac
+          case " $STAGES " in *" B0 "*|*" T0 "*) reports=(--reports "$RUNNER_TEMP/wg/generated") ;; esac
           python3 -I tools/worldgen-oracle/oracle.py --work "$RUNNER_TEMP/wg" --out golden "${reports[@]}" \
             --stages "${stages[@]}" --radius "$RADIUS" --center "${center[@]}" --preset "$PRESET" \
             --seeds "${seeds[@]}"
@@ -100,7 +101,7 @@ jobs:
           MAKO_WORLDGEN_BLEND: ${{ inputs.blend || 'terrain' }}
           MAKO_WORLDGEN_BIOME_PARAMS: ${{ runner.temp }}/wg/generated/reports/biome_parameters/minecraft/overworld.json
           MAKO_WORLDGEN_REPORT: ${{ github.workspace }}/golden/report.txt
-        run: cargo test --release -p mako-difftest --test worldgen_1211 -- --nocapture
+        run: cargo test --release -p mako-difftest --test worldgen_1211 --test worldgen_surface_1211 -- --nocapture
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -108,6 +109,7 @@ jobs:
           path: |
             golden/report.txt
             golden/biome-report.txt
+            golden/surface-report.txt
             golden/*.hashes
             golden/*.server.log
           retention-days: 30
