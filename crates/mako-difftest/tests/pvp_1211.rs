@@ -84,6 +84,8 @@ const SETS: &[&str] = &[
     "1.21.11-spectator-switch",
     "1.21.11-attribute-limits",
     "1.21.11-tick",
+    "1.21.11-late-use",
+    "1.21.11-crossbow-fire",
 ];
 const TICK: f32 = 0.05;
 /// The key as GLFW counts it.
@@ -115,6 +117,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         "minecraft:consumable": {},
         "minecraft:food": {"nutrition": 4, "can_always_eat": true}
     });
+    let bread = json!({"minecraft:consumable": {}, "minecraft:food": {"nutrition": 5}});
     let elytra = json!({
         "minecraft:glider": {},
         "minecraft:equippable": {"slot": "chest"},
@@ -165,6 +168,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (936, "minecraft:diamond_sword", no_creative()),
         (1055, "minecraft:spyglass", json!({})),
         (946, "minecraft:stick", json!({})),
+        (953, "minecraft:bread", bread),
         (986, "minecraft:golden_apple", apple),
         (892, "minecraft:bowl", json!({})),
         (1012, "minecraft:bucket", json!({})),
@@ -190,6 +194,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1013, "minecraft:water_bucket", json!({})),
         (1082, "minecraft:bone_meal", json!({})),
         (1331, "minecraft:trident", no_creative()),
+        (1339, "minecraft:crossbow", json!({})),
         (
             322,
             "minecraft:torch",
