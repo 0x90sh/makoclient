@@ -44,8 +44,10 @@ PY
   server=$!
   sleep 1
   view=$(python3 -c 'import json,sys;print({1:"back",2:"front"}.get(json.load(open(sys.argv[1])).get("perspective"),"first"))' "$scenario")
+  screen=$(python3 -c 'import json,sys;print("--capture-inventory" if any(e.get("ui",{}).get("open")=="inventory" for e in json.load(open(sys.argv[1])).get("events",[])) else "")' "$scenario")
+  # shellcheck disable=SC2086
   MAKO_CONFIG_DIR=$scen_cfg xvfb-run -a -s "-screen 0 854x480x24" nice -n 10 timeout 180 \
-    "$client" --connect 127.0.0.1:$port --capture "$out/$name-view.png" --capture-after "${FRAMES:-240}" --capture-view "$view" \
+    "$client" --connect 127.0.0.1:$port --capture "$out/$name-view.png" --capture-after "${FRAMES:-240}" --capture-view "$view" $screen \
     > "$out/$name.client.log" 2>&1
   rm -rf "$scen_cfg"
   kill $server 2>/dev/null

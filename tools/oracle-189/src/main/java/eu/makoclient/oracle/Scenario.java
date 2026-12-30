@@ -55,6 +55,8 @@ final class Scenario {
 	List<Box> blocks = new ArrayList<>();
 	/** Sign blocks with text, placed after the blocks through the server's setblock command. */
 	List<SignText> signs = new ArrayList<>();
+	/** Head blocks, placed after the blocks through the server's setblock command. */
+	List<Skull> skulls = new ArrayList<>();
 	List<Step> steps = new ArrayList<>();
 	List<Target> entities = new ArrayList<>();
 	Mount mount;
@@ -90,6 +92,18 @@ final class Scenario {
 		int id = 68;
 		int meta;
 		String[] lines = new String[4];
+	}
+
+	static final class Skull {
+		int x;
+		int y;
+		int z;
+		/** 1 on the floor, 2 to 5 on a wall and facing north, south, west or east. */
+		int meta = 1;
+		/** 0 skeleton, 1 wither skeleton, 2 zombie, 3 player, 4 creeper. */
+		int kind;
+		/** Sixteenths of a turn of a head on the floor. */
+		int rot;
 	}
 
 	static final class Effect {
@@ -269,6 +283,9 @@ final class Scenario {
 		Stack stack;
 		Stack held;
 		Stack helmet;
+		boolean baby;
+		/** Eighths of a turn of the item in a frame. */
+		int rotation;
 	}
 
 	static final class Step {

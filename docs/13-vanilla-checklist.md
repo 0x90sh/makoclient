@@ -200,7 +200,7 @@ The [movement dev scene](images/movement-blocks-189.png) shows collision boxes a
 
 ## Checking server UIs by hand
 
-`python3 tools/ui-fixture-server.py 25577` (add `--plain` for players only, `--measure` for the 22-score scoreboard with ties and timed events `--title-at S`, `--bar-at S`, `--boss-away-at S`) is an offline server that sends a scoreboard, teams, tab header and footer, a title, an action bar, a wither boss bar and chat events. Join it with `mako-client --connect 127.0.0.1:25577`. For screenshots without touching the desktop: `--capture out.png [--capture-after FRAMES] [--capture-tab] [--capture-chat] [--capture-view back|front]` saves one frame and exits.
+`python3 tools/ui-fixture-server.py 25577` (add `--plain` for players only, `--measure` for the 22-score scoreboard with ties and timed events `--title-at S`, `--bar-at S`, `--boss-away-at S`) is an offline server that sends a scoreboard, teams, tab header and footer, a title, an action bar, a wither boss bar and chat events. Join it with `mako-client --connect 127.0.0.1:25577`. For screenshots without touching the desktop: `--capture out.png [--capture-after FRAMES] [--capture-tab] [--capture-chat] [--capture-inventory] [--capture-view back|front]` saves one frame and exits.
 
 The real 1.8.9 client (`tools/oracle-189`) joins the same server: `tools/oracle-ui-shots.sh OUT_DIR <server args> -- -PshotDir=OUT_DIR -PshotStart=MS [-PshotTab=true]` saves screenshots, and `-PprobeOut=FILE -PprobeX0 -PprobeX1 -PprobeY` logs one pixel row per frame with a timestamp. It needs `useNativeTransport:false` in `tools/oracle-189/run/options.txt` because the netty epoll transport fails on Java 25. Our screenshot of the same scene was compared with the real one at 1280x720 (GUI scale 3).
 

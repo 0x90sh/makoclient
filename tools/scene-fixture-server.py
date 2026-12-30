@@ -2,8 +2,8 @@
 """Offline 1.8.9 server that builds a screenshot scenario's world, for our side of the comparison.
 
 It reads a scenario from `crates/mako-difftest/scenarios/1.8.9-shots` (blocks, start pose, time,
-weather, hotbar items without enchantments or names, and the players, dropped items and item
-frames of "entities"), sends the chunks (sky light 15 and block light 0, except the cells of "light_probe"), the time of day, the weather
+weather, hotbar and armour items without enchantments or names, heads, and the players, mobs, dropped
+items and item frames of "entities"), sends the chunks (sky light 15 and block light 0, except the cells of "light_probe"), the time of day, the weather
 and the start position, and then only keeps the connection open.
 
     python3 tools/scene-fixture-server.py PORT scenario.json
@@ -34,6 +34,8 @@ def world_blocks():
     # Signs are placed after the boxes, as the real client's oracle does.
     for sign in scenario.get("signs", []):
         blocks[(sign["x"], sign["y"], sign["z"])] = (sign["id"] << 4) | sign["meta"]
+    for skull in scenario.get("skulls", []):
+        blocks[(skull["x"], skull["y"], skull["z"])] = (144 << 4) | skull.get("meta", 1)
     for box in scenario["blocks"]:
         (x0, y0, z0), (x1, y1, z1) = box["from"], box["to"]
         for x in range(min(x0, x1), max(x0, x1) + 1):
@@ -106,12 +108,34 @@ def hover(entity_id):
 STILL = iter(sorted(range(1000, 200000), key=hover)[:16])
 
 
+def block_position(place):
+    x, y, z = (place[axis] for axis in "xyz")
+    return struct.pack(">Q", ((x & 0x3FFFFFF) << 38) | ((y & 0xFFF) << 26) | (z & 0x3FFFFFF))
+
+
+def skull_data(skull):
+    """The block entity packet of a head: its kind and its sixteenths of a turn."""
+    data = b"\x0a\x00\x00"
+    for name, value in (("SkullType", skull.get("kind", 0)), ("Rot", skull.get("rot", 0))):
+        data += b"\x01" + struct.pack(">H", len(name)) + name.encode() + struct.pack(">b", value)
+    return frame(0x35, block_position(skull) + b"\x04" + data + b"\x00")
+
+
 def spawn_object(entity_id, kind, entity, data, index):
     body = varint(entity_id) + struct.pack(">b", kind) + fixed(entity) + struct.pack(">bbihhh", 0, 0, data, 0, 0, 0)
     if data == 0:
         body = body[:-6]
-    metadata = varint(entity_id) + bytes([5 << 5 | index]) + slot(entity["stack"]) + b"\x7f"
+    metadata = varint(entity_id) + bytes([5 << 5 | index]) + slot(entity["stack"])
+    if "rotation" in entity:
+        metadata += bytes([9, entity["rotation"]])
+    metadata += b"\x7f"
     return frame(0x0E, body) + frame(0x1C, metadata)
+
+
+def send_gear(sock, entity_id, entity):
+    for place, key in ((0, "held"), (4, "helmet")):
+        if key in entity:
+            sock.sendall(frame(0x04, varint(entity_id) + struct.pack(">h", place) + slot(entity[key])))
 
 
 def spawn_entities(sock):
@@ -124,6 +148,18 @@ def spawn_entities(sock):
             # Direction ids 2 to 5 (north, south, west, east) as the frame's horizontal index.
             facing = {2: 2, 3: 0, 4: 1, 5: 3}[entity["facing"]]
             sock.sendall(spawn_object(100 + number, 71, entity, facing, 8))
+        elif entity.get("type") == "mob":
+            entity_id = 100 + number
+            yaw = int(entity.get("yaw", 0) * 256 / 360) & 255
+            baby = b"\x0c\x01" if entity.get("baby") else b""
+            sock.sendall(
+                frame(
+                    0x0F,
+                    varint(entity_id) + bytes([entity["id"]]) + fixed(entity)
+                    + struct.pack(">BBBhhh", yaw, 0, yaw, 0, 0, 0) + b"\x00\x00" + baby + b"\x7f",
+                )
+            )
+            send_gear(sock, entity_id, entity)
         else:
             entity_id = 100 + number
             uuid = struct.pack(">QQ", 0, number + 1)
@@ -134,9 +170,7 @@ def spawn_entities(sock):
                 frame(0x0C, varint(entity_id) + uuid + fixed(entity) + struct.pack(">BBh", yaw, 0, 0) + b"\x00\x00\x7f")
             )
             sock.sendall(frame(0x19, varint(entity_id) + bytes([yaw])))
-            for place, key in ((0, "held"), (4, "helmet")):
-                if key in entity:
-                    sock.sendall(frame(0x04, varint(entity_id) + struct.pack(">h", place) + slot(entity[key])))
+            send_gear(sock, entity_id, entity)
     return dropped
 
 
@@ -155,17 +189,19 @@ def serve(sock):
     for stack in scenario.get("hotbar", []):
         item = struct.pack(">hbhb", stack["item"], stack.get("count", 1), stack.get("damage", 0), 0)
         sock.sendall(frame(0x2F, struct.pack(">bh", 0, 36 + stack["slot"]) + item))
+    for stack in scenario.get("armor", []):
+        sock.sendall(frame(0x2F, struct.pack(">bh", 0, 8 - stack["slot"]) + slot(stack)))
     blocks = world_blocks()
     for cx in range(-RADIUS, RADIUS + 1):
         for cz in range(-RADIUS, RADIUS + 1):
             sock.sendall(chunk(cx, cz, blocks))
     for sign in scenario.get("signs", []):
-        x, y, z = sign["x"], sign["y"], sign["z"]
-        position = struct.pack(">Q", ((x & 0x3FFFFFF) << 38) | ((y & 0xFFF) << 26) | (z & 0x3FFFFFF))
-        body = position + b"".join(
+        body = block_position(sign) + b"".join(
             fx.string(json.dumps({"text": line}, ensure_ascii=False)) for line in sign["lines"]
         )
         sock.sendall(frame(0x33, body))
+    for skull in scenario.get("skulls", []):
+        sock.sendall(skull_data(skull))
     weather = scenario.get("weather", "clear")
     if weather != "clear":
         sock.sendall(frame(0x2B, struct.pack(">Bf", 2, 0.0)))

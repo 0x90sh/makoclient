@@ -43,12 +43,14 @@ import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.FallingBlockEntity;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.boss.dragon.EnderDragonEntity;
 import net.minecraft.entity.decoration.ItemFrameEntity;
 import eu.makoclient.oracle.mixin.ItemEntityAccessor;
 import net.minecraft.entity.decoration.LeashKnotEntity;
 import net.minecraft.entity.decoration.painting.PaintingEntity;
 import net.minecraft.entity.mob.GuardianEntity;
+import net.minecraft.entity.mob.ZombieEntity;
 import net.minecraft.util.math.Direction;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.ItemEntity;
@@ -769,6 +771,12 @@ public final class Oracle {
 			}
 			for (Scenario.SignText sign : target.signs) {
 				placeSign(server, sign);
+			}
+			for (Scenario.Skull skull : target.skulls) {
+				String command = "setblock " + skull.x + " " + skull.y + " " + skull.z + " skull " + skull.meta
+						+ " replace {SkullType:" + skull.kind + "b,Rot:" + skull.rot + "b}";
+				server.getCommandManager().execute(server, command);
+				log("skull " + command);
 			}
 			if (shots) {
 				world.setTimeOfDay(target.time == null ? 6000L : target.time);
@@ -1494,6 +1502,24 @@ public final class Oracle {
 			}
 			if (t.stack != null && entity instanceof ItemFrameEntity) {
 				((ItemFrameEntity) entity).setHeldItemStack(stack(t.stack));
+				((ItemFrameEntity) entity).setRotation(t.rotation);
+			}
+			if (t.baby && entity instanceof ZombieEntity) {
+				((ZombieEntity) entity).setBaby(true);
+			}
+			if ("mob".equals(t.type) && entity instanceof LivingEntity) {
+				LivingEntity mob = (LivingEntity) entity;
+				if (t.yaw != 0.0F) {
+					mob.refreshPositionAndAngles(t.x, t.y, t.z, t.yaw, 0.0F);
+					mob.headYaw = t.yaw;
+					mob.bodyYaw = t.yaw;
+				}
+				if (t.held != null) {
+					mob.setArmorSlot(0, stack(t.held));
+				}
+				if (t.helmet != null) {
+					mob.setArmorSlot(4, stack(t.helmet));
+				}
 			}
 			if (entity instanceof OtherClientPlayerEntity) {
 				OtherClientPlayerEntity other = (OtherClientPlayerEntity) entity;

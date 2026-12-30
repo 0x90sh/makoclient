@@ -420,6 +420,7 @@ fn run_client() -> Result<()> {
             }
             capture.hold_tab = has("--capture-tab");
             capture.open_chat = has("--capture-chat");
+            capture.open_inventory = has("--capture-inventory");
             capture.perspective = match value("--capture-view") {
                 Some("back") => view::Perspective::Back,
                 Some("front") => view::Perspective::Front,

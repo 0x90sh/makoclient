@@ -220,6 +220,7 @@ pub struct Capture {
     pub after_frames: u32,
     pub hold_tab: bool,
     pub open_chat: bool,
+    pub open_inventory: bool,
     pub perspective: Perspective,
 }
 
@@ -230,6 +231,7 @@ impl Capture {
             after_frames: DEFAULT_CAPTURE_FRAMES,
             hold_tab: false,
             open_chat: false,
+            open_inventory: false,
             perspective: Perspective::First,
         }
     }
@@ -9271,6 +9273,10 @@ impl App {
                 if capture.open_chat && self.game_frames == 2 {
                     self.mods.zoom.cancel();
                     self.hud.screen = Screen::chat("");
+                }
+                if capture.open_inventory && self.game_frames == 2 {
+                    self.open_container();
+                    return;
                 }
                 if !self.capture_requested && self.game_frames >= capture.after_frames {
                     self.capture_requested = true;
