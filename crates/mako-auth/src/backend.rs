@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 use crate::{Auth, AuthError, GameSession, Secret, valid_name, valid_uuid};
 
@@ -195,6 +196,19 @@ struct Finish {
     token: String,
 }
 
+/// The id the player joins at Mojang to sign in with us. It is as long as the ids of the game itself (SHA-1), the only
+/// ones we know Mojang takes.
+fn login_id(server_id: &str) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"mako-login\0");
+    hash.update(server_id);
+    let digest = hash.finalize();
+    digest[..20]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 fn valid_server_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_hexdigit())
 }
@@ -273,8 +287,12 @@ impl Auth {
         if !valid_server_id(&start.server_id) {
             return Err(AuthError::Unexpected(BACKEND));
         }
-        self.join_server(session, &start.server_id)?;
-        let body = json!({"username": session.name, "server_id": start.server_id});
+        self.join_server(session, &login_id(&start.server_id))?;
+        let body = json!({
+            "username": session.name,
+            "server_id": start.server_id,
+            "bound": true,
+        });
         let reply = self.send(
             self.http()
                 .post(format!("{base}/v1/login/finish"))
@@ -588,7 +606,7 @@ mod tests {
             "/v1/login/start" => json(200, serde_json::json!({"server_id": SERVER_ID})),
             "/session/minecraft/join" => {
                 assert_eq!(request.json()["accessToken"], "MC-TOKEN");
-                assert_eq!(request.json()["serverId"], SERVER_ID);
+                assert_eq!(request.json()["serverId"], login_id(SERVER_ID));
                 (204, Vec::new())
             }
             "/v1/login/finish" => {
@@ -596,7 +614,9 @@ mod tests {
                 assert!(request.header("authorization").is_none());
                 assert_eq!(
                     request.json(),
-                    serde_json::json!({"username": "Notch", "server_id": SERVER_ID})
+                    serde_json::json!({
+                        "username": "Notch", "server_id": SERVER_ID, "bound": true
+                    })
                 );
                 json(200, serde_json::json!({"token": "m1.payload.mac"}))
             }
@@ -611,6 +631,14 @@ mod tests {
                 "POST /session/minecraft/join",
                 "POST /v1/login/finish"
             ]
+        );
+    }
+
+    #[test]
+    fn the_login_id_is_the_one_the_server_expects() {
+        assert_eq!(
+            login_id(SERVER_ID),
+            "0bf1c0a7de3ff97066e09e83ee1c1f4bb624e674"
         );
     }
 
