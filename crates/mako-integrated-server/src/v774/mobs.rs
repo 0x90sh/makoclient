@@ -34,11 +34,11 @@ pub(crate) use lightning::DAMAGE_LIGHTNING;
 pub use spawn_lists::SpawnLists;
 
 use super::commands::Sky;
+use super::game_data::EntityIds;
 use super::item_data::Budget;
 use super::items::{ItemDrop, Rng};
 use super::mob_path::{self as path, Shapes};
 use super::mob_sounds as snd;
-use super::registries::{ARROW_KIND, EXPERIENCE_ORB_KIND, MOB_KIND_BASE};
 use super::save::{SavedMobV774, SavedMobsV774};
 use super::server::{MAX_QUANTIZED_DELTA, angle_byte, quantized};
 use super::world::ServerWorld;
@@ -219,11 +219,6 @@ impl MobKind {
 
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
-    }
-
-    /// The id this kind has in the entity type registry the server sends.
-    pub fn kind_id(self) -> i32 {
-        MOB_KIND_BASE + Self::ALL.iter().position(|kind| *kind == self).unwrap_or(0) as i32
     }
 
     pub fn hostile(self) -> bool {
@@ -1205,11 +1200,11 @@ impl Mob {
     }
 
     /// The packets that show this mob to a client that has not seen it.
-    pub fn spawn_payloads(&self) -> Vec<Vec<u8>> {
+    fn spawn_payloads(&self, ids: &EntityIds) -> Vec<Vec<u8>> {
         let spawn = (SpawnEntity {
             entity_id: self.id,
             uuid: self.uuid(),
-            kind: self.kind.kind_id(),
+            kind: ids.mob(self.kind),
             position: self.position,
             velocity: LpVec3([0.0; 3]),
             pitch: angle_byte(self.pitch),
@@ -1365,11 +1360,11 @@ impl Orb {
         UUID_PREFIX | (1u128 << 40) | self.id as u128
     }
 
-    fn spawn_payloads(&self) -> Vec<Vec<u8>> {
+    fn spawn_payloads(&self, ids: &EntityIds) -> Vec<Vec<u8>> {
         let spawn = (SpawnEntity {
             entity_id: self.id,
             uuid: self.uuid(),
-            kind: EXPERIENCE_ORB_KIND,
+            kind: ids.experience_orb,
             position: self.position,
             velocity: LpVec3(self.velocity),
             pitch: 0,
@@ -1416,11 +1411,11 @@ impl Arrow {
         UUID_PREFIX | (2u128 << 40) | self.id as u128
     }
 
-    fn spawn_payloads(&self) -> Vec<Vec<u8>> {
+    fn spawn_payloads(&self, ids: &EntityIds) -> Vec<Vec<u8>> {
         (SpawnEntity {
             entity_id: self.id,
             uuid: self.uuid(),
-            kind: ARROW_KIND,
+            kind: ids.arrow,
             position: self.position,
             velocity: LpVec3(self.velocity),
             pitch: 0,
@@ -1558,6 +1553,7 @@ pub struct Mobs {
     /// The `doMobSpawning` rule turned off.
     no_spawning: bool,
     difficulty: Difficulty,
+    entity_ids: EntityIds,
 }
 
 #[derive(Debug, Clone)]
@@ -1582,6 +1578,10 @@ impl Mobs {
     /// Turns natural spawning off or on (the `doMobSpawning` game rule).
     pub fn set_spawning(&mut self, on: bool) {
         self.no_spawning = !on;
+    }
+
+    pub(super) fn set_entity_ids(&mut self, ids: EntityIds) {
+        self.entity_ids = ids;
     }
 
     /// What may appear in each biome.
@@ -1655,7 +1655,7 @@ impl Mobs {
         let mut mob = Mob::new(id, kind, position, yaw, seed);
         mob.farm = farm;
         mob.persistent = persistent;
-        let payloads = mob.spawn_payloads();
+        let payloads = mob.spawn_payloads(&self.entity_ids);
         self.list.push(mob);
         payloads
     }
@@ -1673,7 +1673,7 @@ impl Mobs {
             age: 0,
             sent: position,
         };
-        let payloads = orb.spawn_payloads();
+        let payloads = orb.spawn_payloads(&self.entity_ids);
         self.orbs.push(orb);
         payloads
     }
@@ -1744,11 +1744,17 @@ impl Mobs {
 
     /// The packets that show everything to a player who just joined.
     pub fn announce(&self) -> Vec<Vec<u8>> {
-        let mut payloads: Vec<Vec<u8>> = self.list.iter().flat_map(Mob::spawn_payloads).collect();
+        let ids = &self.entity_ids;
+        let mobs = self.list.iter().flat_map(|mob| mob.spawn_payloads(ids));
+        let mut payloads: Vec<Vec<u8>> = mobs.collect();
         let ridden = self.list.iter().filter(|mob| mob.jockey.rider.is_some());
         payloads.extend(ridden.filter_map(Mob::passengers_payload));
-        payloads.extend(self.orbs.iter().flat_map(Orb::spawn_payloads));
-        payloads.extend(self.arrows.iter().flat_map(Arrow::spawn_payloads));
+        payloads.extend(self.orbs.iter().flat_map(|orb| orb.spawn_payloads(ids)));
+        payloads.extend(
+            self.arrows
+                .iter()
+                .flat_map(|arrow| arrow.spawn_payloads(ids)),
+        );
         payloads
     }
 
@@ -2630,7 +2636,7 @@ impl Mobs {
             age: 0,
             sent: from,
         };
-        out.broadcast.extend(arrow.spawn_payloads());
+        out.broadcast.extend(arrow.spawn_payloads(&self.entity_ids));
         let pitch = 1.0 / (self.rng().unit() as f32 * 0.4 + 0.8);
         let seed = (self.rng().unit() * 9.0e15) as i64;
         out.broadcast.extend(sound_payload(
@@ -3190,7 +3196,7 @@ impl Mobs {
             sent: [mob.position[0], mob.position[1] + 0.25, mob.position[2]],
         };
         if self.orbs.len() < MAX_ORBS {
-            out.broadcast.extend(orb.spawn_payloads());
+            out.broadcast.extend(orb.spawn_payloads(&self.entity_ids));
             self.orbs.push(orb);
         }
     }
@@ -3928,9 +3934,7 @@ mod tests {
     }
 
     #[test]
-    fn kind_ids_follow_the_registry_order() {
-        assert_eq!(MobKind::Pig.kind_id(), MOB_KIND_BASE);
-        assert_eq!(MobKind::Spider.kind_id(), MOB_KIND_BASE + 7);
+    fn every_kind_is_known_by_its_name() {
         for kind in MobKind::ALL {
             assert_eq!(MobKind::from_name(kind.name()), Some(kind));
         }
@@ -3953,7 +3957,7 @@ mod tests {
         want.extend([0x09, 0x03, 0x41, 0x20, 0x00, 0x00, 0xff]);
         assert_eq!(payloads[1], want);
         let spawn = SpawnEntity::decode(&payloads[0]).unwrap();
-        assert_eq!(spawn.kind, MobKind::Pig.kind_id());
+        assert_eq!(spawn.kind, EntityIds::default().mob(MobKind::Pig));
         assert_eq!(spawn.position, [0.5, 70.0, 0.5]);
         assert_eq!(spawn.yaw, angle_byte(90.0));
         assert_eq!(spawn.head_yaw, angle_byte(90.0));
@@ -4400,7 +4404,7 @@ mod tests {
             let spawn = SpawnEntity::decode(payload).unwrap();
             let hostile = MobKind::ALL
                 .iter()
-                .any(|kind| kind.hostile() && kind.kind_id() == spawn.kind);
+                .any(|kind| kind.hostile() && EntityIds::default().mob(*kind) == spawn.kind);
             if hostile {
                 let dx = spawn.position[0] - 0.5;
                 let dz = spawn.position[2] - 0.5;
@@ -5228,7 +5232,7 @@ mod tests {
             .iter()
             .filter(|p| mako_protocol::packet::packet_id(p).ok() == Some(SpawnEntity::ID))
             .filter_map(|p| SpawnEntity::decode(p).ok())
-            .filter(|s| s.kind == ARROW_KIND)
+            .filter(|s| s.kind == EntityIds::default().arrow)
             .collect();
         assert!(!arrows.is_empty(), "arrows were shot");
         assert!(

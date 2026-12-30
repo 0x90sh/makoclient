@@ -7,10 +7,11 @@ use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{Direction, Spot};
 
 use super::drops;
+use super::game_data::{EntityIds, GameData};
 use super::guests::Guest;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
 use super::maps::MapStore;
-use super::server::Guests;
+use super::server::{Guests, Looks};
 use mako_protocol::Error as ProtocolError;
 use mako_protocol::codec::{read_string, write_string};
 use mako_protocol::packet::{
@@ -207,6 +208,9 @@ pub struct ServerConfig {
     pub recipes: Arc<RecipeBook>,
     /// What may appear in each biome.
     pub spawns: Arc<SpawnLists>,
+    /// What the real client has to be told of the game's own data. Without it only our own client
+    /// can join.
+    pub data: Option<Arc<GameData>>,
     /// Chest and barrel contents, shared by every session of the server.
     pub chests: Arc<Mutex<ChestStore>>,
     /// Map ids, shared by every session of the server.
@@ -233,6 +237,7 @@ impl Default for ServerConfig {
             blocks: Arc::new(BlockRegistry::empty()),
             recipes: Arc::new(RecipeBook::empty()),
             spawns: Arc::default(),
+            data: None,
             chests: Arc::new(Mutex::new(ChestStore::new())),
             maps: Arc::default(),
         }
@@ -240,6 +245,12 @@ impl Default for ServerConfig {
 }
 
 impl ServerConfig {
+    /// The numbers under which clients know the entities.
+    pub(super) fn entity_ids(&self) -> EntityIds {
+        let data = self.data.as_ref();
+        data.map_or_else(EntityIds::default, |data| data.entity_ids)
+    }
+
     fn view(&self) -> i32 {
         let live = self.distances.as_ref();
         live.map_or(self.view_distance, |d| d.view.load(Ordering::Relaxed))
@@ -359,6 +370,7 @@ pub struct Session {
     uuid: u128,
     name: String,
     client_view_distance: i8,
+    looks: Looks,
     client_brand: Option<String>,
     entity_id: i32,
     position: [f64; 3],
@@ -610,6 +622,7 @@ impl Session {
             uuid: 0,
             name: String::new(),
             client_view_distance: 8,
+            looks: Looks::default(),
             client_brand: None,
             entity_id: 1,
             position: [0.0; 3],
@@ -726,6 +739,10 @@ impl Session {
 
     pub fn mode(&self) -> PlayerMode {
         self.mode
+    }
+
+    pub fn looks(&self) -> Looks {
+        self.looks
     }
 
     /// The name of the item in the main hand.
@@ -1104,6 +1121,7 @@ impl Session {
             cfg_sb::ClientInformation::ID => {
                 let info = cfg_sb::ClientInformation::decode(payload)?;
                 self.client_view_distance = info.view_distance;
+                self.looks = Looks::of(&info);
                 Ok(())
             }
             cfg_sb::PluginMessage::ID => {
@@ -1116,11 +1134,12 @@ impl Session {
             }
             cfg_sb::KnownPacks::ID => {
                 cfg_sb::KnownPacks::decode(payload)?;
-                for registry in registries::registries(self.config.dimension) {
+                let data = self.config.data.as_deref();
+                for registry in registries::registries(self.config.dimension, data) {
                     out.send(&cfg_cb::RegistryData { registry })?;
                 }
                 out.send(&cfg_cb::UpdateTags {
-                    registries: registries::tags(),
+                    registries: data.map(|data| data.tags.clone()).unwrap_or_default(),
                 })?;
                 out.send(&cfg_cb::FinishConfiguration)
             }
@@ -1939,6 +1958,12 @@ impl Session {
             }
             play_sb::ChunkBatchReceived::ID => {
                 play_sb::ChunkBatchReceived::decode(payload)?;
+                Ok(())
+            }
+            mako_protocol::v774::hud::serverbound::ClientInformation::ID => {
+                let info =
+                    mako_protocol::v774::hud::serverbound::ClientInformation::decode(payload)?;
+                self.looks = Looks::of(&info.0);
                 Ok(())
             }
             mako_protocol::v774::hud::serverbound::PingRequest::ID => {
