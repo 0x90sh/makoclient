@@ -12,10 +12,9 @@ use winit::keyboard::KeyCode;
 use crate::game_options::GameOptions;
 use crate::v774_edit::Mods;
 use crate::v774_focus::{Way, step};
+use crate::v774_frames::{self, Behind};
 use crate::v774_lan::{LanAction, LanScreen};
-use crate::v774_options::{
-    Lang, MENU_SHADE, OptionsScreen, Outcome, Page as OptionsPage, draw_button,
-};
+use crate::v774_options::{Lang, OptionsScreen, Outcome, Page as OptionsPage, draw_button};
 use crate::widgets::Rect;
 use mako_integrated_server::v774::{Guests, PlayerMode};
 use mako_protocol::v774::hud::clientbound::StatisticEntry;
@@ -32,6 +31,7 @@ const ROW_STEP: f32 = 24.0;
 /// The title's top, measured on the real 1.21.11 Game Menu (oracle `screen_pause`).
 const TITLE_Y: f32 = 40.0;
 const BARE_TITLE_Y: f32 = 10.0;
+
 const WHITE: u32 = 0xffffff;
 const TEXT: u32 = 0xe0e0e0;
 
@@ -882,8 +882,7 @@ impl Pause {
         if !ui.has_blur_split() {
             ui.split_for_blur();
         }
-        let (w, h) = ui.size();
-        ui.rect(0.0, 0.0, w, h, rgba(0, MENU_SHADE), 0.0);
+        v774_frames::menu(ui, Behind::World);
     }
 
     pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), options: &GameOptions) {
@@ -903,10 +902,11 @@ impl Pause {
         ui.split_for_blur();
         // The world behind is blurred by the renderer (`wants_blur`).
         if self.page == Page::Statistics {
+            v774_frames::menu_below(ui, Behind::World, STATS_TOP);
             self.draw_statistics(ui, cursor);
             return;
         }
-        ui.rect(0.0, 0.0, w, h, rgba(0, MENU_SHADE), 0.0);
+        v774_frames::menu(ui, Behind::World);
         if self.page == Page::Lan {
             if let Some(lan) = &self.lan {
                 lan.draw(ui, cursor, self.options.lang());
@@ -986,9 +986,8 @@ impl Pause {
             self.options.tr("stat.itemsButton", "Items").to_string(),
             self.options.tr("stat.mobsButton", "Mobs").to_string(),
         ];
-        crate::v774_options::draw_shade_below(ui, top);
         let enabled = [0, 1, 2].map(|tab| self.stats_tab_enabled(tab));
-        draw_stats_tabs(ui, x, &tabs, self.stats_tab, enabled);
+        draw_stats_tabs(ui, x, &tabs, self.stats_tab, enabled, cursor);
         match &self.stats {
             None => {
                 let text = self
@@ -1020,18 +1019,17 @@ impl Pause {
                 ui.set_clip(None);
                 let content = rows.len() as f32 * STAT_ROW;
                 let track = bottom - top;
-                ui.rect(x + 148.0, top, 6.0, track, rgba(0x000000, 1.0), 0.0);
+                let bar = Rect::new(x + 148.0, top, 6.0, track);
+                v774_frames::scroll_track(ui, bar);
                 if content > track {
                     let thumb = (track * track / content).clamp(32.0, track);
                     let max = content - track;
                     let at = top + (track - thumb) * (self.stats_scroll / max).clamp(0.0, 1.0);
-                    ui.rect(x + 148.0, at, 6.0, thumb, rgba(0x808080, 1.0), 0.0);
-                    ui.rect(x + 148.0, at, 5.0, thumb - 1.0, rgba(0xc0c0c0, 1.0), 0.0);
+                    v774_frames::scroll_bar(ui, bar, at, thumb);
                 }
             }
         }
-        ui.rect(0.0, bottom, w, 1.0, rgba(0x000000, 191.0 / 255.0), 0.0);
-        ui.rect(0.0, bottom + 1.0, w, 1.0, rgba(0xffffff, 51.0 / 255.0), 0.0);
+        v774_frames::footer_line(ui, Behind::World, (0.0, bottom, w));
         let done = done_button((w, h));
         let label = self.options.tr("gui.done", "Done");
         draw_button(ui, done, label, true, done.contains(cursor), TEXT);
@@ -1058,7 +1056,7 @@ impl Pause {
 
 /// The list area of the Statistics screen: under the tab bar, above the footer.
 fn stats_bounds(height: f32) -> (f32, f32) {
-    (24.0, height - 33.0)
+    (STATS_TOP, height - 33.0)
 }
 
 /// Which tab of the bar is under the cursor (122 wide, 29 left of centre, 2 apart).
@@ -1073,45 +1071,25 @@ fn stats_tab_at(cursor: (f32, f32), (w, _): (f32, f32)) -> Option<usize> {
 }
 
 /// The tab bar as the real client draws it (oracle run 50609183577, GUI scale 2): three tabs 124
-/// wide from centre-185, each a dark line with a light line inside. The chosen one reaches the top
-/// and is open to the list; the others start at y 4. A tab without statistics has a grey name.
-fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3], chosen: usize, enabled: [bool; 3]) {
-    let w = ui.size().0;
-    let dark = rgba(0x000000, 191.0 / 255.0);
-    let light = rgba(0xffffff, 51.0 / 255.0);
+/// wide from centre-185. The chosen one's name is two pixels higher and has a line under it. A tab
+/// without statistics has a grey name.
+fn draw_stats_tabs(
+    ui: &mut Ui,
+    x: f32,
+    labels: &[String; 3],
+    chosen: usize,
+    enabled: [bool; 3],
+    cursor: (f32, f32),
+) {
     let left_of = |index: usize| x - 185.0 + index as f32 * TAB_W;
-    let open = left_of(chosen);
-    for (from, to) in [(0.0, open + 2.0), (open + TAB_W - 2.0, w)] {
-        ui.rect(from, 22.0, to - from, 1.0, light, 0.0);
-    }
-    for (from, to) in [(0.0, open + 1.0), (open + TAB_W - 1.0, w)] {
-        ui.rect(from, 23.0, to - from, 1.0, dark, 0.0);
-    }
+    v774_frames::tab_bar(ui, Behind::World, (left_of(0), left_of(3)), STATS_TOP);
     for (index, label) in labels.iter().enumerate() {
         let left = left_of(index);
         let selected = index == chosen;
-        let top = if selected { 0.0 } else { 4.0 };
-        let bottom = if selected { 23.0 } else { 22.0 };
-        // The chosen tab is shaded inside like the list below it, the others are nearly black
-        // (run 52215333049).
-        let (inside, alpha) = if selected {
-            (Rect::new(left + 2.0, 2.0, TAB_W - 4.0, 22.0), MENU_SHADE)
-        } else {
-            (Rect::new(left + 2.0, 6.0, TAB_W - 4.0, 16.0), 0.85)
-        };
-        let color = rgba(0x000000, alpha);
-        ui.rect(inside.x, inside.y, inside.w, inside.h, color, 0.0);
-        ui.rect(left, top, TAB_W, 1.0, dark, 0.0);
-        ui.rect(left + 1.0, top + 1.0, TAB_W - 2.0, 1.0, light, 0.0);
-        for (side, inner) in [(left, left + 1.0), (left + TAB_W - 1.0, left + TAB_W - 2.0)] {
-            ui.rect(side, top + 1.0, 1.0, bottom - top - 1.0, dark, 0.0);
-            ui.rect(inner, top + 2.0, 1.0, 22.0 - top - 2.0, light, 0.0);
-        }
-        let color = if selected || enabled[index] {
-            WHITE
-        } else {
-            0xa0a0a0
-        };
+        let rect = Rect::new(left, 0.0, TAB_W, STATS_TOP);
+        let usable = selected || enabled[index];
+        v774_frames::tab(ui, rect, selected, usable && rect.contains(cursor));
+        let color = if usable { WHITE } else { 0xa0a0a0 };
         let text_width = ui.text_width(label, TITLE_SIZE, Weight::Regular);
         let at = (left + (TAB_W - text_width) / 2.0).ceil();
         let y = if selected { 8.0 } else { 10.0 };
@@ -1123,6 +1101,8 @@ fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3], chosen: usize, ena
 }
 
 const TAB_W: f32 = 124.0;
+/// How high the tab bar is.
+const STATS_TOP: f32 = 24.0;
 const STAT_ROW: f32 = 14.0;
 /// The Items tab (real frame `91_stats_items_content`, oracle run 50609183577, GUI scale 2): column
 /// headers 18 square at y 29, 40 apart from centre-81; rows 22 apart from y 50, the item in an
@@ -1511,9 +1491,13 @@ mod tests {
             let mut ui = Ui::new();
             ui.begin(854, 480, 2.0);
             pause.draw(&mut ui, (0.0, 0.0), &options);
-            assert_eq!(ui.vertex_color(0), Some(rgba(0, MENU_SHADE)), "{page:?}");
+            assert_eq!(
+                ui.vertex_color(0),
+                Some(rgba(0, v774_frames::SHADE)),
+                "{page:?}"
+            );
             let shades = (0..ui.vertex_count())
-                .filter(|vertex| ui.vertex_color(*vertex) == Some(rgba(0, MENU_SHADE)))
+                .filter(|vertex| ui.vertex_color(*vertex) == Some(rgba(0, v774_frames::SHADE)))
                 .count();
             // The chosen tab lies above the shade of the statistics and has its own.
             let areas = if page == Page::Statistics { 2 } else { 1 };
@@ -1525,7 +1509,7 @@ mod tests {
     fn the_shade_of_the_statistics_starts_below_the_tabs() {
         let mut ui = Ui::new();
         ui.begin(854, 480, 2.0);
-        crate::v774_options::draw_shade_below(&mut ui, stats_bounds(240.0).0);
+        v774_frames::menu_below(&mut ui, Behind::World, stats_bounds(240.0).0);
         assert_eq!(ui.extent_since(0), Some([0.0, 24.0, 427.0, 216.0]));
     }
 }

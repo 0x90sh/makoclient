@@ -3160,10 +3160,13 @@ impl Game {
         renderer.set_block_animations(mako_assets::Animator::new(self.assets.animations.clone()));
         renderer.set_render_distance(Some(self.render_distance));
         renderer.set_brightness(self.options.gamma);
-        self.assets.sprites.upload(renderer);
-        self.assets.locator.upload(renderer);
+        let pictures = [
+            self.assets.sprites.pictures(),
+            self.assets.locator.pictures(),
+            self.assets.containers.pictures(),
+        ];
+        renderer.set_interface_pictures(&pictures);
         self.hud.locator.set_sprites(self.assets.locator.clone());
-        self.assets.containers.upload(renderer);
         if let Some(glint) = &self.assets.glint
             && !renderer.set_glint_texture(glint)
         {
@@ -7442,8 +7445,10 @@ impl Game {
                 let icons = &mut self.assets.icons;
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
-                worlds.resolve_icons(&mut |key, image| {
-                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                worlds.resolve_icons(&mut |key, file| {
+                    icons.slot_with(key, &mut upload, |read| {
+                        crate::v774_pack_screen::sheet_picture(&read(file)?)
+                    })
                 });
             }
             if let Some(roll) = &mut self.end_roll {
@@ -7467,7 +7472,13 @@ impl Game {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
                 screen.resolve_icons(&mut |key, image| {
-                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                    icons.slot_with(key, &mut upload, |read| match image {
+                        Some(image) => Some(image.clone()),
+                        None => {
+                            let file = read(crate::v774_pack_screen::UNKNOWN_PACK)?;
+                            crate::v774_pack_screen::sheet_picture(&file)
+                        }
+                    })
                 });
             }
             let icon_cache = &mut self.assets.icons;
@@ -7902,6 +7913,7 @@ impl Game {
                 && (self.loading.shows_starfield() || self.end_roll.is_some());
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
+            ui.set_picture_ticks(self.hud.locator.ticks());
             ui.set_icon_nudge(ICON_NUDGE);
             ui.set_glint_time(self.glint_seconds);
             ui.set_item_glint(glint, glint_strength);
@@ -7914,6 +7926,7 @@ impl Game {
                     self.cursor.1 / scale.max(1.0),
                 );
                 crate::v774_options::set_button_sprites(button_sprites);
+                crate::v774_frames::set(self.assets.containers.frames());
                 crate::v774_options::begin_buttons();
                 // At the title the panorama turns behind the screen; over a world it is blurred.
                 let in_world = self.local.is_positioned();
@@ -8420,6 +8433,7 @@ impl Game {
                 self.cursor.1 / scale.max(1.0),
             );
             crate::v774_options::set_button_sprites(button_sprites);
+            crate::v774_frames::set(self.assets.containers.frames());
             crate::v774_options::begin_buttons();
             if self.local.sleeping() {
                 let label = self.chat.lang().get("multiplayer.stopSleeping");

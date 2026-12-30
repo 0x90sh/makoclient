@@ -11,6 +11,7 @@ use mako_assets::Image;
 use mako_render::{Ui, Weight, rgb, rgba};
 
 use crate::v774_containers::{Background, ContainerTextures};
+use crate::v774_frames::{self, Behind};
 use crate::v774_options::Lang;
 
 /// The longest the screen waits for the terrain after the server said it is on its way (game event
@@ -241,7 +242,6 @@ impl LoadingScreen {
         // The real screen shows no HUD and nothing else that was open.
         ui.discard();
         let texture = match self.backdrop {
-            LoadingBackdrop::Plain if behind => art.sheet(Background::MenuBackground),
             LoadingBackdrop::Nether => art.sheet(Background::NetherPortal),
             _ => None,
         };
@@ -251,6 +251,8 @@ impl LoadingScreen {
         }
         if let Some(src) = texture {
             ui.sprite(0.0, 0.0, w, h, src, rgba(0xffffff, 1.0));
+        } else if behind && self.backdrop == LoadingBackdrop::Plain {
+            v774_frames::menu(ui, Behind::Title);
         }
         if !labelled {
             return;
