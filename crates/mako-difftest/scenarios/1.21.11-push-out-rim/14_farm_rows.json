@@ -96,6 +96,58 @@
     50
    ],
    "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    -3
+   ],
+   "to": [
+    13,
+    3,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    51
+   ],
+   "to": [
+    13,
+    3,
+    51
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    -3
+   ],
+   "to": [
+    -5,
+    3,
+    51
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    13,
+    3,
+    -3
+   ],
+   "to": [
+    13,
+    3,
+    51
+   ],
+   "state": "minecraft:stone"
   }
  ],
  "steps": [
