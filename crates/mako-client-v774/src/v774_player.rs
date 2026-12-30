@@ -3818,7 +3818,7 @@ impl LocalPlayer {
     /// Where the client has an entity: a mob walks toward the place the server gave it in three
     /// ticks, and the crosshair and pushing go by that (`1.21.11-pvp-moving`). Objects jump there
     /// (`1.21.11-every-type`).
-    fn place_of(&self, entity: &mako_world_v774::Entity) -> [f64; 3] {
+    pub fn place_of(&self, entity: &mako_world_v774::Entity) -> [f64; 3] {
         self.others
             .of(entity)
             .map_or(entity.position, |motion| motion.place(entity))
