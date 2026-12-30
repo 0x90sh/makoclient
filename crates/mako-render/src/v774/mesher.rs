@@ -182,10 +182,15 @@ fn moved(vertex: PackedVertex, by: [i32; 3]) -> PackedVertex {
 }
 
 impl Surroundings {
-    /// Whether the cell hides the faces that look at it, and a diagonal behind it from the corner
-    /// of a face. Leaves darken corners but hide no diagonal.
+    /// Whether the cell hides the faces that look at it.
     fn is_solid(&self, i: usize) -> bool {
         self.cells[i] & cell::OCCLUDES != 0
+    }
+
+    /// Whether the cell stops the light of a corner: an opaque full block. Leaves do not, even when
+    /// they are drawn solid.
+    fn blocks_corner(&self, i: usize) -> bool {
+        self.cells[i] & (cell::OCCLUDES | cell::LEAVES) == cell::OCCLUDES
     }
 
     /// Whether the cell darkens the corners next to it.
@@ -220,7 +225,7 @@ impl Surroundings {
             return [VertexLight::flat(center); 4];
         }
         let or_center = |light: u8| spread(if light == 0 { center } else { light });
-        let beyond = |i: usize| self.is_solid(i.wrapping_add_signed(FACE_OFFSETS[face]));
+        let beyond = |i: usize| self.blocks_corner(i.wrapping_add_signed(FACE_OFFSETS[face]));
         let [fixed_a, fixed_b] = DROPPED_DIAGONAL[face];
         SIDE_CORNERS.map(|[a, b]| {
             // A diagonal hidden behind both sides is not sampled.
@@ -1319,11 +1324,12 @@ mod tests {
     /// Like [`floor_corners`] with the floor block and its walls moved along x, to `column`.
     fn floor_corners_at(column: i32, floor: u32, walls: &[[i32; 3]]) -> HashMap<(bool, bool), u32> {
         let walls: Vec<_> = walls.iter().map(|&at| (at, 1)).collect();
-        floor_corners_among(column, floor, &walls)
+        floor_corners_among(true, column, floor, &walls)
     }
 
-    /// Like [`floor_corners_at`] with walls of any block state.
+    /// Like [`floor_corners_at`] with walls of any block state, and see-through leaves on or off.
     fn floor_corners_among(
+        fancy: bool,
         column: i32,
         floor: u32,
         walls: &[([i32; 3], u32)],
@@ -1351,7 +1357,7 @@ mod tests {
         }
         let mut mesher = MesherV774::with_settings(TerrainSettings {
             smooth_lighting: 2,
-            fancy: true,
+            fancy,
             ..TerrainSettings::default()
         });
         let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
@@ -1426,21 +1432,23 @@ mod tests {
 
     /// A corner of a wall in the canopy of `1.21.11-shots-canopy` (`in_c`, oracle run 52821173911):
     /// leaves on both sides and behind the corner, and beyond the sides leaves or a snow block. The
-    /// real client darkens it for all three.
+    /// real client darkens it for all three, with see-through leaves on and off.
     #[test]
     fn leaves_beyond_the_sides_do_not_hide_a_diagonal() {
         const STONE: u32 = 1;
         const LEAVES: u32 = 3;
         let around = [[4, -62, 5], [5, -62, 4], [4, -62, 4]].map(|at| (at, LEAVES));
-        let corner = |beyond: [u32; 2]| {
-            let mut walls = around.to_vec();
-            walls.extend([([4, -61, 5], beyond[0]), ([5, -61, 4], beyond[1])]);
-            floor_corners_among(5, 1, &walls)[&(false, false)]
-        };
-        assert_eq!(corner([LEAVES, LEAVES]), 6);
-        assert_eq!(corner([STONE, LEAVES]), 6);
-        assert_eq!(corner([LEAVES, STONE]), 6);
-        assert_eq!(corner([STONE, STONE]), 4);
+        for fancy in [true, false] {
+            let corner = |beyond: [u32; 2]| {
+                let mut walls = around.to_vec();
+                walls.extend([([4, -61, 5], beyond[0]), ([5, -61, 4], beyond[1])]);
+                floor_corners_among(fancy, 5, 1, &walls)[&(false, false)]
+            };
+            assert_eq!(corner([LEAVES, LEAVES]), 6);
+            assert_eq!(corner([STONE, LEAVES]), 6);
+            assert_eq!(corner([LEAVES, STONE]), 6);
+            assert_eq!(corner([STONE, STONE]), 4);
+        }
     }
 
     #[test]
