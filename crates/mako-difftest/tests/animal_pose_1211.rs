@@ -9,7 +9,8 @@ use std::path::Path;
 
 use glam::{DMat4, DVec3, EulerRot, Mat4, Quat, Vec3};
 use mako_render::v774::{
-    GuardianPose, Look, MAX_PARTS, MobPose, PandaLook, mob_model, passive_model, phantom_beat,
+    AxolotlLook, GuardianPose, Look, MAX_PARTS, MobPose, PandaLook, mob_model, passive_model,
+    phantom_beat,
 };
 use serde_json::Value;
 
@@ -168,6 +169,12 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                     eats: flag("isEating"),
                     sulks: flag("isUnhappy"),
                 },
+                axolotl: AxolotlLook {
+                    dead: number_of("playingDeadFactor"),
+                    water: number_of("inWaterFactor"),
+                    ground: number_of("onGroundFactor"),
+                    moving: number_of("movingFactor"),
+                },
                 wags: flag("animateTail"),
                 holds: if kind == "minecraft:copper_golem" {
                     f32::from(u8::from(holds_out(frame)))
@@ -203,9 +210,10 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 level *= theirs.inverse();
             }
             for (part, ours) in ours.into_iter().zip(&mats) {
-                // Our boxes of a golem's and a witch's head are parts of their own.
+                // Our boxes of a golem's and a witch's head are parts of their own, and an iron golem's waist.
                 let split = match kind {
                     "minecraft:copper_golem" => matches!(part, "nose" | "rod" | "ball"),
+                    "minecraft:iron_golem" => part == "waist",
                     "minecraft:witch" => part.starts_with("hat_"),
                     _ => false,
                 };
@@ -412,6 +420,13 @@ fn animals_creep_hop_ram_and_lie_like_the_real_ones() -> Result {
 #[test]
 fn pandas_sheep_and_chickens_move_like_the_real_ones() -> Result {
     check("07_pandas_sheep_chickens.json")
+}
+
+/// An axolotl that lies, crawls, hovers, swims, plays dead or is on the way from one to another; an iron
+/// golem that walks and stops.
+#[test]
+fn axolotls_and_iron_golems_move_like_the_real_ones() -> Result {
+    check("08_axolotls_golems.json")
 }
 
 #[test]
