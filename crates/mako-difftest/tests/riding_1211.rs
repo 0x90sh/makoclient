@@ -906,7 +906,7 @@ fn replay_late(path: &Path, carry: bool) -> Result<Vec<String>> {
             if let Some(w) = &mut waiting {
                 w.observe(entity, !entity.passengers.is_empty());
             } else {
-                waiting = Some(Waiting::new(entity, is_boat));
+                waiting = Some(Waiting::new(entity, is_boat, !entity.passengers.is_empty()));
             }
             let w = waiting.as_mut().ok_or("waiting")?;
             w.tick(&world);
@@ -919,7 +919,7 @@ fn replay_late(path: &Path, carry: bool) -> Result<Vec<String>> {
                 if let Some(w) = &mut waiting {
                     w.observe(entity, !entity.passengers.is_empty());
                 } else {
-                    waiting = Some(Waiting::new(entity, is_boat));
+                    waiting = Some(Waiting::new(entity, is_boat, !entity.passengers.is_empty()));
                 }
                 let w = waiting.take().ok_or("waiting")?;
                 last_motions = entity.motions;

@@ -2,6 +2,7 @@ use mako_physics_v774::mount;
 use mako_physics_v774::{Boat, CollisionWorld, Glide, Mount, Posture, Rear};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_world_v774::Entity;
+use mako_world_v774::motion::wrap_degrees;
 
 pub(crate) const WALK_STEPS: u32 = 3;
 const IDLE_DRAG: f64 = 0.98;
@@ -16,7 +17,11 @@ pub struct Waiting {
     glide: Glide,
     moves: u32,
     places: u32,
+    turns: u32,
     motions: u32,
+    /// Where it stood when the rider sat down: what the server says of it after that counts for
+    /// nothing (`ground_3_2`, `lifted_0` in `1.21.11-ride-late`).
+    on_ground: bool,
     boat: Option<Boat>,
     yaw: f32,
     pitch: f32,
@@ -29,7 +34,7 @@ pub struct Waiting {
 }
 
 impl Waiting {
-    pub fn new(entity: &Entity, boat: bool) -> Self {
+    pub fn new(entity: &Entity, boat: bool, aboard: bool) -> Self {
         let kept_motion = !boat || entity.motions == 0;
         Self {
             id: entity.id,
@@ -49,7 +54,9 @@ impl Waiting {
             },
             moves: entity.moves,
             places: entity.places,
+            turns: entity.turns,
             motions: entity.motions,
+            on_ground: ground(entity, aboard),
             boat: boat.then(|| Boat::new(entity.position, entity.yaw)),
             yaw: entity.yaw,
             pitch: entity.pitch,
@@ -86,18 +93,23 @@ impl Waiting {
         if entity.moves != self.moves || (entity.places != self.places && !aboard) {
             self.moves = entity.moves;
             self.places = entity.places;
+            // A move without a turn keeps the turns it has made on the way to this yaw, one with a
+            // turn goes to the yaw as the server wrote it (`turned_before_1`, `turned_moved_1`).
+            let now = self.yaw();
+            let yaw = if entity.turns == self.turns {
+                now + wrap_degrees(entity.yaw - now)
+            } else {
+                entity.yaw
+            };
+            self.turns = entity.turns;
             self.glide = Glide::new(entity.position, WALK_STEPS)
-                .turning(entity.yaw)
+                .turning(yaw)
                 .nodding(entity.pitch);
         }
+        self.on_ground = ground(entity, aboard);
         if entity.motions != self.motions {
             self.motions = entity.motions;
             self.velocity = entity.velocity;
-        }
-        if let Some(boat) = &mut self.boat
-            && !self.glide.active()
-        {
-            boat.yaw = entity.yaw;
         }
     }
 
@@ -127,7 +139,7 @@ impl Waiting {
         if self.glide.active() {
             let mut yaw = self.boat.as_ref().map_or(self.yaw, |boat| boat.yaw);
             self.glide
-                .step(&mut self.position, &mut yaw, &mut self.pitch);
+                .step(&mut self.position, &mut yaw, &mut self.pitch, |_| true);
             self.yaw = yaw;
             if let Some(boat) = &mut self.boat {
                 boat.yaw = yaw;
@@ -188,8 +200,17 @@ impl Waiting {
         mount.yaw = self.yaw;
         mount.pitch = self.pitch;
         mount.velocity = self.velocity;
+        mount.on_ground = self.on_ground;
         mount.glide = self.glide;
         mount.rear = self.rear;
+    }
+}
+
+fn ground(entity: &Entity, aboard: bool) -> bool {
+    if aboard {
+        entity.seated_on_ground
+    } else {
+        entity.on_ground
     }
 }
 
