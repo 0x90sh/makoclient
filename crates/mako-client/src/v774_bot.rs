@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use mako_assets::MinecraftDir;
+use mako_client_v774::v774_loading::{neighbours_loaded, terrain_ready};
 use mako_physics_v774::combat::{PickTarget, entity_reach_distance};
 use mako_physics_v774::{BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
 use mako_protocol::v774::PlayEvent;
@@ -287,6 +288,32 @@ impl Bot {
             }
             _ => {}
         }
+    }
+
+    /// One tick of the loading screen, which the bot does not draw.
+    fn wait_for_terrain(&mut self) {
+        let Some(waited) = self.terrain_wait else {
+            return;
+        };
+        if self.terrain_in() {
+            log::info!("terrain loaded {waited} ticks after the respawn");
+            self.terrain_wait = None;
+            self.local.finish_loading(&mut self.outgoing);
+        } else {
+            self.terrain_wait = Some(waited.saturating_add(1));
+        }
+    }
+
+    /// Whether the loading screen of the windowed game would close here. Only its early end for a
+    /// player placed in the air is left out.
+    fn terrain_in(&self) -> bool {
+        let at = self.local.position();
+        let (cx, cz) = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
+        let bottom = f64::from(self.world.dimension.min_y);
+        let outside = at[1] < bottom || at[1] >= bottom + f64::from(self.world.dimension.height);
+        terrain_ready(self.local.is_dead(), outside, false, || {
+            neighbours_loaded(cx, cz, |x, z| self.world.column(x, z).is_some())
+        })
     }
 
     fn apply(&mut self, event: PlayEvent) {
@@ -569,27 +596,13 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
         if next_tick + tick * 5 < Instant::now() {
             next_tick = Instant::now() + tick;
         }
-        let at = bot.local.position();
-        let loaded = bot
-            .world
-            .column((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4)
-            .is_some();
         // Like the windowed game, tick as soon as the server has placed the player, loaded
         // chunks or not: ticks without chunks still send Client Tick End.
-        let _ = loaded;
         if !bot.local.is_positioned() {
             bot.ready_ticks = 0;
             continue;
         }
-        if let Some(waited) = bot.terrain_wait {
-            if loaded {
-                log::info!("terrain loaded {waited} ticks after the respawn");
-                bot.terrain_wait = None;
-                bot.local.finish_loading(&mut bot.outgoing);
-            } else {
-                bot.terrain_wait = Some(waited.saturating_add(1));
-            }
-        }
+        bot.wait_for_terrain();
         if bot.ready_ticks < SETTLE_TICKS {
             bot.ready_ticks += 1;
         }
@@ -835,6 +848,38 @@ mod tests {
     const HORSE: i32 = 25;
     const PARTNER: i32 = 26;
 
+    fn empty_column() -> mako_world_v774::Column {
+        mako_world_v774::Column {
+            sections: vec![mako_world_v774::Section::Uniform(0); Dimension::OVERWORLD.sections()],
+            biomes: Vec::new(),
+            sky_light: Vec::new(),
+            block_light: Vec::new(),
+            block_entities: Default::default(),
+        }
+    }
+
+    /// The real client moves only once the chunks around it are in (oracle run 52744569105). A bot
+    /// that starts on its own chunk alone takes a wall in the next one for open space and is pushed
+    /// into it.
+    #[test]
+    fn the_bot_waits_for_the_chunks_around_it() {
+        let (mut bot, _) = beside_a_horse(&["minecraft:horse", ENTITY_PLAYER]);
+        bot.local.begin_loading();
+        bot.terrain_wait = Some(0);
+        for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+            if (x, z) == (0, 0) {
+                continue;
+            }
+            bot.wait_for_terrain();
+            assert!(bot.local.is_loading(), "started without chunk {x} {z}");
+            bot.world.insert_column(x, z, empty_column());
+        }
+        bot.wait_for_terrain();
+        assert!(!bot.local.is_loading());
+        assert_eq!(bot.terrain_wait, None);
+        assert!(matches!(bot.outgoing[..], [Outgoing::PlayerLoaded(_)]));
+    }
+
     /// The bot on a stone floor, a horse 2 blocks in front of it (east) and a player behind it.
     fn beside_a_horse(names: &[&str]) -> (Bot, Data) {
         let mut bot = Bot::new("Bot".into(), ItemRegistry::empty());
@@ -843,18 +888,7 @@ mod tests {
             "minecraft:stone": {"states": [{"id": 1, "default": true}]}
         }"#;
         let registry = BlockRegistry::from_blocks_report(blocks).unwrap();
-        let sections = Dimension::OVERWORLD.sections();
-        bot.world.insert_column(
-            0,
-            0,
-            mako_world_v774::Column {
-                sections: vec![mako_world_v774::Section::Uniform(0); sections],
-                biomes: Vec::new(),
-                sky_light: Vec::new(),
-                block_light: Vec::new(),
-                block_entities: Default::default(),
-            },
-        );
+        bot.world.insert_column(0, 0, empty_column());
         for x in 0..16 {
             for z in 0..16 {
                 bot.world.set_block(x, 66, z, 1);
