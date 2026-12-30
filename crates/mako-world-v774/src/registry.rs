@@ -1768,6 +1768,19 @@ impl RegistryLookups {
         self.paintings = entries.iter().map(Painting::of_entry).collect();
     }
 
+    /// The biomes alone, for the worlds of the threads that build meshes.
+    pub fn only_biomes(&self) -> Self {
+        let biomes = self.orders.get_key_value(REGISTRY_BIOME);
+        Self {
+            orders: biomes
+                .map(|(id, order)| (id.clone(), order.clone()))
+                .into_iter()
+                .collect(),
+            biomes: self.biomes.clone(),
+            ..Self::default()
+        }
+    }
+
     /// The dev shot harness gives a hosted world the biomes of a scene's own data pack. One the
     /// server has already is described anew, the others come after them.
     pub fn put_biomes(&mut self, entries: &[RegistryEntry]) {

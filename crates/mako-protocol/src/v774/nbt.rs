@@ -1,5 +1,7 @@
 use std::borrow::Cow;
 
+use serde_json::Value;
+
 use super::wire::take;
 use crate::codec::{read_i8, read_i16, read_i32, read_i64, read_u8, read_u16};
 use crate::error::{Error, Result};
@@ -36,6 +38,26 @@ pub enum Nbt {
 }
 
 impl Nbt {
+    /// The NBT a server would send for an entry of a data pack's file, `None` for `null`.
+    pub fn from_json(value: &Value) -> Option<Self> {
+        Some(match value {
+            Value::Null => return None,
+            Value::Bool(flag) => Nbt::Byte(i8::from(*flag)),
+            Value::Number(number) => match number.as_i64() {
+                Some(whole) => i32::try_from(whole).map_or(Nbt::Long(whole), Nbt::Int),
+                None => Nbt::Double(number.as_f64()?),
+            },
+            Value::String(text) => Nbt::String(text.clone()),
+            Value::Array(items) => Nbt::List(items.iter().filter_map(Self::from_json).collect()),
+            Value::Object(fields) => Nbt::Compound(
+                fields
+                    .iter()
+                    .filter_map(|(key, field)| Some((key.clone(), Self::from_json(field)?)))
+                    .collect(),
+            ),
+        })
+    }
+
     pub fn get(&self, key: &str) -> Option<&Nbt> {
         match self {
             Nbt::Compound(entries) => entries.iter().find(|(k, _)| k == key).map(|(_, v)| v),
@@ -430,6 +452,25 @@ fn write_payload(out: &mut Vec<u8>, tag: &Nbt) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn json_becomes_the_nbt_a_server_would_send() {
+        let value = serde_json::json!({
+            "height": 384, "min_y": -64, "ambient_light": 0.5, "has_skylight": true,
+            "seed": 9_000_000_000i64, "list": ["a"], "none": null
+        });
+        let tag = Nbt::from_json(&value).unwrap();
+        assert_eq!(tag.get("height"), Some(&Nbt::Int(384)));
+        assert_eq!(tag.get("min_y"), Some(&Nbt::Int(-64)));
+        assert_eq!(tag.get("ambient_light"), Some(&Nbt::Double(0.5)));
+        assert_eq!(tag.get("has_skylight"), Some(&Nbt::Byte(1)));
+        assert_eq!(tag.get("seed"), Some(&Nbt::Long(9_000_000_000)));
+        assert_eq!(
+            tag.get("list"),
+            Some(&Nbt::List(vec![Nbt::String("a".into())]))
+        );
+        assert_eq!(tag.get("none"), None);
+    }
 
     fn sample() -> Nbt {
         Nbt::Compound(vec![

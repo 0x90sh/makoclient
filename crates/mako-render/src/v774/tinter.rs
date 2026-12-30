@@ -6,9 +6,7 @@ use mako_world_v774::{BiomeId, World};
 
 use crate::mesher::PALETTE_SIZE;
 
-use super::biome_tint::{
-    BIOME_REGISTRY_NAME, BiomeTints, BiomeVisual, GrassModifier, Source, pack_rgb, swamp_grass,
-};
+use super::biome_tint::{BiomeTints, BiomeVisual, GrassModifier, Source, pack_rgb, swamp_grass};
 use super::models::TintKind;
 use super::surroundings::{Columns, SECTION_SIZE};
 
@@ -74,27 +72,22 @@ fn blended_at(
     let middle = world.biome(middle[0], y, middle[1]).unwrap_or(0);
     let reach = i32::from(blend).min(MAX_BLEND as i32);
     let mut sum = [0; 3];
-    let mut last: Option<(BiomeId, &BiomeVisual)> = None;
+    let mut last: Option<(BiomeId, BiomeVisual)> = None;
     for x in (-reach..=reach).map(|by| x.saturating_add(by)) {
         for z in (-reach..=reach).map(|by| z.saturating_add(by)) {
             let id = world.biome(x, y, z).unwrap_or(middle);
             let visual = match last {
                 Some((known, visual)) if known == id => visual,
-                _ => visual_of(world, tints, id),
+                _ => tints.biome(world, id),
             };
             last = Some((id, visual));
-            for (sum, channel) in sum.iter_mut().zip(tints.colour(visual, source, x, z)) {
+            for (sum, channel) in sum.iter_mut().zip(tints.colour(&visual, source, x, z)) {
                 *sum += u32::from(channel);
             }
         }
     }
     let count = (2 * reach as u32 + 1).pow(2);
     pack_rgb(sum.map(|sum| (sum / count) as u8))
-}
-
-fn visual_of<'a>(world: &World, tints: &'a BiomeTints, id: BiomeId) -> &'a BiomeVisual {
-    let name = world.registries.name(BIOME_REGISTRY_NAME, id as i32);
-    tints.visual(name.unwrap_or("minecraft:plains"))
 }
 
 /// Default Biome Blend option (5x5).
@@ -239,7 +232,7 @@ pub(super) struct Tinter {
     /// The world position of the section's first column.
     origin: [i32; 2],
     /// The section's biomes seen so far.
-    visuals: Vec<(BiomeId, &'static BiomeVisual)>,
+    visuals: Vec<(BiomeId, BiomeVisual)>,
     blended: Box<[Blended; SOURCES]>,
 }
 
@@ -325,16 +318,11 @@ impl Tinter {
         self.blended[index].slots[column]
     }
 
-    fn visual(
-        &mut self,
-        world: &World,
-        tints: &'static BiomeTints,
-        id: BiomeId,
-    ) -> &'static BiomeVisual {
+    fn visual(&mut self, world: &World, tints: &'static BiomeTints, id: BiomeId) -> BiomeVisual {
         if let Some((_, visual)) = self.visuals.iter().find(|(known, _)| *known == id) {
-            return visual;
+            return *visual;
         }
-        let visual = visual_of(world, tints, id);
+        let visual = tints.biome(world, id);
         self.visuals.push((id, visual));
         visual
     }
@@ -362,7 +350,7 @@ impl Tinter {
                         if source == Source::Grass && visual.modifier == GrassModifier::Swamp {
                             Patch::SWAMP
                         } else {
-                            pack_rgb(tints.colour(visual, source, 0, 0))
+                            pack_rgb(tints.colour(&visual, source, 0, 0))
                         }
                     }
                 };
@@ -403,6 +391,7 @@ mod tests {
     use mako_protocol::v774::configuration::{Registry, RegistryEntry};
     use mako_world_v774::{BiomeSection, Column, Dimension, RegistryLookups};
 
+    use super::super::biome_tint::BIOME_REGISTRY_NAME;
     use super::super::surroundings::columns_around;
     use super::*;
 
