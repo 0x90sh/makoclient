@@ -7,12 +7,11 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError};
-use mako_protocol::packet::{LoginDisconnect, Packet, packet_id};
+use mako_protocol::packet::{Packet, packet_id};
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound as ent_cb;
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
 use mako_protocol::v774::hud::clientbound::{DamageEvent, TakeItemEntity};
-use mako_protocol::v774::login::LoginStart;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate, KeepAlive};
 use mako_protocol::v774::slot::Slot;
@@ -27,6 +26,7 @@ mod line;
 use self::line::{Entrance, Outlet, Queue};
 use super::chests::ChestStore;
 use super::doubled;
+use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
 use super::item_data::{Budget, to_saved};
 use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
@@ -71,7 +71,7 @@ fn info_payload(session: &Session) -> Option<Vec<u8>> {
         entries: vec![ent_cb::PlayerInfoEntry {
             uuid: session.uuid(),
             name: Some(session.name().to_string()),
-            properties: Vec::new(),
+            properties: session.properties().to_vec(),
             chat_session: None,
             game_mode: None,
             listed: None,
@@ -109,7 +109,7 @@ pub struct Guests {
 }
 
 enum Inbound {
-    Open(u64, Outlet, Option<(Guests, Queue)>),
+    Open(u64, Outlet, Option<(Guests, Queue, Option<Guest>)>),
     Packet(u64, Vec<u8>),
     Close(u64),
     SetBlock(BlockPos, u32),
@@ -188,9 +188,47 @@ pub fn last_tick() -> (u32, f32) {
     ((packed >> 32) as u32, packed as u32 as f32 / 1000.0)
 }
 
-pub struct LocalServer {
+/// The way into a running world. It does not keep the world open.
+#[derive(Clone)]
+pub(super) struct Entry {
     inbox: Sender<Inbound>,
     next_peer: Arc<AtomicU64>,
+}
+
+impl Entry {
+    /// `guests` is what a guest may do and, once it has logged in, who it is.
+    pub(super) fn connect(
+        &self,
+        guests: Option<(Guests, Option<Guest>)>,
+    ) -> Result<LocalConnection, ServerError> {
+        let peer = self.next_peer.fetch_add(1, Ordering::Relaxed);
+        let (tx, from_server) = crossbeam_channel::unbounded();
+        let (guests, side) = match guests {
+            Some((guests, guest)) => {
+                let (entrance, queue) = line::queue();
+                let unread = Arc::new(AtomicUsize::new(0));
+                (
+                    Some((guests, queue, guest)),
+                    Some(GuestSide { entrance, unread }),
+                )
+            }
+            None => (None, None),
+        };
+        let outlet = Outlet::new(tx, side.as_ref().map(|side| side.unread.clone()));
+        self.inbox
+            .send(Inbound::Open(peer, outlet, guests))
+            .map_err(|_| ServerError::Disconnected)?;
+        Ok(LocalConnection {
+            peer,
+            to_server: self.inbox.clone(),
+            from_server,
+            guest: side,
+        })
+    }
+}
+
+pub struct LocalServer {
+    entry: Entry,
     thread: Option<JoinHandle<Option<SaveError>>>,
 }
 
@@ -265,53 +303,33 @@ impl LocalServer {
             .spawn(move || thread_main(rx, config, world, save))
             .map_err(ServerError::Spawn)?;
         Ok(Self {
-            inbox,
-            next_peer: Arc::new(AtomicU64::new(1)),
+            entry: Entry {
+                inbox,
+                next_peer: Arc::new(AtomicU64::new(1)),
+            },
             thread: Some(thread),
         })
     }
 
     pub fn connect(&self) -> Result<LocalConnection, ServerError> {
-        self.connect_as(None)
+        self.entry.connect(None)
     }
 
-    /// Somebody from the network joins: a player of their own, never the owner of the world.
-    pub fn connect_guest(&self, guests: Guests) -> Result<LocalConnection, ServerError> {
-        self.connect_as(Some(guests))
-    }
-
-    fn connect_as(&self, guests: Option<Guests>) -> Result<LocalConnection, ServerError> {
-        let peer = self.next_peer.fetch_add(1, Ordering::Relaxed);
-        let (tx, from_server) = crossbeam_channel::unbounded();
-        let (guests, guest) = match guests {
-            Some(guests) => {
-                let (entrance, queue) = line::queue();
-                let unread = Arc::new(AtomicUsize::new(0));
-                (Some((guests, queue)), Some(GuestSide { entrance, unread }))
-            }
-            None => (None, None),
-        };
-        let outlet = Outlet::new(tx, guest.as_ref().map(|guest| guest.unread.clone()));
-        self.inbox
-            .send(Inbound::Open(peer, outlet, guests))
-            .map_err(|_| ServerError::Disconnected)?;
-        Ok(LocalConnection {
-            peer,
-            to_server: self.inbox.clone(),
-            from_server,
-            guest,
-        })
+    pub(super) fn entry(&self) -> Entry {
+        self.entry.clone()
     }
 
     pub fn set_block(&self, pos: BlockPos, state: u32) -> Result<(), ServerError> {
-        self.inbox
+        self.entry
+            .inbox
             .send(Inbound::SetBlock(pos, state))
             .map_err(|_| ServerError::Disconnected)
     }
 
     pub fn block(&self, x: i32, y: i32, z: i32) -> Result<Option<BlockState>, ServerError> {
         let (tx, rx) = crossbeam_channel::bounded(1);
-        self.inbox
+        self.entry
+            .inbox
             .send(Inbound::GetBlock(x, y, z, tx))
             .map_err(|_| ServerError::Disconnected)?;
         rx.recv_timeout(Duration::from_secs(5))
@@ -319,7 +337,8 @@ impl LocalServer {
     }
 
     pub fn shutdown(mut self) -> Result<(), ServerError> {
-        self.inbox
+        self.entry
+            .inbox
             .send(Inbound::Shutdown)
             .map_err(|_| ServerError::Disconnected)?;
         if let Some(thread) = self.thread.take() {
@@ -335,7 +354,7 @@ impl LocalServer {
 
 impl Drop for LocalServer {
     fn drop(&mut self) {
-        let _ = self.inbox.send(Inbound::Shutdown);
+        let _ = self.entry.inbox.send(Inbound::Shutdown);
         if let Some(thread) = self.thread.take()
             && let Ok(Some(error)) = thread.join()
         {
@@ -896,31 +915,46 @@ impl State {
         true
     }
 
-    /// Nobody asks Mojang who a guest is, so a guest can't come in under the name of somebody who
-    /// is here already.
-    fn name_is_taken(&self, id: u64, payload: &[u8]) -> bool {
-        let guest = self
-            .peers
-            .get(&id)
-            .is_some_and(|peer| peer.session.is_guest() && peer.session.phase() == Phase::Login);
-        guest
-            && LoginStart::decode(payload).is_ok_and(|start| {
-                self.peers
-                    .iter()
-                    .any(|(other, peer)| *other != id && peer.session.goes_by(&start.name))
-            })
-    }
-
-    fn refuse_name(&mut self, id: u64) {
-        let reason = r#"{"translate":"multiplayer.disconnect.name_taken"}"#;
-        if let Some(peer) = self.peers.remove(&id)
-            && let Ok(payload) = (LoginDisconnect {
-                reason: reason.into(),
-            })
-            .encode()
-        {
-            let _ = peer.tx.send(payload);
+    /// The player file for a guest that logs in. Nobody gets in as the player whose world it is;
+    /// the real host is thrown out of its own world by a guest with its account (run 52754128808).
+    /// Whoever is in with the same id already has to go, as in the real game.
+    fn guest_file(&mut self, guest: &Guest) -> Result<u128, &'static str> {
+        for peer in self.peers.values().filter(|peer| !peer.session.is_guest()) {
+            if peer.session.name().eq_ignore_ascii_case(&guest.name) {
+                return Err(NAME_TAKEN);
+            }
+            if peer.session.uuid() == guest.uuid {
+                return Err(DUPLICATE_LOGIN);
+            }
         }
+        let is_twin = |other: &Guest| other.uuid == guest.uuid;
+        let twins: Vec<u64> = self
+            .peers
+            .iter()
+            .filter(|(_, peer)| peer.session.identity().is_some_and(is_twin))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in twins {
+            if let Some(peer) = self.peers.get(&id)
+                && let Some(payload) = goodbye(peer.session.phase(), DUPLICATE_LOGIN)
+            {
+                let _ = peer.tx.send(payload);
+            }
+            self.leave(id);
+        }
+        let owner = self.save.as_ref().and_then(SaveTarget::owner);
+        let file = guest.file(owner);
+        if let Some(save) = &self.save
+            && let Some(old) = guest.unchecked_file()
+            && save.has_player(old)
+            && owner != Some(old)
+        {
+            log::info!(
+                "items saved for a guest named {} before guests were checked stay in players/{old:032x}.json",
+                guest.name
+            );
+        }
+        Ok(file)
     }
 
     /// Reads what a guest sent, as far as its share of the tick goes.
@@ -979,10 +1013,6 @@ impl State {
             .values()
             .filter(|p| p.session.phase() == Phase::Play)
             .count();
-        if self.name_is_taken(id, payload) {
-            self.refuse_name(id);
-            return;
-        }
         let Some(peer) = self.peers.get_mut(&id) else {
             return;
         };
@@ -1388,8 +1418,22 @@ impl State {
         match message {
             Inbound::Open(id, tx, guests) => {
                 let (mut session, queue) = match guests {
-                    Some((guests, queue)) => {
-                        (Session::guest(self.config.clone(), guests), Some(queue))
+                    Some((guests, queue, guest)) => {
+                        let file = match guest.as_ref().map(|guest| self.guest_file(guest)) {
+                            Some(Err(reason)) => {
+                                if let Some(payload) = goodbye(Phase::Login, reason) {
+                                    let _ = tx.send(payload);
+                                }
+                                return true;
+                            }
+                            Some(Ok(file)) => Some(file),
+                            None => None,
+                        };
+                        let mut session = Session::guest(self.config.clone(), guests, guest);
+                        if let Some(file) = file {
+                            session.set_file(file);
+                        }
+                        (session, Some(queue))
                     }
                     None => (Session::new(self.config.clone()), None),
                 };

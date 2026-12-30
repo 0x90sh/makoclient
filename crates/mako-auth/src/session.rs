@@ -1,5 +1,8 @@
 use std::io::{self, BufRead, Write};
+use std::time::Duration;
 
+use mako_protocol::v774::login::{MAX_PROFILE_PROPERTIES, ProfileProperty};
+use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use thiserror::Error;
@@ -9,6 +12,11 @@ use crate::{Account, Auth, AuthError, Secret, valid_name, valid_token, valid_uui
 
 pub const MAX_HANDOFF_BYTES: usize = 32 * 1024;
 const SESSION: &str = "the Mojang session server";
+/// How long the real 1.21.11 host waits for the session service (`1.21.11-lan-guests`).
+const JOINED_TIMEOUT: Duration = Duration::from_secs(5);
+/// The longest value and signature that fit into the packets which hand them on.
+const MAX_PROPERTY_VALUE: usize = 32_767;
+const MAX_PROPERTY_SIGNATURE: usize = 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,6 +69,51 @@ impl From<JoinRefusal> for AuthError {
                 status,
             },
         }
+    }
+}
+
+/// The account behind a player who joins a world of ours.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinedPlayer {
+    pub uuid: u128,
+    /// The skin, signed by Mojang.
+    pub properties: Vec<ProfileProperty>,
+}
+
+#[derive(Deserialize)]
+struct JoinedReply {
+    id: String,
+    #[serde(default)]
+    properties: Vec<JoinedProperty>,
+}
+
+#[derive(Deserialize)]
+struct JoinedProperty {
+    name: String,
+    value: String,
+    signature: Option<String>,
+}
+
+impl JoinedReply {
+    fn player(self) -> Option<JoinedPlayer> {
+        let uuid = valid_uuid(&self.id).then(|| u128::from_str_radix(&self.id, 16).ok())??;
+        let fits = |property: &JoinedProperty| {
+            property.name == "textures"
+                && property.value.len() <= MAX_PROPERTY_VALUE
+                && property.signature.as_ref().map_or(0, String::len) <= MAX_PROPERTY_SIGNATURE
+        };
+        let properties = self
+            .properties
+            .into_iter()
+            .filter(fits)
+            .take(MAX_PROFILE_PROPERTIES)
+            .map(|property| ProfileProperty {
+                name: property.name,
+                value: property.value,
+                signature: property.signature,
+            })
+            .collect();
+        Some(JoinedPlayer { uuid, properties })
     }
 }
 
@@ -117,6 +170,31 @@ impl Auth {
         let reply = self.send(self.http().post(&self.endpoints().session_join).json(&body))?;
         Ok((!reply.status.is_success())
             .then(|| JoinRefusal::new(reply.status.as_u16(), &reply.body)))
+    }
+
+    /// Asks the session service which account joined a server of ours as `name`. `None`: no account
+    /// of that name told it that it joins `server_hash`.
+    pub fn who_joined(
+        &self,
+        name: &str,
+        server_hash: &str,
+    ) -> Result<Option<JoinedPlayer>, AuthError> {
+        let query = [("serverId", server_hash), ("username", name)];
+        let url = Url::parse_with_params(&self.endpoints().session_joined, query)
+            .map_err(|_| AuthError::Unexpected(SESSION))?;
+        let reply = self.send(self.http().get(url).timeout(JOINED_TIMEOUT))?;
+        match reply.status {
+            StatusCode::NO_CONTENT => Ok(None),
+            StatusCode::OK => reply
+                .json::<JoinedReply>(SESSION)?
+                .player()
+                .map(Some)
+                .ok_or(AuthError::Unexpected(SESSION)),
+            status => Err(AuthError::Status {
+                service: SESSION,
+                status: status.as_u16(),
+            }),
+        }
     }
 }
 
@@ -223,5 +301,82 @@ mod tests {
                 Some(expected)
             );
         }
+    }
+
+    #[test]
+    fn the_account_of_a_guest_comes_from_the_session_service() {
+        let server = MockServer::start(|request| {
+            assert_eq!(request.method, "GET");
+            assert_eq!(
+                request.path,
+                "/session/minecraft/hasJoined?serverId=-7c9d5b&username=%26a%3D%23"
+            );
+            assert!(request.header("authorization").is_none());
+            json(
+                200,
+                json!({"id": UUID, "name": "Notch", "properties": [
+                    {"name": "textures", "value": "e30=", "signature": "c2ln"},
+                    {"name": "textures", "value": "e30=", "signature": "s".repeat(1025)},
+                    {"name": "textures", "value": "v".repeat(32_768)},
+                    {"name": "else", "value": "e30="},
+                ]}),
+            )
+        });
+        let player = auth(&server).who_joined("&a=#", "-7c9d5b").unwrap();
+        let skin = ProfileProperty {
+            name: "textures".into(),
+            value: "e30=".into(),
+            signature: Some("c2ln".into()),
+        };
+        assert_eq!(
+            player,
+            Some(JoinedPlayer {
+                uuid: u128::from_str_radix(UUID, 16).unwrap(),
+                properties: vec![skin],
+            })
+        );
+    }
+
+    #[test]
+    fn only_a_clear_answer_names_an_account() {
+        let ask = |status, body: serde_json::Value| {
+            let server = MockServer::start(move |_| json(status, body.clone()));
+            auth(&server).who_joined("Notch", "abc")
+        };
+        assert_eq!(ask(204, json!(null)), Ok(None));
+        for (status, body) in [
+            (200, json!({})),
+            (200, json!("Notch")),
+            (200, json!({"name": "Notch"})),
+            (200, json!({"id": "not-hex"})),
+            (200, json!({"id": "+69a79f444e94726a5befca90e38aaf5"})),
+            (200, json!({"id": 7})),
+            (302, json!({"id": UUID})),
+            (403, json!({"id": UUID})),
+            (429, json!({"id": UUID})),
+            (503, json!({"id": UUID})),
+        ] {
+            assert!(ask(status, body.clone()).is_err(), "{status} {body}");
+        }
+    }
+
+    /// Also when it sends a byte now and then.
+    #[test]
+    fn a_session_service_that_hangs_is_given_up() {
+        use std::io::Write as _;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let head = b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n";
+            stream.write_all(head).unwrap();
+            while stream.write_all(b" ").is_ok() {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        });
+        let auth = Auth::new(crate::Endpoints::local(&base)).unwrap();
+        let asked = std::time::Instant::now();
+        assert_eq!(auth.who_joined("Notch", "abc"), Err(AuthError::Offline));
+        assert!(asked.elapsed() < JOINED_TIMEOUT + Duration::from_secs(3));
     }
 }

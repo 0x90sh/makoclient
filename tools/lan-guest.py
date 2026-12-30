@@ -104,7 +104,8 @@ GONE = [
     {"probe": "service_gone_network", "account": ALICE, "network": True},
     {"probe": "service_gone_no_account", "sent": BOB},
 ]
-# The service is back, and says that the guest is the host. This may end the world.
+# The service is back, and says that the guest is the host. The real host is thrown out by this and its world ends,
+# so a recording with it is red (run 52754128808): only with --end-the-world.
 LAST = [{"probe": "host_account_other_name", "account": {"name": "Renamed", "id": HOST[2]}}]
 
 
@@ -468,6 +469,7 @@ def main():
     parser.add_argument("--accounts", type=int, default=25590)
     parser.add_argument("--out", required=True)
     parser.add_argument("--wait", type=int, default=1500, help="how long to wait for the host, in seconds")
+    parser.add_argument("--end-the-world", action="store_true", help="in the end, join with the account of the host")
     args = parser.parse_args()
     heard = []
     service = Service(args.accounts, {HOST[0]: HOST[1:]})
@@ -538,7 +540,7 @@ def main():
     service.next = {}
     service.server.shutdown()
     service.server.server_close()
-    for probe in GONE + LAST:
+    for probe in GONE + (LAST if args.end_the_world else []):
         if probe in LAST:
             players, heard_by = service.players, service.heard
             service = Service(args.accounts, players)
