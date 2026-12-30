@@ -1194,13 +1194,6 @@ impl GameOptions {
         new
     }
 
-    /// Takes the video settings of both versions from the file, which a hosted game has written.
-    pub fn reload_video(&mut self, path: Option<&Path>) {
-        let saved = Self::load(path).for_modern();
-        self.set_video(saved.video());
-        self.other_video = saved.other_video;
-    }
-
     /// The first start of 1.21.11: writes the values it takes over behind the lines of the file, so
     /// that what 1.8.9 changes later stays with 1.8.9. Nothing else in the file changes.
     pub fn take_over_video(path: Option<&Path>) {

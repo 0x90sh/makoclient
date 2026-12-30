@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use mako_auth::{Endpoints, GameSession, Secret};
 use mako_client_base::net_types::Target;
-use mako_client_v774::v774_accounts::ask_at;
+use mako_client_v774::v774_accounts::{ask_at, skin_at};
 use mako_client_v774::v774_join::log_in_at;
 use mako_integrated_server::v774::{
     FlatBlocks, Guests, HostConfig, LanDoor, LocalServer, OpenWorld, PlayerMode, ServerConfig,
@@ -114,6 +114,12 @@ fn answer(stream: TcpStream, joined: &Mutex<HashMap<String, Value>>, asked: &Mut
             (403, json!({"error": "ForbiddenOperationException"}))
         };
         return reply(stream, status, &body);
+    }
+    if let Some(asked) = request.strip_prefix("GET /session/minecraft/profile/") {
+        let id = asked.split_once("?unsigned=false ").unwrap().0;
+        let skin = json!({"name": "textures", "value": id, "signature": "c2ln"});
+        let profile = json!({"id": id, "name": "MakoOracle", "properties": [skin]});
+        return reply(stream, 200, &profile);
     }
     let query = request.strip_prefix("GET /session/minecraft/hasJoined?serverId=");
     let (hash, rest) = query.unwrap().split_once('&').unwrap();
@@ -370,7 +376,7 @@ impl Staying {
 }
 
 struct World {
-    _owner: Guest,
+    owner: Guest,
     door: LanDoor,
     _host: TcpHost,
 }
@@ -386,6 +392,7 @@ fn world(host: &Value, service: &Service) -> World {
     });
     let success = LoginSuccess::decode(&owner.read().unwrap()).unwrap();
     assert_eq!(success.uuid, id_of(host));
+    let account = format!("{:032x}", success.uuid);
     let door = hosted
         .open_to_lan(
             HostConfig::localhost(0),
@@ -397,11 +404,12 @@ fn world(host: &Value, service: &Service) -> World {
                     commands: false,
                 },
                 ask: ask_at(Endpoints::local(&service.base)),
+                skin: skin_at(Endpoints::local(&service.base), Some(account)),
             },
         )
         .unwrap();
     World {
-        _owner: owner,
+        owner,
         door,
         _host: hosted,
     }
@@ -539,7 +547,13 @@ fn a_guest_with_the_account_of_the_host_stays_outside() {
 fn our_client_joins_our_world_with_its_account() {
     const ALICE: &str = "0f1c5e0a4b7d4c0e8a3a5d2f6b9e1c01";
     let service = Service::start();
-    let world = world(&trace()["host"], &service);
+    let mut world = world(&trace()["host"], &service);
+    world.owner.send(&LoginAcknowledged);
+    configure(&mut world.owner);
+    assert_eq!(
+        packet_id(&world.owner.read().unwrap()).unwrap(),
+        play_cb::Login::ID
+    );
     let target = |token: &str| {
         let session = GameSession {
             name: "Alice".into(),
@@ -558,6 +572,22 @@ fn our_client_joins_our_world_with_its_account() {
     let mut play = log_in_at(&target("the-token-of-alice"), &options, accounts()).unwrap();
     assert!(play.sender().is_encrypted());
     while !matches!(play.next_event(&options).unwrap(), PlayEvent::Joined(_)) {}
+    let host = id_of(&trace()["host"]);
+    let begin = Instant::now();
+    let host = loop {
+        assert!(
+            begin.elapsed() < Duration::from_secs(20),
+            "the host is not in the list"
+        );
+        if let PlayEvent::PlayerInfoUpdate(info) = play.next_event(&options).unwrap()
+            && let Some(entry) = info.entries.into_iter().find(|entry| entry.uuid == host)
+        {
+            break entry;
+        }
+    };
+    let skin = &host.properties[0];
+    assert_eq!(skin.value, format!("{:032x}", host.uuid));
+    assert_eq!(skin.signature.as_deref(), Some("c2ln"));
     assert_eq!(play.configured().profile.uuid, id_of(&json!({"id": ALICE})));
     assert_eq!(play.configured().profile.name, "Alice");
     assert_eq!(service.asked(), 1);

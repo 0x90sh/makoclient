@@ -2496,9 +2496,11 @@ impl App {
                 self.menu.set_cursor(x as f32 / scale, y as f32 / scale);
             }
             self.gfx = Some(Gfx { window, renderer });
-            // The game saved what its video settings changed; the title must not write it back.
-            if !crate::safe_mode::active() {
-                self.game_options.reload_video(options_path().as_deref());
+            // The game saved what was changed in it; the title must not write it back.
+            if !crate::safe_mode::active()
+                && let Some(path) = options_path()
+            {
+                self.take_saved_options(&path);
             }
             // The renderer has the textures of the other game, so there is nothing to show until these are there.
             let loaded = LoadedPacks::load(
@@ -2540,6 +2542,15 @@ impl App {
                 log::info!("disconnected: {reason}");
                 self.menu.page = Page::Disconnected { kind, reason };
             }
+        }
+    }
+
+    fn take_saved_options(&mut self, path: &std::path::Path) {
+        let packs = std::mem::take(&mut self.game_options.resource_packs);
+        self.game_options = GameOptions::load_modern(Some(path));
+        crate::model_cosmetics::set_hats_replace_helmets(self.game_options.hat_replaces_helmet);
+        if self.game_options.resource_packs != packs {
+            self.local_packs = open_selected_packs(&self.game_options.resource_packs);
         }
     }
 
@@ -3387,7 +3398,7 @@ impl App {
                     self.leave_game(Page::Servers { selected: None });
                 }
             }
-            MenuEvent::Options => self.options_menu.open(false, None),
+            MenuEvent::Options => self.open_title_options(),
             MenuEvent::Store => self.mod_menu.open_store(),
             MenuEvent::Themes => self.mod_menu.open_themes(),
             MenuEvent::Mods => self.mod_menu.open(crate::mod_menu::Page::Mods),
@@ -3443,6 +3454,22 @@ impl App {
                     importer.mark_hint(HintState::Dismissed);
                 }
             }
+        }
+    }
+
+    fn open_title_options(&mut self) {
+        if self.modern.is_none() {
+            self.options_menu.open(false, None);
+            return;
+        }
+        match Target::parse("127.0.0.1", &self.options.name) {
+            Ok(player) => {
+                let player = self.connect_target(player);
+                if let Some(shell) = &mut self.modern {
+                    shell.open_options(player);
+                }
+            }
+            Err(error) => log::warn!("cannot open the 1.21.11 options: {error:#}"),
         }
     }
 
@@ -5996,6 +6023,7 @@ impl App {
         self.attack_held = false;
         self.use_held = false;
         self.input.clear();
+        self.hud.server_ui.set_tab_down(false);
     }
 
     /// Vanilla re-reads which bound keys are physically held when the game takes focus back, so
@@ -6085,9 +6113,6 @@ impl App {
         if !matches!(screen, Screen::Chat(_)) {
             self.chat_history.reset();
             self.hud.reset_chat_scroll();
-        }
-        if !playing {
-            self.hud.server_ui.set_tab_down(false);
         }
         self.hud.screen = screen;
         self.set_grab(playing && self.game_focused());
@@ -6496,7 +6521,6 @@ impl App {
     fn open_mod_menu(&mut self) {
         self.mod_menu.open(crate::mod_menu::Page::HudEditor);
         self.mod_menu.set_options(&self.game_options);
-        self.hud.server_ui.set_tab_down(false);
         self.set_grab(false);
         self.center_mod_menu_cursor();
     }
@@ -6782,6 +6806,10 @@ impl App {
         let size = (width as f32 / scale, height as f32 / scale);
         self.mod_menu.finish_edit(&self.mods);
         self.mod_menu.close();
+        if self.modern.is_some() {
+            self.open_title_options();
+            return;
+        }
         if self.in_game && self.hud.screen == Screen::Playing {
             self.open_screen(Screen::Paused);
         }
@@ -12183,6 +12211,22 @@ mod tests {
     }
 
     #[test]
+    fn what_a_1_21_11_game_saved_stays_when_the_title_screen_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("options.txt");
+        let mut saved = GameOptions::default().for_modern();
+        saved.fov = 95.0;
+        saved.resource_packs = vec!["programmer_art".into()];
+        saved.save(Some(&path)).unwrap();
+        let mut app = zoom_app();
+        app.game_options = GameOptions::default().for_modern();
+
+        app.take_saved_options(&path);
+        assert_eq!(app.game_options.fov, 95.0);
+        assert_eq!(app.game_options.resource_packs, ["programmer_art"]);
+    }
+
+    #[test]
     fn account_picker_marks_the_running_session_independently_of_the_launcher() {
         use mako_auth::channel::{AccountInfo, Reply};
 
@@ -12824,6 +12868,57 @@ mod tests {
         assert_eq!((app.clicks, app.use_clicks, app.drops), clicks);
         assert!(!app.mods.sneak.is_latched());
         assert!(!app.mods.sneak.key_down(true, false));
+    }
+
+    #[test]
+    fn a_server_window_releases_the_player_list_attack_and_use() {
+        let mut app = zoom_app();
+        let tab = LookTrigger::Key(KeyCode::Tab);
+        assert!(app.playing_bind(tab, true, false, false));
+        assert!(app.playing_bind(LookTrigger::Mouse(MouseButton::Left), true, false, false));
+        assert!(app.playing_bind(LookTrigger::Mouse(MouseButton::Right), true, false, false));
+        assert!(app.hud.server_ui.tab_open());
+        assert!(app.attack_held && app.use_held);
+        let open = crate::net::WindowUpdate::Open {
+            id: 1,
+            kind: "minecraft:chest".to_string(),
+            title: "\"Menu\"".to_string(),
+            slots: 27,
+        };
+        app.containers
+            .apply(&mut app.world.inventory, vec![open], &app.lang);
+        app.sync_container_grab();
+        assert!(app.containers.is_open());
+        assert!(!app.hud.server_ui.tab_open());
+        assert!(!app.attack_held && !app.use_held);
+        app.containers.apply(
+            &mut app.world.inventory,
+            vec![crate::net::WindowUpdate::Close],
+            &app.lang,
+        );
+        app.sync_container_grab();
+        assert!(!app.containers.is_open());
+        assert!(!app.hud.server_ui.tab_open());
+        assert!(!app.attack_held && !app.use_held);
+    }
+
+    #[test]
+    fn menus_release_the_player_list_and_it_stays_released() {
+        let tab = LookTrigger::Key(KeyCode::Tab);
+        let opens: [fn(&mut App); 3] = [
+            |app| app.open_container(),
+            |app| app.open_screen(Screen::chat("")),
+            |app| app.open_mod_menu(),
+        ];
+        for open in opens {
+            let mut app = zoom_app();
+            assert!(app.playing_bind(tab, true, false, false));
+            assert!(app.hud.server_ui.tab_open());
+            open(&mut app);
+            assert!(!app.hud.server_ui.tab_open());
+            app.set_grab(true);
+            assert!(!app.hud.server_ui.tab_open());
+        }
     }
 
     #[test]
