@@ -7,7 +7,7 @@ use super::nbt::{
 };
 use super::play::GlobalPos;
 use super::read_count;
-use super::wire::{read_string, read_var_int};
+use super::wire::{read_identifier, read_string, read_var_int};
 use crate::codec::{
     MAX_STRING_CHARS, read_bool, read_f32, read_f64, read_i16, read_i32, read_u8, read_uuid,
     write_bool, write_f32, write_f64, write_i16, write_i32, write_string, write_u8, write_uuid,
@@ -1767,7 +1767,7 @@ fn write_enchantments(out: &mut Vec<u8>, items: &[(i32, i32)]) -> Result<()> {
 
 fn read_attribute_modifier(r: &mut &[u8]) -> Result<AttributeModifierEntry> {
     let attribute_id = read_var_int(r)?;
-    let id = read_string(r, MAX_STRING_CHARS)?;
+    let id = read_identifier(r, MAX_STRING_CHARS)?;
     let value = read_f64(r)?;
     let operation = read_var_int(r)?;
     let slot = read_var_int(r)?;
