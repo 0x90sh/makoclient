@@ -79,7 +79,7 @@ const ACCOUNT_HEAD: f32 = 16.0;
 const CROSS: i32 = 7;
 const YES_NO_W: f32 = 150.0;
 const YELLOW: u32 = 0xffff55;
-const COIN_TOAST_FOR: Duration = Duration::from_secs(5);
+const CHIP_GAP: f32 = 4.0;
 const PROFILE_GAP: f32 = 6.0;
 const MAIN_RADIUS: f32 = 5.0;
 const BAR_MARGIN: f32 = 12.0;
@@ -239,6 +239,8 @@ struct Slot {
 pub enum DisconnectKind {
     Lost,
     Failed,
+    /// Only 1.21.11 has transfers.
+    Transfer,
 }
 
 impl DisconnectKind {
@@ -246,6 +248,10 @@ impl DisconnectKind {
         let (key, fallback) = match self {
             Self::Lost => ("disconnect.lost", "Connection Lost"),
             Self::Failed => ("connect.failed", "Failed to connect to the server"),
+            Self::Transfer => (
+                "connect.failed.transfer",
+                "Connection failed while transferring to the server",
+            ),
         };
         lang.get(key).unwrap_or(fallback).to_string()
     }
@@ -342,6 +348,39 @@ struct TitleInks {
     footer: crate::launcher_look::Ink,
 }
 
+/// What the title screen tells the player under the account chip.
+enum NoticeCard {
+    Coins(coins::Earned),
+    Item(crate::unlocks::News),
+}
+
+impl NoticeCard {
+    fn next() -> Option<Self> {
+        let item = || crate::unlocks::take_news().map(Self::Item);
+        coins::take_toast().map(Self::Coins).or_else(item)
+    }
+
+    fn draw(&self, ui: &mut Ui, top: f32, age: std::time::Duration) {
+        let news = match self {
+            Self::Coins(earned) => return coin_toast::draw(ui, top, earned, age),
+            Self::Item(news) => news,
+        };
+        let title = format!("{} unlocked", news.name);
+        let texts = (&*title, "Open the Locker to wear it.");
+        let (w, h) = if news.cape.is_some() {
+            (10.5, 17.0)
+        } else {
+            (0.0, 0.0)
+        };
+        coin_toast::draw_notice(ui, top, texts, (w, h), age, |ui, (x, y)| {
+            if let Some(cape) = news.cape {
+                let center = (x + w / 2.0, y + h / 2.0);
+                crate::mod_menu::cape_art(ui, cape, center, h, 1.0);
+            }
+        });
+    }
+}
+
 pub struct Menu {
     pub page: Page,
     worlds: Option<WorldScreen>,
@@ -357,6 +396,8 @@ pub struct Menu {
     path: Option<PathBuf>,
     username: String,
     profile: Profile,
+    /// How wide the name in the account chip is; guessed until it was drawn once.
+    username_w: f32,
     account_faces: Vec<(Option<u16>, SkinModel)>,
     cursor: (f32, f32),
     last_click: Option<(usize, Instant)>,
@@ -379,7 +420,7 @@ pub struct Menu {
     connected_icon: Option<Option<u16>>,
     default_icon: Option<u16>,
     import_offer: Option<String>,
-    coin_toast: Option<(String, Instant)>,
+    notice_card: Option<(NoticeCard, Instant)>,
     notice: Option<&'static [&'static str]>,
     accounts_available: bool,
     button_style: ButtonStyle,
@@ -710,6 +751,7 @@ impl Menu {
             path,
             username: username.to_string(),
             profile: Profile::default(),
+            username_w: profile_chip::guess(username),
             account_faces: Vec::new(),
             cursor: (-1.0, -1.0),
             last_click: None,
@@ -735,7 +777,7 @@ impl Menu {
             connected_icon: None,
             default_icon: None,
             import_offer: None,
-            coin_toast: None,
+            notice_card: None,
             notice: None,
             accounts_available: false,
             button_style: ButtonStyle::default(),
@@ -888,11 +930,11 @@ impl Menu {
     fn version_chip(&self, w: f32) -> Rect {
         let top = self.profile_top();
         let right = if self.accounts_available {
-            profile_chip::rect(w, top, &self.username).x
+            profile_chip::rect(w, top, self.username_w).x - CHIP_GAP
         } else {
-            w
+            w - profile_chip::MARGIN
         };
-        version_chip::rect(right - PROFILE_GAP, top, self.version_text_w)
+        version_chip::rect(right, top, self.version_text_w)
     }
 
     /// What a click can reach: only the switcher while its list is open.
@@ -1423,7 +1465,7 @@ impl Menu {
                 }
                 if self.accounts_available {
                     items.push(Item {
-                        rect: profile_chip::rect(w, self.profile_top(), &self.username),
+                        rect: profile_chip::rect(w, self.profile_top(), self.username_w),
                         label: Cow::Owned(format!("Account: {}", self.username)),
                         enabled: true,
                         id: Action::Accounts,
@@ -1776,6 +1818,7 @@ impl Menu {
 
     pub fn set_username(&mut self, name: &str) {
         self.username = name.to_string();
+        self.username_w = profile_chip::guess(name);
     }
 
     pub fn set_face(&mut self, face: Option<u16>, model: SkinModel) {
@@ -2427,8 +2470,11 @@ impl Menu {
             self.version_text_w = self
                 .versions
                 .iter()
-                .map(|choice| font.width(choice.version.game_version()))
+                .map(|choice| profile_chip::text_width(ui, choice.version.game_version()))
                 .fold(0.0, f32::max);
+        }
+        if title && self.accounts_available {
+            self.username_w = profile_chip::text_width(ui, &self.username);
         }
         // The renderer draws the panorama behind the UI on these pages.
         let panorama = self.panorama && matches!(self.page, Page::Title | Page::Servers { .. });
@@ -2451,15 +2497,15 @@ impl Menu {
         }
         let elapsed = now.saturating_duration_since(self.started_at).as_millis();
         let blink = (elapsed / 300).is_multiple_of(2);
-        if title && let Some(text) = coins::take_toast() {
-            self.coin_toast = Some((text, now));
-        }
         if self
-            .coin_toast
+            .notice_card
             .as_ref()
-            .is_some_and(|(_, at)| now.saturating_duration_since(*at) >= COIN_TOAST_FOR)
+            .is_some_and(|(_, at)| now.saturating_duration_since(*at) >= coin_toast::SHOWN_FOR)
         {
-            self.coin_toast = None;
+            self.notice_card = None;
+        }
+        if title && self.notice_card.is_none() {
+            self.notice_card = NoticeCard::next().map(|card| (card, now));
         }
         let wide = matches!(self.page, Page::Servers { .. })
             .then(|| self.wide_font())
@@ -2471,13 +2517,10 @@ impl Menu {
         match &self.page {
             Page::Title => {
                 let layout = self.title_layout(size);
-                if let Some((toast, _)) = &self.coin_toast {
-                    let rect = coin_toast::rect(
-                        w - coin_toast::MARGIN,
-                        self.profile_top() + profile_chip::HEIGHT + 4.0,
-                        font.width(toast),
-                    );
-                    coin_toast::draw(ui, font, rect, toast);
+                if let Some((card, at)) = &self.notice_card {
+                    let top = self.profile_top() + profile_chip::HEIGHT + CHIP_GAP;
+                    let age = now.saturating_duration_since(*at);
+                    card.draw(ui, top, age);
                 }
                 let alpha = self.wallpaper.map_or(0.0, |(_, alpha)| alpha);
                 if let Some(pool) = look.as_ref().and_then(|look| look.particles.as_deref()) {
@@ -2905,9 +2948,9 @@ impl Menu {
         for item in self.items(size) {
             let hover = item.rect.contains(cursor);
             if title && item.id == Action::Accounts {
-                profile_chip::draw(ui, font, item.rect, &self.profile, cursor);
+                profile_chip::draw(ui, item.rect, &self.profile, cursor);
             } else if title && item.id == Action::Versions {
-                version_chip::draw(ui, font, item.rect, self.version, hover);
+                version_chip::draw(ui, item.rect, self.version, hover);
             } else if title
                 && vanilla
                 && let Some(glyph) = bar_glyph(item.id)
@@ -2961,7 +3004,7 @@ impl Menu {
         }
         if self.versions_open {
             let list = version_chip::list(self.version_chip(w), self.versions.len());
-            version_chip::draw_list(ui, font, list, &self.versions, self.version, self.cursor);
+            version_chip::draw_list(ui, list, &self.versions, self.version, self.cursor);
         }
     }
 

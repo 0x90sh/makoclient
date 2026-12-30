@@ -86,12 +86,25 @@ Marketing: "A mod can never steal your account."
   - fuzzing of packet decoders (`cargo-fuzz`),
   - `unsafe` only in small, reviewed modules.
 
+## Guests of an open world (1.21.11)
+
+"Start LAN World" opens a port that everybody in the same network can reach. What the host does with who comes (#1306) is what the real 1.21.11 client does, recorded in `scenarios/1.21.11-lan-guests`:
+
+- The host asks every guest for encryption, with a key pair that is made anew for each world, and asks Mojang (`hasJoined`) which account the guest has. The guest gets the ID and the skin from Mojang's answer. The ID its own game sends is never used.
+- **A guest whom Mojang does not know gets in too.** That is so in the real game: without an account, with a wrong one, and also when Mojang does not answer within 5 seconds. Such a guest gets an ID made from the name it gave.
+- What is saved for a guest with an account belongs to that account. Nobody else gets it, also not under the same name.
+- What is saved for a guest without an account belongs to whoever gives that name. **This is the risk that stays:** in a network with people you do not trust, a name alone says nothing, and a guest without an account can lose their items to another one. A world is open only after a click, and only until it is closed.
+- Nobody gets in under the name or with the account of the player whose world it is.
+- Items that guests left in a world before guests were checked (development builds of December 2026) were saved by name only, so nobody can say whose they are. Nobody gets them. The files stay in the world's `players` folder, and the log names the file when a guest of that name joins.
+- A guest has 30 seconds to say who it is. At most 32 guests do that at the same time, at most 8 of them from one address. Each has a thread of its own, so a slow or silent guest, or a session service that hangs, does not hold up the game or the other guests.
+- `--host --lan` on the command line, a flat world for development that is not saved, does not check its guests.
+
 ## Backend
 
-- Hosted in the EU (for example Hetzner). TLS everywhere.
-- Minimal data (GDPR): Minecraft UUID, name, friends, purchases. No passwords (login is through Microsoft).
-- IP addresses in logs only for a short time (for example 14 days).
-- Encrypted database backups.
+- Our own server at OVH in France, behind Cloudflare. Players reach it only over HTTPS.
+- Minimal data (GDPR); the full list is in [data-we-send.md](data-we-send.md). No passwords (login is through Microsoft).
+- No IP addresses in logs or in the database.
+- One database backup a day, deleted after about two weeks.
 - Rate limiting against spam and attacks.
 - We never see card data; Stripe handles it.
 
@@ -100,22 +113,22 @@ Marketing: "A mod can never steal your account."
 - `cargo audit` and `cargo deny` in CI (known vulnerabilities in dependencies).
 - `security.txt` and an e-mail for reporting bugs.
 - Bug bounty paid in cosmetics.
-- Crash reports and usage statistics go to our own Worker, `telemetry.makoclient.com` (`services/telemetry-worker`, Cloudflare D1, rows deleted after 90 days). No third party, no IP address, no player name, account, server address or chat is stored.
+- Crash reports and usage statistics go to our own server, `api.makoclient.com` (rows deleted after 90 days). No third party, no IP address, no player name, account, server address or chat is stored.
   - Crash reports are sent automatically (founder decision 2026-11-18) and can be turned off in the launcher settings (`--no-crash-reports`). They carry the client version, OS, graphics card, the panic message, location and backtrace with tokens, the home folder and the user name removed, and no install id. A run that ends without a clean exit or a panic report (native or driver crash, kill) sends an "unexpected exit" report with no text.
   - The local crash report (`<config>/crash-reports/crash-<time>-client.txt`) is for the player and is never uploaded as a file. It adds the git commit, the graphics card and the last 200 client log lines. Each log line passes the token redaction, the text after "connecting to" and that server's address in every later line are replaced by `<server>` (the join code names the server, so text from a server cannot push it out; a server the player is transferred to counts too), and every IPv4 address by `<ip>`. Home folder and user name are replaced as for the telemetry text, and the report is cut to a fixed size. Panics on every thread and a lost graphics device write a report. The launcher offers to open or copy it after a crash.
   - Usage statistics and benchmark results only after consent: the launcher asks once ("Allow" or "No thanks", nothing pre-selected, "Allow" highlighted) and passes `--analytics` (founder decision 2026-11-19). A session summary holds a random install id, client and game version, the exact OS (Windows build and edition, macOS version, Linux distribution, version, kernel, desktop and display server), graphics card, play time in a single-player world and on a server, average FPS, 1 % low, the settings that affect speed, slow frame counts by cause, render distance and resolution (message version 2, 2026-12-11). Turning it off deletes the install id and queued summaries.
   - The client keeps a small outbox (`<config>/telemetry/outbox`, at most 50 files) and sends it on the next start. Debug and Dev builds never send.
 - The website loads no third-party scripts, fonts or trackers.
-- The Discord bot (`services/discord-worker` in `Jan1k1/mako-backend`, Cloudflare D1 `mako-discord`) stores only the Discord IDs of giveaway entries and the state of invite jobs; no email, no IP address, no names. The beta waitlist was closed on 2026-11-29 (`WAITLIST_CLOSED`) and its rows were deleted. The bot token is a Worker secret (`DISCORD_TOKEN`); every request is checked with the Ed25519 signature; the bot has only Manage Roles.
-- Benchmark results go to our own Worker, `bench.makoclient.com` (`services/bench-worker`, D1 `mako-bench-eu` in the EU). Only with the usage statistics consent above (`--analytics`); with consent each finished run is sent automatically, with no second question. Without consent nothing is sent. See the next section.
+- The Discord bot runs on the same server. What it stores is row 9 in [data-we-send.md](data-we-send.md).
+- Benchmark results go to our own server, `api.makoclient.com`. Only with the usage statistics consent above (`--analytics`); with consent each finished run is sent automatically, with no second question. Without consent nothing is sent. See the next section.
 
 ## Benchmark results
 
-Issue #292. The client sends one result per finished benchmark run to `https://bench.makoclient.com/v1/result` when the player has allowed usage statistics and benchmark results (founder decision 2026-11-19). A run without GPU timing, full view time, RAM size or refresh rate is not sent. Dev and debug builds never send. The hidden start (`Ctrl+Shift+B` on the Play page) is still not built.
+Issue #292. The client sends one result per finished benchmark run to `https://api.makoclient.com/v1/result` when the player has allowed usage statistics and benchmark results (founder decision 2026-11-19). A run without GPU timing, full view time, RAM size or refresh rate is not sent. Dev and debug builds never send. The hidden start (`Ctrl+Shift+B` on the Play page) is still not built.
 
 - Sent: client version, OS name, CPU name and core count, RAM size, GPU name and driver, resolution, refresh rate, and the run results (FPS average, 1 % and 0.1 % lows, p99 and worst frame time, GPU ms, full view load time, render distance, run label `benchmark`). No nickname is sent yet.
 - Stored: a random result id, the receive time (Unix seconds), those fields, and the runs as JSON text.
 - Not stored: IP address, user agent, referrer, cookies or any other header, account name, Minecraft UUID, token, hardware ID or install id. The IP address is used only as the key of an in-memory rate limit (5 requests per minute), never written anywhere.
-- Workers Logs are off for this Worker. Request bodies are never logged.
-- The Worker refuses bodies over 8 KiB, unknown or missing fields and wrong types or ranges (400), and any content type except `application/json` (415). It sends no CORS headers, so browsers from other sites cannot post.
-- Rows stay until the founder deletes them. No automatic deletion yet; add one before the results are shown publicly, and say so in this section.
+- Request bodies are never logged.
+- The server drops fields it does not know and refuses missing fields and wrong types or ranges.
+- Results are deleted after 90 days.

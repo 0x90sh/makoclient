@@ -1,0 +1,866 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "bar_100",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.\nRule 4. Be nice to each other.\nRule 5. Be nice to each other.\nRule 6. Be nice to each other.\nRule 7. Be nice to each other.\nRule 8. Be nice to each other.\nRule 9. Be nice to each other.\nRule 10. Be nice to each other.\nRule 11. Be nice to each other.\nRule 12. Be nice to each other.\nRule 13. Be nice to each other.\nRule 14. Be nice to each other.\nRule 15. Be nice to each other.\nRule 16. Be nice to each other.\nRule 17. Be nice to each other.\nRule 18. Be nice to each other.\nRule 19. Be nice to each other.\nRule 20. Be nice to each other.\nRule 21. Be nice to each other.\nRule 22. Be nice to each other.\nRule 23. Be nice to each other.\nRule 24. Be nice to each other.\nRule 25. Be nice to each other.\nRule 26. Be nice to each other.\nRule 27. Be nice to each other.\nRule 28. Be nice to each other.\nRule 29. Be nice to each other.\nRule 30. Be nice to each other.\nRule 31. Be nice to each other.\nRule 32. Be nice to each other.\nRule 33. Be nice to each other.\nRule 34. Be nice to each other.\nRule 35. Be nice to each other.\nRule 36. Be nice to each other.\nRule 37. Be nice to each other.\nRule 38. Be nice to each other.\nRule 39. Be nice to each other.\nRule 40. Be nice to each other.\nRule 41. Be nice to each other.\nRule 42. Be nice to each other.\nRule 43. Be nice to each other.\nRule 44. Be nice to each other.\nRule 45. Be nice to each other.\nRule 46. Be nice to each other.\nRule 47. Be nice to each other.\nRule 48. Be nice to each other.\nRule 49. Be nice to each other.\nRule 50. Be nice to each other.\nRule 51. Be nice to each other.\nRule 52. Be nice to each other.\nRule 53. Be nice to each other.\nRule 54. Be nice to each other.\nRule 55. Be nice to each other.\nRule 56. Be nice to each other.\nRule 57. Be nice to each other.\nRule 58. Be nice to each other.\nRule 59. Be nice to each other.\nRule 60. Be nice to each other.\nRule 61. Be nice to each other.\nRule 62. Be nice to each other.\nRule 63. Be nice to each other.\nRule 64. Be nice to each other.\nRule 65. Be nice to each other.\nRule 66. Be nice to each other.\nRule 67. Be nice to each other.\nRule 68. Be nice to each other.\nRule 69. Be nice to each other.\nRule 70. Be nice to each other.\nRule 71. Be nice to each other.\nRule 72. Be nice to each other.\nRule 73. Be nice to each other.\nRule 74. Be nice to each other.\nRule 75. Be nice to each other.\nRule 76. Be nice to each other.\nRule 77. Be nice to each other.\nRule 78. Be nice to each other.\nRule 79. Be nice to each other.\nRule 80. Be nice to each other.\nRule 81. Be nice to each other.\nRule 82. Be nice to each other.\nRule 83. Be nice to each other.\nRule 84. Be nice to each other.\nRule 85. Be nice to each other.\nRule 86. Be nice to each other.\nRule 87. Be nice to each other.\nRule 88. Be nice to each other.\nRule 89. Be nice to each other.\nRule 90. Be nice to each other.\nRule 91. Be nice to each other.\nRule 92. Be nice to each other.\nRule 93. Be nice to each other.\nRule 94. Be nice to each other.\nRule 95. Be nice to each other.\nRule 96. Be nice to each other.\nRule 97. Be nice to each other.\nRule 98. Be nice to each other.\nRule 99. Be nice to each other.\nRule 100. Be nice to each other.",
+    "quiet": 20
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_100_top",
+    "drag": [
+     [
+      380,
+      50
+     ],
+     [
+      380,
+      60
+     ]
+    ]
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_100_down10",
+    "drag": [
+     [
+      380,
+      60
+     ],
+     [
+      380,
+      60.5
+     ]
+    ]
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_100_down_half",
+    "drag": [
+     [
+      380,
+      60
+     ],
+     [
+      380,
+      90
+     ],
+     [
+      380,
+      20
+     ]
+    ]
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_100_above",
+    "drag": [
+     [
+      380,
+      40
+     ],
+     [
+      380,
+      185
+     ]
+    ]
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_100_below",
+    "drag": [
+     [
+      380,
+      150
+     ],
+     [
+      380,
+      140
+     ]
+    ]
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_100_up10",
+    "drag": [
+     [
+      380,
+      45
+     ],
+     [
+      380,
+      46
+     ]
+    ]
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_100_track1",
+    "drag": [
+     [
+      380,
+      45
+     ],
+     [
+      380,
+      45
+     ]
+    ]
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_100_track0",
+    "drag": [
+     [
+      200,
+      100
+     ],
+     [
+      200,
+      60
+     ]
+    ]
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_100_text",
+    "press": 0
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "bar_64",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.\nRule 4. Be nice to each other.\nRule 5. Be nice to each other.\nRule 6. Be nice to each other.\nRule 7. Be nice to each other.\nRule 8. Be nice to each other.\nRule 9. Be nice to each other.\nRule 10. Be nice to each other.\nRule 11. Be nice to each other.\nRule 12. Be nice to each other.\nRule 13. Be nice to each other.\nRule 14. Be nice to each other.\nRule 15. Be nice to each other.\nRule 16. Be nice to each other.\nRule 17. Be nice to each other.\nRule 18. Be nice to each other.\nRule 19. Be nice to each other.\nRule 20. Be nice to each other.\nRule 21. Be nice to each other.\nRule 22. Be nice to each other.\nRule 23. Be nice to each other.\nRule 24. Be nice to each other.\nRule 25. Be nice to each other.\nRule 26. Be nice to each other.\nRule 27. Be nice to each other.\nRule 28. Be nice to each other.\nRule 29. Be nice to each other.\nRule 30. Be nice to each other.\nRule 31. Be nice to each other.\nRule 32. Be nice to each other.\nRule 33. Be nice to each other.\nRule 34. Be nice to each other.\nRule 35. Be nice to each other.\nRule 36. Be nice to each other.\nRule 37. Be nice to each other.\nRule 38. Be nice to each other.\nRule 39. Be nice to each other.\nRule 40. Be nice to each other.\nRule 41. Be nice to each other.\nRule 42. Be nice to each other.\nRule 43. Be nice to each other.\nRule 44. Be nice to each other.\nRule 45. Be nice to each other.\nRule 46. Be nice to each other.\nRule 47. Be nice to each other.\nRule 48. Be nice to each other.\nRule 49. Be nice to each other.\nRule 50. Be nice to each other.\nRule 51. Be nice to each other.\nRule 52. Be nice to each other.\nRule 53. Be nice to each other.\nRule 54. Be nice to each other.\nRule 55. Be nice to each other.\nRule 56. Be nice to each other.\nRule 57. Be nice to each other.\nRule 58. Be nice to each other.\nRule 59. Be nice to each other.\nRule 60. Be nice to each other.\nRule 61. Be nice to each other.\nRule 62. Be nice to each other.\nRule 63. Be nice to each other.\nRule 64. Be nice to each other.",
+    "quiet": 12
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_64_top",
+    "press": 0
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "bar_66",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.\nRule 4. Be nice to each other.\nRule 5. Be nice to each other.\nRule 6. Be nice to each other.\nRule 7. Be nice to each other.\nRule 8. Be nice to each other.\nRule 9. Be nice to each other.\nRule 10. Be nice to each other.\nRule 11. Be nice to each other.\nRule 12. Be nice to each other.\nRule 13. Be nice to each other.\nRule 14. Be nice to each other.\nRule 15. Be nice to each other.\nRule 16. Be nice to each other.\nRule 17. Be nice to each other.\nRule 18. Be nice to each other.\nRule 19. Be nice to each other.\nRule 20. Be nice to each other.\nRule 21. Be nice to each other.\nRule 22. Be nice to each other.\nRule 23. Be nice to each other.\nRule 24. Be nice to each other.\nRule 25. Be nice to each other.\nRule 26. Be nice to each other.\nRule 27. Be nice to each other.\nRule 28. Be nice to each other.\nRule 29. Be nice to each other.\nRule 30. Be nice to each other.\nRule 31. Be nice to each other.\nRule 32. Be nice to each other.\nRule 33. Be nice to each other.\nRule 34. Be nice to each other.\nRule 35. Be nice to each other.\nRule 36. Be nice to each other.\nRule 37. Be nice to each other.\nRule 38. Be nice to each other.\nRule 39. Be nice to each other.\nRule 40. Be nice to each other.\nRule 41. Be nice to each other.\nRule 42. Be nice to each other.\nRule 43. Be nice to each other.\nRule 44. Be nice to each other.\nRule 45. Be nice to each other.\nRule 46. Be nice to each other.\nRule 47. Be nice to each other.\nRule 48. Be nice to each other.\nRule 49. Be nice to each other.\nRule 50. Be nice to each other.\nRule 51. Be nice to each other.\nRule 52. Be nice to each other.\nRule 53. Be nice to each other.\nRule 54. Be nice to each other.\nRule 55. Be nice to each other.\nRule 56. Be nice to each other.\nRule 57. Be nice to each other.\nRule 58. Be nice to each other.\nRule 59. Be nice to each other.\nRule 60. Be nice to each other.\nRule 61. Be nice to each other.\nRule 62. Be nice to each other.\nRule 63. Be nice to each other.\nRule 64. Be nice to each other.\nRule 65. Be nice to each other.\nRule 66. Be nice to each other.",
+    "quiet": 12
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_66_top",
+    "press": 0
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "bar_68",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.\nRule 4. Be nice to each other.\nRule 5. Be nice to each other.\nRule 6. Be nice to each other.\nRule 7. Be nice to each other.\nRule 8. Be nice to each other.\nRule 9. Be nice to each other.\nRule 10. Be nice to each other.\nRule 11. Be nice to each other.\nRule 12. Be nice to each other.\nRule 13. Be nice to each other.\nRule 14. Be nice to each other.\nRule 15. Be nice to each other.\nRule 16. Be nice to each other.\nRule 17. Be nice to each other.\nRule 18. Be nice to each other.\nRule 19. Be nice to each other.\nRule 20. Be nice to each other.\nRule 21. Be nice to each other.\nRule 22. Be nice to each other.\nRule 23. Be nice to each other.\nRule 24. Be nice to each other.\nRule 25. Be nice to each other.\nRule 26. Be nice to each other.\nRule 27. Be nice to each other.\nRule 28. Be nice to each other.\nRule 29. Be nice to each other.\nRule 30. Be nice to each other.\nRule 31. Be nice to each other.\nRule 32. Be nice to each other.\nRule 33. Be nice to each other.\nRule 34. Be nice to each other.\nRule 35. Be nice to each other.\nRule 36. Be nice to each other.\nRule 37. Be nice to each other.\nRule 38. Be nice to each other.\nRule 39. Be nice to each other.\nRule 40. Be nice to each other.\nRule 41. Be nice to each other.\nRule 42. Be nice to each other.\nRule 43. Be nice to each other.\nRule 44. Be nice to each other.\nRule 45. Be nice to each other.\nRule 46. Be nice to each other.\nRule 47. Be nice to each other.\nRule 48. Be nice to each other.\nRule 49. Be nice to each other.\nRule 50. Be nice to each other.\nRule 51. Be nice to each other.\nRule 52. Be nice to each other.\nRule 53. Be nice to each other.\nRule 54. Be nice to each other.\nRule 55. Be nice to each other.\nRule 56. Be nice to each other.\nRule 57. Be nice to each other.\nRule 58. Be nice to each other.\nRule 59. Be nice to each other.\nRule 60. Be nice to each other.\nRule 61. Be nice to each other.\nRule 62. Be nice to each other.\nRule 63. Be nice to each other.\nRule 64. Be nice to each other.\nRule 65. Be nice to each other.\nRule 66. Be nice to each other.\nRule 67. Be nice to each other.\nRule 68. Be nice to each other.",
+    "quiet": 12
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_68_top",
+    "press": 0
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "bar_60",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.\nRule 4. Be nice to each other.\nRule 5. Be nice to each other.\nRule 6. Be nice to each other.\nRule 7. Be nice to each other.\nRule 8. Be nice to each other.\nRule 9. Be nice to each other.\nRule 10. Be nice to each other.\nRule 11. Be nice to each other.\nRule 12. Be nice to each other.\nRule 13. Be nice to each other.\nRule 14. Be nice to each other.\nRule 15. Be nice to each other.\nRule 16. Be nice to each other.\nRule 17. Be nice to each other.\nRule 18. Be nice to each other.\nRule 19. Be nice to each other.\nRule 20. Be nice to each other.\nRule 21. Be nice to each other.\nRule 22. Be nice to each other.\nRule 23. Be nice to each other.\nRule 24. Be nice to each other.\nRule 25. Be nice to each other.\nRule 26. Be nice to each other.\nRule 27. Be nice to each other.\nRule 28. Be nice to each other.\nRule 29. Be nice to each other.\nRule 30. Be nice to each other.\nRule 31. Be nice to each other.\nRule 32. Be nice to each other.\nRule 33. Be nice to each other.\nRule 34. Be nice to each other.\nRule 35. Be nice to each other.\nRule 36. Be nice to each other.\nRule 37. Be nice to each other.\nRule 38. Be nice to each other.\nRule 39. Be nice to each other.\nRule 40. Be nice to each other.\nRule 41. Be nice to each other.\nRule 42. Be nice to each other.\nRule 43. Be nice to each other.\nRule 44. Be nice to each other.\nRule 45. Be nice to each other.\nRule 46. Be nice to each other.\nRule 47. Be nice to each other.\nRule 48. Be nice to each other.\nRule 49. Be nice to each other.\nRule 50. Be nice to each other.\nRule 51. Be nice to each other.\nRule 52. Be nice to each other.\nRule 53. Be nice to each other.\nRule 54. Be nice to each other.\nRule 55. Be nice to each other.\nRule 56. Be nice to each other.\nRule 57. Be nice to each other.\nRule 58. Be nice to each other.\nRule 59. Be nice to each other.\nRule 60. Be nice to each other.",
+    "quiet": 12
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_60_top",
+    "drag": [
+     [
+      380,
+      40
+     ],
+     [
+      380,
+      47
+     ]
+    ]
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_60_down7",
+    "press": 0
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "bar_16",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.\nRule 4. Be nice to each other.\nRule 5. Be nice to each other.\nRule 6. Be nice to each other.\nRule 7. Be nice to each other.\nRule 8. Be nice to each other.\nRule 9. Be nice to each other.\nRule 10. Be nice to each other.\nRule 11. Be nice to each other.\nRule 12. Be nice to each other.\nRule 13. Be nice to each other.\nRule 14. Be nice to each other.\nRule 15. Be nice to each other.\nRule 16. Be nice to each other.",
+    "quiet": 12
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_16_top",
+    "drag": [
+     [
+      380,
+      50
+     ],
+     [
+      380,
+      52
+     ]
+    ]
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_16_down2",
+    "press": 0
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "bar_15",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.\nRule 4. Be nice to each other.\nRule 5. Be nice to each other.\nRule 6. Be nice to each other.\nRule 7. Be nice to each other.\nRule 8. Be nice to each other.\nRule 9. Be nice to each other.\nRule 10. Be nice to each other.\nRule 11. Be nice to each other.\nRule 12. Be nice to each other.\nRule 13. Be nice to each other.\nRule 14. Be nice to each other.\nRule 15. Be nice to each other.",
+    "quiet": 14
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_15_top",
+    "drag": [
+     [
+      380,
+      50
+     ],
+     [
+      380,
+      51
+     ]
+    ]
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_15_down1",
+    "drag": [
+     [
+      380,
+      51
+     ],
+     [
+      380,
+      52.5
+     ]
+    ]
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_15_down_more",
+    "scroll": -5
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_15_wheel_up",
+    "scroll": 1
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_15_wheel_down",
+    "press": 0
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "bar_14",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.\nRule 4. Be nice to each other.\nRule 5. Be nice to each other.\nRule 6. Be nice to each other.\nRule 7. Be nice to each other.\nRule 8. Be nice to each other.\nRule 9. Be nice to each other.\nRule 10. Be nice to each other.\nRule 11. Be nice to each other.\nRule 12. Be nice to each other.\nRule 13. Be nice to each other.\nRule 14. Be nice to each other.",
+    "quiet": 12
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "bar_14_top",
+    "press": 0
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "tall_190",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.\nRule 4. Be nice to each other.\nRule 5. Be nice to each other.\nRule 6. Be nice to each other.\nRule 7. Be nice to each other.\nRule 8. Be nice to each other.\nRule 9. Be nice to each other.\nRule 10. Be nice to each other.\nRule 11. Be nice to each other.\nRule 12. Be nice to each other.\nRule 13. Be nice to each other.\nRule 14. Be nice to each other.\nRule 15. Be nice to each other.\nRule 16. Be nice to each other.\nRule 17. Be nice to each other.\nRule 18. Be nice to each other.\nRule 19. Be nice to each other.\nRule 20. Be nice to each other.\nRule 21. Be nice to each other.\nRule 22. Be nice to each other.\nRule 23. Be nice to each other.\nRule 24. Be nice to each other.\nRule 25. Be nice to each other.\nRule 26. Be nice to each other.\nRule 27. Be nice to each other.\nRule 28. Be nice to each other.\nRule 29. Be nice to each other.\nRule 30. Be nice to each other.\nRule 31. Be nice to each other.\nRule 32. Be nice to each other.\nRule 33. Be nice to each other.\nRule 34. Be nice to each other.\nRule 35. Be nice to each other.\nRule 36. Be nice to each other.\nRule 37. Be nice to each other.\nRule 38. Be nice to each other.\nRule 39. Be nice to each other.\nRule 40. Be nice to each other.\nRule 41. Be nice to each other.\nRule 42. Be nice to each other.\nRule 43. Be nice to each other.\nRule 44. Be nice to each other.\nRule 45. Be nice to each other.\nRule 46. Be nice to each other.\nRule 47. Be nice to each other.\nRule 48. Be nice to each other.\nRule 49. Be nice to each other.\nRule 50. Be nice to each other.\nRule 51. Be nice to each other.\nRule 52. Be nice to each other.\nRule 53. Be nice to each other.\nRule 54. Be nice to each other.\nRule 55. Be nice to each other.\nRule 56. Be nice to each other.\nRule 57. Be nice to each other.\nRule 58. Be nice to each other.\nRule 59. Be nice to each other.\nRule 60. Be nice to each other.\nRule 61. Be nice to each other.\nRule 62. Be nice to each other.\nRule 63. Be nice to each other.\nRule 64. Be nice to each other.\nRule 65. Be nice to each other.\nRule 66. Be nice to each other.\nRule 67. Be nice to each other.\nRule 68. Be nice to each other.\nRule 69. Be nice to each other.\nRule 70. Be nice to each other.\nRule 71. Be nice to each other.\nRule 72. Be nice to each other.\nRule 73. Be nice to each other.\nRule 74. Be nice to each other.\nRule 75. Be nice to each other.\nRule 76. Be nice to each other.\nRule 77. Be nice to each other.\nRule 78. Be nice to each other.\nRule 79. Be nice to each other.\nRule 80. Be nice to each other.\nRule 81. Be nice to each other.\nRule 82. Be nice to each other.\nRule 83. Be nice to each other.\nRule 84. Be nice to each other.\nRule 85. Be nice to each other.\nRule 86. Be nice to each other.\nRule 87. Be nice to each other.\nRule 88. Be nice to each other.\nRule 89. Be nice to each other.\nRule 90. Be nice to each other.\nRule 91. Be nice to each other.\nRule 92. Be nice to each other.\nRule 93. Be nice to each other.\nRule 94. Be nice to each other.\nRule 95. Be nice to each other.\nRule 96. Be nice to each other.\nRule 97. Be nice to each other.\nRule 98. Be nice to each other.\nRule 99. Be nice to each other.\nRule 100. Be nice to each other.\nRule 101. Be nice to each other.\nRule 102. Be nice to each other.\nRule 103. Be nice to each other.\nRule 104. Be nice to each other.\nRule 105. Be nice to each other.\nRule 106. Be nice to each other.\nRule 107. Be nice to each other.\nRule 108. Be nice to each other.\nRule 109. Be nice to each other.\nRule 110. Be nice to each other.\nRule 111. Be nice to each other.\nRule 112. Be nice to each other.\nRule 113. Be nice to each other.\nRule 114. Be nice to each other.\nRule 115. Be nice to each other.\nRule 116. Be nice to each other.\nRule 117. Be nice to each other.\nRule 118. Be nice to each other.\nRule 119. Be nice to each other.\nRule 120. Be nice to each other.\nRule 121. Be nice to each other.\nRule 122. Be nice to each other.\nRule 123. Be nice to each other.\nRule 124. Be nice to each other.\nRule 125. Be nice to each other.\nRule 126. Be nice to each other.\nRule 127. Be nice to each other.\nRule 128. Be nice to each other.\nRule 129. Be nice to each other.\nRule 130. Be nice to each other.\nRule 131. Be nice to each other.\nRule 132. Be nice to each other.\nRule 133. Be nice to each other.\nRule 134. Be nice to each other.\nRule 135. Be nice to each other.\nRule 136. Be nice to each other.\nRule 137. Be nice to each other.\nRule 138. Be nice to each other.\nRule 139. Be nice to each other.\nRule 140. Be nice to each other.\nRule 141. Be nice to each other.\nRule 142. Be nice to each other.\nRule 143. Be nice to each other.\nRule 144. Be nice to each other.\nRule 145. Be nice to each other.\nRule 146. Be nice to each other.\nRule 147. Be nice to each other.\nRule 148. Be nice to each other.\nRule 149. Be nice to each other.\nRule 150. Be nice to each other.\nRule 151. Be nice to each other.\nRule 152. Be nice to each other.\nRule 153. Be nice to each other.\nRule 154. Be nice to each other.\nRule 155. Be nice to each other.\nRule 156. Be nice to each other.\nRule 157. Be nice to each other.\nRule 158. Be nice to each other.\nRule 159. Be nice to each other.\nRule 160. Be nice to each other.\nRule 161. Be nice to each other.\nRule 162. Be nice to each other.\nRule 163. Be nice to each other.\nRule 164. Be nice to each other.\nRule 165. Be nice to each other.\nRule 166. Be nice to each other.\nRule 167. Be nice to each other.\nRule 168. Be nice to each other.\nRule 169. Be nice to each other.\nRule 170. Be nice to each other.\nRule 171. Be nice to each other.\nRule 172. Be nice to each other.\nRule 173. Be nice to each other.\nRule 174. Be nice to each other.\nRule 175. Be nice to each other.\nRule 176. Be nice to each other.\nRule 177. Be nice to each other.\nRule 178. Be nice to each other.\nRule 179. Be nice to each other.\nRule 180. Be nice to each other.\nRule 181. Be nice to each other.\nRule 182. Be nice to each other.\nRule 183. Be nice to each other.\nRule 184. Be nice to each other.\nRule 185. Be nice to each other.\nRule 186. Be nice to each other.\nRule 187. Be nice to each other.\nRule 188. Be nice to each other.\nRule 189. Be nice to each other.\nRule 190. Be nice to each other.",
+    "quiet": 12
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "tall_190_top",
+    "drag": [
+     [
+      380,
+      50
+     ],
+     [
+      380,
+      60
+     ]
+    ]
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "tall_190_down10",
+    "press": 0
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "window": [
+   854,
+   660
+  ]
+ },
+ {
+  "name": "tall_170",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.\nRule 4. Be nice to each other.\nRule 5. Be nice to each other.\nRule 6. Be nice to each other.\nRule 7. Be nice to each other.\nRule 8. Be nice to each other.\nRule 9. Be nice to each other.\nRule 10. Be nice to each other.\nRule 11. Be nice to each other.\nRule 12. Be nice to each other.\nRule 13. Be nice to each other.\nRule 14. Be nice to each other.\nRule 15. Be nice to each other.\nRule 16. Be nice to each other.\nRule 17. Be nice to each other.\nRule 18. Be nice to each other.\nRule 19. Be nice to each other.\nRule 20. Be nice to each other.\nRule 21. Be nice to each other.\nRule 22. Be nice to each other.\nRule 23. Be nice to each other.\nRule 24. Be nice to each other.\nRule 25. Be nice to each other.\nRule 26. Be nice to each other.\nRule 27. Be nice to each other.\nRule 28. Be nice to each other.\nRule 29. Be nice to each other.\nRule 30. Be nice to each other.\nRule 31. Be nice to each other.\nRule 32. Be nice to each other.\nRule 33. Be nice to each other.\nRule 34. Be nice to each other.\nRule 35. Be nice to each other.\nRule 36. Be nice to each other.\nRule 37. Be nice to each other.\nRule 38. Be nice to each other.\nRule 39. Be nice to each other.\nRule 40. Be nice to each other.\nRule 41. Be nice to each other.\nRule 42. Be nice to each other.\nRule 43. Be nice to each other.\nRule 44. Be nice to each other.\nRule 45. Be nice to each other.\nRule 46. Be nice to each other.\nRule 47. Be nice to each other.\nRule 48. Be nice to each other.\nRule 49. Be nice to each other.\nRule 50. Be nice to each other.\nRule 51. Be nice to each other.\nRule 52. Be nice to each other.\nRule 53. Be nice to each other.\nRule 54. Be nice to each other.\nRule 55. Be nice to each other.\nRule 56. Be nice to each other.\nRule 57. Be nice to each other.\nRule 58. Be nice to each other.\nRule 59. Be nice to each other.\nRule 60. Be nice to each other.\nRule 61. Be nice to each other.\nRule 62. Be nice to each other.\nRule 63. Be nice to each other.\nRule 64. Be nice to each other.\nRule 65. Be nice to each other.\nRule 66. Be nice to each other.\nRule 67. Be nice to each other.\nRule 68. Be nice to each other.\nRule 69. Be nice to each other.\nRule 70. Be nice to each other.\nRule 71. Be nice to each other.\nRule 72. Be nice to each other.\nRule 73. Be nice to each other.\nRule 74. Be nice to each other.\nRule 75. Be nice to each other.\nRule 76. Be nice to each other.\nRule 77. Be nice to each other.\nRule 78. Be nice to each other.\nRule 79. Be nice to each other.\nRule 80. Be nice to each other.\nRule 81. Be nice to each other.\nRule 82. Be nice to each other.\nRule 83. Be nice to each other.\nRule 84. Be nice to each other.\nRule 85. Be nice to each other.\nRule 86. Be nice to each other.\nRule 87. Be nice to each other.\nRule 88. Be nice to each other.\nRule 89. Be nice to each other.\nRule 90. Be nice to each other.\nRule 91. Be nice to each other.\nRule 92. Be nice to each other.\nRule 93. Be nice to each other.\nRule 94. Be nice to each other.\nRule 95. Be nice to each other.\nRule 96. Be nice to each other.\nRule 97. Be nice to each other.\nRule 98. Be nice to each other.\nRule 99. Be nice to each other.\nRule 100. Be nice to each other.\nRule 101. Be nice to each other.\nRule 102. Be nice to each other.\nRule 103. Be nice to each other.\nRule 104. Be nice to each other.\nRule 105. Be nice to each other.\nRule 106. Be nice to each other.\nRule 107. Be nice to each other.\nRule 108. Be nice to each other.\nRule 109. Be nice to each other.\nRule 110. Be nice to each other.\nRule 111. Be nice to each other.\nRule 112. Be nice to each other.\nRule 113. Be nice to each other.\nRule 114. Be nice to each other.\nRule 115. Be nice to each other.\nRule 116. Be nice to each other.\nRule 117. Be nice to each other.\nRule 118. Be nice to each other.\nRule 119. Be nice to each other.\nRule 120. Be nice to each other.\nRule 121. Be nice to each other.\nRule 122. Be nice to each other.\nRule 123. Be nice to each other.\nRule 124. Be nice to each other.\nRule 125. Be nice to each other.\nRule 126. Be nice to each other.\nRule 127. Be nice to each other.\nRule 128. Be nice to each other.\nRule 129. Be nice to each other.\nRule 130. Be nice to each other.\nRule 131. Be nice to each other.\nRule 132. Be nice to each other.\nRule 133. Be nice to each other.\nRule 134. Be nice to each other.\nRule 135. Be nice to each other.\nRule 136. Be nice to each other.\nRule 137. Be nice to each other.\nRule 138. Be nice to each other.\nRule 139. Be nice to each other.\nRule 140. Be nice to each other.\nRule 141. Be nice to each other.\nRule 142. Be nice to each other.\nRule 143. Be nice to each other.\nRule 144. Be nice to each other.\nRule 145. Be nice to each other.\nRule 146. Be nice to each other.\nRule 147. Be nice to each other.\nRule 148. Be nice to each other.\nRule 149. Be nice to each other.\nRule 150. Be nice to each other.\nRule 151. Be nice to each other.\nRule 152. Be nice to each other.\nRule 153. Be nice to each other.\nRule 154. Be nice to each other.\nRule 155. Be nice to each other.\nRule 156. Be nice to each other.\nRule 157. Be nice to each other.\nRule 158. Be nice to each other.\nRule 159. Be nice to each other.\nRule 160. Be nice to each other.\nRule 161. Be nice to each other.\nRule 162. Be nice to each other.\nRule 163. Be nice to each other.\nRule 164. Be nice to each other.\nRule 165. Be nice to each other.\nRule 166. Be nice to each other.\nRule 167. Be nice to each other.\nRule 168. Be nice to each other.\nRule 169. Be nice to each other.\nRule 170. Be nice to each other.",
+    "quiet": 12
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "tall_170_top",
+    "press": 0
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "window": [
+   854,
+   660
+  ]
+ },
+ {
+  "name": "tall_26",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.\nRule 4. Be nice to each other.\nRule 5. Be nice to each other.\nRule 6. Be nice to each other.\nRule 7. Be nice to each other.\nRule 8. Be nice to each other.\nRule 9. Be nice to each other.\nRule 10. Be nice to each other.\nRule 11. Be nice to each other.\nRule 12. Be nice to each other.\nRule 13. Be nice to each other.\nRule 14. Be nice to each other.\nRule 15. Be nice to each other.\nRule 16. Be nice to each other.\nRule 17. Be nice to each other.\nRule 18. Be nice to each other.\nRule 19. Be nice to each other.\nRule 20. Be nice to each other.\nRule 21. Be nice to each other.\nRule 22. Be nice to each other.\nRule 23. Be nice to each other.\nRule 24. Be nice to each other.\nRule 25. Be nice to each other.\nRule 26. Be nice to each other.",
+    "quiet": 12
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "tall_26_top",
+    "press": 0
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "window": [
+   854,
+   660
+  ]
+ },
+ {
+  "name": "tall_25",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.\nRule 4. Be nice to each other.\nRule 5. Be nice to each other.\nRule 6. Be nice to each other.\nRule 7. Be nice to each other.\nRule 8. Be nice to each other.\nRule 9. Be nice to each other.\nRule 10. Be nice to each other.\nRule 11. Be nice to each other.\nRule 12. Be nice to each other.\nRule 13. Be nice to each other.\nRule 14. Be nice to each other.\nRule 15. Be nice to each other.\nRule 16. Be nice to each other.\nRule 17. Be nice to each other.\nRule 18. Be nice to each other.\nRule 19. Be nice to each other.\nRule 20. Be nice to each other.\nRule 21. Be nice to each other.\nRule 22. Be nice to each other.\nRule 23. Be nice to each other.\nRule 24. Be nice to each other.\nRule 25. Be nice to each other.",
+    "quiet": 12
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "tall_25_top",
+    "drag": [
+     [
+      380,
+      50
+     ],
+     [
+      380,
+      51
+     ]
+    ]
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 30,
+    "shot": "tall_25_down1",
+    "press": 0
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "window": [
+   854,
+   660
+  ]
+ }
+]

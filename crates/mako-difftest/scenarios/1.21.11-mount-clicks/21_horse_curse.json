@@ -1,0 +1,1380 @@
+{
+ "name": "21_horse_curse",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "slot_rules": true,
+ "cleanup": [
+  "ride @p dismount",
+  "kill @e[tag=h]"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "send": {
+    "kind": "content",
+    "items": []
+   }
+  },
+  {
+   "tick": 1,
+   "command": "summon minecraft:horse 0.5 4 0.5 {Tame:1b,NoAI:1b,Silent:1b,Tags:[\"h\"]}"
+  },
+  {
+   "tick": 4,
+   "command": "ride @p mount @e[tag=h,limit=1]"
+  },
+  {
+   "tick": 10,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 18,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     }
+    ]
+   }
+  },
+  {
+   "tick": 20,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 23,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 24,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 25,
+   "ui": {
+    "mouse": "press",
+    "slot": 20,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "mouse": "release",
+    "slot": 20,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 32,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     }
+    ]
+   }
+  },
+  {
+   "tick": 34,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 37,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 1,
+    "shift": false
+   }
+  },
+  {
+   "tick": 38,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 1,
+    "shift": false
+   }
+  },
+  {
+   "tick": 39,
+   "ui": {
+    "mouse": "press",
+    "slot": 20,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "mouse": "release",
+    "slot": 20,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 46,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     }
+    ]
+   }
+  },
+  {
+   "tick": 48,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 51,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 58,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     }
+    ]
+   }
+  },
+  {
+   "tick": 60,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 63,
+   "ui": {
+    "key": 53,
+    "hover": 1
+   }
+  },
+  {
+   "tick": 70,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     }
+    ]
+   }
+  },
+  {
+   "tick": 72,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 75,
+   "ui": {
+    "key": 81,
+    "hover": 1
+   }
+  },
+  {
+   "tick": 82,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     }
+    ]
+   }
+  },
+  {
+   "tick": 84,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 87,
+   "ui": {
+    "key": 81,
+    "hover": 1,
+    "ctrl": true
+   }
+  },
+  {
+   "tick": 94,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     }
+    ]
+   }
+  },
+  {
+   "tick": 96,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 99,
+   "ui": {
+    "key": 70,
+    "hover": 1
+   }
+  },
+  {
+   "tick": 106,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     }
+    ]
+   }
+  },
+  {
+   "tick": 108,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:diamond_horse_armor",
+      "count": 1,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 111,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 112,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 118,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     }
+    ]
+   }
+  },
+  {
+   "tick": 120,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 123,
+   "ui": {
+    "mouse": "press",
+    "slot": 12,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 124,
+   "ui": {
+    "mouse": "release",
+    "slot": 12,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 130,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     },
+     {
+      "item": "minecraft:diamond_horse_armor",
+      "count": 1,
+      "slot": 12
+     }
+    ]
+   }
+  },
+  {
+   "tick": 132,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 135,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 136,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 137,
+   "ui": {
+    "mouse": "press",
+    "slot": 20,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 138,
+   "ui": {
+    "mouse": "release",
+    "slot": 20,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 144,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     },
+     {
+      "item": "minecraft:diamond_horse_armor",
+      "count": 1,
+      "slot": 12
+     }
+    ]
+   }
+  },
+  {
+   "tick": 146,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 149,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 1,
+    "shift": false
+   }
+  },
+  {
+   "tick": 150,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 1,
+    "shift": false
+   }
+  },
+  {
+   "tick": 151,
+   "ui": {
+    "mouse": "press",
+    "slot": 20,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 152,
+   "ui": {
+    "mouse": "release",
+    "slot": 20,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 158,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     },
+     {
+      "item": "minecraft:diamond_horse_armor",
+      "count": 1,
+      "slot": 12
+     }
+    ]
+   }
+  },
+  {
+   "tick": 160,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 163,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 164,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 170,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     },
+     {
+      "item": "minecraft:diamond_horse_armor",
+      "count": 1,
+      "slot": 12
+     }
+    ]
+   }
+  },
+  {
+   "tick": 172,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 175,
+   "ui": {
+    "key": 53,
+    "hover": 1
+   }
+  },
+  {
+   "tick": 182,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     },
+     {
+      "item": "minecraft:diamond_horse_armor",
+      "count": 1,
+      "slot": 12
+     }
+    ]
+   }
+  },
+  {
+   "tick": 184,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 187,
+   "ui": {
+    "key": 81,
+    "hover": 1
+   }
+  },
+  {
+   "tick": 194,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     },
+     {
+      "item": "minecraft:diamond_horse_armor",
+      "count": 1,
+      "slot": 12
+     }
+    ]
+   }
+  },
+  {
+   "tick": 196,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 199,
+   "ui": {
+    "key": 81,
+    "hover": 1,
+    "ctrl": true
+   }
+  },
+  {
+   "tick": 206,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     },
+     {
+      "item": "minecraft:diamond_horse_armor",
+      "count": 1,
+      "slot": 12
+     }
+    ]
+   }
+  },
+  {
+   "tick": 208,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 211,
+   "ui": {
+    "key": 70,
+    "hover": 1
+   }
+  },
+  {
+   "tick": 218,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     },
+     {
+      "item": "minecraft:diamond_horse_armor",
+      "count": 1,
+      "slot": 12
+     }
+    ]
+   }
+  },
+  {
+   "tick": 220,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:diamond_horse_armor",
+      "count": 1,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 223,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 224,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 230,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 1
+     },
+     {
+      "item": "minecraft:diamond_horse_armor",
+      "count": 1,
+      "slot": 12
+     }
+    ]
+   }
+  },
+  {
+   "tick": 232,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 235,
+   "ui": {
+    "mouse": "press",
+    "slot": 12,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 236,
+   "ui": {
+    "mouse": "release",
+    "slot": 12,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 242,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 12
+     }
+    ]
+   }
+  },
+  {
+   "tick": 244,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 247,
+   "ui": {
+    "mouse": "press",
+    "slot": 12,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 248,
+   "ui": {
+    "mouse": "release",
+    "slot": 12,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 249,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 250,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 256,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:saddle",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 258,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 261,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 262,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 268,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:saddle",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 270,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 273,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 274,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 280,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:saddle",
+      "count": 1,
+      "ench": [
+       {
+        "id": "minecraft:binding_curse",
+        "level": 1
+       }
+      ],
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 282,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 285,
+   "ui": {
+    "key": 81,
+    "hover": 0
+   }
+  },
+  {
+   "tick": 292,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 3,
+      "slot": 1
+     }
+    ]
+   }
+  },
+  {
+   "tick": 294,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 297,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 298,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 299,
+   "ui": {
+    "mouse": "press",
+    "slot": 20,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 300,
+   "ui": {
+    "mouse": "release",
+    "slot": 20,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 306,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": []
+   }
+  },
+  {
+   "tick": 308,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 3,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 311,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 312,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 318,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:iron_horse_armor",
+      "count": 3,
+      "slot": 12
+     }
+    ]
+   }
+  },
+  {
+   "tick": 320,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 323,
+   "ui": {
+    "mouse": "press",
+    "slot": 12,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 324,
+   "ui": {
+    "mouse": "release",
+    "slot": 12,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 330,
+   "ui": {
+    "close": "escape"
+   }
+  },
+  {
+   "tick": 334,
+   "send": {
+    "kind": "content",
+    "items": []
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 342,
+   "keys": ""
+  }
+ ]
+}

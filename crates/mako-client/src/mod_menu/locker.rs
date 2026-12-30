@@ -1,8 +1,11 @@
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
+use std::time::Instant;
 
+use mako_auth::Unlock;
 use mako_render::{Color, Ui, Weight, rgb, rgba};
 
+use super::shop::{progress, share_bar};
 use super::{
     DANGER, Glyph, Hit, ModMenu, STORE_BUTTON_H, TEXT, alpha, cosmetics_icon, fit, lock_icon,
     outline, poly, ring,
@@ -11,6 +14,7 @@ use crate::cosmetics::{self, CapeChoice};
 use crate::mod_preview::{FloatHat, LockerPreview};
 use crate::mods::Mods;
 use crate::store::{CAPE_H, CAPE_W, Offer};
+use crate::unlocks;
 use crate::widgets::Rect;
 
 pub(super) const TABS: [(&str, Glyph); 2] = [("Capes", Glyph::Locker), ("Hats", Glyph::Locker)];
@@ -40,6 +44,8 @@ pub(super) const ROW_GAP: f32 = 6.0;
 pub(super) const COIN: u32 = 0xf5c542;
 pub(super) const COIN_RIM: u32 = 0xc98f12;
 const ENTER_CODE_W: f32 = 70.0;
+/// How bright the picture of a cape is that the player does not own.
+const LOCKED_LIGHT: f32 = 0.45;
 const BOB: f32 = 0.035;
 const SWAY_DEGREES: f32 = 55.0;
 const SERVER_NOTE: &str = "This server turns cosmetics off. Others will not see yours here.";
@@ -92,11 +98,24 @@ fn owned_count(tab: usize) -> usize {
     }
 }
 
+/// The capes, first those the player can wear.
 fn items(tab: usize) -> Arc<[CapeChoice]> {
     match tab {
-        0 => CapeChoice::visible(),
+        0 => {
+            let mut capes = CapeChoice::visible().to_vec();
+            capes.sort_by_key(|&cape| !cosmetics::unlocked(cape));
+            capes.into()
+        }
         _ => Arc::from([]),
     }
+}
+
+fn way_to(item: Option<&str>, open: bool) -> Option<Arc<Unlock>> {
+    item.filter(|_| !open).and_then(unlocks::of)
+}
+
+fn locked_line(way: Option<&Unlock>, hint: Arc<str>) -> Arc<str> {
+    way.map_or(hint, |way| unlocks::short(way).into())
 }
 
 pub(super) fn category_icon(ui: &mut Ui, kind: usize, (cx, cy): (f32, f32), r: f32, color: Color) {
@@ -193,7 +212,7 @@ pub(super) fn category_icon(ui: &mut Ui, kind: usize, (cx, cy): (f32, f32), r: f
     }
 }
 
-pub(super) fn cape_art(
+pub(crate) fn cape_art(
     ui: &mut Ui,
     choice: CapeChoice,
     center: (f32, f32),
@@ -265,20 +284,26 @@ pub(super) struct CapeRow<'a> {
     pub selected: bool,
     pub equipped: bool,
     pub open: bool,
+    /// How much of the way to an item is done.
+    pub progress: Option<f32>,
     pub phase: f32,
 }
 
 impl ModMenu {
+    pub fn pick_cape(&mut self, item: &str) {
+        self.locker_pick = CapeChoice::from_item(item).unwrap_or_default();
+    }
+
     pub(super) fn step_menu_clock(&mut self, dt: f32) {
         self.cape_clock = (self.cape_clock + dt) % 3600.0;
     }
 
-    pub(super) fn cape_thumb(&self, ui: &mut Ui, choice: CapeChoice, rect: Rect) {
+    pub(super) fn cape_thumb(&self, ui: &mut Ui, choice: CapeChoice, rect: Rect, opacity: f32) {
         let center = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
         if choice.thumbnail().is_empty() && choice.hd().is_none() {
             cosmetics_icon(ui, center, (rect.h * 0.16).max(3.0), self.palette.muted);
         } else {
-            cape_art(ui, choice, center, rect.h * 0.92, 1.0);
+            cape_art(ui, choice, center, rect.h * 0.92, opacity);
         }
     }
 
@@ -328,11 +353,12 @@ impl ModMenu {
         };
         let open = key.as_deref().is_none_or(hat_unlocked);
         let equipped = key.as_deref() == worn.as_deref();
+        let way = way_to(key.as_deref(), open);
         let (status, color) = if equipped {
             (Arc::<str>::from("Equipped"), self.palette.accent_text)
         } else if !open {
             let locked = item.map_or_else(|| Arc::<str>::from(""), |item| item.locked.clone());
-            (locked, alpha(muted, 0.8))
+            (locked_line(way.as_deref(), locked), alpha(muted, 0.8))
         } else if item.is_some() {
             (Arc::<str>::from("Owned"), alpha(muted, 0.8))
         } else {
@@ -349,6 +375,7 @@ impl ModMenu {
             selected: self.locker_hat.as_deref() == item.map(|item| &*item.item),
             equipped,
             open,
+            progress: progress(way.as_deref()),
             phase: n as f32 * 1.7 + 0.8,
         };
         self.draw_cape_row(ui, row, view, &spec, gui_scale);
@@ -438,7 +465,17 @@ impl ModMenu {
         if let Some(hat) = &spec.hat {
             self.hat_thumb(ui, hat, thumb, view, (spec.phase, hot), gui_scale);
         } else {
-            self.cape_thumb(ui, spec.choice, thumb);
+            let shut = !spec.open && spec.pill.is_none();
+            self.cape_thumb(
+                ui,
+                spec.choice,
+                thumb,
+                if shut { LOCKED_LIGHT } else { 1.0 },
+            );
+        }
+        if let Some(share) = spec.progress {
+            let bar = Rect::new(row.x + 6.0, well.y + well.h, row.w - 12.0, 2.0);
+            share_bar(ui, bar, share);
         }
         if !spec.open && spec.pill.is_none() {
             lock_icon(
@@ -486,6 +523,7 @@ impl ModMenu {
             .clamp(LIST_MIN_W, LIST_MAX_W)
             .min(body.w)
             .floor();
+        unlocks::look(Instant::now());
         let categories = Rect::new(body.x, body.y, CATEGORY_W.min(body.w / 3.0), body.h);
         let list = Rect::new(body.x + body.w - list_w, body.y, list_w, body.h);
         let stage_x = categories.x + categories.w + COLUMN_GAP;
@@ -609,6 +647,7 @@ impl ModMenu {
             };
             let open = cosmetics::unlocked(choice);
             let is_equipped = choice == equipped;
+            let way = way_to(choice.item().as_deref(), open);
             let (status, color) = if is_equipped {
                 (Arc::<str>::from("Equipped"), self.palette.accent_text)
             } else if open {
@@ -621,7 +660,8 @@ impl ModMenu {
                     alpha(muted, 0.8),
                 )
             } else {
-                (choice.locked_hint(), alpha(muted, 0.8))
+                let line = locked_line(way.as_deref(), choice.locked_hint());
+                (line, alpha(muted, 0.8))
             };
             let label = choice.label();
             let spec = CapeRow {
@@ -635,6 +675,7 @@ impl ModMenu {
                 selected: choice == self.locker_pick,
                 equipped: is_equipped,
                 open,
+                progress: progress(way.as_deref()),
                 phase: n as f32 * 1.7,
             };
             self.draw_cape_row(ui, row, list, &spec, gui_scale);
@@ -710,12 +751,20 @@ impl ModMenu {
         };
         self.preview_hat = shown_hat;
         let picked = self.locker_pick;
-        let code = !hats_tab && !cosmetics::unlocked(picked) && picked.offer() == Some(Offer::Code);
+        let locked = !hats_tab && !cosmetics::unlocked(picked);
+        let way = way_to(picked.item().as_deref(), !locked);
+        let code = locked && picked.offer() == Some(Offer::Code);
+        let bar_h = if progress(way.as_deref()).is_some() {
+            8.0
+        } else {
+            0.0
+        };
         let name_size = 7.4;
         let hint_size = 5.0;
         let info_h = ui.line_height(name_size)
             + 2.0
             + ui.line_height(hint_size)
+            + bar_h
             + if code { 8.0 + STORE_BUTTON_H } else { 0.0 }
             + if allowed {
                 0.0
@@ -774,6 +823,11 @@ impl ModMenu {
         y += ui.line_height(name_size) + 2.0;
         line(ui, y, &hint, hint_size, Weight::Regular, muted);
         y += ui.line_height(hint_size);
+        if let Some(share) = progress(way.as_deref()) {
+            let w = ENTER_CODE_W + 20.0;
+            share_bar(ui, Rect::new(center_x - w / 2.0, y + 5.0, w, 3.0), share);
+            y += bar_h;
+        }
         if code {
             let button = Rect::new(
                 center_x - ENTER_CODE_W / 2.0,
@@ -781,7 +835,11 @@ impl ModMenu {
                 ENTER_CODE_W,
                 STORE_BUTTON_H,
             );
-            self.button(ui, button, Hit::CapeButton(picked), "Enter code", true);
+            let label = match way {
+                Some(_) => "How to unlock",
+                None => "Enter code",
+            };
+            self.button(ui, button, Hit::CapeButton(picked), label, true);
             y = button.y + button.h;
         }
         if !allowed {

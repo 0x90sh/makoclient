@@ -22,7 +22,7 @@ AI writes code fast. These things wait on the world, not on code:
 
 Founder decision 2026-11-18: the beta is a closed beta in early December 2026 with Minecraft 1.8.9 only. 1.21.11 starts after 1.8.9 is fully done. Older estimates in the table before the beta no longer apply.
 
-Since 2026-11-29 Mako Client is free and open source (GPL-3.0, `makoclient/makoclient`): the 1.8.9 beta is public and free, the waitlist is closed, and the paid early access and Stripe sales in phase 6 are dropped. Cosmetics come from claim codes (bug reports; at least 100 merged commits for the Contributor cape). Since 2026-12-02 nothing is sold.
+Since 2026-11-29 Mako Client is free and open source (GPL-3.0, `makoclient/makoclient`): the 1.8.9 beta is public and free, the waitlist is closed, and the paid early access and Stripe sales in phase 6 are dropped. Cosmetics come from claim codes (bug reports), Mako Coins and things players do, for example inviting friends. The Contributor cape is given by hand to people who contribute. Since 2026-12-02 nothing is sold.
 
 | Phase | When (estimate) | Product | Marketing | Done when |
 | --- | --- | --- | --- | --- |

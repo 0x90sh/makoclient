@@ -1,0 +1,575 @@
+{
+ "name": "a_off",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "harness_tick_clock": true,
+ "options": {
+  "improvedTransparency": 0,
+  "cloudStatus": 2
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -24
+   ],
+   "to": [
+    24,
+    3,
+    24
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    6
+   ],
+   "to": [
+    -1,
+    12,
+    6
+   ],
+   "state": "minecraft:red_stained_glass"
+  },
+  {
+   "from": [
+    1,
+    4,
+    6
+   ],
+   "to": [
+    6,
+    12,
+    6
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    10
+   ],
+   "to": [
+    6,
+    9,
+    10
+   ],
+   "state": "minecraft:blue_stained_glass"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    14
+   ],
+   "to": [
+    6,
+    4,
+    18
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    14
+   ],
+   "to": [
+    6,
+    5,
+    18
+   ],
+   "state": "minecraft:honey_block"
+  },
+  {
+   "from": [
+    -14,
+    3,
+    2
+   ],
+   "to": [
+    -6,
+    3,
+    10
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -15,
+    2,
+    1
+   ],
+   "to": [
+    -5,
+    2,
+    11
+   ],
+   "state": "minecraft:sand"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    5
+   ],
+   "to": [
+    -8,
+    6,
+    5
+   ],
+   "state": "minecraft:lime_stained_glass"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    8
+   ],
+   "to": [
+    -12,
+    7,
+    8
+   ],
+   "state": "minecraft:ice"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "fillbiome -14 -14 -14 14 20 14 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 162,
+   "commands": [
+    "particle minecraft:heart -3 6 4.5 0 0 0 0 1 force",
+    "particle minecraft:heart -4.5 7 8 0 0 0 0 1 force",
+    "particle minecraft:heart -1.5 6 12 0 0 0 0 1 force",
+    "particle minecraft:angry_villager -2 7.5 8 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -4.5 5 4.5 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -2.5 4.5 8 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke 3 5 12 0 0 0 0 1 force",
+    "particle minecraft:flame -3.5 8 8 0 0 0 0 1 force",
+    "particle minecraft:flame 4 7 12 0 0 0 0 1 force",
+    "particle minecraft:heart -9.5 5.2 6.2 0 0 0 0 1 force",
+    "particle minecraft:heart -8 3.5 4.5 0 0 0 0 1 force",
+    "particle minecraft:heart -10 3.4 7 0 0 0 0 1 force",
+    "particle minecraft:heart -13.2 5 8.5 0 0 0 0 1 force",
+    "particle minecraft:heart -8.6 5.5 4 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -9.2 4.6 6.5 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 555,
+   "commands": [
+    "particle minecraft:heart -3 6 4.5 0 0 0 0 1 force",
+    "particle minecraft:heart -4.5 7 8 0 0 0 0 1 force",
+    "particle minecraft:heart -1.5 6 12 0 0 0 0 1 force",
+    "particle minecraft:angry_villager -2 7.5 8 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -4.5 5 4.5 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -2.5 4.5 8 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke 3 5 12 0 0 0 0 1 force",
+    "particle minecraft:flame -3.5 8 8 0 0 0 0 1 force",
+    "particle minecraft:flame 4 7 12 0 0 0 0 1 force",
+    "particle minecraft:heart -9.5 5.2 6.2 0 0 0 0 1 force",
+    "particle minecraft:heart -8 3.5 4.5 0 0 0 0 1 force",
+    "particle minecraft:heart -10 3.4 7 0 0 0 0 1 force",
+    "particle minecraft:heart -13.2 5 8.5 0 0 0 0 1 force",
+    "particle minecraft:heart -8.6 5.5 4 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -9.2 4.6 6.5 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 948,
+   "commands": [
+    "particle minecraft:heart -3 6 4.5 0 0 0 0 1 force",
+    "particle minecraft:heart -4.5 7 8 0 0 0 0 1 force",
+    "particle minecraft:heart -1.5 6 12 0 0 0 0 1 force",
+    "particle minecraft:angry_villager -2 7.5 8 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -4.5 5 4.5 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -2.5 4.5 8 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke 3 5 12 0 0 0 0 1 force",
+    "particle minecraft:flame -3.5 8 8 0 0 0 0 1 force",
+    "particle minecraft:flame 4 7 12 0 0 0 0 1 force",
+    "particle minecraft:heart -9.5 5.2 6.2 0 0 0 0 1 force",
+    "particle minecraft:heart -8 3.5 4.5 0 0 0 0 1 force",
+    "particle minecraft:heart -10 3.4 7 0 0 0 0 1 force",
+    "particle minecraft:heart -13.2 5 8.5 0 0 0 0 1 force",
+    "particle minecraft:heart -8.6 5.5 4 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -9.2 4.6 6.5 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 1280,
+   "commands": [
+    "weather rain 1000000"
+   ]
+  },
+  {
+   "tick": 1501,
+   "commands": [
+    "particle minecraft:heart -3 6 4.5 0 0 0 0 1 force",
+    "particle minecraft:heart -4.5 7 8 0 0 0 0 1 force",
+    "particle minecraft:heart -1.5 6 12 0 0 0 0 1 force",
+    "particle minecraft:angry_villager -2 7.5 8 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -4.5 5 4.5 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -2.5 4.5 8 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke 3 5 12 0 0 0 0 1 force",
+    "particle minecraft:flame -3.5 8 8 0 0 0 0 1 force",
+    "particle minecraft:flame 4 7 12 0 0 0 0 1 force",
+    "particle minecraft:heart -9.5 5.2 6.2 0 0 0 0 1 force",
+    "particle minecraft:heart -8 3.5 4.5 0 0 0 0 1 force",
+    "particle minecraft:heart -10 3.4 7 0 0 0 0 1 force",
+    "particle minecraft:heart -13.2 5 8.5 0 0 0 0 1 force",
+    "particle minecraft:heart -8.6 5.5 4 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -9.2 4.6 6.5 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 1894,
+   "commands": [
+    "particle minecraft:heart -3 6 4.5 0 0 0 0 1 force",
+    "particle minecraft:heart -4.5 7 8 0 0 0 0 1 force",
+    "particle minecraft:heart -1.5 6 12 0 0 0 0 1 force",
+    "particle minecraft:angry_villager -2 7.5 8 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -4.5 5 4.5 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -2.5 4.5 8 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke 3 5 12 0 0 0 0 1 force",
+    "particle minecraft:flame -3.5 8 8 0 0 0 0 1 force",
+    "particle minecraft:flame 4 7 12 0 0 0 0 1 force",
+    "particle minecraft:heart -9.5 5.2 6.2 0 0 0 0 1 force",
+    "particle minecraft:heart -8 3.5 4.5 0 0 0 0 1 force",
+    "particle minecraft:heart -10 3.4 7 0 0 0 0 1 force",
+    "particle minecraft:heart -13.2 5 8.5 0 0 0 0 1 force",
+    "particle minecraft:heart -8.6 5.5 4 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -9.2 4.6 6.5 0 0 0 0 1 force"
+   ]
+  },
+  {
+   "tick": 2287,
+   "commands": [
+    "particle minecraft:heart -3 6 4.5 0 0 0 0 1 force",
+    "particle minecraft:heart -4.5 7 8 0 0 0 0 1 force",
+    "particle minecraft:heart -1.5 6 12 0 0 0 0 1 force",
+    "particle minecraft:angry_villager -2 7.5 8 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -4.5 5 4.5 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -2.5 4.5 8 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke 3 5 12 0 0 0 0 1 force",
+    "particle minecraft:flame -3.5 8 8 0 0 0 0 1 force",
+    "particle minecraft:flame 4 7 12 0 0 0 0 1 force",
+    "particle minecraft:heart -9.5 5.2 6.2 0 0 0 0 1 force",
+    "particle minecraft:heart -8 3.5 4.5 0 0 0 0 1 force",
+    "particle minecraft:heart -10 3.4 7 0 0 0 0 1 force",
+    "particle minecraft:heart -13.2 5 8.5 0 0 0 0 1 force",
+    "particle minecraft:heart -8.6 5.5 4 0 0 0 0 1 force",
+    "particle minecraft:campfire_signal_smoke -9.2 4.6 6.5 0 0 0 0 1 force"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "clear_front"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "clear_front_particles"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "clear_front_particles_later"
+  },
+  {
+   "ticks": 320,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0,
+   "screenshot": "clear_up"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0,
+   "screenshot": "clear_up_particles"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0,
+   "screenshot": "clear_up_particles_later"
+  },
+  {
+   "ticks": 320,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0,
+   "screenshot": "clear_water"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0,
+   "screenshot": "clear_water_particles"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0,
+   "screenshot": "clear_water_particles_later"
+  },
+  {
+   "ticks": 320,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 160,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "rain_front"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "rain_front_particles"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "rain_front_particles_later"
+  },
+  {
+   "ticks": 320,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0,
+   "screenshot": "rain_up"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0,
+   "screenshot": "rain_up_particles"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0,
+   "screenshot": "rain_up_particles_later"
+  },
+  {
+   "ticks": 320,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0,
+   "screenshot": "rain_water"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0,
+   "screenshot": "rain_water_particles"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0,
+   "screenshot": "rain_water_particles_later"
+  },
+  {
+   "ticks": 320,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0
+  }
+ ],
+ "cleanup": [
+  "weather clear 1000000",
+  "fillbiome -14 -14 -14 14 20 14 minecraft:the_void"
+ ]
+}

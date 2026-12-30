@@ -26,15 +26,19 @@ mod husbandry;
 mod jockey;
 mod lightning;
 mod loot;
+mod shade;
+mod spawn_lists;
 
 pub use husbandry::{Husbandry, ItemUse};
 pub(crate) use lightning::DAMAGE_LIGHTNING;
+pub use spawn_lists::SpawnLists;
 
+use super::commands::Sky;
+use super::game_data::EntityIds;
 use super::item_data::Budget;
 use super::items::{ItemDrop, Rng};
 use super::mob_path::{self as path, Shapes};
 use super::mob_sounds as snd;
-use super::registries::{ARROW_KIND, EXPERIENCE_ORB_KIND, MOB_KIND_BASE};
 use super::save::{SavedMobV774, SavedMobsV774};
 use super::server::{MAX_QUANTIZED_DELTA, angle_byte, quantized};
 use super::world::ServerWorld;
@@ -100,21 +104,16 @@ const DESPAWN_FAR: f64 = 128.0;
 const DESPAWN_NEAR: f64 = 32.0;
 const DESPAWN_CHANCE: f64 = 1.0 / 800.0;
 const BABY_ZOMBIE_EXPERIENCE: i32 = 12;
-const NIGHT_DARKENING: i32 = 11;
 const ANIMAL_LIGHT: i32 = 9;
 const HOSTILE_CAP: usize = 70;
-/// How likely the sun sets a monster on fire in a tick (`1.21.11-mob-gear-2/d_sun`, Oracle run
-/// 52342336122: 10 zombies after 23.5 ticks on average, and 30 helmets worn 740 times in 38,790
-/// ticks, which happens every second time).
-const SUNBURN_CHANCE: f64 = 0.04;
-const BURN_TICKS: u32 = 160;
 const PASSIVE_CAP: usize = 10;
 const IDLE_BEFORE_DESPAWN: u32 = 600;
 /// A kill counts as the player's this long after their last hit.
 const PLAYER_KILL_TICKS: u32 = 100;
 const SPAWN_EVERY: u64 = 20;
 const PACK_ATTEMPTS: usize = 4;
-const CHUNK_POPULATE_CHANCE: f64 = 0.1;
+/// Herds a new chunk gets at most.
+const HERDS_IN_A_CHUNK: usize = 8;
 const CHUNKS_PER_TICK: usize = 2;
 const MAX_MOBS: usize = 400;
 const MAX_ORBS: usize = 256;
@@ -220,11 +219,6 @@ impl MobKind {
 
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
-    }
-
-    /// The id this kind has in the entity type registry the server sends.
-    pub fn kind_id(self) -> i32 {
-        MOB_KIND_BASE + Self::ALL.iter().position(|kind| *kind == self).unwrap_or(0) as i32
     }
 
     pub fn hostile(self) -> bool {
@@ -563,17 +557,6 @@ pub fn blast_knockback(eye: [f64; 3], center: [f64; 3], impact: f64) -> [f64; 3]
         d[1] / length * impact,
         d[2] / length * impact,
     ]
-}
-
-/// Sun position: true between sunset and sunrise, when monsters spawn in the open.
-pub fn is_night(time_of_day: i64) -> bool {
-    let t = time_of_day.rem_euclid(DAY_LENGTH);
-    (13_000..23_000).contains(&t)
-}
-
-/// Monsters burn and spiders are calm.
-fn is_sunny(time_of_day: i64) -> bool {
-    !(12_542..23_460).contains(&time_of_day.rem_euclid(DAY_LENGTH))
 }
 
 fn is_solid(blocks: &BlockRegistry, state: u32) -> bool {
@@ -939,6 +922,7 @@ pub struct Mob {
     /// Ticks a zombie has pushed on the same wooden door (Hard only).
     door_ticks: u32,
     ambient_time: i32,
+    refuge: Option<shade::Refuge>,
     bow: Bow,
     /// What it wears and holds, once it has been dressed.
     gear: Option<Gear>,
@@ -1037,6 +1021,7 @@ impl Mob {
             path_cooldown: 0,
             door_ticks: 0,
             ambient_time: 0,
+            refuge: None,
             bow: Bow::default(),
             gear: None,
             looting: 0,
@@ -1147,6 +1132,13 @@ impl Mob {
         self.unseen = 0;
     }
 
+    /// Stops a walk that nothing but the mob itself wanted.
+    fn end_walk(&mut self) {
+        if matches!(self.goal, Goal::Wander { .. }) {
+            self.goal = Goal::Idle { ticks: 0 };
+        }
+    }
+
     fn hunt(&mut self, player: i32) {
         self.target = Some(player);
         self.grudge = true;
@@ -1208,11 +1200,11 @@ impl Mob {
     }
 
     /// The packets that show this mob to a client that has not seen it.
-    pub fn spawn_payloads(&self) -> Vec<Vec<u8>> {
+    fn spawn_payloads(&self, ids: &EntityIds) -> Vec<Vec<u8>> {
         let spawn = (SpawnEntity {
             entity_id: self.id,
             uuid: self.uuid(),
-            kind: self.kind.kind_id(),
+            kind: ids.mob(self.kind),
             position: self.position,
             velocity: LpVec3([0.0; 3]),
             pitch: angle_byte(self.pitch),
@@ -1368,11 +1360,11 @@ impl Orb {
         UUID_PREFIX | (1u128 << 40) | self.id as u128
     }
 
-    fn spawn_payloads(&self) -> Vec<Vec<u8>> {
+    fn spawn_payloads(&self, ids: &EntityIds) -> Vec<Vec<u8>> {
         let spawn = (SpawnEntity {
             entity_id: self.id,
             uuid: self.uuid(),
-            kind: EXPERIENCE_ORB_KIND,
+            kind: ids.experience_orb,
             position: self.position,
             velocity: LpVec3(self.velocity),
             pitch: 0,
@@ -1419,11 +1411,11 @@ impl Arrow {
         UUID_PREFIX | (2u128 << 40) | self.id as u128
     }
 
-    fn spawn_payloads(&self) -> Vec<Vec<u8>> {
+    fn spawn_payloads(&self, ids: &EntityIds) -> Vec<Vec<u8>> {
         (SpawnEntity {
             entity_id: self.id,
             uuid: self.uuid(),
-            kind: ARROW_KIND,
+            kind: ids.arrow,
             position: self.position,
             velocity: LpVec3(self.velocity),
             pitch: 0,
@@ -1556,9 +1548,12 @@ pub struct Mobs {
     pending_gear: Vec<(Slot, [f64; 3])>,
     bolts: Vec<lightning::Bolt>,
     spawn_time: i64,
+    sky: Sky,
+    lists: std::sync::Arc<SpawnLists>,
     /// The `doMobSpawning` rule turned off.
     no_spawning: bool,
     difficulty: Difficulty,
+    entity_ids: EntityIds,
 }
 
 #[derive(Debug, Clone)]
@@ -1583,6 +1578,19 @@ impl Mobs {
     /// Turns natural spawning off or on (the `doMobSpawning` game rule).
     pub fn set_spawning(&mut self, on: bool) {
         self.no_spawning = !on;
+    }
+
+    pub(super) fn set_entity_ids(&mut self, ids: EntityIds) {
+        self.entity_ids = ids;
+    }
+
+    /// What may appear in each biome.
+    pub fn set_spawn_lists(&mut self, lists: std::sync::Arc<SpawnLists>) {
+        self.lists = lists;
+    }
+
+    pub fn set_sky(&mut self, sky: Sky) {
+        self.sky = sky;
     }
 
     pub fn difficulty(&self) -> Difficulty {
@@ -1647,7 +1655,7 @@ impl Mobs {
         let mut mob = Mob::new(id, kind, position, yaw, seed);
         mob.farm = farm;
         mob.persistent = persistent;
-        let payloads = mob.spawn_payloads();
+        let payloads = mob.spawn_payloads(&self.entity_ids);
         self.list.push(mob);
         payloads
     }
@@ -1665,7 +1673,7 @@ impl Mobs {
             age: 0,
             sent: position,
         };
-        let payloads = orb.spawn_payloads();
+        let payloads = orb.spawn_payloads(&self.entity_ids);
         self.orbs.push(orb);
         payloads
     }
@@ -1736,11 +1744,17 @@ impl Mobs {
 
     /// The packets that show everything to a player who just joined.
     pub fn announce(&self) -> Vec<Vec<u8>> {
-        let mut payloads: Vec<Vec<u8>> = self.list.iter().flat_map(Mob::spawn_payloads).collect();
+        let ids = &self.entity_ids;
+        let mobs = self.list.iter().flat_map(|mob| mob.spawn_payloads(ids));
+        let mut payloads: Vec<Vec<u8>> = mobs.collect();
         let ridden = self.list.iter().filter(|mob| mob.jockey.rider.is_some());
         payloads.extend(ridden.filter_map(Mob::passengers_payload));
-        payloads.extend(self.orbs.iter().flat_map(Orb::spawn_payloads));
-        payloads.extend(self.arrows.iter().flat_map(Arrow::spawn_payloads));
+        payloads.extend(self.orbs.iter().flat_map(|orb| orb.spawn_payloads(ids)));
+        payloads.extend(
+            self.arrows
+                .iter()
+                .flat_map(|arrow| arrow.spawn_payloads(ids)),
+        );
         payloads
     }
 
@@ -1779,7 +1793,7 @@ impl Mobs {
         if !self.no_spawning && self.ticks.is_multiple_of(SPAWN_EVERY) {
             self.spawn_cycle(ctx, players, time_of_day, out);
         }
-        let sunny = is_sunny(time_of_day);
+        let sunny = shade::sun_burns(time_of_day, self.sky);
         let mut dead_ids = Vec::new();
         let mut index = 0;
         while index < self.list.len() {
@@ -1853,7 +1867,7 @@ impl Mobs {
         time_of_day: i64,
         out: &mut MobOutput,
     ) -> bool {
-        let sunny = is_sunny(time_of_day);
+        let sunny = shade::sun_burns(time_of_day, self.sky);
         if mob.gear.is_none() {
             // Its own draw, so that what it wears does not change what it does later.
             let mut rng = Rng::new((mob.id as u64).rotate_left(40) ^ self.ticks);
@@ -1886,33 +1900,10 @@ impl Mobs {
         if mob.position[1] < f64::from(ctx.world.dimension().min_y) - VOID_DEPTH {
             return true;
         }
-        // Burning in the sun.
-        let (_, height) = mob.size();
         let x = mob.position[0].floor() as i32;
         let z = mob.position[2].floor() as i32;
-        let head_y = (mob.position[1] + height).floor() as i32;
         let in_water = water_at(ctx.world, ctx.blocks, x, mob.position[1].floor() as i32, z);
-        if mob.kind.burns()
-            && sunny
-            && !in_water
-            && Self::sky_exposed(ctx, x, head_y, z)
-            && mob.rng.unit() < SUNBURN_CHANCE
-        {
-            // A helmet keeps the fire off and wears down instead, half as often.
-            if mob.gear.as_ref().is_some_and(Gear::has_helmet) {
-                if mob.rng.unit() < 0.5
-                    && let Some(gear) = &mut mob.gear
-                {
-                    let id = mob.id;
-                    out.broadcast.extend(gear.wear_helmet(id, ctx.items));
-                }
-            } else {
-                mob.burning = mob.burning.max(BURN_TICKS);
-            }
-        }
-        if in_water {
-            mob.burning = 0;
-        }
+        self.burn(mob, ctx, sunny, in_water, out);
         if mob.burning > 0 {
             let hurts = mob.burning.is_multiple_of(20);
             mob.burning -= 1;
@@ -1940,6 +1931,7 @@ impl Mobs {
         let rides = self.lead(mob, &mut intent);
         if !rides {
             Self::steer(mob, ctx, &mut intent);
+            Self::stay_in_shade(mob, ctx, sunny, &mut intent);
         }
         let changed = mob.changed_entries();
         if !changed.is_empty() {
@@ -2247,10 +2239,15 @@ impl Mobs {
             mob.head_yaw = approach(mob.head_yaw, mob.yaw, 10.0);
             mob.pitch = approach(mob.pitch, 0.0, 10.0);
         }
-        // The head may not turn more than 75 degrees from the body.
+        // The head may not turn more than 75 degrees from the body. The body points where a mob walks
+        // (`1.21.11-mobs-ai`, `1.21.11-mobs-sun`), and follows the head of one that stands.
         let off = wrap_degrees(mob.head_yaw - mob.yaw);
         if off.abs() > 75.0 {
-            mob.yaw = mob.head_yaw - off.signum() * 75.0;
+            if intent.walk_to.is_some() {
+                mob.head_yaw = mob.yaw + off.signum() * 75.0;
+            } else {
+                mob.yaw = mob.head_yaw - off.signum() * 75.0;
+            }
         }
     }
 
@@ -2303,6 +2300,9 @@ impl Mobs {
         } else {
             TARGET_DELAY
         };
+        if let Some(intent) = self.flee_sun(mob, ctx, sunny) {
+            return intent;
+        }
         let prey = prey.filter(|(player, ..)| {
             mob.target.is_some() || mob.age >= delay && Self::sees(mob, ctx, player.position)
         });
@@ -2636,7 +2636,7 @@ impl Mobs {
             age: 0,
             sent: from,
         };
-        out.broadcast.extend(arrow.spawn_payloads());
+        out.broadcast.extend(arrow.spawn_payloads(&self.entity_ids));
         let pitch = 1.0 / (self.rng().unit() as f32 * 0.4 + 0.8);
         let seed = (self.rng().unit() * 9.0e15) as i64;
         out.broadcast.extend(sound_payload(
@@ -3196,7 +3196,7 @@ impl Mobs {
             sent: [mob.position[0], mob.position[1] + 0.25, mob.position[2]],
         };
         if self.orbs.len() < MAX_ORBS {
-            out.broadcast.extend(orb.spawn_payloads());
+            out.broadcast.extend(orb.spawn_payloads(&self.entity_ids));
             self.orbs.push(orb);
         }
     }
@@ -3481,8 +3481,13 @@ impl Mobs {
                         }
                         budget -= 1;
                         self.populated.insert(chunk);
-                        if self.rng().unit() < CHUNK_POPULATE_CHANCE {
-                            self.populate(ctx, chunk, players, out);
+                        let corner = ctx.world.biome_at(chunk.0 * 16, chunk.1 * 16);
+                        let chance = self.lists.herd_chance(corner);
+                        for _ in 0..HERDS_IN_A_CHUNK {
+                            if self.rng().unit() >= chance {
+                                break;
+                            }
+                            self.populate(ctx, chunk, corner, players, out);
                         }
                     }
                 }
@@ -3494,28 +3499,26 @@ impl Mobs {
         &mut self,
         ctx: &mut World,
         chunk: (i32, i32),
+        biome: u8,
         players: &[PlayerRef],
         out: &mut MobOutput,
     ) {
-        let kind = self.pick_kind(&PLAINS_PASSIVE);
+        let Some(herd) = self.pick(biome, false) else {
+            return;
+        };
         let x = f64::from(chunk.0 * 16) + 2.0 + self.rng().unit() * 12.0;
         let z = f64::from(chunk.1 * 16) + 2.0 + self.rng().unit() * 12.0;
         let Some(y) = self.surface(ctx, x, z, ctx.world.surface_y() + 64, 128) else {
             return;
         };
-        self.spawn_pack(ctx, kind, [x, f64::from(y), z], players, false, out);
+        self.spawn_pack(ctx, herd, [x, f64::from(y), z], players, false, out);
     }
 
-    fn pick_kind(&mut self, table: &[(MobKind, u32)]) -> MobKind {
-        let total: u32 = table.iter().map(|(_, weight)| *weight).sum();
-        let mut roll = (self.rng().unit() * f64::from(total)) as u32;
-        for (kind, weight) in table {
-            if roll < *weight {
-                return *kind;
-            }
-            roll -= weight;
-        }
-        table[0].0
+    /// Draws a mob of the biome's list and how many of it appear together, from least to most.
+    fn pick(&mut self, biome: u8, monsters: bool) -> Option<(MobKind, (u32, u32))> {
+        let roll = self.rng().unit();
+        let entry = spawn_lists::draw(self.lists.of(biome, monsters), roll)?;
+        Some((entry.kind?, entry.pack))
     }
 
     /// The lowest standable cell above the ground when scanning down from `from_y`: the block
@@ -3628,7 +3631,7 @@ impl Mobs {
             if sky > (self.rng().unit() * 32.0) as i32 || Self::lit(ctx, x, y, z, 1) {
                 return false;
             }
-            let dimmed = sky - if is_night(time) { NIGHT_DARKENING } else { 0 };
+            let dimmed = sky - spawn_lists::darkening(time, self.sky);
             dimmed <= (self.rng().unit() * 8.0) as i32
         } else {
             ctx.blocks.short_name(below) == Some("grass_block")
@@ -3640,19 +3643,14 @@ impl Mobs {
     fn spawn_pack(
         &mut self,
         ctx: &mut World,
-        kind: MobKind,
+        (kind, (low, high)): (MobKind, (u32, u32)),
         origin: [f64; 3],
         players: &[PlayerRef],
         hostile_rules: bool,
         out: &mut MobOutput,
     ) -> usize {
-        let (low, high) = if kind.hostile() || kind == MobKind::Chicken {
-            (4, 4)
-        } else {
-            (2, 4)
-        };
-        let want = low + (self.rng().unit() * (high - low + 1) as f64) as usize;
-        let want = want.min(high);
+        let want = low + (self.rng().unit() * f64::from(high - low + 1)) as u32;
+        let want = want.min(high) as usize;
         let mut spawned = 0;
         for attempt in 0..want * 3 {
             // Animals are kept for good, so they leave room for monsters.
@@ -3747,8 +3745,12 @@ impl Mobs {
                     let Some(y) = self.surface(ctx, x, z, top, 48) else {
                         continue;
                     };
-                    let kind = self.pick_kind(&HOSTILE_TABLE);
-                    if self.spawn_pack(ctx, kind, [x, f64::from(y), z], players, true, out) > 0 {
+                    let biome = ctx.world.biome_at(x.floor() as i32, z.floor() as i32);
+                    let Some(monsters) = self.pick(biome, true) else {
+                        continue;
+                    };
+                    let at = [x, f64::from(y), z];
+                    if self.spawn_pack(ctx, monsters, at, players, true, out) > 0 {
                         break;
                     }
                 }
@@ -3762,29 +3764,16 @@ impl Mobs {
                 let x = player.position[0] + angle.cos() * distance;
                 let z = player.position[2] + angle.sin() * distance;
                 if let Some(y) = self.surface(ctx, x, z, player.position[1] as i32 + 24, 48) {
-                    let kind = self.pick_kind(&PLAINS_PASSIVE);
-                    self.spawn_pack(ctx, kind, [x, f64::from(y), z], players, false, out);
+                    let biome = ctx.world.biome_at(x.floor() as i32, z.floor() as i32);
+                    if let Some(herd) = self.pick(biome, false) {
+                        let at = [x, f64::from(y), z];
+                        self.spawn_pack(ctx, herd, at, players, false, out);
+                    }
                 }
             }
         }
     }
 }
-
-/// Plains spawn weights of animals (Wiki: Plains).
-const PLAINS_PASSIVE: [(MobKind, u32); 4] = [
-    (MobKind::Sheep, 12),
-    (MobKind::Pig, 10),
-    (MobKind::Chicken, 10),
-    (MobKind::Cow, 8),
-];
-
-/// Overworld monster spawn weights.
-const HOSTILE_TABLE: [(MobKind, u32); 4] = [
-    (MobKind::Spider, 100),
-    (MobKind::Zombie, 95),
-    (MobKind::Skeleton, 100),
-    (MobKind::Creeper, 100),
-];
 
 /// Blast resistance of the common blocks, from the Wiki's Explosion page; anything else counts
 /// as stone-like softness.
@@ -3846,7 +3835,7 @@ mod tests {
     }"#;
 
     pub(super) struct Fixture {
-        world: ServerWorld,
+        pub(super) world: ServerWorld,
         blocks: BlockRegistry,
         items: ItemRegistry,
         physics: BlockPhysicsTable,
@@ -3861,6 +3850,15 @@ mod tests {
                 physics: BlockPhysicsTable::new(&blocks),
                 blocks,
                 items: ItemRegistry::from_items_report(ITEMS).unwrap(),
+            }
+        }
+
+        pub(super) fn ctx(&mut self) -> World<'_> {
+            World {
+                world: &mut self.world,
+                blocks: &self.blocks,
+                items: &self.items,
+                physics: &self.physics,
             }
         }
 
@@ -3936,9 +3934,7 @@ mod tests {
     }
 
     #[test]
-    fn kind_ids_follow_the_registry_order() {
-        assert_eq!(MobKind::Pig.kind_id(), MOB_KIND_BASE);
-        assert_eq!(MobKind::Spider.kind_id(), MOB_KIND_BASE + 7);
+    fn every_kind_is_known_by_its_name() {
         for kind in MobKind::ALL {
             assert_eq!(MobKind::from_name(kind.name()), Some(kind));
         }
@@ -3961,7 +3957,7 @@ mod tests {
         want.extend([0x09, 0x03, 0x41, 0x20, 0x00, 0x00, 0xff]);
         assert_eq!(payloads[1], want);
         let spawn = SpawnEntity::decode(&payloads[0]).unwrap();
-        assert_eq!(spawn.kind, MobKind::Pig.kind_id());
+        assert_eq!(spawn.kind, EntityIds::default().mob(MobKind::Pig));
         assert_eq!(spawn.position, [0.5, 70.0, 0.5]);
         assert_eq!(spawn.yaw, angle_byte(90.0));
         assert_eq!(spawn.head_yaw, angle_byte(90.0));
@@ -4408,7 +4404,7 @@ mod tests {
             let spawn = SpawnEntity::decode(payload).unwrap();
             let hostile = MobKind::ALL
                 .iter()
-                .any(|kind| kind.hostile() && kind.kind_id() == spawn.kind);
+                .any(|kind| kind.hostile() && EntityIds::default().mob(*kind) == spawn.kind);
             if hostile {
                 let dx = spawn.position[0] - 0.5;
                 let dz = spawn.position[2] - 0.5;
@@ -5236,7 +5232,7 @@ mod tests {
             .iter()
             .filter(|p| mako_protocol::packet::packet_id(p).ok() == Some(SpawnEntity::ID))
             .filter_map(|p| SpawnEntity::decode(p).ok())
-            .filter(|s| s.kind == ARROW_KIND)
+            .filter(|s| s.kind == EntityIds::default().arrow)
             .collect();
         assert!(!arrows.is_empty(), "arrows were shot");
         assert!(
@@ -5273,15 +5269,6 @@ mod tests {
         assert!(blast_resistance(Some("bedrock")) > 1.0e6);
         assert_eq!(blast_resistance(Some("dirt")), 0.5);
         assert_eq!(blast_resistance(Some("stone")), 6.0);
-    }
-
-    #[test]
-    fn night_runs_from_13000_to_23000() {
-        assert!(!is_night(12_999));
-        assert!(is_night(13_000));
-        assert!(is_night(22_999));
-        assert!(!is_night(23_000));
-        assert!(is_night(24_000 * 3 + 15_000));
     }
 
     fn trace_ticks(dir: &str, name: &str) -> Vec<serde_json::Value> {

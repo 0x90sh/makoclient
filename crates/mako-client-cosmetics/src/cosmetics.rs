@@ -159,7 +159,7 @@ struct Builtin {
     private: bool,
 }
 
-static BUILTIN: [Builtin; 4] = [
+static BUILTIN: [Builtin; 3] = [
     Builtin {
         item: "mako_beta",
         label: "Mako Beta",
@@ -169,17 +169,6 @@ static BUILTIN: [Builtin; 4] = [
         key: "mako-beta",
         png: include_bytes!("../assets/capes/mako-beta.png"),
         hd: Some(include_bytes!("../assets/capes/mako-beta-hd.png")),
-        private: false,
-    },
-    Builtin {
-        item: "mako_contributor",
-        label: "Contributor",
-        hint: "For people with 100 merged commits",
-        locked: "Get 100 commits merged into Mako to earn it",
-        about: "For people who help build Mako. Get at least 100 commits merged into makoclient/makoclient and you earn a code for this cape.",
-        key: "contributor",
-        png: include_bytes!("../assets/capes/contributor.png"),
-        hd: Some(include_bytes!("../assets/capes/contributor-hd.png")),
         private: false,
     },
     Builtin {
@@ -456,7 +445,6 @@ pub fn creators() -> Arc<[Creator]> {
 impl CapeChoice {
     pub const NONE: Self = Self(0);
     pub const MAKO_BETA: Self = Self(1);
-    pub const CONTRIBUTOR: Self = Self(2);
 
     pub fn listed() -> Arc<[Self]> {
         read().listed.clone()
@@ -664,8 +652,8 @@ impl HdSlots {
         mut upload: impl FnMut(u16, CapeChoice) -> bool,
     ) {
         self.frame += 1;
-        let hard = std::mem::take(&mut self.hard);
-        let soft = std::mem::take(&mut self.soft);
+        let mut hard = std::mem::take(&mut self.hard);
+        let mut soft = std::mem::take(&mut self.soft);
         for at in 0..HD_SLOTS {
             if self.revoked[at] {
                 self.slots[at] = None;
@@ -712,6 +700,9 @@ impl HdSlots {
                 _ => {}
             }
         }
+        hard.clear();
+        soft.clear();
+        (self.hard, self.soft) = (hard, soft);
     }
 }
 
@@ -720,7 +711,12 @@ pub fn hd_face(choice: CapeChoice) -> Option<u16> {
 }
 
 pub fn hd_slot(choice: CapeChoice) -> Option<u16> {
-    hd_slots().want(choice, true).map(mako_render::hd_cape_slot)
+    hd_worn(choice).map(mako_render::hd_cape_slot)
+}
+
+/// Asks for a cape that somebody in view wears. Gives the index of the renderer's HD cape that has it.
+pub fn hd_worn(choice: CapeChoice) -> Option<u16> {
+    hd_slots().want(choice, true)
 }
 
 struct HdImages {
@@ -1121,10 +1117,6 @@ mod tests {
             CapeChoice::from_item("mako_beta"),
             Some(CapeChoice::MAKO_BETA)
         );
-        assert_eq!(
-            CapeChoice::from_item("mako_contributor"),
-            Some(CapeChoice::CONTRIBUTOR)
-        );
     }
 
     #[test]
@@ -1195,7 +1187,7 @@ mod tests {
         assert!(!none.has(BETA));
         let beta = Owned::from_items(["beta", "mako_beta"]);
         assert!(beta.has(BETA) && beta.has("mako_beta"));
-        assert!(!beta.has("mako_contributor"));
+        assert!(!beta.has("pizza_orbit"));
 
         assert!(unlocked_in(CapeChoice::MAKO_BETA, None));
         assert!(!unlocked_in(CapeChoice::MAKO_BETA, Some(&none)));
@@ -1218,9 +1210,10 @@ mod tests {
         let read = |text: &str| serde_json::from_str::<CapeChoice>(text).unwrap();
         assert_eq!(read("\"none\""), CapeChoice::NONE);
         assert_eq!(read("\"mako_beta\""), CapeChoice::MAKO_BETA);
-        assert_eq!(read("\"contributor\""), CapeChoice::CONTRIBUTOR);
+        let contributor = read("\"contributor\"");
+        assert_eq!(contributor.item().as_deref(), Some("mako_contributor"));
         assert_eq!(
-            serde_json::to_string(&CapeChoice::CONTRIBUTOR).unwrap(),
+            serde_json::to_string(&contributor).unwrap(),
             "\"contributor\""
         );
         assert_eq!(read("\"Not An Item!\""), CapeChoice::NONE);

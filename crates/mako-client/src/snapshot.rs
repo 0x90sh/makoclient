@@ -1071,6 +1071,46 @@ fn store_creators_catalog() {
     });
 }
 
+/// How far the player of a `-way` scene is with the cape of the first players.
+fn show_way(scene: &str) {
+    let step = |kind: &str, text: &str, have, need, soon| mako_auth::UnlockStep {
+        kind: kind.into(),
+        text: text.into(),
+        note: String::new(),
+        have,
+        need,
+        soon,
+    };
+    let friends = mako_auth::UnlockStep {
+        note: "Each friend counts once and has to be new to Mako.".into(),
+        ..step(
+            "invites_linked",
+            "Friends who joined our Discord and linked it in Mako",
+            if scene == "store-way-first" { 0 } else { 7 },
+            10,
+            if scene == "store-way-first" { 0 } else { 2 },
+        )
+    };
+    let steps = match scene {
+        "store-way-secret" => Vec::new(),
+        "store-way-steps" => vec![
+            step("play_days", "Days played with Mako", 9, 14, 0),
+            step("playtime_minutes", "Time played with Mako", 500, 900, 0),
+            step("discord_linked", "Link your Discord", 1, 1, 0),
+        ],
+        _ => vec![friends],
+    };
+    crate::unlocks::set(mako_auth::Unlocks {
+        discord: scene != "store-way-first",
+        unlocks: vec![mako_auth::Unlock {
+            item: "mako_beta".into(),
+            secret: steps.is_empty(),
+            steps,
+            ..mako_auth::Unlock::default()
+        }],
+    });
+}
+
 /// A signed-in player with some coins, so the Store shows its real states without a server.
 fn store_wallet(scene: &str) {
     if scene == "store-signed-out" {
@@ -1179,6 +1219,19 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
             store_wallet(name);
             store_creators_catalog();
             Some(ModPage::Store)
+        }
+        "store-way" | "store-way-first" | "store-way-steps" | "store-way-secret"
+        | "store-way-home" | "locker-way" => {
+            use crate::cosmetics::{CapeChoice, Owned, set, set_owned};
+            set_owned(Owned::from_items(["pizza_orbit"]));
+            set(CapeChoice::from_item("pizza_orbit").unwrap_or_default());
+            store_wallet(name);
+            show_way(name);
+            Some(if name == "locker-way" {
+                ModPage::Locker
+            } else {
+                ModPage::Store
+            })
         }
         "store-owned" | "store-side" => {
             use crate::cosmetics::{CapeChoice, Claim, Owned, set, set_claim, set_owned};
@@ -1355,9 +1408,14 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         let mut menu = ModMenu::new();
         if name == "themes-title" {
             menu.open_themes();
-        } else if matches!(name, "locker" | "locker-hats" | "locker-halo") {
+        } else if matches!(
+            name,
+            "locker" | "locker-hats" | "locker-halo" | "locker-way"
+        ) {
             menu.open_locker();
-            if name != "locker" {
+            if name == "locker-way" {
+                menu.pick_cape("mako_beta");
+            } else if name != "locker" {
                 menu.set_locker_tab(1);
             }
         } else {
@@ -4560,6 +4618,8 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 | "title-safe-mode"
                 | "title-software-renderer"
                 | "title-versions"
+                | "title-coins"
+                | "title-unlocked"
         )
     ) || (scene.name == Some("title-panorama") && !panorama_ready)
     {
@@ -4614,6 +4674,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 if let Some(page) = later.rsplit('-').next().and_then(|n| n.parse().ok()) {
                     menu.scroll_mods_page(page);
                 }
+            }
+            Some("store-way" | "store-way-first" | "store-way-steps" | "store-way-secret") => {
+                menu.open_store_view(crate::mod_menu::StoreView::Detail(0));
             }
             Some("store-side") => menu.open_store_view(crate::mod_menu::StoreView::Detail(0)),
             Some("store-coins") => menu.scroll_store_to_end(),
@@ -4877,6 +4940,8 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         | "title-safe-mode"
         | "title-software-renderer"
         | "title-versions"
+        | "title-coins"
+        | "title-unlocked"
         | "servers"
         | "servers-drag"
         | "servers-hover"
@@ -4926,6 +4991,16 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                     }
                 }
             }
+        }
+        if name == "title-coins" {
+            title.set_accounts_available(true);
+            title.set_face(None, SkinModel::Classic);
+            crate::coins::push_toast(crate::coins::Earned::daily(25, 1));
+        }
+        if name == "title-unlocked" {
+            title.set_accounts_available(true);
+            title.set_face(None, SkinModel::Classic);
+            crate::unlocks::push_news("mako_beta".into());
         }
         if name == "title-import" {
             title.set_import_offer(Some(
@@ -4980,16 +5055,21 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             .and_then(|v| v.parse::<f32>().ok())
             .filter(|v| v.is_finite() && (0.0..86_400.0).contains(v))
             .unwrap_or(0.0);
-        title.draw(
-            ui,
-            &font,
-            std::time::Instant::now() + std::time::Duration::from_secs_f32(clock),
-            snapshot_look
-                .as_ref()
-                .and_then(|look| look.accent)
-                .unwrap_or(mako_mods::DEFAULT_ACCENT),
-            &Arc::new(Translations::default()),
-        );
+        let accent = snapshot_look
+            .as_ref()
+            .and_then(|look| look.accent)
+            .unwrap_or(mako_mods::DEFAULT_ACCENT);
+        let opened = std::time::Instant::now();
+        let lang = Arc::new(Translations::default());
+        let notice = matches!(name, "title-coins" | "title-unlocked");
+        if notice {
+            // The notice starts with the first picture and has faded in one second later.
+            title.draw(ui, &font, opened, accent, &lang);
+            ui.discard();
+        }
+        let shown = f32::from(u8::from(notice));
+        let now = opened + std::time::Duration::from_secs_f32(clock.max(shown));
+        title.draw(ui, &font, now, accent, &lang);
         title.pump_icons(&renderer);
     }
     renderer.set_sky_preview(sky_preview);

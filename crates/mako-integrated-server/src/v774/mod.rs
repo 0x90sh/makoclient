@@ -1,12 +1,15 @@
 mod announce;
 mod around;
 mod block_data;
+mod block_entities;
 mod chests;
 mod commands;
 mod crafting;
 mod doubled;
 mod drops;
 mod environment;
+mod game_data;
+mod guests;
 mod item_data;
 mod items;
 mod joined;
@@ -34,7 +37,9 @@ pub mod worldgen;
 
 pub use announce::{LAN_GROUP, LAN_PORT, LanAnnouncement};
 pub use chests::{CHEST_SLOTS, ChestStore};
-pub use mobs::{Difficulty, MobKind, Mobs, armour_piece, armour_reduction};
+pub use game_data::{BUILT_IN, DATA_DIR, EntityIds, GameData};
+pub use guests::{Account, AskAccount, OpenWorld};
+pub use mobs::{Difficulty, MobKind, Mobs, SpawnLists, armour_piece, armour_reduction};
 pub use placement::{
     Placement, PlacementClick, PlacementWorld, Target, find_target, predict as predict_placement,
     resolve as resolve_placement,

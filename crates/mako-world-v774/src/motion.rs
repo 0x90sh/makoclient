@@ -10,6 +10,7 @@ use std::f32::consts::PI;
 use crate::entities::{Entity, EntityStore, flagged_item};
 use crate::flight::Flight;
 use crate::moods::{Mood, MoodKind, Moods};
+use crate::rider::Walk;
 
 pub const TICK_SECONDS: f64 = 0.05;
 
@@ -209,6 +210,7 @@ pub struct RawMotion {
     pub prev_head_yaw: f32,
     pub body_yaw: f32,
     pub prev_body_yaw: f32,
+    pub walk: Walk,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,7 +265,7 @@ fn table_sin(angle: f32) -> f32 {
     sine_table()[((f64::from(angle) * TABLE_PER_RADIAN) as i64 & 65535) as usize]
 }
 
-fn table_cos(angle: f32) -> f32 {
+pub(crate) fn table_cos(angle: f32) -> f32 {
     sine_table()[((f64::from(angle) * TABLE_PER_RADIAN + 16384.0) as i64 & 65535) as usize]
 }
 
@@ -405,6 +407,10 @@ pub struct Seat {
     pub villager_extra: f64,
     /// A baby's scale of the sideways and forward places (its height is measured, not scaled).
     pub scale: f64,
+    /// The seat goes up and down with the vehicle's walk (a strider).
+    pub walks: bool,
+    /// It goes down with the vehicle that sits down (a camel).
+    pub kneels: bool,
 }
 
 fn seat(y: f64, z: f64, turn: RiderTurn) -> Option<Seat> {
@@ -416,6 +422,8 @@ fn seat(y: f64, z: f64, turn: RiderTurn) -> Option<Seat> {
         seats: &[],
         villager_extra: 0.0,
         scale: 1.0,
+        walks: false,
+        kneels: false,
     })
 }
 
@@ -710,6 +718,7 @@ pub fn baby_vehicle_seat(name: &str) -> Option<Seat> {
                 y: BABY_SEATS[index].1,
                 z: BABY_SEATS[index].2,
                 scale: f64::from(crate::sizes::baby_hitbox_scale(name)),
+                walks: false,
                 ..adult
             },
             Err(_) => Seat {
@@ -756,6 +765,8 @@ pub fn vehicle_seat(name: &str) -> Option<Seat> {
                     },
                     villager_extra: 0.0,
                     scale: 1.0,
+                    walks: name == "minecraft:strider",
+                    kneels: matches!(name, "minecraft:camel" | "minecraft:camel_husk"),
                 }
             }),
     }
@@ -1033,6 +1044,8 @@ pub struct Motion {
     cape_chase: [f64; 3],
     prev_cape_lag: [f64; 3],
     cape_lag: [f64; 3],
+    /// How far the body of a camel is that sits down or gets up.
+    rest: Option<crate::rider::RestingBody>,
     seat: Option<Seat>,
     rider: u8,
     rider_drop: f64,
@@ -1126,6 +1139,7 @@ impl Motion {
             cape_chase: std::array::from_fn(|i| entity.position[i] - cape_lag[i]),
             prev_cape_lag: cape_lag,
             cape_lag,
+            rest: None,
             seat: None,
             rider: 0,
             rider_drop: 0.0,
@@ -1148,6 +1162,16 @@ impl Motion {
             carrying: false,
             seat_offset: false,
         }
+    }
+
+    /// It came into view at `place` and has moved since: it walks there from `place`, as after any
+    /// move (`boat_along_0` in `1.21.11-border-rule`).
+    fn start_at(&mut self, place: [f64; 3]) {
+        self.seen.0 = place;
+        self.seen_teleports = 0;
+        self.target = place;
+        self.pos = place;
+        self.prev_pos = place;
     }
 
     fn apply_rules(&mut self, rules: MotionRules) {
@@ -1191,7 +1215,12 @@ impl Motion {
         } else {
             0.0
         };
-        let y = vehicle.pos[1] + seat.y - self.rider_drop - villager;
+        let lift = if seat.walks {
+            vehicle.legs().strider_lift()
+        } else {
+            0.0
+        };
+        let y = vehicle.pos[1] + (seat.y + lift) - self.rider_drop - villager;
         self.pos = [
             vehicle.pos[0] + x * cos + z * sin,
             y,
@@ -1548,6 +1577,14 @@ impl Motion {
             prev_head_yaw: self.prev_head_yaw,
             body_yaw: self.body_yaw,
             prev_body_yaw: self.prev_body_yaw,
+            walk: self.legs(),
+        }
+    }
+
+    fn legs(&self) -> Walk {
+        Walk {
+            far: self.limb_swing,
+            hard: self.limb_amount,
         }
     }
 
@@ -1669,6 +1706,8 @@ pub struct Motions {
     shield: Option<i32>,
     /// Scratch for `seat_riders`: who rides what this tick.
     rides: Vec<Ride>,
+    /// The world's game time, with the part of the running tick.
+    game_time: f64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1725,6 +1764,9 @@ impl Motions {
             }
             let rules = rules(entity);
             let mut motion = Motion::new(entity);
+            if let Some(place) = entities.first_place(entity.id) {
+                motion.start_at(place);
+            }
             motion.apply_rules(rules);
             motion.entered = (self.ticks, entities.arrival(entity.id));
             self.motions.insert(entity.id, motion);
@@ -1843,15 +1885,28 @@ impl Motions {
                 }
             }
             for (id, moods) in &mut self.moods {
+                let motion = self.motions.get(id);
                 if let Some(entity) = entities.get(*id)
-                    && !self.motions.get(id).is_some_and(|motion| motion.frozen)
+                    && !motion.is_some_and(|motion| motion.frozen)
                 {
-                    moods.tick(entity);
+                    let walks = motion
+                        .is_some_and(|motion| motion.limb_amount > crate::axolotl::STILL_LEGS);
+                    moods.tick(entity, walks);
                 }
             }
+            let now = self.game_time.floor();
             for (id, motion) in &mut self.motions {
                 if motion.frozen {
+                    if let Some(body) = &mut motion.rest {
+                        body.hold();
+                    }
                     continue;
+                }
+                if motion.seat.is_some_and(|seat| seat.kneels)
+                    && let Some(camel) = entities.get(*id)
+                {
+                    let body = crate::rider::RestingBody::tick(motion.rest, camel, now, self.ticks);
+                    motion.rest = Some(body);
                 }
                 motion.follow_cape();
                 motion.change_section(self.ticks, entities.arrival(*id));
@@ -1862,6 +1917,8 @@ impl Motions {
     /// After every entity stepped, seats each passenger of a measured vehicle at its seat.
     fn seat_riders(&mut self, entities: &EntityStore) {
         self.rides.clear();
+        // A rider is where the tick puts it, so it follows the body a tick behind.
+        let now = self.game_time.floor();
         for (id, motion) in &self.motions {
             if motion.seat.is_some()
                 && !motion.frozen
@@ -1900,6 +1957,13 @@ impl Motions {
                 seat.x = x * seat.scale;
                 seat.z = z * seat.scale;
             }
+            if seat.kneels
+                && let Some(camel) = entities.get(vehicle)
+            {
+                let behind = place.is_some_and(|index| index > 0);
+                let (sits, since) = crate::rider::camel_rest(camel, now);
+                seat.y -= crate::rider::camel_sinks(behind, sits, since) * seat.scale;
+            }
             if let Some(rider) = self.motions.get_mut(&passenger) {
                 if place.is_some()
                     && !seat.seats.is_empty()
@@ -1918,6 +1982,17 @@ impl Motions {
 
     pub fn ticks(&self) -> u64 {
         self.ticks
+    }
+
+    pub fn set_game_time(&mut self, ticks: f64) {
+        self.game_time = ticks;
+    }
+
+    /// Whether this camel sits or is about to, and the ticks since its body began to sit down or get up.
+    pub fn camel_rest(&self, entity: &Entity) -> (bool, f32) {
+        let body = self.motions.get(&entity.id).and_then(|motion| motion.rest);
+        let at = self.ticks as f64 + f64::from(self.partial_of(entity.id));
+        crate::rider::RestingBody::sample(body, entity, self.game_time, at)
     }
 
     pub fn partial(&self) -> f32 {
@@ -2159,6 +2234,33 @@ mod tests {
     }
 
     #[test]
+    fn a_frozen_world_holds_a_camel_on_its_way_down() {
+        let mut store = EntityStore::new();
+        store.spawn(&spawn(1, 1, 0.0, 64.0, 0.0, 0));
+        let data = &mut store.get_mut(1).unwrap().metadata;
+        data.insert(19, EntityDataValue::Long(-10));
+        let mut motions = Motions::default();
+        motions.track_rules(&store, |_| motion_rules("minecraft:camel"));
+        for tick in 10..20 {
+            motions.set_game_time(f64::from(tick));
+            advance_ticks(&mut motions, &store, 1);
+        }
+        let since = |motions: &Motions| motions.camel_rest(store.get(1).unwrap());
+        let (sits, before) = since(&motions);
+        assert!(sits);
+        motions.freeze(true, &store, |_| false);
+        for _ in 0..3 {
+            let (_, held) = since(&motions);
+            assert!((held - before - 1.0).abs() < 1e-3, "{held}");
+            advance_ticks(&mut motions, &store, 1);
+        }
+        motions.freeze(false, &store, |_| true);
+        advance_ticks(&mut motions, &store, 1);
+        let (_, after) = since(&motions);
+        assert!((after - before - 1.0).abs() < 1e-3, "{after}");
+    }
+
+    #[test]
     fn a_frozen_world_holds_dropped_items() {
         let mut store = EntityStore::new();
         store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
@@ -2220,6 +2322,123 @@ mod tests {
         advance_ticks(&mut motions, &store, 2);
         // The recorded client keeps the angle in 0..360 after the lerp (`1.21.11-interp`).
         assert!((motions.get(7).unwrap().yaw - 191.25).abs() < 1e-4);
+    }
+
+    /// A husk in front and a villager behind on a camel that sits down and gets up again: their heights over
+    /// its feet at whole ticks (`1.21.11-model-camel-sit/cs_up`, oracle run 52363545821). Between the ticks 115
+    /// and 133 the recorded client's clock was a tick behind; none of those is here.
+    #[test]
+    fn riders_go_down_and_up_with_their_camel() {
+        let recorded = [
+            (38, 1.1463, 1.9692),
+            (45, 0.9925, 1.9385),
+            (56, 0.7509, 1.8902),
+            (60, 0.6338, 1.7847),
+            (63, 0.48, 1.508),
+            (72, 0.07, 0.77),
+            (97, 0.07, 0.77),
+            (105, 0.193, 0.8238),
+            (107, 0.2545, 0.8507),
+            (112, 0.4083, 0.918),
+            (137, 1.0189, 1.3604),
+            (144, 1.1419, 1.6402),
+            (148, 1.2121, 1.8001),
+            (160, 1.3, 2.0),
+        ];
+        let mut store = EntityStore::new();
+        for id in 1..4 {
+            store.spawn(&spawn(id, id as u128, 0.0, 64.0, 0.0, 0));
+        }
+        store.get_mut(1).unwrap().passengers = vec![2, 3];
+        let mut motions = Motions::default();
+        motions.track_rules(&store, |entity| {
+            motion_rules(match entity.id {
+                1 => "minecraft:camel",
+                2 => "minecraft:husk",
+                _ => "minecraft:villager",
+            })
+        });
+        // The commands came at 30 and at 100, by the ticks of the recording.
+        for tick in 20..=160 {
+            let change = match tick {
+                ..30 => 1,
+                30..100 => -30,
+                _ => 100,
+            };
+            let data = &mut store.get_mut(1).unwrap().metadata;
+            data.insert(19, EntityDataValue::Long(change));
+            motions.set_game_time(f64::from(tick - 1));
+            advance_ticks(&mut motions, &store, 1);
+            let height = |id: i32| motions.motions[&id].pos[1] - 64.0;
+            let now = recorded.iter().find(|(at, ..)| *at == tick);
+            if let Some((_, front, back)) = now {
+                assert!((height(2) - front).abs() < 0.001, "{tick}: {}", height(2));
+                assert!((height(3) - back).abs() < 0.001, "{tick}: {}", height(3));
+            }
+        }
+    }
+
+    /// A camel that comes into view while it sits down or gets up begins with it then, and sits or stands at
+    /// once when the world's clock says so (`1.21.11-model-camel-sit/cs_view`, oracle run 52350082307). In
+    /// `cs_up` (52363545821) that clock was a tick behind for a while, and the body went on.
+    #[test]
+    fn a_camel_that_comes_into_view_begins_its_movement_then() {
+        // The number of the server, the recorded tick it came into view in, the world's time less the
+        // recorded tick, and how far its body was in the frames of some ticks. `None`: it was over.
+        let up = [
+            (204, Some(0.0)),
+            (216, Some(12.0)),
+            (234, Some(30.0)),
+            (235, None),
+        ];
+        let down = [(116, Some(15.0)), (121, Some(20.0)), (122, None)];
+        for (change, seen, clock, recorded) in
+            [(586, 203, 403, &up[..]), (-485, 100, 403, &down[..])]
+        {
+            let mut store = EntityStore::new();
+            store.spawn(&spawn(1, 1, 0.0, 64.0, 0.0, 0));
+            let data = &mut store.get_mut(1).unwrap().metadata;
+            data.insert(19, EntityDataValue::Long(change));
+            let mut motions = Motions::default();
+            motions.track_rules(&store, |_| motion_rules("minecraft:camel"));
+            motions.set_game_time(f64::from(seen + clock));
+            let first = motions.camel_rest(store.get(1).unwrap());
+            assert_eq!(first.0, change < 0);
+            assert!(first.1 < 0.0 || first.1 >= 52.0, "it stands: {first:?}");
+            for tick in seen + 1..=240 {
+                motions.set_game_time(f64::from(tick + clock));
+                advance_ticks(&mut motions, &store, 1);
+                let (sits, since) = motions.camel_rest(store.get(1).unwrap());
+                assert_eq!(sits, change < 0);
+                match recorded.iter().find(|(at, _)| *at == tick) {
+                    Some((_, Some(body))) => {
+                        assert!((since - body).abs() < 1e-3, "{tick}: {since}")
+                    }
+                    Some((_, None)) => assert!(since >= if sits { 40.0 } else { 52.0 }, "{tick}"),
+                    None => {}
+                }
+            }
+        }
+        let mut store = EntityStore::new();
+        store.spawn(&spawn(1, 1, 0.0, 64.0, 0.0, 0));
+        let mut motions = Motions::default();
+        motions.track_rules(&store, |_| motion_rules("minecraft:camel"));
+        for tick in 90..=134 {
+            let change = if tick < 101 { -30 } else { 102 };
+            let data = &mut store.get_mut(1).unwrap().metadata;
+            data.insert(19, EntityDataValue::Long(change));
+            let behind = i32::from((115..=133).contains(&tick));
+            motions.set_game_time(f64::from(tick - behind));
+            advance_ticks(&mut motions, &store, 1);
+            let (sits, since) = motions.camel_rest(store.get(1).unwrap());
+            if tick >= 102 {
+                assert!(!sits);
+                assert!(
+                    (since - (tick - 102) as f32).abs() < 1e-3,
+                    "{tick}: {since}"
+                );
+            }
+        }
     }
 
     /// A stab with a netherite spear takes 23 ticks, a blow with anything else 6

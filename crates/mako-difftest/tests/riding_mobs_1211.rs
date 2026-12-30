@@ -10,13 +10,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_physics_v774::{
-    Aabb, BlockKind, BlockPhysics, CollisionWorld, Input, JumpCharge, Mount, MountKind, MountStats,
-    MovePacket, PLAYER_RIDING_OFFSET, Player, SentState, TickOutput, movement_flags, rider_keys,
+    Aabb, BlockKind, BlockPhysics, CollisionWorld, FluidState, Input, JumpCharge, Mount, MountKind,
+    MountStats, MovePacket, PLAYER_RIDING_OFFSET, Player, SentState, TickOutput, movement_flags,
+    rider_keys,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::play::serverbound::MovePlayerPosRot;
+use mako_world_v774::Walk;
 use serde_json::Value;
+
+mod scene_blocks;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
@@ -27,6 +31,7 @@ const SETS: &[&str] = &[
     "1.21.11-ride-water",
     "1.21.11-ride-water-more",
     "1.21.11-ride-flow",
+    "1.21.11-ride-rest",
 ];
 
 fn dir(kind: &str, set: &str) -> PathBuf {
@@ -57,41 +62,13 @@ fn f32_at(v: &Value, key: &str) -> Result<f32> {
     Ok(f32::from_bits(hex32(&v[key])?))
 }
 
-fn physics_of(state: &str) -> Result<BlockPhysics> {
-    let name = state.split('[').next().unwrap_or(state);
-    let short = name
-        .strip_prefix("minecraft:")
-        .ok_or("state needs minecraft:")?;
-    let kind = |kind| BlockPhysics {
-        kind,
-        ..BlockPhysics::AIR
-    };
-    Ok(match short {
-        "air" => BlockPhysics::AIR,
-        "stone" => BlockPhysics::SOLID,
-        "water" => kind(BlockKind::Water),
-        "lava" => kind(BlockKind::Lava),
-        "rail" => kind(BlockKind::Passable),
-        "obsidian" => BlockPhysics::SOLID,
-        "ice" => BlockPhysics {
-            kind: BlockKind::Ice,
-            friction: 0.98,
-            ..BlockPhysics::SOLID
-        },
-        other => return Err(format!("unsupported block state {other}").into()),
-    })
-}
-
 struct GridWorld {
-    blocks: HashMap<(i32, i32, i32), BlockPhysics>,
-    /// The `level` of water blocks that are not sources.
-    levels: HashMap<(i32, i32, i32), u8>,
+    blocks: HashMap<(i32, i32, i32), (BlockPhysics, FluidState)>,
 }
 
 impl GridWorld {
     fn from_scenario(scenario: &Value) -> Result<Self> {
         let mut blocks = HashMap::new();
-        let mut levels = HashMap::new();
         for b in scenario["blocks"].as_array().ok_or("blocks")? {
             let corner = |key: &str| -> Result<[i32; 3]> {
                 let list = b[key].as_array().ok_or("corner")?;
@@ -99,28 +76,42 @@ impl GridWorld {
             };
             let (from, to) = (corner("from")?, corner("to")?);
             let state = b["state"].as_str().ok_or("state")?;
-            let physics = physics_of(state)?;
-            let level = state
-                .split("level=")
-                .nth(1)
-                .and_then(|rest| rest.trim_end_matches(']').parse::<u8>().ok());
+            let seen = scene_blocks::seen(state)?;
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {
                     for z in from[2].min(to[2])..=from[2].max(to[2]) {
-                        blocks.insert((x, y, z), physics);
-                        match level {
-                            Some(level) if physics.kind == BlockKind::Water => {
-                                levels.insert((x, y, z), level);
-                            }
-                            _ => {
-                                levels.remove(&(x, y, z));
-                            }
-                        }
+                        blocks.insert((x, y, z), seen);
                     }
                 }
             }
         }
-        Ok(Self { blocks, levels })
+        // Before the mount is there, the server lets bubble columns rise from soul sand, and
+        // turns those over stone to water (`horse_bubble_up` and `_down` move as in water).
+        let rising = scene_blocks::seen("minecraft:bubble_column[drag=false]")?;
+        let still = scene_blocks::seen("minecraft:water[level=0]")?;
+        for cell in blocks.values_mut() {
+            if matches!(
+                cell.0.kind,
+                BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
+            ) {
+                *cell = still;
+            }
+        }
+        let mut springs: Vec<_> = blocks
+            .iter()
+            .filter(|(_, (physics, _))| physics.kind == BlockKind::SoulSand)
+            .map(|(&(x, y, z), _)| (x, y + 1, z))
+            .collect();
+        while let Some(at) = springs.pop() {
+            if let Some(cell) = blocks.get_mut(&at)
+                && cell.0.kind == BlockKind::Water
+                && cell.1 == FluidState::SOURCE
+            {
+                *cell = rising;
+                springs.push((at.0, at.1 + 1, at.2));
+            }
+        }
+        Ok(Self { blocks })
     }
 }
 
@@ -128,8 +119,7 @@ impl CollisionWorld for GridWorld {
     fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
         self.blocks
             .get(&(x, y, z))
-            .copied()
-            .unwrap_or(BlockPhysics::AIR)
+            .map_or(BlockPhysics::AIR, |(physics, _)| *physics)
     }
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
@@ -140,14 +130,10 @@ impl CollisionWorld for GridWorld {
         (-8..=8).contains(&chunk_x) && (-8..=8).contains(&chunk_z)
     }
 
-    fn fluid_state(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::FluidState {
-        use mako_physics_v774::FluidState;
-        if self.block_physics(x, y, z).kind != BlockKind::Water {
-            return FluidState::NONE;
-        }
-        self.levels
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        self.blocks
             .get(&(x, y, z))
-            .map_or(FluidState::SOURCE, |level| FluidState::from_level(*level))
+            .map_or(FluidState::NONE, |(_, fluid)| *fluid)
     }
 }
 
@@ -350,14 +336,6 @@ fn server_mount(scenario: &Value) -> Result<Option<(String, [f64; 3], f32)>> {
     Ok(None)
 }
 
-fn compare_within(what: &str, ours: f64, theirs: f64, slack: f64, diffs: &mut Vec<String>) {
-    if slack == 0.0 {
-        compare(what, ours.to_bits(), theirs.to_bits(), diffs);
-    } else if (ours - theirs).abs() > slack {
-        diffs.push(format!("{what}: ours {ours:e} vs vanilla {theirs:e}"));
-    }
-}
-
 fn compare(what: &str, ours: u64, theirs: u64, diffs: &mut Vec<String>) {
     let both_zero = ours << 1 == 0 && theirs << 1 == 0;
     if ours != theirs && !both_zero {
@@ -399,25 +377,28 @@ fn mount_from_trace(v: &Value, yaw: f32, pitch: f32) -> Result<(Mount, String)> 
         stats_of(v)?,
     );
     mount.on_ground = v["on_ground"].as_bool().ok_or("on_ground")?;
+    if v.get("walk_position").is_some() {
+        mount.walk = Walk {
+            far: f32_at(v, "walk_position")?,
+            hard: f32_at(v, "walk_speed")?,
+        };
+    }
     Ok((mount, name))
 }
 
-/// The boost of a pig or strider is only fitted to 1e-6 (see the checklist row's gap).
-fn compare_mount(mount: &Mount, v: &Value, slack: f64, diffs: &mut Vec<String>) -> Result {
+fn compare_mount(mount: &Mount, v: &Value, diffs: &mut Vec<String>) -> Result {
     for (i, axis) in ["x", "y", "z"].iter().enumerate() {
-        compare_within(
+        compare(
             &format!("vehicle {axis}"),
-            mount.position[i],
-            f64::from_bits(hex64(&v[*axis])?),
-            slack,
+            mount.position[i].to_bits(),
+            hex64(&v[*axis])?,
             diffs,
         );
         let key = format!("motion_{axis}");
-        compare_within(
+        compare(
             &format!("vehicle {key}"),
-            mount.velocity[i],
-            f64::from_bits(hex64(&v[key.as_str()])?),
-            slack,
+            mount.velocity[i].to_bits(),
+            hex64(&v[key.as_str()])?,
             diffs,
         );
     }
@@ -564,6 +545,7 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 spawned.position = feet;
                 spawned.velocity = [0.0; 3];
                 spawned.on_ground = false;
+                spawned.walk = Walk::default();
                 debug_assert_eq!(kind, kind_name);
                 mount = Some((spawned, kind_name));
             }
@@ -610,7 +592,7 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             };
             let seat = [
                 feet[0] - f64::from(rad.sin()) * forward_offset,
-                feet[1] + attachment - PLAYER_RIDING_OFFSET,
+                feet[1] + (attachment + m.walk_lift()) - PLAYER_RIDING_OFFSET,
                 feet[2] + f64::from(rad.cos()) * forward_offset,
             ];
             // The mob says whether it can jump (a camel resting from its dash, a saddle that
@@ -651,18 +633,14 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                     hex(&m.move_packet().encode_body_vec()?)
                 ));
                 m.set_keys(rider_keys(step.input));
-                compare_mount(
-                    m,
-                    v,
-                    if name.contains("boost") { 1.0e-6 } else { 0.0 },
-                    &mut diffs,
-                )?;
+                compare_mount(m, v, &mut diffs)?;
             }
             // The rider's own box walks from where it sat; only its height and flags are
             // compared (the sideways rearing of a jumping horse is not drawn here).
-            // A strider's rider bobs with its walk and a horse's rears up after a jump; both
-            // are only drawn.
-            if seat_kind != MountKind::Strider && since_jump > 60 {
+            // A horse's rider rears up after a jump, which is only drawn.
+            // Older recordings do not say how far a strider had walked before they began.
+            let bob_known = controlled && v.get("walk_position").is_some();
+            if (bob_known || seat_kind != MountKind::Strider) && since_jump > 60 {
                 compare(
                     "y",
                     player.position[1].to_bits(),
@@ -675,11 +653,6 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             theirs.retain(|p| {
                 p != "ServerboundChunkBatchReceivedPacket" && p != "recv_container_set_content"
             });
-            if name.contains("boost") {
-                // The mob's state is compared above with the boost's slack.
-                ours.retain(|p| !p.starts_with("steer"));
-                theirs.retain(|p| !p.starts_with("steer"));
-            }
             if ours != theirs {
                 diffs.push(format!("packets: ours {ours:?} vs vanilla {theirs:?}"));
             }

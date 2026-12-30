@@ -43,7 +43,7 @@ pub use dig::{
 };
 pub use dragon::{DragonPart, dragon_parts};
 pub use drop_look::{
-    copy_offsets, hover_start, item_bob, item_spin_degrees, orb_color, stack_copies,
+    copy_offsets, hover_start, item_bob, item_spin_degrees, orb_color, stack_copies, stack_offsets,
 };
 pub use dropped::DroppedItem;
 pub use fall::{fall_damage, landing_multiplier};

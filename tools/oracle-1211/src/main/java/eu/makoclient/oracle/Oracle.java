@@ -3268,6 +3268,21 @@ public final class Oracle {
 					m.put("body", Integer.toHexString(Float.floatToRawIntBits(living.yBodyRot)));
 					m.put("body_o", Integer.toHexString(Float.floatToRawIntBits(living.yBodyRotO)));
 				}
+				if (e instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon) {
+					List<Map<String, Object>> parts = new ArrayList<>();
+					for (net.minecraft.world.entity.boss.enderdragon.EnderDragonPart part : dragon.getSubEntities()) {
+						Map<String, Object> one = new LinkedHashMap<>();
+						one.put("id", part.getId());
+						one.put("name", part.name);
+						one.put("x", bits(part.getX()));
+						one.put("y", bits(part.getY()));
+						one.put("z", bits(part.getZ()));
+						one.put("w", part.getBbWidth());
+						one.put("h", part.getBbHeight());
+						parts.add(one);
+					}
+					m.put("parts", parts);
+				}
 				remote.add(m);
 			}
 			s.put("remote", remote);
@@ -4311,6 +4326,11 @@ public final class Oracle {
 				case "loom" -> new LoomMenu(id, inventory);
 				case "cartography" -> new net.minecraft.world.inventory.CartographyTableMenu(id, inventory);
 				case "lectern" -> new LecternMenu(id);
+				case "grindstone" -> new net.minecraft.world.inventory.GrindstoneMenu(id, inventory);
+				case "stonecutter" -> new net.minecraft.world.inventory.StonecutterMenu(id, inventory);
+				case "crafter" -> new net.minecraft.world.inventory.CrafterMenu(id, inventory);
+				case "beacon" -> new net.minecraft.world.inventory.BeaconMenu(id, inventory);
+				case "shulker_box" -> new net.minecraft.world.inventory.ShulkerBoxMenu(id, inventory);
 				default -> throw new IllegalStateException("unknown window kind " + window.kind);
 			};
 			for (Scenario.Stack spec : window.items) {

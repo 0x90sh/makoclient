@@ -124,7 +124,10 @@ pub use shader_pipeline::ShaderFrame;
 pub use shadows::{ShadowCaster, ShadowRenderer, Shadows};
 pub use tile_mesh::{StaticMesh, TileBuilder, TileVertex};
 pub use tile_worker::TileMesher;
-pub use ui::{Color, Kept, Particle, TextStyle, Ui, Weight, mc_factor, rgb, rgba};
+pub use ui::{
+    Color, Kept, Motion, Particle, Picture, Pictures, Scaling, TextStyle, Ui, Weight, mc_factor,
+    resized, rgb, rgba,
+};
 pub use vertex::PackedVertex;
 pub use weather::{Bolt, RainColumn, WeatherState};
 pub use world_renderer::{TextureFilter, WorldRenderer, WorldStats};

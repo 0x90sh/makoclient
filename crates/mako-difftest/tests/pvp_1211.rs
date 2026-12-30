@@ -25,7 +25,10 @@ use mako_protocol::v774::entities::clientbound::{
     RotateHead, SetEntityMotion, SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity,
     UpdateAttributes, UpdateMobEffect,
 };
-use mako_protocol::v774::hud::clientbound::{Animate, PlayerRotation, TickingState};
+use mako_protocol::v774::hud::clientbound::{
+    Animate, InitializeBorder, PlayerRotation, SetBorderCenter, SetBorderLerpSize, SetBorderSize,
+    TickingState,
+};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::{
     BlockUpdate, Explosion, GameEvent, PlayerAbilities, PlayerLookAt, SectionBlocksUpdate,
@@ -60,12 +63,18 @@ const SETS: &[&str] = &[
     "1.21.11-pvp-interaction",
     "1.21.11-targets",
     "1.21.11-every-type",
+    "1.21.11-dragon-hit",
     "1.21.11-eye-inside",
     "1.21.11-pick-edge",
     "1.21.11-pick-edge-fine",
     "1.21.11-place-into",
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
+    "1.21.11-border",
+    "1.21.11-border-more",
+    "1.21.11-border-rule",
+    "1.21.11-border-side",
+    "1.21.11-border-last",
     "1.21.11-adventure",
     "1.21.11-place-tick",
     "1.21.11-current-edge",
@@ -73,6 +82,7 @@ const SETS: &[&str] = &[
     "1.21.11-brush",
     "1.21.11-look-at",
     "1.21.11-mount-look",
+    "1.21.11-mount-touch",
     "1.21.11-mount-turning",
     "1.21.11-mouse-look",
     "1.21.11-mouse-look-clicks",
@@ -80,12 +90,34 @@ const SETS: &[&str] = &[
     "1.21.11-mouse-look-respawn",
     "1.21.11-mouse-look-server",
     "1.21.11-mouse-look-slow",
+    "1.21.11-player-rotation",
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
     "1.21.11-attribute-limits",
     "1.21.11-tick",
+    "1.21.11-wall-hit",
+    "1.21.11-fill-swing",
+    "1.21.11-use-map-eye",
+    "1.21.11-spear-hand",
+    WEAR_SET,
+    "1.21.11-bundle-use",
+    "1.21.11-late-use",
+    "1.21.11-random-routes",
+    "1.21.11-push-out-low",
+    "1.21.11-crossbow-fire",
+    "1.21.11-hands-late",
+    "1.21.11-edge-air",
+    "1.21.11-edge-fine",
+    "1.21.11-edge-tiny",
+    "1.21.11-springy",
+    "1.21.11-springy-cover",
+    "1.21.11-sliver",
 ];
+/// Stacks that can be worn, or can't, by a use from the hand and with wings on the chest.
+const WEAR_SET: &str = "1.21.11-wear-use";
 const TICK: f32 = 0.05;
+/// The hands start lowered in the test; by this tick both clients have raised them.
+const HANDS_RAISED: i64 = 7;
 /// The key as GLFW counts it.
 const ESCAPE: i32 = 256;
 const CLICKS: [&str; 5] = ["use_entity", "dig", "use_item", "use ", "swing"];
@@ -110,11 +142,15 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         {"blocks": "#minecraft:incorrect_for_wooden_tool", "correct_for_drops": false},
         {"blocks": "#minecraft:mineable/shovel", "correct_for_drops": true, "speed": 2.0}
     ]}});
-    let shield = json!({"minecraft:blocks_attacks": {"block_delay_seconds": 0.25}});
+    let shield = json!({
+        "minecraft:blocks_attacks": {"block_delay_seconds": 0.25},
+        "minecraft:equippable": {"slot": "offhand", "swappable": false}
+    });
     let apple = json!({
         "minecraft:consumable": {},
         "minecraft:food": {"nutrition": 4, "can_always_eat": true}
     });
+    let bread = json!({"minecraft:consumable": {}, "minecraft:food": {"nutrition": 5}});
     let elytra = json!({
         "minecraft:glider": {},
         "minecraft:equippable": {"slot": "chest"},
@@ -151,20 +187,55 @@ fn items() -> Vec<(i32, &'static str, Value)> {
     // Weapons that break no blocks in Creative (Minecraft Wiki, tool component).
     let no_creative =
         || json!({"minecraft:tool": {"rules": [], "can_destroy_blocks_in_creative": false}});
+    let mut trident = no_creative();
+    trident["minecraft:max_damage"] = json!(250);
+    let bundle = json!({"minecraft:bundle_contents": []});
     let block = |name: &str| json!({"translation": format!("block.minecraft.{name}")});
+    let armour = |slot: &str, life: i32| json!({"minecraft:equippable": {"slot": slot}, "minecraft:max_damage": life});
+    let kept_on = json!({"minecraft:equippable": {"slot": "head", "swappable": false}});
+    let for_mobs = |slot: &str, tag: &str| {
+        json!({"minecraft:equippable": {
+            "slot": slot, "allowed_entities": format!("#minecraft:{tag}")
+        }})
+    };
     vec![
+        (357, "minecraft:carved_pumpkin", kept_on.clone()),
+        (
+            837,
+            "minecraft:saddle",
+            for_mobs("saddle", "can_equip_saddle"),
+        ),
+        (966, "minecraft:iron_helmet", armour("head", 165)),
+        (967, "minecraft:iron_chestplate", armour("chest", 240)),
+        (968, "minecraft:iron_leggings", armour("legs", 225)),
+        (969, "minecraft:iron_boots", armour("feet", 195)),
+        (970, "minecraft:diamond_helmet", armour("head", 363)),
+        (1233, "minecraft:skeleton_skull", kept_on),
+        (
+            1256,
+            "minecraft:iron_horse_armor",
+            for_mobs("body", "can_wear_horse_armor"),
+        ),
+        (1352, "minecraft:goat_horn", json!({})),
+        (1104, "minecraft:filled_map", json!({})),
+        (1128, "minecraft:ender_eye", json!({})),
+        (1231, "minecraft:map", json!({})),
         (1, "minecraft:stone", block("stone")),
         (28, "minecraft:dirt", block("dirt")),
         (321, "minecraft:obsidian", block("obsidian")),
+        (859, "minecraft:carrot_on_a_stick", json!({})),
+        (860, "minecraft:warped_fungus_on_a_stick", json!({})),
         (862, "minecraft:elytra", elytra),
         (894, "minecraft:bow", json!({})),
         (895, "minecraft:arrow", json!({})),
         (912, "minecraft:wooden_shovel", shovel),
         (913, "minecraft:wooden_pickaxe", speed(2.0)),
         (934, "minecraft:iron_axe", json!({})),
+        (931, "minecraft:iron_sword", no_creative()),
         (936, "minecraft:diamond_sword", no_creative()),
         (1055, "minecraft:spyglass", json!({})),
         (946, "minecraft:stick", json!({})),
+        (953, "minecraft:bread", bread),
         (986, "minecraft:golden_apple", apple),
         (892, "minecraft:bowl", json!({})),
         (1012, "minecraft:bucket", json!({})),
@@ -177,7 +248,12 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1242, "minecraft:firework_rocket", json!({})),
         (1282, "minecraft:end_crystal", json!({})),
         (1295, "minecraft:shield", shield),
+        (921, "minecraft:stone_sword", no_creative()),
+        (1036, "minecraft:bundle", bundle.clone()),
+        (1051, "minecraft:red_bundle", bundle),
         (1425, "minecraft:brush", json!({"minecraft:max_damage": 64})),
+        (1296, "minecraft:wooden_spear", spear.clone()),
+        (1302, "minecraft:netherite_spear", spear.clone()),
         (1299, "minecraft:iron_spear", spear),
         (1303, "minecraft:totem_of_undying", json!({})),
         (1120, "minecraft:glass_bottle", json!({})),
@@ -188,8 +264,12 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (891, "minecraft:flint_and_steel", json!({})),
         (939, "minecraft:diamond_axe", speed(8.0)),
         (1013, "minecraft:water_bucket", json!({})),
+        (1014, "minecraft:lava_bucket", json!({})),
+        (1015, "minecraft:powder_snow_bucket", json!({})),
+        (1218, "minecraft:fire_charge", json!({})),
         (1082, "minecraft:bone_meal", json!({})),
-        (1331, "minecraft:trident", no_creative()),
+        (1331, "minecraft:trident", trident),
+        (1339, "minecraft:crossbow", json!({})),
         (
             322,
             "minecraft:torch",
@@ -335,6 +415,30 @@ fn entity_types(ticks: &[Value]) -> Result<Vec<String>> {
     by_id(kinds)
 }
 
+/// Every item of 1.21.11 with its number and `max_stack_size`.
+fn item_list() -> Result<Vec<Value>> {
+    let list = dir("traces", "1.21.11-wear-creative").join("items.json");
+    Ok(serde_json::from_slice(&fs::read(list)?)?)
+}
+
+/// The numbers of entity types and enchantments that the stacks of [`WEAR_SET`] name.
+fn name_registries(lookups: &mut RegistryLookups, ticks: &[Value]) -> Result {
+    let enchantments = dir("traces", "1.21.11-wear-creative").join("enchantments.json");
+    let enchantments: Vec<String> = serde_json::from_slice(&fs::read(enchantments)?)?;
+    lookups.set_names("minecraft:enchantment", &enchantments);
+    let known = dir("fixtures", "static-registries-1211.json");
+    let known: Value = serde_json::from_slice(&fs::read(known)?)?;
+    let kinds = known["minecraft:entity_type"].as_object().ok_or("types")?;
+    let mut names = entity_types(ticks)?;
+    for (name, id) in kinds {
+        let id = usize::try_from(int(id)?)?;
+        names.resize(names.len().max(id + 1), String::new());
+        names[id].clone_from(name);
+    }
+    lookups.set_names("minecraft:entity_type", &names);
+    Ok(())
+}
+
 fn body<P: Packet>(packet: &Value) -> Result<P> {
     let bytes = unhex(
         packet["wire"]
@@ -345,13 +449,18 @@ fn body<P: Packet>(packet: &Value) -> Result<P> {
     Ok(P::decode_body(&mut rest)?)
 }
 
-fn static_names(registry: &str) -> Result<ReportNames> {
+/// The names of a registry no server sends, by network id.
+fn static_list(registry: &str) -> Result<Vec<String>> {
     let path = dir("traces", "1.21.11-tooltips").join("static-registries.json");
     let all: Value = serde_json::from_slice(&fs::read(path)?)?;
     let names = all[registry].as_array().ok_or("registry")?;
-    Ok(ReportNames::from_names(
-        names.iter().filter_map(Value::as_str),
-    ))
+    let names = names.iter().filter_map(Value::as_str);
+    Ok(names.map(str::to_string).collect())
+}
+
+fn static_names(registry: &str) -> Result<ReportNames> {
+    let names = static_list(registry)?;
+    Ok(ReportNames::from_names(names.iter().map(String::as_str)))
 }
 
 /// The state a scenario names: the default one with the properties it gives.
@@ -389,6 +498,8 @@ struct Game {
     table: BlockPhysicsTable,
     local: LocalPlayer,
     out: Vec<Outgoing>,
+    /// The scene is one of [`WEAR_SET`], which also compares the slots of the own menu.
+    wears: bool,
 }
 
 impl Game {
@@ -397,7 +508,16 @@ impl Game {
         // (oracle run 52119094109).
         let report = dir("traces", "1.21.11-adventure").join("blocks.json");
         let blocks = BlockRegistry::from_file(&report)?;
-        let listing = items();
+        let wears = scenario["set"] == WEAR_SET;
+        let every_item = if wears { item_list()? } else { Vec::new() };
+        let mut listing = items();
+        for item in &every_item {
+            let name = item["name"].as_str().ok_or("name")?;
+            if !listing.iter().any(|(_, known, _)| *known == name) {
+                let most = json!({"minecraft:max_stack_size": item["max"]});
+                listing.push((int(&item["id"])?, name, most));
+            }
+        }
         let report: serde_json::Map<String, Value> = listing
             .iter()
             .map(|(_, name, components)| {
@@ -418,9 +538,13 @@ impl Game {
             &[
                 registry("minecraft:item", names),
                 registry("minecraft:entity_type", entity_types(ticks)?),
+                registry("minecraft:potion", static_list("minecraft:potion")?),
             ],
             &[],
         )?;
+        if wears {
+            name_registries(&mut world.registries, ticks)?;
+        }
         // `dig_tag` names this tag; the client gets its blocks from the server.
         let dirt = blocks.default_state("minecraft:dirt").ok_or("dirt")?;
         let dirt = blocks.block_protocol_id(dirt).ok_or("dirt")?;
@@ -487,6 +611,7 @@ impl Game {
             blocks,
             local,
             out: Vec::new(),
+            wears,
         };
         game.start(scenario, ticks)?;
         Ok(game)
@@ -498,6 +623,11 @@ impl Game {
         let creative = scenario["creative"].as_bool().unwrap_or(false);
         let id = int(&initial["entity_id"])?;
         self.local.join(id, i8::from(creative), false);
+        // The packet with the centre came before the first recorded tick.
+        if let Some(x) = ticks[1]["border"].get("getCenterX") {
+            let z = hex64(&ticks[1]["border"]["getCenterZ"])?;
+            self.world.ui.border.center = [hex64(x)?, z].map(f64::from_bits);
+        }
         self.local.replace_physics(build_player(initial)?);
         let mut attributes = vec![(
             ATTACK_SPEED,
@@ -593,6 +723,16 @@ impl Game {
             ("recv_player_rotation", _) => {
                 PlayEvent::PlayerRotation(body::<PlayerRotation>(packet)?)
             }
+            ("recv_initialize_border", _) => {
+                PlayEvent::InitializeBorder(Box::new(body::<InitializeBorder>(packet)?))
+            }
+            ("recv_set_border_center", _) => {
+                PlayEvent::BorderCenter(body::<SetBorderCenter>(packet)?)
+            }
+            ("recv_set_border_lerp_size", _) => {
+                PlayEvent::BorderLerpSize(body::<SetBorderLerpSize>(packet)?)
+            }
+            ("recv_set_border_size", _) => PlayEvent::BorderSize(body::<SetBorderSize>(packet)?),
             ("recv_player_look_at", _) => PlayEvent::PlayerLookAt(body::<PlayerLookAt>(packet)?),
             ("recv_player_abilities", _) => PlayEvent::Abilities(body::<PlayerAbilities>(packet)?),
             ("recv_set_held_slot", _) => PlayEvent::HeldSlot(body::<SetHeldSlot>(packet)?.slot),
@@ -630,6 +770,9 @@ impl Game {
     }
 
     fn apply(&mut self, event: PlayEvent) {
+        if let PlayEvent::EntityMotion(motion) = &event {
+            self.world.entities.set_velocity(motion);
+        }
         let consumed = self.local.apply_event(&event, &mut self.out);
         self.local.commit_spent(&mut self.world);
         if consumed {
@@ -706,7 +849,9 @@ impl Game {
             PlayEvent::SetPlayerInventory(p) => {
                 self.world.inventory.apply_player_inventory(&p);
             }
-            _ => {}
+            other => {
+                self.world.ui.border.apply(&other);
+            }
         }
     }
 
@@ -715,12 +860,21 @@ impl Game {
         let collider = WorldCollider::new(&self.world, &self.blocks).with_table(&self.table);
         self.local.advance(TICK, input, &collider, &mut self.out);
         self.local.commit_predicted_placements(&mut self.world);
+        if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
+            self.world.entities.place(id, position, yaw);
+        }
+        self.world.ui.border.tick();
     }
 
     /// The keys the recorder pressed in a tick (`Input.java`).
     fn press(&mut self, step: &Value, first: bool) -> Result {
         let keys = step["keys"].as_str().unwrap_or("");
         let has = |key: char| keys.contains(key);
+        if let Some(push) = step["velocity"].as_array().filter(|_| first) {
+            let mut player = self.local.physics().clone();
+            player.velocity = [num(&push[0])?, num(&push[1])?, num(&push[2])?];
+            self.local.replace_physics(player);
+        }
         let down = first && step["still_held"] != true;
         for key in step["hotbar_keys"].as_array().into_iter().flatten() {
             if first {
@@ -841,6 +995,53 @@ impl Game {
             };
             check("held", ours, theirs);
         }
+        let hand = &want["hand"];
+        if hand.is_object() && want["tick"].as_i64() >= Some(HANDS_RAISED) {
+            let motion = self.local.hand_motion();
+            for (name, ours) in ["main_o", "main", "off_o", "off"]
+                .into_iter()
+                .zip(motion.heights())
+            {
+                let real = f32::from_bits(hex32(&hand[name])?);
+                check(&format!("hand {name}"), ours.to_string(), real.to_string());
+            }
+            for (name, frame) in [
+                ("main_item", self.local.hand_frame()),
+                ("off_item", self.local.off_hand_frame()),
+            ] {
+                let stack = frame.visible;
+                let item = self.world.registries.item_name(stack.item_id);
+                let ours =
+                    (!stack.is_empty()).then(|| format!("{}*{}", item.unwrap_or("?"), stack.count));
+                check(
+                    &format!("hand {name}"),
+                    ours.unwrap_or_default(),
+                    string(&hand[name]),
+                );
+            }
+        }
+        let border = &want["border"];
+        for partial in [0.0, 0.25, 1.0] {
+            let edges = self.world.ui.border.edges(partial);
+            for (edge, ours) in ["MinX", "MinZ", "MaxX", "MaxZ"].iter().zip(edges) {
+                let name = format!("get{edge}@{partial:?}");
+                if let Some(theirs) = border.get(&name) {
+                    let theirs = f64::from_bits(hex64(theirs)?);
+                    check(&name, format!("{ours:e}"), format!("{theirs:e}"));
+                }
+            }
+        }
+        if let Some(theirs) = want["ui"]["slots"].as_array().filter(|_| self.wears) {
+            let registries = &self.world.registries;
+            let slots = self.world.inventory.player_slots.iter().map(|stack| {
+                let name = registries.item_name(stack.item_id).unwrap_or("?");
+                (!stack.is_empty()).then(|| format!("{name}*{}", stack.count))
+            });
+            for (menu, (ours, theirs)) in slots.zip(theirs).enumerate() {
+                let ours = ours.unwrap_or_default();
+                check(&format!("slot {menu}"), ours, string(theirs));
+            }
+        }
         Ok(diffs)
     }
 }
@@ -942,6 +1143,8 @@ fn sent(out: &[Outgoing]) -> Result<Vec<String>> {
                     format!("held_item {}", p.slot)
                 }
                 Outgoing::PlayerCommand(p) => format!("action {}", hex(p)?),
+                Outgoing::MoveVehicle(p) => format!("steer {}", hex(p)?),
+                Outgoing::SteerBoat(p) => format!("paddle {}", hex(p)?),
                 Outgoing::PickBlock(_) => "ServerboundPickItemFromBlockPacket".into(),
                 Outgoing::PickEntity(_) => "ServerboundPickItemFromEntityPacket".into(),
                 Outgoing::ConfirmTeleport(_) => "ServerboundAcceptTeleportationPacket".into(),
@@ -981,7 +1184,7 @@ fn recorded(want: &Value) -> Result<Vec<String>> {
             )),
             "look" => list.push(format!("look {} {} {flags}", b32("yaw")?, b32("pitch")?)),
             "ground" => list.push(format!("ground {flags}")),
-            "use_entity" | "dig" | "use_item" | "use" | "action" => {
+            "use_entity" | "dig" | "use_item" | "use" | "action" | "steer" | "paddle" => {
                 list.push(format!("{kind} {}", string(&p["wire"])));
             }
             "swing" => list.push(format!("swing {}", string(&p["hand"]))),
@@ -1404,7 +1607,8 @@ fn fights_match_the_real_client_tick_for_tick() -> Result {
         }
         paths.sort();
         for path in paths {
-            let scenario: Value = serde_json::from_slice(&fs::read(&path)?)?;
+            let mut scenario: Value = serde_json::from_slice(&fs::read(&path)?)?;
+            scenario["set"] = json!(set);
             let name = scenario["name"].as_str().ok_or("name")?;
             // The smooth camera is missing (`v774_controls.rs` has no part of it).
             if name == "warmup"

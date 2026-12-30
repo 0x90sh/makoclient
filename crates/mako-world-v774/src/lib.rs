@@ -1,7 +1,11 @@
+pub mod axolotl;
 pub mod block_sounds;
 mod block_sounds_data;
 pub mod bundle;
+pub mod component_form;
 pub mod component_hash;
+pub mod component_read;
+pub mod data_text;
 pub mod display;
 pub mod entities;
 pub mod environment;
@@ -15,6 +19,7 @@ mod light_section;
 pub mod machine_rules;
 pub mod menu_click;
 pub mod menu_pointer;
+pub mod menu_results;
 pub mod menus;
 pub mod merchant_ui;
 pub mod moods;
@@ -29,6 +34,7 @@ pub mod sizes;
 mod squid;
 pub mod tool;
 pub mod ui_state;
+pub mod worn;
 
 use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::chunk::{
@@ -63,14 +69,15 @@ pub use registry::{
     EntityTypeRegistry, ItemEntry, ItemRegistry, JukeboxSong, RegistryError, RegistryLookups,
     ReportNames, SoundEventRegistry, placed_block_name,
 };
-pub use rider::rider_body_yaw;
+pub use rider::{Walk, rider_body_yaw};
 pub use section::{PackedCells, Section};
 pub use tool::{BlockSet, Tool, ToolRule};
 pub use ui_state::{
-    BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR,
+    BorderMove, BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR,
     DISPLAY_SLOT_TEAM_FIRST, Objective, ScoreEntry, Scoreboard, Team, TickingState, TitleState,
     UiState, WorldBorder,
 };
+pub use worn::{Worn, WornOn};
 
 pub type BlockState = u32;
 pub type BiomeId = u32;
@@ -920,13 +927,17 @@ mod tests {
     }
 
     fn flat_chunk(x: i32, z: i32) -> ChunkData {
+        flat_chunk_of(x, z, Dimension::OVERWORLD.sections())
+    }
+
+    fn flat_chunk_of(x: i32, z: i32, sections: usize) -> ChunkData {
         let mut bytes = vec![0x2c];
         write_i32(&mut bytes, x);
         write_i32(&mut bytes, z);
         write_var_int(&mut bytes, 0);
         let mut data = Vec::new();
         flat_bottom(&mut data);
-        for _ in 1..Dimension::OVERWORLD.sections() {
+        for _ in 1..sections {
             single(&mut data, 0, 0);
         }
         write_var_int(&mut bytes, data.len() as i32);
@@ -1162,13 +1173,16 @@ mod tests {
     }
 
     #[test]
-    fn a_chunk_with_the_wrong_height_is_refused() {
-        let mut world = World::new(Dimension::NETHER);
+    fn a_chunk_that_is_too_low_is_refused_and_the_top_of_a_too_high_one_ignored() {
+        let mut world = World::new(Dimension::OVERWORLD);
         assert!(matches!(
-            world.load_chunk(&flat_chunk(0, 0)),
+            world.load_chunk(&flat_chunk_of(0, 0, Dimension::NETHER.sections())),
             Err(WorldError::Sections(_))
         ));
         assert!(world.is_empty());
+        let mut world = World::new(Dimension::NETHER);
+        world.load_chunk(&flat_chunk(0, 0)).unwrap();
+        assert!(!world.is_empty());
         assert_eq!(
             Dimension::from_min_y_height(-64, 384),
             Some(Dimension::OVERWORLD)

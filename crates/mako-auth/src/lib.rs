@@ -12,6 +12,7 @@ mod redact;
 mod secret;
 mod session;
 mod skin;
+mod unlocks;
 mod xbox;
 
 use std::io::Read;
@@ -20,6 +21,8 @@ use std::time::Duration;
 use reqwest::StatusCode;
 use reqwest::blocking::{Client, RequestBuilder};
 use serde::de::DeserializeOwned;
+
+pub use unlocks::{Unlock, UnlockStep, Unlocks};
 
 pub use backend::{
     BackendConfig, CoinStatus, Daily, EarnRule, Equipped, Lookup, LookupAge, MAX_CODE_CHARS,
@@ -34,7 +37,7 @@ pub use microsoft::{DeviceCode, MicrosoftTokens, Poll, SCOPE};
 pub use minecraft::{Account, Profile};
 pub use redact::redact;
 pub use secret::{Secret, SecretBytes};
-pub use session::{GameSession, HandoffError, MAX_HANDOFF_BYTES};
+pub use session::{GameSession, HandoffError, JoinRefusal, JoinedPlayer, MAX_HANDOFF_BYTES};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -47,10 +50,15 @@ pub struct Endpoints {
     pub xsts: String,
     pub minecraft: String,
     pub session_join: String,
+    pub session_joined: String,
     pub session_profile: String,
     pub textures: String,
     pub backend: String,
 }
+
+/// Our own server: sign-in, cosmetics and coins, the cape catalog, crash reports and statistics.
+/// Updates come from `updates.makoclient.com`.
+pub const MAKO_API: &str = "https://api.makoclient.com";
 
 impl Default for Endpoints {
     fn default() -> Self {
@@ -60,9 +68,10 @@ impl Default for Endpoints {
             xsts: "https://xsts.auth.xboxlive.com/xsts/authorize".into(),
             minecraft: "https://api.minecraftservices.com".into(),
             session_join: "https://sessionserver.mojang.com/session/minecraft/join".into(),
+            session_joined: "https://sessionserver.mojang.com/session/minecraft/hasJoined".into(),
             session_profile: "https://sessionserver.mojang.com/session/minecraft/profile/".into(),
             textures: "https://textures.minecraft.net/texture/".into(),
-            backend: "https://account.makoclient.com".into(),
+            backend: MAKO_API.into(),
         }
     }
 }
@@ -75,6 +84,7 @@ impl Endpoints {
             xsts: format!("{base}/xsts/authorize"),
             minecraft: base.to_string(),
             session_join: format!("{base}/session/minecraft/join"),
+            session_joined: format!("{base}/session/minecraft/hasJoined"),
             session_profile: format!("{base}/session/minecraft/profile/"),
             textures: format!("{base}/texture/"),
             backend: base.to_string(),

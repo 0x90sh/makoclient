@@ -782,7 +782,7 @@ impl SaveTarget {
     /// A world from before this was kept goes on with the only file it has.
     pub fn choose_player(&mut self, uuid: u128) -> u128 {
         let parse = |name: &str| u128::from_str_radix(name, 16).ok();
-        if let Some(player) = self.meta.player.as_deref().and_then(parse) {
+        if let Some(player) = self.owner() {
             return player;
         }
         let player = if player_path(&self.dir, uuid).is_file() {
@@ -801,6 +801,15 @@ impl SaveTarget {
         };
         self.meta.player = Some(format!("{player:032x}"));
         player
+    }
+
+    /// The player file of the one whose world this is, once `choose_player` found it.
+    pub fn owner(&self) -> Option<u128> {
+        u128::from_str_radix(self.meta.player.as_deref()?, 16).ok()
+    }
+
+    pub fn has_player(&self, uuid: u128) -> bool {
+        player_path(&self.dir, uuid).is_file()
     }
 
     /// A damaged player file is moved aside as `<uuid>.json.damaged` before the

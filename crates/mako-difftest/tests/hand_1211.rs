@@ -167,7 +167,7 @@ fn replay(set: &str, name: &str) -> Result {
                 hands_busy: busy,
                 attacks,
                 selected: tick["selected"].as_i64().unwrap_or(0) as i16,
-                stays_up: false,
+                stabs: false,
             });
         }
         before = main_name.clone();

@@ -5,8 +5,9 @@ use mako_world_v774::inventory::{CRAFTING_TABLE_CRAFT_SLOTS, CRAFTING_TABLE_SLOT
 use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups};
 
 use crate::v774_hud::{
-    Backdrop, IconResolver, SlotIcon, cell_contains, draw_arrow, draw_carried, draw_panel,
-    inventory_origin, inventory_slot_rect, slot_icon, storage_slot_at,
+    Backdrop, INV_PANEL_HEIGHT, INV_PANEL_WIDTH, IconResolver, SlotIcon, cell_contains, draw_arrow,
+    draw_carried, draw_panel, inventory_origin, inventory_slot_at, inventory_slot_rect, slot_icon,
+    storage_slot_at,
 };
 use mako_render::Ui;
 
@@ -18,6 +19,7 @@ const TABLE_RESULT_Y: f32 = 34.0;
 const TABLE_ARROW_X: f32 = 95.0;
 const TABLE_ARROW_Y: f32 = 36.0;
 const CELL: f32 = 18.0;
+const OUTSIDE_WINDOW: i16 = -999;
 
 /// Whether the server has opened a crafting table menu.
 pub fn table_open(inventory: &InventoryState) -> bool {
@@ -51,6 +53,25 @@ pub fn table_slot_at(point: (f32, f32), width: f32, height: f32) -> Option<i16> 
         })
         .map(|slot| slot as i16)
         .or_else(|| storage_slot_at(point, width, height).map(|menu| menu + 1))
+}
+
+/// The menu slot of the player inventory or crafting table screen under
+/// `logical`: a menu index, `OUTSIDE_WINDOW` beside the panel, -1 on bare panel.
+pub fn menu_slot_under(logical: (f32, f32), size: (f32, f32), layout: f32, table: bool) -> i16 {
+    let slot = if table {
+        table_slot_at(logical, layout, size.1)
+    } else {
+        inventory_slot_at(logical, layout, size.1)
+    };
+    if let Some(slot) = slot {
+        return slot;
+    }
+    let (left, top) = inventory_origin(layout, size.1);
+    let inside = logical.0 >= left
+        && logical.0 < left + INV_PANEL_WIDTH
+        && logical.1 >= top
+        && logical.1 < top + INV_PANEL_HEIGHT;
+    if inside { -1 } else { OUTSIDE_WINDOW }
 }
 
 pub fn table_icons(

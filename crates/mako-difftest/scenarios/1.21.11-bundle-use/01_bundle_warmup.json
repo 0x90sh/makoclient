@@ -1,0 +1,76 @@
+{
+ "name": "warmup",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "fall": true,
+ "hand": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -30.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    4,
+    -8
+   ],
+   "to": [
+    8,
+    12,
+    40
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -8,
+    2,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode survival @p",
+    "clear @p",
+    "item replace entity @p weapon.mainhand with minecraft:bundle[bundle_contents=[{id:\"minecraft:stone\",count:2},{id:\"minecraft:dirt\",count:3},{id:\"minecraft:sand\",count:4}]]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "kill @e[type=!minecraft:player]",
+  "fill -8 4 -8 8 12 40 minecraft:air",
+  "fill -8 2 -8 8 3 40 minecraft:stone",
+  "clear @p"
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "U"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ]
+}

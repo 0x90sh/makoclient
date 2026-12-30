@@ -413,9 +413,9 @@ impl HandPose {
                 self.bob() * arm * crossbow_modern(drawn, charge, s)
             }
             HandUse::Trident { drawn } => self.bob() * arm * trident_modern(drawn, s),
-            // The brush does not dip as a use starts.
+            // Brush and spear do not dip as a use starts (`first_netherite`).
             HandUse::Brush { remaining } => self.bob() * rest * brush_modern(remaining, s),
-            HandUse::Spear(using) => self.bob() * arm * levelled_hand(using, s),
+            HandUse::Spear(using) => self.bob() * rest * levelled_hand(using, s),
             HandUse::Stab { progress } => self.bob() * arm * stab_hand(progress, s),
             HandUse::Loaded if self.swing <= 0.0 => {
                 self.bob() * arm * shift(s * -0.641_86, 0.0, 0.0) * rot_y(s * 10.0)

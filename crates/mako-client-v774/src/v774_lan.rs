@@ -5,7 +5,7 @@
 use std::net::{Ipv4Addr, TcpListener};
 
 use mako_integrated_server::v774::{Guests, PlayerMode};
-use mako_render::{Ui, rgb};
+use mako_render::Ui;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
@@ -16,7 +16,6 @@ use crate::v774_options::{Lang, draw_button, draw_text_at, shadowed};
 use crate::widgets::Rect;
 
 const WHITE: u32 = 0xffffff;
-const EDGE: u32 = 0xa0a0a0;
 const TEXT: u32 = 0xe0e0e0;
 const WRONG: u32 = 0xdf5050;
 const HINT: u32 = 0x555555;
@@ -252,10 +251,7 @@ impl LanScreen {
 
     fn draw_port(&self, ui: &mut Ui, rect: Rect) {
         let focused = self.focus == Some(Part::Port);
-        let edge = if focused { WHITE } else { EDGE };
-        ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(edge), 0.0);
-        let inside = (rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0);
-        ui.rect(inside.0, inside.1, inside.2, inside.3, rgb(0), 0.0);
+        crate::v774_frames::field(ui, rect, focused);
         let (x, y) = (rect.x + 4.0, rect.y + 6.0);
         if self.text.text().is_empty() && !focused {
             shadowed(ui, x, y, &self.free.to_string(), HINT);

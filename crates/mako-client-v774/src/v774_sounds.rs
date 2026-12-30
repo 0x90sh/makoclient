@@ -13,6 +13,7 @@ use mako_world_v774::{BlockRegistry, BlockState, SoundEventRegistry};
 
 use crate::v774_block_noises::Noise;
 use crate::v774_click_sounds::{ClickSound, Event, Manner};
+use crate::v774_devices::system_name;
 use crate::v774_game::VERSION_ID;
 
 /// Sounds playing at once, as the real client counts them on its debug screen (`180/247`, run
@@ -172,11 +173,7 @@ impl Sounds {
         match MinecraftDir::locate() {
             Ok(dir) => {
                 self.audio = Self::engine(&dir, packs, &self.volumes);
-                self.audio.set_device(
-                    Some(&self.device)
-                        .filter(|name| !name.is_empty())
-                        .map(String::as_str),
-                );
+                self.audio.set_device(system_name(&self.device));
             }
             Err(error) => log::warn!("1.21.11 sound stays as it was: {error:#}"),
         }
@@ -192,11 +189,7 @@ impl Sounds {
         }
         if self.device != options.sound_device {
             self.device.clone_from(&options.sound_device);
-            self.audio.set_device(
-                Some(&self.device)
-                    .filter(|name| !name.is_empty())
-                    .map(String::as_str),
-            );
+            self.audio.set_device(system_name(&self.device));
         }
         self.voice = options.modern.get(Setting::VolumeVoice);
         self.ui = options.modern.get(Setting::VolumeUi);

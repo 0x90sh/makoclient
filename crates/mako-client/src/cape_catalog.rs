@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Result, ensure};
+use mako_auth::MAKO_API;
 use mako_peakstone::store::write_atomic;
 use mako_render::Attach;
 use serde::Deserialize;
@@ -16,8 +17,6 @@ use crate::cosmetics::{
 };
 use crate::model_cosmetics::ModelItem;
 
-const CATALOG_URL: &str = "https://updates.makoclient.com/cosmetics/catalog.json";
-const FILES_URL: &str = "https://updates.makoclient.com/cosmetics/files/";
 const USER_AGENT: &str = concat!("MakoClient/", env!("CARGO_PKG_VERSION"));
 const CATALOG_FILE: &str = "catalog.json";
 const FILES_DIR: &str = "files";
@@ -214,7 +213,8 @@ fn fetch(dir: Option<&Path>) -> Result<Loaded> {
         .timeout(Duration::from_secs(60))
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
-    let raw = download(&client, CATALOG_URL, MAX_CATALOG_BYTES)?;
+    let url = format!("{MAKO_API}/cosmetics/catalog.json");
+    let raw = download(&client, &url, MAX_CATALOG_BYTES)?;
     let catalog = parse(&raw)?;
     let loaded = load(&catalog, |sha, limit| file(&client, dir, sha, limit));
     if let Some(dir) = dir {
@@ -604,7 +604,8 @@ fn file(
         return Ok(bytes);
     }
     let name = file_name(sha);
-    let bytes = download(client, &format!("{FILES_URL}{name}"), limit)?;
+    let url = format!("{MAKO_API}/cosmetics/files/{name}");
+    let bytes = download(client, &url, limit)?;
     ensure!(
         sha256_hex(&bytes) == bare_sha(sha),
         "{name} does not match its SHA-256"
@@ -920,8 +921,7 @@ mod tests {
 
     #[test]
     fn the_catalog_address_is_https() {
-        assert!(CATALOG_URL.starts_with("https://"));
-        assert!(FILES_URL.starts_with("https://") && FILES_URL.ends_with('/'));
+        assert!(MAKO_API.starts_with("https://") && !MAKO_API.ends_with('/'));
     }
 
     const HAT_GEOMETRY: &str = r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.t","texture_width":32,"texture_height":32},"bones":[{"name":"hat","cubes":[{"origin":[-4,32,-4],"size":[8,2,8],"uv":[0,0]}]}]}]}"#;

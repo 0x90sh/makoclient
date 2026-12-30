@@ -106,6 +106,17 @@ jobs:
           find real -mindepth 2 -name '*.state.json' -exec cp {} real/state/ \;
           # The 1.8.9 recorder names its state files <scenario>-<step>.json.
           find real -mindepth 2 -name '*-view.json' -exec cp {} real/state/ \;
+          # The render distance at every picture and at the start, where the real client picks it.
+          find real -mindepth 2 -name oracle.log -exec awk '
+            /Changing view distance to [0-9]+,/ { sub(/.*Changing view distance to /, ""); sub(/,.*/, ""); far = $0; if (!start) start = far }
+            /\[mako-oracle\] scenario [A-Za-z0-9._-]+$/ { scenes[$NF] }
+            # The next scene can start before the last picture of this one is saved: go by the name.
+            /\[mako-oracle\] screenshot / && far {
+              sub(/.*\] screenshot /, "")
+              for (scene in scenes) if (index($0, scene "-") == 1) seen[scene] = far " " start
+            }
+            END { for (scene in seen) print seen[scene] > ("real/state/" scene ".view-distance") }
+          ' {} \;
           [ -n "$(find real/state -name '*.json' -print -quit)" ] || { echo "no state file in run $STATE_RUN"; exit 1; }
           echo "STATE_DIR=real/state" >> "$GITHUB_ENV"
       - name: Render

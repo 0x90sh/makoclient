@@ -1,0 +1,47 @@
+{
+ "name": "m2_trim",
+ "wire": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 30.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"},
+  {"from": [0, 4, 2], "to": [0, 4, 2], "state": "minecraft:smithing_table"}
+ ],
+ "events": [
+  {"tick": 16, "ui": {"mouse": "press", "slot": 6, "button": 0, "shift": true}},
+  {"tick": 17, "ui": {"mouse": "release", "slot": 6, "button": 0, "shift": true}},
+  {"tick": 23, "ui": {"mouse": "press", "slot": 4, "button": 0, "shift": true}},
+  {"tick": 24, "ui": {"mouse": "release", "slot": 4, "button": 0, "shift": true}},
+  {"tick": 30, "ui": {"mouse": "press", "slot": 5, "button": 0, "shift": true}},
+  {"tick": 31, "ui": {"mouse": "release", "slot": 5, "button": 0, "shift": true}},
+  {"tick": 37, "ui": {"mouse": "press", "slot": 3, "button": 0, "shift": false}},
+  {"tick": 38, "ui": {"mouse": "release", "slot": 3, "button": 0, "shift": false}},
+  {"tick": 39, "ui": {"mouse": "press", "slot": 16, "button": 0, "shift": false}},
+  {"tick": 40, "ui": {"mouse": "release", "slot": 16, "button": 0, "shift": false}},
+  {"tick": 46, "ui": {"mouse": "press", "slot": 7, "button": 0, "shift": true}},
+  {"tick": 47, "ui": {"mouse": "release", "slot": 7, "button": 0, "shift": true}},
+  {"tick": 53, "ui": {"mouse": "press", "slot": 3, "button": 0, "shift": true}},
+  {"tick": 54, "ui": {"mouse": "release", "slot": 3, "button": 0, "shift": true}},
+  {"tick": 60, "ui": {"mouse": "press", "slot": 8, "button": 0, "shift": true}},
+  {"tick": 61, "ui": {"mouse": "release", "slot": 8, "button": 0, "shift": true}},
+  {"tick": 67, "ui": {"key": 53, "hover": 3}},
+  {"tick": 73, "ui": {"mouse": "press", "slot": 0, "button": 0, "shift": true}},
+  {"tick": 74, "ui": {"mouse": "release", "slot": 0, "button": 0, "shift": true}},
+  {"tick": 80, "ui": {"mouse": "press", "slot": 2, "button": 0, "shift": true}},
+  {"tick": 81, "ui": {"mouse": "release", "slot": 2, "button": 0, "shift": true}},
+  {"tick": 89, "ui": {"close": "escape"}}
+ ],
+ "steps": [
+  {"ticks": 6, "keys": ""},
+  {"ticks": 2, "keys": "U"},
+  {"ticks": 103, "keys": ""}
+ ],
+ "inventory": [
+  {"item": "minecraft:coast_armor_trim_smithing_template", "count": 3, "slot": 0},
+  {"item": "minecraft:gold_ingot", "count": 5, "slot": 1},
+  {"item": "minecraft:iron_boots", "count": 1, "slot": 2},
+  {"item": "minecraft:iron_boots", "count": 1, "slot": 3},
+  {"item": "minecraft:iron_helmet", "count": 1, "slot": 4},
+  {"item": "minecraft:dirt", "count": 3, "slot": 9}
+ ],
+ "hotbar": []
+}

@@ -15,8 +15,9 @@ const DIRECT_BLOCKS: usize = 9;
 const DIRECT_BIOMES: usize = 4;
 
 /// Reads the sections of a chunk packet without building the packet's containers first. `None`
-/// for anything that is not exactly `count` good sections: the caller then takes the packet
-/// apart the slow way, which names the error.
+/// for anything that does not begin with `count` good sections: the caller then takes the packet
+/// apart the slow way, which names the error. Bytes left over do not matter, see
+/// [`mako_protocol::v774::chunk::read_sections`].
 pub(crate) fn read_sections(
     mut data: &[u8],
     count: usize,
@@ -33,7 +34,7 @@ pub(crate) fn read_sections(
         sections.push(read_blocks(&mut data, &mut ids)?);
         biomes.push(read_biomes(&mut data, &mut ids)?);
     }
-    data.is_empty().then_some((sections, biomes))
+    Some((sections, biomes))
 }
 
 /// Reads one container: its bits a cell, its longs, and its palette into `ids` (one id for no
@@ -353,7 +354,7 @@ mod tests {
         ] {
             let data = ChunkData::decode(packet).unwrap().data;
             assert_eq!(check_data(&data, count).unwrap().len(), count);
-            assert!(check_data(&data, count - 1).is_none());
+            assert_eq!(check_data(&data, count - 1).unwrap().len(), count - 1);
             assert!(check_data(&data, count + 1).is_none());
             assert!(check_data(&data[..data.len() - 1], count).is_none());
         }

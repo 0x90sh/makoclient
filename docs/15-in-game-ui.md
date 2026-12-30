@@ -56,6 +56,15 @@ The search box on the Mods, Peakstone and Settings pages is one search over ever
 - **Mod settings.** The page lists Options (the mod's own settings) and Style. It scrolls with the wheel when it is longer than the window. Every HUD mod has the same Style rows: Background, Blur behind, Background color, Text color, Border, Border color, Match theme and Scale (50 to 300 %, the same value the HUD editor changes). Match theme draws the labels (for example "FPS", "ms", "X") and the border in the accent colour. Colours are saved as `#rrggbbaa` strings. The preview and the Reset and Edit position buttons are on the right.
 - **Free keybinds.** Freelook and Zoom keys are chips. Click the chip, then press any key or mouse button; holding one key and pressing a second makes a two-key combo (for example Left Ctrl + C, the second key triggers while the first is held). Esc cancels, Backspace or Delete clears the bind, Right Shift cannot be bound. Binds are saved as one or two LWJGL key codes (mouse buttons as -100 + button); the old names ("Left Alt", "C", "V", "Mouse 4", "Mouse 5") still load.
 
+## Unlocking items (2026-12-30)
+
+- **What it is.** Some items cannot be bought. They unlock by themselves when the server sees that everything for them is done, for example 10 friends who joined our Discord and linked it in Mako. The server decides alone, the client only shows what `/v1/me/unlocks` answers (`crates/mako-client-cosmetics/src/unlocks.rs`). The words of every step come from the server, so a new kind of step needs no new client.
+- **The page of a locked item** (`crates/mako-client/src/mod_menu/unlock.rs`). Name and progress at the top, then the steps. Up to 12 friends each get a place of their own: gold for joined and linked, dim gold for joined but not linked yet, grey for still open, with a line below that says so in numbers. Below are the three things that have to happen for a friend to count. Other steps are a line with a bar. The button at the bottom is the next thing to do: link your own Discord (the browser opens, the game waits up to 5 minutes and it can be cancelled) or open the Mako Discord to invite someone.
+- **Secret items.** The server can say that there is a way without saying which. Then the page only says that it is a secret.
+- **Cards.** In the Store the pill shows the progress ("7 of 10 friends"), in the Locker the line below the name does, both with a thin bar. The Locker shows owned capes first and dims the others.
+- **Notice.** When something was unlocked, the title screen says so once under the account button, also when it happened while the game was closed. For that the game remembers what each account owned in `<config dir>/cosmetics/owned.json`. That file never leaves the computer.
+- Snapshots: `store-way`, `store-way-first`, `store-way-steps`, `store-way-secret`, `store-way-home`, `locker-way`, `title-unlocked`.
+
 ## Capes and text boxes (2026-12-08)
 
 - **Store and Locker.** Cape pictures are flat and still: the back face of the cape, no turning, bobbing or waving. Animated HD capes show their first frame in these menus. The Locker stage keeps the turning player. The Store banner is 112 units tall (was 80), so the cape on it is bigger.
@@ -172,6 +181,8 @@ Screenshots (1280x720, GUI scale 3, `mako-client --screenshot out.png --scene <n
 | `title-modern` | title screen with the Modern button style |
 | `title-hover` | title screen (vanilla buttons) with the Mods icon hovered and its tooltip |
 | `title-versions` | title screen with the version list open |
+| `title-coins` | title screen with the notice for earned coins |
+| `title-unlocked` | title screen with the notice for an unlocked cape |
 | `title-sakura` | [title screen in Sakura](images/title-sakura.png) |
 | `title-autumn` | title screen in Autumn |
 | `title-winter` | title screen in Winter |
@@ -187,6 +198,8 @@ Screenshots (1280x720, GUI scale 3, `mako-client --screenshot out.png --scene <n
 | `mods-general` | [Settings tab](images/mods-general.png) |
 | `mods-glass` | [HUD mods with Blur behind](images/mods-glass.png) |
 | `locker` | Locker tab: stage with the player, the cape grid and the footer |
+| `locker-way` | Locker tab with a locked cape and how far the player is |
+| `store-way`, `store-way-first`, `store-way-steps`, `store-way-secret`, `store-way-home` | a locked item in the Store: 7 of 10 friends, before Discord is linked, several steps, secret, and as a card |
 | `mods-sakura` | [mod menu in Sakura with its blurred wallpaper in the panel](images/mods-sakura.png) |
 | `mods-general-sakura` | Settings tab in Sakura |
 | `mods-sidebar` | mod menu with the sidebar pinned open |

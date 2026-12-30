@@ -1,0 +1,288 @@
+{
+ "name": "springy_rim",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    2,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    44
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    2
+   ],
+   "to": [
+    1,
+    3,
+    9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    0,
+    2,
+    2
+   ],
+   "to": [
+    1,
+    2,
+    9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    2
+   ],
+   "to": [
+    -1,
+    3,
+    9
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    0,
+    3,
+    12
+   ],
+   "to": [
+    1,
+    3,
+    19
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    0,
+    2,
+    12
+   ],
+   "to": [
+    1,
+    2,
+    19
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    12
+   ],
+   "to": [
+    -1,
+    4,
+    19
+   ],
+   "state": "minecraft:white_bed[facing=south,occupied=false,part=head]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "commands": [
+    "tp @p -0.2 4.5000 6.5"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "tp @p -0.2 5.5000 6.5"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "tp @p 0.1 4.5000 6.5"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "tp @p 0.1 5.5000 6.5"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp @p 0.25 4.5000 6.5"
+   ]
+  },
+  {
+   "tick": 74,
+   "commands": [
+    "tp @p 0.25 5.5000 6.5"
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [
+    "tp @p 0.29 4.5000 6.5"
+   ]
+  },
+  {
+   "tick": 102,
+   "commands": [
+    "tp @p 0.29 5.5000 6.5"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "tp @p -0.2 5.0625 16.5"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp @p -0.2 6.0625 16.5"
+   ]
+  },
+  {
+   "tick": 144,
+   "commands": [
+    "tp @p 0.1 5.0625 16.5"
+   ]
+  },
+  {
+   "tick": 158,
+   "commands": [
+    "tp @p 0.1 6.0625 16.5"
+   ]
+  },
+  {
+   "tick": 172,
+   "commands": [
+    "tp @p 0.25 5.0625 16.5"
+   ]
+  },
+  {
+   "tick": 186,
+   "commands": [
+    "tp @p 0.25 6.0625 16.5"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "tp @p 0.29 5.0625 16.5"
+   ]
+  },
+  {
+   "tick": 214,
+   "commands": [
+    "tp @p 0.29 6.0625 16.5"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect give @p minecraft:instant_health 1 4 true",
+  "attribute @p minecraft:movement_efficiency base reset",
+  "attribute @p minecraft:step_height base reset"
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ]
+}

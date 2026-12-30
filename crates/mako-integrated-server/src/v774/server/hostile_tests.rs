@@ -1,7 +1,8 @@
 //! What a guest from the network may do to the world of its owner, and guests that send anything.
 
-use mako_protocol::packet::{Handshake, NextState, Ping, StatusRequest};
+use mako_protocol::packet::{Handshake, LoginDisconnect, NextState, Ping, StatusRequest};
 use mako_protocol::v774::PROTOCOL;
+use mako_protocol::v774::address::offline_uuid;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
 use mako_protocol::v774::entities::serverbound::{
     CloseContainer, ContainerClick, PlayerAction, PlayerCommand, UseItemOn,
@@ -9,7 +10,7 @@ use mako_protocol::v774::entities::serverbound::{
 use mako_protocol::v774::hud::LastSeenUpdate;
 use mako_protocol::v774::hud::clientbound::{ChangeDifficulty, PongResponse};
 use mako_protocol::v774::hud::serverbound as hud_sb;
-use mako_protocol::v774::login::LoginAcknowledged;
+use mako_protocol::v774::login::{LoginAcknowledged, LoginStart};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::serverbound as play_sb;
 use mako_protocol::v774::recipe_book::serverbound::{ChangeRecipeBookSettings, SeenRecipe};
@@ -17,6 +18,7 @@ use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
 
+use super::super::guests::{Account, Guest as Known};
 use super::super::items::Rng;
 use super::super::recipes::RecipeBook;
 use super::super::session::Distances;
@@ -140,12 +142,13 @@ impl Server {
         server
     }
 
-    fn open(&mut self, id: u64, guests: Guests) -> Guest {
+    /// `known` is who the guest is, if it has logged in.
+    fn open(&mut self, id: u64, guests: Guests, known: Option<Known>) -> Guest {
         let (tx, rx) = crossbeam_channel::unbounded();
         let (entrance, queue) = line::queue();
         let outlet = Outlet::new(tx, Some(Arc::default()));
         self.state
-            .handle(Inbound::Open(id, outlet, Some((guests, queue))));
+            .handle(Inbound::Open(id, outlet, Some((guests, queue, known))));
         Guest {
             rx,
             _entrance: entrance,
@@ -157,8 +160,13 @@ impl Server {
     }
 
     fn guest_called(&mut self, name: &str, id: u64, mode: PlayerMode, commands: bool) -> Guest {
-        let guest = self.open(id, Guests { mode, commands });
-        self.join(id, name);
+        self.guest_known(Known::new(name.into(), None), id, mode, commands)
+    }
+
+    fn guest_known(&mut self, known: Known, id: u64, mode: PlayerMode, commands: bool) -> Guest {
+        let name = known.name.clone();
+        let guest = self.open(id, Guests { mode, commands }, Some(known));
+        self.join(id, &name);
         assert!(self.playing(id));
         guest
     }
@@ -370,8 +378,134 @@ fn a_guest_with_a_broken_packet_leaves() {
         .collect();
     assert_eq!(
         told,
-        [ent_cb::RemoveEntities::ID, ent_cb::PlayerInfoRemove::ID]
+        [
+            ent_cb::RemoveEntities::ID,
+            ent_cb::PlayerInfoRemove::ID,
+            play_cb::SystemChat::ID
+        ]
     );
+}
+
+const ACCOUNT: u128 = 0x0f1c_5e0a_4b7d_4c0e_8a3a_5d2f_6b9e_1c01;
+
+fn with_account(name: &str, uuid: u128) -> Known {
+    let account = Account {
+        uuid,
+        properties: Vec::new(),
+    };
+    Known::new(name.into(), Some(account))
+}
+
+fn stones(server: &Server, id: u64) -> i32 {
+    let slots = &server.session(id).inventory().player_slots;
+    slots.iter().map(|stack| stack.count).sum()
+}
+
+/// What a guest leaves in the world is its own, however others call themselves.
+#[test]
+fn nobody_gets_the_items_of_another_guest() {
+    use super::super::save::SavesV774;
+    let temp = tempfile::tempdir().unwrap();
+    let saves = SavesV774::new(Some(temp.path().join("saves")));
+    let (folder, _) = saves
+        .create("Test", 0, GameMode::Survival, WorldTypeV774::Flat, now_ms())
+        .unwrap();
+    let config = config();
+    let mut target = saves
+        .open_locked(&folder, config.blocks.clone(), config.items.clone())
+        .unwrap();
+    // The one player of the world was saved under an account that another one now plays with.
+    const FIRST_OWNER: u128 = 0x0f1c_5e0a_4b7d_4c0e_8a3a_5d2f_6b9e_1c02;
+    let mut mine = PlayerDataV774::new();
+    mine.score = 77;
+    target.write_player(FIRST_OWNER, &mine).unwrap();
+    assert_eq!(target.choose_player(7), FIRST_OWNER);
+    // Left behind by somebody called Friend before guests were checked.
+    let unchecked = offline_uuid("Friend");
+    target.write_player(unchecked, &mine).unwrap();
+    let mut server = Server::new(config);
+    server.state.save = Some(target);
+
+    let survival = PlayerMode::Survival;
+    let mut visit = |known: Known, id: u64, given: i32| {
+        let name = known.name.clone();
+        let guest = server.guest_known(known, id, survival, false);
+        assert_eq!(server.session(id).score(), 0, "a file of somebody else");
+        let found = stones(&server, id);
+        if given > 0 {
+            server.send(
+                OWNER,
+                &command(&format!("give {name} minecraft:stone {given}")),
+            );
+        }
+        server.state.handle(Inbound::Close(id));
+        drop(guest);
+        found
+    };
+    assert_eq!(visit(with_account("Friend", ACCOUNT), 2, 5), 0);
+    assert_eq!(visit(Known::new("Friend".into(), None), 3, 3), 0);
+    // The account keeps its items under a new name, and the name keeps what was left without one.
+    assert_eq!(visit(with_account("Renamed", ACCOUNT), 4, 0), 5);
+    assert_eq!(visit(Known::new("Friend".into(), None), 5, 0), 3);
+    assert_eq!(visit(with_account("Friend", 9), 6, 0), 0);
+    assert_eq!(visit(with_account("First", FIRST_OWNER), 7, 2), 0);
+    assert_eq!(visit(with_account("First", FIRST_OWNER), 8, 0), 2);
+
+    let save = server.state.save.as_ref().unwrap();
+    assert_eq!(save.load_player(unchecked), Some(mine.clone()), "kept");
+    assert_eq!(save.load_player(FIRST_OWNER), Some(mine), "the owner's");
+}
+
+/// As in the real game (`traces/1.21.11-lan-guests`), but no guest takes the place of the owner.
+#[test]
+fn an_account_plays_once_and_never_as_the_owner() {
+    let mut server = Server::new(config());
+    let survival = PlayerMode::Survival;
+    let first = server.guest_known(with_account("Friend", ACCOUNT), 2, survival, false);
+    let namesake = server.guest_known(Known::new("Friend".into(), None), 3, survival, false);
+    let _second = server.guest_known(with_account("Friend", ACCOUNT), 4, survival, false);
+    let ending = |guest: &Guest| {
+        let last = guest.rx.try_iter().last()?;
+        let reason = play_cb::Disconnect::decode(&last).ok()?.reason;
+        Some(reason.get("translate")?.as_str()?.to_owned())
+    };
+    let elsewhere = Some("multiplayer.disconnect.duplicate_login".to_owned());
+    assert_eq!(ending(&first), elsewhere);
+    assert_eq!(ending(&namesake), None);
+    assert!(!server.state.peers.contains_key(&2));
+    assert!(server.playing(3) && server.playing(4));
+
+    let owner = server.session(OWNER);
+    let (name, uuid) = (owner.name().to_uppercase(), owner.uuid());
+    let guests = Guests {
+        mode: survival,
+        commands: false,
+    };
+    for (known, reason) in [
+        (with_account(&name, ACCOUNT), "name_taken"),
+        (with_account("Other", uuid), "duplicate_login"),
+    ] {
+        let guest = server.open(5, guests, Some(known));
+        let refusal = LoginDisconnect::decode(&guest.rx.try_recv().unwrap()).unwrap();
+        assert!(refusal.reason.contains(reason), "{}", refusal.reason);
+        assert!(!server.state.peers.contains_key(&5));
+        assert!(guest.rx.try_recv().is_err());
+    }
+    assert!(server.playing(OWNER) && server.playing(4));
+}
+
+/// A connection that only asks for the server list cannot go on to log in.
+#[test]
+fn nobody_logs_in_past_the_check() {
+    let mut server = Server::new(config());
+    let guests = Guests {
+        mode: PlayerMode::Survival,
+        commands: false,
+    };
+    let guest = server.open(GUEST, guests, None);
+    server.join(GUEST, "Guest");
+    assert!(!server.state.peers.contains_key(&GUEST));
+    assert!(guest.rx.try_recv().is_err());
 }
 
 struct Hostile {
@@ -821,7 +955,8 @@ fn storm(server: &mut Server, seed: u64, packets: usize) {
             id += 1;
             let mode = hostile.pick(&PlayerMode::ALL);
             let commands = hostile.below(3) == 0;
-            let early = server.open(id, Guests { mode, commands });
+            let known = hostile.coin().then(|| Known::new("Early".into(), None));
+            let early = server.open(id, Guests { mode, commands }, known);
             for _ in 0..hostile.below(12) {
                 if let Some(payload) = hostile.early() {
                     let broken = hostile.below(4) == 0;
