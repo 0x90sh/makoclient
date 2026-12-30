@@ -41,6 +41,8 @@ const MAX_LOGINS_PER_ADDRESS: usize = 8;
 const COMPRESSION: i32 = 256;
 pub(super) const NAME_TAKEN: &str = "multiplayer.disconnect.name_taken";
 pub(super) const DUPLICATE_LOGIN: &str = "multiplayer.disconnect.duplicate_login";
+pub(super) const UNREADABLE: &str = "multiplayer.disconnect.illegal_characters";
+pub(super) const TOO_FAST: &str = "disconnect.spam";
 const SERVER_FULL: &str = "multiplayer.disconnect.server_full";
 
 /// What the session service knows about a guest.

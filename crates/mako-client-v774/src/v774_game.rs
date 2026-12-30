@@ -4312,6 +4312,8 @@ impl Game {
                 self.world.inventory.new_player();
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
+                let own = self.net.as_ref().map(|net| net.uuid);
+                self.chat.set_host(own.filter(|_| self.singleplayer));
                 self.chat.set_levels(login.world_names.clone());
                 self.server_reduces_debug = login.reduced_debug_info;
                 self.last_death = death_place(&login.spawn);

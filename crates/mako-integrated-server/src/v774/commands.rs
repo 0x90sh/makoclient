@@ -80,9 +80,20 @@ pub enum Command {
     Weather(Sky, Option<u32>),
     Give(Who, String, i32),
     Clear(Who, Option<String>, Option<i32>),
-    AddExperience { who: Who, amount: i32, levels: bool },
-    SetExperience { who: Who, amount: i32, levels: bool },
-    QueryExperience { who: Who, levels: bool },
+    AddExperience {
+        who: Who,
+        amount: i32,
+        levels: bool,
+    },
+    SetExperience {
+        who: Who,
+        amount: i32,
+        levels: bool,
+    },
+    QueryExperience {
+        who: Who,
+        levels: bool,
+    },
     Teleport(Who, Place, Option<[Coordinate; 2]>),
     TeleportTo(Who, Who),
     Kill(Who),
@@ -91,6 +102,10 @@ pub enum Command {
     Seed,
     Say(String),
     Me(String),
+    /// `/msg`, `/tell` and `/w`.
+    Whisper(Who, String),
+    /// `/teammsg` and `/tm`.
+    TellTeam,
     List,
 }
 
@@ -231,6 +246,8 @@ fn wrong(key: &str, with: Vec<Nbt>, at: usize) -> Refusal {
 /// The words of a command, one space between them.
 struct Words<'a> {
     text: &'a str,
+    /// Only who may use commands may write `@a` and the like.
+    selectors: bool,
     at: usize,
     /// Where the word before ended.
     end: usize,
@@ -239,9 +256,10 @@ struct Words<'a> {
 type Parsed<T> = Result<T, Refusal>;
 
 impl<'a> Words<'a> {
-    fn new(text: &'a str) -> Self {
+    fn new(text: &'a str, selectors: bool) -> Self {
         Self {
             text,
+            selectors,
             at: 0,
             end: 0,
         }
@@ -323,6 +341,10 @@ impl<'a> Words<'a> {
                 Err(wrong("argument.entity.invalid", Vec::new(), at))
             };
         };
+        if !self.selectors {
+            let key = "argument.entity.selector.not_allowed";
+            return Err(wrong(key, Vec::new(), at));
+        }
         match selector {
             "" => Err(wrong(
                 "argument.entity.selector.missing",
@@ -464,11 +486,19 @@ fn unknown_word<T>(at: usize) -> Parsed<T> {
 /// Understands a typed command, without its slash. `full_rights` is false where the world does
 /// not allow commands: then only the ones for everybody exist.
 pub fn parse(typed: &str, names: &Names<'_>, full_rights: bool) -> Parsed<Command> {
-    let mut words = Words::new(typed);
+    let mut words = Words::new(typed, full_rights);
     let (_, name) = words.take().unwrap_or((0, ""));
     let command = match name {
         "me" => return Ok(Command::Me(words.rest()?.into())),
         "list" => Command::List,
+        "msg" | "tell" | "w" => {
+            let who = words.players()?;
+            return Ok(Command::Whisper(who, words.rest()?.into()));
+        }
+        "teammsg" | "tm" => {
+            words.rest()?;
+            return Ok(Command::TellTeam);
+        }
         _ if !full_rights => return Err(wrong("command.unknown.command", Vec::new(), 0)),
         "say" => return Ok(Command::Say(words.rest()?.into())),
         "gamemode" => {
@@ -744,6 +774,16 @@ fn words(full_rights: bool) -> Vec<Node> {
         word("list", true, Vec::new()),
         word("me", false, vec![message("action")]),
     ];
+    for name in ["msg", "tell", "w"] {
+        list.push(word(
+            name,
+            false,
+            vec![players(false, vec![message("message")])],
+        ));
+    }
+    for name in ["teammsg", "tm"] {
+        list.push(word(name, false, vec![message("message")]));
+    }
     if !full_rights {
         return list;
     }

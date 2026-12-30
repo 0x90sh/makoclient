@@ -88,6 +88,7 @@ Resource packs on the launcher's Packs page and in the game's Download packs scr
 | 22 | Links in chat | The link you click | Nothing from us. The game asks first, then opens your default browser. | Only after you confirm. | You choose. | `crates/mako-client/src/links.rs:31`, `crates/mako-client/src/app.rs:3807` |
 | 23 | LAN games | Local network only (multicast `224.0.2.60:4445`) | The game only listens. It does not send. | While the multiplayer menu is open (not checked in detail). | None. | `crates/mako-client/src/lan.rs:112` |
 | 23b | Your open world | Local network only (multicast `224.0.2.60:4445`) | Your player name, the name of the world and its port, so that others see it in their list of LAN worlds. | Every 1.5 seconds while a 1.21.11 world of yours is open to the network. | You choose. Nothing is sent unless you press Start LAN World. | `crates/mako-integrated-server/src/v774/announce.rs` |
+| 23c | Guests in your open world | The game of each guest, directly | What a Minecraft server tells: the world around the guest, and of every player in it the name, the profile ID, the skin, the position and what they write in the chat, yours too. A whisper goes only to the player it is for. | While a guest is in a 1.21.11 world of yours. | You choose. Nobody gets in unless you press Start LAN World. | `crates/mako-integrated-server/src/v774/server/chat.rs`, `players.rs` |
 
 ## What is written on your computer and not sent
 
