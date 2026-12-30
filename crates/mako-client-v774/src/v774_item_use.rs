@@ -8,9 +8,11 @@ use mako_render::v774::use_arms::SpearUse;
 use serde_json::{Map, Value};
 
 /// Items that work at once when used in the air: the click swings, restarts the hand's rise and
-/// is used up (`1.21.11-projectiles` and `1.21.11-pvp` traces).
-pub fn is_thrown(name: &str) -> bool {
-    is_used_up(name) || name == "minecraft:fishing_rod" || name == "fishing_rod"
+/// is used up (`1.21.11-projectiles`, `1.21.11-pvp` and `1.21.11-use-map-eye` traces). An empty map
+/// stays in the hand until the server has filled it.
+pub fn works_at_once(name: &str) -> bool {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    is_used_up(short) || matches!(short, "fishing_rod" | "map")
 }
 
 /// Thrown items the client takes from the stack itself, before the server answers (`use_hold`,
@@ -131,7 +133,8 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
                 last_point: false,
             },
             "firework_rocket" => UseAction::Rocket,
-            "spyglass" | "goat_horn" | "brush" => UseAction::Hold,
+            // An ender eye is held, and slows the player, until the key goes up (`e03_walk`).
+            "spyglass" | "goat_horn" | "brush" | "ender_eye" => UseAction::Hold,
             _ if components.contains_key("minecraft:blocks_attacks")
                 || components.contains_key("minecraft:kinetic_weapon")
                 || components.contains_key("minecraft:bundle_contents") =>
@@ -374,6 +377,7 @@ pub fn on_last_point(slot: &Slot, default_max: Option<i32>) -> bool {
     let (mut max, mut damage) = (default_max, 0);
     for component in &slot.added {
         match component {
+            DataComponent::Unbreakable => return false,
             DataComponent::MaxDamage(value) => max = Some(*value),
             DataComponent::Damage(value) => damage = *value,
             _ => {}

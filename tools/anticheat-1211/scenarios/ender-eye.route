@@ -1,0 +1,31 @@
+# Hold ender eyes in use while standing, walking, sprinting and sprint-jumping, and use empty maps on the way.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /give Bot ender_eye 64
+3
+chat /give Bot map 16
+10
+chat /tp Bot 212.5 67 -90.5 90 -5
+40
+repeat 2
+1 slot=0
+1 rclick rhold
+24 rhold
+10
+1 rclick rhold forward
+24 rhold forward
+10 forward
+10 forward sprint
+1 rclick rhold forward sprint
+24 rhold forward sprint
+10 forward sprint
+1 rclick rhold forward sprint jump
+24 rhold forward sprint jump
+10 forward sprint
+1 slot=1 forward sprint
+1 rclick rhold forward sprint
+10 forward sprint
+10
+end

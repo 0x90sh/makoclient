@@ -12,11 +12,12 @@
 use mako_protocol::v774::slot::{DataComponent, Slot};
 
 use crate::bundle::{self, BundleSound};
-use crate::inventory::{InventoryState, same_kind, stack_limit};
+use crate::inventory::{InventoryState, same_kind, stack_limit, stow};
 use crate::machine_rules::{Machine, MachineRules};
 use crate::menu_results::{AnvilName, Repair, Rules};
 use crate::menus::{MOUNT_SLOTS, MenuKind, MountBody};
 use crate::registry::{ItemRegistry, RegistryLookups};
+use crate::worn::{Worn, WornOn, is_bound};
 
 pub const MODE_PICKUP: i32 = 0;
 pub const MODE_QUICK_MOVE: i32 = 1;
@@ -198,13 +199,22 @@ impl Layout {
         }
     }
 
-    pub fn may_place(self, items: &ItemRegistry, menu: usize, stack: &Slot) -> bool {
+    pub fn may_place(
+        self,
+        items: &ItemRegistry,
+        lookups: &RegistryLookups,
+        menu: usize,
+        stack: &Slot,
+    ) -> bool {
         if self.result() == Some(menu) {
             return false;
         }
         match self {
             Self::Player if PLAYER_ARMOR.contains(&menu) => {
-                armor_slot(items, stack.item_id) == Some(menu)
+                Worn::by_id(items, stack).is_some_and(|worn| {
+                    worn.on().and_then(WornOn::menu_slot) == Some(menu)
+                        && worn.is_for_players(lookups)
+                })
             }
             Self::Storage {
                 container,
@@ -242,6 +252,7 @@ impl Layout {
         self,
         inventory: &InventoryState,
         items: &ItemRegistry,
+        lookups: &RegistryLookups,
         menu: usize,
         already: usize,
     ) -> bool {
@@ -253,7 +264,7 @@ impl Layout {
             && cursor.count > already as i32
             && (held.is_empty()
                 || same_kind(held, cursor) && held.count <= stack_limit(items, cursor))
-            && self.may_place(items, menu, cursor)
+            && self.may_place(items, lookups, menu, cursor)
             && !is_disabled(disabled_slots(inventory, self), menu)
     }
 
@@ -350,36 +361,6 @@ fn disabled_slots(inventory: &InventoryState, layout: Layout) -> u16 {
 
 fn is_disabled(slots: u16, menu: usize) -> bool {
     menu < CRAFTER_GRID && slots & 1 << menu != 0
-}
-
-/// Which armor slot an item goes in, from its `equippable` component.
-fn armor_slot(items: &ItemRegistry, item_id: i32) -> Option<usize> {
-    let entry = u16::try_from(item_id).ok().and_then(|id| items.item(id))?;
-    let slot = entry
-        .components
-        .get("minecraft:equippable")
-        .and_then(|value| value.get("slot"))
-        .and_then(serde_json::Value::as_str);
-    match slot {
-        Some("head") => Some(5),
-        Some("chest") => Some(6),
-        Some("legs") => Some(7),
-        Some("feet") => Some(8),
-        _ => None,
-    }
-}
-
-fn goes_in_offhand(items: &ItemRegistry, item_id: i32) -> bool {
-    let Some(entry) = u16::try_from(item_id).ok().and_then(|id| items.item(id)) else {
-        return false;
-    };
-    entry.name == "minecraft:shield"
-        || entry
-            .components
-            .get("minecraft:equippable")
-            .and_then(|value| value.get("slot"))
-            .and_then(serde_json::Value::as_str)
-            == Some("offhand")
 }
 
 fn is_shulker_box(items: &ItemRegistry, stack: &Slot) -> bool {
@@ -647,22 +628,18 @@ impl<'a> MenuCopy<'a> {
             let cost = i32::from(self.number);
             return cost > 0 && (self.creative || self.xp_level >= cost);
         }
-        let cursed = |component: &DataComponent| match component {
-            DataComponent::Enchantments(all) => {
-                all.iter().any(|(id, _)| Some(*id) == self.binding_curse)
-            }
-            _ => false,
-        };
         let worn = match self.layout {
             Layout::Player => PLAYER_ARMOR.contains(&menu),
             Layout::Mount { .. } => menu < MOUNT_SLOTS,
             _ => false,
         };
-        !worn || !self.slots[menu].added.iter().any(cursed)
+        !worn || !is_bound(&self.slots[menu], self.binding_curse)
     }
 
     fn may_place(&self, menu: usize, stack: &Slot) -> bool {
-        self.layout.may_place(self.items, menu, stack) && !is_disabled(self.disabled, menu)
+        self.layout
+            .may_place(self.items, self.rules.lookups, menu, stack)
+            && !is_disabled(self.disabled, menu)
     }
 
     fn can_pickup_all_from(&self, menu: usize) -> bool {
@@ -1073,7 +1050,8 @@ impl<'a> MenuCopy<'a> {
 
     /// Whether `machine`'s slot `slot` takes `stack`.
     fn takes(&self, machine: Machine, slot: usize, stack: &Slot) -> bool {
-        self.layout.may_place(self.items, slot, stack)
+        self.layout
+            .may_place(self.items, self.rules.lookups, slot, stack)
             && matches!(self.layout, Layout::Machine(m) if m == machine)
     }
 
@@ -1215,18 +1193,18 @@ impl<'a> MenuCopy<'a> {
         let items = self.items;
         let ok = match self.layout {
             Layout::Player => {
+                // A free slot takes the click also if it then takes nothing, as with a stack that is
+                // not for players (`1.21.11-wear-clicks/c06_entities`).
+                let free = Worn::by_id(items, &original)
+                    .and_then(Worn::on)
+                    .and_then(WornOn::menu_slot)
+                    .filter(|&slot| self.slots[slot].is_empty());
                 if menu == PLAYER_RESULT {
                     self.move_to(&mut stack, 9..45, true)
                 } else if PLAYER_GRID.contains(&menu) || PLAYER_ARMOR.contains(&menu) {
                     self.move_to(&mut stack, 9..45, false)
-                } else if let Some(armor) =
-                    armor_slot(items, stack.item_id).filter(|&armor| self.slots[armor].is_empty())
-                {
-                    self.move_to(&mut stack, armor..armor + 1, false)
-                } else if goes_in_offhand(items, stack.item_id)
-                    && self.slots[PLAYER_OFFHAND].is_empty()
-                {
-                    self.move_to(&mut stack, PLAYER_OFFHAND..PLAYER_OFFHAND + 1, false)
+                } else if let Some(slot) = free {
+                    self.move_to(&mut stack, slot..slot + 1, false)
                 } else if PLAYER_MAIN.contains(&menu) {
                     self.move_to(&mut stack, PLAYER_HOTBAR, false)
                 } else if PLAYER_HOTBAR.contains(&menu) {
@@ -1237,9 +1215,8 @@ impl<'a> MenuCopy<'a> {
             }
             // Oracle run 52212888706.
             Layout::Mount { container, .. } => {
-                let free = |slot: usize| {
-                    self.slots[slot].is_empty() && self.layout.may_place(items, slot, &stack)
-                };
+                let free =
+                    |slot: usize| self.slots[slot].is_empty() && self.may_place(slot, &stack);
                 if menu < container {
                     self.move_to(&mut stack, container..end, true)
                 } else if let Some(slot) = [1, 0].into_iter().find(|&slot| free(slot)) {
@@ -1394,45 +1371,17 @@ impl<'a> MenuCopy<'a> {
         (self.layout == Layout::Player).then_some(PLAYER_OFFHAND)
     }
 
-    /// Onto matching stacks, first the selected slot's, then the off hand's, then into the first
-    /// empty slots, hotbar first.
+    /// Puts `stack` into the player's inventory ([`stow`]); whether all of it fits.
     fn add_to_inventory(&mut self, stack: &mut Slot) -> bool {
         let start = self.layout.storage_start();
-        let order: Vec<usize> = (start + 27..start + 36).chain(start..start + 27).collect();
         let max = self.max_stack(stack);
-        self.join(self.hotbar_menu(self.held), stack);
-        self.join(self.offhand_menu(), stack);
-        for &menu in &order {
-            self.join(Some(menu), stack);
-        }
-        for &menu in &order {
-            if stack.is_empty() {
-                break;
-            }
-            if self.slots[menu].is_empty() {
-                let amount = stack.count.min(max);
-                self.slots[menu] = with_count(stack, amount);
-                stack.count -= amount;
-            }
-        }
-        empty_when_zero(stack);
-        stack.is_empty()
-    }
-
-    /// Puts what fits of `stack` onto the same item in the slot `to`, or in the off hand of a menu
-    /// that does not show it.
-    fn join(&mut self, to: Option<usize>, stack: &mut Slot) {
-        let max = self.max_stack(stack);
-        let there = match to {
-            Some(menu) => &mut self.slots[menu],
-            None => &mut self.offhand,
+        let (slots, own_offhand) = self.slots.split_at_mut(start + STORAGE);
+        let offhand = match self.layout {
+            Layout::Player => &mut own_offhand[0],
+            _ => &mut self.offhand,
         };
-        if there.is_empty() || there.count >= max || !same_kind(there, stack) {
-            return;
-        }
-        let amount = (max - there.count).min(stack.count);
-        there.count += amount;
-        stack.count -= amount;
+        stow(&mut slots[start..], offhand, self.held, max, stack);
+        stack.is_empty()
     }
 
     fn throw(&mut self, menu: usize, whole_stack: bool) {

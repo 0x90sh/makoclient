@@ -7,10 +7,13 @@
 //! part's frame (a half turn about x: y down, front at minus z) and scaled by [`SKULL_SCALE`].
 
 use glam::{Mat3, Mat4, Vec3};
+use mako_protocol::v774::slot::Slot;
 use mako_render::v774::block_entities::{
     ShapeQuad, Skull, skull_of, worn_dragon_quads, worn_skull_quads,
 };
-use mako_render::v774::{EntityMeshV774, MobQuad};
+use mako_render::v774::{ArmourPiece, EntityMeshV774, MobQuad};
+
+use super::armour::asset_of;
 
 /// The size of a worn skull against its block model, 19/16. Measured on the real client (run
 /// 50586022973, `worn_close-a`, a husk 2.5 blocks away): a worn zombie head is 80 px high next
@@ -115,12 +118,11 @@ impl HeadKind {
     }
 }
 
-/// Whether an item in the head slot is drawn as a flat or block item: not a skull and not a
-/// helmet (those wear armour textures). `look` is the item's name with or without what
-/// [`crate::v774_hand::coloured`] puts behind it.
-pub fn is_item_head(look: &str) -> bool {
-    let name = look.split('|').next().unwrap_or(look);
-    HeadKind::of_item(name).is_none() && !name.ends_with("_helmet")
+/// Whether the stack in the head slot is drawn as a flat or block item: not a skull, and not what
+/// is worn there as armour. A helmet that lost its armour picture lies flat on the head
+/// (`1.21.11-shots-wearable/01_heads`).
+pub fn is_item_head(item: &str, stack: &Slot) -> bool {
+    HeadKind::of_item(item).is_none() && asset_of(item, stack, ArmourPiece::Head).is_none()
 }
 
 pub struct WornHeads {
@@ -295,9 +297,6 @@ mod tests {
             Some(HeadKind::WitherSkeleton)
         );
         assert_eq!(HeadKind::of_item("minecraft:carved_pumpkin"), None);
-        assert!(is_item_head("minecraft:carved_pumpkin"));
-        assert!(!is_item_head("minecraft:iron_helmet"));
-        assert!(!is_item_head("minecraft:zombie_head"));
     }
 
     /// A shelf places a head by its reach (`1.21.11-shots-shelf-heights`, run 52198569246).
@@ -322,20 +321,25 @@ mod tests {
         heads.quads
     }
 
-    /// Helmets are drawn as armour, whatever the look name says about them; they must not take a cell
-    /// from the held items.
+    /// Helmets are drawn as armour; they must not take a cell from the held items.
     #[test]
-    fn a_trimmed_or_dyed_helmet_is_no_item_on_the_head() {
-        for name in [
-            "minecraft:iron_helmet",
-            "minecraft:iron_helmet|trim:minecraft:quartz",
-            "minecraft:leather_helmet|tint:0000ff",
-            "minecraft:leather_helmet|trim:minecraft:quartz|tint:0000ff",
-            "minecraft:player_head",
-        ] {
-            assert!(!is_item_head(name), "{name}");
+    fn a_helmet_is_an_item_on_the_head_only_without_its_component() {
+        let plain = Slot {
+            count: 1,
+            ..Slot::empty()
+        };
+        let bare = Slot {
+            removed: vec![32],
+            ..plain.clone()
+        };
+        for name in ["iron_helmet", "turtle_helmet"].map(|name| format!("minecraft:{name}")) {
+            assert!(!is_item_head(&name, &plain), "{name}");
+            assert!(is_item_head(&name, &bare), "{name}");
         }
-        assert!(is_item_head("minecraft:carved_pumpkin"));
+        for stack in [plain, bare] {
+            assert!(!is_item_head("minecraft:player_head", &stack));
+            assert!(is_item_head("minecraft:carved_pumpkin", &stack));
+        }
     }
 
     #[test]

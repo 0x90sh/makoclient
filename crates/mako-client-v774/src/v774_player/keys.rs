@@ -5,7 +5,10 @@
 use mako_physics_v774::combat::{EntityHit, entity_reach_distance};
 use mako_physics_v774::interact::HOTBAR_SLOTS;
 use mako_protocol::v774::play::serverbound::{PickItemFromBlock, PickItemFromEntity};
+use mako_world_v774::InventoryState;
 use mako_world_v774::bundle::{self, BundleSound};
+use mako_world_v774::inventory::{stack_limit_of, stow};
+use mako_world_v774::worn::PutOn;
 
 use super::*;
 
@@ -14,6 +17,8 @@ const ACTION_DROP_STACK: i32 = 3;
 const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_SWAP_HANDS: i32 = 6;
 const OFF_HAND_MENU_SLOT: usize = 45;
+const STORAGE_START: usize = 9;
+const HOTBAR: usize = 36;
 /// A miss delay that does not run down: a key held while a screen closes does nothing until it is
 /// released (`close_held_long`, 390 ticks).
 const UNTIL_RELEASED: u8 = u8::MAX;
@@ -322,6 +327,81 @@ impl LocalPlayer {
         }
     }
 
+    /// What lies in a slot after the clicks of this tick so far, see [`InventoryState::own_slot`].
+    pub(super) fn own_slot<'a>(&'a self, inventory: &'a InventoryState, at: usize) -> &'a Slot {
+        static EMPTY: Slot = Slot::empty();
+        let changed = self.spent.iter().find(|(slot, _)| *slot == at);
+        let changed = changed.map(|(_, stack)| stack);
+        changed.or(inventory.own_slot(at)).unwrap_or(&EMPTY)
+    }
+
+    /// The menu slot of the selected hotbar slot.
+    pub(super) fn selected_menu_slot(&self) -> usize {
+        player_inventory_slot_to_menu_index(i32::from(self.selected_slot())).unwrap_or(HOTBAR)
+    }
+
+    fn set_own_slot(&mut self, at: usize, stack: Slot) {
+        self.spent.retain(|(slot, _)| *slot != at);
+        self.spent.push((at, stack));
+    }
+
+    /// Puts the stack of a hand on where its `equippable` component says, without waiting for the
+    /// server. `None` if it stays in the hand, else whether the piece worn before was dropped because
+    /// the inventory is full.
+    pub(super) fn put_on(
+        &mut self,
+        world: &impl CollisionWorld,
+        offhand: bool,
+        on: WornOn,
+    ) -> Option<bool> {
+        let view = world.dig_world()?;
+        let (inventory, lookups) = (&view.world.inventory, &view.world.registries);
+        let selected = self.selected_menu_slot();
+        let hand = if offhand {
+            OFF_HAND_MENU_SLOT
+        } else {
+            selected
+        };
+        let there = on.own_slot(selected);
+        let curse = lookups.id(REGISTRY_ENCHANTMENT, "minecraft:binding_curse");
+        let put = PutOn::of(
+            self.own_slot(inventory, hand),
+            self.own_slot(inventory, there),
+            self.player.abilities.instabuild,
+            curse.and_then(|id| i32::try_from(id).ok()),
+        )?;
+        self.set_own_slot(hand, put.hand);
+        self.set_own_slot(there, put.worn);
+        let fits = put.aside.is_empty() || self.stow(inventory, lookups, put.aside);
+        self.refresh_hands(world);
+        // In creative mode it is gone without a throw (`u37_creative_full`).
+        Some(!fits && !self.player.abilities.instabuild)
+    }
+
+    /// Puts `stack` into the own inventory. Whether all of it fits.
+    fn stow(
+        &mut self,
+        inventory: &InventoryState,
+        lookups: &RegistryLookups,
+        mut stack: Slot,
+    ) -> bool {
+        let own = |at: usize| self.own_slot(inventory, at).clone();
+        let mut rows: Vec<Slot> = (STORAGE_START..OFF_HAND_MENU_SLOT).map(own).collect();
+        let mut offhand = own(OFF_HAND_MENU_SLOT);
+        let max = stack_limit_of(self.dig_data.item(&stack, lookups), &stack);
+        let held = self.selected_menu_slot() - HOTBAR;
+        stow(&mut rows, &mut offhand, held, max, &mut stack);
+        let fits = stack.is_empty();
+        rows.push(offhand);
+        for (row, stack) in rows.into_iter().enumerate() {
+            let at = STORAGE_START + row;
+            if stack != *self.own_slot(inventory, at) {
+                self.set_own_slot(at, stack);
+            }
+        }
+        fits
+    }
+
     fn shrink(&mut self, offhand: bool, by: i32) {
         let (stack, held_use) = if offhand {
             (&mut self.offhand, &mut self.offhand_use)
@@ -386,8 +466,7 @@ impl LocalPlayer {
         };
         if let Some(slot) = slot {
             let stack = self.hand(offhand).clone();
-            self.spent.retain(|(at, _)| *at != slot);
-            self.spent.push((slot, stack));
+            self.set_own_slot(slot, stack);
         }
     }
 
@@ -411,18 +490,13 @@ impl LocalPlayer {
         let Some(view) = world.dig_world() else {
             return;
         };
-        let empty = Slot::empty();
-        let spent = |menu: usize| {
-            let left = self.spent.iter().find(|(at, _)| *at == menu);
-            left.map(|(_, left)| left)
-        };
-        let current = player_inventory_slot_to_menu_index(i32::from(self.selected_slot()))
-            .and_then(|menu| spent(menu).or(view.world.inventory.player_slots.get(menu)))
-            .unwrap_or(&empty);
-        let offhand = spent(OFF_HAND_MENU_SLOT).unwrap_or(view.world.inventory.offhand_item());
+        let inventory = &view.world.inventory;
+        let current = self.own_slot(inventory, self.selected_menu_slot());
+        let offhand = self.own_slot(inventory, OFF_HAND_MENU_SLOT);
         let offhand = (*offhand != self.offhand).then(|| offhand.clone());
-        if *current != self.held {
-            self.held = current.clone();
+        let held = (*current != self.held).then(|| current.clone());
+        if let Some(held) = held {
+            self.held = held;
             let registries = &view.world.registries;
             self.held_use = self.dig_data.held_use(&self.held, registries);
             self.held_attack = self.dig_data.held_attack(&self.held, registries);
@@ -465,7 +539,7 @@ impl LocalPlayer {
     /// Puts what drops and uses left into the inventory, before the server answers.
     pub fn commit_spent(&mut self, world: &mut World) {
         for (slot, left) in self.spent.drain(..) {
-            if let Some(cell) = world.inventory.player_slots.get_mut(slot) {
+            if let Some(cell) = world.inventory.own_slot_mut(slot) {
                 *cell = left;
             }
         }
