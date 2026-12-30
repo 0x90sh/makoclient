@@ -11,7 +11,7 @@ The client draws the back of a cape on a 10 × 16 pixel face. Own capes can also
 
 ## Adding a cape without a client update
 
-The capes above are built into the client. New capes are published to the cape catalog on `https://updates.makoclient.com/cosmetics/catalog.json`; the game loads it at every start and caches it for offline starts. A catalog cape with the item id of a built-in cape replaces the built-in art.
+The capes above are built into the client. New capes are published to the cape catalog on `https://api.makoclient.com/cosmetics/catalog.json`; the game loads it at every start and caches it for offline starts. A catalog cape with the item id of a built-in cape replaces the built-in art.
 
 1. Make a folder with three files:
    - `cape.json`:

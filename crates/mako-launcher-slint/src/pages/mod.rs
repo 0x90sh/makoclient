@@ -104,6 +104,15 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
             log::fixture(app);
             Ok(())
         }
+        // One moment of the start animation, `intro-600` for example.
+        Page::Play if state.starts_with("intro-") => {
+            play::fixture(app, "signed-in")?;
+            let moment = state.trim_start_matches("intro-").parse()?;
+            let intro = app.global::<crate::ui::Intro>();
+            intro.set_held(moment);
+            intro.set_playing(true);
+            Ok(())
+        }
         Page::Play if state == "no-notes" => {
             crate::release_notes::fixture_empty(app);
             play::fixture(app, "signed-in")

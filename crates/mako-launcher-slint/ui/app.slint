@@ -7,7 +7,7 @@ import { PlayState } from "pages/play.slint";
 import { ImportState, ImportDialog } from "pages/import.slint";
 import { QuickSetupState, QuickSetupDialog } from "pages/quick_setup.slint";
 import { ConsentState, ConsentDialog } from "consent.slint";
-import { ChangelogState, ChangelogDialog, NoteLine } from "changelog.slint";
+import { ChangelogState, ChangelogDialog, NoteLine, ReleaseEntry } from "changelog.slint";
 import { LogState, LogDialog } from "log.slint";
 import { ModsState } from "pages/mods.slint";
 import { PacksState } from "pages/packs.slint";
@@ -20,8 +20,9 @@ import { Page, LauncherShell } from "shell.slint";
 import { StudioPick, StudioPart, StudioEdit, StudioLayers, StudioIssues, ContrastRow } from "pick.slint";
 import { StudioCompare } from "studio_compare.slint";
 import { Snapping, SnapQuery, SnapHit } from "snap.slint";
+import { Intro, IntroDrop, IntroSheet } from "intro.slint";
 
-export { StudioVariants, StudioParts, PartColorRow, PartNumberRow, PartSwatch, Theme, ThemeParts, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ThemeCard, StudioSlot, ConsentState, DiscordState, DiscordStep, ChangelogState, NoteLine, LogState, FocusMemory, Page, StudioPick, StudioPart, StudioEdit, StudioLayers, StudioIssues, ContrastRow, Snapping, SnapQuery, SnapHit, StudioCompare }
+export { Intro, StudioVariants, StudioParts, PartColorRow, PartNumberRow, PartSwatch, Theme, ThemeParts, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ThemeCard, StudioSlot, ConsentState, DiscordState, DiscordStep, ChangelogState, NoteLine, ReleaseEntry, LogState, FocusMemory, Page, StudioPick, StudioPart, StudioEdit, StudioLayers, StudioIssues, ContrastRow, Snapping, SnapQuery, SnapHit, StudioCompare }
 
 
 export component AppWindow inherits Window {
@@ -64,20 +65,53 @@ export component AppWindow inherits Window {
     preferred-height: root.studio-only ? 940px : 780px;
     min-width: 1024px;
     min-height: 640px;
-    background: Theme.bg;
+    // The start animation begins as a drop on the desktop, so the window behind it is see-through until it is open.
+    background: Intro.open || Theme.native-title-bar ? Theme.bg : transparent;
     default-font-family: Theme.font;
     default-font-size: Theme.font-size;
     default-font-weight: Theme.regular;
 
     // The pop-out studio has no launcher behind it: only the studio, which also draws the window's top bar.
-    if !root.studio-only: LauncherShell {
-        version: root.version;
-        show-servers: root.show-servers;
-        page <=> root.page;
-        title-bar-pressed => { root.title-bar-pressed(); }
-        minimize => { root.minimized = true; }
-        maximize => { root.maximized = !root.maximized; }
-        close => { root.close(); }
+    if !root.studio-only: IntroSheet {
+        window-width: root.width;
+        window-height: root.height;
+
+        LauncherShell {
+            x: -parent.x;
+            y: -parent.y;
+            width: root.width;
+            height: root.height;
+            version: root.version;
+            show-servers: root.show-servers;
+            page <=> root.page;
+            title-bar-pressed => { root.title-bar-pressed(); }
+            minimize => { root.minimized = true; }
+            maximize => { root.maximized = !root.maximized; }
+            close => { root.close(); }
+        }
+    }
+
+    if Intro.playing && Intro.at < 1240: IntroDrop { }
+
+    property <int> first-frames;
+    Timer {
+        interval: 16ms;
+        running: Intro.playing && Intro.held < 0 && !Intro.rolling;
+        triggered => {
+            root.first-frames += 1;
+            if root.first-frames > 3 {
+                Intro.began = animation-tick();
+                Intro.rolling = true;
+            }
+        }
+    }
+    Timer {
+        interval: Intro.length * 1ms + 50ms;
+        running: Intro.rolling;
+        triggered => {
+            Intro.rolling = false;
+            Intro.playing = false;
+        }
     }
 
     if root.studio-shown: ThemeStudio {
@@ -97,7 +131,7 @@ export component AppWindow inherits Window {
     }
 
     // The studio's own window shows none of the launcher's dialogs: its preview only looks like the launcher.
-    if !root.studio-only && (AccountState.menu-open): Rectangle {
+    if Intro.open && !root.studio-only && (AccountState.menu-open): Rectangle {
         // Click-away layer: a click anywhere else closes the menu.
         TouchArea {
             clicked => { AccountState.menu-open = false; }
@@ -115,28 +149,26 @@ export component AppWindow inherits Window {
         }
     }
 
-    if !root.studio-only && (AccountState.dialog-open): SignInDialog {
+    if Intro.open && !root.studio-only && (AccountState.dialog-open): SignInDialog {
         close => { AccountState.dialog-open = false; }
     }
 
-    if !root.studio-only && (ChangelogState.open): ChangelogDialog {
-        version: root.version;
-    }
+    if Intro.open && !root.studio-only && (ChangelogState.open): ChangelogDialog { }
 
-    if !root.studio-only && (LogState.open): LogDialog { }
+    if Intro.open && !root.studio-only && (LogState.open): LogDialog { }
 
-    if !root.studio-only && (CrashState.open): CrashDialog { }
+    if Intro.open && !root.studio-only && (CrashState.open): CrashDialog { }
 
-    if !root.studio-only && (UpdateState.toast != ""): UpdateToast {
+    if Intro.open && !root.studio-only && (UpdateState.toast != ""): UpdateToast {
         x: (root.width - self.width) / 2;
         y: Theme.bar + 0.5 * Theme.rem;
     }
 
-    if !root.studio-only && (ImportState.dialog-open): ImportDialog { }
+    if Intro.open && !root.studio-only && (ImportState.dialog-open): ImportDialog { }
 
-    if !root.studio-only && (QuickSetupState.dialog-open): QuickSetupDialog { }
+    if Intro.open && !root.studio-only && (QuickSetupState.dialog-open): QuickSetupDialog { }
 
-    if !root.studio-only && (ConsentState.open): ConsentDialog { }
+    if Intro.open && !root.studio-only && (ConsentState.open): ConsentDialog { }
 
     if Tip.text != "": Rectangle {
         width: 20 * Theme.rem;
@@ -159,7 +191,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    Rectangle {
+    if Intro.open: Rectangle {
         border-width: 1px;
         border-color: Theme.frame-edge;
     }

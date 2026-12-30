@@ -1712,7 +1712,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             6
         }
         other => bail!(
-            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, discord, discord-error, discord-browser, discord-linked, discord-problem, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-window-light, studio-window-dark, studio-window-contrast, studio-window-game, studio-window-game-edit, studio-window-safe-area, studio-window-game-safe-area, studio-window-game-brand, studio-window-layers, studio-window-layers-game, studio-window-compare, studio-window-game-compare, studio-frame, saved, error"
+            "unknown settings state {other}, use one of game, game-no-servers, game-same-names, servers, performance, api, privacy, privacy-off, updates, import, discord, discord-sign-in, discord-error, discord-browser, discord-linked, discord-problem, about, appearance, appearance-light, theme-editor, studio, studio-simple, studio-other, studio-window, studio-window-mods, studio-window-packs, studio-window-servers, studio-window-settings, studio-window-edit, studio-window-light, studio-window-dark, studio-window-contrast, studio-window-game, studio-window-game-edit, studio-window-safe-area, studio-window-game-safe-area, studio-window-game-brand, studio-window-layers, studio-window-layers-game, studio-window-compare, studio-window-game-compare, studio-frame, saved, error"
         ),
     };
     state.set_section(section);
