@@ -302,10 +302,6 @@ pub fn look_of(name: &str, world: &World, entity: &Entity, world_age: i64) -> Lo
         "llama" | "trader_llama" => {
             look.variant = int(20).unwrap_or(0).clamp(0, 3) as u8;
         }
-        "camel" | "camel_husk" => {
-            // Negative last pose change tick: the camel sits (measured with `LastPoseTick`).
-            look.sitting = matches!(meta(19), Some(V::Long(t)) if *t < 0);
-        }
         // The pumpkin bit is set by default (measured: the default byte is 0x10).
         "snow_golem" => {
             look.flag = meta(16).is_none_or(|v| matches!(v, V::Byte(b) if b & 0x10 != 0))
@@ -506,6 +502,11 @@ impl EntitiesV774Client {
         self.passive.drain_uploads()
     }
 
+    /// The game time that animals are drawn at, for those that tell when they began something.
+    pub fn set_game_time_of_animals(&mut self, ticks: f64) {
+        self.motions.set_game_time(ticks);
+    }
+
     /// Draws one passive mob; false when its textures are not loaded yet.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_passive(
@@ -531,7 +532,7 @@ impl EntitiesV774Client {
         (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
         look.flap = mood.flap;
         (look.arms, look.tilt, look.roll) = (mood.arms, mood.tilt, mood.roll);
-        look.idle = mood.idle;
+        (look.idle, look.dash, look.tired) = (mood.idle, mood.dash, mood.tired);
         (look.rears, look.grazes, look.wags) = (mood.rears, mood.grazes, mood.wags);
         look.chews = mood.chews;
         let panda = mood.panda;
@@ -554,6 +555,9 @@ impl EntitiesV774Client {
         if name == "minecraft:copper_golem" {
             let item = entity.equipment.get(&super::dropped::MAIN_HAND);
             look.holds = f32::from(u8::from(item.is_some_and(|stack| !stack.is_empty())));
+        }
+        if matches!(name, "minecraft:camel" | "minecraft:camel_husk") {
+            (look.sitting, look.since_change) = self.motions.camel_rest(entity);
         }
         look.lid = mood.lid;
         look.paddle = self.pictures as f32 * 0.937;

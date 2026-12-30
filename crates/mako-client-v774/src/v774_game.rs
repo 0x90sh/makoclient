@@ -6946,6 +6946,10 @@ impl Game {
                 })
                 .map(|v| v.2);
             self.entities.set_own_ride_yaw(boat_yaw);
+            self.entities
+                .set_game_time_of_animals(self.shot_world_time.unwrap_or_else(|| {
+                    self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
+                }));
             // A sleeper sees their own body lying in the bed (real frames, `1.21.11-shots-sleep`).
             let own_shown = third_person || in_bed;
             self.entities.set_own(entities::OwnView {
