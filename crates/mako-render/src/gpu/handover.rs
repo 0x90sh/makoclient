@@ -21,6 +21,7 @@ impl Renderer {
     /// Every field is named, so that a new one does not compile until somebody has decided here
     /// whether it may outlive the game.
     pub fn leave_game(&mut self) {
+        self.set_interface_pictures(&[]);
         let Self {
             world,
             ui,

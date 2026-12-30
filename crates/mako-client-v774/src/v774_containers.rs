@@ -21,7 +21,9 @@ use mako_protocol::v774::play::serverbound::{
 };
 use mako_protocol::v774::slot::clientbound::MerchantOffers;
 use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
-use mako_render::{BookAnim, Renderer, ScreenBookFace, Ui, Weight, gui_book_faces, rgb, rgba};
+use mako_render::{
+    BookAnim, Picture, Renderer, ScreenBookFace, Ui, Weight, gui_book_faces, resized, rgb, rgba,
+};
 use mako_world_v774::inventory::stack_limit;
 use mako_world_v774::lectern_ui;
 use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_SWAP, MODE_THROW, MenuCopy};
@@ -35,9 +37,11 @@ use winit::keyboard::KeyCode;
 use crate::v774_chat::{FlatSpan, flatten_in, spans_width};
 use crate::v774_creative::SlotKey;
 use crate::v774_edit::{Field, Mods};
+use crate::v774_frames::Frames;
 use crate::v774_game::hashed;
 use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src, item_icon, slot_icon};
 use crate::v774_menu_keys::BoundInput;
+use crate::v774_pictures;
 use crate::v774_server_hud::draw_spans;
 
 const SHEET_TOP: u32 = 256;
@@ -164,10 +168,18 @@ pub enum Background {
     MenuBackground,
     /// The panel of the game mode switcher.
     GameModeSwitcher,
+    MenuList,
+    WorldMenu,
+    WorldMenuList,
+    HeaderLine,
+    FooterLine,
+    WorldHeaderLine,
+    WorldFooterLine,
+    TabHeader,
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 65] = [
+const BACKGROUNDS: [(&str, u32, u32); 73] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -233,6 +245,14 @@ const BACKGROUNDS: [(&str, u32, u32); 65] = [
     ("block/nether_portal", 16, 16),
     ("menu_background", 16, 16),
     ("container/gamemode_switcher", 128, 128),
+    ("menu_list_background", 16, 16),
+    ("inworld_menu_background", 16, 16),
+    ("inworld_menu_list_background", 16, 16),
+    ("header_separator", 32, 2),
+    ("footer_separator", 32, 2),
+    ("inworld_header_separator", 32, 2),
+    ("inworld_footer_separator", 32, 2),
+    ("tab_header_background", 16, 16),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -472,11 +492,19 @@ pub enum Sprite {
     BundleBarFull,
     WidgetTab,
     WidgetTabSelected,
+    WidgetTabHighlighted,
+    WidgetTabSelectedHighlighted,
+    ScrollTrack,
+    ScrollThumb,
+    TextField,
+    TextFieldHighlighted,
+    TooltipBackground,
+    TooltipFrame,
     GameModeSlot,
     GameModeSelection,
 }
 
-const SPRITES: [(&str, u32, u32); 236] = [
+const SPRITES: [(&str, u32, u32); 244] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -747,6 +775,14 @@ const SPRITES: [(&str, u32, u32); 236] = [
     ("container/bundle/bundle_progressbar_full", 6, 6),
     ("widget/tab", 130, 24),
     ("widget/tab_selected", 130, 24),
+    ("widget/tab_highlighted", 130, 24),
+    ("widget/tab_selected_highlighted", 130, 24),
+    ("widget/scroller_background", 6, 32),
+    ("widget/scroller", 6, 32),
+    ("widget/text_field", 200, 20),
+    ("widget/text_field_highlighted", 200, 20),
+    ("tooltip/background", 100, 100),
+    ("tooltip/frame", 100, 100),
     ("gamemode_switcher/slot", 26, 26),
     ("gamemode_switcher/selection", 26, 26),
 ];
@@ -842,37 +878,16 @@ fn atlas_origins() -> (
     (sheets, sprites)
 }
 
-/// The top left `w` by `h` pixels of `image`, `None` when it is smaller.
-fn crop(image: Image, w: u32, h: u32) -> Option<Image> {
-    if image.width < w || image.height < h {
-        log::warn!(
-            "container texture is {}x{}, needs {w}x{h}",
-            image.width,
-            image.height
-        );
-        return None;
-    }
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    for row in 0..h {
-        let start = (row * image.width * 4) as usize;
-        rgba.extend_from_slice(&image.rgba[start..start + (w * 4) as usize]);
-    }
-    Some(Image {
-        width: w,
-        height: h,
-        rgba,
-    })
-}
-
 /// Container backgrounds and sprites from the player's jar, with the
 /// `minecraft:mob_effect` ids the beacon sends.
 pub struct ContainerTextures {
     sheets: [Option<[f32; 4]>; BACKGROUNDS.len()],
     sprites: [Option<[f32; 4]>; SPRITES.len()],
-    uploads: Vec<(u32, u32, Image)>,
+    pictures: Vec<Picture>,
     beacon_effects: [Option<i32>; BEACON_EFFECTS.len()],
     /// Advance in GUI pixels of each standard galactic alphabet letter (by ASCII code).
     sga_advance: [u8; 128],
+    frames: Option<Frames>,
     /// The map marker sprites by decoration type, for the cartography preview.
     pub map_markers: Vec<Option<Image>>,
 }
@@ -882,9 +897,10 @@ impl ContainerTextures {
         Self {
             sheets: [None; BACKGROUNDS.len()],
             sprites: [None; SPRITES.len()],
-            uploads: Vec::new(),
+            pictures: Vec::new(),
             beacon_effects: [None; BEACON_EFFECTS.len()],
             sga_advance: [0; 128],
+            frames: None,
             map_markers: Vec::new(),
         }
     }
@@ -901,25 +917,6 @@ impl ContainerTextures {
                     .map(|sprite| crate::v774_game::picture::fitted(sprite, [8, 8]))
             })
             .collect();
-        let mut read = |path: &str, w: u32, h: u32| -> Option<Image> {
-            match jar.read(path).and_then(|bytes| decode_png(&bytes)) {
-                Ok(image) if (w == 0 && h == 0) || (image.width == w && image.height == h) => {
-                    Some(image)
-                }
-                Ok(image) => {
-                    log::warn!(
-                        "container texture {path} is {}x{}, expected {w}x{h}",
-                        image.width,
-                        image.height
-                    );
-                    None
-                }
-                Err(error) => {
-                    log::warn!("cannot read the container texture {path}: {error}");
-                    None
-                }
-            }
-        };
         let (sheet_origins, sprite_origins) = atlas_origins();
         for (index, &(name, w, h)) in BACKGROUNDS.iter().enumerate() {
             let Some((x, y)) = sheet_origins[index] else {
@@ -936,12 +933,12 @@ impl ContainerTextures {
                 (_, Some(rest)) => format!("{FONT_TEXTURES}{rest}.png"),
                 _ => format!("{GUI_TEXTURES}{name}.png"),
             };
-            if let Some(image) = read(&path, 0, 0).and_then(|image| crop(image, w, h)) {
+            if let Some(picture) = v774_pictures::part(jar, &path, [x, y, w, h]) {
                 if index == Background::SgaFont as usize {
-                    textures.sga_advance = sga_advances(&image);
+                    textures.sga_advance = sga_advances(&resized(&picture.image, w, h));
                 }
                 textures.sheets[index] = Some([x as f32, y as f32, w as f32, h as f32]);
-                textures.uploads.push((x, y, image));
+                v774_pictures::keep(&mut textures.pictures, picture);
             }
         }
         for (index, origin) in sprite_origins.into_iter().enumerate() {
@@ -950,9 +947,9 @@ impl ContainerTextures {
                 continue;
             };
             let path = format!("{GUI_SPRITES}{name}.png");
-            if let Some(image) = read(&path, w, h) {
+            if let Some(picture) = v774_pictures::sprite(jar, &path, [x, y, w, h]) {
                 textures.sprites[index] = Some([x as f32, y as f32, w as f32, h as f32]);
-                textures.uploads.push((x, y, image));
+                v774_pictures::keep(&mut textures.pictures, picture);
             }
         }
         if let Some(effects) = effects {
@@ -960,6 +957,7 @@ impl ContainerTextures {
                 *id = (0..effects.len() as i32).find(|&i| effects.name(i) == Some(name));
             }
         }
+        textures.frames = Some(Frames::new(&textures));
         textures
     }
 
@@ -972,12 +970,14 @@ impl ContainerTextures {
         }
     }
 
-    pub fn upload(&self, renderer: &Renderer) {
-        for (x, y, image) in &self.uploads {
-            if !renderer.set_gui_region(*x, *y, image) {
-                log::warn!("cannot upload a container texture at {x},{y}");
-            }
-        }
+    /// What the menus stand on, for [`crate::v774_frames::set`].
+    pub fn frames(&self) -> Option<Frames> {
+        self.frames
+    }
+
+    /// The pictures from files; what the game draws itself comes with [`Self::write_dynamic`].
+    pub fn pictures(&self) -> &[Picture] {
+        &self.pictures
     }
 
     pub fn sheet(&self, background: Background) -> Option<[f32; 4]> {
@@ -3672,19 +3672,9 @@ fn click(
     }
 }
 
-/// A button of any width from the 200 wide `widget/button` sprite: its left and right ends.
+/// A button of any width from the `widget/button` sprites.
 pub fn draw_button(ui: &mut Ui, src: [f32; 4], x: f32, y: f32, width: f32) {
-    let half = (width / 2.0).floor();
-    let rest = width - half;
-    ui.sprite(x, y, half, 20.0, [src[0], src[1], half, 20.0], rgb(WHITE));
-    ui.sprite(
-        x + half,
-        y,
-        rest,
-        20.0,
-        [src[0] + 200.0 - rest, src[1], rest, 20.0],
-        rgb(WHITE),
-    );
+    ui.sprite(x, y, width, 20.0, src, rgb(WHITE));
 }
 
 /// The shade the world is dimmed with behind every container screen.

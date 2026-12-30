@@ -27,6 +27,7 @@ use crate::keybinds::{Action, Bind};
 use crate::v774_devices;
 use crate::v774_edit::{Field, Mods};
 use crate::v774_focus::{Way, step};
+use crate::v774_frames::{self, Behind};
 use crate::v774_key_names::write_bind;
 use crate::v774_settings::{self, BindCategory, Kind, MAX_DISTANCE, ModernBind, Setting};
 use crate::widgets::Rect;
@@ -61,15 +62,6 @@ const DONE_W: f32 = 200.0;
 const KNOB_W: f32 = 8.0;
 /// The space a button keeps free left and right of its label.
 const LABEL_MARGIN: f32 = 2.0;
-
-/// Alpha of the black over the blurred world behind every menu, as in the game's own picture
-/// (`inworld_menu_background`). Eight real menus of oracle run 52215333049 have 0.245 to 0.254,
-/// against the same sky beside the tabs of the Statistics page, where nothing lies over it.
-pub const MENU_SHADE: f32 = 64.0 / 255.0;
-/// Alpha of the list background texture (112 of 255) and of the separator lines (51 and 191).
-const LIST_SHADE: f32 = 112.0 / 255.0;
-const SEPARATOR_LIGHT: f32 = 51.0 / 255.0;
-const SEPARATOR_DARK: f32 = 191.0 / 255.0;
 
 const WHITE: u32 = 0xffffff;
 /// The Language page's accuracy note (the brightest pixel of the real frame's text).
@@ -1459,34 +1451,17 @@ const HEADER_GAP: f32 = 18.0;
 
 /// Where a row's buttons go. The Options page is a grid of two 150 wide columns 8 apart (measured
 /// on the real frame: left edge 59, right column 217), the list pages use 10 apart.
-/// In a world the list sits on a black 44 % panel between the header and footer separators (the
-/// jar's `inworld_menu_list_background`, `inworld_header_separator` and
-/// `inworld_footer_separator`: 2 px lines of white at 20 % and black at 75 %); header and footer
-/// show the blurred world as it is. Measured on the real Controls frame.
-pub fn draw_list_chrome(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
-    ui.rect(0.0, top, w, bottom - top, rgba(0, LIST_SHADE), 0.0);
-    draw_separators(ui, w, top, bottom);
-}
-
-/// The header and footer lines of a page whose middle has no shade (the create world screen).
-pub fn draw_separators(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
-    ui.rect(0.0, top - 2.0, w, 1.0, rgba(0xffffff, SEPARATOR_LIGHT), 0.0);
-    ui.rect(0.0, top - 1.0, w, 1.0, rgba(0, SEPARATOR_DARK), 0.0);
-    ui.rect(0.0, bottom, w, 1.0, rgba(0, SEPARATOR_DARK), 0.0);
-    ui.rect(
-        0.0,
-        bottom + 1.0,
-        w,
-        1.0,
-        rgba(0xffffff, SEPARATOR_LIGHT),
-        0.0,
+/// In a world the list sits on a black 44 % panel between the header and footer lines; header and
+/// footer show the blurred world as it is. Measured on the real Controls frame.
+pub fn draw_list_chrome(ui: &mut Ui, w: f32, top: f32, bottom: f32, scroll: f32) {
+    v774_frames::list(
+        ui,
+        Behind::World,
+        Rect::new(0.0, top, w, bottom - top),
+        scroll,
     );
-}
-
-/// The shade of the Statistics page: like behind the other menus, but only below the tabs.
-pub fn draw_shade_below(ui: &mut Ui, top: f32) {
-    let (w, h) = ui.size();
-    ui.rect(0.0, top, w, h - top, rgba(0, MENU_SHADE), 0.0);
+    v774_frames::header_line(ui, Behind::World, (0.0, top, w));
+    v774_frames::footer_line(ui, Behind::World, (0.0, bottom, w));
 }
 
 /// The list pages' top and bottom for a window `height` high.
@@ -2304,10 +2279,8 @@ impl OptionsScreen {
             // The search box: a 1 px frame round black, 200 by 15, below the title. It is white
             // while the box has the keyboard, and the hint shows while it has not.
             let typing = matches!(self.focus, None | Some(Spot::Search));
-            let frame = if typing { WHITE } else { 0xa0a0a0 };
             let Rect { x: left, y, w, h } = search_rect(x);
-            ui.rect(left, y, w, h, rgb(frame), 0.0);
-            ui.rect(left + 1.0, y + 1.0, w - 2.0, h - 2.0, rgba(0, 1.0), 0.0);
+            v774_frames::field(ui, search_rect(x), typing);
             if !typing && self.search.text().is_empty() {
                 let hint = tr(&self.lang, "gui.language.search", "Search...");
                 // The hint stands 6 below the top of its box, the text here only 4.
@@ -2319,7 +2292,7 @@ impl OptionsScreen {
         }
         // The Options page itself is a plain grid on the blurred world: no list, no separators.
         if !matches!(self.page, Page::Options | Page::Credits) {
-            draw_list_chrome(ui, w, top, bottom);
+            draw_list_chrome(ui, w, top, bottom, self.scroll);
         }
         if self.page == Page::Language {
             let Texts { out, .. } = &mut self.texts;
@@ -2365,9 +2338,7 @@ impl OptionsScreen {
                 Page::KeyBinds => 178.0,
                 _ => 163.0,
             };
-            ui.rect(bar_x, top, 6.0, track, rgba(0x000000, 1.0), 0.0);
-            ui.rect(bar_x, thumb_y, 6.0, thumb, rgba(0x808080, 1.0), 0.0);
-            ui.rect(bar_x, thumb_y, 5.0, thumb - 1.0, rgba(0xc0c0c0, 1.0), 0.0);
+            v774_frames::scroll_bar(ui, Rect::new(bar_x, top, 6.0, track), thumb_y, thumb);
         }
         for (hit, rect) in self.footer((w, h)).into_iter().flatten() {
             let (key, fallback) = match hit {
@@ -2821,13 +2792,13 @@ fn draw_slider_widget(ui: &mut Ui, rect: Rect, t: f32, lit: bool, held: bool) ->
     };
     let track = sprites.slider[usize::from(held)];
     crate::v774_containers::draw_button(ui, track, rect.x, rect.y, rect.w);
-    let [u, v, _, _] = sprites.handle[usize::from(lit)];
+    let handle = sprites.handle[usize::from(lit)];
     ui.sprite(
         rect.x + (t * (rect.w - KNOB_W)).floor(),
         rect.y,
         KNOB_W,
         BUTTON_H,
-        [u, v, KNOB_W, BUTTON_H],
+        handle,
         rgb(WHITE),
     );
     true
