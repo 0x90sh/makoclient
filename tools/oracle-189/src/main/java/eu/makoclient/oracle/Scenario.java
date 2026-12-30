@@ -22,6 +22,9 @@ final class Scenario {
 	@SerializedName("held_state")
 	boolean heldState;
 	boolean loose;
+	/** The display's own keyboard and mouse play the run (events[].display); steps[].keys press nothing then. */
+	@SerializedName("display_input")
+	boolean displayInput;
 	int selected;
 	int food = 20;
 	/** Time of day in ticks for the scenario; 6000 (noon) when absent. */
@@ -123,6 +126,9 @@ final class Scenario {
 		@SerializedName("self_swing")
 		Boolean selfSwing;
 		Ui ui;
+		Display display;
+		/** Runs as an operator's command on the integrated server. */
+		String command;
 		Window open;
 		Stack set;
 		@SerializedName("server_close")
@@ -235,6 +241,12 @@ final class Scenario {
 		Float scroll;
 	}
 
+	/** X key names (Tab, Shift_L) and mouse buttons (button1 left, button3 right) that go down or up. */
+	static final class Display {
+		List<String> down = new ArrayList<>();
+		List<String> up = new ArrayList<>();
+	}
+
 	static final class Box {
 		int[] from;
 		int[] to;
@@ -325,6 +337,9 @@ final class Scenario {
 					}
 				}
 			}
+			if (event.display != null && !displayInput) {
+				throw new IllegalStateException(file + ": display events need display_input");
+			}
 			if (event.tick < 0 || event.tick >= totalTicks()) {
 				throw new IllegalStateException(file + ": event tick is outside the scenario");
 			}
@@ -379,7 +394,7 @@ final class Scenario {
 			return true;
 		}
 		for (Event event : events) {
-			if (event.ui != null || event.open != null || event.set != null || event.serverClose) {
+			if (event.ui != null || event.open != null || event.set != null || event.serverClose || displayInput) {
 				return true;
 			}
 		}

@@ -258,7 +258,11 @@ public final class Oracle {
 				break;
 			case RUN:
 				runEvents(mc);
-				applyInput(mc, scenario.inputAt(tick));
+				if (scenario.displayInput) {
+					pinRotation(mc);
+				} else {
+					applyInput(mc, scenario.inputAt(tick));
+				}
 				if (combat) {
 					mc.focused = true;
 					boxes = targetBoxes();
@@ -390,6 +394,9 @@ public final class Oracle {
 				if (scenario.windows()) {
 					state.put("ui", uiState(mc));
 				}
+				if (scenario.displayInput) {
+					state.put("input", DisplayInput.state(mc));
+				}
 				if (scenario.windows() || scenario.sounds) {
 					state.put("received", received);
 					received = new ArrayList<>();
@@ -476,6 +483,7 @@ public final class Oracle {
 				capturing = tick < scenario.totalTicks();
 				if (tick >= scenario.totalTicks()) {
 					releaseKeys(mc);
+					DisplayInput.releaseAll();
 					if (mc.currentScreen != null) {
 						mc.player.closeHandledScreen();
 						setupDelay = 10;
@@ -493,7 +501,7 @@ public final class Oracle {
 	}
 
 	public boolean rawKey(int key) {
-		if (enabled && phase == Phase.RUN) {
+		if (scripted()) {
 			if (key == org.lwjgl.input.Keyboard.KEY_LSHIFT || key == org.lwjgl.input.Keyboard.KEY_RSHIFT) {
 				return Boolean.TRUE.equals(shiftNow);
 			}
@@ -502,16 +510,21 @@ public final class Oracle {
 		return org.lwjgl.input.Keyboard.isKeyDown(key);
 	}
 
+	/** Whether the run plays its input itself instead of through the display's keyboard and mouse. */
+	private boolean scripted() {
+		return enabled && phase == Phase.RUN && !scenario.displayInput;
+	}
+
 	public Boolean shiftOverride() {
-		return enabled && phase == Phase.RUN ? Boolean.valueOf(Boolean.TRUE.equals(shiftNow)) : null;
+		return scripted() ? Boolean.valueOf(Boolean.TRUE.equals(shiftNow)) : null;
 	}
 
 	public Boolean controlOverride() {
-		return enabled && phase == Phase.RUN ? Boolean.valueOf(Boolean.TRUE.equals(controlNow)) : null;
+		return scripted() ? Boolean.valueOf(Boolean.TRUE.equals(controlNow)) : null;
 	}
 
 	public boolean screenInput(Screen screen) {
-		if (!enabled || phase != Phase.RUN || !(screen instanceof HandledScreen)) {
+		if (!scripted() || !(screen instanceof HandledScreen)) {
 			return false;
 		}
 		MinecraftClient mc = MinecraftClient.getInstance();
@@ -655,6 +668,9 @@ public final class Oracle {
 		if (mc.world != null || mc.currentScreen == null) {
 			return;
 		}
+		if (read(scenarioFiles.get(0)).displayInput) {
+			DisplayInput.focus();
+		}
 		GameOptions options = mc.options;
 		options.pauseOnLostFocus = false;
 		options.setSoundVolume(SoundCategory.MASTER, 0.0F);
@@ -707,16 +723,20 @@ public final class Oracle {
 			return;
 		}
 		File file = scenarioFiles.get(index);
-		try (Reader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
-			scenario = gson.fromJson(reader, Scenario.class);
-		} catch (IOException e) {
-			throw new IllegalStateException("cannot read " + file, e);
-		}
+		scenario = read(file);
 		scenario.validate(file.getName());
 		combat = scenario.combat();
 		focused = mc.focused;
 		log("scenario " + scenario.name);
 		phase = Phase.SETUP;
+	}
+
+	private Scenario read(File file) {
+		try (Reader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
+			return gson.fromJson(reader, Scenario.class);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot read " + file, e);
+		}
 	}
 
 	private void setup(MinecraftClient mc) {
@@ -862,6 +882,12 @@ public final class Oracle {
 				continue;
 			}
 			IntegratedServer server = mc.getServer();
+			if (event.display != null) {
+				DisplayInput.change(event.display);
+			}
+			if (event.command != null) {
+				server.submit(() -> server.getCommandManager().execute(server, event.command));
+			}
 			if (event.hitAnimation != null) {
 				mc.getNetworkHandler().onEntityAnimation(
 						new EntityAnimationS2CPacket(targets.get(0), event.hitAnimation));
