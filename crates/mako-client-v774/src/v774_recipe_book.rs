@@ -2064,6 +2064,7 @@ mod tests {
             state_id: 0,
             slots,
             properties: Default::default(),
+            mount: None,
         });
         prepare(&mut book, &inventory);
         assert!(book.craftable[0]);

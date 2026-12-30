@@ -34,6 +34,62 @@ pub enum MenuKind {
     Smoker,
     CartographyTable,
     Stonecutter,
+    /// The window of a horse, a donkey, a llama and the like, which Open Horse Screen opens and which
+    /// has no number in the registry: the saddle, what its body wears, `columns` columns of three
+    /// slots in its chest. A mob without one of the first two keeps the slot, but does not show it.
+    Mount {
+        columns: u8,
+        saddle: bool,
+        body: Option<MountBody>,
+    },
+}
+
+/// What a mount wears on its body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MountBody {
+    HorseArmor,
+    Carpet,
+    NautilusArmor,
+}
+
+impl MountBody {
+    /// Whether the item `name` goes there: any kind of armour for its mob, or one of the 16 carpets
+    /// of wool (oracle run 52212888706 for horse and llama).
+    pub fn takes(self, name: &str) -> bool {
+        match self {
+            Self::HorseArmor => name.ends_with("_horse_armor"),
+            Self::Carpet => name.ends_with("_carpet") && !name.ends_with("moss_carpet"),
+            Self::NautilusArmor => name.ends_with("_nautilus_armor"),
+        }
+    }
+}
+
+/// The slots of a mount's window that are not its chest's.
+pub const MOUNT_SLOTS: usize = 2;
+const MOUNT_ROWS: usize = 3;
+/// More columns than the window has room for; the game's own mobs have at most 5.
+const MAX_MOUNT_COLUMNS: i32 = 5;
+
+/// Whether the inventory key asks the server for the inventory of the vehicle `name` instead of
+/// opening the player's own (oracle run 52211941181).
+pub fn vehicle_has_inventory(name: &str) -> bool {
+    mount_menu(name, 0).is_some() || name.ends_with("_chest_boat") || name.ends_with("_chest_raft")
+}
+
+/// The window of the mob `name`, `None` for one that has none (oracle run 52211941181).
+pub fn mount_menu(name: &str, columns: i32) -> Option<MenuKind> {
+    let (saddle, body) = match name.trim_start_matches("minecraft:") {
+        "horse" | "zombie_horse" => (true, Some(MountBody::HorseArmor)),
+        "nautilus" | "zombie_nautilus" => (true, Some(MountBody::NautilusArmor)),
+        "donkey" | "mule" | "camel" | "camel_husk" | "skeleton_horse" => (true, None),
+        "llama" | "trader_llama" => (false, Some(MountBody::Carpet)),
+        _ => return None,
+    };
+    Some(MenuKind::Mount {
+        columns: columns.clamp(0, MAX_MOUNT_COLUMNS) as u8,
+        saddle,
+        body,
+    })
 }
 
 impl MenuKind {
@@ -85,6 +141,7 @@ impl MenuKind {
             Self::Smoker => 22,
             Self::CartographyTable => 23,
             Self::Stonecutter => 24,
+            Self::Mount { .. } => -1,
         }
     }
 
@@ -106,6 +163,7 @@ impl MenuKind {
             Self::Enchantment | Self::Stonecutter => 2,
             Self::Loom | Self::Smithing => 4,
             Self::ShulkerBox => 27,
+            Self::Mount { columns, .. } => MOUNT_SLOTS + usize::from(columns) * MOUNT_ROWS,
         }
     }
 
@@ -130,10 +188,12 @@ impl MenuKind {
     /// Whether a slot takes no more of a stack that arrives than the item allows. The grid of a
     /// crafting table, results that are only shown and the player's own slots take any count
     /// (`1.21.11-big-stacks`, oracle run 52201020815). The loom keeps its banner like an input
-    /// (`1.21.11-menu-clicks`, `05_loom`).
+    /// (`1.21.11-menu-clicks`, `05_loom`), and what a mount wears any count
+    /// (`1.21.11-mount-clicks`, `20_big_donkey` and `21_horse_curse`).
     pub fn cuts_stacks(self, slot: usize) -> bool {
         let shown = match self {
             Self::Crafting => return false,
+            Self::Mount { .. } if slot < MOUNT_SLOTS => return false,
             Self::Furnace | Self::BlastFurnace | Self::Smoker | Self::Loom => None,
             _ => self.result_slot(),
         };

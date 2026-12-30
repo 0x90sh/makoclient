@@ -24,7 +24,7 @@ use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
     EntityAttribute, RemoveMobEffect, UpdateAttributes, UpdateMobEffect, VehicleMove,
 };
-use mako_protocol::v774::entities::serverbound::PlayerCommand;
+use mako_protocol::v774::entities::serverbound::{COMMAND_OPEN_INVENTORY, PlayerCommand};
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind, PlayerAction};
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
 use mako_protocol::v774::hud::serverbound::{
@@ -1728,6 +1728,15 @@ impl LocalPlayer {
             RideKind::Boat(boat) => Some(boat.report()),
             RideKind::Mount(ride) => Some(ride.mount.report()),
             RideKind::Passive(_) => None,
+        }
+    }
+
+    /// Asks the server for the inventory of what the player rides.
+    pub fn ask_vehicle_inventory(&self) -> PlayerCommand {
+        PlayerCommand {
+            entity_id: self.entity_id,
+            action: COMMAND_OPEN_INVENTORY,
+            jump_boost: 0,
         }
     }
 

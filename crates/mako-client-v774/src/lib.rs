@@ -109,6 +109,8 @@ pub mod v774_server_hud;
 pub mod v774_server_packs;
 pub mod v774_server_screens;
 pub mod v774_shell;
+#[cfg(feature = "dev")]
+mod v774_shot_mounts;
 pub mod v774_shot_trails;
 #[cfg(feature = "dev")]
 pub mod v774_shots;

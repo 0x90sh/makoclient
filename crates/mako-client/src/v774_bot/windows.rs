@@ -22,8 +22,10 @@ use mako_client_v774::v774_hud::{inventory_origin, inventory_slot_rect};
 use mako_client_v774::v774_menu_keys::BoundInput;
 use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::entities::clientbound::CloseContainer as ClosedContainer;
-use mako_protocol::v774::entities::serverbound::{CloseContainer, ContainerClick};
+use mako_protocol::v774::entities::serverbound::{CloseContainer, ContainerClick, PlayerCommand};
+use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::Slot;
+use mako_world_v774::menus::{mount_menu, vehicle_has_inventory};
 use mako_world_v774::{InventoryState, ItemRegistry, World};
 use winit::keyboard::KeyCode;
 
@@ -41,6 +43,8 @@ const CELL_MIDDLE: f32 = 9.0;
 pub enum WindowPacket {
     /// A stack is thrown: the arm swings before the click.
     Swing,
+    /// The inventory key on a mount: the server opens the window.
+    Ask(PlayerCommand),
     Container(ContainerPacket),
 }
 
@@ -49,6 +53,8 @@ pub struct Hands<'a> {
     pub items: &'a ItemRegistry,
     pub options: &'a GameOptions,
     pub player: PlayerView,
+    /// What the player rides, and the packet that asks for its inventory.
+    pub vehicle: Option<(i32, PlayerCommand)>,
     pub button: u8,
     pub shift: bool,
 }
@@ -81,6 +87,8 @@ pub struct Windows {
     screen: ContainerScreen,
     textures: ContainerTextures,
     language: HashMap<String, String>,
+    /// The names of the entity types, which the bot's world does not have.
+    kinds: Vec<String>,
     open: bool,
     pointer: (f32, f32),
     /// A click went out since the window opened.
@@ -99,6 +107,7 @@ impl Windows {
             screen: ContainerScreen::new(),
             textures: ContainerTextures::empty(),
             language: HashMap::new(),
+            kinds: Vec::new(),
             open: false,
             pointer: AWAY,
             clicked: false,
@@ -118,6 +127,15 @@ impl Windows {
     /// The packets to send, in order.
     pub fn outgoing(&mut self) -> impl Iterator<Item = WindowPacket> + '_ {
         self.outgoing.drain(..)
+    }
+
+    pub fn set_kinds(&mut self, kinds: Vec<String>) {
+        self.kinds = kinds;
+    }
+
+    fn kind_of(&self, world: &World, entity: i32) -> Option<String> {
+        let kind = world.entities.get(entity)?.kind;
+        self.kinds.get(usize::try_from(kind).ok()?).cloned()
     }
 
     /// The names the item hashes in the clicks are made from.
@@ -152,6 +170,19 @@ impl Windows {
                 self.open = handled || table_open(&world.inventory);
                 self.opened();
                 self.say(format!("window opened: kind {}", screen.kind));
+                return true;
+            }
+            PlayEvent::OpenHorseScreen(screen) => {
+                if let Some(name) = self.kind_of(world, screen.entity_id)
+                    && let Some(kind) = mount_menu(&name, screen.columns)
+                {
+                    let (id, mob) = (screen.container_id, screen.entity_id);
+                    let title = Nbt::String(name.clone());
+                    world.inventory.open_mount(id, kind, mob, title);
+                    self.open = self.screen.open(&world.inventory, &self.language);
+                    self.clicked = false;
+                    self.say(format!("window opened: {name}"));
+                }
                 return true;
             }
             PlayEvent::CloseContainer(container) => {
@@ -226,6 +257,16 @@ impl Windows {
     ) -> Result<()> {
         if !self.open && action != WindowAction::Inventory {
             bail!("no window is open for {action:?}");
+        }
+        if action == WindowAction::Inventory
+            && !self.open
+            && let Some((id, ask)) = hands.vehicle
+            && let Some(name) = self.kind_of(world, id)
+            && vehicle_has_inventory(&name)
+        {
+            self.outgoing.push(WindowPacket::Ask(ask));
+            self.say(format!("window asked for: {name}"));
+            return Ok(());
         }
         world.inventory.creative = hands.player.creative;
         world.inventory.xp_level = hands.player.xp_level;
@@ -484,8 +525,8 @@ fn clicks(clicks: impl IntoIterator<Item = ContainerClick>) -> Vec<ContainerPack
 #[cfg(test)]
 mod tests {
     use mako_client_v774::v774_containers::ContainerPacket::{Click, Close};
-    use mako_protocol::v774::entities::clientbound::OpenScreen;
-    use mako_protocol::v774::nbt::Nbt;
+    use mako_protocol::v774::entities::LpVec3;
+    use mako_protocol::v774::entities::clientbound::{OpenHorseScreen, OpenScreen, SpawnEntity};
     use mako_protocol::v774::slot::clientbound::{ContainerSetContent, ContainerSetSlot};
     use mako_world_v774::Dimension;
 
@@ -497,12 +538,18 @@ mod tests {
     const ANVIL: i32 = 8;
     const FURNACE: i32 = 14;
     const SHULKER_BOX: i32 = 20;
-    const ITEMS: [(&str, i32); 11] = [
+    /// Slots of a donkey's window above the player's, with a chest, and those of a horse.
+    const DONKEY_SLOTS: usize = 17;
+    const HORSE_SLOTS: usize = 2;
+    const MOUNTS: [&str; 2] = ["minecraft:donkey", "minecraft:horse"];
+    const ITEMS: [(&str, i32); 13] = [
         ("cobblestone", 64),
         ("dirt", 64),
         ("stone", 64),
         ("diamond_sword", 1),
         ("diamond", 64),
+        ("saddle", 1),
+        ("iron_horse_armor", 1),
         ("raw_iron", 64),
         ("bundle", 1),
         ("shulker_box", 1),
@@ -529,8 +576,8 @@ mod tests {
         }
     }
 
-    /// Plays routes without a server: it opens the block that was set last, first a chest, and gives
-    /// back what the cursor holds when a window closes.
+    /// Plays routes without a server: it opens the block that was set last, first a chest, or the window
+    /// of the mount, and gives back what the cursor holds when a window closes.
     struct Game {
         world: World,
         items: ItemRegistry,
@@ -538,6 +585,8 @@ mod tests {
         windows: Windows,
         kind: i32,
         chest: Vec<Slot>,
+        /// The entity id of what the player rides.
+        mount: Option<i32>,
         sent: Vec<WindowPacket>,
     }
 
@@ -547,13 +596,16 @@ mod tests {
             for &(slot, name, count) in chest {
                 slots[slot] = stack(name, count);
             }
+            let mut windows = Windows::new();
+            windows.set_kinds(MOUNTS.map(String::from).to_vec());
             Self {
                 world: World::new(Dimension::OVERWORLD),
                 items: items(),
                 options: GameOptions::default(),
-                windows: Windows::new(),
+                windows,
                 kind: CHEST,
                 chest: slots,
+                mount: None,
                 sent: Vec::new(),
             }
         }
@@ -568,6 +620,51 @@ mod tests {
                 kind: self.kind,
                 title: Nbt::String("Chest".into()),
             }));
+            self.fill();
+        }
+
+        fn open_mount(&mut self, entity_id: i32) {
+            let columns = if self.chest.len() == DONKEY_SLOTS {
+                5
+            } else {
+                0
+            };
+            self.receive(&PlayEvent::OpenHorseScreen(OpenHorseScreen {
+                container_id: 3,
+                columns,
+                entity_id,
+            }));
+            self.fill();
+        }
+
+        /// The player gets on a mount with a saddle.
+        fn mount(&mut self, name: &str) {
+            let kind = MOUNTS
+                .iter()
+                .position(|mount| name.contains(mount))
+                .unwrap() as i32;
+            let id = 20 + kind;
+            self.world.entities.spawn(&SpawnEntity {
+                entity_id: id,
+                uuid: id as u128,
+                kind,
+                position: [0.0; 3],
+                velocity: LpVec3([0.0; 3]),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            });
+            let slots = [DONKEY_SLOTS, HORSE_SLOTS][kind as usize];
+            self.chest = vec![Slot::empty(); slots];
+            self.chest[0] = stack("saddle", 1);
+            if slots > HORSE_SLOTS {
+                self.chest[HORSE_SLOTS] = stack("cobblestone", 64);
+            }
+            self.mount = Some(id);
+        }
+
+        fn fill(&mut self) {
             let player = &self.world.inventory.player_slots[9..45];
             let content = ContainerSetContent {
                 container_id: 3,
@@ -583,6 +680,8 @@ mod tests {
             let slots = &mut self.world.inventory.player_slots;
             match words.as_slice() {
                 ["/clear", ..] => slots.fill(Slot::empty()),
+                ["/ride", _, "dismount"] => self.mount = None,
+                ["/ride", _, "mount", mount] => self.mount(mount),
                 ["/give", _, item @ .., count] => {
                     let name = item[0].split('[').next().unwrap();
                     let free = (36..45).find(|&slot| slots[slot].is_empty()).unwrap();
@@ -621,9 +720,18 @@ mod tests {
                         xp_level: 0,
                         creative: false,
                     },
+                    vehicle: self.mount.map(|id| {
+                        let ask = PlayerCommand {
+                            entity_id: 1,
+                            action: 0,
+                            jump_boost: 0,
+                        };
+                        (id, ask)
+                    }),
                     button: frame.button,
                     shift: frame.shift,
                 };
+                let mut asked = false;
                 for action in &frame.window {
                     let held = self.world.inventory.cursor.clone();
                     self.windows.act(*action, &mut self.world, &hands)?;
@@ -636,7 +744,13 @@ mod tests {
                         self.world.inventory.cursor = Slot::empty();
                         self.world.inventory.insert_stack(held, &self.items);
                     }
+                    asked |= sent
+                        .iter()
+                        .any(|packet| matches!(packet, WindowPacket::Ask(_)));
                     self.sent.extend(sent);
+                }
+                if let Some(mount) = self.mount.filter(|_| asked) {
+                    self.open_mount(mount);
                 }
                 if frame.right_click && !self.windows.is_open() {
                     self.open_chest();
@@ -736,6 +850,24 @@ mod tests {
         assert!(game.play("1 rclick\n1 click=63").is_err());
     }
 
+    #[test]
+    fn the_inventory_key_asks_a_mount_for_its_window() {
+        let mut game = Game::new(&[]);
+        game.play("chat /ride Bot mount @e[type=minecraft:donkey]\n1 inventory\n1 click=2")
+            .unwrap();
+        assert!(matches!(
+            game.sent[..],
+            [WindowPacket::Ask(_), WindowPacket::Container(Click(_))]
+        ));
+        assert_eq!(game.world.inventory.cursor, stack("cobblestone", 64));
+        game.play("1 close\nchat /ride Bot dismount\n1 inventory")
+            .unwrap();
+        assert_eq!(
+            game.windows.said.last().unwrap(),
+            "window opened: own inventory"
+        );
+    }
+
     /// The route's own `expect-log` lines, so a change to it that clicks less is seen here and not
     /// first on the server.
     #[test]
@@ -754,6 +886,14 @@ mod tests {
     fn the_route_with_component_stacks_clicks_what_it_expects() {
         plays_as_expected(
             include_str!("../../../../tools/anticheat-1211/scenarios/window-stacks.route"),
+            &[],
+        );
+    }
+
+    #[test]
+    fn the_route_on_mounts_clicks_what_it_expects() {
+        plays_as_expected(
+            include_str!("../../../../tools/anticheat-1211/scenarios/window-mount.route"),
             &[],
         );
     }

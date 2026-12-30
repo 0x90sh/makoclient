@@ -15,7 +15,7 @@ use crate::bundle::{self, BundleSound};
 use crate::inventory::{InventoryState, same_kind, stack_limit};
 use crate::machine_rules::{Machine, MachineRules};
 use crate::menu_results::{AnvilName, Repair, Rules};
-use crate::menus::MenuKind;
+use crate::menus::{MOUNT_SLOTS, MenuKind, MountBody};
 use crate::registry::{ItemRegistry, RegistryLookups};
 
 pub const MODE_PICKUP: i32 = 0;
@@ -62,6 +62,13 @@ pub enum Layout {
     /// The villager and wandering trader screen: two payment slots, the
     /// result, then the player's storage.
     Merchant,
+    /// The window of a mount: its saddle, what its body wears, `container` slots in all with those of
+    /// its chest, then the player's storage.
+    Mount {
+        container: usize,
+        saddle: bool,
+        body: Option<MountBody>,
+    },
     /// The crafter: 3x3 grid, the player's storage, then a result that only shows.
     Crafter,
 }
@@ -72,7 +79,7 @@ impl Layout {
         let Some(open) = &inventory.open_container else {
             return Some(Self::Player);
         };
-        Some(match MenuKind::from_id(open.kind)? {
+        Some(match open.menu_kind()? {
             MenuKind::Crafting => Self::Table,
             MenuKind::Anvil => Self::Anvil,
             kind @ (MenuKind::Generic { .. } | MenuKind::Generic3x3 | MenuKind::Hopper) => {
@@ -98,6 +105,11 @@ impl Layout {
             MenuKind::Beacon => Self::Machine(Machine::Beacon),
             MenuKind::Merchant => Self::Merchant,
             MenuKind::Crafter => Self::Crafter,
+            kind @ MenuKind::Mount { saddle, body, .. } => Self::Mount {
+                container: kind.container_slots(),
+                saddle,
+                body,
+            },
             MenuKind::Lectern => return None,
         })
     }
@@ -106,7 +118,7 @@ impl Layout {
         match self {
             Self::Player => PLAYER_SLOTS,
             Self::Table => 10 + STORAGE,
-            Self::Storage { container, .. } => container + STORAGE,
+            Self::Storage { container, .. } | Self::Mount { container, .. } => container + STORAGE,
             Self::Anvil => 3 + STORAGE,
             Self::Machine(machine) => machine.slots() + STORAGE,
             Self::Merchant => 3 + STORAGE,
@@ -119,7 +131,7 @@ impl Layout {
         match self {
             Self::Player => 9,
             Self::Table => 10,
-            Self::Storage { container, .. } => container,
+            Self::Storage { container, .. } | Self::Mount { container, .. } => container,
             Self::Anvil => 3,
             Self::Machine(machine) => machine.slots(),
             Self::Merchant => 3,
@@ -137,7 +149,7 @@ impl Layout {
             Self::Machine(Machine::Stonecutter) => Some(1),
             Self::Crafter => Some(CRAFTER_RESULT),
             Self::Machine(Machine::Smithing | Machine::Loom) => Some(3),
-            Self::Machine(_) | Self::Storage { .. } => None,
+            Self::Machine(_) | Self::Storage { .. } | Self::Mount { .. } => None,
         }
     }
 
@@ -162,10 +174,28 @@ impl Layout {
             }
             return max.min(rule.limit);
         }
-        if self == Self::Player && PLAYER_ARMOR.contains(&menu) {
+        let worn = match self {
+            Self::Player => PLAYER_ARMOR.contains(&menu),
+            Self::Mount { .. } => menu < MOUNT_SLOTS,
+            _ => false,
+        };
+        if worn {
             return max.min(1);
         }
         max
+    }
+
+    /// Whether the window shows `menu`. A mount without a saddle or armour of its own leaves that slot
+    /// out, and the pointer cannot reach it (oracle run 52212888706).
+    pub fn shows(self, menu: usize) -> bool {
+        match self {
+            Self::Mount { saddle, body, .. } => match menu {
+                0 => saddle,
+                1 => body.is_some(),
+                _ => true,
+            },
+            _ => true,
+        }
     }
 
     pub fn may_place(self, items: &ItemRegistry, menu: usize, stack: &Slot) -> bool {
@@ -180,6 +210,15 @@ impl Layout {
                 container,
                 shulker: true,
             } if menu < container => !is_shulker_box(items, stack),
+            Self::Mount { saddle, body, .. } if menu < MOUNT_SLOTS => {
+                if menu == 0 {
+                    saddle && is_named(items, stack, "minecraft:saddle")
+                } else {
+                    let name = u16::try_from(stack.item_id).ok();
+                    let name = name.and_then(|id| items.name(id));
+                    body.zip(name).is_some_and(|(body, name)| body.takes(name))
+                }
+            }
             Self::Machine(machine) if menu < machine.slots() => {
                 let name = u16::try_from(stack.item_id)
                     .ok()
@@ -237,7 +276,9 @@ impl Layout {
                 1..=9 => 1,
                 _ => 2,
             },
-            Self::Storage { container, .. } => u8::from(menu >= container) * 2,
+            Self::Storage { container, .. } | Self::Mount { container, .. } => {
+                u8::from(menu >= container) * 2
+            }
             Self::Anvil => match menu {
                 0 | 1 => 1,
                 2 => 0,
@@ -596,7 +637,8 @@ impl<'a> MenuCopy<'a> {
         self.layout.slot_limit(self.items, menu, stack)
     }
 
-    /// Armour with the Curse of Binding stays on (`1.21.11-offhand-key`, `17_own_curse`).
+    /// Armour with the Curse of Binding stays on (`1.21.11-offhand-key`, `17_own_curse`), and so do
+    /// a mount's armour and saddle (`1.21.11-mount-clicks`, `21_horse_curse`).
     fn may_take(&self, menu: usize) -> bool {
         if self.layout == Layout::Crafter && menu == CRAFTER_RESULT {
             return false;
@@ -611,9 +653,12 @@ impl<'a> MenuCopy<'a> {
             }
             _ => false,
         };
-        self.layout != Layout::Player
-            || !PLAYER_ARMOR.contains(&menu)
-            || !self.slots[menu].added.iter().any(cursed)
+        let worn = match self.layout {
+            Layout::Player => PLAYER_ARMOR.contains(&menu),
+            Layout::Mount { .. } => menu < MOUNT_SLOTS,
+            _ => false,
+        };
+        !worn || !self.slots[menu].added.iter().any(cursed)
     }
 
     fn may_place(&self, menu: usize, stack: &Slot) -> bool {
@@ -1188,6 +1233,26 @@ impl<'a> MenuCopy<'a> {
                     self.move_to(&mut stack, PLAYER_MAIN, false)
                 } else {
                     self.move_to(&mut stack, 9..45, false)
+                }
+            }
+            // Oracle run 52212888706.
+            Layout::Mount { container, .. } => {
+                let free = |slot: usize| {
+                    self.slots[slot].is_empty() && self.layout.may_place(items, slot, &stack)
+                };
+                if menu < container {
+                    self.move_to(&mut stack, container..end, true)
+                } else if let Some(slot) = [1, 0].into_iter().find(|&slot| free(slot)) {
+                    self.move_to(&mut stack, slot..slot + 1, false)
+                } else if self.move_to(&mut stack, MOUNT_SLOTS..container, false) {
+                    true
+                } else {
+                    // Of a stack that is too big for one slot the rest stays: this move is not
+                    // repeated (`20_big_donkey` and `21_horse_curse`, oracle run 52358811106).
+                    if self.move_between_rows(menu, &mut stack) {
+                        self.slots[menu] = stack;
+                    }
+                    return Slot::empty();
                 }
             }
             Layout::Table => {
