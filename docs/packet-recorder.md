@@ -52,21 +52,34 @@ cargo run -p mako-client -- --connect 127.0.0.1:25599
 
 `MAKOREC2`, then one zlib stream. In the stream: protocol number (i32, little endian), then records of `time_ms` (u32), `direction` (u8: 0 = server to client, 1 = client to server), `length` (u32), `length` bytes. The bytes are one decompressed and decrypted packet: packet id as var int, then the body. `time_ms` counts from the end of the login, and both directions use the same clock. A file that was cut off (crash) still reads up to the cut. Readers check every length (1 to 8 MiB) and every direction byte.
 
-Older files start with `MAKOREC1`. They have no direction byte and every record is a server packet. Readers still accept them. Code: `crates/mako-protocol/src/recording.rs`.
+Older files start with `MAKOREC1`. They have no direction byte and every record is a server packet. Readers still accept them.
+
+1.21.11 writes `MAKOREC3`, which begins with the connection. It differs only in the direction byte: bit 0 is the direction as above, bits 1 and 2 the state of the connection (0 play, 1 configuration, 2 login, 3 handshake), bits 3 and 4 what the bytes are (0 the packet, 1 only its id because the rest is private, 2 a line of text from the client). `time_ms` counts from the moment the client starts to join. 1.21.11 files from before that are `MAKOREC2` and hold the play state only. Code: `crates/mako-protocol/src/recording.rs`.
 
 ## 1.21.11
 
 The same setting records 1.21.11. Turn it on before you join; turning it on or off in the middle of a game does nothing for 1.21.11, and the chat shows no note. The file is in the same folder, named `<server>-<date>_<time>-1.21.11.makorec`. It stays on your PC.
 
-Inside:
+The file begins when the client starts to join, so it also shows why a join fails or hangs: there is one also when the server never lets you in. A server that sends you to another one makes a second file.
 
-- The play packets of the server, without all chat, tab-complete answers, cookies, transfer, plugin messages, dialogs, resource pack requests and custom report details. The player list is kept without chat session keys and without the signatures of player profiles.
-- Of what your client sent, only movement, looking, teleport and keep-alive answers, and game actions (hands, items, inventory clicks, abilities, commands of the player such as sprint). Nothing that holds typed text: no chat, commands, tab-complete, signs, books, anvil names, cookie answers, chat session, plugin or custom click messages, and no creative inventory items.
-- Not inside: login, configuration, encryption and your tokens.
+Inside, from the first packet until you are in the world:
+
+- The address you joined, your player name and id, and every packet in both directions with its time.
+- As zeros of the same length: the server's verify token, the content of cookies, of plugin messages other than the brand, and of login plugin requests.
+- Only that they came or went, without content: the encryption answer (it carries the key of the connection), dialogs and clicks in them, the code of conduct, server links, report details.
+- The words of a kick, but without internet addresses, and of links only the host. The same for the address of a resource pack.
+- Lines from the client: where it connects to, and why the connection ended.
+
+Inside, in the world:
+
+- The play packets of the server, without all chat, tab-complete answers, cookies, transfer, plugin messages, dialogs, resource pack requests and custom report details (for these only that one came). The player list is kept without chat session keys and without the signatures of player profiles.
+- Of what your client sent, only movement, looking, teleport and keep-alive answers, and game actions (hands, items, inventory clicks, abilities, resource pack answers, commands of the player such as sprint). Nothing that holds typed text: no chat, commands, tab-complete, signs, books, anvil names, and no creative inventory items. Of cookie answers, the chat session, plugin and custom click messages only that one went out.
+
+Never inside: your Microsoft or Minecraft token, the key of the connection, your chat key and its signature.
 
 Items, entities and blocks can hold another player's public skin data with Mojang's signature. It is kept as the server sent it.
 
-The file stops growing after 256 MiB of packets. `tools/replay-server.py` cannot replay 1.21.11 files yet; a developer reads them with `RecordingReader::for_protocol(file, 774)`. The format is the one below.
+The file stops growing after 256 MiB of packets. `tools/replay-server.py` cannot replay 1.21.11 files yet. `python3 tools/recording-log.py <file>` prints one as a list, with the time, the state and the size of each packet; code reads them with `RecordingReader::for_protocol(file, 774)`.
 
 ## Position corrections in the log
 

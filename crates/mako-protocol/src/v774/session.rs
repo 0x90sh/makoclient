@@ -135,7 +135,65 @@ pub struct ConnectOptions {
     pub cookies: Cookies,
     /// Another server sent the client here.
     pub transferred: bool,
+    pub cancel: Cancel,
 }
+
+/// Ends a join from another thread, whatever the server is doing: the real client closes the
+/// connection as soon as the player presses Cancel (`cancel.json` in `scenarios/1.21.11-network`).
+#[derive(Clone, Default)]
+pub struct Cancel(Arc<Mutex<Joining>>);
+
+#[derive(Default)]
+struct Joining {
+    cancelled: bool,
+    stream: Option<TcpStream>,
+}
+
+impl Cancel {
+    fn joining(&self) -> MutexGuard<'_, Joining> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn cancel(&self) {
+        let mut joining = self.joining();
+        joining.cancelled = true;
+        if let Some(stream) = joining.stream.take() {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+    }
+
+    fn watch(&self, stream: &TcpStream) -> Result<()> {
+        let mut joining = self.joining();
+        if joining.cancelled {
+            return Err(Error::Cancelled);
+        }
+        joining.stream = Some(stream.try_clone()?);
+        Ok(())
+    }
+
+    /// What ended the connection: a cancelled one fails with whatever its reader runs into.
+    fn cause(&self, error: Error) -> Error {
+        if self.joining().cancelled {
+            Error::Cancelled
+        } else {
+            error
+        }
+    }
+}
+
+impl std::fmt::Debug for Cancel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Cancel({})", self.joining().cancelled)
+    }
+}
+
+impl PartialEq for Cancel {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Cancel {}
 
 /// How many cookies one connection may keep. The real client has no limit.
 const MAX_COOKIES: usize = 1024;
@@ -192,6 +250,7 @@ impl Default for ConnectOptions {
             requests: ConfigHook::default(),
             cookies: Cookies::default(),
             transferred: false,
+            cancel: Cancel::default(),
         }
     }
 }
@@ -1000,6 +1059,7 @@ impl PlaySession {
             let event = match self.read_event(options) {
                 Ok(event) => event,
                 Err(error) => {
+                    let error = options.cancel.cause(error);
                     let state = match self.session.io.writer.configuring() {
                         true => State::Configuration,
                         false => State::Play,
@@ -1377,6 +1437,7 @@ pub fn log_in_recorded(
             ..session
         }),
         Err(error) => {
+            let error = options.cancel.cause(error);
             record::note(tap, State::Login, &format!("ended: {error}"));
             Err(error)
         }
@@ -1392,6 +1453,7 @@ fn open_session(
     tap: Option<&RecordSink>,
 ) -> Result<ConfiguredSession> {
     let stream = status::connect(host, port, CONNECT_TIMEOUT)?;
+    options.cancel.watch(&stream)?;
     log::info!("connected, logging in");
     record::note(tap, State::Handshake, "connected");
     stream.set_nodelay(true)?;
@@ -3669,6 +3731,55 @@ mod tests {
 
         let (port, server) = after_login(|_| {});
         assert!(matches!(connect_local(port), Err(Error::UnexpectedEof)));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_cancelled_join_closes_the_connection_in_every_state() {
+        /// The client left without another packet.
+        fn assert_gone(s: &mut ServerSide) {
+            let mut sent = Vec::new();
+            s.reader.read_to_end(&mut sent).unwrap();
+            assert!(sent.is_empty(), "{sent:?}");
+        }
+        fn cancel_when(reached: std::sync::mpsc::Receiver<()>) -> ConnectOptions {
+            let options = ConnectOptions::default();
+            let cancel = options.cancel.clone();
+            std::thread::spawn(move || {
+                reached.recv().unwrap();
+                cancel.cancel();
+            });
+            options
+        }
+        fn join(port: u16, options: &ConnectOptions) -> Result<PlayEvent> {
+            let session = log_in("127.0.0.1", port, "Tester", UUID, None, options)?;
+            session.play_from_login()?.next_event(options)
+        }
+
+        let (there, reached) = std::sync::mpsc::channel();
+        let (port, server) = after_login(move |s| {
+            there.send(()).unwrap();
+            assert_gone(s);
+        });
+        let options = cancel_when(reached);
+        let error = join(port, &options).unwrap_err();
+        assert!(matches!(error, Error::Cancelled), "{error}");
+        server.join().unwrap();
+
+        let (there, reached) = std::sync::mpsc::channel();
+        let (listener, port) = listener();
+        let server = std::thread::spawn(move || {
+            let mut s = ServerSide::accept(&listener);
+            s.handshake_and_start();
+            there.send(()).unwrap();
+            assert_gone(&mut s);
+            assert_gone(&mut ServerSide::accept(&listener));
+        });
+        let options = cancel_when(reached);
+        for _ in ["in the login", "before the connection is there"] {
+            let error = join(port, &options).unwrap_err();
+            assert!(matches!(error, Error::Cancelled), "{error}");
+        }
         server.join().unwrap();
     }
 

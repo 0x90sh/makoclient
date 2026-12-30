@@ -43,7 +43,7 @@ mod wire;
 pub use chat_sign::ChatKeys;
 pub use known_data::{KnownData, KnownDataHook};
 pub use session::{
-    ConfigHandler, ConfigHook, ConfigRequest, ConfiguredSession, ConnectOptions, Cookies,
+    Cancel, ConfigHandler, ConfigHook, ConfigRequest, ConfiguredSession, ConnectOptions, Cookies,
     GameProfile, PlayEvent, PlaySender, PlaySession, SessionIo, SharedWriter, connect, log_in,
     log_in_recorded,
 };

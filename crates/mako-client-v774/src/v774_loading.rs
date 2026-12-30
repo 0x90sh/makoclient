@@ -498,6 +498,28 @@ mod tests {
     }
 
     #[test]
+    fn a_screen_that_stays_says_once_what_is_missing() {
+        let start = Instant::now();
+        let late = start + OVERDUE;
+        let mut screen = LoadingScreen::default();
+        assert_eq!(screen.overdue(late), None);
+        screen.begin(start, LoadingBackdrop::Plain);
+        assert_eq!(screen.overdue(start), None);
+        assert_eq!(screen.overdue(late), Some("no position"));
+        assert_eq!(screen.overdue(late), None);
+        screen.begin(start, LoadingBackdrop::Plain);
+        screen.placed_in_air = Some(false);
+        let missing = screen.overdue(late).unwrap();
+        assert!(missing.contains("game event 13"));
+        screen.begin(start, LoadingBackdrop::Plain);
+        screen.placed_in_air = Some(false);
+        screen.chunks_coming(start);
+        assert!(screen.overdue(late).unwrap().contains("not all chunks"));
+        screen.wait_for_server(start, Label::Joining);
+        assert_eq!(screen.overdue(late), None);
+    }
+
+    #[test]
     fn drawing_open_and_closed_works() {
         let mut screen = LoadingScreen::default();
         let mut ui = Ui::new();
