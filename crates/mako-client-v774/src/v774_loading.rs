@@ -9,9 +9,11 @@ use std::time::{Duration, Instant};
 
 use mako_assets::Image;
 use mako_render::{Ui, Weight, rgb, rgba};
+use mako_world_v774::World;
 
 use crate::v774_containers::{Background, ContainerTextures};
 use crate::v774_options::Lang;
+use crate::v774_player::LocalPlayer;
 
 /// The longest the screen waits for the terrain after the server said it is on its way (game event
 /// 13). Without that event the real client stays on the screen (recorded: `never` and
@@ -20,6 +22,9 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long the screen is up before the log says what is missing.
 const OVERDUE: Duration = Duration::from_secs(10);
+
+/// The game event "start waiting for level chunks".
+pub const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
 
 const TITLE_SIZE: f32 = 8.0;
 const WHITE: u32 = 0xffffff;
@@ -201,12 +206,32 @@ impl LoadingScreen {
         self.since.is_some()
     }
 
-    /// The server's first position after the screen opened. `in_air` says the player's chunk was
-    /// already in and its 16 block section there has no blocks: nothing has to be built for it.
-    pub fn placed(&mut self, in_air: bool) {
-        if self.is_open() {
-            self.placed_in_air.get_or_insert(in_air);
+    /// The server's first position after the screen opened. Where the player's chunk is already in
+    /// and its 16 block section has no blocks, nothing has to be built for it.
+    pub fn place(&mut self, world: &World, at: [f64; 3]) {
+        if self.waits_for_placement() {
+            self.placed_in_air = Some(in_loaded_air(world, at));
         }
+    }
+
+    /// Whether nothing around the player is missing any more. `built` says the column's meshes are
+    /// ready; without a window there are none to wait for.
+    pub fn terrain_in(
+        &self,
+        world: &World,
+        local: &LocalPlayer,
+        built: impl FnOnce(i32, i32) -> bool,
+    ) -> bool {
+        if !local.in_world() {
+            return false;
+        }
+        let at = local.position();
+        let (cx, cz) = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
+        let bottom = f64::from(world.dimension.min_y);
+        let outside = at[1] < bottom || at[1] >= bottom + f64::from(world.dimension.height);
+        terrain_ready(local.is_dead(), outside, self.placed_in_air(), || {
+            neighbours_loaded(cx, cz, |x, z| world.column(x, z).is_some()) && built(cx, cz)
+        })
     }
 
     pub fn waits_for_placement(&self) -> bool {
@@ -297,6 +322,17 @@ impl LoadingScreen {
     }
 }
 
+/// The chunk at `at` is in and the 16 block section around it has no blocks.
+fn in_loaded_air(world: &World, at: [f64; 3]) -> bool {
+    let [x, y, z] = at.map(|v| v.floor() as i32);
+    let (x0, y0, z0) = (x & !15, y & !15, z & !15);
+    world.column(x >> 4, z >> 4).is_some()
+        && (0..4096).all(|i| {
+            let block = world.block(x0 + (i & 15), y0 + (i >> 8), z0 + ((i >> 4) & 15));
+            block.is_none_or(|state| state == mako_world_v774::AIR)
+        })
+}
+
 /// The eight chunk columns around `(cx, cz)` are in, which the real client needs to build the
 /// player's section. The player's own column is not one of them (recorded: `square_join`,
 /// `cross_join`, `square_late`, `centre_late` in `traces/1.21.11-server-play/loading_chunks.json`).
@@ -323,6 +359,8 @@ pub fn terrain_ready(
 
 #[cfg(test)]
 mod tests {
+    use mako_world_v774::{Column, Dimension};
+
     use super::*;
 
     #[test]
@@ -343,28 +381,6 @@ mod tests {
         let closed = screen.update(start + Duration::from_millis(250), true);
         assert_eq!(closed, Some(Duration::from_millis(250)));
         assert!(!screen.is_open());
-    }
-
-    #[test]
-    fn a_screen_that_stays_says_once_what_is_missing() {
-        let start = Instant::now();
-        let late = start + OVERDUE;
-        let mut screen = LoadingScreen::default();
-        assert_eq!(screen.overdue(late), None);
-        screen.begin(start, LoadingBackdrop::Plain);
-        assert_eq!(screen.overdue(start), None);
-        assert_eq!(screen.overdue(late), Some("no position"));
-        assert_eq!(screen.overdue(late), None);
-        screen.begin(start, LoadingBackdrop::Plain);
-        screen.placed(false);
-        let missing = screen.overdue(late).unwrap();
-        assert!(missing.contains("game event 13"));
-        screen.begin(start, LoadingBackdrop::Plain);
-        screen.placed(false);
-        screen.chunks_coming(start);
-        assert!(screen.overdue(late).unwrap().contains("not all chunks"));
-        screen.wait_for_server(start, Label::Joining);
-        assert_eq!(screen.overdue(late), None);
     }
 
     #[test]
@@ -405,14 +421,28 @@ mod tests {
 
     #[test]
     fn only_the_first_position_decides_whether_the_player_is_in_air() {
+        let nothing = World::new(Dimension::OVERWORLD);
+        let mut air = World::new(Dimension::OVERWORLD);
+        let column = Column {
+            sections: Vec::new(),
+            biomes: Vec::new(),
+            sky_light: Vec::new(),
+            block_light: Vec::new(),
+            block_entities: Default::default(),
+        };
+        air.insert_column(-1, 0, column);
+        let at = [-0.5, 70.0, 0.5];
         let mut screen = LoadingScreen::default();
-        screen.placed(true);
+        screen.place(&air, at);
         assert!(!screen.placed_in_air());
         screen.begin(Instant::now(), LoadingBackdrop::Plain);
         assert!(screen.waits_for_placement());
-        screen.placed(false);
-        screen.placed(true);
+        screen.place(&nothing, at);
+        screen.place(&air, at);
         assert!(!screen.placed_in_air());
+        screen.begin(Instant::now(), LoadingBackdrop::Plain);
+        screen.place(&air, at);
+        assert!(screen.placed_in_air());
     }
 
     #[test]

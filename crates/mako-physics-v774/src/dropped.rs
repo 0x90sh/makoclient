@@ -277,9 +277,14 @@ pub struct Dropped {
 
 impl Dropped {
     pub fn new(id: i32, server: LooseState) -> Self {
+        Self::aged(id, 0, server)
+    }
+
+    /// An item that has been in the world for `age` ticks.
+    pub fn aged(id: i32, age: i64, server: LooseState) -> Self {
         Self {
             id,
-            age: 0,
+            age,
             body: Body::new(ITEM_SIZE, server),
         }
     }

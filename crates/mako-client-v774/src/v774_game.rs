@@ -115,9 +115,7 @@ use crate::v774_item_name;
 use crate::v774_item_use::HeldTool;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
-use crate::v774_loading::{
-    Label, LoadingBackdrop, LoadingScreen, neighbours_loaded, terrain_ready,
-};
+use crate::v774_loading::{GAME_EVENT_WAIT_FOR_CHUNKS, Label, LoadingBackdrop, LoadingScreen};
 use crate::v774_locator::{Locator, LocatorSprites, LocatorView};
 use crate::v774_loop_sounds::LoopSounds;
 use crate::v774_menu_keys::BoundInput;
@@ -131,7 +129,9 @@ use crate::v774_pack_screen::{Consent, PackAction, PackScreen};
 use crate::v774_packs;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
-use crate::v774_player::{BrushStroke, EatCrumbs, Key, LocalPlayer, Outgoing, brush_stroke_due};
+use crate::v774_player::{
+    BrushStroke, EatCrumbs, KEEP_METADATA, Key, LocalPlayer, Outgoing, brush_stroke_due,
+};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_saved_hotbars::{HOTBARS, SavedHotbars};
@@ -148,6 +148,7 @@ use crate::v774_spectator_view::{Watched, eye_height};
 use crate::v774_switcher::{MODES, Switcher};
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
+use crate::v774_world_change::{far_columns, opens_new_world};
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
 #[cfg(feature = "dev")]
@@ -156,8 +157,6 @@ use mako_integrated_server::GameMode;
 use mako_integrated_server::v774::{SavesV774, WorldTypeV774};
 use mako_physics_v774::ItemCooldowns;
 
-/// The game event "start waiting for level chunks".
-const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
 /// An eighth of a texel: enough to put every pixel of an item icon inside one texel.
 const ICON_NUDGE: f32 = 0.125;
 
@@ -2840,6 +2839,7 @@ fn run_network(
         .name("v774-net".into())
         .spawn(move || {
             let mut chat_order = ChatOrder::default();
+            let mut world_name = None;
             let reason = loop {
                 v774_join::apply_refresh(&mut play, signing.as_mut());
                 let event = match play.next_event(&options) {
@@ -2910,7 +2910,8 @@ fn run_network(
                         .configured()
                         .dimension_info(kind)
                         .and_then(|(min_y, height)| Dimension::from_min_y_height(min_y, height));
-                    if let Some(dimension) = dimension
+                    if opens_new_world(&mut world_name, &event)
+                        && let Some(dimension) = dimension
                         && !send(NetMessage::Dimension(dimension))
                     {
                         break "window closed".to_string();
@@ -3992,6 +3993,7 @@ impl Game {
     fn reset_world(&mut self, dimension: Dimension) {
         self.cracks.clear();
         self.world.reset(dimension);
+        self.local.world_emptied();
         self.entities.clear();
         self.watched = None;
         self.banners.clear();
@@ -4123,8 +4125,7 @@ impl Game {
         if let PlayEvent::Position(sync) = &event
             && self.loading.waits_for_placement()
         {
-            let in_air = self.in_loaded_air(sync.position);
-            self.loading.placed(in_air);
+            self.loading.place(&self.world, sync.position);
         }
         if let PlayEvent::Experience(experience) = &event {
             self.hud.locator.experience(experience.progress);
@@ -4194,7 +4195,10 @@ impl Game {
                 );
                 self.set_render_distance(login.view_distance);
                 self.local
-                    .join(login.entity_id, login.spawn.game_mode, login.hardcore);
+                    .log_in(login.entity_id, login.spawn.game_mode, login.hardcore);
+                // The clocks start again until the server tells the time.
+                self.game_ticks = 0.0;
+                self.day = DayClock::default();
                 (self.seen_mode, self.previous_mode) =
                     spawn_modes(login.spawn.game_mode, login.spawn.previous_game_mode);
                 self.spectator_menu.close();
@@ -4216,6 +4220,7 @@ impl Game {
                 self.maps.apply(&packet);
             }
             PlayEvent::ViewDistance(chunks) => self.set_render_distance(chunks),
+            PlayEvent::ChunkCenter { x, z } => self.drop_far_columns(x, z),
             PlayEvent::Time(time) => {
                 // Keep our own count unless the server's is off by more than a few ticks.
                 if (time.world_age as f64 - self.game_ticks).abs() > 3.0 {
@@ -4334,7 +4339,6 @@ impl Game {
                     respawn.copy_metadata,
                     respawn.spawn.flat
                 );
-                self.forget_meshes();
                 self.particles.clear();
                 self.effects.clear();
                 self.level_events.clear();
@@ -4350,6 +4354,13 @@ impl Game {
                     hardcore,
                     respawn.copy_metadata,
                 );
+                if respawn.copy_metadata & KEEP_METADATA == 0 {
+                    let world = WorldCollider::new(&self.world, &self.assets.registry)
+                        .with_table(&self.assets.physics);
+                    let dimension = &self.world.dimension;
+                    let top = dimension.min_y + dimension.height as i32;
+                    self.local.rise_from_blocks(&world, top);
+                }
                 (self.seen_mode, self.previous_mode) =
                     spawn_modes(respawn.spawn.game_mode, respawn.spawn.previous_game_mode);
                 self.local.set_ultrawarm(self.ultrawarm);
@@ -5616,6 +5627,15 @@ impl Game {
         }
     }
 
+    fn drop_far_columns(&mut self, x: i32, z: i32) {
+        let columns = self.world.column_positions();
+        for (cx, cz) in far_columns(columns, (x, z), self.server_distance) {
+            if self.world.unload(cx, cz) {
+                self.drop_column(cx, cz);
+            }
+        }
+    }
+
     fn drop_column(&mut self, chunk_x: i32, chunk_z: i32) {
         let min = self.world.dimension.min_section_y();
         let sections = self.world.dimension.sections() as i32;
@@ -5983,7 +6003,7 @@ impl Game {
 
     /// Puts the camera where the player looks from.
     fn follow_player(&mut self) {
-        if self.local.is_positioned() {
+        if self.local.in_world() {
             self.camera.set_eye(self.local.camera_eye());
             self.camera.yaw = (180.0 - self.local.yaw()).to_radians();
             self.camera.pitch = (-self.local.pitch())
@@ -6023,19 +6043,6 @@ impl Game {
         }
     }
 
-    /// The chunk at `at` is in and the 16 block section around it has no blocks.
-    fn in_loaded_air(&self, at: [f64; 3]) -> bool {
-        let [x, y, z] = at.map(|v| v.floor() as i32);
-        let (x0, y0, z0) = (x & !15, y & !15, z & !15);
-        self.world.column(x >> 4, z >> 4).is_some()
-            && (0..4096).all(|i| {
-                let block = self
-                    .world
-                    .block(x0 + (i & 15), y0 + (i >> 8), z0 + ((i >> 4) & 15));
-                block.is_none_or(|state| state == mako_world_v774::AIR)
-            })
-    }
-
     /// Closes the loading screen once the player's section can be built, as the real client does.
     fn update_loading(&mut self, now: Instant) {
         if !self.loading.is_open() {
@@ -6048,22 +6055,10 @@ impl Game {
             .is_some_and(|shots| shots.holds_loading());
         #[cfg(not(feature = "dev"))]
         let held = false;
-        let ready = !held && self.local.is_positioned() && {
-            let at = self.local.position();
-            let (cx, cz) = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
-            let bottom = f64::from(self.world.dimension.min_y);
-            let outside =
-                at[1] < bottom || at[1] >= bottom + f64::from(self.world.dimension.height);
-            terrain_ready(
-                self.local.is_dead(),
-                outside,
-                self.loading.placed_in_air(),
-                || {
-                    neighbours_loaded(cx, cz, |x, z| self.world.column(x, z).is_some())
-                        && (self.gfx.is_none() || !self.mesh_waits(cx, cz))
-                },
-            )
-        };
+        let ready = !held
+            && self.loading.terrain_in(&self.world, &self.local, |cx, cz| {
+                self.gfx.is_none() || !self.mesh_waits(cx, cz)
+            });
         if let Some(open) = self.loading.update(now, ready) {
             // Player Loaded goes out ahead of this tick's movement, as in the real client.
             self.local.finish_loading(&mut self.outgoing);
