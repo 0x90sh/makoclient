@@ -1,0 +1,1288 @@
+{
+ "name": "beside",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": -3.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "events": [
+  {
+   "tick": 4,
+   "commands": [
+    "tp @p 0.7500 3.8750 4.5000"
+   ]
+  },
+  {
+   "tick": 7,
+   "commands": [
+    "tp @p 0.9000 3.8750 4.5000"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "tp @p 0.7500 3.8750 8.5000"
+   ]
+  },
+  {
+   "tick": 13,
+   "commands": [
+    "tp @p 0.9000 3.8750 8.5000"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "tp @p 0.7500 3.9375 12.5000"
+   ]
+  },
+  {
+   "tick": 19,
+   "commands": [
+    "tp @p 0.9000 3.9375 12.5000"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "tp @p 0.7500 3.9375 16.5000"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "tp @p 0.9000 3.9375 16.5000"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "tp @p 4.7500 3.8750 4.5000"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "tp @p 4.9000 3.8750 4.5000"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "tp @p 4.7500 3.8750 8.5000"
+   ]
+  },
+  {
+   "tick": 37,
+   "commands": [
+    "tp @p 4.9000 3.8750 8.5000"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tp @p 4.7500 3.9375 12.5000"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "tp @p 4.9000 3.9375 12.5000"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "tp @p 4.7500 3.9375 16.5000"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "tp @p 4.9000 3.9375 16.5000"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "tp @p 8.7500 3.8750 4.5000"
+   ]
+  },
+  {
+   "tick": 55,
+   "commands": [
+    "tp @p 8.9000 3.8750 4.5000"
+   ]
+  },
+  {
+   "tick": 58,
+   "commands": [
+    "tp @p 8.7500 3.8750 8.5000"
+   ]
+  },
+  {
+   "tick": 61,
+   "commands": [
+    "tp @p 8.9000 3.8750 8.5000"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "tp @p 8.7500 3.9375 12.5000"
+   ]
+  },
+  {
+   "tick": 67,
+   "commands": [
+    "tp @p 8.9000 3.9375 12.5000"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "tp @p 8.7500 3.9375 16.5000"
+   ]
+  },
+  {
+   "tick": 73,
+   "commands": [
+    "tp @p 8.9000 3.9375 16.5000"
+   ]
+  },
+  {
+   "tick": 76,
+   "commands": [
+    "tp @p 12.7500 3.8750 4.5000"
+   ]
+  },
+  {
+   "tick": 79,
+   "commands": [
+    "tp @p 12.9000 3.8750 4.5000"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "tp @p 12.7500 3.8750 8.5000"
+   ]
+  },
+  {
+   "tick": 85,
+   "commands": [
+    "tp @p 12.9000 3.8750 8.5000"
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [
+    "tp @p 12.7500 3.9375 12.5000"
+   ]
+  },
+  {
+   "tick": 91,
+   "commands": [
+    "tp @p 12.9000 3.9375 12.5000"
+   ]
+  },
+  {
+   "tick": 94,
+   "commands": [
+    "tp @p 12.7500 3.9375 16.5000"
+   ]
+  },
+  {
+   "tick": 97,
+   "commands": [
+    "tp @p 12.9000 3.9375 16.5000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p 16.7500 3.8750 4.5000"
+   ]
+  },
+  {
+   "tick": 103,
+   "commands": [
+    "tp @p 16.9000 3.8750 4.5000"
+   ]
+  },
+  {
+   "tick": 106,
+   "commands": [
+    "tp @p 16.7500 3.8750 8.5000"
+   ]
+  },
+  {
+   "tick": 109,
+   "commands": [
+    "tp @p 16.9000 3.8750 8.5000"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "tp @p 16.7500 3.9375 12.5000"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "tp @p 16.9000 3.9375 12.5000"
+   ]
+  },
+  {
+   "tick": 118,
+   "commands": [
+    "tp @p 16.7500 3.9375 16.5000"
+   ]
+  },
+  {
+   "tick": 121,
+   "commands": [
+    "tp @p 16.9000 3.9375 16.5000"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "tp @p 20.7500 3.8750 4.5000"
+   ]
+  },
+  {
+   "tick": 127,
+   "commands": [
+    "tp @p 20.9000 3.8750 4.5000"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp @p 20.7500 3.8750 8.5000"
+   ]
+  },
+  {
+   "tick": 133,
+   "commands": [
+    "tp @p 20.9000 3.8750 8.5000"
+   ]
+  },
+  {
+   "tick": 136,
+   "commands": [
+    "tp @p 20.7500 3.9375 12.5000"
+   ]
+  },
+  {
+   "tick": 139,
+   "commands": [
+    "tp @p 20.9000 3.9375 12.5000"
+   ]
+  },
+  {
+   "tick": 142,
+   "commands": [
+    "tp @p 20.7500 3.9375 16.5000"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tp @p 20.9000 3.9375 16.5000"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -6,
+    2,
+    -6
+   ],
+   "to": [
+    24,
+    2,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    -2,
+    3,
+    -2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    4
+   ],
+   "to": [
+    0,
+    3,
+    4
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    1,
+    3,
+    4
+   ],
+   "to": [
+    1,
+    3,
+    4
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    4
+   ],
+   "to": [
+    -1,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    8
+   ],
+   "to": [
+    0,
+    3,
+    8
+   ],
+   "state": "minecraft:mud"
+  },
+  {
+   "from": [
+    1,
+    3,
+    8
+   ],
+   "to": [
+    1,
+    3,
+    8
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    8
+   ],
+   "to": [
+    -1,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    12
+   ],
+   "to": [
+    0,
+    3,
+    12
+   ],
+   "state": "minecraft:dirt_path"
+  },
+  {
+   "from": [
+    1,
+    3,
+    12
+   ],
+   "to": [
+    1,
+    3,
+    12
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    12
+   ],
+   "to": [
+    -1,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    16
+   ],
+   "to": [
+    0,
+    3,
+    16
+   ],
+   "state": "minecraft:farmland[moisture=7]"
+  },
+  {
+   "from": [
+    1,
+    3,
+    16
+   ],
+   "to": [
+    1,
+    3,
+    16
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    16
+   ],
+   "to": [
+    -1,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    3,
+    4
+   ],
+   "to": [
+    4,
+    3,
+    4
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    5,
+    3,
+    4
+   ],
+   "to": [
+    5,
+    3,
+    4
+   ],
+   "state": "minecraft:oak_slab[type=top,waterlogged=false]"
+  },
+  {
+   "from": [
+    3,
+    3,
+    4
+   ],
+   "to": [
+    3,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    3,
+    8
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:mud"
+  },
+  {
+   "from": [
+    5,
+    3,
+    8
+   ],
+   "to": [
+    5,
+    3,
+    8
+   ],
+   "state": "minecraft:oak_slab[type=top,waterlogged=false]"
+  },
+  {
+   "from": [
+    3,
+    3,
+    8
+   ],
+   "to": [
+    3,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    3,
+    12
+   ],
+   "to": [
+    4,
+    3,
+    12
+   ],
+   "state": "minecraft:dirt_path"
+  },
+  {
+   "from": [
+    5,
+    3,
+    12
+   ],
+   "to": [
+    5,
+    3,
+    12
+   ],
+   "state": "minecraft:oak_slab[type=top,waterlogged=false]"
+  },
+  {
+   "from": [
+    3,
+    3,
+    12
+   ],
+   "to": [
+    3,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    3,
+    16
+   ],
+   "to": [
+    4,
+    3,
+    16
+   ],
+   "state": "minecraft:farmland[moisture=7]"
+  },
+  {
+   "from": [
+    5,
+    3,
+    16
+   ],
+   "to": [
+    5,
+    3,
+    16
+   ],
+   "state": "minecraft:oak_slab[type=top,waterlogged=false]"
+  },
+  {
+   "from": [
+    3,
+    3,
+    16
+   ],
+   "to": [
+    3,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    8,
+    3,
+    4
+   ],
+   "to": [
+    8,
+    3,
+    4
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    9,
+    3,
+    4
+   ],
+   "to": [
+    9,
+    3,
+    4
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    7,
+    3,
+    4
+   ],
+   "to": [
+    7,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    8,
+    3,
+    8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:mud"
+  },
+  {
+   "from": [
+    9,
+    3,
+    8
+   ],
+   "to": [
+    9,
+    3,
+    8
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    7,
+    3,
+    8
+   ],
+   "to": [
+    7,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    8,
+    3,
+    12
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:dirt_path"
+  },
+  {
+   "from": [
+    9,
+    3,
+    12
+   ],
+   "to": [
+    9,
+    3,
+    12
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    7,
+    3,
+    12
+   ],
+   "to": [
+    7,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    8,
+    3,
+    16
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:farmland[moisture=7]"
+  },
+  {
+   "from": [
+    9,
+    3,
+    16
+   ],
+   "to": [
+    9,
+    3,
+    16
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    7,
+    3,
+    16
+   ],
+   "to": [
+    7,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    12,
+    3,
+    4
+   ],
+   "to": [
+    12,
+    3,
+    4
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    13,
+    3,
+    4
+   ],
+   "to": [
+    13,
+    3,
+    4
+   ],
+   "state": "minecraft:oak_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    11,
+    3,
+    4
+   ],
+   "to": [
+    11,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    12,
+    3,
+    8
+   ],
+   "to": [
+    12,
+    3,
+    8
+   ],
+   "state": "minecraft:mud"
+  },
+  {
+   "from": [
+    13,
+    3,
+    8
+   ],
+   "to": [
+    13,
+    3,
+    8
+   ],
+   "state": "minecraft:oak_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    11,
+    3,
+    8
+   ],
+   "to": [
+    11,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    12,
+    3,
+    12
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:dirt_path"
+  },
+  {
+   "from": [
+    13,
+    3,
+    12
+   ],
+   "to": [
+    13,
+    3,
+    12
+   ],
+   "state": "minecraft:oak_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    11,
+    3,
+    12
+   ],
+   "to": [
+    11,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    12,
+    3,
+    16
+   ],
+   "to": [
+    12,
+    3,
+    16
+   ],
+   "state": "minecraft:farmland[moisture=7]"
+  },
+  {
+   "from": [
+    13,
+    3,
+    16
+   ],
+   "to": [
+    13,
+    3,
+    16
+   ],
+   "state": "minecraft:oak_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    11,
+    3,
+    16
+   ],
+   "to": [
+    11,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    16,
+    3,
+    4
+   ],
+   "to": [
+    16,
+    3,
+    4
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    17,
+    3,
+    4
+   ],
+   "to": [
+    17,
+    3,
+    4
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    15,
+    3,
+    4
+   ],
+   "to": [
+    15,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    16,
+    3,
+    8
+   ],
+   "to": [
+    16,
+    3,
+    8
+   ],
+   "state": "minecraft:mud"
+  },
+  {
+   "from": [
+    17,
+    3,
+    8
+   ],
+   "to": [
+    17,
+    3,
+    8
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    15,
+    3,
+    8
+   ],
+   "to": [
+    15,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    16,
+    3,
+    12
+   ],
+   "to": [
+    16,
+    3,
+    12
+   ],
+   "state": "minecraft:dirt_path"
+  },
+  {
+   "from": [
+    17,
+    3,
+    12
+   ],
+   "to": [
+    17,
+    3,
+    12
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    15,
+    3,
+    12
+   ],
+   "to": [
+    15,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    16,
+    3,
+    16
+   ],
+   "to": [
+    16,
+    3,
+    16
+   ],
+   "state": "minecraft:farmland[moisture=7]"
+  },
+  {
+   "from": [
+    17,
+    3,
+    16
+   ],
+   "to": [
+    17,
+    3,
+    16
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    15,
+    3,
+    16
+   ],
+   "to": [
+    15,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    20,
+    3,
+    4
+   ],
+   "to": [
+    20,
+    3,
+    4
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    21,
+    3,
+    4
+   ],
+   "to": [
+    21,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    19,
+    3,
+    4
+   ],
+   "to": [
+    19,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    20,
+    3,
+    8
+   ],
+   "to": [
+    20,
+    3,
+    8
+   ],
+   "state": "minecraft:mud"
+  },
+  {
+   "from": [
+    21,
+    3,
+    8
+   ],
+   "to": [
+    21,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    19,
+    3,
+    8
+   ],
+   "to": [
+    19,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    20,
+    3,
+    12
+   ],
+   "to": [
+    20,
+    3,
+    12
+   ],
+   "state": "minecraft:dirt_path"
+  },
+  {
+   "from": [
+    21,
+    3,
+    12
+   ],
+   "to": [
+    21,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    19,
+    3,
+    12
+   ],
+   "to": [
+    19,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    20,
+    3,
+    16
+   ],
+   "to": [
+    20,
+    3,
+    16
+   ],
+   "state": "minecraft:farmland[moisture=7]"
+  },
+  {
+   "from": [
+    21,
+    3,
+    16
+   ],
+   "to": [
+    21,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    19,
+    3,
+    16
+   ],
+   "to": [
+    19,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 144,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ]
+}

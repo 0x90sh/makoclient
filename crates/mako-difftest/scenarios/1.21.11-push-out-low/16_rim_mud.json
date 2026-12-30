@@ -1,0 +1,101 @@
+{
+ "name": "rim_mud",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 3.5,
+  "y": 3.875,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "events": [],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -6,
+    2,
+    -6
+   ],
+   "to": [
+    24,
+    2,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    -2,
+    3,
+    -2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    3,
+    -2
+   ],
+   "to": [
+    4,
+    3,
+    50
+   ],
+   "state": "minecraft:mud"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W",
+   "yaw": -18.0
+  },
+  {
+   "ticks": 20,
+   "keys": "WN"
+  },
+  {
+   "ticks": 20,
+   "keys": "WR",
+   "yaw": 22.0
+  },
+  {
+   "ticks": 20,
+   "keys": "WNR",
+   "yaw": 40.0
+  },
+  {
+   "ticks": 20,
+   "keys": "WR",
+   "yaw": -10.0
+  },
+  {
+   "ticks": 8,
+   "keys": "S",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

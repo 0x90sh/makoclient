@@ -1,0 +1,710 @@
+{
+ "name": "fuzz_35_0",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    2,
+    -8
+   ],
+   "to": [
+    8,
+    2,
+    100
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    100
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    4
+   ],
+   "to": [
+    8,
+    3,
+    7
+   ],
+   "state": "minecraft:dirt_path"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    8
+   ],
+   "to": [
+    8,
+    4,
+    10
+   ],
+   "state": "minecraft:snow[layers=6]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    13
+   ],
+   "to": [
+    8,
+    4,
+    14
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    15
+   ],
+   "to": [
+    8,
+    4,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    5,
+    16
+   ],
+   "to": [
+    8,
+    5,
+    16
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    18
+   ],
+   "to": [
+    8,
+    4,
+    19
+   ],
+   "state": "minecraft:white_carpet"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    22
+   ],
+   "to": [
+    8,
+    3,
+    25
+   ],
+   "state": "minecraft:dirt_path"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    32
+   ],
+   "to": [
+    8,
+    3,
+    33
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    36
+   ],
+   "to": [
+    8,
+    3,
+    37
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    40
+   ],
+   "to": [
+    8,
+    4,
+    41
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    42
+   ],
+   "to": [
+    8,
+    4,
+    43
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    5,
+    43
+   ],
+   "to": [
+    8,
+    5,
+    43
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    46
+   ],
+   "to": [
+    8,
+    3,
+    50
+   ],
+   "state": "minecraft:farmland[moisture=7]"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    46
+   ],
+   "to": [
+    -6,
+    3,
+    50
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -2,
+    3,
+    46
+   ],
+   "to": [
+    -2,
+    3,
+    50
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    2,
+    3,
+    46
+   ],
+   "to": [
+    2,
+    3,
+    50
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    6,
+    3,
+    46
+   ],
+   "to": [
+    6,
+    3,
+    50
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    51
+   ],
+   "to": [
+    8,
+    3,
+    51
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    52
+   ],
+   "to": [
+    8,
+    3,
+    55
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -2,
+    3,
+    52
+   ],
+   "to": [
+    2,
+    3,
+    55
+   ],
+   "state": "minecraft:dirt_path"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    58
+   ],
+   "to": [
+    8,
+    4,
+    58
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    60
+   ],
+   "to": [
+    8,
+    4,
+    60
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    62
+   ],
+   "to": [
+    8,
+    4,
+    62
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    64
+   ],
+   "to": [
+    8,
+    4,
+    64
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    67
+   ],
+   "to": [
+    8,
+    3,
+    68
+   ],
+   "state": "minecraft:ice"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    69
+   ],
+   "to": [
+    8,
+    4,
+    71
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    72
+   ],
+   "to": [
+    8,
+    3,
+    75
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    78
+   ],
+   "to": [
+    8,
+    3,
+    79
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    80
+   ],
+   "to": [
+    8,
+    3,
+    83
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    84
+   ],
+   "to": [
+    8,
+    3,
+    87
+   ],
+   "state": "minecraft:dirt_path"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    90
+   ],
+   "to": [
+    8,
+    4,
+    90
+   ],
+   "state": "minecraft:oak_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    92
+   ],
+   "to": [
+    8,
+    3,
+    95
+   ],
+   "state": "minecraft:dirt_path"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:bow"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:crossbow"
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:golden_apple",
+   "count": 16
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:diamond_sword"
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:arrow",
+   "count": 64
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "summon minecraft:zombie 0.5 4 -6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[\"t\"]}"
+   ]
+  },
+  {
+   "tick": 85,
+   "commands": [
+    "execute as @p at @s run tp @s ~ ~ ~"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "effect give @p minecraft:slowness 3 1 true"
+   ]
+  },
+  {
+   "tick": 195,
+   "commands": [
+    "effect give @p minecraft:slowness 3 1 true"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect clear @p",
+  "effect give @p minecraft:instant_health 1 4 true",
+  "effect give @p minecraft:saturation 1 9 true"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 26,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 1,
+   "keys": "WRJC",
+   "hotbar_keys": [
+    4
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "WRAU"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRU",
+   "still_held": true
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 1,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WR"
+  },
+  {
+   "ticks": 1,
+   "keys": "WRU"
+  },
+  {
+   "ticks": 12,
+   "keys": "WRU",
+   "still_held": true
+  },
+  {
+   "ticks": 8,
+   "keys": "WR",
+   "hotbar_keys": [
+    4
+   ],
+   "yaw": 0.29,
+   "pitch": -12.55
+  },
+  {
+   "ticks": 5,
+   "keys": "WRU"
+  },
+  {
+   "ticks": 20,
+   "keys": "WR",
+   "yaw": 25.32,
+   "pitch": 26.14
+  },
+  {
+   "ticks": 20,
+   "keys": "WRU"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRC"
+  },
+  {
+   "ticks": 26,
+   "keys": "WRA"
+  },
+  {
+   "ticks": 26,
+   "keys": "WRA"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRA",
+   "yaw": 25.88,
+   "pitch": -32.14
+  },
+  {
+   "ticks": 12,
+   "keys": "WRAU"
+  },
+  {
+   "ticks": 12,
+   "keys": "WJC"
+  },
+  {
+   "ticks": 2,
+   "keys": "WNC",
+   "yaw": -6.86,
+   "pitch": -38.14
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 1,
+   "keys": "WRJU"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJU",
+   "still_held": true
+  },
+  {
+   "ticks": 1,
+   "keys": "S"
+  },
+  {
+   "ticks": 2,
+   "keys": "SU"
+  },
+  {
+   "ticks": 2,
+   "keys": "J",
+   "hotbar_keys": [
+    4
+   ]
+  },
+  {
+   "ticks": 3,
+   "keys": "JC",
+   "yaw": 0.15,
+   "pitch": -39.92
+  },
+  {
+   "ticks": 1,
+   "keys": "WRD"
+  },
+  {
+   "ticks": 5,
+   "keys": "WRDU"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRDU",
+   "still_held": true
+  },
+  {
+   "ticks": 2,
+   "keys": "WRDU",
+   "still_held": true,
+   "hotbar_keys": [
+    3
+   ],
+   "yaw": -2.67,
+   "pitch": -28.98
+  },
+  {
+   "ticks": 2,
+   "keys": "WRD"
+  },
+  {
+   "ticks": 1,
+   "keys": "WRDU",
+   "yaw": 4.27,
+   "pitch": 21.55
+  },
+  {
+   "ticks": 12,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "UC"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}
