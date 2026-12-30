@@ -508,6 +508,162 @@ fn percent_stays_within_bounds() {
     assert_eq!(at(DownloadPhase::AssetObjects, 0, 0), 100);
 }
 
+const JAVA: &str = "java-runtime-delta";
+
+/// A server with one Java for "here", made of these files.
+fn serve_java(files: &[(&str, &'static [u8], bool)]) -> TestServer {
+    serve(|base| {
+        let mut routes = Vec::new();
+        let mut entries = serde_json::Map::new();
+        entries.insert("bin".into(), json!({ "type": "directory" }));
+        entries.insert(
+            "legal/java.xml/LICENSE".into(),
+            json!({ "type": "link", "target": "../java.base/LICENSE" }),
+        );
+        for (at, (name, bytes, executable)) in files.iter().enumerate() {
+            let raw = json!({ "sha1": sha1_hex(bytes), "size": bytes.len(), "url": format!("{base}/file/{at}") });
+            entries.insert(
+                (*name).into(),
+                json!({ "type": "file", "executable": executable, "downloads": { "raw": raw } }),
+            );
+            routes.push((format!("/file/{at}"), route(bytes.to_vec())));
+        }
+        let manifest = json!({ "files": entries }).to_string().into_bytes();
+        let offer = json!({ "manifest": {
+            "sha1": sha1_hex(&manifest), "size": manifest.len(), "url": format!("{base}/manifest.json")
+        } });
+        let list = json!({ "here": { JAVA: [offer] }, "gamecore": { JAVA: [] } });
+        routes.push(("/manifest.json".into(), route(manifest)));
+        routes.push(("/java.json".into(), route(list.to_string().into_bytes())));
+        routes
+    })
+}
+
+#[test]
+fn java_comes_from_mojang_when_the_computer_has_none() {
+    let program = format!("jre/bin/java{}", std::env::consts::EXE_SUFFIX);
+    let server = serve_java(&[
+        (program.as_str(), b"java", true),
+        ("jre/lib/modules", b"modules", false),
+        ("jre/lib/ct.sym", b"only for a compiler", false),
+        ("jre/legal/java.base/LICENSE", b"licence", false),
+    ]);
+    let dir = scratch("java");
+    let cancel = AtomicBool::new(false);
+    let downloader = downloader(&server);
+    let java = downloader
+        .offered_java("here", JAVA, &cancel)
+        .unwrap()
+        .unwrap();
+    assert_eq!(java.bytes(), 11);
+    let done = AtomicU64::new(0);
+    let path = downloader
+        .fetch_java(&java, &dir, &cancel, &|bytes| {
+            done.fetch_add(bytes, Ordering::AcqRel);
+        })
+        .unwrap();
+    assert_eq!(path, dir.join(&program));
+    assert_eq!(fs::read(&path).unwrap(), b"java");
+    assert_eq!(fs::read(dir.join("jre/lib/modules")).unwrap(), b"modules");
+    assert_eq!(done.into_inner(), 11);
+    assert!(!dir.join("jre/legal").exists() && !dir.join("jre/lib/ct.sym").exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |file: &str| fs::metadata(dir.join(file)).unwrap().permissions().mode();
+        assert_eq!(mode(&program) & 0o111, 0o111);
+        assert_eq!(mode("jre/lib/modules") & 0o111, 0);
+    }
+    for (system, component) in [
+        ("gamecore", JAVA),
+        ("elsewhere", JAVA),
+        ("here", "jre-legacy"),
+    ] {
+        assert!(
+            downloader
+                .offered_java(system, component, &cancel)
+                .unwrap()
+                .is_none(),
+            "{system} {component}"
+        );
+    }
+}
+
+#[test]
+fn a_java_list_cannot_write_outside_its_folder() {
+    let cancel = AtomicBool::new(false);
+    let program = format!("bin/java{}", std::env::consts::EXE_SUFFIX);
+    for name in [
+        "../evil",
+        "lib/../../evil",
+        "/evil",
+        "C:/evil",
+        "lib\\evil",
+        "lib//evil",
+    ] {
+        let server = serve_java(&[(program.as_str(), b"java", true), (name, b"evil", false)]);
+        let result = downloader(&server).offered_java("here", JAVA, &cancel);
+        assert!(
+            matches!(result, Err(DownloadError::InvalidMetadata(_))),
+            "{name}"
+        );
+    }
+    let server = serve_java(&[("lib/modules", b"modules", false)]);
+    assert!(
+        downloader(&server)
+            .offered_java("here", JAVA, &cancel)
+            .is_err(),
+        "there is no Java in it"
+    );
+}
+
+/// Asks Mojang and downloads about 90 MB: `cargo test -p mako-launcher-core -- --ignored mojangs_java`.
+#[test]
+#[ignore = "needs the internet"]
+fn mojangs_java_runs_on_this_computer() {
+    let dir = scratch("mojangs-java");
+    let cancel = AtomicBool::new(false);
+    let downloader = VersionDownloader::new(DownloadEndpoints::default()).unwrap();
+    let java = downloader
+        .offered_java(java::system().unwrap(), JAVA, &cancel)
+        .unwrap()
+        .unwrap();
+    let path = downloader
+        .fetch_java(&java, &dir, &cancel, &|_| {})
+        .unwrap();
+    let output = std::process::Command::new(path)
+        .arg("-version")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stderr).into_owned();
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(reports::parse_java_major(&text), Some(21), "{text}");
+}
+
+/// The whole way a new player goes, about 700 MB. It uses Mojang's Java only when `reports::find_java` finds none.
+#[test]
+#[ignore = "needs the internet"]
+fn minecraft_1_21_11_installs_from_mojang() {
+    let dir = scratch("modern-real");
+    let phases = Mutex::new(Vec::new());
+    let installed = VersionDownloader::new(DownloadEndpoints::default())
+        .unwrap()
+        .install_version(&dir, "1.21.11", &AtomicBool::new(false), &|progress| {
+            if let Progress::Running { phase, .. } = progress {
+                let mut phases = phases.lock().unwrap();
+                if phases.last() != Some(&phase) {
+                    phases.push(phase);
+                }
+            }
+        });
+    let ready = is_version_installed(&dir, "1.21.11");
+    let left = version_dir(&dir, "1.21.11").join(REPORTS_WORK).exists();
+    fs::remove_dir_all(&dir).unwrap();
+    println!("{:?}", phases.into_inner().unwrap());
+    installed.unwrap();
+    assert!(ready && !left);
+}
+
 #[test]
 fn version_1_21_11_is_ready_only_with_its_reports() {
     let dir = scratch("modern");
@@ -538,11 +694,28 @@ fn version_1_21_11_is_ready_only_with_its_reports() {
     assert!(!is_version_installed(&dir, id));
     fs::write(reports.join("items.json"), b"{}").unwrap();
     assert!(is_version_installed(&dir, id));
+    assert_eq!(next_download(&empty, id), id);
+
+    // The title screen needs 1.8.9 in the same folder.
+    assert_eq!(
+        resolve_version(Some(&existing), &empty, id),
+        GameFiles::Missing
+    );
+    assert_eq!(resolve_version(None, &dir, id), GameFiles::Missing);
+    assert_eq!(next_download(&dir, id), VERSION);
+    let legacy = dir.join("versions").join(VERSION);
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(legacy.join(format!("{VERSION}.jar")), jar_bytes()).unwrap();
+    fs::write(indexes.join("1.8.json"), b"{}").unwrap();
     assert_eq!(
         resolve_version(Some(&existing), &empty, id),
         GameFiles::Existing
     );
+    assert_eq!(resolve_version(None, &dir, id), GameFiles::Missing);
+    fs::write(legacy.join(COMPLETE_MARKER), b"").unwrap();
     assert_eq!(resolve_version(None, &dir, id), GameFiles::Own(dir.clone()));
+    assert_eq!(next_download(&empty, VERSION), VERSION);
+    assert_eq!(next_download(&dir, VERSION), VERSION);
     for dir in [dir, empty] {
         let _ = fs::remove_dir_all(dir);
     }

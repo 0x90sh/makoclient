@@ -30,6 +30,8 @@ pub struct QuickSetupView {
     pub on_battery: bool,
     /// The client exists, a player is signed in (or this is a dev build) and the game files are present.
     pub ready: bool,
+    /// Quick setup measures 1.8.9; its video settings do nothing in another version.
+    pub for_version: bool,
     pub mode: quick_setup::Mode,
     pub offered: bool,
     pub game_running: bool,
@@ -126,6 +128,7 @@ impl Launcher {
             can_undo: cache.is_some_and(|cache| cache.can_undo),
             on_battery: cache.is_some_and(|cache| cache.on_battery),
             ready: cache.is_some_and(|cache| cache.ready),
+            for_version: self.preferences.game_version == mako_assets::GAME_VERSION,
             mode: self.preferences.quick_setup_mode,
             offered: self.preferences.quick_setup_offered,
             game_running,
