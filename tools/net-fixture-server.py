@@ -17,7 +17,9 @@ sends some with their data, some empty and no others, like a limbo server. "no_p
 false says that secure chat is not enforced; "join_after": seconds between the configuration and the join.
 "refuse": {"/path": [status, body]} is what the account services answer instead (with --accounts, see
 tools/account-fixture.py); their requests are logged with "dir": "account". The login event "encrypt" asks for
-encryption, "authenticate": false without a session (the event takes no "at" and no "quiet").
+encryption, "authenticate": false without a session (the event takes no "at" and no "quiet"). "set_compression"
+packs what follows from "threshold" bytes on; an event with "packing": "always" or "never" breaks that rule. The log
+has the packets unpacked, and "packed" the bytes of what the client packed.
 "then": the next connections. "stage": "list" answers server list pings instead: "status" is the JSON to send
 (text, or null to close at once), "pong": "ok"|"wrong"|"none", "silent": true to take the question and never answer, "legacy": the text to answer a 0xFE ping with.
 
@@ -38,6 +40,7 @@ import sys
 import tempfile
 import time
 import zipfile
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SPEC = importlib.util.spec_from_file_location("pack_fixture", os.path.join(HERE, "pack-fixture-server.py"))
@@ -70,6 +73,18 @@ OWN_EMPTY = ("banner_pattern", "enchantment", "instrument", "jukebox_song", "tri
 
 class Closed(Exception):
     pass
+
+
+def varint_at(data, at):
+    """(value, end) of the VarInt at `at`; IndexError when the bytes end before it does."""
+    value = shift = 0
+    while True:
+        byte = data[at]
+        at += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if not byte & 0x80:
+            return value, at
 
 
 def nbt_value(value):
@@ -113,6 +128,7 @@ class Connection:
         self.state = "login"
         self.started = time.monotonic()
         self.secret = self.reading = self.writing = None
+        self.threshold = None
 
     def ms(self):
         return int((time.monotonic() - self.started) * 1000)
@@ -127,12 +143,24 @@ class Connection:
         ):
             entry["frames"] = data.hex()
         self.log["events"].append(entry)
+        if self.threshold is not None:
+            data = self.packed(data, note.get("packing"))
         if self.writing:
             data = self.writing.update(data)
         try:
             self.sock.sendall(data)
         except OSError as error:
             raise Closed() from error
+
+    def packed(self, frames, how):
+        out = b""
+        while frames:
+            length, start = varint_at(frames, 0)
+            payload, frames = frames[start : start + length], frames[start + length :]
+            pack = how == "always" or how != "never" and length >= self.threshold
+            body = varint(length) + zlib.compress(payload) if pack else b"\x00" + payload
+            out += varint(len(body)) + body
+        return out
 
     def fill(self, seconds):
         self.sock.settimeout(max(seconds, 0.001))
@@ -160,31 +188,28 @@ class Connection:
 
     def take(self):
         """The next whole frame in the buffer, or None."""
-        length = shift = i = 0
-        while True:
-            if i >= len(self.buffer):
-                return None
-            byte = self.buffer[i]
-            i += 1
-            length |= (byte & 0x7F) << shift
-            shift += 7
-            if not byte & 0x80:
-                break
-        if len(self.buffer) < i + length:
+        try:
+            length, start = varint_at(self.buffer, 0)
+        except IndexError:
             return None
-        data = self.buffer[i : i + length]
-        self.buffer = self.buffer[i + length :]
-        packet_id = shift = i = 0
-        while True:
-            byte = data[i]
-            i += 1
-            packet_id |= (byte & 0x7F) << shift
-            shift += 7
-            if not byte & 0x80:
-                break
+        if len(self.buffer) < start + length:
+            return None
+        data = self.buffer[start : start + length]
+        self.buffer = self.buffer[start + length :]
+        packed = None
+        if self.threshold is not None:
+            size, start = varint_at(data, 0)
+            data = data[start:]
+            if size:
+                packed = data
+                data = zlib.decompress(packed)
+                assert len(data) == size, "the size the client gives is the size it is"
+        packet_id, i = varint_at(data, 0)
         body = data[i:]
         entry = {"ms": self.ms(), "state": self.state, "dir": "in", "id": packet_id}
         entry["hex" if len(body) <= LONGEST_HEARD else "length"] = body.hex() if len(body) <= LONGEST_HEARD else len(body)
+        if packed is not None:
+            entry["packed"] = packed.hex()
         self.log["events"].append(entry)
         return packet_id, body
 
@@ -292,6 +317,8 @@ def event_bytes(event, state, extra):
         return b"".join(event_bytes(inner, state, extra) for inner in event["events"])
     if kind == "query":
         return frame(0x04, varint(event["id"]) + string(event["channel"]) + bytes.fromhex(event.get("data", "")))
+    if kind == "set_compression":
+        return frame(0x03, varint(event["threshold"] & 0xFFFFFFFF))
     if kind == "cookie_request":
         return frame({"login": 0x05, "config": 0x00, "play": 0x15}[state], string(event["key"]))
     if kind == "store_cookie":
@@ -386,6 +413,9 @@ def event_bytes(event, state, extra):
         return frame(0x33, body + bytes([event.get("ground", False)]))
     if kind == "rotate_entity":
         return frame(0x36, varint(event["id"]) + struct.pack(">bb", *event["look"]) + bytes([event.get("ground", False)]))
+    if kind == "map":
+        colours = bytes((x // 8 + y // 8) % 2 * 30 + 4 for y in range(128) for x in range(128))
+        return frame(0x31, varint(event["id"]) + bytes([0, 0, 0, 128, 128, 0, 0]) + varint(len(colours)) + colours)
     if kind == "camera":
         return frame(0x5B, varint(event["id"]))
     if kind == "start_configuration":
@@ -429,6 +459,8 @@ def login(conn, spec, extra):
             encrypt(conn, event, extra)
             continue
         scripted(conn, event, {})
+        if event["kind"] == "set_compression":
+            conn.threshold = event["threshold"] if event["threshold"] >= 0 else None
         conn.listen(event.get("quiet", 0.2))
     conn.send(frame(0x02, uuid + string(name) + varint(0)), {"kind": "login_success"})
     conn.wait_for(0x03)
@@ -436,8 +468,9 @@ def login(conn, spec, extra):
 
 
 def game_data():
-    """The 1.21.11 jar the recorder's build downloaded."""
+    """The 1.21.11 jar the recorder's build downloaded, or that of our client's own install."""
     roots = [os.path.expanduser("~/.gradle/caches/fabric-loom"), os.path.join(HERE, "oracle-1211", ".gradle")]
+    roots += [os.environ[key] for key in ("MAKO_MINECRAFT_DIR",) if key in os.environ]
     for root in roots:
         for path in sorted(glob.glob(os.path.join(root, "**", "*.jar"), recursive=True)):
             if "1.21.11" in path:

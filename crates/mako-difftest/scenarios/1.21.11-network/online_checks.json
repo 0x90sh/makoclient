@@ -1,0 +1,401 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_packed",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 500,
+  "login": [
+   {
+    "kind": "encrypt"
+   },
+   {
+    "kind": "set_compression",
+    "threshold": 256
+   }
+  ],
+  "steps": [
+   {
+    "tick": 30,
+    "do": "say",
+    "text": "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps"
+   },
+   {
+    "tick": 50,
+    "do": "say",
+    "text": "short"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_own_data_then_server",
+  "stage": "play",
+  "track": true,
+  "end": 9000,
+  "end_ticks": 580,
+  "login": [
+   {
+    "kind": "encrypt"
+   },
+   {
+    "kind": "set_compression",
+    "threshold": 256
+   }
+  ],
+  "no_chunk": true,
+  "y": 400.0,
+  "script": [
+   {
+    "at": 3500,
+    "kind": "reconfigure",
+    "quiet": 0.3,
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "in the limbo"
+   },
+   {
+    "tick": 160,
+    "do": "say",
+    "text": "on the server"
+   }
+  ],
+  "known_packs": null,
+  "registries": "own",
+  "tags": false,
+  "features": false
+ },
+ {
+  "name": "online_own_data_then_rejoin",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 540,
+  "login": [
+   {
+    "kind": "encrypt"
+   },
+   {
+    "kind": "set_compression",
+    "threshold": 256
+   }
+  ],
+  "no_chunk": true,
+  "y": 400.0,
+  "script": [
+   {
+    "at": 2500,
+    "kind": "rejoin",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "tick": 100,
+    "do": "say",
+    "text": "on the server"
+   }
+  ],
+  "known_packs": null,
+  "registries": "own",
+  "tags": false,
+  "features": false
+ },
+ {
+  "name": "online_own_data_then_transfer",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "login": [
+   {
+    "kind": "encrypt"
+   },
+   {
+    "kind": "set_compression",
+    "threshold": 256
+   }
+  ],
+  "no_chunk": true,
+  "y": 400.0,
+  "script": [
+   {
+    "at": 2500,
+    "kind": "transfer",
+    "host": "127.0.0.1",
+    "port": 25599
+   }
+  ],
+  "then": [
+   {
+    "login": [
+     {
+      "kind": "encrypt"
+     },
+     {
+      "kind": "set_compression",
+      "threshold": 256
+     }
+    ],
+    "end": 3000,
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "known_packs": null,
+  "registries": "own",
+  "tags": false,
+  "features": false
+ },
+ {
+  "name": "online_captcha",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 500,
+  "login": [
+   {
+    "kind": "encrypt"
+   },
+   {
+    "kind": "set_compression",
+    "threshold": 256
+   }
+  ],
+  "y": 400.0,
+  "no_chunk": true,
+  "script": [
+   {
+    "at": 400,
+    "kind": "abilities",
+    "flags": 6,
+    "fly": 0.0,
+    "walk": 0.0
+   },
+   {
+    "at": 800,
+    "kind": "raw",
+    "id": 20,
+    "hex": "0001002401d00801002c00"
+   },
+   {
+    "at": 820,
+    "kind": "map",
+    "id": 0
+   }
+  ],
+  "steps": [
+   {
+    "tick": 60,
+    "do": "say",
+    "text": "k7wzq"
+   }
+  ],
+  "known_packs": null,
+  "registries": "own",
+  "tags": false,
+  "features": false
+ }
+]
