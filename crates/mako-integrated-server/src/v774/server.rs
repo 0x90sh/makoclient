@@ -31,7 +31,7 @@ use super::item_data::{Budget, to_saved};
 use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
 use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
-use super::registries::{self, item_blocks};
+use super::registries::item_blocks;
 use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
 use super::session::{Output, Phase, PlayerMode, ServerConfig, Session, SleepConditions};
@@ -85,11 +85,11 @@ fn info_payload(session: &Session) -> Option<Vec<u8>> {
     .ok()
 }
 
-fn spawn_payload(session: &Session) -> Option<Vec<u8>> {
+fn spawn_payload(session: &Session, kind: i32) -> Option<Vec<u8>> {
     (ent_cb::SpawnEntity {
         entity_id: session.entity_id(),
         uuid: session.uuid(),
-        kind: registries::PLAYER_KIND,
+        kind,
         position: session.position(),
         velocity: LpVec3([0.0; 3]),
         pitch: angle_byte(session.pitch()),
@@ -473,20 +473,21 @@ impl State {
     }
 
     fn announce_join(&mut self, id: u64) {
+        let player = self.config.entity_ids().player;
         let mut own: Vec<Vec<u8>> = Vec::new();
         for (other, peer) in &self.peers {
             if *other == id || peer.session.phase() != Phase::Play {
                 continue;
             }
             own.extend(info_payload(&peer.session));
-            own.extend(spawn_payload(&peer.session));
+            own.extend(spawn_payload(&peer.session, player));
         }
         own.extend(self.items.announce());
         own.extend(self.mobs.announce());
         let mut about: Vec<Vec<u8>> = Vec::new();
         if let Some(joiner) = self.peers.get_mut(&id) {
             about.extend(info_payload(&joiner.session));
-            about.extend(spawn_payload(&joiner.session));
+            about.extend(spawn_payload(&joiner.session, player));
             for payload in own {
                 let _ = joiner.tx.send(payload);
             }
@@ -1529,6 +1530,8 @@ fn thread_main(
         lids: lids::Lids::new(),
     };
     state.mobs.set_spawn_lists(state.config.spawns.clone());
+    state.mobs.set_entity_ids(state.config.entity_ids());
+    state.items.set_entity_ids(state.config.entity_ids());
     if let Some(target) = &state.save {
         state.mobs.restore(&target.mobs, &state.config.items);
         state.mobs.set_difficulty(

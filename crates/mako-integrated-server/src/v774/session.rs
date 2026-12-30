@@ -7,6 +7,7 @@ use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{Direction, Spot};
 
 use super::drops;
+use super::game_data::{EntityIds, GameData};
 use super::guests::Guest;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
 use super::maps::MapStore;
@@ -207,6 +208,9 @@ pub struct ServerConfig {
     pub recipes: Arc<RecipeBook>,
     /// What may appear in each biome.
     pub spawns: Arc<SpawnLists>,
+    /// What the real client has to be told of the game's own data. Without it only our own client
+    /// can join.
+    pub data: Option<Arc<GameData>>,
     /// Chest and barrel contents, shared by every session of the server.
     pub chests: Arc<Mutex<ChestStore>>,
     /// Map ids, shared by every session of the server.
@@ -233,6 +237,7 @@ impl Default for ServerConfig {
             blocks: Arc::new(BlockRegistry::empty()),
             recipes: Arc::new(RecipeBook::empty()),
             spawns: Arc::default(),
+            data: None,
             chests: Arc::new(Mutex::new(ChestStore::new())),
             maps: Arc::default(),
         }
@@ -240,6 +245,12 @@ impl Default for ServerConfig {
 }
 
 impl ServerConfig {
+    /// The numbers under which clients know the entities.
+    pub(super) fn entity_ids(&self) -> EntityIds {
+        let data = self.data.as_ref();
+        data.map_or_else(EntityIds::default, |data| data.entity_ids)
+    }
+
     fn view(&self) -> i32 {
         let live = self.distances.as_ref();
         live.map_or(self.view_distance, |d| d.view.load(Ordering::Relaxed))
@@ -1116,11 +1127,12 @@ impl Session {
             }
             cfg_sb::KnownPacks::ID => {
                 cfg_sb::KnownPacks::decode(payload)?;
-                for registry in registries::registries(self.config.dimension) {
+                let data = self.config.data.as_deref();
+                for registry in registries::registries(self.config.dimension, data) {
                     out.send(&cfg_cb::RegistryData { registry })?;
                 }
                 out.send(&cfg_cb::UpdateTags {
-                    registries: registries::tags(),
+                    registries: data.map(|data| data.tags.clone()).unwrap_or_default(),
                 })?;
                 out.send(&cfg_cb::FinishConfiguration)
             }
