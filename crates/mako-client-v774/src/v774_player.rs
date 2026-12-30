@@ -73,8 +73,8 @@ mod click_sounds;
 mod keys;
 
 use click_sounds::{ClickSound, ItemSounds, default_sounds};
-pub use keys::Key;
 use keys::{Aim, Clicks, Screen, same_item};
+pub use keys::{Key, WindowKey};
 use mako_world_v774::flight::{DRAGON_PARTS, dragon_sits};
 
 const TICK_US: u32 = 50_000;

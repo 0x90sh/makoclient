@@ -5,19 +5,21 @@
 
 use mako_client_v774::keybinds::{Action, Bind};
 use mako_client_v774::v774_controls::{Toolbar, repeats};
+use mako_client_v774::v774_player::WindowKey;
 use mako_client_v774::v774_settings::ModernBind;
+use mako_client_v774::v774_view::Perspective;
 use winit::keyboard::KeyCode;
 
 use super::*;
 
-const SET: &str = "1.21.11-held-keys";
+const SETS: [&str; 2] = ["1.21.11-held-keys", "1.21.11-held-keys-tick"];
 const ABILITY_MAY_FLY: i8 = 1 << 2;
 
 const ESCAPE: Bind = Bind::Key(KeyCode::Escape);
 const ADVANCEMENTS: Bind = Bind::Key(KeyCode::KeyL);
 
 /// The keys of the scenes, by the numbers GLFW gives them.
-const KEYS: [(i64, KeyCode); 19] = [
+const KEYS: [(i64, KeyCode); 20] = [
     (32, KeyCode::Space),
     (51, KeyCode::Digit3),
     (52, KeyCode::Digit4),
@@ -35,6 +37,7 @@ const KEYS: [(i64, KeyCode); 19] = [
     (87, KeyCode::KeyW),
     (256, KeyCode::Escape),
     (258, KeyCode::Tab),
+    (294, KeyCode::F5),
     (340, KeyCode::ShiftLeft),
     (341, KeyCode::ControlLeft),
 ];
@@ -87,6 +90,21 @@ impl Over {
     }
 }
 
+/// The hotbar key held over a slot of the chest swaps its stack with the hand's. The replay has no
+/// slots under a pointer, so a scene ends for it where that happens (`13_drop_and_slot_through_chest`).
+fn moves_stacks(want: &Value) -> bool {
+    /// Window, state, slot, button and mode, then no changed slot and nothing on the pointer.
+    const NOTHING_MOVED: usize = 16;
+    let packets = want["packets"].as_array().into_iter().flatten();
+    packets
+        .filter(|packet| packet["type"] == "click_window")
+        .any(|packet| {
+            packet["wire"]
+                .as_str()
+                .is_some_and(|wire| wire.len() > NOTHING_MOVED)
+        })
+}
+
 /// What `v774_game.rs` does around the player: its screens and the keys that are down.
 struct Client {
     game: Game,
@@ -95,6 +113,7 @@ struct Client {
     held_keys: Vec<Bind>,
     over: Over,
     list: bool,
+    perspective: Perspective,
 }
 
 impl Client {
@@ -151,12 +170,15 @@ impl Client {
         if pressed && bind == ESCAPE {
             self.open(Over::Menu);
         } else if clicks && bind == ADVANCEMENTS {
-            self.open(Over::Advancements);
+            self.game.local.press(Key::Window(WindowKey::Advancements));
         } else {
             if clicks && self.options.modern.bind(ModernBind::SwapOffhand) == bind {
                 self.game.local.press(Key::SwapHands);
             }
-            for action in self.controls.bind_changed(bind, pressed, pressed && !clicks) {
+            for action in self
+                .controls
+                .bind_changed(bind, pressed, pressed && !clicks)
+            {
                 if !pressed || clicks {
                     self.action(action, pressed);
                 }
@@ -174,15 +196,22 @@ impl Client {
             (Action::Attack, false) => local.release_attack(),
             (Action::Use, true) => local.press(Key::Use),
             (Action::Use, false) => local.release_use(),
+            (Action::TogglePerspective, true) => self.perspective = self.perspective.next(),
+            (Action::PickBlock, true) => local.press(Key::Pick { data: stack }),
             (Action::Drop, true) => local.press(Key::Drop { stack }),
-            (Action::Inventory, true) => self.open(Over::Inventory),
-            (Action::Chat, true) => self.open(Over::Chat),
+            (Action::Inventory, true) => local.press(Key::Window(WindowKey::Inventory)),
+            (Action::Chat, true) => local.press(Key::Window(WindowKey::Chat)),
             (Action::Hotbar(slot), true) => match self.controls.toolbar() {
                 Some(Toolbar::Save | Toolbar::Load) => {}
                 None => local.press(Key::Hotbar(i16::from(slot))),
             },
             _ => {}
         }
+    }
+
+    fn turn_wheel(&mut self, notches: i16) {
+        let slot = self.game.local.selected_slot() - notches;
+        self.game.local.select_slot(slot.rem_euclid(9));
     }
 
     fn receive(&mut self, packet: &Value) -> Result {
@@ -199,10 +228,25 @@ impl Client {
     }
 
     fn tick(&mut self) {
+        let key = self.game.local.window_key(TICK);
+        if let Some(key) = key.filter(|_| self.over == Over::Nothing) {
+            self.open(match key {
+                WindowKey::Inventory => Over::Inventory,
+                WindowKey::Advancements => Over::Advancements,
+                WindowKey::Chat | WindowKey::Command => Over::Chat,
+            });
+            if self.over != Over::Chat {
+                self.game.local.skip_drops();
+            }
+        }
         let by_key = matches!(self.over, Over::Inventory | Over::Chat | Over::Advancements);
         let open = self.over != Over::Nothing;
         self.game.local.set_screen(open, by_key);
-        let input = if open { Input::default() } else { self.controls.input() };
+        let input = if open {
+            Input::default()
+        } else {
+            self.controls.input()
+        };
         self.game.tick(input);
     }
 }
@@ -220,6 +264,7 @@ fn replay_keys(scenario: &Value, trace: &Value) -> Result<Option<String>> {
         held_keys: Vec::new(),
         over: Over::Nothing,
         list: false,
+        perspective: Perspective::default(),
     };
     if scenario["creative"] == true {
         let flags = ABILITY_INSTABUILD | ABILITY_MAY_FLY;
@@ -228,6 +273,9 @@ fn replay_keys(scenario: &Value, trace: &Value) -> Result<Option<String>> {
     let start = &scenario["start"];
     let look = [num(&start["yaw"])? as f32, num(&start["pitch"])? as f32].map(f32::to_bits);
     for (tick, want) in ticks[1..].iter().enumerate() {
+        if moves_stacks(want) {
+            return Ok(None);
+        }
         client.game.out.clear();
         let packets = want["packets"].as_array().ok_or("packets")?;
         let mut come = 0;
@@ -249,18 +297,54 @@ fn replay_keys(scenario: &Value, trace: &Value) -> Result<Option<String>> {
                     client.controls.apply_options(&client.options);
                 }
             }
+            // The display's buttons 4 and 5 are the wheel, up and down. Like the keys they count in
+            // the tick after they were pressed.
+            if event["tick"].as_u64() == (tick as u64).checked_sub(1) {
+                for button in event["ui"]["hold_buttons"].as_array().into_iter().flatten() {
+                    client.turn_wheel(match button.as_str() {
+                        Some("4") => 1,
+                        Some("5") => -1,
+                        _ => 0,
+                    });
+                }
+            }
         }
-        set_look(&mut client.game.local, look);
-        client.tick();
-        let mut diffs = client.game.compare(want, false)?;
+        // The menu and the advancements stop the singleplayer game, and with it the player.
+        let ends = |packet: &Value| packet["class"] == "ServerboundClientTickEndPacket";
+        let mut diffs = Vec::new();
+        if packets.iter().any(ends) {
+            set_look(&mut client.game.local, look);
+            client.tick();
+            let mut want = want.clone();
+            let packets = want["packets"].as_array_mut().ok_or("packets")?;
+            // The advancements tell the server which tab they show. That depends on its
+            // advancements, which the replay does not have.
+            packets.retain(|packet| packet["class"] != "ServerboundSeenAdvancementsPacket");
+            diffs = client.game.compare(&want, false)?;
+        }
         if want["screen"] != client.over.name() {
             let ours = client.over.name();
-            diffs.push(format!("screen: ours {ours:?} vs vanilla {}", want["screen"]));
+            diffs.push(format!(
+                "screen: ours {ours:?} vs vanilla {}",
+                want["screen"]
+            ));
         }
         let held = want["display"]["held"].as_array().ok_or("held")?;
         let list = held.iter().any(|bind| bind == "key.playerlist");
         if client.list != list {
-            diffs.push(format!("player list: ours {} vs vanilla {list}", client.list));
+            diffs.push(format!(
+                "player list: ours {} vs vanilla {list}",
+                client.list
+            ));
+        }
+        let camera = match client.perspective {
+            Perspective::First => "FIRST_PERSON",
+            Perspective::Back => "THIRD_PERSON_BACK",
+            Perspective::Front => "THIRD_PERSON_FRONT",
+        };
+        if want["display"]["camera"] != camera {
+            let real = &want["display"]["camera"];
+            diffs.push(format!("camera: ours {camera} vs vanilla {real}"));
         }
         if !diffs.is_empty() {
             return Ok(Some(format!("tick {tick}: {}", diffs.join("\n    "))));
@@ -275,18 +359,21 @@ fn keys_held_through_a_window_do_what_they_do_in_the_real_client() -> Result {
     let mut failures = Vec::new();
     let mut count = 0;
     let mut paths = Vec::new();
-    for entry in fs::read_dir(dir("scenarios", SET))? {
-        paths.push(entry?.path());
+    for set in SETS {
+        for entry in fs::read_dir(dir("scenarios", set))? {
+            paths.push((set, entry?.path()));
+        }
     }
     paths.sort();
-    for path in paths {
+    for (set, path) in paths {
         let scenario: Value = serde_json::from_slice(&fs::read(&path)?)?;
         let name = scenario["name"].as_str().ok_or("name")?;
-        if name == "warmup" || only.as_deref().is_some_and(|only| !name.starts_with(only)) {
+        let name = format!("{set}/{name}");
+        if name.ends_with("/warmup") || only.as_deref().is_some_and(|only| !name.contains(only)) {
             continue;
         }
         count += 1;
-        let trace = fs::read(dir("traces", SET).join(format!("{name}.json")))?;
+        let trace = fs::read(dir("traces", &name).with_extension("json"))?;
         match replay_keys(&scenario, &serde_json::from_slice(&trace)?) {
             Ok(None) => {}
             Ok(Some(failure)) => failures.push(format!("{name} {failure}")),

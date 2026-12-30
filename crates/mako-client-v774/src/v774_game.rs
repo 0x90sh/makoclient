@@ -137,7 +137,7 @@ use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_plant_noises;
 use crate::v774_player::{
-    BrushStroke, EatCrumbs, KEEP_METADATA, Key, LocalPlayer, Outgoing, brush_stroke_due,
+    BrushStroke, EatCrumbs, KEEP_METADATA, Key, LocalPlayer, Outgoing, WindowKey, brush_stroke_due,
 };
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
@@ -5956,6 +5956,11 @@ impl Game {
     }
 
     fn step_player(&mut self, dt: f32, elapsed: f32) {
+        if let Some(window) = self.local.window_key(elapsed)
+            && !(self.screen_wants_mouse() || self.mod_menu_open())
+        {
+            self.open_window(window);
+        }
         // A scenario on the harness tick clock runs the hurt tilt in scenario ticks, as the
         // entity animations do (the frames of a shot run fast and carry no wall time).
         let hurt_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
@@ -10365,6 +10370,7 @@ impl Game {
     }
 
     fn open_inventory_screen(&mut self) {
+        self.local.skip_drops();
         self.inventory_open = true;
         self.containers.own_inventory_opened();
         self.recipe_book.screen_opened(Screen::Inventory);
@@ -11880,9 +11886,6 @@ impl Game {
                 .use_item(pressed && !self.freecam, Instant::now()),
             _ => {}
         }
-        if pressed && matches!(action, Action::Inventory | Action::Chat | Action::Command) {
-            self.look.screen_key();
-        }
         if !pressed {
             if action == Action::Attack && !self.freecam {
                 self.local.release_attack();
@@ -11902,12 +11905,11 @@ impl Game {
                 self.perspective = self.perspective.next();
             }
             Action::Drop if !self.freecam => self.local.press(Key::Drop { stack: self.ctrl }),
-            Action::Inventory if !self.freecam => self.ask_for_inventory(),
-            Action::Chat | Action::Command => {
-                let prefix = if action == Action::Command { "/" } else { "" };
-                self.chat.open(prefix, Instant::now());
-                self.set_grab(false);
+            Action::Inventory if !self.freecam => {
+                self.local.press(Key::Window(WindowKey::Inventory))
             }
+            Action::Chat => self.press_window_key(WindowKey::Chat),
+            Action::Command => self.press_window_key(WindowKey::Command),
             Action::Hotbar(slot) if !self.freecam && self.spectating() => {
                 let target = self.spectator_menu.key(
                     usize::from(slot),
@@ -11930,6 +11932,34 @@ impl Game {
                 self.apply_options(true);
             }
             _ => {}
+        }
+    }
+
+    /// The free camera has no ticks of the player to wait for.
+    fn press_window_key(&mut self, window: WindowKey) {
+        if self.freecam {
+            self.open_window(window);
+        } else {
+            self.local.press(Key::Window(window));
+        }
+    }
+
+    fn open_window(&mut self, window: WindowKey) {
+        match window {
+            WindowKey::Inventory => self.ask_for_inventory(),
+            WindowKey::Advancements => {
+                self.local.skip_drops();
+                self.open_advancements(false);
+            }
+            WindowKey::Chat | WindowKey::Command => {
+                let prefix = if window == WindowKey::Command {
+                    "/"
+                } else {
+                    ""
+                };
+                self.chat.open(prefix, Instant::now());
+                self.set_grab(false);
+            }
         }
     }
 
@@ -12849,8 +12879,7 @@ impl Game {
                     && self.grabbed
                     && self.net.is_some()
                 {
-                    self.look.screen_key();
-                    self.open_advancements(false);
+                    self.press_window_key(WindowKey::Advancements);
                     return;
                 }
                 if pressed
@@ -12885,9 +12914,9 @@ impl Game {
                 {
                     self.local.press(Key::SwapHands);
                 }
-                for action in self
-                    .controls
-                    .bind_changed(Bind::Key(code), pressed, pressed && !clicks)
+                for action in
+                    self.controls
+                        .bind_changed(Bind::Key(code), pressed, pressed && !clicks)
                 {
                     let once = matches!(action, Action::Screenshot | Action::Fullscreen);
                     if !event.repeat || clicks && !once {

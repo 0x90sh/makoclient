@@ -325,7 +325,6 @@ impl HotbarWheel {
 
 #[cfg(test)]
 mod tests {
-
     use super::*;
 
     fn controls() -> Controls {
@@ -471,6 +470,47 @@ mod tests {
         c.resume(&[Bind::Key(winit::keyboard::KeyCode::ShiftLeft)]);
         assert!(!c.sneak_toggled());
         assert!(!c.input().shift);
+    }
+
+    /// `01_list_through_chest`, `60_dig_on_a_key_through_chest`, `61_eat_on_a_key_through_chest`.
+    #[test]
+    fn resume_names_the_other_keys_that_are_still_down() {
+        let mut options = GameOptions::default();
+        options.apply_lines("key_key.attack:key.keyboard.g");
+        let mut c = Controls::new(&options);
+        let held = [KeyCode::Tab, KeyCode::KeyG, KeyCode::KeyW, KeyCode::KeyC].map(Bind::Key);
+        assert_eq!(c.resume(&held), [Action::PlayerList, Action::Attack]);
+        assert_eq!(c.toolbar(), Some(Toolbar::Save));
+        assert!(c.resume(&[Bind::None]).is_empty());
+    }
+
+    /// `55_toggled_sneak_through_chest` to `59`, `75` to `80`.
+    #[test]
+    fn a_toggled_key_comes_back_with_the_keys_of_the_game() {
+        let mut c = controls();
+        (c.toggle_sneak, c.toggle_sprint) = (true, true);
+        for code in [KeyCode::ShiftLeft, KeyCode::ControlLeft] {
+            c.bind_changed(Bind::Key(code), true, false);
+            c.bind_changed(Bind::Key(code), false, false);
+        }
+        assert!(c.sneak_toggled() && c.sprint_toggled());
+        // A second screen opens before the game had the keys back.
+        c.clear();
+        c.clear();
+        assert_eq!(c.input(), Input::default());
+        c.resume(&[]);
+        assert!(c.sneak_toggled() && c.sprint_toggled());
+        // Switched off, it stays off, also with its key down.
+        c.bind_changed(Bind::Key(KeyCode::ShiftLeft), true, false);
+        c.clear();
+        c.resume(&[Bind::Key(KeyCode::ShiftLeft)]);
+        assert!(!c.sneak_toggled() && c.sprint_toggled());
+    }
+
+    #[test]
+    fn keys_repeat_but_shift_and_control_do_not() {
+        assert!(repeats(KeyCode::KeyQ) && repeats(KeyCode::Tab) && repeats(KeyCode::F5));
+        assert!(!repeats(KeyCode::ShiftLeft) && !repeats(KeyCode::ControlRight));
     }
 
     #[test]

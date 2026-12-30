@@ -1533,8 +1533,8 @@ fn play(
     Ok(None)
 }
 
-/// Ours opens a screen with its key and not in the next tick. What the mouse did before the key
-/// turns the view all the same, unless that tick is in the frame of the key.
+/// What the mouse did before the key of a screen turns the view, unless the tick that opens the
+/// screen is in the frame of the key.
 #[test]
 fn motion_before_the_key_of_a_screen_turns_like_in_the_real_client() -> Result {
     let mut turned = Vec::new();
@@ -1573,13 +1573,17 @@ fn motion_before_the_key_of_a_screen_turns_like_in_the_real_client() -> Result {
             set_look(&mut replay.game.local, bits(before)?);
             let fed = &replay.script["frames"][key];
             replay.report(&fed["events"])?;
-            if fed["key"] != ESCAPE {
-                replay.look.screen_key();
+            // Escape opens its menu at once, the other keys open their screen in the next tick.
+            let closes = |replay: &mut Replay| {
+                replay.held = false;
+                replay.look.clear();
+            };
+            if fed["key"] == ESCAPE {
+                closes(&mut replay);
             }
-            replay.held = false;
-            replay.look.clear();
             mouse_look::frame(&mut replay, |replay| {
                 for _ in 0..count {
+                    closes(replay);
                     replay.game.tick(Input::default());
                 }
             });
