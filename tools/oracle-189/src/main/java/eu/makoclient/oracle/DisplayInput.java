@@ -20,11 +20,19 @@ import org.lwjgl.opengl.Display;
 final class DisplayInput {
 	private static final Set<String> HELD = new LinkedHashSet<>();
 
+	private static final boolean WINDOWS = System.getProperty("os.name").startsWith("Windows");
+	private static Process helper;
+	private static java.io.BufferedReader answers;
+
 	private DisplayInput() {
 	}
 
 	/** Without a window manager nobody gives the window the keyboard. */
 	static void focus() {
+		if (WINDOWS) {
+			tell("focus");
+			return;
+		}
 		run("search", "--name", "Minecraft", "windowfocus", "mousemove", "--window", "%1", "400", "200");
 	}
 
@@ -49,10 +57,31 @@ final class DisplayInput {
 		} else {
 			HELD.remove(name);
 		}
-		if (name.startsWith("button")) {
+		if (WINDOWS) {
+			tell((down ? "down " : "up ") + name);
+		} else if (name.startsWith("button")) {
 			run(down ? "mousedown" : "mouseup", name.substring("button".length()));
 		} else {
 			run(down ? "keydown" : "keyup", name);
+		}
+	}
+
+	private static void tell(String line) {
+		try {
+			if (helper == null) {
+				helper = new ProcessBuilder("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+						System.getProperty("mako.oracle.keys")).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+				answers = new java.io.BufferedReader(new java.io.InputStreamReader(helper.getInputStream()));
+			}
+			helper.getOutputStream().write((line + "\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+			helper.getOutputStream().flush();
+			String answer = answers.readLine();
+			System.out.println("[mako-oracle] keys " + answer);
+			if (answer == null || !answer.startsWith("ok")) {
+				throw new IllegalStateException("no answer to " + line);
+			}
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot press keys", e);
 		}
 	}
 
