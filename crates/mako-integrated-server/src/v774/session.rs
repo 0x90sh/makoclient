@@ -11,7 +11,7 @@ use super::game_data::{EntityIds, GameData};
 use super::guests::Guest;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
 use super::maps::MapStore;
-use super::server::{Guests, Looks};
+use super::server::Guests;
 use mako_protocol::Error as ProtocolError;
 use mako_protocol::codec::{read_string, write_string};
 use mako_protocol::packet::{
@@ -94,7 +94,10 @@ const ACTION_STOP_DESTROY: i32 = 2;
 const MIN_DIG_FRACTION: f32 = 0.7;
 const ACTION_DROP_STACK: i32 = 3;
 const ACTION_DROP_ITEM: i32 = 4;
+const ACTION_SWAP_HANDS: i32 = 6;
 const ACTION_PERFORM_RESPAWN: i32 = 0;
+/// Player Abilities (minecraft.wiki/w/Java_Edition_protocol).
+const ABILITY_FLYING: i8 = 0x02;
 mod held;
 #[cfg(test)]
 mod sign_tests;
@@ -118,7 +121,7 @@ const CHEST_STORAGE_FIRST: usize = 9;
 const CHEST_STORAGE_END: usize = 45;
 const MAX_EDIT_DISTANCE_SQ: f64 = 8.0 * 8.0;
 const COMMAND_STOP_SLEEPING: i32 = 0;
-const DATA_FLAGS: u8 = 0;
+const COMMAND_START_GLIDING: i32 = 6;
 const DATA_AIR: u8 = 1;
 const DATA_SCORE: u8 = 18;
 /// Entity event of a drowning hit (the recording), with its bubbles.
@@ -291,9 +294,12 @@ impl Phase {
 #[cfg(test)]
 pub(super) mod bed_tests;
 mod beds;
+mod body;
 mod mode;
 mod orders;
+mod ping;
 
+pub use body::Looks;
 pub use mode::PlayerMode;
 
 pub use beds::SleepConditions;
@@ -302,10 +308,16 @@ pub use beds::SleepConditions;
 pub struct Output {
     pub own: Vec<Vec<u8>>,
     pub broadcast: Vec<Vec<u8>>,
+    /// What everybody but this player gets.
+    pub others: Vec<Vec<u8>>,
     /// Items the player's actions put into the world.
     pub drops: Vec<ItemDrop>,
     /// What the player typed after a slash; the server runs it.
     pub command: Option<String>,
+    /// The command came in the packet that has no room for signatures.
+    pub bare_command: bool,
+    /// What the player typed without a slash; the server hands it on.
+    pub line: Option<String>,
     /// A difficulty the player chose in the options; the server applies it.
     pub difficulty: Option<super::mobs::Difficulty>,
     /// A bed the player used; the server knows the time and the monsters.
@@ -319,6 +331,11 @@ pub struct Output {
 impl Output {
     pub fn send<P: Packet>(&mut self, packet: &P) -> Result<(), SessionError> {
         self.own.push(packet.encode()?);
+        Ok(())
+    }
+
+    pub fn send_others<P: Packet>(&mut self, packet: &P) -> Result<(), SessionError> {
+        self.others.push(packet.encode()?);
         Ok(())
     }
 
@@ -354,6 +371,7 @@ pub struct Session {
     guest: bool,
     /// Who that is, once it has logged in (`guests.rs`).
     identity: Option<Guest>,
+    skin: Vec<ProfileProperty>,
     /// The world's difficulty, for the join stream.
     difficulty: u8,
     /// The mob that last hurt the player (entity type name, such as `zombie`) and when.
@@ -371,6 +389,8 @@ pub struct Session {
     name: String,
     client_view_distance: i8,
     looks: Looks,
+    /// What the player wants to see of the chat, as the Client Information packet numbers it.
+    chat_mode: i32,
     client_brand: Option<String>,
     entity_id: i32,
     position: [f64; 3],
@@ -400,6 +420,8 @@ pub struct Session {
     sign: Option<BlockPos>,
     vitals: Vitals,
     sprinting: bool,
+    body: body::Body,
+    ping: ping::Ping,
     xp_total: i32,
     pending_orb: Option<([f64; 3], i32)>,
     last_move: Option<[f64; 3]>,
@@ -510,7 +532,7 @@ impl Session {
         Ok(())
     }
 
-    /// The player's entity data: burning (flag 0x01), air (index 1) and score (index 18).
+    /// The player's air (index 1) and score (index 18). `body.rs` has what others see.
     fn send_data(
         &mut self,
         index: u8,
@@ -546,10 +568,6 @@ impl Session {
         });
         if tick.air_changed {
             self.send_data(DATA_AIR, EntityDataValue::Int(self.vitals.air), out)?;
-        }
-        let burning = self.vitals.fire > 0;
-        if tick.burning_changed {
-            self.send_data(DATA_FLAGS, EntityDataValue::Byte(i8::from(burning)), out)?;
         }
         if tick.extinguished {
             self.play_sound(SOUND_EXTINGUISH, 0.7, 1.6, out);
@@ -600,7 +618,22 @@ impl Session {
     pub(super) fn properties(&self) -> &[ProfileProperty] {
         self.identity
             .as_ref()
-            .map_or(&[], |guest| &guest.properties)
+            .map_or(&self.skin, |guest| &guest.properties)
+    }
+
+    /// The same for the player whose world it is.
+    pub(super) fn set_skin(&mut self, skin: Vec<ProfileProperty>) {
+        self.skin = skin;
+    }
+
+    pub fn latency(&self) -> i32 {
+        self.ping.latency()
+    }
+
+    /// Asks the player whether it is still there.
+    pub fn ask_alive(&mut self, id: i64, out: &mut Output) -> Result<(), SessionError> {
+        self.ping.ask(id, Instant::now());
+        out.send(&play_cb::KeepAlive { id })
     }
 
     pub fn new(config: ServerConfig) -> Self {
@@ -608,6 +641,7 @@ impl Session {
         Self {
             guest: false,
             identity: None,
+            skin: Vec::new(),
             crafting: Crafting::new(config.maps.clone()),
             config,
             difficulty: 2,
@@ -623,6 +657,7 @@ impl Session {
             name: String::new(),
             client_view_distance: 8,
             looks: Looks::default(),
+            chat_mode: 0,
             client_brand: None,
             entity_id: 1,
             position: [0.0; 3],
@@ -646,6 +681,8 @@ impl Session {
             sign: None,
             vitals: Vitals::new(),
             sprinting: false,
+            body: Default::default(),
+            ping: Default::default(),
             xp_total: 0,
             pending_orb: None,
             last_move: None,
@@ -743,6 +780,10 @@ impl Session {
 
     pub fn looks(&self) -> Looks {
         self.looks
+    }
+
+    pub fn chat_mode(&self) -> i32 {
+        self.chat_mode
     }
 
     /// The name of the item in the main hand.
@@ -1122,6 +1163,7 @@ impl Session {
                 let info = cfg_sb::ClientInformation::decode(payload)?;
                 self.client_view_distance = info.view_distance;
                 self.looks = Looks::of(&info);
+                self.chat_mode = info.chat_mode;
                 Ok(())
             }
             cfg_sb::PluginMessage::ID => {
@@ -1153,17 +1195,17 @@ impl Session {
         }
     }
 
-    fn spawn_info(&self, flat: bool) -> SpawnInfo {
+    fn spawn_info(&self, world: &ServerWorld) -> SpawnInfo {
         SpawnInfo {
             dimension_type: 0,
             dimension: registries::OVERWORLD.into(),
-            hashed_seed: 0,
+            hashed_seed: world.hashed_seed(),
             game_mode: self.mode.id() as i8,
             previous_game_mode: self
                 .previous_mode
                 .map_or(PREVIOUS_GAME_MODE_NONE, PlayerMode::id),
             debug: false,
-            flat,
+            flat: world.is_flat(),
             death: None,
             portal_cooldown: 0,
             sea_level: self.config.dimension.min_y + 63,
@@ -1240,7 +1282,7 @@ impl Session {
             reduced_debug_info: false,
             respawn_screen: true,
             limited_crafting: false,
-            spawn: self.spawn_info(world.is_flat()),
+            spawn: self.spawn_info(world),
             enforces_secure_chat: false,
         })?;
         self.send_recipe_book(out)?;
@@ -1546,6 +1588,7 @@ impl Session {
             self.mode = PlayerMode::Spectator;
         }
         self.frozen = 0;
+        self.new_body();
         self.xp_total = 0;
         self.score = 0;
         self.attacker = None;
@@ -1558,7 +1601,7 @@ impl Session {
         self.loaded.clear();
         self.last_move = None;
         out.send(&play_cb::Respawn {
-            spawn: self.spawn_info(world.is_flat()),
+            spawn: self.spawn_info(world),
             copy_metadata: 0,
         })?;
         self.spawn_tail(world, out)
@@ -1840,6 +1883,12 @@ impl Session {
             play_sb::ChatCommand::ID => {
                 let command = play_sb::ChatCommand::decode(payload)?;
                 out.command = Some(command.command);
+                out.bare_command = true;
+                Ok(())
+            }
+            mako_protocol::v774::hud::serverbound::ChatMessage::ID => {
+                let line = mako_protocol::v774::hud::serverbound::ChatMessage::decode(payload)?;
+                out.line = Some(line.message);
                 Ok(())
             }
             mako_protocol::v774::hud::serverbound::ChatCommandSigned::ID => {
@@ -1946,9 +1995,19 @@ impl Session {
                     COMMAND_STOP_SLEEPING => self.wake(world, out)?,
                     COMMAND_START_SPRINTING => self.sprinting = true,
                     COMMAND_STOP_SPRINTING => self.sprinting = false,
+                    COMMAND_START_GLIDING => self.start_gliding(world),
                     _ => {}
                 }
                 Ok(())
+            }
+            play_sb::PlayerAbilities::ID => {
+                let wanted = play_sb::PlayerAbilities::decode(payload)?;
+                self.set_flying(wanted.flags & ABILITY_FLYING != 0);
+                Ok(())
+            }
+            play_sb::SwingArm::ID => {
+                let swing = play_sb::SwingArm::decode(payload)?;
+                self.swing(swing.hand, out)
             }
             play_sb::ConfirmTeleport::ID => {
                 play_sb::ConfirmTeleport::decode(payload)?;
@@ -1964,6 +2023,7 @@ impl Session {
                 let info =
                     mako_protocol::v774::hud::serverbound::ClientInformation::decode(payload)?;
                 self.looks = Looks::of(&info.0);
+                self.chat_mode = info.0.chat_mode;
                 Ok(())
             }
             mako_protocol::v774::hud::serverbound::PingRequest::ID => {
@@ -1973,7 +2033,8 @@ impl Session {
                 })
             }
             play_sb::KeepAlive::ID => {
-                play_sb::KeepAlive::decode(payload)?;
+                let answer = play_sb::KeepAlive::decode(payload)?;
+                self.ping.answered(answer.id, Instant::now());
                 Ok(())
             }
             _ => Ok(()),
@@ -2426,6 +2487,7 @@ impl Session {
             }
             (_, ACTION_DROP_STACK) => self.drop_held(true, out),
             (_, ACTION_DROP_ITEM) => self.drop_held(false, out),
+            (_, ACTION_SWAP_HANDS) => self.swap_hands(out),
             _ => Ok(()),
         }
     }

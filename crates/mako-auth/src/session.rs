@@ -172,6 +172,28 @@ impl Auth {
             .then(|| JoinRefusal::new(reply.status.as_u16(), &reply.body)))
     }
 
+    /// What a server tells its players about an account: the skin, signed by Mojang. Every client may
+    /// read it, so it needs no token. Empty for an account without a skin of its own.
+    pub fn signed_profile(&self, uuid: &str) -> Result<Vec<ProfileProperty>, AuthError> {
+        if !valid_uuid(uuid) {
+            return Err(AuthError::Unexpected(SESSION));
+        }
+        let url = format!("{}{uuid}?unsigned=false", self.endpoints().session_profile);
+        let reply = self.send(self.http().get(url).timeout(JOINED_TIMEOUT))?;
+        match reply.status {
+            StatusCode::NO_CONTENT => Ok(Vec::new()),
+            StatusCode::OK => reply
+                .json::<JoinedReply>(SESSION)?
+                .player()
+                .map(|player| player.properties)
+                .ok_or(AuthError::Unexpected(SESSION)),
+            status => Err(AuthError::Status {
+                service: SESSION,
+                status: status.as_u16(),
+            }),
+        }
+    }
+
     /// Asks the session service which account joined a server of ours as `name`. `None`: no account
     /// of that name told it that it joins `server_hash`.
     pub fn who_joined(
@@ -335,6 +357,28 @@ mod tests {
                 properties: vec![skin],
             })
         );
+    }
+
+    #[test]
+    fn the_own_skin_is_asked_for_with_its_signature_and_without_a_token() {
+        let server = MockServer::start(|request| {
+            assert!(request.header("authorization").is_none());
+            let skin = json!({"name": "textures", "value": "e30=", "signature": "c2ln"});
+            json(
+                200,
+                json!({"id": UUID, "name": "Notch", "properties": [skin]}),
+            )
+        });
+        let auth = auth(&server);
+        let skin = ProfileProperty {
+            name: "textures".into(),
+            value: "e30=".into(),
+            signature: Some("c2ln".into()),
+        };
+        assert_eq!(auth.signed_profile(UUID).unwrap(), [skin]);
+        assert!(auth.signed_profile("../etc").is_err());
+        let asked = format!("GET /session/minecraft/profile/{UUID}?unsigned=false");
+        assert_eq!(server.paths(), [asked]);
     }
 
     #[test]

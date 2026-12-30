@@ -20,7 +20,9 @@ rkyv = { version = "0.8", features = ["bytecheck"] }
 rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11"
 thiserror.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 divan.workspace = true

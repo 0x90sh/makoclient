@@ -15,7 +15,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use mako_render::mesh_queue::{UPLOAD_BYTES_PER_FRAME, mesh_worker_count};
-use mako_render::v774::biome_tint::BIOME_REGISTRY_NAME;
 use mako_render::v774::{MesherV774, ModelSetV774};
 use mako_render::vertex::PackedVertex;
 use mako_render::{SectionMesh, TerrainSettings};
@@ -88,7 +87,7 @@ struct MeshJob {
     has_sky_light: bool,
     columns: Vec<((i32, i32), Arc<Column>)>,
     lidless: Vec<[i32; 3]>,
-    biomes: Arc<[String]>,
+    biomes: Arc<RegistryLookups>,
     registry: Arc<BlockRegistry>,
     models: Arc<ModelSetV774>,
     settings: TerrainSettings,
@@ -140,7 +139,7 @@ pub struct MeshPool {
     arrived: Vec<Outcome>,
     /// The columns copied for this frame's jobs.
     copies: FxHashMap<(i32, i32), Copied>,
-    biomes: Arc<[String]>,
+    biomes: Arc<RegistryLookups>,
     has_sky_light: bool,
 }
 
@@ -172,21 +171,14 @@ impl MeshPool {
             ready: VecDeque::new(),
             arrived: Vec::new(),
             copies: FxHashMap::default(),
-            biomes: Arc::from([]),
+            biomes: Arc::default(),
             has_sky_light: true,
         })
     }
 
-    /// The biome names of the server's registries, for the biome colours.
+    /// The biomes of the server's registries, for their colours.
     pub fn set_biomes(&mut self, registries: &RegistryLookups) {
-        self.biomes = (0..registries.entries(BIOME_REGISTRY_NAME))
-            .map(|id| {
-                registries
-                    .name(BIOME_REGISTRY_NAME, id as i32)
-                    .unwrap_or_default()
-                    .to_string()
-            })
-            .collect();
+        self.biomes = Arc::new(registries.only_biomes());
     }
 
     pub fn set_has_sky_light(&mut self, has_sky_light: bool) {
@@ -568,7 +560,7 @@ fn work(queue: &Mutex<Receiver<Job>>, shared: &Shared) {
 struct Bench {
     mesher: MesherV774,
     world: World,
-    biomes: Option<Arc<[String]>>,
+    biomes: Option<Arc<RegistryLookups>>,
 }
 
 impl Bench {
@@ -590,9 +582,7 @@ impl Bench {
             .as_ref()
             .is_some_and(|biomes| Arc::ptr_eq(biomes, &job.biomes));
         if !known {
-            self.world
-                .registries
-                .set_names(BIOME_REGISTRY_NAME, &job.biomes);
+            self.world.registries = RegistryLookups::clone(&job.biomes);
             self.biomes = Some(Arc::clone(&job.biomes));
         }
         self.world.reset(job.dimension);

@@ -25,6 +25,7 @@ pub mod glint_sprites;
 pub mod golem_statue;
 pub mod hand;
 pub mod hanging;
+mod hidden_sides;
 pub mod leash;
 pub mod letters;
 pub mod mesher;

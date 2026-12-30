@@ -7,6 +7,7 @@ const STEPS = {
   client_jar: "The game's textures and models",
   asset_index: "Reading the list of sounds and languages",
   asset_objects: "Sounds, music and languages",
+  java: "Java from Mojang, used once",
   reports: "Building the block list with Java, one time",
 };
 
