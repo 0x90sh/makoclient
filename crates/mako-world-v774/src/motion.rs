@@ -2214,6 +2214,33 @@ mod tests {
     }
 
     #[test]
+    fn a_frozen_world_holds_a_camel_on_its_way_down() {
+        let mut store = EntityStore::new();
+        store.spawn(&spawn(1, 1, 0.0, 64.0, 0.0, 0));
+        let data = &mut store.get_mut(1).unwrap().metadata;
+        data.insert(19, EntityDataValue::Long(-10));
+        let mut motions = Motions::default();
+        motions.track_rules(&store, |_| motion_rules("minecraft:camel"));
+        for tick in 10..20 {
+            motions.set_game_time(f64::from(tick));
+            advance_ticks(&mut motions, &store, 1);
+        }
+        let since = |motions: &Motions| motions.camel_rest(store.get(1).unwrap());
+        let (sits, before) = since(&motions);
+        assert!(sits);
+        motions.freeze(true, &store, |_| false);
+        for _ in 0..3 {
+            let (_, held) = since(&motions);
+            assert!((held - before - 1.0).abs() < 1e-3, "{held}");
+            advance_ticks(&mut motions, &store, 1);
+        }
+        motions.freeze(false, &store, |_| true);
+        advance_ticks(&mut motions, &store, 1);
+        let (_, after) = since(&motions);
+        assert!((after - before - 1.0).abs() < 1e-3, "{after}");
+    }
+
+    #[test]
     fn a_frozen_world_holds_dropped_items() {
         let mut store = EntityStore::new();
         store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
