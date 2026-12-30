@@ -148,7 +148,7 @@ jobs:
                 ;;
             esac
             command -v tcpdump || sudo apt-get install -yq --no-install-recommends tcpdump
-            sudo tcpdump -i lo -s 0 -U -w "$out/wire.pcap" 'tcp port 25599' > "$out/tcpdump.log" 2>&1 &
+            sudo tcpdump -Z root -i lo -s 0 -U -w "$out/wire.pcap" 'tcp port 25599' > "$out/tcpdump.log" 2>&1 &
             python3 -I "$server" --scenarios "$PACK_SERVER" --zip crates/mako-difftest/fixtures/mako-test-pack.zip --out "$out/packserver.json" --port 25599 "${also[@]}" > "$out/server.log" 2>&1 &
             sleep 1
             cd tools/oracle-1211
