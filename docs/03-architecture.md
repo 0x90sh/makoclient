@@ -225,6 +225,10 @@ Real chunks cannot reach a render distance of 10,000 chunks, so singleplayer can
 
 **Scope.** Off by default; only active while a singleplayer world is open. Multiplayer can later fill a `SurfaceSource` from a cache of chunks the player has already received; nothing in the renderer depends on the generator.
 
+## Vanilla world generation (1.21.11, off by default)
+
+`mako-integrated-server::v774::worldgen` generates the terrain shape (stone, water, lava, air) and the biomes from the worldgen JSON in the player's `1.21.11` jar and the data generator's biome parameter report. `v774/terrain_vanilla.rs` turns the result into server chunks. With `MAKO_VANILLA_WORLDGEN=1` a new generated world records generator 3 (world file format 3, so older versions refuse it) and the launcher keeps the biome report. Surface rules, aquifers, ore veins, carvers, features and structures are not built. `tools/worldgen-oracle` and `crates/mako-difftest/tests/worldgen_1211.rs` compare the result with the real server in CI. See [plans/2026-12-10-vanilla-worldgen.md](plans/2026-12-10-vanilla-worldgen.md).
+
 ## Login
 
 1. Launcher: Microsoft authorization code with PKCE and a loopback callback, or the device code flow via link. Both use our Azure client ID (`consumers` tenant, scope `XboxLive.signin offline_access`).
