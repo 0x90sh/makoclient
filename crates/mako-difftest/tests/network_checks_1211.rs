@@ -13,7 +13,9 @@ use mako_protocol::v774::hud::serverbound::ChatMessage;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::{self, ConnectOptions, KnownData, KnownDataHook, PlayEvent};
 use mako_protocol::{Error, FrameCodec, Packet};
-use network_fixture::{Sent, connections, hex, json, replay, replay_then, sent_before_play, unhex};
+use network_fixture::{
+    Sent, connections, hex, json, replay, replay_until_left, sent_before_play, unhex,
+};
 
 /// Stands in for the game's own data pack.
 struct GameData;
@@ -91,7 +93,7 @@ fn a_cancelled_join_leaves_like_the_real_client() {
             ..ConnectOptions::default()
         };
         let player = options.cancel.clone();
-        let (port, server) = replay_then(&recorded, move || player.cancel());
+        let (port, server) = replay_until_left(&recorded, move || player.cancel());
         let error = v774::log_in("127.0.0.1", port, "MakoOracle", 0, None, &options)
             .and_then(|session| session.play_from_login()?.next_event(&options))
             .unwrap_err();

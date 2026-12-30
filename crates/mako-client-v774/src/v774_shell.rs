@@ -163,3 +163,34 @@ impl Shell {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Error, ErrorKind, Read};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn cancel_closes_the_connection_of_the_join() -> Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let mut shell = Shell {
+            assets: AssetState::Failed("not needed".into()),
+            pending: None,
+        };
+        let address = listener.local_addr()?.to_string();
+        shell.connect(Target::parse(&address, "Tester")?);
+        let (mut stream, _) = listener.accept()?;
+        stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+        assert!(stream.read(&mut [0; 256])? > 0, "the client logs in");
+        shell.cancel();
+        // Without the cancel the client waits for an answer, and this read runs into its timeout.
+        let left = std::iter::repeat_with(|| stream.read(&mut [0; 256]))
+            .take(10)
+            .find(|read| !matches!(read, Ok(1..)))
+            .unwrap_or(Err(Error::from(ErrorKind::Other)))?;
+        assert_eq!(left, 0);
+        Ok(())
+    }
+}
