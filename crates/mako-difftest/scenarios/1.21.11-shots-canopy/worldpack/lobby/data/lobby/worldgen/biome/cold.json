@@ -1,0 +1,12 @@
+{
+ "has_precipitation": true,
+ "temperature": -0.5,
+ "downfall": 0.9,
+ "effects": {
+  "water_color": "#3f76e4"
+ },
+ "spawners": {},
+ "spawn_costs": {},
+ "carvers": [],
+ "features": []
+}
