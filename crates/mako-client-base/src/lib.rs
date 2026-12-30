@@ -40,6 +40,7 @@ pub mod hud_mods;
 pub mod image_clipboard;
 pub mod items;
 pub mod keybinds;
+pub mod late_input;
 pub mod limiter;
 pub mod links;
 pub mod menu_theme;
