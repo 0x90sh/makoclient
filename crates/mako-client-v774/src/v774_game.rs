@@ -1794,6 +1794,11 @@ fn border_view(
     }
 }
 
+/// How many blocks around the camera the Weather Radius option lets it rain.
+fn weather_radius(options: &GameOptions) -> i32 {
+    options.modern.int(Setting::WeatherRadius).clamp(3, 10)
+}
+
 /// The mesher settings of the Smooth Lighting, Mipmap Levels and See-Through
 /// Leaves options.
 fn terrain_settings(options: &GameOptions) -> TerrainSettings {
@@ -4292,6 +4297,8 @@ impl Game {
                 self.world.inventory.new_player();
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
+                let own = self.net.as_ref().map(|net| net.uuid);
+                self.chat.set_host(own.filter(|_| self.singleplayer));
                 self.chat.set_levels(login.world_names.clone());
                 self.server_reduces_debug = login.reduced_debug_info;
                 self.last_death = death_place(&login.spawn);
@@ -4324,6 +4331,7 @@ impl Game {
                 self.local.begin_loading();
                 self.dimension_name = login.spawn.dimension.clone();
                 self.flat_world = login.spawn.flat;
+                self.weather.set_sea_level(login.spawn.sea_level);
                 #[cfg(feature = "dev")]
                 if let Some(shots) = &mut self.shots {
                     shots.joined(&self.player.name);
@@ -4478,6 +4486,7 @@ impl Game {
                     spawn_modes(respawn.spawn.game_mode, respawn.spawn.previous_game_mode);
                 self.local.set_ultrawarm(self.ultrawarm);
                 self.flat_world = respawn.spawn.flat;
+                self.weather.set_sea_level(respawn.spawn.sea_level);
                 let backdrop = LoadingBackdrop::for_change(Some(&left), &self.dimension_name);
                 self.loading.begin(Instant::now(), backdrop);
                 self.local.begin_loading();
@@ -9553,7 +9562,7 @@ impl Game {
         if let Some(bolts) = weather.lightning.changed() {
             gfx.renderer.set_modern_bolts(bolts);
         }
-        let radius = options.modern.int(Setting::WeatherRadius).clamp(3, 10);
+        let radius = weather_radius(options);
         let raining = follows && view.rain > 0.0;
         if weather.refresh(
             world,
@@ -9574,12 +9583,20 @@ impl Game {
         if rain <= 0.0 || !self.in_world_view() {
             return;
         }
-        let eye = self.camera.eye();
-        let feet = [eye.x, eye.y - EYE_HEIGHT, eye.z];
+        let radius = weather_radius(&self.options);
+        let fewer = self.effects.thinned();
         let effects = &mut self.effects;
-        self.weather
-            .splashes(feet, rain, self.terrain.fancy, |at| effects.rain_drop(at));
-        if let Some(sound) = self.weather.rain_sound(feet, rain) {
+        let sound = self.weather.drops(
+            &self.world,
+            &self.assets.registry,
+            &self.assets.physics,
+            self.camera.eye().to_array(),
+            radius,
+            rain,
+            fewer,
+            |at, drop| effects.rain_drop(at, drop),
+        );
+        if let Some(sound) = sound {
             self.sounds
                 .play_weather(sound.event, sound.at, sound.volume, sound.pitch);
         }

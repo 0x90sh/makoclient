@@ -1,0 +1,356 @@
+import { Theme, ThemeParts, UiSound } from "theme.slint";
+import { Pressable } from "pressable.slint";
+import { StudioPart, PickZone } from "pick.slint";
+import { SafeZone } from "snap.slint";
+import { Shark } from "shark.slint";
+import { Intro } from "intro.slint";
+
+export enum LaunchPhase { idle, starting, running }
+
+struct Bubble {
+    x: float,
+    size: length,
+    seconds: float,
+    offset: float,
+}
+
+component Letters inherits Text {
+    in property <length> size;
+    font-family: Theme.brand-font;
+    font-size: root.size;
+    font-weight: Theme.bold;
+    letter-spacing: 0.1 * root.size;
+    vertical-alignment: center;
+}
+
+/// The Play button and, in the same frame, the choice of the version. Under the mouse a light follows the pointer, the
+/// shark swims off and bubbles rise. While the game starts the shark swims across. All movement comes from `phase`
+/// (milliseconds), so nothing is allocated per frame.
+export component PlayButton inherits Rectangle {
+    in property <length> play-height;
+    in property <length> button-min;
+    in property <float> phase;
+    in property <LaunchPhase> state;
+    in property <string> label;
+    in property <string> version;
+    /// The download's progress from 0 to 100, or -1.
+    in property <float> percent: -1;
+    in property <bool> enabled;
+    in property <bool> picker-enabled;
+    /// The mouse is over the button, so `phase` has to run.
+    out property <bool> lively: root.lift > 0;
+    callback clicked;
+    callback pick;
+
+    property <bool> running: root.state == LaunchPhase.running;
+    property <bool> starting: root.state == LaunchPhase.starting;
+    property <bool> idle: !root.running && !root.starting;
+    property <length> frame: 6px;
+    property <length> inner: root.play-height - 2 * root.frame;
+    property <length> corner: min(ThemeParts.button-radius * 1.5, root.inner / 2);
+    property <length> side: 2.25 * Theme.rem;
+    property <length> gap: 1.125 * Theme.rem;
+    // "Play" is large. Everything longer is a sentence or a progress, small enough that the button keeps its width.
+    property <bool> short: root.label.character-count <= 5;
+    property <length> text-size: root.inner * (root.short ? 0.5 : root.label.character-count <= 12 ? 0.3 : 0.25);
+    property <length> shark-width: root.inner * (root.short ? 0.74 : 0.5);
+    /// While the game starts the shark is behind the text and takes no room.
+    property <length> shark-room: root.starting ? 0px : root.shark-width + root.gap;
+    property <length> content: root.shark-room + label-text.preferred-width;
+    property <length> main-width: max(root.button-min, root.content + 2 * (root.starting ? Theme.rem : root.side));
+    property <length> version-width: max(6.75 * Theme.rem, version-text.preferred-width + 3.25 * Theme.rem);
+    /// 0 at rest, 1 under the mouse.
+    property <float> lift: root.enabled && play-touch.has-hover ? 1 : 0;
+    animate lift { duration: 260ms; easing: ease-out; }
+
+    /// The start animation: the frame slides open to the right, the label comes out behind the shark.
+    property <float> unfold: Intro.flow(1160, 1480);
+    property <bool> spelling: Intro.playing && Intro.at < 1660 && root.label == "Play";
+    property <float> dart: Intro.playing ? sin(Intro.part(1100, 1500) * 180deg) : 0;
+
+    width: root.main-width + root.version-width + 3 * root.frame;
+    height: root.play-height;
+    visible: Intro.landed;
+
+    Rectangle {
+        x: 0;
+        width: root.main-width + 2 * root.frame + (root.version-width + root.frame) * root.unfold;
+        border-radius: root.corner + root.frame;
+        background: Theme.a(Theme.bg, 189);
+        border-width: 1px;
+        border-color: Theme.a(Theme.text, 31);
+        drop-shadow-color: #00000073;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 14px;
+        opacity: Intro.part(1140, 1260);
+    }
+
+    main := Rectangle {
+        property <color> fill: ThemeParts.button;
+        property <color> top: !root.idle ? (root.running ? Theme.run-top : Theme.start-top)
+            : !root.enabled ? Theme.accent-muted
+            : play-touch.pressed ? ThemeParts.button-pressed
+            : ThemeParts.button-hover;
+        property <color> bottom: !root.idle ? (root.running ? Theme.run-bottom : Theme.start-bottom)
+            : !root.enabled ? Theme.accent-muted
+            : play-touch.pressed ? ThemeParts.button-pressed.darker(0.12)
+            : ThemeParts.has-button ? ThemeParts.button.darker(0.12) : Theme.accent-deep;
+        animate top, bottom { duration: Theme.fast; }
+
+        x: root.frame;
+        y: root.frame;
+        width: root.main-width;
+        height: root.inner;
+        border-radius: root.corner;
+        background: @linear-gradient(180deg, self.top 0%, self.bottom 100%);
+        drop-shadow-color: root.enabled || root.starting ? Theme.a(ThemeParts.button, 77).with-alpha(0.3 + 0.32 * root.lift) : transparent;
+        drop-shadow-blur: 22px + 20px * root.lift;
+        drop-shadow-offset-y: 6px;
+        accessible-role: button;
+        accessible-label: root.label;
+        accessible-enabled: root.enabled;
+        accessible-action-default => { root.clicked(); }
+
+        // The start animation ends exactly here.
+        property <length> at-x: self.absolute-position.x;
+        property <length> at-y: self.absolute-position.y;
+        function report() {
+            if !Intro.playing {
+                return;
+            }
+            Intro.has-button = true;
+            Intro.button-x = self.at-x;
+            Intro.button-y = self.at-y;
+            Intro.button-width = self.width;
+            Intro.button-height = self.height;
+            Intro.button-corner = root.corner;
+            Intro.has-shark = !root.starting;
+            Intro.shark-width = root.shark-width;
+            Intro.shark-x = self.at-x + (root.main-width - root.content) / 2;
+            Intro.shark-y = self.at-y + (root.inner - root.shark-width * 302 / 462) / 2;
+        }
+        init => { self.report(); }
+        changed at-x => { self.report(); }
+        changed at-y => { self.report(); }
+        changed width => { self.report(); }
+        changed height => { self.report(); }
+
+        // The theme's own picture for the button.
+        if ThemeParts.has-play-image: Rectangle {
+            border-radius: root.corner;
+            clip: true;
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: ThemeParts.play-image;
+                image-fit: ImageFit.cover;
+            }
+        }
+
+        // The part of the download that is done.
+        if root.starting && root.percent >= 0: Rectangle {
+            x: 0;
+            width: max(2 * root.corner, parent.width * min(root.percent, 100) / 100);
+            border-radius: root.corner;
+            background: @linear-gradient(90deg, Theme.a(Theme.white, 0) 0%, Theme.a(Theme.white, 56) 100%);
+            animate width { duration: 400ms; easing: ease-out; }
+        }
+
+        // Daylight from above, and the light that follows the pointer.
+        Rectangle {
+            property <length> middle: root.main-width / 2;
+            property <length> reach-x: root.main-width * 0.62;
+            property <length> reach-y: root.inner * 0.95;
+            border-radius: root.corner;
+            background: @radial-gradient(ellipse self.reach-x self.reach-y at self.middle 0px, Theme.white.with-alpha(root.running ? 0.06 : 0.2) 0%, Theme.white.with-alpha(0) 100%);
+        }
+        if root.lift > 0: Rectangle {
+            property <length> reach: root.inner * 1.7;
+            border-radius: root.corner;
+            background: @radial-gradient(circle self.reach at play-touch.pointer-x play-touch.pointer-y, Theme.white.with-alpha(0.3 * root.lift) 0%, Theme.white.with-alpha(0.08 * root.lift) 45%, Theme.white.with-alpha(0) 100%);
+        }
+
+        for bubble in root.lift > 0 ? root.bubbles : []: Rectangle {
+            property <float> way: mod(root.phase / 1000 + bubble.offset, bubble.seconds) / bubble.seconds;
+            x: bubble.x * root.main-width + 3px * sin(self.way * 540deg);
+            y: root.inner * (0.9 - 0.8 * self.way);
+            width: bubble.size;
+            height: bubble.size;
+            border-radius: bubble.size / 2;
+            border-width: 1px;
+            border-color: Theme.white.with-alpha(0.7 * root.lift * sin(self.way * 180deg));
+            background: Theme.white.with-alpha(0.16 * root.lift * sin(self.way * 180deg));
+        }
+
+        // While the game starts the shark crosses the button behind the text, again and again.
+        if root.starting: Shark {
+            property <float> way: mod(root.phase / 2600, 1);
+            width: root.inner * 0.9;
+            x: -0.2 * self.width + self.way * (root.main-width - 0.6 * self.width);
+            y: (root.inner - self.height) / 2;
+            phase: root.phase;
+            speed: 1;
+            ink: Theme.white.with-alpha(0.22 * sin(self.way * 180deg));
+        }
+
+        if !root.starting: Shark {
+            width: root.shark-width;
+            x: (root.main-width - root.content) / 2 + 7px * root.lift;
+            y: (root.inner - self.height) / 2 + (play-touch.pressed ? 1px : 0px);
+            phase: root.phase;
+            speed: root.running ? 0.6 : max(root.lift, root.dart);
+            ink: label-text.color;
+        }
+
+        label-text := Text {
+            // The start animation shows the letters of "PLAY" one by one instead.
+            visible: !root.spelling;
+            x: (root.main-width - root.content) / 2 + root.shark-room + 3px * root.lift;
+            y: play-touch.pressed ? 1px : 0px;
+            height: root.inner;
+            text: root.label.to-uppercase();
+            color: !root.idle ? #d5e6ff : root.enabled ? ThemeParts.button-text : Theme.a(Theme.text, 153);
+            font-family: Theme.brand-font;
+            font-size: root.text-size;
+            font-weight: Theme.bold;
+            letter-spacing: 0.1 * self.font-size;
+            vertical-alignment: center;
+            opacity: Intro.part(1160, 1300);
+        }
+
+        if root.spelling: Rectangle {
+            x: label-text.x;
+            width: label-text.preferred-width;
+            height: root.inner;
+            clip: true;
+
+            // The word up to each letter, less the letter itself, is the letter's exact place, kerning included.
+            for letter[index] in [
+                { sign: "P", upto: "P" },
+                { sign: "L", upto: "PL" },
+                { sign: "A", upto: "PLA" },
+                { sign: "Y", upto: "PLAY" },
+            ]: Rectangle {
+                x: upto.preferred-width - sign.preferred-width;
+                width: sign.preferred-width;
+
+                upto := Letters {
+                    visible: false;
+                    text: letter.upto;
+                    size: root.text-size;
+                }
+
+                // Each letter comes up out of the water.
+                sign := Letters {
+                    x: 0;
+                    y: root.inner * 0.95 * (1 - Intro.spring(1150 + 45 * index, 1500 + 45 * index));
+                    width: self.preferred-width;
+                    height: root.inner;
+                    text: letter.sign;
+                    size: root.text-size;
+                    color: label-text.color;
+                }
+            }
+        }
+
+        // One gleam runs over the button when the launcher is ready.
+        if Intro.playing: Rectangle {
+            property <float> way: -0.2 + 1.4 * Intro.part(1340, 1780);
+            border-radius: root.corner;
+            background: @linear-gradient(105deg,
+                Theme.white.with-alpha(0) clamp(self.way - 0.16, 0, 1) * 100%,
+                Theme.white.with-alpha(0.4) clamp(self.way, 0, 1) * 100%,
+                Theme.white.with-alpha(0) clamp(self.way + 0.16, 0, 1) * 100%);
+            visible: self.way > -0.16 && self.way < 1.16;
+        }
+
+        // The edge catches the light at the top.
+        Rectangle {
+            border-radius: root.corner;
+            border-width: ThemeParts.has-button-border ? ThemeParts.button-border-width : 1px;
+            border-color: ThemeParts.has-button-border ? ThemeParts.button-border : Theme.white.with-alpha(0.16 + 0.2 * root.lift);
+        }
+
+        play-touch := Pressable {
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+            ring-radius: root.corner;
+            clicked => { UiSound.click(); root.clicked(); }
+            changed has-hover => { if self.has-hover { UiSound.hover(); } }
+        }
+    }
+
+    property <[Bubble]> bubbles: [
+        { x: 0.07, size: 5px, seconds: 1.9, offset: 0 },
+        { x: 0.13, size: 3px, seconds: 1.5, offset: 0.7 },
+        { x: 0.2, size: 6px, seconds: 2.3, offset: 1.4 },
+        { x: 0.83, size: 4px, seconds: 1.7, offset: 0.3 },
+        { x: 0.88, size: 7px, seconds: 2.5, offset: 1.1 },
+        { x: 0.92, size: 3px, seconds: 1.4, offset: 0.9 },
+        { x: 0.96, size: 5px, seconds: 2.1, offset: 1.8 },
+    ];
+
+    Rectangle {
+        x: root.width - root.frame - self.width - 1.5 * Theme.rem * (1 - root.unfold);
+        y: root.frame;
+        width: root.version-width;
+        height: root.inner;
+        border-radius: root.corner;
+        background: Theme.a(Theme.text, root.picker-enabled && pick-touch.pressed ? 36 : root.picker-enabled && pick-touch.has-hover ? 23 : 0);
+        opacity: (root.picker-enabled ? 1 : 0.55) * Intro.part(1280, 1480);
+        animate background { duration: Theme.fast; }
+        accessible-role: button;
+        accessible-label: "Minecraft " + root.version + ", choose another version";
+        accessible-enabled: root.picker-enabled;
+        accessible-action-default => { root.pick(); }
+
+        Text {
+            x: Theme.rem;
+            y: parent.height / 2 - self.height - 1px;
+            text: "Minecraft";
+            color: Theme.soft;
+            font-size: 0.75 * Theme.rem;
+        }
+
+        version-text := Text {
+            x: Theme.rem;
+            y: parent.height / 2 - 2px;
+            text: root.version;
+            color: Theme.text;
+            font-size: 1.125 * Theme.rem;
+            font-weight: Theme.semibold;
+        }
+
+        Path {
+            x: parent.width - self.width - 0.875 * Theme.rem;
+            y: (parent.height - self.height) / 2;
+            width: 1.125 * Theme.rem;
+            height: 1.125 * Theme.rem;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "m7 9 5-5 5 5M7 15l5 5 5-5";
+            stroke: pick-touch.has-hover && root.picker-enabled ? Theme.text : Theme.soft;
+            stroke-width: 1.6px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            animate stroke { duration: Theme.fast; }
+        }
+
+        pick-touch := Pressable {
+            enabled: root.picker-enabled;
+            mouse-cursor: root.picker-enabled ? pointer : default;
+            ring-radius: root.corner;
+            clicked => { UiSound.click(); root.pick(); }
+            changed has-hover => { if self.has-hover { UiSound.hover(); } }
+        }
+    }
+
+    PickZone {
+        part: StudioPart.accent;
+        level: 3;
+    }
+    SafeZone {
+        slot: 1;
+    }
+}
