@@ -617,6 +617,10 @@ mod tests {
         }
         let dir = tempfile::tempdir()?;
         let mut closed = launcher(dir.path(), dir.path().join("none"))?;
+        assert!(
+            closed.select_version("1.21.11").is_err(),
+            "nobody opened it"
+        );
         std::fs::write(
             dir.path().join("versions.json"),
             r#"{"versions":[{"line":"1.21","open":false}]}"#,

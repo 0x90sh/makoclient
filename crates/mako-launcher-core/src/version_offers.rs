@@ -1,8 +1,8 @@
 //! Which Minecraft versions our server offers right now, and the picture of each.
 //!
-//! A version can be in this launcher before everybody may play it: the server says when. It also has the pictures, so
-//! neither needs a new launcher. The last answer and its pictures stay in the cache folder. Without any answer, every
-//! version this launcher can play is open: a server that is down must not lock the game.
+//! A version can be in this launcher before everybody may play it: it stays closed until the server says that it is
+//! open. The server also has the pictures, so neither needs a new launcher. The last answer and its pictures stay in
+//! the cache folder, so a server that is down closes nothing it had opened. 1.8.9 never waits for the server.
 
 use std::collections::HashMap;
 use std::fs;
@@ -41,10 +41,10 @@ struct Offer {
     picture: Option<String>,
 }
 
-/// What the launcher shows: the lines the server keeps closed, and the picture file of each line that has one.
+/// What the launcher shows: what the server said about each line, and the picture file of each line that has one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct View {
-    pub closed: Vec<String>,
+    pub open: HashMap<String, bool>,
     pub pictures: HashMap<String, PathBuf>,
 }
 
@@ -55,7 +55,9 @@ impl View {
     }
 
     fn is_open_in(&self, id: &str, dev_build: bool) -> bool {
-        dev_build || !self.closed.iter().any(|line| line == versions::line(id))
+        let line = versions::line(id);
+        let unasked = line == versions::line(versions::DEFAULT);
+        dev_build || self.open.get(line).copied().unwrap_or(unasked)
     }
 
     /// Refuses a version that is closed, in words for the player.
@@ -207,9 +209,7 @@ fn hash_of(name: &str) -> Option<&str> {
 fn view_of(answer: &Answer, dir: &Path) -> View {
     let mut view = View::default();
     for offer in &answer.versions {
-        if !offer.open {
-            view.closed.push(offer.line.clone());
-        }
+        view.open.insert(offer.line.clone(), offer.open);
         let file = offer
             .picture
             .as_deref()
@@ -324,17 +324,72 @@ mod tests {
     }
 
     #[test]
-    fn everything_is_open_until_the_server_says_otherwise() {
+    fn only_1_8_9_is_open_until_the_server_opens_more() {
         for offers in [
             Offers::kept(None),
             Offers::kept(Some("no such folder".into())),
         ] {
             let view = offers.view();
-            assert!(view.is_open_in("1.8.9", false) && view.is_open_in("1.21.11", false));
-            assert!(view.check("1.21.11").is_ok());
+            assert!(view.is_open_in("1.8.9", false) && !view.is_open_in("1.21.11", false));
+            assert!(view.check("1.8.9").is_ok());
             assert_eq!(view.picture("1.21"), None);
-            assert!(view.arguments().is_empty());
+            if !crate::account::DEV_BUILD {
+                assert_eq!(view.arguments(), ["--closed-version", "1.21.11"]);
+            }
         }
+    }
+
+    #[test]
+    fn a_version_stays_closed_while_the_server_is_away_or_talks_nonsense() {
+        let files = Files::default();
+        let server = serve(&files);
+        let ask = |server: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let offers = Offers::kept(Some(dir.path().join("versions")));
+            let _ = offers.refresh_from(server);
+            let view = offers.view();
+            assert!(view.is_open_in("1.8.9", false));
+            view.is_open_in("1.21.11", false)
+        };
+        assert!(!ask("http://127.0.0.1:1"), "nobody answers");
+        assert!(!ask(&server), "404");
+        let line = |open: &str| format!(r#"{{"versions":[{{"line":"1.21"{open}}}]}}"#).into_bytes();
+        for answer in [
+            b"".to_vec(),
+            b"<html>".to_vec(),
+            b"null".to_vec(),
+            b"{}".to_vec(),
+            br#"{"versions":[]}"#.to_vec(),
+            line(""),
+            line(r#","open":null"#),
+            line(r#","open":"true""#),
+            line(r#","open":1"#),
+            line(r#","open":false"#),
+            list(&[("1.21.11", true, None), ("1.2", true, None)]),
+        ] {
+            put(&files, "/v1/versions", &answer);
+            assert!(!ask(&server), "{}", String::from_utf8_lossy(&answer));
+        }
+        put(&files, "/v1/versions", &line(r#","open":true"#));
+        assert!(ask(&server));
+    }
+
+    #[test]
+    fn an_open_version_stays_open_while_the_server_is_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = Files::default();
+        let server = serve(&files);
+        let offers = Offers::kept(Some(dir.path().join("versions")));
+        put(&files, "/v1/versions", &list(&[("1.21", true, None)]));
+        offers.refresh_from(&server).unwrap();
+        assert!(offers.refresh_from("http://127.0.0.1:1").is_err());
+        assert!(offers.view().is_open_in("1.21.11", false));
+        assert!(
+            Offers::kept(offers.dir.clone())
+                .view()
+                .is_open_in("1.21.11", false),
+            "after a restart"
+        );
     }
 
     #[test]
@@ -354,7 +409,7 @@ mod tests {
         assert!(!view.is_open_in("1.21.11", false));
         assert!(view.is_open_in("1.21.11", true), "a Dev build plays it");
         assert!(
-            view.is_open_in("26.1", false),
+            !view.is_open_in("26.1", false),
             "the server says nothing about it"
         );
         if !crate::account::DEV_BUILD {
@@ -374,7 +429,13 @@ mod tests {
 
         put(&files, "/v1/versions", &list(&[("1.21", true, None)]));
         offers.refresh_from(&server).unwrap();
-        assert!(offers.view().is_open_in("1.21.11", false));
+        let view = offers.view();
+        assert!(view.is_open_in("1.21.11", false) && view.check("1.21.11").is_ok());
+        assert!(view.arguments().is_empty());
+
+        put(&files, "/v1/versions", &list(&[("1.8", false, None)]));
+        offers.refresh_from(&server).unwrap();
+        assert!(!offers.view().is_open_in("1.8.9", false));
     }
 
     #[test]

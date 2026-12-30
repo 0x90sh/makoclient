@@ -665,11 +665,11 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             snapshot.files.progress = Progress::Cancelled;
             state.set_toast("Download cancelled.".into());
         }
-        "picker" => state.set_picker_open(true),
-        "picker-closed" => {
-            snapshot.offers.closed.push("1.21".into());
+        "picker" => {
+            snapshot.offers.open.insert("1.21".into(), true);
             state.set_picker_open(true);
         }
+        "picker-closed" => state.set_picker_open(true),
         // With what our server told the launcher on this computer.
         "picker-kept" => {
             snapshot.offers = launcher::kept_offers(&launcher::Folders::for_user()?).view();

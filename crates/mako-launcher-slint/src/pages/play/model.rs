@@ -426,11 +426,9 @@ pub mod tests {
 
     #[test]
     fn version_cards_group_the_families_oldest_first() {
-        let cards = cards(
-            versions::VERSIONS,
-            "1.8.9",
-            &version_offers::View::default(),
-        );
+        let mut offers = version_offers::View::default();
+        offers.open.insert("1.21".into(), true);
+        let cards = cards(versions::VERSIONS, "1.8.9", &offers);
         let names: Vec<_> = cards.iter().map(|card| card.name.as_str()).collect();
         assert_eq!(names, ["Mako 1.8.9", "Mako 1.21.11", "Mako 26.x"]);
         assert!(cards[0].ready && cards[0].selected);
@@ -445,13 +443,15 @@ pub mod tests {
     }
 
     #[test]
-    fn the_server_closes_a_card_and_gives_it_a_picture() {
+    fn the_server_opens_a_card_and_gives_it_a_picture() {
         let mut state = snapshot();
-        assert_eq!(Model::build(&state, &Ui::default()).cards[1].picture, None);
-        state.offers.closed.push("1.21".into());
+        let before = &Model::build(&state, &Ui::default()).cards[1];
+        assert_eq!(before.ready, mako_launcher_core::account::DEV_BUILD);
+        assert_eq!(before.picture, None);
+        state.offers.open.insert("1.21".into(), true);
         state.offers.pictures.insert("1.21".into(), "a.jpg".into());
         let cards = Model::build(&state, &Ui::default()).cards;
-        assert_eq!(cards[1].ready, mako_launcher_core::account::DEV_BUILD);
+        assert!(cards[1].ready);
         assert_eq!(cards[1].picture.as_deref(), Some(Path::new("a.jpg")));
         assert!(cards[0].ready && cards[0].picture.is_none());
         assert_eq!(art_of("27"), 3);
