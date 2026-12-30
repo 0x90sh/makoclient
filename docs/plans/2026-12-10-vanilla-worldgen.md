@@ -9,6 +9,12 @@ Goal from the owner: a singleplayer world in Mako Client has the same terrain as
 
 This plan was written without reading any Minecraft code. Everything below comes from data files in the jar (only their file names and JSON layout were looked at), the Minecraft Wiki, and the projects listed under "References and licenses".
 
+## State (2026-12-30)
+
+The maintainer chose option A: our own generator, data from the player's own game, no official server while playing. M0, M1 and M2 are in `crates/mako-integrated-server/src/v774/worldgen/` (not a `mako-worldgen` crate yet), behind `MAKO_VANILLA_WORLDGEN=1`, off by default.
+
+One thing differs from the branch this came from. cubiomes `tables/btree21wd.h` is, by its own `docs/nptree_c.py`, a dump of the game's biome search tree taken with a debugger. The branch kept the depth-first order of that tree in `biome_order.txt` to decide exact ties. That file is not stored; ties follow report order, so some tie cells differ from vanilla. Bringing it back needs the maintainer's decision.
+
 ## Clean-room rules for this work
 
 These rules add to `CONTRIBUTING.md` and `docs/17-minecraft-1-21-11.md`. They apply to every PR in this plan.
