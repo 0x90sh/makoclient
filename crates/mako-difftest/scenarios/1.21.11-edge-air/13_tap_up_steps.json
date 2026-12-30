@@ -1,0 +1,251 @@
+{
+ "name": "tap_up_steps",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    8
+   ],
+   "to": [
+    6,
+    4,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    12
+   ],
+   "to": [
+    6,
+    5,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    6,
+    16
+   ],
+   "to": [
+    6,
+    6,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    7,
+    20
+   ],
+   "to": [
+    6,
+    7,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    8,
+    24
+   ],
+   "to": [
+    6,
+    8,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    9,
+    28
+   ],
+   "to": [
+    6,
+    9,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    10,
+    32
+   ],
+   "to": [
+    6,
+    10,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect give @p minecraft:instant_health 1 4 true",
+  "attribute @p minecraft:step_height base reset"
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WR"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ]
+}

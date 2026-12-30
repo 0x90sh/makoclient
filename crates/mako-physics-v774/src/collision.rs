@@ -25,6 +25,7 @@ pub enum BlockKind {
     PackedIce,
     BlueIce,
     SoulSand,
+    Mud,
     SoulSoil,
     Farmland,
     PowderSnow,
@@ -503,6 +504,11 @@ fn solid_physics<'a>(
             jump_factor: 1.0,
             ..BlockPhysics::SOLID
         },
+        // As low as soul sand (`1.21.11-push-out-low`), though its outline is a whole cube.
+        "mud" => BlockPhysics {
+            kind: BlockKind::Mud,
+            ..BlockPhysics::SOLID
+        },
         "soul_soil" => BlockPhysics {
             kind: BlockKind::SoulSoil,
             ..BlockPhysics::SOLID
@@ -819,7 +825,9 @@ pub fn push_block_boxes(physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut
         | BlockKind::PackedIce
         | BlockKind::BlueIce
         | BlockKind::SoulSoil => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 1.0, bz + 1.0)),
-        BlockKind::SoulSand => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 0.875, bz + 1.0)),
+        BlockKind::SoulSand | BlockKind::Mud => {
+            out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 0.875, bz + 1.0));
+        }
         BlockKind::Farmland => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 0.9375, bz + 1.0)),
         BlockKind::Honey => out.push(Aabb::new(
             bx + 0.0625,
@@ -982,6 +990,7 @@ pub trait CollisionWorld {
                 | BlockKind::PackedIce
                 | BlockKind::BlueIce
                 | BlockKind::SoulSand
+                | BlockKind::Mud
                 | BlockKind::SoulSoil
                 | BlockKind::Farmland
         )
@@ -1293,6 +1302,32 @@ pub fn has_collision(aabb: &Aabb, world: &impl CollisionWorld) -> bool {
             boxes.clear();
             world.block_boxes(x, y, z, boxes);
             boxes.iter().any(|b| deflated.intersects(b))
+        })
+    })
+}
+
+/// Whether `body` has a floor at most `depth` below its feet. Whole cubes still count
+/// `COLLISION_EPSILON` further down, lower shapes do not (`1.21.11-edge-tiny`: with a step height
+/// of 1 a cube 1.0 below holds, with one of 0.5 a slab 0.5 below does not).
+pub(crate) fn floor_within(body: &Aabb, depth: f64, world: &impl CollisionWorld) -> bool {
+    let mut below = body.deflate(COLLISION_EPSILON, 0.0, COLLISION_EPSILON);
+    below.max_y = below.min_y;
+    below.min_y -= depth + COLLISION_EPSILON;
+    if !below.is_searchable() {
+        return false;
+    }
+    let cells = Cells::reaching(&below).unwrap_or_else(|| Cells::around(&below));
+    with_boxes(|boxes| {
+        cells.any(|x, y, z| {
+            boxes.clear();
+            world.block_boxes(x, y, z, boxes);
+            boxes.iter().any(|b| {
+                let whole = b.max_x - b.min_x == 1.0
+                    && b.max_y - b.min_y == 1.0
+                    && b.max_z - b.min_z == 1.0;
+                let least = if whole { 0.0 } else { COLLISION_EPSILON };
+                below.intersects(b) && b.max_y - below.min_y > least
+            })
         })
     })
 }

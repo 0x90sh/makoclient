@@ -1915,6 +1915,7 @@ impl LocalPlayer {
     pub fn finish_loading(&mut self, out: &mut Vec<Outgoing>) {
         if self.loading {
             self.loading = false;
+            self.player.just_loaded = true;
             out.push(Outgoing::PlayerLoaded(PlayerLoaded));
         }
     }
@@ -6186,6 +6187,53 @@ mod tests {
         local.advance(0.05, Input::default(), &frozen, &mut out);
         assert_eq!(move_packets(&out), 0);
         assert_eq!(local.player().velocity, [0.0; 3]);
+    }
+
+    /// Open ground with a roof one block above it from x 0 on.
+    struct LowRoof;
+
+    impl CollisionWorld for LowRoof {
+        fn block_physics(&self, x: i32, y: i32, _z: i32) -> BlockPhysics {
+            if y < 64 || (y == 65 && x >= 0) {
+                BlockPhysics::SOLID
+            } else {
+                BlockPhysics::AIR
+            }
+        }
+
+        fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+            if self.block_physics(x, y, z) == BlockPhysics::SOLID {
+                let (x, y, z) = (f64::from(x), f64::from(y), f64::from(z));
+                out.push(Aabb::new(x, y, z, x + 1.0, y + 1.0, z + 1.0));
+            }
+        }
+
+        fn is_loaded(&self, _chunk_x: i32, _chunk_z: i32) -> bool {
+            true
+        }
+    }
+
+    /// Whoever joins in a crawl tunnel lies in it from the first tick and is not pushed out,
+    /// also when no entity data names the pose (run 52764314575: Grim takes it out).
+    #[test]
+    fn a_player_who_joins_under_a_low_roof_is_not_pushed_out() {
+        let mut local = LocalPlayer::new();
+        local.join(5, 0, false);
+        local.begin_loading();
+        let mut out = Vec::new();
+        local.apply_position(&sync([0.4, 64.0, 0.5]), &mut out);
+        local.finish_loading(&mut out);
+        for _ in 0..5 {
+            local.advance(0.05, Input::default(), &LowRoof, &mut out);
+        }
+        assert_eq!(local.position(), [0.4, 64.0, 0.5]);
+
+        // A teleport in the middle of the game still pushes (`1.21.11-push-out`).
+        local.apply_position(&sync([-5.5, 64.0, 0.5]), &mut out);
+        local.advance(0.05, Input::default(), &LowRoof, &mut out);
+        local.apply_position(&sync([0.4, 64.0, 0.5]), &mut out);
+        local.advance(0.05, Input::default(), &LowRoof, &mut out);
+        assert!(local.position()[0] < 0.4);
     }
 
     #[test]

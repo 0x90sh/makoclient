@@ -85,7 +85,15 @@ const SETS: &[&str] = &[
     "1.21.11-attribute-limits",
     "1.21.11-tick",
     "1.21.11-late-use",
+    "1.21.11-random-routes",
+    "1.21.11-push-out-low",
     "1.21.11-crossbow-fire",
+    "1.21.11-edge-air",
+    "1.21.11-edge-fine",
+    "1.21.11-edge-tiny",
+    "1.21.11-springy",
+    "1.21.11-springy-cover",
+    "1.21.11-sliver",
 ];
 const TICK: f32 = 0.05;
 /// The key as GLFW counts it.

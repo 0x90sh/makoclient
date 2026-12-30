@@ -7,7 +7,9 @@ use mako_protocol::v774::play::serverbound::{
 
 use crate::aabb::Aabb;
 use crate::attributes::{Abilities, PlayerAttributes, PlayerEffects, in_range};
-use crate::collision::{BlockKind, CollisionWorld, collide_swept, has_collision, with_boxes};
+use crate::collision::{
+    BlockKind, CollisionWorld, collide_swept, floor_within, has_collision, with_boxes,
+};
 use crate::item_use::UseEffects;
 use crate::math::{
     cos, cos_wide, floor_double, sin, sin_wide, sqrt_float, view_vector, wrap_degrees_f32,
@@ -284,6 +286,10 @@ pub struct Player {
     powder_last_tick: bool,
     /// Where the player was before the server moved them since the last tick.
     moved_from: Option<[f64; 3]>,
+    /// The loading screen has just closed: the first tick starts in a pose that fits.
+    pub just_loaded: bool,
+    /// The move of this tick ended sliding down honey.
+    on_honey_side: bool,
     /// The client's freeze counter (`ticks_frozen`, entity data 7): it counts up in powder snow
     /// and the server's value replaces it. Only the server drains it: every decrease in the
     /// recordings came with a packet.
@@ -369,6 +375,8 @@ impl Player {
             in_powder_snow: false,
             powder_last_tick: false,
             moved_from: None,
+            just_loaded: false,
+            on_honey_side: false,
             ticks_frozen: 0,
             powder_touched: false,
             on_climbable: false,
@@ -517,6 +525,17 @@ impl Player {
     pub fn can_fit_pose(&self, pose: Pose, world: &impl CollisionWorld) -> bool {
         let candidate = self.pose_aabb(pose);
         !has_collision(&candidate, world)
+    }
+
+    /// The wanted pose, or the lower one there is room for.
+    fn fitting_pose(&self, wanted: Pose, world: &impl CollisionWorld) -> Pose {
+        if self.can_fit_pose(wanted, world) {
+            wanted
+        } else if self.can_fit_pose(Pose::Crouching, world) {
+            Pose::Crouching
+        } else {
+            Pose::Swimming
+        }
     }
 
     pub fn apply_sync_position(&mut self, sync: &SyncPosition) {
@@ -732,6 +751,9 @@ impl Player {
         };
         self.push_by_fluid(world, true, lava_push);
         self.start_motion = self.velocity;
+        if std::mem::take(&mut self.just_loaded) {
+            self.pose = self.fitting_pose(self.pose, world);
+        }
         self.push_out_of_blocks(world);
         // Lava halves the fall distance each tick the player starts in it (`lava_swim_up`).
         if self.in_lava {
@@ -827,12 +849,15 @@ impl Player {
         self.handle_jump(input.jump, world);
 
         // Slow falling while moving down resets the fall distance each tick
-        // (`slow_falling_drop`), so only this tick's drop counts on landing.
-        if self.effects.slow_falling > 0 && self.velocity[1] <= 0.0 {
+        // (`slow_falling_drop`), so only this tick's drop counts on landing. Levitation does too
+        // (`1.21.11-random-routes` `fuzz_127_90`).
+        if self.effects.levitation > 0 || (self.effects.slow_falling > 0 && self.velocity[1] <= 0.0)
+        {
             self.fall_distance = 0.0;
         }
         let mut fall_damage = 0.0f32;
         let start_box = self.aabb();
+        self.on_honey_side = false;
         let collided_block = self.step_travel(input, forward, strafe, world);
         // Bubble columns act once the player has moved and the water has slowed it.
         self.apply_bubble_columns(world, &start_box);
@@ -856,7 +881,7 @@ impl Player {
                 fall_damage = self.compute_fall_damage(collided_block);
             }
             self.fall_distance = 0.0;
-        } else if self.in_water || in_web {
+        } else if self.in_water || in_web || self.on_honey_side {
             self.fall_distance = 0.0;
         } else if self.move_dy < 0.0 {
             if self.touching_water(world) {
@@ -884,13 +909,7 @@ impl Player {
             } else {
                 Pose::Standing
             };
-            self.pose = if self.can_fit_pose(wanted, world) {
-                wanted
-            } else if self.can_fit_pose(Pose::Crouching, world) {
-                Pose::Crouching
-            } else {
-                Pose::Swimming
-            };
+            self.pose = self.fitting_pose(wanted, world);
         }
 
         let move_packet = if watching {
@@ -1138,7 +1157,9 @@ impl Player {
     /// A body stuck in blocks is pushed out sideways at 0.1 blocks a tick. Four points around
     /// the feet look for it, one after the other; each that is in a block column no body fits in
     /// takes the nearest side without one, and a later point overrides an earlier one on the same
-    /// axis (fitted to the 410 places of `1.21.11-push-out`).
+    /// axis (fitted to the 410 places of `1.21.11-push-out`). A block that ends below the feet is
+    /// in nobody's way: whoever stands on soul sand, mud, farmland or a path is as high as its
+    /// cell, but not in it (`1.21.11-push-out-low`).
     fn push_out_of_blocks(&mut self, world: &impl CollisionWorld) {
         if self.spectator {
             return;
@@ -1146,7 +1167,19 @@ impl Player {
         let bounds = self.aabb();
         let reach = (bounds.max_x - bounds.min_x) * PUSH_OUT_REACH;
         let cells = floor_double(bounds.min_y + 1.0e-7)..=floor_double(bounds.max_y - 1.0e-7);
-        let stuck = |x: i32, z: i32| cells.clone().any(|y| world.suffocates(x, y, z));
+        let in_the_way = |x: i32, y: i32, z: i32| {
+            with_boxes(|boxes| {
+                world.block_boxes(x, y, z, boxes);
+                boxes
+                    .iter()
+                    .any(|b| b.max_y > bounds.min_y + 1.0e-7 && b.min_y < bounds.max_y - 1.0e-7)
+            })
+        };
+        let stuck = |x: i32, z: i32| {
+            cells
+                .clone()
+                .any(|y| world.suffocates(x, y, z) && in_the_way(x, y, z))
+        };
         for (side_x, side_z) in [(-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (1.0, 1.0)] {
             let x = self.position[0] + side_x * reach;
             let z = self.position[2] + side_z * reach;
@@ -1247,6 +1280,11 @@ impl Player {
     }
 
     fn handle_jump(&mut self, jump: bool, world: &impl CollisionWorld) {
+        // Only a held key waits for the next jump: one tick without it, and the next press jumps
+        // as soon as there is ground (`1.21.11-edge-air`, `tap_still`).
+        if !jump {
+            self.jump_cooldown = 0;
+        }
         if !jump || self.abilities.flying {
             return;
         }
@@ -1485,7 +1523,7 @@ impl Player {
         }
 
         let pre_vy = self.velocity[1];
-        let check_edge = self.on_ground && input.shift && self.velocity[1] <= 0.0;
+        let check_edge = input.shift && self.velocity[1] <= 0.0 && self.edge_holds(world);
         let res = self.move_and_collide(world, check_edge);
 
         // A move through powder snow, like one through a web, leaves no motion behind
@@ -1511,13 +1549,24 @@ impl Player {
 
         self.slow_by_floor(world);
 
-        // The bounce is decided by the block landed on, after the move: from above, `support`
-        // still names the air the player fell through (`slime_landing`).
-        if res.collided_y && pre_vy < 0.0 && !input.shift {
-            match self.block_below(world).kind {
-                BlockKind::Slime => self.velocity[1] = -pre_vy,
-                BlockKind::Bed => self.velocity[1] = -pre_vy * BED_BOUNCE,
-                _ => {}
+        // What stops a move up or down decides what is left of the motion, after the move: from
+        // above, `support` still names the air the player fell through (`slime_landing`). It is the
+        // block 0.2 below the feet: a slab on slime does not spring, a trapdoor does
+        // (`cover_slime`). Slime and beds only turn a fall round. Who rises off them keeps the
+        // motion under a ceiling and up a step (`bed_ceiling`, `slime_step_on_slime`).
+        if res.collided_y && !input.shift {
+            let [x, y, z] = self.resting_pos(world, 0.2);
+            let spring = match world.block_physics(x, y, z).kind {
+                BlockKind::Slime => Some(1.0),
+                BlockKind::Bed => Some(BED_BOUNCE),
+                _ => None,
+            };
+            if let Some(spring) = spring {
+                self.velocity[1] = if pre_vy < 0.0 {
+                    -pre_vy * spring
+                } else {
+                    pre_vy
+                };
             }
         }
 
@@ -1782,7 +1831,7 @@ impl Player {
                     }
                     let scale = (self.velocity[1] < -0.13).then(|| -0.05 / self.velocity[1]);
                     self.velocity[1] = -0.05;
-                    self.fall_distance = 0.0;
+                    self.on_honey_side = true;
                     return scale;
                 }
             }
@@ -1791,9 +1840,12 @@ impl Player {
     }
 
     /// The speed factor of the floor, before any drag. Water and lava do not stop it
-    /// (`water_honey`, `lava_honey`), gliding does (`glide_honey`).
+    /// (`water_honey`, `lava_honey`), gliding does (`glide_honey`). `movement_efficiency` takes
+    /// its share of the slowing away: 0.4 becomes 0.46, 0.55, 0.7, 0.94 and 1 at 0.1, 0.25, 0.5,
+    /// 0.9 and 1 (`efficiency_soul_sand`, `efficiency_honey`).
     fn slow_by_floor(&mut self, world: &impl CollisionWorld) {
-        let factor = f64::from(self.movement_factor(world, |p| p.speed_factor));
+        let floor = self.movement_factor(world, |p| p.speed_factor);
+        let factor = f64::from(floor + self.attributes.movement_efficiency as f32 * (1.0 - floor));
         self.velocity[0] *= factor;
         self.velocity[2] *= factor;
     }
@@ -1826,8 +1878,12 @@ impl Player {
     }
 
     fn block_below_pos(&self, world: &impl CollisionWorld) -> [i32; 3] {
-        const OFFSET: f64 = 0.500001;
-        let y = floor_double(self.position[1] - OFFSET);
+        self.resting_pos(world, 0.500001)
+    }
+
+    /// The block `depth` below the feet, in the column of the block that holds the player.
+    fn resting_pos(&self, world: &impl CollisionWorld, depth: f64) -> [i32; 3] {
+        let y = floor_double(self.position[1] - depth);
         if let Some([x, sy, z]) = self.main_support {
             let kind = world.block_physics(x, sy, z).kind;
             return if kind.is_fence_or_wall() {
@@ -1854,12 +1910,9 @@ impl Player {
             self.main_support = None;
             return;
         }
-        let found = self.find_support(world, 0.0, 0.0);
-        if found.is_some() {
-            self.main_support = found;
-        } else if self.horizontal_collision {
-            self.main_support = self.find_support(world, -dx, -dz);
-        }
+        self.main_support = self
+            .find_support(world, 0.0, 0.0)
+            .or_else(|| self.find_support(world, -dx, -dz));
     }
 
     /// The block under the feet whose collision touches a sliver just below the box, the
@@ -2025,6 +2078,30 @@ impl Player {
         libm::acos((g * dx + h * dz) / (wanted_sq * moved_sq).sqrt()) < MAX_ANGLE
     }
 
+    /// Whether the feet, moved by `dx`, `dz`, have a floor at most `depth` below them. Only what
+    /// is under the feet holds the player: a wall beside the body at foot level does not
+    /// (`1.21.11-sneak-edge`).
+    fn floor_under(&self, dx: f64, dz: f64, depth: f64, world: &impl CollisionWorld) -> bool {
+        floor_within(&self.aabb().offset(dx, 0.0, dz), depth, world)
+    }
+
+    /// How deep a step down is, in single precision (`1.21.11-edge-fine` `beyond_half`: a floor
+    /// 0.6 below the feet is a step away).
+    fn step_depth(&self) -> f64 {
+        f64::from(self.attributes.step_height as f32)
+    }
+
+    /// Whether an edge holds a sneaking player: on the ground, and in the air as long as the whole
+    /// fall, from its start down to a floor under the feet, is no deeper than a step
+    /// (`1.21.11-edge-air`: 169 moves held and 45 not, with step heights of 0.3, 0.6 and 1). The
+    /// limit is sharp: 1e-7 beyond it still holds, 5e-7 does not (`1.21.11-edge-tiny`).
+    fn edge_holds(&self, world: &impl CollisionWorld) -> bool {
+        self.on_ground || {
+            let left = self.step_depth() - self.fall_distance;
+            left > 0.0 && self.floor_under(0.0, 0.0, left, world)
+        }
+    }
+
     fn back_off_from_edge(
         &self,
         mut dx: f64,
@@ -2035,12 +2112,8 @@ impl Player {
         if !(dx.abs() <= MAX_EDGE_MOVE && dz.abs() <= MAX_EDGE_MOVE) {
             return (dx, dz);
         }
-        // Only what is under the feet holds the player: a wall beside the body at foot level
-        // does not (`1.21.11-sneak-edge`).
-        let mut base = self.aabb();
-        base.max_y = base.min_y;
-        base.min_y -= self.attributes.step_height + 0.01;
-        while dx != 0.0 && !has_collision(&base.offset(dx, 0.0, 0.0), world) {
+        let step = self.step_depth();
+        while dx != 0.0 && !self.floor_under(dx, 0.0, step, world) {
             if dx.abs() <= SNEAK_EDGE_STEP {
                 dx = 0.0;
             } else if dx > 0.0 {
@@ -2049,7 +2122,7 @@ impl Player {
                 dx += SNEAK_EDGE_STEP;
             }
         }
-        while dz != 0.0 && !has_collision(&base.offset(0.0, 0.0, dz), world) {
+        while dz != 0.0 && !self.floor_under(0.0, dz, step, world) {
             if dz.abs() <= SNEAK_EDGE_STEP {
                 dz = 0.0;
             } else if dz > 0.0 {
@@ -2058,7 +2131,7 @@ impl Player {
                 dz += SNEAK_EDGE_STEP;
             }
         }
-        while dx != 0.0 && dz != 0.0 && !has_collision(&base.offset(dx, 0.0, dz), world) {
+        while dx != 0.0 && dz != 0.0 && !self.floor_under(dx, dz, step, world) {
             dx = if dx.abs() <= SNEAK_EDGE_STEP {
                 0.0
             } else if dx > 0.0 {
@@ -2290,6 +2363,7 @@ fn solid_face(world: &impl CollisionWorld, lava: bool, x: i32, y: i32, z: i32) -
                 | BlockKind::BlueIce
                 | BlockKind::Slime
                 | BlockKind::SoulSoil
+                | BlockKind::Mud
         )
 }
 
