@@ -13,6 +13,7 @@ use mako_launcher_core::preferences::{self, Preferences};
 use mako_launcher_core::process::{self, ClientProcess, Session};
 use mako_launcher_core::quick_setup::QuickSetup;
 use mako_launcher_core::update::{self, Channel, Updates};
+use mako_launcher_core::version_offers::{self, Offers};
 use mako_launcher_core::{client_binary, crash, download, import, keychain, link, versions};
 
 mod setup;
@@ -35,6 +36,8 @@ pub struct Snapshot {
     pub warning: Option<String>,
     pub account: account::View,
     pub files: Files,
+    /// The versions our server keeps closed, and the picture of each.
+    pub offers: version_offers::View,
 }
 
 /// The Minecraft files, as the Tauri launcher's `GameFilesView` has them.
@@ -58,6 +61,7 @@ pub struct Launcher {
     import_in_progress: bool,
     quick_setup: Arc<QuickSetup>,
     downloader: Arc<download::VersionInstaller>,
+    offers: Arc<Offers>,
     game_files_ready: bool,
     setup_cache: Option<setup::SetupCache>,
     updates: Arc<Updates>,
@@ -167,6 +171,7 @@ impl Launcher {
             import_in_progress: false,
             quick_setup: Arc::new(QuickSetup::default()),
             downloader: Arc::default(),
+            offers: Arc::new(kept_offers(folders)),
             game_files_ready: false,
             setup_cache: None,
             // `open` replaces this with the real updater; without it the launcher never checks for updates.
@@ -187,6 +192,7 @@ impl Launcher {
                 ready: self.game_files_ready,
                 progress: self.downloader.progress(),
             },
+            offers: self.offers.view(),
         })
     }
 
@@ -261,6 +267,7 @@ impl Launcher {
         if versions::playable(id).is_none() {
             bail!("Choose an available Minecraft version.");
         }
+        self.offers.view().check(id)?;
         let mut next = self.preferences.clone();
         next.game_version = id.to_owned();
         self.save(next)
@@ -368,6 +375,7 @@ impl Launcher {
         if self.downloader.running() {
             bail!("Wait for the Minecraft files to finish downloading.");
         }
+        self.offers.view().check(&self.preferences.game_version)?;
         self.launch_in_progress = true;
         Ok((
             self.accounts.clone(),
@@ -386,19 +394,36 @@ impl Launcher {
 pub fn ensure_game_files(handle: &Handle) -> Result<bool> {
     let (own_dir, version_id) = {
         let launcher = lock(handle)?;
+        launcher
+            .offers
+            .view()
+            .check(&launcher.preferences.game_version)?;
         (
             launcher.minecraft_dir.clone(),
             launcher.preferences.game_version.clone(),
         )
     };
     let files = resolve_game_files(&own_dir, &version_id);
+    let next = download::next_download(&own_dir, &version_id).to_owned();
     let mut launcher = lock(handle)?;
     let missing = files == download::GameFiles::Missing && launcher.needs_game_files();
     launcher.game_files_ready = !missing;
     if missing && !launcher.downloader.running() {
-        launcher.downloader.start(own_dir, version_id)?;
+        launcher.downloader.start(own_dir, next)?;
     }
     Ok(!missing)
+}
+
+/// What our server said about the versions the last time.
+pub fn kept_offers(folders: &Folders) -> Offers {
+    Offers::kept(folders.cache.as_ref().map(|dir| dir.join("versions")))
+}
+
+/// Asks our server in the background which versions are open. The next snapshot has the answer.
+pub fn refresh_offers(handle: &Handle) {
+    if let Ok(offers) = lock(handle).map(|launcher| launcher.offers.clone()) {
+        std::thread::spawn(move || offers.refresh());
+    }
 }
 
 /// Asks the running download to stop. It ends within a chunk or two.
@@ -432,7 +457,8 @@ pub fn start(handle: &Handle, start: process::Start) -> Result<(Snapshot, bool)>
         (process::Start::Multiplayer, Some(address)) => process::Start::Join(address),
         (start, _) => start,
     };
-    let args = process::arguments(&launcher.preferences, session.as_ref(), start)?;
+    let mut args = process::arguments(&launcher.preferences, session.as_ref(), start)?;
+    args.extend(launcher.offers.view().arguments());
     let provider: Arc<dyn link::Provider> = Arc::new(launcher.accounts.clone());
     let Launcher {
         process,
@@ -582,6 +608,39 @@ mod tests {
         let saved = preferences::load(&dir.path().join("config/preferences.json"))?;
         assert_eq!(saved.game_version, versions::DEFAULT);
         Ok(())
+    }
+
+    #[test]
+    fn a_closed_version_cannot_be_chosen_or_started() -> Result<()> {
+        if account::DEV_BUILD {
+            return Ok(());
+        }
+        let dir = tempfile::tempdir()?;
+        let mut closed = launcher(dir.path(), dir.path().join("none"))?;
+        assert!(
+            closed.select_version("1.21.11").is_err(),
+            "nobody opened it"
+        );
+        std::fs::write(
+            dir.path().join("versions.json"),
+            r#"{"versions":[{"line":"1.21","open":false}]}"#,
+        )?;
+        closed.offers = Arc::new(Offers::kept(Some(dir.path().to_path_buf())));
+        assert!(closed.select_version("1.21.11").is_err());
+        assert_eq!(closed.preferences.game_version, versions::DEFAULT);
+        // It was open when the player chose it.
+        closed.preferences.game_version = "1.21.11".into();
+        let handle: Handle = Arc::new(Mutex::new(closed));
+        for refused in [
+            ensure_game_files(&handle).err(),
+            start(&handle, process::Start::Multiplayer).err(),
+        ] {
+            let message = refused.map(|error| format!("{error:#}"));
+            assert!(message.is_some_and(|text| text.contains("not open right now")));
+        }
+        let mut launcher = lock(&handle)?;
+        assert!(!launcher.launch_in_progress && !launcher.downloader.running());
+        launcher.select_version("1.8.9")
     }
 
     #[test]

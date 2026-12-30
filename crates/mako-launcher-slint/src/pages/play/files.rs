@@ -40,6 +40,7 @@ fn step(phase: DownloadPhase) -> &'static str {
         DownloadPhase::ClientJar => "The game's textures and models",
         DownloadPhase::AssetIndex => "Reading the list of sounds and languages",
         DownloadPhase::AssetObjects => "Sounds, music and languages",
+        DownloadPhase::Java => "Java from Mojang, used once",
         DownloadPhase::Reports => "Building the block list with Java, one time",
     }
 }
