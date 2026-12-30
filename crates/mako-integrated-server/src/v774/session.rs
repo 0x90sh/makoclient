@@ -1195,17 +1195,17 @@ impl Session {
         }
     }
 
-    fn spawn_info(&self, flat: bool) -> SpawnInfo {
+    fn spawn_info(&self, world: &ServerWorld) -> SpawnInfo {
         SpawnInfo {
             dimension_type: 0,
             dimension: registries::OVERWORLD.into(),
-            hashed_seed: 0,
+            hashed_seed: world.hashed_seed(),
             game_mode: self.mode.id() as i8,
             previous_game_mode: self
                 .previous_mode
                 .map_or(PREVIOUS_GAME_MODE_NONE, PlayerMode::id),
             debug: false,
-            flat,
+            flat: world.is_flat(),
             death: None,
             portal_cooldown: 0,
             sea_level: self.config.dimension.min_y + 63,
@@ -1282,7 +1282,7 @@ impl Session {
             reduced_debug_info: false,
             respawn_screen: true,
             limited_crafting: false,
-            spawn: self.spawn_info(world.is_flat()),
+            spawn: self.spawn_info(world),
             enforces_secure_chat: false,
         })?;
         self.send_recipe_book(out)?;
@@ -1601,7 +1601,7 @@ impl Session {
         self.loaded.clear();
         self.last_move = None;
         out.send(&play_cb::Respawn {
-            spawn: self.spawn_info(world.is_flat()),
+            spawn: self.spawn_info(world),
             copy_metadata: 0,
         })?;
         self.spawn_tail(world, out)
