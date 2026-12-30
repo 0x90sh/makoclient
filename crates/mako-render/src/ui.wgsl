@@ -24,6 +24,8 @@ struct Screen {
 @group(0) @binding(11) var cells: texture_2d<f32>;
 @group(0) @binding(12) var large_icons: texture_2d<f32>;
 @group(0) @binding(13) var fine: texture_2d<f32>;
+// The same texture as `glyphs`: OpenGL can read a binding through one sampler only.
+@group(0) @binding(14) var smooth_glyphs: texture_2d<f32>;
 
 // The same as in `ui/quad.rs`.
 const FLAT: u32 = 0u;
@@ -252,7 +254,7 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
         return covered(texel * v.color, rounding(v));
     }
     if (kind == SMOOTH_TEXT) {
-        return covered(v.color, textureSampleLevel(glyphs, linear_sampler, v.uv_local.xy, 0.0).r);
+        return covered(v.color, textureSampleLevel(smooth_glyphs, linear_sampler, v.uv_local.xy, 0.0).r);
     }
     if (kind == THEME) {
         let texel = textureSampleLevel(theme, linear_sampler, v.uv_local.xy, 0.0);
