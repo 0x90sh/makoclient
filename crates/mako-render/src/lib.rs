@@ -44,6 +44,7 @@ pub mod mob_parts;
 mod motion_blur;
 pub mod objects;
 pub mod occlusion;
+mod opengl;
 pub mod outline;
 pub mod pacing;
 pub mod panorama;
