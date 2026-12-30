@@ -92,6 +92,7 @@ fi
 target_pid=""
 second_pid=""
 cleanup() {
+  kill "${proxy_pid:-0}" 2>/dev/null || true
   if [[ -n "$target_pid" ]]; then kill "$target_pid" 2>/dev/null || true; fi
   if [[ -n "$second_pid" ]]; then kill "$second_pid" 2>/dev/null || true; fi
   if [[ "$started_here" == 1 && "$keep_running" == 0 ]]; then
@@ -115,6 +116,10 @@ done
 grep -q "Done (" "$log" 2>/dev/null || { echo "timed out waiting for 'Done' in $log" >&2; exit 1; }
 
 cd "$root"
+mkdir -p "$runs/cap"
+python3 -I tools/lag/proxy.py --out "$runs/cap" --server "127.0.0.1:$port" "26000:$(cat tools/lag/delay.txt)" > "$runs/proxy.log" 2>&1 &
+proxy_pid=$!
+sleep 1
 # CI builds the client once and hands the binary to every shard (MAKO_CLIENT_BIN).
 if [[ -n "${MAKO_CLIENT_BIN:-}" && -x "$MAKO_CLIENT_BIN" ]]; then
   exe="$MAKO_CLIENT_BIN"
@@ -125,7 +130,7 @@ fi
 
 if [[ "$skip_world" == 0 ]]; then
   echo "building the test world"
-  "$exe" --connect "localhost:$port" "${client_version[@]}" --name "$name" --headless --bot-route "$routes/world.route" > "$runs/world.client.log" 2>&1 \
+  "$exe" --connect "127.0.0.1:26000" "${client_version[@]}" --name "$name" --headless --bot-route "$routes/world.route" > "$runs/world.client.log" 2>&1 \
     || { echo "world builder client failed; see $runs/world.client.log" >&2; exit 1; }
   sleep 2
 fi
@@ -206,22 +211,22 @@ for scenario in "${scenarios[@]}"; do
   fi
   marker="$(wc -l < "$log")"
   if [[ -n "$target_route" ]]; then
-    "$exe" --connect "localhost:$port" "${client_version[@]}" --name "$target_name" --headless --bot-route "$target_route" --seconds 120 > "$runs/$scenario.target.log" 2>&1 &
+    "$exe" --connect "127.0.0.1:26000" "${client_version[@]}" --name "$target_name" --headless --bot-route "$target_route" --seconds 120 > "$runs/$scenario.target.log" 2>&1 &
     target_pid=$!
     sleep 6
   fi
   if [[ -n "$second_route" ]]; then
-    "$exe" --connect "localhost:$port" "${client_version[@]}" --name "${target_name}2" --headless --bot-route "$second_route" --seconds 120 > "$runs/$scenario.target2.log" 2>&1 &
+    "$exe" --connect "127.0.0.1:26000" "${client_version[@]}" --name "${target_name}2" --headless --bot-route "$second_route" --seconds 120 > "$runs/$scenario.target2.log" 2>&1 &
     second_pid=$!
     sleep 6
   fi
   client_exit=0
   if [[ -f "$route_file" ]]; then
-    "$exe" --connect "localhost:$port" "${client_version[@]}" --name "$name" --headless --bot-route "$route_file" > "$runs/$scenario.client.log" 2>&1 || client_exit=$?
+    "$exe" --connect "127.0.0.1:26000" "${client_version[@]}" --name "$name" --headless --bot-route "$route_file" > "$runs/$scenario.client.log" 2>&1 || client_exit=$?
   elif [[ "$modern" == 1 ]]; then
     echo "no route $route_file for the 1.21.11 client" >&2; client_exit=2
   else
-    "$exe" --connect "localhost:$port" --name "$name" --headless --bot "$scenario" --seconds "$seconds" > "$runs/$scenario.client.log" 2>&1 || client_exit=$?
+    "$exe" --connect "127.0.0.1:26000" --name "$name" --headless --bot "$scenario" --seconds "$seconds" > "$runs/$scenario.client.log" 2>&1 || client_exit=$?
   fi
   if [[ -n "$target_pid" ]]; then
     kill "$target_pid" 2>/dev/null || true
