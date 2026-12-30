@@ -1,0 +1,330 @@
+{
+ "name": "cover_bed",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    2,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    44
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    2
+   ],
+   "to": [
+    6,
+    4,
+    5
+   ],
+   "state": "minecraft:white_bed[facing=south,occupied=false,part=head]"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    2
+   ],
+   "to": [
+    6,
+    5,
+    5
+   ],
+   "state": "minecraft:white_carpet"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    7
+   ],
+   "to": [
+    6,
+    4,
+    10
+   ],
+   "state": "minecraft:white_bed[facing=south,occupied=false,part=head]"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    7
+   ],
+   "to": [
+    6,
+    5,
+    10
+   ],
+   "state": "minecraft:snow[layers=2]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    12
+   ],
+   "to": [
+    6,
+    4,
+    15
+   ],
+   "state": "minecraft:white_bed[facing=south,occupied=false,part=head]"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    12
+   ],
+   "to": [
+    6,
+    5,
+    15
+   ],
+   "state": "minecraft:oak_trapdoor[facing=north,half=bottom,open=false,powered=false,waterlogged=false]"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    17
+   ],
+   "to": [
+    6,
+    3,
+    20
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    17
+   ],
+   "to": [
+    6,
+    4,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    22
+   ],
+   "to": [
+    6,
+    3,
+    25
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    22
+   ],
+   "to": [
+    6,
+    4,
+    25
+   ],
+   "state": "minecraft:soul_sand"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "commands": [
+    "tp @p 0.5 5.4625 4"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "tp @p 0.5 6.2625 4"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "tp @p 0.5 8.0625 4"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "tp @p 0.5 5.5250 9"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "tp @p 0.5 6.3250 9"
+   ]
+  },
+  {
+   "tick": 134,
+   "commands": [
+    "tp @p 0.5 8.1250 9"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "tp @p 0.5 5.5875 14"
+   ]
+  },
+  {
+   "tick": 186,
+   "commands": [
+    "tp @p 0.5 6.3875 14"
+   ]
+  },
+  {
+   "tick": 212,
+   "commands": [
+    "tp @p 0.5 8.1875 14"
+   ]
+  },
+  {
+   "tick": 238,
+   "commands": [
+    "tp @p 0.5 5.4000 19"
+   ]
+  },
+  {
+   "tick": 264,
+   "commands": [
+    "tp @p 0.5 6.2000 19"
+   ]
+  },
+  {
+   "tick": 290,
+   "commands": [
+    "tp @p 0.5 8.0000 19"
+   ]
+  },
+  {
+   "tick": 316,
+   "commands": [
+    "tp @p 0.5 5.2750 24"
+   ]
+  },
+  {
+   "tick": 342,
+   "commands": [
+    "tp @p 0.5 6.0750 24"
+   ]
+  },
+  {
+   "tick": 368,
+   "commands": [
+    "tp @p 0.5 7.8750 24"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect give @p minecraft:instant_health 1 4 true",
+  "attribute @p minecraft:movement_efficiency base reset",
+  "attribute @p minecraft:step_height base reset"
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ]
+}
