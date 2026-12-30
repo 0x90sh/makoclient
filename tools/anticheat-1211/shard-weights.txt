@@ -90,6 +90,7 @@ ride-strider 20
 riptide-rain 18
 riptide-water 17
 run-gap 42
+server-rotate 24
 shield-block 43
 shield-sword 30
 slabs 13

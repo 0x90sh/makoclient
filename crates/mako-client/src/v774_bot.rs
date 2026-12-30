@@ -354,6 +354,13 @@ impl Bot {
         }
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
         self.local.commit_spent(&mut self.world);
+        if matches!(event, PlayEvent::PlayerRotation(_)) {
+            log::info!(
+                "the server turned the view to {} {}",
+                self.local.yaw(),
+                self.local.pitch()
+            );
+        }
         if consumed {
             return;
         }

@@ -1,0 +1,66 @@
+# The server turns the view while the player stands, walks, sprints and jumps: to a look, by an
+# offset, and twice in a row. The client answers each turn at once, before its own tick.
+# expect-log: the server turned the view to 90 -20
+# expect-log: the server turned the view to 120 -10
+# expect-log: the server turned the view to -30 10
+# expect-log: the server turned the view to 60 20
+# expect-log: the server turned the view to 0 15
+# expect-log: the server turned the view to -45 20
+# expect-log: the server turned the view to 100 -5
+# expect-log: the server turned the view to 170 0
+# expect-log: the server turned the view to 45 10
+# expect-log: the server turned the view to 65 -5
+# expect-log: the server turned the view to 135 5
+# expect-log: the server turned the view to -160 -10
+# expect-log: the server turned the view to 30 0
+# expect-log: the server turned the view to 90 25
+# expect-log: the server turned the view to -90 -30
+# expect-log: the server turned the view to 10 5
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+# standing
+chat /tp Bot 212.5 67 -40.5 90 0
+20
+10
+chat /rotate Bot 90 -20
+8
+chat /rotate Bot ~30 ~10
+8
+chat /rotate Bot -30 10
+chat /rotate Bot 60 20
+12
+# walking
+chat /tp Bot 212.5 67 -40.5 90 0
+20
+10 forward
+chat /rotate Bot 0 15
+8 forward
+chat /rotate Bot ~-45 ~5
+8 forward
+chat /rotate Bot 100 -5
+chat /rotate Bot 170 0
+12 forward
+# sprinting
+chat /tp Bot 212.5 67 -40.5 90 0
+20
+10 forward sprint
+chat /rotate Bot 45 10
+8 forward sprint
+chat /rotate Bot ~20 ~-15
+8 forward sprint
+chat /rotate Bot 135 5
+chat /rotate Bot -160 -10
+12 forward sprint
+# jumping
+chat /tp Bot 212.5 67 -40.5 90 0
+20
+10 forward sprint jump
+chat /rotate Bot 30 0
+8 forward sprint jump
+chat /rotate Bot ~60 ~25
+8 forward sprint jump
+chat /rotate Bot -90 -30
+chat /rotate Bot 10 5
+12 forward sprint jump
