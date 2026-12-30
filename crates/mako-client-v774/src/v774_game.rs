@@ -4233,6 +4233,13 @@ impl Game {
         }
         match event {
             PlayEvent::Joined(login) => {
+                // What the player had not answered by now is not asked any more. The end of the
+                // configuration leaves it open (`config_gap`, oracle run 52337857893), and a pack is
+                // still answered then (`config_late`, run 52344347459).
+                self.consent = None;
+                self.server_packs.enter_play();
+                self.waiting = None;
+                self.server_screens.close();
                 self.hud.locator.clear();
                 self.world.inventory.new_player();
                 self.chat
@@ -4365,11 +4372,6 @@ impl Game {
                 self.hud.locator.clear();
                 self.mod_hud.leave_server();
                 self.restyle();
-                self.server_packs.enter_play();
-                // What the player had not answered by now is not asked any more.
-                self.consent = None;
-                self.waiting = None;
-                self.server_screens.close();
             }
             PlayEvent::PongResponse(sent) => {
                 let millis = crate::v774_player::clock_millis().saturating_sub(sent);
@@ -8514,8 +8516,13 @@ impl Game {
                 .draw(ui, self.local.hardcore(), cursor, self.chat.lang());
             self.advancements
                 .draw(ui, cursor, self.chat.lang(), &self.assets.containers);
-            self.server_screens
-                .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
+            self.server_screens.draw(
+                ui,
+                (cursor, true),
+                self.chat.lang(),
+                now,
+                &self.assets.containers,
+            );
             if let Some(item) = self.server_screens.hovered_item(cursor) {
                 let stack = crate::v774_tooltip::hover_stack(
                     &item.id,
@@ -8568,7 +8575,7 @@ impl Game {
                 if self.server_screens.is_open() {
                     self.server_screens.draw(
                         ui,
-                        cursor,
+                        (cursor, false),
                         self.chat.lang(),
                         now,
                         &self.assets.containers,
@@ -12039,6 +12046,12 @@ impl ApplicationHandler for Game {
                     let (_, cursor) = self.gui_geometry();
                     self.advancements.drag(cursor);
                 }
+                if self.waits_alone() {
+                    let (size, cursor) = self.gui_geometry();
+                    if let Some(waiting) = &mut self.waiting {
+                        waiting.drag(cursor, size);
+                    }
+                }
                 if self.pause.is_open() {
                     let (size, cursor) = self.gui_geometry();
                     let action = self.pause.drag(cursor, size, &mut self.options);
@@ -12075,8 +12088,9 @@ impl ApplicationHandler for Game {
                     }
                 } else if self.consent.is_some() {
                 } else if self.waits_alone() {
+                    let (size, _) = self.gui_geometry();
                     if let Some(waiting) = &mut self.waiting {
-                        waiting.scroll(notches);
+                        waiting.scroll(notches, size);
                     }
                 } else if self.advancements.is_open() {
                     self.advancements.wheel(notches);
@@ -12139,6 +12153,9 @@ impl ApplicationHandler for Game {
                         }
                     }
                     return;
+                }
+                if !pressed && let Some(waiting) = &mut self.waiting {
+                    waiting.release();
                 }
                 if self.waits_alone() {
                     if pressed && button == MouseButton::Left {
@@ -12352,6 +12369,14 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.waits_alone() {
+                    let (size, _) = self.gui_geometry();
+                    let shift = self.shift;
+                    if pressed
+                        && let Some(waiting) = &mut self.waiting
+                        && let Some(answer) = waiting.key(code, shift, size)
+                    {
+                        self.waiting_answer(answer);
+                    }
                     return;
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {
