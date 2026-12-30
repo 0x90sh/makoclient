@@ -178,7 +178,7 @@ pub(super) fn recoloured(image: &Image, tint: [f32; 3]) -> Image {
         .copied()
         .fold(0.0f32, f32::max)
         .max(f32::EPSILON);
-    for pixel in out.rgba.chunks_exact_mut(4) {
+    for pixel in out.rgba.as_chunks_mut::<4>().0 {
         let light = pixel[..3].iter().copied().max().unwrap_or(0);
         for (channel, share) in pixel.iter_mut().zip(tint) {
             *channel = (f32::from(light) * share / brightest).round() as u8;

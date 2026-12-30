@@ -987,7 +987,19 @@ mod tests {
         hud.set_font(Some(wide));
         let input = ModInput {
             fps: 1670,
-            ..ModInput::default()
+            ping: None,
+            server: None,
+            keys: Keys::default(),
+            position: None,
+            yaw: 0.0,
+            sprint: SprintState::default(),
+            sneak_toggled: false,
+            flying: false,
+            speed: None,
+            saturation: None,
+            day: None,
+            server_pack: false,
+            action_bar: None,
         };
         let (width, _) = hud
             .with_frame(&input, now, |mods, frame| {
