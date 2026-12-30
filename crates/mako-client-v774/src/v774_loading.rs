@@ -356,11 +356,11 @@ mod tests {
         assert_eq!(screen.overdue(late), Some("no position"));
         assert_eq!(screen.overdue(late), None);
         screen.begin(start, LoadingBackdrop::Plain);
-        screen.placed(false);
+        screen.placed_in_air = Some(false);
         let missing = screen.overdue(late).unwrap();
         assert!(missing.contains("game event 13"));
         screen.begin(start, LoadingBackdrop::Plain);
-        screen.placed(false);
+        screen.placed_in_air = Some(false);
         screen.chunks_coming(start);
         assert!(screen.overdue(late).unwrap().contains("not all chunks"));
         screen.wait_for_server(start, Label::Joining);
