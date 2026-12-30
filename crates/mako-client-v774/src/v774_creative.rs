@@ -190,6 +190,7 @@ pub struct Creative {
     tags: Vec<(String, Box<[i32]>)>,
     dragging: bool,
     pointer: MenuPointer,
+    lookups: RegistryLookups,
     /// The slots a middle button drag went over, while one is held.
     middle_drag: Option<Vec<usize>>,
     last_press: Option<(Instant, Target, i8)>,
@@ -402,6 +403,7 @@ impl Creative {
             tags: Vec::new(),
             dragging: false,
             pointer: MenuPointer::new(),
+            lookups: RegistryLookups::empty(),
             middle_drag: None,
             last_press: None,
         }
@@ -816,13 +818,13 @@ impl Creative {
         };
         match &mut self.middle_drag {
             Some(slots) => {
-                if !slots.contains(&menu) && Layout::Player.can_drag_to(inventory, items, menu, 0) {
+                if !slots.contains(&menu) && Layout::Player.can_drag_to(inventory, items, &self.lookups, menu, 0) {
                     slots.push(menu);
                 }
             }
             None => self
                 .pointer
-                .drag(inventory, items, Layout::Player, menu as i16),
+                .drag(inventory, items, &self.lookups, Layout::Player, menu as i16),
         }
     }
 
@@ -1087,9 +1089,7 @@ impl Creative {
         }
         // In creative mode the Curse of Binding keeps nothing on.
         view.binding_curse = None;
-        // The player's own menu works nothing out.
-        let lookups = RegistryLookups::empty();
-        let mut menu = MenuCopy::of(&view, Layout::Player, items, &lookups);
+        let mut menu = MenuCopy::of(&view, Layout::Player, items, &self.lookups);
         let before = menu.slots.clone();
         match (&op.drag, op.mode) {
             (Some(slots), _) if op.button & 8 != 0 => menu.finish_creative_drag(slots),
@@ -1532,6 +1532,7 @@ impl Creative {
             let text = text_of(&slot).to_lowercase();
             entry.search = text;
         }
+        self.lookups = lookups.clone();
         self.tags = lookups
             .tags("minecraft:item")
             .map(|(name, ids)| (name.to_owned(), ids.into()))

@@ -152,7 +152,7 @@ const USES: [&str; 12] = [
     "spear",
 ];
 const SWINGS: [&str; 3] = ["none", "whack", "stab"];
-const WORN_ON: [&str; 8] = [
+pub(crate) const WORN_ON: [&str; 8] = [
     "mainhand", "feet", "legs", "chest", "head", "offhand", "body", "saddle",
 ];
 const AXOLOTLS: [&str; 5] = ["lucy", "wild", "gold", "cyan", "blue"];

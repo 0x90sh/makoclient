@@ -17,6 +17,7 @@ use crate::machine_rules::{Machine, MachineRules};
 use crate::menu_results::{AnvilName, Repair, Rules};
 use crate::menus::MenuKind;
 use crate::registry::{ItemRegistry, RegistryLookups};
+use crate::worn::{Worn, WornOn};
 
 pub const MODE_PICKUP: i32 = 0;
 pub const MODE_QUICK_MOVE: i32 = 1;
@@ -168,13 +169,22 @@ impl Layout {
         max
     }
 
-    pub fn may_place(self, items: &ItemRegistry, menu: usize, stack: &Slot) -> bool {
+    pub fn may_place(
+        self,
+        items: &ItemRegistry,
+        lookups: &RegistryLookups,
+        menu: usize,
+        stack: &Slot,
+    ) -> bool {
         if self.result() == Some(menu) {
             return false;
         }
         match self {
             Self::Player if PLAYER_ARMOR.contains(&menu) => {
-                armor_slot(items, stack.item_id) == Some(menu)
+                Worn::by_id(items, stack).is_some_and(|worn| {
+                    worn.on().and_then(WornOn::menu_slot) == Some(menu)
+                        && worn.is_for_players(lookups)
+                })
             }
             Self::Storage {
                 container,
@@ -203,6 +213,7 @@ impl Layout {
         self,
         inventory: &InventoryState,
         items: &ItemRegistry,
+        lookups: &RegistryLookups,
         menu: usize,
         already: usize,
     ) -> bool {
@@ -214,7 +225,7 @@ impl Layout {
             && cursor.count > already as i32
             && (held.is_empty()
                 || same_kind(held, cursor) && held.count <= stack_limit(items, cursor))
-            && self.may_place(items, menu, cursor)
+            && self.may_place(items, lookups, menu, cursor)
             && !is_disabled(disabled_slots(inventory, self), menu)
     }
 
@@ -309,36 +320,6 @@ fn disabled_slots(inventory: &InventoryState, layout: Layout) -> u16 {
 
 fn is_disabled(slots: u16, menu: usize) -> bool {
     menu < CRAFTER_GRID && slots & 1 << menu != 0
-}
-
-/// Which armor slot an item goes in, from its `equippable` component.
-fn armor_slot(items: &ItemRegistry, item_id: i32) -> Option<usize> {
-    let entry = u16::try_from(item_id).ok().and_then(|id| items.item(id))?;
-    let slot = entry
-        .components
-        .get("minecraft:equippable")
-        .and_then(|value| value.get("slot"))
-        .and_then(serde_json::Value::as_str);
-    match slot {
-        Some("head") => Some(5),
-        Some("chest") => Some(6),
-        Some("legs") => Some(7),
-        Some("feet") => Some(8),
-        _ => None,
-    }
-}
-
-fn goes_in_offhand(items: &ItemRegistry, item_id: i32) -> bool {
-    let Some(entry) = u16::try_from(item_id).ok().and_then(|id| items.item(id)) else {
-        return false;
-    };
-    entry.name == "minecraft:shield"
-        || entry
-            .components
-            .get("minecraft:equippable")
-            .and_then(|value| value.get("slot"))
-            .and_then(serde_json::Value::as_str)
-            == Some("offhand")
 }
 
 fn is_shulker_box(items: &ItemRegistry, stack: &Slot) -> bool {
@@ -617,7 +598,9 @@ impl<'a> MenuCopy<'a> {
     }
 
     fn may_place(&self, menu: usize, stack: &Slot) -> bool {
-        self.layout.may_place(self.items, menu, stack) && !is_disabled(self.disabled, menu)
+        self.layout
+            .may_place(self.items, self.rules.lookups, menu, stack)
+            && !is_disabled(self.disabled, menu)
     }
 
     fn can_pickup_all_from(&self, menu: usize) -> bool {
@@ -1028,7 +1011,8 @@ impl<'a> MenuCopy<'a> {
 
     /// Whether `machine`'s slot `slot` takes `stack`.
     fn takes(&self, machine: Machine, slot: usize, stack: &Slot) -> bool {
-        self.layout.may_place(self.items, slot, stack)
+        self.layout
+            .may_place(self.items, self.rules.lookups, slot, stack)
             && matches!(self.layout, Layout::Machine(m) if m == machine)
     }
 
@@ -1170,18 +1154,18 @@ impl<'a> MenuCopy<'a> {
         let items = self.items;
         let ok = match self.layout {
             Layout::Player => {
+                // A free slot takes the click also if it then takes nothing, as with a stack that is
+                // not for players (`1.21.11-wear-clicks/c06_entities`).
+                let free = Worn::by_id(items, &original)
+                    .and_then(Worn::on)
+                    .and_then(WornOn::menu_slot)
+                    .filter(|&slot| self.slots[slot].is_empty());
                 if menu == PLAYER_RESULT {
                     self.move_to(&mut stack, 9..45, true)
                 } else if PLAYER_GRID.contains(&menu) || PLAYER_ARMOR.contains(&menu) {
                     self.move_to(&mut stack, 9..45, false)
-                } else if let Some(armor) =
-                    armor_slot(items, stack.item_id).filter(|&armor| self.slots[armor].is_empty())
-                {
-                    self.move_to(&mut stack, armor..armor + 1, false)
-                } else if goes_in_offhand(items, stack.item_id)
-                    && self.slots[PLAYER_OFFHAND].is_empty()
-                {
-                    self.move_to(&mut stack, PLAYER_OFFHAND..PLAYER_OFFHAND + 1, false)
+                } else if let Some(slot) = free {
+                    self.move_to(&mut stack, slot..slot + 1, false)
                 } else if PLAYER_MAIN.contains(&menu) {
                     self.move_to(&mut stack, PLAYER_HOTBAR, false)
                 } else if PLAYER_HOTBAR.contains(&menu) {

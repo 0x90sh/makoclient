@@ -32,6 +32,7 @@ pub mod sizes;
 mod squid;
 pub mod tool;
 pub mod ui_state;
+pub mod worn;
 
 use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::chunk::{
@@ -69,6 +70,7 @@ pub use registry::{
 pub use rider::rider_body_yaw;
 pub use section::{PackedCells, Section};
 pub use tool::{BlockSet, Tool, ToolRule};
+pub use worn::{Worn, WornOn};
 pub use ui_state::{
     BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR,
     DISPLAY_SLOT_TEAM_FIRST, Objective, ScoreEntry, Scoreboard, Team, TickingState, TitleState,
