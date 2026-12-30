@@ -52,7 +52,9 @@ pub use game_theme::GameTheme;
 pub use glint::{GlintStyle, VANILLA_TINT, is_shiny_potion, tint as glint_tint};
 pub use hit_particles::HitParticles;
 pub use keys::{Capture, KeyBind, KeyCapture};
-pub use kill_sounds::{KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, kill_sound_event};
+pub use kill_sounds::{
+    KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, kill_sound_event, modern_kill_sound_event,
+};
 pub use launcher_theme::{
     ArtSide, AssetKind, BackgroundFit, BackgroundKind, FIGURE_OVERHANG, FONT_FAMILIES, HudColors,
     LauncherArt, LauncherBackground, LauncherButton, LauncherEffects, LauncherFigure,

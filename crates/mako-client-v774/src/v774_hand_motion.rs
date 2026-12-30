@@ -7,6 +7,8 @@
 
 use mako_protocol::v774::slot::{DataComponent, Slot};
 
+use crate::hand::{SwapStyle, ease};
+
 /// How far a lagging view angle moves towards the view angle each tick.
 const SWAY_FOLLOW: f32 = 0.5;
 /// The most a hand height changes in one tick.
@@ -40,11 +42,11 @@ impl Side {
     /// One tick towards `target` (the height the held item allows). `shrink`
     /// lets a smaller stack of the same item replace the visible one without
     /// a dip: the real client shortens the very stack it is holding.
-    fn follow(&mut self, held: &Slot, target: f32, shrink: bool) {
+    fn follow(&mut self, held: &Slot, target: f32, shrink: bool, step: f32) {
         self.last = self.now;
         let exact = same_for_hand(&self.visible, held) || (shrink && self.shrunk_to(held));
         let target = if exact { target } else { 0.0 };
-        self.now += (target - self.now).clamp(-HEIGHT_STEP, HEIGHT_STEP);
+        self.now += (target - self.now).clamp(-step, step);
         self.settle(held, exact);
     }
 
@@ -67,9 +69,9 @@ impl Side {
                 .eq(self.visible.added.iter().filter(kept))
     }
 
-    fn lower(&mut self, held: &Slot) {
+    fn lower(&mut self, held: &Slot, step: f32) {
         self.last = self.now;
-        self.now = (self.now - HEIGHT_STEP).clamp(0.0, 1.0);
+        self.now = (self.now - step).clamp(0.0, 1.0);
         self.settle(held, false);
     }
 
@@ -132,6 +134,8 @@ pub struct HandMotion {
     /// The boat keys of the tick before: the real client sets its busy flag
     /// after the hand has moved (`boat_paddle` trace).
     busy_before: bool,
+    /// The Smooth Item Swap mod.
+    swap: Option<SwapStyle>,
 }
 
 impl HandMotion {
@@ -164,9 +168,10 @@ impl HandMotion {
         };
         let changed = item != std::mem::replace(&mut self.type_item, item);
         let busy = std::mem::replace(&mut self.busy_before, tick.hands_busy);
+        let step = HEIGHT_STEP * self.swap.map_or(1.0, |swap| swap.speed);
         if busy {
-            self.main.lower(tick.main);
-            self.off.lower(tick.off);
+            self.main.lower(tick.main, step);
+            self.off.lower(tick.off, step);
             if changed {
                 self.since = 0;
             }
@@ -179,11 +184,20 @@ impl HandMotion {
         };
         let ratio = (self.since as f32 / (20.0 / speed)).clamp(0.0, 1.0);
         let shrink = self.shrink > 0;
-        self.main.follow(tick.main, ratio * ratio * ratio, shrink);
-        self.off.follow(tick.off, 1.0, shrink);
+        self.main
+            .follow(tick.main, ratio * ratio * ratio, shrink, step);
+        self.off.follow(tick.off, 1.0, shrink, step);
         if changed {
             self.since = 0;
         }
+    }
+
+    pub fn set_swap(&mut self, swap: Option<SwapStyle>) {
+        self.swap = swap;
+    }
+
+    fn drawn(&self, lowered: f32) -> f32 {
+        self.swap.map_or(lowered, |swap| ease(lowered) * swap.depth)
     }
 
     /// A used item raises again from the bottom.
@@ -242,7 +256,7 @@ impl HandMotion {
             [pitch - lagging(0), yaw - lagging(1)]
         });
         HandFrame {
-            lowered: self.main.lowered(partial),
+            lowered: self.drawn(self.main.lowered(partial)),
             sway,
             visible: &self.main.visible,
         }
@@ -251,7 +265,7 @@ impl HandMotion {
     /// The off hand for a frame: how far it is lowered and the item that is drawn.
     pub fn off_frame(&self, partial: f32) -> HandFrame<'_> {
         HandFrame {
-            lowered: self.off.lowered(partial),
+            lowered: self.drawn(self.off.lowered(partial)),
             sway: [0.0; 2],
             visible: &self.off.visible,
         }

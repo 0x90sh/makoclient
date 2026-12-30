@@ -243,6 +243,13 @@ pub fn slot_icon(
 /// Whether the stack shows the enchantment glint: it is enchanted (or holds stored enchantments),
 /// its glint override is on, or it is an item whose override is on by default (the seven of the
 /// game's item report).
+static SHINY_POTIONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The Glint Color mod's Shiny Potions: potions glint as they did before 1.19.4.
+pub fn set_shiny_potions(on: bool) {
+    SHINY_POTIONS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
     let mut glint = None;
     let compass = lookups.item_name(slot.item_id) == Some("minecraft:compass");
@@ -257,20 +264,26 @@ pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
             _ => {}
         }
     }
-    glint.unwrap_or_else(|| {
-        matches!(
+    let potion = SHINY_POTIONS.load(std::sync::atomic::Ordering::Relaxed)
+        && matches!(
             lookups.item_name(slot.item_id),
-            Some(
-                "minecraft:enchanted_golden_apple"
-                    | "minecraft:experience_bottle"
-                    | "minecraft:enchanted_book"
-                    | "minecraft:nether_star"
-                    | "minecraft:debug_stick"
-                    | "minecraft:end_crystal"
-                    | "minecraft:written_book"
+            Some("minecraft:potion" | "minecraft:splash_potion" | "minecraft:lingering_potion")
+        );
+    potion
+        || glint.unwrap_or_else(|| {
+            matches!(
+                lookups.item_name(slot.item_id),
+                Some(
+                    "minecraft:enchanted_golden_apple"
+                        | "minecraft:experience_bottle"
+                        | "minecraft:enchanted_book"
+                        | "minecraft:nether_star"
+                        | "minecraft:debug_stick"
+                        | "minecraft:end_crystal"
+                        | "minecraft:written_book"
+                )
             )
-        )
-    })
+        })
 }
 
 /// A stack that shows another model than its item's, chosen by the server or a resource pack.
@@ -1893,6 +1906,15 @@ impl Hud {
                 saturation: input.saturation,
             },
         );
+    }
+
+    pub fn draw_attack_indicator(&self, ui: &mut Ui, input: &HudInput) {
+        if input.attack_indicator == AttackIndicator::Crosshair {
+            let (width, height) = ui.size();
+            ui.begin_invert();
+            crosshair_attack_indicator(ui, width, height, input);
+            ui.end_invert();
+        }
     }
 
     pub fn draw(&self, ui: &mut Ui, input: &HudInput) {

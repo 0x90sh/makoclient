@@ -2480,6 +2480,7 @@ impl App {
         };
         let started = Instant::now();
         self.cosmetics_sync = game.take_cosmetics();
+        self.menu.set_reconnect_allowed(game.reconnect_allowed());
         let (gfx, assets) = game.detach();
         self.mod_menu.reload(&mut self.mods);
         if let Some(shell) = &mut self.modern {
