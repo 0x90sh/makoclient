@@ -26,7 +26,6 @@ const FALLBACK_REFRESH: u32 = 60;
 const CANCEL_EXIT_CODE: i32 = 3;
 const UNLIMITED_FPS: u32 = 260;
 const TIE_FRACTION: f64 = 0.05;
-const REPORT_URL: &str = "https://telemetry.makoclient.com/v1/quick-setup";
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -797,7 +796,7 @@ pub fn send_report(body: &Value) -> bool {
         return false;
     };
     client
-        .post(REPORT_URL)
+        .post(format!("{}/v1/quick-setup", mako_auth::MAKO_API))
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .body(body.to_string())
         .send()
