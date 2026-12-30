@@ -1,23 +1,3 @@
-//! Surface rules: the `surface_rule` tree of the noise settings, applied to the terrain shape.
-//!
-//! Sources:
-//! - Rule and condition types, their fields, the surface depth formula, the secondary depth map,
-//!   the vertical gradient probability and the meaning of each condition: Minecraft Wiki "Material
-//!   rule" (CC BY-NC-SA 3.0, facts only, latest revision before 26.1: 3066946).
-//! - Temperature falling by 0.00125 per block above Y 80, snow below 0.15: Minecraft Wiki "Biome".
-//! - The router entry `preliminary_surface_level`: Minecraft Wiki "Noise router" (3347200).
-//! - The block position hash: the one `mako-render` uses for block model variants.
-//! - Seeding of the positional randoms follows the named noises in [`super::rng`].
-//!
-//! What no public page states is a field of [`Tuning`], measured with the oracle stage T0
-//! (`crates/mako-difftest/tests/worldgen_surface_1211.rs`, run 52794666570): the preliminary
-//! surface margin of -8 plus the surface depth, the steep height difference of 4, the stone depth
-//! counted from 1 and the water and `y_above` shifts of 0. Amplified worlds still differ in some
-//! floors below the surface.
-//!
-//! Not done: the clay bands of `bandlands` (plain terracotta instead), eroded badlands pillars,
-//! frozen ocean icebergs and the noise in the temperature.
-
 use std::collections::HashMap;
 
 use serde_json::Value;
