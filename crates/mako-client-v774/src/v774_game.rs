@@ -758,6 +758,7 @@ fn refresh_player_preview(
         input.left_handed,
         input.layers,
         [false, true].map(|wings| entities.shown_cape(world, input.uuid, wings)),
+        entities.cosmetics.hd_front(input.uuid, true),
     )
         .hash(&mut hasher);
     for menu in (5..9).chain([hotbar_menu(input.selected), OFF_HAND_MENU]) {
@@ -8597,6 +8598,7 @@ impl Game {
             }
             let stats_phase = self.stats_live.then(|| lap.lap());
             self.view_cam.fov_y = self.camera.fov_y;
+            mako_client_cosmetics::cosmetics::pump_hd(&mut gfx.renderer);
             let rendered = gfx.renderer.render(&self.view_cam);
             if rendered {
                 let timings = gfx.renderer.last_timings();

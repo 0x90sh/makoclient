@@ -2649,6 +2649,7 @@ impl EntitiesV774Client {
             }
             place(&mut self.accessory_quads);
             let alpha = if wings { 1.0 } else { SOLID_ALPHA };
+            self.show_hd_cape(uuid, cell, mesh);
             let quads = &self.accessory_quads;
             mesh.push_alpha(quads, false, cell, size, 1.0, false, [1.0; 3], alpha);
         }
@@ -4416,6 +4417,7 @@ impl EntitiesV774Client {
             } else {
                 1.0
             };
+            self.show_hd_cape(entity.uuid, cell, mesh);
             let wings = accessories & 2 != 0;
             if wings {
                 mesh.toggle_worn();
@@ -5683,6 +5685,10 @@ mod tests {
             (
                 "shot objects",
                 run(shot_objects::first_cell(), shot_objects::CELLS.into()),
+            ),
+            (
+                "hd capes",
+                run(Area::HdCapes.start(), cosmetics::HD_CELLS.into()),
             ),
             (
                 "dragon",
