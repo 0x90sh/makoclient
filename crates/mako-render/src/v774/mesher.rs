@@ -1098,8 +1098,7 @@ mod tests {
             "minecraft:glass_pane": {"states": [{"id": 7, "default": true}]},
             "minecraft:red_stained_glass_pane": {"states": [{"id": 8, "default": true}]},
             "minecraft:iron_bars": {"states": [{"id": 9, "default": true}]},
-            "minecraft:copper_bars": {"states": [{"id": 10, "default": true}]},
-            "minecraft:cobblestone_wall": {"states": [{"id": 11, "default": true}]}
+            "minecraft:copper_bars": {"states": [{"id": 10, "default": true}]}
         }"#;
         let reg = BlockRegistry::from_blocks_report(report).unwrap();
         let mut assets = sample_assets();
@@ -1111,7 +1110,6 @@ mod tests {
             "red_stained_glass_pane",
             "iron_bars",
             "copper_bars",
-            "cobblestone_wall",
         ] {
             assets.insert(
                 format!("assets/minecraft/blockstates/{name}.json"),
@@ -1126,13 +1124,13 @@ mod tests {
         assert!(world.set_block(x, y, 5, second));
         let mut mesher = MesherV774::with_settings(TerrainSettings::default());
         let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
-        // Glass is blended.
-        let pass = if matches!(first, 1 | 7 | 8) {
-            mesh.counts[PASS_CUTOUT] + mesh.counts[PASS_TRANSLUCENT]
+        // Glass is blended. The water in state 3 is no face of the pair.
+        let blended = if second == 3 {
+            0
         } else {
-            mesh.counts[PASS_CUTOUT]
+            mesh.counts[PASS_TRANSLUCENT]
         };
-        pass / 4
+        (mesh.counts[PASS_CUTOUT] + blended) / 4
     }
 
     #[test]
@@ -1155,8 +1153,8 @@ mod tests {
         }
         // Iron bars and copper bars.
         assert_eq!(pair_faces(9, 10, false), 10);
-        // Another colour, bars beside a pane, and a wall.
-        for (first, second) in [(7, 8), (8, 7), (9, 7), (7, 9), (7, 11), (9, 11)] {
+        // Another colour, and bars beside a pane.
+        for (first, second) in [(7, 8), (8, 7), (9, 7), (7, 9)] {
             assert_eq!(pair_faces(first, second, false), 12, "{first} {second}");
         }
     }

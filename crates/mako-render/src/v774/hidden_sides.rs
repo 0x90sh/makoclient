@@ -2,8 +2,8 @@
 //! two layers of snow, two carpets. Drawn all the same, they show as thin dark lines along the
 //! edges of an even floor.
 //!
-//! Seen from the inside of 181 pairs of blocks in the real client (`1.21.11-shots-inner-sides`,
-//! oracle run 52828771393):
+//! Seen from the inside of 198 pairs of blocks in the real client (`1.21.11-shots-inner-sides`,
+//! oracle run 52833057218):
 //! - The whole side of a plain box (under snow, a carpet or farmland, on top of an upper slab) hides
 //!   whatever is on the other side of it, glass and leaves too.
 //! - Any other side hides a side that does not stick out over it, and only of a block that hides
@@ -77,19 +77,19 @@ fn is_plain_box(name: &str) -> bool {
             | "stonecutter"
             | "sculk_sensor"
             | "calibrated_sculk_sensor"
-            | "sculk_shrieker"
-            | "piston"
-            | "sticky_piston"
     ) || name.ends_with("_slab")
         || (name.ends_with("_carpet") && name != "pale_moss_carpet")
 }
 
-/// Blocks in several parts that hide sides.
+/// Blocks in several parts that hide sides. What the whole sides of pistons and shriekers do to
+/// glass was not recorded, so they are here: a side too many is better than a hole.
 fn has_parts(name: &str) -> bool {
-    matches!(name, "composter" | "lectern")
-        || ["_stairs", "_wall", "_fence", "_shelf"]
-            .iter()
-            .any(|kind| name.ends_with(kind))
+    matches!(
+        name,
+        "composter" | "lectern" | "piston" | "sticky_piston" | "sculk_shrieker"
+    ) || ["_stairs", "_wall", "_fence", "_shelf"]
+        .iter()
+        .any(|kind| name.ends_with(kind))
 }
 
 /// The side a face lies on and the cells of it that it covers: its rows and the columns in them.
@@ -236,6 +236,24 @@ mod tests {
         assert!(leaves.hidden(UP, &layer("red_carpet", 0.0, 1.0)));
         let pale = layer("pale_moss_carpet", 0.0, 1.0);
         assert!(!pale.hidden(WEST, &pale) && !leaves.hidden(UP, &pale));
+    }
+
+    /// The pairs `wall_wall`, `wall_brick`, `wall_pane`, `wall_bars` and `pane_wall`.
+    #[test]
+    fn walls_hide_walls_but_no_panes() {
+        let end = |name, low, high| {
+            let arm = cuboid([low, 0.0, 0.0], [high, 16.0, 16.0]);
+            Sides::of(name, false, &arm)
+        };
+        let wall = end("cobblestone_wall", 5.0, 11.0);
+        assert!(wall.hidden(NORTH, &wall) && wall.hidden(NORTH, &end("brick_wall", 5.0, 11.0)));
+        for name in ["glass_pane", "iron_bars"] {
+            let thin = end(name, 7.0, 9.0);
+            assert!(
+                !thin.hidden(NORTH, &wall) && !wall.hidden(NORTH, &thin),
+                "{name}"
+            );
+        }
     }
 
     #[test]
