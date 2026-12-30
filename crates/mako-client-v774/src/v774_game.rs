@@ -12,6 +12,7 @@ use mako_assets::{
 };
 use mako_client_base::auto_quality::Quality;
 use mako_client_base::hardware::{FirstStart, Machine};
+use mako_client_base::late_input::LateInput;
 use mako_client_base::quality_control::{GameFrame, QualityControl};
 use mako_client_cosmetics::cosmetics_sync::CosmeticsSync;
 use mako_client_cosmetics::model_cosmetics;
@@ -186,6 +187,7 @@ pub(crate) mod entities;
 pub(crate) mod files;
 mod handover;
 mod item_baker;
+mod late_frame;
 mod lids;
 mod loops;
 pub(crate) mod maps;
@@ -202,6 +204,7 @@ use dirty::DirtyQueue;
 use entities::{Bake, EntitiesV774Client};
 pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
 use files::GameFiles;
+use late_frame::LateFrame;
 use mesh_pool::MeshPool;
 use mouse_look::{Frame as _, MouseLook};
 use near::{Kinds, NearBlocks};
@@ -1296,6 +1299,7 @@ pub struct Game {
     sent_information: Option<v774_settings::ClientInformation>,
     terrain: TerrainSettings,
     limiter: FrameLimiter,
+    late: LateFrame<Ticked>,
     /// Focus, occlusion and minimized state for "Reduce FPS when".
     window_activity: WindowActivity,
     /// The last key, click, scroll or mouse movement: AFK starts from here.
@@ -1679,6 +1683,7 @@ impl Game {
             sent_information,
             terrain,
             limiter: FrameLimiter::default(),
+            late: LateFrame::new(LateInput::from_env()),
             window_activity: WindowActivity::default(),
             last_input: Instant::now(),
             input_seen: false,
@@ -4203,6 +4208,16 @@ impl Game {
         )
     }
 
+    /// The player's Max Framerate, paced like the 1.8.9 path, lowered by
+    /// the vanilla "Reduce FPS when" option.
+    fn frame_limit(&self, now: Instant) -> Option<u32> {
+        let limit = self.options.fps_limit();
+        match &self.frame_stats {
+            Some(stats) => stats.fps_limit.or(limit),
+            None => lower_cap(limit, self.inactivity_cap(now)),
+        }
+    }
+
     fn apply_render_distance(&mut self) {
         let chunks = u32::from(self.drawn_quality().render_distance);
         if chunks == self.render_distance {
@@ -6377,6 +6392,59 @@ impl Game {
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
+        let ticked = if let Some((mut ticked, paused)) = self.late.resume(now) {
+            ticked.paused = paused;
+            ticked.lap.lap();
+            self.look_again(now);
+            ticked
+        } else {
+            self.late.begin(now);
+            let ticked = self.frame_ticks(event_loop, now);
+            let next_tick = self.next_tick(now);
+            let now = Instant::now();
+            let limit = self.frame_limit(now);
+            let harness = self.in_harness();
+            let gfx = &mut self.gfx;
+            let too_early = |now| !harness && limit.is_none() && present_waits(gfx, now);
+            match self.late.hold(now, ticked, next_tick, too_early) {
+                Some(ticked) => ticked,
+                None => return,
+            }
+        };
+        self.frame_picture(event_loop, ticked);
+        for event in self.late.queued() {
+            self.handle_event(event_loop, event);
+        }
+    }
+
+    /// Turns the view by what the mouse did while the picture waited.
+    fn look_again(&mut self, now: Instant) {
+        self.stats_mouse(now);
+        if self.freecam {
+            self.turn_freecam();
+        } else {
+            mouse_look::frame(self, |_| {});
+            self.follow_player();
+        }
+    }
+
+    fn turn_freecam(&mut self) {
+        if let Some((dx, dy)) = self.look.take()
+            && self.held()
+        {
+            self.camera.rotate(dx as f32, dy as f32);
+        }
+    }
+
+    /// When the player's next tick is due, in a frame whose ticks ran at `now`.
+    fn next_tick(&self, now: Instant) -> Option<Instant> {
+        let left = PARTICLE_TICK * (1.0 - self.local.tick_fraction());
+        let left = left / self.world.ui.ticking.own(1.0);
+        now.checked_add(Duration::try_from_secs_f32(left).ok()?)
+    }
+
+    /// The part of a frame that talks to the server: what came in, the ticks and what they send.
+    fn frame_ticks(&mut self, event_loop: &ActiveEventLoop, now: Instant) -> Ticked {
         let interval = now - self.last_frame;
         self.judge_quality(now, interval);
         let raw_dt = interval.as_secs_f32();
@@ -6430,22 +6498,46 @@ impl Game {
             } else {
                 FLY_SPEED
             };
-            if let Some((dx, dy)) = self.look.take()
-                && self.held()
-            {
-                self.camera.rotate(dx as f32, dy as f32);
-            }
+            self.turn_freecam();
             self.camera.translate(self.controls.movement(), dt, speed);
         } else {
             mouse_look::frame(self, |game| game.step_player(own_dt, own_elapsed));
             self.follow_player();
         }
+        self.send_book_packets();
+        Ticked {
+            now,
+            raw_dt,
+            dt,
+            own_dt,
+            world_dt,
+            still,
+            tick_dt,
+            spent: lap.lap(),
+            lap,
+            paused: Duration::ZERO,
+        }
+    }
+
+    fn frame_picture(&mut self, event_loop: &ActiveEventLoop, ticked: Ticked) {
+        let Ticked {
+            now,
+            raw_dt,
+            dt,
+            own_dt,
+            world_dt,
+            still,
+            tick_dt,
+            spent,
+            mut lap,
+            paused,
+        } = ticked;
         self.update_view();
         let eye = self.view_cam.eye();
         self.sounds
             .set_listener(eye, 180.0 - self.view_cam.yaw.to_degrees());
         if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
-            s.phase(0, lap.lap());
+            s.phase(0, spent + lap.lap());
         }
         self.mesh_dirty();
         if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
@@ -6574,7 +6666,6 @@ impl Game {
         self.torch_flicker.advance(world_dt);
         let night_vision = self.night_vision();
         let button_sprites = self.button_sprites();
-        self.send_book_packets();
         let own_default_uuid = self.dev_own_uuid();
         let zoom_playing = self.playing();
         let toast_now = self.toast_clock(now);
@@ -8846,8 +8937,11 @@ impl Game {
             let rendered = gfx.renderer.render(&self.view_cam);
             if rendered {
                 let timings = gfx.renderer.last_timings();
-                let waited = timings.acquire + timings.wait;
+                let waited = paused + timings.acquire + timings.wait;
                 self.quality.worked(now.elapsed().saturating_sub(waited));
+                if !in_harness {
+                    self.late.drawn(gfx.renderer.wait_behind_input());
+                }
             }
             if let Some(s) = self.frame_stats.as_mut().filter(|_| rendered) {
                 s.phase(2, stats_phase.unwrap_or_default());
@@ -8888,6 +8982,17 @@ impl Game {
         if !self.stats_live {
             return;
         }
+        self.stats_mouse(now);
+        if let Some(s) = &mut self.frame_stats {
+            s.begin(now);
+        }
+    }
+
+    /// Turns the view by the mouse of the measured run.
+    fn stats_mouse(&mut self, now: Instant) {
+        if !self.stats_live {
+            return;
+        }
         while let Some(at) = self
             .frame_stats
             .as_mut()
@@ -8898,9 +9003,6 @@ impl Game {
             }
             let (yaw, pitch) = self.controls.look(MOUSE_COUNTS_PER_EVENT, 0.0);
             self.local.turn(yaw, pitch);
-        }
-        if let Some(s) = &mut self.frame_stats {
-            s.begin(now);
         }
     }
 
@@ -10894,6 +10996,11 @@ impl Game {
         self.gfx.as_mut().map(|gfx| &mut gfx.renderer)
     }
 
+    /// Whether a frame has begun and its picture is still to come.
+    pub fn picture_waits(&self) -> bool {
+        self.late.waits()
+    }
+
     pub fn perf_view(&self) -> PerfView {
         PerfView {
             in_world: self.in_world(),
@@ -12080,32 +12187,8 @@ impl mouse_look::Frame for Game {
     }
 }
 
-impl ApplicationHandler for Game {
-    fn exiting(&mut self, _: &ActiveEventLoop) {
-        self.take_cosmetics().finish();
-    }
-
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.gfx.is_some() {
-            return;
-        }
-        match self.open_graphics(event_loop) {
-            Ok(gfx) => {
-                self.gfx = Some(gfx);
-                mark("1.21.11 window and graphics ready");
-            }
-            Err(error) => {
-                self.failure = Some(error);
-                event_loop.exit();
-            }
-        }
-    }
-
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
-        let event = self.platform.event(event, self.grabbed);
-        if let Some((dx, dy)) = self.platform.slow_motion() {
-            self.look.add(dx, dy);
-        }
+impl Game {
+    fn handle_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         self.window_activity.event(&event);
         if matches!(
             event,
@@ -12750,6 +12833,38 @@ impl ApplicationHandler for Game {
             _ => {}
         }
     }
+}
+
+impl ApplicationHandler for Game {
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.take_cosmetics().finish();
+    }
+
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.gfx.is_some() {
+            return;
+        }
+        match self.open_graphics(event_loop) {
+            Ok(gfx) => {
+                self.gfx = Some(gfx);
+                mark("1.21.11 window and graphics ready");
+            }
+            Err(error) => {
+                self.failure = Some(error);
+                event_loop.exit();
+            }
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let event = self.platform.event(event, self.grabbed);
+        if let Some((dx, dy)) = self.platform.slow_motion() {
+            self.look.add(dx, dy);
+        }
+        if let Some(event) = self.late.queue(event) {
+            self.handle_event(event_loop, event);
+        }
+    }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
         if let DeviceEvent::MouseMotion { delta } = event
@@ -12766,12 +12881,21 @@ impl ApplicationHandler for Game {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.sync_platform();
+        let now = Instant::now();
+        if self.late.waits() {
+            let limit = self.frame_limit(now);
+            let gfx = &mut self.gfx;
+            let too_early = |now| limit.is_none() && present_waits(gfx, now);
+            let flow = self.late.wait(now, too_early);
+            event_loop.set_control_flow(flow.unwrap_or(ControlFlow::Poll));
+            if let (None, Some(gfx)) = (flow, &self.gfx) {
+                gfx.window.request_redraw();
+            }
+            return;
+        }
         let Some(gfx) = &self.gfx else {
             return;
         };
-        // The player's Max Framerate, paced like the 1.8.9 path, lowered by
-        // the vanilla "Reduce FPS when" option.
-        let now = Instant::now();
         if std::mem::take(&mut self.input_seen) {
             self.last_input = now;
         }
@@ -12779,11 +12903,7 @@ impl ApplicationHandler for Game {
             self.window_activity
                 .set_minimized(gfx.window.is_minimized());
         }
-        let cap = self.inactivity_cap(now);
-        let limit = match &self.frame_stats {
-            Some(stats) => stats.fps_limit.or(self.options.fps_limit()),
-            None => lower_cap(self.options.fps_limit(), cap),
-        };
+        let limit = self.frame_limit(now);
         match self.limiter.pace(now, limit) {
             Pace::Sleep(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
             Pace::Spin => event_loop.set_control_flow(ControlFlow::Poll),
@@ -12793,6 +12913,28 @@ impl ApplicationHandler for Game {
             }
         }
     }
+}
+
+/// What the ticks of a frame leave for its picture.
+struct Ticked {
+    now: Instant,
+    raw_dt: f32,
+    dt: f32,
+    own_dt: f32,
+    world_dt: f32,
+    still: bool,
+    tick_dt: f32,
+    lap: Lap,
+    /// What the ticks took, for the frame stats.
+    spent: Duration,
+    /// How long the picture waited after them.
+    paused: Duration,
+}
+
+/// Whether a picture drawn now would come too early to be shown.
+fn present_waits(gfx: &mut Option<Gfx>, now: Instant) -> bool {
+    let renderer = gfx.as_mut().map(|gfx| &mut gfx.renderer);
+    renderer.is_some_and(|renderer| renderer.present_hold(now).is_some())
 }
 
 /// Swings the own hand, or stabs with what is in it.
