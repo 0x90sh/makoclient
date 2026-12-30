@@ -5996,6 +5996,7 @@ impl App {
         self.attack_held = false;
         self.use_held = false;
         self.input.clear();
+        self.hud.server_ui.set_tab_down(false);
     }
 
     /// Vanilla re-reads which bound keys are physically held when the game takes focus back, so
@@ -6085,9 +6086,6 @@ impl App {
         if !matches!(screen, Screen::Chat(_)) {
             self.chat_history.reset();
             self.hud.reset_chat_scroll();
-        }
-        if !playing {
-            self.hud.server_ui.set_tab_down(false);
         }
         self.hud.screen = screen;
         self.set_grab(playing && self.game_focused());
@@ -6496,7 +6494,6 @@ impl App {
     fn open_mod_menu(&mut self) {
         self.mod_menu.open(crate::mod_menu::Page::HudEditor);
         self.mod_menu.set_options(&self.game_options);
-        self.hud.server_ui.set_tab_down(false);
         self.set_grab(false);
         self.center_mod_menu_cursor();
     }
@@ -12824,6 +12821,57 @@ mod tests {
         assert_eq!((app.clicks, app.use_clicks, app.drops), clicks);
         assert!(!app.mods.sneak.is_latched());
         assert!(!app.mods.sneak.key_down(true, false));
+    }
+
+    #[test]
+    fn a_server_window_releases_the_player_list_attack_and_use() {
+        let mut app = zoom_app();
+        let tab = LookTrigger::Key(KeyCode::Tab);
+        assert!(app.playing_bind(tab, true, false, false));
+        assert!(app.playing_bind(LookTrigger::Mouse(MouseButton::Left), true, false, false));
+        assert!(app.playing_bind(LookTrigger::Mouse(MouseButton::Right), true, false, false));
+        assert!(app.hud.server_ui.tab_open());
+        assert!(app.attack_held && app.use_held);
+        let open = crate::net::WindowUpdate::Open {
+            id: 1,
+            kind: "minecraft:chest".to_string(),
+            title: "\"Menu\"".to_string(),
+            slots: 27,
+        };
+        app.containers
+            .apply(&mut app.world.inventory, vec![open], &app.lang);
+        app.sync_container_grab();
+        assert!(app.containers.is_open());
+        assert!(!app.hud.server_ui.tab_open());
+        assert!(!app.attack_held && !app.use_held);
+        app.containers.apply(
+            &mut app.world.inventory,
+            vec![crate::net::WindowUpdate::Close],
+            &app.lang,
+        );
+        app.sync_container_grab();
+        assert!(!app.containers.is_open());
+        assert!(!app.hud.server_ui.tab_open());
+        assert!(!app.attack_held && !app.use_held);
+    }
+
+    #[test]
+    fn menus_release_the_player_list_and_it_stays_released() {
+        let tab = LookTrigger::Key(KeyCode::Tab);
+        let opens: [fn(&mut App); 3] = [
+            |app| app.open_container(),
+            |app| app.open_screen(Screen::chat("")),
+            |app| app.open_mod_menu(),
+        ];
+        for open in opens {
+            let mut app = zoom_app();
+            assert!(app.playing_bind(tab, true, false, false));
+            assert!(app.hud.server_ui.tab_open());
+            open(&mut app);
+            assert!(!app.hud.server_ui.tab_open());
+            app.set_grab(true);
+            assert!(!app.hud.server_ui.tab_open());
+        }
     }
 
     #[test]
