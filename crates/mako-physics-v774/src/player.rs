@@ -290,8 +290,6 @@ pub struct Player {
     powder_last_tick: bool,
     /// Where the player was before the server moved them since the last tick.
     moved_from: Option<[f64; 3]>,
-    /// The loading screen has just closed: the first tick starts in a pose that fits.
-    pub just_loaded: bool,
     /// The client's freeze counter (`ticks_frozen`, entity data 7): it counts up in powder snow
     /// and the server's value replaces it. Only the server drains it: every decrease in the
     /// recordings came with a packet.
@@ -378,7 +376,6 @@ impl Player {
             in_powder_snow: false,
             powder_last_tick: false,
             moved_from: None,
-            just_loaded: false,
             ticks_frozen: 0,
             powder_touched: false,
             on_climbable: false,
@@ -630,8 +627,6 @@ impl Player {
         self.fall_flying = false;
         self.crouching = false;
         self.pose = Pose::Standing;
-        // The first tick after the loading screen is this one, not the one after getting off.
-        self.just_loaded = false;
         self.scan_mediums(world);
         if kept_dry {
             self.in_water = false;
@@ -750,9 +745,6 @@ impl Player {
         };
         self.push_by_fluid(world, true, lava_push);
         self.start_motion = self.velocity;
-        if std::mem::take(&mut self.just_loaded) {
-            self.pose = self.fitting_pose(self.pose, world);
-        }
         self.push_out_of_blocks(world);
         // Lava halves the fall distance each tick the player starts in it (`lava_swim_up`).
         if self.in_lava {
@@ -1733,7 +1725,7 @@ impl Player {
     fn apply_bubble_columns(&mut self, world: &impl CollisionWorld, start: &Aabb) {
         let down = self.move_dy < 0.0;
         self.velocity[1] =
-            footing::pushed_by_columns(self.velocity[1], &self.aabb(), start, down, false, world);
+            footing::pushed_by_columns(self.velocity[1], &self.aabb(), start, down, world);
     }
 
     /// Whether the box moved on by the leftover velocity and 0.6 above where this tick's move

@@ -250,6 +250,8 @@ pub struct Options {
     pub record_packets: bool,
     /// Play 1.21.11 from this title screen instead of 1.8.9.
     pub modern: bool,
+    /// Versions the launcher does not offer right now, so the title screen does not either.
+    pub closed_versions: Vec<String>,
 }
 
 struct Gfx {
@@ -1896,9 +1898,8 @@ impl App {
                 if options.modern {
                     menu.set_version(mako_protocol::ProtocolVersion::V1_21_11);
                 }
-                // 1.21.11 is only in Dev builds, like in the launcher.
-                if crate::OFFLINE_ALLOWED && !options.checker && options.benchmark.is_none() {
-                    menu.set_versions(crate::version_chip::choices());
+                if !options.checker && options.benchmark.is_none() {
+                    menu.set_versions(crate::version_chip::choices(&options.closed_versions));
                 }
                 menu
             },
@@ -10903,13 +10904,15 @@ impl ApplicationHandler for App {
                 self.hosted_cursor = Some((position.x, position.y));
             }
             let redraw = matches!(event, WindowEvent::RedrawRequested);
-            if redraw {
+            // The 1.21.11 game may wait between the ticks of a frame and its picture.
+            let waits = |app: &Self| app.hosted.as_ref().is_some_and(|game| game.picture_waits());
+            if redraw && !waits(self) {
                 self.begin_hosted_frame();
             }
             if let Some(game) = &mut self.hosted {
                 game.window_event(event_loop, window_id, event);
             }
-            if redraw {
+            if redraw && !waits(self) {
                 self.end_hosted_frame();
             }
             self.after_hosted(event_loop);
@@ -12149,6 +12152,7 @@ mod tests {
             backends: mako_render::backend_candidates(),
             record_packets: false,
             modern: false,
+            closed_versions: Vec::new(),
         });
         app.game_options = GameOptions::default();
         app.mods = Mods::new(ModConfig::default(), None);

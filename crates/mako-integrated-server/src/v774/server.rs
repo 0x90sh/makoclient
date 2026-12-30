@@ -1,6 +1,7 @@
+mod chat;
 mod commands;
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -16,6 +17,8 @@ use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate, KeepA
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
+#[cfg(test)]
+mod chat_tests;
 mod farm;
 #[cfg(test)]
 mod hostile_tests;
@@ -351,6 +354,10 @@ struct Peer {
     last_yaw: i8,
     last_pitch: i8,
     last_attack: u64,
+    /// How many player messages this one got; each carries its number.
+    lines_told: i32,
+    /// Falls by one with every tick (`chat.rs`).
+    haste: u32,
 }
 
 impl Peer {
@@ -398,7 +405,8 @@ fn player_data(target: &SaveTarget, session: &Session) -> PlayerDataV774 {
 struct State {
     config: ServerConfig,
     world: ServerWorld,
-    peers: HashMap<u64, Peer>,
+    /// By number, so in the order they came.
+    peers: BTreeMap<u64, Peer>,
     save: Option<SaveTarget>,
     save_error: Option<SaveError>,
     tick: u64,
@@ -1004,11 +1012,20 @@ impl State {
                 {
                     self.set_difficulty(difficulty);
                 }
-                if let Some(typed) = out.command.take()
-                    && self.run_command(id, &typed, &mut out).is_err()
-                {
-                    self.leave(id);
-                    return;
+                let mut typed_something = false;
+                if let Some(line) = out.line.take() {
+                    self.say(id, &line);
+                    typed_something = true;
+                }
+                if let Some(typed) = out.command.take() {
+                    typed_something = true;
+                    if self.turned_away(id, &typed) {
+                        return;
+                    }
+                    if self.run_command(id, &typed, &mut out).is_err() {
+                        self.leave(id);
+                        return;
+                    }
                 }
                 if entered {
                     for event in self.weather.joining() {
@@ -1029,6 +1046,9 @@ impl State {
                 }
                 if entered {
                     self.announce_join(id);
+                }
+                if typed_something {
+                    self.hurry(id);
                 }
             }
             Err(_) => self.leave(id),
@@ -1221,6 +1241,9 @@ impl State {
 
     fn tick(&mut self) {
         self.tick += 1;
+        for peer in self.peers.values_mut() {
+            peer.haste = peer.haste.saturating_sub(1);
+        }
         self.tick_guests();
         self.update_lids(true);
         self.world_age += 1;
@@ -1411,6 +1434,8 @@ impl State {
                         last_yaw: 0,
                         last_pitch: 0,
                         last_attack: 0,
+                        lines_told: 0,
+                        haste: 0,
                     },
                 );
             }
@@ -1471,7 +1496,7 @@ fn thread_main(
     let mut state = State {
         config,
         world,
-        peers: HashMap::new(),
+        peers: BTreeMap::new(),
         items,
         mobs: Mobs::new(0x6d6f_6273),
         physics,
@@ -1548,7 +1573,7 @@ mod tests {
             physics: mako_physics_v774::BlockPhysicsTable::new(&config.blocks),
             config,
             world,
-            peers: HashMap::new(),
+            peers: BTreeMap::new(),
             save: None,
             save_error: None,
             tick: 0,
@@ -1626,6 +1651,8 @@ mod tests {
                 last_yaw: 0,
                 last_pitch: 0,
                 last_attack: 0,
+                lines_told: 0,
+                haste: 0,
             };
             state.peers.insert(1, peer);
             state.handle(message);

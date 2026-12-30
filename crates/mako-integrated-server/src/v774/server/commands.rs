@@ -17,6 +17,7 @@ use super::super::mobs::{Difficulty, Mob};
 use super::super::session::{Output, Phase, PlayerMode, Session, SessionError};
 use super::super::world::ServerWorld;
 use super::State;
+use super::chat::{Said, Way};
 use crate::save::GameMode;
 
 const TICKS_PER_DAY: i64 = 24_000;
@@ -64,6 +65,14 @@ fn item_name(item: &ItemEntry) -> Nbt {
         .and_then(|name| name.get("translate"))
         .and_then(|key| key.as_str());
     tr(key.unwrap_or(&item.name), Vec::new())
+}
+
+fn said<'a>(sender: u64, text: &'a str, out: &Output) -> Said<'a> {
+    Said {
+        sender,
+        text,
+        bare: out.bare_command,
+    }
 }
 
 /// Whom a command found.
@@ -533,8 +542,31 @@ impl State {
                 let with = vec![tr("chat.square_brackets", vec![number])];
                 one(tr("commands.seed.success", with))
             }
-            Command::Say(said) => self.announce("chat.type.announcement", id, &said, out),
-            Command::Me(done) => self.announce("chat.type.emote", id, &done, out),
+            Command::Say(text) => {
+                self.tell_everybody(Way::Say, &said(id, &text, out));
+                Ok(Ok(Vec::new()))
+            }
+            Command::Me(text) => {
+                self.tell_everybody(Way::Emote, &said(id, &text, out));
+                Ok(Ok(Vec::new()))
+            }
+            Command::Whisper(who, text) => {
+                let Ok(found) = self.found(id, &who) else {
+                    let key = "argument.entity.notfound.player";
+                    return Ok(Err(refuse(key, Vec::new())));
+                };
+                let said = said(id, &text, out);
+                for target in found {
+                    if let Target::Player(receiver) = target {
+                        let name = self.name_of(target);
+                        self.tell(id, Way::WhisperOfYours, Some(name), &said);
+                        self.tell(receiver, Way::WhisperToYou, None, &said);
+                    }
+                }
+                Ok(Ok(Vec::new()))
+            }
+            // Nobody is on a team here.
+            Command::TellTeam => Ok(Err(refuse("commands.teammsg.failed.noteam", Vec::new()))),
             Command::List => {
                 let names: Vec<&str> = self
                     .peers
@@ -550,20 +582,6 @@ impl State {
                 one(tr("commands.list.players", with))
             }
         }
-    }
-
-    fn announce(
-        &self,
-        key: &str,
-        id: u64,
-        said: &str,
-        out: &mut Output,
-    ) -> Result<Answer, SessionError> {
-        out.send_all(&play_cb::SystemChat {
-            content: tr(key, vec![self.name_of(Target::Player(id)), text(said)]),
-            action_bar: false,
-        })?;
-        Ok(Ok(Vec::new()))
     }
 
     fn put_clock(&mut self, time: i64) {
