@@ -4665,6 +4665,7 @@ dependencies = [
  "mako-assets",
  "mako-auth",
  "mako-client-base",
+ "mako-mods",
  "mako-render",
  "serde",
  "serde_json",

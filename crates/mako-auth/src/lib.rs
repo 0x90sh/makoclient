@@ -12,6 +12,7 @@ mod redact;
 mod secret;
 mod session;
 mod skin;
+mod unlocks;
 mod xbox;
 
 use std::io::Read;
@@ -20,6 +21,8 @@ use std::time::Duration;
 use reqwest::StatusCode;
 use reqwest::blocking::{Client, RequestBuilder};
 use serde::de::DeserializeOwned;
+
+pub use unlocks::{Unlock, UnlockStep, Unlocks};
 
 pub use backend::{
     BackendConfig, CoinStatus, Daily, EarnRule, Equipped, Lookup, LookupAge, MAX_CODE_CHARS,

@@ -4,9 +4,9 @@ use sha2::{Digest, Sha256};
 
 use crate::{Auth, AuthError, GameSession, Secret, valid_name, valid_uuid};
 
-const BACKEND: &str = "the Mako account server";
+pub(crate) const BACKEND: &str = "the Mako account server";
 const MAX_TOKEN_LEN: usize = 512;
-const MAX_ITEMS: usize = 256;
+pub(crate) const MAX_ITEMS: usize = 256;
 const MAX_ITEM_LEN: usize = 64;
 pub const MAX_LOOKUP: usize = 64;
 pub const MAX_PLAY_REPORT: u32 = 60;
@@ -31,6 +31,9 @@ pub struct Me {
     /// The owner account: every cosmetic is unlocked and the badge has its own colour.
     #[serde(default)]
     pub owner: bool,
+    /// A number that changes with every item the player gets or loses. The lookup carries it too.
+    #[serde(default)]
+    pub mark: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -165,6 +168,8 @@ struct LookupReply {
     players: Vec<PlayerCosmetics>,
     #[serde(default)]
     ttl: Option<LookupAge>,
+    #[serde(default)]
+    mark: Option<u64>,
 }
 
 /// After how many seconds the server wants to be asked again about players with Mako and others.
@@ -178,6 +183,8 @@ pub struct LookupAge {
 pub struct Lookup {
     pub players: Vec<PlayerCosmetics>,
     pub age: Option<LookupAge>,
+    /// Like `Me::mark`, for the player who asks.
+    pub mark: Option<u64>,
 }
 
 impl Me {
@@ -213,14 +220,14 @@ fn valid_server_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
-fn valid_item(item: &str) -> bool {
+pub(crate) fn valid_item(item: &str) -> bool {
     (1..=MAX_ITEM_LEN).contains(&item.len())
         && item
             .bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
 }
 
-fn status_error(status: u16) -> AuthError {
+pub(crate) fn status_error(status: u16) -> AuthError {
     match status {
         429 => AuthError::RateLimited,
         status => AuthError::Status {
@@ -541,7 +548,11 @@ impl Auth {
             401 => return Err(AuthError::InvalidSession),
             status => return Err(status_error(status)),
         }
-        let LookupReply { mut players, ttl } = reply.json(BACKEND)?;
+        let LookupReply {
+            mut players,
+            ttl,
+            mark,
+        } = reply.json(BACKEND)?;
         if players.len() > uuids.len() {
             return Err(AuthError::Unexpected(BACKEND));
         }
@@ -555,7 +566,11 @@ impl Auth {
                 && player.cape.as_deref().is_none_or(valid_item)
                 && player.hat.as_deref().is_none_or(valid_item)
         });
-        Ok(Lookup { players, age: ttl })
+        Ok(Lookup {
+            players,
+            age: ttl,
+            mark,
+        })
     }
 }
 
@@ -889,7 +904,7 @@ mod tests {
                 200,
                 serde_json::json!({
                     "players": [{"uuid": "F".repeat(32)}],
-                    "ttl": {"mako": 60, "other": 600}
+                    "ttl": {"mako": 60, "other": 600}, "mark": 7
                 }),
             )
         });
@@ -901,6 +916,7 @@ mod tests {
             other: 600,
         };
         assert_eq!(found.age, Some(age));
+        assert_eq!(found.mark, Some(7));
         assert_eq!(
             found.players,
             [PlayerCosmetics {
