@@ -2,6 +2,12 @@ name: Mouse rate
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'crates/mako-sysmem/examples/mouse_rate.rs'
+      - 'crates/mako-sysmem/src/raw_mouse/**'
+      - 'crates/mako-sysmem/src/raw_mouse.rs'
+      - '.github/workflows/mouse-rate.yml'
 
 permissions:
   contents: read
@@ -11,29 +17,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  record:
+  measure:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '25'
-      - shell: bash
-        run: cd tools/oracle-189 && ./gradlew --no-daemon classes
-      - name: Record
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p mako-sysmem
+      - run: cargo build --release -p mako-sysmem --example mouse_rate
+      - name: Measure
         shell: bash
         run: |
-          mkdir -p oracle-traces
-          root="$(cygpath -m "$PWD")"
-          cd tools/oracle-189
-          timeout 1200 ./gradlew --no-daemon runClient "-PoracleScenarios=$root/crates/mako-difftest/scenarios/1.8.9-held-keys" "-PoracleOut=$root/oracle-traces" 2>&1 | tee "$root/oracle-traces/oracle.log" | tail -n 80 || true
-          ls -la "$root/oracle-traces"
-          cp -r run/crash-reports run/logs "$root/oracle-traces/" 2>/dev/null || true
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: oracle-traces-${{ github.run_id }}
-          path: oracle-traces/
-          retention-days: 7
+          set -euo pipefail
+          table() {
+            echo "Mouse reports sent with SendInput; a frame is 500 us of busy work."
+            echo
+            echo '| loop | frame limit | rate asked | sent/s | reports read/s | CursorMoved/s | wakes/s | frames/s | focused |'
+            echo '| --- | --- | --- | --- | --- | --- | --- | --- | --- |'
+            for round in 1 2; do
+              for limit in 0 240; do
+                for rate in 0 1000 8000; do
+                  for mode in winit batched; do
+                    ./target/release/examples/mouse_rate.exe "$mode" "$rate" "$limit"
+                  done
+                done
+              done
+            done
+          }
+          table | tee table.md
+          cat table.md >> "$GITHUB_STEP_SUMMARY"
