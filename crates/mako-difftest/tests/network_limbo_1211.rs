@@ -307,7 +307,10 @@ impl Client {
                 (0x66, wire) => self.take(PlayEvent::Health(
                     SetHealth::decode_body(&mut unhex(wire).as_slice()).unwrap(),
                 )),
-                (0x67, wire) => self.take(PlayEvent::HeldSlot(i32::from(unhex(wire)[0]))),
+                (0x67, wire) => self.take(PlayEvent::HeldSlot(match unhex(wire)[..] {
+                    [one] => i32::from(one),
+                    _ => -1,
+                })),
                 (0x82, wire) => self.take(PlayEvent::MobEffect(
                     UpdateMobEffect::decode_body(&mut unhex(wire).as_slice()).unwrap(),
                 )),
@@ -468,7 +471,8 @@ fn ahead_of_tick(events: &[Value], place: usize) -> u64 {
 }
 
 /// The scenes in which server packets missed their tick, and how many. In all others none may.
-const MISSED: [(&str, usize); 12] = [
+const MISSED: [(&str, usize); 13] = [
+    ("held_slot", 1),
     ("falling_no_event", 1),
     ("late_chunk_no_ping", 1),
     ("own_teleport_far", 1),
@@ -676,4 +680,23 @@ fn a_player_without_a_position_starts_like_the_real_one() {
     }
     check("limbo-last", "respawn_keep_1");
     check("limbo-last", "respawn_keep_2");
+}
+
+/// An anti-bot lets a player fall before any chunk is there and compares every step. Recorded by
+/// Oracle traces run 52752299380.
+#[test]
+fn the_checks_of_an_anti_bot_are_passed_like_the_real_client_does() {
+    for scenario in [
+        "fall_from_above_the_world",
+        "fall_no_chunks",
+        "fall_chunks_late",
+        "fall_own_chunk_only",
+        "fall_after_teleport_out_of_chunks",
+        "own_data_falling",
+        "boat_in_the_void",
+        "held_slot",
+        "odd_ids",
+    ] {
+        check("checks", scenario);
+    }
 }
