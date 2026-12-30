@@ -730,31 +730,13 @@ impl DialogScreen {
         self.focus_on(spots[next].0, spots[next].1, true);
     }
 
-    /// The arrow keys go to the nearest widget on that side; sideways only within the row.
     fn arrow(&mut self, code: KeyCode) {
         let spots = self.spots();
         let Some(&(_, from)) = spots.iter().find(|(spot, _)| Some(*spot) == self.focus) else {
             self.tab(matches!(code, KeyCode::ArrowUp | KeyCode::ArrowLeft));
             return;
         };
-        let centre = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
-        let (x, y) = centre(from);
-        let best = spots
-            .iter()
-            .filter_map(|&(spot, rect)| {
-                let (cx, cy) = centre(rect);
-                let level = rect.y < from.y + from.h && from.y < rect.y + rect.h;
-                let (gap, aside) = match code {
-                    KeyCode::ArrowDown => (rect.y - (from.y + from.h), (cx - x).abs()),
-                    KeyCode::ArrowUp => (from.y - (rect.y + rect.h), (cx - x).abs()),
-                    KeyCode::ArrowRight if level => (rect.x - (from.x + from.w), (cy - y).abs()),
-                    KeyCode::ArrowLeft if level => (from.x - (rect.x + rect.w), (cy - y).abs()),
-                    _ => return None,
-                };
-                (gap >= 0.0).then_some((gap, aside, spot, rect))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        if let Some((_, _, spot, rect)) = best {
+        if let Some((spot, rect)) = nearest(&spots, from, code) {
             self.focus_on(spot, rect, false);
         }
     }
@@ -785,6 +767,29 @@ impl DialogScreen {
             _ => Activated::Nothing,
         }
     }
+}
+
+/// Where an arrow key goes from `from`: to the nearest widget on that side, sideways only within
+/// the row.
+pub fn nearest<S: Copy>(spots: &[(S, Rect)], from: Rect, code: KeyCode) -> Option<(S, Rect)> {
+    let centre = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let (x, y) = centre(from);
+    spots
+        .iter()
+        .filter_map(|&(spot, rect)| {
+            let (cx, cy) = centre(rect);
+            let level = rect.y < from.y + from.h && from.y < rect.y + rect.h;
+            let (gap, aside) = match code {
+                KeyCode::ArrowDown => (rect.y - (from.y + from.h), (cx - x).abs()),
+                KeyCode::ArrowUp => (from.y - (rect.y + rect.h), (cx - x).abs()),
+                KeyCode::ArrowRight if level => (rect.x - (from.x + from.w), (cy - y).abs()),
+                KeyCode::ArrowLeft if level => (from.x - (rect.x + rect.w), (cy - y).abs()),
+                _ => return None,
+            };
+            (gap >= 0.0).then_some((gap, aside, spot, rect))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)))
+        .map(|(_, _, spot, rect)| (spot, rect))
 }
 
 enum Activated {
@@ -1473,7 +1478,12 @@ impl ServerScreens {
         out
     }
 
+    /// Escape runs the action and closes the dialog, whatever `after_action` says; a button keeps
+    /// to `after_action` (`1.21.11-screens-dialogs6/exit_*`).
     fn run_escape(&mut self, action: Option<Action>, lang: &Lang, now: Instant, out: &mut Outcome) {
+        if let Some(Screen::Dialog(top)) = &mut self.screen {
+            top.dialog.after_action = AfterAction::Close;
+        }
         match action {
             Some(action) => self.run_action(action, lang, now, out, true),
             None => self.leave_dialog(out),
@@ -1845,10 +1855,12 @@ impl ServerScreens {
         matches!(self.screen, Some(Screen::Sign(_) | Screen::Book(_))) && !self.asking()
     }
 
+    /// `in_world` is false over the title panorama: that is dark already, and the real client puts
+    /// no shade between it and a dialog (`config_late`, run 52344347459).
     pub fn draw(
         &mut self,
         ui: &mut Ui,
-        cursor: (f32, f32),
+        (cursor, in_world): ((f32, f32), bool),
         lang: &Lang,
         now: Instant,
         textures: &ContainerTextures,
@@ -1856,6 +1868,9 @@ impl ServerScreens {
         let size = ui.size();
         // The real questions replace what they came from instead of covering it.
         let asking = self.asking();
+        if in_world && (asking || matches!(self.screen, Some(Screen::Dialog(_)))) {
+            crate::v774_pause::Pause::draw_shade(ui);
+        }
         match &mut self.screen {
             _ if asking => {}
             None => {}
@@ -1921,7 +1936,9 @@ fn click_action(click: ClickEvent) -> Option<Action> {
 }
 
 /// The screen a dialog leaves while the server has not answered: its Back button shows up after
-/// a second and works after five (`1.21.11-screens-dialogs3/20_wait`).
+/// a second and works after five (`1.21.11-screens-dialogs3/20_wait`). The title stands 12 below
+/// the top (`1.21.11-screens-dialogs6/wait_escape`, run 52325434788).
+const WAIT_TITLE: f32 = 12.0;
 const WAIT_SHOWN: f32 = 1.0;
 const WAIT_OVER: f32 = 5.0;
 
@@ -1937,11 +1954,10 @@ fn draw_waiting(
     lang: &Lang,
     now: Instant,
 ) {
-    crate::v774_pause::Pause::draw_shade(ui);
     let cx = (w / 2.0).floor();
     let title = translate(lang, "gui.waitingForResponse.title", "Waiting for Server");
     let title_w = ui.text_width(title, TEXT_SIZE, Weight::Regular);
-    shadowed(ui, cx - (title_w / 2.0).floor(), 13.0, title, WHITE);
+    shadowed(ui, cx - (title_w / 2.0).floor(), WAIT_TITLE, title, WHITE);
     top.back = Rect::new(cx - 100.0, FIT_TOP, 200.0, BUTTON_H);
     let waited = now.saturating_duration_since(since).as_secs_f32();
     if waited < WAIT_SHOWN {
@@ -2514,7 +2530,6 @@ fn layout_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32)) {
 }
 
 fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32, f32)) {
-    crate::v774_pause::Pause::draw_shade(ui);
     let title: String = d.title.iter().flatten().map(|s| s.text.as_str()).collect();
     crate::v774_options::shadowed(ui, d.title_x, d.title_y, &title, WHITE);
     // The warning button is the jar's own sprite; the stacked bars only stand in when the jar has none.
@@ -2582,7 +2597,6 @@ fn draw_dialog(
         draw_links(ui, d, size, cursor);
         return;
     }
-    crate::v774_pause::Pause::draw_shade(ui);
     if let Some(line) = d.title.first() {
         draw_spans(ui, (d.title_x, d.title_y), line, 1.0, true);
     }
@@ -2888,7 +2902,6 @@ fn draw_note(
     cursor: (f32, f32),
     focus: Option<usize>,
 ) {
-    crate::v774_pause::Pause::draw_shade(ui);
     let cx = (w / 2.0).floor();
     let lines = wrap_spans(ui, contents, w - 50.0);
     let text_height = lines.len() as f32 * LINE;
@@ -2940,7 +2953,6 @@ fn draw_prompt(
     // The real ConfirmLinkScreen (oracle runs 50455189593, 50527630411 and 50912725382): one column
     // centred on the screen, of the heading, 8 px, the address wrapped 50 short of the screen, 8 px,
     // the warning (not for the pause menu's own links), 24 px and three 100 wide buttons 4 apart.
-    crate::v774_pause::Pause::draw_shade(ui);
     if prompt.wrapped.0 != w {
         let lines = wrap_spans(ui, &[plain_span(&prompt.url)], w - 50.0)
             .iter()
@@ -3053,7 +3065,7 @@ mod tests {
         ui.begin(854, 480, 2.0);
         screens.draw(
             &mut ui,
-            (0.0, 0.0),
+            ((0.0, 0.0), true),
             &lang(),
             now(),
             &ContainerTextures::empty(),
@@ -3065,7 +3077,7 @@ mod tests {
         ui.begin(854, 480, 2.0);
         screens.draw(
             &mut ui,
-            (0.0, 0.0),
+            ((0.0, 0.0), true),
             &lang(),
             now(),
             &ContainerTextures::empty(),
@@ -3360,7 +3372,7 @@ mod tests {
             ui.begin(854, 480, 2.0);
             screens.draw(
                 &mut ui,
-                (0.0, 0.0),
+                ((0.0, 0.0), true),
                 &lang(),
                 now(),
                 &ContainerTextures::empty(),
@@ -3392,6 +3404,22 @@ mod tests {
         assert!(screens.take_reopen_pause() && !screens.is_open());
     }
 
+    /// The title panorama behind a dialog of the configuration is as bright as behind the code of
+    /// conduct (its lamp 114 of 255 in `config_late`, run 52344347459; with a shade it was 90).
+    #[test]
+    fn a_dialog_darkens_the_world_but_not_the_panorama() {
+        for in_world in [true, false] {
+            let mut screens = ServerScreens::new();
+            open(&mut screens, &notice(None));
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            let look = ((0.0, 0.0), in_world);
+            screens.draw(&mut ui, look, &lang(), now(), &ContainerTextures::empty());
+            // The shade is what splits the interface for the blur.
+            assert_eq!(ui.has_blur_split(), in_world);
+        }
+    }
+
     #[test]
     fn open_url_asks_first_and_only_for_http() {
         let mut screens = ServerScreens::new();
@@ -3408,7 +3436,7 @@ mod tests {
         ui.begin(854, 480, 2.0);
         screens.draw(
             &mut ui,
-            (0.0, 0.0),
+            ((0.0, 0.0), true),
             &lang(),
             now(),
             &ContainerTextures::empty(),
@@ -3456,6 +3484,23 @@ mod tests {
         let out = screens.key(KeyCode::Escape, None, false, false, &lang(), now());
         assert!(out.send.is_empty() && !out.closed);
         assert!(screens.is_open());
+    }
+
+    #[test]
+    fn escape_closes_a_dialog_that_a_button_would_keep() {
+        let mut screens = ServerScreens::new();
+        let action = c(vec![("type", s("custom")), ("id", s("mako:exit"))]);
+        let mut tag = notice(Some(action));
+        if let Nbt::Compound(e) = &mut tag {
+            e.retain(|(key, _)| key != "after_action");
+            e.push(("after_action".into(), s("none")));
+            e.push(("pause".into(), Nbt::Byte(0)));
+        }
+        open(&mut screens, &tag);
+        let out = screens.key(KeyCode::Escape, None, false, false, &lang(), now());
+        assert_eq!(out.send.len(), 1);
+        assert!(out.closed);
+        assert!(!screens.is_open());
     }
 
     /// The real 1.21.11 Server Links screen, 427 x 240 GUI (oracle pack server mode, scenario
@@ -3566,7 +3611,7 @@ mod tests {
         ui.begin(854, 480, 2.0);
         screens.draw(
             &mut ui,
-            (0.0, 0.0),
+            ((0.0, 0.0), true),
             &lang(),
             now(),
             &ContainerTextures::empty(),
@@ -3606,7 +3651,13 @@ mod tests {
         let draw = |screens: &mut ServerScreens, cursor: (f32, f32)| {
             let mut ui = Ui::new();
             ui.begin(854, 480, 2.0);
-            screens.draw(&mut ui, cursor, &lang(), now(), &ContainerTextures::empty());
+            screens.draw(
+                &mut ui,
+                (cursor, true),
+                &lang(),
+                now(),
+                &ContainerTextures::empty(),
+            );
         };
         draw(&mut screens, (0.0, 0.0));
         let icon = {
@@ -3661,7 +3712,7 @@ mod tests {
             ui.begin(854, 480, 2.0);
             screens.draw(
                 &mut ui,
-                (0.0, 0.0),
+                ((0.0, 0.0), true),
                 &lang(),
                 now(),
                 &ContainerTextures::empty(),
@@ -3796,7 +3847,7 @@ mod tests {
         ui.begin((size.0 * 2.0) as u32, (size.1 * 2.0) as u32, 2.0);
         screens.draw(
             &mut ui,
-            (0.0, 0.0),
+            ((0.0, 0.0), true),
             &lang(),
             now(),
             &ContainerTextures::empty(),

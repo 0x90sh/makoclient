@@ -5,10 +5,12 @@
 
 use std::collections::HashMap;
 
+use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::{
-    AttributeModifierEntry, BannerPatternLayer, DataComponent, ModifierDisplay, PotionContents,
-    RegistryHolder, Slot, TooltipDisplay,
+    ArmorTrim, AttributeModifierEntry, BannerPatternLayer, CustomModelData, DataComponent,
+    ModifierDisplay, PlayerSkinPatch, PotionContents, ProfileKind, RegistryHolder,
+    ResolvableProfile, Slot, TooltipDisplay,
 };
 use mako_world_v774::{ItemRegistry, RegistryLookups};
 
@@ -142,6 +144,14 @@ pub fn hover_stack(
                     whole(value).map(|on| DataComponent::EnchantmentGlintOverride(on != 0))
                 }
                 "banner_patterns" => Some(DataComponent::BannerPatterns(layers(value, lookups))),
+                "item_model" => value
+                    .as_str()
+                    .map(|name| DataComponent::ItemModel(full_name(name))),
+                "custom_model_data" => {
+                    Some(DataComponent::CustomModelData(Box::new(model_data(value))))
+                }
+                "trim" => trim(value, lookups),
+                "profile" => Some(DataComponent::Profile(Box::new(profile(value)))),
                 "attribute_modifiers" => Some(DataComponent::AttributeModifiers(modifiers(
                     value.get("modifiers").unwrap_or(value),
                     lookups,
@@ -157,6 +167,77 @@ pub fn hover_stack(
         added,
         removed: Vec::new(),
     })
+}
+
+fn model_data(value: &Nbt) -> CustomModelData {
+    fn list<T>(value: &Nbt, key: &str, read: impl Fn(&Nbt) -> Option<T>) -> Vec<T> {
+        match value.get(key) {
+            Some(Nbt::List(entries)) => entries.iter().filter_map(read).collect(),
+            Some(Nbt::IntArray(entries)) => {
+                entries.iter().filter_map(|v| read(&Nbt::Int(*v))).collect()
+            }
+            Some(Nbt::ByteArray(entries)) => entries
+                .iter()
+                .filter_map(|v| read(&Nbt::Byte(*v as i8)))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+    CustomModelData {
+        floats: list(value, "floats", |v| decimal(v).map(|v| v as f32)),
+        flags: list(value, "flags", |v| whole(v).map(|v| v != 0)),
+        strings: list(value, "strings", |v| v.as_str().map(str::to_string)),
+        colors: list(value, "colors", whole),
+    }
+}
+
+fn trim(value: &Nbt, lookups: &RegistryLookups) -> Option<DataComponent> {
+    let id = |key: &str, registry| registry_id(lookups, registry, value.get(key)?.as_str()?);
+    Some(DataComponent::Trim(Box::new(ArmorTrim {
+        material: RegistryHolder::Registry(id("material", TRIM_MATERIAL_REGISTRY)?),
+        pattern: RegistryHolder::Registry(id("pattern", TRIM_PATTERN_REGISTRY)?),
+    })))
+}
+
+/// A head's profile: a name alone, or the id, name, properties and textures of its own.
+fn profile(value: &Nbt) -> ResolvableProfile {
+    let text = |key: &str| value.get(key).and_then(Nbt::as_str).map(str::to_string);
+    let uuid = match value.get("id") {
+        Some(Nbt::IntArray(words)) if words.len() == 4 => Some(
+            words
+                .iter()
+                .fold(0, |id, word| id << 32 | u128::from(*word as u32)),
+        ),
+        _ => None,
+    };
+    let properties = match value.get("properties") {
+        Some(Nbt::List(list)) => list.as_slice(),
+        _ => &[],
+    }
+    .iter()
+    .take(MAX_PROFILE_PROPERTIES)
+    .filter_map(|property| {
+        let text = |key: &str| property.get(key).and_then(Nbt::as_str).map(str::to_string);
+        Some(ProfileProperty {
+            name: text("name")?,
+            value: text("value")?,
+            signature: text("signature"),
+        })
+    })
+    .collect();
+    ResolvableProfile {
+        profile: ProfileKind::Partial {
+            name: value.as_str().map(str::to_string).or_else(|| text("name")),
+            uuid,
+            properties,
+        },
+        skin_patch: PlayerSkinPatch {
+            body: text("texture"),
+            cape: text("cape"),
+            elytra: text("elytra"),
+            model: text("model").map(|model| i32::from(model == "slim")),
+        },
+    }
 }
 
 /// The layers of a banner, by their names. A pattern written out in the item is left out.
@@ -181,6 +262,7 @@ fn layers(value: &Nbt, lookups: &RegistryLookups) -> Vec<BannerPatternLayer> {
 
 /// A hover lists no more lore than the game lets an item carry.
 const MAX_HOVER_LORE: usize = 256;
+const MAX_PROFILE_PROPERTIES: usize = 16;
 /// Past any registry a server sends; the lookup stops at the first missing id anyway.
 const MAX_REGISTRY_IDS: i32 = 4096;
 
@@ -2144,6 +2226,69 @@ mod tests {
             1
         );
         assert!(enchant_offer_lines(&offer(0, 10, 5, -1), 25, false, &lookups, &lang).is_empty());
+    }
+
+    #[test]
+    fn a_hover_keeps_what_changes_the_look_of_its_icon() {
+        let text = |v: &str| Nbt::String(v.into());
+        let compound = |entries: Vec<(&str, Nbt)>| {
+            Nbt::Compound(
+                entries
+                    .into_iter()
+                    .map(|(k, v)| (k.to_string(), v))
+                    .collect(),
+            )
+        };
+        let components = compound(vec![
+            ("minecraft:item_model", text("diamond")),
+            (
+                "custom_model_data",
+                compound(vec![
+                    ("floats", Nbt::List(vec![Nbt::Float(2.0)])),
+                    ("flags", Nbt::ByteArray(vec![1])),
+                    ("strings", Nbt::List(vec![text("a")])),
+                    ("colors", Nbt::IntArray(vec![255])),
+                ]),
+            ),
+            (
+                "profile",
+                compound(vec![
+                    ("id", Nbt::IntArray(vec![0, 0, 0, 1])),
+                    ("texture", text("minecraft:entity/player/wide/alex")),
+                ]),
+            ),
+        ]);
+        let added = [
+            DataComponent::ItemModel("minecraft:diamond".into()),
+            DataComponent::CustomModelData(Box::new(CustomModelData {
+                floats: vec![2.0],
+                flags: vec![true],
+                strings: vec!["a".into()],
+                colors: vec![255],
+            })),
+            DataComponent::Profile(Box::new(ResolvableProfile {
+                profile: ProfileKind::Partial {
+                    name: None,
+                    uuid: Some(1),
+                    properties: Vec::new(),
+                },
+                skin_patch: PlayerSkinPatch {
+                    body: Some("minecraft:entity/player/wide/alex".into()),
+                    ..Default::default()
+                },
+            })),
+        ];
+        let items =
+            ItemRegistry::from_items_report(br#"{"minecraft:stick": {}}"#.as_slice()).unwrap();
+        let stack = hover_stack(
+            "stick",
+            1,
+            Some(&components),
+            &RegistryLookups::empty(),
+            &items,
+        )
+        .unwrap();
+        assert_eq!(stack.added, added);
     }
 
     #[test]

@@ -14,7 +14,7 @@ and, in "then", the ones that follow it (after a transfer). Keys of a connection
 version], or null to send none. "registries", "tags", "features": false leaves them out. "registries": "own"
 sends some with their data, some empty and no others, like a limbo server. "no_position",
 "no_wait_event", "no_chunk", "chunks", "floor", "y", "game_mode": the join, as in the pack server; "enforce":
-false says that secure chat is not enforced.
+false says that secure chat is not enforced; "join_after": seconds between the configuration and the join.
 "refuse": {"/path": [status, body]} is what the account services answer instead (with --accounts, see
 tools/account-fixture.py); their requests are logged with "dir": "account". The login event "encrypt" asks for
 encryption, "authenticate": false without a session (the event takes no "at" and no "quiet").
@@ -501,6 +501,7 @@ def configure(conn, spec, recorded, extra):
 def join(conn, spec, extra):
     # The real client drops out when chunks come before it has switched its own side to play.
     time.sleep(0.1)
+    conn.listen(spec.get("join_after", 0))
     conn.started = time.monotonic()
     body = struct.pack(">i", 1) + b"\x00" + varint(1) + string("minecraft:overworld")
     body += varint(1) + varint(8) + varint(8) + b"\x00\x01\x00"
