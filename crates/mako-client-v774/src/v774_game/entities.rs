@@ -63,10 +63,10 @@ use mako_render::v774::skin_layers;
 use mako_render::v774::stuck::{STING_TEX_SIZE, Stuck, stuck_matrices, stuck_quads};
 use mako_render::v774::use_arms::{ArmUse, grip, settled};
 use mako_render::v774::{
-    ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
-    GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PROJECTILE_TEX_SIZE, PartAnim,
-    PiglinArms, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE, flame_quads, glide, is_dragon,
-    is_vehicle, mob_model, villager_layer_quads,
+    ARMOUR_TEX_SIZE, ArmourPiece, CROUCH_DROP, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE,
+    GlowKind, GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PROJECTILE_TEX_SIZE,
+    PartAnim, PiglinArms, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE, flame_quads, glide,
+    is_dragon, is_vehicle, mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -969,6 +969,22 @@ fn sheet_texture(location: &str) -> Option<(u16, [u32; 2])> {
             .strip_suffix(".png")?;
         (name == path).then_some((mob_base_slot(index), CAPE_TEX_SIZE))
     })
+}
+
+/// A texture of the jar or a pack named by a resource location, as the cells of [`trims`] know it.
+/// `kind` is [`trims::TEXTURE`] or [`trims::SKIN`].
+fn pack_texture(location: &str, kind: &str) -> Option<String> {
+    let (namespace, name) = custom_armour::split(location)?;
+    Some(format!("{kind}assets/{namespace}/textures/{name}.png"))
+}
+
+fn pack_look(key: &str) -> trims::TrimLook<'_> {
+    trims::TrimLook {
+        pattern: key,
+        palette: "",
+        darker: false,
+        leggings: false,
+    }
 }
 
 /// The default skin whose jar texture a resource location (`minecraft:entity/player/wide/kai`,
@@ -2426,14 +2442,30 @@ impl EntitiesV774Client {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         self.trims.next_frame();
-        let all = world.entities.iter().chain(self.cages.mobs.iter());
-        let near = all.filter(|entity| {
-            if entity.equipment.is_empty() {
-                return false;
-            }
-            let square = |axis: usize| (entity.position[axis] - center[axis]).powi(2);
+        let within = |position: [f64; 3]| {
+            let square = |axis: usize| (position[axis] - center[axis]).powi(2);
             square(0) + square(1) + square(2) <= range * range
-        });
+        };
+        let all = || world.entities.iter().chain(self.cages.mobs.iter());
+        // The textures a mannequin's profile names outside the game's own.
+        for entity in all().filter(|e| within(e.position)) {
+            let Some(EntityDataValue::ResolvableProfile(profile)) = entity.metadata.get(&17) else {
+                continue;
+            };
+            let patch = &profile.skin_patch;
+            let skin = patch
+                .body
+                .as_deref()
+                .filter(|l| default_skin_index_of(l).is_none());
+            let others = [patch.cape.as_deref(), patch.elytra.as_deref()]
+                .map(|named| named.filter(|l| sheet_texture(l).is_none()));
+            let skin = skin.and_then(|l| pack_texture(l, trims::SKIN));
+            let others = others.map(|l| pack_texture(l?, trims::TEXTURE));
+            for key in skin.into_iter().chain(others.into_iter().flatten()) {
+                self.trims.ensure(pack_look(&key), read);
+            }
+        }
+        let near = all().filter(|entity| !entity.equipment.is_empty() && within(entity.position));
         let worn = near.flat_map(|entity| {
             ArmourPiece::ALL.into_iter().filter_map(move |piece| {
                 let stack = entity.equipment.get(&armour::equipment_slot(piece))?;
@@ -3321,6 +3353,7 @@ impl EntitiesV774Client {
         let item = item.as_ref();
         let look = ItemLook {
             count: stack.count,
+            item_id: stack.item_id,
             uuid: entity.uuid,
             position,
             age,
@@ -4123,14 +4156,31 @@ impl EntitiesV774Client {
                 // A texture and model given in the profile itself (`/summon mannequin` with
                 // `profile: {texture, model}`) name one of the jar's default skins.
                 let patch = &resolvable.skin_patch;
+                let trims = &self.trims;
+                let packed = |location: &str, kind| {
+                    let key = pack_texture(location, kind)?;
+                    trims.cell(pack_look(&key))
+                };
+                let named = |location: &str| {
+                    sheet_texture(location).or_else(|| {
+                        packed(location, trims::TEXTURE).map(|cell| (cell, CAPE_TEX_SIZE))
+                    })
+                };
                 cape = match cape_url.filter(shows_cape) {
                     Some(url) => self.textures.cape_slot(url).map(|slot| (slot, [64, 64])),
-                    None => patch.cape.as_deref().and_then(sheet_texture),
+                    None => patch.cape.as_deref().and_then(named),
                 };
-                wings = patch.elytra.as_deref().and_then(sheet_texture);
+                wings = patch.elytra.as_deref().and_then(named);
                 if let Some(index) = patch.body.as_deref().and_then(default_skin_index_of) {
                     slot = Some(default_skin_slot(index));
                     slim = index < 9;
+                } else if let Some(cell) = patch
+                    .body
+                    .as_deref()
+                    .and_then(|location| packed(location, trims::SKIN))
+                {
+                    slot = Some(cell);
+                    slim = false;
                 }
                 if let Some(model) = patch.model {
                     slim = model == 1;
@@ -4332,9 +4382,8 @@ impl EntitiesV774Client {
                 if left_main { [uses[1], uses[0]] } else { uses },
                 usize::from(left_main),
             ),
-            // A crouching player is drawn an eighth of a block lower.
             position: if sneaking {
-                position - Vec3::Y * 0.125
+                position - Vec3::Y * CROUCH_DROP
             } else if raises_head {
                 position + self.tremble.next()
             } else {

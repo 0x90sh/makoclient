@@ -41,7 +41,6 @@ const MAX_BAKED: usize = 1024;
 const BOB_AMPLITUDE: f32 = 0.1;
 const BOB_TICKS: f32 = 10.0;
 const SPIN_TICKS: f32 = 20.0;
-const COPY_SPREAD: f32 = 0.075;
 /// How much farther away, squared, an item must be to give its room to another: two at nearly one
 /// distance would change places with every step.
 const FARTHER: f32 = 1.3;
@@ -107,35 +106,15 @@ pub fn copies(count: i32) -> usize {
     }
 }
 
-/// Fixed offsets of the copies of a stack, in units of the spread (the first copy sits at the
-/// middle). A neutral spread: it is not matched to the real client's copy positions.
-const COPY_UNITS: [[f32; 3]; 5] = [
-    [0.0, 0.0, 0.0],
-    [0.6, 0.3, -0.5],
-    [-0.7, -0.2, 0.4],
-    [0.2, 0.8, 0.7],
-    [-0.4, 0.5, -0.8],
-];
+/// A model this thin or thinner is layered like an icon, and the layers are this many depths apart
+/// (`1.21.11-draws-stacks`, oracle run 52325136901).
+const FLAT_DEPTH: f32 = 1.0 / 16.0;
+const LAYER_GAP: f32 = 1.5;
 
 /// The offsets of the copies of a stack, in the frame that turns with the item.
-fn copy_offsets(copies: usize) -> [Vec3; 5] {
-    let spread = copy_spread();
-    let mut out = [Vec3::ZERO; 5];
-    for (offset, unit) in out.iter_mut().zip(COPY_UNITS).take(copies.min(5)) {
-        *offset = Vec3::from(unit) * spread;
-    }
-    out
-}
-
-fn copy_spread() -> f32 {
-    #[cfg(feature = "dev")]
-    if let Some(spread) = std::env::var("MAKO_COPY_SPREAD")
-        .ok()
-        .and_then(|v| v.parse::<f32>().ok())
-    {
-        return spread;
-    }
-    COPY_SPREAD
+fn copy_offsets(copies: usize, item_id: i32, depth: f32) -> [Vec3; 5] {
+    let flat = (depth <= FLAT_DEPTH).then_some(depth * LAYER_GAP);
+    mako_physics::stack_offsets(copies, item_id, flat).map(Vec3::from)
 }
 
 /// Places a model on `position` plus the bobbing height, turned about the vertical axis: its
@@ -159,6 +138,20 @@ pub fn lowest_point(matrix: &Mat4, points: impl Iterator<Item = Vec3>) -> Option
         .reduce(f32::min)
 }
 
+/// The extent of a model along its own forward axis under its `ground` display; an entity model
+/// has no quads and is deep.
+fn ground_depth(sprite: &HeldSprite) -> f32 {
+    let depths = sprite.parts().flat_map(|(displays, quads)| {
+        let matrix = context_matrix(&displays, GROUND);
+        let corners = quads.iter().flat_map(|quad| quad.corners);
+        corners.map(move |corner| matrix.transform_point3(Vec3::from(corner)).z)
+    });
+    let ends = depths
+        .map(|z| [z, z])
+        .reduce(|[low, high], [z, _]| [low.min(z), high.max(z)]);
+    ends.map_or(f32::INFINITY, |[low, high]| high - low)
+}
+
 /// The stack an item entity carries, once its metadata arrived.
 pub fn stack_of(entity: &Entity) -> Option<&Slot> {
     match entity.metadata.get(&ITEM_DATA_INDEX)? {
@@ -171,6 +164,8 @@ pub fn stack_of(entity: &Entity) -> Option<&Slot> {
 #[derive(Debug, Clone, Copy)]
 pub struct ItemLook {
     pub count: i32,
+    /// The protocol id of the item, which decides where the copies of a stack sit.
+    pub item_id: i32,
     pub uuid: u128,
     /// Camera-relative feet position.
     pub position: Vec3,
@@ -262,6 +257,8 @@ struct Baked {
     closed: bool,
     /// The lowest point of the model in its `ground` display.
     lowest: f32,
+    /// How deep the model is in its `ground` display.
+    depth: f32,
 }
 
 impl Baked {
@@ -286,6 +283,7 @@ impl Baked {
         });
         Self {
             lowest: lowest.unwrap_or_default(),
+            depth: known.map_or(f32::INFINITY, ground_depth),
             key: key.into(),
             skull: special.and_then(|special| HeadKind::of_special(&special.kind)),
             trident: special.is_some_and(|special| special.kind == "trident"),
@@ -1258,9 +1256,12 @@ impl DroppedItems {
         copy: usize,
         lowest: impl Fn(&Mat4) -> f32,
     ) -> Option<Mat4> {
-        let special = self.models.named(name)?.sprite()?.special.as_ref()?;
+        let baked = self.models.named(name)?;
+        let special = baked.sprite()?.special.as_ref()?;
         let n = copies(look.count);
-        let shift = *copy_offsets(n).get(copy).filter(|_| copy < n)?;
+        let shift = *copy_offsets(n, look.item_id, baked.depth)
+            .get(copy)
+            .filter(|_| copy < n)?;
         let display = display_matrix(&special.ground);
         Some(resting(look, shift, display, lowest(&display)))
     }
@@ -1386,7 +1387,7 @@ impl DroppedItems {
         };
         let sprite = &item.sprite;
         let n = copies(count);
-        let shifts = copy_offsets(n);
+        let shifts = copy_offsets(n, look.item_id, baked.depth);
         self.textures = Arc::clone(&sprite.textures);
         for shift in shifts.iter().take(n) {
             let pose = resting(look, *shift, Mat4::IDENTITY, baked.lowest);
@@ -1761,6 +1762,7 @@ mod tests {
         let lowest = lowest_point(&display, points.into_iter()).unwrap();
         let look = ItemLook {
             count: 1,
+            item_id: 1,
             uuid: 0,
             position: Vec3::new(10.0, 64.0, -3.0),
             age,
@@ -2231,6 +2233,7 @@ mod tests {
         let at = Vec3::new(0.0, 0.0, 5.0);
         let look = |count| ItemLook {
             count,
+            item_id: 1,
             uuid: 1,
             position: at,
             age: 0.0,

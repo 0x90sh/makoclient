@@ -80,8 +80,8 @@ pub use mesher::{
     mesh_column, tint_rgb,
 };
 pub use mob_models::{
-    ARMOUR_TEX_SIZE, ArmourPiece, Baby, DEFAULT_STAND_POSES, Glow, GlowKind, GuardianPose,
-    MAX_PARTS, MOB_MODELS, MobModel, MobPart, MobPose, MobQuad, PartAnim, PiglinArms,
+    ARMOUR_TEX_SIZE, ArmourPiece, Baby, CROUCH_DROP, DEFAULT_STAND_POSES, Glow, GlowKind,
+    GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPart, MobPose, MobQuad, PartAnim, PiglinArms,
     VILLAGER_TEX_SIZE, build_quads, mob_model, phantom_beat, villager_layer_quads,
 };
 pub use models::{MAX_V774_TILES, ModelSetV774, TintKind, V774Model, V774Quad};
