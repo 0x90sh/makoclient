@@ -6,6 +6,7 @@
   "minecraft:jump_boost": 7,
   "minecraft:blindness": 14,
   "minecraft:night_vision": 15,
+  "minecraft:poison": 18,
   "minecraft:saturation": 22,
   "minecraft:luck": 25
  },
@@ -14,6 +15,7 @@
   "minecraft:night_vision": 4,
   "minecraft:swiftness": 13,
   "minecraft:slowness": 16,
+  "minecraft:healing": 24,
   "minecraft:strong_healing": 25,
   "minecraft:long_poison": 29,
   "minecraft:strength": 34,
@@ -201,6 +203,7 @@
   "minecraft:red": 7
  },
  "minecraft:pig_variant": {
+  "minecraft:cold": 0,
   "minecraft:warm": 2
  },
  "minecraft:cow_variant": {
