@@ -210,9 +210,28 @@ impl HandMotion {
         side.visible = Slot::empty();
     }
 
+    /// The held stack changed without a new one from the server: the hand shows it without a dip
+    /// (`bundle_hold`).
+    pub fn changed(&mut self, offhand: bool, before: &Slot, now: &Slot) {
+        let side = if offhand {
+            &mut self.off
+        } else {
+            &mut self.main
+        };
+        if side.visible == *before {
+            side.visible.clone_from(now);
+        }
+    }
+
     /// A use click may be about to shorten the held stack.
     pub fn allow_shrink(&mut self) {
         self.shrink = SHRINK_TICKS;
+    }
+
+    /// A bundle in use loses what it holds and never itself: when the server takes it away, the hand goes
+    /// down with it (`bundle_taken` and `bundle_switch`).
+    pub fn uses_bundle(&mut self) {
+        self.shrink = 0;
     }
 
     /// The main hand for a frame; `partial` is the share of the tick that

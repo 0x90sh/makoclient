@@ -92,6 +92,7 @@ const SETS: &[&str] = &[
     "1.21.11-spectator-switch",
     "1.21.11-attribute-limits",
     "1.21.11-fill-swing",
+    "1.21.11-bundle-use",
     "1.21.11-tick",
     "1.21.11-wall-hit",
 ];
@@ -163,6 +164,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
     // Weapons that break no blocks in Creative (Minecraft Wiki, tool component).
     let no_creative =
         || json!({"minecraft:tool": {"rules": [], "can_destroy_blocks_in_creative": false}});
+    let bundle = json!({"minecraft:bundle_contents": []});
     let block = |name: &str| json!({"translation": format!("block.minecraft.{name}")});
     vec![
         (1, "minecraft:stone", block("stone")),
@@ -190,6 +192,9 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1242, "minecraft:firework_rocket", json!({})),
         (1282, "minecraft:end_crystal", json!({})),
         (1295, "minecraft:shield", shield),
+        (921, "minecraft:stone_sword", no_creative()),
+        (1036, "minecraft:bundle", bundle.clone()),
+        (1051, "minecraft:red_bundle", bundle),
         (1425, "minecraft:brush", json!({"minecraft:max_damage": 64})),
         (1299, "minecraft:iron_spear", spear),
         (1303, "minecraft:totem_of_undying", json!({})),
