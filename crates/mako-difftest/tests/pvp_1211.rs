@@ -91,10 +91,13 @@ const SETS: &[&str] = &[
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
     "1.21.11-attribute-limits",
+    "1.21.11-fill-swing",
     "1.21.11-tick",
     "1.21.11-wall-hit",
 ];
 const TICK: f32 = 0.05;
+/// The hands start lowered in the test; by this tick both clients have raised them.
+const HANDS_RAISED: i64 = 7;
 /// The key as GLFW counts it.
 const ESCAPE: i32 = 256;
 const CLICKS: [&str; 5] = ["use_entity", "dig", "use_item", "use ", "swing"];
@@ -198,6 +201,9 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (891, "minecraft:flint_and_steel", json!({})),
         (939, "minecraft:diamond_axe", speed(8.0)),
         (1013, "minecraft:water_bucket", json!({})),
+        (1014, "minecraft:lava_bucket", json!({})),
+        (1015, "minecraft:powder_snow_bucket", json!({})),
+        (1218, "minecraft:fire_charge", json!({})),
         (1082, "minecraft:bone_meal", json!({})),
         (1331, "minecraft:trident", no_creative()),
         (
@@ -355,13 +361,18 @@ fn body<P: Packet>(packet: &Value) -> Result<P> {
     Ok(P::decode_body(&mut rest)?)
 }
 
-fn static_names(registry: &str) -> Result<ReportNames> {
+/// The names of a registry no server sends, by network id.
+fn static_list(registry: &str) -> Result<Vec<String>> {
     let path = dir("traces", "1.21.11-tooltips").join("static-registries.json");
     let all: Value = serde_json::from_slice(&fs::read(path)?)?;
     let names = all[registry].as_array().ok_or("registry")?;
-    Ok(ReportNames::from_names(
-        names.iter().filter_map(Value::as_str),
-    ))
+    let names = names.iter().filter_map(Value::as_str);
+    Ok(names.map(str::to_string).collect())
+}
+
+fn static_names(registry: &str) -> Result<ReportNames> {
+    let names = static_list(registry)?;
+    Ok(ReportNames::from_names(names.iter().map(String::as_str)))
 }
 
 /// The state a scenario names: the default one with the properties it gives.
@@ -428,6 +439,7 @@ impl Game {
             &[
                 registry("minecraft:item", names),
                 registry("minecraft:entity_type", entity_types(ticks)?),
+                registry("minecraft:potion", static_list("minecraft:potion")?),
             ],
             &[],
         )?;
@@ -879,6 +891,31 @@ impl Game {
                 None => "nothing".to_string(),
             };
             check("held", ours, theirs);
+        }
+        let hand = &want["hand"];
+        if hand.is_object() && want["tick"].as_i64() >= Some(HANDS_RAISED) {
+            let motion = self.local.hand_motion();
+            for (name, ours) in ["main_o", "main", "off_o", "off"]
+                .into_iter()
+                .zip(motion.heights())
+            {
+                let real = f32::from_bits(hex32(&hand[name])?);
+                check(&format!("hand {name}"), ours.to_string(), real.to_string());
+            }
+            for (name, frame) in [
+                ("main_item", self.local.hand_frame()),
+                ("off_item", self.local.off_hand_frame()),
+            ] {
+                let stack = frame.visible;
+                let item = self.world.registries.item_name(stack.item_id);
+                let ours =
+                    (!stack.is_empty()).then(|| format!("{}*{}", item.unwrap_or("?"), stack.count));
+                check(
+                    &format!("hand {name}"),
+                    ours.unwrap_or_default(),
+                    string(&hand[name]),
+                );
+            }
         }
         let border = &want["border"];
         for partial in [0.0, 0.25, 1.0] {
