@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use mako_assets::MinecraftDir;
 use mako_integrated_server::v774::{
     Distances, FlatBlocks, Guests, HostConfig, LanDoor, LocalServer, PlayerMode, RecipeBook,
-    SavesV774, ServerConfig, TcpHost, item_blocks,
+    SavesV774, ServerConfig, SpawnLists, TcpHost, item_blocks,
 };
 use mako_protocol::v774::address::offline_uuid;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
@@ -14,6 +14,7 @@ const VERSION_ID: &str = "1.21.11";
 const ITEM_TAG_DIR: &str = "data/minecraft/tags/item/";
 const RECIPE_DIR: &str = "data/minecraft/recipe/";
 const ADVANCEMENT_DIR: &str = "data/minecraft/advancement/recipes/";
+const BIOME_DIR: &str = "data/minecraft/worldgen/biome/";
 
 pub struct Hosted {
     /// Open to the network until the world closes; goes before the host.
@@ -140,6 +141,23 @@ pub(crate) fn read_recipes(items: &ItemRegistry) -> RecipeBook {
     book
 }
 
+/// What appears in which biome, from the player's own 1.21.11 jar.
+fn read_spawn_lists() -> SpawnLists {
+    let Some(mut jar) = MinecraftDir::locate()
+        .ok()
+        .and_then(|dir| dir.version(VERSION_ID).ok())
+    else {
+        log::warn!("the 1.21.11 jar is missing; every biome has the mobs of the plains");
+        return SpawnLists::default();
+    };
+    let paths = jar.names_with(BIOME_DIR, ".json");
+    let files = jar.read_all(&paths);
+    SpawnLists::read(paths.iter().zip(&files).filter_map(|(path, file)| {
+        let name = path.strip_prefix(BIOME_DIR)?.strip_suffix(".json")?;
+        Some((name, file.as_ref().ok()?.as_slice()))
+    }))
+}
+
 /// The 1.21.11 singleplayer worlds, next to the 1.8.9 `saves` folder.
 pub fn saves() -> SavesV774 {
     SavesV774::new(
@@ -164,6 +182,7 @@ pub fn open_world(
     let items = Arc::new(items.clone());
     let config_with_recipes = ServerConfig {
         recipes: Arc::new(read_recipes(&items)),
+        spawns: Arc::new(read_spawn_lists()),
         distances: Some(distances.clone()),
         one_player: config.bind.ip().is_loopback(),
         ..ServerConfig::default()
@@ -204,6 +223,7 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
                     .map(|items| item_blocks(items, &blocks))
                     .unwrap_or_default(),
                 recipes: Arc::new(items.as_ref().map_or_else(RecipeBook::empty, read_recipes)),
+                spawns: Arc::new(read_spawn_lists()),
                 ..ServerConfig::default()
             },
         ),
