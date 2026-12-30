@@ -505,6 +505,7 @@ impl EntitiesV774Client {
     /// The game time that animals are drawn at, for those that tell when they began something.
     pub fn set_game_time_of_animals(&mut self, ticks: f64) {
         self.motions.set_game_time(ticks);
+        self.leashes.game_time = ticks;
     }
 
     /// Draws one passive mob; false when its textures are not loaded yet.

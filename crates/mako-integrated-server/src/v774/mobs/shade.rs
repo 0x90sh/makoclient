@@ -1,11 +1,13 @@
 //! What the sun does to zombies and skeletons, and how skeletons get out of it. Recorded from the real
 //! server with 60 skeletons at noon, at night and in a storm (`1.21.11-mobs-sun`, run 52341356066).
 
-use super::{Intent, Mob, MobKind, Mobs, World, solid_at, spawn_lists};
+use super::{Gear, Intent, Mob, MobKind, MobOutput, Mobs, World, solid_at, spawn_lists};
 use crate::v774::commands::Sky;
 
 /// 36 of them caught fire after 27 ticks in the sun on average, and 12 had last caught fire 18 ticks before
-/// they were in the shade: together once in 25 ticks.
+/// they were in the shade: together once in 25 ticks. Zombies burned as soon (`1.21.11-mob-gear-2/d_sun`,
+/// run 52342336122: 10 after 23.5 ticks on average, and 30 helmets worn 740 times in 38,790 ticks, which
+/// happens every second time).
 const IGNITES: f64 = 1.0 / 25.0;
 /// How long one flame lasts. In the shade they burned on for 114 to 154 ticks.
 const FLAME: u32 = 160;
@@ -45,7 +47,14 @@ impl Mobs {
     }
 
     /// One tick in the sun, in the rain or in water.
-    pub(super) fn burn(&mut self, mob: &mut Mob, ctx: &mut World, sunny: bool, in_water: bool) {
+    pub(super) fn burn(
+        &mut self,
+        mob: &mut Mob,
+        ctx: &mut World,
+        sunny: bool,
+        in_water: bool,
+        out: &mut MobOutput,
+    ) {
         let [x, y, z] = mob.position;
         let (column, head) = ([x.floor() as i32, z.floor() as i32], y + mob.size().1);
         let open = (sunny || self.sky != Sky::Clear)
@@ -55,7 +64,17 @@ impl Mobs {
         if wet {
             mob.burning = 0;
         } else if open && sunny && mob.kind.burns() && mob.rng.unit() < IGNITES {
-            mob.burning = mob.burning.max(FLAME);
+            // A helmet keeps the fire off and wears down instead, half as often.
+            if mob.gear.as_ref().is_some_and(Gear::has_helmet) {
+                if mob.rng.unit() < 0.5
+                    && let Some(gear) = &mut mob.gear
+                {
+                    let id = mob.id;
+                    out.broadcast.extend(gear.wear_helmet(id, ctx.items));
+                }
+            } else {
+                mob.burning = mob.burning.max(FLAME);
+            }
         }
     }
 

@@ -465,7 +465,7 @@ impl LocalPlayer {
         self.hand_motion.changed(offhand, &before, stack);
         self.keep(offhand);
         out.push(Outgoing::Interact(self.interactor.swing_in(MAIN_HAND)));
-        self.click_sounds.push(v774_click_sounds::on_bundle(
+        self.click_sounds.push(crate::v774_click_sounds::on_bundle(
             BundleSound::Remove,
             self.player.position,
         ));

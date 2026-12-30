@@ -294,8 +294,9 @@ struct End<'a> {
 pub struct Leashes {
     quads: Vec<MobQuad>,
     pub hand: Option<OwnHand>,
-    /// The game time in ticks, with the part of the running one.
-    game_time: f64,
+    /// The game time in ticks, with the part of the running one. The rope of a camel goes by it like
+    /// the seats, not by the body (`1.21.11-model-lead-sit`: the body begins two ticks later).
+    pub(super) game_time: f64,
 }
 
 fn light(scene: &EntityScene<'_>, feet: DVec3, eye: f32, burning: bool) -> [u8; 2] {
@@ -314,10 +315,6 @@ fn burning(name: &str, entity: &Entity) -> bool {
 }
 
 impl EntitiesV774Client {
-    pub fn set_game_time(&mut self, ticks: f64) {
-        self.leashes.game_time = ticks;
-    }
-
     pub fn set_own_hand(&mut self, hand: Option<OwnHand>) {
         self.leashes.hand = hand;
     }

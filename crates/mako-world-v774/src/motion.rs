@@ -1971,7 +1971,7 @@ impl Motions {
     /// Whether this camel sits or is about to, and the ticks since its body began to sit down or get up.
     pub fn camel_rest(&self, entity: &Entity) -> (bool, f32) {
         let body = self.motions.get(&entity.id).and_then(|motion| motion.rest);
-        let at = self.ticks as f64 + f64::from(self.partial());
+        let at = self.ticks as f64 + f64::from(self.partial_of(entity.id));
         crate::rider::RestingBody::sample(body, entity, self.game_time, at)
     }
 
