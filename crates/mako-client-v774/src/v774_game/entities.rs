@@ -1040,6 +1040,28 @@ pub fn default_skin_model(uuid: u128) -> SkinModel {
     }
 }
 
+const DEATH_FALL_TICKS: f32 = 20.0 / 1.6;
+
+fn death_fall(name: &str, dying: f32, feet: Vec3, body_yaw: f32) -> Option<Mat4> {
+    let most = match name {
+        "minecraft:armor_stand" | "minecraft:ender_dragon" => return None,
+        "minecraft:spider"
+        | "minecraft:cave_spider"
+        | "minecraft:silverfish"
+        | "minecraft:endermite" => std::f32::consts::PI,
+        _ => std::f32::consts::FRAC_PI_2,
+    };
+    let fallen = ((dying - 1.0).max(0.0) / DEATH_FALL_TICKS).sqrt().min(1.0);
+    let facing = (180.0 - body_yaw).to_radians();
+    Some(
+        Mat4::from_translation(feet)
+            * Mat4::from_rotation_y(facing)
+            * Mat4::from_rotation_z(fallen * most)
+            * Mat4::from_rotation_y(-facing)
+            * Mat4::from_translation(-feet),
+    )
+}
+
 /// Entities named Dinnerbone or Grumm are drawn upside down (Minecraft Wiki, "Easter eggs").
 fn is_upside_down_name(name: &str) -> bool {
     matches!(name, "Dinnerbone" | "Grumm")
@@ -3719,7 +3741,13 @@ impl EntitiesV774Client {
             if hidden_spectator {
                 continue;
             }
+            let fall = self
+                .motions
+                .dying(entity.id)
+                .and_then(|dying| death_fall(name, dying, position, pose.body_yaw));
+            mesh.set_pose(fall);
             self.draw_living(scene, entity, name, &kind, &pose, absolute, position, mesh);
+            mesh.set_pose(None);
             mesh.set_light_tint(None);
         }
         mesh.set_light_tint(None);
@@ -5882,6 +5910,25 @@ mod tests {
         assert!(held_item_slot() >= skin_ring_start() + SKIN_RING_SLOTS as u16);
         assert!(usize::from(offhand_item_slot()) < usize::from(SHEET_SLOTS));
         assert!(plan.iter().any(|(_, path, _)| *path == ALEX_TEXTURE));
+    }
+
+    #[test]
+    fn the_dead_tip_over_about_their_feet() {
+        let feet = Vec3::new(3.0, 5.0, -2.0);
+        let head = feet + Vec3::Y;
+        let at = |name, dying| {
+            death_fall(name, dying, feet, 0.0)
+                .expect("falls")
+                .transform_point3(head)
+        };
+        let player = "minecraft:player";
+        assert!(at(player, 1.0).abs_diff_eq(head, 1e-5));
+        assert!(at(player, 20.0).abs_diff_eq(feet + Vec3::X, 1e-5));
+        let half = at(player, 1.0 + DEATH_FALL_TICKS / 4.0) - feet;
+        assert!(half.abs_diff_eq(Vec3::new(1.0, 1.0, 0.0).normalize(), 1e-5));
+        assert!(at("minecraft:spider", 20.0).abs_diff_eq(feet - Vec3::Y, 1e-5));
+        assert!(death_fall("minecraft:armor_stand", 20.0, feet, 0.0).is_none());
+        assert!(death_fall("minecraft:ender_dragon", 20.0, feet, 0.0).is_none());
     }
 
     #[test]
