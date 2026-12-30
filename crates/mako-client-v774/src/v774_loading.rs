@@ -141,7 +141,8 @@ pub struct LoadingScreen {
     label: Label,
     since: Option<Instant>,
     waiting_since: Option<Instant>,
-    placed_in_air: Option<bool>,
+    /// Where the player is and whether nothing had to be built for that place when he came there.
+    placed: Option<([f64; 3], bool)>,
     backdrop: LoadingBackdrop,
     /// The first time the screen opened; the panorama turns from there.
     turning_since: Option<Instant>,
@@ -155,7 +156,7 @@ impl LoadingScreen {
         self.since = Some(now);
         self.turning_since.get_or_insert(now);
         self.waiting_since = None;
-        self.placed_in_air = None;
+        self.placed = None;
         self.told = false;
         self.backdrop = backdrop;
         self.label = Label::Terrain;
@@ -207,11 +208,20 @@ impl LoadingScreen {
         self.since.is_some()
     }
 
-    /// The server's first position after the screen opened. Where the player's chunk is already in
-    /// and its 16 block section has no blocks, nothing has to be built for it.
+    /// The server has put the player at `at`. Where the chunk is already in and its 16 block
+    /// section has no blocks, nothing has to be built for it. Every new place is asked anew, but a
+    /// chunk that comes under a player who stays where he is changes nothing (`placing.json` in
+    /// `traces/1.21.11-network`).
     pub fn place(&mut self, world: &World, at: [f64; 3]) {
-        if self.waits_for_placement() {
-            self.placed_in_air = Some(in_loaded_air(world, at));
+        if self.is_open() && self.placed.is_none_or(|(before, _)| before != at) {
+            self.placed = Some((at, in_loaded_air(world, at)));
+        }
+    }
+
+    /// A vehicle moves its rider behind the screen too, also in `boarding.json`.
+    pub fn follow(&mut self, world: &World, at: [f64; 3]) {
+        if self.placed.is_some() {
+            self.place(world, at);
         }
     }
 
@@ -235,12 +245,8 @@ impl LoadingScreen {
         })
     }
 
-    pub fn waits_for_placement(&self) -> bool {
-        self.is_open() && self.placed_in_air.is_none()
-    }
-
     pub fn placed_in_air(&self) -> bool {
-        self.placed_in_air == Some(true)
+        self.placed.is_some_and(|(_, in_air)| in_air)
     }
 
     /// Once the server has said the chunks are coming, closes the screen when `ready` (the terrain
@@ -263,7 +269,7 @@ impl LoadingScreen {
             return None;
         }
         self.told = true;
-        Some(match (self.placed_in_air, self.waiting_since) {
+        Some(match (self.placed, self.waiting_since) {
             (None, _) => "no position",
             (_, None) => "no word that chunks are coming (game event 13)",
             _ => "not all chunks around the player",
@@ -422,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_first_position_decides_whether_the_player_is_in_air() {
+    fn a_place_counts_as_air_by_what_is_loaded_when_the_player_comes_there() {
         let nothing = World::new(Dimension::OVERWORLD);
         let mut air = World::new(Dimension::OVERWORLD);
         let column = Column {
@@ -438,10 +444,14 @@ mod tests {
         screen.place(&air, at);
         assert!(!screen.placed_in_air());
         screen.begin(Instant::now(), LoadingBackdrop::Plain);
-        assert!(screen.waits_for_placement());
+        screen.follow(&air, at);
+        assert!(!screen.placed_in_air());
         screen.place(&nothing, at);
         screen.place(&air, at);
+        screen.follow(&air, at);
         assert!(!screen.placed_in_air());
+        screen.follow(&air, [-0.5, 69.96, 0.5]);
+        assert!(screen.placed_in_air());
         screen.begin(Instant::now(), LoadingBackdrop::Plain);
         screen.place(&air, at);
         assert!(screen.placed_in_air());
@@ -510,11 +520,11 @@ mod tests {
         assert_eq!(screen.overdue(late), Some("no position"));
         assert_eq!(screen.overdue(late), None);
         screen.begin(start, LoadingBackdrop::Plain);
-        screen.placed_in_air = Some(false);
+        screen.placed = Some(([0.5; 3], false));
         let missing = screen.overdue(late).unwrap();
         assert!(missing.contains("game event 13"));
         screen.begin(start, LoadingBackdrop::Plain);
-        screen.placed_in_air = Some(false);
+        screen.placed = Some(([0.5; 3], false));
         screen.chunks_coming(start);
         assert!(screen.overdue(late).unwrap().contains("not all chunks"));
         screen.wait_for_server(start, Label::Joining);
