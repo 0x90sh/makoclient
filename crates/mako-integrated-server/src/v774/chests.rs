@@ -37,6 +37,7 @@ impl Storage {
     pub fn title(self, block: &str) -> &'static str {
         match block {
             "barrel" => "container.barrel",
+            "hopper" => "container.hopper",
             "furnace" => "container.furnace",
             "blast_furnace" => "container.blast_furnace",
             "smoker" => "container.smoker",
@@ -48,7 +49,7 @@ impl Storage {
 
 /// Whether a click on the block opens its window.
 pub fn stores_items(block: &str) -> bool {
-    has_lid(block) || Cooker::of(block).is_some()
+    has_lid(block) || block == "hopper" || Cooker::of(block).is_some()
 }
 
 /// Whether the block sounds and moves when it is looked into.
@@ -62,6 +63,7 @@ pub fn menu_of(block: &str, double: bool) -> i32 {
         Some(Cooker::Furnace) => MenuKind::Furnace,
         Some(Cooker::BlastFurnace) => MenuKind::BlastFurnace,
         Some(Cooker::Smoker) => MenuKind::Smoker,
+        None if block == "hopper" => MenuKind::Hopper,
         None => MenuKind::Generic {
             rows: if double { 6 } else { 3 },
         },
@@ -350,6 +352,9 @@ mod tests {
         assert_eq!(one.title("barrel"), "container.barrel");
         assert!(stores_items("waxed_exposed_copper_chest"));
         assert!(stores_items("furnace") && !has_lid("furnace"));
+        assert!(stores_items("hopper") && !has_lid("hopper"));
+        assert_eq!(menu_of("hopper", false), MenuKind::Hopper.id());
+        assert_eq!(MenuKind::Hopper.container_slots(), 5);
         assert!(!stores_items("crafting_table"));
     }
 }
