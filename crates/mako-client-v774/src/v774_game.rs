@@ -6073,6 +6073,8 @@ impl Game {
                 if ready { "terrain loaded" } else { "timed out" }
             );
             self.take_mouse_after_loading();
+        } else if let Some(missing) = self.loading.overdue(now) {
+            log::warn!("the loading screen stays, the server has sent {missing}");
         }
     }
 

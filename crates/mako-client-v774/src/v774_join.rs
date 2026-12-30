@@ -5,6 +5,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use mako_auth::{Auth, AuthError, Endpoints, GameSession, JoinRefusal, PlayerCertificates};
+use mako_protocol::client::SessionJoin;
+use mako_protocol::recording::Recorder;
+use mako_protocol::v774::login::LoginStart;
 use mako_protocol::v774::{self, ChatKeys, ConnectOptions, PlayEvent, PlaySession, address};
 
 use crate::connect_error::ConnectionEnded;
@@ -258,11 +261,27 @@ pub fn log_in_at(
     options: &ConnectOptions,
     accounts: Endpoints,
 ) -> Result<PlaySession> {
+    let recorder = target.record_packets.then(|| recorder(target)).flatten();
+    log::info!("looking up the server's address");
     let address = address::find_for_join(&target.host, target.explicit_port.then_some(target.port));
     let endpoint = address.endpoint;
+    if let Some(recorder) = &recorder {
+        recorder.note(&format!(
+            "connecting to {}:{}",
+            endpoint.host, endpoint.port
+        ));
+    }
     let options = &ConnectOptions {
         announced: Some(address.announced),
         ..options.clone()
+    };
+    let log_in = |name: &str, uuid, join: Option<SessionJoin<'_>>| {
+        let player = LoginStart {
+            name: name.to_owned(),
+            uuid,
+        };
+        let (host, port) = (&endpoint.host, endpoint.port);
+        v774::log_in_recorded(host, port, player, join, options, recorder)
     };
     let session = match &target.session {
         Some(session) => {
@@ -274,42 +293,30 @@ pub fn log_in_at(
                 Err(error) => Err(error.to_string()),
             };
             let uuid = parse_uuid(&session.uuid).context("the session has an invalid UUID")?;
-            v774::log_in(
-                &endpoint.host,
-                endpoint.port,
-                &session.name,
-                uuid,
-                Some(&join),
-                options,
-            )
+            log_in(&session.name, uuid, Some(&join))
         }
-        None => v774::log_in(
-            &endpoint.host,
-            endpoint.port,
-            &target.name,
-            address::offline_uuid(&target.name),
-            None,
-            options,
-        ),
+        None => log_in(&target.name, address::offline_uuid(&target.name), None),
     }
     .with_context(|| failed_configuration(target))?;
-    let mut play = session
+    session
         .play_from_login()
-        .context(ConnectionEnded("cannot enter the play state".into()))?;
-    if target.record_packets {
-        start_recording(&mut play, target);
-    }
-    Ok(play)
+        .context(ConnectionEnded("cannot enter the play state".into()))
 }
 
-fn start_recording(play: &mut PlaySession, target: &Target) {
+fn recorder(target: &Target) -> Option<Recorder> {
     let Some(path) = recording_file(&target.host, target.port, "-1.21.11") else {
         log::warn!("packet recording could not start: no data folder");
-        return;
+        return None;
     };
-    match play.record_to(&path) {
-        Ok(()) => log::info!("recording 1.21.11 packets to the recordings folder"),
-        Err(error) => log::warn!("packet recording could not start: {error}"),
+    match Recorder::create_for(&path, v774::PROTOCOL, v774::record::MAX_BYTES) {
+        Ok(recorder) => {
+            log::info!("recording 1.21.11 packets to the recordings folder");
+            Some(recorder)
+        }
+        Err(error) => {
+            log::warn!("packet recording could not start: {error}");
+            None
+        }
     }
 }
 

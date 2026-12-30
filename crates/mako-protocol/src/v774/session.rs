@@ -32,7 +32,7 @@ use super::play::MAX_CHAT_COMMAND_CHARS;
 use super::play::clientbound::{self as play_cb, Login, PlayPacket, SyncPosition};
 use super::play::serverbound as play_sb;
 use super::recipe_book::clientbound as recipe_book_cb;
-use super::record::{self, send_tapped};
+use super::record::{self, BRAND_CHANNEL, send_early, send_tapped};
 use super::screens::clientbound as screens_cb;
 use super::screens::serverbound::CustomClickAction;
 use super::seen_chat::SeenChat;
@@ -43,7 +43,7 @@ use crate::crypto::{CipherReader, CipherWriter};
 use crate::error::{Error, Result};
 use crate::frame::{FrameCodec, FrameScratch};
 use crate::packet::{Handshake, LoginDisconnect, NextState, Packet, SetCompression, packet_id};
-use crate::recording::{RecordSink, Recorder, RecordingError};
+use crate::recording::{Direction, RecordSink, Recorder, State};
 use crate::status;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -60,8 +60,12 @@ const MAX_LOGIN_PACKETS: usize = 4096;
 /// How far from zero the lowest block of a dimension may lie. Far more than the game allows, and
 /// little enough that adding the height never overflows.
 const MAX_WORLD_DEPTH: i32 = 1 << 20;
+/// A configuration that takes longer than this gets a line in the log, then one each time the
+/// wait has doubled.
+const HELD_AFTER: Duration = Duration::from_secs(10);
 const MAX_CONFIGURATION_PACKETS: usize = 1 << 16;
-const BRAND_CHANNEL: &str = "minecraft:brand";
+/// Encryption Response, of which a recording has only that it went out (protocol wiki).
+const ENCRYPTION_RESPONSE: u8 = 0x01;
 const MAX_BRAND_CHARS: usize = 256;
 const PLAY_READ_TIMEOUT: Duration = Duration::from_secs(35);
 /// Read buffers that grew for a packet larger than this are given back after it. Chunks stay
@@ -227,10 +231,15 @@ impl SharedWriter {
         self.0.configuring.load(Ordering::SeqCst)
     }
 
-    /// Sends the last packet of one state and enters the other before anyone else can write.
-    fn switch<P: Packet>(&self, codec: &FrameCodec, packet: &P, configuring: bool) -> Result<()> {
+    /// Lets `send` write the last packet of one state and enters the other before anyone else can
+    /// write.
+    fn switch(
+        &self,
+        configuring: bool,
+        send: impl FnOnce(&mut Writer) -> Result<()>,
+    ) -> Result<()> {
         let mut writer = self.lock();
-        status::send(&mut *writer, codec, packet)?;
+        send(&mut writer)?;
         self.0.configuring.store(configuring, Ordering::SeqCst);
         Ok(())
     }
@@ -300,16 +309,23 @@ impl PlaySender {
     fn send_either<P: Packet, C: Packet>(&self, play: &P, configuration: &C) -> Result<()> {
         let mut writer = self.writer.lock();
         if self.writer.configuring() {
-            status::send(&mut *writer, &self.codec, configuration)
+            self.send_configuration(&mut writer, configuration)
         } else {
             send_tapped(self.tap.as_ref(), &mut *writer, &self.codec, play)
         }
     }
 
+    fn send_configuration<P: Packet>(&self, writer: &mut Writer, packet: &P) -> Result<()> {
+        let tap = self.tap.as_ref();
+        send_early(tap, State::Configuration, writer, &self.codec, packet)
+    }
+
     /// Answers Start Configuration: the last packet of the play state.
     pub fn acknowledge_configuration(&self) -> Result<()> {
-        self.writer
-            .switch(&self.codec, &play_sb::AcknowledgeConfiguration, true)
+        self.writer.switch(true, |writer| {
+            let packet = &play_sb::AcknowledgeConfiguration;
+            send_tapped(self.tap.as_ref(), writer, &self.codec, packet)
+        })
     }
 
     /// A Resource Pack Response, in play or configuration state.
@@ -330,7 +346,7 @@ impl PlaySender {
         if !self.writer.configuring() {
             return Ok(());
         }
-        status::send(&mut *writer, &self.codec, &serverbound::AcceptCodeOfConduct)
+        self.send_configuration(&mut writer, &serverbound::AcceptCodeOfConduct)
     }
 
     /// Ends the connection now, also while its reader waits for the server.
@@ -478,6 +494,7 @@ pub struct ConfiguredSession {
     pub server_links: Option<screens_cb::ServerLinks>,
     chat_keys: Option<ChatKeys>,
     io: SessionIo,
+    recorder: Option<Recorder>,
 }
 
 /// The lowest block and the height of a dimension type.
@@ -524,6 +541,17 @@ impl ConfiguredSession {
 
     pub fn registry(&self, id: &str) -> Option<&Registry> {
         self.registries.iter().find(|r| r.id == id)
+    }
+
+    fn tap(&self) -> Option<RecordSink> {
+        self.recorder.as_ref().map(Recorder::sink)
+    }
+
+    fn send_configuration<P: Packet>(&mut self, packet: &P) -> Result<()> {
+        let tap = self.tap();
+        let io = &mut self.io;
+        let state = State::Configuration;
+        send_early(tap.as_ref(), state, &mut io.writer, &io.codec, packet)
     }
 
     pub fn into_io(self) -> SessionIo {
@@ -627,7 +655,6 @@ impl ConfiguredSession {
         self.io.stream.set_read_timeout(Some(PLAY_READ_TIMEOUT))?;
         let next = self.signer(self.chat_keys.as_ref())?;
         Ok(PlaySession {
-            recorder: None,
             scratch: FrameScratch::new(),
             ahead: None,
             session: self,
@@ -845,7 +872,6 @@ pub struct PlaySession {
     /// sends from its game loop, like the vanilla client does on its main thread.
     caller_replies: bool,
     chat: SharedChat,
-    recorder: Option<Recorder>,
     received: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
@@ -893,14 +919,9 @@ impl PlaySession {
             writer: self.session.io.writer.clone(),
             codec: self.session.io.codec,
             chat: self.chat.clone(),
-            tap: self.recorder.as_ref().map(Recorder::sink),
+            tap: self.session.tap(),
             encrypted: self.session.io.reader.is_encrypted(),
         }
-    }
-
-    pub fn record_to(&mut self, path: &std::path::Path) -> std::result::Result<(), RecordingError> {
-        self.recorder = Some(Recorder::create_for(path, PROTOCOL, record::MAX_BYTES)?);
-        Ok(())
     }
 
     pub fn send<P: Packet>(&mut self, packet: &P) -> Result<()> {
@@ -976,7 +997,18 @@ impl PlaySession {
             {
                 return Ok(event);
             }
-            let event = self.read_event(options)?;
+            let event = match self.read_event(options) {
+                Ok(event) => event,
+                Err(error) => {
+                    let state = match self.session.io.writer.configuring() {
+                        true => State::Configuration,
+                        false => State::Play,
+                    };
+                    let tap = self.session.tap();
+                    record::note(tap.as_ref(), state, &format!("ended: {error}"));
+                    return Err(error);
+                }
+            };
             if matches!(event, PlayEvent::Other(play_cb::BundleDelimiter::ID)) {
                 self.bundle_open = !self.bundle_open;
             } else if !self.bundle_open && self.bundled.is_empty() {
@@ -999,14 +1031,17 @@ impl PlaySession {
         if let Some(configuration) = self.ahead.take() {
             let stream = &self.session.io.stream;
             stream.set_read_timeout(Some(READ_TIMEOUT))?;
+            let started = Instant::now();
             match configuration {
                 Configuration::First => configure(&mut self.session, options)?,
                 Configuration::Again => configuration_loop(&mut self.session, options)?,
             }
             let stream = &self.session.io.stream;
             stream.set_read_timeout(Some(PLAY_READ_TIMEOUT))?;
+            log::info!("configured after {} ms", started.elapsed().as_millis());
             return Ok(PlayEvent::Reconfigured);
         }
+        let tap = self.session.tap();
         let io = &mut self.session.io;
         let mut counted = Counted {
             reader: &mut io.reader,
@@ -1016,7 +1051,6 @@ impl PlaySession {
         self.received
             .fetch_add(counted.bytes, std::sync::atomic::Ordering::Relaxed);
         let payload = self.scratch.payload();
-        let tap = self.recorder.as_ref().map(Recorder::sink);
         let tap = tap.as_ref();
         if let Some(sink) = tap {
             record::incoming(sink, payload);
@@ -1318,7 +1352,48 @@ pub fn log_in(
     join: Option<SessionJoin<'_>>,
     options: &ConnectOptions,
 ) -> Result<ConfiguredSession> {
+    let player = LoginStart {
+        name: username.to_owned(),
+        uuid,
+    };
+    log_in_recorded(host, port, player, join, options, None)
+}
+
+/// [`log_in`] with a recorder that gets the connection from its first packet to its end, also
+/// when the login fails.
+pub fn log_in_recorded(
+    host: &str,
+    port: u16,
+    player: LoginStart,
+    join: Option<SessionJoin<'_>>,
+    options: &ConnectOptions,
+    recorder: Option<Recorder>,
+) -> Result<ConfiguredSession> {
+    let tap = recorder.as_ref().map(Recorder::sink);
+    let tap = tap.as_ref();
+    match open_session(host, port, &player, join, options, tap) {
+        Ok(session) => Ok(ConfiguredSession {
+            recorder,
+            ..session
+        }),
+        Err(error) => {
+            record::note(tap, State::Login, &format!("ended: {error}"));
+            Err(error)
+        }
+    }
+}
+
+fn open_session(
+    host: &str,
+    port: u16,
+    player: &LoginStart,
+    join: Option<SessionJoin<'_>>,
+    options: &ConnectOptions,
+    tap: Option<&RecordSink>,
+) -> Result<ConfiguredSession> {
     let stream = status::connect(host, port, CONNECT_TIMEOUT)?;
+    log::info!("connected, logging in");
+    record::note(tap, State::Handshake, "connected");
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(READ_TIMEOUT))?;
     stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
@@ -1333,22 +1408,19 @@ pub fn log_in(
         server_port: port,
         next_state: NextState::Login,
     };
+    let state = State::Handshake;
     if options.transferred {
-        status::send(&mut writer, &codec, &TransferHandshake(handshake))?;
+        let handshake = TransferHandshake(handshake);
+        send_early(tap, state, &mut writer, &codec, &handshake)?;
     } else {
-        status::send(&mut writer, &codec, &handshake)?;
+        send_early(tap, state, &mut writer, &codec, &handshake)?;
     }
-    status::send(
-        &mut writer,
-        &codec,
-        &LoginStart {
-            name: username.to_owned(),
-            uuid,
-        },
-    )?;
+    send_early(tap, State::Login, &mut writer, &codec, player)?;
 
-    let success = login(&mut reader, &mut writer, &mut codec, join, options)?;
-    status::send(&mut writer, &codec, &LoginAcknowledged)?;
+    let success = login(&mut reader, &mut writer, &mut codec, join, options, tap)?;
+    let done = &LoginAcknowledged;
+    send_early(tap, State::Login, &mut writer, &codec, done)?;
+    log::info!("logged in, the server configures the client");
 
     let profile = GameProfile {
         uuid: success.uuid,
@@ -1371,6 +1443,7 @@ pub fn log_in(
             codec,
             stream,
         },
+        recorder: None,
     })
 }
 
@@ -1380,9 +1453,12 @@ fn login(
     codec: &mut FrameCodec,
     join: Option<SessionJoin<'_>>,
     options: &ConnectOptions,
+    tap: Option<&RecordSink>,
 ) -> Result<LoginSuccess> {
+    let state = State::Login;
     for _ in 0..MAX_LOGIN_PACKETS {
         let payload = codec.read_frame(reader)?;
+        record::early(tap, state, Direction::ServerToClient, &payload);
         match packet_id(&payload)? {
             LoginDisconnect::ID => {
                 return Err(Error::LoginDisconnected(
@@ -1399,6 +1475,9 @@ fn login(
                 } else {
                     None
                 };
+                if join.is_some() {
+                    log::info!("asking the account services to join");
+                }
                 start_encryption(
                     &request.server_id,
                     &request.public_key,
@@ -1408,24 +1487,24 @@ fn login(
                     writer,
                     codec,
                 )?;
+                let answer = [ENCRYPTION_RESPONSE];
+                record::early(tap, state, Direction::ClientToServer, &answer);
             }
             SetCompression::ID => {
                 codec.set_compression(SetCompression::decode(&payload)?.threshold);
             }
             LoginPluginRequest::ID => {
                 let request = LoginPluginRequest::decode(&payload)?;
-                status::send(
-                    writer,
-                    codec,
-                    &LoginPluginResponse {
-                        message_id: request.message_id,
-                        data: None,
-                    },
-                )?;
+                let answer = LoginPluginResponse {
+                    message_id: request.message_id,
+                    data: None,
+                };
+                send_early(tap, state, writer, codec, &answer)?;
             }
             <CookieRequest as Packet>::ID => {
                 let request = CookieRequest::decode(&payload)?;
-                status::send(writer, codec, &options.cookies.answer(request))?;
+                let answer = options.cookies.answer(request);
+                send_early(tap, state, writer, codec, &answer)?;
             }
             LoginSuccess::ID => return LoginSuccess::decode(&payload),
             other => {
@@ -1459,10 +1538,48 @@ fn brand_message(brand: &str) -> Result<serverbound::PluginMessage> {
 const PROTOCOL_ERROR: &str = "Network Protocol Error";
 
 fn configure(session: &mut ConfiguredSession, options: &ConnectOptions) -> Result<()> {
-    let io = &mut session.io;
-    status::send(&mut io.writer, &io.codec, &brand_message(&options.brand)?)?;
-    status::send(&mut io.writer, &io.codec, &options.client_information)?;
+    session.send_configuration(&brand_message(&options.brand)?)?;
+    session.send_configuration(&options.client_information)?;
     configuration_loop(session, options)
+}
+
+/// Says why a join does not get on: the server keeps the client in configuration, which the real
+/// client waits out as well.
+struct Held {
+    last: Option<i32>,
+    next: Duration,
+}
+
+impl Default for Held {
+    fn default() -> Self {
+        Self {
+            last: None,
+            next: HELD_AFTER,
+        }
+    }
+}
+
+impl Held {
+    fn packet(&mut self, id: i32, elapsed: Duration) -> Option<String> {
+        if ![clientbound::KeepAlive::ID, clientbound::Ping::ID].contains(&id) {
+            self.last = Some(id);
+        }
+        if elapsed < self.next {
+            return None;
+        }
+        self.next = elapsed * 2;
+        let last = match self.last {
+            None => "nothing else has come".to_owned(),
+            Some(clientbound::AddResourcePack::ID) => "it asked for a resource pack".to_owned(),
+            Some(clientbound::CodeOfConduct::ID) => "it asked for its code of conduct".to_owned(),
+            Some(clientbound::ShowDialog::ID) => "it showed a dialog".to_owned(),
+            Some(id) => format!("the last other packet was {id:#04x}"),
+        };
+        Some(format!(
+            "the server holds the join in configuration with keep alives for {} s, {last}",
+            elapsed.as_secs()
+        ))
+    }
 }
 
 fn tell(handler: Option<&dyn ConfigHandler>, request: ConfigRequest) {
@@ -1473,7 +1590,7 @@ fn tell(handler: Option<&dyn ConfigHandler>, request: ConfigRequest) {
 
 fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions) -> Result<()> {
     let started = Instant::now();
-    let io = &mut session.io;
+    let mut held = Held::default();
     let mut scratch = FrameScratch::new();
     let handler = options.requests.0.as_deref();
     let mut registries: Vec<Registry> = Vec::new();
@@ -1483,8 +1600,15 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
         if started.elapsed() > CONFIGURATION_DEADLINE {
             return Err(Error::ConfigurationTooLong);
         }
+        let io = &mut session.io;
         io.codec.read_frame_into(&mut io.reader, &mut scratch)?;
-        match clientbound::decode(scratch.payload())? {
+        let payload = scratch.payload();
+        let (state, from) = (State::Configuration, Direction::ServerToClient);
+        record::early(session.tap().as_ref(), state, from, payload);
+        if let Some(line) = held.packet(packet_id(payload)?, started.elapsed()) {
+            log::warn!("{line}");
+        }
+        match clientbound::decode(payload)? {
             ConfigPacket::FinishConfiguration => {
                 // A registry the server does not send again stays as it was
                 // (`reconfigure_new_packs`).
@@ -1517,12 +1641,12 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                         return Err(Error::LoginDisconnected(PROTOCOL_ERROR.into()));
                     }
                 }
-                io.writer.switch(
-                    &io.codec,
-                    &serverbound::AcknowledgeFinishConfiguration,
-                    false,
-                )?;
-                return Ok(());
+                let tap = session.tap();
+                let io = &session.io;
+                return io.writer.switch(false, |writer| {
+                    let done = &serverbound::AcknowledgeFinishConfiguration;
+                    send_early(tap.as_ref(), state, writer, &io.codec, done)
+                });
             }
             ConfigPacket::Disconnect(d) => {
                 return Err(Error::LoginDisconnected(d.reason.plain_text()));
@@ -1535,7 +1659,7 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
             }
             ConfigPacket::CodeOfConduct(c) => {
                 if options.accept_code_of_conduct {
-                    status::send(&mut io.writer, &io.codec, &serverbound::AcceptCodeOfConduct)?;
+                    session.send_configuration(&serverbound::AcceptCodeOfConduct)?;
                 } else if let Some(handler) = handler {
                     handler.request(ConfigRequest::CodeOfConduct(c.text));
                 } else {
@@ -1543,21 +1667,14 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                 }
             }
             ConfigPacket::KeepAlive(k) => {
-                status::send(
-                    &mut io.writer,
-                    &io.codec,
-                    &serverbound::KeepAlive { id: k.id },
-                )?;
+                session.send_configuration(&serverbound::KeepAlive { id: k.id })?;
             }
             ConfigPacket::Ping(p) => {
-                status::send(&mut io.writer, &io.codec, &serverbound::Pong { id: p.id })?;
+                session.send_configuration(&serverbound::Pong { id: p.id })?;
             }
             ConfigPacket::CookieRequest(c) => {
-                status::send(
-                    &mut io.writer,
-                    &io.codec,
-                    &serverbound::CookieResponse(options.cookies.answer(c.0)),
-                )?;
+                let answer = options.cookies.answer(c.0);
+                session.send_configuration(&serverbound::CookieResponse(answer))?;
             }
             ConfigPacket::PluginMessage(m) => {
                 if m.channel == BRAND_CHANNEL {
@@ -1567,13 +1684,9 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
             }
             ConfigPacket::ServerLinks(links) => session.server_links = Some(*links),
             ConfigPacket::KnownPacks(k) => {
-                status::send(
-                    &mut io.writer,
-                    &io.codec,
-                    &serverbound::KnownPacks {
-                        packs: options.known_data.answer(&k.packs),
-                    },
-                )?;
+                session.send_configuration(&serverbound::KnownPacks {
+                    packs: options.known_data.answer(&k.packs),
+                })?;
                 session.server_known_packs = k.packs;
             }
             ConfigPacket::RegistryData(r) => {
@@ -1593,14 +1706,10 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
             ConfigPacket::AddResourcePack(p) => match handler {
                 Some(handler) => handler.request(ConfigRequest::PushPack(p)),
                 None => {
-                    status::send(
-                        &mut io.writer,
-                        &io.codec,
-                        &serverbound::ResourcePackResponse {
-                            uuid: p.uuid,
-                            result: RESOURCE_PACK_DECLINED,
-                        },
-                    )?;
+                    session.send_configuration(&serverbound::ResourcePackResponse {
+                        uuid: p.uuid,
+                        result: RESOURCE_PACK_DECLINED,
+                    })?;
                 }
             },
             ConfigPacket::RemoveResourcePack(p) => tell(handler, ConfigRequest::PopPack(p.uuid)),
@@ -2184,6 +2293,195 @@ mod tests {
         .unwrap_err();
         assert!(matches!(err, Error::SessionJoin(ref m) if m == "Invalid token"));
         assert!(server.join().unwrap().is_empty());
+    }
+
+    fn recorded(name: &str) -> (Recorder, std::path::PathBuf) {
+        let name = format!("mako-join-{name}-{}.makorec", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let recorder = Recorder::create_for(&path, PROTOCOL, record::MAX_BYTES).unwrap();
+        (recorder, path)
+    }
+
+    fn records(path: &std::path::Path) -> Vec<crate::recording::Record> {
+        let file = std::fs::File::open(path).unwrap();
+        let mut reader = crate::recording::RecordingReader::for_protocol(file, PROTOCOL).unwrap();
+        let mut records = Vec::new();
+        while let Some(record) = reader.next_record().unwrap() {
+            records.push(record);
+        }
+        std::fs::remove_file(path).unwrap();
+        records
+    }
+
+    fn tester() -> LoginStart {
+        LoginStart {
+            name: "Tester".into(),
+            uuid: UUID,
+        }
+    }
+
+    #[test]
+    fn a_recording_begins_with_the_handshake_and_holds_no_secret() {
+        use super::super::play::clientbound as pcb;
+        use crate::recording::Content;
+        let (keys, chat_public) = chat_keys();
+        let (listener, port) = listener();
+        let (private, public_key) = server_key();
+        let server = std::thread::spawn(move || {
+            let mut s = ServerSide::accept(&listener);
+            s.handshake_and_start();
+            let secret = s.encrypt(&private, &public_key, true);
+            s.success();
+            s.expect_login_acknowledged();
+            s.expect_brand_and_information();
+            s.send(&cb::StoreCookie {
+                key: "bot:seen".into(),
+                value: b"COOKIEVALUE".to_vec(),
+            });
+            s.send(&cb::CookieRequest(CookieRequest {
+                key: "bot:seen".into(),
+            }));
+            let cookie = serverbound::CookieResponse::decode(&s.read()).unwrap();
+            assert_eq!(cookie.0.value.as_deref(), Some(&b"COOKIEVALUE"[..]));
+            s.finish();
+            s.send(&super::super::play::tests::login());
+            s.chat_session();
+            s.send(&pcb::StartConfiguration);
+            play_sb::AcknowledgeConfiguration::decode(&s.read()).unwrap();
+            s.finish();
+            secret
+        });
+        let options = ConnectOptions {
+            chat_keys: Some(keys.clone()),
+            ..ConnectOptions::default()
+        };
+        let (recorder, path) = recorded("whole");
+        let join = |_: &str| Ok(());
+        let session = log_in_recorded(
+            "127.0.0.1",
+            port,
+            tester(),
+            Some(&join),
+            &options,
+            Some(recorder),
+        );
+        let mut play = session.unwrap().play_from_login().unwrap();
+        let next = play.next_event(&options).unwrap();
+        assert_eq!(next, PlayEvent::Reconfigured);
+        assert!(matches!(
+            play.next_event(&options).unwrap(),
+            PlayEvent::Joined(_)
+        ));
+        play.sender().end_tick().unwrap();
+        let next = play.next_event(&options).unwrap();
+        assert_eq!(next, PlayEvent::Reconfigured);
+        let secret = server.join().unwrap();
+        assert!(play.next_event(&options).is_err());
+        drop(play);
+
+        let records = records(&path);
+        let bytes = records.iter().flat_map(|r| r.payload.clone());
+        let bytes: Vec<u8> = bytes.collect();
+        for private in [
+            &secret[..],
+            &[4, 5, 6, 7],
+            b"COOKIEVALUE",
+            &keys.private_key_der[..64],
+            &chat_public[..64],
+            &keys.key_signature[..64],
+        ] {
+            assert!(!bytes.windows(private.len()).any(|w| w == private));
+        }
+        let (from, to) = (Direction::ServerToClient, Direction::ClientToServer);
+        let (whole, id) = (Content::Packet, Content::LeftOut);
+        let (hand, login) = (State::Handshake, State::Login);
+        let (configuration, play) = (State::Configuration, State::Play);
+        let read: Vec<_> = records
+            .iter()
+            .filter(|record| record.content != Content::Note)
+            .map(|r| {
+                (
+                    r.state,
+                    r.direction,
+                    r.content,
+                    packet_id(&r.payload).unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (hand, to, whole, Handshake::ID),
+                (login, to, whole, LoginStart::ID),
+                (login, from, whole, EncryptionRequest::ID),
+                (login, to, id, i32::from(ENCRYPTION_RESPONSE)),
+                (login, from, whole, LoginSuccess::ID),
+                (login, to, whole, LoginAcknowledged::ID),
+                (configuration, to, whole, serverbound::PluginMessage::ID),
+                (configuration, to, whole, ClientInformation::ID),
+                (configuration, from, whole, cb::StoreCookie::ID),
+                (configuration, from, whole, cb::CookieRequest::ID),
+                (configuration, to, whole, serverbound::CookieResponse::ID),
+                (configuration, from, whole, cb::FinishConfiguration::ID),
+                (
+                    configuration,
+                    to,
+                    whole,
+                    serverbound::AcknowledgeFinishConfiguration::ID
+                ),
+                (play, from, whole, Login::ID),
+                (play, to, id, hud_sb::ChatSessionUpdate::ID),
+                (play, to, whole, play_sb::ClientTickEnd::ID),
+                (play, from, whole, pcb::StartConfiguration::ID),
+                (play, to, whole, play_sb::AcknowledgeConfiguration::ID),
+                (configuration, from, whole, cb::FinishConfiguration::ID),
+                (
+                    configuration,
+                    to,
+                    whole,
+                    serverbound::AcknowledgeFinishConfiguration::ID
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_login_leaves_its_reason_in_the_recording() {
+        use crate::recording::Content;
+        let (listener, port) = listener();
+        let server = std::thread::spawn(move || {
+            let mut s = ServerSide::accept(&listener);
+            s.handshake_and_start();
+            s.send(&LoginDisconnect {
+                reason: r#"{"text":"203.0.113.9 is a proxy"}"#.into(),
+            });
+        });
+        let (recorder, path) = recorded("failed");
+        let options = ConnectOptions::default();
+        let player = tester();
+        log_in_recorded("127.0.0.1", port, player, None, &options, Some(recorder)).unwrap_err();
+        server.join().unwrap();
+        let records = records(&path);
+        let last = records.last().unwrap();
+        assert_eq!((last.state, last.content), (State::Login, Content::Note));
+        let text = String::from_utf8(last.payload.clone()).unwrap();
+        assert!(text.contains("<address> is a proxy"), "{text}");
+        let all = records.iter().flat_map(|r| r.payload.clone());
+        let all: Vec<u8> = all.collect();
+        assert!(!all.windows(5).any(|w| w == b"203.0"));
+    }
+
+    #[test]
+    fn a_held_configuration_is_named_after_a_while() {
+        let mut held = Held::default();
+        let seconds = Duration::from_secs;
+        assert_eq!(held.packet(cb::KeepAlive::ID, seconds(9)), None);
+        let line = held.packet(cb::KeepAlive::ID, seconds(11)).unwrap();
+        assert!(line.ends_with("for 11 s, nothing else has come"), "{line}");
+        assert_eq!(held.packet(cb::AddResourcePack::ID, seconds(12)), None);
+        assert_eq!(held.packet(cb::KeepAlive::ID, seconds(21)), None);
+        let line = held.packet(cb::Ping::ID, seconds(22)).unwrap();
+        assert!(line.ends_with("it asked for a resource pack"), "{line}");
     }
 
     fn after_login(
