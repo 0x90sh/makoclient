@@ -37,7 +37,7 @@ use mako_protocol::v774::play::clientbound::{
     LookAtAnchor, PlayerLookAt, SectionBlocksUpdate, SetExperience, SetHealth, SyncPosition,
 };
 use mako_protocol::v774::play::serverbound::{
-    ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle,
+    ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MovePlayerRot, MoveVehicle,
     PickItemFromBlock, PickItemFromEntity, PlayerAbilities, PlayerInput, PlayerLoaded, Pong,
     SetHeldSlot, SteerBoat,
 };
@@ -2298,11 +2298,12 @@ impl LocalPlayer {
         } else {
             rotation.yaw
         };
-        self.player.pitch = if rotation.relative_pitch {
+        let pitch = if rotation.relative_pitch {
             self.player.pitch + rotation.pitch
         } else {
             rotation.pitch
         };
+        self.player.pitch = pitch.clamp(-90.0, 90.0);
     }
 
     /// The server turns the view to a place or an entity (`/rotate ... facing`, `/tp ... facing`).
@@ -2814,7 +2815,14 @@ impl LocalPlayer {
                 self.leave_world();
                 return false;
             }
-            PlayEvent::PlayerRotation(rotation) => self.apply_rotation(rotation),
+            PlayEvent::PlayerRotation(rotation) => {
+                self.apply_rotation(rotation);
+                out.push(Outgoing::Move(MovePacket::Rot(MovePlayerRot {
+                    yaw: self.player.yaw,
+                    pitch: self.player.pitch,
+                    flags: movement_flags(false, false),
+                })));
+            }
             PlayEvent::Abilities(abilities) => self.apply_abilities(
                 abilities.flags,
                 abilities.flying_speed,
