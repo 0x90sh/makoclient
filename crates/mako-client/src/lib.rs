@@ -456,6 +456,11 @@ fn run_client() -> Result<()> {
         backends,
         record_packets: has("--record-packets"),
         modern,
+        closed_versions: args
+            .windows(2)
+            .filter(|pair| pair[0] == "--closed-version")
+            .map(|pair| pair[1].clone())
+            .collect(),
     };
 
     startup::mark("arguments read");

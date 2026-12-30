@@ -140,18 +140,23 @@ fn decode(uri: &str) -> Option<Pixels> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
         .ok()?;
+    pixels(bytes, ICON_SIDE)
+}
+
+/// The pixels of a picture file, made smaller when a side is longer than `side`.
+pub fn pixels(bytes: Vec<u8>, side: u32) -> Option<Pixels> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
-    // An icon is at most 512 KB, but a small file can still unpack to a huge picture.
+    // The files are not large, but a small file can still unpack to a huge picture.
     let mut limits = image::Limits::no_limits();
     limits.max_image_width = Some(4096);
     limits.max_image_height = Some(4096);
     limits.max_alloc = Some(64 * 1024 * 1024);
     reader.limits(limits);
     let picture = reader.decode().ok()?;
-    let picture = if picture.width() > ICON_SIDE || picture.height() > ICON_SIDE {
-        picture.thumbnail(ICON_SIDE, ICON_SIDE)
+    let picture = if picture.width() > side || picture.height() > side {
+        picture.thumbnail(side, side)
     } else {
         picture
     };
