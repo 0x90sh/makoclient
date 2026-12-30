@@ -12,6 +12,7 @@ mod redact;
 mod secret;
 mod session;
 mod skin;
+mod unlocks;
 mod xbox;
 
 use std::io::Read;
@@ -20,6 +21,8 @@ use std::time::Duration;
 use reqwest::StatusCode;
 use reqwest::blocking::{Client, RequestBuilder};
 use serde::de::DeserializeOwned;
+
+pub use unlocks::{Unlock, UnlockStep, Unlocks};
 
 pub use backend::{
     BackendConfig, CoinStatus, Daily, EarnRule, Equipped, Lookup, LookupAge, MAX_CODE_CHARS,
@@ -53,6 +56,10 @@ pub struct Endpoints {
     pub backend: String,
 }
 
+/// Our own server: sign-in, cosmetics and coins, the cape catalog, crash reports and statistics.
+/// Updates come from `updates.makoclient.com`.
+pub const MAKO_API: &str = "https://api.makoclient.com";
+
 impl Default for Endpoints {
     fn default() -> Self {
         Self {
@@ -64,7 +71,7 @@ impl Default for Endpoints {
             session_joined: "https://sessionserver.mojang.com/session/minecraft/hasJoined".into(),
             session_profile: "https://sessionserver.mojang.com/session/minecraft/profile/".into(),
             textures: "https://textures.minecraft.net/texture/".into(),
-            backend: "https://account.makoclient.com".into(),
+            backend: MAKO_API.into(),
         }
     }
 }

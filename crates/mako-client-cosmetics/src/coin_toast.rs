@@ -1,4 +1,4 @@
-//! The notice under the account chip when the player earned coins: two gold ingots, how many and what for.
+//! The notice under the account chip. For earned coins: two gold ingots, how many and what for.
 
 use std::time::Duration;
 
@@ -73,41 +73,45 @@ fn presence(age: Duration) -> f32 {
     share * share * (3.0 - 2.0 * share)
 }
 
-fn rect(right: f32, y: f32, text_w: f32) -> Rect {
-    let w = PAD_LEFT + INGOTS_W + GAP + text_w + PAD_RIGHT;
+fn rect(right: f32, y: f32, text_w: f32, picture_w: f32) -> Rect {
+    let w = PAD_LEFT + picture_w + GAP + text_w + PAD_RIGHT;
     profile_chip::ending_at(right - MARGIN, y, w, HEIGHT)
 }
 
-/// Draws the notice below `top`, in line with the right edge of the account chip.
 pub fn draw(ui: &mut Ui, top: f32, earned: &Earned, age: Duration) {
+    let texts = (&*title(earned), &*earned.why);
+    draw_notice(ui, top, texts, (INGOTS_W, INGOTS_H), age, ingots);
+}
+
+/// Draws a notice below `top`, in line with the right edge of the account chip. `picture` gets its top left corner.
+pub fn draw_notice(
+    ui: &mut Ui,
+    top: f32,
+    (title, why): (&str, &str),
+    (picture_w, picture_h): (f32, f32),
+    age: Duration,
+    picture: impl FnOnce(&mut Ui, (f32, f32)),
+) {
     let shown = presence(age);
     if shown <= 0.0 {
         return;
     }
-    let title = title(earned);
     let text_w = ui
-        .text_width(&title, TITLE, Weight::SemiBold)
-        .max(ui.text_width(&earned.why, DETAIL, Weight::Regular));
+        .text_width(title, TITLE, Weight::SemiBold)
+        .max(ui.text_width(why, DETAIL, Weight::Regular));
     let coming = age < SHOWN_FOR / 2;
     let slide = if coming { (1.0 - shown) * -SLIDE } else { 0.0 };
-    let rect = rect(ui.size().0, top + slide, text_w);
+    let rect = rect(ui.size().0, top + slide, text_w, picture_w);
     let start = ui.vertex_count();
     profile_chip::panel(ui, rect, false);
-    let icon_y = rect.y + (rect.h - INGOTS_H) / 2.0;
-    ingots(ui, (rect.x + PAD_LEFT, icon_y));
-    let x = rect.x + PAD_LEFT + INGOTS_W + GAP;
+    let picture_y = rect.y + (rect.h - picture_h) / 2.0;
+    picture(ui, (rect.x + PAD_LEFT, picture_y));
+    let x = rect.x + PAD_LEFT + picture_w + GAP;
     let lines = ui.line_height(TITLE) + ui.line_height(DETAIL);
     let y = rect.y + (rect.h - lines) / 2.0;
-    ui.text(x, y, &title, TITLE, Weight::SemiBold, rgba(WHITE, 0.95));
+    ui.text(x, y, title, TITLE, Weight::SemiBold, rgba(WHITE, 0.95));
     let y = y + ui.line_height(TITLE);
-    ui.text(
-        x,
-        y,
-        &earned.why,
-        DETAIL,
-        Weight::Regular,
-        rgba(WHITE, 0.62),
-    );
+    ui.text(x, y, why, DETAIL, Weight::Regular, rgba(WHITE, 0.62));
     ui.fade_since(start, shown);
 }
 
@@ -124,11 +128,11 @@ mod tests {
 
     #[test]
     fn the_notice_ends_in_line_with_the_account_chip_and_stays_on_a_narrow_screen() {
-        let notice = rect(400.0, 40.0, 60.4);
+        let notice = rect(400.0, 40.0, 60.4, INGOTS_W);
         let chip = profile_chip::rect(400.0, 6.0, 60.0);
         assert_eq!(notice.x + notice.w, chip.x + chip.w);
         assert_eq!(notice.x.fract(), 0.0);
-        assert_eq!(rect(10.0, 4.0, 200.0).x, 0.0);
+        assert_eq!(rect(10.0, 4.0, 200.0, INGOTS_W).x, 0.0);
     }
 
     #[test]

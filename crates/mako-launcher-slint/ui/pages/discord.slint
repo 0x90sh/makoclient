@@ -1,4 +1,8 @@
-export enum DiscordStep { loading, start, browser, linked, problem }
+import { Theme } from "../theme.slint";
+import { AccountState } from "../accounts.slint";
+import { DialogButton } from "import.slint";
+
+export enum DiscordStep { loading, sign-in, start, browser, linked, problem }
 
 /// The Discord section of Settings. Rust sets the properties (`src/pages/discord.rs`) and handles the callbacks.
 export global DiscordState {
@@ -8,9 +12,119 @@ export global DiscordState {
     in property <string> error;
     in property <string> discord-name;
     in property <string> minecraft-name;
+    in property <bool> has-picture;
+    in property <image> picture;
+    /// Discord's logo, 24 x 24, a filled shape.
+    out property <string> logo: "M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z";
 
     callback refresh();
     callback connect();
     callback cancel();
     callback unlink();
+}
+
+/// The profile picture of the linked account, or Discord's own logo in its own colour.
+component DiscordPicture inherits Rectangle {
+    property <bool> own: DiscordState.step == DiscordStep.linked && DiscordState.has-picture;
+    width: 3 * Theme.rem;
+    height: 3 * Theme.rem;
+    border-radius: root.own ? self.width / 2 : 0.875 * Theme.rem;
+    background: root.own ? Theme.surface-3 : #5865f2;
+    clip: true;
+
+    if root.own: Image {
+        width: 100%;
+        height: 100%;
+        source: DiscordState.picture;
+        image-fit: cover;
+        image-rendering: smooth;
+    }
+    if !root.own: Path {
+        width: 1.75 * Theme.rem;
+        height: 1.75 * Theme.rem;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: white;
+        fill-rule: evenodd;
+        commands: DiscordState.logo;
+    }
+}
+
+/// One line for every state: the picture, who or what it is, and the one thing to do.
+export component DiscordCard inherits Rectangle {
+    property <DiscordStep> step: DiscordState.step;
+    property <bool> linked: root.step == DiscordStep.linked;
+    property <string> action: root.step == DiscordStep.sign-in ? "Sign in"
+        : root.step == DiscordStep.start ? "Link account"
+        : root.step == DiscordStep.browser ? "Cancel"
+        : root.linked ? "Unlink"
+        : root.step == DiscordStep.problem ? "Try again" : "";
+    height: 5.5 * Theme.rem;
+
+    // Another player, or one who just signed in, has another link.
+    property <string> player: AccountState.signed-in ? AccountState.label : "";
+    changed player => { DiscordState.refresh(); }
+
+    init => {
+        if DiscordState.step != DiscordStep.browser {
+            DiscordState.refresh();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 1.25 * Theme.rem;
+        padding-right: 1.25 * Theme.rem;
+        spacing: Theme.rem;
+
+        VerticalLayout {
+            alignment: center;
+            DiscordPicture { }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 0.125 * Theme.rem;
+
+            Text {
+                text: root.linked ? DiscordState.discord-name : "Discord";
+                color: Theme.text;
+                font-size: Theme.rem;
+                font-weight: Theme.semibold;
+                overflow: elide;
+            }
+            Text {
+                text: DiscordState.error != "" ? DiscordState.error
+                    : root.step == DiscordStep.sign-in ? "Sign in to Minecraft to link your Discord account."
+                    : root.step == DiscordStep.start ? "Link your account to get your role on the Mako Discord."
+                    : root.step == DiscordStep.browser ? "Press Authorize on the page in your browser."
+                    : root.linked ? "Linked to \{DiscordState.minecraft-name}"
+                    : "Loading…";
+                color: DiscordState.error != "" ? Theme.bad : Theme.muted;
+                font-size: 0.875 * Theme.rem;
+                wrap: word-wrap;
+            }
+        }
+        if root.action != "": VerticalLayout {
+            alignment: center;
+
+            DialogButton {
+                label: root.action;
+                accent: root.step == DiscordStep.start || root.step == DiscordStep.sign-in;
+                enabled: !DiscordState.busy || root.step == DiscordStep.browser;
+                clicked => {
+                    if root.step == DiscordStep.sign-in {
+                        AccountState.add-account();
+                    } else if root.step == DiscordStep.start {
+                        DiscordState.connect();
+                    } else if root.step == DiscordStep.browser {
+                        DiscordState.cancel();
+                    } else if root.linked {
+                        DiscordState.unlink();
+                    } else {
+                        DiscordState.refresh();
+                    }
+                }
+            }
+        }
+    }
 }

@@ -4,6 +4,8 @@ mod appearance;
 mod contrast;
 mod file_pick;
 mod focus;
+#[cfg(test)]
+mod intro_tests;
 mod launcher;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -136,6 +138,10 @@ fn run_window() -> Result<()> {
         }
         slint::CloseRequestResponse::HideWindow
     });
+    // The start animation (`ui/intro.slint`), once per start and only for people who want things to move.
+    if !preferences.light_launcher && mako_sysmem::motion::animations_wanted() {
+        app.global::<ui::Intro>().set_playing(true);
+    }
     app.show().context("show the launcher window")?;
     slint::run_event_loop_until_quit().context("run the launcher window")?;
     drop(primary);
@@ -199,7 +205,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
                 for step in value()?.split(',') {
                     pointer.push(screenshot::Pointer::from_name(step).with_context(|| {
                         format!(
-                            "pointer step {step} is not move, click, press or release with :X:Y"
+                            "pointer step {step} is not move, click, press or release with :X:Y, or wait:MS"
                         )
                     })?);
                 }
@@ -316,5 +322,6 @@ mod tests {
         assert!(args(&["--keys", "tab,jump"]).is_err());
         assert!(args(&["--pointer", "jump:1:2"]).is_err());
         assert!(args(&["--pointer", "move:1"]).is_err());
+        assert!(args(&["--pointer", "wait:20000"]).is_err());
     }
 }

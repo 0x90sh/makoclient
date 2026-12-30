@@ -26,6 +26,9 @@ pub struct Entry {
     pub uuid: String,
     pub name: String,
     pub active: bool,
+    pub head: Option<String>,
+    /// What a click on the active account does while it is not signed in.
+    pub detail: &'static str,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -33,6 +36,10 @@ pub struct Model {
     pub chip_visible: bool,
     pub label: String,
     pub signed_in: bool,
+    /// No account is known and nothing is on its way: the chip stands out as a button.
+    pub inviting: bool,
+    /// The account is known, but it has to sign in again.
+    pub asks: bool,
     /// The head as a `data:image/png;base64,` URL, as the core crate makes it.
     pub head: Option<String>,
     pub entries: Vec<Entry>,
@@ -63,18 +70,50 @@ pub fn env_badge(version: &str, dev_build: bool) -> Option<(String, bool)> {
     (version.starts_with("0.") || version.contains('-')).then(|| ("BETA".to_owned(), false))
 }
 
-/// `accountLabel` in `app.js`.
+const SIGN_IN: &str = "Sign in";
+const SIGNING_IN: &str = "Signing in…";
+const SIGN_IN_AGAIN: &str = "Sign in again";
+const TRY_AGAIN: &str = "Try again";
+
+fn active(view: &View) -> Option<&account::Listed> {
+    view.accounts.iter().find(|listed| listed.active)
+}
+
+/// What a click on an account in the menu does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pick {
+    Nothing,
+    SignIn,
+    /// Also for the active account when its last try failed: it uses the saved sign-in again.
+    Switch,
+}
+
+fn pick(view: &View, uuid: &str) -> Pick {
+    if active(view).is_none_or(|listed| listed.uuid != uuid) {
+        return Pick::Switch;
+    }
+    match view.phase {
+        AccountPhase::SignedOut => Pick::SignIn,
+        AccountPhase::Failed { .. } => Pick::Switch,
+        _ => Pick::Nothing,
+    }
+}
+
+/// The name on the chip. A known account keeps its name, also when it has to sign in again.
 fn label(snapshot: &Snapshot, pending: Pending) -> String {
     let view = &snapshot.account;
     match &view.phase {
         AccountPhase::SignedIn { name, .. } => name.clone(),
         _ if offline_only(view) => snapshot.preferences.player_name.clone(),
-        AccountPhase::Starting
-        | AccountPhase::Checking
-        | AccountPhase::Waiting { .. }
-        | AccountPhase::Browser => "Signing in…".to_owned(),
-        _ if pending == Pending::SignIn => "Signing in…".to_owned(),
-        _ => "Sign in".to_owned(),
+        AccountPhase::Starting | AccountPhase::Waiting { .. } | AccountPhase::Browser => {
+            SIGNING_IN.to_owned()
+        }
+        _ if pending == Pending::SignIn => SIGNING_IN.to_owned(),
+        phase => match active(view) {
+            Some(listed) => listed.name.clone(),
+            None if *phase == AccountPhase::Checking => SIGNING_IN.to_owned(),
+            None => SIGN_IN.to_owned(),
+        },
     }
 }
 
@@ -94,14 +133,24 @@ impl Model {
             ),
             _ => (String::new(), String::new()),
         };
+        let detail = match view.phase {
+            _ if pending != Pending::Nothing => "",
+            AccountPhase::SignedOut => SIGN_IN_AGAIN,
+            AccountPhase::Failed { .. } => TRY_AGAIN,
+            _ => "",
+        };
+        let known = active(view);
+        let head = match &view.phase {
+            AccountPhase::SignedIn { head, .. } => head.clone(),
+            _ => None,
+        }
+        .or_else(|| known.and_then(|listed| listed.head.clone()));
         Self {
             chip_visible: view.available || view.dev_build,
             label: label(snapshot, pending),
             signed_in: signed_in(view),
-            head: match &view.phase {
-                AccountPhase::SignedIn { head, .. } => head.clone(),
-                _ => None,
-            },
+            inviting: !offline_only(view) && label(snapshot, pending) == SIGN_IN,
+            asks: known.is_some() && !detail.is_empty(),
             entries: view
                 .accounts
                 .iter()
@@ -109,8 +158,15 @@ impl Model {
                     uuid: listed.uuid.clone(),
                     name: listed.name.clone(),
                     active: listed.active,
+                    head: if listed.active {
+                        head.clone()
+                    } else {
+                        listed.head.clone()
+                    },
+                    detail: if listed.active { detail } else { "" },
                 })
                 .collect(),
+            head,
             env: env_badge(crate::VERSION, view.dev_build),
             busy: pending == Pending::SignIn
                 || matches!(view.phase, AccountPhase::Starting | AccountPhase::Checking),
@@ -133,26 +189,38 @@ fn decode_head(url: &str) -> Option<(u32, u32, Vec<u8>)> {
     Some((image.width, image.height, image.rgba))
 }
 
+fn picture(head: Option<&str>) -> Option<Image> {
+    let (width, height, rgba) = head.and_then(decode_head)?;
+    let pixels = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&rgba, width, height);
+    Some(Image::from_rgba8(pixels))
+}
+
 /// Copies the account model into the Slint properties. Runs on the main thread.
 pub fn apply(app: &AppWindow, model: &Model) {
     let state = app.global::<AccountState>();
     state.set_chip_visible(model.chip_visible);
     state.set_label(model.label.as_str().into());
     state.set_signed_in(model.signed_in);
-    let head = model.head.as_deref().and_then(decode_head);
+    state.set_inviting(model.inviting);
+    state.set_asks(model.asks);
+    let head = picture(model.head.as_deref());
     state.set_has_head(head.is_some());
-    if let Some((width, height, rgba)) = head {
-        state.set_head(Image::from_rgba8(
-            SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&rgba, width, height),
-        ));
+    if let Some(head) = head {
+        state.set_head(head);
     }
     let entries: Vec<AccountEntry> = model
         .entries
         .iter()
-        .map(|entry| AccountEntry {
-            uuid: entry.uuid.as_str().into(),
-            name: entry.name.as_str().into(),
-            active: entry.active,
+        .map(|entry| {
+            let head = picture(entry.head.as_deref());
+            AccountEntry {
+                uuid: entry.uuid.as_str().into(),
+                name: entry.name.as_str().into(),
+                active: entry.active,
+                detail: entry.detail.into(),
+                has_head: head.is_some(),
+                head: head.unwrap_or_default(),
+            }
         })
         .collect();
     if entries.is_empty() {
@@ -270,18 +338,19 @@ impl Controller {
 
     pub(super) fn switch_account(self: &Arc<Self>, uuid: String) {
         self.in_window(|app| app.global::<AccountState>().set_menu_open(false));
-        let active = self.view().is_some_and(|view| {
-            view.accounts
-                .iter()
-                .any(|listed| listed.uuid == uuid && listed.active)
-        });
-        if active {
+        let Some(view) = self.view() else {
             return;
+        };
+        match pick(&view, &uuid) {
+            Pick::Nothing => return,
+            Pick::SignIn => return self.add_account(),
+            Pick::Switch => {}
         }
+        let changed = active(&view).is_none_or(|listed| listed.uuid != uuid);
         self.work(Pending::Account, move |handle| {
             let accounts = crate::launcher::lock(handle)?.accounts_for_change()?;
             accounts.switch_account(&uuid).map_err(anyhow::Error::msg)?;
-            Ok(Some("Account changed.".into()))
+            Ok(changed.then(|| "Account changed.".into()))
         });
     }
 
@@ -294,8 +363,8 @@ impl Controller {
         });
     }
 
-    /// "Add account": starts a browser sign-in and shows the dialog, which keeps the account that is active
-    /// until the new one is signed in.
+    /// "Add account" and "Sign in again": starts a browser sign-in and shows the dialog, which keeps the account
+    /// that is active until the new one is signed in.
     pub(super) fn add_account(self: &Arc<Self>) {
         self.in_window(|app| app.global::<AccountState>().set_menu_open(false));
         self.sign_in(false);
@@ -346,13 +415,19 @@ impl Controller {
     }
 }
 
-/// A head the way the core crate makes it, for the screenshot fixtures: an original 8 by 8 picture.
-pub fn stand_in_head() -> Option<String> {
+/// A head the way the core crate makes it, for the screenshot fixtures: an original 8 by 8 picture, with other hair
+/// and eyes for every account.
+pub fn stand_in_head(index: usize) -> Option<String> {
+    let hair = [
+        [[0x0b, 0x2b, 0x5c], [0x15, 0x54, 0xa8], [0x1e, 0x3a, 0x8a]],
+        [[0x5a, 0x2c, 0x14], [0x8c, 0x4a, 0x22], [0x2f, 0x6b, 0x3f]],
+        [[0x26, 0x26, 0x2c], [0x45, 0x45, 0x50], [0x6b, 0x3f, 0x8a]],
+    ][index % 3];
     let colors: [[u8; 3]; 5] = [
-        [0x0b, 0x2b, 0x5c],
-        [0x15, 0x54, 0xa8],
+        hair[0],
+        hair[1],
         [0xd9, 0xa5, 0x7f],
-        [0x1e, 0x3a, 0x8a],
+        hair[2],
         [0x9a, 0x5b, 0x47],
     ];
     let rows = [
@@ -387,6 +462,7 @@ pub fn fixture_view(names: &[&str]) -> View {
             uuid: format!("00000000-0000-0000-0000-00000000000{index}"),
             name: (*name).to_owned(),
             active: index == 0,
+            head: stand_in_head(index),
         })
         .collect::<Vec<_>>();
     let first = listed.first().cloned();
@@ -403,7 +479,7 @@ pub fn fixture_view(names: &[&str]) -> View {
             Some(first) => AccountPhase::SignedIn {
                 name: first.name,
                 uuid: first.uuid,
-                head: stand_in_head(),
+                head: stand_in_head(0),
             },
             None => AccountPhase::SignedOut,
         },
@@ -481,6 +557,82 @@ mod tests {
     }
 
     #[test]
+    fn the_chip_invites_only_players_who_have_to_sign_in() {
+        let inviting = |state: &Snapshot, pending| Model::build(state, pending).inviting;
+        assert!(inviting(&snapshot(), Pending::Nothing));
+        assert!(!inviting(&snapshot(), Pending::SignIn));
+        assert!(!inviting(&signed_in_snapshot(&["Alex"]), Pending::Nothing));
+        let mut state = snapshot();
+        state.account.phase = AccountPhase::Browser;
+        assert!(!inviting(&state, Pending::Nothing));
+        // The offline player name of a dev build stays a plain name.
+        let mut state = snapshot();
+        state.account.dev_build = true;
+        state.account.available = false;
+        assert!(!inviting(&state, Pending::Nothing));
+    }
+
+    #[test]
+    fn a_known_account_keeps_its_name_and_head_when_the_sign_in_is_gone() {
+        let mut state = signed_in_snapshot(&["Alex", "Sam"]);
+        for (phase, detail) in [
+            (AccountPhase::SignedOut, SIGN_IN_AGAIN),
+            (
+                AccountPhase::Failed {
+                    message: "offline".into(),
+                },
+                TRY_AGAIN,
+            ),
+        ] {
+            state.account.phase = phase;
+            let model = Model::build(&state, Pending::Nothing);
+            assert_eq!(model.label, "Alex");
+            assert_eq!(model.head, state.account.accounts[0].head);
+            assert!(model.head.is_some() && model.asks && !model.inviting && !model.signed_in);
+            let details: Vec<_> = model.entries.iter().map(|entry| entry.detail).collect();
+            assert_eq!(details, [detail, ""]);
+        }
+        state.account.phase = AccountPhase::Checking;
+        let model = Model::build(&state, Pending::Nothing);
+        assert_eq!((model.label.as_str(), model.asks), ("Alex", false));
+        state.account.phase = AccountPhase::Browser;
+        let model = Model::build(&state, Pending::Nothing);
+        assert_eq!((model.label.as_str(), model.asks), ("Signing in…", false));
+        assert!(model.head.is_some());
+        let model = Model::build(&signed_in_snapshot(&["Alex"]), Pending::Nothing);
+        assert!(!model.asks && model.entries[0].detail.is_empty());
+    }
+
+    #[test]
+    fn a_click_on_the_active_account_signs_in_only_when_it_has_to() {
+        let mut view = fixture_view(&["Alex", "Sam"]);
+        let ids: Vec<_> = view.accounts.iter().map(|a| a.uuid.clone()).collect();
+        assert_eq!(pick(&view, &ids[0]), Pick::Nothing);
+        assert_eq!(pick(&view, &ids[1]), Pick::Switch);
+        view.phase = AccountPhase::SignedOut;
+        assert_eq!(pick(&view, &ids[0]), Pick::SignIn);
+        assert_eq!(pick(&view, &ids[1]), Pick::Switch);
+        view.phase = AccountPhase::Failed {
+            message: "offline".into(),
+        };
+        assert_eq!(
+            pick(&view, &ids[0]),
+            Pick::Switch,
+            "tries the saved one again"
+        );
+        view.phase = AccountPhase::Checking;
+        assert_eq!(pick(&view, &ids[0]), Pick::Nothing);
+    }
+
+    #[test]
+    fn every_account_in_the_menu_has_its_own_head() {
+        let model = Model::build(&signed_in_snapshot(&["Alex", "Sam"]), Pending::Nothing);
+        let heads: Vec<_> = model.entries.iter().map(|entry| &entry.head).collect();
+        assert!(heads.iter().all(|head| head.is_some()));
+        assert_ne!(heads[0], heads[1]);
+    }
+
+    #[test]
     fn several_accounts_list_with_the_active_one_marked() {
         let model = Model::build(
             &signed_in_snapshot(&["Alex", "Sam", "Kim"]),
@@ -513,7 +665,7 @@ mod tests {
 
     #[test]
     fn the_stand_in_head_decodes() {
-        let head = stand_in_head();
+        let head = stand_in_head(0);
         let decoded = head.as_deref().and_then(decode_head);
         assert!(decoded.is_some_and(|(width, height, rgba)| {
             (width, height) == (8, 8) && rgba.len() == 8 * 8 * 4
