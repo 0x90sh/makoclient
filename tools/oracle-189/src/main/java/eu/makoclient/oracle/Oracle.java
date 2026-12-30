@@ -759,6 +759,9 @@ public final class Oracle {
 				for (Scenario.Box box : clear.blocks) {
 					fill(world, box, Block.getById(0).getDefaultState());
 				}
+				for (Scenario.Skull skull : clear.skulls) {
+					world.setBlockState(new BlockPos(skull.x, skull.y, skull.z), Block.getById(0).getDefaultState());
+				}
 				if (clear.probe.length > 0) {
 					Scenario.Box area = new Scenario.Box();
 					area.from = new int[] {-4, 4, -3};
