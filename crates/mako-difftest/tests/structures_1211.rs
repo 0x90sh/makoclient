@@ -9,8 +9,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use mako_integrated_server::v774::worldgen::structure::{StartFinder, StructureData};
-use mako_integrated_server::v774::worldgen::{BiomeTable, WorldgenData, seed_from_text};
+use mako_integrated_server::v774::worldgen::structure::igloo::{BASE_Y, blocks, igloo};
+use mako_integrated_server::v774::worldgen::structure::placement::large_feature_random;
+use mako_integrated_server::v774::worldgen::structure::{
+    Rotation, StartFinder, StartWorker, StructureData,
+};
+use mako_integrated_server::v774::worldgen::{
+    BiomeTable, PerlinRandom, WorldgenData, seed_from_text,
+};
 use serde_json::Value;
 
 fn read_json(path: &Path) -> Value {
@@ -42,6 +48,138 @@ impl Tally {
     }
 }
 
+fn rotation_name(rotation: Rotation) -> &'static str {
+    match rotation {
+        Rotation::None => "NONE",
+        Rotation::Clockwise90 => "CLOCKWISE_90",
+        Rotation::Clockwise180 => "CLOCKWISE_180",
+        Rotation::CounterClockwise90 => "COUNTERCLOCKWISE_90",
+    }
+}
+
+#[derive(Default)]
+struct Templates {
+    igloos: u32,
+    igloo_pieces: u32,
+    blocks: u64,
+    blocks_match: u64,
+    block_examples: Vec<String>,
+    height_fit: BTreeMap<(i32, i32, i32), u32>,
+    ships: u32,
+    ship_rotation: u32,
+    ship_index: BTreeMap<(String, u32), BTreeSet<String>>,
+}
+
+impl Templates {
+    fn igloo(&mut self, finder: &StartFinder, seed: i64, sample: &Value, worker: &mut StartWorker) {
+        let (cx, cz) = (int(&sample["cx"]), int(&sample["cz"]));
+        let built = igloo(seed, cx, cz);
+        let children = sample["children"].as_array().expect("children");
+        self.igloos += 1;
+        let same = children.len() == built.pieces.len()
+            && children.iter().zip(&built.pieces).all(|(c, p)| {
+                c["Template"].as_str() == Some(p.template)
+                    && c["Rot"].as_str() == Some(rotation_name(p.rotation))
+                    && [int(&c["TPX"]), int(&c["TPY"]), int(&c["TPZ"])] == p.position
+            });
+        if !same {
+            println!(
+                "igloo {cx} {cz} pieces differ: {:?} vs {children:?}",
+                built.pieces
+            );
+            return;
+        }
+        self.igloo_pieces += 1;
+        let top_piece = built.pieces.last().expect("top");
+        let Some(top) = children.last() else {
+            return;
+        };
+        let shift = int(&top["BB"][1]) - BASE_Y;
+        for dx in -1..8 {
+            for dz in -1..9 {
+                let [x, _, z] = top_piece.world([dx, 0, dz]);
+                let height = finder.surface_height(x, z, worker);
+                for offset in [-1, 0, 1, 2] {
+                    if height - BASE_Y - offset == shift {
+                        *self.height_fit.entry((dx, dz, offset)).or_default() += 1;
+                    }
+                }
+            }
+        }
+        let mut ours = BTreeMap::new();
+        for piece in &built.pieces {
+            let template = finder.data().template(piece.template).expect("template");
+            blocks(piece, &template, built.basement, |[x, y, z], state| {
+                ours.insert([x, y + shift, z], state);
+            });
+        }
+        let theirs: BTreeMap<[i32; 3], &str> = sample["blocks"]
+            .as_array()
+            .expect("blocks")
+            .iter()
+            .map(|b| {
+                (
+                    [int(&b[0]), int(&b[1]), int(&b[2])],
+                    b[3].as_str().expect("state"),
+                )
+            })
+            .collect();
+        for (pos, state) in &ours {
+            let Some(&vanilla) = theirs.get(pos) else {
+                continue;
+            };
+            self.blocks += 1;
+            if vanilla == state {
+                self.blocks_match += 1;
+            } else if self.block_examples.len() < 40 {
+                self.block_examples
+                    .push(format!("{pos:?} vanilla {vanilla} ours {state}"));
+            }
+        }
+    }
+
+    fn shipwreck(&mut self, seed: i64, sample: &Value) {
+        let (cx, cz) = (int(&sample["cx"]), int(&sample["cz"]));
+        let Some(child) = sample["children"].as_array().and_then(|c| c.first()) else {
+            return;
+        };
+        let kind = sample["id"].as_str().expect("id").to_owned();
+        let template = child["Template"].as_str().expect("template");
+        let mut random = large_feature_random(seed, cx, cz);
+        let rotation = Rotation::ALL[random.next_int(4) as usize];
+        self.ships += 1;
+        self.ship_rotation += u32::from(child["Rot"].as_str() == Some(rotation_name(rotation)));
+        let count = if kind == "minecraft:shipwreck" {
+            20
+        } else {
+            11
+        };
+        self.ship_index
+            .entry((kind, random.next_int(count)))
+            .or_default()
+            .insert(template.replace("minecraft:shipwreck/", ""));
+    }
+
+    fn report(&self) -> Vec<String> {
+        let mut out = vec![format!(
+            "igloo: {} samples, {} with identical pieces, blocks {} of {} identical",
+            self.igloos, self.igloo_pieces, self.blocks_match, self.blocks
+        )];
+        out.extend(self.block_examples.iter().map(|e| format!("  {e}")));
+        let mut fits: Vec<_> = self.height_fit.iter().collect();
+        fits.sort_by(|a, b| b.1.cmp(a.1));
+        out.push(format!(
+            "igloo height (local x, z, offset) by samples matched: {:?}",
+            &fits[..fits.len().min(10)]
+        ));
+        out.push(format!(
+            "shipwreck: rotation {} of {}; template by second draw {:?}",
+            self.ship_rotation, self.ships, self.ship_index
+        ));
+        out
+    }
+}
+
 #[test]
 fn structure_starts_match_vanilla() {
     let (Ok(jar), Ok(dir), Ok(params)) = (
@@ -67,6 +205,7 @@ fn structure_starts_match_vanilla() {
 
     let mut located: BTreeMap<String, Tally> = BTreeMap::new();
     let mut areas: BTreeMap<String, Tally> = BTreeMap::new();
+    let mut templates = Templates::default();
     for file in files {
         let golden = read_json(&file);
         let seed_text = golden["seed"].as_str().expect("seed");
@@ -97,6 +236,16 @@ fn structure_starts_match_vanilla() {
             } else {
                 tally.missed += 1;
                 tally.note(format!("seed {seed_text} chunk {cx} {cz}"));
+            }
+        }
+
+        for sample in golden["samples"].as_array().expect("samples") {
+            match sample["id"].as_str() {
+                Some("minecraft:igloo") => templates.igloo(&finder, seed, sample, &mut worker),
+                Some("minecraft:shipwreck" | "minecraft:shipwreck_beached") => {
+                    templates.shipwreck(seed, sample);
+                }
+                _ => {}
             }
         }
 
@@ -138,6 +287,9 @@ fn structure_starts_match_vanilla() {
                 }
             }
         }
+    }
+    for line in templates.report() {
+        println!("{line}");
     }
     for (title, tallies) in [("locate", &located), ("areas", &areas)] {
         for (id, t) in tallies {

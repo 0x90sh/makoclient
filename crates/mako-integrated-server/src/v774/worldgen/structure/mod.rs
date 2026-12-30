@@ -9,6 +9,7 @@
 //! - Template NBT layout: Minecraft Wiki "Structure file". See [`template`].
 
 pub mod data;
+pub mod igloo;
 pub mod placement;
 pub mod starts;
 pub mod template;

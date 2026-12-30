@@ -35,7 +35,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/cache@v4
+        id: golden
+        with:
+          path: |
+            golden
+            ${{ runner.temp }}/wg/client-1.21.11.jar
+            ${{ runner.temp }}/wg/generated/reports
+          key: structures-${{ inputs.seeds || 'default' }}-${{ hashFiles('tools/worldgen-oracle/*.py') }}
       - name: Structure starts from the vanilla server
+        if: steps.golden.outputs.cache-hit != 'true'
         env:
           SEEDS: ${{ inputs.seeds || '0 mako 7489375462958107353' }}
         run: |

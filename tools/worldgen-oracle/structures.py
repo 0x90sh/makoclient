@@ -75,8 +75,8 @@ RING_POINTS = [
     )
 ]
 AREAS = [((0, 0), 20), ((200, -150), 20)]
-TEMPLATE_STRUCTURES = ("igloo", "shipwreck", "shipwreck_beached", "ocean_ruin_cold", "ocean_ruin_warm")
-SAMPLES_PER_STRUCTURE = 6
+SAMPLES = {"igloo": 8, "shipwreck": 30, "shipwreck_beached": 15}
+EXTRA_ORIGINS = [(x, z) for x in range(-12000, 12001, 6000) for z in range(-9000, 9001, 6000)]
 REPLY = re.compile(r"is at \[(-?\d+), [^,]+, (-?\d+)\]|Could not|no structure")
 
 
@@ -201,13 +201,18 @@ def run_seed(server_jar, seed, work):
             starts = starts_of(chunks)
             result["areas"].append({"center": list(center), "radius": radius, "starts": starts})
             print(f"  {seed} area {center}: {[(s['id'], s['cx'], s['cz']) for s in starts]}", flush=True)
-        for structure in TEMPLATE_STRUCTURES:
-            found = sorted(
-                {tuple(q["found"]) for q in result["locate"] if q["structure"] == structure and q["found"]}
-            )
-            for x, z in found[:SAMPLES_PER_STRUCTURE]:
+        for structure, wanted in SAMPLES.items():
+            found = {tuple(q["found"]) for q in result["locate"] if q["structure"] == structure and q["found"]}
+            for x, z in EXTRA_ORIGINS:
+                if len(found) >= wanted:
+                    break
+                at = locate(server, structure, x, z)
+                result["locate"].append({"structure": structure, "x": x, "z": z, "found": at})
+                if at:
+                    found.add(tuple(at))
+            for x, z in sorted(found)[:wanted]:
                 cx, cz = x >> 4, z >> 4
-                chunks = load(server, world, oracle.area((cx, cz), 3))
+                chunks = load(server, world, oracle.area((cx, cz), 2 if structure == "igloo" else 1))
                 for start in starts_of(chunks):
                     if start["id"] != f"minecraft:{structure}" or (start["cx"], start["cz"]) != (cx, cz):
                         continue
