@@ -2862,6 +2862,8 @@ fn follow_transfer(
     let failed = |reason: String| {
         format!("disconnected: Connection failed while transferring to the server\n{reason}")
     };
+    let old = play.sender();
+    while matches!(old.answer_cookie(), Ok(true)) {}
     play.close();
     let port = u16::try_from(port).map_err(|_| failed(format!("bad port {port}")))?;
     log::info!("the server transfers the player");
