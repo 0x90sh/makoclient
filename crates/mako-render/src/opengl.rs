@@ -22,7 +22,10 @@ mod tests {
         ("clouds.wgsl fs_depth_behind", IMPROVED_TRANSPARENCY),
         ("particles.wgsl fs_behind", IMPROVED_TRANSPARENCY),
         ("weather.wgsl fs_streak_behind", IMPROVED_TRANSPARENCY),
-        ("still.wgsl fs_main", "`StillTerrain::new` never uses it"),
+        (
+            "still.wgsl fs_main",
+            "`StillTerrain::new` does not build it",
+        ),
         ("hiz.wgsl from_depth", GPU_CULLING),
         ("hiz.wgsl pair_from_depth", GPU_CULLING),
     ];
