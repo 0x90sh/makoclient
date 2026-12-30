@@ -180,9 +180,13 @@ fn two_players_see_each_other_spawn_move_and_leave() {
     assert_eq!(spawn.uuid, BETA_UUID);
     assert_eq!(spawn.kind, 0);
     assert_eq!(spawn.position, [0.5, -60.0, 0.5]);
-    let whole_skin = vec![(16, EntityDataValue::Byte(0x7f))];
-    assert_eq!(data(&alpha), (beta_id, whole_skin.clone()));
-    assert_eq!(data(&beta), (alpha.entity_id, whole_skin));
+    // The health and the whole skin (run 52830430334).
+    let new = vec![
+        (9, EntityDataValue::Float(20.0)),
+        (16, EntityDataValue::Byte(0x7f)),
+    ];
+    assert_eq!(data(&alpha), (beta_id, new.clone()));
+    assert_eq!(data(&beta), (alpha.entity_id, new));
 
     let mut options = cfg_sb::ClientInformation {
         skin_parts: 0x01,

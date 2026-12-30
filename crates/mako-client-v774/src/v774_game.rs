@@ -11775,8 +11775,10 @@ impl Game {
             PauseAction::OpenToLan(guests, port) => {
                 // The picture tool has no server of its own.
                 let pictures = self.in_harness();
+                let session = self.player.session.as_ref();
+                let account = session.map(|session| session.uuid.clone());
                 let opened = match &mut self.hosted {
-                    Some(hosted) => hosted.open_to_lan(&self.player.name, guests, port),
+                    Some(hosted) => hosted.open_to_lan(&self.player.name, account, guests, port),
                     None if pictures => Ok(()),
                     None => return,
                 };
