@@ -1,0 +1,43 @@
+[
+ {"name": "plays", "stage": "play", "track": true, "end_ticks": 760,
+  "steps": [
+   {"tick": 40, "do": "state", "name": "in"},
+   {"tick": 45, "do": "say", "text": "/me ready"},
+   {"tick": 140, "do": "state", "name": "arrival"},
+   {"tick": 142, "do": "shot", "name": "arrival"},
+   {"tick": 200, "do": "state", "name": "walked"},
+   {"tick": 202, "do": "shot", "name": "walked"},
+   {"tick": 215, "do": "say", "text": "/me dig"},
+   {"tick": 290, "do": "state", "name": "dug"},
+   {"tick": 292, "do": "shot", "name": "dug"},
+   {"tick": 330, "do": "state", "name": "placed"},
+   {"tick": 332, "do": "shot", "name": "placed"},
+   {"tick": 345, "do": "say", "text": "/me chest"},
+   {"tick": 400, "do": "shot", "name": "at_chest"},
+   {"tick": 430, "do": "probe", "name": "chest"},
+   {"tick": 432, "do": "shot", "name": "chest"},
+   {"tick": 450, "do": "close"},
+   {"tick": 470, "do": "open", "screen": "inventory"},
+   {"tick": 490, "do": "shot", "name": "inventory"},
+   {"tick": 510, "do": "close"},
+   {"tick": 520, "do": "say", "text": "/me mobs"},
+   {"tick": 580, "do": "state", "name": "mobs"},
+   {"tick": 582, "do": "shot", "name": "mobs"},
+   {"tick": 660, "do": "say", "text": "a line of chat"},
+   {"tick": 740, "do": "state", "name": "last"},
+   {"tick": 742, "do": "shot", "name": "last"}
+  ],
+  "input": [
+   {"tick": 160, "keys": "W"}, {"tick": 170, "keys": "WJ"}, {"tick": 172, "keys": "W"}, {"tick": 180, "keys": ""},
+   {"tick": 250, "keys": "L"}, {"tick": 272, "keys": ""},
+   {"tick": 310, "keys": "V", "slot": 1},
+   {"tick": 412, "keys": "V"},
+   {"tick": 600, "keys": "C"}
+  ]},
+ {"name": "again", "stage": "play", "track": true, "end_ticks": 200,
+  "steps": [
+   {"tick": 100, "do": "state", "name": "back"},
+   {"tick": 102, "do": "shot", "name": "back"}
+  ],
+  "input": []}
+]

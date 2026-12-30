@@ -39,11 +39,21 @@ impl Hosted {
     /// Lets others from the network in on `port`, where the list of LAN worlds shows this one as
     /// `<player> - <world>`.
     pub fn open_to_lan(&mut self, player: &str, guests: Guests, port: u16) -> Result<()> {
+        self.open_with(player, guests, port, Endpoints::default())
+    }
+
+    pub fn open_with(
+        &mut self,
+        player: &str,
+        guests: Guests,
+        port: u16,
+        accounts: Endpoints,
+    ) -> Result<()> {
         let world = OpenWorld {
             owner: player.to_owned(),
             motd: format!("{player} - {}", self.name),
             guests,
-            ask: crate::v774_accounts::ask_at(Endpoints::default()),
+            ask: crate::v774_accounts::ask_at(accounts),
         };
         self.door = Some(
             self.host
@@ -232,6 +242,7 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
                 recipes: Arc::new(items.as_ref().map_or_else(RecipeBook::empty, read_recipes)),
                 spawns: Arc::new(read_spawn_lists()),
                 data: crate::v774_host_data::read_game_data(),
+                commands: true,
                 ..ServerConfig::default()
             },
         ),
