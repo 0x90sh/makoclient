@@ -210,6 +210,8 @@ pub struct Renderer {
     gui_v774: crate::v774::EntityMeshV774,
     /// Where the GUI model in `gui_v774` stands, in GUI pixels; none draws nothing.
     gui_v774_at: Option<(f32, f32)>,
+    /// The pixels that model is cut to, if it may not reach out of them.
+    gui_v774_window: Option<[u32; 4]>,
     hd_capes: Vec<(u16, HdCape)>,
     gui_entities: EntityMesh,
     hand_entities: EntityMesh,
@@ -1295,6 +1297,7 @@ impl Renderer {
             hand_v774: crate::v774::EntityMeshV774::default(),
             gui_v774: crate::v774::EntityMeshV774::default(),
             gui_v774_at: None,
+            gui_v774_window: None,
             hd_capes: Vec::new(),
             gui_entities: EntityMesh::default(),
             hand_entities: EntityMesh::default(),
@@ -2184,6 +2187,11 @@ impl Renderer {
 
     pub fn set_gui_v774_at(&mut self, at: Option<(f32, f32)>) {
         self.gui_v774_at = at;
+    }
+
+    /// Cuts the GUI model to these pixels: left, top, width and height.
+    pub fn set_gui_v774_window(&mut self, window: Option<[u32; 4]>) {
+        self.gui_v774_window = window;
     }
 
     pub fn hand_v774_mut(&mut self) -> &mut crate::v774::EntityMeshV774 {
@@ -3481,7 +3489,11 @@ impl Renderer {
                     self.sky.draw_preview(&mut pass, preview_target);
                     self.entity_renderer.reset_depth(&mut pass);
                     self.entity_renderer.draw_gui(&mut pass);
-                    self.entities_v774_renderer.draw_gui(&mut pass);
+                    self.entities_v774_renderer.draw_gui(
+                        &mut pass,
+                        self.gui_v774_window,
+                        preview_target,
+                    );
                     self.ui_renderer.draw_after_models_in_depth_pass(&mut pass);
                 } else {
                     self.ui_renderer.draw_in_depth_pass(&mut pass);
@@ -3659,7 +3671,11 @@ impl Renderer {
                 self.ui_renderer.draw_before_models_in_depth_pass(&mut pass);
                 self.sky.draw_preview(&mut pass, preview_target);
                 self.entity_renderer.draw_gui(&mut pass);
-                self.entities_v774_renderer.draw_gui(&mut pass);
+                self.entities_v774_renderer.draw_gui(
+                    &mut pass,
+                    self.gui_v774_window,
+                    preview_target,
+                );
                 self.ui_renderer.draw_after_models_in_depth_pass(&mut pass);
             } else if hud_under_blur {
                 self.ui_renderer.draw_over_blur(&mut pass);
