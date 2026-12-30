@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
+use crate::entities::GLOW_FLOOR;
 use crate::player_model::{FACE_POINTS, entity_lights};
 
 use super::entities::{EntityVertex, SHEET_HEIGHT, SHEET_SIZE, behind, gui_shade, lamps, winding};
@@ -84,6 +85,33 @@ pub(super) enum Shading {
     Gui { brightness: f32 },
     /// Not at all: they glow.
     Glowing,
+    /// Like the lamps, but never far below `glow`, the brightness of a hat that shines by itself.
+    Radiant { glow: f32, lamps: Lamps },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Lamps {
+    World { nether: bool },
+    Gui,
+}
+
+impl Shading {
+    /// The light on a face that looks this way.
+    #[inline]
+    pub(super) fn of(self, normal: Vec3) -> f32 {
+        match self {
+            Self::Lit { brightness, nether } => lamps(normal, nether) * brightness,
+            Self::Gui { brightness } => gui_shade(normal) * brightness,
+            Self::Glowing => 1.0,
+            Self::Radiant { glow, lamps: by } => {
+                let shade = match by {
+                    Lamps::World { nether } => lamps(normal, nether),
+                    Lamps::Gui => gui_shade(normal),
+                };
+                glow * (GLOW_FLOOR + (1.0 - GLOW_FLOOR) * shade)
+            }
+        }
+    }
 }
 
 /// The corners of six quads that are the faces of one box in the order of [`FACE_POINTS`].
@@ -130,12 +158,7 @@ fn cut(quad: &MobQuad, cell: Cell) -> Option<[u16; 4]> {
 fn shades(quads: &[MobQuad; FACES], shading: Shading) -> [f32; FACES] {
     let (brightness, nether) = match shading {
         Shading::Lit { brightness, nether } => (brightness, nether),
-        Shading::Gui { brightness } => {
-            return quads
-                .each_ref()
-                .map(|quad| gui_shade(quad.normal) * brightness);
-        }
-        Shading::Glowing => return [1.0; FACES],
+        _ => return quads.each_ref().map(|quad| shading.of(quad.normal)),
     };
     let lights = |normal: Vec3| {
         if nether {
