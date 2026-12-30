@@ -23,7 +23,9 @@
    {"tick": 520, "do": "say", "text": "/me mobs"},
    {"tick": 580, "do": "state", "name": "mobs"},
    {"tick": 582, "do": "shot", "name": "mobs"},
+   {"tick": 590, "do": "say", "text": "/me quiet"},
    {"tick": 660, "do": "say", "text": "a line of chat"},
+   {"tick": 690, "do": "shot", "name": "tab"},
    {"tick": 740, "do": "state", "name": "last"},
    {"tick": 742, "do": "shot", "name": "last"}
   ],
@@ -32,12 +34,20 @@
    {"tick": 250, "keys": "L"}, {"tick": 272, "keys": ""},
    {"tick": 310, "keys": "V", "slot": 1},
    {"tick": 412, "keys": "V"},
-   {"tick": 600, "keys": "C"}
+   {"tick": 600, "keys": "C"},
+   {"tick": 670, "keys": "T"}, {"tick": 700, "keys": ""}
   ]},
- {"name": "again", "stage": "play", "track": true, "end_ticks": 200,
+ {"name": "again", "stage": "play", "track": true, "end_ticks": 420,
   "steps": [
    {"tick": 100, "do": "state", "name": "back"},
-   {"tick": 102, "do": "shot", "name": "back"}
+   {"tick": 102, "do": "shot", "name": "back"},
+   {"tick": 110, "do": "say", "text": "/me spectate"},
+   {"tick": 160, "do": "shot", "name": "tab_spectator"},
+   {"tick": 180, "do": "say", "text": "/me alone"},
+   {"tick": 280, "do": "state", "name": "end"},
+   {"tick": 282, "do": "shot", "name": "end"}
   ],
-  "input": []}
+  "input": [
+   {"tick": 140, "keys": "T"}, {"tick": 170, "keys": ""}
+  ]}
 ]

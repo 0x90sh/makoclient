@@ -49,6 +49,13 @@ fn act(owner: &PlaySender, asked: &str) {
         run("summon minecraft:creeper -3.5 -60 14.5");
         run("summon minecraft:spider -1.5 -60 14.5");
         run(&format!("tp {GUEST} 0.5 -60 0.5 0 5"));
+    } else if asked.contains("quiet") {
+        run("difficulty peaceful");
+    } else if asked.contains("spectate") {
+        run("gamemode spectator Owner");
+    } else if asked.contains("alone") {
+        run("gamemode creative Owner");
+        run("tp Owner 2.5 -60 6.5 160 10");
     }
 }
 

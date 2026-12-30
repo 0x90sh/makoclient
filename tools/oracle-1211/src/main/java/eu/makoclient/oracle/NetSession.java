@@ -175,6 +175,7 @@ public final class NetSession {
 		mc.options.keySprint.setDown(keys.indexOf('R') >= 0);
 		mc.options.keyAttack.setDown(keys.indexOf('L') >= 0);
 		mc.options.keyUse.setDown(keys.indexOf('U') >= 0);
+		mc.options.keyPlayerList.setDown(keys.indexOf('T') >= 0);
 	}
 
 	static void track(Minecraft mc, Map<String, Object> scenario, int levelTicks) {
