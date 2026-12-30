@@ -131,8 +131,10 @@ class Talker:
         _, i = lan.read_varint(body, i + 16)
         if not body[i]:
             return
-        self.tracked = self.tracked[1:] + [body[i + 1 : i + 257]]
-        self.offset += 1
+        # A whisper to oneself comes twice and counts once.
+        if body[i + 1 : i + 257] != self.tracked[-1]:
+            self.tracked = self.tracked[1:] + [body[i + 1 : i + 257]]
+            self.offset += 1
 
     def start_session(self, expires=48 * 3600, forged=False, own=True):
         """Player Session: the key pair for this player's lines, signed by the fixture's own service."""
@@ -237,8 +239,9 @@ def talk(room, everybody):
         guest.say(f"hello from {guest.name}")
         time.sleep(0.4)
     for guest in everybody:
-        guest.command("me waves")
-        time.sleep(0.3)
+        for plain in ("me waves", "say plain", "msg MakoOracle plain"):
+            guest.command(plain)
+            time.sleep(0.3)
         guest.command("me waves signed", [("action", "waves signed")])
         time.sleep(0.3)
         guest.command("say to all", [("message", "to all")])
