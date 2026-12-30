@@ -130,7 +130,7 @@ impl Session {
             })
         } else if click.mode == MODE_PICKUP && click.slot == OUTSIDE {
             let count = held.count - menu.cursor.count.max(0);
-            (count > 0).then(|| Slot { count, ..held })
+            (count > 0).then_some(Slot { count, ..held })
         } else {
             None
         };

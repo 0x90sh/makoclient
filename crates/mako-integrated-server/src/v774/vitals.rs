@@ -758,7 +758,8 @@ mod tests {
         v.eat(4, 2.4);
         assert_eq!((v.food, v.saturation), (14, 2.4));
         v.eat(8, 12.8);
-        assert_eq!((v.food, v.saturation), (20, 15.2));
+        assert_eq!(v.food, 20);
+        assert!((v.saturation - 15.2).abs() < 1.0e-5);
         let mut v = hurt(20.0, 1, 0.0);
         v.eat(1, 14.4);
         assert_eq!((v.food, v.saturation), (2, 2.0));

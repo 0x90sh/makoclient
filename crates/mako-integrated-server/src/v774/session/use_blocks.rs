@@ -191,7 +191,9 @@ mod tests {
             {"id": 20, "default": true, "properties": {"half": "lower", "open": "false"}}]},
         "minecraft:oak_fence_gate": {"states": [
             {"id": 30, "default": true, "properties": {"facing": "north", "open": "false"}},
-            {"id": 31, "properties": {"facing": "south", "open": "true"}}]},
+            {"id": 31, "properties": {"facing": "south", "open": "true"}},
+            {"id": 32, "properties": {"facing": "north", "open": "true"}},
+            {"id": 33, "properties": {"facing": "south", "open": "false"}}]},
         "minecraft:lever": {"states": [
             {"id": 40, "default": true, "properties": {"powered": "false"}},
             {"id": 41, "properties": {"powered": "true"}}]},
