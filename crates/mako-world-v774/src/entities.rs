@@ -115,6 +115,8 @@ pub struct Entity {
     pub power: Option<f64>,
     /// How many times the server has listed who sits on it.
     pub seatings: u32,
+    /// Whether it was on the ground when the server last did.
+    pub seated_on_ground: bool,
 }
 
 impl Entity {
@@ -230,6 +232,7 @@ impl EntityStore {
                 power: None,
                 places: 0,
                 seatings: 0,
+                seated_on_ground: false,
             },
         );
     }
@@ -412,6 +415,7 @@ impl EntityStore {
         };
         e.passengers = p.passengers.clone();
         e.seatings = e.seatings.wrapping_add(1);
+        e.seated_on_ground = e.on_ground;
         true
     }
 

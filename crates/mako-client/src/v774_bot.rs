@@ -168,6 +168,7 @@ impl Bot {
     }
 
     fn update_loading(&mut self, now: Instant) {
+        self.loading.follow(&self.world, self.local.position());
         let ready = self
             .loading
             .terrain_in(&self.world, &self.local, |_, _| true);
@@ -340,7 +341,6 @@ impl Bot {
                 sync.motion,
                 sync.relative
             );
-            self.loading.place(&self.world, sync.position);
         }
         if let PlayEvent::GameEvent(event) = &event
             && event.reason == GAME_EVENT_WAIT_FOR_CHUNKS
@@ -348,6 +348,9 @@ impl Bot {
             self.loading.chunks_coming(Instant::now());
         }
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
+        if matches!(event, PlayEvent::Position(_)) {
+            self.loading.place(&self.world, self.local.position());
+        }
         self.local.commit_spent(&mut self.world);
         if matches!(event, PlayEvent::PlayerRotation(_)) {
             log::info!(

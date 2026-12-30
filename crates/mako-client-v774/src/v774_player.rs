@@ -963,6 +963,9 @@ struct Riding {
     seatings: u32,
     /// A teleport too far to walk to: say where the vehicle is now.
     answer_teleport: bool,
+    /// The vehicle's chunk is not there. The real client moves neither it nor its rider then and
+    /// sends only the end of the tick (`void.json` in `scenarios/1.21.11-network`).
+    adrift: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -974,6 +977,16 @@ enum RideKind {
     Mount(Box<MountRide>),
     /// The server moves the vehicle; the rider sits on it.
     Passive(Box<PassiveRide>),
+}
+
+impl RideKind {
+    fn position(&self) -> [f64; 3] {
+        match self {
+            Self::Boat(boat) => boat.position,
+            Self::Mount(ride) => ride.mount.position,
+            Self::Passive(ride) => ride.at,
+        }
+    }
 }
 
 /// A vehicle the server moves: the client walks it to each new place like any other entity and
@@ -1067,7 +1080,8 @@ impl PassiveRide {
             item.tick(world, &mut Vec::new());
             self.at = item.position();
         } else {
-            self.glide.step(&mut self.at, &mut self.yaw, &mut 0.0);
+            self.glide
+                .step(&mut self.at, &mut self.yaw, &mut 0.0, |_| true);
         }
         let (mut up, mut forward, side) = self.seat;
         if let Some(walk) = &mut self.walk {
@@ -1318,16 +1332,15 @@ impl LocalPlayer {
             if !boat && !ridden_along && MountKind::of(name).is_none() {
                 continue;
             }
+            let aboard = entity.passengers.contains(&self.entity_id);
             match self
                 .waiting
                 .iter_mut()
                 .find(|waiting| waiting.id == entity.id)
             {
-                Some(waiting) => {
-                    waiting.observe(entity, entity.passengers.contains(&self.entity_id));
-                }
+                Some(waiting) => waiting.observe(entity, aboard),
                 None => {
-                    let mut waiting = Waiting::new(entity, boat);
+                    let mut waiting = Waiting::new(entity, boat, aboard);
                     // One that has had ticks is where it is now (`boat_moved_far_off`,
                     // `boat_again_at_once` in `1.21.11-border-last`).
                     if self.others.of(entity).is_none()
@@ -1747,6 +1760,7 @@ impl LocalPlayer {
                 teleports: mount.teleports,
                 seatings: mount.seatings,
                 answer_teleport: false,
+                adrift: false,
             });
         }
         // Getting on turns the rider the way the client shows a boat, or a horse one tick before
@@ -4909,6 +4923,10 @@ impl LocalPlayer {
                 },
                 edges: self.border.edges(0.0),
             };
+            if let Some(riding) = &mut self.riding {
+                let [x, _, z] = riding.kind.position();
+                riding.adrift = !world.is_loaded((x.floor() as i32) >> 4, (z.floor() as i32) >> 4);
+            }
             self.tick(input, &shown, &moving, out);
             // The real client moves the border after the player (`grow_hold`).
             self.border.tick();
@@ -4986,6 +5004,7 @@ impl LocalPlayer {
             // is told all the same (`state_rejoin` in `scenarios/1.21.11-network`).
             self.send_selected_before(out.len(), out);
             self.named_slot = self.sent_slot;
+            self.ride_while_loading(input, moving, out);
             out.push(Outgoing::TickEnd(ClientTickEnd));
             return;
         }
@@ -5133,6 +5152,29 @@ impl LocalPlayer {
         self.push_apart(world);
     }
 
+    /// A boat or a passive seat moves with its rider also behind the loading screen, but only the
+    /// paddles of the boat go out (`boarding.json` in `scenarios/1.21.11-network`; a steered horse
+    /// was not recorded).
+    fn ride_while_loading(
+        &mut self,
+        input: Input,
+        moving: &impl CollisionWorld,
+        out: &mut Vec<Outgoing>,
+    ) {
+        let Some(riding) = self.riding.as_mut().filter(|riding| !riding.adrift) else {
+            return;
+        };
+        match &mut riding.kind {
+            RideKind::Boat(boat) => {
+                out.push(Outgoing::SteerBoat(boat.tick(moving)));
+                boat.set_keys(input);
+                self.player.position = boat.rider_position();
+            }
+            RideKind::Passive(ride) => self.player.position = ride.tick(moving),
+            RideKind::Mount(_) => {}
+        }
+    }
+
     /// A tick on a vehicle. A steered boat moves first and sends its paddles; the rider sends
     /// its keys and look and turns with the boat; then the boat's new place goes out. No
     /// sprint commands go out while riding a passive seat; a steered boat reports a sprint change right after its place.
@@ -5154,6 +5196,10 @@ impl LocalPlayer {
                 RideKind::Passive(_) => None,
             };
             out.extend(answer.map(Outgoing::MoveVehicle));
+        }
+        if riding.adrift {
+            out.push(Outgoing::TickEnd(ClientTickEnd));
+            return;
         }
         let (tick, vehicle_move) = match &mut riding.kind {
             RideKind::Boat(boat) => {

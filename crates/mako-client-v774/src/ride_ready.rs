@@ -17,6 +17,9 @@ pub struct Waiting {
     moves: u32,
     places: u32,
     motions: u32,
+    /// Where it stood when the rider sat down: what the server says of it after that counts for
+    /// nothing (`ground_3_2`, `lifted_0` in `1.21.11-ride-late`).
+    on_ground: bool,
     boat: Option<Boat>,
     yaw: f32,
     pitch: f32,
@@ -29,7 +32,7 @@ pub struct Waiting {
 }
 
 impl Waiting {
-    pub fn new(entity: &Entity, boat: bool) -> Self {
+    pub fn new(entity: &Entity, boat: bool, aboard: bool) -> Self {
         let kept_motion = !boat || entity.motions == 0;
         Self {
             id: entity.id,
@@ -50,6 +53,7 @@ impl Waiting {
             moves: entity.moves,
             places: entity.places,
             motions: entity.motions,
+            on_ground: ground(entity, aboard),
             boat: boat.then(|| Boat::new(entity.position, entity.yaw)),
             yaw: entity.yaw,
             pitch: entity.pitch,
@@ -90,6 +94,7 @@ impl Waiting {
                 .turning(entity.yaw)
                 .nodding(entity.pitch);
         }
+        self.on_ground = ground(entity, aboard);
         if entity.motions != self.motions {
             self.motions = entity.motions;
             self.velocity = entity.velocity;
@@ -127,7 +132,7 @@ impl Waiting {
         if self.glide.active() {
             let mut yaw = self.boat.as_ref().map_or(self.yaw, |boat| boat.yaw);
             self.glide
-                .step(&mut self.position, &mut yaw, &mut self.pitch);
+                .step(&mut self.position, &mut yaw, &mut self.pitch, |_| true);
             self.yaw = yaw;
             if let Some(boat) = &mut self.boat {
                 boat.yaw = yaw;
@@ -188,8 +193,17 @@ impl Waiting {
         mount.yaw = self.yaw;
         mount.pitch = self.pitch;
         mount.velocity = self.velocity;
+        mount.on_ground = self.on_ground;
         mount.glide = self.glide;
         mount.rear = self.rear;
+    }
+}
+
+fn ground(entity: &Entity, aboard: bool) -> bool {
+    if aboard {
+        entity.seated_on_ground
+    } else {
+        entity.on_ground
     }
 }
 

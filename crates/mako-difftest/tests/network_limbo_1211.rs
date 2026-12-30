@@ -13,7 +13,9 @@
 mod network_fixture;
 
 use std::collections::HashSet;
+use std::time::Instant;
 
+use mako_client_v774::v774_loading::{LoadingBackdrop, LoadingScreen};
 use mako_client_v774::v774_player::{KEEP_METADATA, LocalPlayer, Outgoing};
 use mako_client_v774::v774_world_change::opens_new_world;
 use mako_physics_v774::{Aabb, BlockPhysics, CollisionWorld, Input, InteractionPacket, MovePacket};
@@ -26,7 +28,7 @@ use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::{
     Login, PlayerAbilities, Respawn, SetExperience, SetHealth, SyncPosition,
 };
-use mako_world_v774::{Dimension, ItemRegistry, ReportNames, World};
+use mako_world_v774::{Column, Dimension, ItemRegistry, ReportNames, Section, World};
 use network_fixture::{connections, hex, json, unhex};
 use serde_json::Value;
 
@@ -59,6 +61,17 @@ impl CollisionWorld for Chunks {
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
         self.sent.contains(&(chunk_x, chunk_z))
+    }
+}
+
+fn empty_column() -> Column {
+    let sections = Dimension::OVERWORLD.height as usize / 16;
+    Column {
+        sections: vec![Section::from_states(&[mako_world_v774::AIR; 4096]); sections],
+        biomes: Vec::new(),
+        sky_light: Vec::new(),
+        block_light: Vec::new(),
+        block_entities: Default::default(),
     }
 }
 
@@ -130,6 +143,9 @@ impl Client {
         let mut names = vec![String::new(); 160];
         names[ITEM] = "minecraft:item".into();
         names[ARMOR_STAND] = "minecraft:armor_stand".into();
+        names[85] = "minecraft:minecart".into();
+        names[89] = "minecraft:oak_boat".into();
+        names[100] = "minecraft:pig".into();
         local.set_entity_names(names);
         let report =
             br#"{"minecraft:mob_effect":{"entries":{"minecraft:speed":{"protocol_id":0}}}}"#;
@@ -225,8 +241,10 @@ impl Client {
                 for at in event["chunks"].as_array().unwrap() {
                     let at = ints(at);
                     self.chunks.sent.insert((at[0], at[1]));
+                    self.world.insert_column(at[0], at[1], empty_column());
                     if event["floor"] == true {
                         self.chunks.floor.insert((at[0], at[1]));
+                        self.world.set_block(at[0] * 16, 3, at[1] * 16, 1);
                     }
                 }
             }
@@ -307,7 +325,10 @@ impl Client {
                 (0x66, wire) => self.take(PlayEvent::Health(
                     SetHealth::decode_body(&mut unhex(wire).as_slice()).unwrap(),
                 )),
-                (0x67, wire) => self.take(PlayEvent::HeldSlot(i32::from(unhex(wire)[0]))),
+                (0x67, wire) => self.take(PlayEvent::HeldSlot(match unhex(wire)[..] {
+                    [one] => i32::from(one),
+                    _ => -1,
+                })),
                 (0x82, wire) => self.take(PlayEvent::MobEffect(
                     UpdateMobEffect::decode_body(&mut unhex(wire).as_slice()).unwrap(),
                 )),
@@ -468,7 +489,8 @@ fn ahead_of_tick(events: &[Value], place: usize) -> u64 {
 }
 
 /// The scenes in which server packets missed their tick, and how many. In all others none may.
-const MISSED: [(&str, usize); 12] = [
+const MISSED: [(&str, usize); 13] = [
+    ("held_slot", 1),
     ("falling_no_event", 1),
     ("late_chunk_no_ping", 1),
     ("own_teleport_far", 1),
@@ -676,4 +698,89 @@ fn a_player_without_a_position_starts_like_the_real_one() {
     }
     check("limbo-last", "respawn_keep_1");
     check("limbo-last", "respawn_keep_2");
+}
+
+/// An anti-bot lets a player fall before any chunk is there and compares every step. Recorded by
+/// Oracle traces run 52752299380.
+#[test]
+fn the_checks_of_an_anti_bot_are_passed_like_the_real_client_does() {
+    for scenario in [
+        "fall_from_above_the_world",
+        "fall_no_chunks",
+        "fall_chunks_late",
+        "fall_own_chunk_only",
+        "fall_after_teleport_out_of_chunks",
+        "own_data_falling",
+        "boat_in_the_void",
+        "held_slot",
+        "odd_ids",
+    ] {
+        check("checks", scenario);
+    }
+}
+
+/// Before which tick our loading screen closes, and before which one the real client's does.
+fn loaded_at(file: &str, scenario: &str) -> (usize, usize) {
+    let recorded = connections(file, scenario).remove(0);
+    let mut client = Client::new();
+    let mut screen = LoadingScreen::default();
+    let now = Instant::now();
+    let (mut ticks, mut ours) = (0, None);
+    for event in recorded["events"].as_array().unwrap() {
+        if event["state"] != "play" {
+            continue;
+        }
+        if event["dir"] == "out" {
+            client.server(event);
+            match event["kind"].as_str().unwrap() {
+                "join" => screen.begin(now, LoadingBackdrop::Plain),
+                "wait_event" => screen.chunks_coming(now),
+                "teleport" => screen.place(&client.world, client.local.position()),
+                _ => {}
+            }
+            continue;
+        }
+        let id = event["id"].as_i64().unwrap();
+        if id == PLAYER_LOADED {
+            return (ours.unwrap_or(usize::MAX), ticks);
+        }
+        if id == TICK_END {
+            screen.follow(&client.world, client.local.position());
+            if ours.is_none() && screen.terrain_in(&client.world, &client.local, |_, _| true) {
+                ours = Some(ticks);
+            }
+            client.tick();
+            client.out.clear();
+            ticks += 1;
+        }
+    }
+    panic!("{file} {scenario}: the real client never loaded");
+}
+
+/// The real client asks at every new place behind the loading screen what is loaded there, on foot
+/// and in a vehicle. It goes on up to three ticks later than we could, because it builds the
+/// section first. Recorded by Oracle traces runs 52763857269, 52781666669 and 52752299380.
+#[test]
+fn the_loading_screen_closes_when_the_real_clients_does() {
+    for (file, scenario) in [
+        ("boarding", "boat_on_the_floor_while_loading"),
+        ("boarding", "boat_in_the_air_while_loading"),
+        ("boarding", "minecart_in_the_air_while_loading"),
+        ("boarding", "pig_in_the_air_while_loading"),
+        ("boarding", "boat_without_a_chunk_while_loading"),
+        ("boarding", "no_vehicle_while_loading"),
+        ("placing", "teleport_into_air_while_loading"),
+        ("placing", "teleport_on_the_floor_while_loading"),
+        ("placing", "own_air_chunk_late"),
+        ("placing", "moved_after_the_own_air_chunk"),
+        ("placing", "boat_falls_after_its_chunk_came"),
+        ("checks", "fall_own_chunk_only"),
+        ("checks", "fall_chunks_late"),
+    ] {
+        let (ours, real) = loaded_at(file, scenario);
+        assert!(
+            (ours..=ours.saturating_add(3)).contains(&real),
+            "{scenario}: ours before tick {ours}, the real client before tick {real}"
+        );
+    }
 }

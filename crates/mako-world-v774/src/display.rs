@@ -283,6 +283,7 @@ mod tests {
             teleports: 0,
             places: 0,
             seatings: 0,
+            seated_on_ground: false,
             moves: 0,
             motions: 0,
             power: None,

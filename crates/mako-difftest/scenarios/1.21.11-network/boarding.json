@@ -1,0 +1,663 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "boat_on_the_floor_while_loading",
+  "stage": "play",
+  "track": true,
+  "end": 4500,
+  "end_ticks": 490,
+  "script": [
+   {
+    "at": 500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 50,
+      "type": 89,
+      "pos": [
+       0.5,
+       4.0,
+       8.5
+      ],
+      "yaw": 0
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 50,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 501,
+    "kind": "ping",
+    "id": 1
+   },
+   {
+    "at": 2500,
+    "kind": "chunk",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 2501,
+    "kind": "ping",
+    "id": 2
+   },
+   {
+    "at": 3500,
+    "kind": "remove",
+    "ids": [
+     50
+    ]
+   }
+  ],
+  "input": [
+   {
+    "tick": 24,
+    "keys": "W"
+   },
+   {
+    "tick": 30,
+    "keys": "W",
+    "turn": [
+     20.0,
+     10.0
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "name": "boat_in_the_air_while_loading",
+  "stage": "play",
+  "track": true,
+  "end": 4500,
+  "end_ticks": 490,
+  "script": [
+   {
+    "at": 500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 50,
+      "type": 89,
+      "pos": [
+       0.5,
+       60.0,
+       8.5
+      ],
+      "yaw": 0
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 50,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 501,
+    "kind": "ping",
+    "id": 1
+   },
+   {
+    "at": 2500,
+    "kind": "chunk",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 2501,
+    "kind": "ping",
+    "id": 2
+   },
+   {
+    "at": 3500,
+    "kind": "remove",
+    "ids": [
+     50
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "name": "minecart_in_the_air_while_loading",
+  "stage": "play",
+  "track": true,
+  "end": 4500,
+  "end_ticks": 490,
+  "script": [
+   {
+    "at": 500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 50,
+      "type": 85,
+      "pos": [
+       0.5,
+       60.0,
+       8.5
+      ],
+      "yaw": 0
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 50,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 501,
+    "kind": "ping",
+    "id": 1
+   },
+   {
+    "at": 2500,
+    "kind": "chunk",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 2501,
+    "kind": "ping",
+    "id": 2
+   },
+   {
+    "at": 3500,
+    "kind": "remove",
+    "ids": [
+     50
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "name": "pig_in_the_air_while_loading",
+  "stage": "play",
+  "track": true,
+  "end": 4500,
+  "end_ticks": 490,
+  "script": [
+   {
+    "at": 500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 50,
+      "type": 100,
+      "pos": [
+       0.5,
+       60.0,
+       8.5
+      ],
+      "yaw": 0
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 50,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 501,
+    "kind": "ping",
+    "id": 1
+   },
+   {
+    "at": 2500,
+    "kind": "chunk",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 2501,
+    "kind": "ping",
+    "id": 2
+   },
+   {
+    "at": 3500,
+    "kind": "remove",
+    "ids": [
+     50
+    ]
+   }
+  ],
+  "input": [
+   {
+    "tick": 24,
+    "keys": "W"
+   },
+   {
+    "tick": 30,
+    "keys": "W",
+    "turn": [
+     20.0,
+     10.0
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "name": "boat_without_a_chunk_while_loading",
+  "stage": "play",
+  "track": true,
+  "end": 4500,
+  "end_ticks": 490,
+  "script": [
+   {
+    "at": 500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 50,
+      "type": 89,
+      "pos": [
+       0.5,
+       60.0,
+       8.5
+      ],
+      "yaw": 0
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 50,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 501,
+    "kind": "ping",
+    "id": 1
+   },
+   {
+    "at": 2500,
+    "kind": "chunk",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 2501,
+    "kind": "ping",
+    "id": 2
+   },
+   {
+    "at": 3500,
+    "kind": "remove",
+    "ids": [
+     50
+    ]
+   }
+  ],
+  "input": [
+   {
+    "tick": 24,
+    "keys": "W"
+   },
+   {
+    "tick": 30,
+    "keys": "W",
+    "turn": [
+     20.0,
+     10.0
+    ]
+   }
+  ],
+  "no_chunk": true,
+  "y": 60.0
+ },
+ {
+  "name": "no_vehicle_while_loading",
+  "stage": "play",
+  "track": true,
+  "end": 4500,
+  "end_ticks": 490,
+  "script": [
+   {
+    "at": 2500,
+    "kind": "chunk",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 2501,
+    "kind": "ping",
+    "id": 2
+   }
+  ],
+  "input": [
+   {
+    "tick": 24,
+    "keys": "W"
+   },
+   {
+    "tick": 30,
+    "keys": "W",
+    "turn": [
+     20.0,
+     10.0
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    0,
+    0
+   ]
+  ]
+ }
+]
