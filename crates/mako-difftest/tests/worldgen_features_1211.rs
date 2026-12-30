@@ -58,6 +58,39 @@ fn places_nothing(data: &FeatureData, placed: &str) -> bool {
     feature["type"] == "minecraft:no_op"
 }
 
+#[derive(Clone, Copy)]
+struct ChunkOrder(u8);
+
+impl ChunkOrder {
+    fn all() -> impl Iterator<Item = Self> {
+        (0..8).map(Self)
+    }
+
+    fn chunks(self, low: (i32, i32), side: (i32, i32)) -> Vec<(i32, i32)> {
+        let axis = |low: i32, side: i32, down: bool| -> Vec<i32> {
+            let line = low + 1..low + side - 1;
+            if down {
+                line.rev().collect()
+            } else {
+                line.collect()
+            }
+        };
+        let xs = axis(low.0, side.0, self.0 & 1 != 0);
+        let zs = axis(low.1, side.1, self.0 & 2 != 0);
+        if self.0 & 4 != 0 {
+            zs.iter()
+                .flat_map(|&z| xs.iter().map(move |&x| (x, z)))
+                .collect()
+        } else {
+            xs.iter()
+                .flat_map(|&x| zs.iter().map(move |&z| (x, z)))
+                .collect()
+        }
+    }
+}
+
+const ORDER_NOISE: f64 = 0.005;
+
 struct World {
     blocks: Blocks,
     decorator: Decorator,
@@ -150,7 +183,7 @@ impl World {
         }
     }
 
-    fn decorate(&self, reverse: bool) -> Region {
+    fn decorate(&self, order: ChunkOrder) -> Region {
         let chunks = self
             .terrain
             .iter()
@@ -168,14 +201,7 @@ impl World {
             chunks,
         )
         .expect("region");
-        let mut order: Vec<(i32, i32)> = (1..self.side.0 - 1)
-            .flat_map(|x| (1..self.side.1 - 1).map(move |z| (x, z)))
-            .map(|(x, z)| (self.low.0 + x, self.low.1 + z))
-            .collect();
-        if reverse {
-            order.reverse();
-        }
-        for (cx, cz) in order {
+        for (cx, cz) in order.chunks(self.low, self.side) {
             self.decorator.decorate(&mut region, &self.blocks, cx, cz);
         }
         region
@@ -185,65 +211,71 @@ impl World {
 struct Outcome {
     decorated: u64,
     wrong: u64,
-    order_dependent: u64,
+    best_order: u64,
 }
 
 fn compare(world: &World, golden: &Golden) -> Outcome {
-    let forward = world.decorate(false);
-    let backward = world.decorate(true);
+    let regions: Vec<Region> = ChunkOrder::all().map(|o| world.decorate(o)).collect();
     let column = world.bounds.1 as usize * 256;
     assert_eq!(golden.blocks.len(), golden.chunks.len() * column);
-    let mut outcome = Outcome {
-        decorated: 0,
-        wrong: 0,
-        order_dependent: 0,
-    };
+    let mut decorated = 0u64;
+    let mut wrong = 0u64;
+    let mut order_dependent = 0u64;
     let mut kinds: BTreeMap<(String, String), u64> = BTreeMap::new();
     let mut chunks_wrong = 0;
     let mut first = Vec::new();
-    let mut from_order = [0u64; 2];
+    let mut from_order = vec![0u64; regions.len()];
+    let text = |state: State| world.blocks.info(state).text.as_str();
     for (i, &(cx, cz)) in golden.chunks.iter().enumerate() {
         let theirs = &golden.blocks[i * column..(i + 1) * column];
-        let a = forward.chunk(cx, cz).expect("chunk");
-        let b = backward.chunk(cx, cz).expect("chunk");
+        let ours: Vec<&[State]> = regions
+            .iter()
+            .map(|r| r.chunk(cx, cz).expect("chunk"))
+            .collect();
         let base = ((cz - world.low.1) * world.side.0 + cx - world.low.0) as usize;
         let base = &world.terrain[base].0;
-        let before = outcome.wrong;
+        let palette: Vec<Option<State>> = golden
+            .palette
+            .iter()
+            .map(|entry| world.blocks.find(entry))
+            .collect();
+        let before = wrong;
         for k in 0..column {
+            let want = palette[usize::from(theirs[k])];
+            decorated += u64::from(want != Some(base[k]) || ours[0][k] != base[k]);
+            let mut misses = 0;
+            for (states, count) in ours.iter().zip(&mut from_order) {
+                if Some(states[k]) != want {
+                    misses += 1;
+                    *count += 1;
+                }
+            }
+            if misses == 0 {
+                continue;
+            }
+            if misses < ours.len() {
+                order_dependent += 1;
+                continue;
+            }
+            wrong += 1;
             let want = golden.palette[usize::from(theirs[k])].as_str();
-            let text = |state: State| world.blocks.info(state).text.as_str();
-            let (ours, other) = (text(a[k]), text(b[k]));
-            outcome.decorated += u64::from(want != text(base[k]) || a[k] != base[k]);
-            from_order[0] += u64::from(ours != want);
-            from_order[1] += u64::from(other != want);
-            if ours == want && other == want {
-                continue;
-            }
-            if ours == want || other == want {
-                outcome.order_dependent += 1;
-                continue;
-            }
-            outcome.wrong += 1;
-            *kinds.entry((want.to_owned(), ours.to_owned())).or_default() += 1;
+            let got = text(ours[0][k]);
+            *kinds.entry((want.to_owned(), got.to_owned())).or_default() += 1;
             if first.len() < 20 {
                 let x = cx * 16 + (k % 16) as i32;
                 let z = cz * 16 + (k / 16 % 16) as i32;
                 let y = world.bounds.0 + (k / 256) as i32;
-                first.push(format!("({x}, {y}, {z}) vanilla {want} ours {ours}"));
+                first.push(format!("({x}, {y}, {z}) vanilla {want} ours {got}"));
             }
         }
-        chunks_wrong += usize::from(outcome.wrong > before);
+        chunks_wrong += usize::from(wrong > before);
     }
+    let best_order = from_order.iter().copied().min().unwrap_or_default();
     println!(
-        "stage {} seed {}: {} decorated blocks, {} wrong in {chunks_wrong} of {} chunks, {} depend on the chunk order ({} and {} differ in each order)",
+        "stage {} seed {}: {decorated} decorated blocks, {wrong} wrong in {chunks_wrong} of {} chunks, {order_dependent} depend on the chunk order (wrong in each order: {from_order:?})",
         golden.stage,
         golden.seed_text,
-        outcome.decorated,
-        outcome.wrong,
         golden.chunks.len(),
-        outcome.order_dependent,
-        from_order[0],
-        from_order[1],
     );
     let mut kinds: Vec<_> = kinds.into_iter().collect();
     kinds.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
@@ -253,7 +285,11 @@ fn compare(world: &World, golden: &Golden) -> Outcome {
     for line in first {
         println!("    {line}");
     }
-    outcome
+    Outcome {
+        decorated,
+        wrong,
+        best_order,
+    }
 }
 
 #[test]
@@ -285,10 +321,11 @@ fn decoration_matches_vanilla() {
         let world = World::new(Path::new(&jar), &golden, &pack, report.as_deref());
         let outcome = compare(&world, &golden);
         assert!(outcome.decorated > 0, "nothing was decorated");
-        if outcome.wrong > 0 {
+        let noise = outcome.best_order as f64 / outcome.decorated as f64;
+        if outcome.wrong > 0 || noise > ORDER_NOISE {
             failed.push(format!(
-                "{} {}: {}",
-                golden.stage, golden.seed_text, outcome.wrong
+                "{} {}: {} in every order, {} in the best order",
+                golden.stage, golden.seed_text, outcome.wrong, outcome.best_order
             ));
         }
     }

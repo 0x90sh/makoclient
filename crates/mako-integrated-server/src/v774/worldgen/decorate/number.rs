@@ -258,19 +258,23 @@ mod tests {
     fn spreads_stay_in_their_range() {
         let mut random = FeatureRandom::from_seed(9);
         let spreads = [
-            Spread::Uniform,
-            Spread::Trapezoid { plateau: 0 },
-            Spread::Trapezoid { plateau: 7 },
-            Spread::Trapezoid { plateau: 99 },
-            Spread::Biased { inner: 1 },
-            Spread::VeryBiased { inner: 8 },
-            Spread::VeryBiased { inner: 50 },
+            (Spread::Uniform, 0),
+            (Spread::Trapezoid { plateau: 0 }, 0),
+            (Spread::Trapezoid { plateau: 7 }, 0),
+            (Spread::Trapezoid { plateau: 99 }, 0),
+            (Spread::Biased { inner: 1 }, 0),
+            (Spread::VeryBiased { inner: 1 }, 0),
+            (Spread::VeryBiased { inner: 8 }, 6),
+            (Spread::VeryBiased { inner: 50 }, 48),
         ];
-        for spread in spreads {
+        for (spread, above) in spreads {
             for size in [0, 1, 20, 21] {
                 for _ in 0..200 {
                     let value = spread.sample(&mut random, size);
-                    assert!((0..=size).contains(&value), "{spread:?} {size} {value}");
+                    assert!(
+                        (0..=size + above).contains(&value),
+                        "{spread:?} {size} {value}"
+                    );
                 }
             }
         }

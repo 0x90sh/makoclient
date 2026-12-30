@@ -153,8 +153,22 @@ impl Region {
         })
     }
 
-    pub fn set_center(&mut self, cx: i32, cz: i32) {
+    pub fn start_chunk(&mut self, blocks: &Blocks, cx: i32, cz: i32) {
         self.center = (cx, cz);
+        let Some(index) = self.column_index(cx, cz) else {
+            return;
+        };
+        let Column {
+            states, surfaces, ..
+        } = &mut self.columns[index];
+        for ((_, kind), surface) in HEIGHTMAPS.iter().zip(surfaces) {
+            if !kind.is_live() {
+                continue;
+            }
+            for (cell, top) in surface.iter_mut().enumerate() {
+                *top = first_free(blocks, *kind, states, cell, self.height) + self.min_y;
+            }
+        }
     }
 
     fn column_index(&self, cx: i32, cz: i32) -> Option<usize> {
@@ -296,5 +310,8 @@ mod tests {
         assert!(region.set_below_heightmaps(Pos::new(3, 5, 3), stone));
         assert_eq!(region.state(Pos::new(3, 5, 3)), stone);
         assert_eq!(region.surface(Heightmap::WorldSurface, 3, 3), -10);
+        region.start_chunk(&blocks, 0, 0);
+        assert_eq!(region.surface(Heightmap::WorldSurface, 3, 3), 6);
+        assert_eq!(region.surface(Heightmap::WorldSurfaceWg, 3, 3), -10);
     }
 }

@@ -41,7 +41,7 @@ A type that is not known does not stop the world. `Decorator::unsupported()` lis
 | IX | Dense vanilla biomes, one marker for each placed feature | The order index of every feature |
 | RF | Vanilla shape, biomes and lists. Only supported types place blocks | Everything together |
 
-Vanilla decorates neighbouring chunks in an order that depends on its threads: two runs of the real server with one seed differ where features of two chunks touch. The test decorates in two opposite orders. A block that matches in one of them is counted as "depends on the chunk order" and not as wrong. The count is printed.
+Vanilla decorates neighbouring chunks in an order that depends on its threads: two runs of the real server with one seed differ where features of two chunks touch. The test decorates in eight orders (along x or z, up or down). A block that matches in at least one of them is counted as "depends on the chunk order" and not as wrong. So that this cannot hide a real error, the best single order may differ in at most 0.5 % of the decorated blocks. All counts are printed.
 
 ## Rules
 
@@ -57,7 +57,8 @@ Vanilla decorates neighbouring chunks in an order that depends on its threads: t
 | Draw order of `in_square`, `random_offset`, `rarity_filter`, and every number and height provider in `number.rs` | Fields from the wiki, draws measured PF |
 | `environment_scan` reaches `max_steps` blocks. `surface_relative_threshold_filter` includes both ends | Measured PF |
 | Noise counts use one 2D simplex noise with the fixed seed 2345 for all worlds | Formula from the wiki, noise from cubiomes `noise.c`, seed found by search over PF output |
-| `WORLD_SURFACE_WG` and `OCEAN_FLOOR_WG` stay as the terrain left them. The other four follow new blocks | Measured HM |
+| `WORLD_SURFACE_WG` and `OCEAN_FLOOR_WG` stay as the terrain left them. The other four follow new blocks, and are made again from the blocks when the decoration of the chunk starts | Measured HM |
+| `very_biased_to_bottom` with `inner` above 1 can give up to `inner` - 2 more than the top | Follows from the formula measured in PF |
 | Ore: a line of spheres, spheres inside other spheres removed, sine table for the radius, exact sine for the direction | Own fit, measured OR for sizes 3 to 64 |
 | Ore blocks do not update any heightmap, so later features still see the old surface | Measured HM |
 | Ore: starts only if the ocean floor is high enough somewhere under its box | Hint in the wiki, limits measured OS |

@@ -283,7 +283,7 @@ impl Decorator {
     }
 
     pub fn decorate(&self, region: &mut Region, blocks: &Blocks, cx: i32, cz: i32) {
-        region.set_center(cx, cz);
+        region.start_chunk(blocks, cx, cz);
         let mut nearby = HashSet::new();
         for z in cz - 1..=cz + 1 {
             for x in cx - 1..=cx + 1 {
