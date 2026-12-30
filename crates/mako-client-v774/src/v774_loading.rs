@@ -19,6 +19,9 @@ use crate::v774_options::Lang;
 /// `no_wait_event` in `traces/1.21.11-server-play/loading.json`).
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long the screen is up before the log says what is missing.
+const OVERDUE: Duration = Duration::from_secs(10);
+
 const TITLE_SIZE: f32 = 8.0;
 const WHITE: u32 = 0xffffff;
 const SHADOW: u32 = 0x3f3f3f;
@@ -137,6 +140,8 @@ pub struct LoadingScreen {
     backdrop: LoadingBackdrop,
     /// The first time the screen opened; the panorama turns from there.
     turning_since: Option<Instant>,
+    /// The log says once per screen what it waits for.
+    told: bool,
 }
 
 impl LoadingScreen {
@@ -146,6 +151,7 @@ impl LoadingScreen {
         self.turning_since.get_or_insert(now);
         self.waiting_since = None;
         self.placed_in_air = None;
+        self.told = false;
         self.backdrop = backdrop;
         self.label = Label::Terrain;
     }
@@ -223,6 +229,20 @@ impl LoadingScreen {
             return Some(now.saturating_duration_since(since));
         }
         None
+    }
+
+    /// What a server still owes a player who has stood before the screen for a while.
+    pub fn overdue(&mut self, now: Instant) -> Option<&'static str> {
+        let open = now.saturating_duration_since(self.since?);
+        if self.told || self.label != Label::Terrain || open < OVERDUE {
+            return None;
+        }
+        self.told = true;
+        Some(match (self.placed_in_air, self.waiting_since) {
+            (None, _) => "no position",
+            (_, None) => "no word that chunks are coming (game event 13)",
+            _ => "not all chunks around the player",
+        })
     }
 
     /// `behind` says the renderer draws the panorama or the starfield under the interface,
@@ -425,6 +445,28 @@ mod tests {
             LoadingBackdrop::Nether
         );
         assert_eq!(change(Some("custom:a"), "custom:b"), LoadingBackdrop::Plain);
+    }
+
+    #[test]
+    fn a_screen_that_stays_says_once_what_is_missing() {
+        let start = Instant::now();
+        let late = start + OVERDUE;
+        let mut screen = LoadingScreen::default();
+        assert_eq!(screen.overdue(late), None);
+        screen.begin(start, LoadingBackdrop::Plain);
+        assert_eq!(screen.overdue(start), None);
+        assert_eq!(screen.overdue(late), Some("no position"));
+        assert_eq!(screen.overdue(late), None);
+        screen.begin(start, LoadingBackdrop::Plain);
+        screen.placed_in_air = Some(false);
+        let missing = screen.overdue(late).unwrap();
+        assert!(missing.contains("game event 13"));
+        screen.begin(start, LoadingBackdrop::Plain);
+        screen.placed_in_air = Some(false);
+        screen.chunks_coming(start);
+        assert!(screen.overdue(late).unwrap().contains("not all chunks"));
+        screen.wait_for_server(start, Label::Joining);
+        assert_eq!(screen.overdue(late), None);
     }
 
     #[test]

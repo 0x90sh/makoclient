@@ -16,6 +16,9 @@ use crate::play::serverbound::{Chat, PluginMessage, TabComplete, UpdateSign};
 
 pub const MAGIC: [u8; 8] = *b"MAKOREC2";
 pub const MAGIC_V1: [u8; 8] = *b"MAKOREC1";
+/// Files that begin with the connection, not with the play state: the direction byte also has the
+/// state and says when a record is a note or only names a packet.
+pub const MAGIC_V3: [u8; 8] = *b"MAKOREC3";
 const FLUSH_INTERVAL: Duration = Duration::from_millis(500);
 const RECORD_HEADER_LEN: u64 = 9;
 
@@ -39,10 +42,34 @@ pub enum Direction {
     ClientToServer,
 }
 
+/// The state of the connection a record belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum State {
+    #[default]
+    Play,
+    Configuration,
+    Login,
+    Handshake,
+}
+
+/// What the payload of a record is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Content {
+    /// The packet, id and body.
+    #[default]
+    Packet,
+    /// Only the id: what the packet said is private.
+    LeftOut,
+    /// Text of the client about the connection.
+    Note,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
     pub time_ms: u32,
     pub direction: Direction,
+    pub state: State,
+    pub content: Content,
     pub payload: Vec<u8>,
 }
 
@@ -60,15 +87,25 @@ pub struct Recorder {
 
 impl Recorder {
     pub fn create(path: &Path) -> Result<Self, RecordingError> {
-        Self::create_for(path, PROTOCOL_VERSION, u64::MAX)
+        Self::open(path, MAGIC, PROTOCOL_VERSION, u64::MAX)
     }
 
+    /// A file for a whole connection.
     pub fn create_for(path: &Path, protocol: i32, limit: u64) -> Result<Self, RecordingError> {
+        Self::open(path, MAGIC_V3, protocol, limit)
+    }
+
+    fn open(
+        path: &Path,
+        magic: [u8; 8],
+        protocol: i32,
+        limit: u64,
+    ) -> Result<Self, RecordingError> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let mut out = BufWriter::new(File::create(path)?);
-        out.write_all(&MAGIC)?;
+        out.write_all(&magic)?;
         let mut encoder = ZlibEncoder::new(out, Compression::fast());
         encoder.write_all(&protocol.to_le_bytes())?;
         encoder.flush()?;
@@ -95,8 +132,18 @@ impl Recorder {
         }
     }
 
+    /// A line of the client's own, before there is a connection.
+    pub fn note(&self, text: &str) {
+        self.sink().record_in(
+            State::Handshake,
+            Direction::ClientToServer,
+            Content::Note,
+            text.as_bytes(),
+        );
+    }
+
     pub fn record(&self, payload: &[u8]) {
-        push(self.start, &self.tx, Direction::ServerToClient, payload);
+        self.sink().record(Direction::ServerToClient, payload);
     }
 }
 
@@ -117,7 +164,21 @@ pub struct RecordSink {
 
 impl RecordSink {
     pub fn record(&self, direction: Direction, payload: &[u8]) {
-        push(self.start, &self.tx, direction, payload);
+        self.record_in(State::Play, direction, Content::Packet, payload);
+    }
+
+    pub fn record_in(&self, state: State, direction: Direction, content: Content, payload: &[u8]) {
+        if payload.is_empty() || payload.len() > MAX_DECOMPRESSED_LEN {
+            return;
+        }
+        let time_ms = u32::try_from(self.start.elapsed().as_millis()).unwrap_or(u32::MAX);
+        let _ = self.tx.send(Message::Record(Record {
+            time_ms,
+            direction,
+            state,
+            content,
+            payload: payload.to_vec(),
+        }));
     }
 
     pub fn record_outgoing(&self, payload: &[u8]) {
@@ -125,18 +186,6 @@ impl RecordSink {
             self.record(Direction::ClientToServer, payload);
         }
     }
-}
-
-fn push(start: Instant, tx: &Sender<Message>, direction: Direction, payload: &[u8]) {
-    if payload.is_empty() || payload.len() > MAX_DECOMPRESSED_LEN {
-        return;
-    }
-    let time_ms = u32::try_from(start.elapsed().as_millis()).unwrap_or(u32::MAX);
-    let _ = tx.send(Message::Record(Record {
-        time_ms,
-        direction,
-        payload: payload.to_vec(),
-    }));
 }
 
 const TYPED_PLUGIN_CHANNELS: [&[u8]; 3] = [b"MC|BEdit", b"MC|BSign", b"MC|ItemName"];
@@ -195,38 +244,71 @@ pub fn write_record<W: Write>(out: &mut W, message: &Record) -> Result<(), Recor
         return Err(RecordingError::BadLength(payload.len()));
     }
     out.write_all(&message.time_ms.to_le_bytes())?;
-    out.write_all(&[direction_byte(message.direction)])?;
+    out.write_all(&[kind_byte(message)])?;
     out.write_all(&(payload.len() as u32).to_le_bytes())?;
     out.write_all(payload)?;
     Ok(())
 }
 
-fn direction_byte(direction: Direction) -> u8 {
-    match direction {
+fn kind_byte(record: &Record) -> u8 {
+    let direction = match record.direction {
         Direction::ServerToClient => 0,
         Direction::ClientToServer => 1,
-    }
+    };
+    let state = match record.state {
+        State::Play => 0,
+        State::Configuration => 1,
+        State::Login => 2,
+        State::Handshake => 3,
+    };
+    let content = match record.content {
+        Content::Packet => 0,
+        Content::LeftOut => 1,
+        Content::Note => 2,
+    };
+    direction | state << 1 | content << 3
 }
 
-fn direction_from_byte(byte: u8) -> Result<Direction, RecordingError> {
-    match byte {
-        0 => Ok(Direction::ServerToClient),
-        1 => Ok(Direction::ClientToServer),
-        other => Err(RecordingError::BadDirection(other)),
+fn kind_from_byte(
+    byte: u8,
+    version: Version,
+) -> Result<(Direction, State, Content), RecordingError> {
+    let bad = Err(RecordingError::BadDirection(byte));
+    if version != Version::V3 && byte > 1 {
+        return bad;
     }
+    let direction = if byte & 1 == 0 {
+        Direction::ServerToClient
+    } else {
+        Direction::ClientToServer
+    };
+    let state = match byte >> 1 & 3 {
+        0 => State::Play,
+        1 => State::Configuration,
+        2 => State::Login,
+        _ => State::Handshake,
+    };
+    let content = match byte >> 3 {
+        0 => Content::Packet,
+        1 => Content::LeftOut,
+        2 => Content::Note,
+        _ => return bad,
+    };
+    Ok((direction, state, content))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Version {
     V1,
     V2,
+    V3,
 }
 
 impl Version {
     fn header_len(self) -> usize {
         match self {
             Self::V1 => 8,
-            Self::V2 => 9,
+            Self::V2 | Self::V3 => 9,
         }
     }
 }
@@ -250,6 +332,8 @@ impl<R: Read> RecordingReader<R> {
             Version::V2
         } else if magic == MAGIC_V1 {
             Version::V1
+        } else if magic == MAGIC_V3 {
+            Version::V3
         } else {
             return Err(RecordingError::BadMagic);
         };
@@ -273,16 +357,17 @@ impl<R: Read> RecordingReader<R> {
             return Ok(None);
         }
         let time_ms = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
-        let (direction, len) = match self.version {
+        let (kind, len) = match self.version {
             Version::V1 => (
-                Direction::ServerToClient,
+                0,
                 u32::from_le_bytes([header[4], header[5], header[6], header[7]]),
             ),
-            Version::V2 => (
-                direction_from_byte(header[4])?,
+            Version::V2 | Version::V3 => (
+                header[4],
                 u32::from_le_bytes([header[5], header[6], header[7], header[8]]),
             ),
         };
+        let (direction, state, content) = kind_from_byte(kind, self.version)?;
         let len = len as usize;
         if len == 0 || len > MAX_DECOMPRESSED_LEN {
             return Err(RecordingError::BadLength(len));
@@ -293,6 +378,8 @@ impl<R: Read> RecordingReader<R> {
             Ok(n) if n == len => Ok(Some(Record {
                 time_ms,
                 direction,
+                state,
+                content,
                 payload,
             })),
             Ok(_) => Ok(None),
@@ -345,6 +432,16 @@ mod tests {
         file
     }
 
+    fn record(time_ms: u32, direction: Direction, payload: Vec<u8>) -> Record {
+        Record {
+            time_ms,
+            direction,
+            state: State::Play,
+            content: Content::Packet,
+            payload,
+        }
+    }
+
     fn encode(records: &[Record]) -> Vec<u8> {
         let mut body = Vec::new();
         for record in records {
@@ -365,26 +462,10 @@ mod tests {
 
     fn sample() -> Vec<Record> {
         vec![
-            Record {
-                time_ms: 0,
-                direction: Direction::ServerToClient,
-                payload: vec![0x01, 1, 2, 3],
-            },
-            Record {
-                time_ms: 20,
-                direction: Direction::ClientToServer,
-                payload: vec![0x03, 1],
-            },
-            Record {
-                time_ms: 50,
-                direction: Direction::ServerToClient,
-                payload: vec![0x21; 70_000],
-            },
-            Record {
-                time_ms: 51,
-                direction: Direction::ClientToServer,
-                payload: vec![0x00],
-            },
+            record(0, Direction::ServerToClient, vec![0x01, 1, 2, 3]),
+            record(20, Direction::ClientToServer, vec![0x03, 1]),
+            record(50, Direction::ServerToClient, vec![0x21; 70_000]),
+            record(51, Direction::ClientToServer, vec![0x00]),
         ]
     }
 
@@ -458,19 +539,11 @@ mod tests {
         let mut reader = RecordingReader::new(&bytes[..]).unwrap();
         assert_eq!(
             reader.next_record().unwrap(),
-            Some(Record {
-                time_ms: 0,
-                direction: Direction::ServerToClient,
-                payload: vec![0x01, 1, 2, 3],
-            })
+            Some(record(0, Direction::ServerToClient, vec![0x01, 1, 2, 3]))
         );
         assert_eq!(
             reader.next_record().unwrap(),
-            Some(Record {
-                time_ms: 50,
-                direction: Direction::ServerToClient,
-                payload: vec![0x21; 3],
-            })
+            Some(record(50, Direction::ServerToClient, vec![0x21; 3]))
         );
         assert_eq!(reader.next_record().unwrap(), None);
     }
@@ -558,19 +631,58 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_of_a_whole_connection_keeps_state_and_kind() {
+        let mut records = Vec::new();
+        for state in [
+            State::Handshake,
+            State::Login,
+            State::Configuration,
+            State::Play,
+        ] {
+            for direction in [Direction::ServerToClient, Direction::ClientToServer] {
+                for content in [Content::Packet, Content::LeftOut, Content::Note] {
+                    records.push(Record {
+                        state,
+                        content,
+                        ..record(7, direction, vec![1, 2])
+                    });
+                }
+            }
+        }
+        let mut body = PROTOCOL_VERSION.to_le_bytes().to_vec();
+        for record in &records {
+            write_record(&mut body, record).unwrap();
+        }
+        let file = |magic: [u8; 8]| {
+            let mut encoder = ZlibEncoder::new(magic.to_vec(), Compression::fast());
+            encoder.write_all(&body).unwrap();
+            encoder.finish().unwrap()
+        };
+        let whole = file(MAGIC_V3);
+        let mut reader = RecordingReader::new(&whole[..]).unwrap();
+        for record in &records {
+            assert_eq!(reader.next_record().unwrap().as_ref(), Some(record));
+        }
+        assert_eq!(reader.next_record().unwrap(), None);
+        // A file of the play state alone knows only the two directions.
+        let old = file(MAGIC);
+        let mut reader = RecordingReader::new(&old[..]).unwrap();
+        assert!(matches!(
+            reader.next_record(),
+            Err(RecordingError::BadDirection(6))
+        ));
+    }
+
+    #[test]
     fn writing_an_empty_or_huge_packet_is_refused() {
         let mut sink = Vec::new();
-        let empty = Record {
-            time_ms: 0,
-            direction: Direction::ServerToClient,
-            payload: Vec::new(),
-        };
+        let empty = record(0, Direction::ServerToClient, Vec::new());
         assert!(write_record(&mut sink, &empty).is_err());
-        let huge = Record {
-            time_ms: 0,
-            direction: Direction::ClientToServer,
-            payload: vec![0; MAX_DECOMPRESSED_LEN + 1],
-        };
+        let huge = record(
+            0,
+            Direction::ClientToServer,
+            vec![0; MAX_DECOMPRESSED_LEN + 1],
+        );
         assert!(write_record(&mut sink, &huge).is_err());
         assert!(sink.is_empty());
     }

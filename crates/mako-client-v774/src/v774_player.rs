@@ -928,6 +928,9 @@ struct Riding {
     seatings: u32,
     /// A teleport too far to walk to: say where the vehicle is now.
     answer_teleport: bool,
+    /// The vehicle's chunk is not there. The real client moves neither it nor its rider then and
+    /// sends only the end of the tick (`void.json` in `scenarios/1.21.11-network`).
+    adrift: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -938,6 +941,16 @@ enum RideKind {
     Mount(Box<MountRide>),
     /// The server moves the vehicle; the rider sits on it.
     Passive(Box<PassiveRide>),
+}
+
+impl RideKind {
+    fn position(&self) -> [f64; 3] {
+        match self {
+            Self::Boat(boat) => boat.position,
+            Self::Mount(ride) => ride.mount.position,
+            Self::Passive(ride) => ride.at,
+        }
+    }
 }
 
 /// A vehicle the server moves: the client walks it to each new place like any other entity and
@@ -1640,6 +1653,7 @@ impl LocalPlayer {
                 teleports: mount.teleports,
                 seatings: mount.seatings,
                 answer_teleport: false,
+                adrift: false,
             });
         }
         // Getting on turns the rider the way the client shows a boat, or a horse one tick before
@@ -4731,6 +4745,10 @@ impl LocalPlayer {
                 },
                 edges: self.border.edges(0.0),
             };
+            if let Some(riding) = &mut self.riding {
+                let [x, _, z] = riding.kind.position();
+                riding.adrift = !world.is_loaded((x.floor() as i32) >> 4, (z.floor() as i32) >> 4);
+            }
             self.tick(input, &shown, &moving, out);
             // The real client moves the border after the player (`grow_hold`).
             self.border.tick();
@@ -4799,6 +4817,7 @@ impl LocalPlayer {
             // The real client does not move the player while the screen is up: its motion and
             // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0
             // and off the ground until the tick the screen closes).
+            self.ride_while_loading(input, moving, out);
             out.push(Outgoing::TickEnd(ClientTickEnd));
             return;
         }
@@ -4944,6 +4963,29 @@ impl LocalPlayer {
         self.push_apart(world);
     }
 
+    /// A boat or a passive seat moves with its rider also behind the loading screen, but only the
+    /// paddles of the boat go out (`boarding.json` in `scenarios/1.21.11-network`; a steered horse
+    /// was not recorded).
+    fn ride_while_loading(
+        &mut self,
+        input: Input,
+        moving: &impl CollisionWorld,
+        out: &mut Vec<Outgoing>,
+    ) {
+        let Some(riding) = self.riding.as_mut().filter(|riding| !riding.adrift) else {
+            return;
+        };
+        match &mut riding.kind {
+            RideKind::Boat(boat) => {
+                out.push(Outgoing::SteerBoat(boat.tick(moving)));
+                boat.set_keys(input);
+                self.player.position = boat.rider_position();
+            }
+            RideKind::Passive(ride) => self.player.position = ride.tick(),
+            RideKind::Mount(_) => {}
+        }
+    }
+
     /// A tick on a vehicle. A steered boat moves first and sends its paddles; the rider sends
     /// its keys and look and turns with the boat; then the boat's new place goes out. No
     /// sprint commands go out while riding a passive seat; a steered boat reports a sprint change right after its place.
@@ -4965,6 +5007,10 @@ impl LocalPlayer {
                 RideKind::Passive(_) => None,
             };
             out.extend(answer.map(Outgoing::MoveVehicle));
+        }
+        if riding.adrift {
+            out.push(Outgoing::TickEnd(ClientTickEnd));
+            return;
         }
         let (tick, vehicle_move) = match &mut riding.kind {
             RideKind::Boat(boat) => {

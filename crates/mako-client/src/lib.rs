@@ -303,7 +303,10 @@ fn run_client() -> Result<()> {
         }
         let mut hosted = None;
         let target = match connect {
-            Some(target) => target,
+            Some(mut target) => {
+                target.record_packets = has("--record-packets");
+                target
+            }
             None => {
                 let port = if benchmark.is_none() {
                     value("--host-port")
