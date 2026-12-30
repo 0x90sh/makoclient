@@ -80,18 +80,20 @@ fn matches(
             };
             match &wanted.value {
                 PropertyValue::Exact(exact) => exact == value,
-                PropertyValue::Range { min, max } => in_range(value, min, max),
+                PropertyValue::Range { min, max } => {
+                    in_range(value, min.as_deref(), max.as_deref())
+                }
             }
         })
 }
 
-/// Only numbers have an order here; an empty bound is open.
-fn in_range(value: &str, min: &str, max: &str) -> bool {
+/// Only numbers have an order here; a missing bound is open.
+fn in_range(value: &str, min: Option<&str>, max: Option<&str>) -> bool {
     let Ok(value) = value.parse::<i32>() else {
         return false;
     };
-    let within = |bound: &str, ok: fn(i32, i32) -> bool| {
-        bound.is_empty() || bound.parse().is_ok_and(|bound| ok(value, bound))
+    let within = |bound: Option<&str>, ok: fn(i32, i32) -> bool| {
+        bound.is_none_or(|bound| bound.parse().is_ok_and(|bound| ok(value, bound)))
     };
     within(min, |value, min| value >= min) && within(max, |value, max| value <= max)
 }
@@ -153,7 +155,9 @@ mod tests {
 
     #[test]
     fn a_range_holds_its_bounds() {
-        assert!(in_range("3", "1", "3") && in_range("3", "", "7") && in_range("3", "3", ""));
-        assert!(!in_range("3", "4", "") && !in_range("3", "", "2") && !in_range("north", "", ""));
+        let (within, open) = (|min, max| in_range("3", min, max), None);
+        assert!(within(Some("1"), Some("3")) && within(open, Some("7")) && within(Some("3"), open));
+        assert!(!within(Some("4"), open) && !within(open, Some("2")));
+        assert!(!in_range("north", open, open));
     }
 }

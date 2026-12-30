@@ -278,11 +278,11 @@ pub mod clientbound {
         }
 
         slice_body!(|s| {
-            let id = wire::read_string(s, MAX_STRING_CHARS)?;
+            let id = wire::read_identifier(s, MAX_STRING_CHARS)?;
             let count = len(s, MAX_REGISTRY_ENTRIES)?;
             let mut entries = Vec::with_capacity(count.min(1024));
             for _ in 0..count {
-                let entry_id = wire::read_string(s, MAX_STRING_CHARS)?;
+                let entry_id = wire::read_identifier(s, MAX_STRING_CHARS)?;
                 let data = if read_bool(s)? {
                     Some(read_network_nbt(s)?)
                 } else {
@@ -447,11 +447,11 @@ pub mod clientbound {
             let count = len(s, MAX_REGISTRIES)?;
             let mut registries = Vec::with_capacity(count.min(64));
             for _ in 0..count {
-                let registry = wire::read_string(s, MAX_STRING_CHARS)?;
+                let registry = wire::read_identifier(s, MAX_STRING_CHARS)?;
                 let tag_count = len(s, MAX_REGISTRY_ENTRIES)?;
                 let mut tags = Vec::with_capacity(tag_count.min(1024));
                 for _ in 0..tag_count {
-                    let name = wire::read_string(s, MAX_STRING_CHARS)?;
+                    let name = wire::read_identifier(s, MAX_STRING_CHARS)?;
                     let entry_count = len(s, MAX_TAG_ENTRIES)?;
                     if entry_count > s.len() {
                         return Err(Error::UnexpectedEof);
@@ -941,6 +941,43 @@ mod tests {
                 .encode()
                 .unwrap(),
             vec![0x03]
+        );
+    }
+
+    /// ViaVersion on servers of 1.20.4 and 1.21.4 leaves the namespace out (run 52756479275).
+    #[test]
+    fn registries_and_tags_without_a_namespace_belong_to_minecraft() {
+        let entry = |id: &str| RegistryEntry {
+            id: id.into(),
+            data: None,
+        };
+        let data = |id: &str, entries| RegistryData {
+            registry: Registry {
+                id: id.into(),
+                entries,
+            },
+        };
+        let short = data("cat_variant", vec![entry("tabby"), entry("mako:cat")]);
+        assert_eq!(
+            RegistryData::decode(&short.encode().unwrap()).unwrap(),
+            data(
+                "minecraft:cat_variant",
+                vec![entry("minecraft:tabby"), entry("mako:cat")]
+            )
+        );
+        let tags = |registry: &str, name: &str| UpdateTags {
+            registries: vec![RegistryTags {
+                registry: registry.into(),
+                tags: vec![TagSet {
+                    name: name.into(),
+                    entries: vec![1],
+                }],
+            }],
+        };
+        let short = tags("item", "enchantable/bow");
+        assert_eq!(
+            UpdateTags::decode(&short.encode().unwrap()).unwrap(),
+            tags("minecraft:item", "minecraft:enchantable/bow")
         );
     }
 

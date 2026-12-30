@@ -8,6 +8,7 @@ pub mod client_binary;
 pub mod client_log;
 pub mod crash;
 pub mod delta;
+pub mod discord;
 pub mod download;
 pub mod import;
 pub mod keychain;

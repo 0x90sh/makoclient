@@ -1,0 +1,41 @@
+# Through the portal in the End, twice. The first time the server takes the player out of the world and plays the
+# end poem: the client goes on with its ticks, the keys that stay down move nobody, and only when the poem closes
+# does it ask to be put back (Client Command 0). A player who has seen the poem is put back at once.
+# expect-log: the end poem opens for 400 ticks
+# expect-log: the end poem closes after 400 ticks
+# expect-log: respawn: dimension minecraft:overworld type 0 game mode 0 kept 0x01
+# expect-log: respawn: dimension minecraft:overworld type 0 game mode 0 kept 0x03
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /gamemode survival Bot
+3
+chat /execute in minecraft:the_end run forceload add 0 0 32 32
+60
+chat /execute in minecraft:the_end run fill 0 99 0 31 105 31 stone hollow
+5
+chat /execute in minecraft:the_end run kill @e[type=!minecraft:player,x=0,y=99,z=0,dx=32,dy=7,dz=32]
+5
+chat /execute in minecraft:the_end run setblock 8 100 14 minecraft:end_portal
+5
+chat /execute in minecraft:the_end run tp Bot 8.5 100 6.5 0 0
+60
+460 forward sprint jump poem=400
+60
+chat /execute in minecraft:overworld run tp Bot 212.5 67 -40.5 90 0
+60
+10 forward sprint
+5 forward sprint jump
+20
+chat /execute in minecraft:the_end run tp Bot 8.5 100 6.5 0 0
+60
+60 forward sprint jump
+120
+chat /execute in minecraft:overworld run tp Bot 212.5 67 -40.5 90 0
+60
+repeat 2
+10 forward sprint
+5 forward sprint jump
+end
+20

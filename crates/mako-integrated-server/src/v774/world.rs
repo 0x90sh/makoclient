@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock};
 use mako_protocol::codec::{write_i16, write_i64, write_u8, write_var_int};
 use mako_protocol::v774::chunk::{ChunkData, LIGHT_ARRAY_BYTES, LightData, SECTION_BLOCKS};
 use mako_protocol::v774::nbt::Nbt;
+use mako_world_v774::light::LightTable;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, Dimension, Section};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -437,13 +438,23 @@ fn heightmap(dimension: Dimension, tops: &[i32; COLUMN_CELLS]) -> Vec<i64> {
     )
     .collect()
 }
-/// How much sky light a block state takes away, from 0 (air) to 15 (solid).
+/// How much sky light a block state takes away, from 0 (air) to 15 (solid), and [`SHAPED`].
 pub type LightOpacity = Arc<[u8]>;
 
-/// Opacity per block state: air and cutout blocks (plants, glass, torches)
-/// let sky light through, leaves, liquids and translucent blocks take one
-/// level per block as the Minecraft Wiki describes, everything else stops it.
+/// Marks a state in [`LightOpacity`] that can stop light by its shape, like a slab or stairs.
+const SHAPED: u8 = 0x80;
+
+/// Opacity per block state, as the real client has it. A registry that is not the game's own goes
+/// by what its blocks look like: air and cutout blocks (plants, glass, torches) let sky light
+/// through, leaves, liquids and translucent blocks take one level per block as the Minecraft Wiki
+/// describes, everything else stops it.
 pub fn light_opacity(registry: &BlockRegistry) -> LightOpacity {
+    let table = LightTable::get();
+    if table.covers(registry.state_count()) {
+        return (0..registry.state_count() as BlockState)
+            .map(|state| opacity_in(table, state))
+            .collect();
+    }
     (0..registry.state_count() as BlockState)
         .map(|state| match registry.render_class(state) {
             BlockRenderClass::Air => 0,
@@ -461,6 +472,11 @@ pub fn light_opacity(registry: &BlockRegistry) -> LightOpacity {
             BlockRenderClass::Opaque => 15,
         })
         .collect()
+}
+
+fn opacity_in(table: &LightTable, state: BlockState) -> u8 {
+    let profile = table.profile(state);
+    profile.dampening | if profile.shaped() { SHAPED } else { 0 }
 }
 
 pub(super) fn opacity_of(
@@ -532,28 +548,39 @@ impl LitChunks {
     }
 }
 
-/// Sky light: straight down each column, then sideways and up into what that left darker, within
-/// the chunk (a neighbouring chunk's light does not come over the border).
+/// Whether light stops between two blocks by their shape, in a direction of [`LightTable::seals`].
+fn sealed(from: (BlockState, u8), to: (BlockState, u8), dir: usize) -> bool {
+    (from.1 | to.1) & SHAPED != 0 && LightTable::get().seals(from.0, to.0, dir)
+}
+
+/// Sky light: straight down each column to the first block that takes some of it, then on from
+/// there, down as well, a level less with each block. All within the chunk (a neighbouring chunk's
+/// light does not come over the border).
 fn sky_arrays(sections: &[Section], opacity: &dyn Fn(BlockState) -> u8) -> Vec<Vec<u8>> {
     let height = sections.len() * 16;
     let mut levels = vec![0u8; height * 256];
     let mut shaded_below = 0;
     for z in 0..16usize {
         for x in 0..16usize {
-            let mut level = 15u8;
+            let mut above = (AIR, 0);
             'column: for (index, section) in sections.iter().enumerate().rev() {
                 let all_air = matches!(section, Section::Uniform(AIR));
                 for y in (0..16usize).rev() {
-                    if !all_air {
-                        level = level.saturating_sub(opacity(section.get(x, y, z)));
-                        if level < 15 {
+                    if !all_air || above.1 != 0 {
+                        let state = section.get(x, y, z);
+                        let here = (state, opacity(state));
+                        let taken = here.1 & !SHAPED;
+                        let closed = sealed(above, here, 0);
+                        if taken != 0 || closed {
+                            if !closed {
+                                levels[((index * 16 + y) << 8) | (z << 4) | x] = 15 - taken;
+                            }
                             shaded_below = shaded_below.max(index * 16 + y + 1);
+                            break 'column;
                         }
+                        above = here;
                     }
-                    if level == 0 {
-                        break 'column;
-                    }
-                    levels[((index * 16 + y) << 8) | (z << 4) | x] = level;
+                    levels[((index * 16 + y) << 8) | (z << 4) | x] = 15;
                 }
             }
         }
@@ -572,6 +599,10 @@ fn sky_arrays(sections: &[Section], opacity: &dyn Fn(BlockState) -> u8) -> Vec<V
 
 /// Lets light flow from each cell below `top` into darker neighbours, one level lost per block.
 fn spread(sections: &[Section], opacity: &dyn Fn(BlockState) -> u8, levels: &mut [u8], top: usize) {
+    let block = |cell: usize| {
+        let state = sections[cell >> 12].get(cell & 15, (cell >> 8) & 15, (cell >> 4) & 15);
+        (state, opacity(state))
+    };
     let mut queue: Vec<usize> = (0..(top * 256).min(levels.len()))
         .filter(|&cell| levels[cell] > 1)
         .collect();
@@ -579,20 +610,20 @@ fn spread(sections: &[Section], opacity: &dyn Fn(BlockState) -> u8, levels: &mut
         let level = levels[cell];
         let (x, z, y) = (cell & 15, (cell >> 4) & 15, cell >> 8);
         let next = [
-            (x > 0).then(|| cell - 1),
-            (x < 15).then(|| cell + 1),
-            (z > 0).then(|| cell - 16),
-            (z < 15).then(|| cell + 16),
             (y > 0).then(|| cell - 256),
             (cell + 256 < levels.len()).then(|| cell + 256),
+            (z > 0).then(|| cell - 16),
+            (z < 15).then(|| cell + 16),
+            (x > 0).then(|| cell - 1),
+            (x < 15).then(|| cell + 1),
         ];
-        for next in next.into_iter().flatten() {
-            if levels[next] + 1 >= level {
+        for (dir, next) in next.into_iter().enumerate() {
+            let Some(next) = next.filter(|&next| levels[next] + 1 < level) else {
                 continue;
-            }
-            let state = sections[next >> 12].get(next & 15, (next >> 8) & 15, (next >> 4) & 15);
-            let reaches = level.saturating_sub(opacity(state).max(1));
-            if reaches > levels[next] {
+            };
+            let to = block(next);
+            let reaches = level.saturating_sub((to.1 & !SHAPED).max(1));
+            if reaches > levels[next] && !sealed(block(cell), to, dir) {
                 levels[next] = reaches;
                 queue.push(next);
             }
@@ -710,6 +741,14 @@ impl ServerWorld {
         match &self.ground {
             Ground::Flat(world) => world.dimension(),
             Ground::Generated(world) => world.dimension(),
+        }
+    }
+
+    /// The biome of a column, as its number in `BIOME_NAMES`; a flat world is plains.
+    pub fn biome_at(&self, x: i32, z: i32) -> u8 {
+        match &self.ground {
+            Ground::Flat(_) => 0,
+            Ground::Generated(world) => world.biome_at(x, z),
         }
     }
 
@@ -1176,6 +1215,53 @@ mod tests {
         assert_eq!(sky_at(&arrays, 0, 9, 2, 8), 6);
         assert_eq!(sky_at(&arrays, 0, 15, 1, 8), 0);
         assert_eq!(sky_at(&arrays, 0, 9, 4, 8), 15, "above the roof");
+    }
+
+    /// Shafts in solid stone, one block wide and ten deep, with one block (or two) across them two
+    /// blocks under the top: the sky light on the way down, as the real client has it.
+    #[test]
+    fn sky_light_under_62_lids_is_the_real_one() {
+        const STONE: BlockState = 1;
+        let recorded: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-light-lids/shafts.json"
+        ))
+        .unwrap();
+        let shafts = recorded["shafts"].as_array().unwrap();
+        assert_eq!(shafts.len(), 62);
+        let table = LightTable::get();
+        for shaft in shafts {
+            let mut section = Section::Uniform(STONE);
+            for y in 5..16 {
+                section.set(5, y, 5, AIR);
+            }
+            for (lid, y) in shaft["states"].as_array().unwrap().iter().zip([12, 11]) {
+                section.set(5, y, 5, lid.as_u64().unwrap() as BlockState);
+            }
+            let arrays = sky_arrays(&[section], &|state| opacity_in(table, state));
+            let ours: Vec<u8> = (5..15).rev().map(|y| sky_at(&arrays, 0, 5, y, 5)).collect();
+            assert_eq!(serde_json::json!(ours), shaft["sky"], "{}", shaft["blocks"]);
+        }
+    }
+
+    /// In a shaft one block wide nothing comes in from the side, so the light under a leaf loses a
+    /// level with every block on its way down.
+    #[test]
+    fn sky_light_under_a_leaf_in_a_shaft_falls_a_level_a_block() {
+        const STONE: BlockState = 1;
+        const LEAVES: BlockState = 4;
+        let opacity = |state: BlockState| match state {
+            AIR => 0,
+            LEAVES => 1,
+            _ => 15,
+        };
+        let mut section = Section::Uniform(STONE);
+        for y in 2..16 {
+            section.set(5, y, 5, AIR);
+        }
+        section.set(5, 12, 5, LEAVES);
+        let arrays = sky_arrays(&[section], &opacity);
+        let shaft: Vec<u8> = (1..16).rev().map(|y| sky_at(&arrays, 0, 5, y, 5)).collect();
+        assert_eq!(shaft, [15, 15, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 0]);
     }
 
     #[test]

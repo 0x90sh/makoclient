@@ -478,6 +478,7 @@ fn scene_ping(
         version: Some("1.8.9".into()),
         protocol: Some(mako_protocol::PROTOCOL_VERSION),
         favicon: None,
+        sprites: Vec::new(),
     }
 }
 
@@ -519,6 +520,7 @@ fn servers_scene(
                     max,
                     millis,
                     favicon,
+                    sprites,
                     ..
                 } => crate::menu::Ping::Online {
                     motd,
@@ -528,6 +530,7 @@ fn servers_scene(
                     version: Some(version.into()),
                     protocol: Some(protocol),
                     favicon,
+                    sprites,
                 },
                 other => other,
             }
@@ -4557,6 +4560,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 | "title-safe-mode"
                 | "title-software-renderer"
                 | "title-versions"
+                | "title-coins"
         )
     ) || (scene.name == Some("title-panorama") && !panorama_ready)
     {
@@ -4874,6 +4878,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         | "title-safe-mode"
         | "title-software-renderer"
         | "title-versions"
+        | "title-coins"
         | "servers"
         | "servers-drag"
         | "servers-hover"
@@ -4923,6 +4928,11 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                     }
                 }
             }
+        }
+        if name == "title-coins" {
+            title.set_accounts_available(true);
+            title.set_face(None, SkinModel::Classic);
+            crate::coins::push_toast(crate::coins::Earned::daily(25, 1));
         }
         if name == "title-import" {
             title.set_import_offer(Some(
@@ -4977,16 +4987,20 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             .and_then(|v| v.parse::<f32>().ok())
             .filter(|v| v.is_finite() && (0.0..86_400.0).contains(v))
             .unwrap_or(0.0);
-        title.draw(
-            ui,
-            &font,
-            std::time::Instant::now() + std::time::Duration::from_secs_f32(clock),
-            snapshot_look
-                .as_ref()
-                .and_then(|look| look.accent)
-                .unwrap_or(mako_mods::DEFAULT_ACCENT),
-            &Arc::new(Translations::default()),
-        );
+        let accent = snapshot_look
+            .as_ref()
+            .and_then(|look| look.accent)
+            .unwrap_or(mako_mods::DEFAULT_ACCENT);
+        let opened = std::time::Instant::now();
+        let lang = Arc::new(Translations::default());
+        if name == "title-coins" {
+            // The notice starts with the first picture and has faded in one second later.
+            title.draw(ui, &font, opened, accent, &lang);
+            ui.discard();
+        }
+        let shown = f32::from(u8::from(name == "title-coins"));
+        let now = opened + std::time::Duration::from_secs_f32(clock.max(shown));
+        title.draw(ui, &font, now, accent, &lang);
         title.pump_icons(&renderer);
     }
     renderer.set_sky_preview(sky_preview);

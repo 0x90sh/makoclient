@@ -1,0 +1,30 @@
+{
+ "name": "message_required_wraps",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [],
+ "events": [
+  {
+   "tick": 2,
+   "harness_pack_offer": {
+    "forced": true,
+    "prompt": {
+     "text": "Our pack has the models and sounds of this server. It is small and you can switch it off again at any time in the list of servers.",
+     "color": "aqua"
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "question"
+  }
+ ]
+}

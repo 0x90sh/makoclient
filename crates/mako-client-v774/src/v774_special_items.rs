@@ -92,6 +92,24 @@ pub fn write_state(name: &str, stack: &Slot, lookups: &RegistryLookups, out: &mu
     pose.is_some_and(|(_, pose)| write!(out, "{POSE}{pose}").is_ok())
 }
 
+/// The item a block display shows instead of the block's own model, which is empty: a pot, a conduit,
+/// a banner, a golem statue or a head. Like a chest it stands as the item does, whatever the state
+/// says of its turn, its wall or its pose (`1.21.11-shots-displays4`, oracle run 52336741424: a
+/// sitting, a running and a star shaped statue all stand).
+pub fn displayed_look(block: &str) -> Option<String> {
+    if matches!(block, "decorated_pot" | "conduit") {
+        return Some(block.to_string());
+    }
+    if let Some(colour) = block.strip_suffix("_banner") {
+        let colour = colour.strip_suffix("_wall").unwrap_or(colour);
+        return Some(format!("{colour}_banner"));
+    }
+    if block != "piston_head" && (block.ends_with("_head") || block.ends_with("_skull")) {
+        return Some(block.replace("_wall_", "_"));
+    }
+    (block.ends_with("copper_golem_statue")).then(|| format!("{block}{POSE}standing"))
+}
+
 /// Whether [`write_state`] put something behind the name.
 pub fn has_state(look: &str) -> bool {
     [BANNER, SHERDS, POSE].iter().any(|key| look.contains(key))
@@ -416,6 +434,15 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn a_piston_head_is_no_head() {
+        assert_eq!(displayed_look("piston_head"), None);
+        let zombie = displayed_look("zombie_wall_head");
+        assert_eq!(zombie.as_deref(), Some("zombie_head"));
+        let red = displayed_look("red_wall_banner");
+        assert_eq!(red.as_deref(), Some("red_banner"));
+    }
+
     /// The kinds of special models with a definition of each, as short as the game's own.
     fn definitions() -> Vec<(&'static str, String)> {
         let plain = |kind: &str, rest: &str| {
@@ -515,6 +542,7 @@ mod tests {
             first_person_left: None,
             contexts: Box::default(),
             stack_colour: 0xff_ffff,
+            more: Vec::new(),
         }
     }
 

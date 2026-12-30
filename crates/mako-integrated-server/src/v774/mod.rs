@@ -1,4 +1,5 @@
 mod announce;
+mod around;
 mod block_data;
 mod chests;
 mod commands;
@@ -6,6 +7,7 @@ mod crafting;
 mod doubled;
 mod drops;
 mod environment;
+mod guests;
 mod item_data;
 mod items;
 mod joined;
@@ -14,6 +16,7 @@ mod mob_path;
 mod mob_sounds;
 mod mobs;
 mod placement;
+mod powered;
 mod recipes;
 mod registries;
 mod save;
@@ -30,7 +33,8 @@ mod world;
 
 pub use announce::{LAN_GROUP, LAN_PORT, LanAnnouncement};
 pub use chests::{CHEST_SLOTS, ChestStore};
-pub use mobs::{Difficulty, MobKind, Mobs, armour_piece, armour_reduction};
+pub use guests::{Account, AskAccount, OpenWorld};
+pub use mobs::{Difficulty, MobKind, Mobs, SpawnLists, armour_piece, armour_reduction};
 pub use placement::{
     Placement, PlacementClick, PlacementWorld, Target, find_target, predict as predict_placement,
     resolve as resolve_placement,
@@ -45,9 +49,9 @@ pub use save::{
     read_mobs, read_player, write_chunks, write_containers, write_item_entities, write_meta,
     write_mobs, write_player,
 };
-pub use server::{LocalConnection, LocalServer, last_tick, tick_millis};
+pub use server::{Guests, LocalConnection, LocalServer, last_tick, tick_millis};
 pub use session::{Distances, Output, Phase, PlayerMode, ServerConfig, Session, SessionError};
-pub use tcp::{DEFAULT_PORT, HostConfig, TcpHost};
+pub use tcp::{DEFAULT_PORT, HostConfig, LanDoor, TcpHost};
 pub use terrain::{SEA_LEVEL, TerrainBlocks, TerrainWorld};
 pub use vitals::{
     HURT_MOTION, Vitals, VitalsChange, fall_damage_scale, fall_reset_states, resets_fall,

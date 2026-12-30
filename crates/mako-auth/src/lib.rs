@@ -2,6 +2,7 @@ mod backend;
 mod browser;
 mod certificates;
 pub mod channel;
+mod discord;
 mod error;
 mod microsoft;
 mod minecraft;
@@ -21,18 +22,19 @@ use reqwest::blocking::{Client, RequestBuilder};
 use serde::de::DeserializeOwned;
 
 pub use backend::{
-    BackendConfig, CoinStatus, Daily, EarnRule, Equipped, MAX_CODE_CHARS, MAX_LOOKUP,
-    MAX_PLAY_REPORT, Me, Played, PlayerCosmetics, Purchase, Redeem,
+    BackendConfig, CoinStatus, Daily, EarnRule, Equipped, Lookup, LookupAge, MAX_CODE_CHARS,
+    MAX_LOOKUP, MAX_PLAY_REPORT, Me, Played, PlayerCosmetics, Purchase, Redeem,
 };
 pub use browser::BrowserSignIn;
 pub use certificates::PlayerCertificates;
+pub use discord::{DiscordSignIn, DiscordStatus, DiscordUser, LinkError};
 pub use error::{AuthError, XboxProblem};
 pub use mako_protocol::play::players::texture_hash;
 pub use microsoft::{DeviceCode, MicrosoftTokens, Poll, SCOPE};
 pub use minecraft::{Account, Profile};
 pub use redact::redact;
 pub use secret::{Secret, SecretBytes};
-pub use session::{GameSession, HandoffError, MAX_HANDOFF_BYTES};
+pub use session::{GameSession, HandoffError, JoinRefusal, JoinedPlayer, MAX_HANDOFF_BYTES};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -45,6 +47,7 @@ pub struct Endpoints {
     pub xsts: String,
     pub minecraft: String,
     pub session_join: String,
+    pub session_joined: String,
     pub session_profile: String,
     pub textures: String,
     pub backend: String,
@@ -58,6 +61,7 @@ impl Default for Endpoints {
             xsts: "https://xsts.auth.xboxlive.com/xsts/authorize".into(),
             minecraft: "https://api.minecraftservices.com".into(),
             session_join: "https://sessionserver.mojang.com/session/minecraft/join".into(),
+            session_joined: "https://sessionserver.mojang.com/session/minecraft/hasJoined".into(),
             session_profile: "https://sessionserver.mojang.com/session/minecraft/profile/".into(),
             textures: "https://textures.minecraft.net/texture/".into(),
             backend: "https://account.makoclient.com".into(),
@@ -73,6 +77,7 @@ impl Endpoints {
             xsts: format!("{base}/xsts/authorize"),
             minecraft: base.to_string(),
             session_join: format!("{base}/session/minecraft/join"),
+            session_joined: format!("{base}/session/minecraft/hasJoined"),
             session_profile: format!("{base}/session/minecraft/profile/"),
             textures: format!("{base}/texture/"),
             backend: base.to_string(),

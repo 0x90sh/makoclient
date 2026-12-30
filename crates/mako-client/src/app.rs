@@ -548,6 +548,31 @@ fn settings_path() -> Option<std::path::PathBuf> {
     config_dir().map(|dir| dir.join("settings.json"))
 }
 
+/// Puts on the cape and the hat the player chose last.
+fn wear(settings: &Settings) {
+    crate::cosmetics::set(settings.cape);
+    crate::model_cosmetics::set_hat(settings.hat.as_deref());
+}
+
+fn start_cosmetics(
+    session: Option<mako_auth::GameSession>,
+) -> crate::cosmetics_sync::CosmeticsSync {
+    crate::cape_catalog::start();
+    crate::cosmetics_sync::CosmeticsSync::start_after(
+        crate::startup::wait_for_first_frame,
+        mako_auth::Endpoints::default(),
+        session,
+    )
+}
+
+/// The cosmetics of a 1.21.11 game that joins or hosts without the title screen.
+pub(crate) fn cosmetics_without_title(
+    session: Option<mako_auth::GameSession>,
+) -> crate::cosmetics_sync::CosmeticsSync {
+    wear(&Settings::load(settings_path().as_deref()));
+    start_cosmetics(session)
+}
+
 /// A server swing of the player's own arm, which vanilla answers with a swing packet.
 fn is_own_swing(id: i32, event: EntityEvent, own: Option<i32>) -> bool {
     event == EntityEvent::Swing && own == Some(id)
@@ -1693,16 +1718,10 @@ impl App {
     pub fn new(options: Options) -> Self {
         let now = Instant::now();
         let settings = Settings::load(settings_path().as_deref());
-        crate::cosmetics::set(settings.cape);
-        crate::model_cosmetics::set_hat(settings.hat.as_deref());
+        wear(&settings);
         let publish_endpoint = crate::screenshot_upload::endpoint(settings.screenshot_publish);
         let cosmetics_sync = if options.benchmark.is_none() && !options.smoke {
-            crate::cape_catalog::start();
-            crate::cosmetics_sync::CosmeticsSync::start_after(
-                crate::startup::wait_for_first_frame,
-                mako_auth::Endpoints::default(),
-                options.session.clone(),
-            )
+            start_cosmetics(options.session.clone())
         } else {
             crate::cosmetics_sync::CosmeticsSync::disabled()
         };
@@ -2390,6 +2409,8 @@ impl App {
                     started.elapsed().as_millis()
                 );
                 self.menu.page = Page::Title;
+                let idle = crate::cosmetics_sync::CosmeticsSync::disabled();
+                game.lend_cosmetics(std::mem::replace(&mut self.cosmetics_sync, idle));
                 self.hosted = Some(game);
             }
             Err(failed) => {
@@ -2453,10 +2474,11 @@ impl App {
         let Some(exit) = self.hosted.as_mut().and_then(|game| game.take_exit()) else {
             return;
         };
-        let Some(game) = self.hosted.take() else {
+        let Some(mut game) = self.hosted.take() else {
             return;
         };
         let started = Instant::now();
+        self.cosmetics_sync = game.take_cosmetics();
         let (gfx, assets) = game.detach();
         self.mod_menu.reload(&mut self.mods);
         if let Some(shell) = &mut self.modern {
@@ -2503,17 +2525,19 @@ impl App {
             crate::v774_game::Exit::Quit => event_loop.exit(),
             crate::v774_game::Exit::Menu(None) => self.menu.page = Page::Title,
             crate::v774_game::Exit::Menu(Some(reason)) => {
-                let reason = reason
-                    .strip_prefix("disconnected: ")
+                let transfer = reason.strip_prefix(crate::v774_game::TRANSFER_FAILED);
+                let kind = match transfer {
+                    Some(_) => DisconnectKind::Transfer,
+                    None => DisconnectKind::Lost,
+                };
+                let reason = transfer
+                    .or(reason.strip_prefix("disconnected: "))
                     .unwrap_or(&reason)
                     .to_string();
                 let reason = vanilla_disconnect_text(&reason);
                 let reason = chat::sign_text(&chat::parse(&reason, &self.lang), 2048);
                 log::info!("disconnected: {reason}");
-                self.menu.page = Page::Disconnected {
-                    kind: DisconnectKind::Lost,
-                    reason,
-                };
+                self.menu.page = Page::Disconnected { kind, reason };
             }
         }
     }
@@ -2729,7 +2753,7 @@ impl App {
         let (sender, receiver) = channel();
         self.server = Some(format!("{}:{}", target.host, target.port));
         self.player_name = target.name.clone();
-        log::info!("connecting to {}:{}", target.host, target.port);
+        mako_client_base::crash_log::connecting(&target.host, target.port);
         std::thread::spawn(move || {
             let _ = sender.send(NetSession::connect(&target));
         });
@@ -4507,6 +4531,9 @@ impl App {
                         for cue in out.sounds.drain(..) {
                             sounds.named(cue.name, cue.at, cue.volume, cue.pitch);
                         }
+                        for at in out.lit_tnt.drain(..) {
+                            mobs.light_tnt(world, at);
+                        }
                         for (at, state) in out.broken.drain(..) {
                             if let Some(survival) = survival {
                                 survival.world_broke(world, at, state);
@@ -4582,6 +4609,11 @@ impl App {
                     clicker.tick(world, &picked, click_input, &env, actions);
                     world.entities.tick_smoothing();
                     tick_input.using_item = clicker.is_using();
+                    for at in clicker.drain_lit_tnt() {
+                        if local {
+                            mobs.light_tnt(world, at);
+                        }
+                    }
                     if let Some(survival) = survival {
                         let mut changed = Vec::new();
                         survival.after_clicks(world, clicker, &mut changed);
@@ -4850,6 +4882,15 @@ impl App {
         if self.survival.is_some() {
             for (id, event) in self.mobs.drain_events() {
                 self.animator.event(id, event);
+            }
+            for blast in self.mobs.drain_blasts() {
+                let event = ParticleEvent::Explosion {
+                    center: blast.at.map(|v| v as f32),
+                    radius: blast.power,
+                    blocks: blast.cells.iter().map(|&[x, y, z]| (x, y, z)).collect(),
+                };
+                let eye = self.sim.player.eye_position();
+                self.particles.apply(&[event], eye, &self.world);
             }
             for sound in self.mobs.drain_sounds() {
                 self.sounds
@@ -5270,6 +5311,7 @@ impl App {
             pumpkin: first && gui && helmet.is_some_and(|stack| stack.item == PUMPKIN),
             block,
             vignette,
+            vignette_red: false,
             portal,
             sleep,
             freeze: None,
@@ -10814,7 +10856,8 @@ impl App {
 
 impl ApplicationHandler for App {
     fn exiting(&mut self, _: &ActiveEventLoop) {
-        if let Some(game) = self.hosted.take() {
+        if let Some(mut game) = self.hosted.take() {
+            self.cosmetics_sync = game.take_cosmetics();
             // Saves a 1.21.11 singleplayer world while its server shuts down.
             drop(game.detach());
         }
@@ -12172,6 +12215,57 @@ mod tests {
         };
         assert!(accounts[0].active);
         assert!(!accounts[1].active);
+    }
+
+    #[test]
+    fn a_click_with_flint_and_steel_blows_up_singleplayer_tnt() {
+        let root = tempfile::tempdir().unwrap();
+        let saves = Saves::new(Some(root.path().to_path_buf()));
+        let (folder, _) = saves.create("Boom", 1, GameMode::Creative, 0).unwrap();
+        let mut app = zoom_app();
+        app.enter_world_in(&saves, &folder);
+        app.mobs.set_spawning(false);
+        let play = |app: &mut App, ticks: u32| {
+            for _ in 0..ticks {
+                app.run_physics(crate::sim::TICK_SECONDS as f32).unwrap();
+            }
+        };
+        play(&mut app, 20);
+        let p = &mut app.sim.player;
+        p.pitch = 90.0;
+        let under = [
+            p.x.floor() as i32,
+            (p.y - 0.5).floor() as i32,
+            p.z.floor() as i32,
+        ];
+        let [x, y, z] = under;
+        app.world.set_block(x, y + 1, z, BlockState::AIR);
+        app.world.set_block(x, y, z, BlockState::new(BLOCK_TNT, 0));
+        app.world.inventory.set_slot(
+            mako_world::inventory::HOTBAR_START,
+            Some(mako_world::ItemStack::new(259, 1, 0)),
+        );
+        app.world.inventory.select(0);
+        app.use_clicks = 1;
+        play(&mut app, 2);
+        assert!(app.world.block(x, y, z).is_air());
+        let tnt = |app: &App| {
+            let lit = |e: &Entity| {
+                matches!(
+                    e.kind,
+                    EntityKind::Object {
+                        kind: OBJECT_TNT,
+                        ..
+                    }
+                )
+            };
+            app.world.entities.iter().filter(|(_, e)| lit(e)).count()
+        };
+        assert_eq!(tnt(&app), 1);
+        assert!(!app.world.block(x, y - 2, z).is_air());
+        play(&mut app, 85);
+        assert_eq!(tnt(&app), 0);
+        assert!(app.world.block(x, y - 2, z).is_air(), "no crater");
     }
 
     #[test]

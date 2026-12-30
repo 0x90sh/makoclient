@@ -124,7 +124,7 @@ Same skeleton as oracle-189, with modern block states:
 - `all_packets`: list the class name of every serverbound packet the recorder
   does not classify (as `other`), not only in combat scenarios.
 - `play_packets`: also list the clientbound packets that change the own player or its blocks
-  (slots, health, attributes, entity data, block updates and so on) as `recv_*` with their `wire`
+  (slots, health, experience, attributes, entity data, block updates and so on) as `recv_*` with their `wire`
   bytes, in the order the client handled them. `latency_ms` holds every packet of the integrated
   server back that long, so the client acts before an answer arrives.
 - `send`: stacks the server sends without having them, so with any count: `kind` (`content`, `slot`,
@@ -214,6 +214,11 @@ makes tagged mobs swing on the server. Scenarios: `crates/mako-difftest/scenario
 placed next to every block, every block state and with many view angles, and writes `block-place-probe.json`
 (about 200 MB, 10 minutes). `block_place_items` limits it to some items. `tools/gen-support-table.py` turns
 the records of `1.21.11-block-place-probe` and `-dark` into the client's table and the test's record.
+
+`"block_place_around": true` asks what a placed block takes from its neighbours and what it changes in them
+(`block-place-around.json`, `tools/gen-around-record.py`). `block_place_cases` is a list of single placings
+(`item`, `yaw`, `pitch`, `face`, and `blocks` by their place from the target cell, up to two away); every cell that
+changes is written to `block-place-cases.json`.
 
 ## Mixin interception points
 

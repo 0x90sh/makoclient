@@ -1,3 +1,4 @@
+use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::hud::clientbound::{
     BossBarAction, BossEvent, ChangeDifficulty, ClearTitles, InitializeBorder, ObjectiveAction,
@@ -327,26 +328,40 @@ impl TitleState {
     }
 }
 
+/// How the world border moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BorderMove {
+    Stands,
+    Shrinks,
+    Grows,
+}
+
+/// The world border as the client shows it. It moves by ticks, not by the clock, and the time in
+/// the packets is in ticks (`1.21.11-border`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WorldBorder {
-    pub center_x: f64,
-    pub center_z: f64,
-    pub old_diameter: f64,
-    pub new_diameter: f64,
-    pub lerp_time_ms: i64,
+    pub center: [f64; 2],
+    /// The diameter the move began with.
+    from: f64,
+    /// The diameter it ends with, or has when it stands.
+    target: f64,
+    /// The ticks the move takes; none when it stands.
+    duration: i64,
+    elapsed: i64,
     pub portal_teleport_boundary: i32,
     pub warning_blocks: i32,
+    /// In the unit of the packet.
     pub warning_time: i32,
 }
 
 impl Default for WorldBorder {
     fn default() -> Self {
         Self {
-            center_x: 0.0,
-            center_z: 0.0,
-            old_diameter: DEFAULT_BORDER_DIAMETER,
-            new_diameter: DEFAULT_BORDER_DIAMETER,
-            lerp_time_ms: 0,
+            center: [0.0, 0.0],
+            from: DEFAULT_BORDER_DIAMETER,
+            target: DEFAULT_BORDER_DIAMETER,
+            duration: 0,
+            elapsed: 0,
             portal_teleport_boundary: DEFAULT_BORDER_PORTAL,
             warning_blocks: 5,
             warning_time: 15,
@@ -355,32 +370,38 @@ impl Default for WorldBorder {
 }
 
 impl WorldBorder {
+    /// Takes a packet about the border. `false` for any other one.
+    pub fn apply(&mut self, event: &PlayEvent) -> bool {
+        match event {
+            PlayEvent::InitializeBorder(p) => self.apply_initialize(p),
+            PlayEvent::BorderCenter(p) => self.apply_center(p),
+            PlayEvent::BorderLerpSize(p) => self.apply_lerp_size(p),
+            PlayEvent::BorderSize(p) => self.apply_size(p),
+            PlayEvent::BorderWarningDelay(p) => self.apply_warning_delay(p),
+            PlayEvent::BorderWarningDistance(p) => self.apply_warning_distance(p),
+            _ => return false,
+        }
+        true
+    }
+
     pub fn apply_initialize(&mut self, p: &InitializeBorder) {
-        self.center_x = p.center_x;
-        self.center_z = p.center_z;
-        self.old_diameter = p.old_diameter;
-        self.new_diameter = p.new_diameter;
-        self.lerp_time_ms = p.lerp_time;
+        self.center = [p.center_x, p.center_z];
+        self.resize(p.old_diameter, p.new_diameter, p.lerp_time);
         self.portal_teleport_boundary = p.portal_teleport_boundary;
         self.warning_blocks = p.warning_blocks;
         self.warning_time = p.warning_time;
     }
 
     pub fn apply_center(&mut self, p: &SetBorderCenter) {
-        self.center_x = p.x;
-        self.center_z = p.z;
+        self.center = [p.x, p.z];
     }
 
     pub fn apply_lerp_size(&mut self, p: &SetBorderLerpSize) {
-        self.old_diameter = p.old_diameter;
-        self.new_diameter = p.new_diameter;
-        self.lerp_time_ms = p.lerp_time;
+        self.resize(p.old_diameter, p.new_diameter, p.lerp_time);
     }
 
     pub fn apply_size(&mut self, p: &SetBorderSize) {
-        self.old_diameter = p.diameter;
-        self.new_diameter = p.diameter;
-        self.lerp_time_ms = 0;
+        self.resize(p.diameter, p.diameter, 0);
     }
 
     pub fn apply_warning_delay(&mut self, p: &SetBorderWarningDelay) {
@@ -390,33 +411,162 @@ impl WorldBorder {
     pub fn apply_warning_distance(&mut self, p: &SetBorderWarningDistance) {
         self.warning_blocks = p.warning_blocks;
     }
+
+    fn resize(&mut self, from: f64, target: f64, ticks: i64) {
+        let moves = ticks > 0 && from != target;
+        self.from = if moves { from } else { target };
+        self.target = target;
+        self.duration = if moves { ticks } else { 0 };
+        self.elapsed = 0;
+    }
+
+    /// One tick of the client.
+    pub fn tick(&mut self) {
+        if self.duration == 0 {
+            return;
+        }
+        self.elapsed += 1;
+        if self.elapsed >= self.duration {
+            self.resize(self.target, self.target, 0);
+        }
+    }
+
+    fn size_after(&self, ticks: i64) -> f64 {
+        if self.duration == 0 {
+            return self.target;
+        }
+        let progress = ticks.max(0) as f64 / self.duration as f64;
+        self.from + progress * (self.target - self.from)
+    }
+
+    /// The diameter: 0 is the one of the tick before, 1 the one of this tick.
+    pub fn size(&self, partial: f32) -> f64 {
+        let (before, now) = (
+            self.size_after(self.elapsed - 1),
+            self.size_after(self.elapsed),
+        );
+        before + f64::from(partial) * (now - before)
+    }
+
+    /// The smallest x and z and the largest x and z inside, never beyond the limit of the server
+    /// (`border_limit` in `1.21.11-network`).
+    pub fn edges(&self, partial: f32) -> [f64; 4] {
+        let half = self.size(partial) / 2.0;
+        let limit = f64::from(self.portal_teleport_boundary);
+        let [x, z] = self.center;
+        [x - half, z - half, x + half, z + half].map(|edge| edge.max(-limit).min(limit))
+    }
+
+    pub fn moves(&self) -> BorderMove {
+        match self.duration {
+            0 => BorderMove::Stands,
+            _ if self.target < self.from => BorderMove::Shrinks,
+            _ => BorderMove::Grows,
+        }
+    }
+
+    /// How much the diameter changes in a tick, never negative.
+    pub fn speed(&self) -> f64 {
+        match self.duration {
+            0 => 0.0,
+            ticks => (self.target - self.from).abs() / ticks as f64,
+        }
+    }
+
+    pub fn target(&self) -> f64 {
+        self.target
+    }
+
+    /// The ticks until it stands.
+    pub fn ticks_left(&self) -> i64 {
+        self.duration - self.elapsed
+    }
+
+    /// How red the edge of the screen gets for a player at a place: nothing from the warning
+    /// distance on, 1 at the border and outside. A moving border also warns that many ticks ahead,
+    /// but not of more than it still has to go (`1.21.11-shots-border2`, `-border4`, `-border8`).
+    /// Outside it is 1 even without any warning distance, and on the edge then 0 (`-border10`).
+    pub fn warning(&self, at: [f64; 2]) -> f32 {
+        let ahead =
+            (self.speed() * f64::from(self.warning_time)).min((self.target - self.size(1.0)).abs());
+        let within = ahead.max(f64::from(self.warning_blocks));
+        let distance = self.distance_to(at, 1.0);
+        if distance < within {
+            if distance > 0.0 {
+                (1.0 - distance / within) as f32
+            } else {
+                1.0
+            }
+        } else {
+            0.0
+        }
+    }
+
+    /// How far the nearest edge is from a place, negative outside.
+    pub fn distance_to(&self, [x, z]: [f64; 2], partial: f32) -> f64 {
+        let [min_x, min_z, max_x, max_z] = self.edges(partial);
+        (x - min_x).min(max_x - x).min(z - min_z).min(max_z - z)
+    }
 }
 
+/// How fast the server ticks (`/tick rate`), and whether its world stands still (`/tick freeze`).
+/// Measured on the real client (runs 52300922664, 52302366612 and 52302561224).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TickingState {
-    pub tick_rate: f32,
-    pub is_frozen: bool,
-    pub pending_steps: i32,
+    rate: f32,
+    frozen: bool,
+    /// The seconds a frozen world still runs (`/tick step`).
+    stepping: f32,
 }
+
+/// The client's ticks a second: a faster server doesn't make them faster.
+const TICK_RATE: f32 = 20.0;
 
 impl Default for TickingState {
     fn default() -> Self {
         Self {
-            tick_rate: 20.0,
-            is_frozen: false,
-            pending_steps: 0,
+            rate: TICK_RATE,
+            frozen: false,
+            stepping: 0.0,
         }
     }
 }
 
 impl TickingState {
     pub fn apply_state(&mut self, p: &TickingStatePacket) {
-        self.tick_rate = p.tick_rate;
-        self.is_frozen = p.is_frozen;
+        // Less than one tick a second is more than `/tick rate` allows.
+        self.rate = if p.tick_rate.is_finite() {
+            p.tick_rate.clamp(1.0, TICK_RATE)
+        } else {
+            TICK_RATE
+        };
+        self.frozen = p.is_frozen;
+        if !p.is_frozen {
+            self.stepping = 0.0;
+        }
     }
 
     pub fn apply_step(&mut self, p: &TickingStep) {
-        self.pending_steps = p.steps;
+        self.stepping = p.steps.max(0) as f32 / TICK_RATE;
+    }
+
+    /// The time that `seconds` are for the player and the screen, which run on in a frozen world.
+    pub fn own(&self, seconds: f32) -> f32 {
+        seconds * (self.rate / TICK_RATE)
+    }
+
+    pub fn still(&self) -> bool {
+        self.frozen && self.stepping <= 0.0
+    }
+
+    /// The part of that time that the world runs for.
+    pub fn world(&mut self, own: f32) -> f32 {
+        if !self.frozen {
+            return own;
+        }
+        let run = own.min(self.stepping);
+        self.stepping -= run;
+        run
     }
 }
 
@@ -557,6 +707,50 @@ impl UiState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_world_stands_still_and_runs_for_the_steps() {
+        let mut ticking = TickingState::default();
+        let state = |tick_rate, is_frozen| TickingStatePacket {
+            tick_rate,
+            is_frozen,
+        };
+        assert_eq!((ticking.own(0.1), ticking.world(0.1)), (0.1, 0.1));
+        ticking.apply_state(&state(20.0, true));
+        assert_eq!((ticking.own(0.1), ticking.world(0.1)), (0.1, 0.0));
+        ticking.apply_step(&TickingStep { steps: 10 });
+        let run: f32 = (0..40).map(|_| ticking.world(0.03)).sum();
+        assert!((run - 0.5).abs() < 1e-5, "{run}");
+        assert_eq!(ticking.world(0.03), 0.0);
+        ticking.apply_step(&TickingStep { steps: -3 });
+        assert_eq!(ticking.world(0.03), 0.0);
+        ticking.apply_step(&TickingStep { steps: 10 });
+        ticking.apply_state(&state(20.0, false));
+        assert_eq!(ticking.world(1.0), 1.0);
+        ticking.apply_state(&state(20.0, true));
+        assert_eq!(ticking.world(1.0), 0.0);
+    }
+
+    /// 100, 200 and 1000 ms a tick at the rates 10, 5 and 1, 50 ms at 30, 40 and 100.
+    #[test]
+    fn slow_servers_slow_the_client_and_fast_ones_do_not() {
+        let mut ticking = TickingState::default();
+        for (tick_rate, millis) in [
+            (10.0, 100.0),
+            (5.0, 200.0),
+            (1.0, 1000.0),
+            (30.0, 50.0),
+            (40.0, 50.0),
+            (100.0, 50.0),
+            (f32::NAN, 50.0),
+        ] {
+            ticking.apply_state(&TickingStatePacket {
+                tick_rate,
+                is_frozen: false,
+            });
+            assert!((ticking.own(millis / 1000.0) - 0.05).abs() < 1e-6);
+        }
+    }
 
     fn text(s: &str) -> Nbt {
         Nbt::String(s.into())
@@ -789,10 +983,11 @@ mod tests {
             .apply_warning_delay(&SetBorderWarningDelay { warning_time: 5 });
         ui.border
             .apply_warning_distance(&SetBorderWarningDistance { warning_blocks: 3 });
-        assert_eq!(ui.border.new_diameter, 100.0);
+        assert_eq!(ui.border.target(), 100.0);
+        assert_eq!(ui.border.moves(), BorderMove::Shrinks);
         ui.border.apply_size(&SetBorderSize { diameter: 64.0 });
-        assert_eq!(ui.border.old_diameter, 64.0);
-        assert_eq!(ui.border.lerp_time_ms, 0);
+        assert_eq!(ui.border.size(0.0), 64.0);
+        assert_eq!(ui.border.moves(), BorderMove::Stands);
 
         ui.apply_difficulty(&ChangeDifficulty {
             difficulty: 3,
@@ -805,12 +1000,8 @@ mod tests {
         });
         ui.apply_ticking_step(&TickingStep { steps: 5 });
         assert_eq!(
-            (
-                ui.ticking.tick_rate,
-                ui.ticking.is_frozen,
-                ui.ticking.pending_steps
-            ),
-            (40.0, true, 5)
+            (ui.ticking.rate, ui.ticking.frozen, ui.ticking.stepping),
+            (20.0, true, 0.25)
         );
         ui.apply_tab_list(&TabList {
             header: text("Top"),
@@ -824,6 +1015,131 @@ mod tests {
         assert_eq!(ui.tab_footer, Some(text("Bottom")));
         assert_eq!(ui.server_motd, Some(text("Mako")));
         assert_eq!(ui.server_icon.as_deref(), Some(&[1, 2, 3][..]));
+    }
+
+    #[test]
+    fn the_border_warns_as_the_real_client_does() {
+        let border = |warning_blocks, warning_time, from: f64, target: f64, lerp_time, ticks| {
+            let mut border = WorldBorder::default();
+            border.apply_initialize(&InitializeBorder {
+                center_x: -459.5,
+                center_z: 0.5,
+                old_diameter: from,
+                new_diameter: target,
+                lerp_time,
+                portal_teleport_boundary: DEFAULT_BORDER_PORTAL,
+                warning_blocks,
+                warning_time,
+            });
+            for _ in 0..ticks {
+                border.tick();
+            }
+            border
+        };
+        // By distance at the east side, the strength measured in the pictures (oracle runs
+        // 52210231271 and 52213571330).
+        for (blocks, size, x, recorded) in [
+            (10, 1000.0, 31.5, 0.094),
+            (10, 1000.0, 32.5, 0.191),
+            (10, 1000.0, 35.5, 0.490),
+            (10, 1000.0, 37.5, 0.689),
+            (10, 1000.0, 39.5, 0.887),
+            (10, 1000.0, 41.0, 1.0),
+            (10, 1000.0, 30.5, 0.0),
+            (10, 991.0, 30.5, 0.447),
+            (50, 991.0, 30.5, 0.886),
+            (6, 991.0, 30.5, 0.081),
+            (5, 991.0, 30.5, 0.0),
+        ] {
+            let ours = border(blocks, 0, size, size, 0, 0).warning([x, 0.5]);
+            assert!(
+                (ours - recorded).abs() < 0.015,
+                "{blocks} {size} {x}: {ours}"
+            );
+        }
+        // At the other sides (oracle run 52302224061).
+        for (center, size, at, recorded) in [
+            ([496.5, 0.5], 1000.0, [0.1, 0.5], 0.639),
+            ([496.5, 0.5], 1000.0, [0.9, 0.5], 0.557),
+            ([496.5, 0.5], 1000.0, [-0.9, 0.5], 0.735),
+            ([0.5, 496.5], 1000.0, [0.5, 0.1], 0.639),
+            ([0.5, 496.5], 1000.0, [0.5, -0.9], 0.737),
+            ([0.5, -495.5], 1000.0, [0.5, 0.1], 0.555),
+            ([0.5, -495.5], 1000.0, [0.5, -0.9], 0.457),
+            ([496.5, 0.5], 1001.0, [0.9, 0.5], 0.509),
+        ] {
+            let mut side = border(10, 0, size, size, 0, 0);
+            side.center = center;
+            let ours = side.warning(at);
+            assert!((ours - recorded).abs() < 0.01, "{center:?} {at:?}: {ours}");
+        }
+        // Without a warning distance (oracle run 52339208630): the west side 5 and 0.5 blocks away,
+        // right on it, and 0.5, 5 and 50 blocks outside; then with a warning time or a move.
+        for (center, target, takes, time, recorded) in [
+            (495.5, 1000.0, 0, 0, 0.0),
+            (500.0, 1000.0, 0, 0, 0.0),
+            (500.5, 1000.0, 0, 0, 0.0),
+            (501.0, 1000.0, 0, 0, 1.0),
+            (505.5, 1000.0, 0, 0, 1.0),
+            (550.5, 1000.0, 0, 0, 1.0),
+            (505.5, 1000.0, 0, 15, 1.0),
+            (505.5, 900.0, 8000, 0, 1.0),
+            (505.5, 1100.0, 8000, 0, 1.0),
+            (505.5, 900.0, 8000, 15, 1.0),
+            (495.5, 900.0, 8000, 15, 0.0),
+        ] {
+            let mut edge = border(0, time, 1000.0, target, takes, 4);
+            edge.center = [center, 0.5];
+            let ours = edge.warning([0.5, 0.5]);
+            assert_eq!(ours, recorded, "{center} {target} {time}");
+        }
+        // Whatever a server sends, the strength is a number.
+        let odd = [0.0, -1.0, 1e300, f64::INFINITY, f64::NEG_INFINITY, f64::NAN];
+        for (from, target) in odd.into_iter().flat_map(|a| odd.map(|b| (a, b))) {
+            for (blocks, time, takes) in [(0, 0, 0), (-5, -5, 100), (i32::MAX, i32::MAX, 1)] {
+                for x in [0.5, 1e9, f64::NAN] {
+                    let ours = border(blocks, time, from, target, takes, 1).warning([x, 0.5]);
+                    assert!(
+                        (0.0..=1.0).contains(&ours),
+                        "{from} {target} {blocks}: {ours}"
+                    );
+                }
+            }
+        }
+        // By time (oracle run 52215304613): size, target, ticks of the move, warning time.
+        for (from, target, takes, time, ticks, recorded) in [
+            (1020.0, 220.0, 8000, 1000, 2, 0.801),
+            (986.0, 186.0, 8000, 1000, 2, 0.969),
+            (986.0, 186.0, 800, 15, 2, 0.867),
+            (1020.0, 220.0, 8000, 1_000_000, 2, 0.973),
+            (1020.0, 1820.0, 8000, 1_000_000, 2, 0.973),
+            (1020.0, 1820.0, 8000, 15, 2, 0.0),
+            (1020.0, 220.0, 800, 15, 2, 0.0),
+        ] {
+            let ours = border(0, time, from, target, takes, ticks).warning([30.5, 0.5]);
+            assert!(
+                (ours - recorded).abs() < 0.01,
+                "{from} {target} {time}: {ours}"
+            );
+        }
+        // Towards the end of a move (oracle run 52302224061).
+        for (from, target, ticks, recorded) in [
+            (1040.0, 940.0, 100, 0.431),
+            (1040.0, 940.0, 200, 0.395),
+            (1040.0, 940.0, 300, 0.293),
+            (1040.0, 940.0, 360, 0.0),
+            (940.0, 1040.0, 20, 0.921),
+            (940.0, 1040.0, 100, 0.768),
+            (940.0, 1040.0, 300, 0.0),
+        ] {
+            let mut moving = border(0, 1_000_000, from, target, 400, ticks);
+            moving.center[0] = -464.5;
+            let ours = moving.warning([0.5, 0.5]);
+            assert!(
+                (ours - recorded).abs() < 0.01,
+                "{from} {target} {ticks}: {ours}"
+            );
+        }
     }
 
     fn objective(sb: &mut Scoreboard, name: &str) {
@@ -895,6 +1211,59 @@ mod tests {
             ),
             (8, 9, 10)
         );
+    }
+
+    /// `border_limit` in `1.21.11-network`, run 52556170442.
+    #[test]
+    fn the_border_never_lies_beyond_the_limit_the_server_sends() {
+        let edges = |center_x, diameter, limit| {
+            let mut border = WorldBorder::default();
+            border.apply_initialize(&InitializeBorder {
+                center_x,
+                center_z: 0.0,
+                old_diameter: diameter,
+                new_diameter: diameter,
+                lerp_time: 0,
+                portal_teleport_boundary: limit,
+                warning_blocks: 5,
+                warning_time: 15,
+            });
+            border.edges(1.0)
+        };
+        let wide = 59_999_968.0;
+        assert_eq!(edges(0.0, wide, 100), [-100.0, -100.0, 100.0, 100.0]);
+        assert_eq!(edges(50.0, 120.0, 100), [-10.0, -60.0, 100.0, 60.0]);
+        assert_eq!(edges(0.0, wide, 1000), [-1000.0, -1000.0, 1000.0, 1000.0]);
+        // Not recorded: it only must not crash.
+        edges(0.0, wide, i32::MIN);
+    }
+
+    /// `shrink_seconds` in `1.21.11-border`: from 16 to 6 in 100 ticks.
+    #[test]
+    fn the_border_moves_by_ticks_like_the_real_one() {
+        let mut border = WorldBorder::default();
+        border.apply_center(&SetBorderCenter { x: 0.5, z: 0.5 });
+        border.apply_lerp_size(&SetBorderLerpSize {
+            old_diameter: 16.0,
+            new_diameter: 6.0,
+            lerp_time: 100,
+        });
+        assert_eq!(border.size(1.0), 16.0);
+        border.tick();
+        assert_eq!([border.size(1.0), border.edges(0.0)[3]], [15.9, 8.5]);
+        assert_eq!(border.edges(0.25)[3], 8.4875);
+        assert_eq!((border.ticks_left(), border.speed()), (99, 0.1));
+        for _ in 0..55 {
+            border.tick();
+        }
+        assert_eq!(border.size(1.0), 10.399_999_999_999_999);
+        assert_eq!(border.moves(), BorderMove::Shrinks);
+        for _ in 0..44 {
+            border.tick();
+        }
+        assert_eq!(border.moves(), BorderMove::Stands);
+        assert_eq!(border.edges(0.0), [-2.5, -2.5, 3.5, 3.5]);
+        assert_eq!(border.distance_to([0.5, 6.5], 1.0), -3.0);
     }
 
     #[test]

@@ -8,7 +8,7 @@
 use mako_protocol::v774::play::serverbound::{MoveVehicle, SteerBoat};
 
 use crate::aabb::{Aabb, COLLISION_EPSILON};
-use crate::collision::{BlockKind, CollisionResult, CollisionWorld, collide_swept};
+use crate::collision::{BlockKind, CollisionResult, CollisionWorld, collide_swept, has_collision};
 use crate::math::{ceil_double, cos, floor_double, sin, wrap_degrees_f32};
 use crate::player::{Input, fluid_height_of};
 use crate::projectile::{FLOW_PUSH, water_touch};
@@ -113,27 +113,33 @@ pub enum BoatStatus {
 pub struct Glide {
     target: [f64; 3],
     yaw: Option<f32>,
+    pitch: Option<f32>,
     steps: u32,
     stepped: Option<[f64; 3]>,
     stepped_yaw: f32,
+    stepped_pitch: f32,
 }
 
 impl Glide {
     pub const NONE: Self = Self {
         target: [0.0; 3],
         yaw: None,
+        pitch: None,
         steps: 0,
         stepped: None,
         stepped_yaw: 0.0,
+        stepped_pitch: 0.0,
     };
 
     pub fn new(target: [f64; 3], steps: u32) -> Self {
         Self {
             target,
             yaw: None,
+            pitch: None,
             steps,
             stepped: None,
             stepped_yaw: 0.0,
+            stepped_pitch: 0.0,
         }
     }
 
@@ -143,18 +149,37 @@ impl Glide {
         self
     }
 
-    /// One step toward the target. What the vehicle moved on its own since the last step
-    /// moves the target first.
-    pub fn step(&mut self, position: &mut [f64; 3], yaw: &mut f32) {
+    /// The server turned its head up or down to `pitch` on the way.
+    pub fn nodding(mut self, pitch: f32) -> Self {
+        self.pitch = Some(pitch);
+        self
+    }
+
+    /// One step toward the target. What the vehicle moved and turned on its own since the last step
+    /// moves the target first (up and down too: `nautilus_turn_dash`, ticks 21 and 22). Where it does
+    /// not fit, the target stays: a horse that sank toward the floor does not end up in it (`lands_7`,
+    /// `lands_8` in `1.21.11-ride-late`).
+    pub fn step(
+        &mut self,
+        position: &mut [f64; 3],
+        yaw: &mut f32,
+        pitch: &mut f32,
+        fits: impl Fn([f64; 3]) -> bool,
+    ) {
         if self.steps == 0 {
             return;
         }
         if let Some(stepped) = self.stepped {
-            for (target, (now, was)) in self.target.iter_mut().zip(position.iter().zip(stepped)) {
-                *target += now - was;
+            let own: [f64; 3] = std::array::from_fn(|axis| position[axis] - stepped[axis]);
+            let moved = std::array::from_fn(|axis| self.target[axis] + own[axis]);
+            if own != [0.0; 3] && fits(moved) {
+                self.target = moved;
             }
             if let Some(to) = &mut self.yaw {
                 *to += wrap_degrees_f32(*yaw - self.stepped_yaw);
+            }
+            if let Some(to) = &mut self.pitch {
+                *to += *pitch - self.stepped_pitch;
             }
         }
         let delta = 1.0 / f64::from(self.steps);
@@ -162,11 +187,23 @@ impl Glide {
             *p += delta * (t - *p);
         }
         if let Some(to) = self.yaw {
-            *yaw += wrap_degrees_f32(to - *yaw) / self.steps as f32;
+            let from = f64::from(*yaw);
+            let mut turn = (f64::from(to) - from) % 360.0;
+            if turn >= 180.0 {
+                turn -= 360.0;
+            }
+            if turn < -180.0 {
+                turn += 360.0;
+            }
+            *yaw = (from + delta * turn) as f32;
+        }
+        if let Some(to) = self.pitch {
+            *pitch += (to - *pitch) / self.steps as f32;
         }
         self.steps -= 1;
         self.stepped = Some(*position);
         self.stepped_yaw = *yaw;
+        self.stepped_pitch = *pitch;
     }
 
     pub fn active(&self) -> bool {
@@ -183,6 +220,12 @@ impl Glide {
             Some(to) if self.active() => to,
             _ => yaw,
         }
+    }
+
+    /// Like the place: a pig that looked up tells that until the walk is over (`stand_pig` in
+    /// `1.21.11-mount-touch`).
+    pub fn reported_pitch(&self, pitch: f32) -> f32 {
+        self.pitch.filter(|_| self.active()).unwrap_or(pitch)
     }
 }
 
@@ -201,6 +244,8 @@ pub struct Boat {
     /// The walk the boat still has to finish toward the place the server gave it before the
     /// rider sat down.
     pub glide: Glide,
+    /// The server took its weight (`use_boat_part` in `1.21.11-border-rule`).
+    pub weightless: bool,
     /// The rider's seat: height over the boat's feet and distance along its heading.
     seat: (f32, f64),
     /// What a block the boat is stuck in leaves of the next move.
@@ -224,6 +269,7 @@ impl Boat {
             horizontal_collision: false,
             status: None,
             glide: Glide::NONE,
+            weightless: false,
             seat: (BOAT_HEIGHT / 3.0, 0.0),
             stuck: None,
             water_level: 0.0,
@@ -299,7 +345,15 @@ impl Boat {
         if !splashes {
             self.push_by_fluid(world);
         }
-        self.glide.step(&mut self.position, &mut self.yaw);
+        self.glide.step(
+            &mut self.position,
+            &mut self.yaw,
+            &mut self.pitch,
+            |[x, y, z]| {
+                let there = Aabb::from_feet(x, y, z, BOAT_WIDTH, BOAT_HEIGHT);
+                !has_collision(&there, world)
+            },
+        );
         self.float(previous, status, world);
         let paddles = self.steer();
         self.travel(world);
@@ -461,7 +515,7 @@ impl Boat {
         status: BoatStatus,
         world: &impl CollisionWorld,
     ) {
-        let mut lift = -GRAVITY;
+        let mut lift = if self.weightless { 0.0 } else { -GRAVITY };
         let mut buoyancy = 0.0;
         if previous == Some(BoatStatus::InAir)
             && status != BoatStatus::InAir

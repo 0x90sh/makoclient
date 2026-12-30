@@ -43,8 +43,9 @@ impl Coordinate {
 
 pub type Place = [Coordinate; 3];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Sky {
+    #[default]
     Clear,
     Rain,
     Thunder,

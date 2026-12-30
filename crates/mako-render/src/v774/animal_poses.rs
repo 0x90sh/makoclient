@@ -45,7 +45,7 @@ impl<'a> Rig<'a> {
     }
 
     /// Both parts called `left_<name>` and `right_<name>`; `side` is 1 on the left, -1 on the right.
-    fn pair(&mut self, name: &str, mut act: impl FnMut(&mut Joint, f32)) {
+    pub(super) fn pair(&mut self, name: &str, mut act: impl FnMut(&mut Joint, f32)) {
         self.with_side("left_", name, |joint| act(joint, 1.0));
         self.with_side("right_", name, |joint| act(joint, -1.0));
     }
@@ -74,6 +74,9 @@ pub fn wolf(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
             // Seven tame wolves with 1 to 8 of 8 health (`1.21.11-shots-wolf-armour/17_wolf_tail`,
             // oracle run 52146212719).
             tail.angles.x = (0.55 - 0.4 * look.wounds) * PI;
+        } else if look.angry {
+            // Two wild wolves (`1.21.11-shots-anger/an_wolves`, oracle run 52362720135).
+            tail.angles.x = 1.5394;
         }
         if !look.angry {
             tail.angles.y = stride.cos() * 1.4 * pose.limb_amount;
@@ -313,7 +316,8 @@ pub fn bee(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
     rig.pair("wing", |j, side| j.angles.z = -side * beat);
     let wave = (pose.age * 0.18).cos();
     let legs = if look.angry {
-        [0.0; 3]
+        // All 580 frames of angry bees (`1.21.11-shots-anger/an_bees`, oracle run 52362720135).
+        [FRAC_PI_4; 3]
     } else {
         [
             FRAC_PI_8 - wave * 0.3142,
@@ -865,25 +869,7 @@ pub fn turtle(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
 }
 
 pub fn camel(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
-    if !look.sitting {
-        super::walks::camel(rig, pose, look);
-        return;
-    }
-    rig.with("body", |j| j.pivot.y += 19.9);
-    rig.with("tail", |j| j.angles.x = 0.9599);
-    rig.pair("front_leg", |j, side| {
-        j.pivot.y += 20.6;
-        j.pivot.z += 12.0;
-        j.angles.x = -FRAC_PI_2;
-        j.angles.y = -side * 0.1745;
-    });
-    rig.pair("hind_leg", |j, side| {
-        j.pivot.x += side;
-        j.pivot.y += 20.5;
-        j.pivot.z += 5.0;
-        j.angles.x = -FRAC_PI_2;
-        j.angles.y = -side * 0.2618;
-    });
+    super::camel_rest::settle(rig, look.sitting, look.since_change);
     super::walks::camel(rig, pose, look);
 }
 

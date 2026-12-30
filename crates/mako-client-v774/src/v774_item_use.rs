@@ -3,13 +3,16 @@
 //! report) and the slot's component patch.
 
 use mako_physics_v774::{UseAction, UseEffects};
-use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_protocol::v774::slot::{DataComponent, KineticCondition, Slot};
+use mako_render::v774::use_arms::SpearUse;
 use serde_json::{Map, Value};
 
 /// Items that work at once when used in the air: the click swings, restarts the hand's rise and
-/// is used up (`1.21.11-projectiles` and `1.21.11-pvp` traces).
-pub fn is_thrown(name: &str) -> bool {
-    is_used_up(name) || name == "minecraft:fishing_rod" || name == "fishing_rod"
+/// is used up (`1.21.11-projectiles`, `1.21.11-pvp` and `1.21.11-use-map-eye` traces). An empty map
+/// stays in the hand until the server has filled it.
+pub fn works_at_once(name: &str) -> bool {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    is_used_up(short) || matches!(short, "fishing_rod" | "map")
 }
 
 /// Thrown items the client takes from the stack itself, before the server answers (`use_hold`,
@@ -51,8 +54,15 @@ pub fn lights_fire(name: &str) -> bool {
     matches!(name, "minecraft:flint_and_steel" | "minecraft:fire_charge")
 }
 
-/// Component id of `minecraft:use_effects` in a slot's removed list.
+/// Component ids of `minecraft:use_effects` and `minecraft:bundle_contents` in a slot's removed list.
 const USE_EFFECTS_ID: i32 = 5;
+const BUNDLE_CONTENTS_ID: i32 = 48;
+
+/// Whether a bundle in use throws a stack out after this many ticks: at once, and from the 13th tick on every
+/// other tick (`bundle_hold`, run 52346909981).
+pub fn bundle_throw_due(ticks: u32) -> bool {
+    ticks == 1 || ticks >= 13 && ticks % 2 == 1
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct HeldUse {
@@ -70,12 +80,15 @@ pub struct HeldUse {
     pub tool: Option<HeldTool>,
     /// Ticks a crossbow takes to load.
     pub charge_ticks: u32,
+    /// The windows of a spear (`spear_windows`).
+    pub spear: Option<[i32; 4]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeldTool {
     Brush,
     Horn,
+    Bundle,
 }
 
 /// `minecraft:consumable` without a `consume_seconds` takes 1.6 seconds.
@@ -120,9 +133,11 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
                 last_point: false,
             },
             "firework_rocket" => UseAction::Rocket,
-            "spyglass" | "goat_horn" | "brush" => UseAction::Hold,
+            // An ender eye is held, and slows the player, until the key goes up (`e03_walk`).
+            "spyglass" | "goat_horn" | "brush" | "ender_eye" => UseAction::Hold,
             _ if components.contains_key("minecraft:blocks_attacks")
-                || components.contains_key("minecraft:kinetic_weapon") =>
+                || components.contains_key("minecraft:kinetic_weapon")
+                || components.contains_key("minecraft:bundle_contents") =>
             {
                 UseAction::Hold
             }
@@ -171,9 +186,11 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
         tool: match short {
             "brush" => Some(HeldTool::Brush),
             "goat_horn" => Some(HeldTool::Horn),
+            _ if components.contains_key("minecraft:bundle_contents") => Some(HeldTool::Bundle),
             _ => None,
         },
         charge_ticks: CROSSBOW_CHARGE_TICKS,
+        spear: None,
     }
 }
 
@@ -181,6 +198,10 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
 pub fn patched(mut base: HeldUse, slot: &Slot) -> HeldUse {
     if slot.removed.contains(&USE_EFFECTS_ID) {
         base.effects = UseEffects::DEFAULT;
+    }
+    if base.tool == Some(HeldTool::Bundle) && slot.removed.contains(&BUNDLE_CONTENTS_ID) {
+        base.action = UseAction::None;
+        base.tool = None;
     }
     for component in &slot.added {
         match component {
@@ -253,6 +274,80 @@ pub fn crossbow_charge_ticks<'a>(
 
 const CROSSBOW_CHARGE_TICKS: u32 = 25;
 
+/// The delay of a spear and how long its charge throws riders off, knocks back and hurts, in ticks: the
+/// `kinetic_weapon` component of the stack or of the item (the game's items report).
+pub fn spear_windows(name: &str, stack: &Slot) -> Option<[i32; 4]> {
+    let own = stack.added.iter().find_map(|component| match component {
+        DataComponent::KineticWeapon(weapon) => Some(weapon),
+        _ => None,
+    });
+    if let Some(weapon) = own {
+        let window = |condition: Option<KineticCondition>| {
+            condition.map_or(0, |condition| condition.max_duration_ticks)
+        };
+        return Some([
+            weapon.delay_ticks.max(0),
+            window(weapon.dismount_conditions),
+            window(weapon.knockback_conditions),
+            window(weapon.damage_conditions),
+        ]);
+    }
+    Some(match name {
+        "minecraft:wooden_spear" => [15, 100, 200, 300],
+        "minecraft:stone_spear" => [14, 90, 180, 275],
+        "minecraft:copper_spear" => [13, 80, 165, 250],
+        "minecraft:iron_spear" => [12, 50, 135, 225],
+        "minecraft:golden_spear" => [14, 70, 170, 275],
+        "minecraft:diamond_spear" => [10, 60, 130, 200],
+        "minecraft:netherite_spear" => [8, 50, 110, 175],
+        _ => return None,
+    })
+}
+
+/// The `swing_animation` type of an item that is stabbed with (Minecraft Wiki, "Slot data").
+const STAB: i32 = 2;
+
+/// How many ticks a stab with a spear lasts (`swing_animation` in the game's items report).
+pub const STABS: [(&str, i32); 7] = [
+    ("minecraft:wooden_spear", 13),
+    ("minecraft:stone_spear", 15),
+    ("minecraft:copper_spear", 17),
+    ("minecraft:iron_spear", 19),
+    ("minecraft:golden_spear", 19),
+    ("minecraft:diamond_spear", 21),
+    ("minecraft:netherite_spear", 23),
+];
+
+/// How long a stab with `stack` lasts, `None` for an item that swings.
+pub fn stab_ticks(name: Option<&str>, stack: &Slot) -> Option<i32> {
+    if stack.is_empty() {
+        return None;
+    }
+    let own = stack.added.iter().find_map(|component| match component {
+        DataComponent::SwingAnimation(swing) => Some((swing.kind, swing.duration)),
+        _ => None,
+    });
+    match own {
+        Some((kind, ticks)) => (kind == STAB).then_some(ticks.max(1)),
+        None => STABS
+            .iter()
+            .find(|(spear, _)| Some(*spear) == name)
+            .map(|&(_, ticks)| ticks),
+    }
+}
+
+/// The spear in use for the poses of arm and hand, `ticks` after the use began.
+pub fn spear_use([delay, dismount, knockback, damage]: [i32; 4], ticks: f32) -> SpearUse {
+    let after = |window: i32| delay.saturating_add(window) as f32;
+    SpearUse {
+        ticks,
+        delay: delay as f32,
+        dismount: after(dismount),
+        knockback: after(knockback),
+        damage: after(damage),
+    }
+}
+
 /// The model a loaded crossbow is drawn with, `None` for any other stack.
 pub fn loaded_crossbow_model<'a>(
     name: &str,
@@ -282,6 +377,7 @@ pub fn on_last_point(slot: &Slot, default_max: Option<i32>) -> bool {
     let (mut max, mut damage) = (default_max, 0);
     for component in &slot.added {
         match component {
+            DataComponent::Unbreakable => return false,
             DataComponent::MaxDamage(value) => max = Some(*value),
             DataComponent::Damage(value) => damage = *value,
             _ => {}

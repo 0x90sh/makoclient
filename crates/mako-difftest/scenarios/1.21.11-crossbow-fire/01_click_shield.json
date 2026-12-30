@@ -1,0 +1,87 @@
+{
+ "name": "click_shield",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 8,
+   "item": "minecraft:arrow",
+   "count": 32
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "item replace entity @p weapon.mainhand with minecraft:crossbow[charged_projectiles=[{id:\"minecraft:arrow\"}]]",
+    "item replace entity @p weapon.offhand with minecraft:shield"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p",
+  "gamemode survival @p"
+ ],
+ "steps": [
+  {
+   "ticks": 15,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "U"
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  },
+  {
+   "ticks": 28,
+   "keys": "U"
+  },
+  {
+   "ticks": 3,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

@@ -189,14 +189,12 @@ fn draw_bar(
     } else {
         Sprite::BundleBarFill
     };
-    if filled > 0.0 {
-        nine_slice(ui, textures.sprite(fill), (x + 1.0, y, filled, BAR_HEIGHT));
+    if let Some(src) = textures.sprite(fill) {
+        ui.sprite(x + 1.0, y, filled, BAR_HEIGHT, src, rgb(WHITE));
     }
-    nine_slice(
-        ui,
-        textures.sprite(Sprite::BundleBarBorder),
-        (x, y, WIDTH, BAR_HEIGHT),
-    );
+    if let Some(src) = textures.sprite(Sprite::BundleBarBorder) {
+        ui.sprite(x, y, WIDTH, BAR_HEIGHT, src, rgb(WHITE));
+    }
     let label = if full {
         word(lang, "item.minecraft.bundle.full", "Full")
     } else if weight == 0 {
@@ -207,37 +205,4 @@ fn draw_bar(
     let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
     let left = x + WIDTH / 2.0 - (width / 2.0).floor();
     shadowed(ui, left, y + 3.0, label, WHITE, WHITE_SHADOW);
-}
-
-/// A sprite with a border of 2 that keeps its size while the middle stretches.
-fn nine_slice(ui: &mut Ui, source: Option<[f32; 4]>, (x, y, w, h): (f32, f32, f32, f32)) {
-    const EDGE: f32 = 2.0;
-    let Some([u, v, sw, sh]) = source else {
-        return;
-    };
-    let edge_x = EDGE.min((w / 2.0).floor());
-    let columns = [
-        (0.0, edge_x, 0.0, edge_x),
-        (edge_x, w - 2.0 * edge_x, EDGE, sw - 2.0 * EDGE),
-        (w - edge_x, edge_x, sw - edge_x, edge_x),
-    ];
-    let rows = [
-        (0.0, EDGE, 0.0, EDGE),
-        (EDGE, h - 2.0 * EDGE, EDGE, sh - 2.0 * EDGE),
-        (h - EDGE, EDGE, sh - EDGE, EDGE),
-    ];
-    for (top, high, from_v, deep) in rows {
-        for (left, wide, from_u, across) in columns {
-            if wide > 0.0 && high > 0.0 {
-                ui.sprite(
-                    x + left,
-                    y + top,
-                    wide,
-                    high,
-                    [u + from_u, v + from_v, across, deep],
-                    rgb(WHITE),
-                );
-            }
-        }
-    }
 }

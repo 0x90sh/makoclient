@@ -17,11 +17,11 @@ use mako_client_survival::{block_ticks, mobs, survival};
 #[allow(unused_imports)]
 use mako_client_v774::{
     v774_bob, v774_chat, v774_chat_events, v774_containers, v774_controls, v774_crafting,
-    v774_creative, v774_death, v774_debug, v774_effects, v774_game, v774_hand, v774_host, v774_hud,
-    v774_hud_mods, v774_hurt, v774_icons, v774_item_name, v774_join, v774_level_events,
-    v774_mod_menu, v774_motion_sounds, v774_music, v774_options, v774_overlay, v774_particles,
-    v774_pause, v774_recipe_book, v774_server_hud, v774_shell, v774_sounds, v774_weather,
-    v774_worlds,
+    v774_creative, v774_death, v774_debug, v774_effects, v774_end_roll, v774_game, v774_hand,
+    v774_host, v774_hud, v774_hud_mods, v774_hurt, v774_icons, v774_item_name, v774_join,
+    v774_level_events, v774_loading, v774_mod_menu, v774_motion_sounds, v774_music, v774_options,
+    v774_overlay, v774_particles, v774_pause, v774_recipe_book, v774_server_hud, v774_shell,
+    v774_sounds, v774_weather, v774_worlds,
 };
 pub use mako_client_v774::{v774_item_use, v774_player};
 
@@ -39,7 +39,6 @@ mod catalog_icons;
 mod commands;
 mod containers;
 mod crash;
-mod crash_log;
 mod enchant_ui;
 mod environment;
 mod favicon;
@@ -88,6 +87,7 @@ mod safe_mode;
 mod sandbox;
 mod saves;
 mod screen_effects;
+mod server_sprites;
 mod settings;
 mod shader_options;
 mod shader_packs;
@@ -163,7 +163,9 @@ fn run_client() -> Result<()> {
     env_logger::Builder::from_env(
         env_logger::Env::default().default_filter_or("info,wgpu_hal=off,wgpu_core=warn"),
     )
-    .target(env_logger::Target::Pipe(Box::new(crash_log::Tee)))
+    .target(env_logger::Target::Pipe(Box::new(
+        mako_client_base::crash_log::Tee,
+    )))
     .init();
 
     crash::install();
@@ -301,7 +303,10 @@ fn run_client() -> Result<()> {
         }
         let mut hosted = None;
         let target = match connect {
-            Some(target) => target,
+            Some(mut target) => {
+                target.record_packets = has("--record-packets");
+                target
+            }
             None => {
                 let port = if benchmark.is_none() {
                     value("--host-port")
@@ -333,7 +338,13 @@ fn run_client() -> Result<()> {
                     settings.fullscreen,
                 )
             });
-            return v774_game::run_with(v774_game::Start::Connect(target), has("--freecam"), stats);
+            let cosmetics = if stats.is_none() {
+                app::cosmetics_without_title(session)
+            } else {
+                cosmetics_sync::CosmeticsSync::disabled()
+            };
+            let start = v774_game::Start::Connect(target);
+            return v774_game::run_with(start, has("--freecam"), stats, cosmetics);
         }
         let seconds = value("--seconds")
             .map(str::parse)

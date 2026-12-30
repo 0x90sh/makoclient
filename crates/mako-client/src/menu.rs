@@ -12,7 +12,7 @@ use mako_auth::channel::{AccountInfo, AddProgress, MAX_LISTED_ACCOUNTS};
 use mako_integrated_server::Saves;
 use mako_mods::ButtonStyle;
 use mako_protocol::ProtocolVersion;
-use mako_render::{Renderer, Ui, Weight, rgb, rgba};
+use mako_render::{McFont, Renderer, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
 use serde::{Deserialize, Serialize};
 use winit::keyboard::KeyCode;
@@ -22,7 +22,7 @@ use crate::chat_view::{draw_tooltip, draw_tooltip_above};
 use crate::coin_toast;
 use crate::coins;
 use crate::favicon;
-use crate::font::{BitmapFont, LINE};
+use crate::font::{BitmapFont, LINE, SPRITE_SIZE, sprite_index};
 use crate::hud::icon;
 use crate::lan::{self, Discovery};
 use crate::menu_theme::Palette;
@@ -30,6 +30,7 @@ use crate::mod_menu::{Glyph, glyph_icon};
 use crate::net::Target;
 use crate::profile_chip::{self, Profile};
 use crate::scoreboard_ui::ping_icon;
+use crate::server_sprites::{self, Sprite};
 use crate::text::{draw_spans, spans_width, wrap_spans};
 use crate::version_chip::{self, Choice};
 use crate::widgets::{self, BUTTON_H, FIELD_H, Field, List, Rect, background, dim};
@@ -78,7 +79,7 @@ const ACCOUNT_HEAD: f32 = 16.0;
 const CROSS: i32 = 7;
 const YES_NO_W: f32 = 150.0;
 const YELLOW: u32 = 0xffff55;
-const COIN_TOAST_FOR: Duration = Duration::from_secs(5);
+const CHIP_GAP: f32 = 4.0;
 const PROFILE_GAP: f32 = 6.0;
 const MAIN_RADIUS: f32 = 5.0;
 const BAR_MARGIN: f32 = 12.0;
@@ -221,6 +222,7 @@ pub enum Ping {
         version: Option<String>,
         protocol: Option<i32>,
         favicon: Option<String>,
+        sprites: Vec<Sprite>,
     },
     #[allow(dead_code)] // the reason is kept with the result; the list only shows the vanilla line
     Failed(String),
@@ -237,6 +239,8 @@ struct Slot {
 pub enum DisconnectKind {
     Lost,
     Failed,
+    /// Only 1.21.11 has transfers.
+    Transfer,
 }
 
 impl DisconnectKind {
@@ -244,6 +248,10 @@ impl DisconnectKind {
         let (key, fallback) = match self {
             Self::Lost => ("disconnect.lost", "Connection Lost"),
             Self::Failed => ("connect.failed", "Failed to connect to the server"),
+            Self::Transfer => (
+                "connect.failed.transfer",
+                "Connection failed while transferring to the server",
+            ),
         };
         lang.get(key).unwrap_or(fallback).to_string()
     }
@@ -355,6 +363,8 @@ pub struct Menu {
     path: Option<PathBuf>,
     username: String,
     profile: Profile,
+    /// How wide the name in the account chip is; guessed until it was drawn once.
+    username_w: f32,
     account_faces: Vec<(Option<u16>, SkinModel)>,
     cursor: (f32, f32),
     last_click: Option<(usize, Instant)>,
@@ -367,6 +377,7 @@ pub struct Menu {
     lang: Arc<Translations>,
     lan: Option<Discovery>,
     lan_tried: bool,
+    list_font: ListFont,
     drag: Option<Drag>,
     scroll: f32,
     bar_drag: Option<(f32, f32)>,
@@ -376,7 +387,7 @@ pub struct Menu {
     connected_icon: Option<Option<u16>>,
     default_icon: Option<u16>,
     import_offer: Option<String>,
-    coin_toast: Option<(String, Instant)>,
+    coin_toast: Option<(coins::Earned, Instant)>,
     notice: Option<&'static [&'static str]>,
     accounts_available: bool,
     button_style: ButtonStyle,
@@ -419,6 +430,21 @@ struct Icons {
 }
 
 impl Icons {
+    fn add_sprite(&mut self, path: &str, image: &Image) {
+        let hash = self.hasher.hash_one(("sprite", path));
+        if self.full() || self.slots.contains_key(&hash) {
+            return;
+        }
+        self.pending.push((self.next, image.clone()));
+        self.slots.insert(hash, Some(self.next));
+        self.next += 1;
+    }
+
+    fn sprite(&self, path: &str) -> Option<u16> {
+        let hash = self.hasher.hash_one(("sprite", path));
+        self.slots.get(&hash).copied().flatten()
+    }
+
     fn begin_pass(&mut self, budget: usize) {
         // A pass that continues the last one keeps the slots it already filled.
         if !std::mem::take(&mut self.waiting) && self.full() {
@@ -580,6 +606,13 @@ enum Action {
 
 const PING_WORKERS: usize = 4;
 
+/// The 1.21.11 font for the server list, read on its own thread when the list is first shown.
+enum ListFont {
+    Unread,
+    Reading(Receiver<Option<Arc<McFont>>>),
+    Read(Option<Arc<McFont>>),
+}
+
 fn run_pings(
     jobs: VecDeque<(u64, ServerEntry)>,
     workers: usize,
@@ -639,7 +672,9 @@ fn ping_entry(entry: &ServerEntry, lang: &Translations, version: ProtocolVersion
     };
     match answer {
         Ok(status) => {
-            let json = serde_json::to_string(&status.description).unwrap_or_default();
+            let mut description = status.description;
+            let sprites = server_sprites::load(server_sprites::take(&mut description));
+            let json = serde_json::to_string(&description).unwrap_or_default();
             Ping::Online {
                 motd: chat::parse_with_base(&json, lang, rgb(DARK_GRAY)),
                 online: status.players.as_ref().map(|p| p.online),
@@ -648,6 +683,7 @@ fn ping_entry(entry: &ServerEntry, lang: &Translations, version: ProtocolVersion
                 version: status.version.as_ref().map(|v| v.name.clone()),
                 protocol: status.version.as_ref().map(|v| v.protocol),
                 favicon: status.favicon.filter(|url| favicon::decode(url).is_some()),
+                sprites,
             }
         }
         Err(error) => Ping::Failed(error.to_string()),
@@ -682,6 +718,7 @@ impl Menu {
             path,
             username: username.to_string(),
             profile: Profile::default(),
+            username_w: profile_chip::guess(username),
             account_faces: Vec::new(),
             cursor: (-1.0, -1.0),
             last_click: None,
@@ -698,6 +735,7 @@ impl Menu {
             lang: Arc::new(Translations::default()),
             lan: None,
             lan_tried: false,
+            list_font: ListFont::Unread,
             drag: None,
             scroll: 0.0,
             bar_drag: None,
@@ -723,6 +761,28 @@ impl Menu {
         if matches!(self.page, Page::Servers { .. }) {
             let lang = Arc::clone(&self.lang);
             self.refresh(&lang);
+        }
+    }
+
+    fn wide_font(&mut self) -> Option<Arc<McFont>> {
+        match &self.list_font {
+            ListFont::Unread => {
+                let (sender, receiver) = channel();
+                std::thread::spawn(move || {
+                    let _ = sender.send(mako_client_v774::v774_game::load_list_font());
+                });
+                self.list_font = ListFont::Reading(receiver);
+                None
+            }
+            ListFont::Reading(receiver) => match receiver.try_recv() {
+                Err(TryRecvError::Empty) => None,
+                answer => {
+                    let font = answer.ok().flatten();
+                    self.list_font = ListFont::Read(font.clone());
+                    font
+                }
+            },
+            ListFont::Read(font) => font.clone(),
         }
     }
 
@@ -837,11 +897,11 @@ impl Menu {
     fn version_chip(&self, w: f32) -> Rect {
         let top = self.profile_top();
         let right = if self.accounts_available {
-            profile_chip::rect(w, top, &self.username).x
+            profile_chip::rect(w, top, self.username_w).x - CHIP_GAP
         } else {
-            w
+            w - profile_chip::MARGIN
         };
-        version_chip::rect(right - PROFILE_GAP, top, self.version_text_w)
+        version_chip::rect(right, top, self.version_text_w)
     }
 
     /// What a click can reach: only the switcher while its list is open.
@@ -1091,6 +1151,11 @@ impl Menu {
                     new_icons = true;
                 }
             }
+            if let Ping::Online { sprites, .. } = &ping
+                && !sprites.is_empty()
+            {
+                self.icons_dirty = true;
+            }
             self.pings[index].ping = ping;
         }
         if new_icons {
@@ -1168,6 +1233,15 @@ impl Menu {
                 .resolve(entry.icon.as_deref().unwrap_or(DEFAULT_ICON));
         }
         self.default_icon = self.icons.resolve(DEFAULT_ICON);
+        for slot in &self.pings {
+            if let Ping::Online { sprites, .. } = &slot.ping {
+                for sprite in sprites {
+                    if let Some(image) = &sprite.image {
+                        self.icons.add_sprite(&sprite.path, image);
+                    }
+                }
+            }
+        }
         self.icons_dirty = self.icons.waiting;
     }
 
@@ -1358,7 +1432,7 @@ impl Menu {
                 }
                 if self.accounts_available {
                     items.push(Item {
-                        rect: profile_chip::rect(w, self.profile_top(), &self.username),
+                        rect: profile_chip::rect(w, self.profile_top(), self.username_w),
                         label: Cow::Owned(format!("Account: {}", self.username)),
                         enabled: true,
                         id: Action::Accounts,
@@ -1399,7 +1473,13 @@ impl Menu {
                 let selected = selected.is_some_and(|i| i < self.servers.len());
                 let row1 = h - 52.0;
                 let row2 = h - 28.0;
-                vec![
+                let modern = self.version == ProtocolVersion::V1_21_11;
+                let (back_key, back) = if modern {
+                    ("gui.back", "Back")
+                } else {
+                    ("gui.cancel", "Cancel")
+                };
+                let mut items = vec![
                     translated(
                         cx - 154.0,
                         row1,
@@ -1454,16 +1534,19 @@ impl Menu {
                         true,
                         Action::Refresh,
                     ),
-                    translated(
-                        cx + 80.0,
-                        row2,
-                        75.0,
-                        "gui.cancel",
-                        "Cancel",
-                        true,
-                        Action::Back,
-                    ),
-                ]
+                    translated(cx + 80.0, row2, 75.0, back_key, back, true, Action::Back),
+                ];
+                if modern {
+                    // The 1.8.9 language file is the one loaded; 1.21.11 words two buttons differently.
+                    for item in &mut items {
+                        if item.label == "Direct Connect" {
+                            item.label = Cow::Borrowed("Direct Connection");
+                        } else if item.label == "Add server" {
+                            item.label = Cow::Borrowed("Add Server");
+                        }
+                    }
+                }
+                items
             }
             Page::Edit {
                 name,
@@ -1702,6 +1785,7 @@ impl Menu {
 
     pub fn set_username(&mut self, name: &str) {
         self.username = name.to_string();
+        self.username_w = profile_chip::guess(name);
     }
 
     pub fn set_face(&mut self, face: Option<u16>, model: SkinModel) {
@@ -2353,8 +2437,11 @@ impl Menu {
             self.version_text_w = self
                 .versions
                 .iter()
-                .map(|choice| font.width(choice.version.game_version()))
+                .map(|choice| profile_chip::text_width(ui, choice.version.game_version()))
                 .fold(0.0, f32::max);
+        }
+        if title && self.accounts_available {
+            self.username_w = profile_chip::text_width(ui, &self.username);
         }
         // The renderer draws the panorama behind the UI on these pages.
         let panorama = self.panorama && matches!(self.page, Page::Title | Page::Servers { .. });
@@ -2377,26 +2464,30 @@ impl Menu {
         }
         let elapsed = now.saturating_duration_since(self.started_at).as_millis();
         let blink = (elapsed / 300).is_multiple_of(2);
-        if title && let Some(text) = coins::take_toast() {
-            self.coin_toast = Some((text, now));
+        if title && let Some(earned) = coins::take_toast() {
+            self.coin_toast = Some((earned, now));
         }
         if self
             .coin_toast
             .as_ref()
-            .is_some_and(|(_, at)| now.saturating_duration_since(*at) >= COIN_TOAST_FOR)
+            .is_some_and(|(_, at)| now.saturating_duration_since(*at) >= coin_toast::SHOWN_FOR)
         {
             self.coin_toast = None;
         }
+        let wide = matches!(self.page, Page::Servers { .. })
+            .then(|| self.wide_font())
+            .flatten();
+        let list_font = match wide {
+            Some(wide) => Cow::Owned(font.clone().with_wide(wide)),
+            None => Cow::Borrowed(font),
+        };
         match &self.page {
             Page::Title => {
                 let layout = self.title_layout(size);
-                if let Some((toast, _)) = &self.coin_toast {
-                    let rect = coin_toast::rect(
-                        w - coin_toast::MARGIN,
-                        self.profile_top() + profile_chip::HEIGHT + 4.0,
-                        font.width(toast),
-                    );
-                    coin_toast::draw(ui, font, rect, toast);
+                if let Some((earned, at)) = &self.coin_toast {
+                    let top = self.profile_top() + profile_chip::HEIGHT + CHIP_GAP;
+                    let age = now.saturating_duration_since(*at);
+                    coin_toast::draw(ui, top, earned, age);
                 }
                 let alpha = self.wallpaper.map_or(0.0, |(_, alpha)| alpha);
                 if let Some(pool) = look.as_ref().and_then(|look| look.particles.as_deref()) {
@@ -2569,7 +2660,7 @@ impl Menu {
                             0.0,
                         );
                     }
-                    self.draw_slot(ui, font, slot, row, elapsed);
+                    self.draw_slot(ui, &list_font, slot, row, elapsed);
                 }
                 if self.servers.is_empty() && self.lan_games().is_empty() {
                     font.draw_centered(
@@ -2591,10 +2682,10 @@ impl Menu {
                     );
                     ui.rect(row.x, row.y, row.w, row.h, mako_render::rgba(0, 0.7), 0.0);
                     ui.stroke(row.x, row.y, row.w, row.h, rgb(DARK_GRAY), 0.0, 1.0);
-                    self.draw_saved(ui, font, drag.row, row);
+                    self.draw_saved(ui, &list_font, drag.row, row);
                 }
                 list.draw_front(ui, self.scroll);
-                self.ping_tooltip(ui, font, size);
+                self.ping_tooltip(ui, &list_font, size);
                 let title = self
                     .lang
                     .get("multiplayer.title")
@@ -2824,9 +2915,9 @@ impl Menu {
         for item in self.items(size) {
             let hover = item.rect.contains(cursor);
             if title && item.id == Action::Accounts {
-                profile_chip::draw(ui, font, item.rect, &self.profile, cursor);
+                profile_chip::draw(ui, item.rect, &self.profile, cursor);
             } else if title && item.id == Action::Versions {
-                version_chip::draw(ui, font, item.rect, self.version, hover);
+                version_chip::draw(ui, item.rect, self.version, hover);
             } else if title
                 && vanilla
                 && let Some(glyph) = bar_glyph(item.id)
@@ -2880,7 +2971,7 @@ impl Menu {
         }
         if self.versions_open {
             let list = version_chip::list(self.version_chip(w), self.versions.len());
-            version_chip::draw_list(ui, font, list, &self.versions, self.version, self.cursor);
+            version_chip::draw_list(ui, list, &self.versions, self.version, self.cursor);
         }
     }
 
@@ -3014,16 +3105,12 @@ impl Menu {
                 version,
                 protocol,
                 favicon: _,
+                sprites,
             }) => {
                 for (number, line) in motd_lines(font, motd, motd_width(row)).iter().enumerate() {
-                    draw_spans(
-                        font,
-                        ui,
-                        (x, y + MOTD_Y + number as f32 * LINE),
-                        line,
-                        1.0,
-                        false,
-                    );
+                    let at = (x, y + MOTD_Y + number as f32 * LINE);
+                    draw_spans(font, ui, at, line, 1.0, false);
+                    self.draw_sprites(ui, font, at, line, sprites);
                 }
                 let mismatch = protocol.is_some_and(|p| p != self.version.number());
                 if mismatch {
@@ -3066,6 +3153,30 @@ impl Menu {
             }
             _ => {
                 font.draw_flat(ui, x, y + MOTD_Y, "Pinging...", rgb(GRAY));
+            }
+        }
+    }
+
+    fn draw_sprites(
+        &self,
+        ui: &mut Ui,
+        font: &BitmapFont,
+        (x, y): (f32, f32),
+        line: &[Span],
+        sprites: &[Sprite],
+    ) {
+        if sprites.is_empty() {
+            return;
+        }
+        let mut pen = x;
+        for span in line {
+            for c in span.text.chars() {
+                if let Some(sprite) = sprite_index(c).and_then(|index| sprites.get(index))
+                    && let Some(slot) = self.icons.sprite(&sprite.path)
+                {
+                    ui.icon(pen, y, SPRITE_SIZE, SPRITE_SIZE, slot, span.color);
+                }
+                pen += font.char_advance_styled(c, span.format.bold);
             }
         }
     }
@@ -4616,6 +4727,7 @@ mod tests {
             version: Some("x".into()),
             protocol: Some(protocol),
             favicon: None,
+            sprites: Vec::new(),
         };
         let ours = mako_protocol::PROTOCOL_VERSION;
         assert_eq!(ping_hover(&online(ours + 1), ours), "Client out of date!");
@@ -4643,6 +4755,7 @@ mod tests {
                     version: Some("1.8.9".into()),
                     protocol: Some(mako_protocol::PROTOCOL_VERSION),
                     favicon: Some(url.clone()),
+                    sprites: Vec::new(),
                 },
             ))
             .unwrap();

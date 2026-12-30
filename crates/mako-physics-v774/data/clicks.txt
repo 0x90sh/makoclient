@@ -490,7 +490,7 @@ emerald_ore||23
 enchanting_table||8
 end_gateway||28
 end_portal||28
-end_portal_frame||38
+end_portal_frame|eye:false,true|38 23
 end_rod||28
 end_stone||23
 end_stone_brick_slab||23

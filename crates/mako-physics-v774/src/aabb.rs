@@ -129,6 +129,14 @@ impl Aabb {
         }
     }
 
+    /// Whether the two overlap when seen from above, at whatever height.
+    pub fn is_above_or_below(&self, other: &Aabb) -> bool {
+        self.max_x > other.min_x
+            && self.min_x < other.max_x
+            && self.max_z > other.min_z
+            && self.min_z < other.max_z
+    }
+
     pub fn intersects(&self, other: &Aabb) -> bool {
         other.max_x > self.min_x
             && other.min_x < self.max_x

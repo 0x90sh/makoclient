@@ -1,12 +1,13 @@
 use std::collections::{HashMap, HashSet};
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use mako_auth::{
-    Auth, AuthError, Daily, Endpoints, GameSession, MAX_LOOKUP, MAX_PLAY_REPORT, PlayerCosmetics,
-    Purchase, Redeem, Secret,
+    Auth, AuthError, Daily, Endpoints, GameSession, LookupAge, MAX_LOOKUP, MAX_PLAY_REPORT,
+    PlayerCosmetics, Purchase, Redeem, Secret,
 };
 
 use crate::coins::{self, Buy};
@@ -14,6 +15,11 @@ use crate::cosmetics::{CapeChoice, Claim, Owned, item_label, unlocked_in, valid_
 
 const FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 const MAKO_FRESH_FOR: Duration = Duration::from_secs(30);
+/// How often the server can make us ask again at most, and at least.
+const MAKO_AGES: RangeInclusive<u64> = 15..=60 * 60;
+const OTHER_AGES: RangeInclusive<u64> = 60..=24 * 60 * 60;
+/// Who has to be asked about again this soon goes along with those that have to be now.
+const ASK_ALONG: Duration = Duration::from_secs(15);
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 const SCAN_EVERY: Duration = Duration::from_secs(2);
 const TOKEN_REUSE: Duration = Duration::from_secs(50 * 60);
@@ -39,7 +45,7 @@ enum Job {
     Redeem(String),
     Daily,
     Playtime(u32),
-    Buy(String),
+    Buy(String, u32),
     Flush,
 }
 
@@ -61,6 +67,35 @@ impl From<Found> for Answer {
 struct Found {
     asked: Vec<u128>,
     players: Option<Vec<(u128, Option<CapeChoice>)>>,
+    fresh: Fresh,
+}
+
+/// How long an answer holds for a player with Mako and for one without.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Fresh {
+    mako: Duration,
+    other: Duration,
+}
+
+impl Default for Fresh {
+    fn default() -> Self {
+        Self {
+            mako: MAKO_FRESH_FOR,
+            other: FRESH_FOR,
+        }
+    }
+}
+
+impl From<LookupAge> for Fresh {
+    fn from(age: LookupAge) -> Self {
+        let within = |seconds: u64, ages: RangeInclusive<u64>| {
+            Duration::from_secs(seconds.clamp(*ages.start(), *ages.end()))
+        };
+        Self {
+            mako: within(age.mako, MAKO_AGES),
+            other: within(age.other, OTHER_AGES),
+        }
+    }
 }
 
 struct Entry {
@@ -231,8 +266,8 @@ impl CosmeticsSync {
         {
             crate::cosmetics::set_claim(Claim::Failed(NO_SERVER));
         }
-        if let Some(item) = coins::take_buy()
-            && jobs.send(Job::Buy(item)).is_err()
+        if let Some((item, price)) = coins::take_buy()
+            && jobs.send(Job::Buy(item, price)).is_err()
         {
             coins::set_buy(Buy::Failed(NO_BUY));
         }
@@ -277,21 +312,28 @@ impl CosmeticsSync {
         players: impl Iterator<Item = u128>,
     ) -> Vec<u128> {
         let mut wanted = Vec::new();
+        let mut along = Vec::new();
         let mut seen = HashSet::new();
         for uuid in players {
             if wanted.len() >= MAX_LOOKUP * MAX_BATCHES_PER_SCAN {
                 break;
             }
-            let fresh = self.known.get(&uuid).is_some_and(|entry| now < entry.until);
+            let until = self.known.get(&uuid).map(|entry| entry.until);
+            let list = match until {
+                Some(until) if now + ASK_ALONG < until => continue,
+                Some(until) if now < until => &mut along,
+                _ => &mut wanted,
+            };
             if Some(uuid) != own_uuid
                 && uuid != 0
-                && !fresh
                 && !self.pending.contains(&uuid)
                 && seen.insert(uuid)
             {
-                wanted.push(uuid);
+                list.push(uuid);
             }
         }
+        let room = wanted.len().next_multiple_of(MAX_LOOKUP) - wanted.len();
+        wanted.extend(along.into_iter().take(room));
         wanted
     }
 
@@ -350,7 +392,12 @@ impl CosmeticsSync {
                     let entry = Entry {
                         mako,
                         cape: found.flatten(),
-                        until: now + if mako { MAKO_FRESH_FOR } else { FRESH_FOR },
+                        until: now
+                            + if mako {
+                                answer.fresh.mako
+                            } else {
+                                answer.fresh.other
+                            },
                     };
                     let was = self.known.insert(uuid, entry).is_some_and(|old| old.mako);
                     if was != mako {
@@ -439,7 +486,7 @@ fn worker(
                 }) = &answer
                 {
                     coins::set_balance(*balance);
-                    coins::push_toast(coins::code_toast(*earned));
+                    coins::push_toast(coins::Earned::code(*earned));
                 }
                 if outbox.send(Answer::Claim(claim_text(answer))).is_err() {
                     return;
@@ -455,7 +502,7 @@ fn worker(
                         balance,
                     }) => {
                         coins::set_balance(balance);
-                        coins::push_toast(coins::daily_toast(earned, streak));
+                        coins::push_toast(coins::Earned::daily(earned, streak));
                     }
                     Ok(Daily::Already { balance, .. }) => coins::set_balance(balance),
                     Err(error) => log::info!("cannot claim the daily reward: {error}"),
@@ -469,20 +516,22 @@ fn worker(
                     Ok(played) => {
                         coins::set_balance(played.balance);
                         if played.coins > 0 {
-                            coins::push_toast(coins::play_toast(played.coins));
+                            coins::push_toast(coins::Earned::play(played.coins));
                         }
                     }
                     Err(error) => log::info!("cannot report play time: {error}"),
                 }
             }
-            Job::Buy(item) => {
+            Job::Buy(item, price) => {
                 let answer = signed_in(&auth, &session, &mut token, |secret| {
-                    auth.backend_buy(secret, &item)
+                    auth.backend_buy(secret, &item, price)
                 });
                 // A lost answer can still be a purchase, so the coins and the owned items are read again then too.
                 let changed = !matches!(
                     answer,
-                    Ok(Purchase::NotEnough { .. } | Purchase::NotForSale)
+                    Ok(Purchase::NotEnough { .. }
+                        | Purchase::PriceChanged { .. }
+                        | Purchase::NotForSale)
                         | Err(AuthError::RateLimited | AuthError::InvalidSession)
                 );
                 coins::set_buy(buy_result(answer, item));
@@ -499,8 +548,7 @@ fn worker(
                 }
             }
             Job::Lookup(asked) => {
-                let players = lookup(&auth, &asked);
-                if outbox.send(Found { asked, players }.into()).is_err() {
+                if outbox.send(lookup(&auth, asked).into()).is_err() {
                     return;
                 }
             }
@@ -522,6 +570,7 @@ fn buy_result(answer: Result<Purchase, AuthError>, item: String) -> Buy {
     match answer {
         Ok(Purchase::Bought { balance }) => Buy::Done { item, balance },
         Ok(Purchase::NotEnough { price, balance }) => Buy::NotEnough { price, balance },
+        Ok(Purchase::PriceChanged { price }) => Buy::PriceChanged { item, price },
         Ok(Purchase::Owned) => Buy::Owned,
         Ok(Purchase::NotForSale) => Buy::NotForSale,
         Err(AuthError::RateLimited) => Buy::Failed("Too many tries. Wait a minute."),
@@ -581,21 +630,30 @@ fn signed_in<T>(
     Err(AuthError::InvalidSession)
 }
 
-fn lookup(auth: &Auth, asked: &[u128]) -> Option<Vec<(u128, Option<CapeChoice>)>> {
+fn lookup(auth: &Auth, asked: Vec<u128>) -> Found {
     let uuids: Vec<String> = asked.iter().map(|uuid| format!("{uuid:032x}")).collect();
     match auth.backend_lookup(&uuids) {
-        Ok(players) => {
+        Ok(found) => {
+            let players = found.players;
             let owners: Vec<(u128, bool)> = players
                 .iter()
                 .filter_map(|p| Some((u128::from_str_radix(&p.uuid, 16).ok()?, p.owner)))
                 .collect();
-            crate::owner_badge::remember(asked, &owners);
-            crate::model_cosmetics::remember(asked, players.iter().filter_map(remote_hat));
-            Some(players.iter().filter_map(remote_player).collect())
+            crate::owner_badge::remember(&asked, &owners);
+            crate::model_cosmetics::remember(&asked, players.iter().filter_map(remote_hat));
+            Found {
+                asked,
+                players: Some(players.iter().filter_map(remote_player).collect()),
+                fresh: found.age.map(Fresh::from).unwrap_or_default(),
+            }
         }
         Err(error) => {
             log::debug!("cosmetics lookup failed: {error}");
-            None
+            Found {
+                asked,
+                players: None,
+                fresh: Fresh::default(),
+            }
         }
     }
 }
@@ -744,6 +802,7 @@ mod tests {
             .send(Answer::Capes(Found {
                 asked: vec![1, 2],
                 players: Some(vec![(1, Some(CapeChoice::MAKO_BETA))]),
+                fresh: Fresh::default(),
             }))
             .unwrap();
         sync.tick(now + SCAN_EVERY, CapeChoice::NONE, None, [1, 2].into_iter());
@@ -772,6 +831,7 @@ mod tests {
             .send(Answer::Capes(Found {
                 asked: vec![1, 2],
                 players: Some(vec![(1, Some(CapeChoice::MAKO_BETA))]),
+                fresh: Fresh::default(),
             }))
             .unwrap();
         let later = now + SCAN_EVERY * 2;
@@ -788,6 +848,61 @@ mod tests {
         );
         assert_eq!(lookups(&inbox), [vec![1]]);
         assert_eq!(sync.cape(1), Some(CapeChoice::MAKO_BETA));
+    }
+
+    #[test]
+    fn the_server_says_how_long_an_answer_holds() {
+        let (mut sync, inbox, outbox) = sync();
+        let now = Instant::now();
+        let ask = |sync: &mut CosmeticsSync, seconds: u64| {
+            let at = now + Duration::from_secs(seconds);
+            sync.tick(at, CapeChoice::NONE, None, [1, 2].into_iter());
+            lookups(&inbox)
+        };
+        assert_eq!(ask(&mut sync, 0), [vec![1, 2]]);
+        let age = LookupAge {
+            mako: 120,
+            other: 900,
+        };
+        let found = Found {
+            asked: vec![1, 2],
+            players: Some(vec![(1, None)]),
+            fresh: age.into(),
+        };
+        assert!(outbox.send(found.into()).is_ok());
+        assert!(ask(&mut sync, 2).is_empty());
+        assert!(ask(&mut sync, 121).is_empty());
+        assert_eq!(ask(&mut sync, 123), [vec![1]]);
+        assert_eq!(ask(&mut sync, 903), [vec![2]]);
+    }
+
+    #[test]
+    fn a_strange_waiting_time_is_kept_within_bounds() {
+        let fresh = |mako, other| Fresh::from(LookupAge { mako, other });
+        let seconds = |mako, other| Fresh {
+            mako: Duration::from_secs(mako),
+            other: Duration::from_secs(other),
+        };
+        assert_eq!(fresh(0, 0), seconds(15, 60));
+        assert_eq!(fresh(60, 600), seconds(60, 600));
+        assert_eq!(fresh(u64::MAX, u64::MAX), seconds(3600, 86400));
+    }
+
+    #[test]
+    fn who_is_due_soon_is_asked_about_along_with_the_others() {
+        let (mut sync, inbox, _outbox) = sync();
+        let now = Instant::now();
+        for (uuid, seconds) in [(1, 0), (2, 10), (3, 100)] {
+            let entry = Entry {
+                mako: true,
+                cape: None,
+                until: now + Duration::from_secs(seconds),
+            };
+            sync.known.insert(uuid, entry);
+        }
+        assert_eq!(sync.stale(now, None, [2, 3].into_iter()), [0u128; 0]);
+        sync.tick(now, CapeChoice::NONE, None, [3, 2, 1].into_iter());
+        assert_eq!(lookups(&inbox), [vec![1, 2]]);
     }
 
     #[test]
@@ -814,6 +929,7 @@ mod tests {
             .send(Answer::Capes(Found {
                 asked: vec![1],
                 players: Some(vec![(1, Some(CapeChoice::MAKO_BETA))]),
+                fresh: Fresh::default(),
             }))
             .unwrap();
         let stale = now + FRESH_FOR + SCAN_EVERY;
@@ -823,6 +939,7 @@ mod tests {
             .send(Answer::Capes(Found {
                 asked: vec![1],
                 players: None,
+                fresh: Fresh::default(),
             }))
             .unwrap();
         let after = stale + SCAN_EVERY;
@@ -914,6 +1031,7 @@ mod tests {
             .send(Answer::Capes(Found {
                 asked: vec![1, 2, 3],
                 players: Some(vec![(1, Some(CapeChoice::MAKO_BETA)), (2, None)]),
+                fresh: Fresh::default(),
             }))
             .unwrap();
         outbox
@@ -931,6 +1049,7 @@ mod tests {
             .send(Answer::Capes(Found {
                 asked: vec![1, 2],
                 players: Some(vec![(1, None), (2, None)]),
+                fresh: Fresh::default(),
             }))
             .unwrap();
         sync.tick(now, CapeChoice::NONE, Some(7), std::iter::empty());
@@ -940,6 +1059,7 @@ mod tests {
             .send(Answer::Capes(Found {
                 asked: vec![2],
                 players: Some(Vec::new()),
+                fresh: Fresh::default(),
             }))
             .unwrap();
         sync.tick(now, CapeChoice::NONE, Some(7), std::iter::empty());
@@ -1076,6 +1196,13 @@ mod tests {
             Buy::NotEnough {
                 price: 9,
                 balance: 2
+            }
+        );
+        assert_eq!(
+            buy_result(Ok(Purchase::PriceChanged { price: 700 }), "x".into()),
+            Buy::PriceChanged {
+                item: "x".into(),
+                price: 700
             }
         );
         assert_eq!(buy_result(Ok(Purchase::Owned), "x".into()), Buy::Owned);

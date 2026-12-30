@@ -7,10 +7,11 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
-use mako_render::{Ui, Weight, rgb, rgba};
+use mako_render::{Ui, Weight, rgb};
 use serde_json::{Map, Value, json};
 
 use crate::v774_edit::{Field, Mods};
+use crate::v774_frames;
 use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, draw_list_chrome, draw_low_frame, shadowed};
 use crate::v774_recipe_book::{HINT, HINT_SHADOW};
@@ -230,7 +231,6 @@ impl Entries {
 
 const WHITE: u32 = 0xffffff;
 const RED: u32 = 0xdf5050;
-const GRAY: u32 = 0xa0a0a0;
 const SIZE: f32 = 8.0;
 const TITLE_Y: f32 = 14.0;
 const WARNING_Y: f32 = 36.0;
@@ -452,7 +452,7 @@ impl DebugOptionsScreen {
         crate::v774_pause::Pause::draw_shade(ui);
         self.draw_header(ui, w, lang);
         let bottom = Self::bottom(h);
-        draw_list_chrome(ui, w, LIST_TOP, bottom);
+        draw_list_chrome(ui, w, LIST_TOP, bottom, self.scroll);
         ui.set_clip(Some((0.0, LIST_TOP, w, bottom - LIST_TOP)));
         let over = cursor.1 >= LIST_TOP && cursor.1 < bottom;
         for (n, row) in self.rows().into_iter().enumerate() {
@@ -498,16 +498,7 @@ impl DebugOptionsScreen {
         self.title.set(width);
         shadowed(ui, ((w - width) / 2.0).floor(), TITLE_Y, title, WHITE);
         let field = Self::search_box(w, width);
-        let border = if self.typing { WHITE } else { GRAY };
-        ui.rect(field.x, field.y, field.w, field.h, rgb(border), 0.0);
-        ui.rect(
-            field.x + 1.0,
-            field.y + 1.0,
-            field.w - 2.0,
-            field.h - 2.0,
-            rgb(0),
-            0.0,
-        );
+        v774_frames::field(ui, field, self.typing);
         let inside = (field.x + 4.0, field.y + 6.0, field.w - 8.0, 11.0);
         if self.search.text().is_empty() && !self.typing {
             let hint = text(lang, "debug.options.search", "Search...");
@@ -594,11 +585,8 @@ impl DebugOptionsScreen {
         let Some((top, thumb)) = self.thumb(h) else {
             return;
         };
-        let x = Self::bar(w);
-        let bottom = Self::bottom(h);
-        ui.rect(x, LIST_TOP, 6.0, bottom - LIST_TOP, rgb(0), 0.0);
-        ui.rect(x, top, 6.0, thumb, rgba(0x808080, 1.0), 0.0);
-        ui.rect(x, top, 5.0, thumb - 1.0, rgba(0xc0c0c0, 1.0), 0.0);
+        let track = Rect::new(Self::bar(w), LIST_TOP, 6.0, Self::bottom(h) - LIST_TOP);
+        v774_frames::scroll_bar(ui, track, top, thumb);
     }
 }
 

@@ -1,0 +1,91 @@
+# Ride a saddled tame horse over honey and soul sand, then through water with a bubble column that rises and one that pulls down (scenes `1.21.11-ride-rest`). The pool is in the arena of ride-horse-water.
+# expect-log: steering mount on
+# The mount stands still until the rider sits: docs/anticheat-testing.md, "Mounting a moving mount".
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /kill @e[type=minecraft:horse]
+3
+chat /tp Bot 200.5 67 80.5 -90 0
+30
+chat /summon minecraft:horse 200.5 67 80.5 {Rotation:[-90f,0f],attributes:[{id:"minecraft:movement_speed",base:0.0d}],Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+10
+chat /ride Bot mount @e[type=minecraft:horse,limit=1,sort=nearest]
+5
+chat /attribute @e[type=minecraft:horse,limit=1,sort=nearest] minecraft:movement_speed base set 0.225
+25
+40 forward
+20 back
+10 jump
+30 forward
+60 forward
+20
+chat /kill @e[type=minecraft:horse]
+20
+chat /tp Bot 200.5 67 70.5 -90 0
+30
+chat /summon minecraft:horse 200.5 67 70.5 {Rotation:[-90f,0f],attributes:[{id:"minecraft:movement_speed",base:0.0d}],Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+10
+chat /ride Bot mount @e[type=minecraft:horse,limit=1,sort=nearest]
+5
+chat /attribute @e[type=minecraft:horse,limit=1,sort=nearest] minecraft:movement_speed base set 0.225
+25
+40 forward
+20 back
+10 jump
+30 forward
+60 forward
+20
+chat /kill @e[type=minecraft:horse]
+20
+chat /forceload add 395 416 435 448
+5
+chat /fill 396 66 420 434 66 444 stone
+3
+chat /fill 396 67 420 434 80 444 air
+3
+chat /fill 396 67 420 434 80 420 stone
+3
+chat /fill 396 67 444 434 80 444 stone
+3
+chat /fill 396 67 420 396 80 444 stone
+3
+chat /fill 434 67 420 434 80 444 stone
+3
+chat /fill 408 63 426 424 65 438 stone
+3
+chat /fill 409 64 427 423 66 437 water
+3
+chat /fill 412 63 427 413 63 437 soul_sand
+3
+chat /fill 418 63 427 419 63 437 magma_block
+3
+chat /effect give Bot minecraft:resistance 100000 4 true
+3
+chat /tp Bot 402.5 67 432.5 -90 0
+30
+chat /summon minecraft:horse 402.5 67 432.5 {Rotation:[-90f,0f],Invulnerable:1b,attributes:[{id:"minecraft:movement_speed",base:0.0d}],Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+10
+chat /ride Bot mount @e[type=minecraft:horse,limit=1,sort=nearest]
+5
+chat /attribute @e[type=minecraft:horse,limit=1,sort=nearest] minecraft:movement_speed base set 0.225
+25
+20
+120 forward
+40
+60 back
+40
+20 forward left
+20 forward right
+40
+chat /kill @e[type=minecraft:horse]
+20
+chat /effect clear Bot
+3
+chat /tp Bot 200.5 67 0.5 -90 0
+10
+chat /fill 396 63 420 434 80 444 air
+10
+chat /forceload remove 395 416 435 448
+3

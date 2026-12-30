@@ -73,6 +73,10 @@ const SETS: &[&str] = &[
     "1.21.11-dimension-lava-more",
     "1.21.11-sneak-edge",
     "1.21.11-shapes",
+    "1.21.11-rim-beside",
+    "1.21.11-rim-gap",
+    "1.21.11-rim-push",
+    "1.21.11-rim-vanish",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -129,7 +133,7 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
     };
     Ok(match short {
         "air" => BlockPhysics::AIR,
-        "stone" | "obsidian" | "sand" | "dirt" => BlockPhysics::SOLID,
+        "stone" | "obsidian" | "sand" | "dirt" | "grass_block" => BlockPhysics::SOLID,
         "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass" | "tube_coral" | "light" => {
             kind(BlockKind::Passable)
         }
@@ -302,6 +306,20 @@ impl GridWorld {
 }
 
 impl GridWorld {
+    /// Takes over the blocks the real client had in this tick (`probe`), such as a floor that goes.
+    fn take_probed(&mut self, scenario: &Value, tick: &Value) -> Result {
+        let cells = scenario["probe"].as_array().into_iter().flatten();
+        let states = tick["probe"].as_array().into_iter().flatten();
+        for (cell, state) in cells.zip(states) {
+            let at = (int(&cell[0])?, int(&cell[1])?, int(&cell[2])?);
+            let state = state.as_str().ok_or("probe")?;
+            self.blocks.insert(at, physics_of(state)?);
+            let name = state.split('[').next().ok_or("state")?;
+            self.names.insert(at, name.to_string());
+        }
+        Ok(())
+    }
+
     /// The block name (no properties) in a cell, `minecraft:air` where nothing was placed.
     fn name_at(&self, x: i32, y: i32, z: i32) -> &str {
         self.names
@@ -1567,7 +1585,7 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
     )?;
     let ticks = trace["ticks"].as_array().ok_or("ticks")?;
     let (initial, recorded) = ticks.split_first().ok_or("empty trace")?;
-    let world = GridWorld::from_scenario(&scenario)?;
+    let mut world = GridWorld::from_scenario(&scenario)?;
     let mut player = build_player(initial)?;
     // The Nether is ultra warm: lava flows faster there.
     player.ultrawarm = scenario["dimension"].as_str() == Some("minecraft:the_nether");
@@ -1670,6 +1688,7 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             let want = expected
                 .next()
                 .ok_or_else(|| format!("{name}: trace has fewer ticks than the scenario"))?;
+            world.take_probed(&scenario, want)?;
             // Server packets the client handled before this tick: knockback from a hit and
             // the shield cooldown after an axe hit.
             // An explosion's knockback is added to the motion the client has: the sum must be
@@ -1867,6 +1886,7 @@ fn pusher(name: &str, feet: [f64; 3]) -> Result<Option<Pusher>> {
         mako_world_v774::sizes::entity_size(name).ok_or_else(|| format!("no size for {name}"))?;
     let [x, y, z] = feet;
     Ok(Some(Pusher {
+        id: 0,
         x,
         z,
         bounds: Aabb::from_feet(x, y, z, size.width, size.height),

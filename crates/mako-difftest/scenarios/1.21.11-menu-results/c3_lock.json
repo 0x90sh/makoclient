@@ -1,0 +1,72 @@
+{
+ "name": "c3_lock",
+ "wire": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 30.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"},
+  {"from": [0, 4, 2], "to": [0, 4, 2], "state": "minecraft:cartography_table"}
+ ],
+ "maps": [
+  {"id": 0, "unlocked": true}
+ ],
+ "events": [
+  {"tick": 16, "ui": {"mouse": "press", "slot": 3, "button": 0, "shift": true}},
+  {"tick": 17, "ui": {"mouse": "release", "slot": 3, "button": 0, "shift": true}},
+  {"tick": 23, "ui": {"mouse": "press", "slot": 4, "button": 0, "shift": true}},
+  {"tick": 24, "ui": {"mouse": "release", "slot": 4, "button": 0, "shift": true}},
+  {"tick": 30, "ui": {"mouse": "press", "slot": 2, "button": 0, "shift": false}},
+  {"tick": 31, "ui": {"mouse": "release", "slot": 2, "button": 0, "shift": false}},
+  {"tick": 32, "ui": {"mouse": "press", "slot": 15, "button": 0, "shift": false}},
+  {"tick": 33, "ui": {"mouse": "release", "slot": 15, "button": 0, "shift": false}},
+  {"tick": 39, "ui": {"mouse": "press", "slot": 2, "button": 1, "shift": false}},
+  {"tick": 40, "ui": {"mouse": "release", "slot": 2, "button": 1, "shift": false}},
+  {"tick": 41, "ui": {"mouse": "press", "slot": 16, "button": 0, "shift": false}},
+  {"tick": 42, "ui": {"mouse": "release", "slot": 16, "button": 0, "shift": false}},
+  {"tick": 48, "ui": {"key": 53, "hover": 2}},
+  {"tick": 54, "ui": {"key": 70, "hover": 2}},
+  {"tick": 60, "ui": {"key": 81, "hover": 2}},
+  {"tick": 66, "ui": {"key": 81, "hover": 2, "ctrl": true}},
+  {"tick": 72, "ui": {"mouse": "press", "slot": 2, "button": 0, "shift": false}},
+  {"tick": 73, "ui": {"mouse": "release", "slot": 2, "button": 0, "shift": false}},
+  {"tick": 74, "ui": {"mouse": "press", "slot": 2, "button": 0, "shift": false}},
+  {"tick": 75, "ui": {"mouse": "release", "slot": 2, "button": 0, "shift": false}},
+  {"tick": 76, "ui": {"mouse": "press", "slot": 17, "button": 0, "shift": false}},
+  {"tick": 77, "ui": {"mouse": "release", "slot": 17, "button": 0, "shift": false}},
+  {"tick": 83, "ui": {"mouse": "press", "slot": 12, "button": 0, "shift": false}},
+  {"tick": 84, "ui": {"mouse": "release", "slot": 12, "button": 0, "shift": false}},
+  {"tick": 85, "ui": {"mouse": "press", "slot": 2, "button": 0, "shift": false}},
+  {"tick": 86, "ui": {"mouse": "release", "slot": 2, "button": 0, "shift": false}},
+  {"tick": 87, "ui": {"mouse": "press", "slot": 12, "button": 0, "shift": false}},
+  {"tick": 88, "ui": {"mouse": "release", "slot": 12, "button": 0, "shift": false}},
+  {"tick": 94, "ui": {"mouse": "press", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 95, "ui": {"mouse": "release", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 96, "ui": {"mouse": "press", "slot": 18, "button": 0, "shift": false}},
+  {"tick": 97, "ui": {"mouse": "release", "slot": 18, "button": 0, "shift": false}},
+  {"tick": 103, "ui": {"mouse": "press", "slot": 18, "button": 0, "shift": false}},
+  {"tick": 104, "ui": {"mouse": "release", "slot": 18, "button": 0, "shift": false}},
+  {"tick": 105, "ui": {"mouse": "press", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 106, "ui": {"mouse": "release", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 112, "ui": {"mouse": "press", "slot": 1, "button": 1, "shift": false}},
+  {"tick": 113, "ui": {"mouse": "release", "slot": 1, "button": 1, "shift": false}},
+  {"tick": 114, "ui": {"mouse": "press", "slot": 19, "button": 0, "shift": false}},
+  {"tick": 115, "ui": {"mouse": "release", "slot": 19, "button": 0, "shift": false}},
+  {"tick": 121, "ui": {"mouse": "press", "slot": 2, "button": 0, "shift": true}},
+  {"tick": 122, "ui": {"mouse": "release", "slot": 2, "button": 0, "shift": true}},
+  {"tick": 128, "ui": {"mouse": "press", "slot": 0, "button": 0, "shift": true}},
+  {"tick": 129, "ui": {"mouse": "release", "slot": 0, "button": 0, "shift": true}},
+  {"tick": 135, "ui": {"mouse": "press", "slot": 1, "button": 0, "shift": true}},
+  {"tick": 136, "ui": {"mouse": "release", "slot": 1, "button": 0, "shift": true}},
+  {"tick": 144, "ui": {"close": "escape"}}
+ ],
+ "steps": [
+  {"ticks": 6, "keys": ""},
+  {"ticks": 2, "keys": "U"},
+  {"ticks": 158, "keys": ""}
+ ],
+ "inventory": [
+  {"item": "minecraft:filled_map", "count": 20, "map_id": 0, "slot": 0},
+  {"item": "minecraft:glass_pane", "count": 30, "slot": 1},
+  {"item": "minecraft:dirt", "count": 3, "slot": 9}
+ ],
+ "hotbar": []
+}

@@ -336,6 +336,15 @@ pub struct SavedMobV774 {
     pub growth: i32,
     #[serde(default)]
     pub breed_wait: u32,
+    /// It sits on the chicken under it.
+    #[serde(default)]
+    pub rides: bool,
+    /// A chicken that is or was ridden.
+    #[serde(default)]
+    pub ridden: bool,
+    /// What it wears and holds; worlds of an older Mako do not say.
+    #[serde(default)]
+    pub gear: Option<Vec<SavedSlotV774>>,
 }
 
 impl SavedMobV774 {
@@ -350,6 +359,11 @@ impl SavedMobV774 {
             && self.health.is_finite()
             && (0.0..=1024.0).contains(&self.health)
             && self.age <= 100_000_000
+            && self
+                .gear
+                .iter()
+                .flatten()
+                .all(|piece| piece.stack.is_valid())
     }
 }
 
@@ -756,7 +770,7 @@ impl SaveTarget {
     /// A world from before this was kept goes on with the only file it has.
     pub fn choose_player(&mut self, uuid: u128) -> u128 {
         let parse = |name: &str| u128::from_str_radix(name, 16).ok();
-        if let Some(player) = self.meta.player.as_deref().and_then(parse) {
+        if let Some(player) = self.owner() {
             return player;
         }
         let player = if player_path(&self.dir, uuid).is_file() {
@@ -775,6 +789,15 @@ impl SaveTarget {
         };
         self.meta.player = Some(format!("{player:032x}"));
         player
+    }
+
+    /// The player file of the one whose world this is, once `choose_player` found it.
+    pub fn owner(&self) -> Option<u128> {
+        u128::from_str_radix(self.meta.player.as_deref()?, 16).ok()
+    }
+
+    pub fn has_player(&self, uuid: u128) -> bool {
+        player_path(&self.dir, uuid).is_file()
     }
 
     /// A damaged player file is moved aside as `<uuid>.json.damaged` before the
@@ -1910,6 +1933,9 @@ mod tests {
             sheared: false,
             growth: 0,
             breed_wait: 0,
+            rides: false,
+            ridden: false,
+            gear: None,
         };
         let data = SavedMobsV774 {
             mobs: vec![good.clone()],

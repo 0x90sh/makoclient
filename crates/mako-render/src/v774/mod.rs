@@ -1,8 +1,12 @@
 mod animal_poses;
+pub mod axolotl;
+mod behind_glass;
 pub mod biome_tint;
 pub mod block_entities;
 pub mod block_things;
+pub mod border;
 mod by_name;
+mod camel_rest;
 pub mod clouds;
 pub mod conduit;
 pub mod dev_pose;
@@ -22,6 +26,7 @@ pub mod golem_statue;
 pub mod hand;
 pub mod hanging;
 pub mod leash;
+pub mod letters;
 pub mod mesher;
 pub mod mob_models;
 pub mod models;
@@ -32,9 +37,13 @@ mod passive_more;
 mod prebake;
 pub mod primed;
 pub mod projectiles;
+pub mod riptide;
 pub(crate) mod see_through;
 pub mod shot_objects;
+pub mod skin_layers;
 pub mod sky_light;
+pub(crate) mod spear_arm;
+pub mod spear_mobs;
 pub mod starfield;
 mod still_blocks;
 pub mod stuck;
@@ -47,6 +56,8 @@ mod walks;
 mod young;
 
 pub use animal_poses::panda_paws;
+pub use axolotl::AxolotlLook;
+pub(crate) use behind_glass::BehindGlass;
 pub use dragon::{
     DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_MODEL, DRAGON_TEX_SIZE, DRAGON_TEXTURE,
     DRAGON_TRAIL, DragonPose, is_dragon, keep_dragon_eyes, pose_dragon,
@@ -57,6 +68,7 @@ pub use end_crystal::{
     crystal_quads,
 };
 pub(crate) use entities::glow::GlowOutline;
+pub use entities::hd_capes::HdFront;
 pub use entities::{
     CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, FineCopy, GLINT_TEX_SIZE, GlintClock,
     SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, cell_origin, sheet_uv,
@@ -65,12 +77,13 @@ pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use ghast_nautilus::{drop_lower_lip, state_model};
 pub use glint_sprites::{GlintSprites, SpritePlace};
 pub use mesher::{
-    CornerLight, DEFAULT_BIOME_BLEND, LoneBlockLight, MesherV774, SideLights, mesh_column, tint_rgb,
+    CornerLight, DEFAULT_BIOME_BLEND, LoneBlockLight, MesherV774, SideLights, block_tint,
+    mesh_column, tint_rgb,
 };
 pub use mob_models::{
-    ARMOUR_TEX_SIZE, ArmourPiece, Baby, DEFAULT_STAND_POSES, Glow, GlowKind, GuardianPose,
-    MAX_PARTS, MOB_MODELS, MobModel, MobPart, MobPose, MobQuad, PartAnim, PiglinArms,
-    VILLAGER_TEX_SIZE, build_quads, mob_model, villager_layer_quads,
+    ARMOUR_TEX_SIZE, ArmourPiece, Baby, CROUCH_DROP, DEFAULT_STAND_POSES, Glow, GlowKind,
+    GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPart, MobPose, MobQuad, PartAnim, PiglinArms,
+    VILLAGER_TEX_SIZE, build_quads, mob_model, phantom_beat, villager_layer_quads,
 };
 pub use models::{MAX_V774_TILES, ModelSetV774, TintKind, V774Model, V774Quad};
 pub use passive_models::{Layer, Layers, Look, PASSIVE_MODELS, PModel, PandaLook, passive_model};

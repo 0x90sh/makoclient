@@ -1,0 +1,126 @@
+{
+ "name": "sl_own_left",
+ "record_model": false,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p",
+  "gamemode survival @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "hide_parts": [
+  "left_sleeve",
+  "jacket"
+ ],
+ "options": {
+  "mainHand": 0
+ },
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 62,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 66,
+   "ui": {
+    "mouse": "move",
+    "x": 50,
+    "y": 10
+   }
+  },
+  {
+   "tick": 86,
+   "ui": {
+    "close": "escape"
+   }
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "item replace entity @p weapon.mainhand with minecraft:filled_map"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "back",
+   "f5": 1
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "front",
+   "f5": 1
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "figure",
+   "f5": 1
+  },
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "hand"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "map"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  }
+ ]
+}

@@ -172,6 +172,7 @@ Screenshots (1280x720, GUI scale 3, `mako-client --screenshot out.png --scene <n
 | `title-modern` | title screen with the Modern button style |
 | `title-hover` | title screen (vanilla buttons) with the Mods icon hovered and its tooltip |
 | `title-versions` | title screen with the version list open |
+| `title-coins` | title screen with the notice for earned coins |
 | `title-sakura` | [title screen in Sakura](images/title-sakura.png) |
 | `title-autumn` | title screen in Autumn |
 | `title-winter` | title screen in Winter |

@@ -47,7 +47,9 @@ fn modern_lightmap(sky: f32, block: f32, flicker: f32) -> vec3<f32> {
     // Below zero the lane carries the dimming of Darkness, which only a dimension without ambient
     // light has (`1.21.11-dimension-vision2`).
     var c = mix(torch + light_curve(sky) * sky_color, ambient, max(frame.light.z, 0.0));
-    c = clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+    // A boss bar takes its share before the light is cut at full (`BOSS_LIGHT` in daylight.rs).
+    c = (c * 0.96 + 0.03) * mix(vec3<f32>(1.0), vec3<f32>(0.7, 0.6, 0.6), frame.origin.w);
+    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     c = mix(c, c / max(c.r, max(c.g, c.b)), frame.extra.y);
     c = max(c + min(frame.light.z, 0.0), vec3<f32>(0.0));
     let peak = max(c.r, max(c.g, c.b));
@@ -165,6 +167,10 @@ fn fog_at(rel: vec3<f32>) -> f32 {
     return clamp(max(air, far), 0.0, 1.0);
 }
 
+fn fogged(c: vec4<f32>, rel: vec3<f32>) -> vec4<f32> {
+    return vec4<f32>(mix(c.rgb, frame.fog_color_end.rgb, fog_at(rel)), c.a);
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(sheet, sheet_sampler, in.uv);
@@ -172,5 +178,22 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     if c.a <= 0.004 {
         discard;
     }
-    return vec4<f32>(mix(c.rgb, frame.fog_color_end.rgb, fog_at(in.rel)), c.a);
+    return fogged(c, in.rel);
+}
+
+/// The depth of the nearest see-through block of every pixel (`v774/behind_glass.rs`).
+@group(1) @binding(0) var see_through: texture_depth_2d;
+
+fn before_glass(clip: vec4<f32>) -> bool {
+    return clip.z <= textureLoad(see_through, vec2<i32>(clip.xy), 0);
+}
+
+@fragment
+fn fs_behind(in: VertexOut) -> @location(0) vec4<f32> {
+    let texel = textureSample(sheet, sheet_sampler, in.uv);
+    let c = texel * in.color;
+    if c.a <= 0.004 || before_glass(in.clip) {
+        discard;
+    }
+    return fogged(c, in.rel);
 }

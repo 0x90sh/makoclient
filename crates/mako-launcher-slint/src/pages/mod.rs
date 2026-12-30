@@ -1,5 +1,6 @@
 pub mod awake;
 mod consent;
+mod discord;
 mod import;
 mod listing;
 mod log;
@@ -41,6 +42,7 @@ pub fn attach(app: &AppWindow, launcher: Handle, appearance: Arc<Appearance>) {
     servers::attach(app, launcher.clone());
     import::attach(app, launcher.clone());
     quick_setup::attach(app, launcher.clone());
+    discord::attach(app, &launcher);
     let _ = settings::attach(app, launcher, appearance);
 }
 

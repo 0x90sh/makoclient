@@ -1,0 +1,130 @@
+{
+ "name": "vanish_walk_12",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 1.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    0,
+    -6
+   ],
+   "to": [
+    8,
+    0,
+    30
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    1
+   ],
+   "to": [
+    -1,
+    3,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    3,
+    1
+   ],
+   "to": [
+    8,
+    3,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    2
+   ],
+   "to": [
+    8,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    1
+   ],
+   "to": [
+    0,
+    3,
+    1
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "velocity": [
+    0.0,
+    -0.3923,
+    0.4481
+   ]
+  },
+  {
+   "ticks": 8,
+   "keys": "W"
+  }
+ ],
+ "probe": [
+  [
+   0,
+   3,
+   1
+  ]
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "server_block": {
+    "pos": [
+     0,
+     3,
+     1
+    ],
+    "state": "minecraft:air"
+   }
+  }
+ ]
+}

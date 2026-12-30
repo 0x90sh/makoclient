@@ -10,7 +10,8 @@ use crossbeam_queue::ArrayQueue;
 
 use crate::catalog::{Caption, Catalog, bare};
 use crate::category::{Category, Volumes};
-use crate::core::{Command, Core, PlayRequest, SoundFiles};
+use crate::core::{Command, Core, LiveRequest, PlayRequest, SoundFiles};
+use crate::live::{Live, LiveSound, LiveState};
 use crate::mixer::{Listener, MAX_VOICES, Mixer};
 use crate::music::MusicContext;
 
@@ -22,6 +23,7 @@ const SCRATCH_VALUES: usize = 16_384;
 
 enum Request {
     Play(PlayRequest),
+    PlayLive(LiveRequest, Arc<Live>),
     Music(Option<MusicContext>),
     PlayTrack(String),
     StopTrack,
@@ -177,6 +179,22 @@ impl Audio {
         self.send(Request::Play(request));
     }
 
+    /// Plays a sound that can still change; it stops when the returned handle is dropped.
+    pub fn play_live(&self, request: LiveRequest, state: LiveState) -> LiveSound {
+        let (sound, live) = LiveSound::new(state);
+        match &self.requests {
+            Some(tx) => {
+                if let Err(error) = tx.send(Request::PlayLive(request, live))
+                    && let Request::PlayLive(_, live) = error.0
+                {
+                    live.end();
+                }
+            }
+            None => live.end(),
+        }
+        sound
+    }
+
     pub fn stop_sound(&self, category: Option<Category>, name: Option<&str>) {
         self.send(Request::StopSound {
             category,
@@ -294,27 +312,55 @@ impl Idle {
 
 /// The names of the output devices, for the Device button.
 pub fn output_devices() -> Vec<String> {
-    let mut names = Vec::new();
-    let Ok(devices) = cpal::default_host().output_devices() else {
-        return names;
-    };
+    let outputs = named_outputs(&cpal::default_host()).into_iter();
+    outputs.map(|(name, _)| name).collect()
+}
+
+/// The output devices, each under a name of its own. On Windows the default one comes first, as in
+/// the list of the real client's sound library there. Elsewhere a system lists one device several
+/// times, so there the first of a name stands for all.
+fn named_outputs(host: &cpal::Host) -> Vec<(String, cpal::Device)> {
+    let mut devices: Vec<cpal::Device> = host.output_devices().into_iter().flatten().collect();
+    if cfg!(windows)
+        && let Some(default) = host.default_output_device().and_then(|it| it.id().ok())
+        && let Some(at) = devices
+            .iter()
+            .position(|device| device.id().is_ok_and(|id| id == default))
+    {
+        devices[..=at].rotate_right(1);
+    }
+    let mut outputs: Vec<(String, cpal::Device)> = Vec::new();
     for device in devices {
-        if let Ok(description) = device.description() {
-            let name = description.name().to_string();
-            if !names.contains(&name) {
-                names.push(name);
-            }
+        let Ok(description) = device.description() else {
+            continue;
+        };
+        let name = numbered(description.name(), |name| {
+            outputs.iter().any(|(taken, _)| taken == name)
+        });
+        if cfg!(windows) || name == description.name() {
+            outputs.push((name, device));
         }
     }
-    names
+    outputs
+}
+
+/// The name of one more device: a second one of the same name is "Speakers #2", as in the real
+/// client (`1.21.11-audio-device-lost/05_names`, Oracle run 52346923815).
+fn numbered(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut free = name.to_string();
+    let mut number = 2;
+    while taken(&free) {
+        free = format!("{name} #{number}");
+        number += 1;
+    }
+    free
 }
 
 fn named_device(host: &cpal::Host, name: &str) -> Option<cpal::Device> {
-    host.output_devices().ok()?.find(|device| {
-        device
-            .description()
-            .is_ok_and(|description| description.name() == name)
-    })
+    let mut outputs = named_outputs(host).into_iter();
+    outputs
+        .find(|(own, _)| own == name)
+        .map(|(_, device)| device)
 }
 
 pub(crate) fn open_output(
@@ -512,6 +558,7 @@ fn worker<F: SoundFiles>(files: F, catalog: Catalog, ends: WorkerEnds, voices: u
                 }
             }
             Ok(Request::Play(request)) => core.play(&request),
+            Ok(Request::PlayLive(request, live)) => core.play_live(&request, live),
             Ok(Request::Music(context)) => {
                 core.set_music(context, started.elapsed().as_secs_f64());
             }
@@ -580,5 +627,18 @@ mod tests {
         assert!(!try_now(true, Some(Duration::from_millis(1999))));
         assert!(try_now(true, Some(REOPEN_PAUSE)));
         assert!(!try_now(false, Some(REOPEN_PAUSE)));
+    }
+
+    #[test]
+    fn devices_of_one_name_are_numbered() {
+        let mut names: Vec<String> = Vec::new();
+        for name in ["First", "Speakers", "First", "Second", "First"] {
+            let free = numbered(name, |name| names.iter().any(|taken| taken == name));
+            names.push(free);
+        }
+        assert_eq!(
+            names,
+            ["First", "Speakers", "First #2", "Second", "First #3"]
+        );
     }
 }

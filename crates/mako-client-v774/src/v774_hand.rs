@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use glam::{Mat3, Mat4};
-use mako_assets::{HELD_ATLAS, HeldSprite, ItemDisplay};
+use mako_assets::{Displays, HELD_ATLAS, HeldSprite, ItemDisplay};
 use mako_protocol::v774::slot::{DataComponent, RegistryHolder, Slot};
 use mako_render::first_person::{BRUSH_STROKE_TICKS, Bobbing, HandPose, HandUse};
 use mako_render::player_model::{ArmPose, PartKind};
@@ -17,36 +17,70 @@ use mako_world::SkinModel;
 use crate::v774_game::entities::worn_head::{HeadKind, WornHeads};
 use crate::v774_item_use::{loaded_crossbow_model, on_last_point};
 
-const TICK_SECONDS: f32 = 0.05;
-const SWING_SECONDS: f32 = 6.0 * TICK_SECONDS;
-/// A swing may restart once it is half over.
-const RESTART_SECONDS: f32 = SWING_SECONDS / 2.0;
+/// How long a blow takes, in ticks, unless the item says another time.
+pub const SWING_TICKS: i32 = 6;
 
-/// The attack and use swing: progress 0 to 1 over six ticks.
+/// What the hand that swings holds: how long its blow takes, in ticks, and whether it is a stab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Blow {
+    pub ticks: i32,
+    pub stabs: bool,
+}
+
+/// The blow of either hand, counted in ticks (`1.21.11-shots-blow`, oracle run 52319286457): the hand
+/// is still until the tick after the click, and a blow that the next one cuts short runs to its end
+/// within the tick of that click.
 #[derive(Debug, Default)]
 pub struct Swing {
-    elapsed: Option<f32>,
+    /// Ticks since that of the click, -1 until it is over; `None` when no blow runs.
+    ticks: Option<i32>,
+    off_hand: bool,
+    stabs: bool,
+    /// How far the blow was before the last tick and after it.
+    progress: [f32; 2],
 }
 
 impl Swing {
-    pub fn trigger(&mut self) {
-        if self.elapsed.is_none_or(|t| t >= RESTART_SECONDS) {
-            self.elapsed = Some(0.0);
+    /// Another blow only starts once the running one is half over.
+    pub fn trigger(&mut self, off_hand: bool, blow: Blow) {
+        if self
+            .ticks
+            .is_none_or(|ticks| ticks < 0 || ticks >= blow.ticks / 2)
+        {
+            self.ticks = Some(-1);
+            self.off_hand = off_hand;
         }
     }
 
-    pub fn advance(&mut self, dt: f32) {
-        if let Some(elapsed) = &mut self.elapsed {
-            *elapsed += dt;
-            if *elapsed >= SWING_SECONDS {
-                self.elapsed = None;
+    /// Ends a tick; `held` tells what the main hand or the off hand (`true`) holds by now.
+    pub fn tick(&mut self, held: impl FnOnce(bool) -> Blow) {
+        let mut after = 0.0;
+        if let Some(ticks) = &mut self.ticks {
+            let blow = held(self.off_hand);
+            self.stabs = blow.stabs;
+            *ticks += 1;
+            if *ticks < blow.ticks {
+                after = *ticks as f32 / blow.ticks as f32;
+            } else {
+                self.ticks = None;
             }
         }
+        self.progress = [self.progress[1], after];
     }
 
-    pub fn progress(&self) -> f32 {
-        self.elapsed
-            .map_or(0.0, |t| (t / SWING_SECONDS).clamp(0.0, 1.0))
+    /// How far the blow is, 0 to 1, `partial` of a tick after the last one.
+    pub fn progress(&self, off_hand: bool, partial: f32) -> f32 {
+        if off_hand != self.off_hand {
+            return 0.0;
+        }
+        let [before, after] = self.progress;
+        let end = if after < before { 1.0 } else { after };
+        before + (end - before) * partial
+    }
+
+    fn stab(&self, off_hand: bool, partial: f32) -> Option<HandUse> {
+        let progress = self.progress(off_hand, partial);
+        (self.stabs && progress > 0.0).then_some(HandUse::Stab { progress })
     }
 }
 
@@ -253,7 +287,7 @@ pub fn push_item(
         } else {
             [1.0; 3]
         };
-        mesh.push_tinted(run, false, slot, [HELD_ATLAS; 2], brightness, false, tint);
+        mesh.push_one_sided(run, slot, [HELD_ATLAS; 2], brightness, tint);
     }
 }
 
@@ -341,6 +375,8 @@ pub struct HandScene<'a> {
     /// The main hand is the left one.
     pub left_handed: bool,
     pub skin: (u16, SkinModel),
+    /// Whether the right and the left arm have their sleeve.
+    pub sleeves: [bool; 2],
     /// The bare arms are not drawn.
     pub invisible: bool,
     pub brightness: f32,
@@ -364,28 +400,50 @@ pub struct HandUpload {
 
 /// The display of a left-hand item: the same numbers mirrored (the left hand's own entry in the
 /// model, or the right hand's when it has none).
-fn left_display(sprite: &HeldSprite) -> ItemDisplay {
-    let mut display = sprite
+fn left_display(displays: &Displays) -> ItemDisplay {
+    displays
         .first_person_left
-        .unwrap_or(sprite.model.first_person);
-    display.translation[0] = -display.translation[0];
-    display.rotation[1] = -display.rotation[1];
-    display.rotation[2] = -display.rotation[2];
-    display
+        .unwrap_or(displays.first_person)
+        .mirrored()
 }
 
-fn bare_arm(pose: &HandPose, model: SkinModel, light: Mat3, out: &mut Vec<MobQuad>) {
+/// The model of `name`, loaded with `bake` the first time.
+fn baked_once<'a>(
+    baked: &'a mut HashMap<String, Option<HeldSprite>>,
+    name: &str,
+    bake: &mut impl FnMut(&str) -> Option<HeldSprite>,
+) -> Option<&'a HeldSprite> {
+    if !baked.contains_key(name) {
+        // A server can give a shield any patterns, each a picture of its own.
+        if baked.len() >= MAX_BAKED {
+            baked.clear();
+        }
+        baked.insert(name.to_string(), bake(name));
+    }
+    baked.get(name)?.as_ref()
+}
+
+fn bare_arm(
+    pose: &HandPose,
+    model: SkinModel,
+    sleeves: [bool; 2],
+    light: Mat3,
+    out: &mut Vec<MobQuad>,
+) {
+    let sleeve = sleeves[usize::from(pose.left)];
     let part = if pose.left {
         PartKind::LeftArm
     } else {
         PartKind::RightArm
     };
-    arm_part_quads(pose.arm(), model, part, ArmPose::Empty, true, light, out);
+    arm_part_quads(pose.arm(), model, part, ArmPose::Empty, sleeve, light, out);
 }
 
 #[derive(Default)]
 pub struct Hand {
-    swings: [Swing; 2],
+    swing: Swing,
+    /// How far into its tick this frame is.
+    partial: f32,
     baked: HashMap<String, Option<HeldSprite>>,
     uploaded: [Option<String>; 2],
     /// The name of a raised shield with patterns.
@@ -395,26 +453,41 @@ pub struct Hand {
 }
 
 impl Hand {
-    /// Starts the swing of one hand.
-    pub fn swing(&mut self, off_hand: bool) {
-        self.swings[usize::from(off_hand)].trigger();
+    /// Starts the blow of one hand.
+    pub fn swing(&mut self, off_hand: bool, blow: Blow) {
+        self.swing.trigger(off_hand, blow);
+    }
+
+    /// Ends a game tick, see [`Swing::tick`].
+    pub fn tick(&mut self, held: impl FnOnce(bool) -> Blow) {
+        self.swing.tick(held);
+    }
+
+    pub fn set_partial(&mut self, partial: f32) {
+        self.partial = partial;
     }
 
     /// How far the swing of one hand is, 0 to 1.
     pub fn swing_progress(&self, off_hand: bool) -> f32 {
-        self.swings[usize::from(off_hand)].progress()
-    }
-
-    pub fn advance(&mut self, dt: f32) {
-        for swing in &mut self.swings {
-            swing.advance(dt);
-        }
+        self.swing.progress(off_hand, self.partial)
     }
 
     /// Forgets the baked held items, so a resource reload bakes them again.
     pub fn forget_items(&mut self) {
         self.baked.clear();
         self.uploaded = [None, None];
+    }
+
+    /// The head that an item in a hand is drawn as. Its look says so and not its name: a stick can
+    /// have the look of a head (`1.21.11-item-models/hand_off`, picture `o13`, run 52178169998).
+    pub fn head(
+        &mut self,
+        look: &str,
+        mut bake: impl FnMut(&str) -> Option<HeldSprite>,
+    ) -> Option<HeadKind> {
+        let (name, _) = split_colour(hand_model(look));
+        let sprite = baked_once(&mut self.baked, name, &mut bake)?;
+        HeadKind::of_special(&sprite.special.as_ref()?.kind)
     }
 
     /// Fills `mesh` with the arms that hold a map and returns the matrix of the map's own
@@ -434,7 +507,7 @@ impl Hand {
         self.quads.clear();
         let pose = HandPose {
             left: scene.left_handed,
-            swing: self.swings[0].progress(),
+            swing: self.swing_progress(false),
             pitch: scene.pitch,
             bobbing: scene.bobbing,
             lowered: scene.main.lowered,
@@ -447,17 +520,18 @@ impl Hand {
             let upload = self.fill_side(scene, true, off_slot, &mut bake, mesh);
             self.quads.clear();
             if !scene.invisible {
-                bare_arm(&pose, model, light, &mut self.quads);
+                bare_arm(&pose, model, scene.sleeves, light, &mut self.quads);
                 mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
             }
             return (pose.map_one_handed(), upload);
         }
         let arms = pose.map_arms();
-        for (matrix, part) in [
+        for ((matrix, part), sleeve) in [
             (arms.right, PartKind::RightArm),
             (arms.left, PartKind::LeftArm),
         ]
         .into_iter()
+        .zip(scene.sleeves)
         .filter(|_| !scene.invisible)
         {
             arm_part_quads(
@@ -465,7 +539,7 @@ impl Hand {
                 model,
                 part,
                 ArmPose::Holding,
-                true,
+                sleeve,
                 light,
                 &mut self.quads,
             );
@@ -508,12 +582,12 @@ impl Hand {
     ) -> Option<HandUpload> {
         let hand = usize::from(off_hand);
         let side = if off_hand { scene.off } else { scene.main };
-        let using = side_using(scene, off_hand);
+        let using = side_using(scene, off_hand).or_else(|| self.swing.stab(off_hand, self.partial));
         let item = side.name.filter(|name| !name.is_empty());
         let left = off_hand != scene.left_handed;
         let pose = HandPose {
             left,
-            swing: self.swings[hand].progress(),
+            swing: self.swing_progress(off_hand),
             pitch: scene.pitch,
             bobbing: scene.bobbing,
             lowered: side.lowered,
@@ -540,33 +614,29 @@ impl Hand {
             Some((name, colour)) => (Some(name), colour),
             None => (None, None),
         };
-        if let Some(name) = item
-            && !self.baked.contains_key(name)
-        {
-            // A server can give a shield any patterns, each a picture of its own.
-            if self.baked.len() >= MAX_BAKED {
-                self.baked.clear();
-            }
-            self.baked.insert(name.to_string(), bake(name));
-        }
-        let sprite = item
-            .and_then(|name| self.baked.get(name))
-            .and_then(Option::as_ref);
+        let sprite = match item {
+            Some(name) => baked_once(&mut self.baked, name, bake),
+            None => None,
+        };
         let Some(sprite) = sprite else {
             // A bare main hand shows the arm; a bare off hand shows nothing.
             if !off_hand && !scene.invisible {
                 let (slot, model) = scene.skin;
-                bare_arm(&pose, model, light, &mut self.quads);
+                bare_arm(&pose, model, scene.sleeves, light, &mut self.quads);
                 mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
             }
             return None;
         };
-        let display = if left {
-            left_display(sprite)
-        } else {
-            sprite.model.first_person
+        let held = pose.item_modern();
+        let placed = |displays: &Displays| -> Mat4 {
+            let display = if left {
+                left_display(displays)
+            } else {
+                displays.first_person
+            };
+            held * display_matrix(&display)
         };
-        let matrix: Mat4 = pose.item_modern() * display_matrix(&display);
+        let matrix = placed(&sprite.displays());
         let special = sprite.special.as_ref();
         if let Some(kind) = special.and_then(|s| HeadKind::of_special(&s.kind)) {
             let (slot, tex) = side.skull?;
@@ -578,21 +648,21 @@ impl Hand {
         if sprite.special.as_ref().is_some_and(|s| s.kind == "trident") {
             held_trident_quads(matrix, light, HELD_ATLAS as f32, &mut self.quads);
         } else {
-            held_quads(
-                matrix,
-                &sprite.model,
-                HELD_ATLAS as f32,
-                light,
-                &mut self.quads,
-            );
-            // The real client leaves out the sides turned away, which show through leaves
-            // (`1.21.11-shots-held-tints/01_hand`, oracle run 52131077166).
-            let mirrored = matrix.determinant() < 0.0;
-            self.quads.retain(|quad| {
-                let [corner, right, _, down] = quad.corners;
-                let away = (right - corner).cross(down - corner).dot(corner) > 0.0;
-                away != mirrored
-            });
+            // Every model of a composite has its own place in the hand.
+            for (displays, quads) in sprite.parts() {
+                let matrix = placed(&displays);
+                let before = self.quads.len();
+                held_quads(matrix, quads, HELD_ATLAS as f32, light, &mut self.quads);
+                // The real client leaves out the sides turned away, which show through leaves
+                // (`1.21.11-shots-held-tints/01_hand`, oracle run 52131077166). A mirrored model
+                // shows the inside of its far sides (`1.21.11-item-mirrored`, run 52354411626).
+                let mut index = 0;
+                self.quads.retain(|quad| {
+                    index += 1;
+                    let [corner, right, _, down] = quad.corners;
+                    index <= before || (right - corner).cross(down - corner).dot(corner) > 0.0
+                });
+            }
         }
         push_item(
             &self.quads,
@@ -653,6 +723,7 @@ mod tests {
             first_person_left: None,
             contexts: Box::default(),
             stack_colour: 0xff_ffff,
+            more: Vec::new(),
             atlas: Image {
                 width: HELD_ATLAS,
                 height: HELD_ATLAS,
@@ -672,6 +743,7 @@ mod tests {
             off: HandItem::default(),
             left_handed: false,
             skin: (3, SkinModel::Classic),
+            sleeves: [true; 2],
             invisible: false,
             brightness: 1.0,
             tint: [1.0; 3],
@@ -693,29 +765,63 @@ mod tests {
         assert_eq!(use_icon(BOW, drawn), Some("minecraft:bow_pulling_2"));
     }
 
+    const FIST: Blow = Blow {
+        ticks: SWING_TICKS,
+        stabs: false,
+    };
+
+    /// The sword of `1.21.11-shots-blow/a_sword` (oracle run 52319286457): clicks in ticks 71, 73, 75
+    /// and 77, read as the ticks from the first frame that moves.
     #[test]
-    fn a_swing_runs_six_ticks_and_ends() {
+    fn blows_start_a_tick_after_the_click_like_the_recorded_ones() {
         let mut swing = Swing::default();
-        assert_eq!(swing.progress(), 0.0);
-        swing.trigger();
-        swing.advance(0.15);
-        assert!((swing.progress() - 0.5).abs() < 1e-5);
-        swing.advance(0.14);
-        assert!(swing.progress() < 1.0 && swing.progress() > 0.9);
-        swing.advance(0.02);
-        assert_eq!(swing.progress(), 0.0);
+        let recorded = [
+            (71, 0.52, 0.0),
+            (72, 0.34, 0.34),
+            (73, 0.52, 1.52),
+            (74, 0.46, 2.46),
+            // The click of tick 75 counts: the rest of the blow runs in this one tick.
+            (75, 0.22, 3.72),
+            (75, 0.5, 4.6),
+            (76, 0.32, 0.32),
+            (77, 0.6, 1.6),
+            (80, 0.56, 4.56),
+            (81, 0.84, 5.84),
+            (82, 0.38, 0.0),
+        ];
+        for tick in 70..90 {
+            if [71, 73, 75, 77].contains(&tick) {
+                swing.trigger(false, FIST);
+            }
+            swing.tick(|_| FIST);
+            for (_, partial, ticks) in recorded.iter().filter(|(at, ..)| *at == tick) {
+                let ours = swing.progress(false, *partial) * 6.0;
+                assert!((ours - ticks).abs() < 0.12, "{tick} {partial}: {ours}");
+                assert_eq!(swing.progress(true, *partial), 0.0);
+            }
+        }
     }
 
     #[test]
-    fn a_swing_restarts_only_after_its_half() {
+    fn a_stab_takes_the_time_of_the_item_in_the_hand() {
+        let stab = Blow {
+            ticks: 23,
+            stabs: true,
+        };
         let mut swing = Swing::default();
-        swing.trigger();
-        swing.advance(0.1);
-        swing.trigger();
-        assert!((swing.progress() - 0.1 / SWING_SECONDS).abs() < 1e-5);
-        swing.advance(0.06);
-        swing.trigger();
-        assert_eq!(swing.progress(), 0.0);
+        swing.trigger(true, stab);
+        assert_eq!(swing.stab(true, 0.0), None);
+        for _ in 0..11 {
+            swing.tick(|off_hand| if off_hand { stab } else { FIST });
+        }
+        let Some(HandUse::Stab { progress }) = swing.stab(true, 0.5) else {
+            panic!("no stab");
+        };
+        assert!((progress - 9.5 / 23.0).abs() < 1e-5, "{progress}");
+        assert_eq!(swing.stab(false, 0.5), None);
+        // Another item came into the hand: no stab any more.
+        swing.tick(|_| FIST);
+        assert_eq!(swing.stab(true, 0.5), None);
     }
 
     #[test]
@@ -730,6 +836,29 @@ mod tests {
         );
         assert!(upload.iter().all(Option::is_none));
         assert_eq!(mesh.quad_count(), 12);
+    }
+
+    /// The own arm shows its sleeve only while Skin Customization has it on, and a map both arms'.
+    #[test]
+    fn a_sleeve_that_is_off_is_not_drawn() {
+        for (item, sleeves, sides) in [
+            (None, [false, true], 6),
+            (None, [true, false], 12),
+            (Some("minecraft:filled_map"), [false, true], 18),
+            (Some("minecraft:filled_map"), [false; 2], 12),
+        ] {
+            let mut mesh = EntityMeshV774::default();
+            let scene = HandScene {
+                sleeves,
+                ..scene(item)
+            };
+            if item.is_some() {
+                Hand::default().fill_map(&scene, true, 2, |_| None, &mut mesh);
+            } else {
+                Hand::default().fill(&scene, [1, 2], |_| None, &mut mesh);
+            }
+            assert_eq!(mesh.quad_count(), sides, "{item:?} {sleeves:?}");
+        }
     }
 
     #[test]
@@ -940,11 +1069,46 @@ mod tests {
             Some(head)
         };
         let mut hand = Hand::default();
+        // The look decides, whatever the item is called.
+        let head = |look: &str| hand.head(look, bake);
+        assert_eq!(
+            ["minecraft:player_head", "mako:skull"].map(head),
+            [Some(HeadKind::Player), Some(HeadKind::Zombie)]
+        );
+        assert_eq!(hand.head("minecraft:stick", |_| Some(sprite())), None);
         let mut mesh = EntityMeshV774::default();
         let uploads = hand.fill(&scene, [60, 61], bake, &mut mesh);
         assert!(uploads.iter().all(Option::is_none));
         // A player's head has its hat around it.
         assert_eq!(mesh.quad_count(), 12 + 6);
+    }
+
+    /// The shader draws only quads whose corners go round clockwise as the eye sees them.
+    #[test]
+    fn a_mirrored_item_shows_sides_that_are_drawn() {
+        for (scale, normal) in [(1.0, 1.0), (-1.0, -1.0)] {
+            for left_handed in [false, true] {
+                let mut slab = sprite();
+                let mut back = slab.model.quads[0];
+                back.corners.reverse();
+                back.normal = back.normal.map(|v| -v);
+                back.corners = back.corners.map(|[x, y, z]| [x, y, z - 0.1]);
+                slab.model.quads.push(back);
+                slab.model.first_person.scale[0] *= scale;
+                let front = slab.model.quads[0].normal;
+                let mut scene = scene(Some("minecraft:stick"));
+                scene.left_handed = left_handed;
+                let mut hand = Hand::default();
+                let mut mesh = EntityMeshV774::default();
+                hand.fill(&scene, [60, 61], |_| Some(slab.clone()), &mut mesh);
+                assert_eq!(hand.quads.len(), 1);
+                let [corner, right, _, down] = hand.quads[0].corners;
+                assert!((right - corner).cross(down - corner).dot(corner) > 0.0);
+                // The side toward the eye, and of a mirrored one the inside of the other.
+                let toward = -hand.quads[0].normal.dot(corner).signum();
+                assert_eq!((toward, front[2].abs()), (normal, 1.0));
+            }
+        }
     }
 
     #[test]

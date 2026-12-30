@@ -12,8 +12,11 @@ use winit::keyboard::KeyCode;
 use crate::game_options::GameOptions;
 use crate::v774_edit::Mods;
 use crate::v774_focus::{Way, step};
+use crate::v774_frames::{self, Behind};
+use crate::v774_lan::{LanAction, LanScreen};
 use crate::v774_options::{Lang, OptionsScreen, Outcome, Page as OptionsPage, draw_button};
 use crate::widgets::Rect;
+use mako_integrated_server::v774::{Guests, PlayerMode};
 use mako_protocol::v774::hud::clientbound::StatisticEntry;
 use mako_world_v774::ReportNames;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -28,13 +31,6 @@ const ROW_STEP: f32 = 24.0;
 /// The title's top, measured on the real 1.21.11 Game Menu (oracle `screen_pause`).
 const TITLE_Y: f32 = 40.0;
 const BARE_TITLE_Y: f32 = 10.0;
-/// Black laid over the blurred world on every menu page. Measured on the real frames of the
-/// Game Menu and the four option pages: the centre of the screen keeps 78 % of the blurred world
-/// (fitted alpha 0.196 to 0.238, mean 0.22). The edges of those frames are darker by a vignette
-/// of 0.09 to 0.28 times the squared distance from the centre that differs per frame (the
-/// join-time vignette of the real HUD, still fading when the oracle opens the menu) and is not
-/// drawn here.
-const SHADE: f32 = 0.22;
 
 const WHITE: u32 = 0xffffff;
 const TEXT: u32 = 0xe0e0e0;
@@ -50,6 +46,8 @@ enum Page {
     Statistics,
     /// Behind Feedback..., when something of the server has the place of Report Bugs.
     Feedback,
+    /// Behind Open to LAN.
+    Lan,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +68,7 @@ enum Widget {
 
 impl Widget {
     fn works(self) -> bool {
-        !matches!(self, Self::OpenToLan | Self::PlayerReporting)
+        self != Self::PlayerReporting
     }
 }
 
@@ -100,6 +98,8 @@ pub enum PauseAction {
     Packs,
     /// The Difficulty button in a world: ask the server for this difficulty.
     Difficulty(u8),
+    /// Start LAN World: let others in on this port.
+    OpenToLan(Guests, u16),
 }
 
 impl From<Outcome> for PauseAction {
@@ -119,6 +119,12 @@ impl From<Outcome> for PauseAction {
 pub struct Pause {
     page: Page,
     singleplayer: bool,
+    /// The LAN World screen while it is open.
+    lan: Option<LanScreen>,
+    /// The world is open to the network already.
+    on_lan: bool,
+    /// What the world lets its owner do, which the LAN World screen starts with.
+    owner: Option<Guests>,
     /// The server sent links: the menu shows a Server Links button.
     has_links: bool,
     /// What the button of the server's own dialogs says, when it has some for this menu.
@@ -341,6 +347,37 @@ impl Pause {
         self.options.set_singleplayer(singleplayer);
     }
 
+    /// The own world the player is in now, which is not open to others yet.
+    pub fn set_owner(&mut self, owner: Option<Guests>) {
+        self.owner = owner;
+        self.on_lan = false;
+    }
+
+    /// The world is open to the network from now on.
+    pub fn opened_to_lan(&mut self) {
+        self.on_lan = true;
+        self.close();
+    }
+
+    /// The port of the LAN World screen turned out to be taken.
+    pub fn lan_refused(&mut self) {
+        if let Some(lan) = &mut self.lan {
+            lan.refused();
+        }
+    }
+
+    fn lan_action(&mut self, action: LanAction) -> PauseAction {
+        match action {
+            LanAction::None => PauseAction::None,
+            LanAction::Cancel => {
+                self.lan = None;
+                self.page = Page::Main;
+                PauseAction::None
+            }
+            LanAction::Start(guests, port) => PauseAction::OpenToLan(guests, port),
+        }
+    }
+
     /// The 1.21.11 translations the menus show.
     pub fn set_language(&mut self, lang: Lang) {
         self.options.set_language(lang);
@@ -550,12 +587,19 @@ impl Pause {
 
     pub fn close(&mut self) {
         self.under = None;
+        self.lan = None;
         self.page = Page::Closed;
         self.options.release();
     }
 
     /// Text for a search box of the open page; true when it took the key.
     pub fn typed(&mut self, code: KeyCode, text: Option<&str>, mods: Mods) -> bool {
+        if let Some(lan) = &mut self.lan
+            && lan.writes(code)
+        {
+            lan.key(code, text, mods, self.size);
+            return true;
+        }
         self.page == Page::Options && self.options.typed(code, text, mods)
     }
 
@@ -569,6 +613,19 @@ impl Pause {
                     self.page = Page::Main;
                 }
                 PauseAction::None
+            }
+            Page::Lan => {
+                let Some(lan) = &mut self.lan else {
+                    return PauseAction::None;
+                };
+                let action = lan.key(code, None, mods, self.size);
+                self.clicked = code != KeyCode::Escape && lan.take_click();
+                let action = self.lan_action(action);
+                // The menu starts again with its first button (real frame `lan_look-back`).
+                if self.page == Page::Main {
+                    self.focus = Some(Widget::Resume);
+                }
+                action
             }
             Page::Main | Page::Bare if code == KeyCode::Escape => {
                 self.close();
@@ -657,7 +714,7 @@ impl Pause {
             ),
             (Widget::Options, half(3.0, 0.0)),
         ];
-        if self.singleplayer {
+        if self.singleplayer && !self.on_lan {
             out.push((Widget::OpenToLan, half(3.0, 1.0)));
         } else {
             out.push((Widget::PlayerReporting, half(3.0, 1.0)));
@@ -678,6 +735,13 @@ impl Pause {
             Page::Closed | Page::Bare => PauseAction::None,
             Page::Options => {
                 self.options_outcome(|screen| screen.press(button, cursor, size, options))
+            }
+            Page::Lan => {
+                let action = self
+                    .lan
+                    .as_mut()
+                    .map_or(LanAction::None, |lan| lan.press(button, cursor, size));
+                self.lan_action(action)
             }
             Page::Statistics => {
                 if button == MouseButton::Left && done_button(size).contains(cursor) {
@@ -766,8 +830,16 @@ impl Pause {
             }
             Widget::Feedback => PauseAction::OpenUrl(FEEDBACK_URL),
             Widget::Bugs => PauseAction::OpenUrl(BUGS_URL),
-            // Both are drawn greyed out: there is no LAN publishing or reporting yet.
-            Widget::OpenToLan | Widget::PlayerReporting => PauseAction::None,
+            Widget::OpenToLan => {
+                self.page = Page::Lan;
+                self.lan = Some(LanScreen::new(self.owner.unwrap_or(Guests {
+                    mode: PlayerMode::Survival,
+                    commands: true,
+                })));
+                PauseAction::None
+            }
+            // Drawn greyed out: there is no reporting yet.
+            Widget::PlayerReporting => PauseAction::None,
         }
     }
 
@@ -810,8 +882,7 @@ impl Pause {
         if !ui.has_blur_split() {
             ui.split_for_blur();
         }
-        let (w, h) = ui.size();
-        ui.rect(0.0, 0.0, w, h, rgba(0, SHADE), 0.0);
+        v774_frames::menu(ui, Behind::World);
     }
 
     pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), options: &GameOptions) {
@@ -830,13 +901,20 @@ impl Pause {
         // The HUD drawn so far goes under the blur, like the real client's.
         ui.split_for_blur();
         // The world behind is blurred by the renderer (`wants_blur`).
-        ui.rect(0.0, 0.0, w, h, rgba(0, SHADE), 0.0);
-        if self.page == Page::Options {
-            self.options.draw(ui, cursor, options);
+        if self.page == Page::Statistics {
+            v774_frames::menu_below(ui, Behind::World, STATS_TOP);
+            self.draw_statistics(ui, cursor);
             return;
         }
-        if self.page == Page::Statistics {
-            self.draw_statistics(ui, cursor);
+        v774_frames::menu(ui, Behind::World);
+        if self.page == Page::Lan {
+            if let Some(lan) = &self.lan {
+                lan.draw(ui, cursor, self.options.lang());
+            }
+            return;
+        }
+        if self.page == Page::Options {
+            self.options.draw(ui, cursor, options);
             return;
         }
         if self.page == Page::Feedback {
@@ -908,9 +986,8 @@ impl Pause {
             self.options.tr("stat.itemsButton", "Items").to_string(),
             self.options.tr("stat.mobsButton", "Mobs").to_string(),
         ];
-        crate::v774_options::draw_list_shade(ui, top, h);
         let enabled = [0, 1, 2].map(|tab| self.stats_tab_enabled(tab));
-        draw_stats_tabs(ui, x, &tabs, self.stats_tab, enabled);
+        draw_stats_tabs(ui, x, &tabs, self.stats_tab, enabled, cursor);
         match &self.stats {
             None => {
                 let text = self
@@ -942,18 +1019,17 @@ impl Pause {
                 ui.set_clip(None);
                 let content = rows.len() as f32 * STAT_ROW;
                 let track = bottom - top;
-                ui.rect(x + 148.0, top, 6.0, track, rgba(0x000000, 1.0), 0.0);
+                let bar = Rect::new(x + 148.0, top, 6.0, track);
+                v774_frames::scroll_track(ui, bar);
                 if content > track {
                     let thumb = (track * track / content).clamp(32.0, track);
                     let max = content - track;
                     let at = top + (track - thumb) * (self.stats_scroll / max).clamp(0.0, 1.0);
-                    ui.rect(x + 148.0, at, 6.0, thumb, rgba(0x808080, 1.0), 0.0);
-                    ui.rect(x + 148.0, at, 5.0, thumb - 1.0, rgba(0xc0c0c0, 1.0), 0.0);
+                    v774_frames::scroll_bar(ui, bar, at, thumb);
                 }
             }
         }
-        ui.rect(0.0, bottom, w, 1.0, rgba(0x000000, 191.0 / 255.0), 0.0);
-        ui.rect(0.0, bottom + 1.0, w, 1.0, rgba(0xffffff, 51.0 / 255.0), 0.0);
+        v774_frames::footer_line(ui, Behind::World, (0.0, bottom, w));
         let done = done_button((w, h));
         let label = self.options.tr("gui.done", "Done");
         draw_button(ui, done, label, true, done.contains(cursor), TEXT);
@@ -980,7 +1056,7 @@ impl Pause {
 
 /// The list area of the Statistics screen: under the tab bar, above the footer.
 fn stats_bounds(height: f32) -> (f32, f32) {
-    (24.0, height - 33.0)
+    (STATS_TOP, height - 33.0)
 }
 
 /// Which tab of the bar is under the cursor (122 wide, 29 left of centre, 2 apart).
@@ -995,46 +1071,25 @@ fn stats_tab_at(cursor: (f32, f32), (w, _): (f32, f32)) -> Option<usize> {
 }
 
 /// The tab bar as the real client draws it (oracle run 50609183577, GUI scale 2): three tabs 124
-/// wide from centre-185, each a dark line with a light line inside. The chosen one reaches the top
-/// and is open to the list; the others start at y 4. A tab without statistics has a grey name.
-fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3], chosen: usize, enabled: [bool; 3]) {
-    let w = ui.size().0;
-    let dark = rgba(0x000000, 191.0 / 255.0);
-    let light = rgba(0xffffff, 51.0 / 255.0);
+/// wide from centre-185. The chosen one's name is two pixels higher and has a line under it. A tab
+/// without statistics has a grey name.
+fn draw_stats_tabs(
+    ui: &mut Ui,
+    x: f32,
+    labels: &[String; 3],
+    chosen: usize,
+    enabled: [bool; 3],
+    cursor: (f32, f32),
+) {
     let left_of = |index: usize| x - 185.0 + index as f32 * TAB_W;
-    let open = left_of(chosen);
-    for (from, to) in [(0.0, open + 2.0), (open + TAB_W - 2.0, w)] {
-        ui.rect(from, 22.0, to - from, 1.0, light, 0.0);
-    }
-    for (from, to) in [(0.0, open + 1.0), (open + TAB_W - 1.0, w)] {
-        ui.rect(from, 23.0, to - from, 1.0, dark, 0.0);
-    }
+    v774_frames::tab_bar(ui, Behind::World, (left_of(0), left_of(3)), STATS_TOP);
     for (index, label) in labels.iter().enumerate() {
         let left = left_of(index);
         let selected = index == chosen;
-        let top = if selected { 0.0 } else { 4.0 };
-        let bottom = if selected { 23.0 } else { 22.0 };
-        if !selected {
-            ui.rect(
-                left + 2.0,
-                6.0,
-                TAB_W - 4.0,
-                16.0,
-                rgba(0x000000, 0.85),
-                0.0,
-            );
-        }
-        ui.rect(left, top, TAB_W, 1.0, dark, 0.0);
-        ui.rect(left + 1.0, top + 1.0, TAB_W - 2.0, 1.0, light, 0.0);
-        for (side, inner) in [(left, left + 1.0), (left + TAB_W - 1.0, left + TAB_W - 2.0)] {
-            ui.rect(side, top + 1.0, 1.0, bottom - top - 1.0, dark, 0.0);
-            ui.rect(inner, top + 2.0, 1.0, 22.0 - top - 2.0, light, 0.0);
-        }
-        let color = if selected || enabled[index] {
-            WHITE
-        } else {
-            0xa0a0a0
-        };
+        let rect = Rect::new(left, 0.0, TAB_W, STATS_TOP);
+        let usable = selected || enabled[index];
+        v774_frames::tab(ui, rect, selected, usable && rect.contains(cursor));
+        let color = if usable { WHITE } else { 0xa0a0a0 };
         let text_width = ui.text_width(label, TITLE_SIZE, Weight::Regular);
         let at = (left + (TAB_W - text_width) / 2.0).ceil();
         let y = if selected { 8.0 } else { 10.0 };
@@ -1046,6 +1101,8 @@ fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3], chosen: usize, ena
 }
 
 const TAB_W: f32 = 124.0;
+/// How high the tab bar is.
+const STATS_TOP: f32 = 24.0;
 const STAT_ROW: f32 = 14.0;
 /// The Items tab (real frame `91_stats_items_content`, oracle run 50609183577, GUI scale 2): column
 /// headers 18 square at y 29, 40 apart from centre-81; rows 22 apart from y 50, the item in an
@@ -1341,6 +1398,42 @@ mod tests {
         assert_eq!(linked.len(), 8);
     }
 
+    /// Runs 52335791051, `lan_look` and `lan_start`.
+    #[test]
+    fn an_open_world_has_player_reporting_in_place_of_open_to_lan() {
+        let mut options = GameOptions::default();
+        let mut pause = Pause::new(true);
+        pause.set_owner(Some(Guests {
+            mode: PlayerMode::Creative,
+            commands: false,
+        }));
+        pause.open();
+        pause.size = SIZE;
+        let left = MouseButton::Left;
+        let at = centre(&pause, Widget::OpenToLan);
+        assert_eq!(pause.press(left, at, SIZE, &mut options), PauseAction::None);
+        assert_eq!(pause.page, Page::Lan);
+        assert_eq!(pause.escape(&mut options), PauseAction::None);
+        assert_eq!(pause.page, Page::Main);
+        assert_eq!(pause.focus, Some(Widget::Resume));
+
+        pause.press(left, at, SIZE, &mut options);
+        let start = (100.0, 220.0);
+        let action = pause.press(left, start, SIZE, &mut options);
+        let PauseAction::OpenToLan(guests, _) = action else {
+            panic!("{action:?}");
+        };
+        assert_eq!(guests.mode, PlayerMode::Creative);
+        assert!(!guests.commands);
+        pause.opened_to_lan();
+        assert!(!pause.is_open());
+        pause.open();
+        let shown = |pause: &Pause, wanted| pause.widgets(SIZE).iter().any(|(w, _)| *w == wanted);
+        assert!(shown(&pause, Widget::PlayerReporting) && !shown(&pause, Widget::OpenToLan));
+        pause.set_owner(None);
+        assert!(shown(&pause, Widget::OpenToLan));
+    }
+
     #[test]
     fn escape_opens_nothing_when_closed_and_resumes_from_the_main_page() {
         let mut options = GameOptions::default();
@@ -1386,5 +1479,37 @@ mod tests {
         pause.draw(&mut ui, (0.0, 0.0), &options);
         pause.page = Page::Options;
         pause.draw(&mut ui, (0.0, 0.0), &options);
+    }
+
+    #[test]
+    fn every_page_shades_the_world_once() {
+        let options = GameOptions::default();
+        let mut pause = Pause::new(true);
+        pause.open();
+        for page in [Page::Main, Page::Options, Page::Statistics, Page::Feedback] {
+            pause.page = page;
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            pause.draw(&mut ui, (0.0, 0.0), &options);
+            assert_eq!(
+                ui.vertex_color(0),
+                Some(rgba(0, v774_frames::SHADE)),
+                "{page:?}"
+            );
+            let shades = (0..ui.vertex_count())
+                .filter(|vertex| ui.vertex_color(*vertex) == Some(rgba(0, v774_frames::SHADE)))
+                .count();
+            // The chosen tab lies above the shade of the statistics and has its own.
+            let areas = if page == Page::Statistics { 2 } else { 1 };
+            assert_eq!(shades, areas * 4, "{page:?}");
+        }
+    }
+
+    #[test]
+    fn the_shade_of_the_statistics_starts_below_the_tabs() {
+        let mut ui = Ui::new();
+        ui.begin(854, 480, 2.0);
+        v774_frames::menu_below(&mut ui, Behind::World, stats_bounds(240.0).0);
+        assert_eq!(ui.extent_since(0), Some([0.0, 24.0, 427.0, 216.0]));
     }
 }

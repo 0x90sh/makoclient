@@ -104,7 +104,7 @@ fn packs_and_the_answer_to_their_question_follow_a_transfer() {
                 }
                 let mut steps = VecDeque::new();
                 match event["kind"].as_str().unwrap() {
-                    "transfer" | "start_configuration" => flow.enter_configuration(),
+                    "transfer" | "start_configuration" => {}
                     "join" => flow.enter_play(),
                     "pack" => steps.extend(flow.push(offer(event))),
                     _ => {}

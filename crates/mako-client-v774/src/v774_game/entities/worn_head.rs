@@ -7,10 +7,13 @@
 //! part's frame (a half turn about x: y down, front at minus z) and scaled by [`SKULL_SCALE`].
 
 use glam::{Mat3, Mat4, Vec3};
+use mako_protocol::v774::slot::Slot;
 use mako_render::v774::block_entities::{
     ShapeQuad, Skull, skull_of, worn_dragon_quads, worn_skull_quads,
 };
-use mako_render::v774::{EntityMeshV774, MobQuad};
+use mako_render::v774::{ArmourPiece, EntityMeshV774, MobQuad};
+
+use super::armour::asset_of;
 
 /// The size of a worn skull against its block model, 19/16. Measured on the real client (run
 /// 50586022973, `worn_close-a`, a husk 2.5 blocks away): a worn zombie head is 80 px high next
@@ -30,9 +33,6 @@ const DRAGON_DROP: f32 = 1.9;
 /// ends in row 413 of the real picture `special_main-dragon` (oracle run 52185731957); ours ended in
 /// row 360 without this and in 425 with 1.6.
 const DRAGON_SINK: f32 = 1.31;
-
-/// The middle of a skull in its block model.
-const CENTRE: [f32; 3] = [8.0, 4.0, 8.0];
 
 /// The Set Equipment slot of the head.
 pub const HEAD: u8 = 5;
@@ -118,12 +118,11 @@ impl HeadKind {
     }
 }
 
-/// Whether an item in the head slot is drawn as a flat or block item: not a skull and not a
-/// helmet (those wear armour textures). `look` is the item's name with or without what
-/// [`crate::v774_hand::coloured`] puts behind it.
-pub fn is_item_head(look: &str) -> bool {
-    let name = look.split('|').next().unwrap_or(look);
-    HeadKind::of_item(name).is_none() && !name.ends_with("_helmet")
+/// Whether the stack in the head slot is drawn as a flat or block item: not a skull, and not what
+/// is worn there as armour. A helmet that lost its armour picture lies flat on the head
+/// (`1.21.11-shots-wearable/01_heads`).
+pub fn is_item_head(item: &str, stack: &Slot) -> bool {
+    HeadKind::of_item(item).is_none() && asset_of(item, stack, ArmourPiece::Head).is_none()
 }
 
 pub struct WornHeads {
@@ -179,8 +178,7 @@ impl WornHeads {
                 Vec3::new(p[0] - 8.0, -p[1], -(p[2] - 8.0)) * (SKULL_SCALE / 16.0) + drop,
             )
         };
-        let centre = head.transform_point3(Vec3::new(0.0, -0.25, 0.0) * SKULL_SCALE + drop);
-        self.push(kind, &to_head, centre, slot, tex, brightness, hurt, mesh);
+        self.push(kind, &to_head, slot, tex, brightness, hurt, mesh);
     }
 
     /// Adds the skull `kind` as an item: its block model (16 pixels to the block, front at plus
@@ -196,8 +194,7 @@ impl WornHeads {
         mesh: &mut EntityMeshV774,
     ) {
         let to_item = |p: [f32; 3]| matrix.transform_point3(Vec3::from(sunk(kind, p)) / 16.0);
-        let centre = to_item(CENTRE);
-        self.push(kind, &to_item, centre, slot, tex, brightness, false, mesh);
+        self.push(kind, &to_item, slot, tex, brightness, false, mesh);
     }
 
     /// The faces of the skull `kind` as an item in the first-person hand, `light` turning them to
@@ -213,7 +210,7 @@ impl WornHeads {
         let to_item = |p| matrix.transform_point3(Vec3::from(sunk(kind, p)) / 16.0);
         let model = &self.models[kind as usize];
         let start = out.len();
-        faces(model, &to_item, to_item(CENTRE), tex, out);
+        faces(model, &to_item, tex, out);
         for quad in &mut out[start..] {
             quad.normal = light * quad.normal;
         }
@@ -231,13 +228,12 @@ impl WornHeads {
     }
 
     /// The faces of the skull `kind` mapped by `to` (a point of the block model to the world of
-    /// the mesh), each facing away from `centre`.
+    /// the mesh).
     #[allow(clippy::too_many_arguments)]
     fn push(
         &mut self,
         kind: HeadKind,
         to: &dyn Fn([f32; 3]) -> Vec3,
-        centre: Vec3,
         slot: u16,
         tex: [u32; 2],
         brightness: f32,
@@ -245,13 +241,7 @@ impl WornHeads {
         mesh: &mut EntityMeshV774,
     ) {
         self.quads.clear();
-        faces(
-            &self.models[kind as usize],
-            to,
-            centre,
-            tex,
-            &mut self.quads,
-        );
+        faces(&self.models[kind as usize], to, tex, &mut self.quads);
         mesh.push(&self.quads, false, slot, tex, brightness, hurt);
     }
 }
@@ -264,24 +254,23 @@ fn sunk(kind: HeadKind, [x, y, z]: [f32; 3]) -> [f32; 3] {
     }
 }
 
+/// The faces of `model` mapped by `to`. Seen from outside, the corners of a [`ShapeQuad`] go round
+/// against the clock, and the other way in a mapping that mirrors (y down).
 fn faces(
     model: &[ShapeQuad],
     to: &dyn Fn([f32; 3]) -> Vec3,
-    centre: Vec3,
     tex: [u32; 2],
     out: &mut Vec<MobQuad>,
 ) {
     let unit = [tex[0] as f32, tex[1] as f32];
+    let [x, y, z] =
+        [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|p| to(p) - to([0.0; 3]));
+    let mirrored = x.cross(y).dot(z) < 0.0;
+    let order = if mirrored { [1, 2, 3, 0] } else { [0, 3, 2, 1] };
     for q in model {
         let c = q.corners.map(to);
         let uv = q.uvs.map(|uv| [uv[0] / unit[0], uv[1] / unit[1]]);
-        let middle = (c[0] + c[1] + c[2] + c[3]) * 0.25;
-        let mut order = [0, 3, 2, 1];
-        let mut normal = (c[order[3]] - c[order[0]]).cross(c[order[2]] - c[order[0]]);
-        if normal.dot(middle - centre) < 0.0 {
-            order = [1, 2, 3, 0];
-            normal = (c[order[3]] - c[order[0]]).cross(c[order[2]] - c[order[0]]);
-        }
+        let normal = (c[order[3]] - c[order[0]]).cross(c[order[2]] - c[order[0]]);
         out.push(MobQuad {
             corners: order.map(|i| c[i]),
             uvs: order.map(|i| uv[i]),
@@ -308,9 +297,6 @@ mod tests {
             Some(HeadKind::WitherSkeleton)
         );
         assert_eq!(HeadKind::of_item("minecraft:carved_pumpkin"), None);
-        assert!(is_item_head("minecraft:carved_pumpkin"));
-        assert!(!is_item_head("minecraft:iron_helmet"));
-        assert!(!is_item_head("minecraft:zombie_head"));
     }
 
     /// A shelf places a head by its reach (`1.21.11-shots-shelf-heights`, run 52198569246).
@@ -335,20 +321,25 @@ mod tests {
         heads.quads
     }
 
-    /// Helmets are drawn as armour, whatever the look name says about them; they must not take a cell
-    /// from the held items.
+    /// Helmets are drawn as armour; they must not take a cell from the held items.
     #[test]
-    fn a_trimmed_or_dyed_helmet_is_no_item_on_the_head() {
-        for name in [
-            "minecraft:iron_helmet",
-            "minecraft:iron_helmet|trim:minecraft:quartz",
-            "minecraft:leather_helmet|tint:0000ff",
-            "minecraft:leather_helmet|trim:minecraft:quartz|tint:0000ff",
-            "minecraft:player_head",
-        ] {
-            assert!(!is_item_head(name), "{name}");
+    fn a_helmet_is_an_item_on_the_head_only_without_its_component() {
+        let plain = Slot {
+            count: 1,
+            ..Slot::empty()
+        };
+        let bare = Slot {
+            removed: vec![32],
+            ..plain.clone()
+        };
+        for name in ["iron_helmet", "turtle_helmet"].map(|name| format!("minecraft:{name}")) {
+            assert!(!is_item_head(&name, &plain), "{name}");
+            assert!(is_item_head(&name, &bare), "{name}");
         }
-        assert!(is_item_head("minecraft:carved_pumpkin"));
+        for stack in [plain, bare] {
+            assert!(!is_item_head("minecraft:player_head", &stack));
+            assert!(is_item_head("minecraft:carved_pumpkin", &stack));
+        }
     }
 
     #[test]
@@ -386,6 +377,23 @@ mod tests {
         for q in &quads {
             let middle = (q.corners[0] + q.corners[2]) * 0.5;
             assert!(q.normal.dot(middle - Vec3::new(0.0, -side / 2.0, 0.0)) > 0.0);
+        }
+    }
+
+    /// The inner side of an ear and the top of a tusk look at the middle of the head. Each box is
+    /// closed: its six faces look away from its own middle.
+    #[test]
+    fn every_box_of_a_head_is_seen_from_outside() {
+        for kind in HeadKind::ALL {
+            let quads = drawn(kind);
+            for closed in quads.chunks(6) {
+                let corners = closed.iter().flat_map(|q| q.corners);
+                let middle = corners.sum::<Vec3>() / 24.0;
+                for q in closed {
+                    let out = (q.corners[0] + q.corners[2]) * 0.5 - middle;
+                    assert!(q.normal.dot(out) > 0.0, "{:?} {out}", kind.block());
+                }
+            }
         }
     }
 
