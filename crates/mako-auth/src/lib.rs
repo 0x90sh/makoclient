@@ -22,6 +22,8 @@ use reqwest::StatusCode;
 use reqwest::blocking::{Client, RequestBuilder};
 use serde::de::DeserializeOwned;
 
+pub use unlocks::{Unlock, UnlockStep, Unlocks};
+
 pub use backend::{
     BackendConfig, CoinStatus, Daily, EarnRule, Equipped, Lookup, LookupAge, MAX_CODE_CHARS,
     MAX_LOOKUP, MAX_PLAY_REPORT, Me, Played, PlayerCosmetics, Purchase, Redeem,
@@ -36,7 +38,6 @@ pub use minecraft::{Account, Profile};
 pub use redact::redact;
 pub use secret::{Secret, SecretBytes};
 pub use session::{GameSession, HandoffError, MAX_HANDOFF_BYTES};
-pub use unlocks::{Unlock, UnlockStep, Unlocks};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
