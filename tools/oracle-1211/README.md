@@ -130,6 +130,8 @@ Same skeleton as oracle-189, with modern block states:
   leaves the world by the menu's button and opens it again. The trace gets a `rejoin`: for every tick until
   2 seconds after the player is back the `screen`, `in_world`, `display` and `input`. A `load_options`
   event after the last step runs when that is over.
+- `dies`: the player may die although no event has `respawn`: a key presses the button, or the game rule
+  skips the death screen.
 - `all_packets`: list the class name of every serverbound packet the recorder
   does not classify (as `other`), not only in combat scenarios.
 - `play_packets`: also list the clientbound packets that change the own player or its blocks

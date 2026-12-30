@@ -57,6 +57,8 @@ final class Scenario {
 	 * last step runs when that is over.
 	 */
 	boolean rejoin;
+	/** The player dies and comes back without a `respawn` event: by a key, or because the server skips the screen. */
+	boolean dies;
 	/** Writes `entity-range-<name>.json`: from which distance on the client stops drawing each entity type. */
 	@SerializedName("entity_range")
 	boolean entityRange;
@@ -828,7 +830,7 @@ final class Scenario {
 			}
 		}
 		for (Event event : events) {
-			if (event.tick < 0 || event.tick >= totalTicks()) {
+			if (event.tick < 0 || event.tick >= totalTicks() && !(rejoin && !event.loadOptions.isEmpty())) {
 				throw new IllegalStateException(file + ": event tick is outside the scenario");
 			}
 			if (event.heldSlot != null && (event.heldSlot < 0 || event.heldSlot > 8)) {
