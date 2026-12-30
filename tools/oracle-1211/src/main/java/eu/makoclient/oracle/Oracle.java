@@ -185,6 +185,7 @@ public final class Oracle {
 	/** The mouse turned the player: leave the rotation alone until a step sets one. */
 	private boolean freeLook;
 	private LookRecorder look;
+	private final DisplayInput displayInput = new DisplayInput();
 	private float pitch;
 	private List<Map<String, Object>> packets = new ArrayList<>();
 	private boolean capturing;
@@ -599,6 +600,9 @@ public final class Oracle {
 				if (scenario.recordDrawFrames) {
 					state.put("draw_frames", DrawRecorder.takeFrames());
 				}
+				if (scenario.displayInput) {
+					state.put("display", displayInput.take(mc));
+				}
 				if (scenario.recordHand) {
 					state.put("hand", HandRecorder.take());
 				}
@@ -890,6 +894,9 @@ public final class Oracle {
 				look.start(mc);
 			}
 			look.frame(mc, tick, packets.size());
+		}
+		if (capturing && scenario != null && scenario.displayInput && mc.player != null) {
+			displayInput.frame(mc, packets.size());
 		}
 		if (lateShots.isEmpty() || mc.player == null) {
 			return;
@@ -2300,6 +2307,10 @@ public final class Oracle {
 
 	private void applyInput(Minecraft mc, Input input) {
 		current = input;
+		if (scenario.displayInput) {
+			pinRotation(mc);
+			return;
+		}
 		Options o = mc.options;
 		o.keyUp.setDown(input.forward);
 		o.keyDown.setDown(input.back);
@@ -4089,9 +4100,17 @@ public final class Oracle {
 					action.window[1]);
 			return;
 		}
-		if (!action.holdKeys.isEmpty() || !action.releaseKeys.isEmpty()) {
+		if (!action.holdKeys.isEmpty() || !action.releaseKeys.isEmpty() || !action.holdButtons.isEmpty()
+				|| !action.releaseButtons.isEmpty()) {
 			displayKeys("keydown", action.holdKeys);
 			displayKeys("keyup", action.releaseKeys);
+			// These two take a single button.
+			for (String button : action.holdButtons) {
+				displayKeys("mousedown", List.of(button));
+			}
+			for (String button : action.releaseButtons) {
+				displayKeys("mouseup", List.of(button));
+			}
 			return;
 		}
 		if ("inventory".equals(action.open)) {
