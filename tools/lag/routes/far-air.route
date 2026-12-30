@@ -1,0 +1,21 @@
+# Teleports into the air far away, where no chunk has come yet: 2, 5 and 12 blocks above the ground.
+chat /effect clear Bot
+3
+chat /effect give Bot resistance infinite 4 true
+3
+chat /tp Bot 3000.5 69 -3000.5 -90 0
+80
+chat /tp Bot 200.5 69 0.5 -90 0
+80
+chat /tp Bot 3000.5 72 -6000.5 -90 0
+80
+chat /tp Bot 6000.5 72 -6000.5 -90 0
+80
+chat /tp Bot 6000.5 79 -3000.5 -90 0
+80
+chat /tp Bot 9000.5 79 -3000.5 -90 0
+80
+chat /tp Bot 200.5 67 0.5 -90 0
+60
+chat /effect clear Bot
+5

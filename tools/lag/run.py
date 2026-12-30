@@ -16,7 +16,9 @@ import session  # noqa: E402
 
 PORT = 26000
 out = pathlib.Path(sys.argv[1]).resolve()
-rtt = sys.argv[2]
+rtt, _, grim = sys.argv[2].partition('#')
+rtt, _, version = rtt.partition('@')
+version = version or '1.21.11'
 routes = sys.argv[3].split(',')
 builds = dict(part.split('=', 1) for part in sys.argv[4:] if '=' in part)
 real = '--real' in sys.argv
@@ -43,9 +45,9 @@ def mark(what):
     marks.flush()
 
 
-env = dict(os.environ, MAKO_CLIENT_BIN=next(iter(builds.values())), MAKO_ACCEPT_EULA='1')
+env = dict(os.environ, MAKO_CLIENT_BIN=next(iter(builds.values())), MAKO_ACCEPT_EULA='1', LAG_GRIM=grim)
 with open(out / 'server-start.log', 'w') as log:
-    subprocess.run(['bash', str(root / 'tools/anticheat-test.sh'), '--mc-version', '1.21.11', '--scenarios', 'idle',
+    subprocess.run(['bash', str(root / 'tools/anticheat-test.sh'), '--mc-version', version, '--scenarios', 'idle',
                     '--keep-running'], stdout=log, stderr=subprocess.STDOUT, env=env)
 proxy = subprocess.Popen([sys.executable, str(root / 'tools/lag/proxy.py'), '--out', str(out / 'cap'), f'{PORT}:{rtt}'],
                          stdout=open(out / 'proxy.log', 'w'), stderr=subprocess.STDOUT)

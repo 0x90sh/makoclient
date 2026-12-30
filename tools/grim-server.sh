@@ -289,8 +289,11 @@ set_yaml "$grim_config" verbose print-to-console true
 set_yaml "$grim_config" alerts print-to-console true
 set_yaml "$grim_config" "" check-for-updates false
 set_yaml "$grim_config" "" packet-spam-threshold 1000000
-set_yaml "$grim_config" Simulation immediate-setback-threshold -1
-set_yaml "$grim_config" Simulation max-advantage -1
+if [[ "${LAG_GRIM:-}" != default ]]; then
+  set_yaml "$grim_config" Simulation immediate-setback-threshold -1
+  set_yaml "$grim_config" Simulation max-advantage -1
+fi
+grep -A25 "^Simulation" "$grim_config" || true
 
 punish="$dir/plugins/GrimAC/punishments.yml"
 sed -i -E '/^[[:space:]]*-[[:space:]]*"[0-9]+:[0-9]+[[:space:]]+(kick|ban|tempban|ipban)([[:space:]]|")/d; s/^([[:space:]]*-[[:space:]]*")[0-9]+:[0-9]+([[:space:]]+\[alert\]")/\11:1\2/' "$punish"

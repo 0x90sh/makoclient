@@ -1,0 +1,20 @@
+# Teleports onto the ground far away, where no chunk has come yet, standing and running.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 3000.5 67 3000.5 -90 0
+60
+chat /tp Bot 200.5 67 0.5 -90 0
+60
+chat /tp Bot 3000.5 67 6000.5 -90 0
+60
+chat /tp Bot 6000.5 67 6000.5 -90 0
+60
+10 forward sprint
+chat /tp Bot 6000.5 67 3000.5 -90 0
+60 forward sprint
+chat /tp Bot 9000.5 67 3000.5 -90 0
+60 forward sprint jump
+chat /tp Bot 200.5 67 0.5 -90 0
+60
