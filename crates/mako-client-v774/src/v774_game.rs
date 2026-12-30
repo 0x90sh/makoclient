@@ -789,6 +789,7 @@ fn refresh_player_preview(
         input.layers,
         [false, true].map(|wings| entities.shown_cape(world, input.uuid, wings)),
         entities.cosmetics.hd_front(input.uuid, true),
+        entities.own_head_key(world, input.uuid),
     )
         .hash(&mut hasher);
     for menu in (5..9).chain([hotbar_menu(input.selected), OFF_HAND_MENU]) {

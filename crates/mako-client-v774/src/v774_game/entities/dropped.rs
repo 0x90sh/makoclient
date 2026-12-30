@@ -531,19 +531,11 @@ impl DroppedItems {
                     .equipment
                     .get(&hand)
                     .filter(|stack| !stack.is_empty())
-                    .filter(|stack| {
-                        hand != super::worn_head::HEAD
-                            || world
-                                .item_name(stack.item_id)
-                                .is_some_and(|item| super::worn_head::is_item_head(item, stack))
-                    })
                     .and_then(|stack| {
-                        let place = if hand == super::worn_head::HEAD {
-                            Place::Head
-                        } else {
-                            super::arm_place(world, entity, hand)
-                        };
-                        super::item_look(world, stack, place)
+                        if hand == super::worn_head::HEAD {
+                            return super::head_look(world, stack);
+                        }
+                        super::item_look(world, stack, super::arm_place(world, entity, hand))
                     })
                 {
                     self.ensure(hand_model(&name), bake);
