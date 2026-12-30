@@ -104,6 +104,7 @@ mod held;
 #[cfg(test)]
 mod sign_tests;
 mod signs;
+mod use_blocks;
 
 /// The sneak key in Player Input (minecraft.wiki/w/Java_Edition_protocol).
 const INPUT_SNEAK: u8 = 0x20;
@@ -312,6 +313,7 @@ pub struct Output {
     pub broadcast: Vec<Vec<u8>>,
     /// What everybody but this player gets.
     pub others: Vec<Vec<u8>>,
+    pub pressed: Option<(BlockPos, u64)>,
     /// Items the player's actions put into the world.
     pub drops: Vec<ItemDrop>,
     /// What the player typed after a slash; the server runs it.
@@ -2764,6 +2766,15 @@ impl Session {
             && self.within_reach(action.location)
         {
             self.use_storage(action.location, state, world, out)?;
+            return out.send(&AcknowledgeBlockChange {
+                sequence: action.sequence,
+            });
+        }
+        if let Some(state) = clicked
+            && !of_the_item
+            && self.within_reach(action.location)
+            && self.use_block(action.location, state, world, out)?
+        {
             return out.send(&AcknowledgeBlockChange {
                 sequence: action.sequence,
             });
