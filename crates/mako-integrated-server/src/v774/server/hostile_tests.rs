@@ -378,7 +378,11 @@ fn a_guest_with_a_broken_packet_leaves() {
         .collect();
     assert_eq!(
         told,
-        [ent_cb::RemoveEntities::ID, ent_cb::PlayerInfoRemove::ID]
+        [
+            ent_cb::RemoveEntities::ID,
+            ent_cb::PlayerInfoRemove::ID,
+            play_cb::SystemChat::ID
+        ]
     );
 }
 

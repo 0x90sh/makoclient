@@ -7,13 +7,13 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use mako_auth::MAKO_API;
 use reqwest::header::CONTENT_TYPE;
 use serde::Serialize;
 
 use crate::menu::config_dir;
 use crate::os_info;
 
-pub const ENDPOINT: &str = "https://telemetry.makoclient.com";
 const SENDS: bool = !cfg!(any(debug_assertions, feature = "dev"));
 /// Reports carry the release version and the commit they were built from.
 const VERSION: &str = concat!(env!("MAKO_RELEASE_VERSION"), "+", env!("MAKO_GIT_COMMIT"));
@@ -481,13 +481,13 @@ fn start_in(dir: &Path, consent: Consent) {
                 if !holds_crash(&outbox) {
                     crate::startup::wait_for_first_frame();
                 }
-                send_outbox(&outbox, ENDPOINT);
+                send_outbox(&outbox, MAKO_API);
             });
     }
     if consent.daily_count {
         let _ = std::thread::Builder::new()
             .name("mako-online".into())
-            .spawn(|| online_loop(ENDPOINT));
+            .spawn(|| online_loop(MAKO_API));
     }
 }
 

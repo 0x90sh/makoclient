@@ -5,6 +5,7 @@ use std::fmt::Write;
 use std::sync::Arc;
 
 use mako_protocol::packet::{Packet, packet_id};
+use mako_protocol::v774::chunk::{BlockEntity, ChunkData};
 use mako_protocol::v774::entities::serverbound::UseItemOn;
 use mako_protocol::v774::nbt::{Nbt, read_network_nbt};
 use mako_protocol::v774::play::BlockPos;
@@ -357,9 +358,18 @@ fn a_saved_sign_comes_back_with_its_chunk() {
     );
     assert!(after.world.take_unsaved().contains(&(0, 0)));
     let chunk = after.world.chunk_packet(0, 0);
-    assert_eq!(chunk.block_entities.len(), 1);
-    let sent = &chunk.block_entities[0];
-    assert_eq!((sent.x, sent.y, sent.z, sent.kind), (0, 4, 2, 7));
+    let sent = with_data(&chunk);
+    assert_eq!(sent.len(), 1);
+    assert_eq!((sent[0].x, sent[0].y, sent[0].z), (0, 4, 2));
+    assert_eq!(sent[0].kind, 7);
+    assert_eq!(sent[0].data.as_ref(), after.world.block_data((0, 4, 2)));
+}
+
+/// The block entities with a text. The ground of these worlds has numbers that are signs in the
+/// small registry of the tests, so there are others.
+fn with_data(chunk: &ChunkData) -> Vec<&BlockEntity> {
+    let entities = chunk.block_entities.iter();
+    entities.filter(|entity| entity.data.is_some()).collect()
 }
 
 /// The column of a sign counts as edited in both kinds of worlds, also after loading it.
@@ -393,6 +403,9 @@ fn the_column_of_a_sign_is_never_dropped() {
         loaded.evict_far(&[(0, 0)], 4);
         assert_eq!(loaded.block(x, y, z), Some(sign));
         assert_eq!(loaded.block_data((x, y, z)), Some(&data));
-        assert_eq!(loaded.chunk_packet(20, 0).block_entities.len(), 1);
+        let chunk = loaded.chunk_packet(20, 0);
+        let sent = with_data(&chunk);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].data, Some(data));
     }
 }

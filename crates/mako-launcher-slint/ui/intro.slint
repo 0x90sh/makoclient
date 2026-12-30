@@ -1,0 +1,384 @@
+import { Theme, ThemeParts } from "theme.slint";
+import { Shark } from "shark.slint";
+
+/// The start animation's clock and the place it ends in. A drop of water appears where the Play button will be, the
+/// shark swims into it, the drop becomes the button and the launcher opens out of it. While `playing` is off every
+/// value stands at its end, so the rest of the launcher only multiplies with it and costs nothing.
+export global Intro {
+    /// Rust turns it on before the window shows (`run_window` in `src/main.rs`).
+    in-out property <bool> playing;
+    /// One fixed moment in milliseconds, for pictures. Below zero the clock runs.
+    in-out property <float> held: -1;
+    /// The first frames load pictures and glyphs. The clock starts after them, so nothing jumps.
+    in-out property <bool> rolling;
+    in-out property <duration> began;
+    out property <float> length: 1800;
+    out property <float> at: !self.playing ? self.length
+        : self.held >= 0 ? self.held
+        : self.rolling ? min(self.length, (animation-tick() - self.began) / 1ms)
+        : 0;
+
+    /// The drop has become the button.
+    out property <bool> landed: self.at >= 1160;
+    /// The launcher fills its window and can be used.
+    out property <bool> open: self.at >= 1400;
+
+    /// Where the Play button and its shark are in the window. The button reports them.
+    in-out property <bool> has-button;
+    in-out property <length> button-x;
+    in-out property <length> button-y;
+    in-out property <length> button-width;
+    in-out property <length> button-height;
+    in-out property <length> button-corner;
+    in-out property <bool> has-shark;
+    in-out property <length> shark-x;
+    in-out property <length> shark-y;
+    in-out property <length> shark-width;
+
+    /// How much of the time between two moments has passed, from 0 to 1.
+    public pure function part(from: float, to: float) -> float {
+        return self.playing ? clamp((self.at - from) / (to - from), 0, 1) : 1;
+    }
+
+    /// Fast at first, then soft.
+    public pure function out(from: float, to: float) -> float {
+        return 1 - pow(1 - self.part(from, to), 4);
+    }
+
+    /// Gathers for a moment, shoots off and glides to its end.
+    public pure function flow(from: float, to: float) -> float {
+        return 1 - pow(1 - pow(self.part(from, to), 1.7), 4);
+    }
+
+    /// Goes past its end like water and swings back.
+    public pure function spring(from: float, to: float) -> float {
+        return self.part(from, to) >= 1 ? 1 : 1 - exp(-6.2 * self.part(from, to)) * cos(self.part(from, to) * 500deg);
+    }
+
+    public function skip() {
+        self.playing = false;
+    }
+}
+
+struct Spurt {
+    angle: angle,
+    /// Units a second. 100 units are the width of the drop.
+    speed: float,
+    size: float,
+    late: float,
+    /// How long it hangs on to the drop, in milliseconds. Below zero it is loose from the start.
+    hold: float,
+    bend: float,
+    /// Only rises a little and sinks back into the drop.
+    low: bool,
+}
+
+/// Water thrown out of the drop. It hangs on to the surface while it stretches, gets thin in the middle, tears off
+/// and falls as a teardrop that points where it came from. `x` and `y` are the middle of the drop.
+component Jet inherits Rectangle {
+    in property <length> unit;
+    in property <Spurt> spurt;
+
+    property <float> since: Intro.at - 420 - root.spurt.late;
+    property <float> time: max(0, root.since) / 1000;
+    property <float> age: clamp(root.since / (root.spurt.low ? 250 : 620), 0, 1);
+    property <float> swell: min(1, max(0, root.since) / 80);
+    // It gets thin at the drop first, and only then lets go.
+    property <float> thin: root.spurt.low ? 0 : clamp((root.since - root.spurt.hold + 60) / 70, 0, 1);
+    property <float> tear: root.spurt.low ? 0 : clamp((root.since - root.spurt.hold) / 150, 0, 1);
+    property <float> loose: root.tear * root.tear * (3 - 2 * root.tear);
+
+    // The front: thrown out, slowed by the air, then pulled down.
+    property <float> drag: exp(-3.2 * root.time);
+    property <float> thrown: 40 + root.spurt.speed * (root.spurt.low ? 0.06 * sin(root.age * 180deg) : (1 - root.drag) / 3.2);
+    property <float> pull: root.spurt.low ? 0 : 1900;
+    property <float> out-x: cos(root.spurt.angle);
+    property <float> out-y: sin(root.spurt.angle);
+    property <float> head-x: root.out-x * root.thrown;
+    property <float> head-y: root.out-y * root.thrown + root.pull / 2 * root.time * root.time;
+    property <float> speed-x: root.out-x * root.spurt.speed * root.drag;
+    property <float> speed-y: root.out-y * root.spurt.speed * root.drag + root.pull * root.time;
+    property <float> speed: max(1, sqrt(root.speed-x * root.speed-x + root.speed-y * root.speed-y));
+    property <float> to-x: root.speed-x / root.speed;
+    property <float> to-y: root.speed-y / root.speed;
+    property <float> thick: root.spurt.size * root.swell * (1 - root.age * root.age * root.age);
+
+    // The back: on the drop at first, then it catches up with the front.
+    property <float> edge: root.spurt.low ? 48 : 42;
+    property <float> trail: root.thick * (1.2 + root.speed / 380);
+    property <float> back-x: root.out-x * root.edge * (1 - root.loose) + (root.head-x - root.to-x * root.trail) * root.loose;
+    property <float> back-y: root.out-y * root.edge * (1 - root.loose) + (root.head-y - root.to-y * root.trail) * root.loose;
+    property <float> along-x: root.out-x * (1 - root.loose) + root.to-x * root.loose;
+    property <float> along-y: root.out-y * (1 - root.loose) + root.to-y * root.loose;
+    property <float> gap: sqrt((root.head-x - root.back-x) * (root.head-x - root.back-x) + (root.head-y - root.back-y) * (root.head-y - root.back-y));
+    property <float> foot: root.spurt.size * ((root.spurt.low ? 2.8 : 2.1) * (1 - root.thin) + 0.12 * (1 - root.loose)) * root.swell;
+    property <float> neck: root.thick * (root.spurt.low ? 1.1 : 0.34 + 0.16 * root.loose);
+    property <float> reach: root.gap * (0.42 - 0.22 * root.loose);
+    property <float> bent: root.gap * root.spurt.bend * (1 - root.loose);
+
+    width: 0px;
+    height: 0px;
+    visible: root.since > 0 && root.age < 1;
+
+    Path {
+        x: -250 * root.unit;
+        y: -250 * root.unit;
+        width: 500 * root.unit;
+        height: 500 * root.unit;
+        viewbox-x: -250;
+        viewbox-y: -250;
+        viewbox-width: 500;
+        viewbox-height: 500;
+        // Bright at the top, the drop's own blue further down.
+        fill: @linear-gradient(180deg, Theme.accent-bright.brighter(0.25) 22%, ThemeParts.button-hover 42%, Theme.accent 58%);
+
+        MoveTo {
+            x: root.back-x - root.along-y * root.foot;
+            y: root.back-y + root.along-x * root.foot;
+        }
+        CubicTo {
+            control-1-x: root.back-x + root.along-x * root.reach - root.along-y * (root.neck + root.bent);
+            control-1-y: root.back-y + root.along-y * root.reach + root.along-x * (root.neck + root.bent);
+            control-2-x: root.head-x - root.to-x * root.gap * 0.4 - root.to-y * root.thick;
+            control-2-y: root.head-y - root.to-y * root.gap * 0.4 + root.to-x * root.thick;
+            x: root.head-x - root.to-y * root.thick;
+            y: root.head-y + root.to-x * root.thick;
+        }
+        CubicTo {
+            control-1-x: root.head-x + (root.to-x * 1.33 - root.to-y) * root.thick;
+            control-1-y: root.head-y + (root.to-y * 1.33 + root.to-x) * root.thick;
+            control-2-x: root.head-x + (root.to-x * 1.33 + root.to-y) * root.thick;
+            control-2-y: root.head-y + (root.to-y * 1.33 - root.to-x) * root.thick;
+            x: root.head-x + root.to-y * root.thick;
+            y: root.head-y - root.to-x * root.thick;
+        }
+        CubicTo {
+            control-1-x: root.head-x - root.to-x * root.gap * 0.4 + root.to-y * root.thick;
+            control-1-y: root.head-y - root.to-y * root.gap * 0.4 - root.to-x * root.thick;
+            control-2-x: root.back-x + root.along-x * root.reach + root.along-y * (root.neck - root.bent);
+            control-2-y: root.back-y + root.along-y * root.reach - root.along-x * (root.neck - root.bent);
+            x: root.back-x + root.along-y * root.foot;
+            y: root.back-y - root.along-x * root.foot;
+        }
+        Close { }
+    }
+
+    // Light along the upper side of the bigger ones. It follows the bend and ends as a dot.
+    if root.spurt.size > 2.2 && !root.spurt.low: Path {
+        property <float> side: 0.4 * root.thick * (0.6 * root.to-y - 0.8 * root.to-x > 0 ? 1 : -1);
+        // A point a little past the middle of the bent water.
+        property <float> from-x: 0.425 * root.back-x + 0.575 * root.head-x + 0.334 * (root.along-x * root.reach - root.along-y * root.bent) - 0.163 * root.to-x * root.gap - 0.5 * self.side * root.to-y;
+        property <float> from-y: 0.425 * root.back-y + 0.575 * root.head-y + 0.334 * (root.along-y * root.reach + root.along-x * root.bent) - 0.163 * root.to-y * root.gap + 0.5 * self.side * root.to-x;
+        property <float> end-x: root.head-x - self.side * root.to-y;
+        property <float> end-y: root.head-y + self.side * root.to-x;
+        x: -250 * root.unit;
+        y: -250 * root.unit;
+        width: 500 * root.unit;
+        height: 500 * root.unit;
+        viewbox-x: -250;
+        viewbox-y: -250;
+        viewbox-width: 500;
+        viewbox-height: 500;
+        stroke: Theme.white.with-alpha(0.6);
+        stroke-width: 0.34 * root.thick * root.unit;
+        stroke-line-cap: round;
+
+        MoveTo {
+            x: from-x;
+            y: from-y;
+        }
+        QuadraticTo {
+            control-x: end-x - 0.18 * root.gap * root.to-x;
+            control-y: end-y - 0.18 * root.gap * root.to-y;
+            x: end-x;
+            y: end-y;
+        }
+    }
+}
+
+/// The drop, drawn over the launcher until the real button takes its place.
+export component IntroDrop inherits Rectangle {
+    // Without a Play button (no beta access) the drop opens in the middle.
+    property <length> to-width: Intro.has-button ? Intro.button-width : 18 * Theme.rem;
+    property <length> to-height: Intro.has-button ? Intro.button-height : 4.75 * Theme.rem;
+    property <length> middle-x: Intro.has-button ? Intro.button-x + Intro.button-width / 2 : root.width / 2;
+    property <length> middle-y: Intro.has-button ? Intro.button-y + Intro.button-height / 2 : root.height * 0.42;
+    property <length> to-corner: Intro.has-button ? Intro.button-corner : root.to-height / 2;
+    property <length> size: 9 * Theme.rem;
+
+    /// From the drop (0) to the button (1).
+    property <float> morph: Intro.spring(800, 1160);
+    property <float> tone: Intro.out(800, 1120);
+    property <float> wobble: sin(Intro.part(0, 560) * 720deg) * (1 - Intro.part(0, 560));
+    /// The drop shakes when the shark arrives.
+    property <float> jolt: sin(Intro.part(420, 760) * 540deg) * (1 - Intro.part(420, 760));
+    /// The drop holds its breath before it shoots off.
+    property <float> breath: sin(Intro.part(660, 840) * 180deg);
+
+    // Once it looks exactly like the button it is gone. Without the shark in the button it fades instead.
+    opacity: !Intro.landed ? 1 : Intro.has-button && Intro.has-shark ? 0 : 1 - Intro.part(1160, 1260);
+
+    // The shark pushes the water ahead of it, so most of it flies up and to the right.
+    for spurt in [
+        { angle: -72deg, speed: 700, size: 5.6, late: 0, hold: 120, bend: -0.06 },
+        { angle: -46deg, speed: 760, size: 6.6, late: 10, hold: 135, bend: 0.05 },
+        { angle: -100deg, speed: 540, size: 4.2, late: 24, hold: 100, bend: 0.08 },
+        { angle: -22deg, speed: 640, size: 4.8, late: 26, hold: 110, bend: 0.1 },
+        { angle: -128deg, speed: 600, size: 4.4, late: 16, hold: 105, bend: -0.1 },
+        { angle: -153deg, speed: 450, size: 3.2, late: 40, hold: 85, bend: -0.12 },
+        // Low ones between them rise and sink back into the drop.
+        { angle: -59deg, speed: 330, size: 5, late: 6, hold: 0, bend: 0, low: true },
+        { angle: -34deg, speed: 290, size: 4.6, late: 20, hold: 0, bend: 0.06, low: true },
+        { angle: -86deg, speed: 300, size: 4.4, late: 14, hold: 0, bend: 0, low: true },
+        { angle: -114deg, speed: 280, size: 4, late: 26, hold: 0, bend: -0.06, low: true },
+        // Loose drops.
+        { angle: -62deg, speed: 900, size: 2.5, late: 8, hold: -150, bend: 0 },
+        { angle: -38deg, speed: 960, size: 1.8, late: 18, hold: -150, bend: 0 },
+        { angle: -82deg, speed: 880, size: 1.9, late: 14, hold: -150, bend: 0 },
+        { angle: -51deg, speed: 640, size: 2.3, late: 60, hold: -150, bend: 0 },
+        { angle: -69deg, speed: 590, size: 1.7, late: 72, hold: -150, bend: 0 },
+        { angle: -10deg, speed: 720, size: 1.9, late: 34, hold: -150, bend: 0 },
+        { angle: -29deg, speed: 540, size: 1.6, late: 80, hold: -150, bend: 0 },
+        { angle: -111deg, speed: 780, size: 2, late: 26, hold: -150, bend: 0 },
+        { angle: -139deg, speed: 700, size: 1.6, late: 36, hold: -150, bend: 0 },
+        { angle: -121deg, speed: 520, size: 1.8, late: 76, hold: -150, bend: 0 },
+        { angle: -92deg, speed: 690, size: 1.2, late: 52, hold: -150, bend: 0 },
+        { angle: -166deg, speed: 580, size: 1.3, late: 52, hold: -150, bend: 0 },
+        { angle: -55deg, speed: 1040, size: 1.1, late: 24, hold: -150, bend: 0 },
+        { angle: -75deg, speed: 1000, size: 0.9, late: 34, hold: -150, bend: 0 },
+    ]: Jet {
+        x: root.middle-x;
+        y: root.middle-y;
+        unit: root.size / 100;
+        spurt: spurt;
+    }
+
+    drop := Rectangle {
+        property <length> across: root.size * Intro.spring(0, 460);
+        x: root.middle-x - self.width / 2;
+        y: root.middle-y - self.height / 2;
+        width: max(0px, self.across + (root.to-width - self.across) * root.morph);
+        height: max(0px, self.across + (root.to-height - self.across) * root.morph);
+        // It pops up a little too tall, then too wide, like a real drop.
+        transform-scale-x: 100% * (1 + 0.075 * root.breath - 0.1 * root.wobble + 0.035 * root.jolt);
+        transform-scale-y: 100% * (1 - 0.095 * root.breath + 0.1 * root.wobble - 0.035 * root.jolt);
+        border-radius: max(0px, min(self.width, self.height) / 2 + (root.to-corner - min(self.width, self.height) / 2) * min(1, root.morph));
+        drop-shadow-color: ThemeParts.button.with-alpha(0.5 - 0.2 * root.tone);
+        drop-shadow-blur: 36px - 14px * root.tone;
+        drop-shadow-offset-y: 10px - 4px * root.tone;
+        background: @linear-gradient(180deg,
+            ThemeParts.button-hover.mix(Theme.accent, root.tone) 0%,
+            (ThemeParts.has-button ? ThemeParts.button.darker(0.12) : Theme.accent-deep).mix(Theme.accent-deep.darker(1.6), root.tone) 100%);
+
+        water := Rectangle {
+            border-radius: parent.border-radius;
+            clip: true;
+
+            // Light from above.
+            Rectangle {
+                property <length> reach-x: parent.width * 0.62;
+                property <length> reach-y: parent.height * 0.95;
+                property <length> middle: parent.width / 2;
+                background: @radial-gradient(ellipse self.reach-x self.reach-y at self.middle 0px, Theme.white.with-alpha(0.42 - 0.22 * root.tone) 0%, Theme.white.with-alpha(0) 100%);
+            }
+
+            // Two swells that rise with the shark and calm down.
+            for swell in [{ speed: 0.19, start: 0, ink: 0.42, up: 0.36 }, { speed: -0.13, start: 170, ink: 0.34, up: 0.24 }]: Path {
+                x: -root.size + (swell.start * 1px + Intro.at * swell.speed * 1px) / 2;
+                y: parent.height * (1 - swell.up * Intro.out(80, 620)) + 0.09 * root.size * root.breath;
+                width: 3.2 * root.size;
+                height: root.size;
+                viewbox-width: 320;
+                viewbox-height: 100;
+                commands: "M0 10 C20 -3 40 -3 60 10 S100 23 120 10 S160 -3 180 10 S220 23 240 10 S280 -3 300 10 S320 20 320 14 V100 H0 Z";
+                fill: Theme.accent.with-alpha(swell.ink * (1 - root.tone));
+            }
+
+            for bubble in [
+                { x: 0.2, size: 6px, late: 150, time: 620 },
+                { x: 0.31, size: 4px, late: 240, time: 560 },
+                { x: 0.42, size: 8px, late: 300, time: 640 },
+                { x: 0.63, size: 5px, late: 380, time: 560 },
+                { x: 0.76, size: 7px, late: 260, time: 660 },
+            ]: Rectangle {
+                property <float> way: Intro.part(bubble.late, bubble.late + bubble.time);
+                visible: self.way > 0 && self.way < 1;
+                x: parent.width * bubble.x + 4px * sin(self.way * 600deg);
+                y: parent.height * (0.92 - 0.86 * self.way);
+                width: bubble.size * (0.6 + 0.4 * self.way);
+                height: self.width;
+                border-radius: self.width / 2;
+                border-width: 1px;
+                border-color: Theme.white.with-alpha(0.8 * sin(self.way * 180deg));
+                background: Theme.white.with-alpha(0.18 * sin(self.way * 180deg));
+            }
+
+            // It swims in from below on a curve, a little too far, and turns level as it arrives.
+            Shark {
+                property <float> late: Intro.part(110, 640) - 1;
+                property <float> way: 1 + 2.1 * self.late * self.late * self.late + 1.1 * self.late * self.late;
+                property <float> rest: 1 - self.way;
+                property <float> path-x: -0.8 * self.rest * self.rest - 0.72 * self.rest * self.way;
+                property <float> path-y: 0.52 * self.rest * self.rest;
+                property <float> go: Intro.flow(820, 1160);
+                property <length> arrive-width: root.size * 0.68 * (0.6 + 0.4 * self.way);
+                property <length> arrive-x: drop.width / 2 + root.size * (self.path-x - 0.07 * root.breath) - self.width / 2;
+                property <length> arrive-y: drop.height / 2 + root.size * self.path-y - self.height / 2;
+                property <length> leave-x: Intro.has-shark ? Intro.shark-x - drop.x : drop.width * 0.9;
+                property <length> leave-y: Intro.has-shark ? Intro.shark-y - drop.y : (drop.height - self.height) / 2;
+                width: self.arrive-width + ((Intro.has-shark ? Intro.shark-width : self.arrive-width) - self.arrive-width) * self.go;
+                x: self.arrive-x + (self.leave-x - self.arrive-x) * self.go;
+                y: self.arrive-y + (self.leave-y - self.arrive-y) * self.go;
+                phase: Intro.at;
+                speed: max(clamp(1.5 * self.rest, 0, 1), 0.9 * sin(self.go * 180deg));
+                ink: Theme.white.with-alpha(Intro.part(110, 260) * (Intro.has-shark ? 1 : 1 - self.go));
+                transform-rotation: atan2(-1.04 * self.rest, 0.88 * self.rest + 0.72 * self.way) + 6deg * sin(Intro.at * 1.15deg) * self.rest - 5deg * root.breath;
+            }
+        }
+
+        // The rim catches the light.
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1.5px - 0.5px * root.tone;
+            border-color: Theme.white.with-alpha(0.42 - 0.26 * root.tone);
+        }
+    }
+
+    TouchArea {
+        clicked => { Intro.skip(); }
+    }
+}
+
+/// The launcher's window opening out of the button: everything inside is clipped to a sheet that grows to the window's
+/// edges, first tinted like the water it comes from.
+export component IntroSheet inherits Rectangle {
+    in property <length> window-width;
+    in property <length> window-height;
+    property <length> from-x: Intro.has-button ? Intro.button-x : root.window-width / 2 - 9 * Theme.rem;
+    property <length> from-y: Intro.has-button ? Intro.button-y : root.window-height * 0.42 - 2.375 * Theme.rem;
+    property <length> from-width: Intro.has-button ? Intro.button-width : 18 * Theme.rem;
+    property <length> from-height: Intro.has-button ? Intro.button-height : 4.75 * Theme.rem;
+    property <float> across: Intro.flow(870, 1400);
+    property <float> down: Intro.flow(895, 1400);
+    property <length> right: self.from-x + self.from-width + (self.window-width - self.from-x - self.from-width) * self.across;
+    property <length> bottom: self.from-y + self.from-height + (self.window-height - self.from-y - self.from-height) * self.down;
+    // Before it opens a tiny piece is drawn already, so the scene's pictures are loaded when it does.
+    property <bool> waits: Intro.at < 885;
+
+    x: self.waits ? self.from-x + self.from-width / 2 : self.from-x * (1 - self.across);
+    y: self.waits ? self.from-y + self.from-height / 2 : self.from-y * (1 - self.down);
+    width: self.waits ? 2px : self.right - self.x;
+    height: self.waits ? 2px : self.bottom - self.y;
+    opacity: self.waits ? 0.02 : 1;
+    border-radius: Intro.open ? 0px : (Intro.button-corner + 1.25 * Theme.rem * min(1, 5 * self.across)) * (1 - pow(self.down, 8));
+    clip: !Intro.open;
+
+    @children
+
+    if !Intro.open: Rectangle {
+        border-radius: root.border-radius;
+        background: Theme.accent-deep.with-alpha(0.9 * (1 - Intro.out(900, 1280)));
+        border-width: 2px;
+        border-color: Theme.accent-bright.with-alpha(1 - Intro.part(950, 1380));
+    }
+}
