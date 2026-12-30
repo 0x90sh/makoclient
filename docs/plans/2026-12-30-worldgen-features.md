@@ -91,3 +91,9 @@ Minecraft Wiki (CC BY-NC-SA 3.0, facts only, own words), the last revision befor
 Newer revisions of these pages were opened first, by mistake (Placed feature 3948718, Configured feature 3964657, Disk 3964295, Ore (feature) 3953008, Lava Lake 3964286, Spring 3964530, Feature 3964915, Block predicate 3934456, Block state provider 3950146, Simple block 3949948, Freeze top layer 3818598, Number provider 3962716). The field names were then looked up in the old texts. Two things have no older page: the number provider kinds (the old "Number provider" page only redirects to "Loot table") and the `if_true`/`then` fields of state provider rules. Their names are also in the game's data files, and their behaviour is measured in PF, OR and RF, so nothing depends on the newer text alone.
 
 cubiomes is MIT, see `THIRD_PARTY_NOTICES.md`. Field names and values are read at run time from the player's own jar.
+
+## State on 2026-12-30
+
+Workflow run 52829363295, seeds `0` and `mako`, 256 chunks each: PF, OR, OS, LK, HM, SP and IX have no wrong block, and RF has none for seed `0`. RF for seed `mako` has 2 wrong blocks of 1,213,124, at (-18, 35, 16) and (-17, 35, 16): granite in vanilla, diorite in ours, in all eight chunk orders. The test fails on them.
+
+Next: find out if a chunk order outside those eight explains the two blocks (only the chunks around (-2, 1) matter), or if a rule is missing.
