@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use mako_assets::MinecraftDir;
-use mako_client_v774::v774_loading::{neighbours_loaded, terrain_ready};
 use mako_client_v774::v774_containers::PlayerView;
+use mako_client_v774::v774_loading::{neighbours_loaded, terrain_ready};
 use mako_physics_v774::combat::{PickTarget, entity_reach_distance};
+use mako_physics_v774::interact::MAIN_HAND;
 use mako_physics_v774::{BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
 use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
@@ -540,6 +541,22 @@ impl Bot {
         Ok(windows.is_open())
     }
 
+    /// What the hands hold, for the log.
+    fn held_name(&self) -> String {
+        let inventory = &self.world.inventory;
+        let slot = inventory.hotbar_item(self.local.selected_slot());
+        let [main, off] = [slot, inventory.offhand_item()].map(|stack| {
+            if stack.is_empty() {
+                return "nothing";
+            }
+            let index = u16::try_from(stack.item_id).ok();
+            index
+                .and_then(|index| self.items.name(index))
+                .unwrap_or("something unknown")
+        });
+        format!("{main} and {off}")
+    }
+
     fn input_of(frame: &Frame) -> Input {
         Input {
             forward: frame.input.forward,
@@ -740,6 +757,23 @@ fn is_still(bot: &Bot) -> bool {
     x == 0.0 && z == 0.0
 }
 
+/// The use packets and swings of a tick in their order.
+fn clicks_of(packets: &[Outgoing]) -> String {
+    let mut clicks = String::new();
+    for packet in packets {
+        clicks.push_str(match packet {
+            Outgoing::Interact(InteractionPacket::UseItemOn(_)) => " use_item_on",
+            Outgoing::Interact(InteractionPacket::UseItem(_)) => " use_item",
+            Outgoing::Interact(InteractionPacket::Swing(swing)) if swing.hand == MAIN_HAND => {
+                " swing"
+            }
+            Outgoing::Interact(InteractionPacket::Swing(_)) => " swing_off",
+            _ => "",
+        });
+    }
+    clicks
+}
+
 fn run_tick(
     bot: &mut Bot,
     data: &Data,
@@ -791,6 +825,7 @@ fn run_tick(
         bot.local.release_use();
         bot.use_down = false;
     }
+    let using = (frame.right_held || frame.right_click).then(|| bot.held_name());
     let input = Bot::input_of(frame);
     let eye = bot.local.eye().to_array();
     let still = is_still(bot) && input == Input::default();
@@ -837,6 +872,12 @@ fn run_tick(
     for packet in &bot.outgoing {
         if let Outgoing::Interact(InteractionPacket::Attack(click)) = packet {
             log::info!("{} in tick {number}", bot.clicked(click, eye));
+        }
+    }
+    if let Some(item) = using {
+        let clicks = clicks_of(&bot.outgoing);
+        if !clicks.is_empty() {
+            log::info!("click with {item}:{clicks}");
         }
     }
     for packet in bot.outgoing.drain(..) {
@@ -1046,5 +1087,20 @@ mod tests {
         assert_eq!(bot.nearest_other_player(), Some([1.5, 67.0, 8.5]));
         let (bot, _) = beside_a_horse(&[]);
         assert_eq!(bot.nearest_other_player(), None);
+    }
+
+    /// The server does not send the names of the items, so they have to come from the bot's own list.
+    #[test]
+    fn the_log_names_what_the_hands_hold() {
+        let bucket = ("minecraft:bucket".into(), 0, serde_json::Map::new());
+        let mut bot = Bot::new("Bot".into(), ItemRegistry::from_listing([bucket]));
+        let slots = &mut bot.world.inventory.player_slots;
+        for (slot, item_id) in [(36, 0), (45, 7)] {
+            slots[slot].item_id = item_id;
+            slots[slot].count = 1;
+        }
+        assert_eq!(bot.held_name(), "minecraft:bucket and something unknown");
+        bot.world.inventory.player_slots[45].count = 0;
+        assert_eq!(bot.held_name(), "minecraft:bucket and nothing");
     }
 }

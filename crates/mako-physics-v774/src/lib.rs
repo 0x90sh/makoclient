@@ -11,6 +11,7 @@ mod dig_table;
 pub mod dropped;
 pub mod entity_use;
 pub mod falling;
+mod fire;
 pub mod hurt;
 pub mod instruments;
 pub mod interact;
@@ -48,6 +49,7 @@ pub use dig::{DigBlock, DigState, destroy_progress};
 pub use dropped::{Collector, Dropped, LooseState, Orb};
 pub use entity_use::{EntityUse, EntityUseState, Viewer, held_item_key};
 pub use falling::{Falling, FallingState};
+pub use fire::lit_fire;
 pub use interact::{InteractionPacket, Interactor, MAIN_HAND, OFF_HAND};
 pub use item_use::{
     ItemCooldowns, ItemUser, TRIDENT_MIN_HOLD_TICKS, UseAction, UseContext, UseEffects, UseKey,

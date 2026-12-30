@@ -36,6 +36,7 @@ fall-ground 13
 fall-hay 14
 fall-slime 16
 fence-walk 13
+fill-and-light 37
 hit-sprint 19
 hit-stand 22
 honey 14

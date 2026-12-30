@@ -2461,6 +2461,11 @@ impl LocalPlayer {
             .main_frame(self.tick_fraction(), self.player.yaw, self.player.pitch)
     }
 
+    /// How both hands move.
+    pub fn hand_motion(&self) -> &HandMotion {
+        &self.hand_motion
+    }
+
     /// The off hand for this frame.
     pub fn off_hand_frame(&self) -> HandFrame<'_> {
         self.hand_motion.off_frame(self.tick_fraction())
@@ -4132,8 +4137,7 @@ impl LocalPlayer {
     /// Puts the block of the last successful placement into the client's world.
     fn show_placed(&mut self, sequence: i32, offhand: bool) {
         if let Some((state, at)) = self.placed.take() {
-            self.hand_motion.used(offhand);
-            self.spend(offhand);
+            self.spend_on_block(offhand);
             // The real client puts the block in its world right away, so a sneaking bridger stands
             // on it the same tick. The server's block update, which it also sends to reject a
             // placement, replaces the predicted state.
@@ -4149,6 +4153,25 @@ impl LocalPlayer {
                 tick: self.tick_count,
             });
         }
+    }
+
+    /// A click on a block that took one of the stack or, in Creative Mode, any click that worked: the hand
+    /// rises again (`hand_flint_floor` and `hand_flint_creative`).
+    fn spend_on_block(&mut self, offhand: bool) {
+        let last = !self.player.abilities.instabuild && self.hand(offhand).count == 1;
+        if last {
+            self.hand_motion.emptied(offhand);
+        } else {
+            self.hand_motion.used(offhand);
+        }
+        self.spend(offhand);
+    }
+
+    /// Puts a block that a click changed into the client's world, until the server's answer comes.
+    fn show_changed(&mut self, cell: PlacedCell, sequence: i32) {
+        let (state, at) = cell;
+        self.predicted_placements.push((state, at, sequence));
+        self.predicted_cells.push(cell);
     }
 
     /// One use attempt. Each hand first sends Use Item On for a block under the
@@ -4197,6 +4220,7 @@ impl LocalPlayer {
                     HitUseResult::Pass => {}
                     HitUseResult::Swing => {
                         let crystal = self.is_crystal(world, stack);
+                        let bucket = self.bucket_of_snow(world, stack);
                         out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
                         if crystal {
                             self.spend(offhand);
@@ -4208,10 +4232,22 @@ impl LocalPlayer {
                             self.tool_use = Some(used);
                         }
                         self.show_placed(sequence, offhand);
+                        if let Some(bucket) = bucket {
+                            self.leave(offhand, bucket);
+                        }
                         return;
                     }
                     HitUseResult::Fail => {
-                        self.sound_of_lighting(world, hit, offhand, bypass_actions);
+                        if let Some((fire, used_up)) =
+                            self.lighting(world, hit, offhand, bypass_actions)
+                        {
+                            out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+                            self.sound_on_block(world, hit, offhand, bypass_actions);
+                            if used_up || self.player.abilities.instabuild {
+                                self.spend_on_block(offhand);
+                            }
+                            self.show_changed(fire, sequence);
+                        }
                         return;
                     }
                     HitUseResult::Consume => {
@@ -4227,6 +4263,16 @@ impl LocalPlayer {
                 return;
             }
         }
+    }
+
+    /// The bucket that powder snow leaves in the hand when it is placed (`fill_snow`).
+    fn bucket_of_snow(&self, world: &impl CollisionWorld, stack: &Slot) -> Option<Slot> {
+        self.placed.get()?;
+        let lookups = &world.dig_world()?.world.registries;
+        let snow =
+            self.dig_data.item_name(stack.item_id, lookups)? == "minecraft:powder_snow_bucket";
+        snow.then(|| self.dig_data.stack_of("minecraft:bucket", 1, lookups))
+            .flatten()
     }
 
     fn is_crystal(&self, world: &impl CollisionWorld, stack: &Slot) -> bool {
@@ -4333,8 +4379,19 @@ impl LocalPlayer {
             self.sound_of_start(world, offhand);
             return true;
         }
-        self.sound_of_filling(world, offhand);
-        false
+        let Some(filling) = self.filling(world, offhand) else {
+            return false;
+        };
+        out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+        self.hand_motion.used(offhand);
+        self.spend(offhand);
+        self.leave(offhand, filling.full);
+        self.read_use(world, offhand);
+        if let Some(left) = filling.left {
+            self.show_changed(left, sequence);
+        }
+        self.click_sounds.push(filling.sound);
+        true
     }
 
     fn use_context(&self, world: &impl CollisionWorld) -> UseContext {
