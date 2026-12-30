@@ -280,11 +280,7 @@ impl Section {
     }
 
     /// Calls `found` with every cell that holds one of `states`, in cell order.
-    pub(crate) fn cells_holding(
-        &self,
-        states: &FxHashSet<BlockState>,
-        mut found: impl FnMut(usize),
-    ) {
+    pub fn cells_holding(&self, states: &FxHashSet<BlockState>, mut found: impl FnMut(usize)) {
         match self {
             Self::Uniform(state) => {
                 if states.contains(state) {
