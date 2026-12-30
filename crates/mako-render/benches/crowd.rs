@@ -1,11 +1,15 @@
+use std::sync::Arc;
+
 use divan::Bencher;
 use divan::black_box;
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use mako_assets::{HeldModel, HeldQuad, TINT_NONE};
 use mako_render::player_model::PlayerPose;
+use mako_render::v774::mob_models::{MAX_PARTS, MobPose, mob_model};
+use mako_render::v774::{EntityMeshV774, Wearer, body_parts};
 use mako_render::{
-    ARMOUR_SLOTS, Armour, EntityMesh, HeldItem, MobCrowd, MobDraw, MobInstance, MobKind, MobLook,
-    PlayerDraw, PlayerInstance,
+    ARMOUR_SLOTS, Animation, Armour, Attach, CosmeticModel, EntityMesh, HeldItem, MobCrowd,
+    MobDraw, MobInstance, MobKind, MobLook, PlayerDraw, PlayerInstance, WornModel,
 };
 use mako_world::{SKIN_PARTS_ALL, SkinModel};
 
@@ -197,4 +201,74 @@ fn armoured_players_200(bencher: Bencher) {
         }
         black_box(mesh.quad_count())
     });
+}
+
+/// A made-up hat: a stack of 16 boxes.
+fn hat(moving: bool) -> WornModel {
+    let boxes: Vec<String> = (0..16)
+        .map(|y| format!(r#"{{"origin":[-4,{},-4],"size":[8,1,8],"uv":[0,0]}}"#, 32 + y))
+        .collect();
+    let file = format!(
+        r#"{{"format_version":"1.12.0","minecraft:geometry":[{{"description":{{"identifier":"geometry.t","texture_width":32,"texture_height":32}},"bones":[{{"name":"hat","cubes":[{}]}}]}}]}}"#,
+        boxes.join(",")
+    );
+    let mut model = CosmeticModel::parse(file.as_bytes(), Attach::Head, (32, 32))
+        .unwrap_or_else(|error| panic!("the hat of the benchmark: {error}"));
+    if moving {
+        model.animate_by_default(Animation::HALO);
+    }
+    WornModel {
+        model: Arc::new(model),
+        texture: 0,
+        over_armour: false,
+        replaces_helmet: true,
+        phase: 0.3,
+    }
+}
+
+/// The bodies of 1.21.11 players, with what `hat` adds to each.
+fn players_1211(bencher: Bencher, count: usize, hat: Option<&WornModel>) {
+    let body = mob_model("minecraft:player").unwrap_or_else(|| panic!("no player model"));
+    let mut mesh = EntityMeshV774::default();
+    let (mut quads, mut hat_quads) = (Vec::new(), Vec::new());
+    bencher.bench_local(|| {
+        mesh.clear();
+        for i in 0..black_box(count) {
+            let pose = MobPose {
+                position: Vec3::new((i % 20) as f32, 64.0, (i / 20) as f32),
+                body_yaw: i as f32 * 37.0,
+                ..MobPose::default()
+            };
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            quads.clear();
+            body.quads_and_parts(&pose, &mut quads, &mut mats);
+            mesh.push(&quads, false, 0, body.tex_size, 1.0, false);
+            if let Some(hat) = hat {
+                let wearer = Wearer {
+                    parts: body_parts(body, &mats, Mat4::IDENTITY),
+                    brightness: 1.0,
+                    eye: Vec3::new(0.0, 66.0, -5.0),
+                };
+                mesh.toggle_worn();
+                mesh.push_cosmetic(hat, &wearer, 100, &mut hat_quads);
+                mesh.toggle_worn();
+            }
+        }
+        black_box(mesh.quad_count())
+    });
+}
+
+#[divan::bench(args = [16, 50, 200])]
+fn players_1211_bare(bencher: Bencher, count: usize) {
+    players_1211(bencher, count, None);
+}
+
+#[divan::bench(args = [16, 50, 200])]
+fn players_1211_with_hats(bencher: Bencher, count: usize) {
+    players_1211(bencher, count, Some(&hat(false)));
+}
+
+#[divan::bench(args = [16, 50, 200])]
+fn players_1211_with_moving_hats(bencher: Bencher, count: usize) {
+    players_1211(bencher, count, Some(&hat(true)));
 }

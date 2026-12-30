@@ -61,7 +61,7 @@ impl Hats {
         let item = match choice.to_str() {
             Some("test") => hat(NAME, Attach::Head, ""),
             Some("test_moving") => hat(NAME, Attach::Head, MOVING),
-            _ => read_hat(NAME, std::path::Path::new(&choice)),
+            _ => read_hat(std::path::Path::new(&choice)),
         };
         match item {
             Ok(item) => {
@@ -74,7 +74,10 @@ impl Hats {
 }
 
 #[cfg(feature = "dev")]
-fn read_hat(name: &str, folder: &std::path::Path) -> anyhow::Result<model_cosmetics::ModelItem> {
+fn read_hat(folder: &std::path::Path) -> anyhow::Result<model_cosmetics::ModelItem> {
+    // The client gives some of its own items a movement by their name.
+    let name = folder.file_name().and_then(|name| name.to_str());
+    let name = name.ok_or_else(|| anyhow::anyhow!("{} has no name", folder.display()))?;
     let file = |name: &str| std::fs::read(folder.join(name));
     let (geometry, png) = (file("geometry.json")?, file("texture.png")?);
     let (model, image) = model_cosmetics::read_art(name, &geometry, &png, Attach::Head)?;

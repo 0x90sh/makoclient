@@ -456,6 +456,32 @@ mod tests {
     }
 
     #[test]
+    fn a_crowd_with_hats_is_drawn_at_once() {
+        let (parts, _) = standing("minecraft:player");
+        let mut mesh = EntityMeshV774::default();
+        let bytes = |mesh: &EntityMeshV774| {
+            size_of_val(mesh.opaque.boxes())
+                + size_of_val(mesh.opaque.vertices())
+                + size_of_val(&mesh.charge_vertices[..])
+        };
+        for worn in [worn(Attach::Head), worn(Attach::Feet)].iter().cycle().take(100) {
+            mesh.push_cosmetic(worn, &wearer(parts, 1.0), FIRST, &mut Vec::new());
+        }
+        assert_eq!(mesh.opaque.runs().count(), 1);
+        assert_eq!(bytes(&mesh), 100 * 188);
+
+        // One that shines: its box, at most three sides of it twice for the light around it, which are one
+        // draw for all, and the sparkles.
+        mesh.clear();
+        for n in 0..100 {
+            let halo = halo(n as f32 / 100.0);
+            mesh.push_cosmetic(&halo, &wearer(parts, 1.0), FIRST, &mut Vec::new());
+        }
+        assert!(mesh.opaque.runs().count() == 1 && mesh.opaque.boxes().len() == 100);
+        assert!(mesh.charge_vertices.len() <= 100 * 4 * 3 * 2);
+    }
+
+    #[test]
     fn a_plain_hat_is_one_record_with_its_texture_and_the_light_of_the_body() {
         let (parts, _) = standing("minecraft:player");
         let mut mesh = EntityMeshV774::default();
