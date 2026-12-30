@@ -211,6 +211,10 @@ class Packaging(unittest.TestCase):
         command, sign = self.sign(tool, signature(KEY, VERSION), {'TAURI_SIGNING_PRIVATE_KEY': 'made-up'})
         self.assertEqual({name: sign[name] for name in variables}, variables)
         self.assertNotIn('made-up', command)
+        # As long as a real key, and longer than a file name may be.
+        command, sign = self.sign(tool, signature(KEY, VERSION), {'TAURI_SIGNING_PRIVATE_KEY': 'k' * 348})
+        self.assertEqual(sign['TAURI_SIGNING_PRIVATE_KEY'], 'k' * 348)
+        self.assertNotIn('--private-key-path', command)
 
     def test_a_key_file_is_given_to_the_signer_as_a_file(self):
         key = self.fake('update.key', b'made-up')

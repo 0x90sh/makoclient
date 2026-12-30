@@ -333,8 +333,10 @@ def main():
     work = Path(tempfile.mkdtemp(prefix='mako-handover-'))
     key = work / 'test.key'
     run(['cargo', 'tauri', 'signer', 'generate', '--ci', '--password', '', '-w', key], stdout=subprocess.DEVNULL)
+    # Windows releases are signed with a key file, Linux ones with the text of a secret.
     os.environ.update({'MAKO_UPDATE_ENDPOINT': endpoint(), 'MAKO_UPDATE_PUBKEY': Path(f'{key}.pub').read_text().strip(),
-                       'TAURI_SIGNING_PRIVATE_KEY': str(key), 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD': ''})
+                       'TAURI_SIGNING_PRIVATE_KEY': str(key) if WINDOWS else key.read_text(),
+                       'TAURI_SIGNING_PRIVATE_KEY_PASSWORD': ''})
     site = Site(work)
     client = make_client(work)
     old = build_old(args.old.resolve(), client, work)
