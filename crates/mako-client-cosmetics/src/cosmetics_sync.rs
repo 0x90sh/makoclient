@@ -6,12 +6,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use mako_auth::{
-    Auth, AuthError, Daily, Endpoints, GameSession, Lookup, LookupAge, MAX_LOOKUP, MAX_PLAY_REPORT,
-    PlayerCosmetics, Purchase, Redeem, Secret,
+    Auth, AuthError, Daily, Endpoints, GameSession, LinkError, Lookup, LookupAge, MAX_LOOKUP,
+    MAX_PLAY_REPORT, PlayerCosmetics, Purchase, Redeem, Secret,
 };
 
 use crate::coins::{self, Buy};
 use crate::cosmetics::{CapeChoice, Claim, Owned, item_label, unlocked_in, valid_item};
+use crate::unlocks;
 
 const FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 const MAKO_FRESH_FOR: Duration = Duration::from_secs(30);
@@ -35,6 +36,7 @@ const FLUSH_WAIT: Duration = Duration::from_secs(3);
 const NO_BUY: &str = "The Mako server cannot be reached. You were not charged.";
 const UNSURE_BUY: &str = "No answer from the Mako server. Check your coins before you try again.";
 const NO_BUY_SESSION: &str = "Sign in with your Minecraft account to use the Store.";
+const NO_LINK_SESSION: &str = "Sign in with your Minecraft account to link your Discord.";
 
 use crate::owner_badge::next_badge_generation;
 
@@ -46,14 +48,17 @@ enum Job {
     Daily,
     Playtime(u32),
     Buy(String, u32),
+    /// Links Discord. The number tells the attempts of the player apart.
+    Link(u32),
     Flush,
 }
 
 enum Answer {
     Capes(Found),
-    Owned(Owned),
+    Owned(Owned, Option<u64>),
     Claim(Claim),
     Bought,
+    Linked,
     Flushed,
     EquipFailed,
 }
@@ -68,6 +73,7 @@ struct Found {
     asked: Vec<u128>,
     players: Option<Vec<(u128, Option<CapeChoice>)>>,
     fresh: Fresh,
+    mark: Option<u64>,
 }
 
 /// How long an answer holds for a player with Mako and for one without.
@@ -114,7 +120,10 @@ pub struct CosmeticsSync {
     equip_retry: Option<Instant>,
     next_scan: Option<Instant>,
     next_refresh: Option<Instant>,
+    last_refresh: Option<Instant>,
     owned: Option<Owned>,
+    /// Changes with every item the player gets or loses. Another one in a lookup means the owned list is old.
+    mark: Option<u64>,
     badge_generation: u64,
     next_daily: Option<Instant>,
     play_last: Option<Instant>,
@@ -133,7 +142,9 @@ impl CosmeticsSync {
             equip_retry: None,
             next_scan: None,
             next_refresh: None,
+            last_refresh: None,
             owned: None,
+            mark: None,
             badge_generation: next_badge_generation(),
             next_daily: None,
             play_last: None,
@@ -215,6 +226,7 @@ impl CosmeticsSync {
     /// Like `start`; the thread does nothing before `gate` lets it through.
     pub fn start_after(gate: fn(), endpoints: Endpoints, session: Option<GameSession>) -> Self {
         coins::reset();
+        unlocks::reset();
         let Some(session) = session else {
             return Self::disabled();
         };
@@ -258,6 +270,9 @@ impl CosmeticsSync {
             if coins::take_buy().is_some() {
                 coins::set_buy(Buy::Failed(NO_BUY_SESSION));
             }
+            if unlocks::start_link().is_some() {
+                unlocks::fail_link(NO_LINK_SESSION);
+            }
             return;
         };
         self.receive(now);
@@ -274,8 +289,15 @@ impl CosmeticsSync {
         if self.next_daily.is_none_or(|at| now >= at) && jobs.send(Job::Daily).is_ok() {
             self.next_daily = Some(now + DAILY_EVERY);
         }
-        if self.next_refresh.is_none_or(|at| now >= at) && jobs.send(Job::Refresh).is_ok() {
+        if let Some(attempt) = unlocks::start_link()
+            && jobs.send(Job::Link(attempt)).is_err()
+        {
+            unlocks::fail_link(NO_SERVER);
+        }
+        let due = refresh_due(self.next_refresh, self.last_refresh, unlocks::looking(now));
+        if due.is_none_or(|at| now >= at) && jobs.send(Job::Refresh).is_ok() {
             self.next_refresh = Some(now + OWNED_EVERY);
+            self.last_refresh = Some(now);
         }
         if let Some(owned) = &self.owned {
             let own = if unlocked_in(choice, Some(owned)) {
@@ -344,14 +366,15 @@ impl CosmeticsSync {
         loop {
             match found.try_recv() {
                 Ok(Answer::Capes(found)) => self.apply(found, now),
-                Ok(Answer::Owned(owned)) => {
+                Ok(Answer::Owned(owned, mark)) => {
+                    self.mark = mark;
                     crate::cosmetics::set_owned(owned.clone());
                     if self.owned.is_none() {
                         self.bump_badges();
                     }
                     self.owned = Some(owned);
                 }
-                Ok(Answer::Bought) => self.next_refresh = Some(now),
+                Ok(Answer::Bought | Answer::Linked) => self.next_refresh = Some(now),
                 Ok(Answer::Flushed) => {}
                 Ok(Answer::EquipFailed) => {
                     self.sent = None;
@@ -382,6 +405,12 @@ impl CosmeticsSync {
     fn apply(&mut self, answer: Found, now: Instant) {
         for uuid in &answer.asked {
             self.pending.remove(uuid);
+        }
+        if let (Some(before), Some(mark)) = (self.mark, answer.mark)
+            && before != mark
+        {
+            self.mark = Some(mark);
+            self.next_refresh = Some(now);
         }
         match answer.players {
             Some(players) => {
@@ -430,6 +459,12 @@ impl CosmeticsSync {
     }
 }
 
+/// While the player looks at their progress, it is read more often.
+fn refresh_due(next: Option<Instant>, last: Option<Instant>, looking: bool) -> Option<Instant> {
+    let soon = last.filter(|_| looking).map(|at| at + unlocks::LOOK_EVERY);
+    next.map(|at| soon.map_or(at, |soon| soon.min(at)))
+}
+
 fn worker(
     endpoints: Endpoints,
     session: GameSession,
@@ -437,13 +472,15 @@ fn worker(
     outbox: Sender<Answer>,
 ) {
     let auth = match Auth::new(endpoints) {
-        Ok(auth) => auth,
+        Ok(auth) => Arc::new(auth),
         Err(error) => {
             log::warn!("cosmetics are off: {error}");
             return;
         }
     };
     let mut token: Option<(Secret, Instant)> = None;
+    // What the player got with a code or bought. They know about it.
+    let mut taken: HashSet<String> = HashSet::new();
     while let Ok(job) = inbox.recv() {
         match job {
             Job::Equip(cape, hat) => {
@@ -468,11 +505,22 @@ fn worker(
                             crate::owner_badge::remember(&[uuid], &[(uuid, me.owner)]);
                         }
                         coins::set_balance(me.coins);
-                        if outbox.send(Answer::Owned(owned)).is_err() {
+                        for item in unlocks::new_items(&me.uuid, &me.cosmetics) {
+                            if !taken.contains(&item) {
+                                unlocks::push_news(item);
+                            }
+                        }
+                        if outbox.send(Answer::Owned(owned, me.mark)).is_err() {
                             return;
                         }
                     }
                     Err(error) => log::info!("cannot read owned cosmetics: {error}"),
+                }
+                match signed_in(&auth, &session, &mut token, |secret| {
+                    auth.backend_unlocks(secret)
+                }) {
+                    Ok(open) => unlocks::set(open),
+                    Err(error) => log::info!("cannot read what can be unlocked: {error}"),
                 }
             }
             Job::Redeem(code) => {
@@ -487,6 +535,9 @@ fn worker(
                 {
                     coins::set_balance(*balance);
                     coins::push_toast(coins::Earned::code(*earned));
+                }
+                if let Ok(Redeem::Granted(items) | Redeem::GrantedCoins { items, .. }) = &answer {
+                    taken.extend(items.iter().cloned());
                 }
                 if outbox.send(Answer::Claim(claim_text(answer))).is_err() {
                     return;
@@ -522,7 +573,9 @@ fn worker(
                     Err(error) => log::info!("cannot report play time: {error}"),
                 }
             }
+            Job::Link(attempt) => link_discord(&auth, &session, &mut token, &outbox, attempt),
             Job::Buy(item, price) => {
+                taken.insert(item.clone());
                 let answer = signed_in(&auth, &session, &mut token, |secret| {
                     auth.backend_buy(secret, &item, price)
                 });
@@ -556,6 +609,51 @@ fn worker(
                 }
             }
         }
+    }
+}
+
+/// Opens Discord in the browser. The answer comes in a thread of its own, because the player takes their time.
+fn link_discord(
+    auth: &Arc<Auth>,
+    session: &GameSession,
+    token: &mut Option<(Secret, Instant)>,
+    outbox: &Sender<Answer>,
+    attempt: u32,
+) {
+    let started = signed_in(auth, session, token, |secret| {
+        match auth.discord_start(secret) {
+            Err(LinkError::Auth(error)) => Err(error),
+            answer => Ok(answer),
+        }
+    });
+    let started = started.map_err(LinkError::from).and_then(|answer| {
+        let sign_in = answer?;
+        mako_client_base::links::open(sign_in.authorization_url().as_str())
+            .map_err(|_| LinkError::Browser)?;
+        Ok(sign_in)
+    });
+    let (sign_in, secret) = match (started, token.as_ref()) {
+        (Ok(sign_in), Some((secret, _))) => (sign_in, secret.clone()),
+        (Ok(_), None) => return unlocks::cancel_link(),
+        (Err(error), _) => {
+            unlocks::finish_link(attempt, Err(error));
+            return;
+        }
+    };
+    let (auth, outbox) = (auth.clone(), outbox.clone());
+    let spawned = thread::Builder::new()
+        .name("mako-discord".into())
+        .spawn(move || {
+            let answer = sign_in
+                .wait(&|| !unlocks::waits_for(attempt))
+                .and_then(|code| auth.discord_finish(&secret, &sign_in, &code));
+            if unlocks::finish_link(attempt, answer.map(|_| ())) {
+                let _ = outbox.send(Answer::Linked);
+            }
+        });
+    if let Err(error) = spawned {
+        log::warn!("cannot start the Discord thread: {error}");
+        unlocks::finish_link(attempt, Err(LinkError::Browser));
     }
 }
 
@@ -651,6 +749,7 @@ fn found(asked: Vec<u128>, answer: Result<Lookup, AuthError>) -> Found {
                 asked,
                 players: Some(players.iter().filter_map(remote_player).collect()),
                 fresh: found.age.map(Fresh::from).unwrap_or_default(),
+                mark: found.mark,
             }
         }
         Err(error) => {
@@ -659,6 +758,7 @@ fn found(asked: Vec<u128>, answer: Result<Lookup, AuthError>) -> Found {
                 asked,
                 players: None,
                 fresh: Fresh::default(),
+                mark: None,
             }
         }
     }
@@ -742,7 +842,10 @@ mod tests {
         let now = Instant::now();
         sync.tick(now, CapeChoice::MAKO_BETA, None, std::iter::empty());
         outbox
-            .send(Answer::Owned(Owned::from_items([crate::cosmetics::BETA])))
+            .send(Answer::Owned(
+                Owned::from_items([crate::cosmetics::BETA]),
+                None,
+            ))
             .unwrap();
         sync.tick(now, CapeChoice::MAKO_BETA, None, std::iter::empty());
         let equips: Vec<CapeChoice> = inbox
@@ -809,6 +912,7 @@ mod tests {
                 asked: vec![1, 2],
                 players: Some(vec![(1, Some(CapeChoice::MAKO_BETA))]),
                 fresh: Fresh::default(),
+                mark: None,
             }))
             .unwrap();
         sync.tick(now + SCAN_EVERY, CapeChoice::NONE, None, [1, 2].into_iter());
@@ -838,6 +942,7 @@ mod tests {
                 asked: vec![1, 2],
                 players: Some(vec![(1, Some(CapeChoice::MAKO_BETA))]),
                 fresh: Fresh::default(),
+                mark: None,
             }))
             .unwrap();
         let later = now + SCAN_EVERY * 2;
@@ -874,6 +979,7 @@ mod tests {
             asked: vec![1, 2],
             players: Some(vec![(1, None)]),
             fresh: age.into(),
+            mark: None,
         };
         assert!(outbox.send(found.into()).is_ok());
         assert!(ask(&mut sync, 2).is_empty());
@@ -936,6 +1042,7 @@ mod tests {
                 asked: vec![1],
                 players: Some(vec![(1, Some(CapeChoice::MAKO_BETA))]),
                 fresh: Fresh::default(),
+                mark: None,
             }))
             .unwrap();
         let stale = now + FRESH_FOR + SCAN_EVERY;
@@ -946,6 +1053,7 @@ mod tests {
                 asked: vec![1],
                 players: None,
                 fresh: Fresh::default(),
+                mark: None,
             }))
             .unwrap();
         let after = stale + SCAN_EVERY;
@@ -1038,10 +1146,11 @@ mod tests {
                 asked: vec![1, 2, 3],
                 players: Some(vec![(1, Some(CapeChoice::MAKO_BETA)), (2, None)]),
                 fresh: Fresh::default(),
+                mark: None,
             }))
             .unwrap();
         outbox
-            .send(Answer::Owned(Owned::from_items(["mako_beta"])))
+            .send(Answer::Owned(Owned::from_items(["mako_beta"]), None))
             .unwrap();
         sync.tick(now, CapeChoice::NONE, Some(7), std::iter::empty());
         let mut players: Vec<u128> = sync.mako_players(Some(7)).collect();
@@ -1056,6 +1165,7 @@ mod tests {
                 asked: vec![1, 2],
                 players: Some(vec![(1, None), (2, None)]),
                 fresh: Fresh::default(),
+                mark: None,
             }))
             .unwrap();
         sync.tick(now, CapeChoice::NONE, Some(7), std::iter::empty());
@@ -1066,6 +1176,7 @@ mod tests {
                 asked: vec![2],
                 players: Some(Vec::new()),
                 fresh: Fresh::default(),
+                mark: None,
             }))
             .unwrap();
         sync.tick(now, CapeChoice::NONE, Some(7), std::iter::empty());
@@ -1243,5 +1354,45 @@ mod tests {
             })),
             Claim::Done("Claimed 20 coins and Mako Beta.".into())
         );
+    }
+
+    #[test]
+    fn a_lookup_that_knows_of_a_new_item_makes_us_ask_again() {
+        let (mut sync, inbox, outbox) = sync();
+        let now = Instant::now();
+        let refreshes = |inbox: &Receiver<Job>| {
+            let jobs = inbox.try_iter();
+            jobs.filter(|job| matches!(job, Job::Refresh)).count()
+        };
+        sync.tick(now, CapeChoice::NONE, None, std::iter::empty());
+        assert_eq!(refreshes(&inbox), 1);
+        let owned = Owned::from_items(["mako_beta"]);
+        outbox.send(Answer::Owned(owned, Some(3))).unwrap();
+        let hear = |sync: &mut CosmeticsSync, mark| {
+            let found = Found {
+                asked: vec![1],
+                players: Some(Vec::new()),
+                fresh: Fresh::default(),
+                mark,
+            };
+            outbox.send(found.into()).unwrap();
+            sync.tick(now, CapeChoice::NONE, None, std::iter::empty());
+            refreshes(&inbox)
+        };
+        assert_eq!(hear(&mut sync, Some(3)), 0);
+        assert_eq!(hear(&mut sync, None), 0);
+        assert_eq!(hear(&mut sync, Some(4)), 1);
+        assert_eq!(hear(&mut sync, Some(4)), 0);
+    }
+
+    #[test]
+    fn the_progress_is_read_more_often_while_the_player_looks_at_it() {
+        let now = Instant::now();
+        let next = Some(now + OWNED_EVERY);
+        assert_eq!(refresh_due(None, None, true), None);
+        assert_eq!(refresh_due(next, Some(now), false), next);
+        let soon = Some(now + unlocks::LOOK_EVERY);
+        assert_eq!(refresh_due(next, Some(now), true), soon);
+        assert_eq!(refresh_due(Some(now), Some(now), true), Some(now));
     }
 }

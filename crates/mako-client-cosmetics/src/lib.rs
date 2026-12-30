@@ -13,3 +13,4 @@ pub mod cosmetics;
 pub mod cosmetics_sync;
 pub mod model_cosmetics;
 pub mod store;
+pub mod unlocks;

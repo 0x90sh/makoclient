@@ -39,6 +39,9 @@ mod pack_options;
 mod search;
 mod shaders;
 mod theme_share;
+mod unlock;
+
+pub(crate) use locker::cape_art;
 pub(crate) use shaders::{ShaderState, shader_packs_dir};
 use theme_share::ThemeHit;
 pub(crate) use theme_share::themes_dir;
@@ -784,6 +787,8 @@ enum Hit {
     StoreCollection(usize),
     StoreLink(usize, usize),
     StoreJoin,
+    LinkDiscord,
+    LinkCancel,
     StoreSearch,
     StoreSearchClear,
     StoreSort,
@@ -943,6 +948,8 @@ impl Hit {
                 | Self::StoreCollection(_)
                 | Self::StoreLink(..)
                 | Self::StoreJoin
+                | Self::LinkDiscord
+                | Self::LinkCancel
                 | Self::StoreSearchClear
                 | Self::StoreSort
                 | Self::StoreBuy(_)
@@ -3725,6 +3732,8 @@ impl ModMenu {
             Hit::StoreCollection(n) => self.enter_store(StoreView::Collection(n)),
             Hit::StoreLink(creator, link) => shop::open_creator_link(creator, link),
             Hit::StoreJoin => shop::open_discord(),
+            Hit::LinkDiscord => crate::unlocks::request_link(),
+            Hit::LinkCancel => crate::unlocks::cancel_link(),
             Hit::StoreChip(n) => {
                 self.store_chip = n;
                 self.list_scroll.reset();
