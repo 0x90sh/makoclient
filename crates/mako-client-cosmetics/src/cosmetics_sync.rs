@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use mako_auth::{
-    Auth, AuthError, Daily, Endpoints, GameSession, LookupAge, MAX_LOOKUP, MAX_PLAY_REPORT,
+    Auth, AuthError, Daily, Endpoints, GameSession, Lookup, LookupAge, MAX_LOOKUP, MAX_PLAY_REPORT,
     PlayerCosmetics, Purchase, Redeem, Secret,
 };
 
@@ -548,7 +548,10 @@ fn worker(
                 }
             }
             Job::Lookup(asked) => {
-                if outbox.send(lookup(&auth, asked).into()).is_err() {
+                let answer = signed_in(&auth, &session, &mut token, |secret| {
+                    auth.backend_lookup(secret, &uuids(&asked))
+                });
+                if outbox.send(found(asked, answer).into()).is_err() {
                     return;
                 }
             }
@@ -630,9 +633,12 @@ fn signed_in<T>(
     Err(AuthError::InvalidSession)
 }
 
-fn lookup(auth: &Auth, asked: Vec<u128>) -> Found {
-    let uuids: Vec<String> = asked.iter().map(|uuid| format!("{uuid:032x}")).collect();
-    match auth.backend_lookup(&uuids) {
+fn uuids(asked: &[u128]) -> Vec<String> {
+    asked.iter().map(|uuid| format!("{uuid:032x}")).collect()
+}
+
+fn found(asked: Vec<u128>, answer: Result<Lookup, AuthError>) -> Found {
+    match answer {
         Ok(found) => {
             let players = found.players;
             let owners: Vec<(u128, bool)> = players
