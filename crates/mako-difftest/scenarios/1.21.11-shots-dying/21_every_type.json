@@ -72,7 +72,9 @@
    "tick": 30,
    "commands": [
     "kill @e[tag=d]"
-   ]
+   ],
+   "harness_tick": 31,
+   "harness_gone": 50
   }
  ],
  "cleanup": [
@@ -83,32 +85,38 @@
    "ticks": 30,
    "keys": "",
    "screenshot": "before",
-   "f1": true
+   "f1": true,
+   "harness_partial": 0.24
   },
   {
    "ticks": 5,
    "keys": "",
-   "screenshot": "t04"
+   "screenshot": "t04",
+   "harness_partial": 0.6
   },
   {
    "ticks": 5,
    "keys": "",
-   "screenshot": "t09"
+   "screenshot": "t09",
+   "harness_partial": 0.28
   },
   {
    "ticks": 5,
    "keys": "",
-   "screenshot": "t14"
+   "screenshot": "t14",
+   "harness_partial": 0.62
   },
   {
    "ticks": 5,
    "keys": "",
-   "screenshot": "t19"
+   "screenshot": "t19",
+   "harness_partial": 0.32
   },
   {
    "ticks": 5,
    "keys": "",
-   "screenshot": "t24"
+   "screenshot": "t24",
+   "harness_partial": 0.66
   }
  ]
 }

@@ -1692,6 +1692,7 @@ fn section_number(position: [f64; 3]) -> i64 {
 #[derive(Debug, Default)]
 pub struct Motions {
     accumulator: f64,
+    shown_at: Option<f32>,
     /// How many ticks have run.
     ticks: u64,
     frozen: bool,
@@ -1995,7 +1996,15 @@ impl Motions {
         crate::rider::RestingBody::sample(body, entity, self.game_time, at)
     }
 
+    /// Draws everything at this part of the tick, whatever the clock says, for the picture tool.
+    pub fn show_at(&mut self, partial: Option<f32>) {
+        self.shown_at = partial;
+    }
+
     pub fn partial(&self) -> f32 {
+        if let Some(partial) = self.shown_at {
+            return partial;
+        }
         (self.accumulator / TICK_SECONDS).clamp(0.0, 1.0) as f32
     }
 

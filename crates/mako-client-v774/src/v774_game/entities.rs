@@ -261,6 +261,13 @@ fn partial_tick(accumulator: f64) -> f32 {
     }
 }
 
+/// The part of the tick the real client drew a step's mobs at, where the scene names one.
+fn shown_partial() -> Option<f32> {
+    let partial = f32::from_bits(SHOT_PARTIAL.load(std::sync::atomic::Ordering::Relaxed));
+    let shot = SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed);
+    (shot && partial > 0.0).then_some(partial)
+}
+
 /// Shot harness only: how far the harness world lies below a real world that is not flat, 0 for the
 /// flat ones. The sky counts its horizon from the real height.
 pub static SHOT_SKY_LIFT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
@@ -3421,6 +3428,7 @@ impl EntitiesV774Client {
         } else {
             scene.dt
         };
+        self.motions.show_at(shown_partial());
         self.display_motion
             .advance(if self.frozen { 0.0 } else { dt });
         self.frame_dt = dt;
@@ -3979,6 +3987,7 @@ impl EntitiesV774Client {
         } else {
             scene.dt
         };
+        own.motions.show_at(shown_partial());
         own.motions.advance(own_dt, &own.store);
         if own.shown
             && let (Some(entity), Some(mut pose)) = (own.store.get(own.id), own.pose())

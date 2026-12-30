@@ -87,7 +87,9 @@
    "tick": 40,
    "commands": [
     "kill @e[tag=d]"
-   ]
+   ],
+   "harness_tick": 47,
+   "harness_gone": 60
   },
   {
    "tick": 47,
@@ -104,127 +106,152 @@
    "ticks": 40,
    "keys": "",
    "screenshot": "before",
-   "f1": true
+   "f1": true,
+   "harness_partial": 0.08
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t00"
+   "screenshot": "t00",
+   "harness_partial": 0.12
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t01"
+   "screenshot": "t01",
+   "harness_partial": 0.24
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t02"
+   "screenshot": "t02",
+   "harness_partial": 0.06
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t03"
+   "screenshot": "t03",
+   "harness_partial": 0.16
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t04"
+   "screenshot": "t04",
+   "harness_partial": 0.18
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t05"
+   "screenshot": "t05",
+   "harness_partial": 0.24
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t06"
+   "screenshot": "t06",
+   "harness_partial": 0.24
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t07"
+   "screenshot": "t07",
+   "harness_partial": 0.12
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t08"
+   "screenshot": "t08",
+   "harness_partial": 0.24
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t09"
+   "screenshot": "t09",
+   "harness_partial": 0.76
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t10"
+   "screenshot": "t10",
+   "harness_partial": 0.16
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t11"
+   "screenshot": "t11",
+   "harness_partial": 0.16
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t12"
+   "screenshot": "t12",
+   "harness_partial": 0.44
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t13"
+   "screenshot": "t13",
+   "harness_partial": 0.9
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t14"
+   "screenshot": "t14",
+   "harness_partial": 0.7
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t15"
+   "screenshot": "t15",
+   "harness_partial": 0.38
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t16"
+   "screenshot": "t16",
+   "harness_partial": 0.04
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t17"
+   "screenshot": "t17",
+   "harness_partial": 0.34
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t18"
+   "screenshot": "t18",
+   "harness_partial": 0.04
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t19"
+   "screenshot": "t19",
+   "harness_partial": 0.36
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t20"
+   "screenshot": "t20",
+   "harness_partial": 0.04
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t21"
+   "screenshot": "t21",
+   "harness_partial": 0.36
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t22"
+   "screenshot": "t22",
+   "harness_partial": 0.06
   },
   {
    "ticks": 1,
    "keys": "",
-   "screenshot": "t23"
+   "screenshot": "t23",
+   "harness_partial": 0.36
   }
  ]
 }
