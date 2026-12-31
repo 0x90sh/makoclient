@@ -1274,6 +1274,8 @@ impl State {
         if peer.session.wake(&mut self.world, &mut out).is_ok() {
             self.broadcast(&out.broadcast);
         }
+        peer.session.put_away(&mut out);
+        self.spawn_drops(out.drops);
         if peer.announced {
             let mut payloads = Vec::new();
             if let Ok(payload) = (ent_cb::RemoveEntities {
@@ -1528,10 +1530,14 @@ impl State {
             Inbound::Shutdown => {
                 self.shut_lids();
                 self.release_buttons(true);
-                // Nobody may stay in bed: the saved bed would count as taken for ever.
+                // Nobody may stay in bed: the saved bed would count as taken for ever. And only the
+                // inventory is saved, not what is in an open window.
+                let mut out = Output::default();
                 for peer in self.peers.values_mut() {
-                    let _ = peer.session.wake(&mut self.world, &mut Output::default());
+                    let _ = peer.session.wake(&mut self.world, &mut out);
+                    peer.session.put_away(&mut out);
                 }
+                self.spawn_drops(out.drops);
                 if self.save.is_some() {
                     let result = self.save_world();
                     self.record_save_result(result);

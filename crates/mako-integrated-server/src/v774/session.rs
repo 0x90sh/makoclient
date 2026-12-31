@@ -2276,9 +2276,7 @@ impl Session {
         title: &str,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        let rest = self.crafting.close(&mut self.inventory, &self.config.items);
-        self.throw_all(rest, out);
-        self.close_chest(out);
+        self.put_away(out);
         self.last_chest_id = self.last_chest_id % 100 + 1;
         let id = self.last_chest_id;
         self.chest = Some((id, storage));
@@ -2368,8 +2366,7 @@ impl Session {
     }
 
     fn open_crafting_table(&mut self, out: &mut Output) -> Result<(), SessionError> {
-        let rest = self.crafting.close(&mut self.inventory, &self.config.items);
-        self.throw_all(rest, out);
+        self.put_away(out);
         let container_id = self.crafting.open_table();
         out.send(&OpenScreen {
             container_id,
@@ -2773,7 +2770,6 @@ impl Session {
         if clicked.is_some_and(|state| self.is_crafting_table(state))
             && self.within_reach(action.location)
         {
-            self.close_chest(out);
             self.open_crafting_table(out)?;
             return out.send(&AcknowledgeBlockChange {
                 sequence: action.sequence,

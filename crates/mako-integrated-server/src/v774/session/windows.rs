@@ -194,6 +194,14 @@ impl Session {
         Ok(())
     }
 
+    /// Closes whatever is open: the cursor stack and the crafting grid go back to the inventory, and
+    /// what does not fit is thrown.
+    pub fn put_away(&mut self, out: &mut Output) {
+        self.close_chest(out);
+        let rest = self.crafting.close(&mut self.inventory, &self.config.items);
+        self.throw_all(rest, out);
+    }
+
     pub(crate) fn sync_stove(&mut self, out: &mut Output) -> Result<(), SessionError> {
         let Some((id, storage)) = self.chest else {
             return Ok(());
