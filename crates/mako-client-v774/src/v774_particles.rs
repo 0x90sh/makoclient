@@ -53,20 +53,11 @@ struct Particle {
     light: [u8; 2],
 }
 
-/// The blocks the player breaks with the packets of this tick, for the break
-/// particles (the server does not send Level Event 2001 to the breaker). A
+/// The blocks the player breaks with the packets of one tick, each with the sequence number of the
+/// packet that breaks it, which the server acknowledges with Block Changed Ack. A
 /// block breaks with Stop Destroy, or with Start Destroy alone when no dig
 /// goes on afterwards (a block that breaks on the first tick) and no later packet stopped it (a
 /// key let go in the tick of its click aborts the dig at once).
-pub fn broken_blocks(packets: &[Outgoing], digging: bool) -> Vec<[i32; 3]> {
-    broken_blocks_sequenced(packets, digging)
-        .into_iter()
-        .map(|(at, _)| at)
-        .collect()
-}
-
-/// `broken_blocks` with the sequence number of the packet that breaks each block, which the
-/// server acknowledges with Block Changed Ack.
 pub fn broken_blocks_sequenced(packets: &[Outgoing], digging: bool) -> Vec<([i32; 3], i32)> {
     let mut broken = Vec::new();
     for (index, packet) in packets.iter().enumerate() {
@@ -476,6 +467,10 @@ mod tests {
 
     #[test]
     fn a_stop_destroy_breaks_a_block_and_a_lone_start_only_when_no_dig_goes_on() {
+        let broken_blocks = |packets: &[Outgoing], digging| -> Vec<[i32; 3]> {
+            let broken = broken_blocks_sequenced(packets, digging);
+            broken.into_iter().map(|(at, _)| at).collect()
+        };
         let stop = [action(0, 1), action(2, 1)];
         assert_eq!(broken_blocks(&stop, false), [[1, 64, 0]]);
         let instant = [action(0, 2)];

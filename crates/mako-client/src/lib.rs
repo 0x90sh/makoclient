@@ -1,13 +1,14 @@
 #[allow(unused_imports)]
 use mako_client_base::{
     achievements, banner_tex, block_properties, book, border_view, boss, brand, chat, chat_badge,
-    chat_history, chat_item, chat_view, chunk_borders, chunk_ram, clipboard, connect_error,
-    crosshair, debug_screen, demo, font, fov, frame_graph, framestats, game_options, hand, heads,
-    held_name, hitbox, hud, hud_mods, image_clipboard, items, keybinds, late_input, limiter, links,
-    menu_theme, mods, nametag, needles, net_types, owner_badge, picking, profile_chip, safe_mode,
-    scoreboard_ui, screenshot, screenshot_actions, screenshot_panel, screenshot_upload, server_ui,
-    sign_editor, skins, smooth_scroll, statistics, stats_data, text, text_field, titles, tooltip,
-    ui_style, unicode_font, v774_settings, visual, vitals, wheel, widgets,
+    chat_history, chat_item, chat_view, chunk_borders, chunk_ram, clipboard, command_block,
+    connect_error, crosshair, debug_screen, demo, font, fov, frame_graph, framestats, game_options,
+    hand, heads, held_name, hitbox, hud, hud_mods, image_clipboard, items, keybinds, late_input,
+    limiter, links, menu_theme, mods, nametag, needles, net_types, owner_badge, picking,
+    profile_chip, safe_mode, scoreboard_ui, screenshot, screenshot_actions, screenshot_panel,
+    screenshot_upload, server_ui, sign_editor, skins, smooth_scroll, statistics, stats_data, text,
+    text_field, titles, tooltip, ui_style, unicode_font, v774_settings, visual, vitals, wheel,
+    widgets,
 };
 use mako_client_base::{environment, health_tag, tnt_timer, waypoints};
 #[allow(unused_imports)]
@@ -485,6 +486,7 @@ fn run_client() -> Result<()> {
     event_loop.set_control_flow(ControlFlow::Poll);
     startup::mark("event loop created");
     app.open_graphics_early();
+    mako_sysmem::quit::listen();
     event_loop.run_app(&mut app)?;
     app.finish()
 }

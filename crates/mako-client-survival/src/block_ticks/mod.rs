@@ -38,6 +38,8 @@ pub struct Output {
     pub sounds: Vec<Sound>,
     /// TNT that was lit. Its block is already gone.
     pub lit_tnt: Vec<Pos>,
+    /// Command blocks whose command is due.
+    pub commands: Vec<Pos>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -25,6 +25,7 @@ pub mod merchant_ui;
 pub mod moods;
 pub mod motion;
 pub mod panda;
+pub mod pistons;
 pub mod position;
 pub mod registry;
 mod rider;
@@ -61,8 +62,8 @@ pub use light_section::{LightLayers, LightSection};
 pub use menus::{MenuKind, PLAYER_STORAGE_SLOTS};
 pub use motion::{
     AVATAR_HEAD_LIMIT, EntityPose, HEAD_LIMIT, Motion, MotionEvent, MotionRules, Motions,
-    RawMotion, RiderTurn, Seat, SwingState, TICK_SECONDS, motion_rules, motion_rules_aged,
-    motion_rules_for, vehicle_seat, wrap_degrees,
+    Placement, RawMotion, RiderTurn, Seat, SwingState, TICK_SECONDS, motion_rules,
+    motion_rules_aged, motion_rules_for, vehicle_seat, wrap_degrees,
 };
 pub use registry::{
     BlockEntry, BlockRegistry, BlockRenderClass, BlockStateInfo, EntityTypeEntry,
@@ -395,6 +396,11 @@ pub struct World {
     light_tracking: bool,
     /// Changed blocks `relight` has not looked at yet.
     light_changes: Vec<[i32; 3]>,
+    /// The blocks pistons have under way. An entry goes with the `moving_piston` in its cell.
+    moving: Vec<pistons::MovingBlock>,
+    /// The age of the world as the real client counts it: one more with every tick of its own, and
+    /// what the server says with every Update Time.
+    pub age: i64,
 }
 
 impl World {
@@ -412,6 +418,8 @@ impl World {
             has_sky_light: true,
             light_tracking: false,
             light_changes: Vec::new(),
+            moving: Vec::new(),
+            age: 0,
         }
     }
 
@@ -536,6 +544,7 @@ impl World {
         self.columns.clear();
         self.lidless.clear();
         self.light_changes.clear();
+        self.moving.clear();
         self.entities.clear();
         self.inventory.open_container = None;
     }
@@ -561,6 +570,7 @@ impl World {
             return false;
         }
         let (x, z, mut column) = (chunk.x, chunk.z, chunk.column);
+        self.drop_moving(x, z);
         let Column {
             sections,
             block_entities,
@@ -615,7 +625,14 @@ impl World {
     }
 
     pub fn unload(&mut self, x: i32, z: i32) -> bool {
+        self.drop_moving(x, z);
         self.columns.remove(&(x, z)).is_some()
+    }
+
+    /// The blocks under way in a column go with its blocks.
+    fn drop_moving(&mut self, x: i32, z: i32) {
+        self.moving
+            .retain(|block| (block.at[0] >> 4, block.at[2] >> 4) != (x, z));
     }
 
     pub fn column(&self, x: i32, z: i32) -> Option<&Column> {
@@ -662,6 +679,9 @@ impl World {
         let old = s.get(lx, local_y, lz);
         s.set(lx, local_y, lz, state);
         Self::track(&self.tracked, column, (lx as u8, y, lz as u8), old, state);
+        if old != state {
+            self.moving.retain(|block| block.at != [x, y, z]);
+        }
         if self.light_tracking && light::matters(old, state) {
             self.light_changes.push([x, y, z]);
         }
@@ -840,6 +860,9 @@ impl World {
                 break;
             };
             Self::track(&self.tracked, column, (x, at[1], z), old, change.state);
+            if old != change.state {
+                self.moving.retain(|block| block.at != at);
+            }
             if self.light_tracking && light::matters(old, change.state) {
                 self.light_changes.push(at);
             }

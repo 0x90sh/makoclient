@@ -1312,6 +1312,8 @@ pub struct RegistryLookups {
     tags: FxHashMap<String, FxHashMap<String, Box<[i32]>>>,
     /// Highest level of each enchantment, by registry id, from the server's registry data.
     enchantment_max_levels: Vec<i32>,
+    /// The name of each enchantment as a text, by registry id; `None` where the server sent no data.
+    enchantment_names: Vec<Option<Nbt>>,
     /// What each enchantment adds to its wearer's attributes, by registry id.
     enchantment_attributes: Vec<Box<[EnchantmentAttribute]>>,
     /// What an anvil needs to know of each enchantment, by registry id.
@@ -1643,6 +1645,7 @@ impl RegistryLookups {
         let mut songs = Vec::new();
         let mut instruments = Vec::new();
         let mut enchantment_max_levels = Vec::new();
+        let mut enchantment_names = Vec::new();
         let mut enchantment_attributes = Vec::new();
         let mut enchantment_rules = Vec::new();
         let mut biomes = Vec::new();
@@ -1658,6 +1661,8 @@ impl RegistryLookups {
                         .and_then(|data| data.get("max_level"))
                         .and_then(whole);
                     enchantment_max_levels.push(max.unwrap_or(1));
+                    let name = entry.data.as_ref().and_then(|data| data.get("description"));
+                    enchantment_names.push(name.cloned());
                     let rule = entry.data.as_ref().map(EnchantmentRule::read);
                     enchantment_rules.push(rule.unwrap_or_default());
                     let attributes = entry.data.as_ref().map(enchantment_attributes_of);
@@ -1752,6 +1757,7 @@ impl RegistryLookups {
             orders,
             tags: tag_map,
             enchantment_max_levels,
+            enchantment_names,
             enchantment_attributes,
             enchantment_rules,
             biomes,
@@ -1869,7 +1875,6 @@ impl RegistryLookups {
         find(&self.orders.get(registry)?.by_name, name).copied()
     }
 
-    /// The highest level of enchantment `id`, if the server sent it.
     /// What the enchantment with registry id `id` adds to attributes.
     pub fn enchantment_attributes(&self, id: i32) -> &[EnchantmentAttribute] {
         usize::try_from(id)
@@ -1878,6 +1883,14 @@ impl RegistryLookups {
             .map_or(&[], |list| list)
     }
 
+    /// The name of enchantment `id` as the server's text, if it sent it.
+    pub fn enchantment_text(&self, id: i32) -> Option<&Nbt> {
+        self.enchantment_names
+            .get(usize::try_from(id).ok()?)?
+            .as_ref()
+    }
+
+    /// The highest level of enchantment `id`, if the server sent it.
     pub fn enchantment_max_level(&self, id: i32) -> Option<i32> {
         self.enchantment_max_levels
             .get(usize::try_from(id).ok()?)

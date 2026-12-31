@@ -2302,9 +2302,9 @@ function syncSendNothing() {
   const off = !changes(SEND_NOTHING);
   const button = $("#send-nothing");
   button.disabled = off;
-  button.textContent = off ? "All off" : "Turn all off";
+  button.textContent = off ? "Reports off" : "Turn off all reports";
   $("#send-nothing-summary").textContent = off
-    ? "Nothing is sent: crash reports, the player count and usage statistics are off"
+    ? "Crash reports, the player count and usage statistics are off"
     : "Turn off crash reports, the player count and usage statistics in one click";
 }
 $("#send-nothing").addEventListener("click", () =>

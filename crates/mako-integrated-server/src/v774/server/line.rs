@@ -15,6 +15,9 @@ const PLACES: usize = 1024;
 const PLACE_BYTES: usize = 4096;
 /// How much of a tick the packets of one guest may take; the others wait for the next tick.
 const TIME_IN_A_TICK: Duration = Duration::from_millis(3);
+/// A packet can take longer than that. The ticks after it make up for it, but only a few: the server
+/// itself can be slow for a moment, which is no fault of the guest.
+const MOST_SPENT: Duration = Duration::from_millis(18);
 /// A guest that leaves this much unread is let go.
 const MAX_UNREAD: usize = 64 * 1024 * 1024;
 /// With this much unread, a guest gets no further chunks for now.
@@ -78,11 +81,16 @@ impl Queue {
     }
 
     pub(super) fn spend(&mut self, time: Duration) {
-        self.spent += time;
+        self.spent = (self.spent + time).min(MOST_SPENT);
     }
 
     pub(super) fn next_tick(&mut self) {
-        self.spent = Duration::ZERO;
+        self.spent = self.spent.saturating_sub(TIME_IN_A_TICK);
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_empty(&self) -> bool {
+        self.packets.is_empty()
     }
 }
 
@@ -169,6 +177,24 @@ mod tests {
         queue.next_tick();
         assert!(queue.take_next().is_some() && queue.take_next().is_some());
         assert!(queue.take_next().is_none() && queue.places.is_empty());
+    }
+
+    #[test]
+    fn a_slow_packet_costs_the_guest_the_ticks_after_it() {
+        let ticks_after = |time: Duration| {
+            let (_entrance, mut queue) = queue();
+            queue.push(vec![0]);
+            queue.spend(time);
+            (1..)
+                .find(|_| {
+                    queue.next_tick();
+                    queue.take_next().is_some()
+                })
+                .unwrap()
+        };
+        assert_eq!(ticks_after(TIME_IN_A_TICK), 1);
+        assert_eq!(ticks_after(3 * TIME_IN_A_TICK), 3);
+        assert_eq!(ticks_after(Duration::from_secs(60)), 6);
     }
 
     #[test]

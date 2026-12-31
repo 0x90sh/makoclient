@@ -13,7 +13,7 @@ use crate::codec::{
 use crate::error::{Error, Result};
 use crate::frame::MAX_DECOMPRESSED_LEN;
 use crate::packet::{Packet, expect_end, packet_body};
-use crate::slot::{read_slot, write_slot};
+use crate::slot::{read_slot, read_window_slot, write_slot};
 
 pub const MAX_BULK_COLUMNS: usize = 1024;
 pub const MAX_BLOCK_RECORDS: usize = 1 << 16;
@@ -314,7 +314,7 @@ impl Packet for SetSlot {
         Ok(Self {
             window_id: read_i8(r)?,
             slot: read_i16(r)?,
-            item: read_slot(r)?,
+            item: read_window_slot(r)?,
         })
     }
 }
@@ -381,7 +381,7 @@ impl Packet for WindowItems {
         }
         let mut items = Vec::with_capacity(count);
         for _ in 0..count {
-            items.push(read_slot(r)?);
+            items.push(read_window_slot(r)?);
         }
         Ok(Self { window_id, items })
     }

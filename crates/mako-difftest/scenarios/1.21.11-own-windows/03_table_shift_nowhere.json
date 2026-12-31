@@ -1,0 +1,63 @@
+{
+ "name": "03_table_shift_nowhere",
+ "wire": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 24], "state": "minecraft:stone"},
+  {"from": [0, 4, 3], "to": [0, 4, 3], "state": "minecraft:crafting_table"}
+ ],
+ "events": [
+  {"tick": 2, "open": {"kind": "crafting", "title": "Test", "items": [], "pos": [0, 4, 3]}},
+  {"tick": 8, "ui": {"mouse": "press", "slot": 10, "button": 0, "shift": true}},
+  {"tick": 9, "ui": {"mouse": "release", "slot": 10, "button": 0, "shift": true}},
+  {"tick": 12, "ui": {"mouse": "press", "slot": 11, "button": 0, "shift": true}},
+  {"tick": 13, "ui": {"mouse": "release", "slot": 11, "button": 0, "shift": true}},
+  {"tick": 16, "ui": {"mouse": "press", "slot": 12, "button": 0, "shift": true}},
+  {"tick": 17, "ui": {"mouse": "release", "slot": 12, "button": 0, "shift": true}},
+  {"tick": 20, "ui": {"mouse": "press", "slot": 13, "button": 0, "shift": true}},
+  {"tick": 21, "ui": {"mouse": "release", "slot": 13, "button": 0, "shift": true}},
+  {"tick": 24, "ui": {"mouse": "press", "slot": 14, "button": 0, "shift": true}},
+  {"tick": 25, "ui": {"mouse": "release", "slot": 14, "button": 0, "shift": true}},
+  {"tick": 28, "ui": {"mouse": "press", "slot": 15, "button": 0, "shift": true}},
+  {"tick": 29, "ui": {"mouse": "release", "slot": 15, "button": 0, "shift": true}},
+  {"tick": 32, "ui": {"mouse": "press", "slot": 16, "button": 0, "shift": true}},
+  {"tick": 33, "ui": {"mouse": "release", "slot": 16, "button": 0, "shift": true}},
+  {"tick": 36, "ui": {"mouse": "press", "slot": 17, "button": 0, "shift": true}},
+  {"tick": 37, "ui": {"mouse": "release", "slot": 17, "button": 0, "shift": true}},
+  {"tick": 40, "ui": {"mouse": "press", "slot": 18, "button": 0, "shift": true}},
+  {"tick": 41, "ui": {"mouse": "release", "slot": 18, "button": 0, "shift": true}},
+  {"tick": 44, "ui": {"mouse": "press", "slot": 20, "button": 0, "shift": true}},
+  {"tick": 45, "ui": {"mouse": "release", "slot": 20, "button": 0, "shift": true}},
+  {"tick": 48, "ui": {"mouse": "press", "slot": 21, "button": 0, "shift": true}},
+  {"tick": 49, "ui": {"mouse": "release", "slot": 21, "button": 0, "shift": true}},
+  {"tick": 52, "ui": {"close": "escape"}}
+ ],
+ "steps": [
+  {"ticks": 60, "keys": ""}
+ ],
+ "inventory": [
+  {"slot": 0, "item": "minecraft:cobblestone", "count": 1},
+  {"slot": 1, "item": "minecraft:dirt", "count": 1},
+  {"slot": 2, "item": "minecraft:sand", "count": 1},
+  {"slot": 3, "item": "minecraft:gravel", "count": 1},
+  {"slot": 4, "item": "minecraft:clay_ball", "count": 1},
+  {"slot": 5, "item": "minecraft:coal", "count": 1},
+  {"slot": 6, "item": "minecraft:flint", "count": 1},
+  {"slot": 7, "item": "minecraft:string", "count": 1},
+  {"slot": 8, "item": "minecraft:feather", "count": 1},
+  {"slot": 10, "item": "minecraft:apple", "count": 7},
+  {"slot": 11, "item": "minecraft:stone", "count": 10}
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:arrow", "count": 1},
+  {"slot": 1, "item": "minecraft:bone", "count": 1},
+  {"slot": 2, "item": "minecraft:bowl", "count": 1},
+  {"slot": 3, "item": "minecraft:brick", "count": 1},
+  {"slot": 4, "item": "minecraft:clay", "count": 1},
+  {"slot": 5, "item": "minecraft:emerald", "count": 1},
+  {"slot": 6, "item": "minecraft:lead", "count": 1},
+  {"slot": 7, "item": "minecraft:paper", "count": 1},
+  {"slot": 8, "item": "minecraft:stone", "count": 1}
+ ],
+ "cleanup": ["recipe take @p *", "kill @e[type=!player]"]
+}

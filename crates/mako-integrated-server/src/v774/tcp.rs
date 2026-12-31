@@ -256,8 +256,12 @@ pub(super) fn write_all(
         match connection.recv_timeout(OUTBOUND_WAIT) {
             Ok(payload) => {
                 frame.clear();
-                let encoded = codec.encode_with(&payload, &mut frame, &mut scratch);
-                if encoded.is_err() || writer.write_all(&frame).is_err() {
+                // An item with too much data costs the player one packet, not the whole game.
+                if let Err(error) = codec.encode_with(&payload, &mut frame, &mut scratch) {
+                    log::warn!("a packet of {} bytes is not sent: {error}", payload.len());
+                    continue;
+                }
+                if writer.write_all(&frame).is_err() {
                     break;
                 }
             }

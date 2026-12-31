@@ -59,13 +59,18 @@ impl LazyTexture {
         );
     }
 
+    /// Clears it by giving its memory back.
+    pub(super) fn free(&self) {
+        let mut state = self.state();
+        if state.texture.take().is_some() {
+            state.changed = true;
+        }
+    }
+
     /// Writes the whole texture, or frees it when the picture is clear.
     pub(super) fn replace(&self, queue: &GatedQueue, rgba: &[u8]) {
         if is_clear(rgba) {
-            let mut state = self.state();
-            if state.texture.take().is_some() {
-                state.changed = true;
-            }
+            self.free();
         } else {
             self.write(queue, [0, 0, self.size.0, self.size.1], rgba);
         }

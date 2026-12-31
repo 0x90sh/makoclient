@@ -1,0 +1,298 @@
+{
+ "name": "spend_more",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    4,
+    -8
+   ],
+   "to": [
+    8,
+    12,
+    16
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:end_crystal",
+   "count": 3
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:ender_eye",
+   "count": 3
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:bone_meal",
+   "count": 3
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:stone",
+   "count": 3
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:music_disc_cat",
+   "count": 1
+  },
+  {
+   "slot": 5,
+   "item": "minecraft:iron_hoe",
+   "count": 1
+  },
+  {
+   "slot": 6,
+   "item": "minecraft:flint_and_steel",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "commands": [
+    "setblock 0 4 2 minecraft:obsidian"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "setblock 0 4 2 minecraft:end_portal_frame[eye=false,facing=north]"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "setblock 0 4 2 minecraft:grass_block"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "setblock 0 4 2 minecraft:oak_door[facing=south,half=lower]"
+   ]
+  },
+  {
+   "tick": 66,
+   "commands": [
+    "setblock 0 4 2 minecraft:lever[face=floor,facing=north]"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "setblock 0 4 2 minecraft:jukebox"
+   ]
+  },
+  {
+   "tick": 94,
+   "commands": [
+    "setblock 0 4 2 minecraft:dirt"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "setblock 0 4 2 minecraft:composter[level=8]"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "setblock 0 4 2 minecraft:tnt"
+   ]
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   2
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 35.4
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    1
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    2
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    3
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    4
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    4
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    5
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    6
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    3
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    7
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ],
+ "latency_ms": 150,
+ "hand": true
+}

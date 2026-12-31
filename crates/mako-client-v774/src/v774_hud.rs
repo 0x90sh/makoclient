@@ -295,7 +295,8 @@ fn look_slot_icon(
     lookups: &RegistryLookups,
     resolve: IconResolver,
 ) -> Option<SlotIcon> {
-    let look = crate::v774_item_looks::look(slot, lookups, mako_assets::Place::Gui)?;
+    let (place, at_rest) = (mako_assets::Place::Gui, mako_assets::InUse::default());
+    let look = crate::v774_item_looks::look(slot, lookups, place, at_rest)?;
     Some(SlotIcon {
         rgb: color_of(look.as_bytes()),
         count: slot.count,

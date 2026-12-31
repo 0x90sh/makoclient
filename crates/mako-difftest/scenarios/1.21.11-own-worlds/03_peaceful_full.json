@@ -1,0 +1,61 @@
+{
+ "name": "peaceful_full",
+ "received_wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    14,
+    12
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "difficulty peaceful",
+    "damage @p 11 minecraft:generic"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 420,
+   "keys": ""
+  }
+ ],
+ "food": 20,
+ "cleanup": [
+  "difficulty normal"
+ ]
+}

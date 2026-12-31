@@ -7,6 +7,7 @@ use crate::dragon::{DragonTrail, MOB_ENDER_DRAGON, wrap_degrees_f32};
 use crate::inventory::ItemStack;
 use crate::players::SkullOwner;
 use crate::smoothing::Smoothed;
+use crate::tiles::StoredCommand;
 
 pub const MAX_ENTITIES: usize = 1 << 16;
 pub const FLAG_BURNING: u8 = 0x01;
@@ -33,6 +34,9 @@ pub const OBJECT_ARMOR_STAND: u8 = 78;
 pub const OBJECT_ITEM_FRAME: u8 = 71;
 pub const OBJECT_FIREWORK: u8 = 76;
 const META_FIREWORK_ITEM: usize = 8;
+const COMMAND_MINECART: EntityKind = EntityKind::Object { kind: 10, data: 6 };
+const META_COMMAND: usize = 23;
+const META_COMMAND_OUTPUT: usize = 24;
 pub const DEFAULT_HEALTH: f32 = 20.0;
 pub const STAND_DEFAULT_POSE: [[f32; 3]; STAND_PARTS] = [
     [0.0, 0.0, 0.0],
@@ -303,6 +307,7 @@ pub struct Entities {
     by_id: FxHashMap<i32, Entity>,
     trails: FxHashMap<i32, DragonTrail>,
     names: FxHashMap<i32, String>,
+    commands: FxHashMap<i32, StoredCommand>,
     riders: FxHashMap<i32, i32>,
     driven: Option<i32>,
     spawns: u32,
@@ -331,6 +336,7 @@ impl Entities {
         let new_vehicle = entity.vehicle;
         self.trails.remove(&id);
         self.names.remove(&id);
+        self.commands.remove(&id);
         let replaced = self.by_id.insert(id, entity);
         if let Some(old) = replaced {
             self.clear_rider_link(id, old.vehicle);
@@ -344,6 +350,7 @@ impl Entities {
     pub fn remove(&mut self, id: i32) -> Option<Entity> {
         self.trails.remove(&id);
         self.names.remove(&id);
+        self.commands.remove(&id);
         let removed = self.by_id.remove(&id)?;
         self.clear_rider_link(id, removed.vehicle);
         Some(removed)
@@ -352,6 +359,7 @@ impl Entities {
     pub fn clear(&mut self) {
         self.trails.clear();
         self.names.clear();
+        self.commands.clear();
         self.riders.clear();
         self.by_id.clear();
         self.driven = None;
@@ -363,6 +371,19 @@ impl Entities {
 
     pub fn custom_name(&self, id: i32) -> Option<&str> {
         self.names.get(&id).map(String::as_str)
+    }
+
+    /// What is in a minecart with a command block; `None` for everything else.
+    pub fn command(&self, id: i32) -> Option<StoredCommand> {
+        (self.by_id.get(&id)?.kind == COMMAND_MINECART)
+            .then(|| self.commands.get(&id).cloned().unwrap_or_default())
+    }
+
+    /// Servers never tell this about a minecart, so what the player chose last is kept.
+    pub fn track_command_output(&mut self, id: i32, track_output: bool) {
+        if self.command(id).is_some() {
+            self.commands.entry(id).or_default().track_output = track_output;
+        }
     }
 
     pub fn rider_of(&self, vehicle: i32) -> Option<(i32, &Entity)> {
@@ -551,7 +572,12 @@ impl Entities {
                 if index == META_OWNER && matches!(e.kind, EntityKind::Mob { kind: 95 | 98 }) {
                     e.owner = parse_uuid(&text);
                 }
-                if index == META_CUSTOM_NAME && self.by_id.contains_key(&id) {
+                let carries_command = e.kind == COMMAND_MINECART;
+                if index == META_COMMAND && carries_command {
+                    self.commands.entry(id).or_default().command = text;
+                } else if index == META_COMMAND_OUTPUT && carries_command {
+                    self.commands.entry(id).or_default().output = text;
+                } else if index == META_CUSTOM_NAME && self.by_id.contains_key(&id) {
                     if text.is_empty() {
                         self.names.remove(&id);
                     } else {
@@ -1002,6 +1028,30 @@ mod meta_tests {
         entities.apply_meta(1, 2, MetaValue::Text("Bob".into()));
         entities.remove(1);
         assert_eq!(entities.custom_name(1), None);
+    }
+
+    #[test]
+    fn a_minecart_keeps_its_command_until_it_is_gone() {
+        let mut entities = Entities::default();
+        entities.spawn(1, at(EntityKind::Object { kind: 10, data: 6 }));
+        entities.spawn(2, at(EntityKind::Object { kind: 10, data: 0 }));
+        assert_eq!(entities.command(1), Some(StoredCommand::default()));
+        for id in [1, 2, 3] {
+            entities.apply_meta(id, 23, MetaValue::Text("say hi".into()));
+            entities.apply_meta(id, 24, MetaValue::Text("null".into()));
+            entities.track_command_output(id, false);
+        }
+        let stored = StoredCommand {
+            command: "say hi".into(),
+            output: "null".into(),
+            track_output: false,
+        };
+        assert_eq!(entities.command(1), Some(stored));
+        assert_eq!((entities.command(2), entities.command(3)), (None, None));
+        entities.spawn(1, at(EntityKind::Object { kind: 10, data: 6 }));
+        assert_eq!(entities.command(1), Some(StoredCommand::default()));
+        entities.remove(1);
+        assert_eq!(entities.command(1), None);
     }
 
     #[test]

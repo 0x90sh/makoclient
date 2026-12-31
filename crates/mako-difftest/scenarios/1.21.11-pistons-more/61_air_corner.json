@@ -1,0 +1,204 @@
+{
+ "name": "air_corner",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "loose": true,
+ "start": {
+  "x": -5.5,
+  "y": 4.0,
+  "z": -5.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "piston_box": [
+  -7,
+  -2,
+  -7,
+  8,
+  12,
+  9
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    -3,
+    -8
+   ],
+   "to": [
+    9,
+    13,
+    10
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -7,
+    3,
+    -7
+   ],
+   "to": [
+    8,
+    3,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    5,
+    8,
+    0
+   ],
+   "to": [
+    5,
+    8,
+    0
+   ],
+   "state": "minecraft:sticky_piston[facing=west,extended=false]"
+  },
+  {
+   "from": [
+    4,
+    8,
+    0
+   ],
+   "to": [
+    4,
+    8,
+    0
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    4,
+    9,
+    0
+   ],
+   "to": [
+    4,
+    9,
+    0
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    3,
+    9,
+    0
+   ],
+   "to": [
+    3,
+    9,
+    0
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    3,
+    10,
+    0
+   ],
+   "to": [
+    3,
+    10,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    9,
+    0
+   ],
+   "to": [
+    2,
+    9,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    9,
+    0
+   ],
+   "to": [
+    1,
+    9,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    8,
+    0
+   ],
+   "to": [
+    2,
+    8,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    5,
+    9,
+    0
+   ],
+   "to": [
+    5,
+    9,
+    0
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "server_block": {
+    "pos": [
+     6,
+     8,
+     0
+    ],
+    "state": "minecraft:redstone_block"
+   }
+  },
+  {
+   "tick": 25,
+   "server_block": {
+    "pos": [
+     6,
+     8,
+     0
+    ],
+    "state": "minecraft:air"
+   }
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 45,
+   "keys": ""
+  }
+ ]
+}

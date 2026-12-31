@@ -311,6 +311,7 @@ fn white(text: String) -> FlatSpan {
         color: 0x00ff_ffff,
         bold: false,
         marks: 0,
+        look: None,
     }
 }
 

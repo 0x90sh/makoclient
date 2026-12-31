@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use mako_mods::{Placement, name_matches};
 use mako_render::badge::Badge;
@@ -62,10 +63,15 @@ pub fn mask_spans(spans: &mut Vec<Span>, local: &str, nick: Option<&str>) {
         .collect();
 }
 
+/// The world's players and scoreboard, the font, the nickname and the local name.
+type TagsKey = (u64, u64, u64, Option<String>, String);
+
 #[derive(Debug, Default)]
 pub struct NameTags {
-    key: Option<(u64, u64, u64, Option<String>, String)>,
-    by_uuid: FxHashMap<u128, TagSpans>,
+    key: Option<TagsKey>,
+    /// Built when they are first asked for: a lobby lists hundreds of players and a score can
+    /// change every tick, but only the players in sight show a tag.
+    by_uuid: RefCell<FxHashMap<u128, Rc<TagSpans>>>,
     own: Option<TagSpans>,
 }
 
@@ -90,35 +96,33 @@ impl NameTags {
             nick.map(str::to_owned),
             local.to_owned(),
         ));
-        self.by_uuid.clear();
-        self.own = None;
+        self.by_uuid.get_mut().clear();
+        self.own = (!local.is_empty()).then(|| self.build(world, font, local));
+    }
+
+    fn build(&self, world: &World, font: &BitmapFont, owner: &str) -> TagSpans {
         let board = &world.scoreboard;
-        let below = board.objective_in_slot(SLOT_BELOW_NAME);
-        let build = |owner: &str| {
-            let mut name = formatted_name(board, owner);
-            if owner == local {
-                mask_spans(&mut name, local, nick);
-            }
-            let name_layout = LabelLayout::from_spans(font, &name);
-            let below = below.map(|(objective, definition)| {
+        let mut name = formatted_name(board, owner);
+        if let Some((.., nick, local)) = &self.key
+            && owner == local
+        {
+            mask_spans(&mut name, local, nick.as_deref());
+        }
+        let name_layout = LabelLayout::from_spans(font, &name);
+        let below = board
+            .objective_in_slot(SLOT_BELOW_NAME)
+            .map(|(objective, definition)| {
                 let score = board.score(owner, objective).unwrap_or(0);
                 chat::legacy(&format!("{score} {}", definition.display_name), rgb(WHITE))
             });
-            let below_layout = below
-                .as_deref()
-                .map(|spans| LabelLayout::from_spans(font, spans));
-            TagSpans {
-                name,
-                name_layout,
-                below,
-                below_layout,
-            }
-        };
-        for info in world.players.iter() {
-            self.by_uuid.insert(info.uuid, build(&info.name));
-        }
-        if !local.is_empty() {
-            self.own = Some(build(local));
+        let below_layout = below
+            .as_deref()
+            .map(|spans| LabelLayout::from_spans(font, spans));
+        TagSpans {
+            name,
+            name_layout,
+            below,
+            below_layout,
         }
     }
 
@@ -128,8 +132,14 @@ impl NameTags {
         self.own.as_ref()
     }
 
-    pub fn get(&self, uuid: u128) -> Option<&TagSpans> {
-        self.by_uuid.get(&uuid)
+    /// The tag of a player in the player list. `world` and `font` are those of the last `sync`.
+    pub fn get(&self, world: &World, font: &BitmapFont, uuid: u128) -> Option<Rc<TagSpans>> {
+        let info = world.players.get(uuid)?;
+        let mut tags = self.by_uuid.borrow_mut();
+        let tag = tags
+            .entry(uuid)
+            .or_insert_with(|| Rc::new(self.build(world, font, &info.name)));
+        Some(Rc::clone(tag))
     }
 }
 
@@ -433,7 +443,7 @@ mod tests {
         let font = BitmapFont::from_atlas(&[]);
         let mut tags = NameTags::default();
         tags.sync(&world, "", None, &font);
-        assert!(tags.get(9).unwrap().below.is_none());
+        assert!(tags.get(&world, &font, 9).unwrap().below.is_none());
         world.scoreboard.apply_objective(
             "hp",
             ObjectiveMode::Create {
@@ -444,9 +454,46 @@ mod tests {
         world.scoreboard.set_display(SLOT_BELOW_NAME, "hp");
         world.scoreboard.set_score("Ally", "hp", 17);
         tags.sync(&world, "", None, &font);
-        let below = tags.get(9).unwrap().below.as_ref().unwrap();
-        assert_eq!(chat::plain(below), "17 HP");
-        assert!(tags.get(10).is_none());
+        let tag = tags.get(&world, &font, 9).unwrap();
+        assert_eq!(chat::plain(tag.below.as_ref().unwrap()), "17 HP");
+        assert!(tags.get(&world, &font, 10).is_none());
+    }
+
+    #[test]
+    fn a_score_change_only_builds_the_tags_that_are_shown() {
+        let mut world = world_with_teams();
+        let listed = |uuid: u128| PlayerInfo {
+            uuid,
+            name: format!("Player{uuid}"),
+            properties: Vec::new(),
+            gamemode: 0,
+            ping: 0,
+            display_name: None,
+            textures: None,
+        };
+        let players = (0..500).map(listed).collect();
+        world.players.apply(PlayerListUpdate::Add(players));
+        world.scoreboard.apply_objective(
+            "hp",
+            ObjectiveMode::Create {
+                display_name: "HP".into(),
+                kind: ObjectiveKind::Integer,
+            },
+        );
+        world.scoreboard.set_display(SLOT_BELOW_NAME, "hp");
+        let font = BitmapFont::from_atlas(&[]);
+        let mut tags = NameTags::default();
+        for score in [3, 4] {
+            world.scoreboard.set_score("Player7", "hp", score);
+            tags.sync(&world, "Player7", Some("Nick"), &font);
+            assert!(tags.by_uuid.borrow().is_empty());
+            let tag = tags.get(&world, &font, 7).unwrap();
+            assert!(Rc::ptr_eq(&tag, &tags.get(&world, &font, 7).unwrap()));
+            assert_eq!(chat::plain(&tag.name), "Nick");
+            let below = chat::plain(tag.below.as_ref().unwrap());
+            assert_eq!(below, format!("{score} HP"));
+            assert_eq!(tags.by_uuid.borrow().len(), 1);
+        }
     }
 
     #[test]

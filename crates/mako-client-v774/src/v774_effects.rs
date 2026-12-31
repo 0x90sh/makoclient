@@ -4,7 +4,7 @@
 //! `mako-particles`; the sprites come from a sheet built from the player's own
 //! 1.21.11 particle textures.
 
-use mako_mods::HitParticles;
+use mako_mods::{HitParticles, OwnHits};
 use mako_particles::firework;
 use mako_particles::spawn::{
     BLOCK_DUST, BUBBLE, CLOUD, CRIT, CRIT_MAGIC, DROPLET, EXPLOSION_NORMAL, FLAME, HEART, SMOKE,
@@ -147,7 +147,7 @@ pub fn sheet_cells() -> Vec<(usize, String)> {
 
 /// The block marker lives this many ticks.
 const MARKER_LIFETIME: i32 = 80;
-const ID_BLOCK_MARKER: i32 = 2;
+pub const ID_BLOCK_MARKER: i32 = 2;
 const ID_DUST_PILLAR: i32 = 109;
 
 /// A vector given in the look's frame (x to the right, y up, z ahead) turned to the world: pitched
@@ -288,6 +288,7 @@ pub struct Effects {
     still: Option<ParticleSystem>,
     /// The Particle Changer mod: how many and how big the particles of a hit are.
     pub hit_style: HitParticles,
+    pub own_hits: OwnHits,
 }
 
 fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
@@ -330,6 +331,7 @@ impl Effects {
             stars: Vec::new(),
             still: None,
             hit_style: HitParticles::default(),
+            own_hits: OwnHits::default(),
         }
     }
 
@@ -353,6 +355,7 @@ impl Effects {
         self.emitters.clear();
         self.stars.clear();
         self.curses.clear();
+        self.own_hits = OwnHits::default();
     }
 
     /// Sends an elder guardian past the camera, besides any that are already passing.
@@ -440,7 +443,7 @@ impl Effects {
                 particle
             }),
             Kind::Marker => match sprite {
-                Some(sprite @ Sprite::Block { .. }) => {
+                Some(sprite @ (Sprite::Block { .. } | Sprite::Item { .. })) => {
                     let mut particle = Particle::new(
                         pos,
                         [0.0; 3],
@@ -504,6 +507,20 @@ impl Effects {
         tint: impl Fn([i32; 3]) -> Option<[f32; 3]>,
         item: Option<ItemTexture>,
     ) {
+        let block = |state| block(state).map(|Texture { rect, tint }| Sprite::Block { rect, tint });
+        self.on_packet_sprites(packet, eye, block, tint, item);
+    }
+
+    /// [`Self::on_packet_with`] with the picture of a block state, which is an item's for the markers
+    /// of barriers and lights.
+    pub fn on_packet_sprites(
+        &mut self,
+        packet: &LevelParticles,
+        eye: [f64; 3],
+        block: impl Fn(i32) -> Option<Sprite>,
+        tint: impl Fn([i32; 3]) -> Option<[f32; 3]>,
+        item: Option<ItemTexture>,
+    ) {
         if packet.particle.id == ID_ELDER_GUARDIAN {
             for _ in 0..packet.count.clamp(1, MAX_CURSES as i32) {
                 self.start_curse();
@@ -521,23 +538,14 @@ impl Effects {
             (
                 ParticleData::BlockState(state),
                 Kind::Block | Kind::Crumble | Kind::Pillar | Kind::Marker,
-            ) => {
-                let texture = block(*state);
-                match texture {
-                    Some(texture) => Some(Sprite::Block {
-                        rect: texture.rect,
-                        tint: texture.tint,
-                    }),
-                    None => return,
-                }
-            }
+            ) => match block(*state) {
+                Some(sprite) => Some(sprite),
+                None => return,
+            },
             (_, Kind::Block | Kind::Crumble | Kind::Pillar | Kind::Marker) => return,
             (ParticleData::BlockState(state), Kind::More(More::FallingDust)) => {
                 match block(*state) {
-                    Some(texture) => Some(Sprite::Block {
-                        rect: texture.rect,
-                        tint: texture.tint,
-                    }),
+                    Some(sprite) => Some(sprite),
                     None => return,
                 }
             }
@@ -749,6 +757,15 @@ impl Effects {
     /// Like `spawn_id` for what the game marks as always visible (bubble columns).
     pub fn spawn_id_always(&mut self, id: i32, pos: [f64; 3], vel: [f64; 3]) {
         self.spawn_from_client(id, pos, vel, &ParticleData::None, true);
+    }
+
+    /// The picture over a barrier or a light while their item is held.
+    pub fn marker(&mut self, pos: [f64; 3], sprite: Sprite) {
+        if self.admit(ID_BLOCK_MARKER, pos, false, false) {
+            self.block_spawns += 1;
+            let data = ParticleData::None;
+            self.spawn_with(Kind::Marker, pos, [0.0; 3], Some(sprite), &data, None);
+        }
     }
 
     /// The dust trickling out under a block that has nothing to hold it.
@@ -1354,6 +1371,7 @@ impl Effects {
         water: impl Fn(i32, i32, i32) -> bool,
     ) {
         self.debris = 0;
+        self.own_hits.tick();
         self.curses.retain_mut(|age| {
             *age += 1;
             *age <= crate::v774_elder::TICKS

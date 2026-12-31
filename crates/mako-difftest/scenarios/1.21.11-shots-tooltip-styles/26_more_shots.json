@@ -1,0 +1,276 @@
+{
+ "name": "more_shots",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "command": "give @a minecraft:stone[custom_name=\"\"]"
+  },
+  {
+   "tick": 4,
+   "command": "give @a minecraft:stone[custom_name=\"\",lore=[\"under\"]]"
+  },
+  {
+   "tick": 6,
+   "command": "give @a minecraft:stone[lore=[\"\"]]"
+  },
+  {
+   "tick": 8,
+   "command": "give @a minecraft:crossbow[charged_projectiles=[{id:\"arrow\",components:{custom_name:{text:\"Bolt\",color:\"red\"}}},{id:\"arrow\",components:{custom_name:{text:\"Bolt\",color:\"red\"}}},{id:\"spectral_arrow\"}]]"
+  },
+  {
+   "tick": 10,
+   "command": "give @a minecraft:crossbow[charged_projectiles=[{id:\"arrow\"},{id:\"spectral_arrow\"},{id:\"arrow\"}]]"
+  },
+  {
+   "tick": 12,
+   "command": "give @a minecraft:crossbow[charged_projectiles=[{id:\"firework_rocket\",components:{fireworks:{flight_duration:1,explosions:[{shape:\"star\",colors:[I;11743532]}]}}},{id:\"firework_rocket\",components:{fireworks:{flight_duration:1,explosions:[{shape:\"star\",colors:[I;11743532]}]}}}]]"
+  },
+  {
+   "tick": 14,
+   "command": "give @a minecraft:crossbow[charged_projectiles=[{id:\"firework_rocket\",components:{fireworks:{flight_duration:1,explosions:[{shape:\"star\",colors:[I;11743532]}]}}},{id:\"arrow\",components:{rarity:\"epic\"}}]]"
+  },
+  {
+   "tick": 16,
+   "command": "give @a minecraft:shulker_box[container=[{slot:0,item:{id:\"stone\",count:1,components:{custom_name:\"\"}}},{slot:1,item:{id:\"stone\",count:1,components:{custom_name:\"\u00a7cOld\"}}}]]"
+  },
+  {
+   "tick": 18,
+   "command": "give @a minecraft:painting[painting/variant=\"minecraft:kebab\"]"
+  },
+  {
+   "tick": 20,
+   "command": "give @a minecraft:painting"
+  },
+  {
+   "tick": 22,
+   "command": "give @a minecraft:stone[custom_name={text:\"Wide\",bold:true},lore=[{text:\"\",extra:[{text:\"\ue001\"},{text:\"iii\",bold:true},{text:\"lll\",font:\"minecraft:uniform\"},{text:\"AB\",font:\"mako:hud\",bold:true}]}]]"
+  },
+  {
+   "tick": 200,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 210,
+   "ui": {
+    "mouse": "move",
+    "x": 16,
+    "y": 150
+   }
+  },
+  {
+   "tick": 222,
+   "ui": {
+    "mouse": "move",
+    "x": 34,
+    "y": 150
+   }
+  },
+  {
+   "tick": 234,
+   "ui": {
+    "mouse": "move",
+    "x": 52,
+    "y": 150
+   }
+  },
+  {
+   "tick": 246,
+   "ui": {
+    "mouse": "move",
+    "x": 70,
+    "y": 150
+   }
+  },
+  {
+   "tick": 258,
+   "ui": {
+    "mouse": "move",
+    "x": 88,
+    "y": 150
+   }
+  },
+  {
+   "tick": 270,
+   "ui": {
+    "mouse": "move",
+    "x": 106,
+    "y": 150
+   }
+  },
+  {
+   "tick": 282,
+   "ui": {
+    "mouse": "move",
+    "x": 124,
+    "y": 150
+   }
+  },
+  {
+   "tick": 294,
+   "ui": {
+    "mouse": "move",
+    "x": 142,
+    "y": 150
+   }
+  },
+  {
+   "tick": 306,
+   "ui": {
+    "mouse": "move",
+    "x": 160,
+    "y": 150
+   }
+  },
+  {
+   "tick": 318,
+   "ui": {
+    "mouse": "move",
+    "x": 16,
+    "y": 92
+   }
+  },
+  {
+   "tick": 330,
+   "ui": {
+    "mouse": "move",
+    "x": 34,
+    "y": 92
+   }
+  },
+  {
+   "tick": 24,
+   "harness_slots": [
+    {
+     "slot": 9,
+     "wire": "00bb02000901d9070000"
+    },
+    {
+     "slot": 10,
+     "wire": "00bc02000a01010200060a08000474657874000457696465010004626f6c6401000b010a09000565787472610a000000040800000003ee808100080004746578740003696969010004626f6c6401000800047465787400036c6c6c080004666f6e7400116d696e6563726166743a756e69666f726d000800047465787400024142010004626f6c6401080004666f6e7400086d616b6f3a6875640008000474657874000000"
+    },
+    {
+     "slot": 36,
+     "wire": "00b20200240101010006080000"
+    },
+    {
+     "slot": 37,
+     "wire": "00b302002501010200060800000b01080005756e646572"
+    },
+    {
+     "slot": 38,
+     "wire": "00b4020026010101000b01080000"
+    },
+    {
+     "slot": 39,
+     "wire": "00b502002701bb0a01002f0301ff060100060a080005636f6c6f720003726564080004746578740004426f6c740001ff060100060a080005636f6c6f720003726564080004746578740004426f6c7400018c0a0000"
+    },
+    {
+     "slot": 40,
+     "wire": "00b602002801bb0a01002f0301ff060000018c0a000001ff060000"
+    },
+    {
+     "slot": 41,
+     "wire": "00b702002901bb0a01002f0201da090100430101020100b3312c00000001da090100430101020100b3312c000000"
+    },
+    {
+     "slot": 42,
+     "wire": "00b802002a01bb0a01002f0201da090100430101020100b3312c00000001ff0601000c03"
+    },
+    {
+     "slot": 43,
+     "wire": "00b902002b01c5040100490201010100060800000101010006080006c2a7634f6c64"
+    },
+    {
+     "slot": 44,
+     "wire": "00ba02002c01d90701006119"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 210,
+   "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s00"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s01"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s02"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s03"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s04"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s05"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s06"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s07"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s08"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s09"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s10"
+  }
+ ]
+}

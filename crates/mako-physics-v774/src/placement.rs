@@ -9,20 +9,48 @@ use crate::support::holds;
 /// parts. A wire with no connection across one axis runs straight through on the other.
 pub fn wire_state<F>(
     registry: &BlockRegistry,
-    mut block_at: F,
-    [x, y, z]: [i32; 3],
+    block_at: F,
+    at: [i32; 3],
     power: &str,
 ) -> Option<BlockState>
 where
     F: FnMut(i32, i32, i32) -> Option<BlockState>,
 {
+    let mut sides = wire_reaches(registry, block_at, at);
+    let straight = [0, 1].map(|axis| sides[axis] == "none" && sides[axis + 2] == "none");
+    for (index, side) in sides.iter_mut().enumerate() {
+        // North and south extend when east and west are empty, and the other way round.
+        if *side == "none" && straight[(index + 1) % 2] {
+            *side = "side";
+        }
+    }
+    let [north, east, south, west] = sides;
+    registry.state_by_name(&format!(
+        "minecraft:redstone_wire[east={east},north={north},power={power},south={south},west={west}]"
+    ))
+}
+
+/// Whether a redstone wire in this cell has nothing to reach, so that a click changes its shape.
+pub fn wire_is_alone(
+    registry: &BlockRegistry,
+    block_at: impl FnMut(i32, i32, i32) -> Option<BlockState>,
+    at: [i32; 3],
+) -> bool {
+    wire_reaches(registry, block_at, at) == ["none"; 4]
+}
+
+/// What a wire in this cell reaches to in the north, east, south and west.
+fn wire_reaches(
+    registry: &BlockRegistry,
+    mut block_at: impl FnMut(i32, i32, i32) -> Option<BlockState>,
+    [x, y, z]: [i32; 3],
+) -> [&'static str; 4] {
     let is_wire = |state: Option<BlockState>| {
         state.is_some_and(|s| registry.short_name(s) == Some("redstone_wire"))
     };
     let roofed = block_at(x, y + 1, z)
         .is_some_and(|above| holds(registry, above, Direction::Down, Support::Full));
-    // North, east, south, west.
-    let mut sides = [(0, -1), (1, 0), (0, 1), (-1, 0)].map(|(dx, dz)| {
+    [(0, -1), (1, 0), (0, 1), (-1, 0)].map(|(dx, dz)| {
         let beside = block_at(x + dx, y, z + dz);
         if !roofed && is_wire(block_at(x + dx, y + 1, z + dz)) {
             return "up";
@@ -40,18 +68,7 @@ where
         } else {
             "none"
         }
-    });
-    let straight = [0, 1].map(|axis| sides[axis] == "none" && sides[axis + 2] == "none");
-    for (index, side) in sides.iter_mut().enumerate() {
-        // North and south extend when east and west are empty, and the other way round.
-        if *side == "none" && straight[(index + 1) % 2] {
-            *side = "side";
-        }
-    }
-    let [north, east, south, west] = sides;
-    registry.state_by_name(&format!(
-        "minecraft:redstone_wire[east={east},north={north},power={power},south={south},west={west}]"
-    ))
+    })
 }
 
 /// Whether a wire reaches to the block in direction `to` of it (`1.21.11-placement-wire`).

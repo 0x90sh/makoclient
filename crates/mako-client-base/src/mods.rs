@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use mako_mods::{
-    COSMETICS, ClickRate, Combo, Cooldown, Cooldowns, FreeLook, KillTracker, ModConfig,
-    ServerPolicy, SneakToggle, SprintToggle, Stopwatch, Zoom, control, player_file,
+    COSMETICS, ClickRate, Combo, Cooldown, Cooldowns, FreeLook, KillTracker, ModConfig, Points,
+    ServerPolicy, SneakToggle, SprintToggle, Stopwatch, Trade, Zoom, control, player_file,
 };
 use mako_protocol::play::ClientPacket;
 use mako_protocol::play::serverbound::PluginMessage;
@@ -37,6 +37,7 @@ pub struct Mods {
     pub left_clicks: ClickRate,
     pub right_clicks: ClickRate,
     pub combo: Combo,
+    pub trade: Trade,
     pub kills: KillTracker,
     pub stopwatch: Stopwatch,
     pub cooldowns: Cooldowns,
@@ -92,6 +93,7 @@ impl Mods {
             left_clicks: ClickRate::default(),
             right_clicks: ClickRate::default(),
             combo: Combo::default(),
+            trade: Trade::default(),
             kills: KillTracker::default(),
             stopwatch: Stopwatch::default(),
             cooldowns: Cooldowns::default(),
@@ -151,6 +153,29 @@ impl Mods {
         };
         let sound = self.config.choice(mako_mods::KILL_SOUNDS, "sound");
         Some((mako_mods::kill_sound_event(sound), volume))
+    }
+
+    /// The number of the trade indicator. `theirs` gives the health of a player the server reports,
+    /// if its name tag may be seen.
+    pub fn trade(
+        &self,
+        own: Points,
+        theirs: impl FnOnce(i32) -> Option<Points>,
+        now: Instant,
+    ) -> Option<i32> {
+        if !self.active(mako_mods::TRADE_INDICATOR) {
+            return None;
+        }
+        let target = self.trade.target(Trade::hold(&self.config), now)?;
+        mako_mods::trade_difference(own, theirs(target)?)
+    }
+
+    /// The server says an entity was hurt; `own` is the player.
+    pub fn hurt(&mut self, id: i32, own: Option<i32>, now: Instant) {
+        self.combo.hurt(id, own, now);
+        if own == Some(id) {
+            self.trade.hurt(Trade::hold(&self.config), now);
+        }
     }
 
     pub fn fly_boost(&self) -> f32 {
@@ -239,6 +264,7 @@ impl Mods {
         self.left_clicks.clear();
         self.right_clicks.clear();
         self.combo.reset();
+        self.trade.reset();
         self.kills.reset();
         self.cooldowns.reset();
         self.freelook.end();
@@ -418,6 +444,46 @@ mod tests {
     }
 
     #[test]
+    fn the_trade_indicator_needs_the_mod_a_hit_and_their_health() {
+        let now = Instant::now();
+        let points = |health| Points {
+            health,
+            absorption: 0.0,
+        };
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let trade = |mods: &Mods, theirs: Option<f32>, now| {
+            mods.trade(
+                points(20.0),
+                |id| theirs.filter(|_| id == 7).map(points),
+                now,
+            )
+        };
+        mods.trade.attack(7, now);
+        assert_eq!(trade(&mods, Some(16.0), now), None, "off by default");
+        mods.toggle(mako_mods::TRADE_INDICATOR);
+        assert_eq!(trade(&mods, Some(16.0), now), Some(4));
+        assert_eq!(trade(&mods, None, now), None);
+
+        let later = now + Duration::from_secs(4);
+        mods.hurt(7, Some(1), later);
+        assert_eq!(trade(&mods, Some(16.0), now + Duration::from_secs(5)), None);
+        mods.hurt(1, Some(1), later);
+        assert_eq!(
+            trade(&mods, Some(23.0), now + Duration::from_secs(5)),
+            Some(-3)
+        );
+        mods.leave_server();
+        assert_eq!(trade(&mods, Some(16.0), later), None);
+
+        mods.trade.attack(7, now);
+        mods.receive(
+            control::CHANNEL,
+            br#"{"v":1,"type":"disable","mods":["trade_indicator"]}"#,
+        );
+        assert_eq!(trade(&mods, Some(16.0), now), None);
+    }
+
+    #[test]
     fn server_can_disable_new_hud_mods() {
         let mut mods = Mods::new(ModConfig::default(), None);
         let ids = [
@@ -428,6 +494,7 @@ mod tests {
             mako_mods::DAY_COUNTER,
             mako_mods::STOPWATCH,
             mako_mods::COMBO,
+            mako_mods::TRADE_INDICATOR,
             mako_mods::CLOCK,
             mako_mods::SERVER_ADDRESS,
             mako_mods::MEMORY,
@@ -454,7 +521,7 @@ mod tests {
         }
         mods.receive(
             control::CHANNEL,
-            br#"{"v":1,"type":"disable","mods":["ping","direction","item_counter","playtime","day_counter","stopwatch","combo_counter","clock","server_address","memory","health_indicator","tnt_countdown","environment","block_info","chunk_borders","hitbox","nametag","items_2d","item_physics","action_bar","kill_sounds","scroll_tooltips","glint_color","particle_changer","menu_blur"]}"#,
+            br#"{"v":1,"type":"disable","mods":["ping","direction","item_counter","playtime","day_counter","stopwatch","combo_counter","trade_indicator","clock","server_address","memory","health_indicator","tnt_countdown","environment","block_info","chunk_borders","hitbox","nametag","items_2d","item_physics","action_bar","kill_sounds","scroll_tooltips","glint_color","particle_changer","menu_blur"]}"#,
         );
         assert!(ids.iter().all(|id| !mods.active(id)));
         assert_eq!(mods.chunk_borders, None);

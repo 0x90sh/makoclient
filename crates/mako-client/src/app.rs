@@ -53,7 +53,8 @@ use mako_world::tiles::STANDING_SIGN;
 use mako_world::{
     BlockState, ColumnPos, EQUIPMENT_SLOTS, Entity, EntityKind, MOB_ENDER_DRAGON, Medium,
     OBJECT_ARMOR_STAND, OBJECT_ITEM, OBJECT_ITEM_FRAME, PlayerInfo, PlayerListUpdate,
-    SECTIONS_PER_COLUMN, SKIN_PART_CAPE, SLOT_HELD, SectionPos, TileData, TileKind, World, Worn,
+    SECTIONS_PER_COLUMN, SKIN_PART_CAPE, SLOT_HELD, SectionPos, StoredCommand, TileData, TileKind,
+    World, Worn,
     item_data::{ITEM_BOW, is_sword},
     mob_size, object_size,
 };
@@ -75,6 +76,7 @@ use crate::chat::{self, Click, Translations};
 use crate::chat_badge;
 use crate::chat_history::ChatHistory;
 use crate::chat_view::ChatSettings;
+use crate::command_block::{self, CommandBlockEdit};
 use crate::commands::{self, Change};
 pub(crate) use crate::connect_error::{friendly_connect_error, vanilla_disconnect_text};
 use crate::containers::{ContainerUi, PlayerPreview};
@@ -146,7 +148,7 @@ use crate::v774_mod_menu::MenuInput;
 use crate::view::{Perspective, SelfModel, render_camera};
 use crate::view_bob::ViewBob;
 use crate::view_hurt::ViewHurt;
-use crate::waypoints::{MarkerStyle, Place, WaypointAction, WaypointMenu};
+use crate::waypoints::{MarkerStyle, Place, WaypointAction, WaypointMenu, WaypointScope};
 use crate::weather::{RainCache, rain_radius};
 pub(crate) use crate::wheel::{options_path, wheel_notches};
 use crate::widgets::Field;
@@ -484,6 +486,10 @@ pub struct App {
     local_packs: Vec<ResourcePack>,
     server_pack: Option<ResourcePack>,
     book_use: bool,
+    /// The command block or the minecart with one that was clicked in the last tick.
+    command_use: Option<command_block::Target>,
+    /// Command blocks of an own world whose command is due.
+    due_commands: Vec<[i32; 3]>,
     pack_prompt: Option<(ResourcePackSend, PackPrompt)>,
     pack_download: Option<PackDownload>,
     pack_requests: VecDeque<ResourcePackSend>,
@@ -1181,6 +1187,15 @@ fn selected_packs(inventory: &[ResourcePack], names: &[String]) -> Vec<ResourceP
         .collect()
 }
 
+fn clear_drawn_world(renderer: &mut Renderer) {
+    renderer.world_mut().clear();
+    renderer.boxes_mut().clear();
+    renderer.entities_mut().clear();
+    renderer.shadows_mut().clear();
+    // Only a server sets this light, so a world of our own would keep the one of the last server.
+    renderer.set_ambient_light(0.0);
+}
+
 fn waypoints_path() -> Option<std::path::PathBuf> {
     crate::menu::config_dir().map(|dir| dir.join("waypoints.json"))
 }
@@ -1755,10 +1770,11 @@ impl App {
         if options.modern && !options.smoke && !crate::safe_mode::active() {
             GameOptions::take_over_video(options_path().as_deref());
         }
-        let mut game_options = GameOptions::load(options_path().as_deref());
-        if options.modern {
-            game_options = game_options.for_modern();
-        }
+        let mut game_options = if options.modern {
+            GameOptions::load_modern(options_path().as_deref())
+        } else {
+            GameOptions::load(options_path().as_deref())
+        };
         if crate::safe_mode::active() {
             game_options.reset_graphics();
         }
@@ -2017,6 +2033,8 @@ impl App {
             local_packs: Vec::new(),
             server_pack: None,
             book_use: false,
+            command_use: None,
+            due_commands: Vec::new(),
             pack_prompt: None,
             pack_download: None,
             pack_requests: VecDeque::new(),
@@ -2426,7 +2444,8 @@ impl App {
         };
         let game = match polled {
             crate::v774_shell::Polled::Failed(reason) => {
-                log::info!("1.21.11 start failed: {reason}");
+                let plain = chat::plain(&chat::parse(&reason, &self.lang));
+                log::info!("1.21.11 start failed: {plain}");
                 self.menu.page = Page::Disconnected {
                     kind: DisconnectKind::Failed,
                     reason,
@@ -2480,7 +2499,8 @@ impl App {
             options.for_modern()
         } else {
             options.for_classic()
-        };
+        }
+        .with_default_gamma(options_path().as_deref(), modern);
         if crate::safe_mode::active() {
             self.game_options.reset_graphics();
         }
@@ -2508,6 +2528,14 @@ impl App {
         }
     }
 
+    /// Both versions keep their waypoints in one file, and each writes all of it: without this the
+    /// next change here would undo what the other version saved.
+    fn reload_waypoints(&mut self) {
+        if let Some(path) = self.waypoints_file.take() {
+            (self.waypoints, self.waypoints_file) = load_waypoints_from(Some(path));
+        }
+    }
+
     /// Back to the title screen when the hosted 1.21.11 game ends: its
     /// renderer gets the 1.8.9 textures again through the resource pack
     /// reload, and the options are applied as after a settings change.
@@ -2523,6 +2551,7 @@ impl App {
         self.menu.set_reconnect_allowed(game.reconnect_allowed());
         let (gfx, assets) = game.detach();
         self.mod_menu.reload(&mut self.mods);
+        self.reload_waypoints();
         if let Some(shell) = &mut self.modern {
             shell.give_back(assets);
         }
@@ -2537,6 +2566,7 @@ impl App {
                 self.menu.set_cursor(x as f32 / scale, y as f32 / scale);
             }
             self.gfx = Some(Gfx { window, renderer });
+            self.platform.window_is_back();
             // The game saved what was changed in it; the title must not write it back.
             if let Some(path) = crate::safe_mode::options_load_path(options_path()) {
                 self.take_saved_options(&path);
@@ -2577,8 +2607,8 @@ impl App {
                     .unwrap_or(&reason)
                     .to_string();
                 let reason = vanilla_disconnect_text(&reason);
-                let reason = chat::sign_text(&chat::parse(&reason, &self.lang), 2048);
-                log::info!("disconnected: {reason}");
+                let plain = chat::plain(&chat::parse(&reason, &self.lang));
+                log::info!("disconnected: {plain}");
                 self.menu.page = Page::Disconnected { kind, reason };
             }
         }
@@ -2838,16 +2868,15 @@ impl App {
             Ok(Err(error)) => {
                 self.connecting = None;
                 let reason = match error.downcast_ref::<mako_protocol::Error>() {
-                    Some(mako_protocol::Error::LoginDisconnected(reason)) => {
-                        chat::plain(&chat::parse(reason, &self.lang))
-                    }
+                    Some(mako_protocol::Error::LoginDisconnected(reason)) => reason.clone(),
                     Some(mako_protocol::Error::EncryptionRequired) => {
                         "This server requires a Minecraft account. Sign in to Microsoft in the launcher, then start the client again.".into()
                     }
                     _ => friendly_connect_error(&error, self.server.as_deref().unwrap_or_default())
                         .unwrap_or_else(|| format!("{error:#}")),
                 };
-                log::info!("connection failed: {reason}");
+                let plain = chat::plain(&chat::parse(&reason, &self.lang));
+                log::info!("connection failed: {plain}");
                 self.menu.page = Page::Disconnected {
                     kind: DisconnectKind::Failed,
                     reason,
@@ -2989,13 +3018,11 @@ impl App {
     fn enter_world_in(&mut self, saves: &Saves, folder: &str) {
         self.wait_for_saves();
         let started = Instant::now();
-        let opened = saves
-            .open_assigning_id(folder)
-            .and_then(|(meta, store, assigned)| {
-                let dir = saves.dir(folder)?;
-                Ok((meta, store, dir, assigned))
-            });
-        let (meta, store, save_dir, assigned_id) = match opened {
+        let opened = saves.lock(folder).and_then(|lock| {
+            let (meta, store, assigned) = saves.open_assigning_id(folder)?;
+            Ok((meta, store, saves.dir(folder)?, assigned, lock))
+        });
+        let (meta, store, save_dir, assigned_id, lock) = match opened {
             Ok(opened) => opened,
             Err(error) => {
                 log::warn!("cannot open the world {folder}: {error}");
@@ -3017,6 +3044,7 @@ impl App {
             save_dir.clone(),
             meta.clone(),
             store.clone(),
+            lock,
             Instant::now(),
         ) {
             Ok(save) => save,
@@ -3106,7 +3134,7 @@ impl App {
             .map(|(pos, _)| (pos.x, pos.z))
             .collect();
         for chunk in columns {
-            survival.tiles().restore_signs(&mut self.world, chunk);
+            survival.tiles().restore_texts(&mut self.world, chunk);
         }
         self.containers.set_local(true);
         self.survival = Some(survival);
@@ -3337,10 +3365,7 @@ impl App {
         self.mods.leave_server();
         self.potions.clear();
         if let Some(gfx) = &mut self.gfx {
-            gfx.renderer.world_mut().clear();
-            gfx.renderer.boxes_mut().clear();
-            gfx.renderer.entities_mut().clear();
-            gfx.renderer.shadows_mut().clear();
+            clear_drawn_world(&mut gfx.renderer);
         }
     }
 
@@ -3586,7 +3611,10 @@ impl App {
                 if own == Some(id) {
                     self.view_hurt.hurt();
                 }
-                self.mods.combo.hurt(id, own, now);
+                self.mods.hurt(id, own, now);
+            }
+            if event == EntityEvent::Death {
+                self.mods.trade.died(id);
             }
             if event == EntityEvent::Death && own != Some(id) {
                 let players_only = self
@@ -3614,6 +3642,7 @@ impl App {
             self.ambient.clear();
             self.mods.zoom.cancel();
             self.mods.cooldowns.reset();
+            self.mods.trade.reset();
             self.sim.respawn(changes.dimension.is_none());
             self.own_burning = false;
             self.vehicle = None;
@@ -4387,6 +4416,8 @@ impl App {
         let ctrl = self.ctrl;
         let actions = &mut self.click_actions;
         let book_use = &mut self.book_use;
+        let command_use = &mut self.command_use;
+        let due_commands = &mut self.due_commands;
         let pick_boxes = &mut self.pick_boxes;
         let self_model = &mut self.self_model;
         let broken = &mut self.broken;
@@ -4423,6 +4454,7 @@ impl App {
         let ambient_sounds = &mut self.ambient_sounds;
         let sounds = &mut self.sounds;
         let combo = &mut self.mods.combo;
+        let trade = &mut self.mods.trade;
         let kills = &mut self.mods.kills;
         let cooldowns = &mut self.mods.cooldowns;
         let particles = &mut self.particles;
@@ -4586,6 +4618,7 @@ impl App {
                         for at in out.lit_tnt.drain(..) {
                             mobs.light_tnt(world, at);
                         }
+                        due_commands.append(&mut out.commands);
                         for (at, state) in out.broken.drain(..) {
                             if let Some(survival) = survival {
                                 survival.world_broke(world, at, state);
@@ -4722,6 +4755,7 @@ impl App {
                                 }
                                 if other {
                                     combo.attack(id, Instant::now());
+                                    trade.attack(id, Instant::now());
                                 }
                                 kills.attack(id, other, Instant::now());
                                 particles.attack(world, player, id);
@@ -4766,6 +4800,10 @@ impl App {
                                 if let Some(net) = net {
                                     net.send_interact(id, None)?;
                                 }
+                                if creative {
+                                    *command_use = command_use
+                                        .or_else(|| command_block::in_minecart(world, id));
+                                }
                                 if local
                                     && !spectator
                                     && let Some(survival) = survival
@@ -4782,9 +4820,13 @@ impl App {
                                 if let Some(stack) = &stack {
                                     cooldowns.use_item(stack.item, Instant::now());
                                 }
-                                if local && !spectator {
-                                    *local_use =
-                                        Some((block, face, player.sneaking && stack.is_some()));
+                                let bypass = player.sneaking && stack.is_some();
+                                if creative && !bypass {
+                                    *command_use = command_use
+                                        .or_else(|| command_block::in_block(world, block));
+                                }
+                                if local && !spectator && command_use.is_none() {
+                                    *local_use = Some((block, face, bypass));
                                 }
                                 if let Some(net) = net {
                                     net.send_use_on_block(block, face, cursor, stack)?;
@@ -4819,6 +4861,13 @@ impl App {
                             }
                             ClickAction::Turn { yaw, pitch } => player.set_rotation(yaw, pitch),
                         }
+                    }
+                    // The screen opens with the click, so the keys are already let go in this tick.
+                    if command_use.is_some() {
+                        *tick_input = mako_physics::Input {
+                            using_item: tick_input.using_item,
+                            ..mako_physics::Input::default()
+                        };
                     }
                     Ok(())
                 }
@@ -4864,6 +4913,12 @@ impl App {
         }
         if std::mem::take(&mut self.book_use) {
             self.open_held_book();
+        }
+        if let Some(target) = self.command_use.take() {
+            let now = Instant::now();
+            if let Some(edit) = CommandBlockEdit::open(target, &self.world, &self.lang, now) {
+                self.open_screen(Screen::CommandBlock(edit));
+            }
         }
         let mut placed_sign = None;
         let mut bed_use = None;
@@ -4928,6 +4983,7 @@ impl App {
             self.use_local_bed(at);
         }
         self.settle_local_sleep();
+        self.run_command_blocks();
         for [x, y, z] in self.sim.cleared.drain(..) {
             self.world.relight_block(x, y, z, &mut self.broken);
         }
@@ -5139,7 +5195,7 @@ impl App {
                 &mut relit,
             );
             if let Some(survival) = &self.survival {
-                survival.tiles().restore_signs(&mut self.world, (cx, cz));
+                survival.tiles().restore_texts(&mut self.world, (cx, cz));
             }
             self.mesh_queue.push(&relit);
             relit.clear();
@@ -5148,6 +5204,10 @@ impl App {
             }
             self.mobs.populate(&self.world, (cx, cz));
         });
+        if self.mobs.crowded() {
+            self.mobs
+                .make_room([x, 0.0, z], |cx, cz| session.is_changed(cx, cz));
+        }
     }
 
     fn outline_target(&mut self) -> Option<(Vec3, Vec3)> {
@@ -5721,7 +5781,10 @@ impl App {
                         hash,
                         receiver,
                         cancelled,
-                    })
+                    });
+                    // No key or button reaches the game until the pack is in use, so one that is
+                    // let go meanwhile would stay down. `next_pack_request` gives the mouse back.
+                    self.set_grab(false);
                 }
                 Err(error) => {
                     log::warn!("cannot start the resource pack worker: {error}");
@@ -5957,17 +6020,14 @@ impl App {
         self.save_options();
     }
 
-    /// Dead keys work while text is typed, and the Fullscreen option follows the green button of macOS.
+    /// Input methods and dead keys work while text is typed, and the Fullscreen option follows the green button of
+    /// macOS.
     fn sync_platform(&mut self) {
         let Some(gfx) = &mut self.gfx else {
             return;
         };
-        let typing = !self.in_game
-            || matches!(
-                self.hud.screen,
-                Screen::Chat(_) | Screen::Sign(_) | Screen::Book(_)
-            );
-        self.platform.typing(&gfx.window, typing);
+        let field = gfx.renderer.ui_mut().typing();
+        self.platform.typing(&gfx.window, field);
         if let Some(on) = self.platform.fullscreen_change(&gfx.window)
             && on != self.game_options.fullscreen
             && self.frame_stats.is_none()
@@ -6202,11 +6262,109 @@ impl App {
         self.open_screen(Screen::Playing);
     }
 
+    fn command_block_button(&mut self, button: command_block::Button) {
+        match button {
+            command_block::Button::TrackOutput => self.hud.toggle_command_output(),
+            command_block::Button::Cancel => self.open_screen(Screen::Playing),
+            command_block::Button::Done => {
+                let Screen::CommandBlock(edit) = &self.hud.screen else {
+                    return;
+                };
+                let Some(packet) = edit.packet() else {
+                    return;
+                };
+                if self.survival.is_some() {
+                    let edit = edit.clone();
+                    self.set_local_command(&edit);
+                } else {
+                    edit.keep_output_choice(&mut self.world);
+                    self.send_window_packets(vec![packet]);
+                }
+                self.open_screen(Screen::Playing);
+            }
+        }
+    }
+
+    /// Answers like the server of an own world: only a player with cheats may set a command.
+    fn set_local_command(&mut self, edit: &CommandBlockEdit) {
+        let command_block::Target::Block(at) = edit.target() else {
+            return;
+        };
+        let cheats = self
+            .world_save
+            .as_ref()
+            .is_some_and(|save| save.meta().cheats);
+        let (key, args) = if cheats {
+            let mut stored = self.stored_command(at).unwrap_or_default();
+            stored.command = edit.command();
+            stored.track_output = edit.tracks_output();
+            if !stored.track_output {
+                stored.output.clear();
+            }
+            let args = vec![commands::Arg::Text(stored.command.clone())];
+            self.store_command(at, stored);
+            ("advMode.setCommand.success", args)
+        } else {
+            ("advMode.notAllowed", Vec::new())
+        };
+        let reply = commands::Reply::Translated {
+            key,
+            args,
+            error: false,
+        };
+        let line = commands::render(&reply, &self.lang);
+        self.hud.push_chat(line, 1, Instant::now());
+    }
+
+    fn stored_command(&self, at: [i32; 3]) -> Option<StoredCommand> {
+        match &self.world.tiles.get(at)?.data {
+            TileData::Command(stored) => Some(stored.clone()),
+            _ => None,
+        }
+    }
+
+    fn store_command(&mut self, at: [i32; 3], stored: StoredCommand) {
+        self.world
+            .tiles
+            .set_data(at, TileData::Command(stored.clone()));
+        if let Some(survival) = self.survival.as_mut() {
+            survival.tiles_mut().set_command(at, stored);
+        }
+    }
+
+    fn run_command_blocks(&mut self) {
+        for at in std::mem::take(&mut self.due_commands) {
+            let Some(mut stored) = self.stored_command(at) else {
+                continue;
+            };
+            if stored.command.trim().is_empty() {
+                continue;
+            }
+            let Some(run) = self
+                .with_command_context(|context| commands::run_from_block(&stored.command, context))
+            else {
+                return;
+            };
+            for change in run.changes {
+                self.apply_command(change);
+            }
+            stored.output = match stored.track_output {
+                true => {
+                    let time = jiff::Zoned::now().strftime("%H:%M:%S").to_string();
+                    commands::block_output(&run.reply, &self.lang, &time)
+                }
+                false => String::new(),
+            };
+            self.store_command(at, stored);
+        }
+    }
+
     fn menu_action(&mut self, action: MenuAction, event_loop: &ActiveEventLoop) {
         match action {
             MenuAction::Resume | MenuAction::CancelLink => self.open_screen(Screen::Playing),
             MenuAction::SignDone => self.close_sign_editor(),
             MenuAction::Book(action) => self.book_action(action),
+            MenuAction::CommandBlock(button) => self.command_block_button(button),
             MenuAction::Options => {
                 self.options_menu.open(true, self.difficulty);
                 if self.survival.is_some() && self.world_save.is_some() {
@@ -6711,6 +6869,7 @@ impl App {
         let sprint = self.sprint_state();
         let now = Instant::now();
         let combo = self.mods.combo.value(now);
+        let trade = self.trade(now);
         let memory = self.hud_memory(now);
         let pack_names = self.pack_names();
         let frame = HudFrame {
@@ -6726,6 +6885,7 @@ impl App {
             day: self.hud_day(),
             stopwatch: self.mods.stopwatch.elapsed(now),
             combo,
+            trade,
             ender_pearl: self
                 .mods
                 .cooldown_seconds(mako_mods::Cooldown::EnderPearl, now),
@@ -6943,7 +7103,7 @@ impl App {
         );
     }
 
-    fn waypoint_scope(&self) -> Option<(String, &'static str)> {
+    fn waypoint_scope(&self) -> Option<WaypointScope> {
         if !self.in_game {
             return None;
         }
@@ -6951,7 +7111,7 @@ impl App {
         let server = mako_mods::waypoint_server_key(self.server.as_deref(), world)?;
         Some((
             server,
-            mako_mods::waypoint_world_key(dimension_id(self.dimension)),
+            mako_mods::waypoint_world_key(dimension_id(self.dimension)).to_owned(),
         ))
     }
 
@@ -6959,8 +7119,8 @@ impl App {
         let Some((server, world)) = self.waypoint_scope() else {
             return;
         };
-        let suggested = self.waypoints.next_name(&server, world);
-        let color = self.waypoints.next_color(&server, world);
+        let suggested = self.waypoints.next_name(&server, &world);
+        let color = self.waypoints.next_color(&server, &world);
         self.waypoint_menu = Some(WaypointMenu::new((server, world), &suggested, color));
         self.set_grab(false);
     }
@@ -7002,11 +7162,11 @@ impl App {
                 );
                 let added =
                     self.waypoints
-                        .add(&server, world, mako_mods::Waypoint::new(&name, at, color));
+                        .add(&server, &world, mako_mods::Waypoint::new(&name, at, color));
                 if added && let Some(menu) = &mut self.waypoint_menu {
                     menu.reset(
-                        &self.waypoints.next_name(&server, world),
-                        self.waypoints.next_color(&server, world),
+                        &self.waypoints.next_name(&server, &world),
+                        self.waypoints.next_color(&server, &world),
                     );
                 }
                 added
@@ -7017,23 +7177,25 @@ impl App {
                 name,
                 color,
             } => {
-                let same = self.waypoints.list(&server, world).get(index) == Some(&original);
-                let edited = same && self.waypoints.edit(&server, world, index, &name, color);
+                let same = self.waypoints.list(&server, &world).get(index) == Some(&original);
+                let edited = same && self.waypoints.edit(&server, &world, index, &name, color);
                 if let Some(menu) = &mut self.waypoint_menu {
                     menu.reset(
-                        &self.waypoints.next_name(&server, world),
-                        self.waypoints.next_color(&server, world),
+                        &self.waypoints.next_name(&server, &world),
+                        self.waypoints.next_color(&server, &world),
                     );
                 }
                 edited
             }
             WaypointAction::Toggle(index) => self
                 .waypoints
-                .list_mut(&server, world)
+                .list_mut(&server, &world)
                 .and_then(|list| list.get_mut(index))
                 .map(|waypoint| waypoint.visible = !waypoint.visible)
                 .is_some(),
-            WaypointAction::Delete(index) => self.waypoints.remove(&server, world, index).is_some(),
+            WaypointAction::Delete(index) => {
+                self.waypoints.remove(&server, &world, index).is_some()
+            }
         };
         if changed
             && let Some(path) = &self.waypoints_file
@@ -7043,8 +7205,8 @@ impl App {
             self.waypoints = previous;
             if let Some(menu) = &mut self.waypoint_menu {
                 menu.reset(
-                    &self.waypoints.next_name(&server, world),
-                    self.waypoints.next_color(&server, world),
+                    &self.waypoints.next_name(&server, &world),
+                    self.waypoints.next_color(&server, &world),
                 );
             }
             self.recording_chat("The waypoint change could not be saved.");
@@ -7262,6 +7424,7 @@ impl App {
             ticks: survival.total_ticks(),
             rules: meta.rules,
             effects: &effects,
+            from_block: false,
         }))
     }
 
@@ -8419,7 +8582,7 @@ impl App {
                     .filter(|_| info.is_some() && entity.skin_parts & SKIN_PART_CAPE != 0)
                     .map(|slot| Cape {
                         slot,
-                        shape: sample.cape,
+                        shape: sample.cape_shape(self.mods.active(mako_mods::WAVY_CAPE)),
                     });
                 let held_item = entity.equipment[SLOT_HELD].as_ref();
                 let held = held_item.and_then(|worn| match self.use_draw.get(&id) {
@@ -8488,12 +8651,12 @@ impl App {
                 NAME_TAG_RANGE
             };
             let distance = sample.position.distance_squared(viewer);
-            let Some(tag) = tags.get(uuid) else {
-                continue;
-            };
             if distance >= range * range {
                 continue;
             }
+            let Some(tag) = tags.get(&self.world, &self.font, uuid) else {
+                continue;
+            };
             let anchor = name_tag_anchor(view.rel(sample.exact), sneaking);
             let below = tag
                 .below
@@ -8853,7 +9016,7 @@ impl App {
                 .filter(|_| self.game_options.skin_parts_byte() & SKIN_PART_CAPE != 0)
                 .map(|slot| Cape {
                     slot,
-                    shape: sample.cape,
+                    shape: sample.cape_shape(self.mods.active(mako_mods::WAVY_CAPE)),
                 }),
             layers: self.game_options.skin_parts_byte(),
             local: true,
@@ -9092,6 +9255,10 @@ impl App {
         if self.mods.zoom.scroll(wheel_lines(delta)) {
             return;
         }
+        // The two above have the wheel on purpose, so they keep it.
+        if self.game_options.scroll_only_in_menus {
+            return;
+        }
         let step = -wheel_notches(delta);
         if step != 0 {
             let slot = (i32::from(self.world.inventory.selected()) + step).rem_euclid(9) as u8;
@@ -9199,6 +9366,43 @@ impl App {
         let mount = self.world.entities.get(self.vehicle?)?;
         matches!(mount.kind, EntityKind::Mob { .. })
             .then(|| (mount.health(), mount.max_health.unwrap_or(MAX_HEALTH)))
+    }
+
+    /// The number of the trade indicator: only for a player whose name tag may be seen, like the
+    /// health indicator.
+    fn trade(&self, now: Instant) -> Option<i32> {
+        let own = mako_mods::Points {
+            health: self.health.filter(|_| self.has_vitals())?,
+            absorption: self.absorption,
+        };
+        self.mods.trade(own, |id| self.seen_health(id), now)
+    }
+
+    fn seen_health(&self, id: i32) -> Option<mako_mods::Points> {
+        let entity = self.world.entities.get(id)?;
+        let EntityKind::Player { uuid } = entity.kind else {
+            return None;
+        };
+        let name = &self.world.players.get(uuid)?.name;
+        let (x, y, z) = entity.pos.to_blocks();
+        let own = &self.sim.player;
+        let distance = (x - own.x).powi(2) + (y - own.y).powi(2) + (z - own.z).powi(2);
+        let range = if entity.is_sneaking() {
+            SNEAKING_NAME_TAG_RANGE
+        } else {
+            NAME_TAG_RANGE
+        };
+        let local = self.hud.server_ui.local_name();
+        if entity.is_invisible()
+            || distance >= f64::from(range * range)
+            || !name_tag_visible(&self.world.scoreboard, local, name, false)
+        {
+            return None;
+        }
+        health_tag::Vitals::reported(entity).map(|vitals| mako_mods::Points {
+            health: vitals.health,
+            absorption: vitals.absorption,
+        })
     }
 
     fn hud_info(&self) -> HudInfo {
@@ -9540,6 +9744,7 @@ impl App {
                     | Screen::Achievements
                     | Screen::Statistics
                     | Screen::ConfirmAccountSwitch
+                    | Screen::CommandBlock(_)
             )
     }
 
@@ -9655,8 +9860,8 @@ impl App {
                     .strip_prefix("disconnected: ")
                     .unwrap_or(&reason)
                     .to_string();
-                let reason = chat::sign_text(&chat::parse(&reason, &self.lang), 2048);
-                log::info!("disconnected: {reason}");
+                let plain = chat::plain(&chat::parse(&reason, &self.lang));
+                log::info!("disconnected: {plain}");
                 self.leave_game(Page::Disconnected {
                     kind: DisconnectKind::Lost,
                     reason,
@@ -9975,6 +10180,7 @@ impl App {
         let day = self.hud_day();
         let stopwatch = self.mods.stopwatch.elapsed(now);
         let combo = self.mods.combo.value(now);
+        let trade = self.trade(now);
         let memory = self.hud_memory(now);
         self.hud.advance(dt, &info);
         self.hud.track_held(&self.world.inventory);
@@ -10309,6 +10515,7 @@ impl App {
             day,
             stopwatch,
             combo,
+            trade,
             ender_pearl: self
                 .mods
                 .cooldown_seconds(mako_mods::Cooldown::EnderPearl, now),
@@ -11112,6 +11319,7 @@ impl ApplicationHandler for App {
                 | Screen::Dead { .. }
                 | Screen::Sign(_)
                 | Screen::Book(_)
+                | Screen::CommandBlock(_)
                 | Screen::ConfirmDeathQuit
                 | Screen::ConfirmAccountSwitch => {
                     if let Some(gfx) = &mut self.gfx {
@@ -11119,6 +11327,7 @@ impl ApplicationHandler for App {
                         if self.hud.button_hovered(size) {
                             self.sounds.ui_click();
                         }
+                        self.hud.press_text_box(size);
                         if let Some(action) = self.hud.click(size) {
                             self.menu_action(action, event_loop);
                         } else if self.hud.screen == Screen::Achievements {
@@ -11243,6 +11452,30 @@ impl ApplicationHandler for App {
                                 }
                             }
                             KeyCode::Backspace => self.hud.backspace(),
+                            _ => {
+                                if let Some(typed) = &event.text {
+                                    self.hud.type_text(typed);
+                                }
+                            }
+                        }
+                    }
+                    Screen::CommandBlock(_) => {
+                        if !pressed {
+                            return;
+                        }
+                        match code {
+                            KeyCode::Escape => {
+                                self.command_block_button(command_block::Button::Cancel);
+                            }
+                            KeyCode::Enter | KeyCode::NumpadEnter => {
+                                self.command_block_button(command_block::Button::Done);
+                            }
+                            _ if self.hud.edit_chat(
+                                code,
+                                self.ctrl,
+                                self.shift,
+                                &mut self.clipboard,
+                            ) => {}
                             _ => {
                                 if let Some(typed) = &event.text {
                                     self.hud.type_text(typed);
@@ -11392,6 +11625,11 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // The launcher's "Stop game" or a logout. `exiting` saves the world.
+        if mako_sysmem::quit::asked() {
+            event_loop.exit();
+            return;
+        }
         if let Some(game) = &mut self.hosted {
             game.about_to_wait(event_loop);
             self.after_hosted(event_loop);
@@ -12202,8 +12440,8 @@ mod tests {
         mako_mods::KeyBind::single(mako_mods::keys::MOUSE_BASE + 3)
     }
 
-    fn zoom_app() -> App {
-        let mut app = App::new(Options {
+    fn new_app(modern: bool) -> App {
+        App::new(Options {
             smoke: true,
             checker: false,
             vsync: false,
@@ -12215,9 +12453,13 @@ mod tests {
             benchmark: None,
             backends: mako_render::backend_candidates(),
             record_packets: false,
-            modern: false,
+            modern,
             closed_versions: Vec::new(),
-        });
+        })
+    }
+
+    fn zoom_app() -> App {
+        let mut app = new_app(false);
         app.game_options = GameOptions::default();
         app.mods = Mods::new(ModConfig::default(), None);
         app.mods.toggle(mako_mods::ZOOM);
@@ -12244,6 +12486,22 @@ mod tests {
         assert_eq!(app.game_options.render_distance, 7);
         app.switch_version(V1_21_11);
         assert_eq!(app.game_options.render_distance, 20);
+    }
+
+    #[test]
+    fn a_new_player_gets_the_brightness_of_the_version() {
+        use mako_protocol::ProtocolVersion::{V1_8_9, V1_21_11};
+        let path = options_path();
+        let default = |modern| GameOptions::default().with_default_gamma(path.as_deref(), modern);
+        let app = new_app(true);
+        let saved = GameOptions::load_modern(path.as_deref());
+        assert_eq!(app.game_options.gamma, saved.gamma);
+        let mut app = zoom_app();
+        app.in_game = false;
+        app.switch_version(V1_21_11);
+        assert_eq!(app.game_options.gamma, default(true).gamma);
+        app.switch_version(V1_8_9);
+        assert_eq!(app.game_options.gamma, default(false).gamma);
     }
 
     /// The protocol number a direct join greets the server with, and the app that joined.
@@ -12630,6 +12888,100 @@ mod tests {
         let mut again = zoom_app();
         again.enter_world_in(&saves, &folder);
         assert_eq!(chests(&again), placed, "the chest is placed once");
+    }
+
+    /// The text of what a command block of the open world answered last, without the time of day.
+    fn block_answer(app: &App, at: [i32; 3]) -> Option<String> {
+        let stored = app.stored_command(at)?;
+        let shown = chat::plain(&chat::parse(&stored.output, &app.lang));
+        (!shown.is_empty()).then(|| shown.split_once("] ").map_or(shown.clone(), |p| p.1.into()))
+    }
+
+    #[test]
+    fn a_command_block_of_an_own_world_runs_with_power_and_is_saved() {
+        let root = tempfile::tempdir().unwrap();
+        let saves = Saves::new(Some(root.path().to_path_buf()));
+        let settings = mako_integrated_server::WorldSettings {
+            game_mode: GameMode::Creative,
+            cheats: true,
+            world_type: mako_integrated_server::WorldType::Flat,
+            generator_options: mako_integrated_server::CLASSIC_FLAT.into(),
+            ..Default::default()
+        };
+        let (folder, _) = saves.create("Commands", 5, settings, 0).unwrap();
+        let mut app = zoom_app();
+        app.player_name = "Steve".to_string();
+        app.enter_world_in(&saves, &folder);
+        let p = &app.sim.player;
+        let at = [p.x.floor() as i32, 200, p.z.floor() as i32];
+        let lever = [at[0] + 1, at[1], at[2]];
+        for x in -1..3 {
+            app.world
+                .set_block(at[0] + x, at[1] - 1, at[2], BlockState::new(1, 0));
+        }
+        app.world
+            .set_block(at[0], at[1], at[2], BlockState::new(137, 0));
+        let power = |app: &mut App, on: u8| {
+            app.world
+                .set_block(lever[0], lever[1], lever[2], BlockState::new(69, 5 | on));
+            for _ in 0..3 {
+                app.run_physics(0.05).unwrap();
+            }
+        };
+        let set = |app: &mut App, command: &str| {
+            app.command_use = Some(command_block::Target::Block(at));
+            app.run_physics(0.05).unwrap();
+            assert!(app.world_paused(), "the game waits behind the screen");
+            app.hud.edit_chat(
+                KeyCode::KeyA,
+                true,
+                false,
+                &mut crate::clipboard::SystemClipboard::new(),
+            );
+            app.hud.type_text(command);
+            app.command_block_button(command_block::Button::Done);
+            assert!(!app.world_paused());
+        };
+        set(&mut app, "difficulty peaceful");
+        let last = app.hud.chat_message_texts().pop().unwrap();
+        assert!(last.contains("advMode.setCommand.success"), "{last}");
+        assert_ne!(app.difficulty, Some(0), "no power yet");
+        power(&mut app, 8);
+        assert_eq!(app.difficulty, Some(0));
+        assert_eq!(app.world.block(at[0], at[1], at[2]).meta(), 1);
+        let answer = block_answer(&app, at);
+        assert_eq!(
+            answer.as_deref(),
+            Some("commands.difficulty.success options.difficulty.peaceful")
+        );
+
+        app.difficulty = Some(3);
+        for _ in 0..5 {
+            app.run_physics(0.05).unwrap();
+        }
+        assert_eq!(
+            app.difficulty,
+            Some(3),
+            "once for each time the power comes"
+        );
+        set(&mut app, "gamemode 0");
+        power(&mut app, 0);
+        power(&mut app, 8);
+        assert_eq!(app.gamemode, 1, "a command block is not the player");
+
+        app.leave_game(Page::Title);
+        app.wait_for_saves();
+        let mut again = zoom_app();
+        again.enter_world_in(&saves, &folder);
+        let stored = again.stored_command(at).unwrap();
+        assert_eq!(stored.command, "gamemode 0");
+        assert!(stored.output.contains("specify which player"));
+
+        again.world_save.as_mut().unwrap().meta_mut().cheats = false;
+        set(&mut again, "seed");
+        let last = again.hud.chat_message_texts().pop().unwrap();
+        assert!(last.contains("advMode.notAllowed"), "{last}");
+        assert_eq!(again.stored_command(at).unwrap().command, "gamemode 0");
     }
 
     #[test]
@@ -13030,6 +13382,27 @@ mod tests {
         assert!(zoomed.fov_y < app.camera.fov_y);
         assert_ne!(zoomed.view_proj(aspect), app.camera.view_proj(aspect));
         assert_eq!(hand_projection(aspect), hand);
+    }
+
+    #[test]
+    fn scroll_only_in_menus_leaves_the_hotbar_alone_but_not_the_zoom() {
+        let mut app = zoom_app();
+        let turn = MouseScrollDelta::LineDelta(0.0, 1.0);
+        app.game_options.scroll_only_in_menus = true;
+        app.scroll_playing(turn);
+        assert_eq!(app.world.inventory.selected(), 0);
+
+        let c = LookTrigger::Key(KeyCode::KeyC);
+        assert!(app.playing_bind(c, true, false, false));
+        let zoomed = app.render_camera(0.5).fov_y;
+        app.scroll_playing(turn);
+        assert!(app.render_camera(0.5).fov_y < zoomed);
+        assert!(app.playing_bind(c, false, false, false));
+        assert_eq!(app.world.inventory.selected(), 0);
+
+        app.game_options.scroll_only_in_menus = false;
+        app.scroll_playing(turn);
+        assert_eq!(app.world.inventory.selected(), 8);
     }
 
     #[test]
@@ -13947,6 +14320,75 @@ mod tests {
     }
 
     #[test]
+    fn waypoints_from_the_other_version_survive_the_next_change_here() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = waypoint_app(dir.path());
+        let server = "server:play.example.net:25565";
+        let path = dir.path().join("waypoints.json");
+        let mut modern = mako_mods::WaypointStore::default();
+        let fort = mako_mods::Waypoint::new("Fort", (5, 40, 5), 0x55ff55);
+        modern.add(server, "nether", fort.clone());
+        modern.save(&path).unwrap();
+        app.reload_waypoints();
+        add_waypoint_here(&mut app, "Base");
+        let saved = mako_mods::WaypointStore::load(&path).unwrap();
+        assert_eq!(saved.list(server, "nether"), [fort]);
+        assert_eq!(saved.list(server, "overworld").len(), 1);
+        assert_eq!(app.waypoints_file, Some(path));
+    }
+
+    #[test]
+    fn keys_let_go_while_a_server_pack_loads_do_not_stay_down() {
+        let forward = key_code(KeyCode::KeyW);
+        for still_down in [false, true] {
+            let (net, _server) = crate::net::tests::Server::connect(7);
+            let mut app = zoom_app();
+            app.net = Some(net);
+            app.hud.screen = Screen::Playing;
+            app.input.set(Action::Forward, true);
+            app.held_codes.push(forward);
+            app.attack_held = true;
+            let request = ResourcePackSend {
+                url: "nowhere".into(),
+                hash: String::new(),
+            };
+            app.begin_pack(request, true);
+            assert!(app.fetching_pack());
+            assert!(!app.input.physics().forward && !app.attack_held);
+            if !still_down {
+                app.track_code(forward, false);
+            }
+            while app.fetching_pack() {
+                std::thread::sleep(Duration::from_millis(5));
+                app.poll_resource_packs();
+            }
+            assert_eq!(app.input.physics().forward, still_down);
+            assert!(!app.attack_held);
+        }
+    }
+
+    #[test]
+    fn the_light_of_the_nether_ends_with_its_world() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::NOOP,
+            backend_options: wgpu::BackendOptions {
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let atlas = mako_render::checker_atlas();
+        let mut renderer =
+            pollster::block_on(Renderer::offscreen(&instance, (64, 64), &atlas)).unwrap();
+        renderer.set_ambient_light(0.1);
+        clear_drawn_world(&mut renderer);
+        assert_eq!(renderer.world().lighting().ambient, 0.0);
+    }
+
+    #[test]
     fn a_waypoint_that_would_make_the_file_too_large_is_not_kept() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = waypoint_app(dir.path());
@@ -14043,7 +14485,7 @@ mod tests {
 
     fn waypoint_names(app: &App) -> Vec<String> {
         let (server, world) = app.waypoint_scope().unwrap();
-        let list = app.waypoints.list(&server, world);
+        let list = app.waypoints.list(&server, &world);
         list.iter().map(|waypoint| waypoint.name.clone()).collect()
     }
 
@@ -14227,6 +14669,71 @@ mod tests {
         app
     }
 
+    #[test]
+    fn the_trade_indicator_knows_only_health_the_server_sends_for_a_visible_name() {
+        use mako_protocol::play::players::METADATA_ABSORPTION;
+        use mako_world::MetaValue;
+
+        const HEALTH: u8 = 6;
+        const SNEAKING: u8 = 0x02;
+        const INVISIBLE: u8 = 0x20;
+        let mut app = zoom_app();
+        let own = &app.sim.player;
+        let at = mako_world::FixedPos {
+            x: ((own.x + 40.0) * 32.0) as i32,
+            y: (own.y * 32.0) as i32,
+            z: (own.z * 32.0) as i32,
+        };
+        let player = Entity::new(EntityKind::Player { uuid: 9 }, at, 0, 0);
+        app.world.entities.spawn(7, player);
+        app.world
+            .entities
+            .apply_meta(7, HEALTH, MetaValue::Float(15.5));
+        assert_eq!(app.seen_health(7), None, "not in the player list");
+        app.world
+            .players
+            .apply(PlayerListUpdate::Add(vec![PlayerInfo {
+                uuid: 9,
+                name: "Alex".into(),
+                properties: Vec::new(),
+                gamemode: 0,
+                ping: 0,
+                display_name: None,
+                textures: None,
+            }]));
+        let points = |health, absorption| Some(mako_mods::Points { health, absorption });
+        assert_eq!(app.seen_health(7), points(15.5, 0.0));
+        let entities = &mut app.world.entities;
+        entities.apply_meta(7, METADATA_ABSORPTION, MetaValue::Float(4.0));
+        assert_eq!(app.seen_health(7), points(15.5, 4.0));
+        for flags in [SNEAKING, INVISIBLE] {
+            app.world.entities.set_flags(7, flags);
+            assert_eq!(app.seen_health(7), None, "{flags:#x}");
+        }
+        app.world.entities.set_flags(7, 0);
+        assert!(app.seen_health(7).is_some());
+
+        app.world.scoreboard.apply_team(
+            "hidden",
+            mako_world::scoreboard::TeamAction::Create {
+                info: mako_world::scoreboard::TeamInfo {
+                    name_tag_visibility: "never".into(),
+                    ..Default::default()
+                },
+                players: vec!["Alex".into()],
+            },
+        );
+        assert_eq!(app.seen_health(7), None, "the team hides the name");
+
+        app.world.entities.spawn(8, player_without_health(at));
+        assert_eq!(app.seen_health(8), None);
+        assert_eq!(app.seen_health(99), None);
+    }
+
+    fn player_without_health(at: mako_world::FixedPos) -> Entity {
+        Entity::new(EntityKind::Player { uuid: 9 }, at, 0, 0)
+    }
+
     fn own_tag_drawn(app: &mut App) -> bool {
         let camera = app.render_camera(0.0);
         let forward = camera.forward();
@@ -14393,6 +14900,61 @@ mod tests {
             mako_world::BlockState::new(9, 0),
         );
         assert!((app.view_fov_scale() - 60.0 / 70.0).abs() < 1e-6);
+    }
+
+    /// The player walks towards a command block two blocks away and clicks on it.
+    fn app_with_a_click_on_a_command_block(gamemode: u8) -> App {
+        let mut app = zoom_app();
+        app.world = World::new();
+        app.world
+            .insert_column(ColumnPos { x: 0, z: 0 }, mako_world::Column::empty());
+        for z in 0..8 {
+            app.world.set_block(4, 63, z, BlockState::new(1, 0));
+        }
+        app.world.set_block(4, 65, 6, BlockState::new(137, 0));
+        app.world.tiles.set_data(
+            [4, 65, 6],
+            TileData::Command(mako_world::StoredCommand {
+                command: "say hi".into(),
+                ..Default::default()
+            }),
+        );
+        app.sim.spawn(4.5, 64.0, 4.5, 0.0, 0.0);
+        app.sim.player.on_ground = true;
+        app.gamemode = gamemode;
+        app.input.set(Action::Forward, true);
+        app.use_clicks = 1;
+        app.run_physics(0.05).unwrap();
+        app
+    }
+
+    #[test]
+    fn a_click_on_a_command_block_opens_its_screen_only_in_creative_mode() {
+        for gamemode in [0, 2] {
+            let app = app_with_a_click_on_a_command_block(gamemode);
+            assert_eq!(app.hud.screen, Screen::Playing);
+            assert!(app.sim.player.motion_z > 0.0, "still walking");
+        }
+        let mut app = app_with_a_click_on_a_command_block(1);
+        assert_eq!(app.sim.player.motion_z, 0.0, "the keys are let go at once");
+        let Screen::CommandBlock(edit) = &app.hud.screen else {
+            panic!("no screen: {:?}", app.hud.screen);
+        };
+        assert_eq!(edit.command(), "say hi");
+        app.command_block_button(command_block::Button::TrackOutput);
+        app.command_block_button(command_block::Button::Cancel);
+        assert_eq!(app.hud.screen, Screen::Playing);
+        let tracks = |app: &App| match &app.world.tiles.get([4, 65, 6]).unwrap().data {
+            TileData::Command(stored) => stored.track_output,
+            data => panic!("{data:?}"),
+        };
+        assert!(tracks(&app));
+        app.use_clicks = 1;
+        app.run_physics(0.05).unwrap();
+        app.command_block_button(command_block::Button::TrackOutput);
+        app.command_block_button(command_block::Button::Done);
+        assert_eq!(app.hud.screen, Screen::Playing);
+        assert!(!tracks(&app));
     }
 
     #[test]

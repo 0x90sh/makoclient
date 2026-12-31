@@ -1,0 +1,810 @@
+{
+ "name": "fill",
+ "received_wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule send_command_feedback true",
+    "gamerule log_admin_commands false"
+   ]
+  },
+  {
+   "tick": 8,
+   "ui": {
+    "text": "/fill 3 4 3 4 5 4 stone"
+   }
+  },
+  {
+   "tick": 9,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 10,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "text": "/fill 3 4 3 4 5 4 stone"
+   }
+  },
+  {
+   "tick": 21,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 22,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 32,
+   "ui": {
+    "text": "/fill 3 4 3 5 6 5 gold_block hollow"
+   }
+  },
+  {
+   "tick": 33,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 34,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 44,
+   "ui": {
+    "text": "/fill 3 4 3 5 6 5 dirt outline"
+   }
+  },
+  {
+   "tick": 45,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 46,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 56,
+   "ui": {
+    "text": "/fill 3 4 3 5 6 5 stone keep"
+   }
+  },
+  {
+   "tick": 57,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 58,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 68,
+   "ui": {
+    "text": "/fill 3 4 3 5 6 5 air destroy"
+   }
+  },
+  {
+   "tick": 69,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 70,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "text": "/fill 3 4 3 5 6 5 dirt replace"
+   }
+  },
+  {
+   "tick": 81,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 82,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 92,
+   "ui": {
+    "text": "/fill 3 4 3 5 6 5 stone replace dirt"
+   }
+  },
+  {
+   "tick": 93,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 94,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 104,
+   "ui": {
+    "text": "/fill 3 4 3 5 6 5 stone replace dirt"
+   }
+  },
+  {
+   "tick": 105,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 106,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 116,
+   "ui": {
+    "text": "/fill 3 4 3 5 6 5 dirt strict"
+   }
+  },
+  {
+   "tick": 117,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 118,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 128,
+   "ui": {
+    "text": "/fill 0 4 0 40 60 40 stone"
+   }
+  },
+  {
+   "tick": 129,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 130,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "text": "/fill 3 4 3 5 6 5 nothing"
+   }
+  },
+  {
+   "tick": 141,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 142,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 152,
+   "ui": {
+    "text": "/fill 3 4 3 5 6 5"
+   }
+  },
+  {
+   "tick": 153,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 154,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 164,
+   "ui": {
+    "text": "/fill 3 4 3"
+   }
+  },
+  {
+   "tick": 165,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 166,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 176,
+   "ui": {
+    "text": "/fill 3 400 3 4 401 4 stone"
+   }
+  },
+  {
+   "tick": 177,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 178,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 188,
+   "ui": {
+    "text": "/fill 3000 4 0 3001 4 0 stone"
+   }
+  },
+  {
+   "tick": 189,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 190,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 200,
+   "ui": {
+    "text": "/fill ~3 ~ ~3 ~4 ~ ~4 stone"
+   }
+  },
+  {
+   "tick": 201,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 202,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 212,
+   "ui": {
+    "text": "/fill 3 4 3 5 6 5 stone sideways"
+   }
+  },
+  {
+   "tick": 213,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 214,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 224,
+   "ui": {
+    "text": "/fill 3 4 3 5 6 5 dirt replace nothing"
+   }
+  },
+  {
+   "tick": 225,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 226,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 236,
+   "ui": {
+    "text": "/fill"
+   }
+  },
+  {
+   "tick": 237,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 238,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 248,
+   "ui": {
+    "text": "/fill 5 6 5 3 4 3 air"
+   }
+  },
+  {
+   "tick": 249,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 250,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "keep_chat": true,
+ "cleanup": [
+  "fill 3 4 3 5 8 8 minecraft:air",
+  "kill @e[type=!minecraft:player]",
+  "gamerule send_command_feedback false"
+ ]
+}
