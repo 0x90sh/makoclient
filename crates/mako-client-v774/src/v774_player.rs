@@ -907,6 +907,8 @@ pub struct LocalPlayer {
     block_predictions: BlockPredictions,
     /// The cells of `predicted_placements`, shared with the view a tick moves in.
     predicted_cells: Arc<PlacedCells>,
+    /// The blocks the player broke in the last `advance`, with the state each had.
+    broken: Vec<([i32; 3], mako_world_v774::BlockState)>,
 }
 
 /// The equipment slot of a happy ghast's harness.
@@ -1287,6 +1289,7 @@ const PUSH_REACH: f64 = 4.0;
 const BOAT_PUSH_REACH: [f64; 3] = [0.2, -0.01, 0.2];
 /// Boats and mobs this near on x or z are followed until the player sits on one.
 const WATCH_REACH: f64 = 16.0;
+const GAME_MODE_CREATIVE: i8 = 1;
 const GAME_MODE_ADVENTURE: i8 = 2;
 const GAME_MODE_SPECTATOR: i8 = 3;
 const PLAYER_SPECTATOR: i32 = 3;
@@ -2106,13 +2109,14 @@ impl LocalPlayer {
             predicted_placements: Vec::new(),
             block_predictions: BlockPredictions::default(),
             predicted_cells: Default::default(),
+            broken: Vec::new(),
         }
     }
 
     pub fn join(&mut self, entity_id: i32, game_mode: i8, hardcore: bool) {
         self.leave_world();
         self.entity_id = entity_id;
-        self.game_mode = game_mode;
+        self.set_game_mode(game_mode);
         self.in_world = true;
         // Where the real client's player stands until the server places it
         // (`join_late_position`); the last sent look stays 0.
@@ -2666,6 +2670,19 @@ impl LocalPlayer {
         }
     }
 
+    /// The game mode says what the player may do until an abilities packet says it: a death sends
+    /// that packet before the Respawn and none after it (`31_immediate_creative` and
+    /// `50_respawn_creative` in `1.21.11-screens-closed`).
+    fn set_game_mode(&mut self, mode: i8) {
+        self.game_mode = mode;
+        let abilities = &mut self.player.abilities;
+        let (creative, spectator) = (mode == GAME_MODE_CREATIVE, mode == GAME_MODE_SPECTATOR);
+        abilities.invulnerable = creative || spectator;
+        abilities.may_fly = creative || spectator;
+        abilities.instabuild = creative;
+        abilities.flying = spectator || creative && abilities.flying;
+    }
+
     pub fn apply_abilities(&mut self, flags: i8, flying_speed: f32, walking_speed: f32) {
         let abilities = &mut self.player.abilities;
         abilities.invulnerable = flags & ABILITY_INVULNERABLE != 0;
@@ -3200,7 +3217,7 @@ impl LocalPlayer {
                     // (`1.21.11-spectator-switch`).
                     self.player.velocity[1] = 0.0;
                 }
-                self.game_mode = mode;
+                self.set_game_mode(mode);
             }
             PlayEvent::Cooldown(cooldown) => self
                 .cooldowns
@@ -5050,9 +5067,9 @@ impl LocalPlayer {
         world: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.broken.clear();
         let ticks = self.owed_ticks(dt);
         self.run_ticks(ticks, input, world, out);
-        self.predict_breaks(world, out);
     }
 
     /// The ticks to run after `dt` more seconds, for a caller that does something between them.
@@ -5064,7 +5081,7 @@ impl LocalPlayer {
         }
     }
 
-    /// Runs `ticks` of the player. `predict_breaks` follows once a frame's last one is done.
+    /// Runs `ticks` of the player. What they break waits in `take_broken`.
     pub fn run_ticks(
         &mut self,
         ticks: u32,
@@ -5087,8 +5104,8 @@ impl LocalPlayer {
         if let Some(view) = world.dig_world() {
             self.border = view.world.ui.border;
         }
-        // Blocks placed by a use before the move are in the player's world for that move, as in
-        // the real client; the owner of the world commits them after this call.
+        // What the keys placed and broke before the move is in the player's world for that move and
+        // for the next ticks of this call; the owner of the world commits it afterwards.
         let cells = Arc::clone(&self.predicted_cells);
         for _ in 0..ticks {
             let shown = PredictedCells {
@@ -5131,25 +5148,26 @@ impl LocalPlayer {
     /// The real client breaks a block in its own world the moment it sends the packet that
     /// breaks it (Stop Destroy Block, or Start Destroy Block for a creative or instant break)
     /// and keeps that guess until the server acknowledges the sequence number; a refusal
-    /// puts the server's block back. The blocks that broke with the packets in `out` join the
-    /// predictions the owner of the world commits.
-    pub fn predict_breaks(&mut self, world: &impl CollisionWorld, out: &[Outgoing]) {
-        if !out.iter().any(|packet| {
+    /// puts the server's block back. The blocks that broke with the packets one tick `sent` join
+    /// the predictions the owner of the world commits.
+    fn predict_breaks(&mut self, world: &impl CollisionWorld, sent: &[Outgoing]) {
+        if !sent.iter().any(|packet| {
             matches!(packet, Outgoing::Interact(InteractionPacket::Action(action))
                 if action.status == 0 || action.status == 2)
         }) {
             return;
         }
         let digging = self.dig_progress().is_some();
-        for (at, sequence) in v774_particles::broken_blocks_sequenced(out, digging) {
+        for (at, sequence) in v774_particles::broken_blocks_sequenced(sent, digging) {
             // Such a dig ends, but its block stays (`spectator_finish`, `mode_late`).
             if !self.may_break(world, at) {
                 continue;
             }
-            let replacement = world
-                .dig_world()
+            let view = world.dig_world();
+            let broken = view.as_ref().and_then(|view| self.block_now(view, at));
+            let replacement = view
                 .and_then(|view| {
-                    let state = view.world.block(at[0], at[1], at[2])?;
+                    let state = broken?;
                     let name = &view.registry.block(state)?.short_name;
                     let properties = &view.registry.state(state)?.properties;
                     // Kelp, seagrass and waterlogged blocks leave their water behind
@@ -5159,8 +5177,15 @@ impl LocalPlayer {
                         .flatten()
                 })
                 .unwrap_or(mako_world_v774::AIR);
+            self.broken.extend(broken.map(|state| (at, state)));
             self.predicted_placements.push((replacement, at, sequence));
+            self.predicted_cells.push((replacement, at));
         }
+    }
+
+    /// The blocks the last `advance` broke and what they were, for their sounds and particles.
+    pub fn take_broken(&mut self) -> Vec<([i32; 3], mako_world_v774::BlockState)> {
+        std::mem::take(&mut self.broken)
     }
 
     fn tick(
@@ -5251,7 +5276,9 @@ impl LocalPlayer {
         // the start of the tick (`1.21.11-held-key`, `1.21.11-held-slot`, `1.21.11-wheel`).
         self.send_selected_before(out.len(), out);
         self.named_slot = self.sent_slot;
+        let before = out.len();
         self.handle_keys(world, moving, out);
+        self.predict_breaks(world, &out[before..]);
         self.stop_changed_use();
         self.stop_brushing(world);
         let held_ticks = self.item_user.use_ticks();
@@ -8179,6 +8206,68 @@ mod tests {
         local.advance(0.05, Input::default(), &world(), &mut out);
         assert!(local.dig_progress().is_some());
         local
+    }
+
+    /// After a death the abilities come before the Respawn and not again, and a game mode event may
+    /// come without them: the real client goes by the game mode then.
+    #[test]
+    fn the_game_mode_says_what_the_player_may_do() {
+        use mako_protocol::v774::play::clientbound::{GameEvent, PlayerAbilities, Respawn};
+
+        fn body<P: mako_protocol::Packet>(packet: &serde_json::Value) -> P {
+            let wire = packet["wire"].as_str().unwrap();
+            let bytes: Vec<u8> = (0..wire.len())
+                .step_by(2)
+                .map(|at| u8::from_str_radix(&wire[at..at + 2], 16).unwrap())
+                .collect();
+            P::decode_body(&mut bytes.as_slice()).unwrap()
+        }
+
+        for (name, mode, until) in [
+            ("50_respawn_creative", 1, 44),
+            ("51_respawn_spectator", 3, 70),
+            ("52_respawn_survival", 0, 70),
+            ("53_respawn_immediate_creative", 1, 44),
+            ("54_mode_event_alone", 0, 80),
+        ] {
+            let folder = concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../mako-difftest/traces/1.21.11-screens-closed"
+            );
+            let trace = std::fs::read(format!("{folder}/{name}.json")).unwrap();
+            let trace: serde_json::Value = serde_json::from_slice(&trace).unwrap();
+            let mut local = LocalPlayer::new();
+            local.join(1, mode, false);
+            for tick in &trace["ticks"].as_array().unwrap()[1..until] {
+                for packet in tick["packets"].as_array().unwrap() {
+                    let event = match packet["type"].as_str().unwrap() {
+                        "recv_player_abilities" => {
+                            PlayEvent::Abilities(body::<PlayerAbilities>(packet))
+                        }
+                        "recv_game_event" => PlayEvent::GameEvent(body::<GameEvent>(packet)),
+                        "recv_respawn" => {
+                            let respawn: Respawn = body(packet);
+                            local.respawn(1, respawn.spawn.game_mode, false, respawn.copy_metadata);
+                            continue;
+                        }
+                        _ => continue,
+                    };
+                    local.apply_event(&event, &mut Vec::new());
+                }
+                let ours = local.player().abilities;
+                let real = &tick["spectator"];
+                assert_eq!(
+                    (Some(ours.flying), Some(ours.may_fly), Some(ours.instabuild)),
+                    (
+                        real["flying"].as_bool(),
+                        real["may_fly"].as_bool(),
+                        tick["creative_mode"].as_bool()
+                    ),
+                    "{name} tick {}",
+                    tick["tick"]
+                );
+            }
+        }
     }
 
     #[test]

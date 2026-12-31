@@ -252,6 +252,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1, "minecraft:stone", block("stone")),
         (28, "minecraft:dirt", block("dirt")),
         (321, "minecraft:obsidian", block("obsidian")),
+        (746, "minecraft:tnt", block("tnt")),
         (859, "minecraft:carrot_on_a_stick", json!({})),
         (860, "minecraft:warped_fungus_on_a_stick", json!({})),
         (862, "minecraft:elytra", elytra),
@@ -2029,6 +2030,69 @@ fn replay_all(sets: &[&str]) -> Result {
         failures.len(),
         failures.join("\n")
     );
+    Ok(())
+}
+
+/// A block the player breaks is out of the way for the move of the same tick.
+#[test]
+fn a_broken_block_is_out_of_the_way_in_the_same_tick() -> Result {
+    const SET: &str = "1.21.11-dig-under";
+    let mut failures = Vec::new();
+    for entry in fs::read_dir(dir("traces", SET))? {
+        let file = entry?.file_name();
+        let read = |kind: &str| -> Result<Value> {
+            Ok(serde_json::from_slice(&fs::read(
+                dir(kind, SET).join(&file),
+            )?)?)
+        };
+        let (scenario, trace) = (read("scenarios")?, read("traces")?);
+        // From here on the real client also ends the dig it left for a block that broke at once.
+        let until = (scenario["name"] == "72_dig_ahead_walking").then_some(12);
+        let compare = |game: &Game, want: &Value| {
+            if until.is_some_and(|until| want["tick"].as_i64() >= Some(until)) {
+                return Ok(None);
+            }
+            let diffs = game.compare(want, false)?;
+            Ok((!diffs.is_empty()).then(|| diffs.join("\n    ")))
+        };
+        if let Some(failure) = play(&scenario, &trace, compare)? {
+            failures.push(format!("{} {failure}", file.display()));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    Ok(())
+}
+
+/// Two ticks in one frame send and move what the real client did in two frames: the second one aims
+/// past the block the first one broke.
+#[test]
+fn a_slow_frame_breaks_another_block_in_each_tick() -> Result {
+    let read = |kind: &str, file: &str| -> Result<Value> {
+        let path = dir(kind, "1.21.11-dig-under").join(file);
+        Ok(serde_json::from_slice(&fs::read(path)?)?)
+    };
+    let scenario = read("scenarios", "70_dig_down_held.json")?;
+    let trace = read("traces", "70_dig_down_held.json")?;
+    let ticks = trace["ticks"].as_array().ok_or("ticks")?;
+    let dig = &scenario["steps"][1];
+    let first = ticks
+        .iter()
+        .position(|tick| tick["tick"] == scenario["steps"][0]["ticks"])
+        .ok_or("the first tick of the dig")?;
+
+    let mut game = Game::new(&scenario, ticks)?;
+    set_look(&mut game.local, [0.0, 90.0_f32].map(f32::to_bits));
+    game.tick(Input::default());
+    game.out.clear();
+    game.press(dig, true)?;
+    let collider = WorldCollider::new(&game.world, &game.blocks).with_table(&game.table);
+    game.local
+        .advance(2.0 * TICK, input_of(dig), &collider, &mut game.out);
+    let real = [recorded(&ticks[first])?, recorded(&ticks[first + 1])?].concat();
+    assert_eq!(sent(&game.out)?, real);
+    let broken = game.local.take_broken();
+    let places: Vec<_> = broken.iter().map(|(at, _)| *at).collect();
+    assert_eq!(places, [[0, 7, 0], [0, 6, 0]], "both are heard and seen");
     Ok(())
 }
 

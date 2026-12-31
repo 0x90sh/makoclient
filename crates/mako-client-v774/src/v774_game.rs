@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -150,7 +150,7 @@ use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_saved_hotbars::{HOTBARS, SavedHotbars};
 use crate::v774_server_hud::{OwnTag, ServerHud, TabList, TabSource, TagScene};
 use crate::v774_server_packs::{DownloadNote, PackEffects, PlayPacks};
-use crate::v774_settings::{self, ModernBind, Setting};
+use crate::v774_settings::{self, ClientInformation, ModernBind, Setting};
 #[cfg(feature = "dev")]
 use crate::v774_shots::GameInput;
 use crate::v774_sight::medium_at;
@@ -458,7 +458,11 @@ pub struct Net {
     /// What the server calls its software.
     brand: Option<String>,
     received: Arc<std::sync::atomic::AtomicU64>,
+    information: SharedInformation,
 }
+
+/// The settings every server is told, as they are now: a transfer tells them to the next one.
+type SharedInformation = Arc<Mutex<ClientInformation>>;
 
 impl Drop for Net {
     /// The server hears at once that the player left, also while it waits for an answer.
@@ -1308,7 +1312,7 @@ pub struct Game {
     /// it and the Render Distance option.
     server_distance: u32,
     /// What was last sent in Client Information, to send changes only.
-    sent_information: Option<v774_settings::ClientInformation>,
+    sent_information: Option<ClientInformation>,
     terrain: TerrainSettings,
     limiter: FrameLimiter,
     late: LateFrame<Ticked>,
@@ -1956,7 +1960,9 @@ fn connect_until(target: &Target, game_options: &GameOptions, cancel: Cancel) ->
         uuid: play.configured().profile.uuid,
         brand: None,
         received: play.received(),
+        information: Arc::new(Mutex::new(options.client_information.clone())),
     };
+    let information = Arc::clone(&net.information);
     let mut decoder = chunk_threads().then(ChunkDecoder::start).flatten();
     let send = move |mut message| {
         // Reading the names from the game's report would hold up a frame.
@@ -1970,7 +1976,15 @@ fn connect_until(target: &Target, game_options: &GameOptions, cancel: Cancel) ->
         };
         messages.send(message).is_ok()
     };
-    run_network(play, target, options, signing, send, Some(ready))?;
+    run_network(
+        play,
+        target,
+        options,
+        information,
+        signing,
+        send,
+        Some(ready),
+    )?;
     match waiting.recv() {
         Ok(Ready::Playing | Ready::Asks) => Ok(net),
         Ok(Ready::Failed(error)) => {
@@ -2955,6 +2969,7 @@ fn follow_transfer(
     play: &mut PlaySession,
     target: &mut Target,
     options: &mut ConnectOptions,
+    information: &SharedInformation,
     (host, port): (String, i32),
     send: &mut impl FnMut(NetMessage) -> bool,
 ) -> std::result::Result<(), String> {
@@ -2978,6 +2993,9 @@ fn follow_transfer(
     options.transferred = true;
     // The certificates may have been renewed since the first join.
     options.chat_keys = play.configured().chat_keys().cloned();
+    let now = information.lock().unwrap_or_else(PoisonError::into_inner);
+    options.client_information.clone_from(&now);
+    drop(now);
     let mut next = match v774_join::log_in(target, options) {
         Ok(next) => next,
         Err(error) => {
@@ -3006,7 +3024,8 @@ pub fn spawn_network(
     ready: Option<Sender<Ready>>,
 ) -> Result<()> {
     let send = move |message| tx.send(message).is_ok();
-    run_network(play, target, options, signing, send, ready)
+    let information = Arc::new(Mutex::new(options.client_information.clone()));
+    run_network(play, target, options, information, signing, send, ready)
 }
 
 /// Reads the connection on a thread of its own until it ends or `send` returns false.
@@ -3014,6 +3033,7 @@ fn run_network(
     mut play: PlaySession,
     target: &Target,
     mut options: ConnectOptions,
+    information: SharedInformation,
     mut signing: Option<v774_join::ChatSigning>,
     mut send: impl FnMut(NetMessage) -> bool + Send + 'static,
     mut ready: Option<Sender<Ready>>,
@@ -3031,14 +3051,28 @@ fn run_network(
                 let event = match play.next_event(&options) {
                     Ok(PlayEvent::Transfer(transfer)) => {
                         let to = (transfer.0.host, transfer.0.port);
-                        match follow_transfer(&mut play, &mut target, &mut options, to, &mut send) {
+                        match follow_transfer(
+                            &mut play,
+                            &mut target,
+                            &mut options,
+                            &information,
+                            to,
+                            &mut send,
+                        ) {
                             Ok(()) => continue,
                             Err(reason) => break reason,
                         }
                     }
                     Err(mako_protocol::Error::Transferred { host, port }) => {
                         let to = (host, port);
-                        match follow_transfer(&mut play, &mut target, &mut options, to, &mut send) {
+                        match follow_transfer(
+                            &mut play,
+                            &mut target,
+                            &mut options,
+                            &information,
+                            to,
+                            &mut send,
+                        ) {
                             Ok(()) => continue,
                             Err(reason) => {
                                 if let Some(ready) = ready.take() {
@@ -3796,21 +3830,31 @@ impl Game {
         if !self.inventory_open {
             return;
         }
-        let container_id = self
-            .world
-            .inventory
-            .open_container
-            .as_ref()
-            .map_or(0, |open| open.id);
+        let container_id = self.server_window().unwrap_or(0);
         self.send(&CloseContainer { container_id }, "a container close");
-        self.experience_screen_closing(container_id);
-        self.world
-            .inventory
-            .close_container(&ClosedContainer { container_id });
-        self.containers.close();
-        self.bundle_close();
-        self.recipe_book.screen_closed();
-        self.inventory_open = false;
+        self.inventory_gone();
+    }
+
+    /// The window of the server that is open.
+    fn server_window(&self) -> Option<i32> {
+        let open = self.world.inventory.open_container.as_ref()?;
+        Some(open.id)
+    }
+
+    /// The inventory or the window is closed on this side; telling the server is the caller's.
+    fn inventory_gone(&mut self) {
+        if let Some(container_id) = self.server_window() {
+            self.experience_screen_closing(container_id);
+            self.world
+                .inventory
+                .close_container(&ClosedContainer { container_id });
+        }
+        if self.inventory_open {
+            self.containers.close();
+            self.bundle_close();
+            self.recipe_book.screen_closed();
+            self.inventory_open = false;
+        }
     }
 
     /// Closing an anvil or an enchanting table brings the experience bar back for a moment.
@@ -4005,7 +4049,7 @@ impl Game {
                     }
                     self.apply(*event);
                 }
-                Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
+                Ok(NetMessage::Dimension(dimension)) => self.enter_dimension(dimension),
                 Ok(NetMessage::Ultrawarm(flag)) => self.ultrawarm = flag,
                 Ok(NetMessage::SkyLight(flag)) => {
                     self.world.set_has_sky_light(flag);
@@ -4146,17 +4190,7 @@ impl Game {
                     }
                 }
                 Ok(NetMessage::Config(request)) => self.configuration_request(*request),
-                Ok(NetMessage::Transferring(to)) => {
-                    self.target_name = to;
-                    self.outgoing.clear();
-                    self.local.leave_world();
-                    // The packs stay, like the answer to the question about them (`packs_transfer`
-                    // in `scenarios/1.21.11-network`); the lines of the chat and the links in the
-                    // pause menu go.
-                    self.leave_for(Label::Transferring);
-                    self.chat.clear_messages();
-                    self.server_screens.clear_links();
-                }
+                Ok(NetMessage::Transferring(to)) => self.leave_for_server(to),
                 Ok(NetMessage::Transferred(sender, uuid)) => {
                     if let Some(net) = &mut self.net {
                         net.sender = sender;
@@ -4234,6 +4268,15 @@ impl Game {
             (x, z),
         );
         self.mark_column(x, z, again);
+    }
+
+    /// The world of a Respawn that follows.
+    fn enter_dimension(&mut self, dimension: Dimension) {
+        // The window goes with the old world, and the Respawn still says that it closed.
+        if let Some(window) = self.server_window() {
+            self.death.keep_window(Some(window));
+        }
+        self.reset_world(dimension);
     }
 
     fn reset_world(&mut self, dimension: Dimension) {
@@ -4421,8 +4464,8 @@ impl Game {
                 // (`1.21.11-screens-bed`).
                 self.chat.close_empty();
             }
-            if slept && !self.screen_wants_mouse() {
-                self.set_grab(true);
+            if slept {
+                self.take_mouse_if_free();
             }
         }
         if consumed {
@@ -4657,18 +4700,9 @@ impl Game {
                     self.local.enter_dimension();
                 }
                 self.local.begin_loading();
-                // The loading screen takes the keys, the mouse and the place of a chest
-                // (`1.21.11-held-keys-dimension`).
-                if self.world.inventory.open_container.is_some() {
-                    self.close_inventory();
-                }
+                // The loading screen takes the keys and the mouse, too (`1.21.11-held-keys-dimension`).
+                self.close_screens_for_loading();
                 self.set_grab(false);
-                if let Some(container_id) = self.death.take_window() {
-                    self.send(&CloseContainer { container_id }, "a container close");
-                    self.world
-                        .inventory
-                        .close_container(&ClosedContainer { container_id });
-                }
             }
             PlayEvent::Chat {
                 text,
@@ -4761,15 +4795,7 @@ impl Game {
                     }
                 }
             }
-            PlayEvent::CloseContainer(container) => {
-                self.death.window_closed(container.container_id);
-                self.experience_screen_closing(container.container_id);
-                if self.world.inventory.close_container(&container) && self.inventory_open {
-                    self.containers.close();
-                    self.inventory_open = false;
-                    self.set_grab(true);
-                }
-            }
+            PlayEvent::CloseContainer(_) => self.closed_by_server(),
             PlayEvent::DeleteChat(packet) => self.chat.delete(&packet),
             PlayEvent::DisguisedChat(chat) => self.chat.disguised(chat.as_ref(), Instant::now()),
             PlayEvent::Title(p) => {
@@ -5140,11 +5166,8 @@ impl Game {
                 },
             },
             PlayEvent::ClearDialog => {
-                if self.server_screens.close_dialog_only()
-                    && !self.pause.come_back()
-                    && !self.chat.is_open()
-                {
-                    self.set_grab(true);
+                if self.server_screens.close_dialog_only() && !self.pause.come_back() {
+                    self.take_mouse_if_free();
                 }
             }
             PlayEvent::UpdateTags(registries) => {
@@ -6172,9 +6195,6 @@ impl Game {
                 break;
             }
         }
-        let (registry, table) = (&self.assets.registry, &self.assets.physics);
-        let collider = WorldCollider::new(&self.world, registry).with_table(table);
-        self.local.predict_breaks(&collider, &self.outgoing);
         for at in landed {
             self.mark_block_now(at);
         }
@@ -6272,13 +6292,7 @@ impl Game {
             self.run_player_ticks(local_dt, input);
         }
         self.open_book_editor_if_used();
-        // The blocks this tick breaks are still in the world here: their sound and particles
-        // come from them, and the commit below replaces them with the client's guess.
-        let broken: Vec<([i32; 3], Option<mako_world_v774::BlockState>)> =
-            v774_particles::broken_blocks(&self.outgoing, self.local.dig_progress().is_some())
-                .into_iter()
-                .map(|at| (at, self.world.block(at[0], at[1], at[2])))
-                .collect();
+        let broken = self.local.take_broken();
         for at in self.local.commit_predicted_placements(&mut self.world) {
             self.mark_block(at, Changed::ByPlayer);
         }
@@ -6407,12 +6421,10 @@ impl Game {
         }
         self.outgoing.clear();
         for (at, state) in broken {
-            if let Some(state) = state {
-                self.sounds
-                    .on_block_broken(&self.assets.registry, state, at);
-                self.own_break = Some((at, Instant::now()));
-            }
-            if let Some(texture) = state.and_then(|state| self.crumb_texture(state, at)) {
+            self.sounds
+                .on_block_broken(&self.assets.registry, state, at);
+            self.own_break = Some((at, Instant::now()));
+            if let Some(texture) = self.crumb_texture(state, at) {
                 self.particles.destroy(at, texture);
             }
         }
@@ -6504,21 +6516,24 @@ impl Game {
         if self.shots.is_some() {
             return;
         }
-        let focused = self.gfx.as_ref().is_some_and(|gfx| gfx.window.has_focus());
+        self.take_mouse_if_free();
+    }
+
+    /// Takes the mouse for the game after something else than the player closed a screen. A window
+    /// in the background leaves the cursor to the other application, and the next click takes it.
+    fn take_mouse_if_free(&mut self) {
+        let focused = match &self.gfx {
+            Some(gfx) => gfx.window.has_focus(),
+            None => !self.window_activity.state().unfocused,
+        };
+        #[cfg(feature = "dev")]
+        let focused = focused || self.shots.is_some();
         if takes_mouse(
             focused,
             [
-                self.chat.is_open(),
-                self.pause.is_open(),
-                self.inventory_open,
-                self.death.screen_open(),
-                self.server_screens.is_open(),
-                self.advancements.is_open(),
-                self.consent.is_some(),
-                self.pack_screen.is_some(),
-                self.debug_options.is_some(),
-                self.worlds.is_some(),
-                self.end_roll.is_some(),
+                self.screen_wants_mouse(),
+                self.mod_menu_open(),
+                self.loading.is_open(),
             ],
         ) {
             self.set_grab(true);
@@ -9635,6 +9650,19 @@ impl Game {
         self.wait_for_server(label);
     }
 
+    /// The server sends the player to the one with this address.
+    fn leave_for_server(&mut self, address: String) {
+        self.target_name = address;
+        self.outgoing.clear();
+        self.local.leave_world();
+        // The packs stay, like the answer to the question about them (`packs_transfer` in
+        // `scenarios/1.21.11-network`); the lines of the chat and the links in the pause menu go.
+        self.leave_for(Label::Transferring);
+        self.chat.clear_messages();
+        self.server_screens.clear_links();
+        self.pause.set_links(false);
+    }
+
     fn wait_for_server(&mut self, label: Label) {
         self.loading.wait_for_server(Instant::now(), label);
         self.waiting = Some(Waiting::new(label, &self.target_name));
@@ -10709,8 +10737,8 @@ impl Game {
     /// A window of the server takes the place of whatever screen was there, a dialog that waits for
     /// the server too (`1.21.11-screens-dialogs4`).
     fn window_opened(&mut self) {
-        self.server_screens.close();
-        self.chat.close_over();
+        self.put_chat_away();
+        self.leave_server_screen();
         self.pause.close();
         self.close_advancements();
         self.close_mod_menu();
@@ -11876,8 +11904,8 @@ impl Game {
 
     fn screen_opened(&mut self) {
         // Only a dialog leads back to the menu or the chat it covers.
+        self.put_chat_away();
         self.pause.close();
-        self.chat.close_over();
         self.make_room();
     }
 
@@ -12147,7 +12175,15 @@ impl Game {
             self.pause.set_language(lang);
             self.loaded_locale.clone_from(&information.locale);
         }
-        if self.net.is_some() && self.sent_information.as_ref() != Some(&information) {
+        if let Some(net) = &self.net
+            && self.sent_information.as_ref() != Some(&information)
+        {
+            let mut told = net
+                .information
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            told.clone_from(&information);
+            drop(told);
             self.send(
                 &mako_protocol::v774::hud::serverbound::ClientInformation(information.clone()),
                 "client information",
@@ -12661,35 +12697,86 @@ impl Game {
         }
     }
 
-    /// The chest closes at once, and nothing toggled comes back (`102_` to `117_` in
-    /// `1.21.11-held-keys`).
+    /// A window or the inventory closes at once, and nothing toggled comes back (`102_` to `117_` in
+    /// `1.21.11-held-keys`, `30_immediate_own` and `31_immediate_creative` in
+    /// `1.21.11-screens-closed`).
     fn die_without_screen(&mut self) {
         self.controls.die();
-        if self.inventory_open && self.world.inventory.open_container.is_some() {
+        if self.inventory_open {
             self.close_inventory();
-            self.set_grab(true);
+            self.take_mouse_if_free();
         }
     }
 
     /// The death screen takes the place of every other one. A server window is closed with
     /// the respawn, as the real client does.
     fn close_screens_for_death(&mut self) {
-        self.death.keep_window(
-            self.world
-                .inventory
-                .open_container
-                .as_ref()
-                .map(|open| open.id),
-        );
+        self.death.keep_window(self.server_window());
         self.containers.close();
         self.close_mod_menu();
+        self.extras.menu = None;
         self.recipe_book.screen_closed();
         self.inventory_open = false;
         self.creative = None;
         self.pause.close();
-        self.server_screens.close();
+        self.leave_server_screen();
         self.close_advancements();
-        self.chat.close_over();
+        self.chat.put_away();
+    }
+
+    /// The loading screen takes the place of every other one but the chat, which is there again
+    /// afterwards with what was typed (`3*_immediate_*` in `1.21.11-screens-closed` and
+    /// `1.21.11-dimension-screens`). The server hears of a window and of the creative inventory
+    /// that they closed, and of the player's own inventory nothing.
+    fn close_screens_for_loading(&mut self) {
+        let creative = self.inventory_open && self.creative.is_some();
+        let kept = self.death.take_window();
+        let window = self.server_window().or(kept);
+        if let Some(container_id) = window.or(creative.then_some(0)) {
+            self.send(&CloseContainer { container_id }, "a container close");
+        }
+        self.close_screens();
+    }
+
+    /// Close Container closes whatever screen is open, whatever window the packet names
+    /// (`0*_close_*` in `1.21.11-screens-closed`). Only the death screen stays, and its window needs
+    /// no answer any more (`45_death_chest_closed_late` in `1.21.11-dimension-screens`).
+    fn closed_by_server(&mut self) {
+        let open = self.screen_wants_mouse() || self.mod_menu_open();
+        self.death.take_window();
+        self.close_screens();
+        self.put_chat_away();
+        if open {
+            self.take_mouse_if_free();
+        }
+    }
+
+    /// Closes the screens the player or the server opened, but not the chat.
+    fn close_screens(&mut self) {
+        self.inventory_gone();
+        self.creative = None;
+        self.close_mod_menu();
+        self.extras.menu = None;
+        self.pack_screen = None;
+        self.pause.close();
+        self.leave_server_screen();
+        self.close_advancements();
+    }
+
+    /// The chat closes for another screen and keeps its line. In bed it stays: "Leave Bed" is on it.
+    fn put_chat_away(&mut self) {
+        if !self.local.sleeping() {
+            self.chat.put_away();
+        }
+    }
+
+    /// Another screen takes the place of a dialog, a book or a sign. What is on the sign so far goes
+    /// to the server (`23_sign_then_chest` and `35_immediate_sign` in `1.21.11-screens-closed`).
+    fn leave_server_screen(&mut self) {
+        if let Some(sign) = self.server_screens.unsent_sign() {
+            self.send(&sign, "a sign");
+        }
+        self.server_screens.close();
     }
 
     /// The end poem takes the place of every other screen, also of one that rolls already
@@ -14271,6 +14358,9 @@ mod cloud_option_tests {
         assert_eq!(of("renderClouds:true"), (true, true));
     }
 }
+
+#[cfg(test)]
+mod screen_tests;
 
 #[cfg(test)]
 mod second_game_tests {

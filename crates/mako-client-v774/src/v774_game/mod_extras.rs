@@ -10,7 +10,6 @@ use mako_physics_v774::WorldCollider;
 use mako_render::custom_sky::{SkySource, load_pack_layers};
 use mako_render::{Camera, Renderer, Ui};
 use winit::event::{ElementState, MouseButton, WindowEvent};
-use winit::keyboard::{KeyCode, PhysicalKey};
 
 use super::Game;
 use super::files::GameFiles;
@@ -18,6 +17,7 @@ use crate::clipboard::SystemClipboard;
 use crate::crosshair::{Crosshair, CrosshairContext};
 use crate::font::BitmapFont;
 use crate::mods::Mods;
+use crate::v774_mod_menu::MenuInput;
 use crate::v774_pack_screen::PackScreen;
 use crate::v774_view::Perspective;
 use crate::visual::Visual;
@@ -313,54 +313,69 @@ impl Game {
         }
         if !self.waypoint_menu_is_here() {
             self.close_waypoint_menu();
-            return matches!(
-                event,
-                WindowEvent::KeyboardInput { .. }
-                    | WindowEvent::MouseInput { .. }
-                    | WindowEvent::MouseWheel { .. }
-            );
+            let input = MenuInput::of(event);
+            if let Some(MenuInput::Key { code, pressed, .. }) = input {
+                self.track_key(code, pressed);
+            }
+            let typed = matches!(event, WindowEvent::KeyboardInput { .. });
+            return typed || matches!(input, Some(MenuInput::Button { .. } | MenuInput::Wheel(_)));
+        }
+        if let Some(input) = MenuInput::of(event) {
+            return self.waypoint_input(input);
+        }
+        let WindowEvent::KeyboardInput { event, .. } = event else {
+            return false;
+        };
+        // A key the system has no code for still types.
+        if event.state == ElementState::Pressed
+            && let (Some(menu), Some(text)) = (&mut self.extras.menu, event.text.as_deref())
+        {
+            menu.type_text(text);
+        }
+        true
+    }
+
+    pub(super) fn waypoint_input(&mut self, input: MenuInput<'_>) -> bool {
+        // Which keys are down counts again as soon as the menu closes.
+        if let MenuInput::Key { code, pressed, .. } = input {
+            self.track_key(code, pressed);
         }
         let (size, _) = self.gui_geometry();
-        let scale = match &self.gfx {
-            Some(gfx) => (gfx.renderer.size().0 as f32 / size.0).max(1.0),
-            None => return false,
-        };
+        let scale = self
+            .gfx
+            .as_ref()
+            .map_or(1.0, |gfx| (gfx.renderer.size().0 as f32 / size.0).max(1.0));
         let Some(menu) = &mut self.extras.menu else {
             return false;
         };
         let (server, world) = menu.scope();
         let list = self.extras.waypoints.list(server, world);
-        let action = match event {
-            WindowEvent::CursorMoved { position, .. } => {
-                menu.set_cursor((position.x as f32 / scale, position.y as f32 / scale));
+        let action = match input {
+            MenuInput::Cursor { x, y } => {
+                menu.set_cursor((x / scale, y / scale));
                 WaypointAction::None
             }
-            WindowEvent::MouseWheel { delta, .. } => {
-                menu.wheel(crate::wheel::wheel_notches(*delta), list.len(), size);
+            MenuInput::Wheel(delta) => {
+                menu.wheel(crate::wheel::wheel_notches(delta), list.len(), size);
                 WaypointAction::None
             }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
+            MenuInput::Button {
                 button: MouseButton::Left,
-                ..
+                pressed: true,
             } => menu.press(list, size),
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                let key = match event.physical_key {
-                    PhysicalKey::Code(code) => Some(code),
-                    PhysicalKey::Unidentified(_) => None,
-                };
-                if key.is_some_and(|code: KeyCode| {
-                    menu.edit_text(code, self.ctrl, self.shift, &mut self.extras.clipboard)
-                }) {
+            MenuInput::Key {
+                code,
+                text,
+                pressed: true,
+                repeat,
+            } => {
+                if menu.edit_text(code, self.ctrl, self.shift, &mut self.extras.clipboard) {
                     WaypointAction::None
                 } else {
-                    menu.key(key, event.text.as_deref(), event.repeat)
+                    menu.key(Some(code), text, repeat)
                 }
             }
-            WindowEvent::MouseInput { .. } | WindowEvent::KeyboardInput { .. } => {
-                WaypointAction::None
-            }
-            _ => return false,
+            MenuInput::Button { .. } | MenuInput::Key { .. } => WaypointAction::None,
         };
         self.apply_waypoint_action(action);
         true

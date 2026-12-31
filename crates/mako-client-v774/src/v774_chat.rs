@@ -2115,15 +2115,7 @@ impl ChatOverlay {
         if open && self.input.is_none() {
             self.open("", now);
         } else if !open {
-            self.close_over();
-        }
-    }
-
-    /// Another screen takes the place of the chat. What was typed comes back the next time the chat
-    /// opens, whatever the option says (`draft_opened_over_*` in `1.21.11-chat-drafts`).
-    pub fn close_over(&mut self) {
-        if let Some(input) = self.input.take() {
-            self.closed_with(input.edit.text());
+            self.put_away();
         }
     }
 
@@ -2167,6 +2159,15 @@ impl ChatOverlay {
         let empty = |input: &InputState| input.edit.text().is_empty();
         if self.input.as_ref().is_some_and(empty) {
             let _ = self.key(KeyCode::Escape, None, false, false, false);
+        }
+    }
+
+    /// Something else than the player closes the chat: what was typed is there again the next time
+    /// it opens, whatever Save Unsent Chats says (`04_close_chat` and `20_chat_then_chest` in
+    /// `1.21.11-screens-closed`, `draft_opened_over_*` in `1.21.11-chat-drafts`).
+    pub fn put_away(&mut self) {
+        if let Some(input) = self.input.take() {
+            self.closed_with(input.edit.text());
         }
     }
 
@@ -4906,7 +4907,7 @@ mod tests {
         let mut overlay = open_overlay();
         for clicked in [false, true] {
             type_text(&mut overlay, "ab");
-            overlay.close_over();
+            overlay.put_away();
             overlay.open("", now);
             let mut ui = Ui::new();
             draw(&mut overlay, &mut ui, now);
