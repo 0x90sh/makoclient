@@ -1,15 +1,19 @@
-//! What an open window does while the world goes on: a furnace that is filled late.
+//! What an open window does while the world goes on: a furnace that is filled late, a player who
+//! leaves.
 
 use mako_protocol::v774::entities::clientbound::OpenScreen;
 use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::slot::clientbound::{ContainerSetContent, ContainerSetSlot};
 use mako_world_v774::menu_click::{MODE_PICKUP, MODE_QUICK_MOVE};
 
+use super::super::save::SavesV774;
 use super::hostile_tests::{OWNER, Server, command, config, use_on};
 use super::*;
+use crate::save::GameMode;
 
 const LEFT: i8 = 0;
 const RIGHT: i8 = 1;
+const TABLE: (i32, i32) = (6, 2);
 const FURNACE: (i32, i32) = (4, 0);
 const FURNACE_OUT: u32 = 104;
 const FURNACE_LIT: u32 = 105;
@@ -98,6 +102,10 @@ impl Player {
         same.map(|slot| slot.count.max(0)).sum()
     }
 
+    fn on_the_cursor(&self) -> i32 {
+        self.server.session(OWNER).inventory().cursor.count.max(0)
+    }
+
     fn furnace(&mut self) -> Option<u32> {
         let (x, z) = FURNACE;
         self.server.state.world.block(x, self.server.y, z)
@@ -126,5 +134,66 @@ fn a_furnace_starts_when_it_is_filled_long_after_it_was_opened() {
         assert_eq!(player.furnace(), Some(FURNACE_OUT), "round {round}");
         player.click(2, LEFT, MODE_QUICK_MOVE);
         assert_eq!(player.carried("minecraft:iron_ingot"), round);
+    }
+}
+
+#[test]
+fn what_lies_in_an_open_window_is_saved_when_the_player_leaves() {
+    for (table, full, shutdown) in [
+        (false, false, false),
+        (true, false, true),
+        (false, true, true),
+        (true, true, false),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(temp.path().join("saves")));
+        let (folder, _) = saves
+            .create("Test", 0, GameMode::Survival, WorldTypeV774::Flat, now_ms())
+            .unwrap();
+        let mut player = Player::new();
+        let config = player.server.state.config.clone();
+        let open = || {
+            let (blocks, items) = (config.blocks.clone(), config.items.clone());
+            saves.open_locked(&folder, blocks, items).unwrap()
+        };
+        player.server.state.save = Some(open());
+        player.order("give @s minecraft:oak_planks 20");
+        // The first slot of the hotbar.
+        let from = if table { 37 } else { 36 };
+        if table {
+            player.open(TABLE);
+        }
+        player.click(from, LEFT, MODE_PICKUP);
+        player.click(1, RIGHT, MODE_PICKUP);
+        player.click(2, RIGHT, MODE_PICKUP);
+        assert_eq!(player.on_the_cursor(), 18);
+        assert_eq!(player.carried("minecraft:stick"), 0);
+        if full {
+            player.order(&format!("give @s minecraft:stone {}", 36 * 64));
+            assert_eq!(player.carried("minecraft:stone"), 36 * 64);
+        }
+        let file = player.server.session(OWNER).file();
+        player.server.state.handle(if shutdown {
+            Inbound::Shutdown
+        } else {
+            Inbound::Close(OWNER)
+        });
+        assert!(player.server.state.save_error.is_none());
+        drop(player);
+
+        let saved = open();
+        let planks = |stacks: &mut dyn Iterator<Item = &super::super::save::SavedItemV774>| {
+            let same = stacks.filter(|stack| stack.item == "minecraft:oak_planks");
+            same.map(|stack| stack.count).sum::<i64>()
+        };
+        let inventory = saved.load_player(file).unwrap().inventory;
+        let kept = planks(&mut inventory.iter().map(|slot| &slot.stack));
+        let ground = planks(&mut saved.item_entities.iter().map(|item| &item.stack));
+        let expected = if full { (0, 20) } else { (20, 0) };
+        assert_eq!(
+            (kept, ground),
+            expected,
+            "table {table}, full {full}, shutdown {shutdown}"
+        );
     }
 }
