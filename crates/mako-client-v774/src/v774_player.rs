@@ -1281,6 +1281,7 @@ const PUSH_REACH: f64 = 4.0;
 const BOAT_PUSH_REACH: [f64; 3] = [0.2, -0.01, 0.2];
 /// Boats and mobs this near on x or z are followed until the player sits on one.
 const WATCH_REACH: f64 = 16.0;
+const GAME_MODE_CREATIVE: i8 = 1;
 const GAME_MODE_ADVENTURE: i8 = 2;
 const GAME_MODE_SPECTATOR: i8 = 3;
 const PLAYER_SPECTATOR: i32 = 3;
@@ -2071,7 +2072,7 @@ impl LocalPlayer {
     pub fn join(&mut self, entity_id: i32, game_mode: i8, hardcore: bool) {
         self.leave_world();
         self.entity_id = entity_id;
-        self.game_mode = game_mode;
+        self.set_game_mode(game_mode);
         self.in_world = true;
         // Where the real client's player stands until the server places it
         // (`join_late_position`); the last sent look stays 0.
@@ -2596,6 +2597,19 @@ impl LocalPlayer {
         }
     }
 
+    /// The game mode says what the player may do until an abilities packet says it: a death sends
+    /// that packet before the Respawn and none after it (`31_immediate_creative` and
+    /// `50_respawn_creative` in `1.21.11-screens-closed`).
+    fn set_game_mode(&mut self, mode: i8) {
+        self.game_mode = mode;
+        let abilities = &mut self.player.abilities;
+        let (creative, spectator) = (mode == GAME_MODE_CREATIVE, mode == GAME_MODE_SPECTATOR);
+        abilities.invulnerable = creative || spectator;
+        abilities.may_fly = creative || spectator;
+        abilities.instabuild = creative;
+        abilities.flying = spectator || creative && abilities.flying;
+    }
+
     pub fn apply_abilities(&mut self, flags: i8, flying_speed: f32, walking_speed: f32) {
         let abilities = &mut self.player.abilities;
         abilities.invulnerable = flags & ABILITY_INVULNERABLE != 0;
@@ -3115,7 +3129,7 @@ impl LocalPlayer {
                     // (`1.21.11-spectator-switch`).
                     self.player.velocity[1] = 0.0;
                 }
-                self.game_mode = mode;
+                self.set_game_mode(mode);
             }
             PlayEvent::Cooldown(cooldown) => self
                 .cooldowns
@@ -8040,6 +8054,68 @@ mod tests {
         local.advance(0.05, Input::default(), &world(), &mut out);
         assert!(local.dig_progress().is_some());
         local
+    }
+
+    /// After a death the abilities come before the Respawn and not again, and a game mode event may
+    /// come without them: the real client goes by the game mode then.
+    #[test]
+    fn the_game_mode_says_what_the_player_may_do() {
+        use mako_protocol::v774::play::clientbound::{GameEvent, PlayerAbilities, Respawn};
+
+        fn body<P: mako_protocol::Packet>(packet: &serde_json::Value) -> P {
+            let wire = packet["wire"].as_str().unwrap();
+            let bytes: Vec<u8> = (0..wire.len())
+                .step_by(2)
+                .map(|at| u8::from_str_radix(&wire[at..at + 2], 16).unwrap())
+                .collect();
+            P::decode_body(&mut bytes.as_slice()).unwrap()
+        }
+
+        for (name, mode, until) in [
+            ("50_respawn_creative", 1, 44),
+            ("51_respawn_spectator", 3, 70),
+            ("52_respawn_survival", 0, 70),
+            ("53_respawn_immediate_creative", 1, 44),
+            ("54_mode_event_alone", 0, 80),
+        ] {
+            let folder = concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../mako-difftest/traces/1.21.11-screens-closed"
+            );
+            let trace = std::fs::read(format!("{folder}/{name}.json")).unwrap();
+            let trace: serde_json::Value = serde_json::from_slice(&trace).unwrap();
+            let mut local = LocalPlayer::new();
+            local.join(1, mode, false);
+            for tick in &trace["ticks"].as_array().unwrap()[1..until] {
+                for packet in tick["packets"].as_array().unwrap() {
+                    let event = match packet["type"].as_str().unwrap() {
+                        "recv_player_abilities" => {
+                            PlayEvent::Abilities(body::<PlayerAbilities>(packet))
+                        }
+                        "recv_game_event" => PlayEvent::GameEvent(body::<GameEvent>(packet)),
+                        "recv_respawn" => {
+                            let respawn: Respawn = body(packet);
+                            local.respawn(1, respawn.spawn.game_mode, false, respawn.copy_metadata);
+                            continue;
+                        }
+                        _ => continue,
+                    };
+                    local.apply_event(&event, &mut Vec::new());
+                }
+                let ours = local.player().abilities;
+                let real = &tick["spectator"];
+                assert_eq!(
+                    (Some(ours.flying), Some(ours.may_fly), Some(ours.instabuild)),
+                    (
+                        real["flying"].as_bool(),
+                        real["may_fly"].as_bool(),
+                        tick["creative_mode"].as_bool()
+                    ),
+                    "{name} tick {}",
+                    tick["tick"]
+                );
+            }
+        }
     }
 
     #[test]
