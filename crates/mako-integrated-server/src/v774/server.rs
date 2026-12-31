@@ -774,18 +774,18 @@ impl State {
                         peer.session.on_ground(),
                     )
                 });
+            let attacker = hit.attacker.map(|(id, _)| id);
             let event = DamageEvent {
                 entity_id: hit.entity_id,
                 source_type_id: hit.damage_type,
-                source_cause_id: hit.attacker,
-                source_direct_id: hit.attacker,
+                source_cause_id: attacker,
+                source_direct_id: attacker,
                 source_position: None,
             };
             let mut reply = Output::default();
             peer.session.set_killer(
                 hit.attacker
-                    .and_then(|id| self.mobs.get(id))
-                    .map(|mob| mob.kind.name().trim_start_matches("minecraft:")),
+                    .map(|(_, kind)| kind.name().trim_start_matches("minecraft:")),
             );
             let amount = if super::mobs::armour_applies(hit.damage_type) {
                 let (points, toughness) = peer.session.armour();
@@ -1837,6 +1837,30 @@ mod tests {
             });
             assert_eq!(state.world.block(x, at.y, at.z), Some(10));
         }
+    }
+
+    /// It is gone from the world before the player it hits dies.
+    #[test]
+    fn a_creeper_that_blew_up_is_named_in_the_death_message() {
+        use super::hostile_tests::{OWNER, Server, config};
+        use mako_protocol::v774::hud::clientbound::PlayerCombatKill;
+        use mako_protocol::v774::play::serverbound::ChatCommand;
+        let mut server = Server::owned_by("Owner", 7, config());
+        let summon = ChatCommand {
+            command: "summon creeper ~ ~ ~1".into(),
+        };
+        server.send(OWNER, &summon);
+        let died = (0..400).find_map(|_| {
+            server.state.tick();
+            let mut told = server.owner.try_iter();
+            told.find_map(|payload| PlayerCombatKill::decode(&payload).ok())
+        });
+        let message = format!("{:?}", died.unwrap().message);
+        assert!(
+            message.contains("death.attack.explosion.player"),
+            "{message}"
+        );
+        assert!(message.contains("entity.minecraft.creeper"), "{message}");
     }
 
     /// A saved bed that stayed taken would turn everyone away for ever.

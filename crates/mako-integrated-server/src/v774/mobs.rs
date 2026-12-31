@@ -1470,6 +1470,7 @@ impl Orb {
 struct Arrow {
     id: i32,
     owner: i32,
+    shooter: MobKind,
     position: [f64; 3],
     velocity: [f64; 3],
     /// Damage per block of speed.
@@ -1515,7 +1516,8 @@ pub struct PlayerHit {
     pub amount: f32,
     /// The attacker's position, for the knockback direction.
     pub from: [f64; 3],
-    pub attacker: Option<i32>,
+    /// Its number and what it is: a creeper that blew up can't be asked any more.
+    pub attacker: Option<(i32, MobKind)>,
     pub damage_type: i32,
     /// Knockback strength (0 for none).
     pub knockback: f64,
@@ -2544,7 +2546,7 @@ impl Mobs {
                             amount: mob.kind.melee_damage()
                                 + mob.gear.as_ref().map_or(0.0, |gear| gear.attack(ctx.items)),
                             from: mob.position,
-                            attacker: Some(mob.id),
+                            attacker: Some((mob.id, mob.kind)),
                             damage_type: DAMAGE_MOB_ATTACK,
                             knockback: 0.4,
                         });
@@ -2780,6 +2782,7 @@ impl Mobs {
         let arrow = Arrow {
             id,
             owner: mob.id,
+            shooter: mob.kind,
             position: from,
             velocity,
             power,
@@ -2845,7 +2848,7 @@ impl Mobs {
                             entity_id: player.entity_id,
                             amount: (speed * arrow.power).ceil() as f32,
                             from: arrow.position,
-                            attacker: Some(arrow.owner),
+                            attacker: Some((arrow.owner, arrow.shooter)),
                             damage_type: DAMAGE_MOB_PROJECTILE,
                             knockback: 0.0,
                         });
@@ -3084,7 +3087,7 @@ impl Mobs {
                 entity_id: player.entity_id,
                 amount,
                 from: centre,
-                attacker: Some(mob.id),
+                attacker: Some((mob.id, mob.kind)),
                 damage_type: DAMAGE_EXPLOSION,
                 knockback: impact,
             });
