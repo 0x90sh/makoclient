@@ -92,6 +92,11 @@ impl Around<'_> {
         }
     }
 
+    fn is_free(&mut self, (x, y, z): Cell) -> bool {
+        let there = self.world.block(x, y, z);
+        there.is_some_and(|there| self.blocks.is_replaceable(there))
+    }
+
     /// How far down a block at height `from` gets on its way to `to`.
     fn floor(&mut self, (x, z): (i32, i32), from: f64, to: f64) -> Option<f64> {
         let (west, north) = (f64::from(x) + 0.5, f64::from(z) + 0.5);
@@ -224,8 +229,14 @@ impl FallingBlock {
         self.y = floor.unwrap_or(from - self.speed);
         self.speed *= DRAG;
         for y in (self.y.floor() as i32..=from.floor() as i32).rev() {
-            if let Some(concrete) = around.set_concrete(self.state, (x, y, z), false) {
-                around.put((x, y, z), concrete, out);
+            let cell = (x, y, z);
+            if let Some(concrete) = around.set_concrete(self.state, cell, false) {
+                // A chest or a slab can stand in the water, and what stands there stays.
+                if around.is_free(cell) {
+                    around.put(cell, concrete, out);
+                } else {
+                    self.break_up(around, out);
+                }
                 return false;
             }
         }
@@ -233,12 +244,18 @@ impl FallingBlock {
             return self.y > f64::from(around.world.dimension().min_y - VOID_DEPTH);
         }
         let cell = (x, self.y.floor() as i32, z);
-        let there = around.world.block(cell.0, cell.1, cell.2);
-        if there.is_some_and(|there| around.blocks.is_replaceable(there)) {
+        if around.is_free(cell) {
             let concrete = around.set_concrete(self.state, cell, true);
             around.put(cell, concrete.unwrap_or(self.state), out);
-            return false;
+        } else {
+            self.break_up(around, out);
         }
+        false
+    }
+
+    /// Becomes an item where it is.
+    fn break_up(&self, around: &Around<'_>, out: &mut Fallen) {
+        let (x, z) = self.column;
         let name = around.blocks.block_name(self.state);
         if let Some(item) = name.and_then(|name| around.items.index(name)) {
             out.drops.push(ItemDrop {
@@ -252,7 +269,6 @@ impl FallingBlock {
                 pickup_delay: BLOCK_PICKUP_DELAY,
             });
         }
-        false
     }
 }
 
@@ -265,8 +281,10 @@ mod tests {
     use super::*;
     use crate::v774::world::FlatBlocks;
 
-    const RECORDED: &str =
-        include_str!("../../../mako-difftest/traces/1.21.11-own-worlds/falling.json");
+    const RECORDED: [&str; 2] = [
+        include_str!("../../../mako-difftest/traces/1.21.11-own-worlds/falling.json"),
+        include_str!("../../../mako-difftest/traces/1.21.11-own-landing/landing.json"),
+    ];
     const FALLING_BLOCK: i32 = 51;
     const BLOCKS: &[u8] = br#"{
         "minecraft:air": {"states": [{"id": 0, "default": true}]},
@@ -279,13 +297,32 @@ mod tests {
         "minecraft:water": {"states": [{"id": 86, "default": true, "properties": {"level": "0"}}]},
         "minecraft:torch": {"states": [{"id": 2, "default": true}]},
         "minecraft:short_grass": {"states": [{"id": 3, "default": true}]},
-        "minecraft:stone_slab": {"states": [{"id": 4, "default": true, "properties": {"type": "bottom", "waterlogged": "false"}}]},
-        "minecraft:oak_fence": {"states": [{"id": 5, "default": true, "properties": {"east": "false", "north": "false", "south": "false", "waterlogged": "false", "west": "false"}}]},
+        "minecraft:stone_slab": {"states": [
+            {"id": 4, "default": true, "properties": {"type": "bottom", "waterlogged": "false"}},
+            {"id": 11, "properties": {"type": "bottom", "waterlogged": "true"}},
+            {"id": 12, "properties": {"type": "top", "waterlogged": "true"}}
+        ]},
+        "minecraft:oak_fence": {"states": [
+            {"id": 5, "default": true, "properties": {"east": "false", "north": "false", "south": "false", "waterlogged": "false", "west": "false"}},
+            {"id": 13, "properties": {"east": "false", "north": "false", "south": "false", "waterlogged": "true", "west": "false"}}
+        ]},
+        "minecraft:chest": {"states": [{"id": 14, "default": true, "properties": {"facing": "north", "type": "single", "waterlogged": "true"}}]},
+        "minecraft:oak_sign": {"states": [{"id": 15, "default": true, "properties": {"rotation": "0", "waterlogged": "true"}}]},
+        "minecraft:rail": {"states": [{"id": 16, "default": true, "properties": {"shape": "north_south", "waterlogged": "true"}}]},
+        "minecraft:oak_stairs": {"states": [{"id": 18, "default": true, "properties": {"facing": "north", "half": "bottom", "shape": "straight", "waterlogged": "true"}}]},
+        "minecraft:ladder": {"states": [{"id": 19, "default": true, "properties": {"facing": "north", "waterlogged": "true"}}]},
+        "minecraft:kelp_plant": {"states": [{"id": 20, "default": true}]},
+        "minecraft:kelp": {"states": [{"id": 21, "default": true, "properties": {"age": "0"}}]},
+        "minecraft:tall_seagrass": {"states": [
+            {"id": 22, "default": true, "properties": {"half": "lower"}},
+            {"id": 23, "properties": {"half": "upper"}}
+        ]},
         "minecraft:anvil": {"states": [{"id": 6, "default": true, "properties": {"facing": "north"}}]},
         "minecraft:red_concrete_powder": {"states": [{"id": 7, "default": true}]},
         "minecraft:red_concrete": {"states": [{"id": 8, "default": true}]}
     }"#;
-    const ITEMS: &[u8] = br#"{"minecraft:air": {}, "minecraft:sand": {}, "minecraft:gravel": {}}"#;
+    const ITEMS: &[u8] = br#"{"minecraft:air": {}, "minecraft:sand": {}, "minecraft:gravel": {},
+        "minecraft:red_concrete_powder": {}}"#;
 
     struct Fixture {
         world: ServerWorld,
@@ -311,20 +348,27 @@ mod tests {
             }
         }
 
+        /// A block as the recording names it, with all its properties or as it is without any.
+        fn state(&self, name: &str) -> BlockState {
+            let named = self.blocks.state_by_name(name);
+            named.or_else(|| self.blocks.default_state(name)).unwrap()
+        }
+
         fn set(&mut self, [x, y, z]: [i32; 3], name: &str) {
-            let state = self.blocks.default_state(name).unwrap();
+            let state = self.state(name);
             let y = y - 4 + self.surface;
             assert!(self.world.set_block(x, y, z, state));
         }
 
         fn tick(&mut self) -> Fallen {
-            self.falling.tick(&mut Around {
+            let mut around = Around {
                 world: &mut self.world,
                 blocks: &self.blocks,
                 items: &self.items,
                 physics: &self.physics,
                 kind: FALLING_BLOCK,
-            })
+            };
+            self.falling.tick(&mut around)
         }
 
         /// What a tick showed: blocks that begin to fall, land, or become an item.
@@ -342,7 +386,8 @@ mod tests {
                 } else if id == BlockUpdate::ID {
                     let update = BlockUpdate::decode(payload).unwrap();
                     let BlockPos { x, y, z } = update.location;
-                    if update.block_state != 0 {
+                    // Air and water are what is left when something goes.
+                    if ![0, 86].contains(&update.block_state) {
                         let name = self.blocks.block_name(update.block_state as u32).unwrap();
                         let y = y + 4 - self.surface;
                         // The real server shows the powder for a tick before it sets.
@@ -353,8 +398,9 @@ mod tests {
             }
             for drop in &fallen.drops {
                 let [x, y, z] = drop.position;
+                let y = ((y + up) * 1000.0).round() / 1000.0;
                 let name = self.items.name(drop.stack.item_id as u16).unwrap();
-                seen.push(serde_json::json!([tick, "item", [x, y + up, z], name]));
+                seen.push(serde_json::json!([tick, "item", [x, y, z], name]));
             }
             seen
         }
@@ -366,12 +412,13 @@ mod tests {
 
     #[test]
     fn blocks_fall_and_land_like_in_the_real_world() {
-        let recorded: Value = serde_json::from_str(RECORDED).unwrap();
+        let recorded = RECORDED.map(|file| serde_json::from_str::<Value>(file).unwrap());
+        let scenes = recorded.iter().flat_map(|file| file["scenes"].as_array());
         let sorted = |mut list: Vec<Value>| {
             list.sort_by_key(|one| (one[0].as_i64(), one.to_string()));
             list
         };
-        for scene in recorded["scenes"].as_array().unwrap() {
+        for scene in scenes.flatten() {
             let mut fixture = Fixture::new();
             for block in scene["blocks"].as_array().unwrap() {
                 fixture.set(cell(&block[0]), block[1].as_str().unwrap());
@@ -388,10 +435,23 @@ mod tests {
                 let fallen = fixture.tick();
                 seen.extend(fixture.seen(tick, &fallen));
             }
-            let mut expected = scene["seen"].as_array().unwrap().clone();
-            expected.retain(|one| one[1] != "lands" || one[3] != "minecraft:red_concrete_powder");
+            let all = scene["seen"].as_array().unwrap();
+            let sets = |at: &Value| {
+                all.iter()
+                    .any(|one| one[2] == *at && one[3] == "minecraft:red_concrete")
+            };
+            let mut expected = all.clone();
+            expected.retain(|one| {
+                one[1] != "lands" || one[3] != "minecraft:red_concrete_powder" || !sets(&one[2])
+            });
             assert_eq!(sorted(seen), sorted(expected));
             assert!(fixture.falling.at_rest());
+            for block in scene["after"].as_array().into_iter().flatten() {
+                let [x, y, z] = cell(&block[0]);
+                let left = fixture.world.block(x, y - 4 + fixture.surface, z);
+                let wanted = fixture.state(block[1].as_str().unwrap());
+                assert_eq!(left, Some(wanted), "{block}");
+            }
         }
     }
 
