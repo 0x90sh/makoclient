@@ -8,7 +8,7 @@
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::SetPassengers;
 
-use super::{Husbandry, Intent, MAX_MOBS, Mob, MobKind, MobOutput, Mobs};
+use super::{Husbandry, Intent, Mob, MobKind, MobOutput, Mobs};
 
 const CHANCE: f64 = 0.05;
 /// Half the box in which it looks for a chicken that is already there.
@@ -53,7 +53,7 @@ impl Mobs {
                 return;
             }
         }
-        if self.rng().unit() < CHANCE && self.list.len() < MAX_MOBS {
+        if self.rng().unit() < CHANCE && self.has_room(true) {
             let chicken = self.spawn_with(MobKind::Chicken, at, yaw, Husbandry::default(), false);
             out.broadcast.extend(chicken);
             if let Some(steed) = self.list.last().map(|mob| mob.id) {

@@ -1634,6 +1634,8 @@ fn thread_main(
     state.items.set_entity_ids(state.config.entity_ids());
     if let Some(target) = &state.save {
         state.mobs.restore(&target.mobs, &state.config.items);
+        // Whoever joins gets to know only the mobs that are not put aside.
+        state.mobs.park_far(&[], &mut MobOutput::default());
         state.mobs.set_difficulty(
             super::mobs::Difficulty::from_index(i32::from(target.meta.difficulty))
                 .unwrap_or_default(),
