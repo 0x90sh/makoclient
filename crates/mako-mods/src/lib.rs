@@ -28,6 +28,7 @@ mod sneak;
 mod sprint;
 mod stopwatch;
 mod theme;
+mod trade;
 mod waypoints;
 mod zoom;
 
@@ -50,7 +51,7 @@ pub use fly_boost::multiplier as fly_boost_multiplier;
 pub use freelook::FreeLook;
 pub use game_theme::GameTheme;
 pub use glint::{GlintStyle, VANILLA_TINT, is_shiny_potion, tint as glint_tint};
-pub use hit_particles::HitParticles;
+pub use hit_particles::{HitParticles, OWN_HIT_TICKS, OwnHits};
 pub use keys::{Capture, KeyBind, KeyCapture};
 pub use kill_sounds::{
     KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, kill_sound_event, modern_kill_sound_event,
@@ -83,6 +84,7 @@ pub use theme::{
     MAX_CODE_CHARS, MAX_FILE_BYTES, MAX_THEME_BYTES, THEME_CODE_PREFIX, THEME_FILE_EXTENSION,
     THEME_VERSION, Theme, ThemeBundle, ThemeError,
 };
+pub use trade::{Points, Trade, trade_difference};
 pub use waypoints::{
     MAX_PER_WORLD, MAX_WAYPOINT_NAME, WAYPOINT_COLORS, Waypoint, WaypointError, WaypointStore,
     clean_name as clean_waypoint_name, dimension_key as waypoint_dimension_key,
@@ -109,6 +111,7 @@ pub const DAY_COUNTER: &str = "day_counter";
 pub const STOPWATCH: &str = "stopwatch";
 pub const RECONNECT: &str = "reconnect";
 pub const COMBO: &str = "combo_counter";
+pub const TRADE_INDICATOR: &str = "trade_indicator";
 pub const CLOCK: &str = "clock";
 pub const SERVER_ADDRESS: &str = "server_address";
 pub const MEMORY: &str = "memory";

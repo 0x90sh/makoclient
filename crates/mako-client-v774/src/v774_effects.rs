@@ -4,7 +4,7 @@
 //! `mako-particles`; the sprites come from a sheet built from the player's own
 //! 1.21.11 particle textures.
 
-use mako_mods::HitParticles;
+use mako_mods::{HitParticles, OwnHits};
 use mako_particles::firework;
 use mako_particles::spawn::{
     BLOCK_DUST, BUBBLE, CLOUD, CRIT, CRIT_MAGIC, DROPLET, EXPLOSION_NORMAL, FLAME, HEART, SMOKE,
@@ -288,6 +288,7 @@ pub struct Effects {
     still: Option<ParticleSystem>,
     /// The Particle Changer mod: how many and how big the particles of a hit are.
     pub hit_style: HitParticles,
+    pub own_hits: OwnHits,
 }
 
 fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
@@ -330,6 +331,7 @@ impl Effects {
             stars: Vec::new(),
             still: None,
             hit_style: HitParticles::default(),
+            own_hits: OwnHits::default(),
         }
     }
 
@@ -353,6 +355,7 @@ impl Effects {
         self.emitters.clear();
         self.stars.clear();
         self.curses.clear();
+        self.own_hits = OwnHits::default();
     }
 
     /// Sends an elder guardian past the camera, besides any that are already passing.
@@ -1368,6 +1371,7 @@ impl Effects {
         water: impl Fn(i32, i32, i32) -> bool,
     ) {
         self.debris = 0;
+        self.own_hits.tick();
         self.curses.retain_mut(|age| {
             *age += 1;
             *age <= crate::v774_elder::TICKS

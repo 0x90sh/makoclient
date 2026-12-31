@@ -185,6 +185,7 @@ pub enum Opt {
     ViewBobbing,
     Sensitivity,
     InvertY,
+    ScrollOnlyInMenus,
     ChatVisibility,
     ChatColors,
     ChatLinks,
@@ -384,6 +385,7 @@ const MOUSE: &[Row] = &[
     pair(m(Setting::ScrollSensitivity), m(Setting::DiscreteScroll)),
     pair(m(Setting::InvertMouseX), o(Opt::InvertY)),
     pair(m(Setting::AllowCursorChanges), m(Setting::RawInput)),
+    Row::Left(o(Opt::ScrollOnlyInMenus)),
 ];
 
 const FONT: &[Row] = &[pair(
@@ -449,6 +451,7 @@ impl Opt {
             Self::ViewBobbing => ("options.viewBobbing", "View Bobbing"),
             Self::Sensitivity => ("options.sensitivity", "Sensitivity"),
             Self::InvertY => ("options.invertMouseY", "Invert Mouse Y"),
+            Self::ScrollOnlyInMenus => ("mako.options.scrollOnlyInMenus", "Scroll Only in Menus"),
             Self::ChatVisibility => ("options.chat.visibility", "Chat"),
             Self::ChatColors => ("options.chat.color", "Colors"),
             Self::ChatLinks => ("options.chat.links", "Web Links"),
@@ -590,6 +593,9 @@ impl Opt {
             Self::EntityShadows => options.toggle_entity_shadows(),
             Self::ViewBobbing => options.toggle_view_bobbing(),
             Self::InvertY => options.invert_mouse = !options.invert_mouse,
+            Self::ScrollOnlyInMenus => {
+                options.scroll_only_in_menus = !options.scroll_only_in_menus;
+            }
             Self::ChatVisibility => options.cycle_chat_visibility(),
             Self::ChatColors => options.toggle_chat_colors(),
             Self::ChatLinks => options.toggle_chat_links(),
@@ -1041,6 +1047,7 @@ fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) 
             value => percent(out, a, lang, name, value * 2.0),
         },
         Opt::InvertY => on_off(out, lang, name, options.invert_mouse),
+        Opt::ScrollOnlyInMenus => on_off(out, lang, name, options.scroll_only_in_menus),
         Opt::ChatVisibility => {
             let value = match options.chat_visibility {
                 ChatVisibility::Shown => tr(lang, "options.chat.visibility.full", "Shown"),
@@ -2238,6 +2245,10 @@ impl OptionsScreen {
                 "Telemetry is disabled.",
             )
             .to_owned(),
+            Item::Opt(Opt::ScrollOnlyInMenus) => {
+                "The mouse wheel does nothing while you play. Zoom and the spectator menu keep it."
+                    .to_owned()
+            }
             _ => return None,
         })
     }
@@ -3333,6 +3344,24 @@ mod tests {
         assert_eq!(options.modern.int(Setting::GraphicsPreset), 3);
         click(&mut screen, m(Setting::GraphicsPreset), &mut options);
         assert_eq!(options.modern.int(Setting::GraphicsPreset), 2);
+    }
+
+    #[test]
+    fn the_mouse_page_keeps_the_wheel_for_menus() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Mouse);
+        let item = o(Opt::ScrollOnlyInMenus);
+        assert_eq!(
+            label(Opt::ScrollOnlyInMenus, &options),
+            "Scroll Only in Menus: OFF"
+        );
+        assert_eq!(click(&mut screen, item, &mut options), Outcome::Changed);
+        assert!(options.scroll_only_in_menus);
+        assert_eq!(
+            label(Opt::ScrollOnlyInMenus, &options),
+            "Scroll Only in Menus: ON"
+        );
+        assert!(screen.explanation(item, &options).is_some());
     }
 
     #[test]

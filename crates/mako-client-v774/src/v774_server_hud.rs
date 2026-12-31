@@ -13,7 +13,7 @@ use std::time::Instant;
 use glam::{DVec3, Vec3};
 use mako_assets::Image;
 use mako_auth::texture_hash;
-use mako_mods::Placement;
+use mako_mods::{Placement, Points};
 use mako_protocol::play::players::parse_textures;
 use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::login::ProfileProperty;
@@ -1670,6 +1670,32 @@ fn vitals(world: &World, entity: &Entity, kind: &str) -> Option<health_tag::Vita
     })
 }
 
+/// The health of a player as the server reported it, for the trade indicator: only while its name
+/// tag may be seen from `eye`, like the health indicator.
+pub fn seen_health(world: &World, local: &str, eye: DVec3, id: i32) -> Option<Points> {
+    let entity = world.entities.get(id)?;
+    let info = world.players.get(entity.uuid)?;
+    let flags = meta_byte(entity, META_FLAGS);
+    let range = if flags & FLAG_CROUCHING != 0 {
+        SNEAKING_NAME_TAG_RANGE
+    } else {
+        NAME_TAG_RANGE
+    };
+    let place = DVec3::from_array(world.place_of(entity));
+    if world.entity_name(id) != Some(PLAYER)
+        || info.game_mode == GAME_MODE_SPECTATOR
+        || flags & FLAG_INVISIBLE != 0
+        || place.distance_squared(eye) >= range * range
+        || !tag_allowed(&world.ui.scoreboard, local, &info.name)
+    {
+        return None;
+    }
+    vitals(world, entity, PLAYER).map(|vitals| Points {
+        health: vitals.health,
+        absorption: vitals.absorption,
+    })
+}
+
 /// The block light on a name in view. A standing player's never has less than 2: at night it shows
 /// as (88, 80, 125), a sneaking one's as the place is lit (`1.21.11-sneak-names`).
 fn name_glow(block: u8, sneaking: bool) -> u8 {
@@ -2210,6 +2236,56 @@ mod tests {
             list_order: order,
             show_hat: true,
         }
+    }
+
+    #[test]
+    fn health_is_seen_only_with_the_name_tag_and_when_the_server_sends_it() {
+        use mako_protocol::v774::entities::clientbound::SpawnEntity;
+        let mut world = world();
+        let types = [PLAYER.into(), "minecraft:pig".into()];
+        world.registries.set_names("minecraft:entity_type", &types);
+        for (id, kind) in [(1, 0), (2, 1)] {
+            world.entities.spawn(&SpawnEntity {
+                entity_id: id,
+                uuid: id as u128,
+                kind,
+                position: [40.0, 64.0, 0.0],
+                velocity: Default::default(),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            });
+        }
+        let seen = |world: &World, id| {
+            seen_health(world, "Steve", DVec3::new(0.0, 65.0, 0.0), id)
+                .map(|points| (points.health, points.absorption))
+        };
+        let set = |world: &mut World, id, index, value| {
+            let entity = world.entities.get_mut(id).unwrap();
+            entity.metadata.insert(index, value);
+        };
+        assert_eq!(seen(&world, 1), None, "nothing sent");
+        for id in [1, 2] {
+            set(&mut world, id, META_HEALTH, EntityDataValue::Float(15.5));
+        }
+        assert_eq!(seen(&world, 1), Some((15.5, 0.0)));
+        assert_eq!(seen(&world, 2), None, "a pig");
+        set(&mut world, 1, META_ABSORPTION, EntityDataValue::Float(4.0));
+        assert_eq!(seen(&world, 1), Some((15.5, 4.0)));
+        for flags in [FLAG_CROUCHING, FLAG_INVISIBLE] {
+            set(&mut world, 1, META_FLAGS, EntityDataValue::Byte(flags));
+            assert_eq!(seen(&world, 1), None, "{flags:#x}");
+        }
+        set(&mut world, 1, META_FLAGS, EntityDataValue::Byte(0));
+        assert!(seen(&world, 1).is_some());
+        for health in [0.0, f32::NAN] {
+            set(&mut world, 1, META_HEALTH, EntityDataValue::Float(health));
+            assert_eq!(seen(&world, 1), None);
+        }
+        set(&mut world, 1, META_HEALTH, EntityDataValue::Float(20.0));
+        team(&mut world.ui.scoreboard, "red", 12, TAGS_NEVER, &["p01"]);
+        assert_eq!(seen(&world, 1), None, "the team hides the name");
     }
 
     #[test]
