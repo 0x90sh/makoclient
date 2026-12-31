@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::hud::clientbound::{
@@ -8,7 +10,7 @@ use mako_protocol::v774::hud::clientbound::{
     TeamAction, TeamParameters, TickingState as TickingStatePacket, TickingStep,
 };
 use mako_protocol::v774::nbt::Nbt;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 pub const DISPLAY_SLOT_LIST: i32 = 0;
 pub const DISPLAY_SLOT_SIDEBAR: i32 = 1;
@@ -94,6 +96,9 @@ pub struct Scoreboard {
     objectives: FxHashMap<String, Objective>,
     display_slots: FxHashMap<i32, String>,
     teams: FxHashMap<String, Team>,
+    /// The name of the one team each member is in. Name tags ask for it in every frame, and teams can
+    /// have thousands of members.
+    team_by_member: FxHashMap<String, Arc<str>>,
     generation: u64,
 }
 
@@ -193,21 +198,14 @@ impl Scoreboard {
                 parameters,
                 players,
             } => {
-                self.remove_members_everywhere(players);
-                let mut members = Vec::new();
-                for player in players {
-                    if !members.contains(player) {
-                        members.push(player.clone());
-                    }
-                }
+                self.remove_team(&p.name);
+                let members = self.join(&p.name, players);
                 self.teams.insert(
                     p.name.clone(),
                     Team::from_parameters(p.name.clone(), parameters, members),
                 );
             }
-            TeamAction::Remove => {
-                self.teams.remove(&p.name);
-            }
+            TeamAction::Remove => self.remove_team(&p.name),
             TeamAction::Update(parameters) => {
                 if let Some(team) = self.teams.get_mut(&p.name) {
                     team.apply_parameters(parameters);
@@ -217,35 +215,60 @@ impl Scoreboard {
                 if !self.teams.contains_key(&p.name) {
                     return;
                 }
-                self.remove_members_except(&p.name, players);
+                let joined = self.join(&p.name, players);
                 if let Some(team) = self.teams.get_mut(&p.name) {
-                    for player in players {
-                        if !team.members.contains(player) {
-                            team.members.push(player.clone());
-                        }
-                    }
+                    team.members.extend(joined);
                 }
             }
             TeamAction::RemovePlayers(players) => {
-                if let Some(team) = self.teams.get_mut(&p.name) {
-                    team.members.retain(|m| !players.contains(m));
+                let Some(team) = self.teams.get_mut(&p.name) else {
+                    return;
+                };
+                let index = &mut self.team_by_member;
+                let before = index.len();
+                for player in players {
+                    if index.get(player).is_some_and(|name| **name == *p.name) {
+                        index.remove(player);
+                    }
+                }
+                if index.len() < before {
+                    team.members.retain(|member| index.contains_key(member));
                 }
             }
         }
     }
 
-    fn remove_members_everywhere(&mut self, players: &[String]) {
-        for team in self.teams.values_mut() {
-            team.members.retain(|m| !players.contains(m));
+    fn remove_team(&mut self, name: &str) {
+        for member in self.teams.remove(name).into_iter().flat_map(|t| t.members) {
+            self.team_by_member.remove(&member);
         }
     }
 
-    fn remove_members_except(&mut self, keep_team: &str, players: &[String]) {
-        for (name, team) in &mut self.teams {
-            if name != keep_team {
-                team.members.retain(|m| !players.contains(m));
+    /// Takes `players` out of their other teams and returns those who were not in the team `name` yet.
+    fn join(&mut self, name: &str, players: &[String]) -> Vec<String> {
+        let name: Arc<str> = name.into();
+        let mut joined = Vec::new();
+        let mut left = FxHashSet::default();
+        for player in players {
+            match self.team_by_member.get_mut(player) {
+                Some(old) if *old == name => continue,
+                Some(old) => {
+                    left.insert(std::mem::replace(old, name.clone()));
+                }
+                None => {
+                    self.team_by_member.insert(player.clone(), name.clone());
+                }
+            }
+            joined.push(player.clone());
+        }
+        let index = &self.team_by_member;
+        for old in left {
+            if let Some(team) = self.teams.get_mut(&*old) {
+                team.members
+                    .retain(|member| index.get(member).is_some_and(|name| *name == old));
             }
         }
+        joined
     }
 
     pub fn objective(&self, name: &str) -> Option<&Objective> {
@@ -279,9 +302,7 @@ impl Scoreboard {
     }
 
     pub fn team_of(&self, member: &str) -> Option<&Team> {
-        self.teams
-            .values()
-            .find(|team| team.members.iter().any(|m| m == member))
+        self.teams.get(&**self.team_by_member.get(member)?)
     }
 
     pub fn clear(&mut self) {
@@ -289,6 +310,7 @@ impl Scoreboard {
         self.objectives.clear();
         self.display_slots.clear();
         self.teams.clear();
+        self.team_by_member.clear();
     }
 }
 
@@ -1169,6 +1191,75 @@ mod tests {
                 players: players.iter().map(|p| (*p).to_string()).collect(),
             },
         });
+    }
+
+    fn change(sb: &mut Scoreboard, name: &str, action: TeamAction) {
+        sb.apply_team(&SetPlayerTeam {
+            name: name.into(),
+            action,
+        });
+    }
+
+    #[test]
+    fn everybody_is_in_the_last_team_that_took_them() {
+        let players = |names: &[&str]| names.iter().map(|name| (*name).to_string()).collect();
+        let mut sb = Scoreboard::default();
+        team(&mut sb, "red", 12, &["a", "b", "c", "a"]);
+        team(&mut sb, "blue", 9, &["c", "d"]);
+        assert_eq!(sb.team("red").unwrap().members, ["a", "b"]);
+        let of = |sb: &Scoreboard, name: &str| sb.team_of(name).map(|team| team.name.clone());
+        assert_eq!(of(&sb, "c").as_deref(), Some("blue"));
+        // Those who are there already keep their place, and a name that comes twice counts once.
+        change(
+            &mut sb,
+            "red",
+            TeamAction::AddPlayers(players(&["d", "b", "e", "e"])),
+        );
+        assert_eq!(sb.team("red").unwrap().members, ["a", "b", "d", "e"]);
+        assert_eq!(sb.team("blue").unwrap().members, ["c"]);
+        // A team takes out only its own members.
+        change(
+            &mut sb,
+            "blue",
+            TeamAction::RemovePlayers(players(&["a", "c", "nobody"])),
+        );
+        assert!(sb.team("blue").unwrap().members.is_empty());
+        assert_eq!(of(&sb, "a").as_deref(), Some("red"));
+        assert_eq!(of(&sb, "c"), None);
+        change(&mut sb, "gone", TeamAction::AddPlayers(players(&["a"])));
+        assert_eq!(of(&sb, "a").as_deref(), Some("red"));
+        // Made again it has only the members of the new packet.
+        team(&mut sb, "red", 12, &["b", "f"]);
+        assert_eq!(sb.team("red").unwrap().members, ["b", "f"]);
+        assert_eq!(of(&sb, "a"), None);
+        change(&mut sb, "red", TeamAction::Remove);
+        assert_eq!(of(&sb, "b"), None);
+        sb.clear();
+        team(&mut sb, "green", 10, &["b"]);
+        assert_eq!(of(&sb, "b").as_deref(), Some("green"));
+    }
+
+    /// Servers keep everybody who ever joined in one team, and the packets are applied between two frames.
+    #[test]
+    fn a_team_of_a_hundred_thousand_does_not_hold_up_the_game() {
+        let names: Vec<String> = (0..100_000).map(|i| format!("player_{i}")).collect();
+        let all: Vec<&str> = names.iter().map(String::as_str).collect();
+        let started = std::time::Instant::now();
+        let mut sb = Scoreboard::default();
+        team(&mut sb, "all", 0, &all);
+        team(&mut sb, "all", 0, &all);
+        change(&mut sb, "all", TeamAction::AddPlayers(names.clone()));
+        assert_eq!(sb.team("all").unwrap().members, names);
+        team(&mut sb, "new", 0, &all[..50_000]);
+        assert_eq!(sb.team("all").unwrap().members, names[50_000..]);
+        change(
+            &mut sb,
+            "all",
+            TeamAction::RemovePlayers(names[50_000..99_999].to_vec()),
+        );
+        assert_eq!(sb.team("all").unwrap().members, names[99_999..]);
+        // Name by name this is billions of comparisons, minutes even in a release build.
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
     }
 
     #[test]

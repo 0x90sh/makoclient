@@ -564,6 +564,20 @@ impl Sounds {
         self.audio.stop_all_records();
     }
 
+    /// Lets the sounds of the world wait while it stands still.
+    pub fn hold_world(&self, held: bool) {
+        self.volumes.hold_world(held);
+    }
+
+    /// Ends what still sounds of a world the player left, also what the pause menu held.
+    pub fn leave_world(&self) {
+        self.audio.stop_all_records();
+        for category in Category::ALL.into_iter().filter(|c| c.of_world()) {
+            self.audio.stop_sound(Some(category), None);
+        }
+        self.volumes.hold_world(false);
+    }
+
     /// A sound the local player makes, source "players".
     pub fn play_player(&self, event: &str, at: [f64; 3], volume: f32, pitch: f32) {
         self.play(PlayRequest {

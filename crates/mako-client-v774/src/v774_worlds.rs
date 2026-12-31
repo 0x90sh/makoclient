@@ -909,7 +909,7 @@ impl WorldScreen {
             let track = foot - LIST_TOP;
             let thumb = (track * track / (track + max))
                 .floor()
-                .clamp(32.0, track - 8.0);
+                .clamp(32.0, (track - 8.0).max(32.0));
             let y = LIST_TOP + ((track - thumb) * self.scroll / max).floor();
             let x = (w / 2.0).floor() + ENTRY_W / 2.0 + 8.0;
             v774_frames::scroll_bar(ui, Rect::new(x, LIST_TOP, 6.0, track), y, thumb);
@@ -1131,6 +1131,7 @@ fn draw_hover_text(ui: &mut Ui, cursor: (f32, f32), widget: Rect, text: &str) {
         color: WHITE,
         bold: false,
         marks: 0,
+        look: None,
     };
     // Real tooltips (runs 50960239749, 50995912492) keep a 170 wide line and never one of 178.
     let lines = wrap_spans(ui, &[span], 170.0);
@@ -1220,6 +1221,7 @@ pub(crate) fn draw_hint(ui: &mut Ui, rect: Rect, text: &str) {
         color: HINT,
         bold: false,
         marks: MARK_ITALIC,
+        look: None,
     };
     let (x, y) = (rect.x + 4.0, rect.y + 6.0);
     let dark = rgb((HINT >> 2) & 0x3f3f3f);
@@ -1396,6 +1398,23 @@ mod tests {
             ("Old two", "7", Mode::Creative)
         );
         assert_eq!(WORLD_TYPES[draft.world_type].2, Some(WorldTypeV774::Flat));
+    }
+
+    #[test]
+    fn the_list_draws_in_a_window_lower_than_a_scroll_thumb() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        for name in ["One", "Two", "Three"] {
+            saves
+                .create(name, 1, GameMode::Creative, WorldTypeV774::Flat, 1)
+                .unwrap();
+        }
+        let screen = screen(dir.path());
+        let mut ui = Ui::new();
+        ui.begin(640, 120, 2.0);
+        let textures = ContainerTextures::empty();
+        screen.draw(&mut ui, (0.0, 0.0), &Lang::new(), &textures, false);
+        assert!(screen.max_scroll(ui.size().1) > 0.0);
     }
 
     #[test]

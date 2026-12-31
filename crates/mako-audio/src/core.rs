@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 
 use crossbeam_queue::ArrayQueue;
 
-use crate::catalog::Catalog;
+use crate::catalog::{Catalog, bare};
 use crate::category::{Category, Volumes};
 use crate::decode::{OggStream, Sample, decode};
 use crate::live::Live;
@@ -103,9 +103,42 @@ struct Cached {
     used: u64,
 }
 
+/// How a stream sounds, to give it another voice on a new output.
+struct Tone {
+    volume: f32,
+    category: Category,
+    spatial: Option<Spatial>,
+    name: Arc<str>,
+}
+
+impl Tone {
+    fn voice(&self, buffer: &Arc<StreamBuffer>, stream: &OggStream, out_rate: u32) -> Voice {
+        Voice::stream_at(
+            buffer.clone(),
+            stream.rate,
+            out_rate,
+            self.volume,
+            self.category,
+            self.spatial,
+        )
+        .named_shared(self.name.clone())
+    }
+
+    fn is_stopped_by(&self, category: Option<Category>, name: Option<&str>) -> bool {
+        stops(category, name, self.category, &self.name)
+    }
+}
+
+/// Whether a stop of `category` and `name`, each of them all when `None`, means this sound.
+fn stops(category: Option<Category>, name: Option<&str>, own: Category, event: &str) -> bool {
+    category.is_none_or(|category| category == own)
+        && name.is_none_or(|name| bare(name) == bare(event))
+}
+
 struct Playing {
     buffer: Arc<StreamBuffer>,
     stream: OggStream,
+    tone: Tone,
     context: MusicContext,
     pending: Pending,
 }
@@ -113,6 +146,7 @@ struct Playing {
 struct Track {
     buffer: Arc<StreamBuffer>,
     stream: OggStream,
+    tone: Tone,
     pending: Pending,
 }
 
@@ -120,6 +154,7 @@ struct Record {
     at: [i32; 3],
     buffer: Arc<StreamBuffer>,
     stream: OggStream,
+    tone: Tone,
     pending: Pending,
 }
 
@@ -186,6 +221,8 @@ pub struct Core<F: SoundFiles> {
     track: Option<Track>,
     records: Vec<Record>,
     live_streams: Vec<LiveStream>,
+    /// The followed sounds without an end, to start them again on another output.
+    loops: Vec<(LiveRequest, Arc<Live>)>,
     retired_lives: Vec<Arc<Live>>,
     /// Shared with voices in the mixer: freed here once it let go, never on the audio thread.
     retired_samples: Vec<Arc<Sample>>,
@@ -194,9 +231,38 @@ pub struct Core<F: SoundFiles> {
 }
 
 impl<F: SoundFiles> Core<F> {
-    /// The new output's sample rate, after a change of device.
-    pub fn set_output_rate(&mut self, rate: u32) {
-        self.out_rate = rate;
+    /// Goes on at another output, which has a queue and a sample rate of its own. The voices went
+    /// with the old one: streams get another, loops start over, and short sounds are left out,
+    /// which would come late.
+    pub(crate) fn move_to(&mut self, commands: Arc<ArrayQueue<Command>>, out_rate: u32) {
+        let old = std::mem::replace(&mut self.commands, commands);
+        while old.pop().is_some() {}
+        self.out_rate = out_rate;
+        let music = self
+            .music
+            .iter()
+            .map(|it| (&it.buffer, &it.stream, &it.tone));
+        let track = self
+            .track
+            .iter()
+            .map(|it| (&it.buffer, &it.stream, &it.tone));
+        let records = self.records.iter();
+        let records = records.map(|it| (&it.buffer, &it.stream, &it.tone));
+        for (buffer, stream, tone) in music.chain(track).chain(records) {
+            let voice = tone.voice(buffer, stream, out_rate);
+            if self.commands.push(Command::Play(voice)).is_err() {
+                log::debug!("sound queue is full");
+            }
+        }
+        for playing in self.live_streams.drain(..) {
+            self.retired_streams.push(playing.buffer);
+        }
+        for (request, live) in std::mem::take(&mut self.loops) {
+            if !live.stopped() {
+                live.revive();
+                self.start_or_end(&request, live);
+            }
+        }
     }
 
     pub fn new(
@@ -223,6 +289,7 @@ impl<F: SoundFiles> Core<F> {
             track: None,
             records: Vec::new(),
             live_streams: Vec::new(),
+            loops: Vec::new(),
             retired_lives: Vec::new(),
             retired_samples: Vec::new(),
             retired_streams: Vec::new(),
@@ -306,6 +373,7 @@ impl<F: SoundFiles> Core<F> {
             .retain(|sample| Arc::strong_count(sample) > 1);
         self.retired_streams
             .retain(|buffer| Arc::strong_count(buffer) > 1);
+        self.loops.retain(|(_, live)| !live.stopped());
         self.retired_lives
             .retain(|live| Arc::strong_count(live) > 1);
     }
@@ -313,8 +381,14 @@ impl<F: SoundFiles> Core<F> {
     /// Starts a sound that `live` steers. It ends at once when it cannot play.
     pub(crate) fn play_live(&mut self, request: &LiveRequest, live: Arc<Live>) {
         self.retired_lives.push(live.clone());
+        self.start_or_end(request, live);
+    }
+
+    fn start_or_end(&mut self, request: &LiveRequest, live: Arc<Live>) {
         if self.start_live(request, &live).is_none() {
             live.end();
+        } else if request.looping {
+            self.loops.push((request.clone(), live));
         }
     }
 
@@ -442,6 +516,7 @@ impl<F: SoundFiles> Core<F> {
     }
 
     pub fn stop_sound(&mut self, category: Option<Category>, name: Option<&str>) {
+        self.forget_stopped(category, name);
         if self
             .commands
             .push(Command::Stop(category, name.map(Box::from)))
@@ -449,6 +524,23 @@ impl<F: SoundFiles> Core<F> {
         {
             log::debug!("sound queue is full");
         }
+    }
+
+    /// What a stop means is over here too, or it would come back on the next output.
+    fn forget_stopped(&mut self, category: Option<Category>, name: Option<&str>) {
+        let stopped = |tone: &Tone| tone.is_stopped_by(category, name);
+        if self.music.as_ref().is_some_and(|it| stopped(&it.tone)) {
+            self.stop_music();
+        }
+        if self.track.as_ref().is_some_and(|it| stopped(&it.tone)) {
+            self.stop_track();
+        }
+        for record in self.records.extract_if(.., |it| stopped(&it.tone)) {
+            record.buffer.stopped.store(true, Ordering::Release);
+            self.retired_streams.push(record.buffer);
+        }
+        self.loops
+            .retain(|(request, _)| !stops(category, name, request.category, &request.event));
     }
 
     pub fn set_music(&mut self, context: Option<MusicContext>, now: f64) {
@@ -482,21 +574,21 @@ impl<F: SoundFiles> Core<F> {
             }
         };
         let buffer = StreamBuffer::new();
-        let voice = Voice::stream(
-            buffer.clone(),
-            stream.rate,
-            self.out_rate,
-            picked.volume.clamp(0.0, 1.0),
-            Category::Music,
-        )
-        .named_shared(self.name(event));
+        let file = picked.file.to_string();
+        let tone = Tone {
+            volume: picked.volume.clamp(0.0, 1.0),
+            category: Category::Music,
+            spatial: None,
+            name: self.name(event),
+        };
+        let voice = tone.voice(&buffer, &stream, self.out_rate);
         if self.commands.push(Command::Play(voice)).is_err() {
             return None;
         }
-        let file = picked.file.to_string();
         self.track = Some(Track {
             buffer,
             stream,
+            tone,
             pending: Pending::default(),
         });
         Some(file)
@@ -575,21 +667,20 @@ impl<F: SoundFiles> Core<F> {
             }
         };
         let buffer = StreamBuffer::new();
-        let volume = picked.volume.clamp(0.0, 1.0);
-        let voice = Voice::stream(
-            buffer.clone(),
-            stream.rate,
-            self.out_rate,
-            volume,
-            picked.category,
-        )
-        .named_shared(self.name(context.event()));
+        let tone = Tone {
+            volume: picked.volume.clamp(0.0, 1.0),
+            category: picked.category,
+            spatial: None,
+            name: self.name(context.event()),
+        };
+        let voice = tone.voice(&buffer, &stream, self.out_rate);
         if self.commands.push(Command::Play(voice)).is_err() {
             return;
         }
         self.music = Some(Playing {
             buffer,
             stream,
+            tone,
             context,
             pending: Pending::default(),
         });
@@ -640,15 +731,13 @@ impl<F: SoundFiles> Core<F> {
             f64::from(at[1]) + 0.5,
             f64::from(at[2]) + 0.5,
         ];
-        let voice = Voice::stream_at(
-            buffer.clone(),
-            stream.rate,
-            self.out_rate,
-            picked.volume.clamp(0.0, 1.0),
-            picked.category,
-            Some(Spatial::new(centre, RECORD_VOLUME)),
-        )
-        .named_shared(self.name(event));
+        let tone = Tone {
+            volume: picked.volume.clamp(0.0, 1.0),
+            category: picked.category,
+            spatial: Some(Spatial::new(centre, RECORD_VOLUME)),
+            name: self.name(event),
+        };
+        let voice = tone.voice(&buffer, &stream, self.out_rate);
         if self.commands.push(Command::Play(voice)).is_err() {
             return;
         }
@@ -656,6 +745,7 @@ impl<F: SoundFiles> Core<F> {
             at,
             buffer,
             stream,
+            tone,
             pending: Pending::default(),
         });
     }
@@ -937,6 +1027,94 @@ mod tests {
         core.stop_sound(None, Some("t.mono"));
         drain(&queue, &mut mixer);
         assert!(sounds.iter().all(LiveSound::ended));
+    }
+
+    /// Another output opens: its queue and mixer, which nothing of the old one reaches.
+    fn next_output(core: &mut Core<Files>, volumes: &Arc<Volumes>) -> Mixer {
+        let queue = Arc::new(ArrayQueue::new(16));
+        core.move_to(queue.clone(), 44_100);
+        let mut mixer = Mixer::new(44_100, volumes.clone());
+        core.tick(6.0);
+        drain(&queue, &mut mixer);
+        mixer
+    }
+
+    #[test]
+    fn music_and_jukeboxes_go_on_at_the_next_output() {
+        type Start = fn(&mut Core<Files>);
+        let starts: [Start; 3] = [
+            |core| {
+                core.play_track("music.menu");
+            },
+            |core| {
+                core.set_music(Some(MusicContext::Menu), 0.0);
+                core.tick_music(6.0);
+            },
+            |core| core.play_record("records.t", [0, 0, 0]),
+        ];
+        for (at, start) in starts.into_iter().enumerate() {
+            let (mut core, volumes, queue) = core();
+            start(&mut core);
+            let mut lost = Mixer::new(48_000, volumes.clone());
+            drain(&queue, &mut lost);
+            assert_eq!(lost.active(), 1, "{at}");
+            drop(lost);
+            let mut mixer = next_output(&mut core, &volumes);
+            assert_eq!(mixer.active(), 1, "{at}");
+            assert!(loudest(&mut mixer, 4_000) > 0.05, "{at}");
+        }
+    }
+
+    #[test]
+    fn loops_go_on_at_the_next_output_and_short_sounds_do_not() {
+        for event in ["t.mono", "records.t"] {
+            let (mut core, volumes, queue) = core();
+            let (sound, live) = LiveSound::new(HERE);
+            core.play_live(&followed(event, true, true), live);
+            let (short, live) = LiveSound::new(HERE);
+            core.play_live(&followed(event, true, false), live);
+            core.tick(0.0);
+            let mut lost = Mixer::new(48_000, volumes.clone());
+            drain(&queue, &mut lost);
+            drop(lost);
+            // The worker may tick before it knows that the device is gone.
+            core.tick(0.0);
+            let mut mixer = next_output(&mut core, &volumes);
+            assert!(!sound.ended() && short.ended(), "{event}");
+            assert_eq!(mixer.active(), 1, "{event}");
+            assert!(loudest(&mut mixer, 4_000) > 0.05, "{event}");
+            drop((sound, short));
+            loudest(&mut mixer, 64);
+            core.tick(0.0);
+            core.tick(0.0);
+            assert_eq!(mixer.active(), 0, "{event}");
+            assert!(core.live_streams.is_empty() && core.loops.is_empty());
+            assert!(core.retired_lives.is_empty() && core.retired_streams.is_empty());
+        }
+    }
+
+    #[test]
+    fn sounds_that_waited_for_a_lost_output_are_left_out() {
+        let (mut core, volumes, queue) = core();
+        while !queue.is_full() {
+            core.play(&request("t.mono", None, 1.0, 1.0));
+        }
+        assert_eq!(next_output(&mut core, &volumes).active(), 0);
+    }
+
+    #[test]
+    fn what_the_server_stopped_does_not_come_back_with_the_next_output() {
+        let (mut core, volumes, _) = core();
+        core.play_track("music.menu");
+        core.play_record("records.t", [0, 0, 0]);
+        let (_sound, live) = LiveSound::new(HERE);
+        core.play_live(&followed("t.mono", false, true), live);
+        core.stop_sound(Some(Category::Music), None);
+        assert!(!core.track_playing() && core.records_playing() == 1);
+        core.stop_sound(None, Some("minecraft:t.mono"));
+        assert_eq!(next_output(&mut core, &volumes).active(), 1);
+        core.stop_sound(None, None);
+        assert_eq!(next_output(&mut core, &volumes).active(), 0);
     }
 
     fn alone(event: &str, at: Option<[f64; 3]>, volume: f32, pitch: f32) -> (f32, usize) {

@@ -206,6 +206,29 @@ pub fn mark_light(
     }
 }
 
+/// Marks a loaded column and its four sides. With `again`, when it was already loaded and now has
+/// other contents, also the four columns diagonally across: their corners were built with the old
+/// ones. After a first load the mesh pool sees to those. `loaded` and `sections` are as for
+/// [`mark_light`].
+pub fn mark_column(
+    queue: &mut DirtyQueue,
+    chunk: (i32, i32),
+    again: bool,
+    sections: (i32, i32),
+    loaded: impl Fn(i32, i32) -> bool,
+) {
+    let (min_y, count) = sections;
+    for dz in -1..=1 {
+        for dx in -1..=1 {
+            let (x, z) = (chunk.0 + dx, chunk.1 + dz);
+            let diagonal = dx != 0 && dz != 0;
+            if (again || !diagonal) && loaded(x, z) {
+                queue.insert_column(x, z, min_y..min_y + count);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -395,6 +418,32 @@ mod tests {
         assert_eq!(
             all,
             vec![pos(3, -4, 3), pos(3, -3, 3), pos(4, -4, 3), pos(4, -3, 3)]
+        );
+    }
+
+    #[test]
+    fn only_a_column_loaded_again_marks_the_diagonal_ones() {
+        let marked = |again, loaded: fn(i32, i32) -> bool| {
+            let mut queue = DirtyQueue::default();
+            mark_column(&mut queue, (3, -2), again, (-4, 24), loaded);
+            let mut columns: Vec<_> = std::iter::from_fn(|| queue.pop_column())
+                .map(|(column, ys)| {
+                    assert_eq!(ys, (-4..20).collect::<Vec<_>>());
+                    column
+                })
+                .collect();
+            columns.sort_unstable();
+            columns
+        };
+        let sides = [(2, -2), (3, -3), (3, -2), (3, -1), (4, -2)];
+        assert_eq!(marked(false, |_, _| true), sides);
+        let all: Vec<_> = (2..=4)
+            .flat_map(|x| (-3..=-1).map(move |z| (x, z)))
+            .collect();
+        assert_eq!(marked(true, |_, _| true), all);
+        assert_eq!(
+            marked(true, |x, z| x < 4 && z > -3),
+            [(2, -2), (2, -1), (3, -2), (3, -1)]
         );
     }
 

@@ -1,6 +1,6 @@
-//! What a block knows beyond its state: the text of a sign, for example. It belongs to the block
-//! and goes when another block takes its place. It is saved in a file of its own beside the chunks:
-//! worlds from before have none, and an older Mako leaves it alone.
+//! What a block knows beyond its state: the text of a sign or the command of a command block. It
+//! belongs to the block and goes when another block takes its place. It is saved in a file of its
+//! own beside the chunks: worlds from before have none, and an older Mako leaves it alone.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -15,9 +15,13 @@ use crate::save::{SaveError, write_atomic};
 const FILE: &str = "block_data.bin";
 const WHAT: &str = "block data file";
 const MAGIC: &[u8; 4] = b"MKBD";
-const FORMAT: u16 = 1;
+/// Format 2 has blocks too large for format 1. It is only written when there is one: an older Mako
+/// calls such a file damaged in format 1, and leaves it alone in format 2.
+const FORMAT: u16 = 2;
 /// Both sides of a sign full of the longest lines the protocol allows are under 10 KiB.
-pub const MAX_ENTRY_BYTES: usize = 16 * 1024;
+const MAX_ENTRY_BYTES_1: usize = 16 * 1024;
+/// A command block with the longest string that can be saved, 65,535 bytes.
+pub const MAX_ENTRY_BYTES: usize = 65 * 1024;
 const MAX_TOTAL_BYTES: usize = 32 * 1024 * 1024;
 /// A column goes to the players in one packet, and a packet can hold 2 MiB.
 const MAX_COLUMN_BYTES: usize = 1024 * 1024;
@@ -26,15 +30,27 @@ const MAX_NAME_BYTES: usize = 256;
 /// Position, two lengths and the longest name.
 const MAX_FILE_BYTES: u64 = (MAX_TOTAL_BYTES + 10 + MAX_ENTRIES * (18 + MAX_NAME_BYTES)) as u64;
 
+/// The block entity type of all three command blocks.
+pub const COMMAND_BLOCK: i32 = 23;
+
 /// The block entity type of a block, as the real server numbers them (`1.21.11-own-signs`).
 pub fn kind_of(block: &str) -> Option<i32> {
     if block.ends_with("_hanging_sign") {
         Some(8)
     } else if block.ends_with("_sign") {
         Some(7)
+    } else if is_command_block(block) {
+        Some(COMMAND_BLOCK)
     } else {
         None
     }
+}
+
+pub fn is_command_block(block: &str) -> bool {
+    matches!(
+        block,
+        "command_block" | "chain_command_block" | "repeating_command_block"
+    )
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -156,7 +172,10 @@ impl BlockDataStore {
     fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.bytes + 10 + self.entries * 48);
         out.extend_from_slice(MAGIC);
-        out.extend_from_slice(&FORMAT.to_le_bytes());
+        let mut entries = self.chunks.values().flat_map(|c| c.blocks.values());
+        let large = entries.any(|entry| entry.bytes > MAX_ENTRY_BYTES_1);
+        let format: u16 = if large { FORMAT } else { 1 };
+        out.extend_from_slice(&format.to_le_bytes());
         out.extend_from_slice(&(self.entries as u32).to_le_bytes());
         for (&(x, y, z), entry) in self.chunks.values().flat_map(|c| &c.blocks) {
             for value in [x, y, z] {
@@ -190,7 +209,7 @@ impl BlockDataStore {
                 found: found.into(),
             });
         }
-        if found != FORMAT {
+        if found == 0 {
             return Err(SaveError::Unknown {
                 what: WHAT,
                 found: found.into(),
@@ -321,6 +340,26 @@ mod tests {
         assert_eq!(bytes, column.bytes);
         store.bytes = MAX_TOTAL_BYTES;
         assert!(!store.set((0, 0, 0), "oak_sign", text("a")));
+    }
+
+    /// The longest command the screen takes, in letters of three bytes that fit into a string.
+    #[test]
+    fn a_long_command_is_kept_in_a_format_that_older_versions_leave_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let mut store = BlockDataStore::default();
+        store.set((0, 5, 2), "command_block", text("say hi"));
+        assert_eq!(store.encode()[4..6], [1, 0]);
+        let long = text(&"x".repeat(32_500));
+        assert!(store.set((1, 5, 2), "command_block", long.clone()));
+        assert_eq!(store.encode()[4..6], [2, 0]);
+        store.save(dir).unwrap();
+        let read = BlockDataStore::load(dir).unwrap();
+        assert_eq!(read.get((1, 5, 2)), Some(&long));
+        assert_eq!(read.chunks, store.chunks);
+        // More bytes than a string can have.
+        let huge = text(&"\u{20ac}".repeat(32_500));
+        assert!(!store.set((2, 5, 2), "command_block", huge));
     }
 
     #[test]

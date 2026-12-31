@@ -2812,7 +2812,10 @@ fn component(json: &Value) -> Nbt {
                         }
                         (_, Value::String(s)) => Nbt::String(s.clone()),
                         // Item components are data, not text: numbers and lists stay so.
-                        ("components", other) => json_nbt(other),
+                        ("components" | "shadow_color", other) => json_nbt(other),
+                        ("with", Value::Array(parts)) => {
+                            Nbt::List(parts.iter().map(|part| wrap(component(part))).collect())
+                        }
                         (_, other) => component(other),
                     };
                     (key.clone(), nbt)
@@ -5621,7 +5624,12 @@ impl Shots {
                 // A text given as a string or as `{text:"...",color:"..."}`.
                 let text_at = |key: &str| {
                     let value = &line[line.find(key)? + key.len()..];
-                    let parsed = if let Some(string) = value.strip_prefix('"') {
+                    let whole = serde_json::Deserializer::from_str(value)
+                        .into_iter::<Value>()
+                        .next();
+                    let parsed = if let Some(Ok(whole @ Value::Object(_))) = whole {
+                        Some(whole)
+                    } else if let Some(string) = value.strip_prefix('"') {
                         Some(Value::String(string.split('"').next().unwrap_or("").into()))
                     } else if value.starts_with('{') {
                         let body = value.split('}').next().unwrap_or("");

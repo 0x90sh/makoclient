@@ -238,8 +238,9 @@ impl State {
 
     /// Asks everybody for a sign of life, and tells everybody how long the answers take.
     pub(super) fn tell_pings(&mut self) {
-        if self.tick.is_multiple_of(KEEP_ALIVE_TICKS) {
-            let id = self.tick as i64;
+        self.beats += 1;
+        if self.beats.is_multiple_of(KEEP_ALIVE_TICKS) {
+            let id = self.beats as i64;
             for peer in self.peers.values_mut() {
                 let mut out = Output::default();
                 if peer.session.phase() != Phase::Play
@@ -252,7 +253,7 @@ impl State {
                 }
             }
         }
-        if self.tick.is_multiple_of(PING_TICKS) {
+        if self.beats.is_multiple_of(PING_TICKS) {
             let playing = self.peers.values().map(|peer| &peer.session);
             let playing = playing.filter(|session| session.phase() == Phase::Play);
             let pings = info(LATENCY, playing.map(entry).collect());

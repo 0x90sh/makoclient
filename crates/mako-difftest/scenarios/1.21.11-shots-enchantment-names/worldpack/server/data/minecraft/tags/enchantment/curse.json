@@ -1,0 +1,11 @@
+{
+ "values": [
+  "server:curse_plain",
+  "server:curse_text",
+  "server:curse_gold",
+  "server:curse_bold",
+  "server:curse_parts",
+  "server:curse_codes",
+  "minecraft:unbreaking"
+ ]
+}

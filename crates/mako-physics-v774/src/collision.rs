@@ -8,6 +8,7 @@ use crate::aabb::{Aabb, COLLISION_EPSILON};
 use crate::block_shapes::{self, PixelBoxes};
 use crate::math::floor_double;
 use crate::outline::{self, Outline};
+use crate::pistons;
 use mako_world_v774::position::outline_offset;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -259,6 +260,9 @@ pub struct BlockPhysics {
     /// Whether water beside a drop is held back here, where that differs from what
     /// [`Self::is_solid_support`] says.
     pub water_wall: Option<bool>,
+    /// The ladder an open trapdoor carries on when it is the block right above it: the one that
+    /// faces the same way (`1.21.11-moves-audit` `trapdoor_same`).
+    pub ladder_top: Option<BlockKind>,
 }
 
 impl Default for BlockPhysics {
@@ -291,6 +295,7 @@ impl BlockPhysics {
         speed_factor: 1.0,
         jump_factor: 1.0,
         water_wall: None,
+        ladder_top: None,
     };
 
     pub const SOLID: Self = Self {
@@ -299,6 +304,7 @@ impl BlockPhysics {
         speed_factor: 1.0,
         jump_factor: 1.0,
         water_wall: None,
+        ladder_top: None,
     };
 
     pub fn is_liquid(self) -> bool {
@@ -422,9 +428,21 @@ fn classify_entry<'a>(
     entry: &BlockEntry,
     property: impl Fn(&str) -> Option<&'a str>,
 ) -> BlockPhysics {
+    let ladder_top = (entry.short_name.ends_with("_trapdoor") && property("open") == Some("true"))
+        .then(|| ladder_kind(property("facing")));
     BlockPhysics {
         water_wall: water_wall(&entry.short_name),
+        ladder_top,
         ..solid_physics(entry, property)
+    }
+}
+
+fn ladder_kind(facing: Option<&str>) -> BlockKind {
+    match facing {
+        Some("south") => BlockKind::LadderSouth,
+        Some("east") => BlockKind::LadderEast,
+        Some("west") => BlockKind::LadderWest,
+        _ => BlockKind::LadderNorth,
     }
 }
 
@@ -533,12 +551,7 @@ fn solid_physics<'a>(
             ..BlockPhysics::AIR
         },
         "ladder" => BlockPhysics {
-            kind: match property("facing") {
-                Some("south") => BlockKind::LadderSouth,
-                Some("east") => BlockKind::LadderEast,
-                Some("west") => BlockKind::LadderWest,
-                _ => BlockKind::LadderNorth,
-            },
+            kind: ladder_kind(property("facing")),
             ..BlockPhysics::AIR
         },
         "vine"
@@ -667,7 +680,7 @@ struct StatePhysics {
 type StateKey = (
     BlockKind,
     [u32; 3],
-    Option<bool>,
+    (Option<bool>, Option<BlockKind>),
     Option<Outline>,
     FluidState,
     FluidState,
@@ -708,11 +721,12 @@ impl StatePhysics {
             speed_factor,
             jump_factor,
             water_wall,
+            ladder_top,
         } = self.physics;
         (
             kind,
             [friction, speed_factor, jump_factor].map(f32::to_bits),
-            water_wall,
+            (water_wall, ladder_top),
             self.outline,
             self.water,
             self.lava,
@@ -1040,6 +1054,8 @@ pub struct WorldCollider<'a> {
     pub world: &'a World,
     pub registry: &'a BlockRegistry,
     table: Option<&'a BlockPhysicsTable>,
+    /// The way of the block under way that is pushing a body through this world.
+    pub(crate) pushing: Option<[i32; 3]>,
 }
 
 impl<'a> WorldCollider<'a> {
@@ -1048,6 +1064,7 @@ impl<'a> WorldCollider<'a> {
             world,
             registry,
             table: None,
+            pushing: None,
         }
     }
 
@@ -1107,6 +1124,9 @@ impl CollisionWorld for WorldCollider<'_> {
 
     fn boxes_of(&self, physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
         push_block_boxes(physics, x, y, z, out);
+        if !self.world.moving_blocks().is_empty() {
+            pistons::boxes_in(self, [x, y, z], out);
+        }
     }
 
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
@@ -1510,11 +1530,11 @@ fn collide_stepping(
             let (sx, sy, sz) = collide_axes(&start, dx, ledge, dz, boxes);
             step = (sx * sx + sz * sz > base_dist).then_some((sx, sy, sz));
         }
+        // Who jumps into the edge of a low ceiling goes on below it, level with the floor
+        // (`mix_2_18`, `mix_2_19`).
         if let Some((best_x, best_y, best_z)) = step {
-            let down_start = start.offset(best_x, best_y, best_z);
-            let drop_y = collide_axes(&down_start, 0.0, -best_y + (ry - base_y), 0.0, boxes).1;
             rx = best_x;
-            ry = base_y + best_y + drop_y;
+            ry = base_y + best_y;
             rz = best_z;
             horizontal_collision =
                 (rx - dx).abs() > COLLISION_EPSILON || (rz - dz).abs() > COLLISION_EPSILON;

@@ -1,0 +1,59 @@
+{
+ "name": "10_table_cake_keys",
+ "wire": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 24], "state": "minecraft:stone"},
+  {"from": [0, 4, 3], "to": [0, 4, 3], "state": "minecraft:crafting_table"}
+ ],
+ "projectiles": true,
+ "items": true,
+ "events": [
+  {"tick": 2, "open": {"kind": "crafting", "title": "Test", "items": [], "pos": [0, 4, 3]}},
+  {"tick": 8, "ui": {"mouse": "press", "slot": 10, "button": 0}},
+  {"tick": 9, "ui": {"mouse": "release", "slot": 10, "button": 0}},
+  {"tick": 12, "ui": {"mouse": "press", "slot": 1, "button": 0}},
+  {"tick": 13, "ui": {"mouse": "release", "slot": 1, "button": 0}},
+  {"tick": 16, "ui": {"mouse": "press", "slot": 11, "button": 0}},
+  {"tick": 17, "ui": {"mouse": "release", "slot": 11, "button": 0}},
+  {"tick": 20, "ui": {"mouse": "press", "slot": 2, "button": 0}},
+  {"tick": 21, "ui": {"mouse": "release", "slot": 2, "button": 0}},
+  {"tick": 24, "ui": {"mouse": "press", "slot": 12, "button": 0}},
+  {"tick": 25, "ui": {"mouse": "release", "slot": 12, "button": 0}},
+  {"tick": 28, "ui": {"mouse": "press", "slot": 3, "button": 0}},
+  {"tick": 29, "ui": {"mouse": "release", "slot": 3, "button": 0}},
+  {"tick": 32, "ui": {"mouse": "press", "slot": 13, "button": 0}},
+  {"tick": 33, "ui": {"mouse": "release", "slot": 13, "button": 0}},
+  {"tick": 36, "ui": {"mouse": "press", "slot": 4, "button": 0}},
+  {"tick": 37, "ui": {"mouse": "release", "slot": 4, "button": 0}},
+  {"tick": 40, "ui": {"mouse": "press", "slot": 14, "button": 0}},
+  {"tick": 41, "ui": {"mouse": "release", "slot": 14, "button": 0}},
+  {"tick": 44, "ui": {"mouse": "press", "slot": 5, "button": 0}},
+  {"tick": 45, "ui": {"mouse": "release", "slot": 5, "button": 0}},
+  {"tick": 48, "ui": {"mouse": "press", "slot": 15, "button": 0}},
+  {"tick": 49, "ui": {"mouse": "release", "slot": 15, "button": 0}},
+  {"tick": 52, "ui": {"mouse": "press", "slot": 6, "button": 0}},
+  {"tick": 53, "ui": {"mouse": "release", "slot": 6, "button": 0}},
+  {"tick": 56, "ui": {"mouse": "press", "slot": 16, "button": 0}},
+  {"tick": 57, "ui": {"mouse": "release", "slot": 16, "button": 0}},
+  {"tick": 60, "ui": {"mouse": "press", "slot": 7, "button": 0}},
+  {"tick": 61, "ui": {"mouse": "drag", "slot": 8, "button": 0}},
+  {"tick": 62, "ui": {"mouse": "drag", "slot": 9, "button": 0}},
+  {"tick": 63, "ui": {"mouse": "release", "slot": 9, "button": 0}},
+  {"tick": 67, "ui": {"key": 81, "hover": 0}},
+  {"tick": 71, "ui": {"close": "escape"}}
+ ],
+ "steps": [
+  {"ticks": 79, "keys": ""}
+ ],
+ "inventory": [
+  {"slot": 0, "item": "minecraft:milk_bucket", "count": 1},
+  {"slot": 1, "item": "minecraft:milk_bucket", "count": 1},
+  {"slot": 2, "item": "minecraft:milk_bucket", "count": 1},
+  {"slot": 3, "item": "minecraft:sugar", "count": 2},
+  {"slot": 4, "item": "minecraft:egg", "count": 1},
+  {"slot": 5, "item": "minecraft:sugar", "count": 2},
+  {"slot": 6, "item": "minecraft:wheat", "count": 3}
+ ],
+ "cleanup": ["recipe take @p *", "kill @e[type=!player]"]
+}

@@ -8,10 +8,14 @@ use mako_auth::{Auth, AuthError, Endpoints, GameSession, JoinRefusal, PlayerCert
 use mako_protocol::client::SessionJoin;
 use mako_protocol::recording::Recorder;
 use mako_protocol::v774::login::LoginStart;
+use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::{self, ChatKeys, ConnectOptions, PlayEvent, PlaySession, address};
 
-use crate::connect_error::ConnectionEnded;
+use crate::connect_error::{ConnectionEnded, vanilla_disconnect_text};
 use crate::net_types::{Target, parse_uuid, recording_file};
+use crate::v774_chat::{
+    FlatSpan, MARK_ITALIC, MARK_OBFUSCATED, MARK_STRIKE, MARK_UNDERLINE, flatten,
+};
 use crate::v774_known_data::known_data;
 
 const RETRY_AFTER_FAILURE_MS: i64 = 5 * 60 * 1000;
@@ -223,8 +227,48 @@ fn refusal(answer: JoinRefusal) -> String {
     REFUSALS[known].0.to_owned()
 }
 
+/// Why the server ended the connection, as runs of text in the player's language. `reason` is a text
+/// component as JSON, or bare text.
+fn reason_spans(reason: &str, language: &HashMap<String, String>) -> Vec<FlatSpan> {
+    let reason = reason.strip_prefix("disconnected: ").unwrap_or(reason);
+    let component = serde_json::from_str(reason).ok();
+    let component = component.and_then(|value| Nbt::from_json(&value));
+    let component = component.unwrap_or_else(|| Nbt::String(reason.to_owned()));
+    let mut spans = flatten(&component, language);
+    for span in &mut spans {
+        // The language of the game may be missing.
+        span.text = vanilla_disconnect_text(&span.text);
+    }
+    spans
+}
+
+/// The reason for the disconnect page, as a component without translations: the page does not have
+/// the language of this version.
+pub fn page_reason(reason: &str, language: &HashMap<String, String>) -> String {
+    let spans = reason_spans(reason, language).into_iter().map(|span| {
+        let marked = |mark: u8| span.marks & mark != 0;
+        serde_json::json!({
+            "color": format!("#{:06x}", span.color),
+            "bold": span.bold,
+            "italic": marked(MARK_ITALIC),
+            "underlined": marked(MARK_UNDERLINE),
+            "strikethrough": marked(MARK_STRIKE),
+            "obfuscated": marked(MARK_OBFUSCATED),
+            "text": span.text,
+        })
+    });
+    serde_json::Value::from_iter(spans).to_string()
+}
+
+/// The reason for a place that shows no colours.
+pub fn plain_reason(reason: &str, language: &HashMap<String, String>) -> String {
+    let spans = reason_spans(reason, language);
+    spans.into_iter().map(|span| span.text).collect()
+}
+
 /// Why a join or a transfer failed, in the words of the real client (`online_session_*` in
-/// `online.json` and `transfer_*` in `dns_transfer.json`, `scenarios/1.21.11-network`).
+/// `online.json` and `transfer_*` in `dns_transfer.json`, `scenarios/1.21.11-network`). What the
+/// server wrote itself comes as `page_reason`.
 pub fn failure_text(
     error: &anyhow::Error,
     address: &str,
@@ -243,6 +287,9 @@ pub fn failure_text(
             let reason = known.map_or_else(|| reason.clone(), |(key, text)| word(key, text));
             word("disconnect.loginFailedInfo", "Failed to log in: %s").replacen("%s", &reason, 1)
         }
+        Some(
+            mako_protocol::Error::LoginDisconnected(reason) | mako_protocol::Error::Kicked(reason),
+        ) => page_reason(reason, language),
         Some(mako_protocol::Error::Silent) => word("disconnect.timeout", "Timed out"),
         // No address for the name.
         Some(mako_protocol::Error::Connect(_)) => word("disconnect.unknownHost", "Unknown host"),
@@ -535,6 +582,36 @@ mod tests {
         ]);
         assert_eq!(text(unknown(), &language), "Unbekannter Host");
         assert_eq!(text(refused(429, "null"), &language), "Fehler: Status: 429");
+    }
+
+    /// A ban of a vanilla server, and one a plugin wrote with a colour of its own.
+    #[test]
+    fn a_kick_keeps_its_colours_lines_and_arguments_in_the_players_language() {
+        let language = HashMap::from([(
+            "multiplayer.disconnect.banned.reason".to_owned(),
+            "Du bist gesperrt.\nGrund: %s".to_owned(),
+        )]);
+        let ban = r#"{"translate":"multiplayer.disconnect.banned.reason","with":["Testing"]}"#;
+        assert_eq!(
+            plain_reason(ban, &language),
+            "Du bist gesperrt.\nGrund: Testing"
+        );
+        let shut = r#"{"translate":"multiplayer.disconnect.server_shutdown"}"#;
+        assert_eq!(plain_reason(shut, &HashMap::new()), "Server closed");
+        assert_eq!(plain_reason("§cNo\nentry", &language), "No\nentry");
+
+        let styled =
+            r##"{"text":"Kicked: ","color":"red","extra":[{"text":"a\nb","color":"#12ab34"}]}"##;
+        for error in [
+            mako_protocol::Error::Kicked(styled.into()),
+            mako_protocol::Error::LoginDisconnected(styled.into()),
+        ] {
+            let page = failure_text(&anyhow::Error::new(error).context("x"), "h:1", &language);
+            let drawn = crate::chat::parse(&page, &crate::chat::Translations::default());
+            let drawn: Vec<_> = drawn.iter().map(|s| (s.text.as_str(), s.color)).collect();
+            let [red, own] = [0xff5555, 0x12ab34].map(mako_render::rgb);
+            assert_eq!(drawn, [("Kicked: ", red), ("a\nb", own)]);
+        }
     }
 
     #[test]

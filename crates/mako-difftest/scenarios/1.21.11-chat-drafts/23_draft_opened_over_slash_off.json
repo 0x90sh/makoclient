@@ -1,0 +1,126 @@
+{
+ "name": "draft_opened_over_slash_off",
+ "chat_line": true,
+ "keep_chat": true,
+ "wire": true,
+ "all_packets": true,
+ "options": {
+  "saveChatDrafts": 0
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 6,
+   "ui": {
+    "press": [
+     84
+    ],
+    "lift": [
+     84
+    ]
+   }
+  },
+  {
+   "tick": 10,
+   "ui": {
+    "text": "hello"
+   }
+  },
+  {
+   "tick": 14,
+   "open": {
+    "kind": "chest",
+    "title": "Test",
+    "items": [
+     {
+      "item": "minecraft:stone",
+      "count": 4,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "press": [
+     256
+    ],
+    "lift": [
+     256
+    ]
+   }
+  },
+  {
+   "tick": 24,
+   "ui": {
+    "press": [
+     47
+    ],
+    "lift": [
+     47
+    ]
+   }
+  },
+  {
+   "tick": 28,
+   "ui": {
+    "press": [
+     256
+    ],
+    "lift": [
+     256
+    ]
+   }
+  },
+  {
+   "tick": 32,
+   "ui": {
+    "press": [
+     84
+    ],
+    "lift": [
+     84
+    ]
+   }
+  },
+  {
+   "tick": 36,
+   "ui": {
+    "press": [
+     256
+    ],
+    "lift": [
+     256
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 44,
+   "keys": ""
+  }
+ ]
+}

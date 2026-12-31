@@ -1,0 +1,79 @@
+{
+ "name": "trapdoor_shut_on",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    0
+   ],
+   "to": [
+    0,
+    5,
+    0
+   ],
+   "state": "minecraft:oak_trapdoor[facing=south,half=bottom,open=true,powered=false]"
+  }
+ ],
+ "hotbar": [],
+ "events": [],
+ "probe": [
+  [
+   0,
+   5,
+   0
+  ]
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 180,
+   "pitch": -10
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "W"
+  }
+ ],
+ "latency_ms": 250
+}

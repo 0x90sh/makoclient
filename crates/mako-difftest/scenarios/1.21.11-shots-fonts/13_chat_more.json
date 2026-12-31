@@ -1,0 +1,53 @@
+{
+ "name": "chat_more",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tellraw @a {\"text\": \"A§cB§lA§rB\", \"font\": \"mako:hud\", \"shadow_color\": -65536}",
+    "tellraw @a {\"text\": \"x§cred§lbold§rreset\", \"shadow_color\": -16744448}",
+    "tellraw @a {\"translate\": \"commands.message.display.incoming\", \"with\": [\"AB\", {\"text\": \"AB\", \"font\": \"mako:hud\"}], \"shadow_color\": -16744448}",
+    "tellraw @a {\"translate\": \"commands.message.display.incoming\", \"with\": [\"AB\", \"A\"], \"font\": \"mako:hud\"}",
+    "tellraw @a {\"text\": \"Wide [] whole []\"}",
+    "tellraw @a {\"text\": \"Half\", \"shadow_color\": -2130771968}",
+    "tellraw @a {\"text\": \"\", \"extra\": [{\"text\": \"AB\", \"font\": \"hud\"}, {\"text\": \" one \", \"font\": \"uniform\"}, {\"text\": \"two\", \"font\": \"default\"}]}",
+    "tellraw @a {\"text\": \"Bold A\", \"bold\": true, \"font\": \"minecraft:uniform\"}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "chat": true,
+   "screenshot": "chat"
+  }
+ ]
+}

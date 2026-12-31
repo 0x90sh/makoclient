@@ -318,7 +318,9 @@ impl Weather {
         &self.state
     }
 
-    /// Applies a Game Event packet. Returns whether it was about weather.
+    /// Applies a Game Event packet. Returns whether it was about weather. A level stays until the
+    /// next packet: Paper sends begin and end of rain the other way round, so what they are called
+    /// must not move it.
     pub fn on_game_event(&mut self, reason: u8, value: f32) -> bool {
         if !matches!(
             reason,
@@ -326,7 +328,7 @@ impl Weather {
         ) {
             return false;
         }
-        self.state.apply_game_state(reason, value);
+        self.state.apply_server_game_state(reason, value);
         true
     }
 
@@ -723,10 +725,134 @@ mod tests {
         let view = weather.state().view();
         assert_eq!((view.rain, view.thunder), (0.6, 0.4));
         assert!(weather.on_game_event(EVENT_END_RAINING, 0.0));
-        for _ in 0..10 {
-            weather.advance(1.0);
-        }
+        assert!(weather.on_game_event(EVENT_RAIN_LEVEL, 0.0));
+        weather.advance(1.0);
         assert_eq!(weather.state().view().rain, 0.0);
+    }
+
+    /// `weather rain` and `weather clear` on a Paper server: past a level of 0.2 it sends END where
+    /// a vanilla server sends BEGIN, and the other way round when the rain stops.
+    #[test]
+    fn rain_on_a_paper_server_stays_until_the_server_ends_it() {
+        let mut weather = Weather::default();
+        let mut rain = |events: &[(u8, f32)], seconds: usize| {
+            for &(reason, value) in events {
+                assert!(weather.on_game_event(reason, value));
+            }
+            for _ in 0..seconds * 20 {
+                weather.advance(0.05);
+            }
+            weather.state().view().rain
+        };
+        for step in 1..=100u8 {
+            let level = f32::from(step) / 100.0;
+            if step == 21 {
+                rain(&[(EVENT_END_RAINING, 0.0)], 0);
+            }
+            assert_eq!(rain(&[(EVENT_RAIN_LEVEL, level)], 0), level);
+        }
+        assert_eq!(
+            rain(&[], 60),
+            1.0,
+            "the server sends nothing while it rains"
+        );
+        for step in (0..100u8).rev() {
+            let level = f32::from(step) / 100.0;
+            if step == 20 {
+                rain(&[(EVENT_BEGIN_RAINING, 0.0)], 0);
+            }
+            assert_eq!(rain(&[(EVENT_RAIN_LEVEL, level)], 0), level);
+        }
+        assert_eq!(rain(&[], 60), 0.0);
+    }
+
+    fn game_event(hex: &str) -> (u8, f32) {
+        let bytes = u64::from_str_radix(hex, 16).unwrap();
+        ((bytes >> 32) as u8, f32::from_bits(bytes as u32))
+    }
+
+    /// A vanilla server sends the level every tick while it changes, so it alone decides there too.
+    #[test]
+    fn rain_and_thunder_on_a_vanilla_server_are_the_last_level_it_sent() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../mako-difftest/traces/1.21.11-survival-loop/30_weather.json"
+        ))
+        .unwrap();
+        let events: Vec<(u64, u8, f32)> = trace["traffic"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["name"] == "minecraft:game_event")
+            .map(|p| {
+                let (reason, value) = game_event(p["wire"].as_str().unwrap());
+                (p["tick"].as_u64().unwrap(), reason, value)
+            })
+            .collect();
+        for named in [EVENT_BEGIN_RAINING, EVENT_END_RAINING] {
+            assert!(events.iter().any(|&(_, reason, _)| reason == named));
+        }
+        let mut weather = Weather::default();
+        let (mut rain, mut thunder, mut most) = (0.0, 0.0, 0.0f32);
+        for tick in 0..=400 {
+            for &(_, reason, value) in events.iter().filter(|event| event.0 == tick) {
+                assert!(weather.on_game_event(reason, value));
+                match reason {
+                    EVENT_RAIN_LEVEL => rain = value,
+                    EVENT_THUNDER_LEVEL => thunder = value,
+                    _ => {}
+                }
+            }
+            weather.advance(0.05);
+            let shown = weather.state().view();
+            assert_eq!((shown.rain, shown.thunder), (rain, thunder), "tick {tick}");
+            most = most.max(rain);
+        }
+        assert_eq!((rain, most), (0.0, 1.0));
+    }
+
+    /// Begin and end without a level behind them, and levels with silence after them, against what
+    /// the real client had (`weather_levels`, oracle run 52882696499).
+    #[test]
+    fn rain_without_a_level_every_tick_is_the_real_clients() {
+        let read = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        let scenarios = read(include_str!(
+            "../../mako-difftest/scenarios/1.21.11-network/weather.json"
+        ));
+        let shown = read(include_str!(
+            "../../mako-difftest/traces/1.21.11-network/weather-shown.json"
+        ));
+        let script = scenarios
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|scenario| scenario["name"] == "weather_levels")
+            .map(|scenario| scenario["script"].as_array().unwrap())
+            .unwrap();
+        let mut sent = script.iter().peekable();
+        let mut weather = Weather::default();
+        let mut clock = 0;
+        let mut probes = 0;
+        for probe in shown.as_array().unwrap() {
+            let Some(real) = probe["rain"].as_f64() else {
+                continue;
+            };
+            let tick = probe["levelTicks"].as_u64().unwrap();
+            while let Some(entry) = sent.next_if(|e| e["at"].as_u64().unwrap() < tick * 50) {
+                let events = entry["events"].as_array();
+                for event in events.map_or(std::slice::from_ref(entry), Vec::as_slice) {
+                    let (reason, value) = game_event(event["hex"].as_str().unwrap());
+                    assert!(weather.on_game_event(reason, value));
+                }
+            }
+            for _ in clock..tick {
+                weather.advance(0.05);
+            }
+            clock = tick;
+            let ours = weather.state().view().rain;
+            assert_eq!(f64::from(ours), real, "tick {tick}");
+            probes += 1;
+        }
+        assert_eq!((probes, sent.count()), (15, 0));
     }
 
     #[test]

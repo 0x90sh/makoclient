@@ -1,0 +1,59 @@
+{
+ "name": "window",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "open": {
+    "kind": "chest",
+    "rows": 3,
+    "title": {
+     "text": "",
+     "extra": [
+      {
+       "text": "",
+       "color": "white"
+      },
+      "Dark ",
+      {
+       "text": "AB",
+       "font": "mako:hud"
+      },
+      {
+       "sprite": "block/stone"
+      }
+     ]
+    },
+    "items": []
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

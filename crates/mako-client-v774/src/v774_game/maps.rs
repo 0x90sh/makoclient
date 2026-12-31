@@ -4,7 +4,7 @@
 //! The colour byte is `base * 4 + shade`; the 61 base colours and the four shade multipliers
 //! are the Minecraft Wiki's "Map item format" tables (base 0 is transparent). A map picture is
 //! one cell of the 1.21.11 entity sheet (a cell is 128 x 128 texels, exactly a map), written
-//! only when Map Data changed it. The paper behind a held map is `map/map_background.png`,
+//! only when Map Data changed it. A wall of more maps goes on in a texture of its own. The paper behind a held map is `map/map_background.png`,
 //! the markers come from the jar's `map/decorations/*.png` packed into one cell. Server data
 //! never panics: unknown ids and out of range patches are ignored.
 
@@ -13,7 +13,7 @@ use super::sheet::Area;
 use glam::{Mat4, Vec3};
 use mako_assets::Image;
 use mako_protocol::v774::play::clientbound::MapItemData;
-use mako_render::v774::{EntityMeshV774, MobQuad, SHEET_SLOTS};
+use mako_render::v774::{EntityMeshV774, MAP_CELLS, MobQuad, SHEET_SLOTS};
 use rustc_hash::FxHashMap;
 
 pub const MAP_SIZE: usize = 128;
@@ -22,6 +22,8 @@ pub const MAP_PIXELS: usize = MAP_SIZE * MAP_SIZE;
 pub const MAX_MAPS: usize = 4096;
 /// Maps in the entity sheet at once.
 pub const RING_SLOTS: usize = 20;
+/// Maps in item frames that can show at once.
+const FRAMED_MAPS: usize = RING_SLOTS + MAP_CELLS as usize;
 /// The pictures, the background and the markers.
 pub const CELLS: usize = RING_SLOTS + 2;
 const MAX_ICONS: usize = 256;
@@ -355,11 +357,14 @@ pub fn shown_in_frames(kind: u8) -> bool {
 
 #[derive(Debug, Default)]
 pub struct MapDraw {
-    /// The map id, its `picture` and the frame it was last used, per ring cell.
-    ring: [Option<(i32, u32, u64)>; RING_SLOTS],
+    /// The map id, its `picture` and the frame it was last used, per cell: those of the entity
+    /// sheet, then those of the maps' own texture.
+    ring: Vec<Option<(i32, u32, u64)>>,
     frame: u64,
     loaded: bool,
     uploads: Vec<(u16, Image)>,
+    /// What goes into the maps' own texture.
+    wall_uploads: Vec<(u16, Image)>,
     quads: Vec<MobQuad>,
 }
 
@@ -394,6 +399,11 @@ impl MapDraw {
 
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         self.uploads.drain(..)
+    }
+
+    /// The pictures for `Renderer::write_map_v774`.
+    pub fn drain_wall_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+        self.wall_uploads.drain(..)
     }
 
     pub fn begin_frame(&mut self) {
@@ -435,27 +445,36 @@ impl MapDraw {
         ));
     }
 
-    /// The cell holding map `id`'s picture, written when it is new or changed.
-    fn cell(&mut self, id: i32, map: &MapEntry) -> Option<u16> {
+    /// The place in the ring of map `id`'s picture, written when it is new or changed.
+    fn cell(&mut self, id: i32, map: &MapEntry, mount: Mount) -> Option<usize> {
         let frame = self.frame;
-        let index = match self
-            .ring
-            .iter()
-            .position(|e| e.is_some_and(|(held, _, _)| held == id))
-        {
-            Some(index) => index,
-            None => (0..RING_SLOTS)
-                .filter(|&i| self.ring[i].is_none_or(|(_, _, used)| used < frame))
-                .min_by_key(|&i| self.ring[i].map_or(0, |(_, _, used)| used))?,
+        self.ring.resize(FRAMED_MAPS, None);
+        // The hand is only drawn from the sheet.
+        let cells = match mount {
+            Mount::Held => RING_SLOTS,
+            Mount::Framed => FRAMED_MAPS,
         };
-        let stale =
-            self.ring[index].is_none_or(|(held, seen, _)| held != id || seen != map.picture);
+        let ring = &self.ring;
+        let known = (0..cells).find(|&i| ring[i].is_some_and(|(held, _, _)| held == id));
+        // A picture that was in the last frame is most likely still to come in this one.
+        let worth = |i: usize| {
+            let used = ring[i].map_or(0, |(_, _, used)| used);
+            (used > 0 && used + 1 == frame, i >= RING_SLOTS, used)
+        };
+        let index = known.or_else(|| {
+            (0..cells)
+                .filter(|&i| ring[i].is_none_or(|(_, _, used)| used < frame))
+                .min_by_key(|&i| worth(i))
+        })?;
+        let stale = ring[index].is_none_or(|(held, seen, _)| held != id || seen != map.picture);
         self.ring[index] = Some((id, map.picture, frame));
-        let slot = map_start() + index as u16;
         if stale {
-            self.uploads.push((slot, map.image()));
+            match index.checked_sub(RING_SLOTS) {
+                None => self.uploads.push((map_start() + index as u16, map.image())),
+                Some(cell) => self.wall_uploads.push((cell as u16, map.image())),
+            }
         }
-        Some(slot)
+        Some(index)
     }
 
     /// Adds map `id` to `mesh`.
@@ -522,13 +541,19 @@ impl MapDraw {
         let Some(map) = store.get(id) else {
             return;
         };
-        let Some(slot) = self.cell(id, map) else {
+        let Some(cell) = self.cell(id, map, mount) else {
             return;
         };
         self.quads.clear();
         self.quads
             .push(rect(0.0, 0.0, 128.0, 128.0, map_z, [0.0, 0.0, 1.0, 1.0]));
-        mesh.push(&self.quads, false, slot, [128, 128], brightness, false);
+        match cell.checked_sub(RING_SLOTS) {
+            None => {
+                let slot = map_start() + cell as u16;
+                mesh.push(&self.quads, false, slot, [128, 128], brightness, false);
+            }
+            Some(cell) => mesh.push_map(&self.quads, cell as u16, brightness),
+        }
         self.quads.clear();
         let mut shown = 0;
         for icon in &map.icons {
@@ -744,18 +769,40 @@ mod tests {
     }
 
     #[test]
-    fn more_maps_than_cells_in_one_frame_skip_the_rest() {
+    fn a_wall_of_144_maps_shows_every_picture() {
         let mut store = MapStore::default();
-        for id in 0..RING_SLOTS as i32 + 3 {
+        for id in 0..FRAMED_MAPS as i32 + 3 {
             store.apply(&packet(id, Some(patch(0, 0, 1, 1, 6)), None));
         }
         let mut draw = MapDraw::default();
-        draw.begin_frame();
-        let mut mesh = EntityMeshV774::default();
-        for id in 0..RING_SLOTS as i32 + 3 {
-            draw.draw(&store, id, place(Mount::Framed), &mut mesh, &mut |_| None);
-        }
-        assert_eq!(mesh.quad_count(), RING_SLOTS);
+        let mut frame = |held: Option<i32>, count: i32| {
+            let mut mesh = EntityMeshV774::default();
+            draw.begin_frame();
+            if let Some(id) = held {
+                draw.draw(&store, id, place(Mount::Held), &mut mesh, &mut |_| None);
+            }
+            for id in 0..count {
+                draw.draw(&store, id, place(Mount::Framed), &mut mesh, &mut |_| None);
+            }
+            let on_sheet = draw
+                .drain_uploads()
+                .filter(|(slot, _)| *slot < background_cell());
+            let on_sheet = on_sheet.count();
+            let wall: Vec<u16> = draw.drain_wall_uploads().map(|(cell, _)| cell).collect();
+            assert!(wall.iter().all(|cell| *cell < MAP_CELLS));
+            (mesh.quad_count(), on_sheet, wall.len())
+        };
+        // A few maps need no texture of their own.
+        assert_eq!(frame(None, 20), (20, 20, 0));
+        assert_eq!(frame(None, 144), (144, 0, 124));
+        assert_eq!(frame(None, 144), (144, 0, 0));
+        // One for the hand takes a cell of the sheet, and only the map that was there moves.
+        assert_eq!(frame(Some(200), 144), (2 + 144, 1, 1));
+        assert_eq!(frame(Some(200), 144), (2 + 144, 0, 0));
+        // Where all cells are taken, the first ones that ask have their picture.
+        assert_eq!(frame(None, FRAMED_MAPS as i32 + 3).0, FRAMED_MAPS);
+        // The hand has its paper and its picture whatever hangs on the wall.
+        assert_eq!(frame(Some(150), 144).0, 2 + 144);
     }
 
     #[test]

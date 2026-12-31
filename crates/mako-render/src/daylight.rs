@@ -1582,7 +1582,7 @@ impl Lighting {
     }
 
     pub fn at(&self, world: &mako_world::World, point: glam::Vec3) -> Lamp {
-        let (sky, block) = world.entity_light(
+        let (sky, block) = world.drawn_light(
             point.x.floor() as i32,
             point.y.floor() as i32,
             point.z.floor() as i32,

@@ -272,6 +272,39 @@ impl Change {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_list_of_what_we_send_names_every_kind_of_data() {
+        // What docs/data-we-send.md lists for the launcher and the game.
+        let page = include_str!("../../../ui/pages/settings.slint");
+        let list = page
+            .split_once("This is the full list.")
+            .and_then(|(_, rest)| rest.split_once("SettingsState.section == 3"))
+            .map(|(list, _)| list)
+            .unwrap_or_default();
+        for term in [
+            "with Automatic updates off",
+            "github.com",
+            "Crash reports",
+            "playing now",
+            "Usage statistics",
+            "Quick setup",
+            "Beta access",
+            "hat you wear",
+            "Mako Coins",
+            "minutes you played on each day",
+            "Discord ID",
+            "Release notes",
+            "cape catalog",
+            "Mojang",
+            "Modrinth",
+            "peakstone.app",
+            "resource pack",
+            "open to your network",
+        ] {
+            assert!(list.contains(term), "{term}");
+        }
+    }
+
     fn saved(name: &str, address: &str) -> Saved {
         Saved {
             index: 0,

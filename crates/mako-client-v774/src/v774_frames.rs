@@ -279,6 +279,9 @@ pub fn scroll_track(ui: &mut Ui, track: Rect) {
 /// The box of a text field.
 pub fn field(ui: &mut Ui, rect: Rect, focused: bool) {
     let Rect { x, y, w, h } = rect;
+    if focused {
+        ui.typing_at(x, y, w, h);
+    }
     match frames(|frames| frames.field) {
         Some(pair) => ui.sprite(x, y, w, h, pair[usize::from(focused)], rgb(0xffffff)),
         None => {

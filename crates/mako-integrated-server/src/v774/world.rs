@@ -10,7 +10,7 @@ use mako_world_v774::light::LightTable;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, Dimension, Section};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::block_data::{BlockDataStore, kind_of};
+use super::block_data::{BlockDataStore, COMMAND_BLOCK, kind_of};
 use super::block_entities::BlockEntities;
 use super::chests::BlockKey;
 use super::registries::BIOME_NAMES;
@@ -672,6 +672,8 @@ pub struct ServerWorld {
     block_data: BlockDataStore,
     registry: Option<Arc<BlockRegistry>>,
     block_entities: BlockEntities,
+    /// The blocks that changed since the last look at them.
+    changed: Vec<BlockKey>,
     /// The world has a block data file that this version cannot read and must not replace.
     foreign_block_data: bool,
 }
@@ -689,6 +691,7 @@ impl From<Ground> for ServerWorld {
             block_data: BlockDataStore::default(),
             registry: None,
             block_entities: BlockEntities::default(),
+            changed: Vec::new(),
             foreign_block_data: false,
         }
     }
@@ -908,8 +911,13 @@ impl ServerWorld {
         if set {
             let block = self.registry.as_ref().and_then(|r| r.short_name(state));
             self.block_data.block_changed((x, y, z), block);
+            self.changed.push((x, y, z));
         }
         set
+    }
+
+    pub(super) fn take_changed(&mut self) -> Vec<BlockKey> {
+        std::mem::take(&mut self.changed)
     }
 
     /// The names of the blocks, without which no block has or keeps data.
@@ -935,7 +943,9 @@ impl ServerWorld {
         let mut saved = match BlockDataStore::load(dir) {
             Ok(saved) => saved,
             Err(error) => {
-                log::error!("the texts of signs are not loaded: {error}");
+                log::error!(
+                    "the texts of signs and the commands of command blocks are not loaded: {error}"
+                );
                 self.foreign_block_data = true;
                 return;
             }
@@ -981,7 +991,9 @@ impl ServerWorld {
             Ground::Generated(world) => world.column(cx, cz),
         };
         chunk.block_entities = self.block_entities.of_column(column, low);
-        for entity in &mut chunk.block_entities {
+        // What a command block does is only for the operator who opens it.
+        let shown = chunk.block_entities.iter_mut();
+        for entity in shown.filter(|entity| entity.kind != COMMAND_BLOCK) {
             let (x, z) = (cx * 16 + i32::from(entity.x), cz * 16 + i32::from(entity.z));
             if let Some(data) = self.block_data.get((x, i32::from(entity.y), z)) {
                 entity.data = Some(data.clone());

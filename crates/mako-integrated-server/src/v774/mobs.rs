@@ -39,7 +39,7 @@ use super::item_data::Budget;
 use super::items::{ItemDrop, Rng};
 use super::mob_path::{self as path, Shapes};
 use super::mob_sounds as snd;
-use super::save::{SavedMobV774, SavedMobsV774};
+use super::save::{MAX_SAVED_MOBS, SavedMobV774, SavedMobsV774};
 use super::server::{MAX_QUANTIZED_DELTA, angle_byte, quantized};
 use super::world::ServerWorld;
 use gear::Gear;
@@ -116,6 +116,12 @@ const PACK_ATTEMPTS: usize = 4;
 const HERDS_IN_A_CHUNK: usize = 8;
 const CHUNKS_PER_TICK: usize = 2;
 const MAX_MOBS: usize = 400;
+/// Animals stay in the world at least this many chunks around a player, farther than anybody makes
+/// one out.
+const ANIMALS_STAY: i32 = 10;
+/// With this many in a world, no more come with new land. The rest of the file is for those the
+/// players breed and for monsters.
+const MOST_KEPT: usize = MAX_SAVED_MOBS - 1024;
 const MAX_ORBS: usize = 256;
 /// Ticks after spawning before a hunter picks a target.
 const TARGET_DELAY: u32 = 22;
@@ -1137,6 +1143,13 @@ impl Mob {
         self.death_time > 0
     }
 
+    /// Whether it may be put aside while nobody is near. Monsters and their chickens vanish on
+    /// their own instead.
+    fn can_wait(&self) -> bool {
+        let leaves = self.kind.hostile() || self.jockey.ridden || self.jockey.rider.is_some();
+        !leaves && !self.is_dead() && !self.discard
+    }
+
     pub fn uuid(&self) -> u128 {
         UUID_PREFIX | self.id as u128
     }
@@ -1270,7 +1283,8 @@ impl Mob {
             entity_id: self.id,
             uuid: self.uuid(),
             kind: ids.mob(self.kind),
-            position: self.position,
+            // The next move counts from here, for somebody who joins as well.
+            position: self.sent_position,
             velocity: LpVec3([0.0; 3]),
             pitch: angle_byte(self.pitch),
             yaw: angle_byte(self.yaw),
@@ -1430,7 +1444,7 @@ impl Orb {
             entity_id: self.id,
             uuid: self.uuid(),
             kind: ids.experience_orb,
-            position: self.position,
+            position: self.sent,
             velocity: LpVec3(self.velocity),
             pitch: 0,
             yaw: 0,
@@ -1457,6 +1471,7 @@ impl Orb {
 struct Arrow {
     id: i32,
     owner: i32,
+    shooter: MobKind,
     position: [f64; 3],
     velocity: [f64; 3],
     /// Damage per block of speed.
@@ -1481,7 +1496,7 @@ impl Arrow {
             entity_id: self.id,
             uuid: self.uuid(),
             kind: ids.arrow,
-            position: self.position,
+            position: self.sent,
             velocity: LpVec3(self.velocity),
             pitch: 0,
             yaw: 0,
@@ -1502,7 +1517,8 @@ pub struct PlayerHit {
     pub amount: f32,
     /// The attacker's position, for the knockback direction.
     pub from: [f64; 3],
-    pub attacker: Option<i32>,
+    /// Its number and what it is: a creeper that blew up can't be asked any more.
+    pub attacker: Option<(i32, MobKind)>,
     pub damage_type: i32,
     /// Knockback strength (0 for none).
     pub knockback: f64,
@@ -1602,6 +1618,8 @@ pub struct World<'a> {
 #[derive(Debug, Default)]
 pub struct Mobs {
     list: Vec<Mob>,
+    /// The animals that nobody is near, by chunk. They wait there, and no player knows of them.
+    parked: std::collections::BTreeMap<(i32, i32), Vec<Mob>>,
     orbs: Vec<Orb>,
     arrows: Vec<Arrow>,
     next_id: i32,
@@ -1674,6 +1692,11 @@ impl Mobs {
         self.list.is_empty()
     }
 
+    /// All of the world, also those that nobody is near.
+    fn kept(&self) -> usize {
+        self.list.len() + self.parked.values().map(Vec::len).sum::<usize>()
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &Mob> {
         self.list.iter()
     }
@@ -1743,7 +1766,69 @@ impl Mobs {
         payloads
     }
 
-    /// The mobs that stay with the world (the ones dying or about to vanish are left out).
+    /// Whether one more monster, or one more animal, has room. Neither takes the room of the other.
+    fn has_room(&self, hostile: bool) -> bool {
+        let most = if hostile {
+            MAX_MOBS
+        } else {
+            MAX_MOBS - HOSTILE_CAP
+        };
+        let same = self.list.iter().filter(|mob| mob.kind.hostile() == hostile);
+        same.count() < most
+    }
+
+    /// Puts the animals that are far from everybody aside and takes back those of chunks that
+    /// somebody comes near again. They are kept for good, and would fill the world otherwise.
+    pub(super) fn park_far(&mut self, players: &[PlayerRef], out: &mut MobOutput) {
+        let chunk_of = |at: [f64; 3]| {
+            let chunk = |v: f64| (v.floor() as i32) >> 4;
+            (chunk(at[0]), chunk(at[2]))
+        };
+        let centres: Vec<((i32, i32), i32)> = players
+            .iter()
+            .map(|player| {
+                let stay = (player.radius + 1).max(ANIMALS_STAY);
+                (chunk_of(player.position), stay)
+            })
+            .collect();
+        let near = |(x, z): (i32, i32), more: i32| {
+            centres
+                .iter()
+                .any(|&((cx, cz), stay)| (x - cx).abs().max((z - cz).abs()) <= stay + more)
+        };
+        let back: Vec<(i32, i32)> = self
+            .parked
+            .keys()
+            .copied()
+            .filter(|&c| near(c, 0))
+            .collect();
+        for mut mob in back.iter().filter_map(|c| self.parked.remove(c)).flatten() {
+            // Players see it here for the first time, so its next move goes on from here.
+            mob.sent_position = mob.position;
+            out.broadcast.extend(mob.spawn_payloads(&self.entity_ids));
+            self.list.push(mob);
+        }
+        let mut entity_ids = Vec::new();
+        let mut index = 0;
+        while let Some(mob) = self.list.get(index) {
+            let chunk = chunk_of(mob.position);
+            // One chunk more, or a player at the border would have them come and go.
+            if near(chunk, 1) || !mob.can_wait() {
+                index += 1;
+                continue;
+            }
+            entity_ids.push(mob.id);
+            let mob = self.list.swap_remove(index);
+            self.parked.entry(chunk).or_default().push(mob);
+        }
+        if !entity_ids.is_empty() {
+            out.broadcast
+                .extend(RemoveEntities { entity_ids }.encode().ok());
+        }
+    }
+
+    /// The mobs that stay with the world (the ones dying or about to vanish are left out), as many
+    /// as can be read again.
     pub fn to_saved(&self, items: &ItemRegistry) -> SavedMobsV774 {
         let mut budget = Budget::world();
         let mut populated: Vec<[i32; 2]> = self.populated.iter().map(|&(x, z)| [x, z]).collect();
@@ -1752,12 +1837,14 @@ impl Mobs {
             mobs: self
                 .list
                 .iter()
+                .chain(self.parked.values().flatten())
                 .filter(|mob| {
                     !mob.is_dead()
                         && !mob.discard
                         && mob.health.is_finite()
                         && mob.position.iter().all(|v| v.is_finite())
                 })
+                .take(MAX_SAVED_MOBS)
                 .map(|mob| SavedMobV774 {
                     kind: mob.kind.name().to_string(),
                     position: mob.position,
@@ -1789,8 +1876,8 @@ impl Mobs {
             let Some(kind) = MobKind::from_name(&entry.kind) else {
                 continue;
             };
-            let (id, _) = self.spawn(kind, entry.position, entry.yaw);
-            if let Some(mob) = self.list.iter_mut().find(|mob| mob.id == id) {
+            self.spawn(kind, entry.position, entry.yaw);
+            if let Some(mob) = self.list.last_mut() {
                 mob.health = entry.health.clamp(0.5, kind.max_health());
                 mob.age = entry.age;
                 mob.persistent = entry.persistent;
@@ -1846,6 +1933,7 @@ impl Mobs {
         if players.is_empty() {
             return;
         }
+        self.park_far(players, out);
         let first_hit = out.hits.len();
         let peaceful = self.difficulty == Difficulty::Peaceful;
         let reach = players
@@ -2459,7 +2547,7 @@ impl Mobs {
                             amount: mob.kind.melee_damage()
                                 + mob.gear.as_ref().map_or(0.0, |gear| gear.attack(ctx.items)),
                             from: mob.position,
-                            attacker: Some(mob.id),
+                            attacker: Some((mob.id, mob.kind)),
                             damage_type: DAMAGE_MOB_ATTACK,
                             knockback: 0.4,
                         });
@@ -2695,6 +2783,7 @@ impl Mobs {
         let arrow = Arrow {
             id,
             owner: mob.id,
+            shooter: mob.kind,
             position: from,
             velocity,
             power,
@@ -2760,7 +2849,7 @@ impl Mobs {
                             entity_id: player.entity_id,
                             amount: (speed * arrow.power).ceil() as f32,
                             from: arrow.position,
-                            attacker: Some(arrow.owner),
+                            attacker: Some((arrow.owner, arrow.shooter)),
                             damage_type: DAMAGE_MOB_PROJECTILE,
                             knockback: 0.0,
                         });
@@ -2999,7 +3088,7 @@ impl Mobs {
                 entity_id: player.entity_id,
                 amount,
                 from: centre,
-                attacker: Some(mob.id),
+                attacker: Some((mob.id, mob.kind)),
                 damage_type: DAMAGE_EXPLOSION,
                 knockback: impact,
             });
@@ -3541,7 +3630,8 @@ impl Mobs {
                         if self.populated.contains(&chunk) {
                             continue;
                         }
-                        if budget == 0 {
+                        if budget == 0 || !self.has_room(false) || self.kept() >= MOST_KEPT {
+                            // The chunk gets its turn later.
                             return;
                         }
                         budget -= 1;
@@ -3718,13 +3808,7 @@ impl Mobs {
         let want = want.min(high) as usize;
         let mut spawned = 0;
         for attempt in 0..want * 3 {
-            // Animals are kept for good, so they leave room for monsters.
-            let room = if kind.hostile() {
-                MAX_MOBS
-            } else {
-                MAX_MOBS - HOSTILE_CAP
-            };
-            if spawned >= want || self.list.len() >= room {
+            if spawned >= want || !self.has_room(kind.hostile()) {
                 break;
             }
             let spread = if attempt == 0 { 0.0 } else { 5.0 };
@@ -3793,7 +3877,7 @@ impl Mobs {
                 .filter(|m| !m.kind.hostile() && near(m))
                 .count();
             if hostile < HOSTILE_CAP
-                && self.list.len() < MAX_MOBS
+                && self.has_room(true)
                 && self.difficulty != Difficulty::Peaceful
             {
                 for _ in 0..PACK_ATTEMPTS {
@@ -3822,7 +3906,7 @@ impl Mobs {
             }
             if self.ticks.is_multiple_of(SPAWN_EVERY * 20)
                 && passive < PASSIVE_CAP
-                && self.list.len() < MAX_MOBS
+                && self.has_room(false)
             {
                 let angle = self.rng().unit() * std::f64::consts::TAU;
                 let distance = 16.0 + self.rng().unit() * 32.0;
@@ -3865,6 +3949,8 @@ fn blast_resistance(name: Option<&str>) -> f32 {
 #[cfg(test)]
 mod tests {
     use mako_protocol::v774::slot::clientbound::SetEquipment;
+
+    use std::collections::HashSet;
 
     use super::*;
     use crate::v774::world::{FlatBlocks, ServerWorld};
@@ -4550,6 +4636,126 @@ mod tests {
         assert_eq!(cow.position, [3.5, 64.0, 9.5]);
         assert!((cow.health - 4.0).abs() < 1e-6);
         assert_eq!(back.to_saved(&fx.items), saved);
+    }
+
+    /// The mobs that `out` shows to the players.
+    fn shown(out: &MobOutput) -> HashSet<i32> {
+        let spawns = out.broadcast.iter();
+        let spawns =
+            spawns.filter(|p| mako_protocol::packet::packet_id(p).ok() == Some(SpawnEntity::ID));
+        spawns
+            .map(|p| SpawnEntity::decode(p).unwrap().entity_id)
+            .collect()
+    }
+
+    fn cows(mobs: &mut Mobs, count: i32, from: f64, y: f64) -> HashSet<i32> {
+        (0..count)
+            .map(|i| {
+                let at = [i % 20, i / 20].map(|side| from + f64::from(side) * 1.5);
+                mobs.spawn(MobKind::Cow, [at[0], y, at[1]], 0.0).0
+            })
+            .collect()
+    }
+
+    #[test]
+    fn animals_far_away_wait_and_leave_room_in_new_land() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = Mobs::new(7);
+        let far = cows(&mut mobs, 400, 2000.5, ground);
+        let home = [player([0.5, ground, 0.5])];
+        let mut out = MobOutput::default();
+        for _ in 0..200 {
+            fx.tick(&mut mobs, &home, 6000, &mut out);
+        }
+        assert!(!mobs.is_empty(), "new land has animals");
+        assert!(mobs.iter().all(|mob| !far.contains(&mob.id)));
+        assert_eq!(shown(&out).intersection(&far).count(), 0);
+        let near = mobs.len();
+        assert_eq!(mobs.to_saved(&fx.items).mobs.len(), near + 400);
+
+        let there = [player([2010.5, ground, 2010.5])];
+        let mut out = MobOutput::default();
+        fx.tick(&mut mobs, &there, 6000, &mut out);
+        assert!(far.is_subset(&shown(&out)), "all of them are back");
+        assert!(far.iter().all(|id| mobs.get(*id).is_some()));
+        assert_eq!(mobs.parked.values().flatten().count(), near);
+    }
+
+    /// A client moves a mob on from where it was shown.
+    #[test]
+    fn an_animal_that_comes_back_stays_where_it_is_shown() {
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Cow, [0.5, 64.0, 0.5], 0.0);
+        // Everybody leaves before the others hear of its last step.
+        mobs.list[0].position[0] += 0.3;
+        mobs.park_far(&[], &mut MobOutput::default());
+        assert!(mobs.is_empty());
+        let mut out = MobOutput::default();
+        mobs.park_far(&[player([0.5, 64.0, 0.5])], &mut out);
+        let spawn = out
+            .broadcast
+            .iter()
+            .find_map(|p| SpawnEntity::decode(p).ok());
+        assert_eq!(spawn.unwrap().position, [0.8, 64.0, 0.5]);
+        assert!(mobs.list[0].id == id && mobs.list[0].sync_payloads().is_empty());
+    }
+
+    /// A mob is told every few ticks, and somebody can join in between.
+    #[test]
+    fn who_joins_sees_a_walking_mob_where_the_others_see_it() {
+        let mut mobs = quiet();
+        mobs.spawn(MobKind::Cow, [0.5, 64.0, 0.5], 0.0);
+        mobs.list[0].position[0] += 0.5;
+        let shown = mobs.announce();
+        let shown = shown.iter().find_map(|p| SpawnEntity::decode(p).ok());
+        let told = mobs.list[0].sync_payloads();
+        let moved = told.iter().find_map(|p| MoveEntityPos::decode(p).ok());
+        let steps = f64::from(moved.unwrap().dx) / 4096.0;
+        assert_eq!(shown.unwrap().position[0] + steps, 1.0);
+    }
+
+    #[test]
+    fn land_seen_while_the_world_is_full_gets_its_animals_later() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = Mobs::new(7);
+        cows(&mut mobs, 340, 0.5, ground);
+        let players = [player([0.5, ground, 0.5])];
+        for _ in 0..5 {
+            fx.tick(&mut mobs, &players, 6000, &mut MobOutput::default());
+        }
+        assert!(mobs.populated.is_empty());
+        mobs.list.clear();
+        for _ in 0..200 {
+            fx.tick(&mut mobs, &players, 6000, &mut MobOutput::default());
+        }
+        assert!(!mobs.is_empty());
+    }
+
+    #[test]
+    fn the_animals_of_a_far_explored_world_can_be_read_again() {
+        let fx = Fixture::new();
+        let mut mobs = Mobs::new(7);
+        for i in 0..MAX_SAVED_MOBS as i32 + 10 {
+            let at = [i % 128, i / 128].map(|side| f64::from(side) * 47.123_456_789 - 12_345.678_9);
+            mobs.spawn(MobKind::Chicken, [at[0], 64.0, at[1]], 123.456);
+        }
+        for mob in &mut mobs.list {
+            mob.gear = Some(Gear::default());
+        }
+        mobs.mark_populated((-200..200).flat_map(|x| (-200..200).map(move |z| (x, z))));
+        mobs.park_far(&[], &mut MobOutput::default());
+        assert!(mobs.is_empty());
+        let saved = mobs.to_saved(&fx.items);
+        assert_eq!(saved.mobs.len(), MAX_SAVED_MOBS);
+        let dir = tempfile::tempdir().unwrap();
+        super::super::save::write_mobs(dir.path(), &saved).unwrap();
+        let read = super::super::save::read_mobs(dir.path()).unwrap();
+        assert_eq!(read, saved);
+        let mut back = quiet();
+        back.restore(&read, &fx.items);
+        assert_eq!(back.len(), MAX_SAVED_MOBS);
     }
 
     #[test]
@@ -5266,7 +5472,7 @@ mod tests {
         let mut fx = Fixture::new();
         let ground = fx.surface();
         let mut mobs = quiet();
-        let (pig, _) = mobs.spawn(MobKind::Pig, [200.5, ground, 0.5], 0.0);
+        mobs.spawn(MobKind::Pig, [200.5, ground, 0.5], 0.0);
         let (zombie, _) = mobs.spawn(MobKind::Zombie, [60.5, ground, 0.5], 0.0);
         let players = [player([0.5, ground, 0.5])];
         let mut out = MobOutput::default();
@@ -5278,7 +5484,8 @@ mod tests {
             fx.tick(&mut mobs, &players, 18_000, &mut out);
         }
         assert!(mobs.get(zombie).is_none());
-        assert!(mobs.get(pig).is_some());
+        let kept = mobs.to_saved(&fx.items).mobs;
+        assert!(kept.len() == 1 && kept[0].kind == "minecraft:pig");
     }
 
     #[test]

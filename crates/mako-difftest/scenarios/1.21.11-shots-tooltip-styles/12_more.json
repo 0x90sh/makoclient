@@ -1,0 +1,131 @@
+{
+ "name": "more",
+ "wire": true,
+ "tooltips": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "command": "give @a minecraft:painting"
+  },
+  {
+   "tick": 4,
+   "command": "give @a minecraft:crossbow[charged_projectiles=[{id:\"arrow\",components:{custom_name:{text:\"Bolt\",color:\"red\"}}},{id:\"arrow\",components:{custom_name:{text:\"Bolt\",color:\"red\"}}},{id:\"spectral_arrow\"}]]"
+  },
+  {
+   "tick": 6,
+   "command": "give @a minecraft:crossbow[charged_projectiles=[{id:\"arrow\"},{id:\"spectral_arrow\"},{id:\"arrow\"}]]"
+  },
+  {
+   "tick": 8,
+   "command": "give @a minecraft:crossbow[charged_projectiles=[{id:\"firework_rocket\",components:{fireworks:{flight_duration:1,explosions:[{shape:\"star\",colors:[I;11743532]}]}}},{id:\"firework_rocket\",components:{fireworks:{flight_duration:1,explosions:[{shape:\"star\",colors:[I;11743532]}]}}}]]"
+  },
+  {
+   "tick": 10,
+   "command": "give @a minecraft:crossbow[charged_projectiles=[{id:\"firework_rocket\",components:{fireworks:{flight_duration:1,explosions:[{shape:\"star\",colors:[I;11743532]}]}}},{id:\"arrow\",components:{rarity:\"epic\"}}]]"
+  },
+  {
+   "tick": 12,
+   "command": "give @a minecraft:shulker_box[container=[{slot:0,item:{id:\"stone\",count:1}}],tooltip_display={hidden_components:[\"minecraft:container\"]}]"
+  },
+  {
+   "tick": 14,
+   "command": "give @a minecraft:potion[potion_contents={potion:\"minecraft:swiftness\"},tooltip_display={hidden_components:[\"minecraft:potion_contents\"]}]"
+  },
+  {
+   "tick": 16,
+   "command": "give @a minecraft:written_book[written_book_content={title:\"Title\",author:\"Author\",pages:[]},tooltip_display={hidden_components:[\"minecraft:written_book_content\"]}]"
+  },
+  {
+   "tick": 18,
+   "command": "give @a minecraft:firework_rocket[fireworks={flight_duration:1},tooltip_display={hidden_components:[\"minecraft:fireworks\"]}]"
+  },
+  {
+   "tick": 20,
+   "command": "give @a minecraft:goat_horn[instrument=\"minecraft:ponder_goat_horn\",tooltip_display={hidden_components:[\"minecraft:instrument\"]}]"
+  },
+  {
+   "tick": 22,
+   "command": "give @a minecraft:crossbow[charged_projectiles=[{id:\"arrow\"}],tooltip_display={hidden_components:[\"minecraft:charged_projectiles\"]}]"
+  },
+  {
+   "tick": 24,
+   "command": "give @a minecraft:music_disc_cat[tooltip_display={hidden_components:[\"minecraft:jukebox_playable\"]}]"
+  },
+  {
+   "tick": 26,
+   "command": "give @a minecraft:painting[painting/variant=\"minecraft:kebab\",tooltip_display={hidden_components:[\"minecraft:painting/variant\"]}]"
+  },
+  {
+   "tick": 28,
+   "command": "give @a minecraft:player_head[profile={name:\"Ann\"},tooltip_display={hidden_components:[\"minecraft:profile\"]}]"
+  },
+  {
+   "tick": 30,
+   "command": "give @a minecraft:white_banner[banner_patterns=[{pattern:\"minecraft:creeper\",color:\"red\"}],tooltip_display={hidden_components:[\"minecraft:banner_patterns\"]}]"
+  },
+  {
+   "tick": 32,
+   "command": "give @a minecraft:bee_nest[block_state={honey_level:\"5\"},tooltip_display={hidden_components:[\"minecraft:block_state\"]}]"
+  },
+  {
+   "tick": 34,
+   "command": "give @a minecraft:ominous_bottle[ominous_bottle_amplifier=2,tooltip_display={hidden_components:[\"minecraft:ominous_bottle_amplifier\"]}]"
+  },
+  {
+   "tick": 36,
+   "command": "give @a minecraft:shulker_box[container=[{slot:0,item:{id:\"stone\",count:1,components:{custom_name:\"\"}}},{slot:1,item:{id:\"stone\",count:1,components:{custom_name:\"\u00a7cOld\"}}}]]"
+  },
+  {
+   "tick": 38,
+   "command": "give @a minecraft:stone[lore=[\"\"]]"
+  },
+  {
+   "tick": 40,
+   "command": "give @a minecraft:stone[custom_name=\"\",lore=[\"under\"]]"
+  },
+  {
+   "tick": 42,
+   "command": "give @a minecraft:stone[custom_name={translate:\"no.such.key\",fallback:\"%s!\",with:[{text:\"arg\",color:\"red\"}]}]"
+  },
+  {
+   "tick": 44,
+   "command": "give @a minecraft:stone[lore=[{keybind:\"key.jump\",color:\"gold\"}]]"
+  },
+  {
+   "tick": 46,
+   "command": "give @a minecraft:painting[painting/variant={width:2,height:1,asset_id:\"minecraft:kebab\",title:{text:\"Own\",color:\"red\"},author:\"Me\"}]"
+  },
+  {
+   "tick": 48,
+   "command": "give @a minecraft:painting[painting/variant={width:2,height:1,asset_id:\"minecraft:kebab\"}]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 58,
+   "keys": ""
+  }
+ ]
+}
