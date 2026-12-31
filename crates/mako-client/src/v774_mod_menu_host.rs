@@ -21,7 +21,7 @@ pub(crate) struct Host {
     pub(crate) menu: ModMenu,
     clipboard: SystemClipboard,
     /// The cape and hat that are saved already.
-    saved: Option<app::Worn>,
+    saved: Option<app::Outfit>,
 }
 
 impl Host {
@@ -64,7 +64,7 @@ impl ModMenuHost for Host {
 
     fn take_save(&mut self) -> bool {
         let save = self.menu.take_save();
-        let worn = app::worn();
+        let worn = app::outfit();
         if save && self.saved.as_ref().is_some_and(|saved| *saved != worn) {
             app::remember_worn();
             self.saved = Some(worn);
@@ -81,7 +81,7 @@ impl ModMenuHost for Host {
     }
 
     fn open(&mut self, screen: MenuScreen) -> Option<(f32, f32)> {
-        self.saved = Some(app::worn());
+        self.saved = Some(app::outfit());
         self.menu.open(Page::HudEditor);
         self.menu.take_cursor_request(view(screen))
     }

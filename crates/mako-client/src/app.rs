@@ -560,18 +560,18 @@ fn settings_path() -> Option<std::path::PathBuf> {
     config_dir().map(|dir| dir.join("settings.json"))
 }
 
-pub(crate) type Worn = (crate::cosmetics::CapeChoice, Option<std::sync::Arc<str>>);
+pub(crate) type Outfit = (crate::cosmetics::CapeChoice, Option<std::sync::Arc<str>>);
 
-pub(crate) fn worn() -> Worn {
+pub(crate) fn outfit() -> Outfit {
     (crate::cosmetics::current(), crate::model_cosmetics::hat())
 }
 
 /// Saves what the player wears now, for a game that has no [`App`] to save it.
 pub(crate) fn remember_worn() {
-    save_worn(settings_path().as_deref(), worn());
+    save_worn(settings_path().as_deref(), outfit());
 }
 
-fn save_worn(path: Option<&std::path::Path>, (cape, hat): Worn) {
+fn save_worn(path: Option<&std::path::Path>, (cape, hat): Outfit) {
     let mut settings = Settings::load(path);
     settings.cape = cape;
     settings.hat = hat.map(|hat| hat.to_string());
