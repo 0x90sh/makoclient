@@ -33,7 +33,6 @@ const MINUTE_PACKET_TYPES: usize = 8;
 const GPU_WAIT_FRAMES: u32 = 16;
 const PENDING_SPIKES: usize = 32;
 
-/// `path` with the user's folder named by its variable, so a shown path does not name the user.
 pub fn shown_path(path: &Path, folders: &[(&str, Option<PathBuf>)]) -> String {
     let under = folders.iter().find_map(|(name, folder)| {
         let rest = path.strip_prefix(folder.as_ref()?).ok()?;
@@ -820,7 +819,6 @@ impl Recorder {
         self.gap_spent = 0.0;
     }
 
-    /// Time spent on window events, which between two frames is not time the loop waited.
     pub fn events(&mut self, spent: Duration) {
         self.stage(EVENTS, spent);
         if self.begun < self.last_end {

@@ -13880,7 +13880,6 @@ struct Ticked {
     paused: Duration,
 }
 
-/// The renderer's own stages, by their place in the frame stats.
 fn render_stages(t: &mako_render::RenderTimings) -> [(usize, Duration); 7] {
     [
         (4, t.acquire),

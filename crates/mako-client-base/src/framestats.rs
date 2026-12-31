@@ -21,7 +21,6 @@ pub const PHASES: [&str; 13] = [
 
 pub const LOOP_GAP: usize = 11;
 
-/// The stages only the performance recording has, after [`PHASES`].
 pub const RECORD_PHASES: [&str; 4] = ["network", "build: entities", "build: labels", "events"];
 pub const NETWORK: usize = PHASES.len();
 pub const ENTITIES: usize = NETWORK + 1;
@@ -29,7 +28,6 @@ pub const LABELS: usize = ENTITIES + 1;
 pub const EVENTS: usize = LABELS + 1;
 pub const RECORD_STAGES: usize = PHASES.len() + RECORD_PHASES.len();
 
-/// What the stages of a frame took for the performance recording, nothing while it is off.
 #[derive(Debug, Default)]
 pub struct StageRecord(Option<[Duration; RECORD_STAGES]>);
 

@@ -5188,7 +5188,6 @@ impl EntitiesV774Client {
     }
 }
 
-/// An invisible armour stand with nothing on it, as most holograms are: no quad comes of it.
 fn draws_nothing(
     world: &World,
     entity: &mako_world_v774::Entity,
