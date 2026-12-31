@@ -1075,9 +1075,10 @@ impl SavesV774 {
         items: Arc<ItemRegistry>,
     ) -> Result<SaveTarget, SaveError> {
         let dir = self.dir(folder)?;
+        // Before anything is read: another game may still be writing.
+        let lock = SaveLock::acquire(&dir)?;
         let meta = read_meta(&dir)?;
         let chunks = read_chunks(&dir, &blocks)?;
-        let lock = SaveLock::acquire(&dir)?;
         let item_entities = load_item_entities(&dir);
         let mobs = load_mobs(&dir);
         let containers = load_containers(&dir);
@@ -1766,6 +1767,17 @@ mod tests {
             ),
             Err(SaveError::Locked)
         ));
+        // What the other game is still writing is not read before the lock is free.
+        fs::write(dir.join(CHUNK_FILE), b"half").expect("write");
+        assert!(matches!(
+            saves.open_locked(
+                &folder,
+                Arc::new(registry()),
+                Arc::new(ItemRegistry::empty())
+            ),
+            Err(SaveError::Locked)
+        ));
+        fs::remove_file(dir.join(CHUNK_FILE)).expect("remove");
         drop(lock);
         let target = saves
             .open_locked(
