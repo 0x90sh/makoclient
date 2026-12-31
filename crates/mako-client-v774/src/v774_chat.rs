@@ -2495,13 +2495,11 @@ impl ChatOverlay {
             Weight::Regular
         };
         let color = with_alpha(rgb(piece.color), alpha);
-        if ui.has_mc_font()
-            && let Some(dark) = piece.shadow(true)
-        {
-            let dark = with_alpha(dark, alpha);
-            crate::v774_server_hud::draw_span(ui, pen + 1.0, y + 1.0, piece, weight, dark);
+        if !ui.has_mc_font() {
+            return crate::v774_server_hud::draw_span(ui, pen, y, piece, weight, color);
         }
-        crate::v774_server_hud::draw_span(ui, pen, y, piece, weight, color)
+        let shadow = piece.shadow(true).map(|dark| with_alpha(dark, alpha));
+        crate::v774_server_hud::draw_shaded(ui, (pen, y), piece, weight, (color, shadow))
     }
 
     /// The "[+2 pending line(s)]" row under the chat, in chat space.

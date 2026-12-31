@@ -12,7 +12,7 @@ use super::{Color, Ui};
 use crate::mc_font::{Bitmap, GlyphInfo, McFont, NamedFonts, Pixels};
 
 const UNDERLINE_Y: f32 = 8.0;
-const STRIKE_Y: f32 = 3.0;
+const STRIKE_Y: f32 = 3.5;
 const SHADOW_SHADE: f32 = 0.25;
 const SCRAMBLE_SEED: u32 = 0x2545_f491;
 
@@ -258,24 +258,58 @@ impl Ui {
         color: Color,
         style: TextStyle,
     ) -> f32 {
+        let [r, g, b, a] = color;
+        let shade = [r * SHADOW_SHADE, g * SHADOW_SHADE, b * SHADOW_SHADE, a];
+        let shadow = style.shadow.then_some(shade);
+        self.mc_text_shaded((x, y), text, size, (color, shadow), style)
+    }
+
+    /// Like `mc_text`, with a shadow of any colour or none. A line under or through the text lies
+    /// over all of its letters, and so does the shadow of that line (`1.21.11-shots-fonts`, frame
+    /// `chat_colour`).
+    pub fn mc_text_shaded(
+        &mut self,
+        (x, y): (f32, f32),
+        text: &str,
+        size: f32,
+        (color, shadow): (Color, Option<Color>),
+        style: TextStyle,
+    ) -> f32 {
         let f = mc_factor(size);
-        if style.shadow {
+        if let Some(shadow) = shadow {
             let rng = self.mc.as_ref().map_or(0, |m| m.rng);
-            let dark = [
-                color[0] * SHADOW_SHADE,
-                color[1] * SHADOW_SHADE,
-                color[2] * SHADOW_SHADE,
-                color[3],
-            ];
-            self.mc_pass(x + f, y + f, text, f, dark, style);
+            self.mc_letters(x + f, y + f, text, f, shadow, style);
             if let Some(mc) = &mut self.mc {
                 mc.rng = rng;
             }
         }
-        self.mc_pass(x, y, text, f, color, style)
+        let width = self.mc_letters(x, y, text, f, color, style);
+        if let Some(shadow) = shadow {
+            self.mc_lines(x + f, y + f, width, size, shadow, style);
+        }
+        self.mc_lines(x, y, width, size, color, style);
+        width
     }
 
-    fn mc_pass(
+    /// The lines under and through a text `width` wide.
+    pub fn mc_lines(
+        &mut self,
+        x: f32,
+        y: f32,
+        width: f32,
+        size: f32,
+        color: Color,
+        style: TextStyle,
+    ) {
+        let f = mc_factor(size);
+        for (on, top) in [(style.strike, STRIKE_Y), (style.underline, UNDERLINE_Y)] {
+            if on {
+                self.rect(x - f, y + top * f, width + f, f, color, 0.0);
+            }
+        }
+    }
+
+    fn mc_letters(
         &mut self,
         x: f32,
         y: f32,
@@ -301,12 +335,6 @@ impl Ui {
             }
             let extra = if style.bold { glyph.bold } else { 0.0 };
             pen += (glyph.advance + extra) * f;
-        }
-        if style.strike {
-            self.rect(x, y + STRIKE_Y * f, pen - x, f, color, 0.0);
-        }
-        if style.underline {
-            self.rect(x - f, y + UNDERLINE_Y * f, pen - x + f, f, color, 0.0);
         }
         pen - x
     }
@@ -428,6 +456,22 @@ mod tests {
         };
         ui.mc_text(0.0, 0.0, "a", 8.0, WHITE, style);
         assert_eq!(ui.quad_count(), 3);
+    }
+
+    #[test]
+    fn the_shadow_of_a_line_lies_over_the_letters() {
+        let mut ui = ui();
+        let style = TextStyle {
+            strike: true,
+            shadow: true,
+            ..TextStyle::default()
+        };
+        ui.mc_text(0.0, 0.0, "a", 8.0, WHITE, style);
+        let dark = |quad: &Quad| quad.color()[0] < 0.5;
+        let order: Vec<bool> = ui.quads.iter().map(dark).collect();
+        assert_eq!(order, [true, false, true, false]);
+        // The line is half a pixel lower than the middle, and starts a pixel before the text.
+        assert_eq!(ui.quads[3].corner(0), [-2.0, 7.0]);
     }
 
     #[test]
