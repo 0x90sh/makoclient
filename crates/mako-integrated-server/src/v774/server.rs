@@ -422,7 +422,10 @@ struct State {
     /// By number, so in the order they came.
     peers: BTreeMap<u64, Peer>,
     save: Option<SaveTarget>,
+    /// What the last save could not write.
     save_error: Option<SaveError>,
+    /// Why the file of a player who left is not up to date. No later save makes up for it.
+    lost_player: Option<SaveError>,
     tick: u64,
     world_age: i64,
     time_of_day: i64,
@@ -1171,11 +1174,11 @@ impl State {
         self.spawn_drops(drops);
     }
 
-    fn record_save_result(&mut self, result: Result<(), SaveError>) {
-        if let Err(error) = result
-            && self.save_error.is_none()
-        {
-            self.save_error = Some(error);
+    /// Saves everything. What fails is tried again by the next save.
+    fn save_all(&mut self) {
+        self.save_error = self.save_world().err();
+        if let Some(error) = &self.save_error {
+            log::error!("the 1.21.11 world is not fully saved: {error}");
         }
     }
 
@@ -1210,7 +1213,7 @@ impl State {
         // Every part is written even when an earlier one fails, so one bad
         // file does not cost the players or the world metadata.
         let mut first_error = None;
-        if dirty && let Err(error) = target.write_chunks() {
+        if let Err(error) = target.save_chunks(dirty) {
             first_error.get_or_insert(error);
         }
         if let Err(error) = target.write_item_entities(&self.items.to_saved(&self.config.items)) {
@@ -1292,10 +1295,11 @@ impl State {
             self.broadcast(&payloads);
         }
         if self.save.is_some() && peer.session.phase() == Phase::Play {
-            let result = self
-                .save_player(&peer.session)
-                .and_then(|()| self.save_world());
-            self.record_save_result(result);
+            if let Err(error) = self.save_player(&peer.session) {
+                log::error!("a player who left is not saved: {error}");
+                self.lost_player.get_or_insert(error);
+            }
+            self.save_all();
         }
     }
 
@@ -1425,8 +1429,7 @@ impl State {
             self.evict_chunks();
         }
         if self.tick.is_multiple_of(AUTOSAVE_TICKS) && self.save.is_some() {
-            let result = self.save_world();
-            self.record_save_result(result);
+            self.save_all();
         }
     }
 
@@ -1531,8 +1534,7 @@ impl State {
                     let _ = peer.session.wake(&mut self.world, &mut Output::default());
                 }
                 if self.save.is_some() {
-                    let result = self.save_world();
-                    self.record_save_result(result);
+                    self.save_all();
                 }
                 return false;
             }
@@ -1567,6 +1569,7 @@ fn thread_main(
         physics,
         save,
         save_error: None,
+        lost_player: None,
         tick: 0,
         world_age: 0,
         time_of_day: 0,
@@ -1618,19 +1621,23 @@ fn thread_main(
         match rx.recv_timeout(next.saturating_duration_since(now)) {
             Ok(message) => {
                 if !state.handle(message) {
-                    return state.save_error;
+                    return state.lost_player.or(state.save_error);
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return state.save_error,
+            Err(RecvTimeoutError::Disconnected) => {
+                return state.lost_player.or(state.save_error);
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::save::SavesV774;
     use super::super::session::bed_tests::sleeper;
     use super::*;
+    use crate::save::GameMode;
 
     pub(super) fn state_with(config: ServerConfig, world: ServerWorld) -> State {
         State {
@@ -1642,6 +1649,7 @@ mod tests {
             peers: BTreeMap::new(),
             save: None,
             save_error: None,
+            lost_player: None,
             tick: 0,
             world_age: 0,
             time_of_day: 13_000,
@@ -1754,6 +1762,34 @@ mod tests {
             assert_ne!(taken, empty);
             assert_eq!(state.world.block(bed.x, bed.y, bed.z), empty);
         }
+    }
+
+    /// The disk can be full for a moment. What was built before that needs no other change to get
+    /// into the file.
+    #[test]
+    fn the_next_save_writes_the_chunks_that_a_failed_one_left() {
+        let temp = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(temp.path().join("saves")));
+        let (folder, _) = saves
+            .create("Test", 0, GameMode::Survival, WorldTypeV774::Flat, 0)
+            .unwrap();
+        let (config, world, _, bed) = sleeper();
+        let open = || {
+            let (blocks, items) = (config.blocks.clone(), config.items.clone());
+            saves.open_locked(&folder, blocks, items)
+        };
+        let mut state = state_with(config.clone(), world);
+        state.save = Some(open().unwrap());
+        let file = saves.dir(&folder).unwrap().join("chunks.bin");
+        std::fs::create_dir(&file).unwrap();
+        state.save_all();
+        assert!(state.save_error.is_some());
+        std::fs::remove_dir(&file).unwrap();
+        state.save_all();
+        assert!(state.save_error.is_none(), "{:?}", state.save_error);
+        drop(state);
+        let chunks = open().unwrap().chunks;
+        assert!(chunks.get(bed.x >> 4, bed.z >> 4).is_some());
     }
 
     #[test]

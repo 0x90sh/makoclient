@@ -1042,6 +1042,7 @@ fn a_world_with_hostile_guests_is_saved_and_opens_again() {
         "{:?}",
         server.state.save_error
     );
+    assert!(server.state.lost_player.is_none());
     drop(server);
     assert!(open().is_ok());
 }

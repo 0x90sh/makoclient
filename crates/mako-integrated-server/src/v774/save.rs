@@ -768,6 +768,8 @@ pub struct SaveTarget {
     pub blocks: Arc<BlockRegistry>,
     pub items: Arc<ItemRegistry>,
     pub vanilla: Option<VanillaFiles>,
+    /// `chunks` has changes that are not in the file yet.
+    chunks_unsaved: bool,
     _lock: SaveLock,
 }
 
@@ -856,6 +858,16 @@ impl SaveTarget {
 
     pub fn write_chunks(&self) -> Result<(), SaveError> {
         write_chunks(&self.dir, &self.chunks, &self.blocks)
+    }
+
+    /// Writes the chunks if they `changed` now or before a save that failed.
+    pub fn save_chunks(&mut self, changed: bool) -> Result<(), SaveError> {
+        self.chunks_unsaved |= changed;
+        if self.chunks_unsaved {
+            self.write_chunks()?;
+            self.chunks_unsaved = false;
+        }
+        Ok(())
     }
 
     pub fn write_item_entities(&self, items: &[SavedItemEntityV774]) -> Result<(), SaveError> {
@@ -1092,6 +1104,7 @@ impl SavesV774 {
             blocks,
             items,
             vanilla: None,
+            chunks_unsaved: false,
             _lock: lock,
         })
     }
