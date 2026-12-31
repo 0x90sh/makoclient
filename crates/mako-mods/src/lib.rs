@@ -50,7 +50,7 @@ pub use fly_boost::multiplier as fly_boost_multiplier;
 pub use freelook::FreeLook;
 pub use game_theme::GameTheme;
 pub use glint::{GlintStyle, VANILLA_TINT, is_shiny_potion, tint as glint_tint};
-pub use hit_particles::HitParticles;
+pub use hit_particles::{HitParticles, OWN_HIT_TICKS, OwnHits};
 pub use keys::{Capture, KeyBind, KeyCapture};
 pub use kill_sounds::{
     KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, kill_sound_event, modern_kill_sound_event,

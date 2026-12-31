@@ -6,6 +6,11 @@ use std::thread::JoinHandle;
 
 use mako_protocol::v774::configuration::clientbound::FinishConfiguration;
 use mako_protocol::v774::configuration::serverbound::ClientInformation as ConfigInformation;
+use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+use mako_protocol::v774::entities::LpVec3;
+use mako_protocol::v774::entities::clientbound::SpawnEntity;
+use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
+use mako_protocol::v774::hud::clientbound::Animate;
 use mako_protocol::v774::login::LoginSuccess;
 use mako_protocol::v774::play::clientbound::{GameEvent, Respawn, SetHealth};
 use mako_protocol::v774::play::{BlockPos, SpawnInfo};
@@ -564,4 +569,89 @@ fn a_spectator_keeps_the_wheel_for_the_menu_only() {
     game.options.scroll_only_in_menus = false;
     game.scroll_hotbar(1);
     assert!(speed(game) > before);
+}
+
+/// A game whose server showed a pig (7) and a painting (8) next to the player.
+fn with_a_pig(playing: &mut Playing) -> &mut Game {
+    let game = &mut playing.game;
+    let entries = ["minecraft:pig", "minecraft:painting"].map(|id| RegistryEntry {
+        id: id.into(),
+        data: None,
+    });
+    let types = Registry {
+        id: "minecraft:entity_type".into(),
+        entries: entries.to_vec(),
+    };
+    game.world.registries = RegistryLookups::from_registries(&[types], &[]).unwrap();
+    for (entity_id, kind) in [(7, 0), (8, 1)] {
+        game.world.entities.spawn(&SpawnEntity {
+            entity_id,
+            uuid: entity_id as u128,
+            kind,
+            // Near the player, who stands at 0: particles more than 32 blocks away are not made.
+            position: [2.0, 0.0, 0.0],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+    }
+    game
+}
+
+/// The hit particles a tick after `change`.
+fn new_particles(game: &mut Game, change: impl FnOnce(&mut Game)) -> usize {
+    let own_hits = game.effects.own_hits.clone();
+    game.effects.clear();
+    game.effects.own_hits = own_hits;
+    change(game);
+    game.effects.tick_in(|_, _, _| [15, 15], |_, _, _| false);
+    game.effects.particles().len()
+}
+
+fn hit(game: &mut Game, target: i32) {
+    game.outgoing
+        .push(Outgoing::Interact(InteractionPacket::Attack(Interact {
+            target,
+            kind: InteractKind::Attack,
+            sneaking: false,
+        })));
+    game.step_player(0.0, 0.0);
+}
+
+/// "Always sharpness" in the Particle Changer mod shows an own hit at once and leaves out the
+/// server's packet for it, but not the packet for a crit or for somebody else's hit.
+#[test]
+fn always_sharpness_shows_every_own_hit_once() {
+    let mut playing = playing(0);
+    let game = with_a_pig(&mut playing);
+    let animate = |game: &mut Game, animation| {
+        game.apply(PlayEvent::Animate(Animate {
+            entity_id: 7,
+            animation,
+        }));
+    };
+    assert_eq!(new_particles(game, |game| hit(game, 7)), 0);
+
+    game.mod_hud.mods.visual.hit_particles.always_sharpness = true;
+    assert_eq!(new_particles(game, |game| hit(game, 8)), 0, "a painting");
+    assert!(new_particles(game, |game| hit(game, 7)) > 0);
+    assert_eq!(new_particles(game, |game| animate(game, 5)), 0);
+    assert!(new_particles(game, |game| animate(game, 5)) > 0);
+    hit(game, 7);
+    assert!(new_particles(game, |game| animate(game, 4)) > 0);
+}
+
+#[test]
+fn a_spectators_click_shows_no_sharpness() {
+    let mut playing = playing(GAME_MODE_SPECTATOR);
+    let game = with_a_pig(&mut playing);
+    game.mod_hud.mods.visual.hit_particles.always_sharpness = true;
+    assert_eq!(new_particles(game, |game| hit(game, 7)), 0);
+    let sent = PlayEvent::Animate(Animate {
+        entity_id: 7,
+        animation: 5,
+    });
+    assert!(new_particles(game, |game| game.apply(sent)) > 0);
 }

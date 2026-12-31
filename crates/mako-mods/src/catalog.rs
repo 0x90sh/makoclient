@@ -1293,6 +1293,12 @@ pub const BUILTIN: &[ModInfo] = &[
                 "Your own crits show once per hit, whether the server sends them or not.",
                 false,
             ),
+            toggle(
+                "always_sharpness",
+                "Always sharpness",
+                "Every hit of yours shows sharpness particles, with any item. Looks only.",
+                false,
+            ),
             range(
                 "size",
                 "Particle size",

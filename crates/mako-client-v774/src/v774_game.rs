@@ -4980,7 +4980,11 @@ impl Game {
                 self.world.players.apply_remove(&p);
             }
             PlayEvent::Animate(p) if p.animation == 4 || p.animation == 5 => {
-                self.crit_effect(p.entity_id, p.animation == 5);
+                let magic = p.animation == 5;
+                let style = self.mod_hud.mods.visual.hit_particles;
+                if !self.effects.own_hits.is_echo(&style, p.entity_id, magic) {
+                    self.crit_effect(p.entity_id, magic);
+                }
             }
             PlayEvent::Animate(p) if MotionEvent::from_animation(p.animation).is_some() => {
                 if let Some(event) = MotionEvent::from_animation(p.animation) {
@@ -5567,6 +5571,19 @@ impl Game {
         self.ready_effects();
         self.effects.hit_style = self.mod_hud.mods.visual.hit_particles;
         self.effects.crit_burst(feet, width, height, magic);
+    }
+
+    /// "Always sharpness" of the Particle Changer mod: an own hit shows the particles at once,
+    /// with any item. The real client only shows them when the server says so.
+    fn own_hit_effect(&mut self, target: i32) {
+        let living = self.world.entities.get(target).is_some_and(|entity| {
+            let name = self.world.registries.entity_type_name(entity.kind);
+            name.is_some_and(mako_world_v774::sizes::is_living)
+        });
+        if living && self.mod_hud.mods.visual.hit_particles.always_sharpness {
+            self.crit_effect(target, true);
+            self.effects.own_hits.remember(target, false, true);
+        }
     }
 
     fn entity_event(&mut self, entity_id: i32, status: i8) {
@@ -6396,7 +6413,14 @@ impl Game {
         let sender = self.net.as_ref().map(|net| &net.sender);
         let sent_at = Instant::now();
         let selected = self.local.selected_slot();
+        let watching = self.local.game_mode() == GAME_MODE_SPECTATOR;
+        let mut struck = Vec::new();
         for packet in self.outgoing.drain(..) {
+            if let Outgoing::Interact(InteractionPacket::Attack(attack)) = &packet
+                && !watching
+            {
+                struck.push(attack.target);
+            }
             if let Outgoing::Interact(interaction) = &packet {
                 let (world, mods) = (&self.world, &mut self.mod_hud);
                 mods.sent(
@@ -6444,6 +6468,9 @@ impl Game {
             }
         }
         self.outgoing.clear();
+        for target in struck {
+            self.own_hit_effect(target);
+        }
         for (at, state) in broken {
             self.sounds
                 .on_block_broken(&self.assets.registry, state, at);
