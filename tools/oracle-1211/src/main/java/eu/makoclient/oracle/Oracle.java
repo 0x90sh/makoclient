@@ -320,7 +320,8 @@ public final class Oracle {
 				boot(mc);
 				break;
 			case WAIT_WORLD:
-				if (mc.player != null && mc.level != null && serverPlayer(mc) != null && datapackReady(mc)) {
+				if (mc.player != null && mc.level != null && serverPlayer(mc) != null && datapackReady(mc)
+						&& SkinProbe.done(mc, outDir)) {
 					IntegratedServer server = mc.getSingleplayerServer();
 					server.execute(() -> {
 						ServerLevel overworld = server.overworld();
@@ -3543,7 +3544,7 @@ public final class Oracle {
 	}
 
 	/** Calls a no-argument method by name, or returns null when it is not there. */
-	private static Object reflect(Object target, String name) {
+	static Object reflect(Object target, String name) {
 		if (target == null) {
 			return null;
 		}

@@ -228,7 +228,7 @@ public final class Oracle {
 				boot(mc);
 				break;
 			case WAIT_WORLD:
-				if (mc.player != null && mc.world != null && serverPlayer(mc) != null) {
+				if (mc.player != null && mc.world != null && serverPlayer(mc) != null && SkinProbe.done(mc, outDir)) {
 					IntegratedServer world = mc.getServer();
 					world.submit(() -> {
 						ServerWorld overworld = world.getWorld(0);

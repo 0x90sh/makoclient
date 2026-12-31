@@ -30,6 +30,16 @@ const LEGACY_LIMBS: [Mirror; 12] = [
     mirror((52, 20), (44, 52), (4, 12)),
 ];
 
+/// The second layer of a 64 x 64 skin below the hat: right leg, left leg, jacket, right and left sleeve,
+/// as left, top, right and bottom.
+const CLOTHES: [[u32; 4]; 5] = [
+    [0, 32, 16, 48],
+    [0, 48, 16, 64],
+    [16, 32, 40, 48],
+    [40, 32, 56, 48],
+    [48, 48, 64, 64],
+];
+
 fn check_bytes(bytes: &[u8]) -> Result<()> {
     if bytes.len() > MAX_TEXTURE_BYTES {
         return Err(Error::UnsupportedImage(format!(
@@ -52,6 +62,17 @@ fn check_layout(image: &Image) -> Result<()> {
 pub fn player_skin(bytes: &[u8]) -> Result<Image> {
     check_bytes(bytes)?;
     convert_skin(decode_png(bytes)?)
+}
+
+/// The skin as 1.8.9 shows it: clothes without one see-through pixel are left out like such a hat, each part for
+/// itself (`1.8.9-skins`, oracle run 52962577635). Otherwise a skin saved without transparency has a black shell.
+/// 1.21.11 draws such clothes (`1.21.11-skins`, oracle run 52961849315).
+pub fn player_skin_189(bytes: &[u8]) -> Result<Image> {
+    let mut skin = player_skin(bytes)?;
+    for [x0, y0, x1, y1] in CLOTHES {
+        clear_if_opaque(&mut skin, x0, y0, x1, y1);
+    }
+    Ok(skin)
 }
 
 pub fn convert_skin(image: Image) -> Result<Image> {
@@ -191,6 +212,34 @@ mod tests {
         assert_eq!(at(&skin, 41, 8)[3], 10, "hat keeps its pixels");
         assert_eq!(at(&skin, 20, 36)[3], 10, "jacket keeps its alpha");
         assert_eq!(at(&skin, 4, 52)[3], 10, "left pants keep their alpha");
+    }
+
+    #[test]
+    fn a_skin_without_transparency_has_no_black_shell_in_1_8_9() {
+        let body = [200, 100, 50, 255];
+        let on_body = |x, y| y < 32 && (x < 32 || y >= 16) || (16..48).contains(&x) && y >= 48;
+        let flat = image(
+            64,
+            64,
+            |x, y| {
+                if on_body(x, y) { body } else { [0, 0, 0, 255] }
+            },
+        );
+        let skin = player_skin_189(&encode_png(&flat).unwrap()).unwrap();
+        for (x, y) in [(8, 8), (20, 20), (44, 20), (4, 20), (20, 52), (36, 52)] {
+            assert_eq!(at(&skin, x, y), body, "{x} {y}");
+        }
+        for (x, y) in [(40, 8), (20, 36), (44, 36), (4, 36), (4, 52), (52, 52)] {
+            assert_eq!(at(&skin, x, y)[3], 0, "{x} {y}");
+        }
+
+        // One see-through pixel keeps the part it is in, and no other.
+        let mut jacket = flat;
+        let hole = pixel(&jacket, 16, 32) + 3;
+        jacket.rgba[hole] = 127;
+        let skin = player_skin_189(&encode_png(&jacket).unwrap()).unwrap();
+        assert_eq!(at(&skin, 20, 36)[3], 255);
+        assert_eq!(at(&skin, 44, 36)[3], 0);
     }
 
     #[test]
