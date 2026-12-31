@@ -1,0 +1,47 @@
+{
+ "items_all": {
+  "17": {
+   "BreakingItemParticle": 32
+  },
+  "31": {
+   "BreakingItemParticle": 8,
+   "SpellParticle": 100
+  },
+  "41": {
+   "BreakingItemParticle": 8,
+   "SpellParticle": 100
+  },
+  "51": {
+   "BreakingItemParticle": 8,
+   "PortalParticle": 80
+  },
+  "61": {
+   "TerrainParticle": 64
+  }
+ },
+ "items_decreased": {
+  "15": {
+   "BreakingItemParticle": 21
+  },
+  "31": {
+   "BreakingItemParticle": 7,
+   "SpellParticle": 67
+  },
+  "41": {
+   "BreakingItemParticle": 7,
+   "SpellParticle": 66
+  },
+  "51": {
+   "BreakingItemParticle": 8,
+   "PortalParticle": 52
+  },
+  "61": {
+   "TerrainParticle": 64
+  }
+ },
+ "items_minimal": {
+  "61": {
+   "TerrainParticle": 64
+  }
+ }
+}

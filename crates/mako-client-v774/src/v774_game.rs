@@ -5592,17 +5592,23 @@ impl Game {
         self.effects.crit_burst(feet, width, height, magic);
     }
 
-    /// "Always sharpness" of the Particle Changer mod: an own hit shows the particles at once,
-    /// with any item. The real client only shows them when the server says so.
+    /// "Always show" and "Always sharpness" of the Particle Changer mod: an own hit shows its
+    /// particles at once. The real client only shows them when the server says so.
     fn own_hit_effect(&mut self, target: i32) {
         let living = self.world.entities.get(target).is_some_and(|entity| {
             let name = self.world.registries.entity_type_name(entity.kind);
             name.is_some_and(mako_world_v774::sizes::is_living)
         });
-        if living && self.mod_hud.mods.visual.hit_particles.always_sharpness {
-            self.crit_effect(target, true);
-            self.effects.own_hits.remember(target, false, true);
+        let style = self.mod_hud.mods.visual.hit_particles;
+        let crit = self.local.take_crit_blow(target) && style.always_show && living;
+        let magic = style.always_sharpness && living;
+        if crit {
+            self.crit_effect(target, false);
         }
+        if magic {
+            self.crit_effect(target, true);
+        }
+        self.effects.own_hits.remember(target, crit, magic);
     }
 
     fn entity_event(&mut self, entity_id: i32, status: i8) {

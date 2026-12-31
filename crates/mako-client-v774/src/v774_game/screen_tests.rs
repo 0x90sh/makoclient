@@ -645,6 +645,32 @@ fn always_sharpness_shows_every_own_hit_once() {
 }
 
 #[test]
+fn always_show_draws_an_own_crit_once() {
+    let mut playing = playing(0);
+    let game = with_a_pig(&mut playing);
+    game.mod_hud.mods.visual.hit_particles.always_show = true;
+    let crit = |game: &mut Game| {
+        game.apply(PlayEvent::Animate(Animate {
+            entity_id: 7,
+            animation: 4,
+        }));
+    };
+    let strike = |game: &mut Game| {
+        game.local.note_blow(7, 1.0);
+        hit(game, 7);
+    };
+    assert_eq!(new_particles(game, strike), 0, "no crit on the ground");
+
+    let mut falling = game.local.physics().clone();
+    falling.on_ground = false;
+    falling.fall_distance = 1.0;
+    game.local.replace_physics(falling);
+    assert!(new_particles(game, strike) > 0);
+    assert_eq!(new_particles(game, crit), 0);
+    assert!(new_particles(game, crit) > 0);
+}
+
+#[test]
 fn a_spectators_click_shows_no_sharpness() {
     let mut playing = playing(GAME_MODE_SPECTATOR);
     let game = with_a_pig(&mut playing);

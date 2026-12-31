@@ -438,6 +438,11 @@ pub fn make(
     Some(p)
 }
 
+/// The explosion types, drawn whatever the Particles option says and however far away.
+pub(crate) fn always_drawn(id: i32) -> bool {
+    matches!(id, EXPLOSION_NORMAL | EXPLOSION_LARGE | EXPLOSION_HUGE)
+}
+
 pub fn from_packet(
     system: &mut ParticleSystem,
     packet: &Packet,
@@ -445,7 +450,8 @@ pub fn from_packet(
     texture: impl Fn(i32, [i32; 2]) -> Option<Sprite>,
 ) {
     let at = packet.position.map(f64::from);
-    if !ParticleSystem::in_range(eye, at, packet.long_distance) {
+    let forced = packet.long_distance || always_drawn(packet.id);
+    if !ParticleSystem::in_range(eye, at, forced) {
         return;
     }
     let texture = texture(packet.id, packet.data);
@@ -455,7 +461,7 @@ pub fn from_packet(
     }
     if packet.count == 0 {
         let vel = packet.offset.map(|o| f64::from(o * packet.speed));
-        if system.allowed()
+        if (forced || system.allowed())
             && let Some(p) = make(packet.id, at, vel, texture, &mut system.rng)
         {
             system.push(p);
@@ -464,7 +470,7 @@ pub fn from_packet(
     }
     let speed = f64::from(packet.speed);
     for _ in 0..ParticleSystem::clamp_count(packet.count) {
-        if !system.allowed() {
+        if !forced && !system.allowed() {
             continue;
         }
         let rng = &mut system.rng;
@@ -536,7 +542,7 @@ pub fn entity_status(
         },
     };
     for _ in 0..count {
-        if !system.allowed() {
+        if !always_drawn(id) && !system.allowed() {
             return;
         }
         let rng = &mut system.rng;

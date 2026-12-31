@@ -244,15 +244,13 @@ impl ParticleSystem {
                     emitter.pos[1] + (rng.unit() - rng.unit()) * HUGE_EXPLOSION_SPREAD,
                     emitter.pos[2] + (rng.unit() - rng.unit()) * HUGE_EXPLOSION_SPREAD,
                 ];
-                if self.allowed()
-                    && let Some(p) = make(
-                        spawn::EXPLOSION_LARGE,
-                        pos,
-                        [scale, 0.0, 0.0],
-                        None,
-                        &mut self.rng,
-                    )
-                {
+                if let Some(p) = make(
+                    spawn::EXPLOSION_LARGE,
+                    pos,
+                    [scale, 0.0, 0.0],
+                    None,
+                    &mut self.rng,
+                ) {
                     self.push(p);
                 }
             }

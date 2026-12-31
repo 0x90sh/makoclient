@@ -108,6 +108,7 @@ import net.minecraft.network.packet.s2c.play.EntityTrackerUpdateS2CPacket;
 import net.minecraft.network.packet.s2c.play.EntityVelocityUpdateS2CPacket;
 import net.minecraft.network.packet.s2c.play.EntityAnimationS2CPacket;
 import net.minecraft.network.packet.s2c.play.ExplosionS2CPacket;
+import net.minecraft.network.packet.s2c.play.ParticleS2CPacket;
 import net.minecraft.network.packet.s2c.play.GameStateChangeS2CPacket;
 import net.minecraft.network.packet.s2c.play.HealthUpdateS2CPacket;
 import net.minecraft.network.packet.s2c.play.InventoryS2CPacket;
@@ -190,6 +191,7 @@ public final class Oracle {
 	private boolean lanOpen;
 	private final List<Particle> spawned = new ArrayList<>();
 	private List<Map<String, Object>> births = new ArrayList<>();
+	private List<String> added = new ArrayList<>();
 
 	public static Oracle get() {
 		return INSTANCE;
@@ -347,6 +349,7 @@ public final class Oracle {
 					tick = 0;
 					spawned.clear();
 					births = new ArrayList<>();
+					added = new ArrayList<>();
 					received = new ArrayList<>();
 					sounds = new ArrayList<>();
 					velocityUpdates = new ArrayList<>();
@@ -467,6 +470,10 @@ public final class Oracle {
 				if (scenario.hitParticles) {
 					state.put("hit_particles", births);
 					births = new ArrayList<>();
+				}
+				if (scenario.countParticles) {
+					state.put("added_particles", added);
+					added = new ArrayList<>();
 				}
 				if (combat) {
 					state.put("entities", boxes);
@@ -821,6 +828,9 @@ public final class Oracle {
 			mc.options.particle = target.shotParticles ? 0 : 2;
 			mc.options.perspective = target.perspective;
 		}
+		if (target.particleSetting != null) {
+			mc.options.particle = target.particleSetting;
+		}
 		if (mc.currentScreen != null) {
 			mc.player.closeHandledScreen();
 		}
@@ -1028,6 +1038,20 @@ public final class Oracle {
 			}
 			if (event.serverClose) {
 				server.submit(() -> serverPlayer(mc).closeHandledScreen());
+			}
+			if (event.clientParticle != null) {
+				String hex = event.clientParticle;
+				byte[] body = new byte[hex.length() / 2];
+				for (int i = 0; i < body.length; i++) {
+					body[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+				}
+				ParticleS2CPacket packet = new ParticleS2CPacket();
+				try {
+					packet.read(new PacketByteBuf(Unpooled.wrappedBuffer(body)));
+				} catch (java.io.IOException e) {
+					throw new IllegalStateException(e);
+				}
+				packet.apply(mc.getNetworkHandler());
 			}
 			if (event.openSign != null) {
 				BlockPos at = new BlockPos(event.openSign[0], event.openSign[1], event.openSign[2]);
@@ -1293,6 +1317,9 @@ public final class Oracle {
 	}
 
 	public void addedHitParticle(Particle particle) {
+		if (receiving() && scenario.countParticles) {
+			added.add(particle.getClass().getSimpleName());
+		}
 		if (receiving() && scenario.hitParticles
 				&& "DamageParticle".equals(particle.getClass().getSimpleName())) {
 			births.add(ParticleProbe.state(particle, true));
