@@ -90,6 +90,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           STATE_RUN: ${{ inputs.state_run }}
+          DIR: ${{ inputs.scenario_dir }}
         run: |
           set -euo pipefail
           case "$STATE_RUN" in ''|*[!0-9\ ]*) echo "state_run must be run ids"; exit 1 ;; esac
@@ -117,6 +118,13 @@ jobs:
             }
             END { for (scene in seen) print seen[scene] > ("real/state/" scene ".view-distance") }
           ' {} \;
+          # The states of older recordings, and the scenes the second recording played last under `z_`.
+          if [ -d "crates/mako-difftest/scenarios/$DIR/states" ]; then
+            cp "crates/mako-difftest/scenarios/$DIR"/states/* real/state/
+          fi
+          for f in real/state/z_*; do
+            if [ -e "$f" ]; then mv "$f" "real/state/${f#real/state/z_}"; fi
+          done
           [ -n "$(find real/state -name '*.json' -print -quit)" ] || { echo "no state file in run $STATE_RUN"; exit 1; }
           echo "STATE_DIR=real/state" >> "$GITHUB_ENV"
       - name: Render
