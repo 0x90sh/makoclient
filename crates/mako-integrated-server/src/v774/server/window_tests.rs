@@ -1,8 +1,9 @@
 //! What an open window does while the world goes on: a furnace that is filled late, a player who
-//! leaves.
+//! walks away, dies or leaves.
 
-use mako_protocol::v774::entities::clientbound::OpenScreen;
+use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
+use mako_protocol::v774::play::serverbound::ClientCommand;
 use mako_protocol::v774::slot::clientbound::{ContainerSetContent, ContainerSetSlot};
 use mako_world_v774::menu_click::{MODE_PICKUP, MODE_QUICK_MOVE};
 
@@ -13,6 +14,8 @@ use crate::save::GameMode;
 
 const LEFT: i8 = 0;
 const RIGHT: i8 = 1;
+const PERFORM_RESPAWN: i32 = 0;
+const CHEST: (i32, i32) = (2, 2);
 const TABLE: (i32, i32) = (6, 2);
 const FURNACE: (i32, i32) = (4, 0);
 const FURNACE_OUT: u32 = 104;
@@ -23,6 +26,7 @@ struct Player {
     server: Server,
     container: i32,
     state: i32,
+    closed: Vec<i32>,
 }
 
 impl Player {
@@ -34,6 +38,7 @@ impl Player {
             server,
             container: 0,
             state: 0,
+            closed: Vec::new(),
         };
         player.order(&format!("tp @s 4.5 {} 1.5", player.server.y));
         player
@@ -48,10 +53,12 @@ impl Player {
                 if content.container_id == self.container {
                     self.state = content.state_id;
                 }
-            } else if let Ok(slot) = ContainerSetSlot::decode(&payload)
-                && slot.container_id == self.container
-            {
-                self.state = slot.state_id;
+            } else if let Ok(slot) = ContainerSetSlot::decode(&payload) {
+                if slot.container_id == self.container {
+                    self.state = slot.state_id;
+                }
+            } else if let Ok(closed) = CloseContainer::decode(&payload) {
+                self.closed.push(closed.container_id);
             }
         }
     }
@@ -104,6 +111,12 @@ impl Player {
 
     fn on_the_cursor(&self) -> i32 {
         self.server.session(OWNER).inventory().cursor.count.max(0)
+    }
+
+    fn in_chest(&self, slot: usize) -> i32 {
+        let (x, z) = CHEST;
+        let chests = self.server.state.config.chests.lock().unwrap();
+        chests.slots((x, self.server.y, z))[slot].count.max(0)
     }
 
     fn furnace(&mut self) -> Option<u32> {
@@ -196,4 +209,50 @@ fn what_lies_in_an_open_window_is_saved_when_the_player_leaves() {
             "table {table}, full {full}, shutdown {shutdown}"
         );
     }
+}
+
+/// The eye is 0.62 above the block, so 8.45 and 8.5 blocks beside it are the last place that keeps
+/// a window and the first that does not (`1.21.11-own-windows/20_table_reach`, `21_chest_reach`).
+#[test]
+fn a_window_closes_when_the_player_goes_away() {
+    for block in [TABLE, CHEST, FURNACE] {
+        let mut player = Player::new();
+        player.order("give @s minecraft:oak_planks 20");
+        player.open(block);
+        let window = player.container;
+        // Where the window shows the first slot of the hotbar.
+        let from = match block {
+            TABLE => 37,
+            CHEST => 54,
+            _ => 30,
+        };
+        player.click(from, LEFT, MODE_PICKUP);
+        assert_eq!(player.on_the_cursor(), 20);
+        let (x, z) = block;
+        for (off, closed) in [(8.45, vec![]), (8.5, vec![window])] {
+            let away = f64::from(z) + 1.0 + off;
+            player.order(&format!("tp @s {x}.5 {} {away}", player.server.y));
+            player.tick(1);
+            assert_eq!(player.closed, closed, "{block:?} at {off}");
+        }
+        assert_eq!(player.on_the_cursor(), 0);
+        assert_eq!(player.carried("minecraft:oak_planks"), 20);
+    }
+}
+
+#[test]
+fn a_chest_is_closed_for_a_player_who_died_at_it() {
+    let mut player = Player::new();
+    player.order("give @s minecraft:oak_planks 20");
+    player.open(CHEST);
+    player.click(54, LEFT, MODE_PICKUP);
+    player.click(0, RIGHT, MODE_PICKUP);
+    assert_eq!((player.in_chest(0), player.on_the_cursor()), (1, 19));
+    player.order("kill @s");
+    assert_eq!(player.on_the_cursor(), 0);
+    player.send(&ClientCommand {
+        action: PERFORM_RESPAWN,
+    });
+    player.click(0, LEFT, MODE_PICKUP);
+    assert_eq!((player.in_chest(0), player.on_the_cursor()), (1, 0));
 }

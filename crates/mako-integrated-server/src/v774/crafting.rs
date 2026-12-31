@@ -18,6 +18,7 @@ use mako_world_v774::{InventoryState, ItemRegistry};
 
 use mako_protocol::v774::recipe_book::RecipeDisplay;
 
+use super::chests::BlockKey;
 use super::maps::MapStore;
 use super::recipes::{GridFill, RecipeBook};
 
@@ -34,6 +35,7 @@ const MAX_CONTAINER_ID: i32 = 100;
 
 #[derive(Debug)]
 struct Table {
+    at: BlockKey,
     id: i32,
     state_id: i32,
     slots: Vec<Slot>,
@@ -641,9 +643,15 @@ impl Crafting {
         }
     }
 
-    pub fn open_table(&mut self) -> i32 {
+    /// The block of the open table.
+    pub fn table(&self) -> Option<BlockKey> {
+        self.table.as_ref().map(|table| table.at)
+    }
+
+    pub fn open_table(&mut self, at: BlockKey) -> i32 {
         self.last_id = self.last_id % MAX_CONTAINER_ID + 1;
         self.table = Some(Table {
+            at,
             id: self.last_id,
             state_id: 0,
             slots: vec![Slot::empty(); CRAFTING_TABLE_CRAFT_SLOTS],
@@ -781,7 +789,7 @@ mod tests {
             let files: Vec<Vec<u8>> = RECIPES.iter().map(|r| r.as_bytes().to_vec()).collect();
             let recipes = RecipeBook::load(&items, &files, &mut |_| None);
             let mut crafting = Crafting::default();
-            crafting.open_table();
+            crafting.open_table((0, 0, 0));
             Self {
                 items,
                 recipes,
@@ -862,7 +870,7 @@ mod tests {
         let files = vec![br#"{"type":"minecraft:crafting_special_mapextending"}"#.to_vec()];
         let recipes = RecipeBook::load(&items, &files, &mut |_| None);
         let mut crafting = Crafting::default();
-        crafting.open_table();
+        crafting.open_table((0, 0, 0));
         let f = Fixture {
             items,
             recipes,

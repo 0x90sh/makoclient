@@ -582,6 +582,35 @@ fn own_windows_match_the_real_server() {
     assert!(total >= 120, "only {total} menu states compared");
 }
 
+/// The player is moved away step by step from an open table and an open chest.
+#[test]
+fn a_window_is_in_reach_as_long_as_the_real_server_keeps_it() -> Result {
+    for (name, block) in [("20_table_reach", (0, 4, 3)), ("21_chest_reach", (0, 4, 2))] {
+        let trace = json_in(WINDOW_SET, "traces", name)?;
+        let mut session = Session::new(ServerConfig::default());
+        let (mut open, mut closed) = (false, false);
+        for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
+            // The real server may answer a tick late, so an open window says where the player was.
+            let kept = session.reaches_window(block);
+            for (at, axis) in session.position.iter_mut().zip(["x", "y", "z"]) {
+                let bits = tick[axis].as_str().ok_or("position")?;
+                *at = f64::from_bits(u64::from_str_radix(bits, 16)?);
+            }
+            let packets = tick["packets"].as_array().ok_or("packets")?;
+            let received = |kind: &str| packets.iter().any(|packet| packet["type"] == kind);
+            if received("recv_container_close") {
+                assert!(open && !session.reaches_window(block), "{name}");
+                closed = true;
+                break;
+            }
+            assert!(!open || kept, "{name} at tick {}", tick["tick"]);
+            open |= received("recv_open_screen");
+        }
+        assert!(closed, "{name}");
+    }
+    Ok(())
+}
+
 fn replay_all(set: &str, names: &[&str]) -> usize {
     let mut total = 0;
     let mut failures = Vec::new();

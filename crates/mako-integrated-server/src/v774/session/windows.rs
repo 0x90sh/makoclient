@@ -2,6 +2,7 @@
 
 use mako_protocol::v774::containers::PropertySet;
 use mako_protocol::v774::containers::clientbound::DeclareRecipes;
+use mako_protocol::v774::entities::clientbound::CloseContainer;
 use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::ContainerSetData;
@@ -11,10 +12,14 @@ use mako_world_v774::menu_click::{
 use mako_world_v774::{MenuKind, RegistryLookups};
 
 use super::held::BINDING_CURSE;
-use super::{Output, PlayerMode, Session, SessionError};
-use crate::v774::chests::Storage;
+use super::{EYE_HEIGHT, Output, PlayerMode, Session, SessionError};
+use crate::v774::chests::{BlockKey, Storage};
 use crate::v774::crafting::RESULT;
 use crate::v774::furnace::{Cooker, STOVE_SLOTS};
+
+/// How far a window's block may be from the eye: the real server closes it between 8.47 and 8.52
+/// blocks (`1.21.11-own-windows/20_table_reach`, `21_chest_reach`).
+const WINDOW_REACH: f64 = 8.5;
 
 const DRAG_START: i8 = 0;
 const DRAG_ADD: i8 = 1;
@@ -200,6 +205,28 @@ impl Session {
         self.close_chest(out);
         let rest = self.crafting.close(&mut self.inventory, &self.config.items);
         self.throw_all(rest, out);
+    }
+
+    /// Closes the window of a block the player went away from.
+    pub(super) fn close_far_window(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        let container_id = match (self.chest, self.crafting.table()) {
+            (Some((id, storage)), _) if !storage.keys().any(|key| self.reaches_window(key)) => id,
+            (None, Some(key)) if !self.reaches_window(key) => self.crafting.container_id(),
+            _ => return Ok(()),
+        };
+        self.put_away(out);
+        out.send(&CloseContainer { container_id })?;
+        self.send_inventory(out)
+    }
+
+    pub(super) fn reaches_window(&self, (x, y, z): BlockKey) -> bool {
+        let [px, py, pz] = self.position;
+        let off = |low: i32, eye: f64| {
+            let low = f64::from(low);
+            (low - eye).max(eye - low - 1.0).max(0.0)
+        };
+        let (dx, dy, dz) = (off(x, px), off(y, py + EYE_HEIGHT), off(z, pz));
+        dx * dx + dy * dy + dz * dz < WINDOW_REACH * WINDOW_REACH
     }
 
     pub(crate) fn sync_stove(&mut self, out: &mut Output) -> Result<(), SessionError> {
