@@ -9351,6 +9351,7 @@ mod tests {
         let mut menu = ModMenu::new();
         menu.open(Page::Settings);
         menu.set_options(&GameOptions::default());
+        draw(&mut menu, &mods, &fixture);
         click(
             &mut menu,
             &mut mods,
