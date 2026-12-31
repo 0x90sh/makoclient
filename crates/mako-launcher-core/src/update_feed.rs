@@ -815,7 +815,7 @@ fn check_and_download(
         updates.set_phase(Phase::Available { version });
         return Ok(());
     }
-    let plan = update::retry_plan(updates.failed_version(), &version, manual);
+    let plan = update::retry_plan(updates.failed_version().as_deref(), &version, manual);
     if plan == Retry::Skip || !update::should_download(auto_update, manual) {
         updates.set_phase(Phase::Available { version });
         return Ok(());
@@ -824,7 +824,7 @@ fn check_and_download(
     if let Some(install_dir) = updates
         .delta_dir()
         .map(Path::to_path_buf)
-        .filter(|_| plan == Retry::Normal)
+        .filter(|_| plan == Retry::Normal && !updates.delta_failed(&version))
     {
         let prepared = try_delta(&release, settings, &install_dir, updates);
         if let Some(prepared) = update::delta_fallback(prepared) {

@@ -640,6 +640,7 @@ fn follow_system_scheme(app: &AppWindow, appearance: &Arc<Appearance>) {
                     if let Some(app) = weak.upgrade().and_then(|a| a.window.upgrade()) {
                         app.global::<crate::ui::PlayState>().set_scene_awake(true);
                     }
+                    crate::pages::warm_sign_in();
                 }
                 _ => {}
             }

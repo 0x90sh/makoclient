@@ -19,6 +19,7 @@ export global UpdateState {
     /// Settings -> Updates: a manual check.
     callback check();
     callback action();
+    callback player-busy-changed(bool);
 }
 
 export global CrashState {

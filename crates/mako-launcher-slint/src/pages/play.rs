@@ -10,6 +10,7 @@ mod model;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -43,6 +44,7 @@ impl WindowControl for Window {
     }
 
     fn show(&self) {
+        GAME_WATCHED.store(false, Ordering::SeqCst);
         let _ = self.0.upgrade_in_event_loop(|app| show(&app));
     }
 }
@@ -63,6 +65,8 @@ pub fn show(app: &AppWindow) {
     crate::ui_sound::window_hidden(false);
     crate::appearance::game_exited();
     app.global::<PlayState>().set_scene_awake(true);
+    // After a game not every system tells the window that it has the focus.
+    warm_sign_in();
     if app.show().is_ok() {
         crate::front::raise(app);
     }
@@ -77,6 +81,33 @@ pub fn return_from_browser(window: &Weak<AppWindow>, launcher: &Handle) {
     }
 }
 
+/// Whether a thread waits for the running game to end and then decides about the window.
+static GAME_WATCHED: AtomicBool = AtomicBool::new(false);
+
+/// The player closed the launcher while the game runs. With "Launcher while playing: keep open" nothing else waits
+/// for the game, and the launcher would stay as a process nobody sees. It ends with the game, or comes back when
+/// the game crashed.
+pub fn closed_during_play(window: Weak<AppWindow>, launcher: Handle) {
+    if GAME_WATCHED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let ended_well = launcher::wait_for_game(&launcher, POLL);
+        GAME_WATCHED.store(false, Ordering::SeqCst);
+        let _ = window.upgrade_in_event_loop(move |app| {
+            // The player has opened the window again since then.
+            if !awake::hidden() {
+                return;
+            }
+            if ended_well {
+                let _ = slint::quit_event_loop();
+            } else {
+                show(&app);
+            }
+        });
+    });
+}
+
 static CONTROLLER: OnceLock<Arc<Controller>> = OnceLock::new();
 
 /// Starts the game from another page with the Play page's steps: game files first, sign-in first when nobody is
@@ -87,6 +118,21 @@ pub fn launch(start: process::Start) {
     {
         controller.launch(start);
     }
+}
+
+/// Checks the sign-in again in the background when the last check is a few minutes old, so that Play does not have
+/// to wait for it. Called each time the player comes to the launcher.
+pub fn warm_sign_in() {
+    let Some(controller) = CONTROLLER.get() else {
+        return;
+    };
+    let launcher = controller.launcher.clone();
+    std::thread::spawn(move || {
+        let accounts = launcher::lock(&launcher).map(|launcher| launcher.accounts());
+        if let Ok(accounts) = accounts {
+            accounts.warm_session();
+        }
+    });
 }
 
 /// Play was pressed and the files were missing: the game starts when the download finishes.
@@ -179,12 +225,7 @@ impl Controller {
         let controller = self.clone();
         std::thread::spawn(move || {
             loop {
-                if let Ok(mut launcher) = launcher::lock(&controller.launcher)
-                    && let Ok(snapshot) = launcher.snapshot()
-                {
-                    drop(launcher);
-                    controller.update(snapshot);
-                }
+                controller.refresh();
                 awake::wait(POLL);
             }
         });
@@ -338,14 +379,18 @@ impl Controller {
         let controller = self.clone();
         std::thread::spawn(move || {
             let result = job(&controller.launcher);
-            if let Ok(mut launcher) = launcher::lock(&controller.launcher)
-                && let Ok(snapshot) = launcher.snapshot()
-            {
-                drop(launcher);
-                controller.update(snapshot);
-            }
+            controller.refresh();
             controller.finish(result);
         });
+    }
+
+    fn refresh(self: &Arc<Self>) {
+        if let Ok(mut launcher) = launcher::lock(&self.launcher)
+            && let Ok(snapshot) = launcher.snapshot()
+        {
+            drop(launcher);
+            self.update(snapshot);
+        }
     }
 
     fn launch(self: &Arc<Self>, start: process::Start) {
@@ -393,6 +438,7 @@ impl Controller {
             let (_, close) = launcher::start(handle, start)?;
             crate::ui_sound::launch();
             if close {
+                GAME_WATCHED.store(true, Ordering::SeqCst);
                 process::close_until_exit(window, move || {
                     launcher::lock(&watched).is_ok_and(|mut launcher| launcher.running())
                 });
@@ -414,7 +460,7 @@ impl Controller {
 
     fn stop(self: &Arc<Self>) {
         self.work(Pending::Stopping, |handle| {
-            launcher::lock(handle)?.stop()?;
+            launcher::stop(handle)?;
             Ok(Some("Game stopped.".into()))
         });
     }

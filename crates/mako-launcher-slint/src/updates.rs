@@ -291,7 +291,9 @@ pub fn boot(config_dir: &Path) -> Result<Boot> {
     let updated_to =
         update::take_install_confirmation(&config_dir.join(update::INSTALL_MARKER), &version);
     let kind = InstallKind::detect();
-    let can_self_update = update::can_self_update(kind, std::env::var_os("APPIMAGE").is_some());
+    let appimage = std::env::var_os("APPIMAGE")
+        .is_some_and(|image| update::appimage_replaceable(image.as_ref()));
+    let can_self_update = update::can_self_update(kind, appimage);
     let exe = std::env::current_exe().context("find the launcher file")?;
     let delta_dir = update::delta_install_dir(kind, can_self_update, &exe);
     let mut start = Start::Run;
@@ -412,6 +414,8 @@ struct State {
     shown: Option<Pill>,
     crash_open: bool,
     crash_seen: Option<String>,
+    /// `AppWindow.player-busy`.
+    player_busy: bool,
 }
 
 struct Updater {
@@ -434,6 +438,7 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         kind: InstallKind::detect(),
         state: Mutex::new(State {
             view: Some(updates.view()),
+            player_busy: app.get_player_busy(),
             ..State::default()
         }),
     });
@@ -451,6 +456,14 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
     state.on_check({
         let updater = updater.clone();
         move || updater.check_now()
+    });
+    state.on_player_busy_changed({
+        let updater = updater.clone();
+        move |busy| {
+            if let Some(mut state) = updater.lock() {
+                state.player_busy = busy;
+            }
+        }
     });
     let crash = app.global::<CrashState>();
     crash.on_close({
@@ -584,13 +597,11 @@ impl Updater {
         };
         std::thread::spawn(move || {
             std::thread::sleep(update::INSTALL_HANDOFF_DELAY);
-            let installed = std::env::current_exe()
-                .map_err(|error| error.to_string())
-                .and_then(|launcher| staged.install(&marker, &launcher));
-            match installed {
-                Ok(Installed::Restart) => finish_with(EXIT_RESTART),
-                Ok(Installed::HandedOff) => finish_with(EXIT_HANDED_OFF),
-                Err(message) => updates.fail(message),
+            let launcher = std::env::current_exe().unwrap_or_default();
+            match updates.finish_install(staged, &marker, &launcher) {
+                Some(Installed::Restart) => finish_with(EXIT_RESTART),
+                Some(Installed::HandedOff) => finish_with(EXIT_HANDED_OFF),
+                None => {}
             }
         });
         Ok(())
@@ -663,6 +674,7 @@ impl Updater {
             let updates = launcher.updates();
             let (channel, auto) = launcher.update_prefs();
             let busy = launcher.game_busy();
+            let signing_in = launcher.accounts().signing_in();
             let crashed = launcher.session().ok().and_then(|session| session.crash);
             drop(launcher);
 
@@ -686,7 +698,8 @@ impl Updater {
             if updates.enabled() {
                 self.schedule(
                     &updates,
-                    (channel, auto, busy),
+                    (channel, auto),
+                    busy || signing_in,
                     &mut last_check,
                     &mut ready_since,
                 );
@@ -700,7 +713,8 @@ impl Updater {
     fn schedule(
         &self,
         updates: &Arc<Updates>,
-        (channel, auto, busy): (update::Channel, bool, bool),
+        (channel, auto): (update::Channel, bool),
+        busy: bool,
         last_check: &mut Option<Instant>,
         ready_since: &mut Option<Instant>,
     ) {
@@ -710,14 +724,15 @@ impl Updater {
                     .shown
                     .as_ref()
                     .is_some_and(|pill| pill.kind == PillKind::Ready),
-                state.crash_open,
+                state.crash_open || state.player_busy,
             )
         });
-        // The automatic install waits until the player has seen "Update ready" with nothing in front of it.
+        // The automatic install waits until the player has seen "Update ready" with nothing in front of it. It restarts
+        // the launcher, so a dialog or a sign-in that starts after that holds it back too.
+        let busy = busy || dialog;
         if presented
             && auto
             && !busy
-            && !dialog
             && let Phase::Ready { version } = updates.view().phase
         {
             updates.acknowledge_ready(&version);
@@ -1116,6 +1131,57 @@ mod tests {
             Some("Installing update. Mako Launcher will reopen.")
         );
         assert_eq!(notice(&view(Phase::Checking), &ctx()), None);
+    }
+
+    struct NoInstaller;
+
+    impl update::FullInstall for NoInstaller {
+        fn install(self: Box<Self>) -> Result<(), String> {
+            Err("There is no installer in a test.".into())
+        }
+    }
+
+    #[test]
+    fn the_automatic_install_waits_while_a_dialog_is_open_or_a_sign_in_runs() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let launcher = launcher::tests::launcher(dir.path(), dir.path().join("none"))?;
+        let updates = launcher.updates();
+        updates.stage(update::Staged::full(version(), Box::new(NoInstaller)));
+        let updater = Updater {
+            launcher: Arc::new(Mutex::new(launcher)),
+            window: Weak::default(),
+            kind: InstallKind::Other,
+            state: Mutex::new(State {
+                shown: Some(pill(&view(Phase::Ready { version: version() }), &ctx())),
+                ..State::default()
+            }),
+        };
+        // The player has seen "Update ready" for a minute.
+        let installs = |player_busy, busy| {
+            if let Some(mut state) = updater.lock() {
+                state.player_busy = player_busy;
+            }
+            let mut last_check = Some(Instant::now());
+            let mut ready_since = Instant::now().checked_sub(Duration::from_secs(60));
+            updater.schedule(
+                &updates,
+                (update::Channel::Stable, true),
+                busy,
+                &mut last_check,
+                &mut ready_since,
+            );
+            updates.installing()
+        };
+        assert!(!installs(true, false));
+        assert!(
+            !updates.ready_notice_shown(),
+            "a dialog was in front of the notice"
+        );
+        updates.acknowledge_ready(&version());
+        assert!(!installs(true, false), "a dialog opened after the notice");
+        assert!(!installs(false, true));
+        assert!(installs(false, false));
+        Ok(())
     }
 
     #[test]
