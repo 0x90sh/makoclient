@@ -2508,6 +2508,14 @@ impl App {
         }
     }
 
+    /// Both versions keep their waypoints in one file, and each writes all of it: without this the
+    /// next change here would undo what the other version saved.
+    fn reload_waypoints(&mut self) {
+        if let Some(path) = self.waypoints_file.take() {
+            (self.waypoints, self.waypoints_file) = load_waypoints_from(Some(path));
+        }
+    }
+
     /// Back to the title screen when the hosted 1.21.11 game ends: its
     /// renderer gets the 1.8.9 textures again through the resource pack
     /// reload, and the options are applied as after a settings change.
@@ -2523,6 +2531,7 @@ impl App {
         self.menu.set_reconnect_allowed(game.reconnect_allowed());
         let (gfx, assets) = game.detach();
         self.mod_menu.reload(&mut self.mods);
+        self.reload_waypoints();
         if let Some(shell) = &mut self.modern {
             shell.give_back(assets);
         }
@@ -13947,6 +13956,24 @@ mod tests {
         assert_eq!(app.waypoints.list(server, "overworld"), [base]);
         assert!(app.waypoint_menu.is_none());
         assert!(!dir.path().join("waypoints.json").exists());
+    }
+
+    #[test]
+    fn waypoints_from_the_other_version_survive_the_next_change_here() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = waypoint_app(dir.path());
+        let server = "server:play.example.net:25565";
+        let path = dir.path().join("waypoints.json");
+        let mut modern = mako_mods::WaypointStore::default();
+        let fort = mako_mods::Waypoint::new("Fort", (5, 40, 5), 0x55ff55);
+        modern.add(server, "nether", fort.clone());
+        modern.save(&path).unwrap();
+        app.reload_waypoints();
+        add_waypoint_here(&mut app, "Base");
+        let saved = mako_mods::WaypointStore::load(&path).unwrap();
+        assert_eq!(saved.list(server, "nether"), [fort]);
+        assert_eq!(saved.list(server, "overworld").len(), 1);
+        assert_eq!(app.waypoints_file, Some(path));
     }
 
     #[test]
