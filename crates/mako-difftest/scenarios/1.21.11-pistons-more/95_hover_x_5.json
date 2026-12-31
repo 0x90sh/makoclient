@@ -25,7 +25,7 @@
  ],
  "attributes": [
   {
-   "name": "minecraft:gravity",
+   "name": "gravity",
    "uuid": "piston",
    "amount": -0.08
   }
