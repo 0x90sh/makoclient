@@ -3285,7 +3285,14 @@ impl LocalPlayer {
                 if update.actions & ACTION_UPDATE_GAME_MODE != 0
                     && let Some(own) = update.entries.iter().find(|e| e.uuid == self.uuid)
                 {
-                    self.listed_spectator = own.game_mode == Some(PLAYER_SPECTATOR);
+                    let spectator = own.game_mode == Some(PLAYER_SPECTATOR);
+                    if spectator && !self.listed_spectator {
+                        // Whoever falls or jumps stops in the air, and goes on sideways
+                        // (`1.21.11-spectator-switch`). The game event alone does not do this
+                        // (`1.21.11-spectator-unlisted`).
+                        self.player.velocity[1] = 0.0;
+                    }
+                    self.listed_spectator = spectator;
                 }
                 return false;
             }
@@ -3297,11 +3304,6 @@ impl LocalPlayer {
             }
             PlayEvent::GameEvent(event) if event.reason == GAME_EVENT_CHANGE_GAME_MODE => {
                 let mode = event.value as i8;
-                if mode == GAME_MODE_SPECTATOR && self.game_mode != mode {
-                    // Whoever falls or jumps stops in the air, and goes on sideways
-                    // (`1.21.11-spectator-switch`).
-                    self.player.velocity[1] = 0.0;
-                }
                 self.set_game_mode(mode);
             }
             PlayEvent::Cooldown(cooldown) => self
