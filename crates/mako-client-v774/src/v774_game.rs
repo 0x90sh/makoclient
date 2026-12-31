@@ -4445,6 +4445,7 @@ impl Game {
             PlayEvent::ViewDistance(chunks) => self.set_render_distance(chunks),
             PlayEvent::ChunkCenter { x, z } => self.drop_far_columns(x, z),
             PlayEvent::Time(time) => {
+                self.world.age = time.world_age;
                 // Keep our own count unless the server's is off by more than a few ticks.
                 if (time.world_age as f64 - self.game_ticks).abs() > 3.0 {
                     self.game_ticks = time.world_age as f64;
@@ -4484,13 +4485,25 @@ impl Game {
                     update.block_state as mako_world_v774::BlockState,
                 ) => {}
             PlayEvent::BlockUpdate(update) => {
+                let at = [update.location.x, update.location.y, update.location.z];
+                let moved = self.world.moving_block(at).is_some();
                 if let Ok(true) = self.world.apply_block_update(&update) {
-                    let at = update.location;
-                    self.mark_block([at.x, at.y, at.z], Changed::ByServer);
+                    if moved {
+                        self.mark_block_now(at);
+                    } else {
+                        self.mark_block(at, Changed::ByServer);
+                    }
                 }
             }
             PlayEvent::SectionBlocksUpdate(update) => {
+                let moving: Vec<_> = self.world.moving_blocks().iter().map(|b| b.at).collect();
                 if self.local.apply_section_update(&mut self.world, &update) > 0 {
+                    // The mesh takes these over from the moving blocks in this frame.
+                    for at in moving {
+                        if self.world.moving_block(at).is_none() {
+                            self.mark_block_now(at);
+                        }
+                    }
                     let at = update.section;
                     self.mark_changed_section(
                         SectionPos {
@@ -4991,7 +5004,16 @@ impl Game {
                     .world
                     .block(at[0], at[1], at[2])
                     .and_then(|state| self.assets.registry.short_name(state));
-                if let Some(name) = name {
+                if matches!(name, Some("piston" | "sticky_piston")) {
+                    let mut changed = Vec::new();
+                    let registry = &self.assets.registry;
+                    self.world
+                        .piston_event(registry, at, event.b0, &mut changed);
+                    // The moving blocks take over from the mesh in this frame.
+                    for at in changed {
+                        self.mark_block_now(at);
+                    }
+                } else if let Some(name) = name {
                     self.block_things.on_event(at, name, event.b0, event.b1);
                     if name == "spawner" {
                         self.entities.cages.on_event(at, event.b0);
@@ -6037,6 +6059,41 @@ impl Game {
         DEV_PLAYER_UUID
     }
 
+    /// Runs the ticks `dt` seconds bring. The blocks pistons have under way go on after each of
+    /// them, and the next one starts where they pushed the player.
+    fn run_player_ticks(&mut self, dt: f32, input: Input) {
+        let mut owed = self.local.owed_ticks(dt);
+        let mut landed = Vec::new();
+        loop {
+            let moves = !self.world.moving_blocks().is_empty();
+            let ticks = if moves { owed.min(1) } else { owed };
+            let (registry, table) = (&self.assets.registry, &self.assets.physics);
+            let collider = WorldCollider::new(&self.world, registry).with_table(table);
+            self.local
+                .run_ticks(ticks, input, &collider, &mut self.outgoing);
+            for _ in 0..ticks {
+                self.world.ui.border.tick();
+            }
+            if ticks > 0 && !self.world.ui.ticking.still() {
+                self.world.age += i64::from(ticks);
+                if moves {
+                    self.local
+                        .advance_moving_blocks(&mut self.world, registry, table, &mut landed);
+                }
+            }
+            owed -= ticks;
+            if owed == 0 {
+                break;
+            }
+        }
+        let (registry, table) = (&self.assets.registry, &self.assets.physics);
+        let collider = WorldCollider::new(&self.world, registry).with_table(table);
+        self.local.predict_breaks(&collider, &self.outgoing);
+        for at in landed {
+            self.mark_block_now(at);
+        }
+    }
+
     fn step_player(&mut self, dt: f32, elapsed: f32) {
         if let Some(window) = self.local.window_key(elapsed)
             && !(self.screen_wants_mouse() || self.mod_menu_open())
@@ -6101,8 +6158,6 @@ impl Game {
         self.local.set_in_rain(raining);
         self.local
             .set_left_handed(self.options.modern.int(Setting::MainHand) == 0);
-        let collider =
-            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         #[cfg(feature = "dev")]
         let held = self
             .shots
@@ -6128,12 +6183,7 @@ impl Game {
             } else {
                 elapsed
             };
-            let before = self.local.ticks();
-            self.local
-                .advance(local_dt, input, &collider, &mut self.outgoing);
-            for _ in before..self.local.ticks() {
-                self.world.ui.border.tick();
-            }
+            self.run_player_ticks(local_dt, input);
         }
         self.open_book_editor_if_used();
         // The blocks this tick breaks are still in the world here: their sound and particles
@@ -7221,6 +7271,13 @@ impl Game {
             };
             self.entities
                 .advance_falling(world_dt, &self.world, &blocks, looks);
+            let partial = if self.world.ui.ticking.still() {
+                1.0
+            } else {
+                self.local.tick_fraction()
+            };
+            self.entities
+                .place_moving_blocks(&self.world, looks, partial);
             for at in self.entities.drain_return_sounds() {
                 self.sounds.play_event(
                     TRIDENT_RETURN_SOUND,

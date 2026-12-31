@@ -25,6 +25,7 @@ mod mob_textures;
 mod outline;
 pub(super) mod passive;
 mod pickups;
+mod pistons;
 pub(crate) mod projectiles;
 mod shadow_size;
 pub(super) mod shot_objects;
@@ -1731,6 +1732,7 @@ pub struct EntitiesV774Client {
     shot_objects: shot_objects::ShotObjects,
     bobbers: fishing::Bobbers,
     falling: falling::FallingBlocks,
+    moving_blocks: pistons::MovingBlocks,
     pub cages: cages::Cages,
     in_cage: Option<cages::InCage>,
     loose: loose::Loose,
@@ -2219,12 +2221,27 @@ impl EntitiesV774Client {
         self.falling.advance(dt, world, blocks, looks);
     }
 
-    /// Finds the light on the falling blocks this scene shows. Call it before [`Self::fill`].
+    /// Finds where the blocks pistons have under way are, `partial` ticks after the last tick.
+    /// Call it before [`Self::prepare_items`].
+    pub fn place_moving_blocks(
+        &mut self,
+        world: &World,
+        looks: falling::BlockLooks<'_>,
+        partial: f32,
+    ) {
+        self.moving_blocks.place(world, looks, partial);
+    }
+
+    /// Finds the light on the falling and the moving blocks this scene shows. Call it before
+    /// [`Self::fill`].
     pub fn light_falling(&mut self, scene: &EntityScene<'_>, looks: falling::BlockLooks<'_>) {
-        if self.falling.is_empty() {
+        if self.falling.is_empty() && self.moving_blocks.pieces().is_empty() {
             return;
         }
         let (frustum, max_distance) = scene.view();
+        self.moving_blocks.light_in_view(scene.world, looks, |at| {
+            falling_in_view(at, scene.camera, &frustum, max_distance)
+        });
         self.falling.light_in_view(scene.world, looks, |at| {
             falling_in_view(at, scene.camera, &frustum, max_distance)
         });
@@ -2418,6 +2435,7 @@ impl EntitiesV774Client {
             center,
             range,
             &|id| falling.variant(id),
+            self.moving_blocks.pieces(),
             bake,
         );
         // The model an item shows while it is used has a texture of its own.
@@ -3513,6 +3531,7 @@ impl EntitiesV774Client {
             self.draw_own(scene, mesh);
         }
         self.draw_pickups(scene, mesh);
+        self.draw_moving_blocks(scene, mesh);
         if world.entities.is_empty() {
             return;
         }
@@ -3860,6 +3879,28 @@ impl EntitiesV774Client {
         self.motions.sample(mount).map(|pose| pose.body_yaw)
     }
 
+    /// Draws the blocks pistons have under way.
+    fn draw_moving_blocks(&mut self, scene: &EntityScene<'_>, mesh: &mut EntityMeshV774) {
+        let origin = scene.camera.render_origin().as_dvec3();
+        let eye = scene.camera.eye_offset();
+        for piece in self.moving_blocks.pieces() {
+            let Some(sides) = &piece.light else {
+                continue;
+            };
+            let corner = (DVec3::from_array(piece.at) - origin).as_vec3();
+            mesh.set_near(corner.distance_squared(eye) as u32);
+            let block = dropped::LoneBlock {
+                state: piece.state as i32,
+                choice: piece.choice,
+                corner,
+                sides,
+                translucent: piece.translucent,
+            };
+            self.dropped
+                .draw_block(block, eye, &self.lighting.lighting, mesh);
+        }
+    }
+
     /// Draws a primed TNT or a falling block with its feet at `at`.
     #[allow(clippy::too_many_arguments)]
     fn draw_falling(
@@ -3895,15 +3936,16 @@ impl EntitiesV774Client {
             }
             falling::Look::Block { state } => {
                 if let Some((light, shift)) = self.falling.light(id) {
-                    self.dropped.draw_falling(
+                    let block = dropped::LoneBlock {
                         state,
-                        self.falling.variant(id),
-                        position - Vec3::new(0.5, 0.0, 0.5) + Vec3::from(shift),
-                        camera.eye_offset(),
-                        light,
-                        &self.lighting.lighting,
-                        mesh,
-                    );
+                        choice: self.falling.variant(id),
+                        corner: position - Vec3::new(0.5, 0.0, 0.5) + Vec3::from(shift),
+                        sides: light,
+                        translucent: false,
+                    };
+                    let eye = camera.eye_offset();
+                    self.dropped
+                        .draw_block(block, eye, &self.lighting.lighting, mesh);
                 }
             }
             falling::Look::Hidden => {}

@@ -11,9 +11,9 @@ use mako_physics_v774::Direction as Dir;
 use mako_physics_v774::collision::{has_collision, push_block_boxes};
 use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
-    Aabb, BlockHit, BlockKind, Boat, Click, CollisionWorld, Dropped, EntityHit, EntityUse,
-    EntityUseState, Glide, Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser,
-    JumpCharge, LooseState, MAIN_HAND, MountKind, MountStats, MovePacket, OFF_HAND,
+    Aabb, BlockHit, BlockKind, BlockPhysicsTable, Boat, Click, CollisionWorld, Dropped, EntityHit,
+    EntityUse, EntityUseState, Glide, Input, InteractionPacket, Interactor, ItemCooldowns,
+    ItemUser, JumpCharge, LooseState, MAIN_HAND, MountKind, MountStats, MovePacket, OFF_HAND,
     PLAYER_RIDING_OFFSET, PickTarget, Player, Pose, Posture, Pusher, Rear, RiderKeys, SpinTarget,
     Spot, UseAction, UseContext, Viewer, WithBorder, WithEntityBoxes, WorldCollider,
     attack_knocks_back, attribute_value, boat_seat, clamp_to_boat, classify_block, click,
@@ -4993,6 +4993,28 @@ impl LocalPlayer {
         world: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        let ticks = self.owed_ticks(dt);
+        self.run_ticks(ticks, input, world, out);
+        self.predict_breaks(world, out);
+    }
+
+    /// The ticks to run after `dt` more seconds, for a caller that does something between them.
+    pub fn owed_ticks(&mut self, dt: f32) -> u32 {
+        if self.in_world {
+            self.clock.advance(dt)
+        } else {
+            0
+        }
+    }
+
+    /// Runs `ticks` of the player. `predict_breaks` follows once a frame's last one is done.
+    pub fn run_ticks(
+        &mut self,
+        ticks: u32,
+        input: Input,
+        world: &impl CollisionWorld,
+        out: &mut Vec<Outgoing>,
+    ) {
         if !self.in_world {
             return;
         }
@@ -5004,7 +5026,6 @@ impl LocalPlayer {
         } else {
             input
         };
-        let ticks = self.clock.advance(dt);
         let boxes = std::mem::take(&mut self.vehicle_boxes);
         if let Some(view) = world.dig_world() {
             self.border = view.world.ui.border;
@@ -5033,7 +5054,21 @@ impl LocalPlayer {
             self.border.tick();
         }
         self.vehicle_boxes = boxes;
-        self.predict_breaks(world, out);
+    }
+
+    /// The end of a tick for the blocks pistons have under way, which push the player. The cells
+    /// that changed join `changed`.
+    pub fn advance_moving_blocks(
+        &mut self,
+        world: &mut World,
+        registry: &BlockRegistry,
+        table: &BlockPhysicsTable,
+        changed: &mut Vec<[i32; 3]>,
+    ) {
+        // A vehicle is pushed, not who sits in it.
+        let free = self.in_world && !self.loading && !self.removed && self.riding.is_none();
+        let player = free.then_some(&mut self.player);
+        mako_physics_v774::pistons::advance_moving_blocks(player, world, registry, table, changed);
     }
 
     /// The real client breaks a block in its own world the moment it sends the packet that
@@ -5041,7 +5076,7 @@ impl LocalPlayer {
     /// and keeps that guess until the server acknowledges the sequence number; a refusal
     /// puts the server's block back. The blocks that broke with the packets in `out` join the
     /// predictions the owner of the world commits.
-    fn predict_breaks(&mut self, world: &impl CollisionWorld, out: &[Outgoing]) {
+    pub fn predict_breaks(&mut self, world: &impl CollisionWorld, out: &[Outgoing]) {
         if !out.iter().any(|packet| {
             matches!(packet, Outgoing::Interact(InteractionPacket::Action(action))
                 if action.status == 0 || action.status == 2)

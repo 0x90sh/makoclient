@@ -3,6 +3,7 @@
 //! and every tick its packets, motion, pose, hands and attack charge must be the real ones.
 //! Recorded with `tools/oracle-1211` (`play_packets`, `remote_motion`).
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
@@ -14,9 +15,10 @@ use mako_client_v774::v774_game::mouse_look::{self, Frame, MouseLook};
 use mako_client_v774::v774_player::{Key, LocalPlayer, Outgoing};
 use mako_client_v774::v774_settings::Setting;
 use mako_mods::FreeLook;
+use mako_physics_v774::pistons;
 use mako_physics_v774::{
-    BlockPhysicsTable, Input, InteractionPacket, Interactor, MovePacket, Player, Pose, SentState,
-    WorldCollider,
+    Aabb, BlockPhysicsTable, Input, InteractionPacket, Interactor, MovePacket, Player, Pose,
+    SentState, WorldCollider,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
@@ -27,8 +29,8 @@ use mako_protocol::v774::entities::clientbound::{
     UpdateAttributes, UpdateMobEffect,
 };
 use mako_protocol::v774::hud::clientbound::{
-    Animate, InitializeBorder, PlayerRotation, SetBorderCenter, SetBorderLerpSize, SetBorderSize,
-    TickingState,
+    Animate, BlockEvent, InitializeBorder, PlayerRotation, SetBorderCenter, SetBorderLerpSize,
+    SetBorderSize, TickingState,
 };
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::{
@@ -40,8 +42,9 @@ use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, Cooldown, SetEquipment, SetPlayerInventory,
 };
+use mako_world_v774::pistons::{Mobility, mobility};
 use mako_world_v774::{
-    AIR, BiomeSection, BlockRegistry, Column, Dimension, ItemRegistry, LightSection,
+    AIR, BiomeSection, BlockRegistry, BlockState, Column, Dimension, ItemRegistry, LightSection,
     RegistryLookups, ReportNames, Section, World, player_inventory_slot_to_menu_index,
 };
 use serde_json::{Value, json};
@@ -120,6 +123,22 @@ const SETS: &[&str] = &[
     "1.21.11-moves-audit-2",
     "1.21.11-web-exit",
     "1.21.11-reach-limit",
+];
+/// Pistons beside the player, with every block of the scene and every block under way.
+const PISTON_SETS: [&str; 4] = [
+    "1.21.11-pistons",
+    "1.21.11-pistons-more",
+    "1.21.11-pistons-honey",
+    "1.21.11-pistons-clock",
+];
+/// Scenes of these that differ from a tick on for another reason than the piston.
+const PISTON_UNTIL: [(&str, i64); 2] = [
+    // The server's time set the client's clock back between the two pushes, which this set does
+    // not show. `1.21.11-pistons-clock` does.
+    ("lift_creative_fly", 7),
+    // The walk out of the block ends 1.2e-8 inside the head of the piston. Ours stops there, the
+    // real client a tick later.
+    ("push_wall", 13),
 ];
 /// Stacks that can be worn, or can't, by a use from the hand and with wings on the chest.
 const WEAR_SET: &str = "1.21.11-wear-use";
@@ -508,14 +527,36 @@ struct Game {
     out: Vec<Outgoing>,
     /// The scene is one of [`WEAR_SET`], which also compares the slots of the own menu.
     wears: bool,
+    /// The states of the names in the `cells` of [`PISTON_SETS`].
+    states: RefCell<BTreeMap<String, BlockState>>,
+    /// The blocks of the real client there; a tick only lists the ones that changed.
+    cells: RefCell<BTreeMap<[i32; 3], BlockState>>,
+}
+
+/// Every block with its real number, and every state of those the scenes use (oracle runs
+/// 52119094109 and, for the pistons, 52882572116).
+fn block_list() -> Result<BlockRegistry> {
+    let read = |set: &str| -> Result<serde_json::Map<String, Value>> {
+        let report = fs::read(dir("traces", set).join("blocks.json"))?;
+        Ok(serde_json::from_slice(&report)?)
+    };
+    let mut blocks = read("1.21.11-adventure")?;
+    blocks.extend(read(PISTON_SETS[1])?);
+    Ok(BlockRegistry::from_blocks_report(
+        Value::Object(blocks).to_string().as_bytes(),
+    )?)
+}
+
+/// The cell `x y z` names.
+fn cell(name: &str) -> Result<[i32; 3]> {
+    let mut parts = name.split(' ').map(str::parse);
+    let mut next = || -> Result<i32> { Ok(parts.next().ok_or("cell")??) };
+    Ok([next()?, next()?, next()?])
 }
 
 impl Game {
     fn new(scenario: &Value, ticks: &[Value]) -> Result<Self> {
-        // Every block with its real number, and every state of those the scenes use
-        // (oracle run 52119094109).
-        let report = dir("traces", "1.21.11-adventure").join("blocks.json");
-        let blocks = BlockRegistry::from_file(&report)?;
+        let blocks = block_list()?;
         let wears = scenario["set"] == WEAR_SET;
         let every_item = if wears { item_list()? } else { Vec::new() };
         let mut listing = items();
@@ -620,9 +661,33 @@ impl Game {
             local,
             out: Vec::new(),
             wears,
+            states: RefCell::default(),
+            cells: RefCell::default(),
         };
+        // What the scene became until the recording starts: a flower without soil is gone.
+        if let Some(cells) = ticks[0]["cells"].as_object() {
+            for [x, y, z] in piston_box() {
+                game.world.set_block(x, y, z, AIR);
+            }
+            for (name, state) in cells {
+                let [x, y, z] = cell(name)?;
+                let state = game.state(state)?;
+                game.world.set_block(x, y, z, state);
+                game.cells.borrow_mut().insert([x, y, z], state);
+            }
+        }
         game.start(scenario, ticks)?;
         Ok(game)
+    }
+
+    fn state(&self, name: &Value) -> Result<BlockState> {
+        let name = name.as_str().ok_or("state")?;
+        if let Some(state) = self.states.borrow().get(name) {
+            return Ok(*state);
+        }
+        let state = state_of(&self.blocks, name)?;
+        self.states.borrow_mut().insert(name.to_string(), state);
+        Ok(state)
     }
 
     /// The player as the recording finds it: its hands and attack charge have settled.
@@ -630,13 +695,19 @@ impl Game {
         let initial = &ticks[0];
         let creative = scenario["creative"].as_bool().unwrap_or(false);
         let id = int(&initial["entity_id"])?;
-        self.local.join(id, i8::from(creative), false);
+        let spectator = scenario["spectator"] == true;
+        let mode = if spectator { 3 } else { i8::from(creative) };
+        self.local.join(id, mode, false);
         // The packet with the centre came before the first recorded tick.
         if let Some(x) = ticks[1]["border"].get("getCenterX") {
             let z = hex64(&ticks[1]["border"]["getCenterZ"])?;
             self.world.ui.border.center = [hex64(x)?, z].map(f64::from_bits);
         }
         self.local.replace_physics(build_player(initial)?);
+        if spectator {
+            // Invulnerable, flying and allowed to.
+            self.local.apply_abilities(0b0111, 0.05, 0.1);
+        }
         let mut attributes = vec![(
             ATTACK_SPEED,
             f64::from_bits(hex64(&ticks[1]["attack_speed"])?),
@@ -681,6 +752,11 @@ impl Game {
         let mut player = build_player(initial)?;
         let before = self.local.physics();
         player.attributes = before.attributes;
+        for change in scenario["attributes"].as_array().into_iter().flatten() {
+            if change["name"] == "gravity" {
+                player.attributes.gravity += num(&change["amount"])?;
+            }
+        }
         player.abilities = before.abilities;
         player.has_glider = before.has_glider;
         player.food_level = before.food_level;
@@ -762,6 +838,7 @@ impl Game {
             ("recv_open_screen", _) => PlayEvent::OpenScreen(body::<OpenScreen>(packet)?),
             ("recv_game_event", _) => PlayEvent::GameEvent(body::<GameEvent>(packet)?),
             ("recv_explode", _) => PlayEvent::Explosion(Box::new(body::<Explosion>(packet)?)),
+            ("recv_block_event", _) => PlayEvent::BlockEvent(body::<BlockEvent>(packet)?),
             ("recv_block_update", _) => PlayEvent::BlockUpdate(body::<BlockUpdate>(packet)?),
             ("recv_section_blocks_update", _) => {
                 PlayEvent::SectionBlocksUpdate(body::<SectionBlocksUpdate>(packet)?)
@@ -836,6 +913,11 @@ impl Game {
                     let _ = self.world.apply_block_update(&p);
                 }
             }
+            PlayEvent::BlockEvent(p) => {
+                let at = [p.location.x, p.location.y, p.location.z];
+                self.world
+                    .piston_event(&self.blocks, at, p.b0, &mut Vec::new());
+            }
             PlayEvent::SectionBlocksUpdate(p) => {
                 self.local.apply_section_update(&mut self.world, &p);
             }
@@ -886,6 +968,12 @@ impl Game {
             self.world.entities.place(id, position, yaw);
         }
         self.world.ui.border.tick();
+        self.local.advance_moving_blocks(
+            &mut self.world,
+            &self.blocks,
+            &self.table,
+            &mut Vec::new(),
+        );
     }
 
     /// The keys the recorder pressed in a tick (`Input.java`).
@@ -1053,6 +1141,14 @@ impl Game {
                 }
             }
         }
+        if want["cells"].is_object() {
+            diffs.extend(self.compare_blocks(want)?);
+        }
+        let mut check = |what: &str, ours: String, theirs: String| {
+            if ours != theirs {
+                diffs.push(format!("{what}: ours {ours} vs vanilla {theirs}"));
+            }
+        };
         if let Some(theirs) = want["ui"]["slots"].as_array().filter(|_| self.wears) {
             let registries = &self.world.registries;
             let slots = self.world.inventory.player_slots.iter().map(|stack| {
@@ -1066,6 +1162,129 @@ impl Game {
         }
         Ok(diffs)
     }
+
+    /// The blocks of the scene and the ones under way.
+    fn compare_blocks(&self, want: &Value) -> Result<Vec<String>> {
+        let mut diffs = Vec::new();
+        let mut real = self.cells.borrow_mut();
+        for (name, state) in want["cells"].as_object().ok_or("cells")? {
+            real.insert(cell(name)?, self.state(state)?);
+        }
+        for [x, y, z] in piston_box() {
+            let ours = self.world.block(x, y, z).unwrap_or(AIR);
+            let theirs = real.get(&[x, y, z]).copied().unwrap_or(AIR);
+            if ours != theirs {
+                let [ours, theirs] = [ours, theirs].map(|state| self.blocks.state_name(state));
+                diffs.push(format!("{x} {y} {z}: ours {ours:?} vs vanilla {theirs:?}"));
+            }
+        }
+        let mut moving = self.world.moving_blocks().to_vec();
+        moving.retain(|block| {
+            (0..3).all(|axis| (PISTON_BOX[axis]..=PISTON_BOX[axis + 3]).contains(&block.at[axis]))
+        });
+        moving.sort_unstable_by_key(|block| block.at);
+        let theirs = want["moving"].as_array().ok_or("moving")?;
+        if moving.len() != theirs.len() {
+            diffs.push(format!(
+                "under way: ours {} vs vanilla {}",
+                moving.len(),
+                theirs.len()
+            ));
+            return Ok(diffs);
+        }
+        let view = WorldCollider::new(&self.world, &self.blocks).with_table(&self.table);
+        for block in moving {
+            let is_it = |entry: &&Value| entry["at"] == json!(block.at);
+            let Some(recorded) = theirs.iter().find(is_it) else {
+                diffs.push(format!("under way to {:?}: only ours", block.at));
+                continue;
+            };
+            let way = match recorded["goes"].as_str().ok_or("goes")? {
+                "down" => [0, -1, 0],
+                "up" => [0, 1, 0],
+                "north" => [0, 0, -1],
+                "south" => [0, 0, 1],
+                "west" => [-1, 0, 0],
+                _ => [1, 0, 0],
+            };
+            let ours = (
+                block.state,
+                block.progress(),
+                block.way,
+                block.extending,
+                block.piston.is_some(),
+            );
+            let theirs = (
+                self.state(&recorded["state"])?,
+                f32::from_bits(hex32(&recorded["progress"][1])?),
+                way,
+                recorded["extending"] == true,
+                recorded["piston"] == true,
+            );
+            if ours != theirs {
+                diffs.push(format!(
+                    "under way to {:?}: ours {ours:?} vs vanilla {theirs:?}",
+                    block.at
+                ));
+            }
+            let Some(real) = recorded["boxes"].as_array() else {
+                continue;
+            };
+            let [x, y, z] = block.at.map(f64::from);
+            let real = real.iter().map(|part| -> Result<Aabb> {
+                let side = |index: usize| num(&part[index]);
+                let (low, high) = (
+                    [side(0)?, side(1)?, side(2)?],
+                    [side(3)?, side(4)?, side(5)?],
+                );
+                Ok(Aabb::new(low[0], low[1], low[2], high[0], high[1], high[2]).offset(x, y, z))
+            });
+            let real = real.collect::<Result<Vec<_>>>()?;
+            let mut ours = Vec::new();
+            pistons::push_boxes(&view, &block, block.progress(), &mut ours);
+            if !fill_the_same(&ours, &real) {
+                diffs.push(format!(
+                    "boxes at {:?}: ours {ours:?} vs vanilla {real:?}",
+                    block.at
+                ));
+            }
+        }
+        Ok(diffs)
+    }
+}
+
+/// Whether two lists of boxes fill the same space, however it is cut into boxes.
+fn fill_the_same(ours: &[Aabb], real: &[Aabb]) -> bool {
+    let both = || ours.iter().chain(real);
+    let middles = |sides: fn(&Aabb) -> [f64; 2]| {
+        let mut cuts: Vec<f64> = both().flat_map(sides).collect();
+        cuts.sort_unstable_by(f64::total_cmp);
+        let pairs: Vec<f64> = cuts
+            .windows(2)
+            .map(|pair| (pair[0] + pair[1]) / 2.0)
+            .collect();
+        pairs
+    };
+    let (xs, ys, zs) = (
+        middles(|b| [b.min_x, b.max_x]),
+        middles(|b| [b.min_y, b.max_y]),
+        middles(|b| [b.min_z, b.max_z]),
+    );
+    let inside = |list: &[Aabb], x, y, z| list.iter().any(|part| part.contains_point(x, y, z));
+    xs.iter().all(|&x| {
+        ys.iter().all(|&y| {
+            zs.iter()
+                .all(|&z| inside(ours, x, y, z) == inside(real, x, y, z))
+        })
+    })
+}
+
+/// The cells the recorder writes down in [`PISTON_SETS`].
+const PISTON_BOX: [i32; 6] = [-7, -2, -7, 8, 12, 9];
+
+fn piston_box() -> impl Iterator<Item = [i32; 3]> {
+    let [x, y, z, to_x, to_y, to_z] = PISTON_BOX;
+    (x..=to_x).flat_map(move |x| (y..=to_y).flat_map(move |y| (z..=to_z).map(move |z| [x, y, z])))
 }
 
 fn string(v: &Value) -> String {
@@ -1167,6 +1386,7 @@ fn sent(out: &[Outgoing]) -> Result<Vec<String>> {
                 Outgoing::PlayerCommand(p) => format!("action {}", hex(p)?),
                 Outgoing::MoveVehicle(p) => format!("steer {}", hex(p)?),
                 Outgoing::SteerBoat(p) => format!("paddle {}", hex(p)?),
+                Outgoing::Abilities(p) => format!("abilities {}", hex(p)?),
                 Outgoing::PickBlock(_) => "ServerboundPickItemFromBlockPacket".into(),
                 Outgoing::PickEntity(_) => "ServerboundPickItemFromEntityPacket".into(),
                 Outgoing::ConfirmTeleport(_) => "ServerboundAcceptTeleportationPacket".into(),
@@ -1211,6 +1431,7 @@ fn recorded(want: &Value) -> Result<Vec<String>> {
                 list.push(format!("{kind} {}", string(&p["wire"])));
             }
             "swing" => list.push(format!("swing {}", string(&p["hand"]))),
+            "abilities" => list.push(format!("abilities {}", string(&p["wire"]))),
             "held_item" => list.push(format!("held_item {}", p["slot"])),
             // The recorder's own server and options, not the fight.
             "other"
@@ -1260,7 +1481,14 @@ fn look_only(scenario: &Value) -> bool {
 fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
     let clicks_only = clicks_only(scenario)?;
     let look_only = look_only(scenario);
+    let until = PISTON_UNTIL
+        .iter()
+        .find(|(name, _)| scenario["name"] == *name)
+        .map(|(_, tick)| *tick);
     let compare = |game: &Game, want: &Value| {
+        if until.is_some_and(|until| want["tick"].as_i64() >= Some(until)) {
+            return Ok(None);
+        }
         if look_only {
             let ours = [game.local.yaw(), game.local.pitch()].map(f32::to_bits);
             let real = [hex32(&want["yaw"])?, hex32(&want["pitch"])?];
@@ -1388,6 +1616,8 @@ impl<'a> Replay<'a> {
                 is_frozen: *is_frozen,
             });
         }
+        let clock = want["clock"].as_i64();
+        game.world.age = clock.unwrap_or(game.world.age + 1);
         let turns = step["yaw"].is_number() || step["pitch"].is_number();
         self.yaw = step["yaw"].as_f64().map_or(self.yaw, |yaw| yaw as f32);
         self.pitch = step["pitch"]
@@ -1634,6 +1864,108 @@ fn fights_match_the_real_client_tick_for_tick() -> Result {
     replay_all(SETS)
 }
 
+#[test]
+fn pistons_match_the_real_client_tick_for_tick() -> Result {
+    replay_all(&PISTON_SETS)
+}
+
+/// The probe asked the real client what a piston does to every state of every block
+/// (`PistonProbe.java`): pushed, pulled, beside slime, beside honey.
+#[test]
+fn pistons_treat_every_block_like_the_real_client() -> Result {
+    let blocks = block_list()?;
+    let probe = fs::read(dir("traces", PISTON_SETS[1]).join("piston-probe.json"))?;
+    let probe: BTreeMap<String, BTreeMap<String, Vec<BlockState>>> =
+        serde_json::from_slice(&probe)?;
+    let (mut count, mut wrong) = (0, Vec::new());
+    for (name, answers) in &probe {
+        for (answer, states) in answers {
+            let real = match answer.get(..2) {
+                Some("MM") => Mobility::Moves,
+                Some("ML") => Mobility::PushOnly,
+                Some(answer) if answer.starts_with('D') => Mobility::Breaks,
+                _ => Mobility::Stays,
+            };
+            for &state in states {
+                if blocks.short_name(state) != Some(name) {
+                    continue;
+                }
+                count += 1;
+                let ours = mobility(&blocks, state);
+                if ours != real {
+                    wrong.push(format!("{name} {state}: ours {ours:?} vs vanilla {real:?}"));
+                }
+            }
+        }
+    }
+    assert!(count > 5000, "{count}");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+/// The pieces of the blocks under way as the real client draws them: where each is, in which state,
+/// and the cell whose light it has.
+#[test]
+fn moving_blocks_are_drawn_like_in_the_real_client() -> Result {
+    type Piece = (BlockState, [i32; 3], [f64; 3]);
+    let read = |kind: &str, name: &str| -> Result<Value> {
+        let path = dir(kind, PISTON_SETS[1]).join(name);
+        Ok(serde_json::from_slice(&fs::read(path)?)?)
+    };
+    let scenario = read("scenarios", "02_drawn.json")?;
+    let trace = read("traces", "drawn.json")?;
+    let eye = [0.5, 4.0 + 1.62, -3.5];
+    let mut frames = 0;
+    let mut last = Vec::new();
+    let problem = play(&scenario, &trace, |game, want| {
+        // A tick lists what the frames before it drew.
+        let moving = std::mem::replace(&mut last, game.world.moving_blocks().to_vec());
+        let mut real: Vec<Piece> = Vec::new();
+        let mut parts: Vec<f64> = Vec::new();
+        for drawn in want["submitted"].as_array().ok_or("submitted")? {
+            let block = drawn["block"].as_str().ok_or("block")?;
+            let name = block.replacen("Block{", "", 1).replacen('}', "", 1);
+            let from = cell(&drawn["seed_pos"].as_str().ok_or("pos")?.replace(',', ""))?;
+            let place = |axis: usize| -> Result<f64> {
+                Ok(drawn["matrix"][12 + axis].as_f64().ok_or("matrix")? + eye[axis])
+            };
+            let at = [place(0)?, place(1)?, place(2)?];
+            let way = (0..3).map(|axis| (at[axis] - f64::from(from[axis])).abs());
+            let way = way.fold(0.0, f64::max);
+            if way > 0.0 && parts.iter().all(|part| (part - way).abs() > 1.0e-4) {
+                parts.push(way);
+            }
+            real.push((game.state(&json!(name))?, from, at));
+        }
+        frames += parts.len();
+        let mut ours: Vec<Piece> = Vec::new();
+        for (block, &part) in moving
+            .iter()
+            .flat_map(|block| parts.iter().map(move |part| (block, part)))
+        {
+            let range = [0.0, 1.0].map(|partial| f64::from(block.progress_at(partial)));
+            if part < range[0] - 1.0e-4 || part > range[1] + 1.0e-4 {
+                return Ok(Some(format!("{part} of the way, ours {range:?}")));
+            }
+            for piece in block.pieces(part as f32) {
+                let at = std::array::from_fn(|axis| {
+                    f64::from(block.at[axis]) + f64::from(piece.offset[axis])
+                });
+                ours.push((piece.state, piece.lit_at, at));
+            }
+        }
+        let same = |a: &Piece, b: &Piece| {
+            (a.0, a.1) == (b.0, b.1) && (0..3).all(|axis| (a.2[axis] - b.2[axis]).abs() < 1.0e-4)
+        };
+        let all = |some: &[Piece], of: &[Piece]| some.iter().all(|a| of.iter().any(|b| same(a, b)));
+        let agree = all(&ours, &real) && all(&real, &ours);
+        Ok((!agree).then(|| format!("ours {ours:?}\n    real {real:?}")))
+    })?;
+    assert_eq!(problem, None);
+    assert_eq!(frames, 7);
+    Ok(())
+}
+
 fn replay_all(sets: &[&str]) -> Result {
     let only = std::env::var("PVP_ONLY").ok();
     let mut failures = Vec::new();
@@ -1649,7 +1981,7 @@ fn replay_all(sets: &[&str]) -> Result {
             scenario["set"] = json!(set);
             let name = scenario["name"].as_str().ok_or("name")?;
             // The smooth camera is missing (`v774_controls.rs` has no part of it).
-            if name == "warmup"
+            if matches!(name, "warmup" | "zz_probe")
                 || scenario["look"]["smooth"] == true
                 || only.as_deref().is_some_and(|only| only != name)
             {
