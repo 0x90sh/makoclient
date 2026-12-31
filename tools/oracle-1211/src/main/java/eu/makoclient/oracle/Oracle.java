@@ -584,6 +584,13 @@ public final class Oracle {
 				}
 				if (scenario.chatLine) {
 					Map<String, Object> line = mc.screen instanceof ChatScreen ? ChatLineRecorder.take(mc.screen, scenario.chatLineMax) : Map.of();
+					if (mc.screen instanceof ChatScreen) {
+						for (var child : mc.screen.children()) {
+							if (child instanceof net.minecraft.client.gui.components.EditBox box) {
+								state.put("typed", box.getValue());
+							}
+						}
+					}
 					if (!line.equals(lastChatLine)) {
 						state.put("chat_line", line);
 						lastChatLine = line;
@@ -1175,6 +1182,11 @@ public final class Oracle {
 				entry.put("goes", m.getMovementDirection().getName());
 				entry.put("extending", m.isExtending());
 				entry.put("piston", m.isSourcePiston());
+				List<List<Double>> boxes = new ArrayList<>();
+				for (AABB part : now.getCollisionShape(mc.level, at).toAabbs()) {
+					boxes.add(List.of(part.minX, part.minY, part.minZ, part.maxX, part.maxY, part.maxZ));
+				}
+				entry.put("boxes", boxes);
 				moving.add(entry);
 			}
 		}

@@ -242,7 +242,8 @@ final class Scenario {
 	/**
 	 * A box (x0, y0, z0, x1, y1, z1) whose cells are recorded: every state the client changed since the last
 	 * tick (`cells`), and what every moving piston block in it holds (`moving`: its cell, the moved state, how far
-	 * it is at partial tick 0 and 1, the way it goes, whether it extends and whether it is the piston itself).
+	 * it is at partial tick 0 and 1, the way it goes, whether it extends, whether it is the piston itself and
+	 * the boxes a player bumps into).
 	 */
 	@SerializedName("piston_box")
 	int[] pistonBox;
