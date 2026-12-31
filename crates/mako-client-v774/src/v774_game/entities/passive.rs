@@ -90,9 +90,11 @@ impl Passive {
         &mut self.textures
     }
 
-    /// Lists who rides what; call once per frame (the list is reused).
-    pub fn collect_riders(&mut self, world: &World) {
+    /// Lists who rides what; call once per frame (the list is reused). `aboard` ride the own player,
+    /// who is not among the entities.
+    pub fn collect_riders(&mut self, world: &World, own: i32, aboard: &[i32]) {
         self.riders.clear();
+        self.riders.extend(aboard.iter().map(|rider| (*rider, own)));
         for entity in world.entities.iter() {
             for &rider in &entity.passengers {
                 self.riders.entry(rider).or_insert(entity.id);

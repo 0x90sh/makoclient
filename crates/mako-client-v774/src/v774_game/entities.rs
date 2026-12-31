@@ -1644,6 +1644,9 @@ pub struct OwnView<'a> {
     pub cape_step: f32,
     /// The stacks by Set Equipment slot: main hand, off hand, feet, legs, chest, head.
     pub equipment: [&'a Slot; 6],
+    /// How tall the player is and who sits on it.
+    pub height: f32,
+    pub riders: &'a [i32],
 }
 
 /// What the player in the inventory picture holds.
@@ -1669,6 +1672,8 @@ struct OwnPlayer {
     shown: bool,
     /// The yaw of the boat the player sits in: the body turns with it, the head with the look.
     ride_yaw: Option<f32>,
+    height: f32,
+    riders: Vec<i32>,
 }
 
 impl OwnPlayer {
@@ -2272,6 +2277,9 @@ impl EntitiesV774Client {
     /// leaves the head finds a swimmer level and a walker in the middle of a step.
     pub fn set_own(&mut self, view: OwnView<'_>) {
         self.own.shown = view.shown;
+        self.own.height = view.height;
+        self.own.riders.clear();
+        self.own.riders.extend_from_slice(view.riders);
         self.cosmetics.hats.from_within = view.from_within;
         self.own_cape_step = view.cape_step;
         if view.shown {
@@ -3110,6 +3118,7 @@ impl EntitiesV774Client {
     /// Names the network id of the `minecraft:scale` attribute (see `LocalPlayer::scale_attribute_id`).
     pub fn set_scale_attribute(&mut self, id: Option<i32>) {
         self.scale_attribute = id;
+        self.motions.set_scale_attribute(id);
     }
 
     /// The value of the entity's `minecraft:scale` attribute, 1 when it has none; kept inside
@@ -3155,7 +3164,8 @@ impl EntitiesV774Client {
     }
 
     /// Where `entity` was drawn by the last [`Self::fill`] and where it looked. An interaction has no
-    /// body and stands at once where the server puts it (`others`, oracle run 52182350751).
+    /// body and stands at once where the server puts it (`others`, oracle run 52182350751), unless
+    /// something carries it.
     pub fn stance(&self, kind: &str, entity: &mako_world_v774::Entity) -> Stance {
         let id = entity.id;
         // Only what lives has a head; the server turns the others by their own yaw.
@@ -3165,7 +3175,8 @@ impl EntitiesV774Client {
             yaw: if living { entity.head_yaw } else { entity.yaw },
             pitch: entity.pitch,
         };
-        if kind == "minecraft:interaction" {
+        let carried = |motion: &mako_world_v774::Motion| motion.is_seated(entity);
+        if kind == "minecraft:interaction" && !self.motions.of(entity).is_some_and(carried) {
             return still;
         }
         if let Some((_, pose)) = self.projectiles.sample(id) {
@@ -3208,7 +3219,11 @@ impl EntitiesV774Client {
     ) -> bool {
         let eye = scene.camera.eye();
         let away = |at: [f64; 3]| DVec3::from_array(at).distance(eye);
-        away(scene.world.place_of(entity)) < self.draw_reach(scene.world, entity, name)
+        let told = match self.passive.mount_of(entity.id) {
+            Some(_) => self.motions.server_place(entity),
+            None => scene.world.place_of(entity),
+        };
+        away(told) < self.draw_reach(scene.world, entity, name)
             && away(feet) <= f64::from(scene.reach())
     }
 
@@ -3507,8 +3522,19 @@ impl EntitiesV774Client {
             left -= 0.4;
         }
         self.advance_motions(left, scene);
+        if let Some(own) = self.own.store.get(self.own.id) {
+            let height = f64::from(self.own.height);
+            self.motions.seat_on_own(
+                &self.own.riders,
+                own.position,
+                height,
+                true,
+                &world.entities,
+            );
+        }
         self.pickups.advance(world, &self.motions, self.own_place);
-        self.passive.collect_riders(world);
+        self.passive
+            .collect_riders(world, self.own.id, &self.own.riders);
         if self.own.active {
             self.draw_own(scene, mesh);
         }
@@ -3532,7 +3558,12 @@ impl EntitiesV774Client {
                 continue;
             };
             mesh.set_light_tint(None);
-            let away = DVec3::from_array(entity.position).distance_squared(viewpoint);
+            // The server names no place for a passenger: its own is where it got on.
+            let told = match self.passive.mount_of(entity.id) {
+                Some(_) => self.motions.server_place(entity),
+                None => entity.position,
+            };
+            let away = DVec3::from_array(told).distance_squared(viewpoint);
             mesh.set_near(away as u32);
             let range = self.draw_range;
             let extent = self
@@ -3551,7 +3582,7 @@ impl EntitiesV774Client {
                 };
                 let at = match kind.role {
                     Role::Hanging(_) => world.place_of(entity),
-                    _ => entity.position,
+                    _ => told,
                 };
                 if DVec3::from_array(at).distance_squared(viewpoint) >= reach * reach {
                     continue;
@@ -5804,6 +5835,8 @@ mod tests {
             stuck: [0; 2],
             skin_parts: 0x7e,
             equipment: [&empty; 6],
+            height: 1.8,
+            riders: &[],
         });
         let entity = client.own.store.get(7).unwrap();
         assert_eq!(
@@ -5841,6 +5874,8 @@ mod tests {
                 using: None,
                 skin_parts: 0x7e,
                 equipment: [&empty; 6],
+                height: 1.8,
+                riders: &[],
             });
             let scene = EntityScene {
                 world: &world,
@@ -5892,6 +5927,8 @@ mod tests {
                     using: None,
                     skin_parts: 0x7e,
                     equipment: [&empty; 6],
+                    height: 0.6,
+                    riders: &[],
                 });
                 let scene = EntityScene {
                     world: &world,
@@ -6133,6 +6170,81 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    fn own_view<'a>(empty: &'a Slot, riders: &'a [i32]) -> OwnView<'a> {
+        OwnView {
+            id: 99,
+            uuid: 99,
+            shown: false,
+            from_within: false,
+            feet: [2.0, 64.0, 1.0],
+            yaw: 0.0,
+            pitch: 0.0,
+            pose: mako_physics_v774::Pose::Standing,
+            burning: false,
+            dead: false,
+            invisible: false,
+            glowing: false,
+            left_handed: false,
+            skin_parts: 0,
+            using: None,
+            stuck: [0; 2],
+            spinning: false,
+            cape_step: 0.0,
+            equipment: [empty; 6],
+            height: 1.8,
+            riders,
+        }
+    }
+
+    fn look_east<'a>(world: &'a World, camera: &'a Camera) -> EntityScene<'a> {
+        EntityScene {
+            world,
+            camera,
+            aspect: 16.0 / 9.0,
+            dt: 0.05,
+            local_id: 99,
+            viewer: Viewer::default(),
+            render_distance: 8,
+            water: None,
+        }
+    }
+
+    /// The server names no place for a passenger: whoever got on far away and was carried here is
+    /// drawn here, on another player and on the own one.
+    #[test]
+    fn a_passenger_is_drawn_on_its_carrier() {
+        let mut world = world_with_entities();
+        world.entities.spawn(&spawn(5, 14, 0, 700.0, 64.0, 0.0));
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let empty = Slot::default();
+        let mut client = EntitiesV774Client::default();
+        let quads = |client: &mut EntitiesV774Client, world: &World, riders: &[i32]| {
+            // The picture is a tick behind.
+            client.set_own(own_view(&empty, riders));
+            client.fill(&look_east(world, &camera), &mut EntityMeshV774::default());
+            let mut mesh = EntityMeshV774::default();
+            client.fill(&look_east(world, &camera), &mut mesh);
+            mesh.quad_count()
+        };
+        let alone = quads(&mut client, &world, &[]);
+        world.entities.get_mut(2).unwrap().passengers = vec![4];
+        let zombie = mob_model("minecraft:zombie").unwrap().quad_count();
+        assert!(quads(&mut client, &world, &[]) >= alone + zombie);
+        let feet = |client: &EntitiesV774Client, world: &World, id| {
+            client
+                .stance("minecraft:zombie", world.entities.get(id).unwrap())
+                .feet
+        };
+        assert_eq!(feet(&client, &world, 4)[0], 4.0);
+
+        world.entities.get_mut(2).unwrap().passengers.clear();
+        assert!(quads(&mut client, &world, &[4]) >= alone + zombie);
+        let [x, y, z] = feet(&client, &world, 4);
+        assert_eq!([x, z], [2.0, 1.0]);
+        assert!((65.0..65.8).contains(&y), "{y}");
+        assert_eq!(client.passive.mount_of(4), Some(99), "it sits");
     }
 
     /// Every kind of entity that shows an item the way it lies on the ground gets that model, not

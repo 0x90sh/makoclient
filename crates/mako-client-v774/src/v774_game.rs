@@ -9366,7 +9366,7 @@ impl Game {
 
     /// What the local player's model is drawn from in the F5 views.
     fn own_view<'a>(
-        local: &LocalPlayer,
+        local: &'a LocalPlayer,
         world: &'a World,
         uuid: u128,
         empty: &'a Slot,
@@ -9405,6 +9405,8 @@ impl Game {
                 slot(6),
                 slot(5),
             ],
+            height: local.height(),
+            riders: local.riders(),
         }
     }
 

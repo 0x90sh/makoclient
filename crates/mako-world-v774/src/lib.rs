@@ -61,8 +61,8 @@ pub use light_section::{LightLayers, LightSection};
 pub use menus::{MenuKind, PLAYER_STORAGE_SLOTS};
 pub use motion::{
     AVATAR_HEAD_LIMIT, EntityPose, HEAD_LIMIT, Motion, MotionEvent, MotionRules, Motions,
-    RawMotion, RiderTurn, Seat, SwingState, TICK_SECONDS, motion_rules, motion_rules_aged,
-    motion_rules_for, vehicle_seat, wrap_degrees,
+    Placement, RawMotion, RiderTurn, Seat, SwingState, TICK_SECONDS, motion_rules,
+    motion_rules_aged, motion_rules_for, vehicle_seat, wrap_degrees,
 };
 pub use registry::{
     BlockEntry, BlockRegistry, BlockRenderClass, BlockStateInfo, EntityTypeEntry,
