@@ -1416,6 +1416,7 @@ pub fn run_join(target: Target, cosmetics: CosmeticsSync) -> Result<()> {
         Err(error) => {
             let address = format!("{}:{}", target.host, target.port);
             let reason = v774_join::failure_text(&error, &address, &assets.language);
+            let reason = v774_join::plain_reason(&reason, &assets.language);
             log::info!("the join failed: {reason}");
             (Start::Singleplayer(target), Some(reason))
         }
@@ -2948,7 +2949,9 @@ fn follow_transfer(
     let mut next = match v774_join::log_in(target, options) {
         Ok(next) => next,
         Err(error) => {
-            let reason = v774_join::failure_text(&error, &address, &Default::default());
+            let none = Default::default();
+            let reason = v774_join::failure_text(&error, &address, &none);
+            let reason = v774_join::plain_reason(&reason, &none);
             send(NetMessage::TransferFailed(address, error));
             return Err(failed(reason));
         }
@@ -4136,6 +4139,7 @@ impl Game {
                 Ok(NetMessage::TransferFailed(..)) => {}
                 Ok(NetMessage::Closed(reason)) => {
                     if self.singleplayer {
+                        let reason = v774_join::plain_reason(&reason, self.chat.lang());
                         self.leave_world();
                         if let Some(worlds) = &mut self.worlds {
                             worlds.show_error(format!("The world closed: {reason}"));
@@ -4152,7 +4156,7 @@ impl Game {
                         return;
                     }
                     if self.ends_in_worlds {
-                        self.show_lost_connection("Connection lost");
+                        self.show_lost_connection("Connection lost".into());
                     } else {
                         self.finish(event_loop, Exit::Menu(Some("Connection lost".into())));
                     }
@@ -11386,18 +11390,22 @@ impl Game {
 
     /// The server is gone, or the player may not stay: the screen that comes next says why.
     fn connection_over(&mut self, event_loop: &ActiveEventLoop, reason: String) {
+        let lang = self.chat.lang();
         if self.shell {
+            let reason = v774_join::page_reason(&reason, lang);
             self.exit = Some(Exit::Menu(Some(reason)));
-        } else if self.ends_in_worlds {
-            self.show_lost_connection(&reason);
+            return;
+        }
+        let reason = v774_join::plain_reason(&reason, lang);
+        if self.ends_in_worlds {
+            self.show_lost_connection(reason);
         } else {
             self.failure = Some(connection_ended(&reason));
             event_loop.exit();
         }
     }
 
-    fn show_lost_connection(&mut self, reason: &str) {
-        let reason = reason.strip_prefix("disconnected: ").unwrap_or(reason);
+    fn show_lost_connection(&mut self, reason: String) {
         log::info!("disconnected: {reason}");
         self.leave_for(Label::Joining);
         self.consent = None;
@@ -11407,7 +11415,7 @@ impl Game {
         self.singleplayer = true;
         self.pause.set_singleplayer(true);
         if let Some(worlds) = &mut self.worlds {
-            worlds.show_error(crate::connect_error::vanilla_disconnect_text(reason));
+            worlds.show_error(reason);
         }
     }
 
@@ -14231,7 +14239,7 @@ mod second_game_tests {
         assert_eq!(game.activity(), 2);
         game.wait_for_server(Label::Joining);
 
-        game.show_lost_connection("disconnected: multiplayer.disconnect.server_shutdown");
+        game.show_lost_connection("Server closed".into());
         let shown = game.worlds.as_ref().and_then(WorldScreen::message);
         assert_eq!(shown, Some("Server closed"));
         assert_eq!(game.activity(), 0);

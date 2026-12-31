@@ -2426,7 +2426,8 @@ impl App {
         };
         let game = match polled {
             crate::v774_shell::Polled::Failed(reason) => {
-                log::info!("1.21.11 start failed: {reason}");
+                let plain = chat::plain(&chat::parse(&reason, &self.lang));
+                log::info!("1.21.11 start failed: {plain}");
                 self.menu.page = Page::Disconnected {
                     kind: DisconnectKind::Failed,
                     reason,
@@ -2577,8 +2578,8 @@ impl App {
                     .unwrap_or(&reason)
                     .to_string();
                 let reason = vanilla_disconnect_text(&reason);
-                let reason = chat::sign_text(&chat::parse(&reason, &self.lang), 2048);
-                log::info!("disconnected: {reason}");
+                let plain = chat::plain(&chat::parse(&reason, &self.lang));
+                log::info!("disconnected: {plain}");
                 self.menu.page = Page::Disconnected { kind, reason };
             }
         }
@@ -2838,16 +2839,15 @@ impl App {
             Ok(Err(error)) => {
                 self.connecting = None;
                 let reason = match error.downcast_ref::<mako_protocol::Error>() {
-                    Some(mako_protocol::Error::LoginDisconnected(reason)) => {
-                        chat::plain(&chat::parse(reason, &self.lang))
-                    }
+                    Some(mako_protocol::Error::LoginDisconnected(reason)) => reason.clone(),
                     Some(mako_protocol::Error::EncryptionRequired) => {
                         "This server requires a Minecraft account. Sign in to Microsoft in the launcher, then start the client again.".into()
                     }
                     _ => friendly_connect_error(&error, self.server.as_deref().unwrap_or_default())
                         .unwrap_or_else(|| format!("{error:#}")),
                 };
-                log::info!("connection failed: {reason}");
+                let plain = chat::plain(&chat::parse(&reason, &self.lang));
+                log::info!("connection failed: {plain}");
                 self.menu.page = Page::Disconnected {
                     kind: DisconnectKind::Failed,
                     reason,
@@ -9655,8 +9655,8 @@ impl App {
                     .strip_prefix("disconnected: ")
                     .unwrap_or(&reason)
                     .to_string();
-                let reason = chat::sign_text(&chat::parse(&reason, &self.lang), 2048);
-                log::info!("disconnected: {reason}");
+                let plain = chat::plain(&chat::parse(&reason, &self.lang));
+                log::info!("disconnected: {plain}");
                 self.leave_game(Page::Disconnected {
                     kind: DisconnectKind::Lost,
                     reason,
