@@ -181,7 +181,8 @@ impl Distances {
     }
 }
 
-/// Chunks up to this far are sent the moment they are wanted, those beyond over the next ticks.
+/// Chunks up to this far are sent the moment they are wanted, those beyond over the next ticks. For
+/// a guest that is only when it comes into the world, not when it walks.
 const AT_ONCE: i32 = 8;
 const GUEST_AT_ONCE: i32 = 1;
 /// How much of a tick the chunks beyond may take, and how many they are at most.
@@ -1742,11 +1743,30 @@ impl Session {
         out.send(&play_cb::ChunkBatchFinished { size })
     }
 
+    /// Whether all new chunks come over the next ticks while the player walks.
+    fn is_streamed(&self) -> bool {
+        self.guest && self.config.distances.is_some()
+    }
+
+    fn unload_chunks(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        let (cx, cz) = self.center;
+        let r = self.radius;
+        let far = |&(x, z): &(i32, i32)| (x - cx).abs().max((z - cz).abs()) > r;
+        let mut stale: Vec<(i32, i32)> = self.loaded.iter().copied().filter(far).collect();
+        stale.sort_unstable();
+        for (x, z) in stale {
+            self.loaded.remove(&(x, z));
+            out.send(&UnloadChunk { x, z })?;
+        }
+        Ok(())
+    }
+
     fn stream_chunks(
         &mut self,
         world: &mut ServerWorld,
         out: &mut Output,
     ) -> Result<(), SessionError> {
+        self.unload_chunks(out)?;
         let (cx, cz) = self.center;
         let r = self.radius;
         let mut wanted = Vec::new();
@@ -1756,20 +1776,7 @@ impl Session {
             }
         }
         wanted.sort_by_key(|&(x, z)| (x - cx).pow(2) + (z - cz).pow(2));
-        let wanted_set: HashSet<(i32, i32)> = wanted.iter().copied().collect();
-        let mut stale: Vec<(i32, i32)> = self
-            .loaded
-            .iter()
-            .copied()
-            .filter(|c| !wanted_set.contains(c))
-            .collect();
-        stale.sort_unstable();
-        for (x, z) in stale {
-            self.loaded.remove(&(x, z));
-            out.send(&UnloadChunk { x, z })?;
-        }
-        // A guest can be anywhere with every packet, so most of its chunks come tick by tick.
-        let at_once = if self.guest && self.config.distances.is_some() {
+        let at_once = if self.is_streamed() {
             GUEST_AT_ONCE
         } else {
             AT_ONCE
@@ -1870,7 +1877,12 @@ impl Session {
                 chunk_x: center.0,
                 chunk_z: center.1,
             })?;
-            self.stream_chunks(world, out)?;
+            // A guest can be anywhere with every packet, and new chunks take long to make.
+            if self.is_streamed() {
+                self.unload_chunks(out)?;
+            } else {
+                self.stream_chunks(world, out)?;
+            }
         }
         Ok(())
     }
@@ -2464,7 +2476,10 @@ impl Session {
         world: &mut ServerWorld,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        if let Some(state) = world.block(pos.x, pos.y, pos.z) {
+        // Asking for any other block would make its chunk.
+        if self.loaded.contains(&(pos.x >> 4, pos.z >> 4))
+            && let Some(state) = world.block(pos.x, pos.y, pos.z)
+        {
             out.send(&play_cb::BlockUpdate {
                 location: pos,
                 block_state: state as i32,
@@ -2480,8 +2495,11 @@ impl Session {
         world: &mut ServerWorld,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        match world.block(pos.x, pos.y, pos.z) {
-            Some(state) if state != AIR && self.within_reach(pos) => {
+        let state = self
+            .within_reach(pos)
+            .then(|| world.block(pos.x, pos.y, pos.z));
+        match state.flatten() {
+            Some(state) if state != AIR => {
                 let other = doubled::other_half(&self.config.blocks, world, pos, state);
                 self.change_block(pos, AIR, world, out)?;
                 if let Some(other) = other {
@@ -2561,6 +2579,9 @@ impl Session {
 
     /// Break progress one tick adds to the block at `pos` for this player.
     fn dig_speed(&self, pos: BlockPos, world: &mut ServerWorld) -> f32 {
+        if !self.within_reach(pos) {
+            return 0.0;
+        }
         let blocks = &self.config.blocks;
         let Some(state) = world.block(pos.x, pos.y, pos.z) else {
             return 0.0;
@@ -2797,6 +2818,12 @@ impl Session {
         world: &mut ServerWorld,
         out: &mut Output,
     ) -> Result<(), SessionError> {
+        if !self.within_reach(action.location) {
+            self.resend_block(action.location, world, out)?;
+            return out.send(&AcknowledgeBlockChange {
+                sequence: action.sequence,
+            });
+        }
         let clicked = world.block(action.location.x, action.location.y, action.location.z);
         // With sneak, the click is one of the item in the hand, if there is one.
         let of_the_item = self.sneaking && self.held_ids() != [0, 0];

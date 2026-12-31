@@ -90,7 +90,17 @@ const RECIPES: [&str; 3] = [
 
 pub(super) struct Guest {
     pub(super) rx: Receiver<Vec<u8>>,
+    unread: Arc<AtomicUsize>,
     _entrance: Entrance,
+}
+
+impl Guest {
+    /// Takes all packets, as its connection does.
+    fn read(&self) {
+        for payload in self.rx.try_iter() {
+            line::taken(&self.unread, &payload);
+        }
+    }
 }
 
 pub(super) struct Server {
@@ -152,11 +162,13 @@ impl Server {
     fn open(&mut self, id: u64, guests: Guests, known: Option<Known>) -> Guest {
         let (tx, rx) = crossbeam_channel::unbounded();
         let (entrance, queue) = line::queue();
-        let outlet = Outlet::new(tx, Some(Arc::default()));
+        let unread = Arc::<AtomicUsize>::default();
+        let outlet = Outlet::new(tx, Some(unread.clone()));
         self.state
             .handle(Inbound::Open(id, outlet, Some((guests, queue, known))));
         Guest {
             rx,
+            unread,
             _entrance: entrance,
         }
     }
@@ -185,7 +197,13 @@ impl Server {
 
     pub(super) fn give(&mut self, id: u64, payload: Vec<u8>) {
         self.state.handle(Inbound::Packet(id, payload));
-        self.state.next_turn(id);
+        let waits = |state: &State| {
+            let queue = state.peers.get(&id).and_then(|peer| peer.queue.as_ref());
+            queue.is_some_and(|queue| !queue.is_empty())
+        };
+        while waits(&self.state) {
+            self.state.next_turn(id);
+        }
     }
 
     pub(super) fn send(&mut self, id: u64, packet: &impl Packet) {
@@ -193,16 +211,9 @@ impl Server {
     }
 
     fn join(&mut self, id: u64, name: &str, uuid: u128) {
-        self.send(id, &handshake(PROTOCOL, NextState::Login));
-        let start = LoginStart {
-            name: name.into(),
-            uuid,
-        };
-        self.send(id, &start);
-        self.send(id, &LoginAcknowledged);
-        self.send(id, &cfg_sb::ClientInformation::default());
-        self.send(id, &cfg_sb::KnownPacks { packs: Vec::new() });
-        self.send(id, &cfg_sb::AcknowledgeFinishConfiguration);
+        for payload in joining(name, uuid) {
+            self.give(id, payload);
+        }
     }
 
     pub(super) fn playing(&self, id: u64) -> bool {
@@ -229,6 +240,32 @@ fn handshake(protocol_version: i32, next_state: NextState) -> Handshake {
         server_address: "localhost".into(),
         server_port: 25565,
         next_state,
+    }
+}
+
+/// What a client sends until it plays.
+fn joining(name: &str, uuid: u128) -> [Vec<u8>; 6] {
+    let start = LoginStart {
+        name: name.into(),
+        uuid,
+    };
+    [
+        handshake(PROTOCOL, NextState::Login).encode(),
+        start.encode(),
+        LoginAcknowledged.encode(),
+        cfg_sb::ClientInformation::default().encode(),
+        cfg_sb::KnownPacks { packs: Vec::new() }.encode(),
+        cfg_sb::AcknowledgeFinishConfiguration.encode(),
+    ]
+    .map(Result::unwrap)
+}
+
+fn far_away(jump: i32) -> play_sb::MovePlayerPos {
+    play_sb::MovePlayerPos {
+        x: f64::from(jump) * 1000.0,
+        y: 100.0,
+        z: 0.0,
+        flags: 0,
     }
 }
 
@@ -431,6 +468,79 @@ fn a_chest_full_of_large_items_still_opens() {
     assert!(items[..27].iter().all(|stack| stack.count == 5));
     assert!(items[0].added.is_empty());
     assert!(items[3] == rows[3], "a small one keeps its data");
+}
+
+/// New chunks take long to make, so they are not made for every packet.
+#[test]
+fn a_guest_gets_the_chunks_of_a_new_place_over_the_next_ticks() {
+    let mut server = Server::new(config());
+    let guest = server.guest(GUEST, PlayerMode::Survival, false);
+    let made = server.state.world.loaded_chunks();
+    for jump in 1..=20 {
+        server.send(GUEST, &far_away(jump));
+        server.send(GUEST, &use_on(-1000 * jump, 0, 0));
+        for status in [0, 2] {
+            let dig = PlayerAction {
+                status,
+                location: BlockPos {
+                    x: -1000 * jump,
+                    y: 0,
+                    z: 500,
+                },
+                face: 1,
+                sequence: 1,
+            };
+            server.send(GUEST, &dig);
+        }
+    }
+    let made = server.state.world.loaded_chunks() - made;
+    assert!(made <= 20, "{made} chunks, one at the feet for each place");
+    for _ in 0..200 {
+        guest.read();
+        server.state.tick();
+    }
+    assert_eq!(server.session(GUEST).loaded_chunks(), 9 * 9);
+}
+
+/// Ticks that are all late must not keep the owner's packets and the end of the world waiting.
+#[test]
+fn guests_who_jump_around_do_not_keep_the_owner_waiting() {
+    const LONG: Duration = Duration::from_secs(20);
+    let config = config();
+    let blocks = TerrainBlocks::from_registry(&config.blocks);
+    let server = LocalServer::spawn_generated(config, blocks, 774).unwrap();
+    let owner = server.connect().unwrap();
+    for payload in joining("Owner", 7) {
+        owner.send(payload).unwrap();
+    }
+    let guests = Guests {
+        mode: PlayerMode::Survival,
+        commands: false,
+    };
+    // So many that a tick is late even when each of them has a small share of it.
+    let guests: Vec<LocalConnection> = (0..20)
+        .map(|number| {
+            let known = Known::new(format!("Guest{number}"), None);
+            let guest = server.entry().connect(Some((guests, Some(known)))).unwrap();
+            let moves = (0..900).map(|jump| far_away(900 * number + jump + 1));
+            let moves = moves.map(|jump| jump.encode().unwrap());
+            for payload in joining("Guest", 0).into_iter().chain(moves) {
+                guest.send(payload).unwrap();
+            }
+            guest
+        })
+        .collect();
+    let begun = Instant::now();
+    owner
+        .send(hud_sb::PingRequest { payload: 5 }.encode().unwrap())
+        .unwrap();
+    while PongResponse::decode(&owner.recv_timeout(LONG).unwrap()).is_err() {
+        assert!(begun.elapsed() < LONG, "the owner gets no answer");
+    }
+    let begun = Instant::now();
+    server.shutdown().unwrap();
+    assert!(begun.elapsed() < LONG, "{:?}", begun.elapsed());
+    drop(guests);
 }
 
 /// Every player has to be in bed for the night to end (Minecraft Wiki, "Bed").

@@ -62,6 +62,10 @@ const EVICT_TICKS: u64 = 200;
 const EVICT_MARGIN: i32 = 4;
 // New worlds start at sunrise + 1000 ticks, like vanilla's first morning.
 const START_TIME_OF_DAY: i64 = 1000;
+/// How much of a tick the chunks for all guests together may take, give or take one chunk.
+const GUEST_CHUNKS_TIME: Duration = Duration::from_millis(10);
+/// How long the messages are read after every tick, however late the next one is.
+const INBOX_TIME: Duration = Duration::from_millis(10);
 const POSITION_QUANTUM: f64 = 4096.0;
 pub(super) const MAX_QUANTIZED_DELTA: i64 = 32_767;
 
@@ -1377,7 +1381,7 @@ impl State {
                     .session
                     .environment_tick(&mut self.world, raining, &mut out)
                     .is_err()
-                || (!peer.tx.is_behind()
+                || (!peer.session.is_guest()
                     && peer
                         .session
                         .follow_distances(&mut self.world, &mut out)
@@ -1401,6 +1405,7 @@ impl State {
                 }
             }
         }
+        self.stream_to_guests();
         self.broadcast(&broadcasts);
         for (id, payloads) in others {
             self.broadcast_except(id, &payloads);
@@ -1430,6 +1435,36 @@ impl State {
         }
         if self.tick.is_multiple_of(AUTOSAVE_TICKS) && self.save.is_some() {
             self.save_all();
+        }
+    }
+
+    /// Sends guests some of the chunks they miss. With every tick another guest is first, so each
+    /// gets some when the time is not enough for all.
+    fn stream_to_guests(&mut self) {
+        let mut guests: Vec<u64> = self
+            .peers
+            .iter()
+            .filter(|(_, peer)| peer.session.is_guest() && !peer.tx.is_behind())
+            .map(|(id, _)| *id)
+            .collect();
+        let first = self.tick as usize % guests.len().max(1);
+        guests.rotate_left(first);
+        let begun = Instant::now();
+        for id in guests {
+            if begun.elapsed() >= GUEST_CHUNKS_TIME {
+                return;
+            }
+            let mut out = Output::default();
+            if let Some(peer) = self.peers.get_mut(&id)
+                && peer
+                    .session
+                    .follow_distances(&mut self.world, &mut out)
+                    .is_ok()
+            {
+                for payload in out.own {
+                    let _ = peer.tx.send(payload);
+                }
+            }
         }
     }
 
@@ -1543,6 +1578,23 @@ impl State {
     }
 }
 
+/// Reads messages for a while. False when the world closes.
+fn read_inbox(state: &mut State, rx: &Receiver<Inbound>, time: Duration) -> bool {
+    let begun = Instant::now();
+    while begun.elapsed() < time {
+        match rx.try_recv() {
+            Ok(message) => {
+                if !state.handle(message) {
+                    return false;
+                }
+            }
+            Err(TryRecvError::Empty) => return true,
+            Err(TryRecvError::Disconnected) => return false,
+        }
+    }
+    true
+}
+
 fn thread_main(
     rx: Receiver<Inbound>,
     mut config: ServerConfig,
@@ -1616,6 +1668,10 @@ fn thread_main(
             } else {
                 next + TICK
             };
+            // While every tick is late, this is the only time when anybody is listened to.
+            if !read_inbox(&mut state, &rx, INBOX_TIME) {
+                return state.lost_player.or(state.save_error);
+            }
             continue;
         }
         match rx.recv_timeout(next.saturating_duration_since(now)) {
