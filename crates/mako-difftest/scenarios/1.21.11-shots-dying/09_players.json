@@ -2,6 +2,7 @@
  "name": "09_players",
  "harness_view_distance": 16,
  "harness_tick_clock": true,
+ "harness_tp_walks": true,
  "record_model": true,
  "shot_after_frame": true,
  "entity_state": true,

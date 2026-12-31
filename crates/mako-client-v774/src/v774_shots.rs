@@ -731,6 +731,8 @@ pub struct Shots {
     unverified_toast: bool,
     dimension: Option<String>,
     book_click_shift: bool,
+    /// `harness_tp_walks`: `tp` lets another player walk there, as the position sync of the real server does.
+    tp_walks: bool,
     clicks_made: usize,
     /// The furnace recipes of the harness's fake server, to answer a place click with the real
     /// server's ghost.
@@ -1915,6 +1917,7 @@ impl Shots {
             furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
             ghost_displays: Vec::new(),
             book_click_shift: json["harness_book_click_shift"].as_bool().unwrap_or(false),
+            tp_walks: json["harness_tp_walks"].as_bool().unwrap_or(false),
             clicks_made: 0,
             furnace_book_open: json["harness_furnace_book_open"].as_bool().unwrap_or(false),
             unverified_toast: json["harness_unverified_toast"].as_bool().unwrap_or(false),
@@ -4763,15 +4766,26 @@ impl Shots {
                     }
                     match fake.entity {
                         Some(entity_id) => {
-                            out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
-                                entity_id,
-                                position,
-                                motion: [0.0; 3],
-                                yaw,
-                                pitch,
-                                relative: 0,
-                                on_ground: true,
-                            }));
+                            out.push(if self.tp_walks {
+                                PlayEvent::SyncEntityPosition(entity_cb::SyncEntityPosition {
+                                    entity_id,
+                                    position,
+                                    motion: [0.0; 3],
+                                    yaw,
+                                    pitch,
+                                    on_ground: true,
+                                })
+                            } else {
+                                PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
+                                    entity_id,
+                                    position,
+                                    motion: [0.0; 3],
+                                    yaw,
+                                    pitch,
+                                    relative: 0,
+                                    on_ground: true,
+                                })
+                            });
                             out.push(PlayEvent::RotateHead(entity_cb::RotateHead {
                                 entity_id,
                                 head_yaw: angle(yaw),
