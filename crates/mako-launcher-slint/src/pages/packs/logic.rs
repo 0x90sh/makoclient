@@ -354,7 +354,7 @@ mod tests {
         assert_eq!(cards[0].downloads, None);
         assert!(is_installed(&cards[0]));
         assert_eq!(installed_text(&cards[0]), "Installed as Faithful.zip");
-        assert_eq!(count_text(&shown, true), "1 installed");
+        assert_eq!(count_text(&shown, true, "1.8.9"), "1 installed");
         assert_eq!(sort_for(1), "downloads");
         assert_eq!(sort_for(9), "relevance");
         assert_eq!(sort_for(-1), "relevance");
