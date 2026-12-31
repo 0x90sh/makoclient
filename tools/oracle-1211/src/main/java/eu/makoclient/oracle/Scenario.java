@@ -20,6 +20,9 @@ final class Scenario {
 	/** Asks the client what a right click does on every block with every item (BlockUseProbe). */
 	@SerializedName("block_use_probe")
 	boolean blockUseProbe;
+	/** Asks the client which face the crosshair is on, with rays into every block state (BlockPickProbe). */
+	@SerializedName("block_pick_probe")
+	boolean blockPickProbe;
 	/** Asks the client what it predicts for every block item it places (BlockPlaceProbe). */
 	@SerializedName("block_place_probe")
 	boolean blockPlaceProbe;
@@ -297,6 +300,10 @@ final class Scenario {
 		float yaw;
 		float pitch = 20.0F;
 		String face = "up";
+		boolean sneak;
+		/** The player's food level (0 to 20), and how high in the cell the click goes. */
+		int food = 20;
+		double height = 0.5;
 		/** Whole states by their place from the target cell, up to two blocks away: "0 -1 0". */
 		Map<String, String> blocks = new LinkedHashMap<>();
 	}

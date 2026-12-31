@@ -11,15 +11,16 @@ use mako_physics_v774::Direction as Dir;
 use mako_physics_v774::collision::{has_collision, push_block_boxes};
 use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
-    Aabb, BlockHit, BlockKind, BlockPhysicsTable, Boat, Click, CollisionWorld, Dropped, EntityHit,
-    EntityUse, EntityUseState, Glide, Input, InteractionPacket, Interactor, ItemCooldowns,
-    ItemUser, JumpCharge, LooseState, MAIN_HAND, MountKind, MountStats, MovePacket, OFF_HAND,
-    PLAYER_RIDING_OFFSET, PickTarget, Player, Pose, Posture, Pusher, Rear, RiderKeys, SpinTarget,
-    Spot, UseAction, UseContext, Viewer, WithBorder, WithEntityBoxes, WorldCollider,
-    attack_knocks_back, attribute_value, boat_seat, clamp_to_boat, classify_block, click,
-    entity_hit_point, floats, held_item_key, mob_seat, movement_flags, passenger_attachment,
-    pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water, rider_keys,
-    seat_offset, turn_with_boat, vehicle, view_vector, wire_state,
+    Aabb, BlockClick, BlockHit, BlockKind, BlockPhysicsTable, Boat, Click, ClickChanges,
+    CollisionWorld, Dropped, EntityHit, EntityUse, EntityUseState, Glide, HeldAfter, Input,
+    InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, LooseState, MAIN_HAND,
+    MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pose,
+    Posture, Pusher, Rear, RiderKeys, SpinTarget, Spot, UseAction, UseContext, Viewer, WithBorder,
+    WithEntityBoxes, WorldCollider, attack_knocks_back, attribute_value, boat_seat, clamp_to_boat,
+    classify_block, click, click_changes, entity_hit_point, floats, held_item_key, mob_seat,
+    movement_flags, passenger_attachment, pick_entity, pick_in_reach, raycast_pick_block_in,
+    raycast_still_water, rider_keys, seat_offset, turn_with_boat, vehicle, view_vector,
+    wire_is_alone, wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -70,6 +71,7 @@ use crate::v774_own_teleport::OwnTeleport;
 use crate::v774_particles;
 
 mod click_sounds;
+mod flying;
 mod keys;
 
 use click_sounds::{ClickSound, ItemSounds, default_sounds};
@@ -141,6 +143,7 @@ const FEET_MENU_SLOT: usize = 8;
 
 pub const MAX_AIR_SUPPLY: i32 = 300;
 const DEFAULT_MAX_HEALTH: f32 = 20.0;
+const FULL_FOOD: i32 = 20;
 const EFFECT_FLAG_AMBIENT: u8 = 0x01;
 const GAME_EVENT_CHANGE_GAME_MODE: u8 = 3;
 const EFFECT_FLAG_ICON: u8 = 0x04;
@@ -749,6 +752,7 @@ pub struct LocalPlayer {
     first_person: bool,
     /// The other entities as the client has walked them since the server's last word.
     others: Motions,
+    flying: flying::Flying,
     entity_id: i32,
     /// The player's own uuid, which tamed animals name as their owner.
     uuid: u128,
@@ -902,6 +906,8 @@ pub struct LocalPlayer {
     /// click (stairs, slabs, logs, doors, beds, trapdoors, buttons, rails), as the real client
     /// shows them at once.
     placed_plan: RefCell<Vec<(mako_world_v774::BlockState, [i32; 3])>>,
+    /// What the click being looked at changes in a clicked block.
+    clicked: RefCell<ClickChanges>,
     /// Blocks this client placed itself and shows at once, before the server answers.
     predicted_placements: Vec<(mako_world_v774::BlockState, [i32; 3], i32)>,
     block_predictions: BlockPredictions,
@@ -2005,6 +2011,7 @@ impl LocalPlayer {
             screen_ticks: 0,
             first_person: true,
             others: Motions::default(),
+            flying: flying::Flying::default(),
             entity_id: -1,
             uuid: 0,
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
@@ -2106,6 +2113,7 @@ impl LocalPlayer {
             placed: Cell::new(None),
             tool_use: None,
             placed_plan: RefCell::new(Vec::new()),
+            clicked: RefCell::default(),
             predicted_placements: Vec::new(),
             block_predictions: BlockPredictions::default(),
             predicted_cells: Default::default(),
@@ -2256,7 +2264,10 @@ impl LocalPlayer {
         let world_ticks = self.world_ticks;
         let spawned = std::mem::take(&mut self.spawned);
         let others = std::mem::take(&mut self.others);
+        let sent_slot = self.sent_slot;
         self.join(entity_id, game_mode, hardcore);
+        // The new player starts on the first slot, and the server is told when it knows another one.
+        self.sent_slot = sent_slot;
         self.world_ticks = world_ticks;
         self.spawned = spawned;
         self.others = others;
@@ -3948,11 +3959,13 @@ impl LocalPlayer {
 
     /// Where the client has an entity: a mob walks toward the place the server gave it in three
     /// ticks, and the crosshair and pushing go by that (`1.21.11-pvp-moving`). Objects jump there
-    /// (`1.21.11-every-type`).
+    /// (`1.21.11-every-type`), but shots, TNT and falling blocks fly on by themselves.
     pub fn place_of(&self, entity: &mako_world_v774::Entity) -> [f64; 3] {
-        self.others
-            .of(entity)
-            .map_or(entity.position, |motion| motion.place(entity))
+        self.flying.place(entity).unwrap_or_else(|| {
+            self.others
+                .of(entity)
+                .map_or(entity.position, |motion| motion.place(entity))
+        })
     }
 
     /// The entities the crosshair may target whose box can come within `reach` of `at`. Not among
@@ -4039,6 +4052,12 @@ impl LocalPlayer {
                 view.world.runs_frozen(entity, self.entity_id)
             });
             self.others.advance(TICK_SECONDS, &view.world.entities);
+            self.flying.tick(
+                &view.world.entities,
+                |kind| view.world.registries.entity_type_name(kind),
+                |entity| !still || view.world.runs_frozen(entity, self.entity_id),
+                world,
+            );
         }
     }
 
@@ -4244,10 +4263,21 @@ impl LocalPlayer {
             };
             Some(name)
         };
+        // Wire that reaches something keeps its shape and lets the click through.
+        let joined = view.registry.short_name(state) == Some("redstone_wire")
+            && !wire_is_alone(
+                view.registry,
+                |x, y, z| self.block_now(&view, [x, y, z]),
+                hit.pos,
+            );
+        let taken = |item: Option<&str>| {
+            (!joined)
+                .then(|| click(view.registry, state, item))
+                .flatten()
+        };
         // A block that takes a stick reacts to whatever is held; sneaking skips that, and the
         // item then does what it would do on plain stone.
-        let reacts = click(view.registry, state, Some("stick")).is_some()
-            && faces_front(view.registry, state, hit.face);
+        let reacts = taken(Some("stick")).is_some() && faces_front(view.registry, state, hit.face);
         // One more candle goes into the block like any placement.
         let own_kind = item_name.is_some_and(|item| {
             view.registry
@@ -4261,13 +4291,25 @@ impl LocalPlayer {
                 .default_state("minecraft:stone")
                 .and_then(|stone| click(view.registry, stone, item_name))
         } else if reacts || !(own_kind || front_only(view.registry, state)) {
-            click(view.registry, state, item_name)
+            taken(item_name)
         } else {
             None
         };
         // The block still answers (a chest opens), the item does nothing to it.
         if !(reacts && !bypass_actions) && !self.may_use_on(world, slot, hit.pos) {
             return HitUseResult::Pass;
+        }
+        let how = BlockClick {
+            item: item_name,
+            yaw: self.player.yaw,
+            height: hit.hit[1] - f64::from(y),
+            hungry: self.player.food_level < FULL_FOOD || self.player.abilities.instabuild,
+            item_only: bypass_actions,
+        };
+        let changes = click_changes(view.registry, |at| self.block_now(&view, at), hit.pos, how);
+        if !changes.cells.is_empty() {
+            self.clicked.replace(changes);
+            return HitUseResult::Swing;
         }
         // A crystal that cannot stand there ends the click.
         if item_name == Some(END_CRYSTAL)
@@ -4557,7 +4599,7 @@ impl LocalPlayer {
     }
 
     /// A click on a block that took one of the stack or, in Creative Mode, any click that worked: the hand
-    /// rises again (`hand_flint_floor` and `hand_flint_creative`).
+    /// rises again (`hand_flint_floor`, `hand_flint_creative` and, for a crystal, `spend_more`).
     fn spend_on_block(&mut self, offhand: bool) {
         let last = !self.player.abilities.instabuild && self.hand(offhand).count == 1;
         if last {
@@ -4566,6 +4608,35 @@ impl LocalPlayer {
             self.hand_motion.used(offhand);
         }
         self.spend(offhand);
+    }
+
+    /// A click on a block that leaves the held stack to the server (`spend_things`): in Creative Mode
+    /// the hand comes up again at once (`spend_creative`).
+    fn held_on_block(&mut self, offhand: bool) {
+        if self.player.abilities.instabuild && !self.hand(offhand).is_empty() {
+            self.hand_motion.used(offhand);
+        } else {
+            self.hand_motion.left_to_server();
+        }
+    }
+
+    /// Fills one of the held bottles at a hive. The server says where the honey goes unless it was
+    /// the last bottle (`spend_plants`, `spend_creative`).
+    fn fill_with_honey(&mut self, world: &impl CollisionWorld, offhand: bool) {
+        if self.hand(offhand).count == 1 {
+            self.hand_motion.emptied(offhand);
+        } else {
+            self.hand_motion.used(offhand);
+        }
+        self.hand_motion.allow_shrink();
+        self.shrink(offhand, 1);
+        let honey = world.dig_world().and_then(|view| {
+            let lookups = &view.world.registries;
+            self.dig_data.stack_of("minecraft:honey_bottle", 1, lookups)
+        });
+        if let Some(honey) = honey {
+            self.leave(offhand, honey);
+        }
     }
 
     /// Puts a block that a click changed into the client's world, until the server's answer comes.
@@ -4636,14 +4707,11 @@ impl LocalPlayer {
                     HitUseResult::Pass => {}
                     HitUseResult::Swing => {
                         let crystal = self.is_crystal(world, stack);
-                        let framed = self.is_eye_in_frame(world, stack, hit.pos);
+                        let placed = self.placed.get().is_some();
                         let bucket = self.bucket_of_snow(world, stack);
                         out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
                         if crystal {
-                            self.spend(offhand);
-                        }
-                        if framed {
-                            self.hand_motion.left_to_server();
+                            self.spend_on_block(offhand);
                         }
                         if self.placed.get().is_none() {
                             self.sound_on_block(world, hit, offhand, bypass_actions);
@@ -4652,6 +4720,16 @@ impl LocalPlayer {
                             self.tool_use = Some(used);
                         }
                         self.show_placed(sequence, offhand);
+                        let clicked = self.clicked.take();
+                        for cell in clicked.cells {
+                            self.show_changed(cell, sequence);
+                        }
+                        match clicked.held {
+                            HeldAfter::Same if placed || crystal => {}
+                            HeldAfter::Same => self.held_on_block(offhand),
+                            HeldAfter::OneLess => self.spend_on_block(offhand),
+                            HeldAfter::HoneyBottle => self.fill_with_honey(world, offhand),
+                        }
                         if let Some(bucket) = bucket {
                             self.leave(offhand, bucket);
                         }
@@ -8114,6 +8192,27 @@ mod tests {
         assert_eq!(local.selected_slot(), 3);
         local.respawn(5, 0, false, 0x00);
         assert_eq!(local.selected_slot(), 0);
+    }
+
+    /// `respawn_slot` of the own-world recordings: after a death on slot 3 the new player is on
+    /// slot 0 and says so once.
+    #[test]
+    fn a_respawn_tells_the_server_about_the_first_slot() {
+        let mut local = worn_player();
+        local.settle_slot(3);
+        local.respawn(5, 0, false, 0x00);
+        assert_eq!(local.selected_slot(), 0);
+        let told = |local: &mut LocalPlayer| {
+            let mut out = Vec::new();
+            local.send_selected_before(0, &mut out);
+            out.iter()
+                .filter(|packet| {
+                    matches!(packet, Outgoing::Interact(InteractionPacket::HeldSlot(p)) if p.slot == 0)
+                })
+                .count()
+        };
+        assert_eq!(told(&mut local), 1);
+        assert_eq!(told(&mut local), 0);
     }
 
     #[test]

@@ -54,6 +54,11 @@ mod held_keys;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
+/// The stone platform of the void world that the recordings are made in: `mix_1_13` still stands on
+/// it at z 25.3 and falls off at 25.47.
+const PLATFORM: std::ops::RangeInclusive<i32> = -8..=24;
+const PLATFORM_Y: i32 = -61;
+
 const SETS: &[&str] = &[
     "1.21.11-pvp",
     "1.21.11-pvp-keys",
@@ -122,6 +127,10 @@ const SETS: &[&str] = &[
     "1.21.11-moves-audit",
     "1.21.11-moves-audit-2",
     "1.21.11-web-exit",
+    "1.21.11-click-now",
+    "1.21.11-click-spends",
+    "1.21.11-flying-targets",
+    "1.21.11-mixed-moves",
     "1.21.11-reach-limit",
 ];
 /// Pistons beside the player, with every block of the scene and every block under way.
@@ -250,6 +259,16 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1128, "minecraft:ender_eye", json!({})),
         (1231, "minecraft:map", json!({})),
         (1, "minecraft:stone", block("stone")),
+        (1398, "minecraft:candle", block("candle")),
+        (1378, "minecraft:honeycomb", json!({})),
+        (232, "minecraft:poppy", block("poppy")),
+        (367, "minecraft:glowstone", block("glowstone")),
+        (935, "minecraft:iron_hoe", json!({})),
+        (951, "minecraft:wheat_seeds", json!({})),
+        (1029, "minecraft:book", json!({})),
+        (1105, "minecraft:shears", json!({})),
+        (1220, "minecraft:writable_book", json!({})),
+        (1310, "minecraft:music_disc_cat", json!({})),
         (28, "minecraft:dirt", block("dirt")),
         (321, "minecraft:obsidian", block("obsidian")),
         (746, "minecraft:tnt", block("tnt")),
@@ -536,6 +555,8 @@ struct Game {
     states: RefCell<BTreeMap<String, BlockState>>,
     /// The blocks of the real client there; a tick only lists the ones that changed.
     cells: RefCell<BTreeMap<[i32; 3], BlockState>>,
+    /// The cells whose blocks the recording has for every tick.
+    probe: Vec<[i32; 3]>,
 }
 
 /// Every block with its real number, and every state of those the scenes use (oracle runs
@@ -610,6 +631,13 @@ impl Game {
                 world.insert_column(x, z, air_column());
             }
         }
+        // Far below the courses, where a `tp @p ~ ~3 ~` of the server ends.
+        let stone = state_of(&blocks, "minecraft:stone")?;
+        for x in PLATFORM {
+            for z in PLATFORM {
+                world.set_block(x, PLATFORM_Y, z, stone);
+            }
+        }
         for b in scenario["blocks"].as_array().ok_or("blocks")? {
             let corner = |key: &str| -> Result<[i32; 3]> {
                 let list = b[key].as_array().ok_or("corner")?;
@@ -669,6 +697,7 @@ impl Game {
             wears,
             states: RefCell::default(),
             cells: RefCell::default(),
+            probe: serde_json::from_value(scenario["probe"].clone()).unwrap_or_default(),
         };
         // What the scene became until the recording starts: a flower without soil is gone.
         if let Some(cells) = ticks[0]["cells"].as_object() {
@@ -1140,6 +1169,15 @@ impl Game {
                     string(&hand[name]),
                 );
             }
+        }
+        for ([x, y, z], real) in self
+            .probe
+            .iter()
+            .zip(want["probe"].as_array().into_iter().flatten())
+        {
+            let ours = self.world.block(*x, *y, *z);
+            let ours = ours.and_then(|state| self.blocks.state_name(state));
+            check("block", ours.unwrap_or_default(), string(real));
         }
         let border = &want["border"];
         for partial in [0.0, 0.25, 1.0] {
