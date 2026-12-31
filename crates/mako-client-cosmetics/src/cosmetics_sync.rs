@@ -252,6 +252,10 @@ impl CosmeticsSync {
         }
     }
 
+    pub fn is_mako(&self, uuid: u128) -> bool {
+        self.known.get(&uuid).is_some_and(|entry| entry.mako)
+    }
+
     pub fn cape(&self, uuid: u128) -> Option<CapeChoice> {
         self.known.get(&uuid).and_then(|entry| entry.cape)
     }

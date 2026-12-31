@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -34,6 +35,8 @@ use crate::game_options::{ChatVisibility, GameOptions};
 use crate::keybinds::Action;
 use crate::text_field;
 use crate::titles::ActionLine;
+use crate::tooltip::TooltipScroll;
+use crate::ui_style::ChatStyle;
 use crate::v774_chat_events::{ClickEvent, HoverEvent, SpanEvents, parse_events, same_events};
 pub use crate::v774_command_line::Doubt;
 use crate::v774_command_line::{CommandLine, Hint, KnownNames};
@@ -58,6 +61,70 @@ const OLD_KEYS: [Action; 4] = [
 thread_local! {
     /// What the player's keys are called, by the name of the key bind.
     static KEY_NAMES: RefCell<HashMap<String, String>> = RefCell::default();
+}
+
+thread_local! {
+    static NICK: RefCell<Option<(String, String)>> = RefCell::default();
+}
+
+/// Nick Hider: the own name `local` shows as `nick` in the texts of players from now on.
+pub fn set_nick(local: &str, nick: Option<&str>) {
+    let next = nick.filter(|_| !local.is_empty()).map(|nick| (local, nick));
+    NICK.with_borrow_mut(|current| {
+        if current.as_ref().map(|(l, n)| (l.as_str(), n.as_str())) != next {
+            *current = next.map(|(l, n)| (l.to_owned(), n.to_owned()));
+        }
+    });
+}
+
+pub fn mask_nick(spans: &mut [FlatSpan]) {
+    NICK.with_borrow(|nick| {
+        let Some((local, shown)) = nick else {
+            return;
+        };
+        for span in spans {
+            if span.text.contains(local.as_str()) {
+                span.text = span.text.replace(local.as_str(), shown);
+            }
+        }
+    });
+}
+
+thread_local! {
+    static TOOLTIP_SCROLL: RefCell<(bool, TooltipScroll)> = RefCell::default();
+}
+
+/// The Scroll Tooltips mod, at the start of a frame: how many lines a wheel notch moves, or off.
+pub fn begin_tooltips(lines: Option<u32>) {
+    TOOLTIP_SCROLL.with_borrow_mut(|(on, scroll)| {
+        *on = lines.is_some();
+        scroll.configure(lines);
+        scroll.begin_frame();
+    });
+}
+
+pub fn end_tooltips() {
+    TOOLTIP_SCROLL.with_borrow_mut(|(_, scroll)| scroll.end_frame());
+}
+
+/// Whether a tooltip taller than the screen took the wheel.
+pub fn scroll_tooltip(notches: i32) -> bool {
+    TOOLTIP_SCROLL.with_borrow_mut(|(_, scroll)| scroll.wheel(notches))
+}
+
+/// The top of a tooltip box `height` high that would be at `y`.
+fn scrolled_top(ui: &Ui, lines: &[Vec<FlatSpan>], y: f32, height: f32) -> f32 {
+    let screen = ui.size().1;
+    TOOLTIP_SCROLL.with_borrow_mut(|(on, scroll)| {
+        if !*on || height <= screen {
+            return y;
+        }
+        let mut hasher = std::hash::DefaultHasher::new();
+        for span in lines.iter().flatten() {
+            span.text.hash(&mut hasher);
+        }
+        TOOLTIP_PAD - scroll.show(hasher.finish(), height + 2.0 * TOOLTIP_PAD - screen)
+    })
 }
 
 /// Tells the texts that name a key (`{"keybind":"key.jump"}`) which ones the player has set.
@@ -100,6 +167,9 @@ const COMMAND_ERROR: u32 = 0xfcfcfc;
 const MAX_SERVER_SUGGESTIONS: usize = 4096;
 
 const CHAT_SHOW: Duration = Duration::from_secs(10);
+const SLIDE: Duration = Duration::from_millis(140);
+const STACK_WITHIN: Duration = Duration::from_secs(60);
+const NOTE: u32 = 0xaaaaaa;
 const ACTION_BAR_SHOW: Duration = Duration::from_secs(3);
 const LINE: f32 = 9.0;
 /// The typed text's colour: 221 on every channel in the real 1.21.11 frames (`chat_input-typed`).
@@ -1307,6 +1377,19 @@ pub struct ChatOverlay {
     draft: String,
     /// The Action bar mod draws the line, at the player's place.
     action_bar_moved: bool,
+    /// The Chat mod's look and whether the Titles mod shows the action bar.
+    style: ChatStyle,
+    action_bar_shown: bool,
+    /// The newest message's text, its rows, how often it came and when, for Stack Messages.
+    repeat: Option<Repeat>,
+    newest: Option<Instant>,
+}
+
+struct Repeat {
+    spans: Vec<FlatSpan>,
+    rows: usize,
+    count: u32,
+    at: Instant,
 }
 
 impl ChatOverlay {
@@ -1342,6 +1425,10 @@ impl ChatOverlay {
             hover_layout: None,
             draft: String::new(),
             action_bar_moved: false,
+            style: ChatStyle::default(),
+            action_bar_shown: true,
+            repeat: None,
+            newest: None,
         }
     }
 
@@ -1651,6 +1738,11 @@ impl ChatOverlay {
         self.action_bar_moved = moved;
     }
 
+    pub fn set_style(&mut self, style: ChatStyle, action_bar_shown: bool) {
+        self.style = style;
+        self.action_bar_shown = action_bar_shown;
+    }
+
     /// The action bar line still showing, for the Action bar mod's widget.
     pub fn action_line(&self, now: Instant) -> Option<ActionLine<'_>> {
         let bar = self.action_bar.as_ref()?;
@@ -1661,7 +1753,8 @@ impl ChatOverlay {
     }
 
     pub fn set_action_bar(&mut self, text: &Nbt, now: Instant) {
-        let spans = flatten(text, &self.lang);
+        let mut spans = flatten(text, &self.lang);
+        mask_nick(&mut spans);
         if !spans.is_empty() {
             self.action_bar = Some(ActionBar::new(spans, now));
         }
@@ -2158,7 +2251,11 @@ impl ChatOverlay {
         let scale = self.look.scale.max(MIN_SCALE);
         self.release_delayed(now);
         while let Some(message) = self.messages.pop_front() {
-            for pieces in wrap_chat_spans(ui, &message.spans, (self.look.width / scale).floor()) {
+            let (spans, repeats, stacked) = self.styled(&message);
+            self.newest = Some(message.at);
+            let mut rows = 0;
+            for pieces in wrap_chat_spans(ui, &spans, (self.look.width / scale).floor()) {
+                rows += 1;
                 self.lines.push_back(Line {
                     pieces,
                     signature: message.signature.clone(),
@@ -2166,18 +2263,69 @@ impl ChatOverlay {
                     server: message.server,
                 });
                 // A scrolled view stays on the same text.
-                if self.scrolled > 0 {
+                if self.scrolled > 0 && !stacked {
                     self.scrolled += 1;
                     self.unseen = true;
                 }
             }
+            if self.style.stack {
+                self.repeat = Some(Repeat {
+                    spans: message.spans,
+                    rows,
+                    count: repeats,
+                    at: message.at,
+                });
+            }
         }
-        while self.lines.len() > MAX_LINES {
+        while self.lines.len() > self.style.keep.max(1) {
             self.lines.pop_front();
         }
         self.scrolled = self
             .scrolled
             .min(self.lines.len().saturating_sub(self.look.lines_open));
+    }
+
+    /// The message as the Chat mod writes it: with the time, and with how often it came. A
+    /// repeat takes the rows of the one before it.
+    fn styled(&mut self, message: &Message) -> (Vec<FlatSpan>, u32, bool) {
+        let note = |text: String| FlatSpan {
+            text,
+            color: NOTE,
+            bold: false,
+            marks: 0,
+            events: None,
+        };
+        let mut spans = message.spans.clone();
+        mask_nick(&mut spans);
+        let mut count = 1;
+        let mut stacked = false;
+        if self.style.stack
+            && let Some(last) = &self.repeat
+            && last.spans == message.spans
+            && message.at.saturating_duration_since(last.at) < STACK_WITHIN
+            && self.lines.back().is_some_and(|line| line.at == last.at)
+        {
+            count = last.count.saturating_add(1);
+            stacked = true;
+            let kept = self.lines.len().saturating_sub(last.rows);
+            self.lines.truncate(kept);
+            spans.push(note(format!(" (x{count})")));
+        }
+        if self.style.timestamps {
+            let now = jiff::Zoned::now().time();
+            spans.insert(0, note(format!("[{:02}:{:02}] ", now.hour(), now.minute())));
+        }
+        (spans, count, stacked)
+    }
+
+    /// How far the newest row still has to slide up, with Smooth Chat.
+    fn slide(&self, now: Instant) -> f32 {
+        let Some(newest) = self.newest.filter(|_| self.style.smooth) else {
+            return 0.0;
+        };
+        let age = now.saturating_duration_since(newest);
+        let left = 1.0 - (age.as_secs_f32() / SLIDE.as_secs_f32()).min(1.0);
+        left * left * self.look.line_height
     }
 
     fn fade_alpha(at: Instant, open: bool, now: Instant) -> Option<f32> {
@@ -2240,6 +2388,7 @@ impl ChatOverlay {
     fn draw_action_bar(&self, ui: &mut Ui, now: Instant) {
         let (width, height) = ui.size();
         if let Some(bar) = &self.action_bar
+            && self.action_bar_shown
             && !self.action_bar_moved
             && let Some(bar_alpha) = bar.alpha(now)
         {
@@ -2287,14 +2436,18 @@ impl ChatOverlay {
         // 12 chat pixels past the chat width, whatever the text size.
         let chat_width = (look.width / scale).floor() + BACKGROUND_EXTRA;
         let skip = if open { self.scrolled } else { 0 };
+        let slide = if skip == 0 { self.slide(now) } else { 0.0 };
         // The backgrounds are placed on whole screen pixels before the text is scaled: a scaled soft
         // edge would leave seams between the rows.
         for (row, line) in self.lines.iter().rev().skip(skip).take(limit).enumerate() {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
             };
-            let y = bottom - (row + 1) as f32 * look.line_height;
-            let color = rgba(0x000000, look.background_alpha * fade);
+            let y = bottom - (row + 1) as f32 * look.line_height + slide;
+            let color = rgba(
+                0x000000,
+                look.background_alpha * self.style.background * fade,
+            );
             scaled_rect(ui, scale, (0.0, y, chat_width, look.line_height), color);
             if line.server {
                 // Real frames (oracle `chat_fade`): a 2 px bar of 0xd0d0d0 at the left edge, as high as the
@@ -2328,7 +2481,7 @@ impl ChatOverlay {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
             };
-            let y = bottom - (row + 1) as f32 * look.line_height;
+            let y = bottom - (row + 1) as f32 * look.line_height + slide;
             let alpha = fade * look.text_alpha;
             // Real frames (oracle `chat_default`, `chat_look`): the glyphs sit 1 GUI pixel below the row
             // top at 9 px rows and 3 at 13 px rows, which is `5/9 * row height - 4` rounded down.
@@ -2615,6 +2768,7 @@ pub fn draw_tooltip_around(
         .map(|line| spans_width(ui, line))
         .fold(part.0, f32::max);
     let (x, y, w, h) = tooltip_rect(widest, lines.len(), part.1, cursor, ui.size());
+    let y = scrolled_top(ui, lines, y, h);
     draw_tooltip_box(ui, x, y, w, h);
     for (row, line) in lines.iter().enumerate() {
         let mut pen = x + TOOLTIP_PAD;

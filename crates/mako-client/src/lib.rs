@@ -9,6 +9,7 @@ use mako_client_base::{
     sign_editor, skins, smooth_scroll, statistics, stats_data, text, text_field, titles, tooltip,
     ui_style, unicode_font, v774_settings, visual, vitals, wheel, widgets,
 };
+use mako_client_base::{environment, health_tag, tnt_timer, waypoints};
 #[allow(unused_imports)]
 use mako_client_cosmetics::{
     cape_cloth, coin_toast, coins, cosmetics, cosmetics_sync, model_cosmetics, store, unlocks,
@@ -40,7 +41,6 @@ mod commands;
 mod containers;
 mod crash;
 mod enchant_ui;
-mod environment;
 mod favicon;
 #[cfg(feature = "frame-log")]
 mod framelog;
@@ -49,7 +49,6 @@ mod gpu_recovery;
 #[cfg(feature = "dev")]
 mod hand_parity;
 mod headless;
-mod health_tag;
 mod importer;
 mod input;
 mod lan;
@@ -100,7 +99,6 @@ mod telemetry;
 mod theme_particles;
 mod theme_studio;
 mod tile_view;
-mod tnt_timer;
 mod trade_ui;
 mod turn_trace;
 mod v774_bot;
@@ -110,7 +108,6 @@ mod view;
 mod view_bob;
 mod view_hurt;
 mod wallpaper;
-mod waypoints;
 mod weather;
 mod world_icon;
 mod world_screen;

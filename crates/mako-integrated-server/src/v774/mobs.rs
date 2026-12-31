@@ -13,9 +13,9 @@ use mako_protocol::v774::entities::clientbound::{
     EntityEvent, MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RemoveEntities, RotateHead,
     SetEntityMotion, SpawnEntity, TeleportEntity,
 };
-use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::hud::clientbound::Sound;
 use mako_protocol::v774::hud::clientbound::{Animate, DamageEvent, TakeItemEntity};
+use mako_protocol::v774::hud::{CustomSound, SoundHolder};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::slot::Slot;
@@ -518,8 +518,34 @@ pub(super) fn sound_payload(
     pitch: f32,
     seed: i64,
 ) -> Option<Vec<u8>> {
+    holder_payload(SoundHolder::Registry(id), source, at, volume, pitch, seed)
+}
+
+pub(super) fn named_sound_payload(
+    name: &str,
+    source: i32,
+    at: [f64; 3],
+    volume: f32,
+    pitch: f32,
+    seed: i64,
+) -> Option<Vec<u8>> {
+    let sound = SoundHolder::Direct(CustomSound {
+        name: format!("minecraft:{name}"),
+        fixed_range: None,
+    });
+    holder_payload(sound, source, at, volume, pitch, seed)
+}
+
+fn holder_payload(
+    sound: SoundHolder,
+    source: i32,
+    at: [f64; 3],
+    volume: f32,
+    pitch: f32,
+    seed: i64,
+) -> Option<Vec<u8>> {
     (Sound {
-        sound: SoundHolder::Registry(id),
+        sound,
         source,
         x: (at[0] * 8.0) as i32,
         y: (at[1] * 8.0) as i32,

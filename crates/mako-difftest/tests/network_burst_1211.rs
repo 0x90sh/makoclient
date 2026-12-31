@@ -50,7 +50,7 @@ fn login() -> play_cb::Login {
 }
 
 #[test]
-fn a_join_sent_at_once_is_answered_in_its_order() {
+fn a_busy_game_loop_holds_back_every_answer_but_the_chunk_batch() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = thread::spawn(move || {
@@ -123,7 +123,16 @@ fn a_join_sent_at_once_is_answered_in_its_order() {
     let sender = play.sender();
     let mut local = LocalPlayer::new();
     let mut out: Vec<Outgoing> = Vec::new();
-    while let Ok(event) = play.next_event(&options) {
+    let mut events = Vec::new();
+    loop {
+        let event = play.next_event(&options).unwrap();
+        let last = matches!(event, PlayEvent::CookieRequest(_));
+        events.push(event);
+        if last {
+            break;
+        }
+    }
+    for event in events {
         if let PlayEvent::Joined(login) = &event {
             local.log_in(login.entity_id, login.spawn.game_mode, login.hardcore);
             local.begin_loading();
@@ -134,14 +143,15 @@ fn a_join_sent_at_once_is_answered_in_its_order() {
             packet.send(&sender).unwrap();
         }
     }
+    while play.next_event(&options).is_ok() {}
 
     let answers = server.join().unwrap();
     let ids: Vec<u8> = answers.iter().map(|answer| answer[0]).collect();
-    assert_eq!(ids, [0x00, 0x1e, 0x3c, 0x0a, 0x14]);
-    let moved = play_sb::MovePlayerPosRot::decode(&answers[1]).unwrap();
+    assert_eq!(ids, [0x0a, 0x00, 0x1e, 0x3c, 0x14]);
+    let moved = play_sb::MovePlayerPosRot::decode(&answers[2]).unwrap();
     assert_eq!((moved.yaw, moved.pitch, moved.flags), (71000.0, -90.0, 0));
     assert_eq!(
-        answers[3],
+        answers[0],
         payload(&play_sb::ChunkBatchReceived {
             chunks_per_tick: 3.5
         })

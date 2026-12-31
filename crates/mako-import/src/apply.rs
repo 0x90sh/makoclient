@@ -23,7 +23,7 @@ const MAX_ID_CHARS: usize = 48;
 const MAX_BACKUP_FILES: usize = 8;
 const MAX_FILE_NAME_CHARS: usize = 64;
 const STAMP_CHARS: usize = 16;
-const MAX_SAVED_BYTES: u64 = 4 << 20;
+const MAX_SAVED_BYTES: u64 = mako_mods::MAX_SERVERS_FILE_BYTES;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApplyError {
