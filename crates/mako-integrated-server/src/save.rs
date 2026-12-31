@@ -20,8 +20,9 @@ const CHUNK_FILE: &str = "chunks.bin";
 const MAGIC: &[u8; 4] = b"MSVC";
 const PLAYER_FILE: &str = "player.json";
 const TILES_FILE: &str = "tiles.json";
+pub(crate) const LOCK_FILE: &str = "session.lock";
 const MAX_META_BYTES: u64 = 64 * 1024;
-const MAX_PLAYER_BYTES: u64 = 1024 * 1024;
+const MAX_PLAYER_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_TILES_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_CHUNK_COUNT: usize = 70_000;
 const MAX_WORLDS: usize = 256;
@@ -231,8 +232,8 @@ pub struct SavedStack {
     pub tag: Option<String>,
 }
 
-fn is_zero(value: &u64) -> bool {
-    *value == 0
+fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,13 +270,13 @@ pub struct SavedMob {
     pub position: [f64; 3],
     pub yaw: f64,
     pub health: f64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub colour: i64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub burning: i64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub age: i64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub growing: i64,
 }
 
@@ -285,6 +286,17 @@ pub struct SavedMobs {
     pub mobs: Vec<SavedMob>,
     #[serde(default)]
     pub populated: Vec<[i32; 2]>,
+    /// The chunks that do not fit in `populated`. Versions up to 0.1.35 do not know this field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub populated_far: Vec<SavedRegion>,
+}
+
+/// One bit for each of 32 x 32 chunks, as base64.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedRegion {
+    pub x: i32,
+    pub z: i32,
+    pub chunks: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -316,6 +328,22 @@ pub struct SavedSign {
     pub lines: Vec<String>,
 }
 
+/// A command block; `output` is the JSON text of what it answered last.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedCommand {
+    pub position: [i32; 3],
+    #[serde(default)]
+    pub command: String,
+    #[serde(default)]
+    pub output: String,
+    #[serde(default = "output_is_tracked")]
+    pub track_output: bool,
+}
+
+const fn output_is_tracked() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedTiles {
     #[serde(default)]
@@ -324,6 +352,8 @@ pub struct SavedTiles {
     pub furnaces: Vec<SavedFurnace>,
     #[serde(default)]
     pub signs: Vec<SavedSign>,
+    #[serde(default)]
+    pub commands: Vec<SavedCommand>,
     #[serde(default)]
     pub ender: Vec<SavedSlot>,
 }
@@ -663,6 +693,34 @@ impl<'a> Cursor<'a> {
 }
 
 #[derive(Debug)]
+pub struct SaveLock {
+    _file: fs::File,
+}
+
+/// Holds an operating-system lock on `session.lock` while a world is open.
+/// The lock goes away with the process, so a crash or a killed game never
+/// leaves the world locked; the file itself stays, like vanilla's.
+impl SaveLock {
+    pub fn acquire(dir: &Path) -> Result<Self, SaveError> {
+        let path = dir.join(LOCK_FILE);
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(SaveError::io("lock file"))?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => return Err(SaveError::Locked),
+            Err(fs::TryLockError::Error(error)) => return Err(SaveError::io("lock file")(error)),
+        }
+        file.set_len(0).map_err(SaveError::io("lock file"))?;
+        write!(file, "{}", now_ms()).map_err(SaveError::io("lock file"))?;
+        Ok(Self { _file: file })
+    }
+}
+
+#[derive(Debug)]
 pub struct WorldEntry {
     pub folder: String,
     pub meta: Result<WorldMeta, String>,
@@ -771,7 +829,22 @@ impl Saves {
             .unwrap_or(base)
     }
 
+    /// For as long as somebody may write to the world. A second game that has the same world open
+    /// would replace all that this one built, so only one gets it. Where the lock file cannot be
+    /// made, for example on a disk without locks, the world opens without one, as it did before.
+    pub fn lock(&self, folder: &str) -> Result<Option<SaveLock>, SaveError> {
+        match SaveLock::acquire(&self.dir(folder)?) {
+            Ok(lock) => Ok(Some(lock)),
+            Err(SaveError::Locked) => Err(SaveError::Locked),
+            Err(error) => {
+                log::warn!("the world {folder} is not locked: {error}");
+                Ok(None)
+            }
+        }
+    }
+
     pub fn edit(&self, folder: &str, name: &str, settings: WorldSettings) -> Result<(), SaveError> {
+        let _lock = self.lock(folder)?;
         let dir = self.dir(folder)?;
         let mut meta = read_meta(&dir)?;
         meta.name = clean_name(name)?;
@@ -782,6 +855,8 @@ impl Saves {
     }
 
     pub fn delete(&self, folder: &str) -> Result<(), SaveError> {
+        // Windows does not remove a folder with an open file in it, so the lock is only tried.
+        drop(self.lock(folder)?);
         let dir = self.dir(folder)?;
         fs::remove_dir_all(dir).map_err(SaveError::io("world folder"))
     }
@@ -1377,6 +1452,12 @@ mod tests {
                 position: [9, 9, 9],
                 lines: vec!["hi".into()],
             }],
+            commands: vec![SavedCommand {
+                position: [7, 8, 9],
+                command: "say \"hi\"".into(),
+                output: "\"done\"".into(),
+                track_output: false,
+            }],
             ..SavedTiles::default()
         };
         write_tiles(&dir, &tiles).expect("write");
@@ -1387,6 +1468,11 @@ mod tests {
         assert!(read_tiles(&dir).is_err());
         fs::write(dir.join("tiles.json"), b"{\"furnaces\": []}").expect("write");
         assert_eq!(read_tiles(&dir).expect("sparse"), SavedTiles::default());
+        let sparse = br#"{"commands": [{"position": [1, 2, 3]}]}"#;
+        fs::write(dir.join("tiles.json"), sparse).expect("write");
+        let read = read_tiles(&dir).expect("sparse command");
+        assert_eq!(read.commands[0].command, "");
+        assert!(read.commands[0].track_output);
     }
 
     #[test]
@@ -1443,6 +1529,11 @@ mod tests {
                     growing: -120,
                 }],
                 populated: vec![[0, 0], [-1, 2]],
+                populated_far: vec![SavedRegion {
+                    x: -40,
+                    z: 7,
+                    chunks: "AQ==".into(),
+                }],
             }),
             experience: Some(SavedExperience {
                 level: 12,
@@ -1590,6 +1681,35 @@ mod tests {
         assert_eq!(mobs.mobs.len(), 1);
         assert_eq!(mobs.mobs[0].colour, 0);
         assert!(mobs.populated.is_empty());
+        assert!(mobs.populated_far.is_empty());
+    }
+
+    #[test]
+    fn a_player_file_with_thousands_of_animals_opens_again() {
+        let (_guard, saves) = saves();
+        let (folder, _) = saves
+            .create("Zoo", 1, GameMode::Survival, 5)
+            .expect("create");
+        let dir = saves.dir(&folder).expect("dir");
+        let cow = |i: i32| SavedMob {
+            kind: 92,
+            position: [f64::from(i) + 0.5, 64.0, f64::from(-i) + 0.5],
+            yaw: 0.5,
+            health: 10.0,
+            age: 100_000,
+            ..SavedMob::default()
+        };
+        let data = PlayerData {
+            mobs: Some(SavedMobs {
+                mobs: (0..20_000).map(cow).collect(),
+                ..SavedMobs::default()
+            }),
+            ..PlayerData::default()
+        };
+        write_player(&dir, &data).expect("write");
+        let size = fs::metadata(dir.join("player.json")).expect("file").len();
+        assert!(size > 1024 * 1024, "{size}");
+        assert_eq!(read_player(&dir).expect("read"), data);
     }
 
     #[test]

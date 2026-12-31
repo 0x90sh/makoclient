@@ -1,0 +1,85 @@
+{
+ "name": "window_shadow",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "scoreboard objectives add side dummy {\"text\": \"Side\", \"shadow_color\": -65536}",
+    "scoreboard objectives setdisplay sidebar side",
+    "team add t1",
+    "team modify t1 prefix {\"text\": \"pre \", \"shadow_color\": -16744448}",
+    "team join t1 One",
+    "scoreboard players set One side 3"
+   ]
+  },
+  {
+   "tick": 30,
+   "open": {
+    "kind": "chest",
+    "rows": 3,
+    "title": {
+     "text": "",
+     "extra": [
+      {
+       "text": "Red ",
+       "shadow_color": -65536
+      },
+      {
+       "text": "",
+       "shadow_color": -65536
+      },
+      {
+       "sprite": "block/stone",
+       "shadow_color": -16744448
+      },
+      {
+       "player": {
+        "texture": "minecraft:entity/player/wide/steve"
+       },
+       "shadow_color": -65536
+      }
+     ]
+    },
+    "items": []
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 28,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ],
+ "cleanup": [
+  "scoreboard objectives remove side",
+  "team remove t1"
+ ]
+}

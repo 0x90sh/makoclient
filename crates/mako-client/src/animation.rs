@@ -1,5 +1,5 @@
 use glam::{DVec3, Vec3};
-use mako_render::{CAPE_SEGMENTS, CapeShape, CapeSwing};
+use mako_render::{CAPE_SEGMENTS, CapeShape, CapeSwing, wavy_cape};
 use mako_world::{Entities, Entity, EntityKind, FixedPos};
 use rustc_hash::FxHashMap;
 
@@ -83,6 +83,18 @@ pub struct Sample {
     pub beg: f32,
     pub hit: f32,
     pub cape: CapeShape,
+    /// How fast the wearer of the cape moves, from 0 to 1.
+    pub cape_speed: f32,
+}
+
+impl Sample {
+    pub fn cape_shape(&self, wavy: bool) -> CapeShape {
+        if wavy {
+            wavy_cape(&self.cape, self.age, self.cape_speed)
+        } else {
+            self.cape
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -424,6 +436,7 @@ impl Motion {
                 .map_or([CapeSwing::REST; CAPE_SEGMENTS], |cloth| {
                     cloth.sample(t, self.age as f32 + t)
                 }),
+            cape_speed: self.cloth.as_ref().map_or(0.0, |cloth| cloth.speed(t)),
         }
     }
 }
@@ -569,6 +582,22 @@ mod tests {
         for t in [0.0, 0.3, 1.0] {
             assert_eq!(walker.exact(t), walker.sample(t).exact);
         }
+    }
+
+    #[test]
+    fn the_wavy_cape_changes_only_a_moving_cape_and_only_when_on() {
+        let mut player = player_at(0, 0, 0, 0);
+        let mut motion = Motion::new(&player);
+        let still = motion.sample(0.5);
+        assert_eq!(still.cape_shape(false), still.cape);
+        assert_eq!(still.cape_shape(true), still.cape);
+        for _ in 0..20 {
+            player.pos.z += 7;
+            motion.tick(&player);
+        }
+        let walking = motion.sample(0.5);
+        assert_eq!(walking.cape_shape(false), walking.cape);
+        assert_ne!(walking.cape_shape(true), walking.cape);
     }
 
     #[test]

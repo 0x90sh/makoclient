@@ -1,0 +1,382 @@
+{
+ "name": "spend_things",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    4,
+    -8
+   ],
+   "to": [
+    8,
+    12,
+    16
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:honeycomb",
+   "count": 1
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:music_disc_cat",
+   "count": 1
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:writable_book",
+   "count": 1
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:book",
+   "count": 3
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:stone",
+   "count": 4
+  },
+  {
+   "slot": 5,
+   "item": "minecraft:water_bucket",
+   "count": 1
+  },
+  {
+   "slot": 6,
+   "item": "minecraft:iron_hoe",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "commands": [
+    "setblock 0 4 2 minecraft:oak_log"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "setblock 0 4 2 minecraft:copper_block"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "setblock 0 4 2 minecraft:jukebox"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "setblock 0 4 2 minecraft:lectern"
+   ]
+  },
+  {
+   "tick": 66,
+   "commands": [
+    "setblock 0 4 2 minecraft:chiseled_bookshelf[facing=north]"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "setblock 0 4 2 minecraft:decorated_pot"
+   ]
+  },
+  {
+   "tick": 94,
+   "commands": [
+    "setblock 0 4 2 minecraft:cauldron"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "setblock 0 4 2 minecraft:oak_shelf[facing=north]"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "setblock 0 4 2 minecraft:sweet_berry_bush[age=3]"
+   ]
+  },
+  {
+   "tick": 136,
+   "commands": [
+    "setblock 0 4 2 minecraft:dirt"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "setblock 0 4 2 minecraft:note_block"
+   ]
+  },
+  {
+   "tick": 164,
+   "commands": [
+    "setblock 0 4 2 minecraft:candle_cake"
+   ]
+  },
+  {
+   "tick": 178,
+   "commands": [
+    "setblock 0 4 2 minecraft:redstone_ore"
+   ]
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   2
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 35.4
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    1
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    1
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    2
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    3
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    4
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    5
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    6
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    5
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    5
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    7
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    5
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    5
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "hotbar_keys": [
+    5
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ],
+ "latency_ms": 150,
+ "hand": true
+}

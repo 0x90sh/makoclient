@@ -1,0 +1,53 @@
+{
+ "name": "20_enderman_block",
+ "wire": true,
+ "creative": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "entity_state": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:enderman 1.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,carriedBlockState:{Name:\"minecraft:grass_block\"}}",
+    "summon minecraft:enderman -1.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,carriedBlockState:{Name:\"minecraft:stone\"}}",
+    "summon minecraft:enderman 3.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}

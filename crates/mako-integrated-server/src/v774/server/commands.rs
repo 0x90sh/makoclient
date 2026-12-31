@@ -25,9 +25,9 @@ const TICKS_PER_DAY: i64 = 24_000;
 const MAX_GIVEN_STACKS: i32 = 100;
 const CLOCK_WRAP: i64 = 1 << 31;
 
-type Answer = Result<Vec<Nbt>, Refusal>;
+pub(super) type Answer = Result<Vec<Nbt>, Refusal>;
 
-fn refuse(key: &str, with: Vec<Nbt>) -> Refusal {
+pub(super) fn refuse(key: &str, with: Vec<Nbt>) -> Refusal {
     Refusal {
         reason: tr(key, with),
         at: None,
@@ -85,6 +85,9 @@ enum Target {
 impl State {
     pub(super) fn set_difficulty(&mut self, difficulty: Difficulty) {
         self.mobs.set_difficulty(difficulty);
+        for peer in self.peers.values_mut() {
+            peer.session.set_difficulty(difficulty.index());
+        }
         if let Ok(payload) = (ChangeDifficulty {
             difficulty: i32::from(difficulty.index()),
             locked: false,
@@ -127,7 +130,7 @@ impl State {
         Ok(())
     }
 
-    fn block_state(&self, name: &str) -> Option<u32> {
+    pub(super) fn block_state(&self, name: &str) -> Option<u32> {
         if name.contains('[') {
             self.config.blocks.state_by_name(name)
         } else {
@@ -506,6 +509,7 @@ impl State {
                 let with = at.map(Nbt::Int).to_vec();
                 one(tr("commands.setblock.success", with))
             }
+            Command::Fill(fill) => self.fill(id, &fill, out),
             Command::Summon(kind, place) => {
                 if self.mobs.difficulty() == Difficulty::Peaceful && kind.hostile() {
                     let key = "commands.summon.failed.peaceful";
@@ -609,7 +613,7 @@ impl State {
             .map_or([0.0; 3], |peer| peer.session.position())
     }
 
-    fn resolve(&self, id: u64, place: Place) -> [f64; 3] {
+    pub(super) fn resolve(&self, id: u64, place: Place) -> [f64; 3] {
         let here = self.here(id);
         std::array::from_fn(|axis| place[axis].from(here[axis]))
     }

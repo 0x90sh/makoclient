@@ -1,0 +1,183 @@
+{
+ "name": "held_shots",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "command": "give @a minecraft:stone[custom_name={text:\"Upright\",italic:false}]"
+  },
+  {
+   "tick": 4,
+   "command": "give @a minecraft:stone[custom_name={text:\"\",italic:false,extra:[{text:\"\ue001\",color:\"white\"},{text:\" Menu \",color:\"gold\"},{text:\"AB\",font:\"mako:hud\"}]}]"
+  },
+  {
+   "tick": 6,
+   "command": "give @a minecraft:stone[custom_name={text:\"\",extra:[{sprite:\"block/stone\"},{player:{texture:\"entity/player/wide/steve\"}},\"icon\"]}]"
+  },
+  {
+   "tick": 8,
+   "command": "give @a minecraft:stone[custom_name=[\"\",{text:\"G\",color:\"#ff0000\"},{text:\"r\",color:\"#ff8800\"},{text:\"a\",color:\"#ffff00\",italic:false}]]"
+  },
+  {
+   "tick": 10,
+   "command": "give @a minecraft:enchanted_golden_apple[custom_name={text:\"Own\",color:\"white\"}]"
+  },
+  {
+   "tick": 12,
+   "command": "give @a minecraft:stone[rarity=\"epic\",item_name=\"Epic\"]"
+  },
+  {
+   "tick": 14,
+   "command": "give @a minecraft:stone[custom_name=\"\u00a7cOld \u00a7lcodes\"]"
+  },
+  {
+   "tick": 16,
+   "command": "give @a minecraft:player_head[custom_name=[{text:\"L\",color:\"#ff5555\",bold:true,italic:false},{text:\"o\",color:\"#ff7755\"},{text:\"b\",color:\"#ff9955\"},{text:\"b\",color:\"#ffbb55\"},{text:\"y\",color:\"#ffdd55\"}],lore=[[{text:\"\\u0020\",italic:false},{text:\"\ue001\",color:\"white\"},{text:\" 128 players\",color:\"gray\"}],\"\",[{text:\"> \",color:\"dark_gray\",italic:false},{text:\"Click to join\",color:\"yellow\",bold:true}]]]"
+  },
+  {
+   "tick": 18,
+   "command": "give @a minecraft:paper[custom_name={text:\"AB\",font:\"mako:hud\",italic:false,color:\"white\"},lore=[{text:\"Wide bold line of the shop\",bold:true,color:\"green\",italic:false},{text:\"second\",color:\"gray\"}]]"
+  },
+  {
+   "tick": 60,
+   "held_slot": 1
+  },
+  {
+   "tick": 70,
+   "held_slot": 2
+  },
+  {
+   "tick": 80,
+   "held_slot": 3
+  },
+  {
+   "tick": 90,
+   "held_slot": 4
+  },
+  {
+   "tick": 100,
+   "held_slot": 5
+  },
+  {
+   "tick": 110,
+   "held_slot": 6
+  },
+  {
+   "tick": 120,
+   "held_slot": 7
+  },
+  {
+   "tick": 130,
+   "held_slot": 8
+  },
+  {
+   "tick": 20,
+   "harness_slots": [
+    {
+     "slot": 36,
+     "wire": "00a002002401010100060a080004746578740007557072696768740100066974616c69630000"
+    },
+    {
+     "slot": 37,
+     "wire": "00a102002501010100060a09000565787472610a00000003080005636f6c6f7200057768697465080004746578740003ee808100080005636f6c6f720004676f6c64080004746578740006204d656e7520000800047465787400024142080004666f6e7400086d616b6f3a687564000800047465787400000100066974616c69630000"
+    },
+    {
+     "slot": 38,
+     "wire": "00a202002601010100060a09000565787472610a0000000308000673707269746500156d696e6563726166743a626c6f636b2f73746f6e65000a0006706c617965720800077465787475726500226d696e6563726166743a656e746974792f706c617965722f776964652f73746576650000080000000469636f6e0008000474657874000000"
+    },
+    {
+     "slot": 39,
+     "wire": "00a302002701010100060a09000565787472610a00000003080005636f6c6f720007234646303030300800047465787400014700080005636f6c6f720007234646383830300800047465787400017200080005636f6c6f72000723464646463030080004746578740001610100066974616c6963000008000474657874000000"
+    },
+    {
+     "slot": 40,
+     "wire": "00a402002801db070100060a080005636f6c6f72000577686974650800047465787400034f776e00"
+    },
+    {
+     "slot": 41,
+     "wire": "00a5020029010102000c030908000445706963"
+    },
+    {
+     "slot": 42,
+     "wire": "00a602002a010101000608000fc2a7634f6c6420c2a76c636f646573"
+    },
+    {
+     "slot": 43,
+     "wire": "00a702002b01d3090200060a080005636f6c6f7200072346463535353509000565787472610a00000004080005636f6c6f720007234646373735350800047465787400016f00080005636f6c6f720007234646393935350800047465787400016200080005636f6c6f720007234646424235350800047465787400016200080005636f6c6f7200072346464444353508000474657874000179000800047465787400014c010004626f6c64010100066974616c696300000b030a09000565787472610a00000002080005636f6c6f7200057768697465080004746578740003ee808100080005636f6c6f7200046772617908000474657874000c2031323820706c617965727300080004746578740001200100066974616c696300000800000a080005636f6c6f7200096461726b5f6772617909000565787472610a00000001080005636f6c6f72000679656c6c6f7708000474657874000d436c69636b20746f206a6f696e010004626f6c6401000800047465787400023e200100066974616c69630000"
+    },
+    {
+     "slot": 44,
+     "wire": "00a802002c0184080200060a080005636f6c6f720005776869746508000474657874000241420100066974616c696300080004666f6e7400086d616b6f3a687564000b020a080005636f6c6f720005677265656e08000474657874001a5769646520626f6c64206c696e65206f66207468652073686f70010004626f6c64010100066974616c696300000a080005636f6c6f720004677261790800047465787400067365636f6e6400"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "h1"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "h2"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "h3"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "h4"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "h5"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "h6"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "h7"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "h8"
+  }
+ ]
+}

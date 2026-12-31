@@ -1,0 +1,191 @@
+{
+ "name": "riders_of_another_size",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    24,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "summon minecraft:armor_stand -18.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v0\"],Rotation:[20f,0f]}",
+    "summon minecraft:zombie -18.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p0\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p0,limit=1] mount @e[tag=v0,limit=1]",
+    "summon minecraft:armor_stand -13.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v1\"],Rotation:[20f,0f]}",
+    "summon minecraft:zombie -13.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p1\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "ride @e[tag=p1,limit=1] mount @e[tag=v1,limit=1]",
+    "summon minecraft:armor_stand -8.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v2\"],Rotation:[20f,0f]}",
+    "summon minecraft:mannequin -8.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p2\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "ride @e[tag=p2,limit=1] mount @e[tag=v2,limit=1]",
+    "summon minecraft:armor_stand -3.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v3\"],Rotation:[20f,0f]}",
+    "summon minecraft:mannequin -3.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p3\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p3,limit=1] mount @e[tag=v3,limit=1]",
+    "summon minecraft:armor_stand 1.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v4\"],Rotation:[20f,0f]}",
+    "summon minecraft:zombie 1.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p4\"],Rotation:[0f,0f],IsBaby:1b}",
+    "ride @e[tag=p4,limit=1] mount @e[tag=v4,limit=1]",
+    "summon minecraft:armor_stand 6.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v5\"],Rotation:[20f,0f]}",
+    "summon minecraft:zombie 6.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p5\"],Rotation:[0f,0f],IsBaby:1b,attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p5,limit=1] mount @e[tag=v5,limit=1]",
+    "summon minecraft:armor_stand 11.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v6\"],Rotation:[20f,0f]}",
+    "summon minecraft:armor_stand 11.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p6\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p6,limit=1] mount @e[tag=v6,limit=1]",
+    "summon minecraft:armor_stand 16.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v7\"],Rotation:[20f,0f]}",
+    "summon minecraft:mannequin 16.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p7\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p7,limit=1] mount @e[tag=v7,limit=1]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:mannequin -18.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v8\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:zombie -18.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p8\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p8,limit=1] mount @e[tag=v8,limit=1]",
+    "summon minecraft:mannequin -13.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v9\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:zombie -13.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p9\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "ride @e[tag=p9,limit=1] mount @e[tag=v9,limit=1]",
+    "summon minecraft:mannequin -8.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v10\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:mannequin -8.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p10\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "ride @e[tag=p10,limit=1] mount @e[tag=v10,limit=1]",
+    "summon minecraft:mannequin -3.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v11\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:mannequin -3.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p11\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p11,limit=1] mount @e[tag=v11,limit=1]",
+    "summon minecraft:mannequin 1.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v12\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:zombie 1.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p12\"],Rotation:[0f,0f],IsBaby:1b}",
+    "ride @e[tag=p12,limit=1] mount @e[tag=v12,limit=1]",
+    "summon minecraft:mannequin 6.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v13\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:zombie 6.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p13\"],Rotation:[0f,0f],IsBaby:1b,attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p13,limit=1] mount @e[tag=v13,limit=1]",
+    "summon minecraft:mannequin 11.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v14\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:armor_stand 11.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p14\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p14,limit=1] mount @e[tag=v14,limit=1]",
+    "summon minecraft:mannequin 16.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v15\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:mannequin 16.5 4 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p15\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p15,limit=1] mount @e[tag=v15,limit=1]"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "summon minecraft:pig -18.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v16\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:zombie -18.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p16\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p16,limit=1] mount @e[tag=v16,limit=1]",
+    "summon minecraft:pig -13.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v17\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:zombie -13.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p17\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "ride @e[tag=p17,limit=1] mount @e[tag=v17,limit=1]",
+    "summon minecraft:pig -8.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v18\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:mannequin -8.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p18\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "ride @e[tag=p18,limit=1] mount @e[tag=v18,limit=1]",
+    "summon minecraft:pig -3.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v19\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:mannequin -3.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p19\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p19,limit=1] mount @e[tag=v19,limit=1]",
+    "summon minecraft:pig 1.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v20\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:zombie 1.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p20\"],Rotation:[0f,0f],IsBaby:1b}",
+    "ride @e[tag=p20,limit=1] mount @e[tag=v20,limit=1]",
+    "summon minecraft:pig 6.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v21\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:zombie 6.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p21\"],Rotation:[0f,0f],IsBaby:1b,attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p21,limit=1] mount @e[tag=v21,limit=1]",
+    "summon minecraft:pig 11.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v22\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:armor_stand 11.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p22\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p22,limit=1] mount @e[tag=v22,limit=1]",
+    "summon minecraft:pig 16.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v23\"],Rotation:[20f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "summon minecraft:mannequin 16.5 4 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p23\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p23,limit=1] mount @e[tag=v23,limit=1]"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:item_display -18.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v24\"],Rotation:[20f,0f],item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:zombie -18.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p24\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p24,limit=1] mount @e[tag=v24,limit=1]",
+    "summon minecraft:item_display -13.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v25\"],Rotation:[20f,0f],item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:zombie -13.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p25\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "ride @e[tag=p25,limit=1] mount @e[tag=v25,limit=1]",
+    "summon minecraft:item_display -8.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v26\"],Rotation:[20f,0f],item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:mannequin -8.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p26\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:0.5}]}",
+    "ride @e[tag=p26,limit=1] mount @e[tag=v26,limit=1]",
+    "summon minecraft:item_display -3.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v27\"],Rotation:[20f,0f],item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:mannequin -3.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p27\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p27,limit=1] mount @e[tag=v27,limit=1]",
+    "summon minecraft:item_display 1.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v28\"],Rotation:[20f,0f],item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:zombie 1.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p28\"],Rotation:[0f,0f],IsBaby:1b}",
+    "ride @e[tag=p28,limit=1] mount @e[tag=v28,limit=1]",
+    "summon minecraft:item_display 6.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v29\"],Rotation:[20f,0f],item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:zombie 6.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p29\"],Rotation:[0f,0f],IsBaby:1b,attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p29,limit=1] mount @e[tag=v29,limit=1]",
+    "summon minecraft:item_display 11.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v30\"],Rotation:[20f,0f],item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:armor_stand 11.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p30\"],Rotation:[0f,0f],attributes:[{id:\"minecraft:scale\",base:2.0}]}",
+    "ride @e[tag=p30,limit=1] mount @e[tag=v30,limit=1]",
+    "summon minecraft:item_display 16.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v31\"],Rotation:[20f,0f],item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:mannequin 16.5 4 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p31\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p31,limit=1] mount @e[tag=v31,limit=1]"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~0 ~0"
+   ]
+  },
+  {
+   "tick": 13,
+   "commands": [
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~0 ~0"
+   ]
+  },
+  {
+   "tick": 14,
+   "commands": [
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~0 ~0"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~0 ~0"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "execute as @e[tag=p] run attribute @s minecraft:scale base set 1.5"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 34,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true,
+ "entity_state": true,
+ "play_packets": true
+}

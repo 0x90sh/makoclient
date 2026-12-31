@@ -9,9 +9,9 @@ use mako_protocol::v774::slot::{
     ArmorTrim, AttributeModifierEntry, BannerPatternLayer, BlockPredicate, Consumable,
     ConsumeEffect, CustomModelData, DataComponent, DataComponentMatchers, EffectDetails,
     EitherHolder, Equippable, FilterableNbt, FilterableString, FireworkExplosion, Fireworks, Food,
-    HolderSet, LodestoneTracker, ModifierDisplay, PlayerSkinPatch, PotionContents, PotionEffect,
-    ProfileKind, RegistryHolder, ResolvableProfile, Slot, SuspiciousStewEffect, TooltipDisplay,
-    TypedEntityData, UseCooldown, Weapon, WrittenBookContent,
+    HolderSet, LodestoneTracker, MAX_SLOT_DEPTH, ModifierDisplay, PlayerSkinPatch, PotionContents,
+    PotionEffect, ProfileKind, RegistryHolder, ResolvableProfile, Slot, SuspiciousStewEffect,
+    TooltipDisplay, TypedEntityData, UseCooldown, Weapon, WrittenBookContent,
 };
 
 use crate::component_form::{
@@ -22,7 +22,7 @@ use crate::component_form::{
 use crate::registry::RegistryLookups;
 
 const COMPONENTS: &str = "minecraft:data_component_type";
-/// How deep stacks lie in one another at most.
+/// How deep effects lie in one another at most. Stacks go as deep as in a packet.
 const MAX_DEPTH: usize = 8;
 const MAX_SLOTS: usize = 256;
 /// How many items a stack may have, and what may be set as its limit (Minecraft Wiki, "Item format" and
@@ -238,7 +238,7 @@ impl Reader<'_> {
     }
 
     fn stack(&self, value: &Nbt, depth: usize) -> Option<Slot> {
-        if depth > MAX_DEPTH {
+        if depth >= MAX_SLOT_DEPTH {
             return None;
         }
         let mut added = Vec::new();
@@ -638,5 +638,53 @@ impl Reader<'_> {
             })),
             _ => return None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A shulker box with seventeen bundles in one another, kept in a saved hotbar.
+    #[test]
+    fn a_chain_of_bundles_from_survival_is_read_from_a_file() {
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names(
+            "minecraft:item",
+            &["minecraft:bundle", "minecraft:shulker_box"].map(String::from),
+        );
+        let mut names = vec!["minecraft:unknown".to_string(); 74];
+        names[48] = "minecraft:bundle_contents".into();
+        names[73] = "minecraft:container".into();
+        lookups.set_names(COMPONENTS, &names);
+        let stack_of = |item_id, added| Slot {
+            count: 1,
+            item_id,
+            added,
+            removed: Vec::new(),
+        };
+        let written = |id: &str, component: &str, inside: Nbt| {
+            Nbt::Compound(vec![
+                ("id".into(), Nbt::String(id.into())),
+                ("count".into(), Nbt::Int(1)),
+                (
+                    "components".into(),
+                    Nbt::Compound(vec![(component.into(), Nbt::List(vec![inside]))]),
+                ),
+            ])
+        };
+        let mut file = Nbt::Compound(vec![
+            ("id".into(), Nbt::String("minecraft:bundle".into())),
+            ("count".into(), Nbt::Int(1)),
+        ]);
+        let mut want = stack_of(0, Vec::new());
+        for _ in 0..16 {
+            file = written("minecraft:bundle", "minecraft:bundle_contents", file);
+            want = stack_of(0, vec![DataComponent::BundleContents(vec![want])]);
+        }
+        let in_slot = Nbt::Compound(vec![("slot".into(), Nbt::Int(0)), ("item".into(), file)]);
+        let file = written("minecraft:shulker_box", "minecraft:container", in_slot);
+        let want = stack_of(1, vec![DataComponent::Container(vec![want])]);
+        assert_eq!(stack(&file, &lookups), Some(want));
     }
 }

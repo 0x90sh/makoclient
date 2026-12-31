@@ -7,6 +7,7 @@
 //! (`1.21.11-particles-blocks`, `-rare`, `1.21.11-particles-events/sampler_*`) and the
 //! Minecraft Wiki's block pages.
 
+use mako_particles::Sprite;
 use mako_physics_v774::collision::{BlockPhysicsTable, push_block_boxes};
 use mako_protocol::v774::metadata::ParticleData;
 use mako_protocol::v774::nbt::Nbt;
@@ -31,7 +32,6 @@ const DRAWS: usize = 667;
 const ENTITY_REACH: f64 = 96.0;
 
 const ID_PORTAL: i32 = 58;
-const ID_BLOCK_MARKER: i32 = 2;
 const ID_DUST: i32 = 14;
 const ID_DUST_TRANSITION: i32 = 15;
 const ID_DRIP_LAVA_HANG: i32 = 9;
@@ -155,7 +155,7 @@ enum Class {
     },
     LightningRod(u8),
     Barrier,
-    Light,
+    Light(u8),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -188,6 +188,16 @@ struct State {
     covers: bool,
 }
 
+/// The blocks that show themselves because a creative player holds their item, and their pictures.
+#[derive(Debug, Default)]
+pub enum Marks {
+    #[default]
+    None,
+    Barriers(Option<Sprite>),
+    /// By light level.
+    Lights(Box<[Option<Sprite>; 16]>),
+}
+
 /// What the sampler needs to know besides the world.
 pub struct Sample<'a> {
     pub feet: [f64; 3],
@@ -197,8 +207,7 @@ pub struct Sample<'a> {
     pub game_time: i64,
     pub raining: bool,
     pub thundering: bool,
-    /// The block a creative player holds, for the barrier and light markers.
-    pub held: Option<&'a str>,
+    pub marks: Marks,
     pub biome_name: &'a dyn Fn(BiomeId) -> Option<&'a str>,
     /// The Biome Blend option.
     pub biome_blend: u8,
@@ -351,7 +360,7 @@ fn classify_block(registry: &BlockRegistry, id: u32) -> Class {
             Class::LightningRod(facing_index(property("facing")))
         }
         "barrier" => Class::Barrier,
-        "light" => Class::Light,
+        "light" => Class::Light(number("level").min(15)),
         name if lit && (name == "candle" || name.ends_with("_candle")) => Class::Candle {
             count: number("candles").max(1),
             cake: false,
@@ -907,21 +916,14 @@ impl Ambient {
                     }
                 }
             }
-            Class::Barrier | Class::Light => {
-                let kind = if class == Class::Barrier {
-                    "barrier"
-                } else {
-                    "light"
+            Class::Barrier | Class::Light(_) => {
+                let sprite = match (class, &sample.marks) {
+                    (Class::Barrier, Marks::Barriers(sprite)) => *sprite,
+                    (Class::Light(level), Marks::Lights(sprites)) => sprites[usize::from(level)],
+                    _ => None,
                 };
-                if sample.held == Some(kind)
-                    && let Some(state) = world.block(at[0], at[1], at[2])
-                {
-                    effects.spawn_id_with(
-                        ID_BLOCK_MARKER,
-                        middle,
-                        still,
-                        &ParticleData::BlockState(state as i32),
-                    );
+                if let Some(sprite) = sprite {
+                    effects.marker(middle, sprite);
                 }
             }
         }
@@ -1289,6 +1291,48 @@ mod tests {
         assert!(!shows_item(None));
     }
 
+    /// A barrier and a light show the picture of their item, and only to who holds that item.
+    #[test]
+    fn invisible_blocks_show_the_picture_of_the_held_item() {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:barrier": {"states": [{"id": 1, "default": true}]},
+            "minecraft:light": {"states": [{"id": 2, "default": true, "properties": {"level": "7"}}]}
+        }"#;
+        let registry = BlockRegistry::from_blocks_report(report).unwrap();
+        let (mut world, _) = world();
+        world.set_block(4, 65, 4, 1);
+        world.set_block(9, 65, 9, 2);
+        let picture = |u: f32| Sprite::Item {
+            rect: [u, 0.0, u + 1.0, 1.0],
+        };
+        let lights = Box::new(std::array::from_fn(|level| Some(picture(level as f32))));
+        let shown = |marks| {
+            let ambient = Ambient::new(&registry, &BlockPhysicsTable::new(&registry));
+            let mut effects = Effects::new(11);
+            let sample = Sample {
+                feet: [6.5, 65.0, 6.5],
+                night: false,
+                chirps: false,
+                game_time: 0,
+                raining: false,
+                thundering: false,
+                marks,
+                biome_name: &|_| None,
+                biome_blend: 2,
+            };
+            for _ in 0..200 {
+                ambient.tick(&world, &registry, &mut effects, &sample, &mut Vec::new());
+            }
+            let mut all: Vec<_> = effects.particles().iter().map(|p| p.sprite).collect();
+            all.dedup();
+            all
+        };
+        assert_eq!(shown(Marks::None), []);
+        assert_eq!(shown(Marks::Barriers(Some(picture(40.0)))), [picture(40.0)]);
+        assert_eq!(shown(Marks::Lights(lights)), [picture(7.0)]);
+    }
+
     const REPORT: &[u8] = br#"{
         "minecraft:air": {"states": [{"id": 0, "default": true}]},
         "minecraft:torch": {"states": [{"id": 1, "default": true}]},
@@ -1337,7 +1381,7 @@ mod tests {
             game_time: 0,
             raining: false,
             thundering: false,
-            held: None,
+            marks: Marks::None,
             biome_name: &|_| None,
             biome_blend: 2,
         };
@@ -1425,7 +1469,7 @@ mod tests {
             game_time: 0,
             raining: false,
             thundering: false,
-            held: None,
+            marks: Marks::None,
             biome_name: &name,
             biome_blend: 2,
         };

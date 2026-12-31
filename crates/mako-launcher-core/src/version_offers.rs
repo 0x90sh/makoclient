@@ -25,6 +25,8 @@ const LIST: &str = "versions.json";
 const MAX_LIST: u64 = 64 * 1024;
 const MAX_PICTURE: u64 = 4 * 1024 * 1024;
 const FRESH: Duration = Duration::from_secs(5 * 60);
+/// After a request that brought no list.
+const AGAIN: Duration = Duration::from_secs(15);
 const TIMEOUT: Duration = Duration::from_secs(10);
 const USER_AGENT: &str = concat!("MakoLauncher/", env!("MAKO_RELEASE_VERSION"));
 
@@ -109,7 +111,7 @@ impl View {
 /// The offers of the running launcher. `refresh` blocks, so call it from a worker thread.
 pub struct Offers {
     dir: Option<PathBuf>,
-    asked: Mutex<Option<Instant>>,
+    next: Mutex<Option<Instant>>,
     view: Mutex<View>,
 }
 
@@ -127,7 +129,7 @@ impl Offers {
             .unwrap_or_default();
         Self {
             dir,
-            asked: Mutex::default(),
+            next: Mutex::default(),
             view: Mutex::new(view),
         }
     }
@@ -139,28 +141,34 @@ impl Offers {
             .unwrap_or_default()
     }
 
-    /// Asks our server, at most every five minutes. Without an answer everything stays as it was. A second caller waits
-    /// for the first, so after this the view is as new as it can be.
+    /// Asks our server, at most every five minutes, and after a request that failed at most every 15 seconds. Without
+    /// an answer everything stays as it was. A second caller waits for the first, so after this the view is as new as
+    /// it can be.
     pub fn refresh(&self) {
-        let Ok(mut asked) = self.asked.lock() else {
+        self.refresh_when_due(MAKO_API, Instant::now());
+    }
+
+    fn refresh_when_due(&self, server: &str, now: Instant) {
+        let Ok(mut next) = self.next.lock() else {
             return;
         };
-        if asked.is_some_and(|at| at.elapsed() < FRESH) {
+        if next.is_some_and(|at| now < at) {
             return;
         }
-        *asked = Some(Instant::now());
-        if let Err(error) = self.refresh_from(MAKO_API) {
+        let answer = self.read_list(server);
+        *next = Some(now + if answer.is_ok() { FRESH } else { AGAIN });
+        if let Err(error) = answer.and_then(|answer| self.load_pictures(server, &answer)) {
             eprintln!("Cannot refresh the version list: {error:#}");
         }
     }
 
-    fn refresh_from(&self, server: &str) -> Result<()> {
-        let dir = self.dir.as_deref().context("There is no cache folder.")?;
-        let http = Client::builder()
-            .timeout(TIMEOUT)
-            .user_agent(USER_AGENT)
-            .build()
-            .context("Could not start the download client.")?;
+    fn cache(&self) -> Result<&Path> {
+        self.dir.as_deref().context("There is no cache folder.")
+    }
+
+    fn read_list(&self, server: &str) -> Result<Answer> {
+        let dir = self.cache()?;
+        let http = client()?;
         let answer: Answer =
             serde_json::from_slice(&get(&http, &format!("{server}/v1/versions"), MAX_LIST)?)
                 .context("The version list could not be read.")?;
@@ -168,8 +176,14 @@ impl Offers {
         fs::write(dir.join(LIST), serde_json::to_vec(&answer)?)
             .context("Could not keep the version list.")?;
         self.show(view_of(&answer, dir));
+        Ok(answer)
+    }
+
+    fn load_pictures(&self, server: &str, answer: &Answer) -> Result<()> {
+        let dir = self.cache()?;
+        let http = client()?;
         let mut failed = Ok(());
-        for name in names(&answer).filter(|name| !dir.join(name).is_file()) {
+        for name in names(answer).filter(|name| !dir.join(name).is_file()) {
             let url = format!("{server}/v1/versions/pictures/{name}");
             if let Err(error) =
                 get(&http, &url, MAX_PICTURE).and_then(|bytes| keep(dir, name, &bytes))
@@ -177,8 +191,8 @@ impl Offers {
                 failed = Err(error);
             }
         }
-        self.show(view_of(&answer, dir));
-        clean(&answer, dir);
+        self.show(view_of(answer, dir));
+        clean(answer, dir);
         failed
     }
 
@@ -187,6 +201,14 @@ impl Offers {
             *view = next;
         }
     }
+}
+
+fn client() -> Result<Client> {
+    Client::builder()
+        .timeout(TIMEOUT)
+        .user_agent(USER_AGENT)
+        .build()
+        .context("Could not start the download client.")
 }
 
 fn names(answer: &Answer) -> impl Iterator<Item = &str> {
@@ -280,6 +302,13 @@ mod tests {
 
     type Files = Arc<Mutex<HashMap<String, Vec<u8>>>>;
 
+    impl Offers {
+        fn refresh_from(&self, server: &str) -> Result<()> {
+            let answer = self.read_list(server)?;
+            self.load_pictures(server, &answer)
+        }
+    }
+
     /// A server that answers with these files and 404 for everything else.
     fn serve(files: &Files) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -372,6 +401,32 @@ mod tests {
         }
         put(&files, "/v1/versions", &line(r#","open":true"#));
         assert!(ask(&server));
+    }
+
+    #[test]
+    fn a_failed_request_is_tried_again_soon_and_an_answered_one_after_five_minutes() {
+        let files = Files::default();
+        let server = serve(&files);
+        let dir = tempfile::tempdir().unwrap();
+        let offers = Offers::kept(Some(dir.path().join("versions")));
+        let open = || offers.view().is_open_in("1.21.11", false);
+        let start = Instant::now();
+        offers.refresh_when_due("http://127.0.0.1:1", start);
+        put(
+            &files,
+            "/v1/versions",
+            &list(&[("1.21", true, Some(&name(b"a lost picture")))]),
+        );
+        offers.refresh_when_due(&server, start);
+        assert!(!open(), "not again at once");
+        offers.refresh_when_due(&server, start + AGAIN);
+        assert!(open());
+        // The list was read, so a picture that is missing on the server does not bring the next request forward.
+        put(&files, "/v1/versions", &list(&[("1.21", false, None)]));
+        offers.refresh_when_due(&server, start + 2 * AGAIN);
+        assert!(open());
+        offers.refresh_when_due(&server, start + AGAIN + FRESH);
+        assert!(!open());
     }
 
     #[test]

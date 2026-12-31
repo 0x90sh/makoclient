@@ -1,0 +1,52 @@
+{
+ "name": "chat_colour",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tellraw @a {\"text\": \"White  end\"}",
+    "tellraw @a {\"text\": \"Red  end\", \"color\": \"red\"}",
+    "tellraw @a {\"text\": \"Grey  end\", \"color\": \"dark_gray\"}",
+    "tellraw @a {\"text\": \"Bold  end\", \"bold\": true}",
+    "tellraw @a {\"text\": \"Slant  end\", \"italic\": true}",
+    "tellraw @a {\"text\": \"Lines  end\", \"underlined\": true, \"strikethrough\": true}",
+    "tellraw @a {\"text\": \"Fine  end\"}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "chat": true,
+   "screenshot": "chat"
+  }
+ ]
+}

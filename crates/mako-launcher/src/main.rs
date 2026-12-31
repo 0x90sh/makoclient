@@ -951,15 +951,16 @@ fn install_staged(app: &tauri::AppHandle, launcher: &mut Launcher) -> Result<()>
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(update::INSTALL_HANDOFF_DELAY).await;
+        let state = updates.clone();
         let installed = tauri::async_runtime::spawn_blocking(move || {
-            let launcher = std::env::current_exe().map_err(|error| error.to_string())?;
-            staged.install(&marker, &launcher)
+            let launcher = std::env::current_exe().unwrap_or_default();
+            state.finish_install(staged, &marker, &launcher)
         })
         .await;
         match installed {
-            Ok(Ok(update::Installed::Restart)) => app.restart(),
-            Ok(Ok(update::Installed::HandedOff)) => app.exit(0),
-            Ok(Err(message)) => updates.fail(message),
+            Ok(Some(update::Installed::Restart)) => app.restart(),
+            Ok(Some(update::Installed::HandedOff)) => app.exit(0),
+            Ok(None) => {}
             Err(_) => updates.fail("Could not start the update installer.".into()),
         }
     });
@@ -1110,8 +1111,9 @@ fn main() -> Result<()> {
                 &current_version,
             );
             let kind = tauri_update::install_kind(tauri::utils::platform::bundle_type());
-            let can_self_update =
-                update::can_self_update(kind, std::env::var_os("APPIMAGE").is_some());
+            let appimage = std::env::var_os("APPIMAGE")
+                .is_some_and(|image| update::appimage_replaceable(image.as_ref()));
+            let can_self_update = update::can_self_update(kind, appimage);
             let delta_dir =
                 update::delta_install_dir(kind, can_self_update, &std::env::current_exe()?);
             if let Some(dir) = &delta_dir {

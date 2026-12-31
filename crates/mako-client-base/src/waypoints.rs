@@ -1,5 +1,7 @@
 use glam::{DVec3, IVec3, Mat4, Vec3, Vec4};
-use mako_mods::{MAX_WAYPOINT_NAME, WAYPOINT_COLORS, Waypoint, waypoint_server_key};
+use mako_mods::{
+    MAX_WAYPOINT_NAME, WAYPOINT_COLORS, Waypoint, waypoint_dimension_key, waypoint_server_key,
+};
 use mako_render::{Ui, rgb, rgba};
 use winit::keyboard::KeyCode;
 
@@ -31,7 +33,8 @@ pub enum WaypointAction {
     Done,
 }
 
-pub type WaypointScope = (String, &'static str);
+/// The server and the world the waypoints are kept under.
+pub type WaypointScope = (String, String);
 
 pub struct WaypointMenu {
     scope: WaypointScope,
@@ -83,11 +86,11 @@ impl WaypointMenu {
     }
 
     pub fn reset(&mut self, suggested: &str, color: u32) {
-        let scope = std::mem::take(&mut self.scope.0);
+        let scope = std::mem::take(&mut self.scope);
         *self = Self {
             cursor: self.cursor,
             scroll: self.scroll,
-            ..Self::new((scope, self.scope.1), suggested, color)
+            ..Self::new(scope, suggested, color)
         };
     }
 
@@ -335,17 +338,17 @@ pub fn project_segment(
 pub struct Place {
     address: Option<String>,
     singleplayer: Option<String>,
-    world: &'static str,
-    scope: Option<(String, String)>,
+    world: String,
+    scope: Option<WaypointScope>,
 }
 
 impl Place {
-    /// `world` is the key of the dimension, or `None` outside a game.
+    /// `world` is the key of the dimension or the name a server gave it, or `None` outside a game.
     pub fn update(
         &mut self,
         address: Option<&str>,
         singleplayer: Option<&str>,
-        world: Option<&'static str>,
+        world: Option<&str>,
     ) {
         let Some(world) = world else {
             *self = Self::default();
@@ -360,14 +363,13 @@ impl Place {
         *self = Self {
             address: address.map(str::to_owned),
             singleplayer: singleplayer.map(str::to_owned),
-            world,
+            world: world.to_owned(),
             scope: waypoint_server_key(address, singleplayer)
-                .map(|server| (server, world.to_owned())),
+                .map(|server| (server, waypoint_dimension_key(world))),
         };
     }
 
-    /// The server and the world the waypoints are kept under.
-    pub fn scope(&self) -> Option<&(String, String)> {
+    pub fn scope(&self) -> Option<&WaypointScope> {
         self.scope.as_ref()
     }
 }
@@ -439,7 +441,7 @@ mod tests {
     const SCREEN: (f32, f32) = (400.0, 300.0);
 
     fn scope() -> WaypointScope {
-        ("server:a:1".into(), "overworld")
+        ("server:a:1".into(), "overworld".into())
     }
 
     #[test]
@@ -465,6 +467,20 @@ mod tests {
         assert!(place.scope().is_some());
         place.update(Some("other:25565"), None, None);
         assert_eq!(place.scope(), None);
+    }
+
+    #[test]
+    fn worlds_a_server_named_itself_have_places_of_their_own() {
+        let mut place = Place::default();
+        let mut world_of = |name| {
+            place.update(Some("a:1"), None, Some(name));
+            place.scope().unwrap().1.clone()
+        };
+        assert_eq!(world_of("minecraft:overworld"), "overworld");
+        assert_eq!(world_of("minecraft:the_nether"), "nether");
+        assert_eq!(world_of("minecraft:the_end"), "end");
+        assert_eq!(world_of("minecraft:lobby"), "minecraft:lobby");
+        assert_eq!(world_of("minecraft:resource"), "minecraft:resource");
     }
 
     fn looking_north() -> Mat4 {

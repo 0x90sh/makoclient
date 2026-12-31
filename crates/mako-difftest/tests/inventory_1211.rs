@@ -49,6 +49,8 @@ const SET: &str = "1.21.11-inventory";
 const WEAR_SET: &str = "1.21.11-wear-clicks";
 /// The same stacks in the window of a horse, a llama and a donkey (oracle run 52753902180).
 const MOUNT_WEAR_SET: &str = "1.21.11-wear-mounts";
+/// The player's own menu and a crafting table (oracle run 52877731257).
+const OWN_SET: &str = "1.21.11-own-windows";
 const KEY_ESCAPE_CLOSE: &str = "escape";
 const GLFW_1: i64 = 49;
 const GLFW_9: i64 = 57;
@@ -903,7 +905,7 @@ fn replay(
             .open_container
             .as_ref()
             .map_or(0, |open| open.id);
-        opened |= window != 0 || replay.opening && set == WEAR_SET;
+        opened |= window != 0 || replay.opening && [WEAR_SET, OWN_SET].contains(&set);
         if !shows || !opened || ui["window"].as_i64() != Some(i64::from(window)) {
             continue;
         }
@@ -1015,6 +1017,13 @@ fn every_window_keeps_its_own_stack_on_the_cursor() -> Result {
     replay_set("1.21.11-close-held", 3, &[])
 }
 
+/// Shift clicks into the grid of a table, and keys, throws and drags on the grid, the result and the
+/// armour: the packets, and what the slots and the cursor show.
+#[test]
+fn clicks_in_the_own_menu_and_at_a_table_match_the_real_client() -> Result {
+    replay_set(OWN_SET, 14, &[])
+}
+
 /// Every scene of `set` has to match, but for those in `skipped`: windows whose rules are not known.
 fn replay_set(set: &str, matching: usize, skipped: &[&str]) -> Result {
     let traces = dir("traces");
@@ -1028,7 +1037,8 @@ fn replay_set(set: &str, matching: usize, skipped: &[&str]) -> Result {
     let (items, ids) = registry(&traces.join("items.json"))?;
     let lookups = lookups(&traces.join("enchantments.json"))?;
     let recipes = recorded_recipes()?;
-    let shows = set.starts_with("1.21.11-menu-") || [WEAR_SET, MOUNT_WEAR_SET].contains(&set);
+    let shows =
+        set.starts_with("1.21.11-menu-") || [WEAR_SET, MOUNT_WEAR_SET, OWN_SET].contains(&set);
     let mut names: Vec<String> = fs::read_dir(dir_in(set, "scenarios"))?
         .filter_map(|e| e.ok())
         .filter_map(|e| e.file_name().to_str().map(str::to_owned))

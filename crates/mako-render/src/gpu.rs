@@ -2203,6 +2203,12 @@ impl Renderer {
             .write_texture(&self.queue, slot, tex_size, rgba)
     }
 
+    /// Writes the picture of a map to a cell of the 1.21.11 maps' own texture.
+    pub fn write_map_v774(&self, cell: u16, rgba: &[u8]) -> bool {
+        self.entities_v774_renderer
+            .write_map(&self.queue, cell, rgba)
+    }
+
     /// Writes a picture anywhere on the sheet of the 1.21.11 entities.
     pub fn write_entity_v774_region(&self, at: [u32; 2], image: &Image) -> bool {
         self.entities_v774_renderer
@@ -3689,6 +3695,24 @@ impl Renderer {
     }
 
     pub fn render(&mut self, camera: &Camera) -> bool {
+        let rendered = self.draw_and_send(camera);
+        if !rendered {
+            self.write_backlog();
+        }
+        rendered
+    }
+
+    /// Only a frame takes the waiting writes with it. A hidden window draws none, but its game goes on and writes
+    /// moving textures and new chunks all the time, so without a frame they are written here.
+    fn write_backlog(&mut self) {
+        self.gate.wait_idle();
+        self.queue.flush_deferred();
+        // wgpu gives the memory of the writes back only after a submit.
+        self.queue.submit([]);
+    }
+
+    /// Whether there was a frame. The writes of one without still wait.
+    fn draw_and_send(&mut self, camera: &Camera) -> bool {
         profiling::scope!("render");
         threads::sample(FrameThread::Main);
         if self.suspended {
@@ -4613,6 +4637,54 @@ mod tests {
         Some(renderer)
     }
 
+    /// A minimized window is 0 by 0 and shows no frames, but the game behind it goes on.
+    #[test]
+    fn writes_do_not_pile_up_while_the_window_is_hidden() {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).unwrap();
+        renderer.queue.set_deferred(true);
+        let camera = Camera::new(Vec3::ZERO, 0.0, 0.0);
+        let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 16,
+                height: 16,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let tick = |renderer: &Renderer| {
+            for _ in 0..800 {
+                renderer.queue.write_texture(
+                    texture.as_image_copy(),
+                    &[7; 16 * 16 * 4],
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(64),
+                        rows_per_image: None,
+                    },
+                    texture.size(),
+                );
+            }
+        };
+        renderer.resize(0, 0);
+        for _ in 0..20 {
+            tick(&renderer);
+            assert_eq!(renderer.queue.waiting(), 800);
+            assert!(!renderer.render(&camera));
+            assert_eq!(renderer.queue.waiting(), 0);
+        }
+        // Back on the screen the next frame takes them with it as always.
+        renderer.resize(64, 48);
+        tick(&renderer);
+        assert!(renderer.render(&camera));
+        assert_eq!(renderer.queue.waiting(), 0);
+    }
+
     #[test]
     fn what_reads_depth_texels_is_not_built_with_opengl() {
         let mut renderer = test_renderer(wgpu::Backends::NOOP).unwrap();
@@ -4860,6 +4932,73 @@ mod tests {
         renderer.set_shaders(shader_frame(fixed));
         assert_eq!(renderer.shader_error(), None);
         assert!(renderer.shaders.is_some());
+    }
+
+    /// The same map before the camera from a cell of the entity sheet and from the maps' own texture.
+    fn map_pictures(mut renderer: Renderer) -> Result<[Vec<u8>; 2], String> {
+        use crate::v774::{CELL_SIZE, MAP_CELLS, MobQuad};
+        let camera = Camera::new(Vec3::new(0.0, 65.0, 0.0), 0.0, 0.0);
+        let ahead = camera.position + camera.forward() * 2.0;
+        let right = camera.forward().cross(Vec3::Y);
+        let at = |x: f32, y: f32| ahead + right * x + Vec3::Y * y;
+        let quad = MobQuad {
+            corners: [at(-1.0, 1.0), at(1.0, 1.0), at(1.0, -1.0), at(-1.0, -1.0)],
+            uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            normal: Vec3::Y,
+            part: "map",
+            overlay: false,
+            translucent: false,
+        };
+        let picture: Vec<u8> = (0..CELL_SIZE * CELL_SIZE)
+            .flat_map(|i| {
+                [
+                    (i % CELL_SIZE) as u8 * 2,
+                    (i / CELL_SIZE) as u8 * 2,
+                    200,
+                    255,
+                ]
+            })
+            .collect();
+        let slot = 17;
+        assert!(renderer.write_entity_v774_texture(slot, [CELL_SIZE; 2], &picture));
+        assert!(renderer.write_map_v774(MAP_CELLS - 1, &picture));
+        assert!(!renderer.write_map_v774(MAP_CELLS, &picture));
+        let mut shot = |own: bool| {
+            let mesh = renderer.entities_v774_mut();
+            mesh.clear();
+            if own {
+                mesh.push_map(&[quad], MAP_CELLS - 1, 1.0);
+            } else {
+                mesh.push(&[quad], false, slot, [CELL_SIZE; 2], 1.0, false);
+            }
+            // The first frame has the pipelines built.
+            let _ = renderer.capture(&camera);
+            let image = renderer.capture(&camera);
+            image.map(|image| image.rgba).map_err(|e| e.to_string())
+        };
+        Ok([shot(false)?, shot(true)?])
+    }
+
+    #[test]
+    fn a_map_of_the_maps_texture_is_drawn_without_an_error() -> Result<(), String> {
+        map_pictures(test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?).map(|_| ())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn a_map_looks_the_same_from_either_texture() -> Result<(), String> {
+        let renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        let [sheet, own] = map_pictures(renderer)?;
+        let blue = |picture: &[u8]| {
+            picture
+                .chunks(4)
+                .filter(|p| p[2] > 150 && p[0] < 100)
+                .count()
+        };
+        assert!(blue(&sheet) > 300, "{}", blue(&sheet));
+        let off = sheet.iter().zip(&own).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(off.is_some_and(|off| off <= 2), "{off:?}");
+        Ok(())
     }
 
     #[test]

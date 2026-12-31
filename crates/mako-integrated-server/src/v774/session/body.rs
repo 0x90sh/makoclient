@@ -34,7 +34,7 @@ const PART_HAT: u8 = 0x40;
 
 const HOTBAR: usize = 36;
 const CHEST: usize = 6;
-const OFF_HAND: usize = 45;
+pub(super) const OFF_HAND: usize = 45;
 
 /// After a swing the others see the next one no sooner than this. A real host shows several of one
 /// tick, and so do we up to the five that were tried.

@@ -210,6 +210,17 @@ fn death_returns_to_the_bed_until_it_is_gone() {
         .respawn_place(&mut room.world, &mut out)
         .unwrap();
     assert_eq!(place, room.world.spawn_point());
+    // A roof leaves room for the player, a floor and a roof do not.
+    assert!(room.world.set_block(0, y + 2, 0, 1));
+    assert_eq!(room.session.free_spawn(&mut room.world), place);
+    assert!(room.world.set_block(0, y, 0, 1));
+    let above = [place[0], place[1] + 3.0, place[2]];
+    assert_eq!(room.session.free_spawn(&mut room.world), above);
+    let (place, _) = room
+        .session
+        .respawn_place(&mut room.world, &mut out)
+        .unwrap();
+    assert_eq!(place, above);
     let event = out
         .own
         .iter()

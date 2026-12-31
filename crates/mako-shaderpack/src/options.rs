@@ -2,7 +2,7 @@
 //! are saved next to the pack as `<pack>.txt`.
 
 use std::collections::BTreeMap;
-use std::io::{Error, ErrorKind, Read};
+use std::io::{Error, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::budget::MAX_OPTIONS;
@@ -61,6 +61,8 @@ fn option_line(line: &str) -> Option<(OptionDef, Option<&str>)> {
         if !values.iter().any(|value| value == default) {
             values.insert(0, default.to_owned());
         }
+        // A value that cannot go into the shader is not offered. The default is there already.
+        values.retain(|value| value == default || safe_value(value));
         OptionDef {
             name: name.to_owned(),
             kind,
@@ -230,7 +232,19 @@ pub fn save_option_values(
     pack: &str,
     values: &OptionValues,
 ) -> std::io::Result<()> {
-    std::fs::write(checked_path(packs_dir, pack)?, write_option_values(values))
+    let path = checked_path(packs_dir, pack)?;
+    let mut temp = path.clone().into_os_string();
+    temp.push(".tmp");
+    // Written next to the old file first, so that a full disk or a crash leaves that one as it was.
+    let written = std::fs::File::create(&temp).and_then(|mut file| {
+        file.write_all(write_option_values(values).as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&temp, &path)
+    });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
 }
 
 /// What a pack's `lang/` folder calls its options, values and screens.
@@ -359,6 +373,35 @@ mod tests {
     }
 
     #[test]
+    fn only_values_that_can_be_applied_are_offered() {
+        for (line, offered) in [
+            (
+                "#define A vec3(0.1,0.2) // [vec3(0.1,0.2) vec3(0.3,0.4)]",
+                &["vec3(0.1,0.2)"][..],
+            ),
+            (
+                "#define A (-30.0) // [10.0 (5.0) 20.0]",
+                &["(-30.0)", "10.0", "20.0"],
+            ),
+            ("const float A = 1.0; // [1.0 2.0*3.0 2.0]", &["1.0", "2.0"]),
+        ] {
+            let files = PackFiles::from_texts(&[("a.glsl", line)]);
+            let options = scan_options(&files);
+            let option = &options["A"];
+            assert_eq!(option.values, offered, "{line}");
+            for value in option
+                .values
+                .iter()
+                .filter(|value| **value != option.default)
+            {
+                let chosen = values(&[("A", value)]);
+                assert_eq!(parse_option_values(&write_option_values(&chosen)), chosen);
+                assert_ne!(apply_options(line, &chosen, 1000).as_deref(), Some(line));
+            }
+        }
+    }
+
+    #[test]
     fn only_code_has_options() {
         let files = PackFiles::from_texts(&[
             ("a.glsl", "#define CODE"),
@@ -420,9 +463,16 @@ mod tests {
         let saved = save_option_values(&dir, "Pack.zip", &chosen);
         let loaded = load_option_values(&dir, "Pack.zip");
         let there = dir.join("Pack.zip.txt").is_file();
+        let nothing_else = std::fs::read_dir(&dir)?.count() == 1;
+        // A save that cannot be finished leaves the last one alone.
+        std::fs::create_dir(dir.join("Pack.zip.txt.tmp"))?;
+        let failed = save_option_values(&dir, "Pack.zip", &OptionValues::new());
+        let after = load_option_values(&dir, "Pack.zip");
         std::fs::remove_dir_all(&dir)?;
         saved?;
-        assert!(there);
+        assert!(there && nothing_else);
+        assert!(failed.is_err());
+        assert_eq!(after?, chosen);
         assert_eq!(missing?, OptionValues::new());
         assert_eq!(loaded?, chosen);
         assert_eq!(options_path(&dir, "../evil"), None);

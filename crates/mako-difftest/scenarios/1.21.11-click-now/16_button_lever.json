@@ -1,0 +1,147 @@
+{
+ "name": "button_lever",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    2
+   ],
+   "to": [
+    0,
+    5,
+    2
+   ],
+   "state": "minecraft:stone_button[face=wall,facing=north,powered=false]"
+  },
+  {
+   "from": [
+    1,
+    5,
+    3
+   ],
+   "to": [
+    1,
+    5,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    5,
+    2
+   ],
+   "to": [
+    1,
+    5,
+    2
+   ],
+   "state": "minecraft:lever[face=wall,facing=north,powered=false]"
+  }
+ ],
+ "hotbar": [],
+ "events": [],
+ "probe": [
+  [
+   0,
+   5,
+   2
+  ],
+  [
+   1,
+   5,
+   2
+  ]
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 0,
+   "pitch": 0
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -22,
+   "pitch": 0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -22,
+   "pitch": 0
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "latency_ms": 150
+}

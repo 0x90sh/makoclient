@@ -1,0 +1,54 @@
+{
+ "name": "chat_styles",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tellraw @a {\"text\": \"\", \"extra\": [\"Hud \", {\"text\": \"AB-A+B\", \"font\": \"mako:hud\"}, \" AB\"]}",
+    "tellraw @a {\"text\": \"AB\", \"font\": \"mako:hud\", \"extra\": [\" child AB\", {\"text\": \" own AB\", \"font\": \"minecraft:default\"}]}",
+    "tellraw @a {\"text\": \"Uniform Ag é 1\", \"font\": \"minecraft:uniform\"}",
+    "tellraw @a {\"text\": \"Galactic Ag 1\", \"font\": \"minecraft:alt\"}",
+    "tellraw @a {\"text\": \"No such font A\", \"font\": \"mako:none\"}",
+    "tellraw @a {\"text\": \"No shadow \", \"shadow_color\": 0}",
+    "tellraw @a {\"text\": \"Red shadow \", \"shadow_color\": -65536}",
+    "tellraw @a {\"text\": \"Green list \", \"shadow_color\": [0.0, 1.0, 0.0, 0.5]}",
+    "tellraw @a {\"text\": \"\", \"shadow_color\": -16776961, \"extra\": [\"Child shadow \", {\"text\": \"own\", \"shadow_color\": 0, \"color\": \"yellow\"}]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "chat": true,
+   "screenshot": "chat"
+  }
+ ]
+}

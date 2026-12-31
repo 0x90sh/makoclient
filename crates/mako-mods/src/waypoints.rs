@@ -143,6 +143,17 @@ pub fn world_key(dimension: i32) -> &'static str {
     }
 }
 
+/// The key of a 1.21.11 world by its name, which is up to the server. The three vanilla worlds
+/// keep the keys they have in 1.8.9.
+pub fn dimension_key(name: &str) -> String {
+    match name {
+        "minecraft:overworld" => world_key(0).to_owned(),
+        "minecraft:the_nether" => world_key(-1).to_owned(),
+        "minecraft:the_end" => world_key(1).to_owned(),
+        name => clean_key(name),
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WaypointStore {
     worlds: BTreeMap<(String, String), Vec<Waypoint>>,

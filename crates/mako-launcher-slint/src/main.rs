@@ -137,6 +137,7 @@ fn run_window() -> Result<()> {
     updates::attach(&app, launcher.clone());
     #[cfg(target_os = "macos")]
     macos::attach(&app, launcher.clone());
+    let window = app.as_weak();
     // The window closes for good only when no game runs: the game's account requests go through this process.
     app.window().on_close_requested(move || {
         let running = launcher::lock(&launcher).is_ok_and(|mut launcher| launcher.running());
@@ -145,6 +146,7 @@ fn run_window() -> Result<()> {
             pages::awake::set_hidden(true);
             #[cfg(target_os = "macos")]
             macos::hide_app();
+            pages::closed_during_play(window.clone(), launcher.clone());
         } else {
             let _ = slint::quit_event_loop();
         }

@@ -10,7 +10,6 @@ use mako_physics_v774::WorldCollider;
 use mako_render::custom_sky::{SkySource, load_pack_layers};
 use mako_render::{Camera, Renderer, Ui};
 use winit::event::{ElementState, MouseButton, WindowEvent};
-use winit::keyboard::{KeyCode, PhysicalKey};
 
 use super::Game;
 use super::files::GameFiles;
@@ -18,6 +17,7 @@ use crate::clipboard::SystemClipboard;
 use crate::crosshair::{Crosshair, CrosshairContext};
 use crate::font::BitmapFont;
 use crate::mods::Mods;
+use crate::v774_mod_menu::MenuInput;
 use crate::v774_pack_screen::PackScreen;
 use crate::v774_view::Perspective;
 use crate::visual::Visual;
@@ -29,7 +29,7 @@ const FREELOOK_SNAP: usize = 2;
 pub(super) struct ModExtras {
     waypoints: mako_mods::WaypointStore,
     waypoints_file: Option<PathBuf>,
-    place: Place,
+    pub(super) place: Place,
     pub(super) menu: Option<WaypointMenu>,
     clipboard: SystemClipboard,
     pack_sky_read: bool,
@@ -271,17 +271,18 @@ impl Game {
     }
 
     pub(super) fn update_waypoint_place(&mut self) {
-        let dimension = match self.dimension_name.as_str() {
-            "minecraft:the_nether" => -1,
-            "minecraft:the_end" => 1,
-            _ => 0,
-        };
-        let name = self.target_name.as_str();
+        let own_world = self.hosted.as_ref().filter(|_| self.singleplayer);
         self.extras.place.update(
-            (!self.singleplayer).then_some(name),
-            self.singleplayer.then_some(name),
-            Some(mako_mods::waypoint_world_key(dimension)),
+            (!self.singleplayer).then_some(self.target_name.as_str()),
+            own_world.map(|hosted| hosted.waypoints.as_str()),
+            Some(self.dimension_name.as_str()).filter(|name| !name.is_empty()),
         );
+    }
+
+    /// Whether the open menu shows the waypoints of the place the player is in.
+    fn waypoint_menu_is_here(&mut self) -> bool {
+        self.update_waypoint_place();
+        self.extras.menu.as_ref().map(WaypointMenu::scope) == self.extras.place.scope()
     }
 
     fn open_waypoint_menu(&mut self) {
@@ -289,13 +290,8 @@ impl Game {
         let Some((server, world)) = self.extras.place.scope().cloned() else {
             return;
         };
-        let world = mako_mods::waypoint_world_key(match world.as_str() {
-            "nether" => -1,
-            "end" => 1,
-            _ => 0,
-        });
-        let suggested = self.extras.waypoints.next_name(&server, world);
-        let color = self.extras.waypoints.next_color(&server, world);
+        let suggested = self.extras.waypoints.next_name(&server, &world);
+        let color = self.extras.waypoints.next_color(&server, &world);
         self.extras.menu = Some(WaypointMenu::new((server, world), &suggested, color));
         self.set_grab(false);
     }
@@ -315,53 +311,81 @@ impl Game {
             self.close_waypoint_menu();
             return false;
         }
-        let (size, _) = self.gui_geometry();
-        let scale = match &self.gfx {
-            Some(gfx) => (gfx.renderer.size().0 as f32 / size.0).max(1.0),
-            None => return false,
+        if !self.waypoint_menu_is_here() {
+            self.close_waypoint_menu();
+            let input = MenuInput::of(event);
+            if let Some(MenuInput::Key { code, pressed, .. }) = input {
+                self.track_key(code, pressed);
+            }
+            let typed = matches!(event, WindowEvent::KeyboardInput { .. });
+            return typed || matches!(input, Some(MenuInput::Button { .. } | MenuInput::Wheel(_)));
+        }
+        if let Some(input) = MenuInput::of(event) {
+            return self.waypoint_input(input);
+        }
+        let WindowEvent::KeyboardInput { event, .. } = event else {
+            return false;
         };
+        // A key the system has no code for still types.
+        if event.state == ElementState::Pressed
+            && let (Some(menu), Some(text)) = (&mut self.extras.menu, event.text.as_deref())
+        {
+            menu.type_text(text);
+        }
+        true
+    }
+
+    pub(super) fn waypoint_input(&mut self, input: MenuInput<'_>) -> bool {
+        // Which keys are down counts again as soon as the menu closes.
+        if let MenuInput::Key { code, pressed, .. } = input {
+            self.track_key(code, pressed);
+        }
+        let (size, _) = self.gui_geometry();
+        let scale = self
+            .gfx
+            .as_ref()
+            .map_or(1.0, |gfx| (gfx.renderer.size().0 as f32 / size.0).max(1.0));
         let Some(menu) = &mut self.extras.menu else {
             return false;
         };
         let (server, world) = menu.scope();
         let list = self.extras.waypoints.list(server, world);
-        let action = match event {
-            WindowEvent::CursorMoved { position, .. } => {
-                menu.set_cursor((position.x as f32 / scale, position.y as f32 / scale));
+        let action = match input {
+            MenuInput::Cursor { x, y } => {
+                menu.set_cursor((x / scale, y / scale));
                 WaypointAction::None
             }
-            WindowEvent::MouseWheel { delta, .. } => {
-                menu.wheel(crate::wheel::wheel_notches(*delta), list.len(), size);
+            MenuInput::Wheel(delta) => {
+                menu.wheel(crate::wheel::wheel_notches(delta), list.len(), size);
                 WaypointAction::None
             }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
+            MenuInput::Button {
                 button: MouseButton::Left,
-                ..
+                pressed: true,
             } => menu.press(list, size),
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                let key = match event.physical_key {
-                    PhysicalKey::Code(code) => Some(code),
-                    PhysicalKey::Unidentified(_) => None,
-                };
-                if key.is_some_and(|code: KeyCode| {
-                    menu.edit_text(code, self.ctrl, self.shift, &mut self.extras.clipboard)
-                }) {
+            MenuInput::Key {
+                code,
+                text,
+                pressed: true,
+                repeat,
+            } => {
+                if menu.edit_text(code, self.ctrl, self.shift, &mut self.extras.clipboard) {
                     WaypointAction::None
                 } else {
-                    menu.key(key, event.text.as_deref(), event.repeat)
+                    menu.key(Some(code), text, repeat)
                 }
             }
-            WindowEvent::MouseInput { .. } | WindowEvent::KeyboardInput { .. } => {
-                WaypointAction::None
-            }
-            _ => return false,
+            MenuInput::Button { .. } | MenuInput::Key { .. } => WaypointAction::None,
         };
         self.apply_waypoint_action(action);
         true
     }
 
     fn apply_waypoint_action(&mut self, action: WaypointAction) {
+        if !self.waypoint_menu_is_here() {
+            self.close_waypoint_menu();
+            return;
+        }
         let Some((server, world)) = self.extras.menu.as_ref().map(|menu| menu.scope().clone())
         else {
             return;
@@ -381,7 +405,7 @@ impl Game {
                     feet[1].floor() as i32,
                     feet[2].floor() as i32,
                 );
-                store.add(&server, world, mako_mods::Waypoint::new(&name, at, color))
+                store.add(&server, &world, mako_mods::Waypoint::new(&name, at, color))
             }
             WaypointAction::Edit {
                 index,
@@ -389,15 +413,15 @@ impl Game {
                 name,
                 color,
             } => {
-                store.list(&server, world).get(index) == Some(&original)
-                    && store.edit(&server, world, index, &name, color)
+                store.list(&server, &world).get(index) == Some(&original)
+                    && store.edit(&server, &world, index, &name, color)
             }
             WaypointAction::Toggle(index) => store
-                .list_mut(&server, world)
+                .list_mut(&server, &world)
                 .and_then(|list| list.get_mut(index))
                 .map(|waypoint| waypoint.visible = !waypoint.visible)
                 .is_some(),
-            WaypointAction::Delete(index) => store.remove(&server, world, index).is_some(),
+            WaypointAction::Delete(index) => store.remove(&server, &world, index).is_some(),
         };
         if !changed {
             return;
@@ -410,8 +434,8 @@ impl Game {
         }
         if let Some(menu) = &mut self.extras.menu {
             menu.reset(
-                &self.extras.waypoints.next_name(&server, world),
-                self.extras.waypoints.next_color(&server, world),
+                &self.extras.waypoints.next_name(&server, &world),
+                self.extras.waypoints.next_color(&server, &world),
             );
         }
     }
@@ -453,7 +477,11 @@ impl Game {
 
 #[cfg(test)]
 mod tests {
+    use mako_integrated_server::v774::HostConfig;
+
+    use super::super::{Start, Target, second_game_tests};
     use super::*;
+    use crate::v774_host::waypoints_name;
 
     #[test]
     fn a_tinted_glint_keeps_its_light() {
@@ -464,5 +492,90 @@ mod tests {
         };
         let out = recoloured(&image, [1.0, 0.5, 0.0]);
         assert_eq!(out.rgba, vec![200, 100, 0, 90]);
+    }
+
+    fn game() -> (tempfile::TempDir, Game) {
+        let (root, assets) = second_game_tests::assets();
+        let player = Target::parse("127.0.0.1", "Steve").unwrap();
+        let mut game = Game::new(Start::Singleplayer(player), false, assets, None).unwrap();
+        // The player's own waypoints stay out of the test.
+        game.extras.waypoints = Default::default();
+        game.extras.waypoints_file = None;
+        (root, game)
+    }
+
+    fn add_here(game: &mut Game, name: &str) {
+        game.open_waypoint_menu();
+        add(game, name);
+        game.close_waypoint_menu();
+    }
+
+    fn add(game: &mut Game, name: &str) {
+        game.apply_waypoint_action(WaypointAction::Add {
+            name: name.into(),
+            color: 0xff5555,
+        });
+    }
+
+    fn names_here(game: &mut Game) -> Vec<String> {
+        game.update_waypoint_place();
+        let scope = game.extras.place.scope().unwrap();
+        let list = game.extras.waypoints.list_in(scope);
+        list.iter().map(|waypoint| waypoint.name.clone()).collect()
+    }
+
+    #[test]
+    fn each_own_world_has_its_own_waypoints() {
+        let (_root, mut game) = game();
+        game.dimension_name = "minecraft:overworld".into();
+        game.update_waypoint_place();
+        assert!(game.extras.place.scope().is_none(), "no world is open yet");
+        let mut hosted = crate::v774_host::start(HostConfig::localhost(0)).unwrap();
+        hosted.waypoints = waypoints_name("World", 1);
+        game.hosted = Some(hosted);
+        add_here(&mut game, "Base");
+        assert_eq!(names_here(&mut game), ["Base"]);
+        for (folder, created) in [("Other", 1), ("World", 2)] {
+            if let Some(hosted) = &mut game.hosted {
+                hosted.waypoints = waypoints_name(folder, created);
+            }
+            assert!(names_here(&mut game).is_empty());
+        }
+
+        game.open_waypoint_menu();
+        assert!(game.extras.menu.is_some());
+        game.leave_world();
+        assert!(game.extras.menu.is_none());
+    }
+
+    fn on_a_server() -> (tempfile::TempDir, Game) {
+        let (root, mut game) = game();
+        game.singleplayer = false;
+        game.target_name = "play.example.net:25565".into();
+        (root, game)
+    }
+
+    #[test]
+    fn worlds_a_server_named_itself_have_waypoints_of_their_own() {
+        let (_root, mut game) = on_a_server();
+        for name in ["minecraft:overworld", "minecraft:lobby", "minecraft:mine"] {
+            game.dimension_name = name.into();
+            assert!(names_here(&mut game).is_empty());
+            add_here(&mut game, name);
+            assert_eq!(names_here(&mut game), [name]);
+        }
+    }
+
+    #[test]
+    fn a_menu_left_open_adds_nothing_to_another_world() {
+        let (_root, mut game) = on_a_server();
+        game.dimension_name = "minecraft:the_nether".into();
+        game.open_waypoint_menu();
+        game.dimension_name = "minecraft:overworld".into();
+        add(&mut game, "Portal");
+        assert!(game.extras.menu.is_none());
+        assert!(names_here(&mut game).is_empty());
+        game.dimension_name = "minecraft:the_nether".into();
+        assert!(names_here(&mut game).is_empty());
     }
 }

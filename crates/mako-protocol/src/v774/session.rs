@@ -1183,7 +1183,7 @@ impl PlaySession {
                 send_tapped(tap, &mut io.writer, &io.codec, &play_sb::Pong { id: p.id })?;
                 PlayEvent::Other(play_cb::Ping::ID)
             }
-            PlayPacket::Disconnect(d) => return Err(Error::Kicked(d.reason.plain_text())),
+            PlayPacket::Disconnect(d) => return Err(Error::Kicked(d.reason.component_text())),
             PlayPacket::SystemChat(chat) => PlayEvent::Chat {
                 text: chat.content.plain_text(),
                 content: chat.content,
@@ -1740,7 +1740,7 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                 });
             }
             ConfigPacket::Disconnect(d) => {
-                return Err(Error::LoginDisconnected(d.reason.plain_text()));
+                return Err(Error::LoginDisconnected(d.reason.component_text()));
             }
             ConfigPacket::Transfer(t) => {
                 return Err(Error::Transferred {
@@ -2804,7 +2804,10 @@ mod tests {
                 action_bar: false,
             });
             s.send(&pcb::Disconnect {
-                reason: Nbt::String("Bye".into()),
+                reason: Nbt::Compound(vec![
+                    ("text".into(), Nbt::String("Bye\nnow".into())),
+                    ("color".into(), Nbt::String("red".into())),
+                ]),
             });
         });
         let options = ConnectOptions::default();
@@ -2816,7 +2819,15 @@ mod tests {
                 Err(e) => break e,
             }
         };
-        assert!(matches!(err, Error::Kicked(ref m) if m == "Bye"));
+        let Error::Kicked(reason) = err else {
+            panic!("{err}");
+        };
+        let reason: serde_json::Value = serde_json::from_str(&reason).unwrap();
+        let styled = serde_json::json!({"text": "Bye\nnow", "color": "red"});
+        assert_eq!(
+            reason, styled,
+            "the page draws the colour and the line break"
+        );
         assert!(matches!(&events[0], PlayEvent::Joined(l) if l.entity_id == 7));
         assert!(matches!(&events[1], PlayEvent::Position(p) if p.teleport_id == 9));
         assert!(events.contains(&PlayEvent::ChunkBatch(9)));
@@ -3743,7 +3754,8 @@ mod tests {
             });
         });
         let err = connect_local(port).unwrap_err();
-        assert!(matches!(err, Error::LoginDisconnected(ref m) if m == "whitelisted"));
+        let styled = r#"{"text":"whitelisted"}"#;
+        assert!(matches!(err, Error::LoginDisconnected(ref m) if m == styled));
         server.join().unwrap();
     }
 

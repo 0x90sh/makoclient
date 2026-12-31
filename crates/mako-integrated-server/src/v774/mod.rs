@@ -8,6 +8,7 @@ mod crafting;
 mod doubled;
 mod drops;
 mod environment;
+mod falling;
 mod furnace;
 mod game_data;
 mod guests;
@@ -56,7 +57,9 @@ pub use save::{
     write_meta, write_mobs, write_player,
 };
 pub use server::{Guests, LocalConnection, LocalServer, last_tick, tick_millis};
-pub use session::{Distances, Output, Phase, PlayerMode, ServerConfig, Session, SessionError};
+pub use session::{
+    Distances, Output, Pause, Phase, PlayerMode, ServerConfig, Session, SessionError,
+};
 pub use tcp::{DEFAULT_PORT, HostConfig, LanDoor, TcpHost};
 pub use terrain::{SEA_LEVEL, TerrainBlocks, TerrainWorld};
 pub use terrain_vanilla::VanillaFiles;

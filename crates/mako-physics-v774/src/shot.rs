@@ -190,7 +190,7 @@ impl Shot {
 
     /// Takes in the packets since the last call. A packet with a place puts the object there even
     /// when the place is the last one the server named: the object has flown on since.
-    fn sync(&mut self, entity: &Entity) {
+    pub fn sync(&mut self, entity: &Entity) {
         let seen = std::mem::replace(&mut self.seen, Seen::of(entity));
         let now = self.seen;
         if now.motions != seen.motions && finite(entity.velocity) {

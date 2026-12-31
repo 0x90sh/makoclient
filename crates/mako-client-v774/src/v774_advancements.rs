@@ -4,10 +4,10 @@
 //! The packet layout and the toast and frame names follow the Minecraft Wiki
 //! (Advancement, Java Edition protocol). The window, tabs, frames, hover boxes and tiled
 //! backgrounds are the jar's sprites; places and sizes were checked against real frames
-//! (`1.21.11-shots-books`, `-ui3`, `-ui13`). Everything a server sends is capped in the
-//! packet decoder; here the tab count is capped once more.
+//! (`1.21.11-shots-books`, `-ui3`, `-ui13`). A server's lists are as long as a packet allows, so an
+//! update goes over each of them once; the tab count is capped here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use mako_protocol::v774::screens::clientbound::{
     Advancement, FLAG_HIDDEN, FLAG_TOAST, FRAME_CHALLENGE, FRAME_GOAL, SelectAdvancementsTab,
@@ -21,7 +21,7 @@ use winit::keyboard::KeyCode;
 use winit::window::CursorIcon;
 
 use crate::keybinds::Bind;
-use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, wrap_spans};
+use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, shadowed_span, wrap_spans};
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item};
 use crate::v774_hud::SlotIcon;
 use crate::v774_options::{draw_button, draw_title, shadowed};
@@ -108,7 +108,7 @@ struct Node {
     parent_at: Option<usize>,
     display: Option<Display>,
     requirements: Vec<Vec<String>>,
-    obtained: Vec<String>,
+    obtained: HashSet<String>,
     /// [`Node::done`] as of the last update, for drawing.
     is_done: bool,
 }
@@ -182,6 +182,11 @@ impl Advancements {
         self.open
     }
 
+    /// Open, and leading back to the pause menu.
+    pub fn over_pause(&self) -> bool {
+        self.open && self.from_pause
+    }
+
     /// Update Advancements.
     pub fn update(&mut self, packet: &UpdateAdvancements, lang: &Lang) {
         if packet.reset {
@@ -205,22 +210,16 @@ impl Advancements {
             let Some(&at) = self.index.get(&progress.id) else {
                 continue;
             };
-            let was = self.nodes[at].done();
-            let node = &mut self.nodes[at];
+            let obtained = &mut self.nodes[at].obtained;
             for c in &progress.criteria {
-                let have = node.obtained.iter().position(|o| *o == c.criterion);
-                match (c.obtained.is_some(), have) {
-                    (true, None) => node.obtained.push(c.criterion.clone()),
-                    (false, Some(i)) => {
-                        node.obtained.swap_remove(i);
-                    }
-                    _ => {}
+                if c.obtained.is_some() {
+                    obtained.insert(c.criterion.clone());
+                } else {
+                    obtained.remove(&c.criterion);
                 }
             }
-            if packet.show && !packet.reset && !was && node.done() {
-                self.toast(at, lang);
-            }
         }
+        let mut told: Vec<bool> = self.nodes.iter().map(|node| node.is_done).collect();
         for node in &mut self.nodes {
             node.parent_at = node
                 .parent
@@ -228,6 +227,16 @@ impl Advancements {
                 .and_then(|parent| self.index.get(parent))
                 .copied();
             node.is_done = node.done();
+        }
+        if packet.show && !packet.reset {
+            for progress in &packet.progress {
+                if let Some(&at) = self.index.get(&progress.id)
+                    && self.nodes[at].is_done
+                    && !std::mem::replace(&mut told[at], true)
+                {
+                    self.toast(at, lang);
+                }
+            }
         }
         self.rebuild_tabs();
     }
@@ -251,7 +260,7 @@ impl Advancements {
             parent_at: None,
             display,
             requirements: a.requirements.clone(),
-            obtained: Vec::new(),
+            obtained: HashSet::new(),
             is_done: false,
         };
         match self.index.get(&a.id) {
@@ -924,7 +933,7 @@ impl Advancements {
         for (row, line) in hover.title.iter().enumerate() {
             let mut tx = text_x;
             for span in line {
-                tx += shadow_span(ui, tx, top + 9.0 + row as f32 * LINE_H, span, span.color);
+                tx += shadowed_span(ui, tx, top + 9.0 + row as f32 * LINE_H, span, span.color);
             }
         }
         if let Some(text) = &hover.progress {
@@ -945,7 +954,7 @@ impl Advancements {
                 } else {
                     span.color
                 };
-                tx += shadow_span(ui, tx, first + row as f32 * LINE_H, span, color);
+                tx += shadowed_span(ui, tx, first + row as f32 * LINE_H, span, color);
             }
         }
         if let Some(icon) = d.icon {
@@ -990,7 +999,9 @@ impl Advancements {
                 .map(|line| {
                     let trailing = line.last().map_or(0.0, |last| {
                         let kept = last.text.trim_end().len();
-                        ui.text_width(&last.text[kept..], TEXT_SIZE, Weight::Regular)
+                        ui.in_font(last.font(), |ui| {
+                            ui.text_width(&last.text[kept..], TEXT_SIZE, Weight::Regular)
+                        })
                     });
                     spans_width(ui, line) - trailing
                 })
@@ -1131,22 +1142,22 @@ fn draw_bar(
 fn spans_width(ui: &mut Ui, spans: &[FlatSpan]) -> f32 {
     spans
         .iter()
-        .map(|s| ui.text_width(&s.text, TEXT_SIZE, Weight::Regular))
+        .map(|s| {
+            ui.in_font(s.font(), |ui| {
+                ui.text_width(&s.text, TEXT_SIZE, Weight::Regular)
+            })
+        })
         .sum()
-}
-
-/// One span with the menu text shadow; the advance.
-fn shadow_span(ui: &mut Ui, x: f32, y: f32, span: &FlatSpan, color: u32) -> f32 {
-    shadowed(ui, x, y, &span.text, color);
-    ui.text_width(&span.text, TEXT_SIZE, Weight::Regular)
 }
 
 /// Spans without a shadow in one colour.
 fn draw_spans_plain(ui: &mut Ui, (x, y): (f32, f32), spans: &[FlatSpan], color: u32) {
     let mut pen = x;
     for span in spans {
-        ui.text(pen, y, &span.text, TEXT_SIZE, Weight::Regular, rgb(color));
-        pen += ui.text_width(&span.text, TEXT_SIZE, Weight::Regular);
+        ui.in_font(span.font(), |ui| {
+            ui.text(pen, y, &span.text, TEXT_SIZE, Weight::Regular, rgb(color));
+        });
+        pen += spans_width(ui, std::slice::from_ref(span));
     }
 }
 
@@ -1247,6 +1258,40 @@ mod tests {
         assert!(a.toasts.is_empty());
         a.update(&pkt(vec![], vec![done("r", "z")], true), &Lang::new());
         assert!(!a.toasts.is_empty());
+    }
+
+    /// A data pack's goal for every item of the game, and a packet full of nothing but criteria. Going
+    /// through all of them for each one would hold the game for minutes.
+    #[test]
+    fn many_criteria_count_and_take_no_time() {
+        let names = |many: usize| (0..many).map(|at| format!("item_{at}"));
+        let goal = |many| Advancement {
+            requirements: names(many).map(|name| vec![name]).collect(),
+            ..adv("r", None, &[], true)
+        };
+        let got = |many| AdvancementProgress {
+            id: "r".into(),
+            criteria: names(many)
+                .map(|criterion| CriterionProgress {
+                    criterion,
+                    obtained: Some(1),
+                })
+                .collect(),
+        };
+        let mut a = Advancements::default();
+        let lang = Lang::new();
+        a.update(&pkt(vec![goal(1300)], vec![got(1299)], true), &lang);
+        assert_eq!(a.nodes[0].counts(), (1299, 1300));
+        assert!(a.toasts.is_empty() && !a.nodes[0].is_done);
+        a.update(&pkt(vec![], vec![got(1300)], true), &lang);
+        assert!(a.nodes[0].is_done && !a.toasts.is_empty());
+
+        let begun = std::time::Instant::now();
+        let mut full = vec![got(100_000)];
+        full.extend((0..100_000).map(|_| done("r", "item_0")));
+        a.update(&pkt(vec![goal(100_000)], full, true), &lang);
+        assert!(a.nodes[0].is_done);
+        assert!(begun.elapsed().as_secs() < 10);
     }
 
     #[test]

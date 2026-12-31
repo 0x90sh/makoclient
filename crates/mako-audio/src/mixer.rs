@@ -219,6 +219,13 @@ impl Voice {
         matches!(self.source, Source::Stream { .. })
     }
 
+    fn stream_stopped(&self) -> bool {
+        match &self.source {
+            Source::Stream { buffer, .. } => buffer.stopped.load(Ordering::Acquire),
+            Source::Sample { .. } => false,
+        }
+    }
+
     fn matches_stop(&self, category: Option<Category>, name: Option<&str>) -> bool {
         if let Some(category) = category
             && self.category != category
@@ -411,16 +418,27 @@ impl Mixer {
             return;
         }
         let frames = out.len() / channels;
+        let world_held = self.volumes.world_held();
         let mut index = 0;
         while index < self.voices.len() {
             if !self.voices[index].follow() {
                 self.voices.swap_remove(index);
                 continue;
             }
-            let target = self.target_gains(&self.voices[index]);
+            // A held sound fades out over one piece, waits, and fades in where it was.
+            let held = world_held && self.voices[index].category.of_world();
+            let target = if held {
+                [0.0; 2]
+            } else {
+                self.target_gains(&self.voices[index])
+            };
             let voice = &mut self.voices[index];
             let from = voice.last_gains.unwrap_or(target);
             voice.last_gains = Some(target);
+            if held && from == [0.0; 2] && !voice.stream_stopped() {
+                index += 1;
+                continue;
+            }
             let inv = 1.0 / frames.max(1) as f32;
             let mut finished = false;
             // Out of earshot or muted: move on without reading the samples.
@@ -472,11 +490,7 @@ impl Mixer {
                     }
                 }
             }
-            let stopped = match &voice.source {
-                Source::Stream { buffer, .. } => buffer.stopped.load(Ordering::Acquire),
-                Source::Sample { .. } => false,
-            };
-            if finished || stopped {
+            if finished || voice.stream_stopped() {
                 self.voices.swap_remove(index);
             } else {
                 index += 1;
@@ -574,6 +588,52 @@ mod tests {
         run(&mut m, 8);
         let out = run(&mut m, 8);
         assert!(out.iter().all(|v| *v == 0.0));
+    }
+
+    #[test]
+    fn a_held_world_is_silent_and_goes_on_where_it_was() {
+        let volumes = Arc::new(Volumes::default());
+        let mut m = Mixer::new(48_000, volumes.clone());
+        let ramp = Arc::new(Sample {
+            rate: 48_000,
+            channels: 1,
+            data: (0..100).map(|i| i * 100).collect(),
+        });
+        let buffer = StreamBuffer::new();
+        let music = |category| plain(constant(48_000, 1, 1_000, 8_192), 1.0, category);
+        m.add(plain(ramp, 1.0, Category::Block));
+        m.add(Voice::stream(
+            buffer.clone(),
+            48_000,
+            48_000,
+            1.0,
+            Category::Record,
+        ));
+        run(&mut m, 8);
+        volumes.hold_world(true);
+        run(&mut m, 8);
+        m.add(music(Category::Music));
+        m.add(plain(
+            constant(48_000, 1, 20, 16_384),
+            1.0,
+            Category::Hostile,
+        ));
+        for _ in 0..50 {
+            let out = run(&mut m, 8);
+            assert!(out.iter().all(|v| (*v - 0.25).abs() < 1e-3), "only music");
+        }
+        assert_eq!(m.active(), 4, "nothing of the world ran out");
+        buffer.stopped.store(true, Ordering::Release);
+        run(&mut m, 8);
+        assert_eq!(m.active(), 3, "a record that is taken out ends");
+
+        volumes.hold_world(false);
+        m.stop_matching(Some(Category::Music), None);
+        m.stop_matching(Some(Category::Hostile), None);
+        run(&mut m, 8);
+        // 8 frames before, 8 while it faded out and 8 while it faded in.
+        let out = run(&mut m, 1);
+        assert!((out[0] - 2_400.0 * I16_SCALE).abs() < 1e-4, "{}", out[0]);
     }
 
     #[test]

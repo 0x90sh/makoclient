@@ -143,6 +143,19 @@ pub fn can_self_update(kind: InstallKind, appimage_env: bool) -> bool {
     }
 }
 
+/// Whether the AppImage can be replaced where it is. An update is written beside it first, so its folder counts, and
+/// only a clear No does: a full disk can have room again.
+pub fn appimage_replaceable(image: &Path) -> bool {
+    let Ok(image) = image.canonicalize() else {
+        return true;
+    };
+    let probe = image.parent().map(tempfile::tempfile_in);
+    !matches!(probe, Some(Err(error)) if matches!(
+        error.kind(),
+        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
+    ))
+}
+
 pub fn delta_install_dir(kind: InstallKind, can_self_update: bool, exe: &Path) -> Option<PathBuf> {
     match kind {
         InstallKind::Nsis if can_self_update => exe.parent().map(Path::to_path_buf),
@@ -365,6 +378,10 @@ struct Inner {
     phase: Phase,
     staged: Option<Staged>,
     ready_notice_shown: bool,
+    /// The version that did not start or could not be installed. Only the player tries it again.
+    failed_version: Option<String>,
+    /// The version whose delta update could not be handed over. The next try takes the whole file.
+    failed_delta: Option<String>,
 }
 
 pub struct Updates {
@@ -372,7 +389,6 @@ pub struct Updates {
     can_install: bool,
     current_version: String,
     delta_dir: Option<PathBuf>,
-    failed_version: Option<String>,
     confirm: Option<Confirm>,
     start_confirmed: AtomicBool,
     superseded: AtomicBool,
@@ -387,7 +403,6 @@ impl Updates {
             can_install,
             current_version,
             delta_dir: None,
-            failed_version: None,
             confirm: None,
             start_confirmed: AtomicBool::new(false),
             superseded: AtomicBool::new(false),
@@ -396,19 +411,22 @@ impl Updates {
                 phase: Phase::Idle,
                 staged: None,
                 ready_notice_shown: false,
+                failed_version: None,
+                failed_delta: None,
             }),
         }
     }
 
     pub fn with_delta_dir(mut self, install_dir: Option<PathBuf>) -> Self {
-        self.failed_version = install_dir.as_deref().and_then(delta::failed_version);
+        let failed = install_dir.as_deref().and_then(delta::failed_version);
+        self.with_inner(|inner| inner.failed_version = failed);
         self.delta_dir = install_dir;
         self
     }
 
     /// For installs that are replaced as a whole and can go back to the version before (`app_bundle`).
     pub fn with_rollback(mut self, failed_version: Option<String>, confirm: Confirm) -> Self {
-        self.failed_version = failed_version;
+        self.with_inner(|inner| inner.failed_version = failed_version);
         self.confirm = Some(confirm);
         self
     }
@@ -453,8 +471,14 @@ impl Updates {
         self.can_install
     }
 
-    pub fn failed_version(&self) -> Option<&str> {
-        self.failed_version.as_deref()
+    pub fn failed_version(&self) -> Option<String> {
+        self.with_inner(|inner| inner.failed_version.clone())
+            .flatten()
+    }
+
+    pub fn delta_failed(&self, version: &str) -> bool {
+        self.with_inner(|inner| inner.failed_delta.as_deref() == Some(version))
+            .unwrap_or(false)
     }
 
     pub fn delta_dir(&self) -> Option<&Path> {
@@ -537,13 +561,19 @@ impl Updates {
 
     pub fn for_channel_change(&self) -> Self {
         self.superseded.store(true, Ordering::Relaxed);
+        let (failed_version, failed_delta) = self
+            .with_inner(|inner| (inner.failed_version.clone(), inner.failed_delta.clone()))
+            .unwrap_or_default();
         let mut next = Self::new(
             self.settings.clone(),
             self.can_install,
             self.current_version.clone(),
         )
         .with_delta_dir(self.delta_dir.clone());
-        next.failed_version = next.failed_version.or_else(|| self.failed_version.clone());
+        next.with_inner(|inner| {
+            inner.failed_version = inner.failed_version.take().or(failed_version);
+            inner.failed_delta = failed_delta;
+        });
         next.emitter = self.emitter.clone();
         next
     }
@@ -625,6 +655,32 @@ impl Updates {
             version: staged.version.clone(),
         });
         Ok(staged)
+    }
+
+    /// Runs the installer of what [`Self::begin_install`] handed out. `None` when that failed. The version is then
+    /// remembered, or the automatic check would download the same file again every two minutes.
+    pub fn finish_install(
+        &self,
+        staged: Staged,
+        marker: &Path,
+        launcher: &Path,
+    ) -> Option<Installed> {
+        let version = Some(staged.version.clone());
+        let delta = matches!(staged.payload, Payload::Files(_));
+        match staged.install(marker, launcher) {
+            Ok(installed) => Some(installed),
+            Err(message) => {
+                self.with_inner(|inner| {
+                    if delta {
+                        inner.failed_delta = version;
+                    } else {
+                        inner.failed_version = version;
+                    }
+                });
+                self.fail(message);
+                None
+            }
+        }
     }
 }
 
@@ -740,6 +796,30 @@ mod tests {
         assert_eq!(delta_install_dir(InstallKind::App, true, exe), None);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn an_appimage_in_a_folder_without_write_access_cannot_be_replaced() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("dir");
+        let folder = dir.path().join("opt");
+        fs::create_dir(&folder).expect("folder");
+        let image = folder.join("Mako.AppImage");
+        fs::write(&image, b"image").expect("image");
+        let link = dir.path().join("link.AppImage");
+        std::os::unix::fs::symlink(&image, &link).expect("link");
+        assert!(appimage_replaceable(&image) && appimage_replaceable(&link));
+
+        let allow = |mode| {
+            fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).expect("permissions");
+        };
+        allow(0o555);
+        // Root may write everywhere.
+        let root = File::create(folder.join("probe")).is_ok();
+        let replaceable = [&image, &link].map(|path| appimage_replaceable(path));
+        allow(0o755);
+        assert_eq!(replaceable, [root; 2]);
+    }
+
     #[test]
     fn a_rollback_is_confirmed_once_and_its_version_outlives_a_channel_change() {
         let count = Arc::new(Mutex::new(0));
@@ -756,7 +836,7 @@ mod tests {
         updates.confirm_start();
         assert_eq!(count.lock().map(|count| *count).ok(), Some(1));
         let next = updates.for_channel_change();
-        assert_eq!(next.failed_version(), Some("0.2.0"));
+        assert_eq!(next.failed_version().as_deref(), Some("0.2.0"));
     }
 
     #[test]

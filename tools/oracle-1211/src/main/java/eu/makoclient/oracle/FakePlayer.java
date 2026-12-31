@@ -83,7 +83,7 @@ final class FakePlayer {
 		return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
 	}
 
-	private static GameProfile profileOf(String name, String skin, String cape, boolean slim) throws ReflectiveOperationException {
+	static GameProfile profileOf(String name, String skin, String cape, boolean slim) throws ReflectiveOperationException {
 		UUID id = offlineId(name);
 		if (skin == null && cape == null) {
 			return new GameProfile(id, name);

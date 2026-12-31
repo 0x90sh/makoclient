@@ -186,12 +186,15 @@ impl Line {
                 } else {
                     Weight::Regular
                 };
-                let color = if shadow {
-                    (span.color & 0xfcfcfc) >> 2
+                let own = span.look.as_ref().and_then(|look| look.shadow);
+                let color = if !shadow {
+                    rgb(span.color)
+                } else if own.is_some() {
+                    span.shadow(true).unwrap_or([0.0; 4])
                 } else {
-                    span.color
+                    rgb((span.color & 0xfcfcfc) >> 2)
                 };
-                pen += draw_span(ui, pen, y + offset, span, weight, rgb(color));
+                pen += draw_span(ui, pen, y + offset, span, weight, color);
             }
         }
     }
@@ -204,6 +207,7 @@ fn plain_spans(text: String) -> Vec<FlatSpan> {
         bold: false,
         marks: 0,
         events: None,
+        look: None,
     }]
 }
 
@@ -248,7 +252,9 @@ fn wrap(ui: &mut Ui, spans: &[FlatSpan], room: f32) -> Vec<Line> {
         for c in span.text.chars() {
             let width = match c {
                 '\n' => 0.0,
-                _ => ui.text_width(c.encode_utf8(&mut [0; 4]), SIZE, weight),
+                _ => ui.in_font(span.font(), |ui| {
+                    ui.text_width(c.encode_utf8(&mut [0; 4]), SIZE, weight)
+                }),
             };
             letters.push((c, index, width));
         }
@@ -902,7 +908,7 @@ impl PackScreen {
         // 51050048165, `wheel`, and 51052633005, `barely`).
         let height = (view * view / (view + most))
             .floor()
-            .clamp(32.0, view - 8.0);
+            .clamp(32.0, (view - 8.0).max(32.0));
         let top = 49.0 + (self.scroll[column] * (view - height) / most).floor();
         let x = Self::row_x(size, column) + BAR_AT;
         Some((Rect::new(x, 49.0, BAR_W, view), top, height))
@@ -1096,9 +1102,10 @@ impl PackScreen {
         PackAction::None
     }
 
+    /// A pack goes on top of the others, as in 1.8.9: there it wins over them.
     fn enable(&mut self, index: usize) {
         let entry = self.available.remove(index);
-        self.selected.push(entry);
+        self.selected.insert(0, entry);
     }
 
     /// A press on a question's buttons.
@@ -1499,16 +1506,16 @@ mod tests {
         assert_eq!(screen.entries(), ["a.zip"]);
         let left = screen.row_rect(SIZE, 0, 0);
         screen.press((left.x + 5.0, left.y + 5.0), SIZE);
-        assert_eq!(screen.entries(), ["a.zip", "b"]);
+        assert_eq!(screen.entries(), ["b", "a.zip"]);
         assert!(screen.changed());
         // The lower right of the first selected row's icon moves it down.
         let row = screen.row_rect(SIZE, 1, 0);
         screen.press((row.x + 26.0, row.y + 26.0), SIZE);
-        assert_eq!(screen.entries(), ["b", "a.zip"]);
+        assert_eq!(screen.entries(), ["a.zip", "b"]);
         // Clicking the row itself takes the pack out again.
         let row = screen.row_rect(SIZE, 1, 0);
         screen.press((row.x + 5.0, row.y + 20.0), SIZE);
-        assert_eq!(screen.entries(), ["a.zip"]);
+        assert_eq!(screen.entries(), ["b"]);
     }
 
     #[test]
@@ -1606,6 +1613,11 @@ mod tests {
         screen.release();
         screen.drag((193.0, 0.0), SIZE);
         assert_eq!(screen.scroll[0], 255.0);
+        // A window lower than the thumb.
+        let mut ui = Ui::new();
+        ui.begin(640, 120, 2.0);
+        screen.draw(&mut ui, (0.0, 0.0), None);
+        assert_eq!(screen.bar(ui.size(), 0).unwrap().2, 32.0);
     }
 
     #[test]

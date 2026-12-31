@@ -49,7 +49,7 @@ pub use sizes::{EntitySize, mob_size, object_size};
 pub use smoothing::Smoothed;
 use states::States;
 pub use states::{BlockIter, Blocks};
-pub use tiles::{ChestSound, Lid, Tile, TileData, TileKind, Tiles};
+pub use tiles::{ChestSound, Lid, StoredCommand, Tile, TileData, TileKind, Tiles};
 
 pub const SECTION_SIZE: usize = 16;
 pub const SECTION_VOLUME: usize = SECTION_SIZE * SECTION_SIZE * SECTION_SIZE;

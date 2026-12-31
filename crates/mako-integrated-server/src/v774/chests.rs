@@ -168,7 +168,7 @@ impl ChestStore {
     }
 
     pub fn to_saved(&self, items: &ItemRegistry) -> Vec<SavedContainerV774> {
-        let mut budget = Budget::world();
+        let mut budget = Budget::containers();
         let keys: BTreeSet<BlockKey> = self
             .chests
             .keys()
@@ -249,9 +249,13 @@ impl ChestStore {
 
 #[cfg(test)]
 mod tests {
-    use mako_protocol::v774::slot::DataComponent;
+    use mako_protocol::v774::nbt::Nbt;
+    use mako_protocol::v774::slot::{
+        DataComponent, FilterableNbt, FilterableString, WrittenBookContent,
+    };
 
     use super::*;
+    use crate::v774::save::{read_containers, write_containers};
 
     fn items() -> ItemRegistry {
         ItemRegistry::from_items_report(br#"{"minecraft:stone": {}, "minecraft:dirt": {}}"#)
@@ -285,6 +289,37 @@ mod tests {
         assert_eq!(store.take((1, 2, 3)).len(), 1);
         assert!(store.is_empty());
         assert!(store.take((1, 2, 3)).is_empty());
+    }
+
+    #[test]
+    fn a_chest_of_the_longest_books_keeps_every_page() {
+        let items = items();
+        let page = FilterableNbt {
+            raw: Nbt::String("\u{66f8}".repeat(1024)),
+            filtered: None,
+        };
+        let content = WrittenBookContent {
+            title: FilterableString {
+                raw: "Long".into(),
+                filtered: None,
+            },
+            author: "Writer".into(),
+            generation: 0,
+            pages: vec![page; 100],
+            resolved: true,
+        };
+        let book = Slot {
+            count: 1,
+            item_id: i32::from(items.index("minecraft:stone").unwrap()),
+            added: vec![DataComponent::WrittenBookContent(Box::new(content))],
+            removed: Vec::new(),
+        };
+        let mut store = ChestStore::new();
+        store.set((1, 2, 3), &vec![book; CHEST_SLOTS]);
+        let dir = tempfile::tempdir().unwrap();
+        write_containers(dir.path(), &store.to_saved(&items)).unwrap();
+        let restored = ChestStore::restore(&read_containers(dir.path()).unwrap(), &items);
+        assert!(restored.slots((1, 2, 3)) == store.slots((1, 2, 3)));
     }
 
     #[test]

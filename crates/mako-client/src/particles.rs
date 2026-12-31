@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use mako_mods::HitParticles;
+use mako_mods::{HitParticles, OwnHits};
 use mako_particles::firework;
 use mako_particles::spawn::{BLOCK_CRACK, BLOCK_DUST, ITEM_CRACK, SLIME, SNOWBALL};
 use mako_particles::{BlockTexture, ParticleSystem, Setting, Sprite};
@@ -21,10 +21,6 @@ const ANIMATION_MAGIC_CRITICAL: u8 = 5;
 const FIREWORK_VOLUME: f32 = 20.0;
 const FIREWORK_FAR_SQUARED: f64 = 256.0;
 const CRITICAL_EMITTER_CAP: usize = 256;
-const OWN_HIT_SLOTS: usize = 4;
-const OWN_HIT_TICKS: u8 = 20;
-const PLAIN_CRIT: u8 = 1;
-const MAGIC_CRIT: u8 = 2;
 const BLINDNESS: u8 = 15;
 const GRASS_BLOCK: u16 = 2;
 const SHARPNESS: i16 = 16;
@@ -154,7 +150,7 @@ pub struct Particles {
     tiles: Option<BlockTiles>,
     items: Arc<ItemIcons>,
     critical_hits: Vec<CriticalHit>,
-    own_hits: [OwnHit; OWN_HIT_SLOTS],
+    own_hits: OwnHits,
     pub hit_style: HitParticles,
     own_wet: Option<bool>,
     wet: HashMap<i32, bool>,
@@ -263,13 +259,6 @@ struct CriticalHit {
     size: f32,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-struct OwnHit {
-    entity: i32,
-    kinds: u8,
-    ticks: u8,
-}
-
 impl CriticalHit {
     fn emit(self, system: &mut ParticleSystem, world: &World) -> bool {
         let Some(entity) = world.entities.get(self.entity) else {
@@ -314,7 +303,7 @@ impl Particles {
             tiles: None,
             items: Arc::default(),
             critical_hits: Vec::new(),
-            own_hits: [OwnHit::default(); OWN_HIT_SLOTS],
+            own_hits: OwnHits::default(),
             hit_style: HitParticles::default(),
             own_wet: None,
             wet: HashMap::new(),
@@ -496,7 +485,7 @@ impl Particles {
     pub fn clear(&mut self) {
         self.system.clear();
         self.critical_hits.clear();
-        self.own_hits = [OwnHit::default(); OWN_HIT_SLOTS];
+        self.own_hits = OwnHits::default();
         self.own_wet = None;
         self.wet.clear();
         self.eating.clear();
@@ -569,9 +558,7 @@ impl Particles {
             hit.remaining -= 1;
             hit.emit(&mut self.system, world) && hit.remaining > 0
         });
-        for hit in &mut self.own_hits {
-            hit.ticks = hit.ticks.saturating_sub(1);
-        }
+        self.own_hits.tick();
     }
 
     fn critical(&mut self, world: &World, entity: i32, magic: bool) {
@@ -594,79 +581,46 @@ impl Particles {
         let Some(entity) = world.entities.get(target) else {
             return;
         };
-        let mut kinds = 0;
-        let kind = match entity.kind {
-            EntityKind::Player { .. } => None,
-            EntityKind::Mob { kind } if self.hit_style.always_show => Some(kind),
-            EntityKind::Mob { .. } => return,
+        let HitParticles {
+            always_show,
+            always_sharpness,
+            ..
+        } = self.hit_style;
+        // Without the mod the client draws only hits on players, the server's packet the others.
+        let (kind, drawn) = match entity.kind {
+            EntityKind::Player { .. } => (None, true),
+            EntityKind::Mob { kind } => (Some(kind), always_show),
             EntityKind::Object { .. } | EntityKind::Painting { .. } | EntityKind::XpOrb { .. } => {
                 return;
             }
         };
-        if player.fall_distance > 0.0
+        let crit = drawn
+            && player.fall_distance > 0.0
             && !player.on_ground
             && !player.is_on_ladder(world)
             && !player.in_water
-            && world.effects.get(BLINDNESS).is_none()
-        {
+            && world.effects.get(BLINDNESS).is_none();
+        let enchanted = || {
+            world.inventory.held().is_some_and(|stack| {
+                stack.enchantment_level(SHARPNESS) > 0
+                    || (matches!(kind, Some(51 | 54 | 57 | 64))
+                        && stack.enchantment_level(SMITE) > 0)
+                    || (matches!(kind, Some(52 | 59 | 60 | 67))
+                        && stack.enchantment_level(BANE_OF_ARTHROPODS) > 0)
+            })
+        };
+        let magic = always_sharpness || (drawn && enchanted());
+        if crit {
             self.critical(world, target, false);
-            kinds |= PLAIN_CRIT;
         }
-        if world.inventory.held().is_some_and(|stack| {
-            stack.enchantment_level(SHARPNESS) > 0
-                || (matches!(kind, Some(51 | 54 | 57 | 64)) && stack.enchantment_level(SMITE) > 0)
-                || (matches!(kind, Some(52 | 59 | 60 | 67))
-                    && stack.enchantment_level(BANE_OF_ARTHROPODS) > 0)
-        }) {
+        if magic {
             self.critical(world, target, true);
-            kinds |= MAGIC_CRIT;
         }
-        if kinds != 0 {
-            self.remember_own_hit(target, kinds);
-        }
-    }
-
-    fn remember_own_hit(&mut self, entity: i32, kinds: u8) {
-        let slot = self
-            .own_hits
-            .iter()
-            .position(|hit| hit.ticks > 0 && hit.entity == entity)
-            .unwrap_or_else(|| {
-                self.own_hits
-                    .iter()
-                    .enumerate()
-                    .min_by_key(|(_, hit)| hit.ticks)
-                    .map_or(0, |(index, _)| index)
-            });
-        let hit = &mut self.own_hits[slot];
-        if hit.ticks == 0 || hit.entity != entity {
-            hit.kinds = 0;
-        }
-        *hit = OwnHit {
-            entity,
-            kinds: hit.kinds | kinds,
-            ticks: OWN_HIT_TICKS,
-        };
-    }
-
-    fn echo_of_own_hit(&mut self, entity: i32, kind: u8) -> bool {
-        if !self.hit_style.always_show {
-            return false;
-        }
-        let Some(hit) = self
-            .own_hits
-            .iter_mut()
-            .find(|hit| hit.ticks > 0 && hit.entity == entity && hit.kinds & kind != 0)
-        else {
-            return false;
-        };
-        hit.kinds &= !kind;
-        true
+        self.own_hits.remember(target, crit, magic);
     }
 
     fn server_critical(&mut self, world: &World, entity: i32, magic: bool) {
-        let kind = if magic { MAGIC_CRIT } else { PLAIN_CRIT };
-        if !self.echo_of_own_hit(entity, kind) {
+        if !self.own_hits.is_echo(&self.hit_style, entity, magic) {
             self.critical(world, entity, magic);
         }
     }
@@ -1061,6 +1015,7 @@ mod tests {
             crits,
             sharpness,
             always_show,
+            always_sharpness: false,
             size,
         }
     }
@@ -1137,7 +1092,7 @@ mod tests {
         let mut particles = Particles::new();
         particles.hit_style = crit_style(1, 1, true, 1.0);
         particles.attack(&world, &player, 90000);
-        for _ in 0..OWN_HIT_TICKS {
+        for _ in 0..mako_mods::OWN_HIT_TICKS {
             particles.tick(&world);
         }
         particles.system.clear();
@@ -1150,10 +1105,46 @@ mod tests {
             &world,
         );
         assert!(!particles.system.is_empty());
-        particles.attack(&world, &player, 90000);
-        assert!(!particles.echo_of_own_hit(90000, MAGIC_CRIT));
-        assert!(particles.echo_of_own_hit(90000, PLAIN_CRIT));
-        assert!(!particles.echo_of_own_hit(7, PLAIN_CRIT));
+    }
+
+    #[test]
+    fn always_sharpness_shows_on_every_own_hit_once() {
+        let mut player = Player::new(0.5, 4.0, 0.5, 0.0, 0.0);
+        player.on_ground = true;
+        let echo = |kind| {
+            [ParticleEvent::Animation {
+                entity: 90000,
+                kind,
+            }]
+        };
+        for (kind, held) in [
+            (EntityKind::Mob { kind: 54 }, None),
+            (EntityKind::Mob { kind: 90 }, None),
+            (EntityKind::Mob { kind: 90 }, Some(SHARPNESS)),
+        ] {
+            let mut world = target_of(kind);
+            holding(&mut world, held);
+            let mut particles = Particles::new();
+            particles.hit_style = HitParticles {
+                always_sharpness: true,
+                ..HitParticles::default()
+            };
+            particles.attack(&world, &player, 90000);
+            let own = sparks(&particles, [2, 4]);
+            assert!(own > 0);
+            assert_eq!(sparks(&particles, [1, 4]), 0, "no crit on the ground");
+            particles.apply(&echo(ANIMATION_MAGIC_CRITICAL), [0.0; 3], &world);
+            assert_eq!(sparks(&particles, [2, 4]), own);
+            particles.apply(&echo(ANIMATION_CRITICAL), [0.0; 3], &world);
+            assert!(sparks(&particles, [1, 4]) > 0, "the server's crits stay");
+        }
+
+        let world = target_world(false);
+        let mut particles = Particles::new();
+        particles.hit_style.always_sharpness = true;
+        particles.attack(&world, &falling_player(), 90000);
+        assert!(sparks(&particles, [1, 4]) > 0 && sparks(&particles, [2, 4]) > 0);
+        particles.attack(&world, &player, 7);
     }
 
     #[derive(Clone, Copy)]

@@ -9,8 +9,8 @@ use serde_json::Value;
 
 use super::mobs::MobKind;
 use super::registries::{
-    ARROW, BIOME_NAMES, EXPERIENCE_ORB, ITEM, LIGHTNING_BOLT, PLAYER, REGISTRY_BIOME,
-    REGISTRY_ENTITY_TYPE,
+    ARROW, BIOME_NAMES, EXPERIENCE_ORB, FALLING_BLOCK, ITEM, LIGHTNING_BOLT, PLAYER,
+    REGISTRY_BIOME, REGISTRY_ENTITY_TYPE,
 };
 
 /// Where the game's own data pack lies in its jar.
@@ -89,6 +89,7 @@ pub struct EntityIds {
     pub experience_orb: i32,
     pub arrow: i32,
     pub lightning_bolt: i32,
+    pub falling_block: i32,
     mobs: [i32; MobKind::ALL.len()],
 }
 
@@ -104,6 +105,7 @@ impl EntityIds {
             experience_orb: id(EXPERIENCE_ORB)?,
             arrow: id(ARROW)?,
             lightning_bolt: id(LIGHTNING_BOLT)?,
+            falling_block: id(FALLING_BLOCK)?,
             mobs,
         })
     }
@@ -117,7 +119,7 @@ impl EntityIds {
         [PLAYER, ITEM, EXPERIENCE_ORB, ARROW]
             .into_iter()
             .chain(MobKind::ALL.map(MobKind::name))
-            .chain([LIGHTNING_BOLT])
+            .chain([LIGHTNING_BOLT, FALLING_BLOCK])
     }
 }
 
@@ -131,6 +133,7 @@ impl Default for EntityIds {
             arrow: 3,
             mobs: std::array::from_fn(|index| 4 + index as i32),
             lightning_bolt: 4 + MobKind::ALL.len() as i32,
+            falling_block: 5 + MobKind::ALL.len() as i32,
         }
     }
 }
@@ -371,9 +374,10 @@ mod tests {
         let last = EntityIds::own_names().count() as i32 - 1;
         assert_eq!(ids.player, last);
         assert_eq!(ids.item, last - 1);
-        assert_eq!(ids.lightning_bolt, 0);
+        assert_eq!(ids.falling_block, 0);
+        assert_eq!(ids.lightning_bolt, 1);
         assert_eq!(ids.mob(MobKind::Pig), last - 4);
-        assert_eq!(ids.mob(MobKind::Spider), 1);
+        assert_eq!(ids.mob(MobKind::Spider), 2);
     }
 
     #[test]

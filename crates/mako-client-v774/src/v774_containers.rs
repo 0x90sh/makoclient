@@ -1537,10 +1537,7 @@ pub fn flat_text(
     tag: &mako_protocol::v774::nbt::Nbt,
     language: &HashMap<String, String>,
 ) -> String {
-    crate::v774_chat::flatten(tag, language)
-        .into_iter()
-        .map(|span| span.text)
-        .collect()
+    crate::v774_server_screens::plain_text(&crate::v774_chat::flatten(tag, language))
 }
 
 /// The text of one page of a written book, empty when the stack is no book.
@@ -2338,6 +2335,9 @@ impl ContainerScreen {
             local,
             player,
         );
+        // The title of a server's menu can be a picture that reaches under the items
+        // (`1.21.11-shots-fonts`, frame `window_items`).
+        self.draw_labels(ui, kind, &frame, (left, top));
         let hovered = slot_at(kind, &frame, local);
         for (menu, icon) in self.icons.iter().enumerate() {
             let Some((x, y)) = slot_pos(kind, &frame, menu) else {
@@ -2356,7 +2356,6 @@ impl ContainerScreen {
                 }
             }
         }
-        self.draw_labels(ui, kind, &frame, (left, top));
         if !carried.is_empty() {
             draw_item(ui, mouse.0 - 8.0, mouse.1 - 8.0, carried);
         }
@@ -3148,12 +3147,15 @@ impl ContainerScreen {
         self.size = size;
         let (left, top) = origin(&frame, size);
         let local = (point.0 - left, point.1 - top);
-        if kind == MenuKind::Anvil {
-            self.name_focused = inside(local, 59.0, 20.0, 110.0, 16.0)
-                && inventory.menu_slot(0).is_some_and(|slot| !slot.is_empty());
-            if button == 0 && self.name_focused {
-                return out;
-            }
+        // A click on a slot leaves the keyboard in the name field: later in `a2_anvil_poor` the real
+        // client swaps nothing for the key 5 over a slot.
+        if kind == MenuKind::Anvil
+            && button == 0
+            && inside(local, 59.0, 20.0, 110.0, 16.0)
+            && inventory.menu_slot(0).is_some_and(|slot| !slot.is_empty())
+        {
+            self.name_focused = true;
+            return out;
         }
         if let Some(chosen) = self.press_choice(inventory, items, kind, local, player) {
             out.push(chosen);
@@ -4715,6 +4717,37 @@ mod tests {
     }
 
     #[test]
+    fn a_click_on_a_slot_leaves_the_keyboard_in_the_name_field() {
+        let (mut screen, mut inventory) = opened(8);
+        if let Some(open) = &mut inventory.open_container {
+            open.slots = vec![Slot::empty(); 39];
+            open.slots[0] = stack(7, 1);
+        }
+        let (items, language) = (ItemRegistry::empty(), HashMap::new());
+        screen.sync(&mut inventory, &RegistryLookups::empty(), &items, &language);
+        screen.name.set("Axe");
+        for (menu, button) in [(1, 0), (4, 0), (2, 1)] {
+            let point = point_of(MenuKind::Anvil, menu);
+            press(&mut screen, &mut inventory, point, button, false);
+            screen.release();
+        }
+        let typed = screen.key(
+            &mut inventory,
+            &items,
+            KeyCode::Digit5,
+            Some("5"),
+            default_input(KeyCode::Digit5),
+            Mods::default(),
+            false,
+            &language,
+        );
+        let named = NameItem {
+            name: "Axe5".into(),
+        };
+        assert_eq!(typed, Some(vec![ContainerPacket::Rename(named)]));
+    }
+
+    #[test]
     fn number_keys_swap_the_hovered_slot_with_the_hotbar() {
         let (mut screen, mut inventory) = opened(0);
         let kind = MenuKind::Generic { rows: 1 };
@@ -4860,6 +4893,41 @@ mod tests {
             );
             assert!(ui.vertex_count() / 4 >= 3, "{kind:?}");
         }
+    }
+
+    #[test]
+    fn items_lie_on_the_title() {
+        let (mut screen, inventory) = opened(2);
+        let (title, item) = (0xff_8800, 0x00_ff00);
+        screen.title[0].color = title;
+        screen.icons = vec![SlotIcon::EMPTY; MenuKind::Generic { rows: 3 }.total_slots()];
+        screen.icons[0] = SlotIcon {
+            rgb: item,
+            count: 1,
+            ..SlotIcon::EMPTY
+        };
+        let mut ui = Ui::new();
+        ui.begin(1280, 720, 3.0);
+        let textures = ContainerTextures::empty();
+        let mouse = (0.0, 0.0);
+        screen.draw(
+            &mut ui,
+            &inventory,
+            &textures,
+            mouse,
+            SlotIcon::EMPTY,
+            SURVIVAL,
+        );
+        let first = |color: u32| {
+            let near = |drawn: mako_render::Color| {
+                let mut both = drawn.iter().zip(rgb(color));
+                both.all(|(a, b)| (a - b).abs() < 0.01)
+            };
+            let mut quads = (0..ui.vertex_count()).step_by(4);
+            quads.find(|&at| ui.vertex_color(at).is_some_and(near))
+        };
+        assert!(first(title).is_some());
+        assert!(first(title) < first(item));
     }
 
     #[test]

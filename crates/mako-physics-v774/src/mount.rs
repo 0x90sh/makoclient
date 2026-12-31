@@ -336,6 +336,8 @@ pub struct Mount {
     /// rider sat down.
     pub glide: Glide,
     in_lava_at_start: bool,
+    /// What a block the mount is stuck in leaves of its next move (`1.21.11-ride-webs`).
+    stuck: Option<[f64; 3]>,
     pub width: f32,
     pub height: f32,
     pub stats: MountStats,
@@ -378,6 +380,7 @@ impl Mount {
             support: None,
             glide: Glide::NONE,
             in_lava_at_start: false,
+            stuck: None,
             width: size.0,
             height: size.1,
             stats,
@@ -583,9 +586,9 @@ impl Mount {
             MountKind::Nautilus => self.swim(world, yaw, pitch),
             _ => self.travel(world, [strafe, 0.0, forward]),
         }
-        let down = self.position[1] < start.min_y;
         self.velocity[1] =
-            footing::pushed_by_columns(self.velocity[1], &self.aabb(), &start, down, world);
+            footing::pushed_by_columns(self.velocity[1], &self.aabb(), &start, world);
+        self.stuck = footing::grip(&self.aabb(), &start, self.position, false, world);
         self.walk.step(from, self.position);
         // The rest counts down in the tick of the dash too: 54 after it, 0 in the 54th tick
         // after (`getJumpCooldown` in `1.21.11-ride-camel`).
@@ -593,6 +596,16 @@ impl Mount {
         if let Some(posture) = &mut self.posture {
             posture.age = posture.age.saturating_add(1);
         }
+    }
+
+    /// The motion of this tick's move: what a block the mount is stuck in leaves of it.
+    fn held_motion(&mut self) -> [f64; 3] {
+        if let Some(grip) = self.stuck {
+            for (part, left) in self.velocity.iter_mut().zip(grip) {
+                *part *= left;
+            }
+        }
+        self.velocity
     }
 
     /// How far this mob's walk lifts its rider over the seat.
@@ -679,14 +692,17 @@ impl Mount {
 
     /// Like a player's, a move that is too short leaves it where it is (`nautilus_dash_again`, tick
     /// 153: 3.1e-6 along a wall do not count).
-    fn go(&mut self, res: &CollisionResult, falling: bool, world: &impl CollisionWorld) {
-        if res.dx * res.dx + res.dy * res.dy + res.dz * res.dz > MIN_MOVE_SQ {
+    fn go(&mut self, res: &CollisionResult, wanted: [f64; 3], world: &impl CollisionWorld) {
+        let wanted_down = wanted[1] < 0.0;
+        let moved = res.dx * res.dx + res.dy * res.dy + res.dz * res.dz;
+        let wanted = wanted.iter().map(|part| part * part).sum::<f64>();
+        if moved > MIN_MOVE_SQ || wanted - moved < MIN_MOVE_SQ {
             self.position[0] += res.dx;
             self.position[1] += res.dy;
             self.position[2] += res.dz;
         }
         self.horizontal_collision = res.horizontal_collision;
-        self.on_ground = res.collided_y && falling;
+        self.on_ground = res.collided_y && wanted_down;
         if res.collided_x {
             self.velocity[0] = 0.0;
         }
@@ -695,6 +711,10 @@ impl Mount {
         }
         if res.collided_z {
             self.velocity[2] = 0.0;
+        }
+        // The move out of a block that holds the mount leaves no motion behind.
+        if self.stuck.take().is_some() {
+            self.velocity = [0.0; 3];
         }
         self.support = footing::support(
             self.support,
@@ -706,10 +726,10 @@ impl Mount {
     }
 
     fn glide_through(&mut self, world: &impl CollisionWorld, step: f64, drag: f64) {
-        let [dx, dy, dz] = self.velocity;
+        let [dx, dy, dz] = self.held_motion();
         let start = self.aabb();
         let res = collide_swept(&start, dx, dy, dz, step, self.on_ground, world);
-        self.go(&res, dy < 0.0, world);
+        self.go(&res, [dx, dy, dz], world);
         self.velocity = self.velocity.map(|part| part * drag);
     }
 
@@ -810,7 +830,7 @@ impl Mount {
         }
         self.move_relative(f64::from(0.02f32), strafe, forward);
         let falling = self.velocity[1] <= 0.0;
-        let [dx, dy, dz] = self.velocity;
+        let [dx, dy, dz] = self.held_motion();
         let start = self.aabb();
         let res = collide_swept(
             &start,
@@ -821,7 +841,7 @@ impl Mount {
             self.on_ground,
             world,
         );
-        self.go(&res, dy < 0.0, world);
+        self.go(&res, [dx, dy, dz], world);
         let factor = f64::from(self.speed_factor(world));
         self.velocity[0] *= factor;
         self.velocity[2] *= factor;
@@ -878,7 +898,7 @@ impl Mount {
             self.move_relative(accel, strafe, forward);
         }
 
-        let [dx, dy, dz] = self.velocity;
+        let [dx, dy, dz] = self.held_motion();
         let start = self.aabb();
         // With nothing in the way the move goes through whole, even a part of it shorter
         // than the collision epsilon (a camel's dash along an axis, `camel_husk_ride`).
@@ -904,7 +924,7 @@ impl Mount {
                 &floor,
             )
         };
-        self.go(&res, dy < 0.0, &floor);
+        self.go(&res, [dx, dy, dz], &floor);
         // A mob that was out of the water at the start and ends the move in flowing water is
         // pushed once, after the move and before the tick's drag (`1.21.11-ride-flow`: the
         // horse falling back into the channel on the tick after it left it).
