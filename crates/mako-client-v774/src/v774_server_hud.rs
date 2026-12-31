@@ -230,20 +230,10 @@ pub fn draw_span(
     weight: Weight,
     color: Color,
 ) -> f32 {
-    let italic = span.marks & MARK_ITALIC != 0;
     if ui.has_mc_font() {
-        let style = TextStyle {
-            bold: weight == Weight::SemiBold,
-            italic,
-            underline: span.marks & MARK_UNDERLINE != 0,
-            strike: span.marks & MARK_STRIKE != 0,
-            obfuscated: span.marks & MARK_OBFUSCATED != 0,
-            shadow: false,
-        };
-        return ui.in_font(span.font(), |ui| {
-            ui.mc_text(x, y, &span.text, TEXT_SIZE, color, style)
-        });
+        return draw_shaded(ui, (x, y), span, weight, (color, None));
     }
+    let italic = span.marks & MARK_ITALIC != 0;
     let advance = ui.text_slanted(x, y, &span.text, TEXT_SIZE, weight, color, italic);
     if span.marks & MARK_UNDERLINE != 0 {
         ui.rect(x, y + UNDERLINE_Y, advance, 1.0, color, 0.0);
@@ -254,25 +244,77 @@ pub fn draw_span(
     advance
 }
 
+fn font_style(span: &FlatSpan, weight: Weight) -> TextStyle {
+    TextStyle {
+        bold: weight == Weight::SemiBold,
+        italic: span.marks & MARK_ITALIC != 0,
+        underline: span.marks & MARK_UNDERLINE != 0,
+        strike: span.marks & MARK_STRIKE != 0,
+        obfuscated: span.marks & MARK_OBFUSCATED != 0,
+        shadow: false,
+    }
+}
+
+/// One span in the game's font, with a shadow if it has a colour for one. Returns the advance.
+pub fn draw_shaded(
+    ui: &mut Ui,
+    at: (f32, f32),
+    span: &FlatSpan,
+    weight: Weight,
+    colors: (Color, Option<Color>),
+) -> f32 {
+    let style = font_style(span, weight);
+    ui.in_font(span.font(), |ui| {
+        ui.mc_text_shaded(at, &span.text, TEXT_SIZE, colors, style)
+    })
+}
+
+/// A span without the lines under or through it, which `draw_spans` draws after all letters.
+fn draw_letters(ui: &mut Ui, at: (f32, f32), span: &FlatSpan, color: Color) -> f32 {
+    let weight = weight(span.bold);
+    if !ui.has_mc_font() {
+        return draw_span(ui, at.0, at.1, span, weight, color);
+    }
+    let style = TextStyle {
+        underline: false,
+        strike: false,
+        ..font_style(span, weight)
+    };
+    ui.in_font(span.font(), |ui| {
+        ui.mc_text(at.0, at.1, &span.text, TEXT_SIZE, color, style)
+    })
+}
+
 /// Draws spans left to right from `(x, y)`, with vanilla's drop shadow one
 /// pixel down and right when `shadow` is set or a span asks for one.
 pub fn draw_spans(ui: &mut Ui, (x, y): (f32, f32), spans: &[FlatSpan], alpha: f32, shadow: bool) {
+    let width = |ui: &mut Ui, span| spans_width(ui, std::slice::from_ref(span));
     if shadow || spans.iter().any(|span| span.look.is_some()) {
         let mut pen = x + 1.0;
         for span in spans {
             pen += match span.shadow(shadow) {
-                Some(color) => {
-                    let color = faded(color, alpha);
-                    draw_span(ui, pen, y + 1.0, span, weight(span.bold), color)
-                }
-                None => spans_width(ui, std::slice::from_ref(span)),
+                Some(color) => draw_letters(ui, (pen, y + 1.0), span, faded(color, alpha)),
+                None => width(ui, span),
             };
         }
     }
     let mut pen = x;
     for span in spans {
-        let color = faded(rgb(span.color), alpha);
-        pen += draw_span(ui, pen, y, span, weight(span.bold), color);
+        pen += draw_letters(ui, (pen, y), span, faded(rgb(span.color), alpha));
+    }
+    let lined = |span: &FlatSpan| span.marks & (MARK_UNDERLINE | MARK_STRIKE) != 0;
+    if ui.has_mc_font() && spans.iter().any(lined) {
+        let mut pen = x;
+        for span in spans {
+            let (width, style) = (width(ui, span), font_style(span, weight(span.bold)));
+            if let Some(color) = span.shadow(shadow) {
+                let color = faded(color, alpha);
+                ui.mc_lines(pen + 1.0, y + 1.0, width, TEXT_SIZE, color, style);
+            }
+            let color = faded(rgb(span.color), alpha);
+            ui.mc_lines(pen, y, width, TEXT_SIZE, color, style);
+            pen += width;
+        }
     }
 }
 
@@ -1862,7 +1904,13 @@ impl NameTags {
                 continue;
             }
             let reach = (scene.reach)(entity, kind);
-            if DVec3::from_array(place).distance_squared(eye) >= reach * reach {
+            // A passenger's own place is where it got on.
+            let told = if place == entity.position {
+                scene.motions.server_place(entity)
+            } else {
+                place
+            };
+            if DVec3::from_array(told).distance_squared(eye) >= reach * reach {
                 continue;
             }
             let person = matches!(kind, PLAYER | MANNEQUIN);

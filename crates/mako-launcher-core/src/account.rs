@@ -175,10 +175,8 @@ fn cache_skin(path: &Path, skin: &[u8]) {
 }
 
 fn head_data_url(skin: &[u8]) -> Option<String> {
-    let image = mako_assets::decode_png(skin).ok()?;
-    if image.width != 64 || !(image.height == 64 || image.height == 32) {
-        return None;
-    }
+    // As the game shows it: old skins without transparency have a solid black hat layer that must not be drawn.
+    let image = mako_assets::player_skin(skin).ok()?;
     let pixel = |x: usize, y: usize| {
         let at = (y * 64 + x) * 4;
         image.rgba.get(at..at + 4)
@@ -1081,6 +1079,26 @@ mod tests {
         assert_eq!(&head.rgba[4..8], &[200, 100, 50, 255]);
         assert!(head_data_url(&png(32, 32, |_, _| [0; 4])).is_none());
         assert!(head_data_url(b"not a png").is_none());
+    }
+
+    #[test]
+    fn an_old_skin_without_transparency_has_a_face_and_no_black_hat() {
+        let skin = png(64, 32, |x, y| match (x, y) {
+            (32.., 0..16) => [0, 0, 0, 255],
+            _ => [200, 100, 50, 255],
+        });
+        let url = head_data_url(&skin).unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(url.strip_prefix("data:image/png;base64,").unwrap())
+            .unwrap();
+        let head = mako_assets::decode_png(&bytes).unwrap();
+        assert!(
+            head.rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| *pixel == [200, 100, 50, 255])
+        );
     }
 
     fn skin(face: [u8; 4]) -> Vec<u8> {

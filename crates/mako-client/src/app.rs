@@ -8574,7 +8574,7 @@ impl App {
                     .filter(|_| info.is_some() && entity.skin_parts & SKIN_PART_CAPE != 0)
                     .map(|slot| Cape {
                         slot,
-                        shape: sample.cape,
+                        shape: sample.cape_shape(self.mods.active(mako_mods::WAVY_CAPE)),
                     });
                 let held_item = entity.equipment[SLOT_HELD].as_ref();
                 let held = held_item.and_then(|worn| match self.use_draw.get(&id) {
@@ -9008,7 +9008,7 @@ impl App {
                 .filter(|_| self.game_options.skin_parts_byte() & SKIN_PART_CAPE != 0)
                 .map(|slot| Cape {
                     slot,
-                    shape: sample.cape,
+                    shape: sample.cape_shape(self.mods.active(mako_mods::WAVY_CAPE)),
                 }),
             layers: self.game_options.skin_parts_byte(),
             local: true,

@@ -12,7 +12,7 @@ use mako_render::{
     ARMOUR_SLOTS, CAPE_SEGMENTS, Camera, Cape, CapeSwing, CartTilt, CloudSettings, Dimension,
     FrameContent, HandArm, HeadItem, LabelStyle, Lighting, MAP_PIXELS, MapCard, MobInstance,
     MobKind, MobLook, PlayerInstance, PlayerPose, Renderer, SkyState, StandInstance, WeatherState,
-    mesh_sections,
+    mesh_sections, wavy_cape,
 };
 
 use crate::app::{
@@ -1803,7 +1803,7 @@ fn load_custom(renderer: &mut Renderer, scene: &Scene) -> Result<(Option<u16>, O
     if let Some(path) = scene.skin {
         let bytes =
             std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-        let image = mako_assets::player_skin(&bytes)?;
+        let image = mako_assets::player_skin_189(&bytes)?;
         slots.0 = renderer
             .set_skin_slot(SKIN_SLOT, &image)
             .then_some(SKIN_SLOT);
@@ -2290,7 +2290,7 @@ fn push_players(renderer: &mut Renderer, scene: &Scene, textured: bool) -> Resul
 
 const CAPE_SCENE_LIFT: f32 = 30.0;
 
-fn cape_scene(renderer: &mut Renderer, textured: bool) -> Result<()> {
+fn cape_scene(renderer: &mut Renderer, textured: bool, wavy: bool) -> Result<()> {
     let cape = crate::cosmetics::CapeChoice::from_item("mako_beta")
         .unwrap_or_default()
         .texture()
@@ -2331,6 +2331,9 @@ fn cape_scene(renderer: &mut Renderer, textured: bool) -> Result<()> {
         );
         if let Some(cape) = &mut player.cape {
             cape.shape = cloth.sample(1.0, ticks as f32);
+            if wavy {
+                cape.shape = wavy_cape(&cape.shape, ticks as f32, cloth.speed(1.0));
+            }
         }
         mesh.player(&player);
     }
@@ -4434,9 +4437,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         }
         hud.border_warning = 0.8;
     }
-    if scene.name == Some("players-cape") {
+    if let Some(name @ ("players-cape" | "players-cape-wavy")) = scene.name {
         camera.position.y += CAPE_SCENE_LIFT;
-        cape_scene(&mut renderer, textured)?;
+        cape_scene(&mut renderer, textured, name.ends_with("wavy"))?;
     }
     if scene.name == Some("players-armour") {
         armour_scene(&mut renderer, &icons, textured);

@@ -856,7 +856,9 @@ impl Player {
         let mut fall_damage = 0.0f32;
         let start_box = self.aabb();
         let collided_block = self.step_travel(input, forward, strafe, world);
-        // Bubble columns act once the player has moved and the water has slowed it.
+        // What the player touched acts once they have moved and the drag has slowed them.
+        self.slow_on_slime(input.shift, world);
+        self.slide_down_honey(&start_box, world);
         self.apply_bubble_columns(world, &start_box);
         let spin_hit = self.spin_attack_check(&start_box, spin_targets);
         self.push_apart(pushers);
@@ -1503,6 +1505,8 @@ impl Player {
 
         let check_edge = input.shift && self.velocity[1] <= 0.0 && self.edge_holds(world);
         let res = self.move_and_collide(world, check_edge);
+        // The hop at a ladder is no rise yet: Slow Falling still counts (`mix_2_03`, `mix_2_20`).
+        let gravity = self.falling_gravity();
 
         // Leather boots climb out of powder snow like a ladder (`powder_walk_boots`).
         if (res.horizontal_collision || input.jump)
@@ -1514,36 +1518,16 @@ impl Player {
 
         self.slow_by_floor(world);
 
-        let slide_scale = self.slide_down_honey(world);
-
         if self.effects.levitation > 0 {
             self.velocity[1] +=
                 (0.05 * f64::from(self.effects.levitation) - self.velocity[1]) * 0.2;
         } else {
-            self.velocity[1] -= self.falling_gravity();
+            self.velocity[1] -= gravity;
         }
 
         self.velocity[0] *= drag_xz;
         self.velocity[1] *= 0.9800000190734863;
         self.velocity[2] *= drag_xz;
-        // The sideways part of a honey slide lands on the motion after the drag, which is the
-        // order of operations that gives the real client's last bit (`honey_wall`).
-        if let Some(scale) = slide_scale {
-            self.velocity[0] *= scale;
-            self.velocity[2] *= scale;
-        }
-
-        // Walking on slime slows the player by how little they move vertically, from the
-        // motion that is left at the end of the tick (`slime_walk`).
-        if self.on_ground && !input.shift && self.velocity[1].abs() < 0.1 {
-            let [bx, by, bz] = self.block_below_pos(world);
-            if world.block_physics(bx, by, bz).kind == BlockKind::Slime {
-                let f = 0.4 + self.velocity[1].abs() * 0.2;
-                self.velocity[0] *= f;
-                self.velocity[2] *= f;
-            }
-        }
-
         support.kind
     }
 
@@ -1683,9 +1667,7 @@ impl Player {
     /// After the tick's move, every bubble column block the box overlaps where it ended
     /// pushes the player: up or down, harder where air is above the block.
     fn apply_bubble_columns(&mut self, world: &impl CollisionWorld, start: &Aabb) {
-        let down = self.move_dy < 0.0;
-        self.velocity[1] =
-            footing::pushed_by_columns(self.velocity[1], &self.aabb(), start, down, world);
+        self.velocity[1] = footing::pushed_by_columns(self.velocity[1], &self.aabb(), start, world);
     }
 
     /// Whether the box moved on by the leftover velocity and 0.6 above where this tick's move
@@ -1711,43 +1693,54 @@ impl Player {
         true
     }
 
-    /// A falling player pressed against the side of a honey block slides at 0.05 a tick: the
-    /// move's end sets the fall to that, and a faster fall takes its sideways motion with it
-    /// (`honey_wall`).
-    fn slide_down_honey(&mut self, world: &impl CollisionWorld) -> Option<f64> {
-        if self.on_ground || self.velocity[1] >= -0.08 {
-            return None;
+    /// Walking on slime slows the player by how little they move vertically, from the motion that is
+    /// left at the end of the tick (`slime_walk`), under water too (`mix_1_14`).
+    fn slow_on_slime(&mut self, shift: bool, world: &impl CollisionWorld) {
+        if !self.on_ground || shift || self.abilities.flying || self.velocity[1].abs() >= 0.1 {
+            return;
         }
-        let bounds = self.aabb();
-        let eps = f64::from(1.0e-5f32);
+        let [x, y, z] = self.block_below_pos(world);
+        if world.block_physics(x, y, z).kind == BlockKind::Slime {
+            let factor = 0.4 + self.velocity[1].abs() * 0.2;
+            self.velocity[0] *= factor;
+            self.velocity[2] *= factor;
+        }
+    }
+
+    /// A falling player pressed against the side of a honey block slides at 0.05 a tick, and a
+    /// faster fall takes its sideways motion with it (`honey_wall`). The blocks are the ones the
+    /// move touched from its start on (`mix_1_05`, `mix_2_15`). How fast the fall was is worked out
+    /// back from the motion after gravity and drag, always with the usual gravity: with Slow Falling
+    /// a fall of 0.1 does not slide yet (`mix_2_24`).
+    fn slide_down_honey(&mut self, start: &Aabb, world: &impl CollisionWorld) {
+        const GRAVITY: f64 = 0.08;
+        const DRAG: f64 = 0.9800000190734863;
+        if self.on_ground || self.velocity[1] / DRAG + GRAVITY >= -GRAVITY {
+            return;
+        }
         let reach = 0.4375
             + f64::from(
                 self.pose
                     .scaled_dimensions(self.attributes.scale as f32)
                     .width,
             ) / 2.0;
-        for y in floor_double(bounds.min_y + eps)..=floor_double(bounds.max_y - eps) {
-            for z in floor_double(bounds.min_z + eps)..=floor_double(bounds.max_z - eps) {
-                for x in floor_double(bounds.min_x + eps)..=floor_double(bounds.max_x - eps) {
-                    if world.block_physics(x, y, z).kind != BlockKind::Honey {
-                        continue;
-                    }
-                    if self.position[1] > f64::from(y) + 0.9375 - 1.0e-7 {
-                        continue;
-                    }
-                    let dx = (f64::from(x) + 0.5 - self.position[0]).abs();
-                    let dz = (f64::from(z) + 0.5 - self.position[2]).abs();
-                    if dx + 1.0e-7 <= reach && dz + 1.0e-7 <= reach {
-                        continue;
-                    }
-                    let scale = (self.velocity[1] < -0.13).then(|| -0.05 / self.velocity[1]);
-                    self.velocity[1] = -0.05;
-                    self.honey_slide = true;
-                    return scale;
-                }
+        let feet = self.position;
+        let mut slides = false;
+        footing::crossed(&self.aabb(), start, |x, y, z| {
+            slides |= world.block_physics(x, y, z).kind == BlockKind::Honey
+                && feet[1] <= f64::from(y) + 0.9375 - 1.0e-7
+                && ((f64::from(x) + 0.5 - feet[0]).abs() + 1.0e-7 > reach
+                    || (f64::from(z) + 0.5 - feet[2]).abs() + 1.0e-7 > reach);
+        });
+        if slides {
+            let fall = self.velocity[1] / DRAG + GRAVITY;
+            if fall < -0.13 {
+                self.velocity[0] *= -0.05 / fall;
+                self.velocity[2] *= -0.05 / fall;
             }
+            self.velocity[1] = (-0.05 - GRAVITY) * DRAG;
+            self.honey_slide = true;
         }
-        None
     }
 
     /// The speed factor of the floor, before any drag. Water and lava do not stop it

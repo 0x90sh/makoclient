@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -42,6 +43,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
@@ -81,6 +83,7 @@ import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.network.protocol.game.ClientboundTrackedWaypointPacket;
+import net.minecraft.network.protocol.game.ClientboundSetPassengersPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.Packet;
@@ -320,7 +323,8 @@ public final class Oracle {
 				boot(mc);
 				break;
 			case WAIT_WORLD:
-				if (mc.player != null && mc.level != null && serverPlayer(mc) != null && datapackReady(mc)) {
+				if (mc.player != null && mc.level != null && serverPlayer(mc) != null && datapackReady(mc)
+						&& SkinProbe.done(mc, outDir)) {
 					IntegratedServer server = mc.getSingleplayerServer();
 					server.execute(() -> {
 						ServerLevel overworld = server.overworld();
@@ -627,7 +631,9 @@ public final class Oracle {
 					state.put("own_swing", mine);
 				}
 				if (scenario.chatLine) {
-					Map<String, Object> line = mc.screen instanceof ChatScreen ? ChatLineRecorder.take(mc.screen, scenario.chatLineMax) : Map.of();
+					boolean typing = mc.screen instanceof ChatScreen
+							|| mc.screen != null && mc.screen.getClass().getSimpleName().contains("CommandBlock");
+					Map<String, Object> line = typing ? ChatLineRecorder.take(mc.screen, scenario.chatLineMax) : Map.of();
 					if (mc.screen instanceof ChatScreen) {
 						for (var child : mc.screen.children()) {
 							if (child instanceof net.minecraft.client.gui.components.EditBox box) {
@@ -684,6 +690,13 @@ public final class Oracle {
 					own.put("grabbed", mc.mouseHandler.isMouseGrabbed());
 					own.put("selected", mc.player.getInventory().getSelectedSlot());
 					state.put("spectator", own);
+				}
+				if (scenario.widgets) {
+					List<Map<String, Object>> widgets = widgets(mc.screen);
+					if (!widgets.equals(lastWidgets)) {
+						state.put("widgets", widgets);
+						lastWidgets = widgets;
+					}
 				}
 				if (scenario.allPackets) {
 					// The loading and death screens are screens of their own: the tick they close is data.
@@ -958,6 +971,9 @@ public final class Oracle {
 		}
 		if (scenario.blockUseProbe) {
 			writeExtra("block-use-probe.json", BlockUseProbe.run(mc));
+		}
+		if (scenario.blockPickProbe) {
+			writeExtra("block-pick-probe.json", BlockPickProbe.run(mc));
 		}
 		if (scenario.blockPlaceProbe) {
 			writeExtra("block-place-probe.json", BlockPlaceProbe.run(mc, scenario.blockPlaceItems));
@@ -1738,6 +1754,11 @@ public final class Oracle {
 						.decode(body(mc, withIds(mc, hex)));
 				server.execute(() -> serverPlayer(mc).connection.send(sent));
 			}
+			for (String hex : event.clientPassengers) {
+				ClientboundSetPassengersPacket sent = ClientboundSetPassengersPacket.STREAM_CODEC
+						.decode(body(mc, withIds(mc, hex)));
+				server.execute(() -> serverPlayer(mc).connection.send(sent));
+			}
 			for (String hex : event.clientExperience) {
 				ClientboundSetExperiencePacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
 			}
@@ -2075,6 +2096,15 @@ public final class Oracle {
 			}
 			if (event.serverClose) {
 				server.execute(() -> serverPlayer(mc).closeContainer());
+			}
+			if (event.sendClose != null) {
+				var packet = new net.minecraft.network.protocol.game.ClientboundContainerClosePacket(event.sendClose);
+				server.execute(() -> serverPlayer(mc).connection.send(packet));
+			}
+			if (event.sendMode != null) {
+				var packet = new net.minecraft.network.protocol.game.ClientboundGameEventPacket(
+						net.minecraft.network.protocol.game.ClientboundGameEventPacket.CHANGE_GAME_MODE, event.sendMode);
+				server.execute(() -> serverPlayer(mc).connection.send(packet));
 			}
 			if (event.cooldown != null) {
 				Scenario.Cooldown cooldown = event.cooldown;
@@ -3543,7 +3573,7 @@ public final class Oracle {
 	}
 
 	/** Calls a no-argument method by name, or returns null when it is not there. */
-	private static Object reflect(Object target, String name) {
+	static Object reflect(Object target, String name) {
 		if (target == null) {
 			return null;
 		}
@@ -4755,6 +4785,35 @@ public final class Oracle {
 
 	private int rulesFor = -1;
 
+	private List<Map<String, Object>> lastWidgets = List.of();
+
+	/** The buttons and boxes of the open screen, in its order: where they stand, what they say and their state. */
+	private static List<Map<String, Object>> widgets(Screen screen) {
+		List<Map<String, Object>> out = new ArrayList<>();
+		if (screen == null) {
+			return out;
+		}
+		for (var child : screen.children()) {
+			if (!(child instanceof net.minecraft.client.gui.components.AbstractWidget widget)) {
+				continue;
+			}
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("rect", List.of(widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight()));
+			entry.put("label", widget.getMessage().getString());
+			entry.put("active", widget.active);
+			entry.put("visible", widget.visible);
+			entry.put("focused", widget.isFocused());
+			if (widget instanceof net.minecraft.client.gui.components.EditBox box) {
+				String value = box.getValue();
+				entry.put("length", value.length());
+				entry.put("value", value.length() > 200 ? value.substring(0, 200) : value);
+				entry.put("caret", box.getCursorPosition());
+			}
+			out.add(entry);
+		}
+		return out;
+	}
+
 	private Map<String, Object> uiState(Minecraft mc) {
 		Map<String, Object> ui = new LinkedHashMap<>();
 		ui.put("screen", mc.screen == null ? null : mc.screen.getClass().getSimpleName());
@@ -4797,22 +4856,54 @@ public final class Oracle {
 		}
 		if (scenario.tooltips && tick == scenario.totalTicks() - 1) {
 			List<Object> tips = new ArrayList<>();
+			List<Object> styled = new ArrayList<>();
 			for (Slot slot : menu.slots) {
 				ItemStack stack = slot.getItem();
 				if (stack.isEmpty()) {
 					tips.add(null);
+					styled.add(null);
 					continue;
 				}
 				List<String> lines = new ArrayList<>();
+				List<Object> parts = new ArrayList<>();
 				for (Component line : stack.getTooltipLines(Item.TooltipContext.of(mc.level), mc.player,
 						TooltipFlag.NORMAL)) {
 					lines.add(line.getString());
+					parts.add(styledParts(line));
 				}
 				tips.add(lines);
+				styled.add(parts);
 			}
 			ui.put("tooltips", tips);
+			ui.put("tooltip_styles", styled);
 		}
 		return ui;
+	}
+
+	/** The parts of a text, each with what its style or that of a text around it says. */
+	private static List<Object> styledParts(Component text) {
+		List<Object> parts = new ArrayList<>();
+		text.visit((style, letters) -> {
+			Map<String, Object> part = new LinkedHashMap<>();
+			part.put("text", letters);
+			if (style.getColor() != null) {
+				part.put("color", style.getColor().getValue());
+			}
+			if (style.getShadowColor() != null) {
+				part.put("shadow_color", style.getShadowColor());
+			}
+			if (!style.getFont().equals(Style.EMPTY.getFont())) {
+				part.put("font", String.valueOf(style.getFont()));
+			}
+			part.put("bold", style.isBold());
+			part.put("italic", style.isItalic());
+			part.put("underlined", style.isUnderlined());
+			part.put("strikethrough", style.isStrikethrough());
+			part.put("obfuscated", style.isObfuscated());
+			parts.add(part);
+			return Optional.<Object>empty();
+		}, Style.EMPTY);
+		return parts;
 	}
 
 	private static ServerPlayer serverPlayer(Minecraft mc) {

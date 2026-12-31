@@ -1530,11 +1530,11 @@ fn collide_stepping(
             let (sx, sy, sz) = collide_axes(&start, dx, ledge, dz, boxes);
             step = (sx * sx + sz * sz > base_dist).then_some((sx, sy, sz));
         }
+        // Who jumps into the edge of a low ceiling goes on below it, level with the floor
+        // (`mix_2_18`, `mix_2_19`).
         if let Some((best_x, best_y, best_z)) = step {
-            let down_start = start.offset(best_x, best_y, best_z);
-            let drop_y = collide_axes(&down_start, 0.0, -best_y + (ry - base_y), 0.0, boxes).1;
             rx = best_x;
-            ry = base_y + best_y + drop_y;
+            ry = base_y + best_y;
             rz = best_z;
             horizontal_collision =
                 (rx - dx).abs() > COLLISION_EPSILON || (rz - dz).abs() > COLLISION_EPSILON;

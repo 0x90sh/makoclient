@@ -32,12 +32,15 @@ pub fn facing(entity: &Entity) -> i32 {
 }
 
 /// What a painting shows and its size in blocks.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Painting {
     pub width: i32,
     pub height: i32,
     /// Its picture, with the namespace: `minecraft:kebab` is `textures/painting/kebab.png`.
     pub asset: String,
+    /// Its title and author if it has them. `None` for one of the game's own, which the language file
+    /// names.
+    pub texts: Option<[Option<Nbt>; 2]>,
 }
 
 /// Blocks along the largest painting a data pack can have (Minecraft Wiki, "Painting variant").
@@ -59,6 +62,7 @@ impl Painting {
                 width,
                 height,
                 asset: asset.to_string(),
+                texts: Some(["title", "author"].map(|key| field(key).cloned())),
             },
             _ => Self::vanilla(&entry.id),
         }
@@ -72,6 +76,7 @@ impl Painting {
             width,
             height,
             asset: id.to_string(),
+            texts: None,
         }
     }
 }

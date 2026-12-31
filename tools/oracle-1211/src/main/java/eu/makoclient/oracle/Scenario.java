@@ -20,6 +20,9 @@ final class Scenario {
 	/** Asks the client what a right click does on every block with every item (BlockUseProbe). */
 	@SerializedName("block_use_probe")
 	boolean blockUseProbe;
+	/** Asks the client which face the crosshair is on, with rays into every block state (BlockPickProbe). */
+	@SerializedName("block_pick_probe")
+	boolean blockPickProbe;
 	/** Asks the client what it predicts for every block item it places (BlockPlaceProbe). */
 	@SerializedName("block_place_probe")
 	boolean blockPlaceProbe;
@@ -34,7 +37,7 @@ final class Scenario {
 	List<PlaceCase> blockPlaceCases = new ArrayList<>();
 	@SerializedName("entity_use_probe")
 	boolean entityUseProbe;
-	/** Records the tooltip lines of every stack in the open menu at the last tick. */
+	/** Records the tooltip lines of every stack in the open menu at the last tick, plain and with their styles. */
 	boolean tooltips;
 	/** Records, for each slot of the first open container menu, which items it accepts. */
 	@com.google.gson.annotations.SerializedName("slot_rules")
@@ -84,12 +87,14 @@ final class Scenario {
 	/** Writes every packet the client received and sent since the last scenario, with its payload. */
 	@SerializedName("received_wire")
 	boolean receivedWire;
-	/** Records what the open chat offers for the typed line and the lines above its box, when they change. */
+	/** Records what the open chat (or command block screen) offers for the typed line and the lines above its box, when they change. */
 	@SerializedName("chat_line")
 	boolean chatLine;
 	/** How many of the offered texts chat_line writes. */
 	@SerializedName("chat_line_max")
 	int chatLineMax = 40;
+	/** Records the buttons and text boxes of the open screen when they change: place, label, state and text. */
+	boolean widgets;
 	/** Keeps the toasts the real client shows (the shot runs clear them every tick otherwise). */
 	boolean toasts;
 
@@ -297,6 +302,10 @@ final class Scenario {
 		float yaw;
 		float pitch = 20.0F;
 		String face = "up";
+		boolean sneak;
+		/** The player's food level (0 to 20), and how high in the cell the click goes. */
+		int food = 20;
+		double height = 0.5;
 		/** Whole states by their place from the target cell, up to two blocks away: "0 -1 0". */
 		Map<String, String> blocks = new LinkedHashMap<>();
 	}
@@ -491,6 +500,12 @@ final class Scenario {
 		Swing mobUse;
 		@SerializedName("server_close")
 		boolean serverClose;
+		/** The server sends a Close Container with this window number, whatever is open. */
+		@SerializedName("send_close")
+		Integer sendClose;
+		/** The server sends Game Event 3 with this game mode and nothing else. */
+		@SerializedName("send_mode")
+		Integer sendMode;
 		/** A command the integrated server runs with full permission, for example a give with components. */
 		String command;
 		/** Lines the client reads as its options.txt, as at a start. */
@@ -522,6 +537,9 @@ final class Scenario {
 		/** Update Attributes packet bodies (hex), for what no server command sends. {player} stands for the player's id. */
 		@SerializedName("client_attributes")
 		List<String> clientAttributes = new ArrayList<>();
+		/** Set Passengers packet bodies (hex), for riders no server command seats, as on a player. {player} and {tag} as above. */
+		@SerializedName("client_passengers")
+		List<String> clientPassengers = new ArrayList<>();
 		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
 		boolean respawn;
 		/** The integrated server awards the player statistics, as mining, crafting or killing would. */

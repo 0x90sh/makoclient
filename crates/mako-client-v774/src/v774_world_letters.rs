@@ -304,7 +304,7 @@ impl Fonts<'_> {
                 }
             };
             if span.marks & MARK_STRIKE != 0 {
-                stroke(start, 3.0);
+                stroke(start - 1.0, 3.5);
             }
             if span.marks & MARK_UNDERLINE != 0 {
                 stroke(start - 1.0, 8.0);

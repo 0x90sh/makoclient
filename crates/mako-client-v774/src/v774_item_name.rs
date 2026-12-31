@@ -14,11 +14,13 @@ use mako_protocol::v774::slot::{DataComponent, ProfileKind, Slot};
 use mako_world_v774::{ItemRegistry, RegistryLookups};
 use serde_json::Value;
 
-use crate::v774_chat::{FlatSpan, MARK_ITALIC, flatten_in, flatten_marked};
+use crate::v774_chat::{FlatSpan, MARK_ITALIC, coded_spans_in, flatten_in, flatten_marked};
 use crate::v774_tooltip::DYES;
 
 type Lang = HashMap<String, String>;
 
+const CUSTOM_NAME_ID: i32 = 6;
+const ITEM_NAME_ID: i32 = 9;
 const RARITY_ID: i32 = 12;
 const ENCHANTMENTS_ID: i32 = 13;
 const POTION_REGISTRY: &str = "minecraft:potion";
@@ -223,31 +225,45 @@ pub fn display_name(
     items: &ItemRegistry,
     lang: &Lang,
 ) -> Vec<FlatSpan> {
+    let color = rarity(slot, lookups, items).color();
+    // A name given by a player or server slants, unlike an item_name.
+    name_in(slot, lookups, items, lang, (color, MARK_ITALIC))
+}
+
+/// The name with nothing but its own looks, as the contents of a shulker box list it.
+pub fn bare_name(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    items: &ItemRegistry,
+    lang: &Lang,
+) -> Vec<FlatSpan> {
+    name_in(slot, lookups, items, lang, (0xffffff, 0))
+}
+
+/// What a stack is (a potion, a book with a title) names it before its `item_name` does
+/// (`1.21.11-shots-tooltip-styles`, `names`).
+fn name_in(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    items: &ItemRegistry,
+    lang: &Lang,
+    (color, custom_marks): (u32, u8),
+) -> Vec<FlatSpan> {
     if slot.is_empty() {
         return Vec::new();
     }
-    let color = rarity(slot, lookups, items).color();
-    for component in &slot.added {
-        if let DataComponent::CustomName(name) = component {
-            // A name given by a player or server slants, unlike an item_name.
-            let spans = flatten_marked(name, lang, color, MARK_ITALIC);
-            if !spans.is_empty() {
-                return spans;
-            }
-        }
-    }
-    for component in &slot.added {
-        if let DataComponent::ItemName(name) = component {
-            let spans = flatten_in(name, lang, color);
-            if !spans.is_empty() {
-                return spans;
-            }
-        }
+    if let Some(DataComponent::CustomName(name)) = added(slot, CUSTOM_NAME_ID) {
+        return flatten_marked(name, lang, color, custom_marks);
     }
     let item = registry_name(slot, lookups, items).unwrap_or("");
     let path = item.trim_start_matches("minecraft:");
-    let text = potion_name(slot, path, lookups, lang)
-        .or_else(|| state_name(slot, path, lang))
+    let own = potion_name(slot, path, lookups, lang).or_else(|| state_name(slot, path, lang));
+    if own.is_none()
+        && let Some(DataComponent::ItemName(name)) = added(slot, ITEM_NAME_ID)
+    {
+        return flatten_in(name, lang, color);
+    }
+    let text = own
         .or_else(|| {
             defaults(slot, lookups, items)
                 .and_then(|map| map.get("minecraft:item_name"))
@@ -259,14 +275,7 @@ pub fn display_name(
                 .find_map(|kind| translated(lang, &format!("{kind}.minecraft.{path}")))
         })
         .unwrap_or_else(|| path.to_string());
-    vec![FlatSpan {
-        events: None,
-        text,
-        color,
-        bold: false,
-        marks: 0,
-        look: None,
-    }]
+    coded_spans_in(&text, color, 0)
 }
 
 #[cfg(test)]

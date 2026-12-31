@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -16,6 +16,7 @@ use mako_client_base::late_input::LateInput;
 use mako_client_base::quality_control::{GameFrame, QualityControl};
 use mako_client_cosmetics::cosmetics_sync::CosmeticsSync;
 use mako_client_cosmetics::model_cosmetics;
+use mako_particles::Sprite;
 use mako_physics_v774::{
     BlockHit, BlockPhysicsTable, CollisionWorld, Input, InteractionPacket, UseAction,
     WorldCollider, raycast_pick_block, view_vector,
@@ -27,6 +28,7 @@ use mako_protocol::v774::entities::serverbound::{CloseContainer, ContainerClick,
 use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::metadata::{EntityDataValue, ParticleData};
 use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::play::serverbound::{
     CLIENT_COMMAND_RESPAWN, ChangeGameMode, ClientCommand, SwingArm, TeleportToEntity,
@@ -81,12 +83,13 @@ use crate::limiter::{FrameLimiter, Pace, WindowActivity, lower_cap, vanilla_inac
 use crate::net_types::{Target, parse_uuid};
 use crate::safe_mode;
 use crate::startup::mark;
-use crate::v774_ambient::{self, Ambient};
+use crate::v774_ambient::{self, Ambient, Marks};
 use crate::v774_block_noises;
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
 use crate::v774_chat_events::HoverItem;
+use crate::v774_command_block::{CommandBlockScreen, CommandBlockState, CommandTarget};
 use crate::v774_configuration::{Answer, Ready, Requests, Waiting};
 use crate::v774_containers::{
     Background, CartographyPreview, ContainerPacket, ContainerScreen, ContainerTextures,
@@ -149,7 +152,7 @@ use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_saved_hotbars::{HOTBARS, SavedHotbars};
 use crate::v774_server_hud::{OwnTag, ServerHud, TabList, TabSource, TagScene};
 use crate::v774_server_packs::{DownloadNote, PackEffects, PlayPacks};
-use crate::v774_settings::{self, ModernBind, Setting};
+use crate::v774_settings::{self, ClientInformation, ModernBind, Setting};
 #[cfg(feature = "dev")]
 use crate::v774_shots::GameInput;
 use crate::v774_sight::medium_at;
@@ -308,6 +311,9 @@ fn broken_equipment(status: i8) -> Option<u8> {
 }
 /// The permission level that lets a player use game master blocks (Wiki: Permission level).
 const OPERATOR_LEVEL: i8 = 2;
+/// Entity data indexes of a minecart with a command block: the command and its last output.
+const MINECART_COMMAND: u8 = 13;
+const MINECART_OUTPUT: u8 = 14;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
 const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
@@ -457,7 +463,11 @@ pub struct Net {
     /// What the server calls its software.
     brand: Option<String>,
     received: Arc<std::sync::atomic::AtomicU64>,
+    information: SharedInformation,
 }
+
+/// The settings every server is told, as they are now: a transfer tells them to the next one.
+type SharedInformation = Arc<Mutex<ClientInformation>>;
 
 impl Drop for Net {
     /// The server hears at once that the player left, also while it waits for an answer.
@@ -1307,7 +1317,7 @@ pub struct Game {
     /// it and the Render Distance option.
     server_distance: u32,
     /// What was last sent in Client Information, to send changes only.
-    sent_information: Option<v774_settings::ClientInformation>,
+    sent_information: Option<ClientInformation>,
     terrain: TerrainSettings,
     limiter: FrameLimiter,
     late: LateFrame<Ticked>,
@@ -1955,7 +1965,9 @@ fn connect_until(target: &Target, game_options: &GameOptions, cancel: Cancel) ->
         uuid: play.configured().profile.uuid,
         brand: None,
         received: play.received(),
+        information: Arc::new(Mutex::new(options.client_information.clone())),
     };
+    let information = Arc::clone(&net.information);
     let mut decoder = chunk_threads().then(ChunkDecoder::start).flatten();
     let send = move |mut message| {
         // Reading the names from the game's report would hold up a frame.
@@ -1969,7 +1981,15 @@ fn connect_until(target: &Target, game_options: &GameOptions, cancel: Cancel) ->
         };
         messages.send(message).is_ok()
     };
-    run_network(play, target, options, signing, send, Some(ready))?;
+    run_network(
+        play,
+        target,
+        options,
+        information,
+        signing,
+        send,
+        Some(ready),
+    )?;
     match waiting.recv() {
         Ok(Ready::Playing | Ready::Asks) => Ok(net),
         Ok(Ready::Failed(error)) => {
@@ -2954,6 +2974,7 @@ fn follow_transfer(
     play: &mut PlaySession,
     target: &mut Target,
     options: &mut ConnectOptions,
+    information: &SharedInformation,
     (host, port): (String, i32),
     send: &mut impl FnMut(NetMessage) -> bool,
 ) -> std::result::Result<(), String> {
@@ -2977,6 +2998,9 @@ fn follow_transfer(
     options.transferred = true;
     // The certificates may have been renewed since the first join.
     options.chat_keys = play.configured().chat_keys().cloned();
+    let now = information.lock().unwrap_or_else(PoisonError::into_inner);
+    options.client_information.clone_from(&now);
+    drop(now);
     let mut next = match v774_join::log_in(target, options) {
         Ok(next) => next,
         Err(error) => {
@@ -3005,7 +3029,8 @@ pub fn spawn_network(
     ready: Option<Sender<Ready>>,
 ) -> Result<()> {
     let send = move |message| tx.send(message).is_ok();
-    run_network(play, target, options, signing, send, ready)
+    let information = Arc::new(Mutex::new(options.client_information.clone()));
+    run_network(play, target, options, information, signing, send, ready)
 }
 
 /// Reads the connection on a thread of its own until it ends or `send` returns false.
@@ -3013,6 +3038,7 @@ fn run_network(
     mut play: PlaySession,
     target: &Target,
     mut options: ConnectOptions,
+    information: SharedInformation,
     mut signing: Option<v774_join::ChatSigning>,
     mut send: impl FnMut(NetMessage) -> bool + Send + 'static,
     mut ready: Option<Sender<Ready>>,
@@ -3030,14 +3056,28 @@ fn run_network(
                 let event = match play.next_event(&options) {
                     Ok(PlayEvent::Transfer(transfer)) => {
                         let to = (transfer.0.host, transfer.0.port);
-                        match follow_transfer(&mut play, &mut target, &mut options, to, &mut send) {
+                        match follow_transfer(
+                            &mut play,
+                            &mut target,
+                            &mut options,
+                            &information,
+                            to,
+                            &mut send,
+                        ) {
                             Ok(()) => continue,
                             Err(reason) => break reason,
                         }
                     }
                     Err(mako_protocol::Error::Transferred { host, port }) => {
                         let to = (host, port);
-                        match follow_transfer(&mut play, &mut target, &mut options, to, &mut send) {
+                        match follow_transfer(
+                            &mut play,
+                            &mut target,
+                            &mut options,
+                            &information,
+                            to,
+                            &mut send,
+                        ) {
                             Ok(()) => continue,
                             Err(reason) => {
                                 if let Some(ready) = ready.take() {
@@ -3795,21 +3835,31 @@ impl Game {
         if !self.inventory_open {
             return;
         }
-        let container_id = self
-            .world
-            .inventory
-            .open_container
-            .as_ref()
-            .map_or(0, |open| open.id);
+        let container_id = self.server_window().unwrap_or(0);
         self.send(&CloseContainer { container_id }, "a container close");
-        self.experience_screen_closing(container_id);
-        self.world
-            .inventory
-            .close_container(&ClosedContainer { container_id });
-        self.containers.close();
-        self.bundle_close();
-        self.recipe_book.screen_closed();
-        self.inventory_open = false;
+        self.inventory_gone();
+    }
+
+    /// The window of the server that is open.
+    fn server_window(&self) -> Option<i32> {
+        let open = self.world.inventory.open_container.as_ref()?;
+        Some(open.id)
+    }
+
+    /// The inventory or the window is closed on this side; telling the server is the caller's.
+    fn inventory_gone(&mut self) {
+        if let Some(container_id) = self.server_window() {
+            self.experience_screen_closing(container_id);
+            self.world
+                .inventory
+                .close_container(&ClosedContainer { container_id });
+        }
+        if self.inventory_open {
+            self.containers.close();
+            self.bundle_close();
+            self.recipe_book.screen_closed();
+            self.inventory_open = false;
+        }
     }
 
     /// Closing an anvil or an enchanting table brings the experience bar back for a moment.
@@ -4004,7 +4054,7 @@ impl Game {
                     }
                     self.apply(*event);
                 }
-                Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
+                Ok(NetMessage::Dimension(dimension)) => self.enter_dimension(dimension),
                 Ok(NetMessage::Ultrawarm(flag)) => self.ultrawarm = flag,
                 Ok(NetMessage::SkyLight(flag)) => {
                     self.world.set_has_sky_light(flag);
@@ -4145,17 +4195,7 @@ impl Game {
                     }
                 }
                 Ok(NetMessage::Config(request)) => self.configuration_request(*request),
-                Ok(NetMessage::Transferring(to)) => {
-                    self.target_name = to;
-                    self.outgoing.clear();
-                    self.local.leave_world();
-                    // The packs stay, like the answer to the question about them (`packs_transfer`
-                    // in `scenarios/1.21.11-network`); the lines of the chat and the links in the
-                    // pause menu go.
-                    self.leave_for(Label::Transferring);
-                    self.chat.clear_messages();
-                    self.server_screens.clear_links();
-                }
+                Ok(NetMessage::Transferring(to)) => self.leave_for_server(to),
                 Ok(NetMessage::Transferred(sender, uuid)) => {
                     if let Some(net) = &mut self.net {
                         net.sender = sender;
@@ -4235,15 +4275,23 @@ impl Game {
         self.mark_column(x, z, again);
     }
 
+    /// The world of a Respawn that follows.
+    fn enter_dimension(&mut self, dimension: Dimension) {
+        // The window goes with the old world, and the Respawn still says that it closed.
+        if let Some(window) = self.server_window() {
+            self.death.keep_window(Some(window));
+        }
+        self.reset_world(dimension);
+    }
+
     fn reset_world(&mut self, dimension: Dimension) {
         self.cracks.clear();
         self.world.reset(dimension);
         self.local.world_emptied();
         self.entities.clear();
         self.watched = None;
+        self.displays.clear();
         self.banners.clear();
-        self.maps.clear();
-        self.map_draw.clear();
         self.map_preview = None;
         self.loom_flags = u64::MAX;
         self.stand_shown = -2;
@@ -4420,8 +4468,8 @@ impl Game {
                 // (`1.21.11-screens-bed`).
                 self.chat.close_empty();
             }
-            if slept && !self.screen_wants_mouse() {
-                self.set_grab(true);
+            if slept {
+                self.take_mouse_if_free();
             }
         }
         if consumed {
@@ -4439,6 +4487,10 @@ impl Game {
                 self.server_screens.close();
                 self.hud.locator.clear();
                 self.world.inventory.new_player();
+                // Another server has other maps with the same numbers.
+                self.entities.forget_maps();
+                self.maps.clear();
+                self.map_draw.clear();
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
                 let own = self.net.as_ref().map(|net| net.uuid);
@@ -4656,18 +4708,9 @@ impl Game {
                     self.local.enter_dimension();
                 }
                 self.local.begin_loading();
-                // The loading screen takes the keys, the mouse and the place of a chest
-                // (`1.21.11-held-keys-dimension`).
-                if self.world.inventory.open_container.is_some() {
-                    self.close_inventory();
-                }
+                // The loading screen takes the keys and the mouse, too (`1.21.11-held-keys-dimension`).
+                self.close_screens_for_loading();
                 self.set_grab(false);
-                if let Some(container_id) = self.death.take_window() {
-                    self.send(&CloseContainer { container_id }, "a container close");
-                    self.world
-                        .inventory
-                        .close_container(&ClosedContainer { container_id });
-                }
             }
             PlayEvent::Chat {
                 text,
@@ -4760,15 +4803,7 @@ impl Game {
                     }
                 }
             }
-            PlayEvent::CloseContainer(container) => {
-                self.death.window_closed(container.container_id);
-                self.experience_screen_closing(container.container_id);
-                if self.world.inventory.close_container(&container) && self.inventory_open {
-                    self.containers.close();
-                    self.inventory_open = false;
-                    self.set_grab(true);
-                }
-            }
+            PlayEvent::CloseContainer(_) => self.closed_by_server(),
             PlayEvent::DeleteChat(packet) => self.chat.delete(&packet),
             PlayEvent::DisguisedChat(chat) => self.chat.disguised(chat.as_ref(), Instant::now()),
             PlayEvent::Title(p) => {
@@ -4789,8 +4824,16 @@ impl Game {
                     &self.world.registries,
                     &self.assets.registry,
                 );
+                if let Some(block) = self.server_screens.command_block() {
+                    block.set_commands(self.chat.commands());
+                }
             }
-            PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
+            PlayEvent::CommandCompletions(completions) => {
+                self.chat.completions(&completions);
+                if let Some(block) = self.server_screens.command_block() {
+                    block.completions(&completions);
+                }
+            }
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
             PlayEvent::GameEvent(event) => {
                 if event.reason == GAME_EVENT_WAIT_FOR_CHUNKS {
@@ -4848,6 +4891,9 @@ impl Game {
                     self.weather.lightning.remove(*id);
                 }
                 self.world.entities.remove(&remove);
+                if self.server_screens.entities_removed(&remove.entity_ids) {
+                    self.set_grab(true);
+                }
             }
             PlayEvent::MoveEntityPos(p) => {
                 self.world.entities.move_rel(&p);
@@ -4895,6 +4941,8 @@ impl Game {
             }
             PlayEvent::SetEntityData(p) => {
                 self.world.entities.apply_metadata(&p);
+                self.entities.data_changed(&p);
+                self.displays.data_changed(p.entity_id);
             }
             PlayEvent::SetEquipment(p) => {
                 self.world.entities.apply_equipment(&p);
@@ -4946,6 +4994,7 @@ impl Game {
                 // The player's permission level: 24 to 28 mean 0 to 4; levels 2 and up show the
                 // creative screen's operator tab.
                 self.op_level = p.status - ENTITY_EVENT_OP_FIRST;
+                self.local.set_operator(self.op_level >= OPERATOR_LEVEL);
                 if let Some(creative) = &mut self.creative {
                     creative.set_operator(
                         self.options.modern.on(Setting::OperatorItemsTab)
@@ -5031,6 +5080,7 @@ impl Game {
             }
             PlayEvent::BlockEntity(packet) => {
                 self.world.set_block_entity(&packet);
+                self.fill_command_block(packet.location);
             }
             PlayEvent::BlockDestruction(packet) => {
                 let at = packet.location;
@@ -5139,11 +5189,8 @@ impl Game {
                 },
             },
             PlayEvent::ClearDialog => {
-                if self.server_screens.close_dialog_only()
-                    && !self.pause.come_back()
-                    && !self.chat.is_open()
-                {
-                    self.set_grab(true);
+                if self.server_screens.close_dialog_only() && !self.pause.come_back() {
+                    self.take_mouse_if_free();
                 }
             }
             PlayEvent::UpdateTags(registries) => {
@@ -5193,11 +5240,21 @@ impl Game {
                         .and_then(|name| self.item_particle_texture_named(name)),
                 };
                 self.ready_effects();
+                let picture = match packet.particle.data {
+                    ParticleData::BlockState(state)
+                        if packet.particle.id == v774_effects::ID_BLOCK_MARKER =>
+                    {
+                        self.marker_picture(state as BlockState)
+                    }
+                    _ => None,
+                };
+                let picture = picture
+                    .or_else(|| block.map(|Texture { rect, tint }| Sprite::Block { rect, tint }));
                 let (world, blend) = (&self.world, self.biome_blend);
-                self.effects.on_packet_with(
+                self.effects.on_packet_sprites(
                     &packet,
                     [eye.x, eye.y, eye.z],
-                    |_| block,
+                    |_| picture,
                     |at| tinted.map(|kind| v774_particles::rgb(block_tint(world, kind, at, blend))),
                     item,
                 );
@@ -5405,6 +5462,42 @@ impl Game {
             let v = y as f32 + (q / 2) as f32 * half;
             [u / w, v / h, (u + half) / w, (v + half) / h]
         }))
+    }
+
+    /// The whole flat picture of an item model, from the sheet of the entities.
+    fn item_picture(&mut self, model: &str) -> Option<Sprite> {
+        let [first, .., last] = self.item_texels(&format!("model:item/{model}"))?;
+        Some(Sprite::Item {
+            rect: [first[0], first[1], last[2], last[3]],
+        })
+    }
+
+    /// What the marker of a block without faces shows: the picture of its item, which is not among
+    /// the block textures.
+    fn marker_picture(&mut self, state: BlockState) -> Option<Sprite> {
+        let registry = &self.assets.registry;
+        let model = match registry.short_name(state)? {
+            name @ ("barrier" | "structure_void") => name.to_string(),
+            "light" => format!("light_{:0>2}", registry.property(state, "level")?),
+            _ => return None,
+        };
+        self.item_picture(&model)
+    }
+
+    /// The invisible blocks that show themselves to who holds their item in Creative Mode, whatever
+    /// inventory was opened.
+    fn marks(&mut self) -> Marks {
+        if self.local.game_mode() != GAME_MODE_CREATIVE {
+            return Marks::None;
+        }
+        let inventory = &self.world.inventory;
+        match inventory.held_item_name(&self.world.registries) {
+            Some("minecraft:barrier") => Marks::Barriers(self.item_picture("barrier")),
+            Some("minecraft:light") => Marks::Lights(Box::new(std::array::from_fn(|level| {
+                self.item_picture(&format!("light_{level:02}"))
+            }))),
+            _ => Marks::None,
+        }
     }
 
     fn item_particle_texture(&mut self, item_id: i32) -> Option<ItemTexture> {
@@ -6125,9 +6218,6 @@ impl Game {
                 break;
             }
         }
-        let (registry, table) = (&self.assets.registry, &self.assets.physics);
-        let collider = WorldCollider::new(&self.world, registry).with_table(table);
-        self.local.predict_breaks(&collider, &self.outgoing);
         for at in landed {
             self.mark_block_now(at);
         }
@@ -6225,13 +6315,8 @@ impl Game {
             self.run_player_ticks(local_dt, input);
         }
         self.open_book_editor_if_used();
-        // The blocks this tick breaks are still in the world here: their sound and particles
-        // come from them, and the commit below replaces them with the client's guess.
-        let broken: Vec<([i32; 3], Option<mako_world_v774::BlockState>)> =
-            v774_particles::broken_blocks(&self.outgoing, self.local.dig_progress().is_some())
-                .into_iter()
-                .map(|at| (at, self.world.block(at[0], at[1], at[2])))
-                .collect();
+        self.open_command_block_if_clicked();
+        let broken = self.local.take_broken();
         for at in self.local.commit_predicted_placements(&mut self.world) {
             self.mark_block(at, Changed::ByPlayer);
         }
@@ -6360,12 +6445,10 @@ impl Game {
         }
         self.outgoing.clear();
         for (at, state) in broken {
-            if let Some(state) = state {
-                self.sounds
-                    .on_block_broken(&self.assets.registry, state, at);
-                self.own_break = Some((at, Instant::now()));
-            }
-            if let Some(texture) = state.and_then(|state| self.crumb_texture(state, at)) {
+            self.sounds
+                .on_block_broken(&self.assets.registry, state, at);
+            self.own_break = Some((at, Instant::now()));
+            if let Some(texture) = self.crumb_texture(state, at) {
                 self.particles.destroy(at, texture);
             }
         }
@@ -6400,18 +6483,29 @@ impl Game {
     /// Keeps the chat's player names current and sends what its input line asks the server.
     fn serve_chat_suggestions(&mut self) {
         let generation = self.world.players.generation();
+        let scoreboard = &self.world.ui.scoreboard;
+        let mut changed = false;
         if self.chat_players != generation {
             self.chat_players = generation;
             let names = self.world.players.names().map(str::to_string).collect();
             self.chat.set_players(names);
+            changed = true;
         }
-        let scoreboard = &self.world.ui.scoreboard;
         if self.chat_teams != scoreboard.generation() {
             self.chat_teams = scoreboard.generation();
             let teams = scoreboard.team_names().map(str::to_string).collect();
             self.chat.set_teams(teams);
+            changed = true;
         }
-        while let Some(send) = self.chat.take_request() {
+        let mut block = self.server_screens.command_block();
+        if let Some(block) = block.as_deref_mut().filter(|_| changed) {
+            block.set_commands(self.chat.commands());
+        }
+        let mut next = || {
+            let of_block = || block.as_deref_mut()?.take_request();
+            self.chat.take_request().or_else(of_block)
+        };
+        while let Some(send) = next() {
             if let Some(net) = &self.net
                 && let Err(error) = send.deliver(&net.sender)
             {
@@ -6457,21 +6551,24 @@ impl Game {
         if self.shots.is_some() {
             return;
         }
-        let focused = self.gfx.as_ref().is_some_and(|gfx| gfx.window.has_focus());
+        self.take_mouse_if_free();
+    }
+
+    /// Takes the mouse for the game after something else than the player closed a screen. A window
+    /// in the background leaves the cursor to the other application, and the next click takes it.
+    fn take_mouse_if_free(&mut self) {
+        let focused = match &self.gfx {
+            Some(gfx) => gfx.window.has_focus(),
+            None => !self.window_activity.state().unfocused,
+        };
+        #[cfg(feature = "dev")]
+        let focused = focused || self.shots.is_some();
         if takes_mouse(
             focused,
             [
-                self.chat.is_open(),
-                self.pause.is_open(),
-                self.inventory_open,
-                self.death.screen_open(),
-                self.server_screens.is_open(),
-                self.advancements.is_open(),
-                self.consent.is_some(),
-                self.pack_screen.is_some(),
-                self.debug_options.is_some(),
-                self.worlds.is_some(),
-                self.end_roll.is_some(),
+                self.screen_wants_mouse(),
+                self.mod_menu_open(),
+                self.loading.is_open(),
             ],
         ) {
             self.set_grab(true);
@@ -6689,6 +6786,7 @@ impl Game {
         self.update_loading(now);
         let playing = self.in_world();
         model_cosmetics::set_hats_replace_helmets(self.options.hat_replaces_helmet);
+        self.entities.wavy_capes = self.mod_hud.mods.active(mako_mods::WAVY_CAPE);
         self.entities.cosmetics.update(
             now,
             playing,
@@ -7797,6 +7895,7 @@ impl Game {
                 let lighting = gfx.renderer.world().lighting();
                 let displays = DisplayScene {
                     world: &self.world,
+                    motions: &self.entities.motions,
                     camera: &self.view_cam,
                     aspect: view_width as f32 / (view_height.max(1) as f32),
                     lang: self.chat.lang(),
@@ -8297,11 +8396,11 @@ impl Game {
                     .selected
                     .and_then(|index| mako_world_v774::bundle::contents(stack).get(index))
                 {
-                    let mut lines =
-                        crate::v774_tooltip::lines(picked, lookups, items, self.chat.lang());
-                    lines.truncate(1);
                     view.selected_name =
-                        crate::v774_tooltip::spans(lines).pop().unwrap_or_default();
+                        crate::v774_tooltip::lines(picked, lookups, items, self.chat.lang())
+                            .into_iter()
+                            .next()
+                            .unwrap_or_default();
                     // The slot shows the bag open with the picked item in it.
                     let open = lookups
                         .item_name(stack.item_id)
@@ -8787,19 +8886,17 @@ impl Game {
                     self.options.modern.bind(ModernBind::SaveToolbar),
                     self.options.keys.get(Action::Hotbar(row as u8)),
                 ];
-                let line = crate::v774_tooltip::TooltipLine {
-                    text: hotbar_text(
+                let line = crate::v774_tooltip::line(
+                    hotbar_text(
                         self.chat.lang(),
                         "inventory.hotbarInfo",
                         "Save hotbar with %1$s + %2$s",
                         keys,
                     ),
-                    color: 0xffffff,
-                    italic: false,
-                };
+                    0xffffff,
+                );
                 let at = (self.cursor.0 / scale, self.cursor.1 / scale);
-                let spans = crate::v774_tooltip::spans(vec![line]);
-                crate::v774_chat::draw_tooltip(ui, &spans, at);
+                crate::v774_chat::draw_tooltip(ui, &[line], at);
             }
             if self.inventory_open
                 && let Some(creative) = &self.creative
@@ -8833,15 +8930,10 @@ impl Game {
                     for (at, name) in tabs.into_iter().enumerate() {
                         lines.insert(
                             (1 + at).min(lines.len()),
-                            crate::v774_tooltip::TooltipLine {
-                                text: name.to_string(),
-                                color: 0x5555ff,
-                                italic: false,
-                            },
+                            crate::v774_tooltip::line(name.to_string(), 0x5555ff),
                         );
                     }
                     let at = (self.cursor.0 / scale, self.cursor.1 / scale);
-                    let lines = crate::v774_tooltip::spans(lines);
                     match &bundle_view {
                         Some(view) => bundle_tooltip::draw(
                             ui,
@@ -8925,18 +9017,10 @@ impl Game {
                         self.chat.lang(),
                     );
                     if many && let Some(more) = self.chat.lang().get("gui.recipebook.moreRecipes") {
-                        lines.push(crate::v774_tooltip::TooltipLine {
-                            text: more.clone(),
-                            color: 0xffffff,
-                            italic: false,
-                        });
+                        lines.push(crate::v774_tooltip::line(more.clone(), 0xffffff));
                     }
                     if !lines.is_empty() {
-                        crate::v774_chat::draw_tooltip(
-                            ui,
-                            &crate::v774_tooltip::spans(lines),
-                            logical,
-                        );
+                        crate::v774_chat::draw_tooltip(ui, &lines, logical);
                     }
                 }
                 if let Some(stack) = stack {
@@ -8970,7 +9054,6 @@ impl Game {
                     // The real client's item tooltip: pitch 10 and a 2 pixel gap under the name (the
                     // same box as the enchanting offers', measured with a map in run 50504124983).
                     if !lines.is_empty() {
-                        let lines = crate::v774_tooltip::spans(lines);
                         match &bundle_view {
                             Some(view) => bundle_tooltip::draw(
                                 ui,
@@ -9022,12 +9105,12 @@ impl Game {
                         &self.assets.items,
                     )
                     .map(|stack| {
-                        crate::v774_tooltip::spans(crate::v774_tooltip::lines(
+                        crate::v774_tooltip::lines(
                             &stack,
                             &self.world.registries,
                             &self.assets.items,
                             self.chat.lang(),
-                        ))
+                        )
                     });
                     crate::v774_chat::draw_tooltip(
                         ui,
@@ -9095,12 +9178,12 @@ impl Game {
                     &self.assets.items,
                 );
                 if let Some(stack) = stack {
-                    let lines = crate::v774_tooltip::spans(crate::v774_tooltip::lines(
+                    let lines = crate::v774_tooltip::lines(
                         &stack,
                         &self.world.registries,
                         &self.assets.items,
                         self.chat.lang(),
-                    ));
+                    );
                     crate::v774_chat::draw_tooltip(ui, &lines, cursor);
                 }
             }
@@ -9487,7 +9570,7 @@ impl Game {
 
     /// What the local player's model is drawn from in the F5 views.
     fn own_view<'a>(
-        local: &LocalPlayer,
+        local: &'a LocalPlayer,
         world: &'a World,
         uuid: u128,
         empty: &'a Slot,
@@ -9526,6 +9609,8 @@ impl Game {
                 slot(6),
                 slot(5),
             ],
+            height: local.height(),
+            riders: local.riders(),
         }
     }
 
@@ -9580,12 +9665,26 @@ impl Game {
         self.recipe_book = RecipeBookUi::new();
         self.advancements = Default::default();
         self.op_level = 0;
+        self.local.set_operator(false);
         self.spawn = None;
         self.game_ticks = 0.0;
         self.world_day = None;
         self.day = DayClock::default();
         self.chat.leave_server();
         self.wait_for_server(label);
+    }
+
+    /// The server sends the player to the one with this address.
+    fn leave_for_server(&mut self, address: String) {
+        self.target_name = address;
+        self.outgoing.clear();
+        self.local.leave_world();
+        // The packs stay, like the answer to the question about them (`packs_transfer` in
+        // `scenarios/1.21.11-network`); the lines of the chat and the links in the pause menu go.
+        self.leave_for(Label::Transferring);
+        self.chat.clear_messages();
+        self.server_screens.clear_links();
+        self.pause.set_links(false);
     }
 
     fn wait_for_server(&mut self, label: Label) {
@@ -10154,13 +10253,7 @@ impl Game {
             return;
         }
         self.ready_effects();
-        // Barriers and light show themselves to who holds them in creative, whatever was opened.
-        let held = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
-            self.world
-                .inventory
-                .held_item_name(&self.world.registries)
-                .map(|name| name.trim_start_matches("minecraft:"))
-        });
+        let marks = self.marks();
         let weather = self.weather.state().view_combined();
         let world = &self.world;
         let biome_name = |id: u32| {
@@ -10176,7 +10269,7 @@ impl Game {
             game_time: self.game_ticks as i64,
             raining: weather.rain > 0.2,
             thundering: weather.thunder > 0.9,
-            held: held.flatten(),
+            marks,
             biome_name: &biome_name,
             biome_blend: self.biome_blend,
         };
@@ -10668,8 +10761,8 @@ impl Game {
     /// A window of the server takes the place of whatever screen was there, a dialog that waits for
     /// the server too (`1.21.11-screens-dialogs4`).
     fn window_opened(&mut self) {
-        self.server_screens.close();
-        self.chat.close_over();
+        self.put_chat_away();
+        self.leave_server_screen();
         self.pause.close();
         self.close_advancements();
         self.close_mod_menu();
@@ -10747,7 +10840,7 @@ impl Game {
                     self.chat.lang(),
                 )
                 .iter()
-                .map(|line| line.text.as_str())
+                .map(|line| crate::v774_server_screens::plain_text(line))
                 .collect::<Vec<_>>()
                 .join(" ")
             });
@@ -11158,6 +11251,7 @@ impl Game {
                 self.screens_outcome(out);
             } else if self.server_screens.is_open() {
                 let (size, cursor) = self.gui_geometry();
+                self.server_screens.set_shift(frame.click_shift);
                 let out = self.server_screens.press(
                     MouseButton::Left,
                     cursor,
@@ -11690,6 +11784,62 @@ impl Game {
         }
     }
 
+    /// The screen of the command block or the minecart the last click was on. A block's data comes
+    /// with the server's answer ([`Self::fill_command_block`]), a minecart's is there already.
+    fn open_command_block_if_clicked(&mut self) {
+        let Some(target) = self.local.take_command_target() else {
+            return;
+        };
+        if self.server_screens.is_open() {
+            return;
+        }
+        let commands = self.chat.commands();
+        let mut screen = CommandBlockScreen::new(target, commands, Instant::now());
+        match target {
+            CommandTarget::Block(at) => {
+                let known = self.world.block_entity(at.x, at.y, at.z);
+                if let Some(data) = known.and_then(|entry| entry.data.as_ref()) {
+                    screen.show_output(data, self.chat.lang());
+                }
+            }
+            CommandTarget::Minecart(id) => {
+                let metadata = self.world.entities.get(id).map(|cart| &cart.metadata);
+                let value = |index: u8| metadata.and_then(|metadata| metadata.get(&index));
+                let command = match value(MINECART_COMMAND) {
+                    Some(EntityDataValue::String(command)) => command.as_str(),
+                    _ => "",
+                };
+                let output = match value(MINECART_OUTPUT) {
+                    Some(EntityDataValue::Component(text)) => Some(&**text),
+                    _ => None,
+                };
+                screen.fill_minecart(command, output, self.chat.lang());
+            }
+        }
+        self.server_screens.open_command_block(screen);
+        self.screen_opened();
+    }
+
+    /// Block Entity Data came for the block at `at`: a command block's screen may wait for it.
+    fn fill_command_block(&mut self, at: BlockPos) {
+        let Some(screen) = self.server_screens.command_block() else {
+            return;
+        };
+        if screen.waits_for() != Some(at) {
+            return;
+        }
+        let entry = self.world.block_entity(at.x, at.y, at.z);
+        let Some(data) = entry.and_then(|entry| entry.data.as_ref()) else {
+            return;
+        };
+        let registry = &self.assets.registry;
+        let state = self.world.block(at.x, at.y, at.z).and_then(|state| {
+            let conditional = registry.property(state, "conditional") == Some("true");
+            CommandBlockState::of(registry.block_name(state)?, conditional)
+        });
+        screen.fill_block(data, state, self.chat.lang());
+    }
+
     /// Shows the pages of the book and quill in `hand` (0 main, 1 off hand).
     fn open_book_editor(&mut self, hand: i32) {
         let inventory = &self.world.inventory;
@@ -11835,8 +11985,8 @@ impl Game {
 
     fn screen_opened(&mut self) {
         // Only a dialog leads back to the menu or the chat it covers.
+        self.put_chat_away();
         self.pause.close();
-        self.chat.close_over();
         self.make_room();
     }
 
@@ -12106,7 +12256,15 @@ impl Game {
             self.pause.set_language(lang);
             self.loaded_locale.clone_from(&information.locale);
         }
-        if self.net.is_some() && self.sent_information.as_ref() != Some(&information) {
+        if let Some(net) = &self.net
+            && self.sent_information.as_ref() != Some(&information)
+        {
+            let mut told = net
+                .information
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            told.clone_from(&information);
+            drop(told);
             self.send(
                 &mako_protocol::v774::hud::serverbound::ClientInformation(information.clone()),
                 "client information",
@@ -12620,35 +12778,86 @@ impl Game {
         }
     }
 
-    /// The chest closes at once, and nothing toggled comes back (`102_` to `117_` in
-    /// `1.21.11-held-keys`).
+    /// A window or the inventory closes at once, and nothing toggled comes back (`102_` to `117_` in
+    /// `1.21.11-held-keys`, `30_immediate_own` and `31_immediate_creative` in
+    /// `1.21.11-screens-closed`).
     fn die_without_screen(&mut self) {
         self.controls.die();
-        if self.inventory_open && self.world.inventory.open_container.is_some() {
+        if self.inventory_open {
             self.close_inventory();
-            self.set_grab(true);
+            self.take_mouse_if_free();
         }
     }
 
     /// The death screen takes the place of every other one. A server window is closed with
     /// the respawn, as the real client does.
     fn close_screens_for_death(&mut self) {
-        self.death.keep_window(
-            self.world
-                .inventory
-                .open_container
-                .as_ref()
-                .map(|open| open.id),
-        );
+        self.death.keep_window(self.server_window());
         self.containers.close();
         self.close_mod_menu();
+        self.extras.menu = None;
         self.recipe_book.screen_closed();
         self.inventory_open = false;
         self.creative = None;
         self.pause.close();
-        self.server_screens.close();
+        self.leave_server_screen();
         self.close_advancements();
-        self.chat.close_over();
+        self.chat.put_away();
+    }
+
+    /// The loading screen takes the place of every other one but the chat, which is there again
+    /// afterwards with what was typed (`3*_immediate_*` in `1.21.11-screens-closed` and
+    /// `1.21.11-dimension-screens`). The server hears of a window and of the creative inventory
+    /// that they closed, and of the player's own inventory nothing.
+    fn close_screens_for_loading(&mut self) {
+        let creative = self.inventory_open && self.creative.is_some();
+        let kept = self.death.take_window();
+        let window = self.server_window().or(kept);
+        if let Some(container_id) = window.or(creative.then_some(0)) {
+            self.send(&CloseContainer { container_id }, "a container close");
+        }
+        self.close_screens();
+    }
+
+    /// Close Container closes whatever screen is open, whatever window the packet names
+    /// (`0*_close_*` in `1.21.11-screens-closed`). Only the death screen stays, and its window needs
+    /// no answer any more (`45_death_chest_closed_late` in `1.21.11-dimension-screens`).
+    fn closed_by_server(&mut self) {
+        let open = self.screen_wants_mouse() || self.mod_menu_open();
+        self.death.take_window();
+        self.close_screens();
+        self.put_chat_away();
+        if open {
+            self.take_mouse_if_free();
+        }
+    }
+
+    /// Closes the screens the player or the server opened, but not the chat.
+    fn close_screens(&mut self) {
+        self.inventory_gone();
+        self.creative = None;
+        self.close_mod_menu();
+        self.extras.menu = None;
+        self.pack_screen = None;
+        self.pause.close();
+        self.leave_server_screen();
+        self.close_advancements();
+    }
+
+    /// The chat closes for another screen and keeps its line. In bed it stays: "Leave Bed" is on it.
+    fn put_chat_away(&mut self) {
+        if !self.local.sleeping() {
+            self.chat.put_away();
+        }
+    }
+
+    /// Another screen takes the place of a dialog, a book or a sign. What is on the sign so far goes
+    /// to the server (`23_sign_then_chest` and `35_immediate_sign` in `1.21.11-screens-closed`).
+    fn leave_server_screen(&mut self) {
+        if let Some(sign) = self.server_screens.unsent_sign() {
+            self.send(&sign, "a sign");
+        }
+        self.server_screens.close();
     }
 
     /// The end poem takes the place of every other screen, also of one that rolls already
@@ -13046,6 +13255,7 @@ impl Game {
                 if self.server_screens.is_open() {
                     if pressed {
                         let (size, cursor) = self.gui_geometry();
+                        self.server_screens.set_shift(self.shift);
                         let out = self.server_screens.press(
                             button,
                             cursor,
@@ -14230,6 +14440,9 @@ mod cloud_option_tests {
         assert_eq!(of("renderClouds:true"), (true, true));
     }
 }
+
+#[cfg(test)]
+mod screen_tests;
 
 #[cfg(test)]
 mod second_game_tests {

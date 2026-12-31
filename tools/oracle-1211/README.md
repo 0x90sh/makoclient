@@ -132,6 +132,8 @@ Same skeleton as oracle-189, with modern block states:
   event after the last step runs when that is over.
 - `dies`: the player may die although no event has `respawn`: a key presses the button, or the game rule
   skips the death screen.
+- `widgets`: the buttons and text boxes of the open screen when they change: place, label, state and text
+  (`1.21.11-screens-command-block`).
 - `all_packets`: list the class name of every serverbound packet the recorder
   does not classify (as `other`), not only in combat scenarios.
 - `play_packets`: also list the clientbound packets that change the own player or its blocks
@@ -150,6 +152,10 @@ Same skeleton as oracle-189, with modern block states:
   `blocks.json`.
 - `send`: stacks the server sends without having them, so with any count: `kind` (`content`, `slot`,
   `inventory`, `cursor`), `container` (the open menu instead of the player's own) and `items`.
+- `send_close`: the server sends a Close Container with this window number, whatever is open.
+  `send_mode`: it sends Game Event 3 with this game mode alone, without the abilities.
+- `client_passengers`: Set Passengers packet bodies (hex; `{player}` and `{tag}` stand for ids) the server sends, to
+  seat somebody where no command does, as on a player.
 - `mob_use`: every mob with `tag` uses the item in `hand` (`main`, `off`), or stops (`stop`).
 - `steps[].attack_clicks` and `use_clicks` add clicks to the first tick of a step, for two clicks
   in one tick. `still_held` says that `L` or `U` was already down in the step before, so the first
@@ -231,6 +237,11 @@ recorded as `recv_*`. The event `{"tick": N, "server_swing": {"tag": "x", "hand"
 makes tagged mobs swing on the server. Scenarios: `crates/mako-difftest/scenarios/1.21.11-entity-state`
 (traces) and `1.21.11-entity-state-shots` (frames).
 
+## Block pick probe
+
+`"block_pick_probe": true` writes `block-pick-probe.json`: which face and point of a block the crosshair is on,
+for 48 rays into every block state (`BlockPickProbe`).
+
 ## Block place probe
 
 `"block_place_probe": true` asks the client, after the scenario, what it predicts when each block item is
@@ -240,7 +251,7 @@ the records of `1.21.11-block-place-probe` and `-dark` into the client's table a
 
 `"block_place_around": true` asks what a placed block takes from its neighbours and what it changes in them
 (`block-place-around.json`, `tools/gen-around-record.py`). `block_place_cases` is a list of single placings
-(`item`, `yaw`, `pitch`, `face`, and `blocks` by their place from the target cell, up to two away); every cell that
+(`item`, `yaw`, `pitch`, `face`, `sneak`, `food`, `height` of the hit in the cell, and `blocks` by their place from the target cell, up to two away); every cell that
 changes is written to `block-place-cases.json`.
 
 ## Mixin interception points
