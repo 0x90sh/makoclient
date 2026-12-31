@@ -132,6 +132,8 @@ Same skeleton as oracle-189, with modern block states:
   event after the last step runs when that is over.
 - `dies`: the player may die although no event has `respawn`: a key presses the button, or the game rule
   skips the death screen.
+- `widgets`: the buttons and text boxes of the open screen when they change: place, label, state and text
+  (`1.21.11-screens-command-block`).
 - `all_packets`: list the class name of every serverbound packet the recorder
   does not classify (as `other`), not only in combat scenarios.
 - `play_packets`: also list the clientbound packets that change the own player or its blocks

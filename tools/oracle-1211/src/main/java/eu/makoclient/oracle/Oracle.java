@@ -627,7 +627,9 @@ public final class Oracle {
 					state.put("own_swing", mine);
 				}
 				if (scenario.chatLine) {
-					Map<String, Object> line = mc.screen instanceof ChatScreen ? ChatLineRecorder.take(mc.screen, scenario.chatLineMax) : Map.of();
+					boolean typing = mc.screen instanceof ChatScreen
+							|| mc.screen != null && mc.screen.getClass().getSimpleName().contains("CommandBlock");
+					Map<String, Object> line = typing ? ChatLineRecorder.take(mc.screen, scenario.chatLineMax) : Map.of();
 					if (mc.screen instanceof ChatScreen) {
 						for (var child : mc.screen.children()) {
 							if (child instanceof net.minecraft.client.gui.components.EditBox box) {
@@ -684,6 +686,13 @@ public final class Oracle {
 					own.put("grabbed", mc.mouseHandler.isMouseGrabbed());
 					own.put("selected", mc.player.getInventory().getSelectedSlot());
 					state.put("spectator", own);
+				}
+				if (scenario.widgets) {
+					List<Map<String, Object>> widgets = widgets(mc.screen);
+					if (!widgets.equals(lastWidgets)) {
+						state.put("widgets", widgets);
+						lastWidgets = widgets;
+					}
 				}
 				if (scenario.allPackets) {
 					// The loading and death screens are screens of their own: the tick they close is data.
@@ -4754,6 +4763,35 @@ public final class Oracle {
 	}
 
 	private int rulesFor = -1;
+
+	private List<Map<String, Object>> lastWidgets = List.of();
+
+	/** The buttons and boxes of the open screen, in its order: where they stand, what they say and their state. */
+	private static List<Map<String, Object>> widgets(Screen screen) {
+		List<Map<String, Object>> out = new ArrayList<>();
+		if (screen == null) {
+			return out;
+		}
+		for (var child : screen.children()) {
+			if (!(child instanceof net.minecraft.client.gui.components.AbstractWidget widget)) {
+				continue;
+			}
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("rect", List.of(widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight()));
+			entry.put("label", widget.getMessage().getString());
+			entry.put("active", widget.active);
+			entry.put("visible", widget.visible);
+			entry.put("focused", widget.isFocused());
+			if (widget instanceof net.minecraft.client.gui.components.EditBox box) {
+				String value = box.getValue();
+				entry.put("length", value.length());
+				entry.put("value", value.length() > 200 ? value.substring(0, 200) : value);
+				entry.put("caret", box.getCursorPosition());
+			}
+			out.add(entry);
+		}
+		return out;
+	}
 
 	private Map<String, Object> uiState(Minecraft mc) {
 		Map<String, Object> ui = new LinkedHashMap<>();
