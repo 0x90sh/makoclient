@@ -3639,7 +3639,7 @@ impl App {
                 if self.mods.kills.died(id, players_only, now)
                     && let Some((sound, volume)) = self.mods.kill_sound()
                 {
-                    self.sounds.local(sound, volume);
+                    self.sounds.kill(&sound, volume);
                 }
             }
         }
@@ -6966,6 +6966,10 @@ impl App {
         };
         if outcome.click {
             self.sounds.ui_click();
+        }
+        if outcome.kill_sound {
+            let (sound, volume) = self.mods.chosen_kill_sound();
+            self.sounds.kill(&sound, volume);
         }
         match self.mod_menu.take_clipboard_request() {
             Some(crate::mod_menu::ClipboardRequest::Copy(text)) => {

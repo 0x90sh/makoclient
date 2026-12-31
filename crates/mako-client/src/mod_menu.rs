@@ -24,12 +24,14 @@ use crate::keybinds::{RESERVED_CODE, bind_label, code_label};
 use crate::menu_theme::Palette;
 use crate::mod_preview::{self, FloatHat, HealthPreview, LockerPreview};
 use crate::mods::Mods;
+use crate::options_menu::OptionsMenu;
 use crate::peakstone_mods::{self, Area};
 use crate::smooth_scroll::{SmoothScroll, wheel_lines};
 use crate::widgets::{Field, Rect};
 
 mod icons;
 mod input;
+mod kill_sound;
 mod locker;
 mod peakstone;
 mod profiles;
@@ -42,6 +44,7 @@ mod shaders;
 mod theme_share;
 mod unlock;
 
+use kill_sound::KillSoundHit;
 pub(crate) use locker::cape_art;
 pub(crate) use shaders::{ShaderState, shader_packs_dir};
 use theme_share::ThemeHit;
@@ -763,6 +766,8 @@ enum Hit {
     PeakstoneFolder,
     PeakstoneJump(bool),
     PeakstoneToggle(usize),
+    OptionSwitch(crate::options_menu::Spot),
+    KillSound(KillSoundHit),
     PeakstoneRemove(usize),
     PeakstoneInstall(usize),
     PeakstoneBind(usize, usize),
@@ -1018,6 +1023,8 @@ impl Hit {
                 | Self::Section(_)
                 | Self::SearchClear
                 | Self::SearchResult(_)
+                | Self::OptionSwitch(_)
+                | Self::KillSound(_)
                 | Self::ImportQuick(_)
                 | Self::ImportChoose(_)
                 | Self::ImportItem(_)
@@ -1071,6 +1078,7 @@ pub struct Outcome {
     pub click: bool,
     pub closed: bool,
     pub save_settings: bool,
+    pub kill_sound: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1233,6 +1241,7 @@ pub struct ModMenu {
     player_model: mako_world::SkinModel,
     search: search::Search,
     search_target: Option<search::Target>,
+    kill_sound: kill_sound::KillSoundPanel,
     /// The page the search was on when it led to a mod or the themes, so Back returns to its results.
     from_search: Option<Page>,
     /// What the last chosen result pointed at, and for how long it has been lit up.
@@ -2065,6 +2074,7 @@ impl ModMenu {
             player_model: mako_world::SkinModel::Classic,
             search: search::Search::new(),
             search_target: None,
+            kill_sound: kill_sound::KillSoundPanel::default(),
             from_search: None,
             spot: None,
             options_request: None,
@@ -2853,6 +2863,7 @@ impl ModMenu {
         self.page = page;
         self.shaders.leave_options();
         self.shaders.reveal_pack = true;
+        self.kill_sound.reset();
         self.search_target = None;
         self.from_search = None;
         self.spot = None;
@@ -3552,7 +3563,9 @@ impl ModMenu {
                     let Some(target) = self.search.chosen() else {
                         return Outcome::default();
                     };
-                    return self.activate(Hit::SearchResult(target), 1, mods);
+                    let switch = shift.then(|| self.result_switch(target, mods)).flatten();
+                    let hit = switch.map_or(Hit::SearchResult(target), |(hit, _)| hit);
+                    return self.activate(hit, 1, mods);
                 }
                 _ => {}
             }
@@ -3727,6 +3740,15 @@ impl ModMenu {
             | Hit::Slider(_) => outcome.click = false,
             Hit::SearchClear => self.clear_search(),
             Hit::SearchResult(target) => self.go_to(target, mods),
+            Hit::OptionSwitch(spot) => {
+                OptionsMenu::flip(spot, &mut self.game);
+                self.game_changed = true;
+                self.pending_save = true;
+            }
+            Hit::KillSound(hit) => {
+                outcome.kill_sound = self.kill_sound_action(hit, mods);
+                outcome.click = !outcome.kill_sound;
+            }
             Hit::SidebarPin => self.drawer_pinned = !self.drawer_pinned,
             Hit::Shop => self.show(Page::Store),
             Hit::Locker => self.open_locker(),
@@ -4485,7 +4507,7 @@ impl ModMenu {
             Page::Mod(i) => preview = self.draw_mod(ui, body, i, mods, frame, gui_scale),
             Page::Store => self.draw_store(ui, body, gui_scale),
             Page::Locker => self.draw_locker(ui, body, mods, gui_scale),
-            Page::Peakstone => self.draw_peakstone(ui, body),
+            Page::Peakstone => self.draw_peakstone(ui, body, mods),
             Page::HudEditor => {}
         }
         self.set_clip(ui, None);
@@ -4966,7 +4988,11 @@ impl ModMenu {
 
         if self.searching() {
             let top = body.y + SEARCH_H + GAP;
-            self.draw_results(ui, Rect::new(body.x, top, body.w, body.y + body.h - top));
+            self.draw_results(
+                ui,
+                Rect::new(body.x, top, body.w, body.y + body.h - top),
+                mods,
+            );
             return;
         }
 
@@ -5549,7 +5575,7 @@ impl ModMenu {
             body.y += SEARCH_H + GAP;
             body.h -= SEARCH_H + GAP;
             if self.searching() {
-                self.draw_results(ui, body);
+                self.draw_results(ui, body, mods);
                 return;
             }
         }
@@ -6429,6 +6455,18 @@ impl ModMenu {
                 4.6,
                 Weight::Regular,
                 label,
+            );
+            return None;
+        }
+        if info.id == mako_mods::KILL_SOUNDS {
+            self.draw_kill_sound(ui, well, mods);
+            ui.text(
+                well.x + 7.0,
+                well.y + 4.0,
+                "Preview",
+                4.6,
+                Weight::Regular,
+                self.palette.muted,
             );
             return None;
         }
@@ -8667,6 +8705,93 @@ mod tests {
         fn set(&mut self, text: &str) {
             self.0 = Some(text.to_owned());
         }
+    }
+
+    #[test]
+    fn a_search_result_switches_a_mod_or_an_option_without_leaving_the_results() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        let kill = BUILTIN
+            .iter()
+            .position(|info| info.id == mako_mods::KILL_SOUNDS)
+            .unwrap();
+        let players = BUILTIN[kill].setting("players_only").unwrap().0;
+        menu.open(Page::Mods);
+        menu.set_search_query("kill sounds");
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::Toggle(kill));
+        assert!(mods.config.enabled(mako_mods::KILL_SOUNDS));
+        assert!(menu.page == Page::Mods && menu.searching());
+
+        menu.set_search_query("players only");
+        draw(&mut menu, &mods, &fixture);
+        click(
+            &mut menu,
+            &mut mods,
+            &fixture,
+            Hit::Setting(kill, players, 1),
+        );
+        assert!(!mods.config.flag(mako_mods::KILL_SOUNDS, "players_only"));
+        assert!(menu.page == Page::Mods && menu.searching());
+
+        menu.set_search_query("kill sounds");
+        draw(&mut menu, &mods, &fixture);
+        menu.key(KeyCode::Enter, None, true, &mut mods);
+        assert!(!mods.config.enabled(mako_mods::KILL_SOUNDS));
+        assert!(menu.page == Page::Mods && menu.searching());
+
+        draw(&mut menu, &mods, &fixture);
+        menu.key(KeyCode::Enter, None, false, &mut mods);
+        assert_eq!(menu.page, Page::Mod(kill));
+    }
+
+    #[test]
+    fn a_minecraft_option_in_the_results_has_its_switch() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Settings);
+        menu.set_search_query("view bobbing");
+        draw(&mut menu, &mods, &fixture);
+        let switch = menu
+            .hits
+            .iter()
+            .find_map(|&(_, hit)| matches!(hit, Hit::OptionSwitch(_)).then_some(hit))
+            .unwrap();
+        let before = menu.game.view_bobbing;
+        click(&mut menu, &mut mods, &fixture, switch);
+        assert_eq!(menu.game.view_bobbing, !before);
+        assert!(menu.take_options().is_some() && menu.searching());
+    }
+
+    #[test]
+    fn the_kill_sound_preview_plays_whether_or_not_the_mod_is_on() {
+        let fixture = Fixture::new();
+        let root = tempfile::tempdir().unwrap();
+        let mut mods = Mods::new(ModConfig::default(), Some(root.path().join("player.json")));
+        let mut menu = ModMenu::new();
+        let kill = BUILTIN
+            .iter()
+            .position(|info| info.id == mako_mods::KILL_SOUNDS)
+            .unwrap();
+        menu.open(Page::Mod(kill));
+        draw(&mut menu, &mods, &fixture);
+        let play = Hit::KillSound(KillSoundHit::Play);
+        let outcome = click(&mut menu, &mut mods, &fixture, play);
+        assert!(outcome.kill_sound && !outcome.click);
+
+        let own = SettingValue::Choice(mako_mods::OWN_KILL_SOUND);
+        mods.config.set_value(mako_mods::KILL_SOUNDS, "sound", own);
+        draw(&mut menu, &mods, &fixture);
+        assert!(!click(&mut menu, &mut mods, &fixture, play).kill_sound);
+        assert!(menu.kill_sound.notice.is_some());
+
+        let dir = mods.kill_sound_dir().unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("broken.wav"), b"not a sound").unwrap();
+        assert!(!click(&mut menu, &mut mods, &fixture, play).kill_sound);
+        assert!(menu.kill_sound.notice.is_some());
     }
 
     #[test]
