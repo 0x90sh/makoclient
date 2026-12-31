@@ -127,28 +127,37 @@ pub fn walk(world: &World, eye: [f64; 3], reach: f64, mut visit: impl FnMut([i32
     };
     for chunk_x in columns(eye[0]) {
         for chunk_z in columns(eye[2]) {
-            let Some(column) = world.column(chunk_x, chunk_z) else {
-                continue;
-            };
-            for &(x, y, z) in column.block_entities.keys() {
-                let Some(height) = y
-                    .checked_sub(world.dimension.min_y)
-                    .and_then(|height| usize::try_from(height).ok())
-                else {
-                    continue;
-                };
-                let Some(section) = column.sections.get(height / 16) else {
-                    continue;
-                };
-                let state = section.get(usize::from(x), height % 16, usize::from(z));
-                let at = [
-                    (chunk_x << 4) + i32::from(x),
-                    y,
-                    (chunk_z << 4) + i32::from(z),
-                ];
-                visit(at, state);
-            }
+            walk_column(world, (chunk_x, chunk_z), &mut visit);
         }
+    }
+}
+
+/// Calls `visit` with the place and the state of every block entity in the column.
+pub fn walk_column(
+    world: &World,
+    (chunk_x, chunk_z): (i32, i32),
+    visit: &mut impl FnMut([i32; 3], BlockState),
+) {
+    let Some(column) = world.column(chunk_x, chunk_z) else {
+        return;
+    };
+    for &(x, y, z) in column.block_entities.keys() {
+        let Some(height) = y
+            .checked_sub(world.dimension.min_y)
+            .and_then(|height| usize::try_from(height).ok())
+        else {
+            continue;
+        };
+        let Some(section) = column.sections.get(height / 16) else {
+            continue;
+        };
+        let state = section.get(usize::from(x), height % 16, usize::from(z));
+        let at = [
+            (chunk_x << 4) + i32::from(x),
+            y,
+            (chunk_z << 4) + i32::from(z),
+        ];
+        visit(at, state);
     }
 }
 

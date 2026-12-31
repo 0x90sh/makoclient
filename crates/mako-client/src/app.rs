@@ -8488,12 +8488,12 @@ impl App {
                 NAME_TAG_RANGE
             };
             let distance = sample.position.distance_squared(viewer);
-            let Some(tag) = tags.get(uuid) else {
-                continue;
-            };
             if distance >= range * range {
                 continue;
             }
+            let Some(tag) = tags.get(&self.world, &self.font, uuid) else {
+                continue;
+            };
             let anchor = name_tag_anchor(view.rel(sample.exact), sneaking);
             let below = tag
                 .below

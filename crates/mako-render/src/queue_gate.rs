@@ -156,6 +156,8 @@ pub type SharedBytes = Box<dyn AsRef<[u8]> + Send + Sync>;
 const MAX_OWNED_SPARES: usize = 4;
 /// Loading textures needs far more than a normal frame, so a larger buffer is freed after use.
 const MAX_SPARE_BYTES: usize = 8 << 20;
+/// The same for the list of the writes.
+const MAX_SPARE_WRITES: usize = 4096;
 /// After this many frames, room that none of them used is given back.
 const TRIM_EVERY: u32 = 240;
 
@@ -526,6 +528,7 @@ impl Writes {
         self.peak = self.peak.max(self.bytes.len());
         self.bytes.clear();
         self.bytes.shrink_to(MAX_SPARE_BYTES);
+        self.writes.shrink_to(MAX_SPARE_WRITES);
         self.uses += 1;
         if self.uses < TRIM_EVERY {
             return;
@@ -599,6 +602,13 @@ impl GatedQueue {
             let mut writes = writes;
             writes.apply(&self.queue);
         }
+    }
+
+    /// How many writes wait for the next frame.
+    #[cfg(test)]
+    pub fn waiting(&self) -> usize {
+        let deferred = self.deferred.lock().unwrap_or_else(PoisonError::into_inner);
+        deferred.writes.len()
     }
 
     pub fn flush_deferred(&self) {
@@ -790,6 +800,10 @@ mod tests {
         writes.clear_bytes();
         assert!(writes.bytes.is_empty());
         assert!(writes.bytes.capacity() <= MAX_SPARE_BYTES);
+
+        writes.writes.reserve(MAX_SPARE_WRITES * 8);
+        writes.clear_bytes();
+        assert!(writes.writes.capacity() < MAX_SPARE_WRITES * 2);
 
         recycle_owned(&mut writes.owned_spares, vec![1; MAX_SPARE_BYTES * 2]);
         assert!(writes.owned_spares.is_empty());

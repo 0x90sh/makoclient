@@ -3628,7 +3628,7 @@ fn own_nametag_scene(renderer: &mut Renderer, font: &BitmapFont, textured: bool)
     ]));
     let mut tags = crate::server_ui::NameTags::default();
     tags.sync(&world, "Mako", None, font);
-    let Some(tag) = tags.get(0) else {
+    let Some(tag) = tags.get(&world, font, 0) else {
         return;
     };
     let feet = Vec3::new(SPAWN.0 as f32, SPAWN.1 as f32, SPAWN.2 as f32 + 4.0);

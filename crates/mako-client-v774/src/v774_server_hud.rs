@@ -1653,6 +1653,9 @@ pub struct NameTags {
     tags: FxHashMap<i32, Tag>,
     own: Option<(TagKey, Vec<Span>, f32)>,
     frame: u64,
+    /// How many entities that are no players had their team looked up.
+    #[cfg(test)]
+    teams_asked: usize,
 }
 
 impl Default for NameTags {
@@ -1662,6 +1665,8 @@ impl Default for NameTags {
             tags: FxHashMap::default(),
             own: None,
             frame: 0,
+            #[cfg(test)]
+            teams_asked: 0,
         }
     }
 }
@@ -1819,17 +1824,6 @@ impl NameTags {
                 {
                     continue;
                 }
-            } else if kind == ARMOR_STAND {
-                // Armour stands show a visible custom name whatever the team's name tag rule says.
-            } else {
-                let member = uuid_string(entity.uuid);
-                if (invisible
-                    && !local_spectator
-                    && !sees_invisible(board, scene.local_name, &member))
-                    || !tag_allowed(board, scene.local_name, &member)
-                {
-                    continue;
-                }
             }
             let place = world.place_of(entity);
             let feet = scene
@@ -1878,6 +1872,22 @@ impl NameTags {
             let named = self.refresh(scene, entity, kind);
             if !named && health.is_none() {
                 continue;
+            }
+            // Asked only for what would have a tag: most of a world's entities have no name.
+            // Armour stands show a visible custom name whatever the team's name tag rule says.
+            if !matches!(kind, PLAYER | ARMOR_STAND) {
+                #[cfg(test)]
+                {
+                    self.teams_asked += 1;
+                }
+                let member = uuid_string(entity.uuid);
+                if (invisible
+                    && !local_spectator
+                    && !sees_invisible(board, scene.local_name, &member))
+                    || !tag_allowed(board, scene.local_name, &member)
+                {
+                    continue;
+                }
             }
             let light = {
                 let cell = |v: f64, lift: f64| (v + lift).floor() as i32;
@@ -2383,6 +2393,79 @@ mod tests {
         assert!(!tag_allowed(&board, "W", "O"));
         assert!(!tag_allowed(&board, "W", "W"));
         assert!(tag_allowed(&board, "Loner", "W"));
+    }
+
+    #[test]
+    fn only_entities_with_a_name_in_reach_ask_for_their_team() {
+        use mako_protocol::v774::entities::clientbound::SpawnEntity;
+        let mut world = World::new(Dimension::OVERWORLD);
+        world
+            .registries
+            .set_names("minecraft:entity_type", &["minecraft:husk".into()]);
+        for id in 0..500 {
+            world.entities.spawn(&SpawnEntity {
+                entity_id: id,
+                uuid: id as u128,
+                kind: 0,
+                position: [f64::from(id % 20), 64.0, 3.0],
+                velocity: Default::default(),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            });
+        }
+        let name = |world: &mut World, id: i32| {
+            let entity = world.entities.get_mut(id).unwrap();
+            let name = EntityDataValue::OptionalComponent(Some(Box::new(text("Shop"))));
+            entity.metadata.insert(META_CUSTOM_NAME, name);
+            entity
+                .metadata
+                .insert(META_NAME_VISIBLE, EntityDataValue::Boolean(true));
+        };
+        let mut tags = NameTags::default();
+        let mut fill = |world: &World| {
+            let before = tags.teams_asked;
+            let mut mesh = EntityMesh::default();
+            tags.fill(
+                &TagScene {
+                    world,
+                    motions: &Motions::default(),
+                    camera: &Camera::new(Vec3::new(0.0, 65.0, 0.0), 0.0, 0.0),
+                    local_id: -1,
+                    local_name: "Me",
+                    lang: &lang(),
+                    style: LabelStyle::default(),
+                    scale_attribute: None,
+                    reach: &|_, _| 64.0,
+                    lighting: mako_render::Lighting::FULL,
+                    badge: &|_| Badge::None,
+                    own: None,
+                    player_health: None,
+                    mob_health: None,
+                },
+                &mut mesh,
+            );
+            (tags.teams_asked - before, mesh.quad_count())
+        };
+        assert_eq!(fill(&world), (0, 0));
+        // One is named here, and another one far away.
+        name(&mut world, 3);
+        name(&mut world, 4);
+        world.entities.get_mut(4).unwrap().position[0] = 100.0;
+        let (asked, quads) = fill(&world);
+        assert_eq!(asked, 1);
+        assert!(quads > 0);
+        // The rules of the teams still count.
+        let owner = uuid_string(3);
+        team(
+            &mut world.ui.scoreboard,
+            "never",
+            0,
+            TAGS_NEVER,
+            &[owner.as_str()],
+        );
+        assert_eq!(fill(&world), (1, 0));
     }
 
     #[test]
