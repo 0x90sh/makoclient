@@ -3,6 +3,7 @@
 use mako_render::Ui;
 
 use crate::clipboard::SystemClipboard;
+use crate::game_options::GameOptions;
 use crate::hud_mods::{DollSpot, HudFrame};
 use mako_inventory::text_edit::Clipboard;
 
@@ -43,6 +44,14 @@ fn view(screen: MenuScreen) -> Viewport {
 impl ModMenuHost for Host {
     fn is_open(&self) -> bool {
         self.menu.is_open()
+    }
+
+    fn set_options(&mut self, options: &GameOptions) {
+        self.menu.set_options(options);
+    }
+
+    fn take_options(&mut self) -> Option<GameOptions> {
+        self.menu.take_options()
     }
 
     fn server_joined(&mut self, address: &str, mods: &mut Mods) -> Option<String> {
