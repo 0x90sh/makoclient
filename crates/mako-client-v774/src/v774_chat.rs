@@ -735,9 +735,16 @@ fn walk(
         Nbt::Long(number) => push_legacy(&number.to_string(), inherited, out),
         Nbt::Float(number) => push_legacy(&format!("{number:?}"), inherited, out),
         Nbt::Double(number) => push_legacy(&format!("{number:?}"), inherited, out),
+        // The first text of a list is the parent of the others (Minecraft Wiki, "Text component
+        // format").
         Nbt::List(items) => {
-            for item in items {
-                walk(item, inherited, lang, depth + 1, out);
+            let Some((first, rest)) = items.split_first() else {
+                return;
+            };
+            walk(first, inherited, lang, depth + 1, out);
+            let style = style_with_events(first, inherited, lang, depth);
+            for item in rest {
+                walk(item, &style, lang, depth + 1, out);
             }
         }
         // A list of mixed kinds arrives with each plain value wrapped under an empty name.
@@ -745,11 +752,7 @@ fn walk(
             walk(&entries[0].1, inherited, lang, depth + 1, out);
         }
         Nbt::Compound(_) => {
-            let mut style = style_of(tag, inherited);
-            if let Some(events) = parse_events(tag, &inherited.events, lang, depth) {
-                style.events = Some(events);
-            }
-            let style = &style;
+            let style = &style_with_events(tag, inherited, lang, depth);
             if let Some(text) = tag.get("text").and_then(Nbt::as_str) {
                 push_legacy(text, style, out);
             } else if let Some(key) = tag.get("translate").and_then(Nbt::as_str) {
@@ -790,12 +793,31 @@ fn walk(
                     push_legacy(name, style, out);
                 });
             }
-            if let Some(extra) = tag.get("extra") {
-                walk(extra, style, lang, depth + 1, out);
+            match tag.get("extra") {
+                Some(Nbt::List(extra)) => {
+                    for part in extra {
+                        walk(part, style, lang, depth + 1, out);
+                    }
+                }
+                Some(extra) => walk(extra, style, lang, depth + 1, out),
+                None => {}
             }
         }
         _ => {}
     }
+}
+
+fn style_with_events(
+    tag: &Nbt,
+    inherited: &Style,
+    lang: &HashMap<String, String>,
+    depth: usize,
+) -> Style {
+    let mut style = style_of(tag, inherited);
+    if let Some(events) = parse_events(tag, &inherited.events, lang, depth) {
+        style.events = Some(events);
+    }
+    style
 }
 
 /// Hover text: no events of its own, white unless the component says otherwise.
@@ -3270,6 +3292,21 @@ mod tests {
         assert_eq!(spans[2].color, 0xff5555);
         let written = compound(vec![("text", text("b")), ("sprite", text("block/stone"))]);
         assert_eq!(flatten(&written, &lang())[0].text, "b");
+    }
+
+    #[test]
+    fn the_first_text_of_a_list_is_the_parent_of_the_others() {
+        let red = compound(vec![("text", text("a")), ("color", text("red"))]);
+        let list = Nbt::List(vec![red, text("b")]);
+        let colors = |tag: &Nbt| {
+            let spans = flatten(tag, &lang());
+            let colors = spans.iter().map(|span| (span.text.clone(), span.color));
+            colors.collect::<Vec<_>>()
+        };
+        assert_eq!(colors(&list), [("ab".to_string(), 0xff5555)]);
+        let extra = compound(vec![("text", text("")), ("extra", list)]);
+        let apart = [("a".to_string(), 0xff5555), ("b".to_string(), 0xffffff)];
+        assert_eq!(colors(&extra), apart);
     }
 
     #[test]
