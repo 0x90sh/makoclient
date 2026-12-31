@@ -147,6 +147,9 @@ final class Scenario {
 		@SerializedName("server_close")
 		boolean serverClose;
 		Spawn particle;
+		/** A Particle packet body (hex) the client reads and handles. */
+		@SerializedName("client_particle")
+		String clientParticle;
 		@SerializedName("hit_animation")
 		Integer hitAnimation;
 		@SerializedName("falling_hit")
