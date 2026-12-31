@@ -46,6 +46,8 @@ const MAGIC: &[u8; 4] = b"M774";
 const MAX_META_BYTES: u64 = 64 * 1024;
 const MAX_PLAYER_BYTES: u64 = 1024 * 1024;
 const MAX_CHUNK_COUNT: usize = 70_000;
+/// What a chunk takes at least, as only those with a section are saved.
+const MIN_CHUNK_BYTES: usize = 9 + 5 + 2 * SECTION_BLOCKS;
 const MAX_SECTIONS_PER_CHUNK: usize = 32;
 const MAX_PALETTE: usize = SECTION_BLOCKS;
 const MAX_STATE_NAME_CHARS: usize = 256;
@@ -491,8 +493,15 @@ impl ChunkStoreV774 {
         self.chunks.is_empty()
     }
 
+    /// The chunk file. `decode` reads whatever comes out of here.
     pub fn encode(&self, registry: &BlockRegistry) -> Result<Vec<u8>, SaveError> {
+        // The size in front of the packed data has 32 bits.
+        let check_size = |bytes: usize| match u32::try_from(bytes) {
+            Ok(_) => Ok(()),
+            Err(_) => Err(SaveError::damaged("chunk file", "it would be too large")),
+        };
         let sections: usize = self.chunks.values().map(|c| c.sections.len()).sum();
+        check_size(sections * 2 * SECTION_BLOCKS)?;
         let mut raw =
             Vec::with_capacity(4 + self.chunks.len() * 9 + sections * (2 * SECTION_BLOCKS + 256));
         let mut names = HashMap::new();
@@ -505,6 +514,7 @@ impl ChunkStoreV774 {
                 write_section(&mut raw, *y, section, registry, &mut names)?;
             }
         }
+        check_size(raw.len())?;
         let mut out = Vec::with_capacity(raw.len() / 4 + 8);
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&(FORMAT_VERSION as u16).to_le_bytes());
@@ -551,7 +561,7 @@ impl ChunkStoreV774 {
         const WHAT: &str = "chunk file";
         let mut cursor = Cursor { bytes: raw, at: 0 };
         let count = cursor.u32()? as usize;
-        if count > MAX_CHUNK_COUNT {
+        if count > most_chunks(raw.len()) {
             return Err(SaveError::damaged(WHAT, "too many chunks"));
         }
         let mut store = Self::default();
@@ -585,6 +595,12 @@ impl ChunkStoreV774 {
         }
         Ok(store)
     }
+}
+
+/// How many chunks a file of this size, unpacked, may have. More than `MAX_CHUNK_COUNT` are fine when
+/// there is as much data as they need: then their number costs no memory that the data did not.
+fn most_chunks(bytes: usize) -> usize {
+    MAX_CHUNK_COUNT.max(bytes / MIN_CHUNK_BYTES)
 }
 
 /// The section's states in the order its cells first use them, and each cell's place in that list.
@@ -1441,6 +1457,25 @@ mod tests {
             flipped[position] ^= 0x5a;
             let _ = ChunkStoreV774::decode(&flipped, &registry);
         }
+    }
+
+    /// A world grows with everything that is built in it, and must open however large it is.
+    #[test]
+    fn a_file_may_have_as_many_chunks_as_it_has_data_for() {
+        let registry = registry();
+        let mut store = ChunkStoreV774::default();
+        let sections = vec![(0, section(0))];
+        store.insert(0, 0, SavedChunkV774 { sections });
+        let bytes = store.encode(&registry).expect("encode");
+        let unpacked = u32::from_le_bytes([bytes[6], bytes[7], bytes[8], bytes[9]]) as usize;
+        for count in [70_000, 91_860, 500_000] {
+            assert!(most_chunks(4 + count * (unpacked - 4)) >= count);
+        }
+        let empty = 70_001u32.to_le_bytes();
+        assert!(matches!(
+            ChunkStoreV774::parse(&empty, &registry),
+            Err(SaveError::Damaged { reason, .. }) if reason == "too many chunks"
+        ));
     }
 
     #[test]

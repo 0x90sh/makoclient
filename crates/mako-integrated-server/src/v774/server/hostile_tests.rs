@@ -537,6 +537,26 @@ fn a_guest_put_far_away_has_ground_there_first() {
     }
 }
 
+/// Every chunk a fill changes stays in memory and in the file of the world.
+#[test]
+fn a_fill_from_one_player_to_another_far_away_makes_no_chunks() {
+    use mako_protocol::v774::play::clientbound::SystemChat;
+    let mut server = Server::new(config());
+    let _guest = server.guest(GUEST, PlayerMode::Survival, true);
+    server.send(OWNER, &command("tp Guest 1000.5 200 0.5"));
+    let made = server.state.world.loaded_chunks();
+    let mut fill = |to: i32| {
+        server.owner.try_iter().for_each(drop);
+        server.send(OWNER, &command(&format!("fill 0 200 0 {to} 200 0 stone")));
+        let told: Vec<Vec<u8>> = server.owner.try_iter().collect();
+        let line = told.iter().find_map(|p| SystemChat::decode(p).ok());
+        format!("{:?}", line.unwrap().content)
+    };
+    assert!(fill(1000).contains("argument.pos.unloaded"));
+    assert!(fill(20).contains("commands.fill.success"));
+    assert_eq!(server.state.world.loaded_chunks(), made);
+}
+
 /// Ticks that are all late must not keep the owner's packets and the end of the world waiting.
 #[test]
 fn guests_who_jump_around_do_not_keep_the_owner_waiting() {

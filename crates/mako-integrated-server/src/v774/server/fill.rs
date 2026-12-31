@@ -70,6 +70,11 @@ impl State {
             let with = numbers.map(Nbt::Int).to_vec();
             return Ok(Err(refuse("commands.fill.toobig", with)));
         }
+        // Two players far apart have both corners around them, but not what lies between.
+        let chunks = |axis: usize| low[axis] >> 4..=high[axis] >> 4;
+        if chunks(0).any(|x| chunks(2).any(|z| !self.is_loaded(x << 4, z << 4))) {
+            return Ok(Err(refuse("argument.pos.unloaded", Vec::new())));
+        }
         let Some(state) = self.block_state(&fill.block) else {
             return Ok(Err(refuse("commands.fill.failed", Vec::new())));
         };
