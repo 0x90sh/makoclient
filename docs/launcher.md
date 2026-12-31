@@ -384,7 +384,7 @@ The client sends nothing by itself. The launcher passes the player's choices as 
 - Settings, Privacy, "Share usage statistics and benchmark results" changes the answer later. It shows Off while unset. When on, the launcher passes `--analytics`; unset or off passes nothing. An answer is stored with `analytics_version` (current 2). A "yes" from an older version counts as not given: nothing is passed and the dialog asks again once, with the new text; a "no" stays.
 - With `--analytics`, the client sends each finished benchmark result to `api.makoclient.com` by itself (no second question per run). Without it, nothing is sent. Dev and debug builds never send.
 - Old preference files without these fields load as unset and crash reports on.
-- Settings, Privacy, "Send nothing" (2026-12-01): one button that turns off crash reports, the daily player count and usage statistics together, in a single save. When all three are off it reads "All off" and is disabled. Update checks and the beta access check are not telemetry and are not affected.
+- Settings, Privacy, "Send nothing" (2026-12-01): one button that turns off crash reports, the daily player count and usage statistics together, in a single save. When all three are off it reads "Reports off" and is disabled ("All off" until 2026-12-31, which sounded as if nothing at all was sent). Update checks, the beta access check, cosmetics and Mako Coins are not telemetry and are not affected; the list behind "See everything we send" names them.
 
 ## Crash dialog: 2026-11-18
 
@@ -674,7 +674,7 @@ Until 0.1.16 no Linux build updated itself: CI built the AppImages `--unsigned` 
 - **Sections.** Each section has a small muted title above one soft box (`--surface`, 1 px border, 14 px radius). Rows are 56 px high and split by a thin line.
 - **Rows.** A row shows only the setting name and a small "i" icon. The old description text is in the icon's tooltip (`info-tips.js`), on hover and on keyboard focus. Choices with 4 or fewer options are segmented buttons (built from the real `select` in `app.js`; with more options, for example many saved servers, the `select` shows instead). Toggles are blue when on and grey when off.
 - **Performance.** "Optimize for your PC" shows the last result as muted text (for example "Vulkan · 1,240 FPS") and a "Run again" button; it says "Optimize" until a run has finished. It is still disabled until you are signed in and the game files are present.
-- **Privacy.** Three toggles, then "See everything we send" (opens the full list) and "Turn all off".
+- **Privacy.** Three toggles, then "See everything we send" (opens the full list) and "Turn off all reports".
 - **Hooks.** Every element ID and setting key is unchanged. Helpers live in `launcher/settings-ui.js` (tests in `launcher/test/settings-ui.test.js`).
 - **Preview.** `node tools/serve.mjs launcher 4330`, open `http://127.0.0.1:4330/?update=idle&dev`, then click Settings. `update=idle` shows the Updates section, `dev` shows Player name and Checker textures.
 
