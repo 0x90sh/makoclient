@@ -158,6 +158,11 @@ impl Cosmetics {
 }
 
 impl EntitiesV774Client {
+    /// How far the own hat rises above the head, for the name tag over it.
+    pub fn own_hat_rise(&mut self, world: &World, uuid: u128) -> f32 {
+        self.own_hat(world, uuid).map_or(0.0, |hat| hat.worn.rise())
+    }
+
     /// What an entity of the world shows.
     pub(super) fn hat_on(&mut self, world: &World, entity: &Entity, name: &str) -> Option<HatOn> {
         if name != PLAYER {

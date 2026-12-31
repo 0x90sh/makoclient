@@ -6843,7 +6843,9 @@ impl App {
 
     fn sprint_state(&self) -> SprintState {
         let player = &self.sim.player;
-        if self.mods.sprint.is_latched() {
+        if player.sneaking && !self.mods.sneak.is_latched() {
+            SprintState::Sneaking
+        } else if self.mods.sprint.is_latched() {
             SprintState::Toggled
         } else if player.sprinting {
             SprintState::Sprinting
@@ -8771,6 +8773,19 @@ impl App {
         self.mods.nametag.map(|tag| tag.style).unwrap_or_default()
     }
 
+    fn own_hat_rise(&self) -> f32 {
+        if self.mods.nick_hides_skin() {
+            return 0.0;
+        }
+        let equipment = gear::own_equipment(&self.world.inventory);
+        let armour = gear::armour_from(&equipment);
+        let crowned = gear::head_item(&self.item_icons, &equipment).is_some();
+        crate::model_cosmetics::effective_hat()
+            .and_then(|hat| crate::model_cosmetics::worn_by(&hat, 0))
+            .filter(|hat| !hat.is_hidden(|slot| armour[slot].is_some(), crowned))
+            .map_or(0.0, |hat| hat.rise())
+    }
+
     fn push_own_name_tag(&self, mesh: &mut EntityMesh, axes: (Vec3, Vec3)) {
         if !self.shows_own_name_tag()
             || self.hud.hidden
@@ -8796,7 +8811,7 @@ impl App {
             .map(|info| info.uuid)
             .or_else(|| self.net.as_ref().and_then(NetSession::uuid));
         let sneaking = self.sim.player.sneaking;
-        let feet = rel(self.own_feet(), mesh.origin());
+        let feet = rel(self.own_feet(), mesh.origin()) + Vec3::Y * self.own_hat_rise();
         draw_styled_tag(
             mesh,
             &self.font,
@@ -15063,6 +15078,18 @@ mod tests {
         assert!(app.mods.policy.is_empty());
         done_tx.send(()).unwrap();
         server.join().unwrap();
+    }
+
+    #[test]
+    fn a_held_sneak_shows_over_a_toggled_sprint() {
+        let mut app = zoom_app();
+        app.mods.sprint.set_enabled(true);
+        app.mods.sprint.press();
+        app.sim.player.sneaking = true;
+        assert!(app.sprint_state() == SprintState::Sneaking);
+        app.mods.sneak.set_enabled(true);
+        app.mods.sneak.press();
+        assert!(app.sprint_state() == SprintState::Toggled);
     }
 
     #[test]

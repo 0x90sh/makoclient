@@ -4036,8 +4036,9 @@ mod tests {
     }
 
     /// Every part of every player model the real client drew while swimming, crawling and
-    /// swinging, and of standing, crouching and posed mannequins with wide and slim arms, against
-    /// ours for the same state (`1.21.11-model-pose`, the mannequins from oracle run 52325879995).
+    /// swinging, of standing, crouching and posed mannequins with wide and slim arms, and of the own
+    /// sprinting and sneaking body with a sword and a shield, against ours for the same state
+    /// (`1.21.11-model-pose`, the mannequins from oracle run 52325879995).
     #[test]
     fn player_parts_match_the_recorded_model_poses() {
         let model = mob_model("minecraft:player").unwrap();
@@ -4056,6 +4057,7 @@ mod tests {
             "swing_mobs",
             "own_walk_sneak",
             "mannequins",
+            "../1.21.11-model-own/own_sneak_sprint",
         ] {
             let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
             let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -4079,6 +4081,11 @@ mod tests {
                         0.0
                     };
                     let feet = Vec3::new(number("x"), number("y"), number("z"));
+                    let held = |arm: &str| state[arm] == "ITEM" || state[arm] == "BLOCK";
+                    let raised = |arm: &str| match state[arm] == "BLOCK" {
+                        true => ArmUse::Block,
+                        false => ArmUse::None,
+                    };
                     let pose = MobPose {
                         position: feet - Vec3::Y * drop - camera,
                         body_yaw: number("bodyRot"),
@@ -4089,10 +4096,8 @@ mod tests {
                         age: number("ageInTicks"),
                         swing: swing(record),
                         swing_off_hand: state["attackArm"] == "LEFT",
-                        holding: [
-                            state["rightArmPose"] == "ITEM",
-                            state["leftArmPose"] == "ITEM",
-                        ],
+                        holding: [held("rightArmPose"), held("leftArmPose")],
+                        uses: [raised("rightArmPose"), raised("leftArmPose")],
                         sneaking: flag("isCrouching"),
                         swim: number("swimAmount"),
                         swimming: flag("isVisuallySwimming"),
@@ -4144,7 +4149,7 @@ mod tests {
                     // The third person camera moves with the player, so only the turn and scale of
                     // that recording can be checked.
                     let still = |mut m: Mat4| {
-                        if name == "own_walk_sneak" {
+                        if name.contains("own_") {
                             m.w_axis = glam::Vec4::W;
                         }
                         m

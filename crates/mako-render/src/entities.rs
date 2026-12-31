@@ -423,12 +423,22 @@ impl WornModel {
         !self.takes_helmet_off(crowned) && attach.armour_slot().is_some_and(armour)
     }
 
+    /// How far a head item reaches above the head, in blocks.
+    pub fn rise(&self) -> f32 {
+        if self.model.attach() != Attach::Head {
+            return 0.0;
+        }
+        let top = self.model.bounds().0.y;
+        (-top - HEAD_PIXELS).max(0.0) * PIXEL * MODEL_SCALE
+    }
+
     /// Whether the helmet is not drawn while this is.
     pub fn takes_helmet_off(&self, crowned: bool) -> bool {
         self.replaces_helmet && !self.over_armour && !crowned && self.model.attach() == Attach::Head
     }
 }
 
+const HEAD_PIXELS: f32 = 8.0;
 pub const LEATHER_DEFAULT: u32 = 0xa06540;
 const LEATHER_MATERIAL: u8 = 0;
 pub(crate) const GLOW_FLOOR: f32 = 0.82;
@@ -5685,6 +5695,19 @@ mod tests {
     fn headless(mut player: PlayerInstance) -> PlayerInstance {
         player.armour[3] = None;
         player
+    }
+
+    #[test]
+    fn a_tall_hat_rises_over_the_head_and_a_back_item_does_not() {
+        let tall = r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.t","texture_width":32,"texture_height":32},"bones":[{"name":"hat","cubes":[{"origin":[-4,31,-4],"size":[8,9,8],"uv":[0,0]}]}]}]}"#;
+        let worn = |attach| WornModel {
+            model: std::sync::Arc::new(
+                CosmeticModel::parse(tall.as_bytes(), attach, (32, 32)).unwrap(),
+            ),
+            ..hat(false, 0)
+        };
+        assert_eq!(worn(Attach::Head).rise(), 8.0 * PIXEL * MODEL_SCALE);
+        assert_eq!(worn(Attach::Back).rise(), 0.0);
     }
 
     fn replacing(over_armour: bool) -> WornModel {

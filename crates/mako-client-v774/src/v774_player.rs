@@ -2591,6 +2591,10 @@ impl LocalPlayer {
         self.player.crouching
     }
 
+    pub fn kicks_up_dust(&self) -> bool {
+        self.player.kicks_up_dust
+    }
+
     /// Blocks moved over the last tick: horizontal, vertical.
     pub fn tick_motion(&self) -> (f64, f64) {
         let [x, y, z] = self.player.position;

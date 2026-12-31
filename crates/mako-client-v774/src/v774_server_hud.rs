@@ -1644,6 +1644,8 @@ pub struct OwnTag {
     pub feet: [f64; 3],
     pub height: f32,
     pub sneaking: bool,
+    /// What a hat adds on top of the head.
+    pub hat_rise: f32,
 }
 
 fn vitals(world: &World, entity: &Entity, kind: &str) -> Option<health_tag::Vitals> {
@@ -2098,7 +2100,8 @@ impl NameTags {
         let feet = DVec3::from_array(own.feet);
         let drop = if own.sneaking { 0.125 } else { 0.0 };
         let origin = scene.camera.render_origin().as_dvec3();
-        let anchor = feet + DVec3::Y * (f64::from(own.height) + NAME_TAG_LIFT - drop) - origin;
+        let top = f64::from(own.height) + f64::from(own.hat_rise);
+        let anchor = feet + DVec3::Y * (top + NAME_TAG_LIFT - drop) - origin;
         let cell = |v: f64, lift: f64| (v + lift).floor() as i32;
         let (x, y, z) = (cell(feet.x, 0.0), cell(feet.y, 1.0), cell(feet.z, 0.0));
         let light = scene.lighting.light(

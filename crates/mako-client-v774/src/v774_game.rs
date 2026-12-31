@@ -5529,11 +5529,15 @@ impl Game {
 
     /// The block piece a sprinting player kicks up this tick.
     fn sprint_particle(&mut self) {
-        if !self.local.sprinting() || !self.in_world_view() {
+        if !self.local.kicks_up_dust() || !self.in_world_view() {
             return;
         }
         let feet = self.local.position();
-        let Some(texture) = self.sprint_texture(feet) else {
+        let under = match self.local.physics().main_support {
+            Some([x, _, z]) => [f64::from(x), feet[1], f64::from(z)],
+            None => feet,
+        };
+        let Some(texture) = self.sprint_texture(under) else {
             return;
         };
         let motion = self.local.velocity();
@@ -7868,6 +7872,10 @@ impl Game {
             if self.hud_hidden || self.worlds.is_some() {
                 gfx.renderer.entities_mut().clear();
             } else {
+                let hat_rise = self
+                    .net
+                    .as_ref()
+                    .map_or(0.0, |net| self.entities.own_hat_rise(&self.world, net.uuid));
                 let tags = TagScene {
                     world: &self.world,
                     motions: &self.entities.motions,
@@ -7896,6 +7904,7 @@ impl Game {
                             feet: self.local.feet(),
                             height: self.local.height(),
                             sneaking: self.local.crouching(),
+                            hat_rise,
                         }),
                     player_health: mob_or_player_health(&self.mod_hud.mods, "players"),
                     mob_health: mob_or_player_health(&self.mod_hud.mods, "mobs"),
@@ -8691,6 +8700,8 @@ impl Game {
                 let [x, y, z] = self.local.position();
                 let (flat, rise) = self.local.tick_motion();
                 let (attack, use_item) = self.mod_hud.held();
+                let sneak_toggled =
+                    self.controls.sneak_toggled() || self.mod_hud.mods.sneak.is_latched();
                 let mod_input = ModInput {
                     fps: self.debug.frames.fps(),
                     ping,
@@ -8702,9 +8713,9 @@ impl Game {
                         self.controls.sprint_toggled() || self.mod_hud.mods.sprint.is_latched(),
                         self.local.sprinting(),
                         self.local.crouching(),
+                        sneak_toggled,
                     ),
-                    sneak_toggled: self.controls.sneak_toggled()
-                        || self.mod_hud.mods.sneak.is_latched(),
+                    sneak_toggled,
                     flying: self.local.flying(),
                     speed: Some((
                         (flat * TICKS_PER_SECOND) as f32,
