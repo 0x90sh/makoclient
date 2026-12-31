@@ -6932,6 +6932,10 @@ impl Game {
             && self.local.has_hand()
             && !scoping;
         let fire_overlay = self.in_world_view() && first_person && self.local.fire_overlay();
+        let doll = self
+            .live_doll()
+            .map(|(spot, sample)| (self.mod_hud.view_of(spot, self.local.pitch()), sample));
+        let mut doll_at = None;
         let vignette_shown = self.in_world_view() && !self.hud_hidden;
         let eyes_in_water = self.in_world_view() && self.view_medium == FogMedium::Water;
         let water_view = eyes_in_water.then(|| {
@@ -7588,6 +7592,7 @@ impl Game {
                         }
                     }
                 };
+                self.entities.set_doll(doll.is_some());
                 self.entities.prepare_items(
                     &self.world,
                     [eye.x, eye.y, eye.z],
@@ -7640,6 +7645,25 @@ impl Game {
                 swing: self.hand.swing_progress(left != left_handed),
             });
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
+            if let Some((view, sample)) = doll {
+                let look = mako_render::player_model::InventoryLook::new(view.look.0, view.look.1);
+                if sample {
+                    let files = &self.assets.files;
+                    self.entities
+                        .item_icon_place(entities::DOLL_SAMPLE_ITEM, &mut |name| {
+                            files.packed(|jar| {
+                                item_baker::bake(jar, name, &item_baker::Source::Item)
+                            })
+                        });
+                }
+                let mesh = gfx.renderer.gui_v774_mut();
+                if self
+                    .entities
+                    .fill_doll(&scene, look, view.scale, sample, mesh)
+                {
+                    doll_at = Some(view.at);
+                }
+            }
             let mount = self.inventory_open.then_some(&self.world.inventory);
             let mount = mount.and_then(|inventory| inventory.open_container.as_ref()?.mount);
             let mount_window = mount.and_then(|(_, mob)| {
@@ -8042,7 +8066,7 @@ impl Game {
                     scale: model.scale,
                     window: None,
                 })
-            } else if !self.inventory_open {
+            } else if !self.inventory_open && !self.hud_hidden {
                 self.mod_hud
                     .doll_view(self.local.pitch())
                     .map(|view| PreviewPlace {
@@ -8069,6 +8093,10 @@ impl Game {
             };
             if let Some(at) = mount_window {
                 // The player's own picture has to be made again afterwards.
+                self.preview_shown = 1;
+                gfx.renderer.set_gui_v774_at(Some(at));
+                gfx.renderer.set_gui_v774_window(None);
+            } else if let Some(at) = doll_at {
                 self.preview_shown = 1;
                 gfx.renderer.set_gui_v774_at(Some(at));
                 gfx.renderer.set_gui_v774_window(None);
@@ -9346,7 +9374,7 @@ impl Game {
                     menu.draw(ui, menu_screen, mods, frame);
                 });
             }
-            if menu_dolls {
+            if menu_dolls && doll_at.is_none() {
                 let behind = self.mod_menu.as_ref().and_then(|menu| {
                     if !menu.shows_hud() || self.hud_hidden || debug_snapshot.is_some() {
                         return None;
@@ -9665,6 +9693,21 @@ impl Game {
             height: local.height(),
             riders: local.riders(),
         }
+    }
+
+    fn live_doll(&self) -> Option<(crate::hud_mods::DollSpot, bool)> {
+        if self.inventory_open {
+            return None;
+        }
+        let behind = self.mod_hud.doll_spot().filter(|_| !self.hud_hidden);
+        let Some(menu) = self.mod_menu.as_ref().filter(|menu| menu.is_open()) else {
+            return behind.map(|spot| (spot, false));
+        };
+        let behind = behind.filter(|spot| menu.shows_hud() && !menu.covers(spot.rect));
+        menu.dolls()
+            .last()
+            .map(|&spot| (spot, true))
+            .or_else(|| behind.map(|spot| (spot, false)))
     }
 
     fn in_world_view(&self) -> bool {

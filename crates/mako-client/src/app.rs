@@ -31,7 +31,7 @@ use mako_render::crack::Crack;
 use mako_render::first_person::{Bobbing, HandUse, camera_bob, nausea_warp, view_roll};
 use mako_render::mob_model::{holds_items, wears_head_items};
 use mako_render::objects::{arrow_direction, tnt_flash, tnt_swell, wobble_degrees};
-use mako_render::player_model::display_matrix;
+use mako_render::player_model::{display_matrix, sample_swing};
 use mako_render::screen_overlay::{
     FIRE_ALPHA, FireView, OverlayView, PortalView, portal_alpha, sleep_alpha,
 };
@@ -155,6 +155,7 @@ use crate::widgets::Field;
 use crate::widgets::Rect;
 use mako_import::HintState;
 
+const SAMPLE_SWORD: u16 = 276;
 const TITLE: &str = "Mako Client";
 const SMOKE_FRAMES: u32 = 120;
 const BENCHMARK_SHOT_FRAMES: u32 = 120;
@@ -5316,24 +5317,43 @@ impl App {
         dolls
     }
 
-    fn push_menu_dolls(&self, mesh: &mut EntityMesh, dolls: &[DollSpot]) {
+    fn push_menu_dolls(&self, mesh: &mut EntityMesh, dolls: &[DollSpot], live: usize) {
         let in_world = self.in_game && self.sim.is_active();
         let pitch = if in_world { self.sim.player.pitch } else { 0.0 };
-        for &spot in dolls {
+        for (index, &spot) in dolls.iter().enumerate() {
             let preview = self.doll_place(spot, pitch);
-            match self.self_model.sample_at(1.0).filter(|_| in_world) {
-                Some(sample) => self.push_own_doll(mesh, &sample, preview),
-                None => {
-                    self.wear_own_hat(mesh);
-                    mesh.inventory_player(
-                        &self.still_own_instance(),
-                        preview.anchor,
-                        preview.mouse,
-                        preview.scale,
-                    );
-                }
+            let showing = index >= live;
+            match self.self_model.sample().filter(|_| in_world) {
+                Some(sample) => self.push_own_doll(mesh, &sample, preview, showing),
+                None => self.push_still_doll(mesh, preview, showing),
             }
         }
+    }
+
+    fn doll_swing(&self) -> f32 {
+        sample_swing(
+            self.session_started_at.elapsed().as_secs_f32()
+                * mako_render::daylight::TICKS_PER_SECOND as f32,
+        )
+    }
+
+    fn push_still_doll(&self, mesh: &mut EntityMesh, preview: PlayerPreview, showing: bool) {
+        let mut instance = self.still_own_instance();
+        let sword = showing.then(|| Worn::plain(SAMPLE_SWORD));
+        if let Some(sword) = &sword {
+            instance.pose.swing = self.doll_swing();
+            instance.pose.arm = gear::arm_pose(Some(sword), false);
+        }
+        let held = sword.as_ref().and_then(|worn| self.item_icons.held(worn));
+        self.wear_own_hat(mesh);
+        mesh.inventory_player_items(
+            &instance,
+            preview.anchor,
+            preview.mouse,
+            preview.scale,
+            held.as_ref(),
+            None,
+        );
     }
 
     fn still_own_instance(&self) -> PlayerInstance {
@@ -9216,19 +9236,46 @@ impl App {
             return;
         }
         if let Some(sample) = self.self_model.sample_at(1.0) {
-            self.push_own_doll(mesh, &sample, preview);
+            self.push_own_doll(mesh, &sample, preview, false);
         }
     }
 
-    fn push_own_doll(&self, mesh: &mut EntityMesh, sample: &Sample, preview: PlayerPreview) {
-        let equipment = gear::own_equipment(&self.world.inventory);
-        let held = equipment[SLOT_HELD]
-            .as_ref()
-            .and_then(|worn| self.item_icons.held(worn));
+    fn push_paper_doll(&self, mesh: &mut EntityMesh, preview: Option<PlayerPreview>) {
+        mesh.clear();
+        let Some(preview) = preview else { return };
+        if self.sim.is_active()
+            && let Some(sample) = self.self_model.sample()
+        {
+            self.push_own_doll(mesh, &sample, preview, false);
+        }
+    }
+
+    fn push_own_doll(
+        &self,
+        mesh: &mut EntityMesh,
+        sample: &Sample,
+        preview: PlayerPreview,
+        showing: bool,
+    ) {
+        let mut equipment = gear::own_equipment(&self.world.inventory);
+        if showing {
+            equipment[SLOT_HELD].get_or_insert_with(|| Worn::plain(SAMPLE_SWORD));
+        }
+        let held = equipment[SLOT_HELD].as_ref().and_then(|worn| {
+            if self.casting(self.own_id(), worn, &self.entity_buckets.bobber_owners) {
+                self.item_icons.held_named(hand::ROD_CAST_MODEL, worn)
+            } else {
+                self.item_icons.held(worn)
+            }
+        });
         let crown = gear::head_item(&self.item_icons, &equipment);
+        let mut instance = self.own_instance(sample, &equipment, IVec3::ZERO);
+        if showing {
+            instance.pose.swing = self.doll_swing();
+        }
         self.wear_own_hat(mesh);
         mesh.inventory_player_items(
-            &self.own_instance(sample, &equipment, IVec3::ZERO),
+            &instance,
             preview.anchor,
             preview.mouse,
             preview.scale,
@@ -10774,13 +10821,17 @@ impl App {
                 }
             }
         } else {
-            let preview = preview.or_else(|| self.doll_preview().filter(|_| doll_shown));
-            self.push_inventory_player(&mut gui_models, preview);
+            match preview {
+                Some(preview) => self.push_inventory_player(&mut gui_models, Some(preview)),
+                None => self
+                    .push_paper_doll(&mut gui_models, self.doll_preview().filter(|_| doll_shown)),
+            }
             if let Some((anchor, pose)) = self.containers.book() {
                 gui_models.gui_book(anchor, ENCHANT_BOOK_SCALE, &pose);
             }
         }
-        self.push_menu_dolls(&mut gui_models, &dolls);
+        let live = dolls.len().saturating_sub(self.mod_menu.dolls().len());
+        self.push_menu_dolls(&mut gui_models, &dolls, live);
         if self.hud.account_switch {
             let look = self.own_skin_look();
             self.hud
@@ -13462,8 +13513,14 @@ mod tests {
         );
         assert!(app.doll_place(spot, 0.0).mouse.0 > 0.0);
         let mut mesh = EntityMesh::default();
-        app.push_menu_dolls(&mut mesh, &[spot]);
+        app.push_menu_dolls(&mut mesh, &[spot], 0);
         assert!(!mesh.is_empty());
+        app.self_model.update(0.0, &app.sim.player);
+        app.push_menu_dolls(&mut mesh, &[spot], 0);
+        app.push_paper_doll(&mut mesh, Some(app.doll_place(spot, 0.0)));
+        assert!(!mesh.is_empty());
+        app.push_paper_doll(&mut mesh, None);
+        assert!(mesh.is_empty());
     }
 
     #[test]
@@ -13479,7 +13536,7 @@ mod tests {
         assert!(!app.hud_doll());
         assert!(app.menu_dolls(false).is_empty());
         let mut mesh = EntityMesh::default();
-        app.push_menu_dolls(&mut mesh, &app.menu_dolls(false));
+        app.push_menu_dolls(&mut mesh, &app.menu_dolls(false), 0);
         assert!(mesh.is_empty());
     }
 
