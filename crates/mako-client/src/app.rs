@@ -1181,6 +1181,15 @@ fn selected_packs(inventory: &[ResourcePack], names: &[String]) -> Vec<ResourceP
         .collect()
 }
 
+fn clear_drawn_world(renderer: &mut Renderer) {
+    renderer.world_mut().clear();
+    renderer.boxes_mut().clear();
+    renderer.entities_mut().clear();
+    renderer.shadows_mut().clear();
+    // Only a server sets this light, so a world of our own would keep the one of the last server.
+    renderer.set_ambient_light(0.0);
+}
+
 fn waypoints_path() -> Option<std::path::PathBuf> {
     crate::menu::config_dir().map(|dir| dir.join("waypoints.json"))
 }
@@ -3345,10 +3354,7 @@ impl App {
         self.mods.leave_server();
         self.potions.clear();
         if let Some(gfx) = &mut self.gfx {
-            gfx.renderer.world_mut().clear();
-            gfx.renderer.boxes_mut().clear();
-            gfx.renderer.entities_mut().clear();
-            gfx.renderer.shadows_mut().clear();
+            clear_drawn_world(&mut gfx.renderer);
         }
     }
 
@@ -14007,6 +14013,27 @@ mod tests {
             assert_eq!(app.input.physics().forward, still_down);
             assert!(!app.attack_held);
         }
+    }
+
+    #[test]
+    fn the_light_of_the_nether_ends_with_its_world() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::NOOP,
+            backend_options: wgpu::BackendOptions {
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let atlas = mako_render::checker_atlas();
+        let mut renderer =
+            pollster::block_on(Renderer::offscreen(&instance, (64, 64), &atlas)).unwrap();
+        renderer.set_ambient_light(0.1);
+        clear_drawn_world(&mut renderer);
+        assert_eq!(renderer.world().lighting().ambient, 0.0);
     }
 
     #[test]
