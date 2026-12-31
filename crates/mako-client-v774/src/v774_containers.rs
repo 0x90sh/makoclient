@@ -3148,12 +3148,15 @@ impl ContainerScreen {
         self.size = size;
         let (left, top) = origin(&frame, size);
         let local = (point.0 - left, point.1 - top);
-        if kind == MenuKind::Anvil {
-            self.name_focused = inside(local, 59.0, 20.0, 110.0, 16.0)
-                && inventory.menu_slot(0).is_some_and(|slot| !slot.is_empty());
-            if button == 0 && self.name_focused {
-                return out;
-            }
+        // A click on a slot leaves the keyboard in the name field: later in `a2_anvil_poor` the real
+        // client swaps nothing for the key 5 over a slot.
+        if kind == MenuKind::Anvil
+            && button == 0
+            && inside(local, 59.0, 20.0, 110.0, 16.0)
+            && inventory.menu_slot(0).is_some_and(|slot| !slot.is_empty())
+        {
+            self.name_focused = true;
+            return out;
         }
         if let Some(chosen) = self.press_choice(inventory, items, kind, local, player) {
             out.push(chosen);
@@ -4712,6 +4715,37 @@ mod tests {
             &language,
         );
         assert_eq!(full, Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_click_on_a_slot_leaves_the_keyboard_in_the_name_field() {
+        let (mut screen, mut inventory) = opened(8);
+        if let Some(open) = &mut inventory.open_container {
+            open.slots = vec![Slot::empty(); 39];
+            open.slots[0] = stack(7, 1);
+        }
+        let (items, language) = (ItemRegistry::empty(), HashMap::new());
+        screen.sync(&mut inventory, &RegistryLookups::empty(), &items, &language);
+        screen.name.set("Axe");
+        for (menu, button) in [(1, 0), (4, 0), (2, 1)] {
+            let point = point_of(MenuKind::Anvil, menu);
+            press(&mut screen, &mut inventory, point, button, false);
+            screen.release();
+        }
+        let typed = screen.key(
+            &mut inventory,
+            &items,
+            KeyCode::Digit5,
+            Some("5"),
+            default_input(KeyCode::Digit5),
+            Mods::default(),
+            false,
+            &language,
+        );
+        let named = NameItem {
+            name: "Axe5".into(),
+        };
+        assert_eq!(typed, Some(vec![ContainerPacket::Rename(named)]));
     }
 
     #[test]
