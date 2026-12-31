@@ -57,6 +57,9 @@ pub struct Book {
 
 impl Book {
     pub fn open(stack: ItemStack, author: &str, unsigned: bool, now: Instant) -> Self {
+        // The server replaces the whole book with what the client sends. A book whose pages cannot
+        // be read here opens to read only, so that nothing is overwritten.
+        let unsigned = unsigned && !unreadable(&stack);
         let mut pages = pages_of(&stack, unsigned);
         if pages.is_empty() && unsigned {
             pages.push(String::new());
@@ -205,12 +208,7 @@ impl Book {
         while pages.len() > 1 && pages.last().is_some_and(String::is_empty) {
             pages.pop();
         }
-        let mut entries = match self
-            .stack
-            .raw_tag
-            .as_deref()
-            .and_then(|mut raw| read_root(&mut raw).ok().flatten())
-        {
+        let mut entries = match tag_of(&self.stack) {
             Some(Nbt::Compound(entries)) => entries,
             _ => Vec::new(),
         };
@@ -458,12 +456,17 @@ fn allowed(c: char) -> bool {
     c >= ' ' && c != '\u{7f}' && c != SECTION_SIGN
 }
 
+fn tag_of(stack: &ItemStack) -> Option<Nbt> {
+    let mut raw = stack.raw_tag.as_deref()?;
+    read_root(&mut raw).ok().flatten()
+}
+
+fn unreadable(stack: &ItemStack) -> bool {
+    stack.tag_hash != 0 && tag_of(stack).is_none()
+}
+
 fn pages_of(stack: &ItemStack, unsigned: bool) -> Vec<String> {
-    let Some(Nbt::Compound(entries)) = stack
-        .raw_tag
-        .as_deref()
-        .and_then(|mut raw| read_root(&mut raw).ok().flatten())
-    else {
+    let Some(Nbt::Compound(entries)) = tag_of(stack) else {
         return Vec::new();
     };
     let Some((_, Nbt::List(pages))) = entries.into_iter().find(|(name, _)| name == "pages") else {
@@ -540,6 +543,9 @@ pub fn wrap(font: &BitmapFont, text: &str, width: f32) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::packet::Packet;
+    use mako_protocol::play::clientbound::SetSlot;
+
     use super::*;
 
     fn font() -> BitmapFont {
@@ -567,7 +573,7 @@ mod tests {
         let ClientPacket::PluginMessage(message) = packet else {
             panic!("expected a plugin message");
         };
-        let stack = mako_protocol::slot::read_slot(&mut message.data.as_slice())
+        let stack = mako_protocol::slot::read_window_slot(&mut message.data.as_slice())
             .expect("slot")
             .expect("stack");
         (message.channel, stack)
@@ -685,6 +691,51 @@ mod tests {
         assert_eq!(tag.int("keep"), Some(7));
         let pages = tag.get("pages").and_then(Nbt::as_list).expect("pages");
         assert_eq!(pages, [Nbt::String("\"Say \\\"hi\\\"x\"".into())]);
+    }
+
+    fn from_server(stack: &ItemStack) -> ItemStack {
+        let packet = SetSlot {
+            window_id: 0,
+            slot: 36,
+            item: Some(stack.clone()),
+        };
+        let bytes = packet.encode().expect("encode");
+        let item = SetSlot::decode(&bytes).expect("decode").item;
+        item.expect("stack")
+    }
+
+    #[test]
+    fn a_long_book_keeps_its_other_pages_after_an_edit() {
+        let page = "\u{44f}".repeat(240);
+        let held = from_server(&stack_with(&[page.as_str(); 40], Vec::new()));
+        let mut book = Book::open(held, "Steve", true, Instant::now());
+        assert_eq!(book.total_pages(), 40);
+        book.type_text(&font(), "x");
+        let Some(Some(packet)) = book.act(BookAction::Done) else {
+            panic!("expected a packet");
+        };
+        let tag = tag(&decoded(packet).1);
+        let pages = tag.get("pages").and_then(Nbt::as_list).expect("pages");
+        assert_eq!(pages[0], Nbt::String(format!("{page}x")));
+        assert_eq!(pages[1..], vec![Nbt::String(page); 39]);
+
+        let text = format!("\"{}\"", "\u{44f}".repeat(700));
+        let mut written = stack_with(&[text.as_str(); 20], Vec::new());
+        written.item = WRITTEN_BOOK;
+        let read = Book::open(from_server(&written), "Steve", false, Instant::now());
+        assert_eq!(read.total_pages(), 20);
+    }
+
+    #[test]
+    fn a_book_that_cannot_be_read_is_never_sent() {
+        let mut held = stack_with(&["one", "two"], Vec::new());
+        held.tag_hash = 1;
+        held.raw_tag = None;
+        let mut book = Book::open(held, "Steve", true, Instant::now());
+        book.type_text(&font(), "x");
+        book.act(BookAction::Next);
+        assert!(!book.visible(BookAction::Sign));
+        assert!(matches!(book.act(BookAction::Done), Some(None)));
     }
 
     #[test]
