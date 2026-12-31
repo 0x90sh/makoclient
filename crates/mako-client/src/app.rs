@@ -8675,9 +8675,9 @@ impl App {
                 if !hide_skin
                     && self.mods.cosmetics_allowed()
                     && let Some(choice) = self.cosmetics_sync.cape(uuid)
-                    && let Some(slot) = self.cosmetic_cape(choice)
+                    && let Some(cape) = self.cosmetic_cape(choice)
                 {
-                    look.cape = Some(slot);
+                    look.cape = cape;
                 }
                 let cape = look
                     .cape
@@ -9059,19 +9059,22 @@ impl App {
         let mut look = self.own_skin_look();
         if !self.mods.nick_hides_skin()
             && self.mods.cosmetics_allowed()
-            && let Some(slot) = self.cosmetic_cape(crate::cosmetics::effective())
+            && let Some(cape) = self.cosmetic_cape(crate::cosmetics::effective())
         {
-            look.cape = Some(slot);
+            look.cape = cape;
         }
         look
     }
 
-    fn cosmetic_cape(&self, choice: crate::cosmetics::CapeChoice) -> Option<u16> {
-        if let Some(slot) = crate::cosmetics::hd_slot(choice) {
-            return Some(slot);
+    fn cosmetic_cape(&self, choice: crate::cosmetics::CapeChoice) -> Option<Option<u16>> {
+        match crate::cosmetics::hd_worn(choice) {
+            crate::cosmetics::Hd::Ready(index) => Some(Some(mako_render::hd_cape_slot(index))),
+            crate::cosmetics::Hd::Pending => Some(None),
+            crate::cosmetics::Hd::None => {
+                let (key, png) = choice.texture()?;
+                self.skins.embedded_cape(&key, &png).map(Some)
+            }
         }
-        let (key, png) = choice.texture()?;
-        self.skins.embedded_cape(&key, &png)
     }
 
     fn own_skin_look(&self) -> Look {
@@ -11075,7 +11078,7 @@ impl App {
             gui_models.clear();
             if let Some(preview) = self.mod_menu.locker_preview() {
                 let look = self.own_skin_look();
-                let cape = self.cosmetic_cape(preview.cape()).or(look.cape);
+                let cape = self.cosmetic_cape(preview.cape()).unwrap_or(look.cape);
                 crate::model_cosmetics::wear(&mut gui_models, self.mod_menu.preview_hat(), 0);
                 preview.draw(&mut gui_models, &look, cape, self.skins_loaded);
             }

@@ -809,7 +809,7 @@ fn refresh_player_preview(
         input.left_handed,
         input.layers,
         [false, true].map(|wings| entities.shown_cape(world, input.uuid, wings)),
-        entities.cosmetics.hd_front(input.uuid, true),
+        entities.cosmetics.hd(input.uuid, true),
         entities.cosmetics.own_hat_key(input.uuid),
         own_head,
     )
