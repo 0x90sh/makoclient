@@ -56,6 +56,10 @@ const BLOCKS: &[u8] = br#"{
         {"id": 101, "properties": {"facing": "south", "occupied": "false", "part": "head"}},
         {"id": 102, "properties": {"facing": "south", "occupied": "true", "part": "foot"}},
         {"id": 103, "properties": {"facing": "south", "occupied": "true", "part": "head"}}
+    ]},
+    "minecraft:furnace": {"states": [
+        {"id": 104, "default": true, "properties": {"facing": "north", "lit": "false"}},
+        {"id": 105, "properties": {"facing": "north", "lit": "true"}}
     ]}
 }"#;
 
@@ -79,13 +83,16 @@ const ITEMS: &[u8] = br#"{
     "minecraft:diamond_sword": {"components": {"minecraft:max_stack_size": 1, "minecraft:max_damage": 1561}},
     "minecraft:leather_boots": {"components": {"minecraft:max_stack_size": 1, "minecraft:max_damage": 65}},
     "minecraft:map": {"components": {"minecraft:max_stack_size": 64}},
-    "minecraft:filled_map": {"components": {"minecraft:max_stack_size": 64}}
+    "minecraft:filled_map": {"components": {"minecraft:max_stack_size": 64}},
+    "minecraft:raw_iron": {"components": {"minecraft:max_stack_size": 64}},
+    "minecraft:iron_ingot": {"components": {"minecraft:max_stack_size": 64}}
 }"#;
 
-const RECIPES: [&str; 3] = [
+const RECIPES: [&str; 4] = [
     r###"{"type":"minecraft:crafting_shaped","key":{"#":"minecraft:oak_planks"},"pattern":["#","#"],"result":{"id":"minecraft:stick","count":4}}"###,
     r###"{"type":"minecraft:crafting_shaped","key":{"#":"minecraft:oak_planks"},"pattern":["##","##"],"result":{"id":"minecraft:crafting_table"}}"###,
     r#"{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:oak_planks"],"result":{"id":"minecraft:stick","count":2}}"#,
+    r#"{"type":"minecraft:smelting","ingredient":"minecraft:raw_iron","result":{"id":"minecraft:iron_ingot"}}"#,
 ];
 
 pub(super) struct Guest {
@@ -97,7 +104,7 @@ pub(super) struct Server {
     pub(super) state: State,
     pub(super) owner: Receiver<Vec<u8>>,
     /// The floor beside the spawn, where the blocks to use stand.
-    y: i32,
+    pub(super) y: i32,
 }
 
 pub(super) fn config() -> ServerConfig {
@@ -117,7 +124,7 @@ pub(super) fn config() -> ServerConfig {
 }
 
 impl Server {
-    fn new(config: ServerConfig) -> Self {
+    pub(super) fn new(config: ServerConfig) -> Self {
         Self::owned_by("Owner", 7, config)
     }
 
@@ -210,7 +217,7 @@ impl Server {
         peer.is_some_and(|peer| peer.session.phase() == Phase::Play)
     }
 
-    fn session(&self, id: u64) -> &Session {
+    pub(super) fn session(&self, id: u64) -> &Session {
         &self.state.peers[&id].session
     }
 
@@ -232,13 +239,13 @@ fn handshake(protocol_version: i32, next_state: NextState) -> Handshake {
     }
 }
 
-fn command(command: &str) -> play_sb::ChatCommand {
+pub(super) fn command(command: &str) -> play_sb::ChatCommand {
     play_sb::ChatCommand {
         command: command.into(),
     }
 }
 
-fn use_on(x: i32, y: i32, z: i32) -> UseItemOn {
+pub(super) fn use_on(x: i32, y: i32, z: i32) -> UseItemOn {
     UseItemOn {
         hand: 0,
         location: BlockPos { x, y, z },
