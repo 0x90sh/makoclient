@@ -89,10 +89,8 @@ impl Profiles {
     }
 
     fn save(&self) {
-        if let Some(store) = &self.store
-            && let Err(error) = store.save(self.path.as_deref())
-        {
-            log::warn!("cannot save mod profiles: {error}");
+        if let Some(store) = &self.store {
+            store.save_later(self.path.as_deref());
         }
     }
 }
@@ -695,6 +693,7 @@ mod tests {
         menu.profile_action(ProfileHit::New, &mut mods);
         type_name(&mut menu, &mut mods, "Saved");
         let file = dir.path().join("mods").join("player.profiles.json");
+        mako_mods::settle(&file);
         assert!(file.exists());
         let mut later = ModMenu::new();
         let mut again = Mods::new(ModConfig::default(), Some(path));
