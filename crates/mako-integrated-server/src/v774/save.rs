@@ -784,9 +784,11 @@ impl SaveTarget {
         if player_path(&self.dir, owner).exists() {
             return;
         }
-        if let Some(data) = self.load_player(0)
-            && let Err(error) = self.write_player(owner, &data)
-        {
+        let handed = self.load_player(0).and_then(|data| match data {
+            Some(data) => self.write_player(owner, &data),
+            None => Ok(()),
+        });
+        if let Err(error) = handed {
             log::error!("cannot hand the old player file over: {error}");
         }
     }
@@ -826,25 +828,10 @@ impl SaveTarget {
         player_path(&self.dir, uuid).is_file()
     }
 
-    /// A damaged player file is moved aside as `<uuid>.json.damaged` before the
-    /// player starts fresh, so the next save does not overwrite what is left.
-    pub fn load_player(&self, uuid: u128) -> Option<PlayerDataV774> {
-        match read_player(&self.dir, uuid) {
-            Ok(data) => data,
-            Err(error) => {
-                let path = player_path(&self.dir, uuid);
-                let aside = path.with_extension("json.damaged");
-                log::error!(
-                    "player file {} is damaged ({error}); keeping it as {}",
-                    path.display(),
-                    aside.display()
-                );
-                if let Err(error) = fs::rename(&path, &aside) {
-                    log::error!("cannot move the damaged player file aside: {error}");
-                }
-                None
-            }
-        }
+    /// `None` for a player without a file, or with a damaged one, which is kept aside. After an
+    /// error the player must not play: the next save would replace a file that may be fine.
+    pub fn load_player(&self, uuid: u128) -> Result<Option<PlayerDataV774>, SaveError> {
+        keep_damaged_aside(&player_path(&self.dir, uuid), read_player(&self.dir, uuid))
     }
 
     pub fn write_player(&self, uuid: u128, data: &PlayerDataV774) -> Result<(), SaveError> {
@@ -883,60 +870,21 @@ impl SaveTarget {
     }
 }
 
-/// A damaged container file is kept as `containers.json.damaged` and the
-/// world opens with empty chests.
-fn load_containers(dir: &Path) -> Vec<SavedContainerV774> {
-    read_containers(dir).unwrap_or_else(|error| {
-        let path = dir.join(CONTAINER_FILE);
-        let aside = path.with_extension("json.damaged");
-        log::error!(
-            "container file {} is damaged ({error}); keeping it as {}",
-            path.display(),
-            aside.display()
-        );
-        if let Err(error) = fs::rename(&path, &aside) {
-            log::error!("cannot move the damaged container file aside: {error}");
-        }
-        Vec::new()
-    })
-}
-
-/// A damaged mob file is kept as `mobs.json.damaged` and the world opens
-/// without its mobs.
-fn load_mobs(dir: &Path) -> SavedMobsV774 {
-    read_mobs(dir).unwrap_or_else(|error| {
-        let path = dir.join(MOB_FILE);
-        let aside = path.with_extension("json.damaged");
-        log::error!(
-            "mob file {} is damaged ({error}); keeping it as {}",
-            path.display(),
-            aside.display()
-        );
-        if let Err(error) = fs::rename(&path, &aside) {
-            log::error!("cannot move the damaged mob file aside: {error}");
-        }
-        SavedMobsV774::default()
-    })
-}
-
-/// A damaged entity file is kept as `entities.json.damaged` and the world
-/// opens without its dropped items.
-fn load_item_entities(dir: &Path) -> Vec<SavedItemEntityV774> {
-    match read_item_entities(dir) {
-        Ok(items) => items,
-        Err(error) => {
-            let path = dir.join(ENTITY_FILE);
+/// What `path` holds. A damaged file is kept as `<name>.json.damaged` and the world goes on without
+/// it. After any other error the file may be fine, and the next save would replace it.
+fn keep_damaged_aside<T: Default>(path: &Path, read: Result<T, SaveError>) -> Result<T, SaveError> {
+    match read {
+        Err(error @ SaveError::Damaged { what, .. }) => {
             let aside = path.with_extension("json.damaged");
             log::error!(
-                "entity file {} is damaged ({error}); keeping it as {}",
+                "{} is damaged ({error}); keeping it as {}",
                 path.display(),
                 aside.display()
             );
-            if let Err(error) = fs::rename(&path, &aside) {
-                log::error!("cannot move the damaged entity file aside: {error}");
-            }
-            Vec::new()
+            fs::rename(path, &aside).map_err(SaveError::io(what))?;
+            Ok(T::default())
         }
+        other => other,
     }
 }
 
@@ -1091,9 +1039,9 @@ impl SavesV774 {
         let lock = SaveLock::acquire(&dir)?;
         let meta = read_meta(&dir)?;
         let chunks = read_chunks(&dir, &blocks)?;
-        let item_entities = load_item_entities(&dir);
-        let mobs = load_mobs(&dir);
-        let containers = load_containers(&dir);
+        let item_entities = keep_damaged_aside(&dir.join(ENTITY_FILE), read_item_entities(&dir))?;
+        let mobs = keep_damaged_aside(&dir.join(MOB_FILE), read_mobs(&dir))?;
+        let containers = keep_damaged_aside(&dir.join(CONTAINER_FILE), read_containers(&dir))?;
         Ok(SaveTarget {
             dir,
             meta,
@@ -1275,6 +1223,21 @@ pub fn write_item_entities(dir: &Path, items: &[SavedItemEntityV774]) -> Result<
     write_atomic(&path, &bytes, "entity file")
 }
 
+/// Another format can look different altogether, so its number is read before the rest.
+fn check_format(bytes: &[u8], known: u32, what: &'static str) -> Result<(), SaveError> {
+    #[derive(Deserialize)]
+    struct Header {
+        format: u32,
+    }
+    let Header { format: found } =
+        serde_json::from_slice(bytes).map_err(|_| SaveError::damaged(what, "it cannot be read"))?;
+    match found {
+        _ if found > known => Err(SaveError::Newer { what, found }),
+        _ if found != known => Err(SaveError::Unknown { what, found }),
+        _ => Ok(()),
+    }
+}
+
 pub fn read_mobs(dir: &Path) -> Result<SavedMobsV774, SaveError> {
     const WHAT: &str = "mob file";
     let file = match fs::File::open(dir.join(MOB_FILE)) {
@@ -1291,20 +1254,9 @@ pub fn read_mobs(dir: &Path) -> Result<SavedMobsV774, SaveError> {
     if bytes.len() as u64 > MAX_ENTITY_BYTES {
         return Err(SaveError::damaged(WHAT, "it is too large"));
     }
+    check_format(&bytes, MOB_FORMAT, WHAT)?;
     let file: MobFileV774 = serde_json::from_slice(&bytes)
         .map_err(|_| SaveError::damaged(WHAT, "it cannot be read"))?;
-    if file.format > MOB_FORMAT {
-        return Err(SaveError::Newer {
-            what: WHAT,
-            found: file.format,
-        });
-    }
-    if file.format != MOB_FORMAT {
-        return Err(SaveError::Unknown {
-            what: WHAT,
-            found: file.format,
-        });
-    }
     let mut data = file.data;
     if data.mobs.len() > MAX_SAVED_MOBS || data.populated.len() > MAX_SAVED_POPULATED {
         return Err(SaveError::damaged(WHAT, "too many entries"));
@@ -1345,20 +1297,9 @@ pub fn read_containers(dir: &Path) -> Result<Vec<SavedContainerV774>, SaveError>
     if bytes.len() as u64 > MAX_ENTITY_BYTES {
         return Err(SaveError::damaged(WHAT, "it is too large"));
     }
+    check_format(&bytes, CONTAINER_FORMAT, WHAT)?;
     let file: ContainerFileV774 = serde_json::from_slice(&bytes)
         .map_err(|_| SaveError::damaged(WHAT, "it cannot be read"))?;
-    if file.format > CONTAINER_FORMAT {
-        return Err(SaveError::Newer {
-            what: WHAT,
-            found: file.format,
-        });
-    }
-    if file.format != CONTAINER_FORMAT {
-        return Err(SaveError::Unknown {
-            what: WHAT,
-            found: file.format,
-        });
-    }
     if file.containers.len() > MAX_SAVED_CONTAINERS {
         return Err(SaveError::damaged(WHAT, "too many containers"));
     }
@@ -1876,25 +1817,61 @@ mod tests {
                 Arc::new(ItemRegistry::empty()),
             )
             .expect("open");
-        assert!(target.load_player(9).is_none());
+        assert!(target.load_player(9).unwrap().is_none());
         let named = 0xe6fe_4328_f877_35aa_9a44_1529_4b77_b1e6;
         target.hand_over_nameless_player(named);
-        assert!(target.load_player(named).is_none());
+        assert!(target.load_player(named).unwrap().is_none());
         let mut old = PlayerDataV774::new();
         old.selected = 3;
         write_player(target.dir(), 0, &old).expect("write");
-        assert!(target.load_player(named).is_none(), "a guest");
+        assert!(target.load_player(named).unwrap().is_none(), "a guest");
         target.hand_over_nameless_player(named);
-        assert_eq!(target.load_player(named), Some(old));
+        assert_eq!(target.load_player(named).unwrap(), Some(old));
         let newer = PlayerDataV774::new();
         write_player(target.dir(), named, &newer).expect("write");
         target.hand_over_nameless_player(named);
-        assert_eq!(target.load_player(named), Some(newer));
+        assert_eq!(target.load_player(named).unwrap(), Some(newer));
         assert!(!file.exists());
         assert_eq!(
             std::fs::read(file.with_extension("json.damaged")).expect("kept"),
             b"not json"
         );
+    }
+
+    /// Another program can hold a file for a moment, and a newer version can have written it.
+    #[test]
+    fn files_that_cannot_be_read_now_stay_where_they_are() {
+        let (_guard, saves) = saves();
+        let (folder, _) = saves
+            .create("Busy", 1, GameMode::Survival, WorldTypeV774::Flat, 100)
+            .expect("create");
+        let dir = saves.dir(&folder).expect("dir");
+        let open = || {
+            let items = Arc::new(ItemRegistry::empty());
+            saves.open_locked(&folder, Arc::new(registry()), items)
+        };
+        let newer: &[u8] = br#"{"format": 2, "packed": "eJwDAAAAAAE"}"#;
+        for name in [CONTAINER_FILE, MOB_FILE, ENTITY_FILE] {
+            let file = dir.join(name);
+            fs::write(&file, newer).expect("write");
+            let refused = open();
+            assert!(
+                matches!(refused, Err(SaveError::Newer { found: 2, .. })),
+                "{name}"
+            );
+            assert_eq!(fs::read(&file).expect("kept"), newer);
+            fs::remove_file(&file).expect("remove");
+            // A folder opens or reads like a file that somebody else holds.
+            fs::create_dir(&file).expect("folder");
+            assert!(matches!(open(), Err(SaveError::Io { .. })), "{name}");
+            assert!(file.is_dir());
+            fs::remove_dir(&file).expect("remove");
+        }
+        let player = player_path(&dir, 9);
+        fs::create_dir_all(&player).expect("folder");
+        let target = open().expect("open");
+        assert!(matches!(target.load_player(9), Err(SaveError::Io { .. })));
+        assert!(player.is_dir());
     }
 
     #[test]
@@ -2107,7 +2084,8 @@ mod tests {
             Err(SaveError::Newer { .. })
         ));
         fs::write(dir.join(CONTAINER_FILE), b"{ not json").unwrap();
-        assert!(load_containers(&dir).is_empty());
+        let kept = keep_damaged_aside(&dir.join(CONTAINER_FILE), read_containers(&dir));
+        assert!(kept.unwrap().is_empty());
         assert!(dir.join("containers.json.damaged").exists());
         write_containers(&dir, &[]).unwrap();
         assert!(!dir.join(CONTAINER_FILE).exists());

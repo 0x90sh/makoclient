@@ -464,8 +464,49 @@ fn nobody_gets_the_items_of_another_guest() {
     assert_eq!(visit(with_account("First", FIRST_OWNER), 8, 0), 2);
 
     let save = server.state.save.as_ref().unwrap();
-    assert_eq!(save.load_player(unchecked), Some(mine.clone()), "kept");
-    assert_eq!(save.load_player(FIRST_OWNER), Some(mine), "the owner's");
+    assert_eq!(
+        save.load_player(unchecked).unwrap(),
+        Some(mine.clone()),
+        "kept"
+    );
+    assert_eq!(
+        save.load_player(FIRST_OWNER).unwrap(),
+        Some(mine),
+        "the owner's"
+    );
+}
+
+/// Whoever played on with nothing would have nothing in the file at the next save.
+#[test]
+fn a_guest_whose_file_cannot_be_read_does_not_play() {
+    use super::super::save::SavesV774;
+    let temp = tempfile::tempdir().unwrap();
+    let saves = SavesV774::new(Some(temp.path().join("saves")));
+    let (folder, _) = saves
+        .create("Test", 0, GameMode::Survival, WorldTypeV774::Flat, now_ms())
+        .unwrap();
+    let players = saves.dir(&folder).unwrap().join("players");
+    std::fs::create_dir(&players).unwrap();
+    let file = players.join(format!("{ACCOUNT:032x}.json"));
+    let newer = br#"{"format": 2, "packed": "eJwDAAAAAAE"}"#;
+    std::fs::write(&file, newer).unwrap();
+
+    let config = config();
+    let target = saves.open_locked(&folder, config.blocks.clone(), config.items.clone());
+    let mut server = Server::new(config);
+    server.state.save = Some(target.unwrap());
+    let guests = Guests {
+        mode: PlayerMode::Survival,
+        commands: false,
+    };
+    let guest = server.open(GUEST, guests, Some(with_account("Friend", ACCOUNT)));
+    server.join(GUEST, "Friend", ACCOUNT);
+    assert!(!server.playing(GUEST) && server.playing(OWNER));
+    let last = guest.rx.try_iter().last().unwrap();
+    assert!(play_cb::Disconnect::decode(&last).is_ok());
+    server.state.handle(Inbound::Close(GUEST));
+    server.state.handle(Inbound::Shutdown);
+    assert_eq!(std::fs::read(&file).unwrap(), newer);
 }
 
 /// As in the real game (`traces/1.21.11-lan-guests`), but no guest takes the place of the owner.

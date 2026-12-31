@@ -8,7 +8,7 @@ use mako_physics_v774::{Direction, Spot};
 
 use super::drops;
 use super::game_data::{EntityIds, GameData};
-use super::guests::Guest;
+use super::guests::{Guest, goodbye};
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
 use super::maps::MapStore;
 use super::server::Guests;
@@ -69,7 +69,7 @@ use super::registries;
 use super::save::SaveTarget;
 use super::vitals::{Hazard, Vitals, VitalsChange};
 use super::world::ServerWorld;
-use crate::save::GameMode;
+use crate::save::{GameMode, SaveError};
 
 const MAX_EXPERIENCE: i32 = 100_000_000;
 const BRAND_CHANNEL: &str = "minecraft:brand";
@@ -1228,13 +1228,13 @@ impl Session {
         }
     }
 
-    fn restore(&mut self, save: &SaveTarget) {
-        let Some(data) = save.load_player(self.file()) else {
+    fn restore(&mut self, save: &SaveTarget) -> Result<(), SaveError> {
+        let Some(data) = save.load_player(self.file())? else {
             self.vitals.dead = self.config.hardcore && save.meta.over;
             if self.vitals.dead {
                 self.vitals.health = 0.0;
             }
-            return;
+            return Ok(());
         };
         self.had_save = true;
         let saved = data.mode.and_then(|id| PlayerMode::from_id(i32::from(id)));
@@ -1267,6 +1267,7 @@ impl Session {
             }
         }
         self.inventory.set_held_slot(data.selected as i32);
+        Ok(())
     }
 
     fn enter_play(
@@ -1281,8 +1282,15 @@ impl Session {
             None => self.radius,
         };
         self.position = world.spawn_point();
-        if let Some(save) = save {
-            self.restore(save);
+        if let Some(save) = save
+            && let Err(error) = self.restore(save)
+        {
+            // With an empty inventory the player would lose the one in the file at the next save.
+            log::error!("{} cannot play: {error}", self.name);
+            let reason = format!("Your items were not loaded: {error}");
+            out.own.extend(goodbye(Phase::Play, &reason));
+            self.phase = Phase::Closed;
+            return Ok(());
         }
         self.center = (
             (self.position[0].floor() as i32) >> 4,
