@@ -1214,6 +1214,8 @@ export component SettingsPage inherits Rectangle {
 
             Rectangle {
                 width: 12.5 * Theme.rem;
+                // The whole menu also beside a low card, but no more than there is under the title.
+                min-height: min(menu.preferred-height, root.height - 5.25 * Theme.rem);
 
                 // A small shade around the menu when the picture behind it is too busy (`Shade`).
                 Rectangle {

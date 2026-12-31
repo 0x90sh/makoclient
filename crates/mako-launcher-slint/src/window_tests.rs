@@ -115,6 +115,30 @@ fn the_settings_scroll_until_the_whole_ring_is_in_view() {
     rings_stay_whole(Page::Settings, "appearance", 25);
 }
 
+/// The menu stands beside a card that can be lower than the menu itself.
+#[test]
+fn the_menu_of_the_settings_is_whole_beside_every_section() {
+    const WIDTH: usize = 1180;
+    let show = Show::open("signed-in");
+    show.resize(1180, 780);
+    // The rows "Import" and "Discord", with a little above and below.
+    let rows = |state: &str| -> Vec<Rgb8Pixel> {
+        show.turn_to(Page::Settings, state);
+        let picture = show.picture();
+        let lines = picture.chunks(WIDTH).skip(335).take(80);
+        lines.flat_map(|line| line[30..230].to_vec()).collect()
+    };
+    let whole = rows("appearance");
+    assert!(whole.iter().filter(|pixel| **pixel != whole[0]).count() > 500);
+    for state in ["about", "privacy", "updates", "performance", "import"] {
+        let now = rows(state);
+        assert!(
+            now.iter().filter(|pixel| **pixel != now[0]).count() > 500,
+            "the menu is cut off beside {state}"
+        );
+    }
+}
+
 #[test]
 fn a_long_drop_down_follows_the_arrow_keys() {
     let show = Show::open("signed-in");
