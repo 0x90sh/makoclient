@@ -365,5 +365,6 @@
  ],
  "remote_motion": true,
  "entity_state": true,
- "record_draws": true
+ "record_draws": true,
+ "play_packets": true
 }

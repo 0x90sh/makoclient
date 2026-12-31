@@ -243,5 +243,6 @@
   }
  ],
  "remote_motion": true,
- "entity_state": true
+ "entity_state": true,
+ "play_packets": true
 }
