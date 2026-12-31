@@ -32,7 +32,7 @@ use mako_protocol::v774::hud::clientbound::{
 };
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::{
-    BlockUpdate, Explosion, GameEvent, PlayerAbilities, PlayerLookAt, SectionBlocksUpdate,
+    BlockUpdate, Explosion, GameEvent, PlayerAbilities, PlayerLookAt, Respawn, SectionBlocksUpdate,
     SetHealth, SetHeldSlot, SyncPosition,
 };
 use mako_protocol::v774::session::PlayEvent;
@@ -45,6 +45,9 @@ use mako_world_v774::{
     RegistryLookups, ReportNames, Section, World, player_inventory_slot_to_menu_index,
 };
 use serde_json::{Value, json};
+
+#[path = "pvp_1211/held_keys.rs"]
+mod held_keys;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
@@ -113,6 +116,10 @@ const SETS: &[&str] = &[
     "1.21.11-springy",
     "1.21.11-springy-cover",
     "1.21.11-sliver",
+    "1.21.11-moves-audit",
+    "1.21.11-moves-audit-2",
+    "1.21.11-web-exit",
+    "1.21.11-reach-limit",
 ];
 /// Stacks that can be worn, or can't, by a use from the hand and with wings on the chest.
 const WEAR_SET: &str = "1.21.11-wear-use";
@@ -682,8 +689,15 @@ impl Game {
         Ok(())
     }
 
-    /// One recorded clientbound packet, as the game hands it on.
     fn receive(&mut self, packet: &Value) -> Result {
+        if let Some(event) = Self::event(packet)? {
+            self.apply(event);
+        }
+        Ok(())
+    }
+
+    /// One recorded clientbound packet, as the game hands it on.
+    fn event(packet: &Value) -> Result<Option<PlayEvent>> {
         let kind = packet["type"].as_str().unwrap_or("");
         let class = packet["class"].as_str().unwrap_or("");
         let event = match (kind, class) {
@@ -764,10 +778,10 @@ impl Game {
             ("recv_set_player_inventory", _) => {
                 PlayEvent::SetPlayerInventory(Box::new(body::<SetPlayerInventory>(packet)?))
             }
-            _ => return Ok(()),
+            ("recv_respawn", _) => PlayEvent::Respawn(Box::new(body::<Respawn>(packet)?)),
+            _ => return Ok(None),
         };
-        self.apply(event);
-        Ok(())
+        Ok(Some(event))
     }
 
     fn apply(&mut self, event: PlayEvent) {
@@ -839,6 +853,13 @@ impl Game {
                 self.world.players.apply_remove(&p);
             }
             PlayEvent::OpenScreen(p) => self.world.inventory.open_screen(&p),
+            PlayEvent::Respawn(p) => {
+                self.world.inventory.new_player();
+                let id = self.local.entity_id();
+                let (mode, kept) = (p.spawn.game_mode, p.copy_metadata);
+                self.local.respawn(id, mode, false, kept);
+                self.local.begin_loading();
+            }
             PlayEvent::ContainerSetSlot(p) => {
                 self.world.inventory.apply_slot(&p, &ItemRegistry::empty());
             }
@@ -1150,6 +1171,7 @@ fn sent(out: &[Outgoing]) -> Result<Vec<String>> {
                 Outgoing::PickEntity(_) => "ServerboundPickItemFromEntityPacket".into(),
                 Outgoing::ConfirmTeleport(_) => "ServerboundAcceptTeleportationPacket".into(),
                 Outgoing::TickEnd(_) => "ServerboundClientTickEndPacket".into(),
+                Outgoing::PlayerLoaded(_) => "ServerboundPlayerLoadedPacket".into(),
                 other => format!("{other:?}"),
             })
         })
@@ -1538,8 +1560,8 @@ fn play(
     Ok(None)
 }
 
-/// Ours opens a screen with its key and not in the next tick. What the mouse did before the key
-/// turns the view all the same, unless that tick is in the frame of the key.
+/// What the mouse did before the key of a screen turns the view, unless the tick that opens the
+/// screen is in the frame of the key.
 #[test]
 fn motion_before_the_key_of_a_screen_turns_like_in_the_real_client() -> Result {
     let mut turned = Vec::new();
@@ -1578,13 +1600,17 @@ fn motion_before_the_key_of_a_screen_turns_like_in_the_real_client() -> Result {
             set_look(&mut replay.game.local, bits(before)?);
             let fed = &replay.script["frames"][key];
             replay.report(&fed["events"])?;
-            if fed["key"] != ESCAPE {
-                replay.look.screen_key();
+            // Escape opens its menu at once, the other keys open their screen in the next tick.
+            let closes = |replay: &mut Replay| {
+                replay.held = false;
+                replay.look.clear();
+            };
+            if fed["key"] == ESCAPE {
+                closes(&mut replay);
             }
-            replay.held = false;
-            replay.look.clear();
             mouse_look::frame(&mut replay, |replay| {
                 for _ in 0..count {
+                    closes(replay);
                     replay.game.tick(Input::default());
                 }
             });

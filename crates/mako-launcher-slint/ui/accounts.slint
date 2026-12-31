@@ -421,7 +421,17 @@ component TextAction inherits Rectangle {
 /// The sign-in dialog: the full window dimmed, the panel in the middle.
 export component SignInDialog inherits Rectangle {
     callback close;
+    /// The code that was copied last, so a new one can be copied again.
+    property <string> copied;
     background: Theme.a(Theme.bg, 153);
+
+    clip := TextInput {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        read-only: true;
+        text: AccountState.user-code;
+    }
 
     TouchArea {
         clicked => { root.close(); }
@@ -534,7 +544,16 @@ export component SignInDialog inherits Rectangle {
                     }
                     if AccountState.waiting || AccountState.browser: HorizontalLayout {
                         alignment: AccountState.waiting ? start : center;
+                        spacing: 1.5 * Theme.rem;
 
+                        if AccountState.waiting: TextAction {
+                            label: root.copied == AccountState.user-code ? "Copied" : "Copy code";
+                            clicked => {
+                                clip.select-all();
+                                clip.copy();
+                                root.copied = AccountState.user-code;
+                            }
+                        }
                         TextAction {
                             label: AccountState.canceling ? "Canceling…" : "Cancel";
                             enabled: !AccountState.canceling;

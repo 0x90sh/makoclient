@@ -82,10 +82,22 @@ enum Ask {
     Dead,
 }
 
+/// The player has just started this launcher, so Windows lets it put a window in front. The one that already runs
+/// needs that right to come forward.
+fn let_come_to_front(first: &Stream) {
+    #[cfg(windows)]
+    if let Some(process) = first.peer_creds().ok().and_then(|creds| creds.pid()) {
+        mako_sysmem::desktop::let_come_to_front(process);
+    }
+    #[cfg(not(windows))]
+    let _ = first;
+}
+
 fn exchange(name: Name<'static>) -> bool {
     let Ok(stream) = Stream::connect(name) else {
         return false;
     };
+    let_come_to_front(&stream);
     let mut reader = BufReader::new(stream);
     if reader
         .get_mut()

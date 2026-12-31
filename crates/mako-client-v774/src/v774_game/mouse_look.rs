@@ -19,14 +19,15 @@ pub trait Frame {
 
 /// One frame of the player, in the order of the real client (`1.21.11-mouse-look*`): first the
 /// ticks, which still have the look from before, then the turn by the motion since the last frame,
-/// if the mouse is still held. The picture comes after this.
+/// if the mouse is still held: a tick that opens a screen drops it (`slow_inventory_0` and `_70` in
+/// `1.21.11-mouse-look-slow`). The picture comes after this.
 pub fn frame<G: Frame>(game: &mut G, ticks: impl FnOnce(&mut G)) {
-    let before = game.view().2.ticks();
     ticks(game);
     let (held, first_person) = (game.held(), game.first_person());
     let (look, controls, player, free) = game.view();
-    let ticked = player.ticks() != before;
-    look.settle(held, ticked);
+    if !held {
+        look.clear();
+    }
     // Through a spyglass the mouse turns an eighth as fast (Minecraft Wiki).
     let slow = if first_person && player.scoping() {
         0.125
@@ -39,8 +40,6 @@ pub fn frame<G: Frame>(game: &mut G, ticks: impl FnOnce(&mut G)) {
 #[derive(Debug, Default)]
 pub struct MouseLook {
     moved: (f64, f64),
-    /// The motion before the key of a screen.
-    before_screen: (f64, f64),
     just_held: bool,
 }
 
@@ -49,7 +48,6 @@ impl MouseLook {
     /// the pointer is and does not turn by it (`close_inventory` in `1.21.11-mouse-look`).
     pub fn hold(&mut self) {
         self.clear();
-        self.before_screen = (0.0, 0.0);
         self.just_held = true;
     }
 
@@ -59,25 +57,6 @@ impl MouseLook {
         }
         self.moved.0 += dx;
         self.moved.1 += dy;
-    }
-
-    /// The key of a screen is pressed. Ours opens it at once and lets the mouse go. The real client
-    /// opens it in the next tick, so the motion before the key still turns the view, unless that
-    /// tick is in the same frame (`slow_inventory_0` and `_70` in `1.21.11-mouse-look-slow`).
-    pub fn screen_key(&mut self) {
-        self.before_screen = std::mem::take(&mut self.moved);
-    }
-
-    /// Leaves what may turn the view at the end of this frame.
-    fn settle(&mut self, held: bool, ticked: bool) {
-        let (dx, dy) = std::mem::take(&mut self.before_screen);
-        if !held {
-            self.clear();
-        }
-        if held || !ticked {
-            self.moved.0 += dx;
-            self.moved.1 += dy;
-        }
     }
 
     /// The motion since the last call, none when it adds up to nothing.

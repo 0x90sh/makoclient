@@ -2,9 +2,11 @@
 
 use crate::ui::{AppWindow, Intro, Page, PlayState};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition, PhysicalSize, PlatformError, Rgb8Pixel};
-use std::cell::Cell;
+use slint::platform::{Clipboard, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
+use slint::{
+    ComponentHandle, LogicalPosition, PhysicalSize, PlatformError, Rgb8Pixel, SharedString,
+};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -14,6 +16,7 @@ const HEIGHT: u32 = 640;
 struct Stage {
     window: Rc<MinimalSoftwareWindow>,
     clock: Rc<Cell<Duration>>,
+    clipboard: Rc<RefCell<Option<String>>>,
 }
 
 impl Platform for Stage {
@@ -24,21 +27,28 @@ impl Platform for Stage {
     fn duration_since_start(&self) -> Duration {
         self.clock.get()
     }
+
+    fn set_clipboard_text(&self, text: &str, _: Clipboard) {
+        *self.clipboard.borrow_mut() = Some(text.to_owned());
+    }
 }
 
 pub struct Show {
     pub app: AppWindow,
     window: Rc<MinimalSoftwareWindow>,
     clock: Rc<Cell<Duration>>,
+    clipboard: Rc<RefCell<Option<String>>>,
 }
 
 impl Show {
     pub fn open(state: &str) -> Self {
         let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
         let clock = Rc::new(Cell::new(Duration::from_secs(1)));
+        let clipboard = Rc::<RefCell<Option<String>>>::default();
         slint::platform::set_platform(Box::new(Stage {
             window: window.clone(),
             clock: clock.clone(),
+            clipboard: clipboard.clone(),
         }))
         .expect("each test has its own thread");
         let app = crate::new_app().unwrap();
@@ -47,14 +57,50 @@ impl Show {
         // The drifting scene would make two pictures differ.
         app.global::<PlayState>().set_scene_awake(false);
         app.show().unwrap();
-        window.set_size(PhysicalSize::new(WIDTH, HEIGHT));
-        let show = Self { app, window, clock };
-        show.pass(0);
+        let show = Self {
+            app,
+            window,
+            clock,
+            clipboard,
+        };
+        show.resize(WIDTH, HEIGHT);
         show
     }
 
+    pub fn resize(&self, width: u32, height: u32) {
+        self.window.set_size(PhysicalSize::new(width, height));
+        self.pass(0);
+    }
+
+    pub fn turn_to(&self, page: Page, state: &str) {
+        self.app.set_page(page);
+        crate::pages::fixture(&self.app, page, state).unwrap();
+        self.app.global::<PlayState>().set_scene_awake(false);
+        // Colours that fade have arrived.
+        self.pass(1000);
+    }
+
+    pub fn press(&self, key: Key) {
+        let text: SharedString = key.into();
+        self.window
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        self.window
+            .dispatch_event(WindowEvent::KeyReleased { text });
+        self.pass(1000);
+    }
+
+    pub fn activate(&self, active: bool) {
+        self.window
+            .dispatch_event(WindowEvent::WindowActiveChanged(active));
+        self.pass(1000);
+    }
+
+    pub fn copied(&self) -> Option<String> {
+        self.clipboard.borrow().clone()
+    }
+
     /// Lets time pass in steps of a frame.
-    fn pass(&self, milliseconds: u64) {
+    pub fn pass(&self, milliseconds: u64) {
         for _ in 0..milliseconds / 16 {
             self.clock.set(self.clock.get() + Duration::from_millis(16));
             slint::platform::update_timers_and_animations();
@@ -62,13 +108,14 @@ impl Show {
         slint::platform::update_timers_and_animations();
     }
 
-    fn picture(&self) -> Vec<Rgb8Pixel> {
-        let mut pixels = vec![Rgb8Pixel::default(); (WIDTH * HEIGHT) as usize];
+    pub fn picture(&self) -> Vec<Rgb8Pixel> {
+        let size = self.window.size();
+        let mut pixels = vec![Rgb8Pixel::default(); (size.width * size.height) as usize];
         // Drawing makes the parts that only now exist, so the second picture is the settled one.
         for _ in 0..2 {
             self.window.request_redraw();
             self.window.draw_if_needed(|renderer| {
-                renderer.render(&mut pixels, WIDTH as usize);
+                renderer.render(&mut pixels, size.width as usize);
             });
             self.pass(0);
         }
@@ -81,7 +128,7 @@ impl Show {
 }
 
 /// How many pixels differ, as a failed test should not print both pictures.
-fn different(one: &[Rgb8Pixel], other: &[Rgb8Pixel]) -> usize {
+pub fn different(one: &[Rgb8Pixel], other: &[Rgb8Pixel]) -> usize {
     one.iter().zip(other).filter(|(a, b)| a != b).count()
 }
 

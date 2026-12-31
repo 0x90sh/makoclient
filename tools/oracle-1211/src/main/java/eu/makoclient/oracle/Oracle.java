@@ -36,6 +36,7 @@ import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -83,6 +84,7 @@ import net.minecraft.network.protocol.game.ClientboundTrackedWaypointPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
@@ -160,12 +162,14 @@ public final class Oracle {
 	private static final Oracle INSTANCE = new Oracle();
 	private static final String WORLD = "mako-oracle";
 	private static final int MAX_WAIT_TICKS = 400;
+	/** How long a scene with `rejoin` looks at the player who is back in the world. */
+	private static final int REJOIN_TICKS = 40;
 	private static final int FIRST_ENTITY_ID = 90000;
 
 	/** The player changed dimension for the scenario being set up: its fall distance starts again. */
 	private boolean hopped;
 
-	private enum Phase { BOOT, WAIT_WORLD, SETUP, HOP, WAIT_SETUP, SETTLE, RUN, DONE }
+	private enum Phase { BOOT, WAIT_WORLD, SETUP, HOP, WAIT_SETUP, SETTLE, RUN, LEAVE, REJOIN, DONE }
 
 	private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 	private final List<File> scenarioFiles = new ArrayList<>();
@@ -185,6 +189,10 @@ public final class Oracle {
 	/** The mouse turned the player: leave the rotation alone until a step sets one. */
 	private boolean freeLook;
 	private LookRecorder look;
+	private DisplayInput displayInput;
+	/** What a scene with `rejoin` saw after its last tick, null until it leaves the world. */
+	private List<Map<String, Object>> rejoin;
+	private Screen rejoinScreen;
 	private float pitch;
 	private List<Map<String, Object>> packets = new ArrayList<>();
 	private boolean capturing;
@@ -352,6 +360,9 @@ public final class Oracle {
 				tickStart = System.nanoTime();
 				stall();
 				break;
+			case LEAVE:
+			case REJOIN:
+				break;
 			default:
 				releaseKeys(mc);
 				break;
@@ -461,6 +472,30 @@ public final class Oracle {
 					phase = Phase.RUN;
 				}
 				break;
+			case LEAVE:
+				noteRejoin(mc);
+				if (++waited > MAX_WAIT_TICKS) {
+					fail(mc, "the title screen did not open");
+				} else if (mc.level == null && mc.getSingleplayerServer() == null && mc.screen instanceof TitleScreen) {
+					waited = 0;
+					phase = Phase.REJOIN;
+					mc.createWorldOpenFlows().openWorld(WORLD, () -> fail(mc, "the world did not open again"));
+				}
+				break;
+			case REJOIN:
+				noteRejoin(mc);
+				confirmRejoin(mc);
+				if (++waited > MAX_WAIT_TICKS) {
+					fail(mc, "the player did not join again");
+				} else if (mc.player != null && mc.screen == null && ++settled >= REJOIN_TICKS) {
+					for (Scenario.Event event : scenario.events) {
+						if (event.tick >= scenario.totalTicks() && !event.loadOptions.isEmpty()) {
+							loadOptions(mc, event.loadOptions);
+						}
+					}
+					finishScenario(mc);
+				}
+				break;
 			case RUN:
 				if (tick >= scenario.totalTicks()) {
 					// Every tick is recorded; the last screenshot may still be on its way to disk.
@@ -471,7 +506,7 @@ public final class Oracle {
 					}
 					break;
 				}
-				if (!mc.player.isAlive() && scenario.events.stream().noneMatch(e -> e.respawn)) {
+				if (!mc.player.isAlive() && !scenario.dies && scenario.events.stream().noneMatch(e -> e.respawn)) {
 					fail(mc, "player died");
 					break;
 				}
@@ -598,6 +633,9 @@ public final class Oracle {
 				}
 				if (scenario.recordDrawFrames) {
 					state.put("draw_frames", DrawRecorder.takeFrames());
+				}
+				if (scenario.displayInput) {
+					state.put("display", displayInput.take(mc));
 				}
 				if (scenario.recordHand) {
 					state.put("hand", HandRecorder.take());
@@ -821,10 +859,62 @@ public final class Oracle {
 		}
 	}
 
+	/** Leaves the world as the player does, with the button of the open game menu. */
+	private void leave(Minecraft mc) {
+		rejoin = new ArrayList<>();
+		waited = 0;
+		settled = 0;
+		phase = Phase.LEAVE;
+		try {
+			PackSession.pressText(mc.screen, "Save and Quit");
+		} catch (Exception e) {
+			throw new IllegalStateException("cannot leave the world", e);
+		}
+	}
+
+	/** The game may ask before it opens a world with settings of its own; the player says yes. */
+	private void confirmRejoin(Minecraft mc) {
+		Screen screen = mc.screen;
+		if (screen == null || screen == rejoinScreen) {
+			return;
+		}
+		rejoinScreen = screen;
+		for (String text : List.of("I know what I'm doing", "Proceed")) {
+			if (PackSession.hasButton(screen, text)) {
+				try {
+					PackSession.pressText(screen, text);
+				} catch (Exception e) {
+					throw new IllegalStateException("cannot open the world again", e);
+				}
+				return;
+			}
+		}
+		log("no question on " + screen.getClass().getName() + " [" + screen.getTitle().getString() + "]");
+	}
+
+	private void noteRejoin(Minecraft mc) {
+		Map<String, Object> state = new LinkedHashMap<>();
+		state.put("screen", mc.screen == null ? "" : mc.screen.getClass().getSimpleName());
+		state.put("in_world", mc.player != null);
+		state.put("display", displayInput.take(mc));
+		if (mc.player != null) {
+			state.put("input", inputBits(((LocalPlayerAccessor) mc.player).makoLastInput()));
+		}
+		rejoin.add(state);
+	}
+
 	private void finishScenario(Minecraft mc) {
+		if (scenario.rejoin && rejoin == null) {
+			leave(mc);
+			return;
+		}
 		if (look != null) {
 			look.stop(mc);
 			look = null;
+		}
+		if (displayInput != null) {
+			displayInput.stop();
+			displayInput = null;
 		}
 		Latency.set(0);
 		Capture.recordSounds(false);
@@ -1541,6 +1631,9 @@ public final class Oracle {
 			}
 			for (String hex : event.clientParticles) {
 				ClientboundLevelParticlesPacket.STREAM_CODEC.decode(body(mc, withIds(mc, hex))).handle(mc.getConnection());
+			}
+			for (String hex : event.clientEntityData) {
+				ClientboundSetEntityDataPacket.STREAM_CODEC.decode(body(mc, withIds(mc, hex))).handle(mc.getConnection());
 			}
 			for (String hex : event.clientAttributes) {
 				// Over the server's connection, so that the client treats an error in it as it would online.
@@ -2300,6 +2393,13 @@ public final class Oracle {
 
 	private void applyInput(Minecraft mc, Input input) {
 		current = input;
+		if (scenario.displayInput) {
+			if (displayInput == null) {
+				displayInput = new DisplayInput(mc, () -> packets.size());
+			}
+			pinRotation(mc);
+			return;
+		}
 		Options o = mc.options;
 		o.keyUp.setDown(input.forward);
 		o.keyDown.setDown(input.back);
@@ -3678,6 +3778,10 @@ public final class Oracle {
 		out.put("scenario", scenario.name);
 		out.put("version", "1.21.11");
 		out.put("ticks", trace);
+		if (rejoin != null) {
+			out.put("rejoin", rejoin);
+			rejoin = null;
+		}
 		if (!scenario.dumpResources.isEmpty()) {
 			Map<String, String> resources = new LinkedHashMap<>();
 			for (String path : scenario.dumpResources) {
@@ -4089,9 +4193,17 @@ public final class Oracle {
 					action.window[1]);
 			return;
 		}
-		if (!action.holdKeys.isEmpty() || !action.releaseKeys.isEmpty()) {
+		if (!action.holdKeys.isEmpty() || !action.releaseKeys.isEmpty() || !action.holdButtons.isEmpty()
+				|| !action.releaseButtons.isEmpty()) {
 			displayKeys("keydown", action.holdKeys);
 			displayKeys("keyup", action.releaseKeys);
+			// These two take a single button.
+			for (String button : action.holdButtons) {
+				displayKeys("mousedown", List.of(button));
+			}
+			for (String button : action.releaseButtons) {
+				displayKeys("mouseup", List.of(button));
+			}
 			return;
 		}
 		if ("inventory".equals(action.open)) {
