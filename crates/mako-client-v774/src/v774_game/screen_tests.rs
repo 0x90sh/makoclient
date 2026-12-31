@@ -5,6 +5,7 @@ use std::net::TcpListener;
 use std::thread::JoinHandle;
 
 use mako_protocol::v774::configuration::clientbound::FinishConfiguration;
+use mako_protocol::v774::configuration::serverbound::ClientInformation as ConfigInformation;
 use mako_protocol::v774::login::LoginSuccess;
 use mako_protocol::v774::play::clientbound::{GameEvent, Respawn, SetHealth};
 use mako_protocol::v774::play::{BlockPos, SpawnInfo};
@@ -90,6 +91,7 @@ fn playing(game_mode: i8) -> Playing {
         uuid: 7,
         brand: None,
         received: play.received(),
+        information: Default::default(),
     });
     game.worlds = None;
     game.singleplayer = false;
@@ -481,4 +483,43 @@ fn a_transfer_takes_the_links_out_of_the_pause_menu() {
     assert_eq!(button(game), PauseAction::ServerLinks);
     game.leave_for_server("127.0.0.1:1".into());
     assert!(matches!(button(game), PauseAction::OpenUrl(_)));
+}
+
+/// The next server hears the settings as they are, not as they were at the first join.
+#[test]
+fn a_transfer_tells_the_settings_of_now() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        [(); 2].map(|()| {
+            let frames = serve(&listener, |at, _| let_in(at));
+            let information = frames.get(INFORMATION)?;
+            Some(ConfigInformation::decode(information).unwrap())
+        })
+    });
+    let mut target = Target::parse(&format!("127.0.0.1:{port}"), "Steve").unwrap();
+    let mut options = ConnectOptions::default();
+    let mut play = v774_join::log_in(&target, &options).unwrap();
+    let now = ConfigInformation {
+        view_distance: 21,
+        ..options.client_information.clone()
+    };
+    let information = Arc::new(Mutex::new(now.clone()));
+    let to = ("127.0.0.1".into(), i32::from(port));
+    follow_transfer(
+        &mut play,
+        &mut target,
+        &mut options,
+        &information,
+        to,
+        &mut |_| true,
+    )
+    .unwrap();
+    // The configuration begins with the first event asked for.
+    let sender = play.sender();
+    let reader = std::thread::spawn(move || play.next_event(&options).is_err());
+    std::thread::sleep(Duration::from_millis(300));
+    sender.close();
+    assert!(reader.join().unwrap());
+    assert_eq!(server.join().unwrap(), [None, Some(now)]);
 }

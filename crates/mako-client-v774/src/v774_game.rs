@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -148,7 +148,7 @@ use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_saved_hotbars::{HOTBARS, SavedHotbars};
 use crate::v774_server_hud::{OwnTag, ServerHud, TabList, TabSource, TagScene};
 use crate::v774_server_packs::{DownloadNote, PackEffects, PlayPacks};
-use crate::v774_settings::{self, ModernBind, Setting};
+use crate::v774_settings::{self, ClientInformation, ModernBind, Setting};
 #[cfg(feature = "dev")]
 use crate::v774_shots::GameInput;
 use crate::v774_sight::medium_at;
@@ -463,7 +463,11 @@ pub struct Net {
     /// What the server calls its software.
     brand: Option<String>,
     received: Arc<std::sync::atomic::AtomicU64>,
+    information: SharedInformation,
 }
+
+/// The settings every server is told, as they are now: a transfer tells them to the next one.
+type SharedInformation = Arc<Mutex<ClientInformation>>;
 
 impl Drop for Net {
     /// The server hears at once that the player left, also while it waits for an answer.
@@ -1311,7 +1315,7 @@ pub struct Game {
     /// it and the Render Distance option.
     server_distance: u32,
     /// What was last sent in Client Information, to send changes only.
-    sent_information: Option<v774_settings::ClientInformation>,
+    sent_information: Option<ClientInformation>,
     terrain: TerrainSettings,
     limiter: FrameLimiter,
     late: LateFrame<Ticked>,
@@ -1943,7 +1947,9 @@ fn connect_until(target: &Target, game_options: &GameOptions, cancel: Cancel) ->
         uuid: play.configured().profile.uuid,
         brand: None,
         received: play.received(),
+        information: Arc::new(Mutex::new(options.client_information.clone())),
     };
+    let information = Arc::clone(&net.information);
     let mut decoder = chunk_threads().then(ChunkDecoder::start).flatten();
     let send = move |mut message| {
         // Reading the names from the game's report would hold up a frame.
@@ -1957,7 +1963,15 @@ fn connect_until(target: &Target, game_options: &GameOptions, cancel: Cancel) ->
         };
         messages.send(message).is_ok()
     };
-    run_network(play, target, options, signing, send, Some(ready))?;
+    run_network(
+        play,
+        target,
+        options,
+        information,
+        signing,
+        send,
+        Some(ready),
+    )?;
     match waiting.recv() {
         Ok(Ready::Playing | Ready::Asks) => Ok(net),
         Ok(Ready::Failed(error)) => {
@@ -2922,6 +2936,7 @@ fn follow_transfer(
     play: &mut PlaySession,
     target: &mut Target,
     options: &mut ConnectOptions,
+    information: &SharedInformation,
     (host, port): (String, i32),
     send: &mut impl FnMut(NetMessage) -> bool,
 ) -> std::result::Result<(), String> {
@@ -2945,6 +2960,9 @@ fn follow_transfer(
     options.transferred = true;
     // The certificates may have been renewed since the first join.
     options.chat_keys = play.configured().chat_keys().cloned();
+    let now = information.lock().unwrap_or_else(PoisonError::into_inner);
+    options.client_information.clone_from(&now);
+    drop(now);
     let mut next = match v774_join::log_in(target, options) {
         Ok(next) => next,
         Err(error) => {
@@ -2971,7 +2989,8 @@ pub fn spawn_network(
     ready: Option<Sender<Ready>>,
 ) -> Result<()> {
     let send = move |message| tx.send(message).is_ok();
-    run_network(play, target, options, signing, send, ready)
+    let information = Arc::new(Mutex::new(options.client_information.clone()));
+    run_network(play, target, options, information, signing, send, ready)
 }
 
 /// Reads the connection on a thread of its own until it ends or `send` returns false.
@@ -2979,6 +2998,7 @@ fn run_network(
     mut play: PlaySession,
     target: &Target,
     mut options: ConnectOptions,
+    information: SharedInformation,
     mut signing: Option<v774_join::ChatSigning>,
     mut send: impl FnMut(NetMessage) -> bool + Send + 'static,
     mut ready: Option<Sender<Ready>>,
@@ -2996,14 +3016,28 @@ fn run_network(
                 let event = match play.next_event(&options) {
                     Ok(PlayEvent::Transfer(transfer)) => {
                         let to = (transfer.0.host, transfer.0.port);
-                        match follow_transfer(&mut play, &mut target, &mut options, to, &mut send) {
+                        match follow_transfer(
+                            &mut play,
+                            &mut target,
+                            &mut options,
+                            &information,
+                            to,
+                            &mut send,
+                        ) {
                             Ok(()) => continue,
                             Err(reason) => break reason,
                         }
                     }
                     Err(mako_protocol::Error::Transferred { host, port }) => {
                         let to = (host, port);
-                        match follow_transfer(&mut play, &mut target, &mut options, to, &mut send) {
+                        match follow_transfer(
+                            &mut play,
+                            &mut target,
+                            &mut options,
+                            &information,
+                            to,
+                            &mut send,
+                        ) {
                             Ok(()) => continue,
                             Err(reason) => {
                                 if let Some(ready) = ready.take() {
@@ -11930,7 +11964,15 @@ impl Game {
             self.pause.set_language(lang);
             self.loaded_locale.clone_from(&information.locale);
         }
-        if self.net.is_some() && self.sent_information.as_ref() != Some(&information) {
+        if let Some(net) = &self.net
+            && self.sent_information.as_ref() != Some(&information)
+        {
+            let mut told = net
+                .information
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            told.clone_from(&information);
+            drop(told);
             self.send(
                 &mako_protocol::v774::hud::serverbound::ClientInformation(information.clone()),
                 "client information",
