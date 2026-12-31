@@ -1631,10 +1631,14 @@ fn motion_before_the_key_of_a_screen_turns_like_in_the_real_client() -> Result {
 
 #[test]
 fn fights_match_the_real_client_tick_for_tick() -> Result {
+    replay_all(SETS)
+}
+
+fn replay_all(sets: &[&str]) -> Result {
     let only = std::env::var("PVP_ONLY").ok();
     let mut failures = Vec::new();
     let mut count = 0;
-    for set in SETS {
+    for set in sets {
         let mut paths = Vec::new();
         for entry in fs::read_dir(dir("scenarios", set))? {
             paths.push(entry?.path());
