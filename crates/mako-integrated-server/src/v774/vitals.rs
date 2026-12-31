@@ -14,6 +14,10 @@ const EXHAUSTION_CAP: f32 = 4.0;
 const REGEN_EXHAUSTION: f32 = 6.0;
 const SPRINT_EXHAUSTION_PER_METER: f32 = 0.1;
 const BREAK_EXHAUSTION: f32 = 0.005;
+const JUMP_EXHAUSTION: f32 = 0.05;
+const SPRINT_JUMP_EXHAUSTION: f32 = 0.2;
+const ATTACK_EXHAUSTION: f32 = 0.1;
+const HURT_EXHAUSTION: f32 = 0.1;
 const SAFE_FALL_DISTANCE: f32 = 3.0;
 /// A hurt player takes no new damage for this long, except the part of a bigger hit that is
 /// over the last one (the recordings: fire and lava hurt every ten ticks).
@@ -245,6 +249,27 @@ impl Vitals {
 
     pub fn broke_block(&mut self) {
         self.add_exhaustion(BREAK_EXHAUSTION);
+    }
+
+    pub fn jumped(&mut self, sprinting: bool) {
+        self.add_exhaustion(if sprinting {
+            SPRINT_JUMP_EXHAUSTION
+        } else {
+            JUMP_EXHAUSTION
+        });
+    }
+
+    pub fn attacked(&mut self) {
+        self.add_exhaustion(ATTACK_EXHAUSTION);
+    }
+
+    pub fn hurt_exhausts(&mut self) {
+        self.add_exhaustion(HURT_EXHAUSTION);
+    }
+
+    pub fn eat(&mut self, nutrition: i32, saturation: f32) {
+        self.food = self.food.saturating_add(nutrition).clamp(0, MAX_FOOD);
+        self.saturation = (self.saturation + saturation).clamp(0.0, self.food as f32);
     }
 
     fn add_exhaustion(&mut self, amount: f32) {
@@ -725,6 +750,28 @@ mod tests {
         assert!(v.exhaustion < 4.0);
         v.tick(2);
         assert_eq!(v.saturation, 4.0);
+    }
+
+    #[test]
+    fn food_fills_hunger_and_saturation_stays_below_it() {
+        let mut v = hurt(20.0, 10, 0.0);
+        v.eat(4, 2.4);
+        assert_eq!((v.food, v.saturation), (14, 2.4));
+        v.eat(8, 12.8);
+        assert_eq!(v.food, 20);
+        assert!((v.saturation - 15.2).abs() < 1.0e-5);
+        let mut v = hurt(20.0, 1, 0.0);
+        v.eat(1, 14.4);
+        assert_eq!((v.food, v.saturation), (2, 2.0));
+    }
+
+    #[test]
+    fn jumping_exhausts_more_while_sprinting() {
+        let mut v = Vitals::new();
+        v.jumped(false);
+        assert_eq!(v.exhaustion, 0.05);
+        v.jumped(true);
+        assert!((v.exhaustion - 0.25).abs() < 1.0e-6);
     }
 
     #[test]

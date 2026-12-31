@@ -13,6 +13,7 @@ use mako_client_v774::v774_controls::Controls;
 use mako_client_v774::v774_game::mouse_look::{self, Frame, MouseLook};
 use mako_client_v774::v774_player::{Key, LocalPlayer, Outgoing};
 use mako_client_v774::v774_settings::Setting;
+use mako_mods::FreeLook;
 use mako_physics_v774::{
     BlockPhysicsTable, Input, InteractionPacket, Interactor, MovePacket, Player, Pose, SentState,
     WorldCollider,
@@ -1258,6 +1259,7 @@ fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
 struct Replay<'a> {
     game: Game,
     look: MouseLook,
+    free: FreeLook,
     controls: Controls,
     /// What the recorder fed frame by frame.
     script: &'a Value,
@@ -1305,8 +1307,13 @@ impl Frame for Replay<'_> {
         true
     }
 
-    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer) {
-        (&mut self.look, &self.controls, &mut self.game.local)
+    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer, &mut FreeLook) {
+        (
+            &mut self.look,
+            &self.controls,
+            &mut self.game.local,
+            &mut self.free,
+        )
     }
 }
 
@@ -1331,6 +1338,7 @@ impl<'a> Replay<'a> {
         Ok(Self {
             game: Game::new(scenario, ticks)?,
             look: MouseLook::default(),
+            free: FreeLook::default(),
             controls: Controls::new(&options),
             script,
             fed: false,

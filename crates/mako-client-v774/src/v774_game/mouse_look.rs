@@ -4,6 +4,8 @@
 //! player once a frame (`1.21.11-mouse-look`); a turn per report rounds yaw and pitch differently
 //! and costs a lookup, a clamp and a boat check each time.
 
+use mako_mods::FreeLook;
+
 use crate::v774_controls::Controls;
 use crate::v774_player::LocalPlayer;
 
@@ -12,7 +14,7 @@ pub trait Frame {
     /// The mouse is held and no screen wants it.
     fn held(&self) -> bool;
     fn first_person(&self) -> bool;
-    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer);
+    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer, &mut FreeLook);
 }
 
 /// One frame of the player, in the order of the real client (`1.21.11-mouse-look*`): first the
@@ -22,7 +24,7 @@ pub trait Frame {
 pub fn frame<G: Frame>(game: &mut G, ticks: impl FnOnce(&mut G)) {
     ticks(game);
     let (held, first_person) = (game.held(), game.first_person());
-    let (look, controls, player) = game.view();
+    let (look, controls, player, free) = game.view();
     if !held {
         look.clear();
     }
@@ -32,7 +34,7 @@ pub fn frame<G: Frame>(game: &mut G, ticks: impl FnOnce(&mut G)) {
     } else {
         1.0
     };
-    look.turn(controls, slow, player);
+    look.turn(controls, slow, player, free);
 }
 
 #[derive(Debug, Default)]
@@ -64,12 +66,18 @@ impl MouseLook {
     }
 
     /// Turns the player by the motion since the last call. `slow` is 1, or less through a spyglass.
-    fn turn(&mut self, controls: &Controls, slow: f64, player: &mut LocalPlayer) {
+    fn turn(
+        &mut self,
+        controls: &Controls,
+        slow: f64,
+        player: &mut LocalPlayer,
+        free: &mut FreeLook,
+    ) {
         let Some((dx, dy)) = self.take() else {
             return;
         };
         let (yaw, pitch) = controls.look(dx * slow, dy * slow);
-        if yaw.is_finite() && pitch.is_finite() {
+        if yaw.is_finite() && pitch.is_finite() && !free.add_degrees(yaw, pitch) {
             player.turn(yaw, pitch);
         }
     }
@@ -125,16 +133,16 @@ mod tests {
         let mut player = LocalPlayer::new();
         let mut look = MouseLook::default();
         look.add(10.0, 0.0);
-        look.turn(&controls, 1.0, &mut player);
+        look.turn(&controls, 1.0, &mut player, &mut FreeLook::default());
         let before = (player.yaw(), player.pitch());
         assert!(before.0 > 1.0);
         for (dx, dy) in [(f64::NAN, 1.0), (1.0, f64::INFINITY), (1.0e300, 0.0)] {
             look.add(dx, dy);
-            look.turn(&controls, 1.0, &mut player);
+            look.turn(&controls, 1.0, &mut player, &mut FreeLook::default());
             assert_eq!((player.yaw(), player.pitch()), before, "{dx} {dy}");
         }
         look.add(0.0, 1.0e6);
-        look.turn(&controls, 1.0, &mut player);
+        look.turn(&controls, 1.0, &mut player, &mut FreeLook::default());
         assert_eq!((player.yaw(), player.pitch()), (before.0, 90.0));
     }
 

@@ -122,6 +122,7 @@ impl Place {
                     },
                 })
                 .to_vec(),
+            furnace: None,
         };
         let halves = [
             half(RIGHT, ("stone", 1), ("dirt", 2)),

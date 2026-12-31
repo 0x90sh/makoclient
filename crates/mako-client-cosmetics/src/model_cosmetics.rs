@@ -189,29 +189,54 @@ pub fn hat_of(uuid: u128) -> Option<Arc<str>> {
     remote().get(&uuid).cloned()
 }
 
-struct Slots {
+/// Which textures lie in the cosmetic slots of an entity sheet.
+pub struct Slots {
     held: [Option<Arc<str>>; SLOTS],
     used: [u64; SLOTS],
     wanted: Vec<Arc<ModelItem>>,
     broken: Vec<Arc<str>>,
     frame: u64,
+    /// How many of the slots there are.
+    count: usize,
 }
 
-static SLOT_STATE: Mutex<Slots> = Mutex::new(Slots::new());
+static SLOT_STATE: Mutex<Slots> = Mutex::new(Slots::new(COSMETIC_TEXTURES));
 
 fn slots() -> MutexGuard<'static, Slots> {
     SLOT_STATE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Slots {
-    const fn new() -> Self {
+    /// The slots of a sheet that has places for `count` textures, at most as many as 1.8.9 has.
+    pub const fn new(count: u16) -> Self {
+        let count = count as usize;
         Self {
             held: [const { None }; SLOTS],
             used: [0; SLOTS],
             wanted: Vec::new(),
             broken: Vec::new(),
             frame: 1,
+            count: if count < SLOTS { count } else { SLOTS },
         }
+    }
+
+    /// The item as `owner` wears it: another player, or 0 for the own player and previews. `None` until its
+    /// texture is in a slot.
+    pub fn worn_by(&mut self, item: &str, owner: u128) -> Option<WornModel> {
+        let item = get(item)?;
+        let texture = self.want(&item)?;
+        Some(WornModel {
+            model: item.model.clone(),
+            texture,
+            over_armour: item.over_armour,
+            replaces_helmet: hats_replace_helmets(),
+            phase: phase_of(&item.model, owner),
+        })
+    }
+
+    /// Once per frame: uploads a few of the textures asked for. A slot drawn since the last call keeps its own.
+    pub fn load(&mut self, mut upload: impl FnMut(u16, &mako_assets::Image) -> bool) {
+        self.pump(UPLOADS_PER_PUMP, |index, item| upload(index, &item.texture));
     }
 
     fn slot_of(&self, key: &str) -> Option<usize> {
@@ -241,7 +266,7 @@ impl Slots {
             if self.slot_of(&item.key).is_some() {
                 continue;
             }
-            let free = (0..SLOTS)
+            let free = (0..self.count)
                 .filter(|&at| self.used[at] != self.frame)
                 .min_by_key(|&at| (self.held[at].is_some(), self.used[at]));
             let Some(at) = free else { break };
@@ -283,15 +308,7 @@ pub fn worn(item: &str) -> Option<WornModel> {
 }
 
 pub fn worn_by(item: &str, owner: u128) -> Option<WornModel> {
-    let item = get(item)?;
-    let texture = slots().want(&item)?;
-    Some(WornModel {
-        model: item.model.clone(),
-        texture,
-        over_armour: item.over_armour,
-        replaces_helmet: hats_replace_helmets(),
-        phase: phase_of(&item.model, owner),
-    })
+    slots().worn_by(item, owner)
 }
 
 /// `owner` is the other player wearing the item, or 0 for the own player and previews.
@@ -302,9 +319,7 @@ pub fn wear(mesh: &mut mako_render::EntityMesh, item: Option<&str>, owner: u128)
 }
 
 pub fn pump(renderer: &mako_render::Renderer) {
-    slots().pump(UPLOADS_PER_PUMP, |index, item| {
-        renderer.set_cosmetic_texture(index, &item.texture)
-    });
+    slots().load(|index, texture| renderer.set_cosmetic_texture(index, texture));
 }
 
 #[cfg(test)]
@@ -353,7 +368,7 @@ mod tests {
     }
 
     fn full_house() -> (Slots, Vec<Arc<ModelItem>>) {
-        let mut slots = Slots::new();
+        let mut slots = Slots::new(COSMETIC_TEXTURES);
         let items: Vec<_> = (0..=SLOTS).map(|n| item(&format!("hat_{n}"))).collect();
         for _ in 0..SLOTS {
             round(&mut slots, &items[..SLOTS], 1);
@@ -363,7 +378,7 @@ mod tests {
 
     #[test]
     fn a_texture_is_uploaded_once_and_then_found() {
-        let mut slots = Slots::new();
+        let mut slots = Slots::new(COSMETIC_TEXTURES);
         let crown = item("crown");
         assert_eq!(slots.want(&crown), None);
         assert_eq!(slots.want(&crown), None);
@@ -376,7 +391,7 @@ mod tests {
 
     #[test]
     fn the_budget_limits_uploads_and_the_rest_wait_for_the_next_round() {
-        let mut slots = Slots::new();
+        let mut slots = Slots::new(COSMETIC_TEXTURES);
         let items: Vec<_> = (0..3).map(|n| item(&format!("hat_{n}"))).collect();
         assert_eq!(round(&mut slots, &items, 2).len(), 2);
         assert_eq!(round(&mut slots, &items, 2).len(), 1);
@@ -407,8 +422,21 @@ mod tests {
     }
 
     #[test]
+    fn a_smaller_sheet_uses_only_the_slots_it_has() {
+        let mut slots = Slots::new(2);
+        let items: Vec<_> = (0..3).map(|n| item(&format!("hat_{n}"))).collect();
+        let uploads = round(&mut slots, &items, 3);
+        assert_eq!(
+            uploads.iter().map(|(at, _)| *at).collect::<Vec<_>>(),
+            [0, 1]
+        );
+        assert_eq!(slots.want(&items[2]), None);
+        assert_eq!(Slots::new(u16::MAX).count, SLOTS);
+    }
+
+    #[test]
     fn a_failed_upload_is_not_tried_again() {
-        let mut slots = Slots::new();
+        let mut slots = Slots::new(COSMETIC_TEXTURES);
         let bad = item("bad");
         slots.want(&bad);
         slots.pump(1, |_, _| false);

@@ -4574,7 +4574,6 @@ dependencies = [
  "if-addrs",
  "image",
  "image-webp",
- "itoa",
  "jiff",
  "log",
  "mako-assets",

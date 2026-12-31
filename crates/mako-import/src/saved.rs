@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
+use mako_mods::MAX_SERVERS;
 use serde_json::{Map, Value};
 
 use crate::report::ServerImport;
-use crate::servers::MAX_SERVERS;
 
 pub const SETTINGS_FILE: &str = "settings.json";
 pub const SERVERS_FILE: &str = "servers.json";
@@ -190,7 +190,7 @@ mod tests {
                 {"name": "Third", "address": "third.org"}
             ])
         );
-        let full: Vec<ServerImport> = (0..70)
+        let full: Vec<ServerImport> = (0..MAX_SERVERS + 6)
             .map(|n| server("S", &format!("s{n}.net"), None))
             .collect();
         let value: Vec<Value> = serde_json::from_slice(&merge_servers(None, &full)).unwrap();
