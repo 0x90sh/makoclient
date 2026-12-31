@@ -13,14 +13,14 @@ use mako_physics_v774::{
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::{
-    MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SetEntityMotion, SetPassengers,
-    SpawnEntity, SyncEntityPosition, TeleportEntity, VehicleMove,
+    EntityAttribute, MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SetEntityMotion,
+    SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity, UpdateAttributes, VehicleMove,
 };
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::slot::clientbound::SetEquipment;
-use mako_world_v774::{Dimension, World};
+use mako_world_v774::{Dimension, ItemRegistry, ReportNames, World};
 use serde_json::Value;
 
 mod scene_blocks;
@@ -35,6 +35,7 @@ const SETS: &[&str] = &[
     "1.21.11-ride-boat-floors",
     "1.21.11-ride-nautilus",
     "1.21.11-ride-late",
+    "1.21.11-ride-webs",
 ];
 const TICK: f32 = 0.05;
 /// The relative motion bits of Player Position.
@@ -438,6 +439,11 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
     let mut local = LocalPlayer::new();
     local.join(int(&initial["entity_id"])?, 0, false);
     local.set_entity_names(kinds.0.clone());
+    local.set_report_data(
+        &ItemRegistry::default(),
+        ReportNames::from_names(["minecraft:movement_speed"]),
+        ReportNames::default(),
+    );
     let mut out = Vec::new();
     local.apply_position(
         &SyncPosition {
@@ -505,17 +511,21 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
                     // A far teleport is answered before the tick (`boat_tp_far`).
                     .any(|p| p["type"] == "look" || p["type"] == "recv_teleport_entity")
             {
-                let event = vehicle_moves
-                    .pop_front()
-                    .ok_or("an unexplained early steer")?;
-                local.vehicle_moved(
-                    &VehicleMove {
+                // The server may also put a mount back by itself (`camel_web`).
+                let own = at.checked_sub(1).map(|before| &packets[before]);
+                let moved = if let Some(own) = own.filter(|p| p["type"] == "recv_move_vehicle") {
+                    decode(&unhex(own["wire"].as_str().ok_or("wire")?)?)?
+                } else {
+                    let event = vehicle_moves
+                        .pop_front()
+                        .ok_or("an unexplained early steer")?;
+                    VehicleMove {
                         position: [num(&event["x"])?, num(&event["y"])?, num(&event["z"])?],
                         yaw: num(&event["yaw"])? as f32,
                         pitch: num(&event["pitch"])? as f32,
-                    },
-                    &mut out,
-                );
+                    }
+                };
+                local.vehicle_moved(&moved, &mut out);
             } else if kind == "look" && looks > 1 {
                 looks -= 1;
                 let (to_yaw, to_pitch) = rotations.pop_front().ok_or("an unexplained look")?;
@@ -530,6 +540,21 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
             } else {
                 apply(&mut world, packet, &mut spawns, local_kind, &mut local)?;
             }
+        }
+        // The recordings name a mount's speed, not the packets that change it: a horse in powder
+        // snow freezes and slows down (`horse_powder`).
+        if let (Some(speed), Some((id, ..))) = (
+            want.pointer("/vehicle/movement_speed"),
+            local.controlled_vehicle(),
+        ) {
+            world.entities.update_attributes(&UpdateAttributes {
+                entity_id: id,
+                attributes: vec![EntityAttribute {
+                    id: 0,
+                    base: f64::from_bits(hex64(speed)?),
+                    modifiers: Vec::new(),
+                }],
+            });
         }
         local.gather_pushers(&world, "oracle");
         if step.first || !free_look {
