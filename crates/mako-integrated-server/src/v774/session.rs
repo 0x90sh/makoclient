@@ -46,6 +46,7 @@ use mako_protocol::v774::recipe_book::clientbound::{
 };
 use mako_protocol::v774::recipe_book::serverbound::{ChangeRecipeBookSettings, SeenRecipe};
 use mako_protocol::v774::recipe_book::{BOOK_SMOKER, BookSetting};
+use mako_protocol::v774::screens::serverbound::EditBook;
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetCursorItem,
@@ -98,6 +99,7 @@ const ACTION_PERFORM_RESPAWN: i32 = 0;
 const ACTION_RELEASE_USE_ITEM: i32 = 5;
 /// Player Abilities (minecraft.wiki/w/Java_Edition_protocol).
 const ABILITY_FLYING: i8 = 0x02;
+mod books;
 mod food;
 mod held;
 #[cfg(test)]
@@ -1938,6 +1940,7 @@ impl Session {
                     | ContainerClick::ID
                     | play_sb::PlaceRecipe::ID
                     | play_sb::SignUpdate::ID
+                    | EditBook::ID
                     | UseItem::ID
                     | UseItemOn::ID
             )
@@ -2098,10 +2101,17 @@ impl Session {
                 if self.vitals.dead {
                     return Ok(());
                 }
-                if self.start_eating(used.hand, out)? {
+                if self.start_eating(used.hand, out)? || self.open_book(used.hand, out)? {
                     return Ok(());
                 }
                 self.put_on_held(&used, out)
+            }
+            EditBook::ID => {
+                let edit = EditBook::decode(payload)?;
+                if self.vitals.dead {
+                    return Ok(());
+                }
+                self.edit_book(edit, out)
             }
             play_sb::SignUpdate::ID => {
                 let update = play_sb::SignUpdate::decode(payload)?;

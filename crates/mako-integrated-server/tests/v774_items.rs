@@ -23,6 +23,8 @@ use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::serverbound as play_sb;
+use mako_protocol::v774::screens::serverbound::EditBook;
+use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::clientbound::ContainerSetSlot;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
 
@@ -47,7 +49,9 @@ const BLOCKS_REPORT: &[u8] = br#"{
 const ITEMS_REPORT: &[u8] = br#"{
     "minecraft:dirt": {"components": {"minecraft:item_name": {"translate": "block.minecraft.dirt"}}},
     "minecraft:grass_block": {"components": {"minecraft:item_name": {"translate": "block.minecraft.grass_block"}}},
-    "minecraft:stone": {"components": {"minecraft:item_name": {"translate": "block.minecraft.stone"}}}
+    "minecraft:stone": {"components": {"minecraft:item_name": {"translate": "block.minecraft.stone"}}},
+    "minecraft:writable_book": {},
+    "minecraft:written_book": {}
 }"#;
 
 #[derive(Debug)]
@@ -510,7 +514,7 @@ fn a_named_item_keeps_its_name_in_the_hand_on_the_ground_and_in_the_file() {
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD_NO_PAD;
     use mako_protocol::v774::nbt::Nbt;
-    use mako_protocol::v774::slot::{DataComponent, Slot};
+    use mako_protocol::v774::slot::Slot;
 
     let name = vec![DataComponent::CustomName(Nbt::String("Mine".into()))];
     let mut bytes = Vec::new();
@@ -553,4 +557,59 @@ fn a_named_item_keeps_its_name_in_the_hand_on_the_ground_and_in_the_file() {
     assert_eq!(shown(&client), (5, name));
     drop(client);
     server.shutdown().unwrap();
+}
+
+#[test]
+fn a_book_keeps_what_was_written_in_it() {
+    let world = World::new();
+    world.give(7, vec![(0, stack("minecraft:writable_book", 1))]);
+    let written = |client: &Client, title: Option<&str>| {
+        client.send(&EditBook {
+            slot: 0,
+            pages: vec!["one".into(), "two".into()],
+            title: title.map(Into::into),
+        });
+        let told = client.wait_for(WAIT, |seen| match seen {
+            Seen::Slot(told) if !told.item.added.is_empty() => Some(told.item),
+            _ => None,
+        });
+        told.expect("the client is told what is in the book").added
+    };
+    // Thrown out of the hand of the next visit, so that it comes out of the file.
+    let after_loading = || {
+        let server = world.serve();
+        let client = Client::connect(&server, 7);
+        client.act(DROP_STACK, TARGET, 1);
+        let (_, data) = spawned_stack(&client, WAIT);
+        let EntityDataValue::ItemStack(slot) = &data.entries[0].value else {
+            panic!("not an item stack: {:?}", data.entries[0].value);
+        };
+        let content = slot.added.clone();
+        drop(client);
+        server.shutdown().unwrap();
+        content
+    };
+
+    let server = world.serve();
+    let client = Client::connect(&server, 7);
+    let pages = written(&client, None);
+    assert!(matches!(&pages[..], [DataComponent::WritableBookContent(p)] if p.len() == 2));
+    drop(client);
+    server.shutdown().unwrap();
+    assert_eq!(after_loading(), pages);
+
+    let world = World::new();
+    world.give(7, vec![(0, stack("minecraft:writable_book", 1))]);
+    let server = world.serve();
+    let client = Client::connect(&server, 7);
+    let signed = written(&client, Some("Diary"));
+    let [DataComponent::WrittenBookContent(book)] = &signed[..] else {
+        panic!("not signed: {signed:?}");
+    };
+    assert_eq!((&*book.title.raw, &*book.author), ("Diary", "Dropper"));
+    drop(client);
+    server.shutdown().unwrap();
+    let saved = read_player(&world.dir(), 7).unwrap().unwrap();
+    assert_eq!(saved.inventory[0].stack.item, "minecraft:written_book");
+    assert!(saved.inventory[0].stack.patch.data.is_some());
 }

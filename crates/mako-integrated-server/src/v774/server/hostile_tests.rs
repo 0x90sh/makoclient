@@ -14,6 +14,7 @@ use mako_protocol::v774::login::{LoginAcknowledged, LoginStart};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::serverbound as play_sb;
 use mako_protocol::v774::recipe_book::serverbound::{ChangeRecipeBookSettings, SeenRecipe};
+use mako_protocol::v774::screens::serverbound::EditBook;
 use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
@@ -79,7 +80,9 @@ const ITEMS: &[u8] = br#"{
     "minecraft:diamond_sword": {"components": {"minecraft:max_stack_size": 1, "minecraft:max_damage": 1561}},
     "minecraft:leather_boots": {"components": {"minecraft:max_stack_size": 1, "minecraft:max_damage": 65}},
     "minecraft:map": {"components": {"minecraft:max_stack_size": 64}},
-    "minecraft:filled_map": {"components": {"minecraft:max_stack_size": 64}}
+    "minecraft:filled_map": {"components": {"minecraft:max_stack_size": 64}},
+    "minecraft:writable_book": {"components": {"minecraft:max_stack_size": 1}},
+    "minecraft:written_book": {"components": {"minecraft:max_stack_size": 16}}
 }"#;
 
 const RECIPES: [&str; 3] = [
@@ -1182,6 +1185,12 @@ impl Hostile {
                 id: self.rng.seed(),
             })
             .encode(),
+            25 => (EditBook {
+                slot: self.int(),
+                pages: (0..self.below(4)).map(|_| self.string(300)).collect(),
+                title: self.coin().then(|| self.string(30)),
+            })
+            .encode(),
             _ => {
                 let kind = match self.below(3) {
                     0 => InteractKind::Attack,
@@ -1234,7 +1243,7 @@ impl Hostile {
     }
 }
 
-const LATE_KINDS: usize = 26;
+const LATE_KINDS: usize = 27;
 
 /// `packets` hostile packets from guests that come and go, with fixed `seed`s.
 fn storm(server: &mut Server, seed: u64, packets: usize) {
