@@ -23,6 +23,7 @@ mod particle_pool;
 mod paths;
 pub mod picture_contrast;
 pub mod picture_meta;
+mod save_behind;
 pub mod shaders;
 mod sneak;
 mod sprint;
@@ -77,6 +78,7 @@ pub use paths::{config_dir, config_dir_from, player_file};
 
 pub const MAX_SERVERS: usize = 4096;
 pub const MAX_SERVERS_FILE_BYTES: u64 = MAX_SERVERS as u64 * (80 << 10);
+pub use save_behind::{save_behind, settle, settle_all};
 pub use shaders::ShaderSettings;
 pub use sneak::SneakToggle;
 pub use sprint::SprintToggle;

@@ -1186,13 +1186,15 @@ fn open_selected_packs(names: &[String]) -> Vec<ResourcePack> {
         .filter(|name| {
             !name.is_empty() && *name != "." && *name != ".." && !name.contains(['/', '\\', '\0'])
         })
-        .filter_map(|name| match ResourcePack::open(&pack_dir.join(name)) {
-            Ok(pack) => Some(pack),
-            Err(error) => {
-                log::warn!("cannot open selected resource pack {name}: {error}");
-                None
-            }
-        })
+        .filter_map(
+            |name| match ResourcePack::open_local(&pack_dir.join(name)) {
+                Ok(pack) => Some(pack),
+                Err(error) => {
+                    log::warn!("cannot open selected resource pack {name}: {error}");
+                    None
+                }
+            },
+        )
         .collect()
 }
 
@@ -2826,12 +2828,8 @@ impl App {
     }
 
     fn save_options(&mut self) {
-        if let Err(error) = self
-            .game_options
-            .save(crate::safe_mode::options_save_path(options_path()).as_deref())
-        {
-            log::warn!("cannot save options: {error}");
-        }
+        self.game_options
+            .save_later(crate::safe_mode::options_save_path(options_path()).as_deref());
         self.send_client_settings();
     }
 
@@ -5629,11 +5627,9 @@ impl App {
             .capture_volumes(self.sounds.volumes())
             && !self.options.smoke
             && self.options.benchmark.is_none()
-            && let Err(error) = self
-                .game_options
-                .save(crate::safe_mode::options_save_path(options_path()).as_deref())
         {
-            log::warn!("cannot save options: {error}");
+            self.game_options
+                .save_later(crate::safe_mode::options_save_path(options_path()).as_deref());
         }
     }
 
@@ -5658,9 +5654,7 @@ impl App {
         self.settings.capture_sound(self.sounds.volumes());
         self.settings.cape = crate::cosmetics::current();
         self.settings.hat = crate::model_cosmetics::hat().map(|hat| hat.to_string());
-        if let Err(error) = self.settings.save(settings_path().as_deref()) {
-            log::warn!("cannot save settings: {error}");
-        }
+        self.settings.save_later(settings_path().as_deref());
     }
 
     fn options_event(&mut self, event: &WindowEvent) -> bool {
@@ -10102,8 +10096,14 @@ impl App {
     }
 
     fn record_events(&mut self, started: Option<Instant>) {
-        if let (Some(perf), Some(started)) = (self.perf.as_mut(), started) {
+        let Some(perf) = self.perf.as_mut() else {
+            return;
+        };
+        if let Some(started) = started {
             perf.events(started.elapsed());
+        }
+        if let Some(input) = self.hosted.as_mut().and_then(|game| game.take_slow_input()) {
+            perf.input(input);
         }
     }
 
@@ -11465,6 +11465,7 @@ impl ApplicationHandler for App {
         }
         self.close_world_save();
         self.wait_for_saves();
+        mako_mods::settle_all();
         self.cosmetics_sync.finish();
         self.report_exit();
     }

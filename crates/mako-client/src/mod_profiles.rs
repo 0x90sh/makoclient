@@ -159,6 +159,7 @@ impl ProfileStore {
     }
 
     fn read(path: &Path) -> Result<Option<Self>, String> {
+        mako_mods::settle(path);
         let file = match std::fs::File::open(path) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -259,19 +260,10 @@ impl ProfileStore {
         serde_json::to_string_pretty(&Value::Object(root)).unwrap_or_default()
     }
 
-    pub fn save(&self, path: Option<&Path>) -> std::io::Result<()> {
-        let Some(path) = path else {
-            return Ok(());
-        };
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+    pub fn save_later(&self, path: Option<&Path>) {
+        if let Some(path) = path {
+            mako_mods::save_behind(path, self.to_json().into_bytes());
         }
-        let temp = path.with_extension("json.tmp");
-        let mut file = std::fs::File::create(&temp)?;
-        file.write_all(self.to_json().as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(temp, path)
     }
 
     #[cfg(test)]
@@ -566,11 +558,11 @@ mod tests {
         let path = dir.path().join("mods").join("player.profiles.json");
         let mut store = ProfileStore::starting(&live());
         store.create("Practice 2", &live()).unwrap();
-        store.save(Some(&path)).unwrap();
+        store.save_later(Some(&path));
         let loaded = ProfileStore::load(Some(&path), &ModConfig::default());
         assert_eq!(loaded, store);
         assert_eq!(loaded.active_name(), "Practice 2");
-        assert!(!path.with_extension("json.tmp").exists());
+        assert!(!path.with_extension("json.saving").exists());
     }
 
     #[test]
@@ -810,7 +802,7 @@ mod tests {
         assert_eq!(store.for_server("mc.hypixel.net"), Some(1));
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.json");
-        store.save(Some(&path)).unwrap();
+        store.save_later(Some(&path));
         let loaded = ProfileStore::load(Some(&path), &current);
         assert_eq!(loaded.for_server("mc.hypixel.net"), Some(1));
         assert!(!store.toggle_server("mc.hypixel.net"));
