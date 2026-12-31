@@ -582,6 +582,7 @@ fn apply(app: &AppWindow, model: &Model) {
         .collect();
     state.set_versions(ModelRc::new(VecModel::from(cards)));
     accounts::apply(app, &model.account);
+    crate::startup::page_ready(app);
 }
 
 /// A fixed state for `--screenshot --page play --state <name>`.

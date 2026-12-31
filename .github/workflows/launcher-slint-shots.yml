@@ -6,6 +6,7 @@ on:
     paths:
       - 'crates/mako-launcher-slint/**'
       - 'launcher/assets/**'
+      - 'tools/measure-launcher-start.py'
       - '.github/workflows/launcher-slint-shots.yml'
   workflow_dispatch:
 
@@ -83,3 +84,22 @@ jobs:
           name: launcher-slint-shots
           path: shots/*.png
           if-no-files-found: error
+
+  measure:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - name: System libraries
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libfontconfig1-dev libasound2-dev pkg-config xvfb xdotool libgl1-mesa-dri libxcursor1 libxrandr2 libxi6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: launcher-slint-measure
+      - run: cargo build -p mako-launcher-slint --profile release-fast
+      - run: xvfb-run -a -s '-screen 0 1920x1080x24' python3 tools/measure-launcher-start.py target/release-fast/mako-launcher-slint
