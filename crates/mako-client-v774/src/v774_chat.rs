@@ -742,7 +742,7 @@ fn walk(
                 return;
             };
             walk(first, inherited, lang, depth + 1, out);
-            let style = style_with_events(first, inherited, lang, depth);
+            let style = style_with_events(root_of(first), inherited, lang, depth);
             for item in rest {
                 walk(item, &style, lang, depth + 1, out);
             }
@@ -807,6 +807,17 @@ fn walk(
     }
 }
 
+/// The text whose looks the ones added to `tag` start from: of a list, that is its first.
+fn root_of(tag: &Nbt) -> &Nbt {
+    let mut root = tag;
+    while let Nbt::List(items) = root
+        && let Some(first) = items.first()
+    {
+        root = first;
+    }
+    root
+}
+
 fn style_with_events(
     tag: &Nbt,
     inherited: &Style,
@@ -841,6 +852,19 @@ pub fn flatten(tag: &Nbt, lang: &HashMap<String, String>) -> Vec<FlatSpan> {
 /// component nested in a coloured parent does.
 pub fn flatten_in(tag: &Nbt, lang: &HashMap<String, String>, color: u32) -> Vec<FlatSpan> {
     flatten_marked(tag, lang, color, 0)
+}
+
+/// Like `flatten_in`, with `more` behind it in the looks the whole text has.
+pub fn flatten_with(
+    tag: &Nbt,
+    lang: &HashMap<String, String>,
+    color: u32,
+    more: &str,
+) -> Vec<FlatSpan> {
+    let base = Style { color, ..BASE };
+    let mut out = flatten_within(tag, lang, &base);
+    push_legacy(more, &style_of(root_of(tag), &base), &mut out);
+    out
 }
 
 /// Like `flatten_in`, with parts that set no mark of their own also taking
