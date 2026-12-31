@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -10,9 +11,11 @@ use crate::decode::{OggStream, Sample, decode};
 use crate::live::Live;
 use crate::mixer::{STREAM_QUEUE_FRAMES, Spatial, StreamBuffer, Voice, clamp_pitch};
 use crate::music::{MusicContext, Scheduler};
+use crate::user_sound::load_user_sound;
 
 /// Decoded sounds kept, as 16 bit values: 32 MiB.
 const MAX_CACHE_VALUES: usize = 16 * 1024 * 1024;
+const OWN_FILE_NAME: &str = "mako:own_file";
 const STREAM_REFILL_MARGIN: usize = 4096;
 pub(crate) const SOUND_PREFIX: &str = "minecraft/sounds/";
 
@@ -509,6 +512,27 @@ impl<F: SoundFiles> Core<F> {
         });
         let name = self.name(&request.event);
         let voice = Voice::sample(sample, self.out_rate, pitch, volume, category, spatial)
+            .named_shared(name);
+        if self.commands.push(Command::Play(voice)).is_err() {
+            log::debug!("sound queue is full");
+        }
+    }
+
+    pub fn play_file(&mut self, path: &Path, volume: f32) {
+        if !volume.is_finite() || self.volumes.get(Category::Master) <= 0.0 {
+            return;
+        }
+        let sample = match load_user_sound(path) {
+            Ok(sample) => Arc::new(sample),
+            Err(error) => {
+                log::warn!("sound file: {error}");
+                return;
+            }
+        };
+        self.retired_samples.push(sample.clone());
+        let name = self.name(OWN_FILE_NAME);
+        let volume = volume.clamp(0.0, 1.0);
+        let voice = Voice::sample(sample, self.out_rate, 1.0, volume, Category::Master, None)
             .named_shared(name);
         if self.commands.push(Command::Play(voice)).is_err() {
             log::debug!("sound queue is full");

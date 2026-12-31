@@ -56,6 +56,7 @@ pub mod pack_cache;
 pub mod pack_download;
 pub mod picking;
 pub mod platform_input;
+pub mod preview_art;
 pub mod profile_chip;
 pub mod quality_control;
 pub mod safe_mode;

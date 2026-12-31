@@ -9,6 +9,8 @@ pub const KILL_SOUND_EVENTS: &[&str] = &[
     "random.anvil_land",
 ];
 
+pub const OWN_KILL_SOUND: usize = 4;
+
 pub fn kill_sound_event(index: usize) -> &'static str {
     KILL_SOUND_EVENTS
         .get(index)
@@ -130,7 +132,8 @@ mod tests {
 
     #[test]
     fn every_name_has_an_event_and_bad_indexes_fall_back() {
-        assert_eq!(KILL_SOUND_NAMES.len(), KILL_SOUND_EVENTS.len());
+        assert_eq!(OWN_KILL_SOUND, KILL_SOUND_EVENTS.len());
+        assert_eq!(KILL_SOUND_NAMES.len(), OWN_KILL_SOUND + 1);
         assert_eq!(kill_sound_event(99), KILL_SOUND_EVENTS[0]);
     }
 }

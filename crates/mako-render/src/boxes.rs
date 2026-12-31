@@ -13,12 +13,26 @@ use crate::ui::Color;
 const EDGE: f32 = 0.03;
 const FACE_SHADE: [f32; 6] = [0.6, 1.0, 0.8, 0.8, 0.7, 0.7];
 const INITIAL_BOX_QUADS: u32 = 2048;
+const OVER_PIECE: f32 = 0.125;
+const MOST_PIECES: f32 = 32.0;
+const BODY_SLACK: f32 = 1.0e-3;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 struct BoxVertex {
     pos: [f32; 3],
     color: Color,
+    near: [f32; 3],
+}
+
+impl BoxVertex {
+    fn new(pos: Vec3, color: Color) -> Self {
+        Self {
+            pos: pos.to_array(),
+            color,
+            near: pos.to_array(),
+        }
+    }
 }
 
 /// Where lines of a fixed width on screen are seen from.
@@ -93,6 +107,38 @@ impl Boxes {
     /// A line `pixels` wide on screen at any distance: a ribbon turned to the eye, wider in
     /// the world the farther it is.
     pub fn stroke(&mut self, a: Vec3, b: Vec3, view: &LineView, pixels: f32, color: Color) {
+        self.ribbon(a, b, view, pixels, color, None);
+    }
+
+    /// A [`Self::stroke`] whose parts inside `body` take the depth of the front of `body`, so
+    /// what is in it does not hide them. It keeps its place on screen.
+    pub fn stroke_over(
+        &mut self,
+        a: Vec3,
+        b: Vec3,
+        view: &LineView,
+        pixels: f32,
+        color: Color,
+        body: (Vec3, Vec3),
+    ) {
+        let pieces = ((b - a).length() / OVER_PIECE)
+            .ceil()
+            .clamp(1.0, MOST_PIECES);
+        for i in 0..pieces as u32 {
+            let at = |i: u32| a.lerp(b, i as f32 / pieces);
+            self.ribbon(at(i), at(i + 1), view, pixels, color, Some(body));
+        }
+    }
+
+    fn ribbon(
+        &mut self,
+        a: Vec3,
+        b: Vec3,
+        view: &LineView,
+        pixels: f32,
+        color: Color,
+        body: Option<(Vec3, Vec3)>,
+    ) {
         if !(a.is_finite() && b.is_finite()) {
             return;
         }
@@ -110,11 +156,17 @@ impl Boxes {
             db = LINE_NEAR;
         }
         let side = (b - a).cross(a - view.eye).normalize_or_zero() * view.per_pixel * pixels / 2.0;
-        for p in [a + side * da, b + side * db, b - side * db, a - side * da] {
-            self.vertices.push(BoxVertex {
-                pos: p.to_array(),
-                color,
-            });
+        for (p, center) in [
+            (a + side * da, a),
+            (b + side * db, b),
+            (b - side * db, b),
+            (a - side * da, a),
+        ] {
+            let mut vertex = BoxVertex::new(p, color);
+            if let Some(body) = body {
+                vertex.near = front_of(view, center, p, body).to_array();
+            }
+            self.vertices.push(vertex);
         }
     }
 
@@ -175,13 +227,29 @@ impl Boxes {
             let s = if shaded { shade } else { 1.0 };
             let col = [color[0] * s, color[1] * s, color[2] * s, color[3]];
             for p in face {
-                self.vertices.push(BoxVertex {
-                    pos: p.to_array(),
-                    color: col,
-                });
+                self.vertices.push(BoxVertex::new(*p, col));
             }
         }
     }
+}
+
+fn front_of(view: &LineView, center: Vec3, vertex: Vec3, (min, max): (Vec3, Vec3)) -> Vec3 {
+    let slack = Vec3::splat(BODY_SLACK);
+    if !(center.cmpge(min - slack).all() && center.cmple(max + slack).all()) {
+        return vertex;
+    }
+    let ray = vertex - view.eye;
+    let (low, high) = ((min - view.eye) / ray, (max - view.eye) / ray);
+    let enter = low.min(high).max_element();
+    let leave = low.max(high).min_element();
+    if !(enter > 0.0 && enter < 1.0 && enter <= leave) {
+        return vertex;
+    }
+    let front = view.eye + ray * enter;
+    if (front - view.eye).dot(view.forward) < LINE_NEAR {
+        return vertex;
+    }
+    front
 }
 
 fn edges(min: Vec3, max: Vec3) -> [(Vec3, Vec3); 12] {
@@ -279,7 +347,11 @@ impl BoxRenderer {
                         buffers: &[Some(wgpu::VertexBufferLayout {
                             array_stride: std::mem::size_of::<BoxVertex>() as u64,
                             step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
+                            attributes: &wgpu::vertex_attr_array![
+                                0 => Float32x3,
+                                1 => Float32x4,
+                                2 => Float32x3,
+                            ],
                         })],
                     },
                     primitive: Default::default(),
@@ -396,6 +468,64 @@ mod tests {
         };
         assert!((width(0, 3) - 0.04).abs() < 1e-5);
         assert!((width(1, 2) - 0.2).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_line_over_a_body_takes_the_depth_of_its_front_and_keeps_its_place() {
+        let view = LineView {
+            eye: Vec3::ZERO,
+            forward: Vec3::Z,
+            per_pixel: 0.001,
+        };
+        let body = (Vec3::new(-1.0, -1.0, 4.0), Vec3::new(1.0, 1.0, 6.0));
+        let (a, b) = (Vec3::new(-0.5, 0.0, 6.0), Vec3::new(0.5, 0.0, 6.0));
+        let mut over = Boxes::default();
+        over.stroke_over(a, b, &view, 2.0, [1.0; 4], body);
+        assert_eq!(over.quad_count(), 8);
+        for vertex in &over.vertices {
+            let (pos, near) = (Vec3::from(vertex.pos), Vec3::from(vertex.near));
+            assert!((pos.z - 6.0).abs() < 1e-5);
+            assert!((near.z - 4.0).abs() < 1e-4, "{near}");
+            assert!(pos.normalize().distance(near.normalize()) < 1e-5);
+        }
+        let mut plain = Boxes::default();
+        plain.stroke(a, b, &view, 2.0, [1.0; 4]);
+        assert!(plain.vertices.iter().all(|v| v.near == v.pos));
+    }
+
+    #[test]
+    fn nothing_outside_the_body_is_pulled_forward() {
+        let view = LineView {
+            eye: Vec3::ZERO,
+            forward: Vec3::Z,
+            per_pixel: 0.001,
+        };
+        let body = (Vec3::new(-1.0, -1.0, 4.0), Vec3::new(1.0, 1.0, 6.0));
+        let mut boxes = Boxes::default();
+        boxes.stroke_over(
+            Vec3::new(0.0, 0.0, 6.5),
+            Vec3::new(0.0, 0.5, 8.0),
+            &view,
+            2.0,
+            [1.0; 4],
+            body,
+        );
+        assert!(!boxes.is_empty());
+        assert!(boxes.vertices.iter().all(|v| v.near == v.pos));
+        let inside = LineView {
+            eye: Vec3::new(0.0, 0.0, 5.0),
+            ..view
+        };
+        boxes.clear();
+        boxes.stroke_over(
+            Vec3::new(-0.5, 0.0, 5.9),
+            Vec3::new(0.5, 0.0, 5.9),
+            &inside,
+            2.0,
+            [1.0; 4],
+            body,
+        );
+        assert!(boxes.vertices.iter().all(|v| v.near == v.pos));
     }
 
     /// An entity hitbox built relative to the render origin (in f64) has the

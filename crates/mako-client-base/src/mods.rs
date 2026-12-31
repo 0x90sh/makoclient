@@ -12,7 +12,7 @@ use mako_world::Effects;
 use crate::chunk_borders::ChunkBorders;
 use crate::crosshair::Crosshair;
 use crate::debug_screen;
-use crate::hitbox::HitboxColors;
+use crate::hitbox::HitboxStyle;
 use crate::hud_mods::{POTION_IDS, PotionLine};
 use crate::nametag::Nametag;
 use crate::ui_style::UiStyle;
@@ -20,6 +20,13 @@ use crate::visual::Visual;
 use mako_mods::config_dir;
 
 const MEMORY_INTERVAL: Duration = Duration::from_secs(1);
+const MAX_KILL_SOUND_FILES: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KillSound {
+    Event(&'static str),
+    File(PathBuf),
+}
 
 #[derive(Debug, Clone, Copy)]
 struct Timer {
@@ -46,7 +53,7 @@ pub struct Mods {
     pub visual: Visual,
     pub ui: UiStyle,
     pub chunk_borders: Option<ChunkBorders>,
-    pub hitbox: Option<HitboxColors>,
+    pub hitbox: Option<HitboxStyle>,
     pub nametag: Option<Nametag>,
     pub tooltip_scroll: Option<u32>,
     path: Option<PathBuf>,
@@ -141,10 +148,13 @@ impl Mods {
         self.config.enabled(id) && self.policy.allows(id)
     }
 
-    pub fn kill_sound(&self) -> Option<(&'static str, f32)> {
-        if !self.active(mako_mods::KILL_SOUNDS) {
-            return None;
-        }
+    pub fn kill_sound(&self) -> Option<(KillSound, f32)> {
+        self.active(mako_mods::KILL_SOUNDS)
+            .then(|| self.chosen_kill_sound())
+    }
+
+    /// The sound and volume picked for Kill sounds, whether or not the mod is on.
+    pub fn chosen_kill_sound(&self) -> (KillSound, f32) {
         let volume = match self.config.value(mako_mods::KILL_SOUNDS, "volume") {
             Some(mako_mods::SettingValue::Number(v)) if v.is_finite() => {
                 (v / 100.0).clamp(0.0, 1.0)
@@ -152,7 +162,49 @@ impl Mods {
             _ => 0.8,
         };
         let sound = self.config.choice(mako_mods::KILL_SOUNDS, "sound");
-        Some((mako_mods::kill_sound_event(sound), volume))
+        let own = (sound == mako_mods::OWN_KILL_SOUND)
+            .then(|| self.own_kill_sound())
+            .flatten();
+        let sound = match own {
+            Some(file) => KillSound::File(file),
+            None => KillSound::Event(mako_mods::kill_sound_event(sound)),
+        };
+        (sound, volume)
+    }
+
+    /// Where the player puts sound files of their own.
+    pub fn kill_sound_dir(&self) -> Option<PathBuf> {
+        Some(self.path.as_deref()?.parent()?.join("killsounds"))
+    }
+
+    /// The names of the sound files in that folder.
+    pub fn kill_sound_files(&self) -> Vec<String> {
+        let Some(entries) = self
+            .kill_sound_dir()
+            .and_then(|dir| std::fs::read_dir(dir).ok())
+        else {
+            return Vec::new();
+        };
+        let mut files: Vec<String> = entries
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().is_file())
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| mako_mods::is_sound_file_name(name))
+            .collect();
+        files.sort_by_key(|name| name.to_lowercase());
+        files.truncate(MAX_KILL_SOUND_FILES);
+        files
+    }
+
+    /// The player's own sound: the picked file, or else the first one in the folder.
+    pub fn own_kill_sound(&self) -> Option<PathBuf> {
+        let dir = self.kill_sound_dir()?;
+        if let Some(picked) = self.config.kill_sound_file().map(|name| dir.join(name))
+            && picked.is_file()
+        {
+            return Some(picked);
+        }
+        Some(dir.join(self.kill_sound_files().into_iter().next()?))
     }
 
     /// The number of the trade indicator. `theirs` gives the health of a player the server reports,
@@ -245,7 +297,7 @@ impl Mods {
             .then(|| ChunkBorders::from_config(&self.config));
         self.hitbox = self
             .active(mako_mods::HITBOX)
-            .then(|| HitboxColors::from_config(&self.config));
+            .then(|| HitboxStyle::from_config(&self.config));
         self.nametag = self
             .active(mako_mods::NAMETAG)
             .then(|| Nametag::from_config(&self.config));
@@ -481,6 +533,40 @@ mod tests {
             br#"{"v":1,"type":"disable","mods":["trade_indicator"]}"#,
         );
         assert_eq!(trade(&mods, Some(16.0), now), None);
+    }
+
+    #[test]
+    fn an_own_kill_sound_comes_from_the_folder_beside_the_settings() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let mut mods = Mods::new(ModConfig::default(), Some(root.path().join("player.json")));
+        let own = mako_mods::SettingValue::Choice(mako_mods::OWN_KILL_SOUND);
+        mods.config.set_value(mako_mods::KILL_SOUNDS, "sound", own);
+        let orb = KillSound::Event("random.orb");
+        assert_eq!(mods.chosen_kill_sound().0, orb);
+        assert_eq!(mods.kill_sound(), None);
+
+        let dir = mods.kill_sound_dir().expect("folder");
+        std::fs::create_dir_all(dir.join("folder.wav")).expect("folder");
+        for name in ["b.ogg", "a.wav", "notes.txt", "c.mp3"] {
+            std::fs::write(dir.join(name), b"x").expect("file");
+        }
+        assert_eq!(mods.kill_sound_files(), ["a.wav", "b.ogg"]);
+        assert_eq!(
+            mods.chosen_kill_sound().0,
+            KillSound::File(dir.join("a.wav"))
+        );
+        mods.config.set_kill_sound_file(Some("b.ogg"));
+        assert_eq!(
+            mods.chosen_kill_sound().0,
+            KillSound::File(dir.join("b.ogg"))
+        );
+        mods.config.set_kill_sound_file(Some("gone.ogg"));
+        assert_eq!(
+            mods.chosen_kill_sound().0,
+            KillSound::File(dir.join("a.wav"))
+        );
+        mods.toggle(mako_mods::KILL_SOUNDS);
+        assert!(mods.kill_sound().is_some());
     }
 
     #[test]

@@ -702,6 +702,14 @@ pub const INVENTORY_MODEL_SCALE: f32 = 30.0;
 pub(crate) const INVENTORY_DEPTH: f32 = 50.0;
 const INVENTORY_LIGHT_TURN: f32 = 135.0;
 
+const SAMPLE_SWING_PERIOD: f32 = 20.0;
+const SAMPLE_SWING_TICKS: f32 = 6.0;
+
+pub fn sample_swing(ticks: f32) -> f32 {
+    let swing = ticks.rem_euclid(SAMPLE_SWING_PERIOD) / SAMPLE_SWING_TICKS;
+    if swing < 1.0 { swing } else { 0.0 }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InventoryLook {
     pub body_yaw: f32,
@@ -1106,6 +1114,14 @@ mod tests {
             let waved = wavy_cape(&low, tick as f32 * 0.25, 1.0);
             assert!(waved.iter().all(|s| s.lift >= CapeSwing::REST.lift));
         }
+    }
+
+    #[test]
+    fn the_sample_swing_plays_once_a_period_and_rests() {
+        assert_eq!(sample_swing(0.0), 0.0);
+        assert_eq!(sample_swing(3.0), 0.5);
+        assert_eq!(sample_swing(10.0), 0.0);
+        assert_eq!(sample_swing(23.0), 0.5);
     }
 
     #[test]

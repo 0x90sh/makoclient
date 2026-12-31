@@ -24,12 +24,14 @@ use crate::keybinds::{RESERVED_CODE, bind_label, code_label};
 use crate::menu_theme::Palette;
 use crate::mod_preview::{self, FloatHat, HealthPreview, LockerPreview};
 use crate::mods::Mods;
+use crate::options_menu::OptionsMenu;
 use crate::peakstone_mods::{self, Area};
 use crate::smooth_scroll::{SmoothScroll, wheel_lines};
 use crate::widgets::{Field, Rect};
 
 mod icons;
 mod input;
+mod kill_sound;
 mod locker;
 mod peakstone;
 mod profiles;
@@ -42,6 +44,7 @@ mod shaders;
 mod theme_share;
 mod unlock;
 
+use kill_sound::KillSoundHit;
 pub(crate) use locker::cape_art;
 pub(crate) use shaders::{ShaderState, shader_packs_dir};
 use theme_share::ThemeHit;
@@ -361,6 +364,7 @@ enum Flag {
     LowLatency,
     EntityShadows,
     AnimatedTextures,
+    RecordPerformance,
 }
 
 impl Flag {
@@ -377,6 +381,7 @@ impl Flag {
             Self::LowLatency => options.low_latency,
             Self::EntityShadows => options.entity_shadows,
             Self::AnimatedTextures => options.animated_textures,
+            Self::RecordPerformance => options.perf_record,
         }
     }
 
@@ -393,6 +398,7 @@ impl Flag {
             Self::LowLatency => &mut options.low_latency,
             Self::EntityShadows => &mut options.entity_shadows,
             Self::AnimatedTextures => &mut options.animated_textures,
+            Self::RecordPerformance => &mut options.perf_record,
         };
         *value = !*value;
     }
@@ -561,6 +567,9 @@ impl Row {
                 Flag::EntityShadows => {
                     "Draws the dark spots under mobs and players. Off saves GPU time."
                 }
+                Flag::RecordPerformance => {
+                    "Saves slow frames and what took the time to a file in the perf folder of mako-client. For bug reports."
+                }
                 Flag::AnimatedTextures => {
                     "Moves portals, sea lanterns and prismarine. Off freezes them and saves a little GPU time. Water, lava and fire always move."
                 }
@@ -637,6 +646,9 @@ impl Row {
                 Flag::Vsync => ("VSync", "Match the screen refresh rate"),
                 Flag::LowLatency => ("Low latency mode", "Show clicks sooner"),
                 Flag::EntityShadows => ("Entity shadows", "Dark spots under mobs and players"),
+                Flag::RecordPerformance => {
+                    ("Record Performance", "Saved in the mako-client perf folder")
+                }
                 Flag::AnimatedTextures => (
                     "Animated textures",
                     "Portals and more. Water, lava, fire always move",
@@ -691,6 +703,7 @@ fn section_rows(section: Section) -> &'static [Row] {
             Row::Cycle(Cycle::FarDistance),
             Row::Cycle(Cycle::ExactDistance),
             Row::Cycle(Cycle::FarDetail),
+            Row::Flag(Flag::RecordPerformance),
         ],
         Section::Import => &[],
         Section::Chat => &[
@@ -733,6 +746,7 @@ fn limited_rows(section: Section) -> &'static [Row] {
             Row::Cycle(Cycle::Particles),
             Row::Slider(Slider::Mipmap),
             Row::Flag(Flag::EntityShadows),
+            Row::Flag(Flag::RecordPerformance),
         ],
         Section::Hud | Section::Chat | Section::Privacy => section_rows(section),
         Section::Import | Section::Developer => &[],
@@ -752,6 +766,8 @@ enum Hit {
     PeakstoneFolder,
     PeakstoneJump(bool),
     PeakstoneToggle(usize),
+    OptionSwitch(crate::options_menu::Spot),
+    KillSound(KillSoundHit),
     PeakstoneRemove(usize),
     PeakstoneInstall(usize),
     PeakstoneBind(usize, usize),
@@ -1007,6 +1023,8 @@ impl Hit {
                 | Self::Section(_)
                 | Self::SearchClear
                 | Self::SearchResult(_)
+                | Self::OptionSwitch(_)
+                | Self::KillSound(_)
                 | Self::ImportQuick(_)
                 | Self::ImportChoose(_)
                 | Self::ImportItem(_)
@@ -1060,6 +1078,7 @@ pub struct Outcome {
     pub click: bool,
     pub closed: bool,
     pub save_settings: bool,
+    pub kill_sound: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1222,6 +1241,7 @@ pub struct ModMenu {
     player_model: mako_world::SkinModel,
     search: search::Search,
     search_target: Option<search::Target>,
+    kill_sound: kill_sound::KillSoundPanel,
     /// The page the search was on when it led to a mod or the themes, so Back returns to its results.
     from_search: Option<Page>,
     /// What the last chosen result pointed at, and for how long it has been lit up.
@@ -2054,6 +2074,7 @@ impl ModMenu {
             player_model: mako_world::SkinModel::Classic,
             search: search::Search::new(),
             search_target: None,
+            kill_sound: kill_sound::KillSoundPanel::default(),
             from_search: None,
             spot: None,
             options_request: None,
@@ -2842,6 +2863,7 @@ impl ModMenu {
         self.page = page;
         self.shaders.leave_options();
         self.shaders.reveal_pack = true;
+        self.kill_sound.reset();
         self.search_target = None;
         self.from_search = None;
         self.spot = None;
@@ -3541,7 +3563,9 @@ impl ModMenu {
                     let Some(target) = self.search.chosen() else {
                         return Outcome::default();
                     };
-                    return self.activate(Hit::SearchResult(target), 1, mods);
+                    let switch = shift.then(|| self.result_switch(target, mods)).flatten();
+                    let hit = switch.map_or(Hit::SearchResult(target), |(hit, _)| hit);
+                    return self.activate(hit, 1, mods);
                 }
                 _ => {}
             }
@@ -3716,6 +3740,15 @@ impl ModMenu {
             | Hit::Slider(_) => outcome.click = false,
             Hit::SearchClear => self.clear_search(),
             Hit::SearchResult(target) => self.go_to(target, mods),
+            Hit::OptionSwitch(spot) => {
+                OptionsMenu::flip(spot, &mut self.game);
+                self.game_changed = true;
+                self.pending_save = true;
+            }
+            Hit::KillSound(hit) => {
+                outcome.kill_sound = self.kill_sound_action(hit, mods);
+                outcome.click = !outcome.kill_sound;
+            }
             Hit::SidebarPin => self.drawer_pinned = !self.drawer_pinned,
             Hit::Shop => self.show(Page::Store),
             Hit::Locker => self.open_locker(),
@@ -4474,7 +4507,7 @@ impl ModMenu {
             Page::Mod(i) => preview = self.draw_mod(ui, body, i, mods, frame, gui_scale),
             Page::Store => self.draw_store(ui, body, gui_scale),
             Page::Locker => self.draw_locker(ui, body, mods, gui_scale),
-            Page::Peakstone => self.draw_peakstone(ui, body),
+            Page::Peakstone => self.draw_peakstone(ui, body, mods),
             Page::HudEditor => {}
         }
         self.set_clip(ui, None);
@@ -4955,7 +4988,11 @@ impl ModMenu {
 
         if self.searching() {
             let top = body.y + SEARCH_H + GAP;
-            self.draw_results(ui, Rect::new(body.x, top, body.w, body.y + body.h - top));
+            self.draw_results(
+                ui,
+                Rect::new(body.x, top, body.w, body.y + body.h - top),
+                mods,
+            );
             return;
         }
 
@@ -5538,7 +5575,7 @@ impl ModMenu {
             body.y += SEARCH_H + GAP;
             body.h -= SEARCH_H + GAP;
             if self.searching() {
-                self.draw_results(ui, body);
+                self.draw_results(ui, body, mods);
                 return;
             }
         }
@@ -6404,25 +6441,16 @@ impl ModMenu {
             let edit = Rect::new(right.x + half + 6.0, buttons_y, half, 18.0);
             self.button(ui, edit, Hit::EditHud, "Edit position", false);
         }
-        if info.id == CUSTOM_CROSSHAIR {
-            ui.rect(well.x, well.y, well.w, well.h, rgb(0x808080), 7.0);
-            let center = (well.x + well.w / 2.0, well.y + well.h / 2.0);
-            Crosshair::from_config(&mods.config)
-                .for_preview()
-                .draw(ui, center, false);
-            let label = rgb(0xe8e8e8);
+        if info.id == mako_mods::KILL_SOUNDS {
+            self.draw_kill_sound(ui, well, mods);
             ui.text(
                 well.x + 7.0,
                 well.y + 4.0,
                 "Preview",
                 4.6,
                 Weight::Regular,
-                label,
+                self.palette.muted,
             );
-            return None;
-        }
-        if info.id == mako_mods::ZOOM {
-            zoom_controls(ui, well, mods, self.palette);
             return None;
         }
         if info.id == mako_mods::CUSTOM_SKY {
@@ -6441,7 +6469,8 @@ impl ModMenu {
             );
             return None;
         }
-        let health = if info.id == mako_mods::HEALTH_INDICATOR {
+        if info.id == mako_mods::HEALTH_INDICATOR && self.only.is_none() {
+            backdrop(ui, well, frame);
             ui.split_for_models();
             Some(fitted(ui, well, HealthPreview::SIZE, 4.0, |ui, origin| {
                 HealthPreview::new(ui, origin, self.cursor, gui_scale)
@@ -6453,16 +6482,7 @@ impl ModMenu {
                 ui.split_for_models();
             }
             None
-        };
-        ui.text(
-            well.x + 7.0,
-            well.y + 4.0,
-            "Preview",
-            4.6,
-            Weight::Regular,
-            self.palette.muted,
-        );
-        health
+        }
     }
 
     fn draw_setting(&mut self, ui: &mut Ui, row: Rect, index: usize, slot: usize, mods: &Mods) {
@@ -6862,54 +6882,6 @@ fn alignment_guides(
     }
 }
 
-fn zoom_controls(ui: &mut Ui, well: Rect, mods: &Mods, palette: Palette) {
-    let id = mako_mods::ZOOM;
-    let key = mods.config.key(id, "key");
-    let key_name = bind_label(key);
-    let (x, width) = (well.x + 12.0, well.w - 24.0);
-    search_icon(ui, (x + 8.0, well.y + 19.0), 7.0, rgb(TEXT));
-    ui.text(
-        x + 22.0,
-        well.y + 13.0,
-        "Zoom controls",
-        6.5,
-        Weight::SemiBold,
-        rgb(TEXT),
-    );
-    let scroll = if mods.config.flag(id, "scroll") {
-        "Scroll up to zoom in or down to zoom out."
-    } else {
-        "Scrolling selects hotbar slots."
-    };
-    let hold = format!("Hold {key_name} to zoom.");
-    let conflict = mods.active(mako_mods::FREELOOK)
-        && mods.config.key(mako_mods::FREELOOK, "key").same_as(key);
-    let lines = [
-        (
-            if conflict {
-                "This key is used by Freelook."
-            } else {
-                &hold
-            },
-            if conflict {
-                palette.accent_text
-            } else {
-                rgb(TEXT)
-            },
-        ),
-        (scroll, palette.muted),
-        ("Gameplay bindings take priority.", palette.muted),
-    ];
-    let mut y = well.y + 38.0;
-    for (text, color) in lines {
-        for line in wrap(ui, text, 5.5, width) {
-            ui.text(x, y, &line, 5.5, Weight::Regular, color);
-            y += 9.0;
-        }
-        y += 5.0;
-    }
-}
-
 fn sky_rect(scale: f32, well: Rect) -> [u32; 4] {
     let px = |v: f32| (v * scale).round().max(0.0) as u32;
     let (left, top) = (px(well.x + 5.0), px(well.y + 14.0));
@@ -6950,16 +6922,29 @@ fn preview(
         sample: true,
         ..*frame
     };
-    if let Some(size) = hud_mods::element_size(info.id, &mods.config, &sample) {
-        return fitted(ui, well, size, 2.5, |ui, origin| {
+    if let Some(size) = mod_preview::size(info.id) {
+        let area = inner(well);
+        let base = ui.scale();
+        let wide = Rect::new(well.x - 6.0, well.y - 5.0, well.w + 12.0, well.h + 10.0);
+        fitted(ui, wide, size, 4.0, |ui, origin| {
+            let fit = ui.scale() / base;
+            let bleed = Rect::new(
+                area.x / fit - origin.0,
+                area.y / fit - origin.1,
+                area.w / fit,
+                area.h / fit,
+            );
+            mod_preview::paint(ui, info.id, mods, frame, origin, bleed);
+        });
+    } else if let Some(size) = hud_mods::element_size(info.id, &mods.config, &sample) {
+        if info.id != mako_mods::PAPER_DOLL {
+            backdrop(ui, well, frame);
+        }
+        return fitted(ui, well, size, 3.0, |ui, origin| {
             ui.swap_mc_font();
             hud_mods::paint(ui, info.id, &mods.config, &sample, origin, size);
             ui.swap_mc_font();
             doll_spot(info.id, origin, size, ui.scale() / gui_scale)
-        });
-    } else if let Some(size) = mod_preview::size(info.id) {
-        fitted(ui, well, size, 4.0, |ui, origin| {
-            mod_preview::paint(ui, info.id, mods, frame, origin);
         });
     } else {
         let r = (well.w.min(well.h) * 0.16).min(22.0);
@@ -6974,6 +6959,15 @@ fn preview(
         }
     }
     None
+}
+
+fn inner(well: Rect) -> Rect {
+    Rect::new(well.x + 2.5, well.y + 2.5, well.w - 5.0, well.h - 5.0)
+}
+
+fn backdrop(ui: &mut Ui, well: Rect, frame: &HudFrame) {
+    let scale = (well.h / mod_preview::BACKDROP_HEIGHT).max(0.5);
+    mod_preview::backdrop(ui, frame, inner(well), scale);
 }
 
 fn fitted<R>(
@@ -8656,6 +8650,93 @@ mod tests {
         fn set(&mut self, text: &str) {
             self.0 = Some(text.to_owned());
         }
+    }
+
+    #[test]
+    fn a_search_result_switches_a_mod_or_an_option_without_leaving_the_results() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        let kill = BUILTIN
+            .iter()
+            .position(|info| info.id == mako_mods::KILL_SOUNDS)
+            .unwrap();
+        let players = BUILTIN[kill].setting("players_only").unwrap().0;
+        menu.open(Page::Mods);
+        menu.set_search_query("kill sounds");
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::Toggle(kill));
+        assert!(mods.config.enabled(mako_mods::KILL_SOUNDS));
+        assert!(menu.page == Page::Mods && menu.searching());
+
+        menu.set_search_query("players only");
+        draw(&mut menu, &mods, &fixture);
+        click(
+            &mut menu,
+            &mut mods,
+            &fixture,
+            Hit::Setting(kill, players, 1),
+        );
+        assert!(!mods.config.flag(mako_mods::KILL_SOUNDS, "players_only"));
+        assert!(menu.page == Page::Mods && menu.searching());
+
+        menu.set_search_query("kill sounds");
+        draw(&mut menu, &mods, &fixture);
+        menu.key(KeyCode::Enter, None, true, &mut mods);
+        assert!(!mods.config.enabled(mako_mods::KILL_SOUNDS));
+        assert!(menu.page == Page::Mods && menu.searching());
+
+        draw(&mut menu, &mods, &fixture);
+        menu.key(KeyCode::Enter, None, false, &mut mods);
+        assert_eq!(menu.page, Page::Mod(kill));
+    }
+
+    #[test]
+    fn a_minecraft_option_in_the_results_has_its_switch() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Settings);
+        menu.set_search_query("view bobbing");
+        draw(&mut menu, &mods, &fixture);
+        let switch = menu
+            .hits
+            .iter()
+            .find_map(|&(_, hit)| matches!(hit, Hit::OptionSwitch(_)).then_some(hit))
+            .unwrap();
+        let before = menu.game.view_bobbing;
+        click(&mut menu, &mut mods, &fixture, switch);
+        assert_eq!(menu.game.view_bobbing, !before);
+        assert!(menu.take_options().is_some() && menu.searching());
+    }
+
+    #[test]
+    fn the_kill_sound_preview_plays_whether_or_not_the_mod_is_on() {
+        let fixture = Fixture::new();
+        let root = tempfile::tempdir().unwrap();
+        let mut mods = Mods::new(ModConfig::default(), Some(root.path().join("player.json")));
+        let mut menu = ModMenu::new();
+        let kill = BUILTIN
+            .iter()
+            .position(|info| info.id == mako_mods::KILL_SOUNDS)
+            .unwrap();
+        menu.open(Page::Mod(kill));
+        draw(&mut menu, &mods, &fixture);
+        let play = Hit::KillSound(KillSoundHit::Play);
+        let outcome = click(&mut menu, &mut mods, &fixture, play);
+        assert!(outcome.kill_sound && !outcome.click);
+
+        let own = SettingValue::Choice(mako_mods::OWN_KILL_SOUND);
+        mods.config.set_value(mako_mods::KILL_SOUNDS, "sound", own);
+        draw(&mut menu, &mods, &fixture);
+        assert!(!click(&mut menu, &mut mods, &fixture, play).kill_sound);
+        assert!(menu.kill_sound.notice.is_some());
+
+        let dir = mods.kill_sound_dir().unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("broken.wav"), b"not a sound").unwrap();
+        assert!(!click(&mut menu, &mut mods, &fixture, play).kill_sound);
+        assert!(menu.kill_sound.notice.is_some());
     }
 
     #[test]

@@ -42,6 +42,7 @@ pub struct BitmapFont {
     widths: [u8; 256],
     galactic: [u8; 256],
     loaded: bool,
+    stretched: bool,
     unicode: Option<Arc<UnicodeFont>>,
     wide: Option<Arc<McFont>>,
     generation: u64,
@@ -116,6 +117,7 @@ impl BitmapFont {
                 widths,
                 galactic: widths,
                 loaded: false,
+                stretched: false,
                 unicode: None,
                 wide: None,
                 generation,
@@ -125,23 +127,26 @@ impl BitmapFont {
             widths: Self::sheet_widths(rgba, GUI_FONT),
             galactic: Self::sheet_widths(rgba, GUI_GALACTIC),
             loaded: true,
+            stretched: false,
             unicode: None,
             wide: None,
             generation,
         }
     }
 
-    /// Glyph widths from a lone 128x128 `font/ascii.png`, as newer game
-    /// versions ship it outside the 1.8.9 GUI atlas.
+    /// Glyph widths from a lone `font/ascii.png`, as newer game versions ship it outside the
+    /// 1.8.9 GUI atlas. A pack's sheet of another size than 128x128 is stretched to it.
     pub fn from_sheet(sheet: &mako_assets::Image) -> Self {
         let size = CELL * 16;
         let mut font = Self::from_atlas(&[]);
-        if sheet.width != size
-            || sheet.height != size
-            || sheet.rgba.len() != (size * size * 4) as usize
+        if sheet.width == 0
+            || sheet.width != sheet.height
+            || sheet.rgba.len() as u64 != u64::from(sheet.width).pow(2) * 4
         {
             return font;
         }
+        font.stretched = sheet.width != size;
+        let sheet = mako_assets::fitted(sheet, [size; 2]);
         font.widths = glyph_widths(|px, py| sheet.rgba[((py * size + px) * 4 + 3) as usize]);
         font.loaded = true;
         font
@@ -208,6 +213,11 @@ impl BitmapFont {
         if let Some(unicode) = &self.unicode {
             unicode.set_forced(forced);
         }
+    }
+
+    /// Whether the sheet is a stretched copy, coarser than what the game's own font draws.
+    pub fn stretched(&self) -> bool {
+        self.stretched
     }
 
     pub fn has_atlas(&self) -> bool {
@@ -505,6 +515,30 @@ mod tests {
                 rgba: vec![255; 256 * 256 * 4],
             })
         })
+    }
+
+    #[test]
+    fn a_finer_sheet_of_a_pack_is_taken_and_marked() {
+        let sheet = |side: u32| {
+            let cell = side / 16;
+            let (column, row) = (u32::from(b'a') % 16, u32::from(b'a') / 16);
+            let mut rgba = vec![0u8; (side * side * 4) as usize];
+            for y in 0..cell {
+                for x in 0..cell / 2 {
+                    let at = (row * cell + y) * side + column * cell + x;
+                    rgba[(at * 4 + 3) as usize] = 255;
+                }
+            }
+            BitmapFont::from_sheet(&Image {
+                width: side,
+                height: side,
+                rgba,
+            })
+        };
+        let (usual, finer) = (sheet(128), sheet(512));
+        assert!(!usual.stretched());
+        assert!(finer.stretched() && finer.has_atlas());
+        assert_eq!(finer.width("a"), usual.width("a"));
     }
 
     #[test]

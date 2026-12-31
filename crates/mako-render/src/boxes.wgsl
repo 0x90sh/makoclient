@@ -16,6 +16,7 @@ struct Fog {
 struct VertexIn {
     @location(0) pos: vec3<f32>,
     @location(1) color: vec4<f32>,
+    @location(2) near: vec3<f32>,
 };
 
 struct VertexOut {
@@ -28,6 +29,10 @@ struct VertexOut {
 fn vs_main(v: VertexIn) -> VertexOut {
     var out: VertexOut;
     out.clip = frame.view_proj * vec4<f32>(v.pos - frame.origin.xyz, 1.0);
+    if any(v.near != v.pos) {
+        let near = frame.view_proj * vec4<f32>(v.near - frame.origin.xyz, 1.0);
+        out.clip.z = near.z / near.w * out.clip.w;
+    }
     out.color = v.color;
     out.rel = v.pos - frame.origin.xyz - fog.eye_start.xyz;
     return out;

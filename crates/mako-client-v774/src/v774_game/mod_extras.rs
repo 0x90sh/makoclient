@@ -464,13 +464,7 @@ impl Game {
         if mods.kills.died(entity, players_only, Instant::now())
             && let Some((sound, volume)) = mods.kill_sound()
         {
-            self.sounds.play_event(
-                mako_mods::modern_kill_sound_event(sound),
-                None,
-                volume,
-                1.0,
-                mako_audio::Category::Master,
-            );
+            self.sounds.play_kill(&sound, volume);
         }
     }
 }

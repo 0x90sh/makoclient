@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, OnceLock};
@@ -26,6 +27,7 @@ enum Request {
     PlayLive(LiveRequest, Arc<Live>),
     Music(Option<MusicContext>),
     PlayTrack(String),
+    PlayFile(PathBuf, f32),
     StopTrack,
     Device(Option<String>),
     Record {
@@ -179,6 +181,11 @@ impl Audio {
 
     pub fn play_request(&self, request: PlayRequest) {
         self.send(Request::Play(request));
+    }
+
+    /// Plays a sound file of the player's own, everywhere and at `volume`.
+    pub fn play_file(&self, path: PathBuf, volume: f32) {
+        self.send(Request::PlayFile(path, volume));
     }
 
     /// Plays a sound that can still change; it stops when the returned handle is dropped.
@@ -596,6 +603,11 @@ fn worker<F: SoundFiles>(
             Ok(Request::Play(request)) => {
                 if output.is_some() {
                     core.play(&request);
+                }
+            }
+            Ok(Request::PlayFile(path, volume)) => {
+                if output.is_some() {
+                    core.play_file(&path, volume);
                 }
             }
             Ok(Request::PlayLive(request, live)) => core.play_live(&request, live),

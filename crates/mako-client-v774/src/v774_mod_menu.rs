@@ -74,6 +74,8 @@ pub struct MenuReply {
     /// Play the interface click.
     pub click: bool,
     pub closed: bool,
+    /// Play the chosen kill sound, as its preview asks.
+    pub kill_sound: bool,
 }
 
 pub trait ModMenuHost {
