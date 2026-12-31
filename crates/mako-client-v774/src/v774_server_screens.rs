@@ -936,6 +936,11 @@ impl ServerScreens {
         self.screen.is_some() || self.prompt.is_some() || self.question.is_some()
     }
 
+    /// A question about a link of the pause menu, which leads back to it.
+    pub fn over_pause(&self) -> bool {
+        self.prompt.as_ref().is_some_and(|prompt| prompt.trusted)
+    }
+
     /// The pause menu's Give Feedback and Report Bugs: the real client asks first whether to open the
     /// link or copy it (measured: two lines, "Open in Browser", "Copy to Clipboard", "Cancel"), and
     /// Copy and Cancel both lead back to the pause menu.

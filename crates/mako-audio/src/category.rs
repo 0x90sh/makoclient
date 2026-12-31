@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Category {
@@ -72,12 +72,18 @@ impl Category {
     fn index(self) -> usize {
         self as usize
     }
+
+    /// Belongs to the world, unlike the music and the clicks of the menus.
+    pub fn of_world(self) -> bool {
+        !matches!(self, Self::Master | Self::Music)
+    }
 }
 
 #[derive(Debug)]
 pub struct Volumes {
     values: [AtomicU32; 9],
     music_gain: AtomicU32,
+    world_held: AtomicBool,
 }
 
 impl Default for Volumes {
@@ -85,6 +91,7 @@ impl Default for Volumes {
         Self {
             values: std::array::from_fn(|_| AtomicU32::new(1.0f32.to_bits())),
             music_gain: AtomicU32::new(1.0f32.to_bits()),
+            world_held: AtomicBool::new(false),
         }
     }
 }
@@ -115,6 +122,15 @@ impl Volumes {
             1.0
         };
         self.music_gain.store(gain.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Whether the sounds of the world wait where they are, because the world stands still.
+    pub fn world_held(&self) -> bool {
+        self.world_held.load(Ordering::Relaxed)
+    }
+
+    pub fn hold_world(&self, held: bool) {
+        self.world_held.store(held, Ordering::Relaxed);
     }
 
     pub fn snapshot(&self) -> [f32; 9] {

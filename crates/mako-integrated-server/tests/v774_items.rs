@@ -241,6 +241,10 @@ impl World {
     }
 
     fn serve(&self) -> LocalServer {
+        self.serve_with(ServerConfig::default())
+    }
+
+    fn serve_with(&self, config: ServerConfig) -> LocalServer {
         let blocks = Arc::new(BlockRegistry::from_blocks_report(BLOCKS_REPORT).unwrap());
         let items = Arc::new(ItemRegistry::from_items_report(ITEMS_REPORT).unwrap());
         let target = self
@@ -248,7 +252,7 @@ impl World {
             .open_locked(&self.folder, blocks.clone(), items)
             .unwrap();
         let flat = FlatBlocks::from_registry(&blocks);
-        LocalServer::spawn_saved(ServerConfig::default(), flat, target).unwrap()
+        LocalServer::spawn_saved(config, flat, target).unwrap()
     }
 }
 
@@ -285,10 +289,6 @@ fn break_target(server: &LocalServer, client: &Client) {
     client.act(STOP, TARGET, 2);
 }
 
-#[test]
-fn a_broken_block_becomes_an_item_entity_the_player_picks_up() {
-    let world = World::new();
-    world.give(7, vec![(20, stack("minecraft:stone", 1))]);
 /// The client starts on the first slot, so what it placed from there did not exist.
 #[test]
 fn the_selected_slot_comes_back_with_the_world() {
@@ -305,6 +305,10 @@ fn the_selected_slot_comes_back_with_the_world() {
     server.shutdown().unwrap();
 }
 
+#[test]
+fn a_broken_block_becomes_an_item_entity_the_player_picks_up() {
+    let world = World::new();
+    world.give(7, vec![(20, stack("minecraft:stone", 1))]);
     let server = world.serve();
     let client = Client::connect(&server, 7);
     break_target(&server, &client);
@@ -356,6 +360,33 @@ fn the_selected_slot_comes_back_with_the_world() {
     assert_eq!(removed.entity_ids, vec![spawn.entity_id]);
     server.shutdown().unwrap();
     assert!(read_item_entities(&world.dir()).unwrap().is_empty());
+}
+
+#[test]
+fn a_paused_world_is_saved_and_closes_when_its_player_vanishes() {
+    let world = World::new();
+    let config = ServerConfig::default();
+    let pause = config.pause.clone();
+    let server = world.serve_with(config);
+    let client = Client::connect(&server, 7);
+    client.send(&play_sb::SetHeldSlot { slot: 3 });
+    std::thread::sleep(Duration::from_millis(200));
+    pause.want(true);
+    let begun = Instant::now();
+    let selected = || read_player(&world.dir(), 7).unwrap().map(|p| p.selected);
+    while !pause.stands() || selected() != Some(3) {
+        assert!(begun.elapsed() < WAIT, "{:?}", selected());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // A block of the host's still gets in and is saved, though nothing ticks.
+    server.set_block(TARGET, DIRT_STATE).unwrap();
+    drop(client);
+    server.shutdown().unwrap();
+    assert!(begun.elapsed() < WAIT);
+    let server = world.serve();
+    let block = server.block(TARGET.x, TARGET.y, TARGET.z).unwrap();
+    assert_eq!(block, Some(DIRT_STATE));
+    server.shutdown().unwrap();
 }
 
 #[test]

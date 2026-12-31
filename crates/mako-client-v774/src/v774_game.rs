@@ -6572,10 +6572,12 @@ impl Game {
         self.stats_begin(now);
         let mut lap = Lap::start(self.stats_live);
         self.drain_network(event_loop);
+        let paused = self.world_paused();
+        self.sounds.hold_world(paused);
         let ticking = &mut self.world.ui.ticking;
-        let own_dt = ticking.own(dt);
+        let own_dt = if paused { 0.0 } else { ticking.own(dt) };
         let world_dt = ticking.world(own_dt);
-        let own_elapsed = ticking.own(raw_dt);
+        let own_elapsed = if paused { 0.0 } else { ticking.own(raw_dt) };
         let still = world_dt == 0.0 && own_dt > 0.0;
         self.entities.set_frozen(still);
         // What a player sees moving by ticks runs one tick a frame on the harness tick clock.
@@ -6622,10 +6624,24 @@ impl Game {
             world_dt,
             still,
             tick_dt,
+            // The music plays on in the pause menu.
+            music_dt: if paused { dt } else { own_dt },
             spent: lap.lap(),
             lap,
             paused: Duration::ZERO,
         }
+    }
+
+    /// Whether the player's own world stands still: the pause menu or something that leads back to
+    /// it is open, and nobody else plays there.
+    fn world_paused(&self) -> bool {
+        let wanted = self.pause.is_open()
+            || self.pause.stepped_aside()
+            || self.advancements.over_pause()
+            || self.server_screens.over_pause();
+        self.hosted
+            .as_ref()
+            .is_some_and(|hosted| hosted.pause(wanted))
     }
 
     fn frame_picture(&mut self, event_loop: &ActiveEventLoop, ticked: Ticked) {
@@ -6637,6 +6653,7 @@ impl Game {
             world_dt,
             still,
             tick_dt,
+            music_dt,
             spent,
             mut lap,
             paused,
@@ -6724,7 +6741,7 @@ impl Game {
         } else {
             (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
         };
-        self.tick_music(own_dt);
+        self.tick_music(music_dt);
         let outlined = hit.filter(|hit| {
             !self.hud_hidden
                 && self
@@ -11409,7 +11426,7 @@ impl Game {
         self.local = LocalPlayer::new();
         self.outgoing.clear();
         self.level_events.clear();
-        self.sounds.stop_all_records();
+        self.sounds.leave_world();
         self.loops.clear();
         self.mob_sounds.clear();
         self.music.world_changed(&self.sounds);
@@ -13366,6 +13383,7 @@ struct Ticked {
     world_dt: f32,
     still: bool,
     tick_dt: f32,
+    music_dt: f32,
     lap: Lap,
     /// What the ticks took, for the frame stats.
     spent: Duration,
@@ -14127,6 +14145,61 @@ mod second_game_tests {
         assert_eq!(action, PauseAction::Options { save: true });
         game.leave_title_options();
         assert_eq!(game.take_exit(), Some(Exit::Menu(None)));
+    }
+
+    #[test]
+    fn the_pause_menu_and_what_it_opens_stop_the_players_own_world() {
+        use mako_integrated_server::v774::HostConfig;
+        use mako_protocol::v774::ConnectOptions;
+
+        let (_root, assets) = assets();
+        let player = Target::parse("127.0.0.1", "Steve").unwrap();
+        let mut game = Game::hosted(Start::Singleplayer(player), assets).unwrap();
+        game.pause.open();
+        assert!(!game.world_paused(), "a server of somebody else");
+        game.pause.close();
+
+        let hosted = crate::v774_host::start(HostConfig::localhost(0)).unwrap();
+        let port = hosted.address().port();
+        game.hosted = Some(hosted);
+        let options = ConnectOptions::default();
+        let joined = mako_protocol::v774::connect("127.0.0.1", port, "Steve", 7, None, &options);
+        let _play = joined.unwrap().play().unwrap();
+        let stands = |game: &Game| {
+            let begun = Instant::now();
+            while !game.world_paused() {
+                if begun.elapsed() > Duration::from_secs(5) {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            true
+        };
+        game.pause.open();
+        assert!(stands(&game), "the menu");
+        game.pause.open_options(&game.options.clone());
+        assert!(game.world_paused(), "its options");
+        game.pause.step_aside();
+        assert!(game.world_paused(), "a dialog that leads back");
+        game.pause.close();
+        assert!(!game.world_paused());
+
+        game.advancements.open(true);
+        assert!(stands(&game), "advancements from the menu");
+        game.advancements = Default::default();
+        assert!(!game.world_paused());
+        assert!(
+            game.server_screens
+                .open_link_prompt("https://aka.ms/snapshotbugs")
+        );
+        assert!(stands(&game), "the question about its link");
+        game.server_screens.close();
+        assert!(!game.world_paused());
+
+        game.advancements.open(false);
+        game.inventory_open = true;
+        game.chat.open("", Instant::now());
+        assert!(!game.world_paused(), "screens to play with");
     }
 
     #[test]

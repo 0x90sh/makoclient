@@ -28,6 +28,8 @@ mod lids;
 mod line;
 #[cfg(test)]
 mod looks_tests;
+#[cfg(test)]
+mod pause_tests;
 mod players;
 mod stoves;
 
@@ -165,6 +167,17 @@ static LAST_TICK: AtomicU64 = AtomicU64::new(0);
 pub fn last_tick() -> (u32, f32) {
     let packed = LAST_TICK.load(std::sync::atomic::Ordering::Relaxed);
     ((packed >> 32) as u32, packed as u32 as f32 / 1000.0)
+}
+
+fn note_tick(took: Duration) {
+    let took = took.as_micros().min(u128::from(u32::MAX)) as f32;
+    let number = ((last_tick().0).wrapping_add(1) as u64) << 32;
+    LAST_TICK.store(number | u64::from(took as u32), Ordering::Relaxed);
+    let average = TICK_MICROS.load(Ordering::Relaxed) as f32;
+    TICK_MICROS.store(
+        (average + (took - average) * 0.02) as u32,
+        Ordering::Relaxed,
+    );
 }
 
 /// The way into a running world. It does not keep the world open.
@@ -431,6 +444,8 @@ struct State {
     /// Why the file of a player who left is not up to date. No later save makes up for it.
     lost_player: Option<SaveError>,
     tick: u64,
+    /// Counts the ticks as well, and goes on while the world stands still.
+    beats: u64,
     world_age: i64,
     time_of_day: i64,
     items: ItemEntities,
@@ -1307,6 +1322,44 @@ impl State {
         }
     }
 
+    /// Whether the pause menu holds the world: only while nobody but its owner plays in it.
+    fn is_paused(&self) -> bool {
+        let playing = |peer: &&Peer| peer.session.phase() == Phase::Play;
+        let mut playing = self.peers.values().filter(playing).peekable();
+        self.config.pause.is_wanted()
+            && playing.peek().is_some()
+            && playing.all(|peer| !peer.session.is_guest())
+    }
+
+    /// Takes the place of a tick while the world stands still: nothing in it goes on, but the
+    /// connections live, chunks still come and somebody can join. False when the world goes on.
+    fn rest(&mut self) -> bool {
+        let paused = self.is_paused();
+        let before = self.config.pause.set_standing(paused);
+        if !paused {
+            return false;
+        }
+        if !before && self.save.is_some() {
+            self.save_all();
+        }
+        self.tick_guests();
+        self.tell_pings();
+        for peer in self.peers.values_mut() {
+            let mut out = Output::default();
+            if !peer.session.is_guest()
+                && peer
+                    .session
+                    .follow_distances(&mut self.world, &mut out)
+                    .is_ok()
+            {
+                for payload in out.own {
+                    let _ = peer.tx.send(payload);
+                }
+            }
+        }
+        true
+    }
+
     fn tick(&mut self) {
         self.tick += 1;
         for peer in self.peers.values_mut() {
@@ -1623,6 +1676,7 @@ fn thread_main(
         save_error: None,
         lost_player: None,
         tick: 0,
+        beats: 0,
         world_age: 0,
         time_of_day: 0,
         weather: Weather::new(Default::default(), 0),
@@ -1653,18 +1707,10 @@ fn thread_main(
     loop {
         let now = Instant::now();
         if now >= next {
-            state.tick();
-            let took = now.elapsed().as_micros().min(u128::from(u32::MAX)) as f32;
-            let number = ((last_tick().0).wrapping_add(1) as u64) << 32;
-            LAST_TICK.store(
-                number | u64::from(took as u32),
-                std::sync::atomic::Ordering::Relaxed,
-            );
-            let average = TICK_MICROS.load(std::sync::atomic::Ordering::Relaxed) as f32;
-            TICK_MICROS.store(
-                (average + (took - average) * 0.02) as u32,
-                std::sync::atomic::Ordering::Relaxed,
-            );
+            if !state.rest() {
+                state.tick();
+                note_tick(now.elapsed());
+            }
             next = if now.saturating_duration_since(next) > Duration::from_millis(250) {
                 now + TICK
             } else {
@@ -1709,6 +1755,7 @@ mod tests {
             save_error: None,
             lost_player: None,
             tick: 0,
+            beats: 0,
             world_age: 0,
             time_of_day: 13_000,
             weather: Weather::new(Default::default(), 0),
