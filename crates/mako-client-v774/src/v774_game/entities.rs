@@ -2187,6 +2187,11 @@ impl EntitiesV774Client {
         self.own_place = None;
         self.hanging.clear();
         self.display_motion.clear();
+    }
+
+    /// The pictures of the maps outlive a change of the dimension: the server sends each only once
+    /// (`map_portal` in `1.21.11-carried-dimension`).
+    pub fn forget_maps(&mut self) {
         self.known_maps.clear();
     }
 
@@ -6239,6 +6244,48 @@ mod tests {
         assert_eq!([x, z], [2.0, 1.0]);
         assert!((65.0..65.8).contains(&y), "{y}");
         assert_eq!(client.passive.mount_of(4), Some(99), "it sits");
+    }
+
+    /// The server sends the picture of a map once. It outlives the way through a portal, but not the
+    /// next server.
+    #[test]
+    fn a_framed_map_is_still_there_after_a_portal() {
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.registries = mako_world_v774::RegistryLookups::from_registries(
+            &[
+                registry("entity_type", &["item_frame"]),
+                registry("item", &["air", "filled_map"]),
+            ],
+            &[],
+        )
+        .unwrap();
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let mut client = EntitiesV774Client::default();
+        let mut maps = |client: &mut EntitiesV774Client| {
+            world.entities.clear();
+            world.entities.spawn(&spawn(1, 10, 0, 3.0, 64.0, 0.0));
+            let stack = Slot {
+                count: 1,
+                item_id: 1,
+                added: vec![DataComponent::MapId(140)],
+                removed: Vec::new(),
+            };
+            let frame = world.entities.get_mut(1).unwrap();
+            let stack = EntityDataValue::ItemStack(Box::new(stack));
+            frame.metadata.insert(9, stack);
+            client.fill(&look_east(&world, &camera), &mut EntityMeshV774::default());
+            client
+                .drain_frame_maps()
+                .map(|map| map.id)
+                .collect::<Vec<_>>()
+        };
+        assert!(maps(&mut client).is_empty(), "no picture yet");
+        client.note_map(140);
+        assert_eq!(maps(&mut client), [140]);
+        client.clear();
+        assert_eq!(maps(&mut client), [140]);
+        client.forget_maps();
+        assert!(maps(&mut client).is_empty());
     }
 
     /// Every kind of entity that shows an item the way it lies on the ground gets that model, not

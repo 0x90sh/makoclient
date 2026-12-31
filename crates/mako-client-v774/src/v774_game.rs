@@ -4197,8 +4197,6 @@ impl Game {
         self.watched = None;
         self.displays.clear();
         self.banners.clear();
-        self.maps.clear();
-        self.map_draw.clear();
         self.map_preview = None;
         self.loom_flags = u64::MAX;
         self.stand_shown = -2;
@@ -4394,6 +4392,10 @@ impl Game {
                 self.server_screens.close();
                 self.hud.locator.clear();
                 self.world.inventory.new_player();
+                // Another server has other maps with the same numbers.
+                self.entities.forget_maps();
+                self.maps.clear();
+                self.map_draw.clear();
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
                 let own = self.net.as_ref().map(|net| net.uuid);
