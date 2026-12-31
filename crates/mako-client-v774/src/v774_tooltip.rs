@@ -9,15 +9,15 @@ use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::{
     ArmorTrim, AttributeModifierEntry, BannerPatternLayer, CustomModelData, DataComponent,
-    ModifierDisplay, PlayerSkinPatch, PotionContents, ProfileKind, RegistryHolder,
-    ResolvableProfile, Slot, TooltipDisplay,
+    ModifierDisplay, PaintingVariantData, PlayerSkinPatch, PotionContents, ProfileKind,
+    RegistryHolder, ResolvableProfile, Slot, TooltipDisplay,
 };
 use mako_world_v774::{ItemRegistry, RegistryLookups};
 
 use crate::v774_chat::{
     FlatSpan, MARK_ITALIC, coded_spans_in, fill_line, flatten_in, flatten_marked,
 };
-use crate::v774_item_name::{bare_name, defaults, display_name, registry_name};
+use crate::v774_item_name::{bare_name, defaults, display_name, rarity, registry_name};
 
 type Lang = HashMap<String, String>;
 
@@ -421,6 +421,7 @@ pub fn enchant_offer_lines(
 }
 
 const BLUE: u32 = 0x5555ff;
+const YELLOW: u32 = 0xffff55;
 const DARK_PURPLE: u32 = 0xaa00aa;
 
 /// The colour of a trim material's name (Minecraft Wiki, Armor Trim; gold measured on the real
@@ -450,6 +451,8 @@ const COMPONENT_CAN_BREAK: i32 = 15;
 const COMPONENT_ATTRIBUTES: i32 = 16;
 const COMPONENT_ENCHANTMENTS: i32 = 13;
 const COMPONENT_LORE: i32 = 11;
+const COMPONENT_POTION: i32 = 49;
+const COMPONENT_OMINOUS: i32 = 61;
 const COMPONENT_STORED_ENCHANTMENTS: i32 = 41;
 
 const ATTRIBUTE_REGISTRY: &str = "minecraft:attribute";
@@ -803,6 +806,65 @@ fn component(slot: &Slot, id: i32) -> Option<&DataComponent> {
     slot.added.iter().find(|c| c.id() == id)
 }
 
+/// What an item has by itself and its tooltip tells: the song of a disc, the flight of a rocket. The
+/// server only sends what differs.
+fn own_components(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    items: &ItemRegistry,
+) -> Vec<DataComponent> {
+    use mako_protocol::v774::slot::{EitherHolder, Fireworks};
+
+    let Some(defaults) = defaults(slot, lookups, items) else {
+        return Vec::new();
+    };
+    let value = |name: &str| defaults.get(&format!("minecraft:{name}"));
+    let whole = |value: &serde_json::Value| i32::try_from(value.as_i64()?).ok();
+    let entry = |registry: &str, name: &str| {
+        let id = lookups
+            .id(registry, name)
+            .and_then(|id| i32::try_from(id).ok());
+        id.ok_or_else(|| name.to_string())
+    };
+    let parts = [
+        value("instrument").and_then(|name| {
+            let holder = match entry(INSTRUMENT_REGISTRY, name.as_str()?) {
+                Ok(id) => EitherHolder::Holder(RegistryHolder::Registry(id)),
+                Err(name) => EitherHolder::Key(name),
+            };
+            Some(DataComponent::Instrument(Box::new(holder)))
+        }),
+        value("ominous_bottle_amplifier")
+            .and_then(whole)
+            .map(DataComponent::OminousBottleAmplifier),
+        value("jukebox_playable").and_then(|name| {
+            let holder = match entry("minecraft:jukebox_song", name.as_str()?) {
+                Ok(id) => EitherHolder::Holder(RegistryHolder::Registry(id)),
+                Err(name) => EitherHolder::Key(name),
+            };
+            Some(DataComponent::JukeboxPlayable(Box::new(holder)))
+        }),
+        value("fireworks").and_then(|fireworks| {
+            Some(DataComponent::Fireworks(Box::new(Fireworks {
+                flight_duration: whole(fireworks.get("flight_duration")?)?,
+                explosions: Vec::new(),
+            })))
+        }),
+        value("block_state").and_then(|state| {
+            let level = state.get("honey_level")?.as_str()?;
+            let state = vec![("honey_level".to_string(), level.to_string())];
+            Some(DataComponent::BlockState(state))
+        }),
+        value("bees").map(|_| DataComponent::Bees(Vec::new())),
+    ];
+    let sent = |id: i32| component(slot, id).is_some() || slot.removed.contains(&id);
+    parts
+        .into_iter()
+        .flatten()
+        .filter(|part| !sent(part.id()))
+        .collect()
+}
+
 fn hidden(slot: &Slot, id: i32) -> bool {
     slot.added.iter().any(|c| {
         matches!(c, DataComponent::TooltipDisplay(display) if display.hidden_components.contains(&id))
@@ -831,10 +893,11 @@ fn color_names(colors: &[i32], lang: &Lang) -> String {
         .join(", ")
 }
 
-/// The lines of one firework explosion: the shape, the colours, the fade and the effects.
+/// The lines of one firework explosion: the shape, then the colours, the fade and the effects, each
+/// with its own indent.
 fn explosion_lines(
     explosion: &mako_protocol::v774::slot::FireworkExplosion,
-    indent: &str,
+    [shape_indent, indent]: [&str; 2],
     lang: &Lang,
     out: &mut Vec<TooltipLine>,
 ) {
@@ -847,7 +910,7 @@ fn explosion_lines(
     let mut push = |text: String, indent: &str| {
         out.push(line(format!("{indent}{text}"), GRAY));
     };
-    push(shape, "");
+    push(shape, shape_indent);
     if !explosion.colors.is_empty() {
         push(color_names(&explosion.colors, lang), indent);
     }
@@ -969,6 +1032,8 @@ pub fn lines(
         .to_string();
     let mut out = vec![display_name(slot, lookups, items, lang)];
     let shown = |id: i32| !hidden(slot, id);
+    let own = own_components(slot, lookups, items);
+    let parts = || slot.added.iter().chain(&own);
     let gray = |text: String| line(text, GRAY);
 
     // Potions: the base potion's effects, then the stack's own, then their attribute changes.
@@ -991,7 +1056,9 @@ pub fn lines(
         })
         .unwrap_or(1.0);
     let mut applied: Vec<(String, i32)> = Vec::new();
-    if let Some(DataComponent::PotionContents(contents)) = component(slot, 49) {
+    if shown(COMPONENT_POTION)
+        && let Some(DataComponent::PotionContents(contents)) = component(slot, COMPONENT_POTION)
+    {
         let mut any = false;
         if let Some(base) = contents
             .potion_id
@@ -1022,10 +1089,13 @@ pub fn lines(
         if !any {
             out.push(gray(tr(lang, "effect.none")));
         }
-    } else if potion_item && !removed_has(slot, 49) {
+    } else if potion_item && shown(COMPONENT_POTION) && !removed_has(slot, COMPONENT_POTION) {
         out.push(gray(tr(lang, "effect.none")));
     }
-    if let Some(DataComponent::OminousBottleAmplifier(level)) = component(slot, 61) {
+    if shown(COMPONENT_OMINOUS)
+        && let Some(DataComponent::OminousBottleAmplifier(level)) =
+            parts().find(|part| part.id() == COMPONENT_OMINOUS)
+    {
         effect_line("bad_omen", 120_000, *level, 1.0, lang, &mut out);
     }
     if !applied.is_empty() {
@@ -1064,7 +1134,7 @@ pub fn lines(
         ));
     }
 
-    for c in &slot.added {
+    for c in parts().filter(|c| shown(c.id())) {
         match c {
             DataComponent::Fireworks(fireworks) => {
                 out.push(gray(format!(
@@ -1073,11 +1143,11 @@ pub fn lines(
                     fireworks.flight_duration
                 )));
                 for explosion in &fireworks.explosions {
-                    explosion_lines(explosion, "  ", lang, &mut out);
+                    explosion_lines(explosion, ["", "  "], lang, &mut out);
                 }
             }
             DataComponent::FireworkExplosion(explosion) => {
-                explosion_lines(explosion, "", lang, &mut out);
+                explosion_lines(explosion, [""; 2], lang, &mut out);
             }
             DataComponent::WrittenBookContent(book) => {
                 if !book.author.is_empty() {
@@ -1108,10 +1178,8 @@ pub fn lines(
                     ));
                 }
             }
-            DataComponent::DyedColor(_) if shown(42) => {
-                out.push(slanted(tr(lang, "item.dyed"), GRAY))
-            }
-            DataComponent::Trim(trim) if shown(54) => {
+            DataComponent::DyedColor(_) => out.push(slanted(tr(lang, "item.dyed"), GRAY)),
+            DataComponent::Trim(trim) => {
                 out.push(gray(tr(lang, "item.minecraft.smithing_template.upgrade")));
                 // Both lines take the colour of the trim material.
                 let material = holder_name(&trim.material, TRIM_MATERIAL_REGISTRY, lookups);
@@ -1134,15 +1202,25 @@ pub fn lines(
                 }
             }
             DataComponent::ChargedProjectiles(list) => {
-                if let Some(stack) = list.iter().find(|stack| !stack.is_empty()) {
+                // One line for equal ones in a row, each with its own flight and stars.
+                for equal in list.chunk_by(|a, b| a == b) {
+                    let stack = &equal[0];
+                    if stack.is_empty() {
+                        continue;
+                    }
+                    let color = rarity(stack, lookups, items).color();
                     let name = display_name(stack, lookups, items, lang);
-                    out.push(gray(format!(
-                        "{} [{}]",
-                        tr(lang, "item.minecraft.crossbow.projectile"),
-                        crate::v774_server_screens::plain_text(&name)
-                    )));
-                    // A loaded firework rocket lists its flight and stars, indented (real client).
-                    for c in &stack.added {
+                    let name = fill_line("[%s]", &[name], color);
+                    out.push(if equal.len() > 1 {
+                        let count = line(equal.len().to_string(), WHITE);
+                        let pattern = tr(lang, "item.minecraft.crossbow.projectile.multiple");
+                        fill_line(&pattern, &[count, name], WHITE)
+                    } else {
+                        let pattern = tr(lang, "item.minecraft.crossbow.projectile.single");
+                        fill_line(&pattern, &[name], WHITE)
+                    });
+                    let own = own_components(stack, lookups, items);
+                    for c in stack.added.iter().chain(&own) {
                         if let DataComponent::Fireworks(fireworks) = c {
                             out.push(gray(format!(
                                 "  {} {}",
@@ -1150,7 +1228,7 @@ pub fn lines(
                                 fireworks.flight_duration
                             )));
                             for explosion in &fireworks.explosions {
-                                explosion_lines(explosion, "    ", lang, &mut out);
+                                explosion_lines(explosion, ["  ", "    "], lang, &mut out);
                             }
                         }
                     }
@@ -1162,7 +1240,10 @@ pub fn lines(
                         lookups.name(INSTRUMENT_REGISTRY, *id).map(str::to_string)
                     }
                     EitherHolder::Key(key) => Some(key.clone()),
-                    EitherHolder::Holder(RegistryHolder::Direct(_)) => None,
+                    EitherHolder::Holder(RegistryHolder::Direct(data)) => {
+                        out.push(flatten_in(&data.description, lang, GRAY));
+                        None
+                    }
                 };
                 if let Some(key) = key {
                     let (ns, path) = split_name(&key);
@@ -1188,6 +1269,9 @@ pub fn lines(
                     EitherHolder::Key(key) => Some(named(key)),
                 };
                 out.extend(title);
+            }
+            DataComponent::PaintingVariant(variant) => {
+                painting_lines(variant, lookups, lang, &mut out)
             }
             DataComponent::Profile(profile) if item == "player_head" => {
                 if matches!(profile.profile, ProfileKind::Partial { .. }) {
@@ -1245,7 +1329,9 @@ pub fn lines(
             }
         }
     }
-    if let Some(DataComponent::Lore(list)) = component(slot, COMPONENT_LORE) {
+    if shown(COMPONENT_LORE)
+        && let Some(DataComponent::Lore(list)) = component(slot, COMPONENT_LORE)
+    {
         let looks = |text: &Nbt| flatten_marked(text, lang, DARK_PURPLE, MARK_ITALIC);
         out.extend(list.iter().map(looks));
     }
@@ -1285,6 +1371,43 @@ pub fn lines(
         }
     }
     out
+}
+
+/// What a painting shows: its title, its author and its size in blocks.
+fn painting_lines(
+    variant: &RegistryHolder<PaintingVariantData>,
+    lookups: &RegistryLookups,
+    lang: &Lang,
+    out: &mut Vec<TooltipLine>,
+) {
+    let styled = |text: &Option<Nbt>| Some(flatten_in(text.as_ref()?, lang, WHITE));
+    let (texts, width, height) = match variant {
+        RegistryHolder::Direct(data) => {
+            let texts = [&data.title, &data.author].map(styled);
+            (texts, data.width, data.height)
+        }
+        RegistryHolder::Registry(id) => {
+            let Some(painting) = lookups.painting(*id) else {
+                return;
+            };
+            let texts = match &painting.texts {
+                Some(texts) => texts.each_ref().map(styled),
+                None => {
+                    let (ns, path) = split_name(&painting.asset);
+                    [("title", YELLOW), ("author", GRAY)].map(|(part, color)| {
+                        Some(line(
+                            tr(lang, &format!("painting.{ns}.{path}.{part}")),
+                            color,
+                        ))
+                    })
+                }
+            };
+            (texts, painting.width, painting.height)
+        }
+    };
+    out.extend(texts.into_iter().flatten());
+    let sides = [width, height].map(|side| line(side.to_string(), WHITE));
+    out.push(fill_line(&tr(lang, "painting.dimensions"), &sides, WHITE));
 }
 
 fn removed_has(slot: &Slot, id: i32) -> bool {
@@ -1510,7 +1633,14 @@ mod tests {
         ("attribute.name.movement_speed", "Speed"),
         ("item.dyed", "Dyed"),
         ("item.minecraft.smithing_template.upgrade", "Upgrade: "),
-        ("item.minecraft.crossbow.projectile", "Projectile:"),
+        (
+            "item.minecraft.crossbow.projectile.single",
+            "Projectile: %s",
+        ),
+        (
+            "item.minecraft.crossbow.projectile.multiple",
+            "Projectile: %s x %s",
+        ),
         ("container.beehive.bees", "Bees: %s / %s"),
         ("container.beehive.honey", "Honey: %s / %s"),
         ("item.canBreak", "Can break:"),
@@ -1526,6 +1656,7 @@ mod tests {
         ("trim_material.minecraft.gold", "Gold Material"),
         ("instrument.minecraft.ponder_goat_horn", "Ponder"),
         ("jukebox_song.minecraft.13", "C418 - 13"),
+        ("jukebox_song.minecraft.cat", "C418 - cat"),
         ("block.minecraft.player_head.named", "%s's Head"),
         ("component.profile.dynamic", "Dynamic"),
         ("entity.minecraft.tropical_fish.type.kob", "Kob"),
@@ -1548,6 +1679,9 @@ mod tests {
         ("item.minecraft.lodestone_compass", "Lodestone Compass"),
         ("block.minecraft.dirt", "Dirt"),
         ("effect.none", "No Effects"),
+        ("painting.dimensions", "%sx%s"),
+        ("painting.minecraft.kebab.title", "Kebab med tre pepperoni"),
+        ("painting.minecraft.kebab.author", "Kristoffer Zetterstrand"),
         ("potion.potency.0", ""),
     ];
 
@@ -1735,11 +1869,12 @@ mod tests {
         joined(parts)
     }
 
-    /// Names with looks of their own (run 52957716008).
+    /// Names, lore and what a stack holds, with looks of their own (runs 52957716008 and
+    /// 52958719700).
     #[test]
     fn every_letter_looks_as_in_the_real_clients_tooltips() {
         let (lookups, items, lang) = game();
-        for (file, stacks) in [("names.json", 36)] {
+        for (file, stacks) in [("names.json", 36), ("lore.json", 30), ("more.json", 22)] {
             let file = ["1.21.11-shots-tooltip-styles", file];
             let (slots, tooltips) = recorded(&file, "tooltip_styles");
             let shown = |(_, real): &(&Slot, &Value)| real.is_array();
@@ -1935,8 +2070,10 @@ mod tests {
         for entry in list.as_array().unwrap() {
             let name = entry["name"].as_str().unwrap().to_string();
             let path = name.trim_start_matches("minecraft:");
-            lang.insert(format!("item.minecraft.{path}"), title(path));
-            lang.insert(format!("block.minecraft.{path}"), title(path));
+            let disc = path.starts_with("music_disc_");
+            let shown = title(if disc { "music_disc" } else { path });
+            lang.insert(format!("item.minecraft.{path}"), shown.clone());
+            lang.insert(format!("block.minecraft.{path}"), shown);
             // The default attribute modifiers of the stacks the trace holds, from the game's
             // own items report.
             let mut components = serde_json::Map::new();
@@ -1978,9 +2115,21 @@ mod tests {
                     ]),
                 );
             }
+            let own = match path {
+                "firework_rocket" => Some(("fireworks", serde_json::json!({"flight_duration": 1}))),
+                "goat_horn" => Some(("instrument", "minecraft:ponder_goat_horn".into())),
+                "music_disc_cat" => Some(("jukebox_playable", "minecraft:cat".into())),
+                "bee_nest" => Some(("bees", serde_json::json!([]))),
+                _ => None,
+            };
+            if let Some((component, value)) = own {
+                components.insert(format!("minecraft:{component}"), value);
+            }
             let rarity = match path {
-                "player_head" => Some("uncommon"),
-                "enchanted_golden_apple" => Some("rare"),
+                "player_head" | "goat_horn" | "music_disc_cat" | "ominous_bottle" => {
+                    Some("uncommon")
+                }
+                "enchanted_golden_apple" | "enchanted_book" => Some("rare"),
                 _ => None,
             };
             if let Some(rarity) = rarity {
