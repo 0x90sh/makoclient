@@ -12016,13 +12016,14 @@ impl Game {
         }
     }
 
-    /// Dead keys work while text is typed, and the Fullscreen option follows the green button of macOS.
+    /// Input methods and dead keys work while text is typed, and the Fullscreen option follows the green button of
+    /// macOS.
     fn sync_platform(&mut self) {
-        let Some(gfx) = &self.gfx else {
+        let Some(gfx) = &mut self.gfx else {
             return;
         };
-        let typing = self.chat.is_open() || self.server_screens.is_open() || self.worlds.is_some();
-        self.platform.typing(&gfx.window, typing);
+        let field = gfx.renderer.ui_mut().typing();
+        self.platform.typing(&gfx.window, field);
         if let Some(on) = self.platform.fullscreen_change(&gfx.window)
             && on != self.options.fullscreen
             && self.frame_stats.is_none()

@@ -501,6 +501,7 @@ impl BookScreen {
             let shown = self.title.clone();
             let width = ui.text_width(&shown, TEXT_SIZE, Weight::Regular);
             let x = (mid - width / 2.0).floor();
+            ui.typing_at(left + TEXT_X, 50.0, WRAP, LINE);
             ui.text(x, 50.0, &shown, TEXT_SIZE, Weight::Regular, rgb(BLACK));
             if blink(now.saturating_duration_since(self.opened).as_millis()) {
                 ui.text(x + width, 50.0, "_", TEXT_SIZE, Weight::Regular, rgb(BLACK));
@@ -581,6 +582,10 @@ impl BookScreen {
                 }
                 pen += width;
             }
+        }
+        if self.editing {
+            let y = TOP + TEXT_Y + self.caret_row() as f32 * LINE;
+            ui.typing_at(left + self.text_x(), y, WRAP, LINE);
         }
         if self.editing && blink(now.saturating_duration_since(self.opened).as_millis()) {
             let row = self.caret_row();

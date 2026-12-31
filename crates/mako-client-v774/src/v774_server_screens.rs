@@ -2113,6 +2113,9 @@ fn draw_sign(
         let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
         let x = cx + 0.5 - (width / 2.0).floor();
         ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(0));
+        if row == sign.row {
+            ui.typing_at(cx - BOARD_W / 2.0, y, BOARD_W, LINE);
+        }
         if row == sign.row && caret {
             let at = sign.lines[row].cursor().saturating_sub(*skipped);
             if at >= text.chars().count() {
@@ -2169,6 +2172,9 @@ fn draw_hanging_sign(
         let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
         let x = cx + 0.5 - (width / 2.0).floor();
         ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(0));
+        if row == sign.row {
+            ui.typing_at(cx - HANG_SIZE / 2.0, y, HANG_SIZE, LINE);
+        }
         if row == sign.row && caret {
             let at = sign.lines[row].cursor().saturating_sub(*skipped);
             if at >= text.chars().count() {
@@ -3155,6 +3161,25 @@ mod tests {
             assert_eq!((p.pos, p.lines[0].as_str()), (pos, "shop"));
             assert!(out.closed && !screens.is_open());
         }
+    }
+
+    #[test]
+    fn input_methods_work_on_signs_and_not_on_a_screen_without_text() {
+        let mut screens = ServerScreens::new();
+        let typing = |screens: &mut ServerScreens| {
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            let mouse = ((0.0, 0.0), true);
+            screens.draw(&mut ui, mouse, &lang(), now(), &ContainerTextures::empty());
+            ui.typing().is_some()
+        };
+        for hanging in [false, true] {
+            let pos = BlockPos { x: 1, y: 64, z: 2 };
+            screens.open_sign(pos, true, "oak", hanging, Default::default(), now());
+            assert!(typing(&mut screens));
+        }
+        assert!(screens.show_dialog(&notice(None), &lang(), now()));
+        assert!(!typing(&mut screens));
     }
 
     /// A hanging sign line stops at 60 pixels (10 W of 6), as in the real frame of `62_sign_hanging_oak`.

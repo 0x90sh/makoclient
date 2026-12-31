@@ -4168,6 +4168,8 @@ mod tests {
                 mako_mods::DEFAULT_ACCENT,
                 &Arc::new(Translations::default()),
             );
+            let has_field = matches!(m.page, Page::Edit { .. } | Page::Direct { .. });
+            assert_eq!(ui.typing().is_some(), has_field);
         }
         assert!(wrap(&mut ui, &font, "a b c", 1000.0).len() == 1);
     }

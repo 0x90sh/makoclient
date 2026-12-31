@@ -241,6 +241,7 @@ impl ModMenu {
         y += 3.0;
         if let Some((_, text, hint)) = editing {
             let field = Rect::new(left, y, inner, FIELD_H);
+            ui.typing_at(field.x, field.y, field.w, field.h);
             ui.rect(
                 field.x,
                 field.y,

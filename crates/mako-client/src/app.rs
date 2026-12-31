@@ -2539,6 +2539,7 @@ impl App {
                 self.menu.set_cursor(x as f32 / scale, y as f32 / scale);
             }
             self.gfx = Some(Gfx { window, renderer });
+            self.platform.window_is_back();
             // The game saved what was changed in it; the title must not write it back.
             if let Some(path) = crate::safe_mode::options_load_path(options_path()) {
                 self.take_saved_options(&path);
@@ -5959,17 +5960,14 @@ impl App {
         self.save_options();
     }
 
-    /// Dead keys work while text is typed, and the Fullscreen option follows the green button of macOS.
+    /// Input methods and dead keys work while text is typed, and the Fullscreen option follows the green button of
+    /// macOS.
     fn sync_platform(&mut self) {
         let Some(gfx) = &mut self.gfx else {
             return;
         };
-        let typing = !self.in_game
-            || matches!(
-                self.hud.screen,
-                Screen::Chat(_) | Screen::Sign(_) | Screen::Book(_)
-            );
-        self.platform.typing(&gfx.window, typing);
+        let field = gfx.renderer.ui_mut().typing();
+        self.platform.typing(&gfx.window, field);
         if let Some(on) = self.platform.fullscreen_change(&gfx.window)
             && on != self.game_options.fullscreen
             && self.frame_stats.is_none()

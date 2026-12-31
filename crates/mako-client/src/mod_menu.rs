@@ -1678,6 +1678,7 @@ impl TextBox<'_> {
         }
         ui.text(x, ty, self.text, size, Weight::Regular, rgb(TEXT));
         if self.caret {
+            ui.typing_at(rect.x, rect.y, rect.w, rect.h);
             let caret = x + prefix(ui, self.text, self.edit.cursor());
             ui.rect(caret, mark_y, 0.8, mark_h, palette.accent, 0.0);
         }
@@ -4869,7 +4870,7 @@ impl ModMenu {
             hint: "Search everything",
             hovered: self.is_hovered(Hit::Search),
             left: 22.0,
-            caret: true,
+            caret: !self.capturing(),
         }
         .draw(ui, search, &self.palette);
         search_icon(
@@ -6489,6 +6490,9 @@ impl ModMenu {
             Some(field) => format!("{}|", field.text()),
             None => codes_to_ampersand(mods.config.nick_text()),
         };
+        if editing {
+            ui.typing_at(rect.x, rect.y, rect.w, rect.h);
+        }
         let fill = if editing {
             self.palette.accent_soft
         } else if self.is_hovered(hit) {
