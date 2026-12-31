@@ -157,7 +157,11 @@
       </div>
       <div class="row">
         <dt>Update checks</dt>
-        <dd><p>The launcher asks updates.makoclient.com for new versions. The request names the update channel, your operating system, CPU type and current version. An update is then downloaded, as a whole or only the changed files, with a normal download request. We do not store either.</p></dd>
+        <dd>
+          <p>The launcher asks for new versions once at every start and when you change the update channel, also with <strong>Automatic updates</strong> turned off. With it on, the launcher also asks every 6 hours and downloads an update by itself. With it off, the download starts when you ask for it.</p>
+          <p><strong>Windows:</strong> it asks updates.makoclient.com. The request names the update channel, your operating system, CPU type and current version. The update comes from there too, as a whole or only the changed files. We do not store these requests.</p>
+          <p><strong>Linux and macOS:</strong> the check and the download go to GitHub (github.com), where our releases are. They name the file and the launcher version, and nothing about you. GitHub sees your IP address, like any website.</p>
+        </dd>
       </div>
       <div class="row">
         <dt>Release notes and cape pictures</dt>
@@ -210,7 +214,7 @@
     <p class="kicker">Your rights</p>
     <h2>Ask us anything.</h2>
     <p class="text">You can ask what we hold about you, ask us to correct or delete it, or ask us anything about this page: <a href="mailto:privacy@makoclient.com">privacy@makoclient.com</a>. If you are not happy with our answer, you can complain to the Czech data protection office (ÚOOÚ). If you are under 15, ask a parent before you sign up for anything.</p>
-    <p class="text">Last changed: 30 December 2026. If we ever change what we collect, we change this page first.</p>
+    <p class="text">Last changed: 31 December 2026. If we ever change what we collect, we change this page first.</p>
   </section>
 </main>
 
