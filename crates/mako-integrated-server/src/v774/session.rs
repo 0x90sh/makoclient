@@ -55,6 +55,7 @@ use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_world_v774::inventory::{
     CRAFTING_TABLE_SLOTS, MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS, stack_limit,
 };
+use mako_world_v774::menu_click::MODE_CLONE;
 use mako_world_v774::{
     AIR, BlockRegistry, Dimension, InventoryState, ItemRegistry,
     player_inventory_slot_to_menu_index,
@@ -2196,6 +2197,11 @@ impl Session {
         if click.container_id != self.crafting.container_id() {
             return Ok(());
         }
+        // Under a chest or furnace the own menu is not open. Played out, the click would move the
+        // stacks of that window's copy, and what the block holds would not follow.
+        if self.chest.is_some() {
+            return self.send_inventory(out);
+        }
         if click.state_id != self.crafting.state_id(&self.inventory) {
             return self.send_menu(out);
         }
@@ -2211,7 +2217,8 @@ impl Session {
                 changed.push(slot);
             }
         }
-        if changed.is_empty() && self.inventory.cursor == held {
+        // A client that was in Creative Mode a moment ago shows a copy on the cursor that is not there.
+        if changed.is_empty() && self.inventory.cursor == held && click.mode != MODE_CLONE {
             return Ok(());
         }
         if !changed.is_empty() {
@@ -5940,6 +5947,7 @@ mod tests {
     }
 
     mod oracle_crafting;
+    mod window_clicks;
 }
 
 #[cfg(test)]

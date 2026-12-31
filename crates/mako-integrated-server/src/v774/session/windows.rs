@@ -7,7 +7,8 @@ use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::ContainerSetData;
 use mako_world_v774::menu_click::{
-    Layout, MODE_PICKUP, MODE_QUICK_CRAFT, MODE_QUICK_MOVE, MODE_SWAP, MODE_THROW, MenuCopy,
+    Layout, MODE_CLONE, MODE_PICKUP, MODE_QUICK_CRAFT, MODE_QUICK_MOVE, MODE_SWAP, MODE_THROW,
+    MenuCopy,
 };
 use mako_world_v774::{MenuKind, RegistryLookups};
 
@@ -122,7 +123,11 @@ impl Session {
             }
         } else {
             self.drag = None;
-            menu.click(click.slot, click.button, click.mode);
+            if click.mode == MODE_CLONE && self.mode == PlayerMode::Creative {
+                menu.clone_stack(click.slot);
+            } else {
+                menu.click(click.slot, click.button, click.mode);
+            }
         }
         menu.commit(&mut self.inventory, &before);
         self.throw_all(menu.thrown, out);

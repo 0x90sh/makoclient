@@ -1473,6 +1473,14 @@ impl<'a> MenuCopy<'a> {
         }
     }
 
+    /// A middle click in creative mode: a full stack of the slot's item on an empty cursor.
+    pub fn clone_stack(&mut self, slot: i16) {
+        let held = usize::try_from(slot).ok().and_then(|i| self.slots.get(i));
+        if let Some(held) = held.filter(|held| self.cursor.is_empty() && !held.is_empty()) {
+            self.cursor = with_count(held, self.max_stack(held));
+        }
+    }
+
     /// The end of a creative mode middle button drag: every slot gets a full
     /// stack of the cursor's item, and the cursor loses what they took.
     pub fn finish_creative_drag(&mut self, slots: &[usize]) {

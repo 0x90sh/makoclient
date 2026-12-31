@@ -58,7 +58,7 @@ pub struct Crafting {
     last_id: i32,
     /// Book indexes of the recipes whose result was taken since the last `take_awarded`.
     awarded: Vec<usize>,
-    /// Results thrown on the ground since the last `take_thrown`.
+    /// What was thrown on the ground since the last `take_thrown`: results and what found no room.
     thrown: Vec<Slot>,
 }
 
@@ -254,8 +254,15 @@ impl Menu<'_> {
                 *self.get_mut(slot) = leftover;
             } else {
                 let order = self.inventory_order();
-                self.insert(&order, leftover, items, changes);
+                let rest = self.insert(&order, leftover, items, changes);
+                self.throw(rest);
             }
+        }
+    }
+
+    fn throw(&mut self, stack: Slot) {
+        if !stack.is_empty() {
+            self.thrown.push(stack);
         }
     }
 
@@ -344,12 +351,13 @@ impl Menu<'_> {
                 break;
             }
             let result = self.taken(preview);
-            // A craft counts when any of it fits; what does not fit is lost (real server,
-            // oracle scenario c06_shift_max_limited: the last craft is cut short).
+            // A craft counts when any of it fits; what does not fit is thrown
+            // (real server, oracle scenario c06_shift_max_limited: two of the last four sticks).
             let left = self.insert(&order, result.clone(), items, &mut changes);
             if left.count == result.count {
                 break;
             }
+            self.throw(left);
             self.crafted(recipes, items, &mut changes);
         }
         changes
@@ -764,16 +772,19 @@ mod tests {
         "minecraft:milk_bucket": {"components": {"minecraft:max_stack_size": 1, "minecraft:use_remainder": {"count": 1, "id": "minecraft:bucket"}}},
         "minecraft:sugar": {}, "minecraft:wheat": {}, "minecraft:egg": {},
         "minecraft:cake": {"components": {"minecraft:max_stack_size": 1}},
+        "minecraft:honey_bottle": {"components": {"minecraft:max_stack_size": 16, "minecraft:use_remainder": {"count": 1, "id": "minecraft:glass_bottle"}}},
+        "minecraft:glass_bottle": {},
         "minecraft:oak_planks": {}, "minecraft:stick": {},
         "minecraft:white_dye": {}, "minecraft:red_dye": {},
         "minecraft:white_shulker_box": {"components": {"minecraft:max_stack_size": 1}},
         "minecraft:red_shulker_box": {"components": {"minecraft:max_stack_size": 1}}
     }"#;
-    const RECIPES: [&str; 4] = [
+    const RECIPES: [&str; 5] = [
         r###"{"type":"minecraft:crafting_shaped","key":{"A":"minecraft:milk_bucket","B":"minecraft:sugar","C":"minecraft:wheat","E":"minecraft:egg"},"pattern":["AAA","BEB","CCC"],"result":{"id":"minecraft:cake"}}"###,
         r###"{"type":"minecraft:crafting_shaped","key":{"#":"minecraft:oak_planks"},"pattern":["#","#"],"result":{"id":"minecraft:stick","count":4}}"###,
         r#"{"type":"minecraft:crafting_transmute","input":["minecraft:white_shulker_box","minecraft:red_shulker_box"],"material":"minecraft:red_dye","result":{"id":"minecraft:red_shulker_box"}}"#,
         r#"{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:oak_planks"],"result":{"id":"minecraft:stick","count":2}}"#,
+        r#"{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:honey_bottle"],"result":{"id":"minecraft:sugar","count":3}}"#,
     ];
 
     struct Fixture {
@@ -994,6 +1005,34 @@ mod tests {
         assert_eq!(f.inventory.player_slots[9], f.stack("minecraft:stick", 64));
         assert_eq!(f.grid(1), f.stack("minecraft:oak_planks", 8));
         assert_eq!(f.grid(0), f.stack("minecraft:stick", 4));
+    }
+
+    #[test]
+    fn what_finds_no_room_in_a_full_inventory_is_thrown() {
+        let mut f = Fixture::new();
+        let wheat = f.stack("minecraft:wheat", 64);
+        f.inventory.player_slots = vec![wheat; PLAYER_MENU_SLOTS];
+        f.inventory.player_slots[9] = f.stack("minecraft:stick", 62);
+        f.put_grid(&[
+            (1, f.stack("minecraft:oak_planks", 9)),
+            (4, f.stack("minecraft:oak_planks", 9)),
+        ]);
+        f.take_result(CLICK_LEFT, MODE_QUICK_MOVE);
+        assert_eq!(f.inventory.player_slots[9], f.stack("minecraft:stick", 64));
+        assert_eq!(f.grid(1), f.stack("minecraft:oak_planks", 8));
+        assert_eq!(f.crafting.take_thrown(), [f.stack("minecraft:stick", 2)]);
+        f.take_result(CLICK_LEFT, MODE_QUICK_MOVE);
+        assert_eq!(f.crafting.take_thrown(), [], "nothing fits, no craft");
+
+        f.put_grid(&[
+            (1, f.stack("minecraft:honey_bottle", 3)),
+            (4, Slot::empty()),
+        ]);
+        f.take_result(CLICK_LEFT, MODE_PICKUP);
+        assert_eq!(f.inventory.cursor, f.stack("minecraft:sugar", 3));
+        assert_eq!(f.grid(1), f.stack("minecraft:honey_bottle", 2));
+        let bottle = f.stack("minecraft:glass_bottle", 1);
+        assert_eq!(f.crafting.take_thrown(), [bottle]);
     }
 
     #[test]
