@@ -45,8 +45,8 @@ pub use font_glyphs::{
 };
 pub use install::{ASSET_INDEX, GAME_VERSION, MISSING_FILES_EXIT_CODE};
 pub use item_definitions::{
-    Facts, ItemDefinitions, Look, MISSING_MODEL, MODEL_LOOK, Place, full_id, is_model_texture,
-    look_parts, missing_texture,
+    Facts, InUse, ItemDefinitions, Look, MISSING_MODEL, MODEL_LOOK, Place, full_id,
+    is_model_texture, look_parts, missing_texture,
 };
 pub use trim_textures::{dyed_case, paint_trim, read_with_trims, trimmed_case};
 

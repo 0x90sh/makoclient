@@ -3011,6 +3011,21 @@ impl LocalPlayer {
         Some((self.using_offhand, kind))
     }
 
+    /// The item in use, as item definitions ask for it: whether it is in the off hand, for how many
+    /// ticks, and how far a crossbow is drawn.
+    pub fn item_in_use(&self) -> Option<(bool, u32, f32)> {
+        if !self.item_user.is_using() {
+            return None;
+        }
+        let ticks = self.item_user.use_ticks();
+        let held = self.active_use();
+        let pull = match held.action {
+            UseAction::Crossbow { .. } => ticks as f32 / held.charge_ticks.max(1) as f32,
+            _ => 0.0,
+        };
+        Some((self.using_offhand, ticks, pull.min(1.0)))
+    }
+
     /// Whether the fire overlay covers the view: the server says the player burns and the
     /// player is no spectator. Fire resistance does not hide it.
     pub fn is_glowing(&self) -> bool {
