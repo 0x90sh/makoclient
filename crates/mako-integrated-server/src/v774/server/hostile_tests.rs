@@ -940,7 +940,7 @@ impl Hostile {
         };
         let who = self.pick(&["@s", "@a", "@e", "@p", "Guest", "Owner", "@e[", "\u{1f600}"]);
         let at = format!("{number} ~ {number}");
-        match self.below(16) {
+        match self.below(17) {
             0 => format!("give {who} {} {number}", self.item_name()),
             1 => format!("tp {who} {at}"),
             2 => format!("tp {at} {number} {number}"),
@@ -959,6 +959,7 @@ impl Hostile {
             12 => format!("me {}", self.string(200)),
             13 => format!("kill {who}"),
             14 => self.string(200),
+            15 => format!("fill {at} ~ ~9 ~ {}", self.item_name()),
             _ => format!(
                 "{} {}",
                 self.pick(&["give", "tp", "time", "xp", "\u{e4}\u{e4}"]),

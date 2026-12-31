@@ -1,5 +1,6 @@
 mod chat;
 mod commands;
+mod fill;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -1128,6 +1129,11 @@ impl State {
         {
             self.broadcast(&[payload]);
         }
+        self.block_changed(pos, before, state)
+    }
+
+    /// What follows from a new block at `pos` for what was there.
+    fn block_changed(&mut self, pos: BlockPos, before: Option<u32>, state: u32) -> Vec<Slot> {
         // Half a chest without the other is a whole one again, whoever took the other away.
         for (at, single) in doubled::left_alone(&self.config.blocks, &mut self.world, pos) {
             self.set_block(at, single);

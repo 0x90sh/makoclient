@@ -288,7 +288,7 @@ impl ServerConfig {
         data.map_or_else(EntityIds::default, |data| data.entity_ids)
     }
 
-    fn view(&self) -> i32 {
+    pub(super) fn view(&self) -> i32 {
         let live = self.distances.as_ref();
         live.map_or(self.view_distance, |d| d.view.load(Ordering::Relaxed))
     }
