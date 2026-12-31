@@ -4113,17 +4113,7 @@ impl Game {
                     }
                 }
                 Ok(NetMessage::Config(request)) => self.configuration_request(*request),
-                Ok(NetMessage::Transferring(to)) => {
-                    self.target_name = to;
-                    self.outgoing.clear();
-                    self.local.leave_world();
-                    // The packs stay, like the answer to the question about them (`packs_transfer`
-                    // in `scenarios/1.21.11-network`); the lines of the chat and the links in the
-                    // pause menu go.
-                    self.leave_for(Label::Transferring);
-                    self.chat.clear_messages();
-                    self.server_screens.clear_links();
-                }
+                Ok(NetMessage::Transferring(to)) => self.leave_for_server(to),
                 Ok(NetMessage::Transferred(sender, uuid)) => {
                     if let Some(net) = &mut self.net {
                         net.sender = sender;
@@ -9435,6 +9425,19 @@ impl Game {
         self.day = DayClock::default();
         self.chat.leave_server();
         self.wait_for_server(label);
+    }
+
+    /// The server sends the player to the one with this address.
+    fn leave_for_server(&mut self, address: String) {
+        self.target_name = address;
+        self.outgoing.clear();
+        self.local.leave_world();
+        // The packs stay, like the answer to the question about them (`packs_transfer` in
+        // `scenarios/1.21.11-network`); the lines of the chat and the links in the pause menu go.
+        self.leave_for(Label::Transferring);
+        self.chat.clear_messages();
+        self.server_screens.clear_links();
+        self.pause.set_links(false);
     }
 
     fn wait_for_server(&mut self, label: Label) {

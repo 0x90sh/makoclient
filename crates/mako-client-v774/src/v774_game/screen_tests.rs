@@ -8,7 +8,9 @@ use mako_protocol::v774::configuration::clientbound::FinishConfiguration;
 use mako_protocol::v774::login::LoginSuccess;
 use mako_protocol::v774::play::clientbound::{GameEvent, Respawn, SetHealth};
 use mako_protocol::v774::play::{BlockPos, SpawnInfo};
-use mako_protocol::v774::screens::clientbound::OpenSignEditor;
+use mako_protocol::v774::screens::clientbound::{
+    OpenSignEditor, ServerLink, ServerLinkLabel, ServerLinks,
+};
 use mako_protocol::v774::screens::serverbound::UpdateSign;
 use mako_protocol::{FrameCodec, Packet};
 use serde_json::Value;
@@ -456,4 +458,27 @@ fn a_key_let_go_in_the_waypoint_menu_does_not_walk_on() {
     assert!(game.waypoint_input(key(KeyCode::Escape, true)));
     assert!(game.extras.menu.is_none());
     assert!(!walks(game));
+}
+
+#[test]
+fn a_transfer_takes_the_links_out_of_the_pause_menu() {
+    let mut playing = playing(0);
+    let game = &mut playing.game;
+    let link = ServerLink {
+        label: ServerLinkLabel::Known(0),
+        url: "https://example.org".into(),
+    };
+    game.apply(PlayEvent::ServerLinks(Box::new(ServerLinks {
+        links: vec![link],
+    })));
+    // The second button of the third row.
+    let button = |game: &mut Game| {
+        game.pause.open();
+        let (cursor, size) = ((480.0, 186.0), (854.0, 480.0));
+        game.pause
+            .press(MouseButton::Left, cursor, size, &mut game.options)
+    };
+    assert_eq!(button(game), PauseAction::ServerLinks);
+    game.leave_for_server("127.0.0.1:1".into());
+    assert!(matches!(button(game), PauseAction::OpenUrl(_)));
 }
