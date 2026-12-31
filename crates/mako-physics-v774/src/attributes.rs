@@ -151,6 +151,7 @@ pub struct PlayerEffects {
     pub dolphins_grace: u16,
     pub blindness: u16,
     pub darkness: u16,
+    pub weaving: u16,
     pub strength: u16,
     pub weakness: u16,
 }
