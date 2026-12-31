@@ -86,6 +86,7 @@ use crate::keybinds::{Action, Bind};
 use crate::limiter::{FrameLimiter, Pace, WindowActivity, lower_cap, vanilla_inactivity_cap};
 use crate::net_types::{Target, parse_uuid};
 use crate::safe_mode;
+use crate::screenshot_actions::{self, ScreenshotActions};
 use crate::startup::mark;
 use crate::v774_ambient::{self, Ambient, Marks};
 use crate::v774_block_noises;
@@ -1169,6 +1170,7 @@ pub struct Game {
     /// The player's time on that frame, ticks.
     spyglass_time: f32,
     screenshot_pending: bool,
+    screenshot_actions: ScreenshotActions,
     /// The game mode last seen and the one played before it, which F3+N and F3+F4 return to.
     seen_mode: Option<i8>,
     previous_mode: Option<i8>,
@@ -1638,6 +1640,7 @@ impl Game {
             spyglass_size: SPYGLASS_OPENING,
             spyglass_time: 0.0,
             screenshot_pending: false,
+            screenshot_actions: ScreenshotActions::system(None),
             seen_mode: None,
             previous_mode: None,
             switcher: Switcher::default(),
@@ -11133,7 +11136,7 @@ impl Game {
         }
         if let Some(name) = &frame.screenshot_message {
             self.chat
-                .screenshot_saved(std::path::Path::new(name), Instant::now());
+                .screenshot_saved(std::path::Path::new(name), false, Instant::now());
         }
         if let Some(notches) = frame.wheel {
             if self.advancements.is_open() {
@@ -11532,7 +11535,10 @@ impl Game {
         match saved {
             Ok(path) => {
                 log::info!("saved screenshot {}", path.display());
-                self.chat.screenshot_saved(&path, now);
+                self.chat.screenshot_saved(&path, true, now);
+                if self.mod_hud.mods.config.copy_screenshots {
+                    self.copy_screenshot(&path, now);
+                }
             }
             Err(error) => {
                 let template = self.chat.lang().get("screenshot.failure");
@@ -11540,6 +11546,27 @@ impl Game {
                 let line = template.replacen("%s", &format!("{error:#}"), 1);
                 self.chat.local_message(&line, now);
             }
+        }
+    }
+
+    fn copy_screenshot(&mut self, path: &Path, now: Instant) {
+        let update = self
+            .screenshot_actions
+            .run(screenshot_actions::Action::Copy, path);
+        if let Some(update) = update {
+            self.show_screenshot_update(update, now);
+        }
+    }
+
+    fn poll_screenshot_copy(&mut self, now: Instant) {
+        while let Some(update) = self.screenshot_actions.poll() {
+            self.show_screenshot_update(update, now);
+        }
+    }
+
+    fn show_screenshot_update(&mut self, update: screenshot_actions::Update, now: Instant) {
+        if let screenshot_actions::Update::Notice(text) = update {
+            self.chat.screenshot_notice(&text, now);
         }
     }
 
@@ -12954,6 +12981,9 @@ impl Game {
         {
             log::warn!("cannot open {}: {error}", path.display());
         }
+        if let Some(path) = outcome.copy_file {
+            self.copy_screenshot(&path, Instant::now());
+        }
     }
 
     /// A window or the inventory closes at once, and nothing toggled comes back (`102_` to `117_` in
@@ -13901,6 +13931,7 @@ impl ApplicationHandler for Game {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.sync_platform();
         let now = Instant::now();
+        self.poll_screenshot_copy(now);
         if self.late.waits() {
             let limit = self.frame_limit(now);
             let gfx = &mut self.gfx;
