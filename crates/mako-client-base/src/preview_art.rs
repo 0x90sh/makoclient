@@ -228,7 +228,7 @@ impl Art {
                     None => image,
                 };
                 if let Some(tint) = tex.tint() {
-                    for pixel in image.rgba.chunks_exact_mut(4) {
+                    for pixel in image.rgba.as_chunks_mut::<4>().0 {
                         for (channel, by) in pixel.iter_mut().zip(tint) {
                             *channel = (u16::from(*channel) * u16::from(by) / 255) as u8;
                         }
