@@ -146,7 +146,7 @@ use crate::v774_mod_menu::MenuInput;
 use crate::view::{Perspective, SelfModel, render_camera};
 use crate::view_bob::ViewBob;
 use crate::view_hurt::ViewHurt;
-use crate::waypoints::{MarkerStyle, Place, WaypointAction, WaypointMenu};
+use crate::waypoints::{MarkerStyle, Place, WaypointAction, WaypointMenu, WaypointScope};
 use crate::weather::{RainCache, rain_radius};
 pub(crate) use crate::wheel::{options_path, wheel_notches};
 use crate::widgets::Field;
@@ -1179,6 +1179,15 @@ fn selected_packs(inventory: &[ResourcePack], names: &[String]) -> Vec<ResourceP
         .filter_map(|name| inventory.iter().find(|p| &p.name == name))
         .cloned()
         .collect()
+}
+
+fn clear_drawn_world(renderer: &mut Renderer) {
+    renderer.world_mut().clear();
+    renderer.boxes_mut().clear();
+    renderer.entities_mut().clear();
+    renderer.shadows_mut().clear();
+    // Only a server sets this light, so a world of our own would keep the one of the last server.
+    renderer.set_ambient_light(0.0);
 }
 
 fn waypoints_path() -> Option<std::path::PathBuf> {
@@ -2510,6 +2519,14 @@ impl App {
         }
     }
 
+    /// Both versions keep their waypoints in one file, and each writes all of it: without this the
+    /// next change here would undo what the other version saved.
+    fn reload_waypoints(&mut self) {
+        if let Some(path) = self.waypoints_file.take() {
+            (self.waypoints, self.waypoints_file) = load_waypoints_from(Some(path));
+        }
+    }
+
     /// Back to the title screen when the hosted 1.21.11 game ends: its
     /// renderer gets the 1.8.9 textures again through the resource pack
     /// reload, and the options are applied as after a settings change.
@@ -2525,6 +2542,7 @@ impl App {
         self.menu.set_reconnect_allowed(game.reconnect_allowed());
         let (gfx, assets) = game.detach();
         self.mod_menu.reload(&mut self.mods);
+        self.reload_waypoints();
         if let Some(shell) = &mut self.modern {
             shell.give_back(assets);
         }
@@ -2992,13 +3010,11 @@ impl App {
     fn enter_world_in(&mut self, saves: &Saves, folder: &str) {
         self.wait_for_saves();
         let started = Instant::now();
-        let opened = saves
-            .open_assigning_id(folder)
-            .and_then(|(meta, store, assigned)| {
-                let dir = saves.dir(folder)?;
-                Ok((meta, store, dir, assigned))
-            });
-        let (meta, store, save_dir, assigned_id) = match opened {
+        let opened = saves.lock(folder).and_then(|lock| {
+            let (meta, store, assigned) = saves.open_assigning_id(folder)?;
+            Ok((meta, store, saves.dir(folder)?, assigned, lock))
+        });
+        let (meta, store, save_dir, assigned_id, lock) = match opened {
             Ok(opened) => opened,
             Err(error) => {
                 log::warn!("cannot open the world {folder}: {error}");
@@ -3020,6 +3036,7 @@ impl App {
             save_dir.clone(),
             meta.clone(),
             store.clone(),
+            lock,
             Instant::now(),
         ) {
             Ok(save) => save,
@@ -3340,10 +3357,7 @@ impl App {
         self.mods.leave_server();
         self.potions.clear();
         if let Some(gfx) = &mut self.gfx {
-            gfx.renderer.world_mut().clear();
-            gfx.renderer.boxes_mut().clear();
-            gfx.renderer.entities_mut().clear();
-            gfx.renderer.shadows_mut().clear();
+            clear_drawn_world(&mut gfx.renderer);
         }
     }
 
@@ -5151,6 +5165,10 @@ impl App {
             }
             self.mobs.populate(&self.world, (cx, cz));
         });
+        if self.mobs.crowded() {
+            self.mobs
+                .make_room([x, 0.0, z], |cx, cz| session.is_changed(cx, cz));
+        }
     }
 
     fn outline_target(&mut self) -> Option<(Vec3, Vec3)> {
@@ -5724,7 +5742,10 @@ impl App {
                         hash,
                         receiver,
                         cancelled,
-                    })
+                    });
+                    // No key or button reaches the game until the pack is in use, so one that is
+                    // let go meanwhile would stay down. `next_pack_request` gives the mouse back.
+                    self.set_grab(false);
                 }
                 Err(error) => {
                     log::warn!("cannot start the resource pack worker: {error}");
@@ -6943,7 +6964,7 @@ impl App {
         );
     }
 
-    fn waypoint_scope(&self) -> Option<(String, &'static str)> {
+    fn waypoint_scope(&self) -> Option<WaypointScope> {
         if !self.in_game {
             return None;
         }
@@ -6951,7 +6972,7 @@ impl App {
         let server = mako_mods::waypoint_server_key(self.server.as_deref(), world)?;
         Some((
             server,
-            mako_mods::waypoint_world_key(dimension_id(self.dimension)),
+            mako_mods::waypoint_world_key(dimension_id(self.dimension)).to_owned(),
         ))
     }
 
@@ -6959,8 +6980,8 @@ impl App {
         let Some((server, world)) = self.waypoint_scope() else {
             return;
         };
-        let suggested = self.waypoints.next_name(&server, world);
-        let color = self.waypoints.next_color(&server, world);
+        let suggested = self.waypoints.next_name(&server, &world);
+        let color = self.waypoints.next_color(&server, &world);
         self.waypoint_menu = Some(WaypointMenu::new((server, world), &suggested, color));
         self.set_grab(false);
     }
@@ -7002,11 +7023,11 @@ impl App {
                 );
                 let added =
                     self.waypoints
-                        .add(&server, world, mako_mods::Waypoint::new(&name, at, color));
+                        .add(&server, &world, mako_mods::Waypoint::new(&name, at, color));
                 if added && let Some(menu) = &mut self.waypoint_menu {
                     menu.reset(
-                        &self.waypoints.next_name(&server, world),
-                        self.waypoints.next_color(&server, world),
+                        &self.waypoints.next_name(&server, &world),
+                        self.waypoints.next_color(&server, &world),
                     );
                 }
                 added
@@ -7017,23 +7038,25 @@ impl App {
                 name,
                 color,
             } => {
-                let same = self.waypoints.list(&server, world).get(index) == Some(&original);
-                let edited = same && self.waypoints.edit(&server, world, index, &name, color);
+                let same = self.waypoints.list(&server, &world).get(index) == Some(&original);
+                let edited = same && self.waypoints.edit(&server, &world, index, &name, color);
                 if let Some(menu) = &mut self.waypoint_menu {
                     menu.reset(
-                        &self.waypoints.next_name(&server, world),
-                        self.waypoints.next_color(&server, world),
+                        &self.waypoints.next_name(&server, &world),
+                        self.waypoints.next_color(&server, &world),
                     );
                 }
                 edited
             }
             WaypointAction::Toggle(index) => self
                 .waypoints
-                .list_mut(&server, world)
+                .list_mut(&server, &world)
                 .and_then(|list| list.get_mut(index))
                 .map(|waypoint| waypoint.visible = !waypoint.visible)
                 .is_some(),
-            WaypointAction::Delete(index) => self.waypoints.remove(&server, world, index).is_some(),
+            WaypointAction::Delete(index) => {
+                self.waypoints.remove(&server, &world, index).is_some()
+            }
         };
         if changed
             && let Some(path) = &self.waypoints_file
@@ -7043,8 +7066,8 @@ impl App {
             self.waypoints = previous;
             if let Some(menu) = &mut self.waypoint_menu {
                 menu.reset(
-                    &self.waypoints.next_name(&server, world),
-                    self.waypoints.next_color(&server, world),
+                    &self.waypoints.next_name(&server, &world),
+                    self.waypoints.next_color(&server, &world),
                 );
             }
             self.recording_chat("The waypoint change could not be saved.");
@@ -13967,6 +13990,75 @@ mod tests {
     }
 
     #[test]
+    fn waypoints_from_the_other_version_survive_the_next_change_here() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = waypoint_app(dir.path());
+        let server = "server:play.example.net:25565";
+        let path = dir.path().join("waypoints.json");
+        let mut modern = mako_mods::WaypointStore::default();
+        let fort = mako_mods::Waypoint::new("Fort", (5, 40, 5), 0x55ff55);
+        modern.add(server, "nether", fort.clone());
+        modern.save(&path).unwrap();
+        app.reload_waypoints();
+        add_waypoint_here(&mut app, "Base");
+        let saved = mako_mods::WaypointStore::load(&path).unwrap();
+        assert_eq!(saved.list(server, "nether"), [fort]);
+        assert_eq!(saved.list(server, "overworld").len(), 1);
+        assert_eq!(app.waypoints_file, Some(path));
+    }
+
+    #[test]
+    fn keys_let_go_while_a_server_pack_loads_do_not_stay_down() {
+        let forward = key_code(KeyCode::KeyW);
+        for still_down in [false, true] {
+            let (net, _server) = crate::net::tests::Server::connect(7);
+            let mut app = zoom_app();
+            app.net = Some(net);
+            app.hud.screen = Screen::Playing;
+            app.input.set(Action::Forward, true);
+            app.held_codes.push(forward);
+            app.attack_held = true;
+            let request = ResourcePackSend {
+                url: "nowhere".into(),
+                hash: String::new(),
+            };
+            app.begin_pack(request, true);
+            assert!(app.fetching_pack());
+            assert!(!app.input.physics().forward && !app.attack_held);
+            if !still_down {
+                app.track_code(forward, false);
+            }
+            while app.fetching_pack() {
+                std::thread::sleep(Duration::from_millis(5));
+                app.poll_resource_packs();
+            }
+            assert_eq!(app.input.physics().forward, still_down);
+            assert!(!app.attack_held);
+        }
+    }
+
+    #[test]
+    fn the_light_of_the_nether_ends_with_its_world() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::NOOP,
+            backend_options: wgpu::BackendOptions {
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let atlas = mako_render::checker_atlas();
+        let mut renderer =
+            pollster::block_on(Renderer::offscreen(&instance, (64, 64), &atlas)).unwrap();
+        renderer.set_ambient_light(0.1);
+        clear_drawn_world(&mut renderer);
+        assert_eq!(renderer.world().lighting().ambient, 0.0);
+    }
+
+    #[test]
     fn a_waypoint_that_would_make_the_file_too_large_is_not_kept() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = waypoint_app(dir.path());
@@ -14063,7 +14155,7 @@ mod tests {
 
     fn waypoint_names(app: &App) -> Vec<String> {
         let (server, world) = app.waypoint_scope().unwrap();
-        let list = app.waypoints.list(&server, world);
+        let list = app.waypoints.list(&server, &world);
         list.iter().map(|waypoint| waypoint.name.clone()).collect()
     }
 

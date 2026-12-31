@@ -11408,6 +11408,7 @@ impl Game {
         drop(net);
         self.pause.close();
         self.pause.set_owner(None);
+        self.extras.menu = None;
         self.close_inventory();
         self.reload_overlay = None;
         self.waiting = None;
@@ -14047,7 +14048,7 @@ mod second_game_tests {
     use super::*;
 
     /// Assets of a game with one item, made without a graphics device.
-    fn assets() -> (tempfile::TempDir, Assets) {
+    pub(super) fn assets() -> (tempfile::TempDir, Assets) {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("versions").join(VERSION_ID);
         std::fs::create_dir_all(&folder).unwrap();

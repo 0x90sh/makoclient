@@ -23,7 +23,15 @@ pub struct Hosted {
     host: TcpHost,
     distances: Arc<Distances>,
     name: String,
+    /// The world's name among the waypoints.
+    pub waypoints: String,
     owner: Guests,
+}
+
+/// What the waypoints of the player's own world are kept under. No world of 1.8.9 has a slash in
+/// its name, and the time tells a new world from a deleted one that had the same folder.
+pub fn waypoints_name(folder: &str, created: i64) -> String {
+    format!("{VERSION_ID}/{created}/{folder}")
 }
 
 impl Hosted {
@@ -220,6 +228,7 @@ pub fn open_world(
     }
     target.vanilla = vanilla_files();
     let name = target.meta.name.clone();
+    let waypoints = waypoints_name(folder, target.meta.created);
     let owner = Guests {
         mode: target.meta.game_mode.into(),
         commands: target.meta.allows_commands(),
@@ -235,6 +244,7 @@ pub fn open_world(
         host,
         distances,
         name,
+        waypoints,
         owner,
     })
 }
@@ -291,6 +301,7 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
         host,
         distances: Arc::new(Distances::new(8, 8)),
         name: String::new(),
+        waypoints: String::new(),
         owner: Guests {
             mode: PlayerMode::Creative,
             commands: false,
