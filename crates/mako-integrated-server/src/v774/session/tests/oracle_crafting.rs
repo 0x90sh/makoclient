@@ -20,17 +20,23 @@ use mako_protocol::v774::slot::{
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-fn dir(kind: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+const SET: &str = "1.21.11-crafting";
+/// Keys, drags, throws and shift clicks in the player's own menu and at a table (oracle run
+/// 52877731257).
+const WINDOW_SET: &str = "1.21.11-own-windows";
+
+fn json_in(set: &str, kind: &str, name: &str) -> Result<Value> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../mako-difftest")
         .join(kind)
-        .join("1.21.11-crafting")
+        .join(set);
+    Ok(serde_json::from_slice(&fs::read(
+        dir.join(format!("{name}.json")),
+    )?)?)
 }
 
 fn json(kind: &str, name: &str) -> Result<Value> {
-    Ok(serde_json::from_slice(&fs::read(
-        dir(kind).join(format!("{name}.json")),
-    )?)?)
+    json_in(SET, kind, name)
 }
 
 fn from_hex(text: &str) -> Vec<u8> {
@@ -72,6 +78,12 @@ fn items() -> Result<ItemRegistry> {
             components.insert(
                 "minecraft:use_remainder".into(),
                 serde_json::json!({"id": id, "count": 1}),
+            );
+        }
+        if let Some(slot) = entry["equip"].as_str() {
+            components.insert(
+                "minecraft:equippable".into(),
+                serde_json::json!({ "slot": slot }),
             );
         }
         listing.push((
@@ -181,9 +193,9 @@ enum Action {
     Close,
 }
 
-fn replay(name: &str, mismatches: &mut Vec<String>) -> Result<usize> {
-    let scenario = json("scenarios", name)?;
-    let trace = json("traces", name)?;
+fn replay(set: &str, name: &str, mismatches: &mut Vec<String>) -> Result<usize> {
+    let scenario = json_in(set, "scenarios", name)?;
+    let trace = json_in(set, "traces", name)?;
     let items = items()?;
     let ids: HashMap<String, i32> = json("traces", "items")?
         .as_array()
@@ -418,9 +430,6 @@ fn replay(name: &str, mismatches: &mut Vec<String>) -> Result<usize> {
                 }
             }
         }
-        if matches!(actions.last(), Some(Action::Close)) {
-            continue;
-        }
         // The real client's menu once the real server had answered: the tick before the next action.
         let settle = groups
             .get(index + 1)
@@ -472,6 +481,10 @@ fn replay(name: &str, mismatches: &mut Vec<String>) -> Result<usize> {
             "{name}: group {index} (tick {}) cursor",
             groups[index].0
         );
+        compared += 1;
+        if matches!(actions.last(), Some(Action::Close)) {
+            continue;
+        }
         // The components of what the real server put in the menu and on the cursor (the wires
         // hold them; the listing above records item and count only). The real menu is rebuilt
         // from the content, slot and cursor packets up to the settle tick.
@@ -503,7 +516,6 @@ fn replay(name: &str, mismatches: &mut Vec<String>) -> Result<usize> {
                 ));
             }
         }
-        compared += 1;
     }
     Ok(compared)
 }
@@ -519,10 +531,7 @@ fn the_curse_ids_are_those_of_the_real_registry() -> Result {
 
 #[test]
 fn crafting_matches_the_real_server() {
-    let mut total = 0;
-    let mut failures = Vec::new();
-    let mut mismatches: Vec<String> = Vec::new();
-    for name in [
+    let names = [
         "c01_axe_and_mirror",
         "c02_shapeless_book",
         "c03_transmute_shulker",
@@ -549,9 +558,37 @@ fn crafting_matches_the_real_server() {
         "c24_repair_enchanted",
         "p01_place_inventory",
         "p02_place_table",
-    ] {
+    ];
+    let total = replay_all(SET, &names);
+    assert!(total >= 90, "only {total} menu states compared");
+}
+
+#[test]
+fn own_windows_match_the_real_server() {
+    let names = [
+        "01_table_shift_in",
+        "02_table_shift_full",
+        "03_table_shift_nowhere",
+        "04_table_result_keys",
+        "05_own_result_keys",
+        "06_table_grid_keys",
+        "07_table_drags",
+        "08_own_drags",
+        "09_table_bottle_keys",
+        "10_table_cake_keys",
+        "11_own_armour",
+    ];
+    let total = replay_all(WINDOW_SET, &names);
+    assert!(total >= 120, "only {total} menu states compared");
+}
+
+fn replay_all(set: &str, names: &[&str]) -> usize {
+    let mut total = 0;
+    let mut failures = Vec::new();
+    let mut mismatches: Vec<String> = Vec::new();
+    for name in names {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            replay(name, &mut mismatches)
+            replay(set, name, &mut mismatches)
         }));
         match result {
             Ok(Ok(n)) => {
@@ -573,7 +610,7 @@ fn crafting_matches_the_real_server() {
         "components differ from the real server:\n{}",
         mismatches.join("\n")
     );
-    assert!(total >= 90, "only {total} menu states compared");
+    total
 }
 
 /// Recipes unlock as the real server unlocks them: the criteria of the real advancement files

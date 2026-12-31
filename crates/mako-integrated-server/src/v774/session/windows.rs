@@ -6,12 +6,14 @@ use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::ContainerSetData;
 use mako_world_v774::menu_click::{
-    Layout, MODE_PICKUP, MODE_QUICK_CRAFT, MODE_THROW, MenuCopy, OUTSIDE,
+    Layout, MODE_PICKUP, MODE_QUICK_CRAFT, MODE_QUICK_MOVE, MODE_SWAP, MODE_THROW, MenuCopy,
 };
 use mako_world_v774::{MenuKind, RegistryLookups};
 
+use super::held::BINDING_CURSE;
 use super::{Output, PlayerMode, Session, SessionError};
 use crate::v774::chests::Storage;
+use crate::v774::crafting::RESULT;
 use crate::v774::furnace::{Cooker, STOVE_SLOTS};
 
 const DRAG_START: i8 = 0;
@@ -71,20 +73,19 @@ impl Session {
         self.chests().wake_stove(storage.first);
     }
 
-    pub(super) fn apply_window_click(
+    /// Plays a click out on the open menu by the rules the client predicts it with, and throws what
+    /// leaves the window. Returns the slots before the click.
+    pub(super) fn play_click(
         &mut self,
         click: &ContainerClick,
-        storage: Storage,
         out: &mut Output,
-    ) -> Result<(), SessionError> {
-        let Some(layout) = Layout::of(&self.inventory) else {
-            return Ok(());
-        };
+    ) -> Option<Vec<Slot>> {
+        let layout = Layout::of(&self.inventory)?;
+        self.inventory.binding_curse = Some(BINDING_CURSE);
         let items = self.config.items.clone();
         let lookups = RegistryLookups::default();
         let mut menu = MenuCopy::of(&self.inventory, layout, &items, &lookups);
         let before = menu.slots.clone();
-        let held = menu.cursor.clone();
         if click.mode == MODE_QUICK_CRAFT {
             let phase = click.button & 3;
             let button = (click.button >> 2) & 3;
@@ -118,26 +119,50 @@ impl Session {
             self.drag = None;
             menu.click(click.slot, click.button, click.mode);
         }
-        let slot = usize::try_from(click.slot).ok();
-        let thrown: Option<Slot> = if click.mode == MODE_THROW {
-            slot.and_then(|slot| {
-                let was = before.get(slot)?;
-                let count = was.count - menu.slots.get(slot)?.count;
-                (count > 0).then(|| Slot {
-                    count,
-                    ..was.clone()
-                })
-            })
-        } else if click.mode == MODE_PICKUP && click.slot == OUTSIDE {
-            let count = held.count - menu.cursor.count.max(0);
-            (count > 0).then_some(Slot { count, ..held })
-        } else {
-            None
-        };
         menu.commit(&mut self.inventory, &before);
-        if let Some(stack) = thrown {
-            self.throw(stack, out);
+        self.throw_all(menu.thrown, out);
+        Some(before)
+    }
+
+    /// A click in the player's own menu or on a crafting table. Returns the menu slots that changed.
+    pub(super) fn play_crafting_click(
+        &mut self,
+        click: &ContainerClick,
+        out: &mut Output,
+    ) -> Vec<usize> {
+        let takes = matches!(
+            click.mode,
+            MODE_PICKUP | MODE_QUICK_MOVE | MODE_SWAP | MODE_THROW
+        );
+        if takes && usize::try_from(click.slot) == Ok(RESULT) {
+            self.drag = None;
+            let changed = self.crafting.take_result(
+                &mut self.inventory,
+                &self.config.recipes,
+                &self.config.items,
+                click.button,
+                click.mode,
+            );
+            let thrown = self.crafting.take_thrown();
+            self.throw_all(thrown, out);
+            return changed;
         }
+        let before = self.crafting.contents(&self.inventory);
+        self.crafting.lend(&mut self.inventory);
+        self.play_click(click, out);
+        self.crafting
+            .settle(&mut self.inventory, &self.config.recipes, &before)
+    }
+
+    pub(super) fn apply_window_click(
+        &mut self,
+        click: &ContainerClick,
+        storage: Storage,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        let Some(before) = self.play_click(click, out) else {
+            return Ok(());
+        };
         let stove = self.stove_window();
         let taken = stove
             && self

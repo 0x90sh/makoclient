@@ -11,7 +11,7 @@ use super::{HOTBAR_MENU_FIRST, MAIN_HAND, Output, PlayerMode, Session, SessionEr
 const OFFHAND_MENU_SLOT: usize = 45;
 const STORAGE_MENU_FIRST: usize = 9;
 /// The number of the Curse of Binding in this server's registries.
-const BINDING_CURSE: i32 = 2;
+pub(super) const BINDING_CURSE: i32 = 2;
 
 impl Session {
     pub(super) fn hand_menu_slot(&self, hand: i32) -> usize {

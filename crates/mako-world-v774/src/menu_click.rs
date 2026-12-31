@@ -496,6 +496,8 @@ pub struct MenuCopy<'a> {
     /// The menu's first number: the levels an anvil asks for, the pattern chosen in a loom.
     number: i16,
     bundle_sound: Option<BundleSound>,
+    /// What the click throws on the ground, which only the server puts there.
+    pub thrown: Vec<Slot>,
 }
 
 impl<'a> MenuCopy<'a> {
@@ -558,6 +560,7 @@ impl<'a> MenuCopy<'a> {
                 0
             }),
             bundle_sound: None,
+            thrown: Vec::new(),
         };
         // The real client works out itself what a trade gives.
         menu.update_sell_item();
@@ -884,12 +887,9 @@ impl<'a> MenuCopy<'a> {
             if self.cursor.is_empty() {
                 return;
             }
-            if primary {
-                self.cursor = Slot::empty();
-            } else {
-                self.cursor.count -= 1;
-                empty_when_zero(&mut self.cursor);
-            }
+            let amount = if primary { self.cursor.count } else { 1 };
+            self.thrown.push(with_count(&self.cursor, amount));
+            self.cursor = with_count(&self.cursor, self.cursor.count - amount);
             return;
         }
         let Ok(menu) = usize::try_from(slot) else {
@@ -1348,7 +1348,7 @@ impl<'a> MenuCopy<'a> {
                 // The displaced stack goes to the first free inventory slot.
                 let mut rest = source;
                 if !self.add_to_inventory(&mut rest) {
-                    // Dropped into the world.
+                    self.thrown.push(rest);
                 }
             } else {
                 self.slots[menu] = other;
@@ -1404,6 +1404,7 @@ impl<'a> MenuCopy<'a> {
         } else {
             1
         };
+        self.thrown.push(with_count(&held, amount));
         self.slots[menu] = with_count(&held, held.count - amount);
         if result {
             self.took_result();
@@ -1419,6 +1420,7 @@ impl<'a> MenuCopy<'a> {
                 if result {
                     self.took_result();
                 }
+                self.thrown.push(next.clone());
                 dropped = next;
             }
         }
