@@ -14,6 +14,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import socket
@@ -35,6 +36,9 @@ NEXT_VERSION = '.'.join([*VERSION.split('.')[:2], str(int(VERSION.split('.')[2])
 PORT = 8443
 BASE = f'https://localhost:{PORT}'
 FIELDS = 'target={{target}}&arch={{arch}}&current_version={{current_version}}'
+WINDOW_TITLE = 'Mako Launcher'
+# The smallest screen that Windows runs on, as the workflow sets it for Linux.
+SCREEN = (1024, 768)
 # Everything the old launcher was started with is handed to the new one.
 OLD_ARGUMENTS = ['--from-an-old-shortcut', 'with spaces']
 KEPT = {'player_name': 'HandoverTest', 'update_channel': 'experimental', 'keep_open': True, 'sound_volume': 35,
@@ -65,6 +69,11 @@ def check(what, condition):
     if not condition:
         raise AssertionError(what)
     print(f'ok: {what}', flush=True)
+
+
+def inside(window, free):
+    return (window[2] > window[0] and window[3] > window[1]
+            and window[0] >= free[0] and window[1] >= free[1] and window[2] <= free[2] and window[3] <= free[3])
 
 
 class Site:
@@ -244,6 +253,59 @@ class Windows:
     def check_process(self):
         pass
 
+    def set_screen(self, width, height):
+        """Some runners cannot do every size. Says whether this one has it now."""
+        import ctypes
+        import ctypes.wintypes as win
+        user = ctypes.windll.user32
+        # A DEVMODEW: its own size stands at byte 68, what is set at 72, width and height at 172.
+        mode = ctypes.create_string_buffer(220)
+        mode[68:70] = (220).to_bytes(2, 'little')
+        user.EnumDisplaySettingsW(None, win.DWORD(-1), mode)
+        mode[72:76] = (0x80000 | 0x100000).to_bytes(4, 'little')
+        mode[172:180] = width.to_bytes(4, 'little') + height.to_bytes(4, 'little')
+        user.ChangeDisplaySettingsW(mode, 0)
+        time.sleep(3)
+        return (user.GetSystemMetrics(0), user.GetSystemMetrics(1)) == (width, height)
+
+    def window(self):
+        """What the player sees of the launcher's window, the screen without its taskbar (both as left, top, right and
+        bottom), and the title of the window in front."""
+        import ctypes
+        import ctypes.wintypes as win
+        user = ctypes.windll.user32
+        user.FindWindowW.restype = user.GetForegroundWindow.restype = win.HWND
+        window, free = win.RECT(), win.RECT()
+        handle = win.HWND(user.FindWindowW(None, WINDOW_TITLE))
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(handle, 9, ctypes.byref(window), ctypes.sizeof(window))
+        user.SystemParametersInfoW(0x30, 0, ctypes.byref(free), 0)
+        title = ctypes.create_unicode_buffer(200)
+        user.GetWindowTextW(win.HWND(user.GetForegroundWindow()), title, 200)
+        return [(area.left, area.top, area.right, area.bottom) for area in (window, free)] + [title.value]
+
+    def other_window_in_front(self):
+        import ctypes
+        import ctypes.wintypes as win
+        user = ctypes.windll.user32
+        user.FindWindowW.restype = win.HWND
+        # Windows lets this program choose the window in front right after a key: Alt, down and up.
+        user.keybd_event(0x12, 0, 0, 0)
+        user.keybd_event(0x12, 0, 2, 0)
+        user.SetForegroundWindow(win.HWND(user.FindWindowW('Notepad', None)))
+        return self.window()[2] not in ('', WINDOW_TITLE)
+
+    def check_window(self, out):
+        window, free, front = self.window()
+        check(f'the window {window} lies inside the free screen {free}', inside(window, free))
+        check(f'the launcher is in front, not {front!r}', front == WINDOW_TITLE)
+        # The player starts the launcher once more while another program is in front.
+        other = subprocess.Popen(['notepad'])
+        wait_for('another program is in front', 30, self.other_window_in_front)
+        subprocess.run([str(self.launcher)], timeout=30, check=True)
+        wait_for('a second start brings the launcher to the front', 10, lambda: self.window()[2] == WINDOW_TITLE)
+        screenshot(out, 'after-a-second-start')
+        other.kill()
+
     def uninstall(self):
         run([self.folder / 'uninstall.exe', '/S'])
         wait_for('the uninstaller removed the launcher', 60, lambda: not self.launcher.exists())
@@ -298,6 +360,15 @@ class Linux:
         maps = {line.split()[-1] for line in (entry / 'maps').read_text().splitlines() if '/.mount_' in line}
         check(f'nothing is loaded from the old AppImage: {maps}', all(path.startswith(mount) for path in maps))
 
+    def check_window(self, out):
+        """The display here has no desktop, so nothing puts a window in front."""
+        text = subprocess.run(['xwininfo', '-name', WINDOW_TITLE], capture_output=True, text=True, check=True).stdout
+        left, top, width, height = (
+            int(re.search(rf'{name}: +(-?\d+)', text)[1])
+            for name in ('Absolute upper-left X', 'Absolute upper-left Y', 'Width', 'Height'))
+        window = (left, top, left + width, top + height)
+        check(f'the window {window} lies inside the screen', inside(window, (0, 0, *SCREEN)))
+
     def uninstall(self):
         pass
 
@@ -312,6 +383,7 @@ def update(system, site, log, out, old, new, arguments):
     screenshot(out, f'{new}-after-the-update')
     check(f'{new} is still running, once', system.running() == 1)
     system.check_process()
+    system.check_window(out)
 
 
 def same_settings(system):
@@ -357,6 +429,8 @@ def main():
             same_settings(system)
 
             system.stop()
+            if WINDOWS:
+                print('the screen has 1280x720 now:', system.set_screen(1280, 720), flush=True)
             publish(releases[NEXT_VERSION], NEXT_VERSION, site)
             update(system, site, log, out, VERSION, NEXT_VERSION, [])
             system.check_installed(NEXT_VERSION, releases[NEXT_VERSION])
