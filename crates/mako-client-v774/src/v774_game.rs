@@ -2188,7 +2188,7 @@ impl<'scope> Parts<'scope> {
             })?,
             fonts: Part::start(scope, split, move || {
                 let mut jar = jar.clone();
-                let ids = font_ids(&jar);
+                let ids = font_ids(&mut jar);
                 let fonts = load_text_fonts(&mut jar, dir, packs, &ids, letters);
                 mark("1.21.11 assets: fonts read");
                 Ok(fonts)
@@ -2720,7 +2720,7 @@ pub fn load_list_font() -> Option<Arc<mako_render::McFont>> {
 }
 
 /// The fonts that the game and its resource packs have.
-fn font_ids(jar: &VersionJar) -> Vec<String> {
+fn font_ids(jar: &mut VersionJar) -> Vec<String> {
     let files = jar.names_with("assets/", ".json");
     files
         .iter()
@@ -12132,7 +12132,7 @@ impl Game {
         let packs = self.pack_stack();
         let fonts = MinecraftDir::locate().and_then(|dir| {
             let mut jar = dir.version(VERSION_ID)?.with_packs(packs.clone());
-            let ids = font_ids(&jar);
+            let ids = font_ids(&mut jar);
             Ok(load_text_fonts(&mut jar, &dir, &packs, &ids, letters))
         });
         let Ok((Some(font), named_fonts)) = fonts else {

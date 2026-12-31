@@ -2726,6 +2726,7 @@ impl ChatOverlay {
                     color: COMMAND_WORD,
                     bold: false,
                     marks: MARK_ITALIC,
+                    look: None,
                 };
                 Self::draw_piece(ui, INPUT_LEFT, y, &draft, 1.0);
             }

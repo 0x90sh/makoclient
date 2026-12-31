@@ -2455,6 +2455,7 @@ mod tests {
                 .insert(META_NAME_VISIBLE, EntityDataValue::Boolean(true));
         };
         let mut tags = NameTags::default();
+        let mut letters = WorldLetters::default();
         let mut fill = |world: &World| {
             let before = tags.teams_asked;
             let mut mesh = EntityMesh::default();
@@ -2475,6 +2476,7 @@ mod tests {
                     player_health: None,
                     mob_health: None,
                 },
+                &mut letters,
                 &mut mesh,
             );
             (tags.teams_asked - before, mesh.quad_count())
