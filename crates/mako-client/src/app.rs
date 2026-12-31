@@ -1770,7 +1770,7 @@ fn bake_block_models(baking: Option<Baking>, packs: Vec<ResourcePack>) {
 impl App {
     pub fn new(options: Options) -> Self {
         let now = Instant::now();
-        let settings = Settings::load(settings_path().as_deref());
+        let mut settings = Settings::load(settings_path().as_deref());
         wear(&settings);
         let publish_endpoint = crate::screenshot_upload::endpoint(settings.screenshot_publish);
         let cosmetics_sync = if options.benchmark.is_none() && !options.smoke {
@@ -1779,7 +1779,6 @@ impl App {
             crate::cosmetics_sync::CosmeticsSync::disabled()
         };
         let volumes = Arc::new(Volumes::default());
-        settings.apply_sound(&volumes);
         crate::startup::mark("settings loaded");
         let sounds = Sounds::new(volumes, !options.smoke, Vec::new());
         crate::startup::mark("sounds created");
@@ -1798,6 +1797,19 @@ impl App {
         }
         if let Some(benchmark) = &options.benchmark {
             benchmark.apply(&mut game_options);
+        }
+        let share_changed = settings.share_sound(&mut game_options.modern);
+        game_options.modern.apply_volumes(sounds.volumes());
+        let keeps = !options.smoke && options.benchmark.is_none() && !crate::safe_mode::active();
+        if keeps && !settings.sound.is_empty() {
+            let kept = if share_changed {
+                game_options.save(options_path().as_deref())
+            } else {
+                Ok(())
+            };
+            if let Err(error) = kept.and_then(|()| settings.save(settings_path().as_deref())) {
+                log::warn!("cannot keep the shared volumes: {error}");
+            }
         }
         crate::tooltip::set_advanced(game_options.advanced_item_tooltips);
         let frame_stats = options
@@ -2489,6 +2501,9 @@ impl App {
                 let idle = crate::cosmetics_sync::CosmeticsSync::disabled();
                 game.lend_cosmetics(std::mem::replace(&mut self.cosmetics_sync, idle));
                 game.allow_vsync(self.options.vsync);
+                // The game has its own music; the title's would play on under it, deaf to its sliders.
+                self.sounds.set_music(None);
+                self.music_context = None;
                 self.last_frame = Instant::now();
                 self.hosted = Some(game);
             }
@@ -2636,6 +2651,9 @@ impl App {
     fn take_saved_options(&mut self, path: &std::path::Path) {
         let packs = std::mem::take(&mut self.game_options.resource_packs);
         self.game_options = GameOptions::load_modern(Some(path));
+        self.game_options
+            .modern
+            .apply_volumes(self.sounds.volumes());
         crate::model_cosmetics::set_hats_replace_helmets(self.game_options.hat_replaces_helmet);
         if self.game_options.resource_packs != packs {
             self.local_packs = open_selected_packs(&self.game_options.resource_packs);
@@ -5603,7 +5621,24 @@ impl App {
         }
     }
 
+    /// The volumes are saved in options.txt, where the 1.21.11 game reads them.
+    fn keep_volumes(&mut self) {
+        if self
+            .game_options
+            .modern
+            .capture_volumes(self.sounds.volumes())
+            && !self.options.smoke
+            && self.options.benchmark.is_none()
+            && let Err(error) = self
+                .game_options
+                .save(crate::safe_mode::options_save_path(options_path()).as_deref())
+        {
+            log::warn!("cannot save options: {error}");
+        }
+    }
+
     fn update_audio(&mut self) {
+        self.keep_volumes();
         let yaw = (std::f32::consts::PI - self.camera.yaw).to_degrees();
         self.sounds.set_listener(self.camera.position, yaw);
         let context = Some(music_context(
@@ -12974,6 +13009,29 @@ mod tests {
         app.take_saved_options(&path);
         assert_eq!(app.game_options.fov, 95.0);
         assert_eq!(app.game_options.resource_packs, ["programmer_art"]);
+    }
+
+    #[test]
+    fn a_muted_volume_is_the_same_for_the_title_screen_and_the_1_21_11_game() {
+        use crate::v774_settings::Setting;
+        use mako_audio::Category;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("options.txt");
+        let mut saved = GameOptions::default().for_modern();
+        saved.modern.set(Setting::VolumeMusic, 0.0);
+        saved.save(Some(&path)).unwrap();
+        let mut app = zoom_app();
+        app.sounds.volumes().set(Category::Music, 1.0);
+
+        app.take_saved_options(&path);
+        app.keep_volumes();
+        assert_eq!(app.sounds.volumes().get(Category::Music), 0.0);
+        assert_eq!(app.game_options.modern.get(Setting::VolumeMusic), 0.0);
+
+        app.sounds.volumes().set(Category::Master, 0.0);
+        app.keep_volumes();
+        assert_eq!(app.game_options.modern.get(Setting::VolumeMaster), 0.0);
     }
 
     #[test]

@@ -182,12 +182,8 @@ impl Sounds {
 
     /// Applies the Music & Sounds sliders.
     pub fn set_volumes(&mut self, options: &crate::game_options::GameOptions) {
-        use crate::v774_settings::{Setting, VOLUMES};
-        for (setting, category) in VOLUMES {
-            if let Some(category) = category {
-                self.volumes.set(category, options.modern.get(setting));
-            }
-        }
+        use crate::v774_settings::Setting;
+        options.modern.apply_volumes(&self.volumes);
         if self.device != options.sound_device {
             self.device.clone_from(&options.sound_device);
             self.audio.set_device(system_name(&self.device));

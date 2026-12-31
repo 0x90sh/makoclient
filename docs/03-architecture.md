@@ -178,7 +178,7 @@ Rules:
 - Positional sounds fade linearly to zero at 16 blocks (16 times the volume when a server sends a volume above 1) and pan with equal power from the listener yaw. The listener is the camera. Stereo files are attenuated but not panned.
 - Music is streamed: the worker decodes Ogg packets into a ring of stereo frames that the mixer plays; a scheduler picks tracks with the vanilla waiting times (menu 1 to 30 s, survival 10 to 20 min, creative and nether 1 to 3 min).
 - Without a sound list the client runs silently. Without an output device it does too, and looks for one every 10 seconds, or at once when the player picks a device. When the output changes or comes back, the music, jukeboxes and loops go on there; short sounds asked for in between are left out. `--smoke` never opens an output device.
-- Client hooks live in `mako-client::sound` (footsteps, landing, swimming, dig and break sounds, eating and drinking, UI click, server sound packets) and the volume sliders in `mako-client::options`; volumes are stored in `settings.json` in the config directory next to `servers.json`. Block sound types per block are in `mako-world::sound_type`.
+- Client hooks live in `mako-client::sound` (footsteps, landing, swimming, dig and break sounds, eating and drinking, UI click, server sound packets) and the volume sliders in `mako-client::options`; volumes are stored as `soundCategory_*` in `options.txt`, which the 1.21.11 game reads too (`settings.json` keeps a copy for the importer). Block sound types per block are in `mako-world::sound_type`.
 
 ## Options and key binds
 

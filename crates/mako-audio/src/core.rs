@@ -728,15 +728,12 @@ impl<F: SoundFiles> Core<F> {
         if self.records.len() >= MAX_RECORDS {
             return;
         }
-        if self.volumes.get(Category::Master) <= 0.0 {
+        if self.volumes.get(Category::Master) <= 0.0 || self.volumes.get(Category::Record) <= 0.0 {
             return;
         }
         let Some(picked) = self.catalog.pick(event, self.rng.next_f32()) else {
             return;
         };
-        if self.volumes.get(picked.category) <= 0.0 {
-            return;
-        }
         let path = format!("{SOUND_PREFIX}{}.ogg", picked.file);
         let Some(bytes) = self.files.read(&path) else {
             log::warn!("record {}: missing file", picked.file);
@@ -757,7 +754,7 @@ impl<F: SoundFiles> Core<F> {
         ];
         let tone = Tone {
             volume: picked.volume.clamp(0.0, 1.0),
-            category: picked.category,
+            category: Category::Record,
             spatial: Some(Spatial::new(centre, RECORD_VOLUME)),
             name: self.name(event),
         };
@@ -1280,6 +1277,29 @@ mod tests {
             loudest(&mut mixer, 1_024);
         }
         assert_eq!(mixer.active(), 0);
+    }
+
+    /// The 1.21.11 sound list names no categories.
+    #[test]
+    fn a_jukebox_obeys_its_slider_without_a_category_in_the_sound_list() {
+        let catalog = Catalog::parse(
+            br#"{"music_disc.t": {"sounds": [{"name": "test/tune", "stream": true}]}}"#,
+        )
+        .unwrap();
+        let volumes = Arc::new(Volumes::default());
+        let queue = Arc::new(ArrayQueue::new(16));
+        let mut core = Core::new(Files, catalog, volumes.clone(), queue.clone(), 48_000, 7);
+        let mut mixer = Mixer::new(48_000, volumes.clone());
+        mixer.set_listener(crate::mixer::Listener::default());
+        core.play_record("music_disc.t", [0, 0, 0]);
+        core.tick(0.0);
+        drain(&queue, &mut mixer);
+        assert!(loudest(&mut mixer, 1_024) > 0.0);
+        volumes.set(Category::Record, 0.0);
+        loudest(&mut mixer, 1_024);
+        assert_eq!(loudest(&mut mixer, 1_024), 0.0);
+        core.play_record("music_disc.t", [1, 0, 0]);
+        assert_eq!(core.records_playing(), 0);
     }
 
     #[test]
