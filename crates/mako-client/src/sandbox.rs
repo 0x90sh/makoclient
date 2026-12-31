@@ -151,6 +151,10 @@ impl Practice {
         Some((self.terrain, self.opened.take()?))
     }
 
+    pub fn is_changed(&self, cx: i32, cz: i32) -> bool {
+        self.saved.get(cx, cz).is_some()
+    }
+
     pub fn keep_edited(&mut self, cx: i32, cz: i32, chunk: SavedChunk) {
         self.saved_mut().insert(cx, cz, chunk.clone());
         self.evicted.push((cx, cz, chunk));

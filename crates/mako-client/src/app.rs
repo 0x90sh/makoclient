@@ -5147,6 +5147,10 @@ impl App {
             }
             self.mobs.populate(&self.world, (cx, cz));
         });
+        if self.mobs.crowded() {
+            self.mobs
+                .make_room([x, 0.0, z], |cx, cz| session.is_changed(cx, cz));
+        }
     }
 
     fn outline_target(&mut self) -> Option<(Vec3, Vec3)> {

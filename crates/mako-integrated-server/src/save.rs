@@ -22,7 +22,7 @@ const PLAYER_FILE: &str = "player.json";
 const TILES_FILE: &str = "tiles.json";
 pub(crate) const LOCK_FILE: &str = "session.lock";
 const MAX_META_BYTES: u64 = 64 * 1024;
-const MAX_PLAYER_BYTES: u64 = 1024 * 1024;
+const MAX_PLAYER_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_TILES_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_CHUNK_COUNT: usize = 70_000;
 const MAX_WORLDS: usize = 256;
@@ -232,8 +232,8 @@ pub struct SavedStack {
     pub tag: Option<String>,
 }
 
-fn is_zero(value: &u64) -> bool {
-    *value == 0
+fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -270,13 +270,13 @@ pub struct SavedMob {
     pub position: [f64; 3],
     pub yaw: f64,
     pub health: f64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub colour: i64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub burning: i64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub age: i64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub growing: i64,
 }
 
@@ -286,6 +286,17 @@ pub struct SavedMobs {
     pub mobs: Vec<SavedMob>,
     #[serde(default)]
     pub populated: Vec<[i32; 2]>,
+    /// The chunks that do not fit in `populated`. Versions up to 0.1.35 do not know this field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub populated_far: Vec<SavedRegion>,
+}
+
+/// One bit for each of 32 x 32 chunks, as base64.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedRegion {
+    pub x: i32,
+    pub z: i32,
+    pub chunks: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1489,6 +1500,11 @@ mod tests {
                     growing: -120,
                 }],
                 populated: vec![[0, 0], [-1, 2]],
+                populated_far: vec![SavedRegion {
+                    x: -40,
+                    z: 7,
+                    chunks: "AQ==".into(),
+                }],
             }),
             experience: Some(SavedExperience {
                 level: 12,
@@ -1636,6 +1652,35 @@ mod tests {
         assert_eq!(mobs.mobs.len(), 1);
         assert_eq!(mobs.mobs[0].colour, 0);
         assert!(mobs.populated.is_empty());
+        assert!(mobs.populated_far.is_empty());
+    }
+
+    #[test]
+    fn a_player_file_with_thousands_of_animals_opens_again() {
+        let (_guard, saves) = saves();
+        let (folder, _) = saves
+            .create("Zoo", 1, GameMode::Survival, 5)
+            .expect("create");
+        let dir = saves.dir(&folder).expect("dir");
+        let cow = |i: i32| SavedMob {
+            kind: 92,
+            position: [f64::from(i) + 0.5, 64.0, f64::from(-i) + 0.5],
+            yaw: 0.5,
+            health: 10.0,
+            age: 100_000,
+            ..SavedMob::default()
+        };
+        let data = PlayerData {
+            mobs: Some(SavedMobs {
+                mobs: (0..20_000).map(cow).collect(),
+                ..SavedMobs::default()
+            }),
+            ..PlayerData::default()
+        };
+        write_player(&dir, &data).expect("write");
+        let size = fs::metadata(dir.join("player.json")).expect("file").len();
+        assert!(size > 1024 * 1024, "{size}");
+        assert_eq!(read_player(&dir).expect("read"), data);
     }
 
     #[test]

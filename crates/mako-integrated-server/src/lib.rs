@@ -33,9 +33,9 @@ pub use save::{
     ChunkStore, Difficulty, FORMAT_VERSION, GameMode, GameRules, MAX_NAME_CHARS, PlayerData,
     PlayerState, SECTION_BLOCKS, SECTIONS_PER_CHUNK, SaveError, SaveLock, SavedChunk,
     SavedContainer, SavedDrop, SavedEnchantment, SavedExperience, SavedFurnace, SavedMob,
-    SavedMobs, SavedSign, SavedSlot, SavedStack, SavedTiles, SavedVitals, Saves, WorldEntry,
-    WorldMeta, WorldSettings, WorldType, now_ms, random_seed, read_meta, read_player, read_tiles,
-    seed_from_text, write_chunks, write_meta, write_player, write_tiles,
+    SavedMobs, SavedRegion, SavedSign, SavedSlot, SavedStack, SavedTiles, SavedVitals, Saves,
+    WorldEntry, WorldMeta, WorldSettings, WorldType, now_ms, random_seed, read_meta, read_player,
+    read_tiles, seed_from_text, write_chunks, write_meta, write_player, write_tiles,
 };
 pub use server::IntegratedServerHandle;
 pub use worldgen::trees::{AXIS_Y, TreePart, TreeShape, build as grow_tree};
