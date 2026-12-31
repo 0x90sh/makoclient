@@ -2574,7 +2574,7 @@ fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32,
     let max = links_max_scroll(d, size);
     if max > 0.0 {
         let bar_x = area.x + area.w - LINKS_BAR_W;
-        let handle = (area.h * area.h / links_content(d)).clamp(32.0, area.h);
+        let handle = (area.h * area.h / links_content(d)).clamp(32.0, area.h.max(32.0));
         let y = area.y + (area.h - handle) * d.scroll / max;
         let track = Rect::new(bar_x, area.y, LINKS_BAR_W, area.h);
         crate::v774_frames::scroll_bar(ui, track, y, handle);
@@ -3572,6 +3572,13 @@ mod tests {
         place_links(top, size);
         assert_eq!(top.scroll, 66.0);
         assert_eq!(top.buttons[10].rect.y, 33.0 + 220.0 - 66.0);
+        // A window lower than the thumb of the scroll bar.
+        let mut ui = Ui::new();
+        ui.begin(640, 120, 2.0);
+        let mouse = ((0.0, 0.0), true);
+        let textures = ContainerTextures::empty();
+        screens.draw(&mut ui, mouse, &lang(), now(), &textures);
+        assert!(ui.vertex_count() > 0);
     }
 
     #[test]

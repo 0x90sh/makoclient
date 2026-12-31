@@ -902,7 +902,7 @@ impl PackScreen {
         // 51050048165, `wheel`, and 51052633005, `barely`).
         let height = (view * view / (view + most))
             .floor()
-            .clamp(32.0, view - 8.0);
+            .clamp(32.0, (view - 8.0).max(32.0));
         let top = 49.0 + (self.scroll[column] * (view - height) / most).floor();
         let x = Self::row_x(size, column) + BAR_AT;
         Some((Rect::new(x, 49.0, BAR_W, view), top, height))
@@ -1607,6 +1607,11 @@ mod tests {
         screen.release();
         screen.drag((193.0, 0.0), SIZE);
         assert_eq!(screen.scroll[0], 255.0);
+        // A window lower than the thumb.
+        let mut ui = Ui::new();
+        ui.begin(640, 120, 2.0);
+        screen.draw(&mut ui, (0.0, 0.0), None);
+        assert_eq!(screen.bar(ui.size(), 0).unwrap().2, 32.0);
     }
 
     #[test]
