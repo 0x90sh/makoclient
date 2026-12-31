@@ -7448,7 +7448,9 @@ impl Game {
                 clouds
             };
             gfx.renderer.set_cloud_layer(Some(clouds));
-            for frame_map in self.entities.drain_frame_maps() {
+            let map_origin = gfx.renderer.entities_v774_mut().origin().as_dvec3();
+            let from = (self.view_cam.eye() - map_origin).as_vec3();
+            for frame_map in self.entities.drain_frame_maps(from) {
                 self.map_draw.draw(
                     &self.maps,
                     frame_map.id,
@@ -7519,6 +7521,9 @@ impl Game {
                     [image.width, image.height],
                     &image.rgba,
                 );
+            }
+            for (cell, image) in self.map_draw.drain_wall_uploads() {
+                gfx.renderer.write_map_v774(cell, &image.rgba);
             }
             for (slot, image, fine) in self.lids.drain_uploads() {
                 self.entities.set_fine_cell(slot, fine);

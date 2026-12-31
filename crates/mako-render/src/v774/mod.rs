@@ -75,7 +75,7 @@ pub(crate) use entities::glow::GlowOutline;
 pub use entities::hd_capes::HdFront;
 pub use entities::{
     CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, FineCopy, GLINT_TEX_SIZE, GlintClock,
-    SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, cell_origin, sheet_uv,
+    MAP_CELLS, SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, cell_origin, sheet_uv,
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use ghast_nautilus::{drop_lower_lip, state_model};

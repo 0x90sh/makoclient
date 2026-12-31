@@ -1626,6 +1626,15 @@ pub struct FrameMap {
     pub brightness: f32,
 }
 
+fn nearest_first(maps: &mut [FrameMap], eye: Vec3) {
+    let middle = Vec3::new(64.0, 64.0, 0.0);
+    maps.sort_by_cached_key(|map| {
+        let distance = map.matrix.transform_point3(middle).distance_squared(eye);
+        // Not below zero, so the bits are in the order of the numbers.
+        distance.to_bits()
+    });
+}
+
 /// What the local player's model is drawn from in third person: where the player stands this
 /// frame and what the player wears and holds.
 pub struct OwnView<'a> {
@@ -3298,7 +3307,9 @@ impl EntitiesV774Client {
         self.known_maps.insert(id);
     }
 
-    pub fn drain_frame_maps(&mut self) -> std::vec::Drain<'_, FrameMap> {
+    /// The maps in item frames, the nearest to `eye` first: there are only so many pictures.
+    pub fn drain_frame_maps(&mut self, eye: Vec3) -> std::vec::Drain<'_, FrameMap> {
+        nearest_first(&mut self.frame_maps, eye);
         self.frame_maps.drain(..)
     }
 
@@ -5864,6 +5875,18 @@ mod tests {
         }
         let pose = client.own.pose().unwrap();
         assert_eq!((pose.swim, pose.pitch), (1.0, 30.0), "at once");
+    }
+
+    #[test]
+    fn the_nearest_maps_come_first() {
+        let map = |id: i32, x: f32| FrameMap {
+            matrix: Mat4::from_translation(Vec3::new(x, 0.0, 0.0)),
+            id,
+            brightness: 1.0,
+        };
+        let mut maps = [map(1, 40.0), map(2, -3.0), map(3, 9.0), map(4, f32::NAN)];
+        nearest_first(&mut maps, Vec3::new(64.0, 64.0, 5.0));
+        assert_eq!(maps.map(|map| map.id), [2, 3, 1, 4]);
     }
 
     /// Two users of a cell overwrite each other's texture: an item frame in view once replaced
