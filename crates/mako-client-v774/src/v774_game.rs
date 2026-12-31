@@ -6817,6 +6817,7 @@ impl Game {
         self.update_loading(now);
         let playing = self.in_world();
         model_cosmetics::set_hats_replace_helmets(self.options.hat_replaces_helmet);
+        self.entities.wavy_capes = self.mod_hud.mods.active(mako_mods::WAVY_CAPE);
         self.entities.cosmetics.update(
             now,
             playing,

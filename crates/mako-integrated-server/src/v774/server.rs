@@ -39,7 +39,7 @@ mod window_tests;
 use self::line::{Entrance, Outlet, Queue};
 use super::chests::ChestStore;
 use super::doubled;
-use super::falling::{Around, FallingBlocks};
+use super::falling::{Around, FallingBlocks, MAX_FALLING};
 use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
 use super::item_data::{Budget, to_saved};
 use super::items::{ItemDrop, ItemEntities};
@@ -66,8 +66,9 @@ const TIME_SYNC_TICKS: u64 = 20;
 /// (mobs and lamp searches reach a little beyond it).
 const EVICT_TICKS: u64 = 200;
 const EVICT_MARGIN: i32 = 4;
-/// The deepest fall takes a third of this, and a high pile falls block by block.
-const MAX_FALL_TICKS: u32 = 1000;
+/// How long blocks may go on falling while the world closes, so that a mountain of sand does not
+/// hold it open. The deepest fall takes about 330 ticks.
+const MAX_FALL_TICKS: u32 = 10_000;
 // New worlds start at sunrise + 1000 ticks, like vanilla's first morning.
 const START_TIME_OF_DAY: i64 = 1000;
 /// How much of a tick the chunks for all guests together may take, give or take one chunk.
@@ -598,25 +599,43 @@ impl State {
     }
 
     fn spawn_drops(&mut self, drops: Vec<ItemDrop>) {
-        let mut payloads = Vec::new();
-        for drop in drops {
-            payloads.extend(self.items.spawn(drop));
-        }
+        let payloads = self.items.spawn_all(drops, &self.config.items);
         if !payloads.is_empty() {
             self.broadcast(&payloads);
         }
     }
 
     fn tick_falling(&mut self) {
-        let fallen = self.falling.tick(&mut Around {
+        let drops = self.fall(MAX_FALLING);
+        self.spawn_drops(drops);
+    }
+
+    /// Lets blocks fall for a tick, `most` of them at once, and hands back what became items.
+    fn fall(&mut self, most: usize) -> Vec<ItemDrop> {
+        let mut around = Around {
             world: &mut self.world,
             blocks: &self.config.blocks,
             items: &self.config.items,
             physics: &self.physics,
             kind: self.config.entity_ids().falling_block,
-        });
+        };
+        let fallen = self.falling.tick(&mut around, most);
         self.broadcast(&fallen.payloads);
-        self.spawn_drops(fallen.drops);
+        fallen.drops
+    }
+
+    /// Lets everything come down that would fall if the world stayed open.
+    fn settle(&mut self) {
+        let mut drops = Vec::new();
+        for _ in 0..MAX_FALL_TICKS {
+            let rested = self.falling.at_rest();
+            drops.extend(self.fall(MAX_FALLING));
+            // What landed last can have taken the hold of something else.
+            if rested && self.falling.at_rest() {
+                break;
+            }
+        }
+        self.spawn_drops(drops);
     }
 
     fn tick_items(&mut self) {
@@ -1219,13 +1238,13 @@ impl State {
 
     /// Saves everything. What fails is tried again by the next save.
     fn save_all(&mut self) {
-        // The files know no falling blocks, so these come down before.
-        for _ in 0..MAX_FALL_TICKS {
-            self.tick_falling();
-            if self.falling.at_rest() {
-                break;
-            }
+        // The files know no falling blocks, so these come down before. The ones that still wait to
+        // fall are part of the world.
+        let mut drops = Vec::new();
+        while self.falling.in_the_air() {
+            drops.extend(self.fall(0));
         }
+        self.spawn_drops(drops);
         self.save_error = self.save_world().err();
         if let Some(error) = &self.save_error {
             log::error!("the 1.21.11 world is not fully saved: {error}");
@@ -1660,6 +1679,7 @@ impl State {
                 }
                 self.spawn_drops(out.drops);
                 if self.save.is_some() {
+                    self.settle();
                     self.save_all();
                 }
                 return false;
@@ -1959,6 +1979,63 @@ mod tests {
         drop(state);
         let chunks = open().unwrap().chunks;
         assert!(chunks.get(bed.x >> 4, bed.z >> 4).is_some());
+    }
+
+    /// The files know no block that is in the air, and here more fall than can at once.
+    #[test]
+    fn no_save_loses_sand_that_falls() {
+        const SAND: u32 = 118;
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:grass_block": {"states": [{"id": 9, "default": true}]},
+            "minecraft:dirt": {"states": [{"id": 10, "default": true}]},
+            "minecraft:bedrock": {"states": [{"id": 85, "default": true}]},
+            "minecraft:sand": {"states": [{"id": 118, "default": true}]}
+        }"#;
+        let blocks = mako_world_v774::BlockRegistry::from_blocks_report(report).unwrap();
+        let config = ServerConfig {
+            blocks: Arc::new(blocks),
+            ..Default::default()
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(temp.path().join("saves")));
+        let (folder, _) = saves
+            .create("Test", 0, GameMode::Creative, WorldTypeV774::Flat, 0)
+            .unwrap();
+        let (blocks, items) = (config.blocks.clone(), config.items.clone());
+        let world = ServerWorld::flat(config.dimension, FlatBlocks::from_registry(&blocks));
+        let mut state = state_with(config, world);
+        state.save = Some(saves.open_locked(&folder, blocks, items).unwrap());
+        for i in 0..32 * 32 * 8 {
+            let at = [i % 32 - 16, 200 + i / 1024, i / 32 % 32 - 16];
+            assert!(state.world.set_block(at[0], at[1], at[2], SAND));
+        }
+        // How much sand is saved, and the highest section with some.
+        let saved = |state: &State| {
+            let chunks = &state.save.as_ref().unwrap().chunks;
+            let chunks = chunks.positions().filter_map(|(x, z)| chunks.get(x, z));
+            let sections: Vec<_> = chunks.flat_map(|chunk| &chunk.sections).collect();
+            let states = sections.iter().flat_map(|(_, section)| *section.states());
+            (
+                states.filter(|state| *state == SAND).count(),
+                sections.iter().map(|(y, _)| *y).max(),
+            )
+        };
+        for _ in 0..5 {
+            state.tick_falling();
+        }
+        assert!(state.falling.in_the_air());
+        state.save_all();
+        assert_eq!(saved(&state).0, 8192, "while the world goes on");
+        for _ in 0..5 {
+            state.tick_falling();
+        }
+        state.handle(Inbound::Shutdown);
+        assert_eq!(
+            saved(&state),
+            (8192, Some(0)),
+            "all of it lies on the ground"
+        );
     }
 
     /// The item stays in the world, so the connection would end again at every start.

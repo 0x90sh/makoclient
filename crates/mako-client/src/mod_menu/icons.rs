@@ -67,6 +67,7 @@ const ICONS: &[(&str, &[u8])] = table!(
     ITEM_PHYSICS => "item-physics",
     KILL_SOUNDS => "kill-sounds",
     SCROLL_TOOLTIPS => "scroll-tooltips",
+    WAVY_CAPE => "wavy-cape",
     ENVIRONMENT => "environment",
     CUSTOM_SKY => "custom-sky",
     FULLBRIGHT => "fullbright",

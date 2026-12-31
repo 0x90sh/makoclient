@@ -71,7 +71,7 @@ use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, CROUCH_DROP, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE,
     GlowKind, GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PROJECTILE_TEX_SIZE,
     PartAnim, PiglinArms, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE, flame_quads, glide,
-    is_dragon, is_vehicle, mob_model, villager_layer_quads,
+    is_dragon, is_vehicle, mob_model, villager_layer_quads, wave_cape,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -967,6 +967,13 @@ fn cape_swing(lag: [f32; 3], body_yaw: f32, step: f32) -> [f32; 2] {
     [(lean + lift + step).to_radians(), side.to_radians()]
 }
 
+/// How fast the wearer of a cape moves, from 0 to 1, by how far it is ahead of the point the cape
+/// trails toward.
+fn cape_speed(lag: [f32; 3]) -> f32 {
+    const RUNNING: f32 = 0.6;
+    (Vec3::from(lag).length() / RUNNING).min(1.0)
+}
+
 /// Size of a cape or elytra texture.
 const CAPE_TEX_SIZE: [u32; 2] = [64, 32];
 
@@ -1729,6 +1736,8 @@ pub struct EntitiesV774Client {
     custom_armour: custom_armour::CustomArmour,
     /// The swing of the own cape in step with the walk, in degrees.
     own_cape_step: f32,
+    /// Capes ripple while their wearer moves (the Wavy cape mod).
+    pub wavy_capes: bool,
     tremble: enderman::Tremble,
     fine: fine_cells::FineCells,
     pub villager_hats: villager_hats::VillagerHats,
@@ -4725,6 +4734,18 @@ impl EntitiesV774Client {
                     true
                 }
             });
+            if self.wavy_capes
+                && accessories & 1 != 0
+                && let Some(cloak) = model.part_index("cloak")
+            {
+                wave_cape(
+                    &mut self.accessory_quads,
+                    self.part_mats.0[cloak],
+                    mob_pose.cape[0],
+                    mob_pose.age,
+                    cape_speed(pose.cape_lag),
+                );
+            }
             // The player model's texels are normalised by 64 x 64; a 64 x 32 sheet texture
             // (the elytra) needs its v stretched back.
             if matches!(cape_cell.or(wing_cell), Some((_, [_, 32]))) {

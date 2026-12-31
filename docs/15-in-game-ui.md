@@ -69,6 +69,7 @@ The search box on the Mods, Peakstone and Settings pages is one search over ever
 
 - **Store and Locker.** Cape pictures are flat and still: the back face of the cape, no turning, bobbing or waving. Animated HD capes show their first frame in these menus. The Locker stage keeps the turning player. The Store banner is 112 units tall (was 80), so the cape on it is bigger.
 - **Capes in the world.** The cape is a cloth of 8 pieces (`crates/mako-client/src/cape_cloth.rs`). Each piece follows the one above it with a spring, so a wave runs down the cape. It lifts with forward speed, more when falling, swings to the side when you strafe or turn, never goes into the back and hangs still when you stand. It is stepped at 20 Hz for players only and changes no physics or packets. Snapshot: `--scene players-cape` (standing, walking, sprinting, falling, turning).
+- **Wavy cape.** A built-in mod (`wavy_cape`, off by default, a server can turn it off) adds a wave that runs down the 8 pieces while the wearer moves, larger toward the hem and by the wearer's speed. It works on the cloth in 1.8.9; in 1.21.11 it cuts the flat cape into 8 strips. Drawing only. Snapshot: `--scene players-cape-wavy`.
 - **Text in boxes.** The UI font is placed so that capital letters sit in the middle of their line box (`Ui::baseline`). Centre a label or an input by centring its line box in the box; do not add per-widget offsets.
 
 ## Screenshot panel (2026-11-16)

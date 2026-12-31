@@ -119,7 +119,7 @@ pub use occlusion::Connectivity;
 pub use particles::{BlockTiles, MAX_PARTICLES, ParticleBatch, ParticleInstance, item_icon_uv};
 pub use player_model::{
     ARMOUR_SLOTS, ArmPose, CAPE_SEGMENTS, CapeShape, CapeSwing, INVENTORY_MODEL_SCALE, PlayerPose,
-    name_tag_anchor,
+    name_tag_anchor, wavy_cape,
 };
 pub use shader_pipeline::ShaderFrame;
 pub use shadows::{ShadowCaster, ShadowRenderer, Shadows};

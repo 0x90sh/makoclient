@@ -15,7 +15,7 @@ use mako_protocol::v774::slot::{
 use mako_world_v774::{ItemRegistry, RegistryLookups};
 
 use crate::v774_chat::{
-    FlatSpan, MARK_ITALIC, coded_spans_in, fill_line, flatten_in, flatten_marked,
+    FlatSpan, MARK_ITALIC, coded_spans_in, fill_line, flatten_in, flatten_marked, flatten_with,
 };
 use crate::v774_item_name::{bare_name, defaults, display_name, rarity, registry_name};
 
@@ -35,6 +35,7 @@ fn slanted(text: String, color: u32) -> TooltipLine {
 
 const GRAY: u32 = 0xaaaaaa;
 const TOOLTIP_ORDER_TAG: &str = "minecraft:tooltip_order";
+const CURSE_TAG: &str = "minecraft:curse";
 const ENCHANTMENT_REGISTRY: &str = "minecraft:enchantment";
 
 fn roman(lang: &Lang, level: i32) -> String {
@@ -59,18 +60,33 @@ fn enchantment_lines(
         .filter_map(|id| entries.iter().find(|(entry, _)| entry == id))
         .chain(entries.iter().filter(|(entry, _)| !first.contains(entry)));
     for &(id, level) in ordered {
-        let Some(name) = lookups.name(ENCHANTMENT_REGISTRY, id) else {
-            continue;
-        };
-        let (namespace, path) = name.split_once(':').unwrap_or(("minecraft", name));
-        let key = format!("enchantment.{namespace}.{path}");
-        let mut text = lang.get(&key).cloned().unwrap_or(key);
-        if level != 1 || lookups.enchantment_max_level(id).unwrap_or(1) != 1 {
-            text.push(' ');
-            text.push_str(&roman(lang, level));
-        }
-        out.push(line(text, GRAY));
+        out.extend(enchantment_name(id, level, lookups, lang));
     }
+}
+
+/// An enchantment and its level, as items, books and the enchanting table name it: red for a curse
+/// and gray for the others where the server's text sets no colour. The level takes the looks of the
+/// whole text (runs 52968647899 and 52969282978).
+fn enchantment_name(
+    id: i32,
+    level: i32,
+    lookups: &RegistryLookups,
+    lang: &Lang,
+) -> Option<TooltipLine> {
+    let name = lookups.name(ENCHANTMENT_REGISTRY, id)?;
+    let curses = lookups.tag(ENCHANTMENT_REGISTRY, CURSE_TAG);
+    let curse = curses.is_some_and(|curses| curses.contains(&id));
+    let color = if curse { RED } else { GRAY };
+    let mut more = String::new();
+    if level != 1 || lookups.enchantment_max_level(id).unwrap_or(1) != 1 {
+        more = format!(" {}", roman(lang, level));
+    }
+    let text = lookups.enchantment_text(id).cloned().unwrap_or_else(|| {
+        let (namespace, path) = split_name(name);
+        let key = format!("enchantment.{namespace}.{path}");
+        Nbt::Compound(vec![("translate".into(), Nbt::String(key))])
+    });
+    Some(flatten_with(&text, lang, color, &more))
 }
 
 /// The stack a chat `show_item` hover describes, with the components its tooltip reads.
@@ -332,7 +348,7 @@ const WHITE: u32 = 0xffffff;
 
 /// The tooltip over an enchanting table offer, as the real client shows it (frames of run
 /// 50489123115): nothing when the offer has no clue; else the clue ("Efficiency III . . . ?",
-/// the name gray and the dots and question mark white), for a player who is not in creative an
+/// the name as on an item and the dots and question mark white), for a player who is not in creative an
 /// empty line and then either the level requirement in red when the levels fall short, or the
 /// lapis and level costs, gray, the lapis red when the player has too little. Every plain line
 /// is gray (168,168,168 in the real frames).
@@ -352,30 +368,13 @@ pub fn enchant_offer_lines(
         look: None,
     };
     let mut out = Vec::new();
-    let Some(name) = (offer.clue >= 0)
-        .then(|| lookups.name(ENCHANTMENT_REGISTRY, offer.clue))
-        .flatten()
-    else {
+    let Some(name) = enchantment_name(offer.clue, offer.clue_level, lookups, lang) else {
         return out;
     };
-    let (namespace, path) = name.split_once(':').unwrap_or(("minecraft", name));
-    let key = format!("enchantment.{namespace}.{path}");
-    let mut text = lang.get(&key).cloned().unwrap_or(key);
-    if offer.clue_level >= 0 {
-        text.push(' ');
-        text.push_str(&roman(lang, offer.clue_level));
-    }
     let pattern = lang
         .get("container.enchant.clue")
         .map_or("%s . . . ?", String::as_str);
-    let (before, after) = pattern.split_once("%s").unwrap_or(("", pattern));
-    let mut clue = Vec::new();
-    if !before.is_empty() {
-        clue.push(span(before.to_string(), WHITE));
-    }
-    clue.push(span(text, GRAY));
-    clue.push(span(after.to_string(), WHITE));
-    out.push(clue);
+    out.push(fill_line(pattern, &[name], WHITE));
     if creative {
         return out;
     }
@@ -1314,19 +1313,14 @@ pub fn lines(
     }
     tropical_fish_lines(slot, lang, &mut out);
 
-    if shown(COMPONENT_ENCHANTMENTS) || shown(COMPONENT_STORED_ENCHANTMENTS) {
-        for c in &slot.added {
-            match c {
-                DataComponent::Enchantments(entries) if shown(COMPONENT_ENCHANTMENTS) => {
-                    enchantment_lines(entries, lookups, lang, &mut out);
-                }
-                DataComponent::StoredEnchantments(entries)
-                    if shown(COMPONENT_STORED_ENCHANTMENTS) =>
-                {
-                    enchantment_lines(entries, lookups, lang, &mut out);
-                }
-                _ => {}
-            }
+    // What a book holds comes before what the item itself has (run 52968647899).
+    for id in [COMPONENT_STORED_ENCHANTMENTS, COMPONENT_ENCHANTMENTS] {
+        if shown(id)
+            && let Some(
+                DataComponent::StoredEnchantments(entries) | DataComponent::Enchantments(entries),
+            ) = component(slot, id)
+        {
+            enchantment_lines(entries, lookups, lang, &mut out);
         }
     }
     if shown(COMPONENT_LORE)
@@ -1588,6 +1582,7 @@ mod tests {
 
     use mako_protocol::Packet;
     use mako_protocol::v774::configuration::{Registry, RegistryEntry, RegistryTags, TagSet};
+    use mako_protocol::v774::play::clientbound::UpdateTags;
     use mako_protocol::v774::slot::clientbound::ContainerSetSlot;
     use serde_json::Value;
 
@@ -1869,25 +1864,171 @@ mod tests {
         joined(parts)
     }
 
+    /// Checks the look of every letter in one trace's tooltips, and returns their number.
+    fn check_looks(
+        file: &[&str],
+        (lookups, items, lang): &(RegistryLookups, ItemRegistry, Lang),
+    ) -> usize {
+        let (slots, tooltips) = recorded(file, "tooltip_styles");
+        let shown = |(_, real): &(&Slot, &Value)| real.is_array();
+        let both: Vec<_> = slots.iter().zip(&tooltips).filter(shown).collect();
+        for &(slot, real) in &both {
+            let mut ours = lines(slot, lookups, items, lang);
+            map_lines(slot, None, lang, &mut ours);
+            let ours: Vec<Vec<Part>> = ours.iter().map(|line| parts_of(line)).collect();
+            let real = real.as_array().unwrap().iter();
+            let real: Vec<Vec<Part>> = real.map(recorded_parts).collect();
+            assert_eq!(ours, real, "{slot:?}");
+        }
+        both.len()
+    }
+
     /// Names, lore and what a stack holds, with looks of their own (runs 52957716008 and
     /// 52958719700).
     #[test]
     fn every_letter_looks_as_in_the_real_clients_tooltips() {
-        let (lookups, items, lang) = game();
+        let game = game();
         for (file, stacks) in [("names.json", 36), ("lore.json", 30), ("more.json", 22)] {
-            let file = ["1.21.11-shots-tooltip-styles", file];
-            let (slots, tooltips) = recorded(&file, "tooltip_styles");
-            let shown = |(_, real): &(&Slot, &Value)| real.is_array();
-            let both: Vec<_> = slots.iter().zip(&tooltips).filter(shown).collect();
-            assert_eq!(both.len(), stacks);
-            for (slot, real) in both {
-                let mut ours = lines(slot, &lookups, &items, &lang);
-                map_lines(slot, None, &lang, &mut ours);
-                let ours: Vec<Vec<Part>> = ours.iter().map(|line| parts_of(line)).collect();
-                let real = real.as_array().unwrap().iter();
-                let real: Vec<Vec<Part>> = real.map(recorded_parts).collect();
-                assert_eq!(ours, real, "{slot:?}");
+            let trace = ["1.21.11-shots-tooltip-styles", file];
+            assert_eq!(check_looks(&trace, &game), stacks);
+        }
+    }
+
+    /// The registries, items and texts of `1.21.11-shots-enchantment-names`: the enchantments of its
+    /// data pack among the game's own, with the tags the real server sent and the pack's curses.
+    fn enchantment_pack() -> (RegistryLookups, ItemRegistry, Lang) {
+        let (_, items, mut lang) = game();
+        for (key, text) in [
+            ("minecraft.vanishing_curse", "Curse of Vanishing"),
+            ("minecraft.binding_curse", "Curse of Binding"),
+            ("level.6", "VI"),
+        ] {
+            lang.insert(format!("enchantment.{key}"), text.into());
+        }
+        let difftest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mako-difftest");
+        let pack = difftest.join("scenarios/1.21.11-shots-enchantment-names/worldpack/server/data");
+        let json = |path: std::path::PathBuf| -> Value {
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+        };
+        let rules = json(difftest.join("fixtures/enchantment-rules-1211.json"));
+        let order = |folder: &str| -> Vec<String> {
+            serde_json::from_slice(&crate_file(&[folder, "enchantments.json"])).unwrap()
+        };
+        let names = order("1.21.11-shots-enchantment-names");
+        let entries = names.iter().map(|id| {
+            let data = match id.strip_prefix("server:") {
+                Some(own) => json(pack.join(format!("server/enchantment/{own}.json"))),
+                None => serde_json::json!({
+                    "description": {"translate": format!("enchantment.{}", id.replace(':', "."))},
+                    "max_level": rules[id]["max_level"],
+                }),
+            };
+            RegistryEntry {
+                id: id.clone(),
+                data: Nbt::from_json(&data),
             }
+        });
+        let registry = Registry {
+            id: ENCHANTMENT_REGISTRY.into(),
+            entries: entries.collect(),
+        };
+        let wire = std::fs::read(difftest.join("fixtures/update-tags-1211.hex")).unwrap();
+        let wire = String::from_utf8(wire).unwrap();
+        let bytes = (0..wire.trim().len()).step_by(2);
+        let bytes = bytes.map(|i| u8::from_str_radix(&wire[i..i + 2], 16).unwrap());
+        let bytes: Vec<u8> = bytes.collect();
+        let mut tags = UpdateTags::decode_body(&mut bytes.as_slice())
+            .unwrap()
+            .0
+            .registries;
+        tags.retain(|tags| tags.registry == ENCHANTMENT_REGISTRY);
+        let id = |name: &str| names.iter().position(|known| known == name).unwrap() as i32;
+        let before = order("1.21.11-inventory");
+        for tag in &mut tags[0].tags {
+            for entry in &mut tag.entries {
+                *entry = id(&before[*entry as usize]);
+            }
+            if tag.name == CURSE_TAG {
+                let own = json(pack.join("minecraft/tags/enchantment/curse.json"));
+                let own = own["values"].as_array().unwrap().iter();
+                tag.entries
+                    .extend(own.map(|name| id(name.as_str().unwrap())));
+            }
+        }
+        let mut lookups = RegistryLookups::from_registries(&[registry], &tags).unwrap();
+        let statics: HashMap<String, Vec<String>> =
+            serde_json::from_slice(&crate_file(&["1.21.11-tooltips", "static-registries.json"]))
+                .unwrap();
+        for (registry, names) in &statics {
+            lookups.set_names(registry, names);
+        }
+        (lookups, items, lang)
+    }
+
+    /// Curses, enchantments a server's data pack adds and levels past the highest, on items and in
+    /// books (run 52968647899).
+    #[test]
+    fn enchantments_are_named_as_the_server_says() {
+        let game = enchantment_pack();
+        for (file, stacks) in [("items.json", 36), ("books.json", 36), ("mixed.json", 13)] {
+            let trace = ["1.21.11-shots-enchantment-names", file];
+            assert_eq!(check_looks(&trace, &game), stacks);
+        }
+    }
+
+    /// The same names over an enchanting table's offers, and no level where one is the highest
+    /// (frames `clue0_shots` to `clue5_shots` of run 52969282978).
+    #[test]
+    fn an_offer_names_its_enchantment_as_an_item_does() {
+        use crate::v774_containers::EnchantOffer;
+        const GOLD: u32 = 0xffaa00;
+        const AQUA: u32 = 0x55ffff;
+        let (lookups, _, mut lang) = enchantment_pack();
+        lang.insert("container.enchant.clue".into(), "%s . . . ?".into());
+        for (name, level, shown) in [
+            ("minecraft:silk_touch", 1, vec![("Silk Touch", GRAY)]),
+            (
+                "minecraft:vanishing_curse",
+                1,
+                vec![("Curse of Vanishing", RED)],
+            ),
+            ("server:plain", 1, vec![("Plain Words I", GRAY)]),
+            ("server:single", 1, vec![("Single", GRAY)]),
+            ("server:single", 2, vec![("Single II", GRAY)]),
+            ("server:gold", 3, vec![("Golden III", GOLD)]),
+            (
+                "server:parts",
+                2,
+                vec![("Fi", RED), ("re", GOLD), (" II", GRAY)],
+            ),
+            ("server:curse_plain", 1, vec![("Server Curse", RED)]),
+            ("server:curse_gold", 2, vec![("Golden Curse II", GOLD)]),
+            (
+                "server:curse_parts",
+                2,
+                vec![("Mixed ", RED), ("Curse", AQUA), (" II", RED)],
+            ),
+            (
+                "server:list",
+                2,
+                vec![("Two ", AQUA), ("parts", AQUA), (" II", AQUA)],
+            ),
+            (
+                "server:codes",
+                2,
+                vec![("Old ", RED), ("codes", RED), (" II", GRAY)],
+            ),
+        ] {
+            let offer = EnchantOffer {
+                row: 0,
+                cost: 10,
+                clue: lookups.id(ENCHANTMENT_REGISTRY, name).unwrap() as i32,
+                clue_level: level,
+                lapis: 5,
+            };
+            let clue = enchant_offer_lines(&offer, 40, true, &lookups, &lang).remove(0);
+            let clue: Vec<(&str, u32)> = clue.iter().map(|s| (&*s.text, s.color)).collect();
+            assert_eq!(clue, [shown, vec![(" . . . ?", WHITE)]].concat(), "{name}");
         }
     }
 
