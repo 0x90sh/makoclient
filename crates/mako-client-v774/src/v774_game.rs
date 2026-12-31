@@ -6403,8 +6403,9 @@ impl Game {
             perspective,
             &collider,
             eye.to_array(),
-            look_yaw,
-            if sleeping.is_some() { 0.0 } else { look_pitch },
+            [look_yaw, if sleeping.is_some() { 0.0 } else { look_pitch }],
+            self.local
+                .camera_distance(&self.world, self.watched.as_ref().and_then(Watched::entity)),
             &mut self.view_boxes,
         );
         self.view_cam.set_eye(DVec3::from_array(view.eye));

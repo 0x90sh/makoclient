@@ -1,0 +1,66 @@
+{
+ "name": "11_scale_4_wall_3",
+ "camera_pos": true,
+ "camera_eye": true,
+ "loose": true,
+ "attribute_values": [
+  "scale",
+  "camera_distance"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -40
+   ],
+   "to": [
+    8,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    -3
+   ],
+   "to": [
+    8,
+    30,
+    -3
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "attribute @p minecraft:scale base set 4"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "",
+   "f5": 1
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "attribute @p minecraft:scale base reset",
+  "attribute @p minecraft:camera_distance base reset",
+  "fill -8 4 -8 8 30 8 minecraft:air"
+ ]
+}
