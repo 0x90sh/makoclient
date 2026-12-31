@@ -1527,6 +1527,10 @@ fn attribute_lines(
             else {
                 continue;
             };
+            // What keeps a player under a mob's or player's head off the locator bar.
+            if entry["display"]["type"] == "hidden" {
+                continue;
+            }
             let operation = match entry["operation"].as_str() {
                 Some("add_multiplied_base") => 1,
                 Some("add_multiplied_total") => 2,
@@ -1988,6 +1992,15 @@ mod tests {
                         {"type": "minecraft:armor_toughness", "amount": 0.0,
                          "id": format!("minecraft:{id}"), "operation": "add_value", "slot": group}
                     ]),
+                );
+            }
+            if path == "player_head" {
+                components.insert(
+                    "minecraft:attribute_modifiers".into(),
+                    serde_json::json!([{"type": "minecraft:waypoint_transmit_range",
+                        "amount": -1.0, "display": {"type": "hidden"},
+                        "id": "minecraft:waypoint_transmit_range_hide",
+                        "operation": "add_multiplied_total", "slot": "head"}]),
                 );
             }
             if path == "diamond_sword" {
