@@ -848,6 +848,7 @@ fn refresh_player_preview(
             left_handed: input.left_handed,
             hidden: input.hidden,
             layers: input.layers,
+            bare: false,
         },
         tilt,
         matrix,
@@ -9421,7 +9422,21 @@ impl Game {
                     menu.draw(ui, menu_screen, mods, frame);
                 });
             }
-            if menu_dolls && doll_at.is_none() {
+            let stand = self
+                .mod_menu
+                .as_ref()
+                .filter(|_| menu_dolls && doll_at.is_none())
+                .and_then(|menu| menu.locker());
+            if let Some(stand) = &stand {
+                self.preview_shown = 1;
+                gfx.renderer.set_gui_v774_at(Some(stand.feet));
+                gfx.renderer.set_gui_v774_window(None);
+                let mesh = gfx.renderer.gui_v774_mut();
+                mesh.set_fine_cells(std::iter::empty());
+                self.entities
+                    .fill_locker(&self.world, preview_input.uuid, stand, mesh);
+            }
+            if menu_dolls && doll_at.is_none() && stand.is_none() {
                 let behind = self.mod_menu.as_ref().and_then(|menu| {
                     if !menu.shows_hud() || self.hud_hidden || debug_snapshot.is_some() {
                         return None;

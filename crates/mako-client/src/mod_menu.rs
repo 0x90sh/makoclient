@@ -2628,7 +2628,7 @@ impl ModMenu {
     }
 
     /// Offers only the mods `has` names, their settings, the profiles, the HUD editor and the
-    /// general options these read: no store, locker, theme or import pages.
+    /// general options these read, plus the Cosmetics page: no store, theme or import pages.
     pub fn limit_to(&mut self, has: fn(&str) -> bool) {
         self.only = Some(has);
     }
@@ -3109,7 +3109,7 @@ impl ModMenu {
         let menu = view.menu_scale();
         let size = (view.width as f32 / menu, view.height as f32 / menu);
         let Some(&(button, _)) = editor_hub_buttons(size).iter().find(|(rect, hit)| {
-            (self.only.is_none() || *hit == Hit::EditorMods) && rect.contains(self.menu_point(view))
+            (self.only.is_none() || *hit != Hit::Shop) && rect.contains(self.menu_point(view))
         }) else {
             return false;
         };
@@ -3753,7 +3753,7 @@ impl ModMenu {
             Hit::Shop => self.show(Page::Store),
             Hit::Locker => self.open_locker(),
             Hit::TabLocker => {
-                self.locker_only = true;
+                self.locker_only |= self.store_from_title;
                 self.show(Page::Locker);
             }
             Hit::PeakstoneJump(catalog) => {
@@ -4393,7 +4393,7 @@ impl ModMenu {
             ),
             (
                 Hit::TabLocker,
-                "Locker",
+                "Cosmetics",
                 Glyph::Locker,
                 self.page == Page::Locker,
                 locker,
@@ -4413,14 +4413,15 @@ impl ModMenu {
                 1.0,
             ),
         ] {
-            if (self.only.is_some() && !matches!(hit, Hit::TabMods | Hit::TabSettings))
+            let back = hit == Hit::TabMods && self.page == Page::Locker && !self.locker_only;
+            if (self.only.is_some()
+                && !matches!(hit, Hit::TabMods | Hit::TabLocker | Hit::TabSettings))
                 || (self.themes_only && hit != Hit::TabSettings)
-                || (self.shop_frame() && !matches!(hit, Hit::TabLocker | Hit::TabStore))
-                || (!self.shop_frame() && hit == Hit::TabLocker)
+                || (self.shop_frame() && !back && !matches!(hit, Hit::TabLocker | Hit::TabStore))
             {
                 continue;
             }
-            let open = if self.themes_only || self.shop_frame() {
+            let open = if self.themes_only || self.shop_frame() || hit == Hit::TabLocker {
                 1.0
             } else if hit == Hit::TabStore {
                 if self.page == Page::Store { 1.0 } else { 0.0 }
@@ -4437,7 +4438,7 @@ impl ModMenu {
                 TAB_H,
             );
             let hovered = self.is_hovered(hit);
-            if open > 0.0 && (active || !self.shop_frame()) {
+            if open > 0.0 && (active || !self.shop_frame() && hit != Hit::TabLocker) {
                 let fill = alpha(self.palette.control, open);
                 ui.rect(rect.x, rect.y, rect.w, rect.h, fill, 5.0);
             }
@@ -4458,7 +4459,12 @@ impl ModMenu {
                 self.set_clip(ui, Some(rect));
                 let start = ui.vertex_count();
                 let top = rect.y + (TAB_H - ui.line_height(TAB.size)) / 2.0;
-                TAB.draw(ui, (rect.x + TAB_H - 2.0, top), label, rgb(TEXT));
+                let ink = if hit == Hit::TabLocker {
+                    color
+                } else {
+                    rgb(TEXT)
+                };
+                TAB.draw(ui, (rect.x + TAB_H - 2.0, top), label, ink);
                 ui.fade_since(start, open);
                 self.set_clip(ui, None);
             }
@@ -6810,7 +6816,7 @@ impl ModMenu {
             (Hit::Shop, shop, draw_shop),
             (Hit::Locker, locker, cosmetics_icon),
         ];
-        let sides: &[_] = if self.only.is_some() { &[] } else { &sides };
+        let sides = &sides[usize::from(self.only.is_some())..];
         for &(hit, side, draw) in sides {
             let hovered = self.is_hovered(hit);
             if hovered {
@@ -6825,7 +6831,7 @@ impl ModMenu {
         let hint = if self.is_hovered(Hit::Shop) {
             "Store"
         } else if self.is_hovered(Hit::Locker) {
-            "Locker"
+            "Cosmetics"
         } else if self.elements.is_empty() {
             EMPTY
         } else {
@@ -7321,11 +7327,11 @@ mod tests {
         draw(&mut menu, &mods, &fixture);
         let has = |menu: &ModMenu, hit| menu.hits.iter().any(|&(_, h)| h == hit);
         assert!(has(&menu, Hit::EditorMods));
-        assert!(!has(&menu, Hit::Shop) && !has(&menu, Hit::Locker));
+        assert!(!has(&menu, Hit::Shop) && has(&menu, Hit::Locker));
         assert!(menu.elements.iter().any(|(id, ..)| *id == mako_mods::FPS));
         click(&mut menu, &mut mods, &fixture, Hit::EditorMods);
         draw(&mut menu, &mods, &fixture);
-        assert!(has(&menu, Hit::TabMods));
+        assert!(has(&menu, Hit::TabMods) && has(&menu, Hit::TabLocker));
         for hit in [Hit::TabStore, Hit::TabPeakstone] {
             assert!(!has(&menu, hit), "{hit:?}");
         }
@@ -9391,17 +9397,19 @@ mod tests {
                 }
             }
         };
-        let (mods_tab, peakstone_tab, settings_tab) = (
+        let (mods_tab, peakstone_tab, cosmetics_tab, settings_tab) = (
             rect(&menu, Hit::TabMods),
             rect(&menu, Hit::TabPeakstone),
+            rect(&menu, Hit::TabLocker),
             rect(&menu, Hit::TabSettings),
         );
-        assert!(menu.hits.iter().all(|&(_, h)| h != Hit::TabLocker));
+        assert!(cosmetics_tab.w > 2.0 * TAB_H, "{}", cosmetics_tab.w);
         assert_eq!(settings_tab.w, TAB_H);
         assert_eq!(peakstone_tab.w, TAB_H);
         assert!(mods_tab.w > 2.0 * TAB_H, "{}", mods_tab.w);
         assert!((peakstone_tab.x - (mods_tab.x + mods_tab.w + 8.0)).abs() < 1.0);
-        assert!((settings_tab.x - (peakstone_tab.x + peakstone_tab.w + 8.0)).abs() < 1.0);
+        assert!((cosmetics_tab.x - (peakstone_tab.x + peakstone_tab.w + 8.0)).abs() < 1.0);
+        assert!((settings_tab.x - (cosmetics_tab.x + cosmetics_tab.w + 8.0)).abs() < 1.0);
         check_hits(&menu);
 
         click(&mut menu, &mut mods, &fixture, Hit::TabSettings);
@@ -9410,14 +9418,16 @@ mod tests {
         for _ in 0..12 {
             menu.advance(Some(TAB_SECONDS / 10.0));
             draw(&mut menu, &mods, &fixture);
-            let (m, p, s) = (
+            let (m, p, c, s) = (
                 rect(&menu, Hit::TabMods),
                 rect(&menu, Hit::TabPeakstone),
+                rect(&menu, Hit::TabLocker),
                 rect(&menu, Hit::TabSettings),
             );
             assert!(s.w >= settings_w && m.w <= mods_w, "{} {}", m.w, s.w);
             assert!((p.x - (m.x + m.w + 8.0)).abs() < 1.0);
-            assert!((s.x - (p.x + p.w + 8.0)).abs() < 1.0);
+            assert!((c.x - (p.x + p.w + 8.0)).abs() < 1.0);
+            assert!((s.x - (c.x + c.w + 8.0)).abs() < 1.0);
             check_hits(&menu);
             (settings_w, mods_w) = (s.w, m.w);
         }
@@ -9487,6 +9497,30 @@ mod tests {
         menu.show(Page::Store);
         assert!(!menu.key(KeyCode::Escape, None, false, &mut mods).closed);
         assert_eq!(menu.page, Page::Locker);
+    }
+
+    #[test]
+    fn the_cosmetics_tab_of_the_mod_menu_leads_back_to_the_mods() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        for limited in [false, true] {
+            let mut menu = ModMenu::new();
+            if limited {
+                menu.limit_to(crate::v774_mod_menu::has);
+            }
+            menu.open(Page::Mods);
+            draw(&mut menu, &mods, &fixture);
+            let has = |menu: &ModMenu, hit| menu.hits.iter().any(|&(_, h)| h == hit);
+            click(&mut menu, &mut mods, &fixture, Hit::TabLocker);
+            assert_eq!(menu.page, Page::Locker);
+            assert!(menu.locker_preview().is_some());
+            assert_eq!(has(&menu, Hit::Redeem), !limited);
+            click(&mut menu, &mut mods, &fixture, Hit::TabMods);
+            assert_eq!(menu.page, Page::Mods);
+            click(&mut menu, &mut mods, &fixture, Hit::TabLocker);
+            assert!(!menu.key(KeyCode::Escape, None, false, &mut mods).closed);
+            assert_eq!(menu.page, Page::Mods);
+        }
     }
 
     #[test]
