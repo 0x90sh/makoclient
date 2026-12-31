@@ -9788,7 +9788,16 @@ impl App {
         };
         let view = game.perf_view();
         let unfocused = self.window_activity.state().unfocused;
-        let options = &self.game_options;
+        for (stage, spent) in game.take_stages().into_iter().flatten().enumerate() {
+            perf.stage(stage, spent);
+        }
+        let options = game.options();
+        let (vsync, fullscreen, fullscreen_mode, fps_limit) = (
+            options.vsync,
+            options.fullscreen,
+            options.fullscreen_mode,
+            options.fps_limit(),
+        );
         let Some(renderer) = game.renderer_mut() else {
             return;
         };
@@ -9796,14 +9805,14 @@ impl App {
             in_game: view.in_world,
             unfocused,
             gui_open: view.gui_open,
-            vsync: options.vsync,
-            fullscreen: match (options.fullscreen, options.fullscreen_mode) {
+            vsync,
+            fullscreen: match (fullscreen, fullscreen_mode) {
                 (false, _) => 0,
                 (true, crate::game_options::FullscreenMode::Borderless) => 1,
                 (true, crate::game_options::FullscreenMode::Exclusive) => 2,
             },
             render_distance: view.render_distance,
-            fps_limit: options.fps_limit().unwrap_or(0),
+            fps_limit: fps_limit.unwrap_or(0),
             entities: view.entities,
             players: 0,
             chunks_loaded: 0,
@@ -9817,8 +9826,20 @@ impl App {
         }
     }
 
+    fn record_events(&mut self, started: Option<Instant>) {
+        if let (Some(perf), Some(started)) = (self.perf.as_mut(), started) {
+            perf.events(started.elapsed());
+        }
+    }
+
     fn sync_perf(&mut self, now: Instant) {
-        let wanted = (self.game_options.perf_record || self.perf_env)
+        let recording = self
+            .hosted
+            .as_ref()
+            .map_or(self.game_options.perf_record, |game| {
+                game.options().perf_record
+            });
+        let wanted = (recording || self.perf_env)
             && self.frame_stats.is_none()
             && self.options.benchmark.is_none();
         if !wanted {
@@ -9844,6 +9865,16 @@ impl App {
             self.perf = crate::perfrec::dir()
                 .and_then(|dir| crate::perfrec::Recorder::start(dir, now, gpu));
             self.perf_failed = self.perf.is_none();
+            if let (Some(perf), Some(game)) = (&self.perf, &mut self.hosted) {
+                let folders = [
+                    (
+                        "%APPDATA%",
+                        std::env::var_os("APPDATA").map(std::path::PathBuf::from),
+                    ),
+                    ("~", std::env::var_os("HOME").map(std::path::PathBuf::from)),
+                ];
+                game.recording_to(&crate::perfrec::shown_path(perf.path(), &folders));
+            }
         }
         if self.perf.is_some()
             && let Some(renderer) = match &mut self.gfx {
@@ -9855,6 +9886,9 @@ impl App {
             renderer.set_gpu_sample_every(1);
         }
         let on = self.perf.is_some();
+        if let Some(game) = &mut self.hosted {
+            game.set_recording(on);
+        }
         if let Some(net) = &mut self.net {
             net.packets_mut().set_enabled(on);
         }
@@ -11195,9 +11229,11 @@ impl ApplicationHandler for App {
             if redraw && !waits(self) {
                 self.begin_hosted_frame();
             }
+            let started = (!redraw && self.perf.is_some()).then(Instant::now);
             if let Some(game) = &mut self.hosted {
                 game.window_event(event_loop, window_id, event);
             }
+            self.record_events(started);
             if redraw && !waits(self) {
                 self.end_hosted_frame();
             }
@@ -11645,8 +11681,12 @@ impl ApplicationHandler for App {
             event_loop.exit();
             return;
         }
-        if let Some(game) = &mut self.hosted {
-            game.about_to_wait(event_loop);
+        if self.hosted.is_some() {
+            let started = self.perf.is_some().then(Instant::now);
+            if let Some(game) = &mut self.hosted {
+                game.about_to_wait(event_loop);
+            }
+            self.record_events(started);
             self.after_hosted(event_loop);
             return;
         }

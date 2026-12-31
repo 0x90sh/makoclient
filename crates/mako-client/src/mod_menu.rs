@@ -361,6 +361,7 @@ enum Flag {
     LowLatency,
     EntityShadows,
     AnimatedTextures,
+    RecordPerformance,
 }
 
 impl Flag {
@@ -377,6 +378,7 @@ impl Flag {
             Self::LowLatency => options.low_latency,
             Self::EntityShadows => options.entity_shadows,
             Self::AnimatedTextures => options.animated_textures,
+            Self::RecordPerformance => options.perf_record,
         }
     }
 
@@ -393,6 +395,7 @@ impl Flag {
             Self::LowLatency => &mut options.low_latency,
             Self::EntityShadows => &mut options.entity_shadows,
             Self::AnimatedTextures => &mut options.animated_textures,
+            Self::RecordPerformance => &mut options.perf_record,
         };
         *value = !*value;
     }
@@ -561,6 +564,9 @@ impl Row {
                 Flag::EntityShadows => {
                     "Draws the dark spots under mobs and players. Off saves GPU time."
                 }
+                Flag::RecordPerformance => {
+                    "Saves slow frames and what took the time to a file in the perf folder of mako-client. For bug reports."
+                }
                 Flag::AnimatedTextures => {
                     "Moves portals, sea lanterns and prismarine. Off freezes them and saves a little GPU time. Water, lava and fire always move."
                 }
@@ -637,6 +643,9 @@ impl Row {
                 Flag::Vsync => ("VSync", "Match the screen refresh rate"),
                 Flag::LowLatency => ("Low latency mode", "Show clicks sooner"),
                 Flag::EntityShadows => ("Entity shadows", "Dark spots under mobs and players"),
+                Flag::RecordPerformance => {
+                    ("Record Performance", "Saved in the mako-client perf folder")
+                }
                 Flag::AnimatedTextures => (
                     "Animated textures",
                     "Portals and more. Water, lava, fire always move",
@@ -691,6 +700,7 @@ fn section_rows(section: Section) -> &'static [Row] {
             Row::Cycle(Cycle::FarDistance),
             Row::Cycle(Cycle::ExactDistance),
             Row::Cycle(Cycle::FarDetail),
+            Row::Flag(Flag::RecordPerformance),
         ],
         Section::Import => &[],
         Section::Chat => &[
@@ -733,6 +743,7 @@ fn limited_rows(section: Section) -> &'static [Row] {
             Row::Cycle(Cycle::Particles),
             Row::Slider(Slider::Mipmap),
             Row::Flag(Flag::EntityShadows),
+            Row::Flag(Flag::RecordPerformance),
         ],
         Section::Hud | Section::Chat | Section::Privacy => section_rows(section),
         Section::Import | Section::Developer => &[],

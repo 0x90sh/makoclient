@@ -75,7 +75,10 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::environment;
-use crate::framestats::{Entry, FrameStats, Lap, MOUSE_COUNTS_PER_EVENT};
+use crate::framestats::{
+    ENTITIES, EVENTS, Entry, FrameStats, LABELS, Lap, MOUSE_COUNTS_PER_EVENT, NETWORK,
+    RECORD_STAGES, StageRecord,
+};
 use crate::game_options::{Clouds, GameOptions, SmoothLighting};
 use crate::health_tag;
 use crate::keybinds::{Action, Bind};
@@ -1384,6 +1387,7 @@ pub struct Game {
     shot_strafe: [bool; 3],
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
+    record: StageRecord,
     first_start: Option<FirstStart>,
     quality: QualityControl,
 }
@@ -1794,6 +1798,7 @@ impl Game {
             #[cfg(feature = "dev")]
             shot_strafe: [false; 3],
             stats_live: false,
+            record: StageRecord::default(),
             first_start,
             quality: QualityControl::new(measured),
             shell: false,
@@ -6752,9 +6757,11 @@ impl Game {
             }
         };
         self.frame_picture(event_loop, ticked);
+        let mut lap = Lap::start(self.record.on());
         for event in self.late.queued() {
             self.handle_event(event_loop, event);
         }
+        self.record.add(EVENTS, lap.lap());
     }
 
     /// Turns the view by what the mouse did while the picture waited.
@@ -6795,8 +6802,10 @@ impl Game {
             hook(self.activity());
         }
         self.stats_begin(now);
-        let mut lap = Lap::start(self.stats_live);
+        let mut lap = Lap::start(self.stats_live || self.record.on());
         self.drain_network(event_loop);
+        let drained = lap.lap();
+        self.record.add(NETWORK, drained);
         self.follow_game_mode();
         let paused = self.world_paused();
         self.sounds.hold_world(paused);
@@ -6853,7 +6862,7 @@ impl Game {
             tick_dt,
             // The music plays on in the pause menu.
             music_dt: if paused { dt } else { own_dt },
-            spent: lap.lap(),
+            spent: drained + lap.lap(),
             lap,
             paused: Duration::ZERO,
         }
@@ -6889,12 +6898,16 @@ impl Game {
         let eye = self.view_cam.eye();
         self.sounds
             .set_listener(eye, 180.0 - self.view_cam.yaw.to_degrees());
+        let ticking = spent + lap.lap();
+        self.record.add(0, ticking);
         if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
-            s.phase(0, spent + lap.lap());
+            s.phase(0, ticking);
         }
         self.mesh_dirty();
+        let meshing = lap.lap();
+        self.record.add(3, meshing);
         if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
-            s.phase(3, lap.lap());
+            s.phase(3, meshing);
         }
         #[cfg(feature = "dev")]
         self.drive_shots(event_loop, now);
@@ -7449,6 +7462,8 @@ impl Game {
             // the window costs a windowing round trip (about 60 us on X11).
             let (view_width, view_height) = gfx.renderer.size();
             let aspect = view_width as f32 / (view_height.max(1) as f32);
+            let mut built = lap.lap();
+            self.record.add(1, built);
             let blocks = WorldCollider::new(&self.world, &self.assets.registry)
                 .with_table(&self.assets.physics);
             let local = (self.local.entity_id(), self.local.eye().to_array());
@@ -7862,6 +7877,9 @@ impl Game {
                     log::warn!("cannot upload a tab list face at {x},{y}");
                 }
             }
+            let drawing = lap.lap();
+            self.record.add(ENTITIES, drawing);
+            built += drawing;
             self.text_objects.update(
                 &self.assets.fonts.1,
                 &self.assets.files,
@@ -7952,6 +7970,9 @@ impl Game {
                     gfx.renderer.set_letter(cell, &picture);
                 }
             }
+            let labelling = lap.lap();
+            self.record.add(LABELS, labelling);
+            built += labelling;
             let mut input = HudInput::from_player(&self.local, self.grabbed, self.freecam);
             input.attack_indicator =
                 AttackIndicator::from_option(self.options.modern.int(Setting::AttackIndicator));
@@ -8503,8 +8524,10 @@ impl Game {
             let (width, height) = gfx.renderer.size();
             crate::v774_options::set_gui_scale_max(v774_settings::max_gui_scale(width, height));
             let scale = v774_settings::scale_in_window(width, height, self.options.gui_scale);
+            let overlaying = lap.lap();
+            self.record.add(1, overlaying);
             if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
-                s.phase(1, lap.lap());
+                s.phase(1, built + overlaying);
             }
             // The glint's two periods both fit 3300 seconds at the default speed.
             self.glint_seconds = (self.glint_seconds + dt) % 3300.0;
@@ -9468,7 +9491,8 @@ impl Game {
                 self.cursor_icon = pointer;
                 gfx.window.set_cursor(pointer);
             }
-            let stats_phase = self.stats_live.then(|| lap.lap());
+            let interface = lap.lap();
+            self.record.add(2, interface);
             self.view_cam.fov_y = self.camera.fov_y;
             gfx.renderer
                 .set_eye_in_solid(crate::v774_overlay::eye_in_solid(
@@ -9485,6 +9509,9 @@ impl Game {
             let rendered = gfx.renderer.render(&self.view_cam);
             if rendered {
                 let timings = gfx.renderer.last_timings();
+                for (stage, spent) in render_stages(&timings) {
+                    self.record.add(stage, spent);
+                }
                 let waited = paused + timings.acquire + timings.wait;
                 self.quality.worked(now.elapsed().saturating_sub(waited));
                 if !in_harness {
@@ -9492,7 +9519,7 @@ impl Game {
                 }
             }
             if let Some(s) = self.frame_stats.as_mut().filter(|_| rendered) {
-                s.phase(2, stats_phase.unwrap_or_default());
+                s.phase(2, interface);
                 if Self::stats_finish(s, &mut gfx.renderer) {
                     event_loop.exit();
                 }
@@ -9558,14 +9585,9 @@ impl Game {
     /// when the run is over. True when the game should exit.
     fn stats_finish(stats: &mut FrameStats, renderer: &mut Renderer) -> bool {
         renderer.take_presents(|shown| stats.presented(shown.submitted, &shown.inputs));
-        let t = renderer.last_timings();
-        stats.phase(4, t.acquire);
-        stats.phase(5, t.prepare);
-        stats.phase(6, t.encode);
-        stats.phase(7, t.submit);
-        stats.phase(8, t.present);
-        stats.phase(9, t.wait);
-        stats.phase(12, t.finish);
+        for (stage, spent) in render_stages(&renderer.last_timings()) {
+            stats.phase(stage, spent);
+        }
         if !stats.recording() {
             renderer.reset_gpu_timings();
         }
@@ -11616,9 +11638,26 @@ impl Game {
         PerfView {
             in_world: self.in_world(),
             gui_open: !self.grabbed,
-            entities: u32::try_from(self.world.entities.iter().count()).unwrap_or(u32::MAX),
+            entities: u32::try_from(self.world.entities.len()).unwrap_or(u32::MAX),
             render_distance: u8::try_from(self.render_distance).unwrap_or(u8::MAX),
         }
+    }
+
+    pub fn options(&self) -> &GameOptions {
+        &self.options
+    }
+
+    pub fn set_recording(&mut self, on: bool) {
+        self.record.set_on(on);
+    }
+
+    pub fn take_stages(&mut self) -> Option<[Duration; RECORD_STAGES]> {
+        self.record.take()
+    }
+
+    pub fn recording_to(&mut self, path: &str) {
+        let line = format!("Recording performance to {path}");
+        self.chat.local_message(&line, Instant::now());
     }
 
     /// Set once the hosted game wants to end.
@@ -13839,6 +13878,19 @@ struct Ticked {
     spent: Duration,
     /// How long the picture waited after them.
     paused: Duration,
+}
+
+/// The renderer's own stages, by their place in the frame stats.
+fn render_stages(t: &mako_render::RenderTimings) -> [(usize, Duration); 7] {
+    [
+        (4, t.acquire),
+        (5, t.prepare),
+        (6, t.encode),
+        (7, t.submit),
+        (8, t.present),
+        (9, t.wait),
+        (12, t.finish),
+    ]
 }
 
 /// Whether a picture drawn now would come too early to be shown.
