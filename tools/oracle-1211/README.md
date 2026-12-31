@@ -131,7 +131,9 @@ Same skeleton as oracle-189, with modern block states:
   the client since the last tick, and `moving`, the block entity of every moving piston block in it: the
   state it holds, how far it is at partial tick 0 and 1, the way it goes and the boxes a player bumps
   into. The event `client_block_event` (`pos`, `block`, `type`, `param`) gives the client a Block Event
-  the server never sent, so no block updates follow (`1.21.11-pistons`).
+  the server never sent, so no block updates follow (`1.21.11-pistons`). Each tick also has the `clock`,
+  the world's age as the client counts it. The event `client_clock` gives the client an Update Time that
+  sets it back or on by that many ticks (`1.21.11-pistons-clock`).
 - `piston_probe` writes `piston-probe.json`: what a piston does with every state of every block
   (`PistonProbe`). `block_report` (a list of block names) writes their states with their numbers to
   `blocks.json`.

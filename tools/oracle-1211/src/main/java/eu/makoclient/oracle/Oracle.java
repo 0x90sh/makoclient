@@ -85,6 +85,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerButtonClickPacket;
@@ -1229,6 +1230,7 @@ public final class Oracle {
 		}
 		state.put("cells", cells);
 		state.put("moving", moving);
+		state.put("clock", mc.level.getGameTime());
 	}
 
 	private static String stateId(BlockState state) {
@@ -1620,6 +1622,13 @@ public final class Oracle {
 			IntegratedServer server = mc.getSingleplayerServer();
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
+			}
+			if (event.clientClock != null) {
+				RegistryFriendlyByteBuf time = new RegistryFriendlyByteBuf(Unpooled.buffer(), mc.level.registryAccess());
+				time.writeLong(mc.level.getGameTime() + event.clientClock);
+				time.writeLong(mc.level.getDayTime());
+				time.writeBoolean(false);
+				ClientboundSetTimePacket.STREAM_CODEC.decode(time).handle(mc.getConnection());
 			}
 			for (String hex : event.clientWaypoint) {
 				ClientboundTrackedWaypointPacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());

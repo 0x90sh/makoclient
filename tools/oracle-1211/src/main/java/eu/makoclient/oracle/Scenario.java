@@ -493,6 +493,9 @@ final class Scenario {
 		/** Set Block Destroy Stage packet bodies (hex), handled the same way: another player's crack. */
 		@SerializedName("client_crack")
 		List<String> clientCrack = new ArrayList<>();
+		/** The client handles an Update Time packet whose world age is its own and this many ticks. */
+		@SerializedName("client_clock")
+		Integer clientClock;
 		/**
 		 * Level Particles packet bodies (hex), handled the same way. {player} and {tag} stand for the VarInt id of
 		 * the player and of the entity with that tag.
