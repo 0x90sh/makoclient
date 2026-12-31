@@ -231,6 +231,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1, "minecraft:stone", block("stone")),
         (28, "minecraft:dirt", block("dirt")),
         (321, "minecraft:obsidian", block("obsidian")),
+        (746, "minecraft:tnt", block("tnt")),
         (859, "minecraft:carrot_on_a_stick", json!({})),
         (860, "minecraft:warped_fungus_on_a_stick", json!({})),
         (862, "minecraft:elytra", elytra),
@@ -1671,8 +1672,7 @@ fn fights_match_the_real_client_tick_for_tick() -> Result {
     Ok(())
 }
 
-/// A block the player breaks is out of the way for the move of the same tick. The hand is left out:
-/// the real client lowers it as a dig is let go, and ours does not.
+/// A block the player breaks is out of the way for the move of the same tick.
 #[test]
 fn a_broken_block_is_out_of_the_way_in_the_same_tick() -> Result {
     const SET: &str = "1.21.11-dig-under";
@@ -1691,8 +1691,7 @@ fn a_broken_block_is_out_of_the_way_in_the_same_tick() -> Result {
             if until.is_some_and(|until| want["tick"].as_i64() >= Some(until)) {
                 return Ok(None);
             }
-            let mut diffs = game.compare(want, false)?;
-            diffs.retain(|diff| !diff.starts_with("hand "));
+            let diffs = game.compare(want, false)?;
             Ok((!diffs.is_empty()).then(|| diffs.join("\n    ")))
         };
         if let Some(failure) = play(&scenario, &trace, compare)? {
