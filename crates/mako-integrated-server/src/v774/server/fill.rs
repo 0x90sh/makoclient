@@ -1,0 +1,135 @@
+//! `/fill`: many blocks with one command (`1.21.11-own-worlds`, `09_fill`).
+
+use std::collections::BTreeMap;
+
+use mako_protocol::Packet;
+use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::clientbound::SectionBlocksUpdate;
+use mako_protocol::v774::play::{BlockPos, SectionBlockChange, SectionPos};
+use mako_world_v774::AIR;
+
+use super::super::commands::{Fill, Instead, Shape, tr};
+use super::super::session::{Output, Phase, SessionError};
+use super::State;
+use super::commands::{Answer, refuse};
+
+/// What the game rule for it is in a new world.
+const MOST_BLOCKS: i64 = 32_768;
+
+impl State {
+    /// Whether the column belongs to what the players have around them.
+    fn is_loaded(&self, x: i32, z: i32) -> bool {
+        let view = self.config.view();
+        let near = |at: i32, player: f64| ((at >> 4) - (player.floor() as i32 >> 4)).abs() <= view;
+        let mut playing = self
+            .peers
+            .values()
+            .filter(|peer| peer.session.phase() == Phase::Play);
+        playing.any(|peer| {
+            let [px, _, pz] = peer.session.position();
+            near(x, px) && near(z, pz)
+        })
+    }
+
+    /// Whether `state` is a block as a filter names it: of any state, or with these properties.
+    fn is_like(&self, state: u32, filter: &str) -> bool {
+        let blocks = &self.config.blocks;
+        let (name, properties) = filter.split_once('[').unwrap_or((filter, ""));
+        let has = |property: &str| {
+            let (key, value) = property.split_once('=').unwrap_or((property, ""));
+            blocks.property(state, key) == Some(value)
+        };
+        blocks.block_name(state) == Some(name)
+            && (properties.is_empty() || properties.trim_end_matches(']').split(',').all(has))
+    }
+
+    pub(super) fn fill(
+        &mut self,
+        id: u64,
+        fill: &Fill,
+        out: &mut Output,
+    ) -> Result<Answer, SessionError> {
+        let corners = fill
+            .corners
+            .map(|corner| self.resolve(id, corner).map(|v| v.floor() as i32));
+        for [x, y, z] in corners {
+            if !self.is_loaded(x, z) {
+                return Ok(Err(refuse("argument.pos.unloaded", Vec::new())));
+            }
+            if self.world.block(x, y, z).is_none() {
+                return Ok(Err(refuse("argument.pos.outofworld", Vec::new())));
+            }
+        }
+        let [one, other] = corners;
+        let low: [i32; 3] = std::array::from_fn(|axis| one[axis].min(other[axis]));
+        let high: [i32; 3] = std::array::from_fn(|axis| one[axis].max(other[axis]));
+        let size = |axis: usize| i64::from(high[axis] - low[axis]) + 1;
+        let volume = size(0) * size(1) * size(2);
+        if volume > MOST_BLOCKS {
+            let numbers = [MOST_BLOCKS, volume].map(|n| i32::try_from(n).unwrap_or(i32::MAX));
+            let with = numbers.map(Nbt::Int).to_vec();
+            return Ok(Err(refuse("commands.fill.toobig", with)));
+        }
+        let Some(state) = self.block_state(&fill.block) else {
+            return Ok(Err(refuse("commands.fill.failed", Vec::new())));
+        };
+        let mut changed = 0;
+        let mut sections: BTreeMap<[i32; 3], Vec<SectionBlockChange>> = BTreeMap::new();
+        for y in low[1]..=high[1] {
+            for z in low[2]..=high[2] {
+                for x in low[0]..=high[0] {
+                    let at = [x, y, z];
+                    let outer = (0..3).any(|axis| at[axis] == low[axis] || at[axis] == high[axis]);
+                    let wanted = match fill.shape {
+                        Shape::Outline if !outer => continue,
+                        Shape::Hollow if !outer => AIR,
+                        _ => state,
+                    };
+                    let Some(before) = self.world.block(x, y, z) else {
+                        continue;
+                    };
+                    let left_alone = match fill.instead {
+                        Instead::Replace => before == wanted,
+                        Instead::Destroy => before == wanted && before == AIR,
+                        Instead::Keep => before == wanted || before != AIR,
+                    };
+                    let filter = fill.only.as_deref();
+                    if left_alone || filter.is_some_and(|filter| !self.is_like(before, filter)) {
+                        continue;
+                    }
+                    let pos = BlockPos { x, y, z };
+                    if fill.instead == Instead::Destroy {
+                        let held = self.empty(pos);
+                        if let Some(peer) = self.peers.get_mut(&id) {
+                            peer.session.break_open(before, held, pos, out)?;
+                        }
+                    }
+                    self.world.set_block(x, y, z, wanted);
+                    drop(self.block_changed(pos, Some(before), wanted));
+                    let section = sections.entry(at.map(|v| v >> 4)).or_default();
+                    let [x, y, z] = at.map(|v| (v & 15) as u8);
+                    section.push(SectionBlockChange {
+                        x,
+                        y,
+                        z,
+                        state: wanted,
+                    });
+                    changed += 1;
+                }
+            }
+        }
+        let updates: Vec<Vec<u8>> = sections
+            .into_iter()
+            .filter_map(|([x, y, z], records)| {
+                let section = SectionPos { x, y, z };
+                (SectionBlocksUpdate { section, records }).encode().ok()
+            })
+            .collect();
+        self.broadcast(&updates);
+        if changed == 0 {
+            return Ok(Err(refuse("commands.fill.failed", Vec::new())));
+        }
+        let with = vec![Nbt::Int(changed)];
+        Ok(Ok(vec![tr("commands.fill.success", with)]))
+    }
+}

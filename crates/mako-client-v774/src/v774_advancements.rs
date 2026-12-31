@@ -182,6 +182,11 @@ impl Advancements {
         self.open
     }
 
+    /// Open, and leading back to the pause menu.
+    pub fn over_pause(&self) -> bool {
+        self.open && self.from_pause
+    }
+
     /// Update Advancements.
     pub fn update(&mut self, packet: &UpdateAdvancements, lang: &Lang) {
         if packet.reset {

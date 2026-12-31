@@ -8039,6 +8039,16 @@ mod tests {
         local
     }
 
+    /// `1.21.11-own-worlds/respawn.json`: a new life starts on the first slot.
+    #[test]
+    fn a_respawn_goes_back_to_the_first_slot() {
+        let mut local = worn_player();
+        local.apply_held_slot(3);
+        assert_eq!(local.selected_slot(), 3);
+        local.respawn(5, 0, false, 0x00);
+        assert_eq!(local.selected_slot(), 0);
+    }
+
     #[test]
     fn respawn_keeps_what_the_data_kept_mask_says_and_resets_the_rest() {
         let speed = worn_player().player.attributes.movement_speed;

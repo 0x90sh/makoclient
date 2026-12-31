@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -46,6 +46,7 @@ use mako_protocol::v774::recipe_book::clientbound::{
 };
 use mako_protocol::v774::recipe_book::serverbound::{ChangeRecipeBookSettings, SeenRecipe};
 use mako_protocol::v774::recipe_book::{BOOK_SMOKER, BookSetting};
+use mako_protocol::v774::screens::serverbound::EditBook;
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetCursorItem,
@@ -100,6 +101,7 @@ const ACTION_PERFORM_RESPAWN: i32 = 0;
 const ACTION_RELEASE_USE_ITEM: i32 = 5;
 /// Player Abilities (minecraft.wiki/w/Java_Edition_protocol).
 const ABILITY_FLYING: i8 = 0x02;
+mod books;
 mod food;
 mod held;
 #[cfg(test)]
@@ -183,6 +185,33 @@ impl Distances {
     }
 }
 
+/// The player's wish that the world stands still while the pause menu is open, and whether it does.
+/// Somebody else who plays in it keeps it going.
+#[derive(Debug, Default)]
+pub struct Pause {
+    wanted: AtomicBool,
+    standing: AtomicBool,
+}
+
+impl Pause {
+    pub fn want(&self, wanted: bool) {
+        self.wanted.store(wanted, Ordering::Relaxed);
+    }
+
+    pub fn is_wanted(&self) -> bool {
+        self.wanted.load(Ordering::Relaxed)
+    }
+
+    pub fn stands(&self) -> bool {
+        self.standing.load(Ordering::Relaxed)
+    }
+
+    /// Tells whether the world stands still from now on, and gives back whether it did before.
+    pub(super) fn set_standing(&self, standing: bool) -> bool {
+        self.standing.swap(standing, Ordering::Relaxed)
+    }
+}
+
 /// Chunks up to this far are sent the moment they are wanted, those beyond over the next ticks. For
 /// a guest that is only when it comes into the world, not when it walks.
 const AT_ONCE: i32 = 8;
@@ -199,6 +228,7 @@ pub struct ServerConfig {
     pub view_distance: i32,
     /// Takes the place of `view_distance` where the player sets the distances.
     pub distances: Option<Arc<Distances>>,
+    pub pause: Arc<Pause>,
     pub place_state: u32,
     pub item_blocks: HashMap<i32, u32>,
     pub motd: String,
@@ -232,6 +262,7 @@ impl Default for ServerConfig {
             dimension: Dimension::OVERWORLD,
             view_distance: 8,
             distances: None,
+            pause: Arc::default(),
             place_state: 1,
             item_blocks: HashMap::new(),
             motd: "Mako Client".into(),
@@ -259,7 +290,7 @@ impl ServerConfig {
         data.map_or_else(EntityIds::default, |data| data.entity_ids)
     }
 
-    fn view(&self) -> i32 {
+    pub(super) fn view(&self) -> i32 {
         let live = self.distances.as_ref();
         live.map_or(self.view_distance, |d| d.view.load(Ordering::Relaxed))
     }
@@ -1347,6 +1378,10 @@ impl Session {
             spawn: self.spawn_info(world),
             enforces_secure_chat: false,
         })?;
+        // The client starts on the first slot.
+        out.send(&play_cb::SetHeldSlot {
+            slot: i32::from(self.inventory.held_slot),
+        })?;
         self.send_recipe_book(out)?;
         self.send_cooking_inputs(out)?;
         self.spawn_tail(world, out)
@@ -1663,6 +1698,9 @@ impl Session {
         );
         self.loaded.clear();
         self.last_move = None;
+        // The client goes back to the first slot by itself; the real server doesn't tell it to
+        // (`1.21.11-own-worlds/respawn.json`).
+        self.inventory.set_held_slot(0);
         out.send(&play_cb::Respawn {
             spawn: self.spawn_info(world),
             copy_metadata: 0,
@@ -1905,6 +1943,7 @@ impl Session {
                     | ContainerClick::ID
                     | play_sb::PlaceRecipe::ID
                     | play_sb::SignUpdate::ID
+                    | EditBook::ID
                     | UseItem::ID
                     | UseItemOn::ID
             )
@@ -2065,10 +2104,17 @@ impl Session {
                 if self.vitals.dead {
                     return Ok(());
                 }
-                if self.start_eating(used.hand, out)? {
+                if self.start_eating(used.hand, out)? || self.open_book(used.hand, out)? {
                     return Ok(());
                 }
                 self.put_on_held(&used, out)
+            }
+            EditBook::ID => {
+                let edit = EditBook::decode(payload)?;
+                if self.vitals.dead {
+                    return Ok(());
+                }
+                self.edit_book(edit, out)
             }
             play_sb::SignUpdate::ID => {
                 let update = play_sb::SignUpdate::decode(payload)?;
@@ -4441,6 +4487,32 @@ mod tests {
         assert_eq!(world.block(1, -61, 0), before);
         fatal_fall(&mut session, &mut world);
         assert!(!session.vitals().dead);
+    }
+
+    /// The real client goes back to the first slot with every new life, also with keepInventory, and
+    /// the real server says nothing about it (Oracle traces run 52883437756). Ours kept the old one,
+    /// so what the player placed or ate from the first slot was not there.
+    #[test]
+    fn a_new_life_starts_on_the_first_slot() {
+        let recorded: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-own-worlds/respawn.json"
+        ))
+        .unwrap();
+        for scene in ["respawn_slot", "respawn_slot_keep"] {
+            let scene = &recorded[scene];
+            assert_eq!(scene["selected"][1][1], 3, "before the death");
+            assert_eq!(scene["selected"][2][1], 0, "after the respawn");
+            assert_eq!(scene["told_by_server"], serde_json::json!([]));
+        }
+
+        let (mut session, mut world, _) = survival();
+        feed(&mut session, &mut world, &play_sb::SetHeldSlot { slot: 3 });
+        fatal_fall(&mut session, &mut world);
+        assert_eq!(session.inventory().held_slot, 3);
+        let respawn = play_sb::ClientCommand { action: 0 };
+        let out = feed(&mut session, &mut world, &respawn);
+        assert_eq!(session.inventory().held_slot, 0);
+        assert!(!ids(&out).contains(&play_cb::SetHeldSlot::ID));
     }
 
     #[test]

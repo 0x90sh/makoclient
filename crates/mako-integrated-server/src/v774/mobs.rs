@@ -1470,6 +1470,7 @@ impl Orb {
 struct Arrow {
     id: i32,
     owner: i32,
+    shooter: MobKind,
     position: [f64; 3],
     velocity: [f64; 3],
     /// Damage per block of speed.
@@ -1515,7 +1516,8 @@ pub struct PlayerHit {
     pub amount: f32,
     /// The attacker's position, for the knockback direction.
     pub from: [f64; 3],
-    pub attacker: Option<i32>,
+    /// Its number and what it is: a creeper that blew up can't be asked any more.
+    pub attacker: Option<(i32, MobKind)>,
     pub damage_type: i32,
     /// Knockback strength (0 for none).
     pub knockback: f64,
@@ -1799,7 +1801,9 @@ impl Mobs {
             .copied()
             .filter(|&c| near(c, 0))
             .collect();
-        for mob in back.iter().filter_map(|c| self.parked.remove(c)).flatten() {
+        for mut mob in back.iter().filter_map(|c| self.parked.remove(c)).flatten() {
+            // Players see it here for the first time, so its next move goes on from here.
+            mob.sent_position = mob.position;
             out.broadcast.extend(mob.spawn_payloads(&self.entity_ids));
             self.list.push(mob);
         }
@@ -2542,7 +2546,7 @@ impl Mobs {
                             amount: mob.kind.melee_damage()
                                 + mob.gear.as_ref().map_or(0.0, |gear| gear.attack(ctx.items)),
                             from: mob.position,
-                            attacker: Some(mob.id),
+                            attacker: Some((mob.id, mob.kind)),
                             damage_type: DAMAGE_MOB_ATTACK,
                             knockback: 0.4,
                         });
@@ -2778,6 +2782,7 @@ impl Mobs {
         let arrow = Arrow {
             id,
             owner: mob.id,
+            shooter: mob.kind,
             position: from,
             velocity,
             power,
@@ -2843,7 +2848,7 @@ impl Mobs {
                             entity_id: player.entity_id,
                             amount: (speed * arrow.power).ceil() as f32,
                             from: arrow.position,
-                            attacker: Some(arrow.owner),
+                            attacker: Some((arrow.owner, arrow.shooter)),
                             damage_type: DAMAGE_MOB_PROJECTILE,
                             knockback: 0.0,
                         });
@@ -3082,7 +3087,7 @@ impl Mobs {
                 entity_id: player.entity_id,
                 amount,
                 from: centre,
-                attacker: Some(mob.id),
+                attacker: Some((mob.id, mob.kind)),
                 damage_type: DAMAGE_EXPLOSION,
                 knockback: impact,
             });
@@ -4674,6 +4679,25 @@ mod tests {
         assert!(far.is_subset(&shown(&out)), "all of them are back");
         assert!(far.iter().all(|id| mobs.get(*id).is_some()));
         assert_eq!(mobs.parked.values().flatten().count(), near);
+    }
+
+    /// A client moves a mob on from where it was shown.
+    #[test]
+    fn an_animal_that_comes_back_stays_where_it_is_shown() {
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Cow, [0.5, 64.0, 0.5], 0.0);
+        // Everybody leaves before the others hear of its last step.
+        mobs.list[0].position[0] += 0.3;
+        mobs.park_far(&[], &mut MobOutput::default());
+        assert!(mobs.is_empty());
+        let mut out = MobOutput::default();
+        mobs.park_far(&[player([0.5, 64.0, 0.5])], &mut out);
+        let spawn = out
+            .broadcast
+            .iter()
+            .find_map(|p| SpawnEntity::decode(p).ok());
+        assert_eq!(spawn.unwrap().position, [0.8, 64.0, 0.5]);
+        assert!(mobs.list[0].id == id && mobs.list[0].sync_payloads().is_empty());
     }
 
     #[test]

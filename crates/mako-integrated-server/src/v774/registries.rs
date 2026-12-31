@@ -15,6 +15,7 @@ pub const ITEM: &str = "minecraft:item";
 pub const EXPERIENCE_ORB: &str = "minecraft:experience_orb";
 pub const ARROW: &str = "minecraft:arrow";
 pub const LIGHTNING_BOLT: &str = "minecraft:lightning_bolt";
+pub const FALLING_BLOCK: &str = "minecraft:falling_block";
 
 fn flag(value: bool) -> Nbt {
     Nbt::Byte(i8::from(value))

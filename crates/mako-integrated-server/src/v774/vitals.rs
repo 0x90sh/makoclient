@@ -32,6 +32,10 @@ const FIRE_TICKS: i32 = 160;
 const MAX_FIRE: i32 = 6000;
 const LAVA_FIRE_TICKS: i32 = 300;
 const BURN_INTERVAL: i32 = 20;
+/// In Peaceful a hungry player gets a point of food this often, a hurt one a point of health, and
+/// a point of saturation comes with it (`1.21.11-own-worlds/peaceful.json`).
+const PEACEFUL_FOOD_TICKS: u32 = 10;
+const PEACEFUL_HEAL_TICKS: u32 = 20;
 const SPRINT_MIN_PER_PACKET: f64 = 0.24;
 
 const FALL_RESET_BLOCKS: &[&str] = &[
@@ -189,6 +193,7 @@ pub struct Vitals {
     /// Ticks left burning, or minus the contact ticks still to go before catching fire.
     pub fire: i32,
     fire_step: bool,
+    peaceful_ticks: u32,
 }
 
 impl Vitals {
@@ -206,6 +211,7 @@ impl Vitals {
             air: MAX_AIR,
             fire: -FIRE_CONTACT_TICKS,
             fire_step: false,
+            peaceful_ticks: 0,
         }
     }
 
@@ -223,6 +229,7 @@ impl Vitals {
             air: saved.air,
             fire: saved.fire,
             fire_step: false,
+            peaceful_ticks: 0,
         }
     }
 
@@ -299,6 +306,22 @@ impl Vitals {
         }
     }
 
+    /// What Peaceful gives in a tick; true when the player has to hear of it.
+    fn peace(&mut self) -> bool {
+        self.peaceful_ticks = self.peaceful_ticks.wrapping_add(1);
+        let mut changed = false;
+        if self.peaceful_ticks.is_multiple_of(PEACEFUL_HEAL_TICKS) {
+            changed = self.health < MAX_HEALTH;
+            self.health = (self.health + 1.0).min(MAX_HEALTH);
+            self.saturation = (self.saturation + 1.0).min(MAX_FOOD as f32);
+        }
+        if self.peaceful_ticks.is_multiple_of(PEACEFUL_FOOD_TICKS) && self.food < MAX_FOOD {
+            self.food += 1;
+            changed = true;
+        }
+        changed
+    }
+
     /// Hurts with a hazard's exhaustion; `amount` is what is left after armour.
     pub fn hazard(&mut self, hazard: Hazard, amount: f32) -> VitalsChange {
         let change = self.damage(amount);
@@ -316,6 +339,9 @@ impl Vitals {
             return change;
         }
         self.invulnerable = (self.invulnerable - 1).max(0);
+        if difficulty == 0 {
+            change.vitals_changed = self.peace();
+        }
         if self.exhaustion > EXHAUSTION_CAP {
             self.exhaustion -= EXHAUSTION_CAP;
             if self.saturation > 0.0 {
@@ -526,6 +552,46 @@ mod tests {
         assert_eq!(v.saturation, 5.0);
         assert!(!v.dead);
         assert_eq!(v.tick(2), VitalsChange::NONE);
+    }
+
+    /// Every number the real server told a hurt player in Peaceful (Oracle traces run
+    /// 52883437756), who was full, hungry or starved. The second scene began with a bit of
+    /// exhaustion left from the first.
+    #[test]
+    fn peaceful_heals_and_feeds_like_the_real_server() {
+        type Told = Vec<(u32, f32, i32, f32)>;
+        let recorded: std::collections::BTreeMap<String, Told> = serde_json::from_str(
+            include_str!("../../../mako-difftest/traces/1.21.11-own-worlds/peaceful.json"),
+        )
+        .unwrap();
+        assert_eq!(recorded.len(), 3);
+        for (scene, peaceful_ticks, food_timer, exhaustion) in [
+            ("peaceful_full", 4, 1, 0.0),
+            ("peaceful_hungry", 5, 0, 1.0),
+            ("peaceful_starved", 6, 0, 0.0),
+        ] {
+            let recorded = &recorded[scene];
+            let (_, health, food, saturation) = recorded[0];
+            let mut v = Vitals {
+                peaceful_ticks,
+                food_timer,
+                exhaustion,
+                ..hurt(health, food, saturation)
+            };
+            let mut told = vec![recorded[0]];
+            for tick in 1..=300 {
+                let before = (v.health, v.food);
+                let change = v.tick(0);
+                if (v.health, v.food) != before {
+                    assert!(change.vitals_changed && !change.damaged);
+                    told.push((tick, v.health, v.food, v.saturation));
+                }
+            }
+            assert_eq!(&told, recorded, "{scene}");
+        }
+        let mut dead = hurt(0.0, 4, 0.0);
+        dead.dead = true;
+        assert!((0..100).all(|_| dead.tick(0) == VitalsChange::NONE));
     }
 
     #[test]

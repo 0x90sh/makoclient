@@ -14,6 +14,7 @@ use mako_protocol::v774::login::{LoginAcknowledged, LoginStart};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::serverbound as play_sb;
 use mako_protocol::v774::recipe_book::serverbound::{ChangeRecipeBookSettings, SeenRecipe};
+use mako_protocol::v774::screens::serverbound::EditBook;
 use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
@@ -85,7 +86,9 @@ const ITEMS: &[u8] = br#"{
     "minecraft:map": {"components": {"minecraft:max_stack_size": 64}},
     "minecraft:filled_map": {"components": {"minecraft:max_stack_size": 64}},
     "minecraft:raw_iron": {"components": {"minecraft:max_stack_size": 64}},
-    "minecraft:iron_ingot": {"components": {"minecraft:max_stack_size": 64}}
+    "minecraft:iron_ingot": {"components": {"minecraft:max_stack_size": 64}},
+    "minecraft:writable_book": {"components": {"minecraft:max_stack_size": 1}},
+    "minecraft:written_book": {"components": {"minecraft:max_stack_size": 16}}
 }"#;
 
 const RECIPES: [&str; 4] = [
@@ -337,8 +340,8 @@ fn a_new_difficulty_counts_for_who_already_plays() {
     use mako_protocol::v774::play::clientbound::SetHealth;
     let mut server = Server::new(config());
     let food = |server: &mut Server| {
-        // The rest of the exhaustion goes with the saturation, then it is the food.
-        for _ in 0..400 {
+        // First it costs the saturation, which Peaceful fills up to 20, then the food.
+        for _ in 0..1000 {
             let peer = server.state.peers.get_mut(&OWNER).unwrap();
             peer.session.attacked();
             peer.session.tick(&mut Output::default()).unwrap();
@@ -507,6 +510,31 @@ fn a_guest_gets_the_chunks_of_a_new_place_over_the_next_ticks() {
         server.state.tick();
     }
     assert_eq!(server.session(GUEST).loaded_chunks(), 9 * 9);
+}
+
+/// A guest falls where it has no ground, and ground that comes after that does not stop it.
+#[test]
+fn a_guest_put_far_away_has_ground_there_first() {
+    use mako_protocol::v774::chunk::ChunkData;
+    use mako_protocol::v774::play::clientbound::SyncPosition;
+    let mut server = Server::new(config());
+    let guest = server.guest(GUEST, PlayerMode::Survival, false);
+    guest.rx.try_iter().for_each(drop);
+
+    server.send(OWNER, &command("tp Guest 5000.5 200 0.5"));
+    let told: Vec<Vec<u8>> = guest.rx.try_iter().collect();
+    let put = told.iter().position(|p| SyncPosition::decode(p).is_ok());
+    let put = put.expect("the guest hears of it");
+    let ground: Vec<(i32, i32)> = told[..put]
+        .iter()
+        .filter_map(|p| ChunkData::decode(p).ok())
+        .map(|chunk| (chunk.x, chunk.z))
+        .collect();
+    for x in 311..=313 {
+        for z in -1..=1 {
+            assert!(ground.contains(&(x, z)), "chunk {x} {z}");
+        }
+    }
 }
 
 /// Ticks that are all late must not keep the owner's packets and the end of the world waiting.
@@ -919,7 +947,7 @@ impl Hostile {
         };
         let who = self.pick(&["@s", "@a", "@e", "@p", "Guest", "Owner", "@e[", "\u{1f600}"]);
         let at = format!("{number} ~ {number}");
-        match self.below(16) {
+        match self.below(17) {
             0 => format!("give {who} {} {number}", self.item_name()),
             1 => format!("tp {who} {at}"),
             2 => format!("tp {at} {number} {number}"),
@@ -938,6 +966,7 @@ impl Hostile {
             12 => format!("me {}", self.string(200)),
             13 => format!("kill {who}"),
             14 => self.string(200),
+            15 => format!("fill {at} ~ ~9 ~ {}", self.item_name()),
             _ => format!(
                 "{} {}",
                 self.pick(&["give", "tp", "time", "xp", "\u{e4}\u{e4}"]),
@@ -1164,6 +1193,12 @@ impl Hostile {
                 id: self.rng.seed(),
             })
             .encode(),
+            25 => (EditBook {
+                slot: self.int(),
+                pages: (0..self.below(4)).map(|_| self.string(300)).collect(),
+                title: self.coin().then(|| self.string(30)),
+            })
+            .encode(),
             _ => {
                 let kind = match self.below(3) {
                     0 => InteractKind::Attack,
@@ -1216,7 +1251,7 @@ impl Hostile {
     }
 }
 
-const LATE_KINDS: usize = 26;
+const LATE_KINDS: usize = 27;
 
 /// `packets` hostile packets from guests that come and go, with fixed `seed`s.
 fn storm(server: &mut Server, seed: u64, packets: usize) {

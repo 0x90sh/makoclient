@@ -1,5 +1,6 @@
 mod chat;
 mod commands;
+mod fill;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -28,6 +29,8 @@ mod lids;
 mod line;
 #[cfg(test)]
 mod looks_tests;
+#[cfg(test)]
+mod pause_tests;
 mod players;
 mod stoves;
 #[cfg(test)]
@@ -36,6 +39,7 @@ mod window_tests;
 use self::line::{Entrance, Outlet, Queue};
 use super::chests::ChestStore;
 use super::doubled;
+use super::falling::{Around, FallingBlocks};
 use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
 use super::item_data::{Budget, to_saved};
 use super::items::{ItemDrop, ItemEntities};
@@ -62,6 +66,8 @@ const TIME_SYNC_TICKS: u64 = 20;
 /// (mobs and lamp searches reach a little beyond it).
 const EVICT_TICKS: u64 = 200;
 const EVICT_MARGIN: i32 = 4;
+/// The deepest fall takes a third of this, and a high pile falls block by block.
+const MAX_FALL_TICKS: u32 = 1000;
 // New worlds start at sunrise + 1000 ticks, like vanilla's first morning.
 const START_TIME_OF_DAY: i64 = 1000;
 /// How much of a tick the chunks for all guests together may take, give or take one chunk.
@@ -167,6 +173,17 @@ static LAST_TICK: AtomicU64 = AtomicU64::new(0);
 pub fn last_tick() -> (u32, f32) {
     let packed = LAST_TICK.load(std::sync::atomic::Ordering::Relaxed);
     ((packed >> 32) as u32, packed as u32 as f32 / 1000.0)
+}
+
+fn note_tick(took: Duration) {
+    let took = took.as_micros().min(u128::from(u32::MAX)) as f32;
+    let number = ((last_tick().0).wrapping_add(1) as u64) << 32;
+    LAST_TICK.store(number | u64::from(took as u32), Ordering::Relaxed);
+    let average = TICK_MICROS.load(Ordering::Relaxed) as f32;
+    TICK_MICROS.store(
+        (average + (took - average) * 0.02) as u32,
+        Ordering::Relaxed,
+    );
 }
 
 /// The way into a running world. It does not keep the world open.
@@ -433,6 +450,8 @@ struct State {
     /// Why the file of a player who left is not up to date. No later save makes up for it.
     lost_player: Option<SaveError>,
     tick: u64,
+    /// Counts the ticks as well, and goes on while the world stands still.
+    beats: u64,
     world_age: i64,
     time_of_day: i64,
     items: ItemEntities,
@@ -441,6 +460,7 @@ struct State {
     weather: Weather,
     lids: lids::Lids,
     pressed: BTreeMap<(i32, i32, i32), u64>,
+    falling: FallingBlocks,
 }
 
 impl State {
@@ -585,6 +605,18 @@ impl State {
         if !payloads.is_empty() {
             self.broadcast(&payloads);
         }
+    }
+
+    fn tick_falling(&mut self) {
+        let fallen = self.falling.tick(&mut Around {
+            world: &mut self.world,
+            blocks: &self.config.blocks,
+            items: &self.config.items,
+            physics: &self.physics,
+            kind: self.config.entity_ids().falling_block,
+        });
+        self.broadcast(&fallen.payloads);
+        self.spawn_drops(fallen.drops);
     }
 
     fn tick_items(&mut self) {
@@ -761,18 +793,18 @@ impl State {
                         peer.session.on_ground(),
                     )
                 });
+            let attacker = hit.attacker.map(|(id, _)| id);
             let event = DamageEvent {
                 entity_id: hit.entity_id,
                 source_type_id: hit.damage_type,
-                source_cause_id: hit.attacker,
-                source_direct_id: hit.attacker,
+                source_cause_id: attacker,
+                source_direct_id: attacker,
                 source_position: None,
             };
             let mut reply = Output::default();
             peer.session.set_killer(
                 hit.attacker
-                    .and_then(|id| self.mobs.get(id))
-                    .map(|mob| mob.kind.name().trim_start_matches("minecraft:")),
+                    .map(|(_, kind)| kind.name().trim_start_matches("minecraft:")),
             );
             let amount = if super::mobs::armour_applies(hit.damage_type) {
                 let (points, toughness) = peer.session.armour();
@@ -1099,6 +1131,11 @@ impl State {
         {
             self.broadcast(&[payload]);
         }
+        self.block_changed(pos, before, state)
+    }
+
+    /// What follows from a new block at `pos` for what was there.
+    fn block_changed(&mut self, pos: BlockPos, before: Option<u32>, state: u32) -> Vec<Slot> {
         // Half a chest without the other is a whole one again, whoever took the other away.
         for (at, single) in doubled::left_alone(&self.config.blocks, &mut self.world, pos) {
             self.set_block(at, single);
@@ -1182,6 +1219,13 @@ impl State {
 
     /// Saves everything. What fails is tried again by the next save.
     fn save_all(&mut self) {
+        // The files know no falling blocks, so these come down before.
+        for _ in 0..MAX_FALL_TICKS {
+            self.tick_falling();
+            if self.falling.at_rest() {
+                break;
+            }
+        }
         self.save_error = self.save_world().err();
         if let Some(error) = &self.save_error {
             log::error!("the 1.21.11 world is not fully saved: {error}");
@@ -1311,6 +1355,44 @@ impl State {
         }
     }
 
+    /// Whether the pause menu holds the world: only while nobody but its owner plays in it.
+    fn is_paused(&self) -> bool {
+        let playing = |peer: &&Peer| peer.session.phase() == Phase::Play;
+        let mut playing = self.peers.values().filter(playing).peekable();
+        self.config.pause.is_wanted()
+            && playing.peek().is_some()
+            && playing.all(|peer| !peer.session.is_guest())
+    }
+
+    /// Takes the place of a tick while the world stands still: nothing in it goes on, but the
+    /// connections live, chunks still come and somebody can join. False when the world goes on.
+    fn rest(&mut self) -> bool {
+        let paused = self.is_paused();
+        let before = self.config.pause.set_standing(paused);
+        if !paused {
+            return false;
+        }
+        if !before && self.save.is_some() {
+            self.save_all();
+        }
+        self.tick_guests();
+        self.tell_pings();
+        for peer in self.peers.values_mut() {
+            let mut out = Output::default();
+            if !peer.session.is_guest()
+                && peer
+                    .session
+                    .follow_distances(&mut self.world, &mut out)
+                    .is_ok()
+            {
+                for payload in out.own {
+                    let _ = peer.tx.send(payload);
+                }
+            }
+        }
+        true
+    }
+
     fn tick(&mut self) {
         self.tick += 1;
         for peer in self.peers.values_mut() {
@@ -1355,6 +1437,7 @@ impl State {
         }
         self.tick_entities();
         self.tell_bodies();
+        self.tick_falling();
         self.tick_items();
         self.tick_mobs();
         self.tell_pings();
@@ -1631,11 +1714,13 @@ fn thread_main(
         save_error: None,
         lost_player: None,
         tick: 0,
+        beats: 0,
         world_age: 0,
         time_of_day: 0,
         weather: Weather::new(Default::default(), 0),
         lids: lids::Lids::new(),
         pressed: BTreeMap::new(),
+        falling: FallingBlocks::default(),
     };
     state.mobs.set_spawn_lists(state.config.spawns.clone());
     state.mobs.set_entity_ids(state.config.entity_ids());
@@ -1661,18 +1746,10 @@ fn thread_main(
     loop {
         let now = Instant::now();
         if now >= next {
-            state.tick();
-            let took = now.elapsed().as_micros().min(u128::from(u32::MAX)) as f32;
-            let number = ((last_tick().0).wrapping_add(1) as u64) << 32;
-            LAST_TICK.store(
-                number | u64::from(took as u32),
-                std::sync::atomic::Ordering::Relaxed,
-            );
-            let average = TICK_MICROS.load(std::sync::atomic::Ordering::Relaxed) as f32;
-            TICK_MICROS.store(
-                (average + (took - average) * 0.02) as u32,
-                std::sync::atomic::Ordering::Relaxed,
-            );
+            if !state.rest() {
+                state.tick();
+                note_tick(now.elapsed());
+            }
             next = if now.saturating_duration_since(next) > Duration::from_millis(250) {
                 now + TICK
             } else {
@@ -1717,11 +1794,13 @@ mod tests {
             save_error: None,
             lost_player: None,
             tick: 0,
+            beats: 0,
             world_age: 0,
             time_of_day: 13_000,
             weather: Weather::new(Default::default(), 0),
             lids: lids::Lids::new(),
             pressed: BTreeMap::new(),
+            falling: FallingBlocks::default(),
         }
     }
 
@@ -1798,6 +1877,30 @@ mod tests {
             });
             assert_eq!(state.world.block(x, at.y, at.z), Some(10));
         }
+    }
+
+    /// It is gone from the world before the player it hits dies.
+    #[test]
+    fn a_creeper_that_blew_up_is_named_in_the_death_message() {
+        use super::hostile_tests::{OWNER, Server, config};
+        use mako_protocol::v774::hud::clientbound::PlayerCombatKill;
+        use mako_protocol::v774::play::serverbound::ChatCommand;
+        let mut server = Server::owned_by("Owner", 7, config());
+        let summon = ChatCommand {
+            command: "summon creeper ~ ~ ~1".into(),
+        };
+        server.send(OWNER, &summon);
+        let died = (0..400).find_map(|_| {
+            server.state.tick();
+            let mut told = server.owner.try_iter();
+            told.find_map(|payload| PlayerCombatKill::decode(&payload).ok())
+        });
+        let message = format!("{:?}", died.unwrap().message);
+        assert!(
+            message.contains("death.attack.explosion.player"),
+            "{message}"
+        );
+        assert!(message.contains("entity.minecraft.creeper"), "{message}");
     }
 
     /// A saved bed that stayed taken would turn everyone away for ever.
