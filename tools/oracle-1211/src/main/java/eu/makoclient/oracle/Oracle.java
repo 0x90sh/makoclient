@@ -1879,6 +1879,15 @@ public final class Oracle {
 			if (event.serverClose) {
 				server.execute(() -> serverPlayer(mc).closeContainer());
 			}
+			if (event.sendClose != null) {
+				var packet = new net.minecraft.network.protocol.game.ClientboundContainerClosePacket(event.sendClose);
+				server.execute(() -> serverPlayer(mc).connection.send(packet));
+			}
+			if (event.sendMode != null) {
+				var packet = new net.minecraft.network.protocol.game.ClientboundGameEventPacket(
+						net.minecraft.network.protocol.game.ClientboundGameEventPacket.CHANGE_GAME_MODE, event.sendMode);
+				server.execute(() -> serverPlayer(mc).connection.send(packet));
+			}
 			if (event.cooldown != null) {
 				Scenario.Cooldown cooldown = event.cooldown;
 				server.execute(() -> serverPlayer(mc).getCooldowns()

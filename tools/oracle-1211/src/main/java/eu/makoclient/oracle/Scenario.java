@@ -463,6 +463,12 @@ final class Scenario {
 		Swing mobUse;
 		@SerializedName("server_close")
 		boolean serverClose;
+		/** The server sends a Close Container with this window number, whatever is open. */
+		@SerializedName("send_close")
+		Integer sendClose;
+		/** The server sends Game Event 3 with this game mode and nothing else. */
+		@SerializedName("send_mode")
+		Integer sendMode;
 		/** A command the integrated server runs with full permission, for example a give with components. */
 		String command;
 		/** Lines the client reads as its options.txt, as at a start. */
