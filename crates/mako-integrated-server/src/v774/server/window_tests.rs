@@ -199,7 +199,7 @@ fn what_lies_in_an_open_window_is_saved_when_the_player_leaves() {
             let same = stacks.filter(|stack| stack.item == "minecraft:oak_planks");
             same.map(|stack| stack.count).sum::<i64>()
         };
-        let inventory = saved.load_player(file).unwrap().inventory;
+        let inventory = saved.load_player(file).unwrap().unwrap().inventory;
         let kept = planks(&mut inventory.iter().map(|slot| &slot.stack));
         let ground = planks(&mut saved.item_entities.iter().map(|item| &item.stack));
         let expected = if full { (0, 20) } else { (20, 0) };
