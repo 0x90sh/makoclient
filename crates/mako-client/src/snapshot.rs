@@ -1160,7 +1160,7 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         None => (name, false),
     };
     let page = match name {
-        "mods-hud" | "inventory-hud" | "mods-glass" => None,
+        "mods-hud" | "inventory-hud" | "mods-glass" | "trade-indicator" => None,
         "peakstone-catalog" | "peakstone-empty" | "peakstone-loading" => Some(ModPage::Peakstone),
         "mods-hub" | "mods-menu" | "mods-menu-icons" | "mods-mixed" | "mods-hover"
         | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-slide-0" | "mods-slide-50"
@@ -1308,6 +1308,11 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
             )
         } else if name.starts_with("hud-editor-doll") {
             info.id == mako_mods::PAPER_DOLL
+        } else if name == "trade-indicator" {
+            matches!(
+                info.id,
+                mako_mods::TRADE_INDICATOR | mako_mods::INVENTORY_HUD
+            )
         } else {
             info.hud.is_some()
                 && name != "hud-editor-empty"
@@ -4553,6 +4558,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         day: Some(12),
         stopwatch: Duration::from_millis(83_450),
         combo: 12,
+        trade: Some(4),
         ender_pearl: None,
         golden_apple: None,
         server: Some("play.example.net:25565"),

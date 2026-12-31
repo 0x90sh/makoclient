@@ -26,6 +26,7 @@ const ICONS: &[(&str, &[u8])] = table!(
     DAY_COUNTER => "day-counter",
     STOPWATCH => "stopwatch",
     COMBO => "combo",
+    TRADE_INDICATOR => "trade-indicator",
     HEALTH_INDICATOR => "health-indicator",
     BLOCK_INFO => "block-info",
     COOLDOWNS => "cooldowns",

@@ -36,7 +36,7 @@ use crate::v774_player::ActiveEffect;
 use crate::widgets::Rect;
 
 /// The widgets that work from 1.21.11 data.
-pub const SUPPORTED: [&str; 29] = [
+pub const SUPPORTED: [&str; 30] = [
     mako_mods::KEYSTROKES,
     mako_mods::CPS,
     mako_mods::FPS,
@@ -60,6 +60,7 @@ pub const SUPPORTED: [&str; 29] = [
     mako_mods::DAY_COUNTER,
     mako_mods::STOPWATCH,
     mako_mods::COMBO,
+    mako_mods::TRADE_INDICATOR,
     mako_mods::COOLDOWNS,
     mako_mods::PACK_DISPLAY,
     mako_mods::SATURATION,
@@ -201,6 +202,8 @@ pub struct ModInput<'a> {
     /// Blocks per second: horizontal, vertical.
     pub speed: Option<(f32, f32)>,
     pub saturation: Option<f32>,
+    /// Health points more than the player hit last.
+    pub trade: Option<i32>,
     /// The day of the world's clock.
     pub day: Option<u64>,
     /// The server's resource pack is on.
@@ -303,11 +306,12 @@ impl ModHud {
     /// The server says an entity was hurt: a hit of ours counts, one of the player's own
     /// ends the combo.
     pub fn hurt(&mut self, entity: i32, own: i32, now: Instant) {
-        self.mods.combo.hurt(entity, Some(own), now);
+        self.mods.hurt(entity, Some(own), now);
     }
 
     pub fn respawned(&mut self) {
         self.mods.cooldowns.reset();
+        self.mods.trade.reset();
     }
 
     /// The stopwatch key (start, stop, reset). Whether `code` was its key.
@@ -608,6 +612,7 @@ impl ModHud {
             day: input.day,
             stopwatch: self.mods.stopwatch.elapsed(now),
             combo,
+            trade: input.trade,
             ender_pearl,
             golden_apple,
             server: input.server,
@@ -996,6 +1001,7 @@ mod tests {
             flying: false,
             speed: None,
             saturation: None,
+            trade: None,
             day: None,
             server_pack: false,
             action_bar: None,

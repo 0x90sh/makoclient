@@ -76,6 +76,7 @@ Sent once, right after the client's `REGISTER`:
 | `item_counter` | Item counter | No |
 | `playtime` | Playtime | No |
 | `combo_counter` | Combo counter | No. It reads the hurt status the server already sends for entities. |
+| `trade_indicator` | Trade indicator | No. It shows your health minus the health of the last player you hit, with absorption, from the entity metadata the server already sends (the same as `health_indicator`). It shows nothing when the server sends no health, when the player is invisible, when a team rule hides its name tag or when it is out of the range of name tags, and it goes away some seconds after the last hit. Off by default. |
 | `health_indicator` | Health indicator | No. It reads the health the server already sends for players and mobs in entity metadata (index 6). It uses reported max health, player absorption and poison or wither when the server sends those values. Nothing is shown until the server sends health. |
 | `fullbright` | Fullbright | No. It brightens the drawn light levels like the night vision effect. A server that wants dark caves can turn it off. |
 | `cooldowns` | Cooldowns | No. It starts a local timer when you use an ender pearl or golden apple. It sends nothing and reads no server state. |

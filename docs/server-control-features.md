@@ -30,6 +30,7 @@ The table is generated from the client's mod registry and checked by the `mako-m
 | `day_counter` | Day counter | Shows the in-game day, counted like the F3 screen. | Off |
 | `stopwatch` | Stopwatch | A stopwatch on a key: press to start, again to stop, again to reset. | Off |
 | `combo_counter` | Combo counter | Counts your hits on players in a row without taking damage. | Off |
+| `trade_indicator` | Trade indicator | Shows how much more or less health you have than the last player you hit. | Off |
 | `health_indicator` | Health indicator | Shows the health of other players under their name tag and above mobs. | Off |
 | `block_info` | Block info | Shows the name of the block you are looking at and the tool it needs. | Off |
 | `cooldowns` | Cooldowns | Shows a timer after you throw an ender pearl or eat a golden apple. | Off |

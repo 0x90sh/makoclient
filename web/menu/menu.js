@@ -351,6 +351,7 @@
       day_counter: () => "Day 12",
       stopwatch: () => "0:00.00",
       combo_counter: () => "3 Combo",
+      trade_indicator: (mod) => `<span class="${value(mod, "colors") ? "good" : ""}">+4</span>`,
       clock: (mod) => {
         const seconds = value(mod, "seconds") ? ":00" : "";
         return value(mod, "format") === "12-hour" ? `2:30${seconds} PM` : `14:30${seconds}`;

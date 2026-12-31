@@ -8,7 +8,7 @@ use mako_protocol::v774::configuration::clientbound::FinishConfiguration;
 use mako_protocol::v774::configuration::serverbound::ClientInformation as ConfigInformation;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::LpVec3;
-use mako_protocol::v774::entities::clientbound::SpawnEntity;
+use mako_protocol::v774::entities::clientbound::{EntityEvent, SpawnEntity};
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
 use mako_protocol::v774::hud::clientbound::Animate;
 use mako_protocol::v774::login::LoginSuccess;
@@ -571,10 +571,11 @@ fn a_spectator_keeps_the_wheel_for_the_menu_only() {
     assert!(speed(game) > before);
 }
 
-/// A game whose server showed a pig (7) and a painting (8) next to the player.
+/// A game whose server showed a pig (7), a painting (8) and a player (9) next to the player.
 fn with_a_pig(playing: &mut Playing) -> &mut Game {
     let game = &mut playing.game;
-    let entries = ["minecraft:pig", "minecraft:painting"].map(|id| RegistryEntry {
+    let names = ["minecraft:pig", "minecraft:painting", "minecraft:player"];
+    let entries = names.map(|id| RegistryEntry {
         id: id.into(),
         data: None,
     });
@@ -583,7 +584,7 @@ fn with_a_pig(playing: &mut Playing) -> &mut Game {
         entries: entries.to_vec(),
     };
     game.world.registries = RegistryLookups::from_registries(&[types], &[]).unwrap();
-    for (entity_id, kind) in [(7, 0), (8, 1)] {
+    for (entity_id, kind) in [(7, 0), (8, 1), (9, 2)] {
         game.world.entities.spawn(&SpawnEntity {
             entity_id,
             uuid: entity_id as u128,
@@ -654,4 +655,40 @@ fn a_spectators_click_shows_no_sharpness() {
         animation: 5,
     });
     assert!(new_particles(game, |game| game.apply(sent)) > 0);
+}
+
+/// The trade indicator follows the last player hit, until it dies or the player respawns.
+#[test]
+fn the_trade_indicator_follows_the_player_hit_last() {
+    let mut playing = playing(0);
+    let game = with_a_pig(&mut playing);
+    let target = |game: &Game| {
+        let hold = Duration::from_secs(60);
+        game.mod_hud.mods.trade.target(hold, Instant::now())
+    };
+    hit(game, 7);
+    assert_eq!(target(game), None, "a pig");
+    hit(game, 9);
+    assert_eq!(target(game), Some(9));
+    let dies = |entity_id| EntityEvent {
+        entity_id,
+        status: ENTITY_EVENT_DEATH,
+    };
+    game.apply(PlayEvent::EntityEvent(dies(7)));
+    assert_eq!(target(game), Some(9));
+    game.apply(PlayEvent::EntityEvent(dies(9)));
+    assert_eq!(target(game), None);
+    hit(game, 9);
+    game.mod_hud.respawned();
+    assert_eq!(target(game), None);
+}
+
+#[test]
+fn a_spectators_click_starts_no_fight() {
+    let mut playing = playing(GAME_MODE_SPECTATOR);
+    let game = with_a_pig(&mut playing);
+    hit(game, 9);
+    let hold = Duration::from_secs(60);
+    let target = game.mod_hud.mods.trade.target(hold, Instant::now());
+    assert_eq!(target, None);
 }

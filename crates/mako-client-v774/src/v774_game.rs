@@ -150,7 +150,7 @@ use crate::v774_player::{
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_saved_hotbars::{HOTBARS, SavedHotbars};
-use crate::v774_server_hud::{OwnTag, ServerHud, TabList, TabSource, TagScene};
+use crate::v774_server_hud::{OwnTag, ServerHud, TabList, TabSource, TagScene, seen_health};
 use crate::v774_server_packs::{DownloadNote, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ClientInformation, ModernBind, Setting};
 #[cfg(feature = "dev")]
@@ -5025,6 +5025,7 @@ impl Game {
             PlayEvent::EntityEvent(p) => {
                 if p.status == ENTITY_EVENT_DEATH && p.entity_id != self.local.entity_id() {
                     self.kill_sound(p.entity_id);
+                    self.mod_hud.mods.trade.died(p.entity_id);
                 }
                 self.entities.status(&self.world, p.entity_id, p.status);
                 self.sound_of_event(p.entity_id, p.status);
@@ -6470,6 +6471,9 @@ impl Game {
         self.outgoing.clear();
         for target in struck {
             self.own_hit_effect(target);
+            if self.world.entity_name(target) == Some("minecraft:player") {
+                self.mod_hud.mods.trade.attack(target, sent_at);
+            }
         }
         for (at, state) in broken {
             self.sounds
@@ -8706,6 +8710,17 @@ impl Game {
                         (rise * TICKS_PER_SECOND) as f32,
                     )),
                     saturation: Some(self.local.vitals().saturation),
+                    trade: self.mod_hud.mods.trade(
+                        mako_mods::Points {
+                            health: self.local.vitals().health,
+                            absorption: self.local.absorption_points() as f32,
+                        },
+                        |id| {
+                            let eye = self.local.eye();
+                            seen_health(&self.world, &self.player.name, eye, id)
+                        },
+                        now,
+                    ),
                     day: self.world_day,
                     server_pack: !self.server_packs.stack().is_empty(),
                     action_bar: (self.ui_style.action_bar_moved && self.ui_style.titles.action_bar)

@@ -7075,6 +7075,7 @@ mod tests {
                 day: None,
                 stopwatch: std::time::Duration::ZERO,
                 combo: 0,
+                trade: None,
                 ender_pearl: None,
                 golden_apple: None,
                 server: None,

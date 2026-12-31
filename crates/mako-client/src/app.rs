@@ -3603,7 +3603,10 @@ impl App {
                 if own == Some(id) {
                     self.view_hurt.hurt();
                 }
-                self.mods.combo.hurt(id, own, now);
+                self.mods.hurt(id, own, now);
+            }
+            if event == EntityEvent::Death {
+                self.mods.trade.died(id);
             }
             if event == EntityEvent::Death && own != Some(id) {
                 let players_only = self
@@ -3631,6 +3634,7 @@ impl App {
             self.ambient.clear();
             self.mods.zoom.cancel();
             self.mods.cooldowns.reset();
+            self.mods.trade.reset();
             self.sim.respawn(changes.dimension.is_none());
             self.own_burning = false;
             self.vehicle = None;
@@ -4440,6 +4444,7 @@ impl App {
         let ambient_sounds = &mut self.ambient_sounds;
         let sounds = &mut self.sounds;
         let combo = &mut self.mods.combo;
+        let trade = &mut self.mods.trade;
         let kills = &mut self.mods.kills;
         let cooldowns = &mut self.mods.cooldowns;
         let particles = &mut self.particles;
@@ -4739,6 +4744,7 @@ impl App {
                                 }
                                 if other {
                                     combo.attack(id, Instant::now());
+                                    trade.attack(id, Instant::now());
                                 }
                                 kills.attack(id, other, Instant::now());
                                 particles.attack(world, player, id);
@@ -6732,6 +6738,7 @@ impl App {
         let sprint = self.sprint_state();
         let now = Instant::now();
         let combo = self.mods.combo.value(now);
+        let trade = self.trade(now);
         let memory = self.hud_memory(now);
         let pack_names = self.pack_names();
         let frame = HudFrame {
@@ -6747,6 +6754,7 @@ impl App {
             day: self.hud_day(),
             stopwatch: self.mods.stopwatch.elapsed(now),
             combo,
+            trade,
             ender_pearl: self
                 .mods
                 .cooldown_seconds(mako_mods::Cooldown::EnderPearl, now),
@@ -9228,6 +9236,43 @@ impl App {
             .then(|| (mount.health(), mount.max_health.unwrap_or(MAX_HEALTH)))
     }
 
+    /// The number of the trade indicator: only for a player whose name tag may be seen, like the
+    /// health indicator.
+    fn trade(&self, now: Instant) -> Option<i32> {
+        let own = mako_mods::Points {
+            health: self.health.filter(|_| self.has_vitals())?,
+            absorption: self.absorption,
+        };
+        self.mods.trade(own, |id| self.seen_health(id), now)
+    }
+
+    fn seen_health(&self, id: i32) -> Option<mako_mods::Points> {
+        let entity = self.world.entities.get(id)?;
+        let EntityKind::Player { uuid } = entity.kind else {
+            return None;
+        };
+        let name = &self.world.players.get(uuid)?.name;
+        let (x, y, z) = entity.pos.to_blocks();
+        let own = &self.sim.player;
+        let distance = (x - own.x).powi(2) + (y - own.y).powi(2) + (z - own.z).powi(2);
+        let range = if entity.is_sneaking() {
+            SNEAKING_NAME_TAG_RANGE
+        } else {
+            NAME_TAG_RANGE
+        };
+        let local = self.hud.server_ui.local_name();
+        if entity.is_invisible()
+            || distance >= f64::from(range * range)
+            || !name_tag_visible(&self.world.scoreboard, local, name, false)
+        {
+            return None;
+        }
+        health_tag::Vitals::reported(entity).map(|vitals| mako_mods::Points {
+            health: vitals.health,
+            absorption: vitals.absorption,
+        })
+    }
+
     fn hud_info(&self) -> HudInfo {
         let player = &self.sim.player;
         let active = self.sim.is_active();
@@ -10002,6 +10047,7 @@ impl App {
         let day = self.hud_day();
         let stopwatch = self.mods.stopwatch.elapsed(now);
         let combo = self.mods.combo.value(now);
+        let trade = self.trade(now);
         let memory = self.hud_memory(now);
         self.hud.advance(dt, &info);
         self.hud.track_held(&self.world.inventory);
@@ -10336,6 +10382,7 @@ impl App {
             day,
             stopwatch,
             combo,
+            trade,
             ender_pearl: self
                 .mods
                 .cooldown_seconds(mako_mods::Cooldown::EnderPearl, now),
@@ -14367,6 +14414,71 @@ mod tests {
             .server_ui
             .sync(&app.world, &app.font, &app.lang, 0.0, 427.0, |_| false);
         app
+    }
+
+    #[test]
+    fn the_trade_indicator_knows_only_health_the_server_sends_for_a_visible_name() {
+        use mako_protocol::play::players::METADATA_ABSORPTION;
+        use mako_world::MetaValue;
+
+        const HEALTH: u8 = 6;
+        const SNEAKING: u8 = 0x02;
+        const INVISIBLE: u8 = 0x20;
+        let mut app = zoom_app();
+        let own = &app.sim.player;
+        let at = mako_world::FixedPos {
+            x: ((own.x + 40.0) * 32.0) as i32,
+            y: (own.y * 32.0) as i32,
+            z: (own.z * 32.0) as i32,
+        };
+        let player = Entity::new(EntityKind::Player { uuid: 9 }, at, 0, 0);
+        app.world.entities.spawn(7, player);
+        app.world
+            .entities
+            .apply_meta(7, HEALTH, MetaValue::Float(15.5));
+        assert_eq!(app.seen_health(7), None, "not in the player list");
+        app.world
+            .players
+            .apply(PlayerListUpdate::Add(vec![PlayerInfo {
+                uuid: 9,
+                name: "Alex".into(),
+                properties: Vec::new(),
+                gamemode: 0,
+                ping: 0,
+                display_name: None,
+                textures: None,
+            }]));
+        let points = |health, absorption| Some(mako_mods::Points { health, absorption });
+        assert_eq!(app.seen_health(7), points(15.5, 0.0));
+        let entities = &mut app.world.entities;
+        entities.apply_meta(7, METADATA_ABSORPTION, MetaValue::Float(4.0));
+        assert_eq!(app.seen_health(7), points(15.5, 4.0));
+        for flags in [SNEAKING, INVISIBLE] {
+            app.world.entities.set_flags(7, flags);
+            assert_eq!(app.seen_health(7), None, "{flags:#x}");
+        }
+        app.world.entities.set_flags(7, 0);
+        assert!(app.seen_health(7).is_some());
+
+        app.world.scoreboard.apply_team(
+            "hidden",
+            mako_world::scoreboard::TeamAction::Create {
+                info: mako_world::scoreboard::TeamInfo {
+                    name_tag_visibility: "never".into(),
+                    ..Default::default()
+                },
+                players: vec!["Alex".into()],
+            },
+        );
+        assert_eq!(app.seen_health(7), None, "the team hides the name");
+
+        app.world.entities.spawn(8, player_without_health(at));
+        assert_eq!(app.seen_health(8), None);
+        assert_eq!(app.seen_health(99), None);
+    }
+
+    fn player_without_health(at: mako_world::FixedPos) -> Entity {
+        Entity::new(EntityKind::Player { uuid: 9 }, at, 0, 0)
     }
 
     fn own_tag_drawn(app: &mut App) -> bool {
