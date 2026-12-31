@@ -186,6 +186,37 @@ fn real_state(ticks: &[Value], settle: i64) -> Result<(Vec<Slot>, Slot)> {
     Ok((menu, cursor))
 }
 
+/// The stacks the real server put on the ground from tick `from` to `to`, as item and count.
+fn real_thrown(ticks: &[Value], from: i64, to: i64) -> Result<Vec<(i32, i32)>> {
+    let mut fresh = Vec::new();
+    let mut stacks = Vec::new();
+    for tick in ticks {
+        if !(from..=to).contains(&tick["tick"].as_i64().ok_or("tick")?) {
+            continue;
+        }
+        for p in tick["packets"].as_array().into_iter().flatten() {
+            let kind = p["type"].as_str().unwrap_or("");
+            if !matches!(kind, "recv_add_entity" | "recv_set_entity_data") {
+                continue;
+            }
+            let bytes = from_hex(p["wire"].as_str().ok_or("wire")?);
+            let mut r = &bytes[..];
+            let id = mako_protocol::codec::read_var_int(&mut r)?;
+            if kind == "recv_add_entity" {
+                fresh.push(id);
+            } else if let Some(at) = fresh.iter().position(|&other| other == id)
+                // Entry 8 of an item on the ground is its stack (type 7).
+                && let Some(mut stack) = r.strip_prefix(&[8, 7])
+            {
+                fresh.remove(at);
+                let stack = Slot::read(&mut stack)?;
+                stacks.push((stack.item_id, stack.count));
+            }
+        }
+    }
+    Ok(stacks)
+}
+
 /// What a click of the real client asked of the server.
 enum Action {
     Click { slot: i16, button: i8, mode: i32 },
@@ -406,11 +437,12 @@ fn replay(set: &str, name: &str, mismatches: &mut Vec<String>) -> Result<usize> 
         .as_i64()
         .unwrap();
     let mut compared = 0;
-    for (index, (_, actions)) in groups.iter().enumerate() {
+    for (index, (at, actions)) in groups.iter().enumerate() {
+        let mut thrown = Vec::new();
         for action in actions {
-            match action {
+            let out = match action {
                 Action::Click { slot, button, mode } => {
-                    menu_click(&mut session, &mut world, *slot, *button, *mode);
+                    menu_click(&mut session, &mut world, *slot, *button, *mode)
                 }
                 Action::Place { recipe, make_all } => {
                     let container_id = session.crafting.container_id();
@@ -422,13 +454,15 @@ fn replay(set: &str, name: &str, mismatches: &mut Vec<String>) -> Result<usize> 
                             recipe: *recipe,
                             make_all: *make_all,
                         },
-                    );
+                    )
                 }
                 Action::Close => {
                     let container_id = session.crafting.container_id();
-                    feed(&mut session, &mut world, &CloseContainer { container_id });
+                    feed(&mut session, &mut world, &CloseContainer { container_id })
                 }
-            }
+            };
+            let drops = out.drops.into_iter().map(|drop| drop.stack);
+            thrown.extend(drops.map(|stack| (stack.item_id, stack.count)));
         }
         // The real client's menu once the real server had answered: the tick before the next action.
         let settle = groups
@@ -438,6 +472,13 @@ fn replay(set: &str, name: &str, mismatches: &mut Vec<String>) -> Result<usize> 
             .iter()
             .find(|t| t["tick"].as_i64() == Some(settle))
             .ok_or("settle tick")?;
+        let mut real_drops = real_thrown(tick_list, *at, settle)?;
+        real_drops.sort_unstable();
+        thrown.sort_unstable();
+        assert_eq!(
+            thrown, real_drops,
+            "{name}: group {index} (tick {at}), what lies on the ground"
+        );
         let real_slots: Vec<Slot> = real["ui"]["slots"]
             .as_array()
             .ok_or("slots")?
