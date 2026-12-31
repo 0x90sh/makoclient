@@ -169,11 +169,23 @@
       </div>
       <div class="row">
         <dt>Microsoft sign-in</dt>
-        <dd><p>You sign in with Microsoft, and the launcher talks to Microsoft and Mojang directly. The refresh token is kept in your operating system's keychain or, if that is full on Windows, in a file on your computer that Windows encrypts for you. The access token stays in memory. None of it comes to us. Sign-out deletes the stored token.</p></dd>
+        <dd><p>You sign in with Microsoft, and the launcher talks to Microsoft and Mojang directly. The refresh token is kept in your operating system's keychain. The access token stays in memory. None of it comes to us. Sign-out deletes the stored token.</p></dd>
       </div>
       <div class="row">
-        <dt>Texture packs from Modrinth<small>Only when you open the Packs page</small></dt>
-        <dd><p>The Packs page in the launcher asks Modrinth (api.modrinth.com and cdn.modrinth.com) for the list of packs, their icons and the pack you install. It sends your search words, the sort order and which pack you chose, with the user agent MakoLauncher and the launcher version. No account, name or install ID is sent. Modrinth sees your IP address, like any website. Nothing goes to Modrinth unless you open the Packs page. Nothing about it comes to us.</p></dd>
+        <dt>Texture packs from Modrinth<small>Only when you open the Packs page or Download packs</small></dt>
+        <dd><p>The Packs page in the launcher and the Download packs screen in the game ask Modrinth (api.modrinth.com and cdn.modrinth.com) for the list of packs, their icons and the pack you install. They send your search words, the sort order, the game version and which pack you chose, with the name and version of the launcher or the game as the user agent. No account, name or install ID is sent. Modrinth sees your IP address, like any website. Nothing goes to Modrinth unless you open one of these two. Nothing about it comes to us.</p></dd>
+      </div>
+      <div class="row">
+        <dt>Mods from Peakstone<small>Only when you open the Mods page or the Peakstone page</small></dt>
+        <dd><p>The Mods page in the launcher and the Peakstone page in the game load the list of mods from peakstone.app, or from its storage at r2.dev when that does not answer, and the icons and the mod you install from the addresses in that list. These are normal download requests without your name, account or install ID. The host sees your IP address, like any website.</p></dd>
+      </div>
+      <div class="row">
+        <dt>Chat signing key<small>When you play on a 1.21.11 server</small></dt>
+        <dd><p>Your game sends your Minecraft access token to Mojang (api.minecraftservices.com), which answers with the key that signs your chat messages. Nothing about it comes to us.</p></dd>
+      </div>
+      <div class="row">
+        <dt>Player heads<small>When a head carries only a player name</small></dt>
+        <dd><p>To show the skin of such a head, the game sends that name and then the UUID that belongs to it to Mojang (api.minecraftservices.com and sessionserver.mojang.com). Nothing about it comes to us.</p></dd>
       </div>
       <div class="row">
         <dt>Friends who join your world<small>Only when you open a 1.21.11 world to your network</small></dt>
