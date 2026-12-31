@@ -1799,7 +1799,9 @@ impl Mobs {
             .copied()
             .filter(|&c| near(c, 0))
             .collect();
-        for mob in back.iter().filter_map(|c| self.parked.remove(c)).flatten() {
+        for mut mob in back.iter().filter_map(|c| self.parked.remove(c)).flatten() {
+            // Players see it here for the first time, so its next move goes on from here.
+            mob.sent_position = mob.position;
             out.broadcast.extend(mob.spawn_payloads(&self.entity_ids));
             self.list.push(mob);
         }
@@ -4674,6 +4676,25 @@ mod tests {
         assert!(far.is_subset(&shown(&out)), "all of them are back");
         assert!(far.iter().all(|id| mobs.get(*id).is_some()));
         assert_eq!(mobs.parked.values().flatten().count(), near);
+    }
+
+    /// A client moves a mob on from where it was shown.
+    #[test]
+    fn an_animal_that_comes_back_stays_where_it_is_shown() {
+        let mut mobs = quiet();
+        let (id, _) = mobs.spawn(MobKind::Cow, [0.5, 64.0, 0.5], 0.0);
+        // Everybody leaves before the others hear of its last step.
+        mobs.list[0].position[0] += 0.3;
+        mobs.park_far(&[], &mut MobOutput::default());
+        assert!(mobs.is_empty());
+        let mut out = MobOutput::default();
+        mobs.park_far(&[player([0.5, 64.0, 0.5])], &mut out);
+        let spawn = out
+            .broadcast
+            .iter()
+            .find_map(|p| SpawnEntity::decode(p).ok());
+        assert_eq!(spawn.unwrap().position, [0.8, 64.0, 0.5]);
+        assert!(mobs.list[0].id == id && mobs.list[0].sync_payloads().is_empty());
     }
 
     #[test]
