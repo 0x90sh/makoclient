@@ -1,0 +1,125 @@
+{
+ "name": "books_shots",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "command": "give @a minecraft:enchanted_book[stored_enchantments={\"server:gold\":3,\"minecraft:sharpness\":5,\"server:curse_plain\":1,\"minecraft:vanishing_curse\":1,\"server:plain\":2,\"minecraft:mending\":1}]"
+  },
+  {
+   "tick": 4,
+   "command": "give @a minecraft:enchanted_book[stored_enchantments={\"server:styled\":2}]"
+  },
+  {
+   "tick": 6,
+   "command": "give @a minecraft:enchanted_book[stored_enchantments={\"server:parts\":2,\"server:list\":2}]"
+  },
+  {
+   "tick": 8,
+   "command": "give @a minecraft:enchanted_book[stored_enchantments={\"server:font\":2,\"server:sprite\":2,\"server:shadow\":2}]"
+  },
+  {
+   "tick": 10,
+   "command": "give @a minecraft:stone[enchantments={\"server:curse_parts\":2,\"server:curse_bold\":2,\"server:curse_codes\":2}]"
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 70,
+   "ui": {
+    "mouse": "move",
+    "x": 16,
+    "y": 150
+   }
+  },
+  {
+   "tick": 82,
+   "ui": {
+    "mouse": "move",
+    "x": 34,
+    "y": 150
+   }
+  },
+  {
+   "tick": 94,
+   "ui": {
+    "mouse": "move",
+    "x": 52,
+    "y": 150
+   }
+  },
+  {
+   "tick": 106,
+   "ui": {
+    "mouse": "move",
+    "x": 70,
+    "y": 150
+   }
+  },
+  {
+   "tick": 118,
+   "ui": {
+    "mouse": "move",
+    "x": 88,
+    "y": 150
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 70,
+   "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s00"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s01"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s02"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s03"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s04"
+  }
+ ]
+}
