@@ -16,6 +16,7 @@ use mako_protocol::v774::play::clientbound::BlockUpdate;
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, ItemRegistry};
 
+use super::doubled;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop};
 use super::world::ServerWorld;
 
@@ -95,6 +96,21 @@ impl Around<'_> {
     fn is_free(&mut self, (x, y, z): Cell) -> bool {
         let there = self.world.block(x, y, z);
         there.is_some_and(|there| self.blocks.is_replaceable(there))
+    }
+
+    /// Puts a landed block down. A tall plant that was there loses its other half as well.
+    fn land(&mut self, cell: Cell, state: BlockState, out: &mut Fallen) {
+        let (x, y, z) = cell;
+        let half = self.world.block(x, y, z).unwrap_or(AIR);
+        let other = doubled::other_half(self.blocks, self.world, BlockPos { x, y, z }, half);
+        self.put(cell, state, out);
+        if let Some(BlockPos { x, y, z }) = other {
+            // Seagrass stands in water.
+            let water = is_wet(self.blocks, half)
+                .then(|| self.blocks.default_state("minecraft:water"))
+                .flatten();
+            self.put((x, y, z), water.unwrap_or(AIR), out);
+        }
     }
 
     /// How far down a block at height `from` gets on its way to `to`.
@@ -239,7 +255,7 @@ impl FallingBlock {
             if let Some(concrete) = around.set_concrete(self.state, cell, false) {
                 // A chest or a slab can stand in the water, and what stands there stays.
                 if around.is_free(cell) {
-                    around.put(cell, concrete, out);
+                    around.land(cell, concrete, out);
                 } else {
                     self.break_up(around, out);
                 }
@@ -252,7 +268,7 @@ impl FallingBlock {
         let cell = (x, self.y.floor() as i32, z);
         if around.is_free(cell) {
             let concrete = around.set_concrete(self.state, cell, true);
-            around.put(cell, concrete.unwrap_or(self.state), out);
+            around.land(cell, concrete.unwrap_or(self.state), out);
         } else {
             self.break_up(around, out);
         }
@@ -314,7 +330,10 @@ mod tests {
         ]},
         "minecraft:chest": {"states": [{"id": 14, "default": true, "properties": {"facing": "north", "type": "single", "waterlogged": "true"}}]},
         "minecraft:oak_sign": {"states": [{"id": 15, "default": true, "properties": {"rotation": "0", "waterlogged": "true"}}]},
-        "minecraft:rail": {"states": [{"id": 16, "default": true, "properties": {"shape": "north_south", "waterlogged": "true"}}]},
+        "minecraft:rail": {"states": [
+            {"id": 16, "default": true, "properties": {"shape": "north_south", "waterlogged": "true"}},
+            {"id": 17, "properties": {"shape": "north_south", "waterlogged": "false"}}
+        ]},
         "minecraft:oak_stairs": {"states": [{"id": 18, "default": true, "properties": {"facing": "north", "half": "bottom", "shape": "straight", "waterlogged": "true"}}]},
         "minecraft:ladder": {"states": [{"id": 19, "default": true, "properties": {"facing": "north", "waterlogged": "true"}}]},
         "minecraft:kelp_plant": {"states": [{"id": 20, "default": true}]},
@@ -322,6 +341,22 @@ mod tests {
         "minecraft:tall_seagrass": {"states": [
             {"id": 22, "default": true, "properties": {"half": "lower"}},
             {"id": 23, "properties": {"half": "upper"}}
+        ]},
+        "minecraft:tall_grass": {"states": [
+            {"id": 24, "default": true, "properties": {"half": "lower"}},
+            {"id": 25, "properties": {"half": "upper"}}
+        ]},
+        "minecraft:large_fern": {"states": [
+            {"id": 26, "default": true, "properties": {"half": "lower"}},
+            {"id": 27, "properties": {"half": "upper"}}
+        ]},
+        "minecraft:sunflower": {"states": [
+            {"id": 28, "default": true, "properties": {"half": "lower"}},
+            {"id": 29, "properties": {"half": "upper"}}
+        ]},
+        "minecraft:snow": {"states": [
+            {"id": 30, "default": true, "properties": {"layers": "1"}},
+            {"id": 31, "properties": {"layers": "3"}}
         ]},
         "minecraft:anvil": {"states": [{"id": 6, "default": true, "properties": {"facing": "north"}}]},
         "minecraft:red_concrete_powder": {"states": [{"id": 7, "default": true}]},
