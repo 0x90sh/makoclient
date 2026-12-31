@@ -1,8 +1,93 @@
-//! The block a player or a mount rests on, and the bubble columns that push them.
+//! The block a player or a mount rests on, the blocks that hold them and the bubble columns that
+//! push them.
+
+use std::ops::RangeInclusive;
 
 use crate::aabb::Aabb;
 use crate::collision::{BlockKind, CollisionWorld, with_boxes};
 use crate::math::floor_double;
+
+/// What a web, a sweet berry bush and powder snow leave of the next move of a body stuck in them, on
+/// each axis (`cobweb_landing`, `bush_walk`, `powder_walk`: some are single precision numbers).
+const WEB_GRIP: [f64; 3] = [0.25, 0.05f32 as f64, 0.25];
+const WEAVING_GRIP: [f64; 3] = [0.5, 0.25, 0.5];
+const BUSH_GRIP: [f64; 3] = [0.8f32 as f64, 0.75, 0.8f32 as f64];
+const SNOW_GRIP: [f64; 3] = [0.9f32 as f64, 1.5, 0.9f32 as f64];
+
+/// What the blocks a move touched leave of the next one, for a body that is stuck in one of them.
+/// The last block counts (`web_bush_side`, `bush_low_web_high`), and powder snow only where the feet
+/// are (`powder_walk`). Weaving halves the grip of a web (`weaving_web`).
+pub(crate) fn grip(
+    now: &Aabb,
+    start: &Aabb,
+    feet: [f64; 3],
+    weaving: bool,
+    world: &impl CollisionWorld,
+) -> Option<[f64; 3]> {
+    let [fx, fy, fz] = feet.map(floor_double);
+    let snow_at_feet = world.block_physics(fx, fy, fz).kind == BlockKind::PowderSnow;
+    let mut stuck = None;
+    crossed(now, start, |x, y, z| {
+        match world.block_physics(x, y, z).kind {
+            BlockKind::Cobweb if weaving => stuck = Some(WEAVING_GRIP),
+            BlockKind::Cobweb => stuck = Some(WEB_GRIP),
+            BlockKind::SweetBerryBush => stuck = Some(BUSH_GRIP),
+            BlockKind::PowderSnow if snow_at_feet => stuck = Some(SNOW_GRIP),
+            _ => {}
+        }
+    });
+    stuck
+}
+
+/// Every block the body was in on its way from `start` to `now`, in the order the real client takes
+/// them: up or down first, then sideways. So the block it is leaving still counts (`exit_web_walk`,
+/// `exit_web_down`), one it falls right through does too (`skip_web`), and one it has just walked
+/// into comes last (`web_to_bush`). Leaning on a side does not count (`web_on_wall_east`).
+fn crossed(now: &Aabb, start: &Aabb, mut touch: impl FnMut(i32, i32, i32)) {
+    if !now.union(start).is_searchable() {
+        return;
+    }
+    let cells = |low: f64, high: f64| floor_double(low + 1.0e-5)..=floor_double(high - 1.0e-5);
+    let (xs, zs) = (
+        cells(start.min_x, start.max_x),
+        cells(start.min_z, start.max_z),
+    );
+    if now == start {
+        // Who stands still goes through them row by row and not level by level
+        // (`powder_beside_web`, tick 0).
+        for z in zs {
+            for y in cells(now.min_y, now.max_y) {
+                xs.clone().for_each(|x| touch(x, y, z));
+            }
+        }
+        return;
+    }
+    let up = now.min_y >= start.min_y;
+    let level = |ys: &RangeInclusive<i32>, step: i32| {
+        if up {
+            ys.start() + step
+        } else {
+            ys.end() - step
+        }
+    };
+    let all = now.union(start);
+    let ys = cells(all.min_y, all.max_y);
+    for step in 0..=(ys.end() - ys.start()) {
+        for z in zs.clone() {
+            xs.clone().for_each(|x| touch(x, level(&ys, step), z));
+        }
+    }
+    let ys = cells(now.min_y, now.max_y);
+    for step in 0..=(ys.end() - ys.start()) {
+        for z in cells(all.min_z, all.max_z) {
+            for x in cells(all.min_x, all.max_x) {
+                if !xs.contains(&x) || !zs.contains(&z) {
+                    touch(x, level(&ys, step), z);
+                }
+            }
+        }
+    }
+}
 
 /// The block a body rests on after a move by `moved`; `before` is the one from the tick before.
 /// When none is under the feet, `back` looks for one where the move began. The player always does:

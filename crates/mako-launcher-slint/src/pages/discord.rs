@@ -16,6 +16,7 @@ use crate::launcher::{self, Handle};
 use crate::ui::{AppWindow, DiscordState, DiscordStep};
 
 struct Controller {
+    launcher: Handle,
     accounts: Arc<Accounts>,
     link: DiscordLink,
     window: Weak<AppWindow>,
@@ -43,6 +44,7 @@ pub fn attach(app: &AppWindow, handle: &Handle) {
         return;
     };
     let controller = Arc::new(Controller {
+        launcher: handle.clone(),
         link: DiscordLink::new(accounts.clone(), endpoints()),
         accounts,
         window: app.as_weak(),
@@ -119,12 +121,10 @@ impl Controller {
             let old = || controller.latest.load(Ordering::SeqCst) != round;
             let answer = request(&controller.link, &old);
             let linked = matches!(&answer, Ok(status) if status.linked.is_some());
-            controller.in_window(round, move |app| {
-                show(app, answer, failed);
-                if during.is_some() {
-                    super::show_window(app);
-                }
-            });
+            controller.in_window(round, move |app| show(app, answer, failed));
+            if during.is_some() && !old() {
+                super::return_from_browser(&controller.window, &controller.launcher);
+            }
             if linked && !old() {
                 let pixels = controller.link.picture().ok().and_then(|png| decode(&png));
                 controller.in_window(round, move |app| show_picture(app, pixels));

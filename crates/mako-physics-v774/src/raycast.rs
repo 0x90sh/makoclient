@@ -192,7 +192,8 @@ fn probe(
         let Some((t, face)) = intersect_aabb(ray.origin, ray.direction, b) else {
             continue;
         };
-        if t > ray.max_distance {
+        // A face exactly at the reach is out of it for the crosshair (`1.21.11-reach-limit`).
+        if t > ray.max_distance || pick && t == ray.max_distance {
             continue;
         }
         let inside = ray.origin[0] >= b.min_x
@@ -602,6 +603,10 @@ mod tests {
         assert!(raycast_block(&shapes, [0.5, 64.5, 0.5], [1.0, 0.0, 0.0], 4.4).is_none());
         shapes.solid(9, 64, 0);
         assert!(raycast_block(&shapes, [0.5, 64.5, 0.5], [1.0, 0.0, 0.0], 4.5).is_some());
+        // The crosshair leaves out a face exactly at the reach.
+        let pick = |x| raycast_pick_block(&shapes, [x, 64.5, 0.5], [1.0, 0.0, 0.0], 4.5);
+        assert!(pick(0.5).is_none());
+        assert!(pick(0.5625).is_some());
     }
 
     #[test]

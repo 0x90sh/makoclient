@@ -8,19 +8,19 @@ use anyhow::{Context, Result};
 use muda::accelerator::{Key, KeyAccelerator, Modifiers};
 use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSScreen};
 use objc2_foundation::{NSString, NSUserDefaults};
 use slint::platform::WindowEvent;
 use slint::winit_030::winit::event::WindowEvent as WinitEvent;
 use slint::winit_030::winit::event_loop::ActiveEventLoop;
 use slint::winit_030::winit::platform::macos::WindowAttributesExtMacOS;
 use slint::winit_030::winit::window::{Window as WinitWindow, WindowId};
-use slint::winit_030::{CustomApplicationHandler, EventResult, WinitWindowAccessor};
+use slint::winit_030::{CustomApplicationHandler, EventResult};
 use slint::{ComponentHandle, Weak};
 
 use crate::launcher::{self, Handle};
-use crate::pages;
 use crate::ui::{AppWindow, Page, UpdateState};
+use crate::{pages, placement};
 
 const GAME_POLL: Duration = Duration::from_millis(500);
 
@@ -58,11 +58,11 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
     }));
 }
 
-/// Brings the launcher in front of the other apps.
-pub fn activate(app: &AppWindow) {
-    let _ = app
-        .window()
-        .with_winit_window(|window| window.focus_window());
+/// The part of the main screen that the menu bar and the Dock leave free, in points.
+pub fn free_screen() -> Option<(f64, f64)> {
+    let screen = NSScreen::mainScreen(MainThreadMarker::new()?)?;
+    let size = screen.visibleFrame().size;
+    Some((size.width, size.height))
 }
 
 /// Hides the app, not only its window, so that a click on its Dock icon activates it again.
@@ -169,6 +169,11 @@ impl Handler {
 }
 
 impl CustomApplicationHandler for Handler {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) -> EventResult {
+        placement::before_first_window(event_loop);
+        EventResult::Propagate
+    }
+
     fn window_event(
         &mut self,
         _event_loop: &ActiveEventLoop,

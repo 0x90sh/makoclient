@@ -592,6 +592,9 @@ impl EntitiesV774Client {
             } else {
                 0.0
             },
+            fall: motion
+                .dying
+                .and_then(|ticks| mako_render::v774::death_fall(name, ticks)),
             limb_swing: motion.steps(baby),
             limb_amount: motion.limb_amount,
             age: motion.age,

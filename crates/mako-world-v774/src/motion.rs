@@ -26,6 +26,9 @@ const MAX_CATCH_UP_TICKS: u32 = 10;
 pub const HEAD_LIMIT: f32 = 75.0;
 /// The head limit of players and mannequins.
 pub const AVATAR_HEAD_LIMIT: f32 = 50.0;
+/// A player that walks further aside of its look than this walks backwards (`walk_aside_fine`, oracle run
+/// 52866243315: at 95.000 degrees its body still faces the walk, at 95.002 the other way, to both sides).
+const WALKS_BACKWARDS: f32 = 95.0;
 /// Behind a shield the body trails the look by no more than this, once the shield has been up for
 /// five ticks (`1.21.11-model-use`, oracle run 52152132563).
 const SHIELD_HEAD_LIMIT: f32 = 15.0;
@@ -175,6 +178,8 @@ pub struct EntityPose {
     /// The swing is a stab.
     pub stabs: bool,
     pub hurt: bool,
+    /// Ticks since it died, plus the partial tick; `None` while it lives.
+    pub dying: Option<f32>,
     /// The swim lean, 0 (upright) to 1 (fully leant), blended by the partial tick.
     pub swim: f32,
     /// Ticks since the shared flags began to say the entity glides, plus the partial tick;
@@ -195,6 +200,16 @@ impl EntityPose {
     /// How far the legs have walked, for a baby or a grown-up.
     pub fn steps(&self, baby: bool) -> f32 {
         self.limb_swing * if baby { BABY_STEPS } else { 1.0 }
+    }
+}
+
+/// What the Entity Event 3 does to the one it names: a mob has no health left from then on, but another
+/// player does not die of it alone (`1.21.11-shots-dying/12_only_the_client`, oracle run 52849102119).
+pub fn die(name: &str, entity: &mut Entity) {
+    if name.trim_start_matches("minecraft:") != "player" && crate::sizes::is_living(name) {
+        entity
+            .metadata
+            .insert(HEALTH_INDEX, EntityDataValue::Float(0.0));
     }
 }
 
@@ -1493,6 +1508,7 @@ impl Motion {
         let dead = is_dead(entity);
         if dead {
             self.limb_amount = 0.0;
+            self.prev_limb_amount = 0.0;
             self.limb_swing = 0.0;
         }
 
@@ -1526,9 +1542,9 @@ impl Motion {
             let mut facing = self.body_yaw;
             if moved_sq > MOVING_SQ {
                 facing = (dz.atan2(dx).to_degrees() - 90.0) as f32;
-                // Walking backwards: more than a quarter turn from where it looks, the body
-                // faces the other way along the walk (`mannequin_walk_back`, `_diagonal`).
-                if wrap_degrees(facing - self.yaw).abs() > 90.0 {
+                // Walking backwards the body faces the other way along the walk
+                // (`mannequin_walk_back`, `_diagonal`).
+                if wrap_degrees(facing - self.yaw).abs() > WALKS_BACKWARDS {
                     facing += 180.0;
                 }
             }
@@ -1654,6 +1670,7 @@ impl Motion {
             swing_off_hand: self.swing_off_hand,
             stabs: self.stabs,
             hurt: self.hurt_time > 0 || self.death_time > 0,
+            dying: (self.death_time > 0).then_some(self.death_time as f32 + t),
             swim: self.prev_swim + (self.swim - self.prev_swim) * t,
             gliding: self.gliding.map(|ticks| ticks as f32 + t),
             using: self.using.map(|ticks| ticks as f32 + t),
@@ -1692,6 +1709,7 @@ fn section_number(position: [f64; 3]) -> i64 {
 #[derive(Debug, Default)]
 pub struct Motions {
     accumulator: f64,
+    shown_at: Option<f32>,
     /// How many ticks have run.
     ticks: u64,
     frozen: bool,
@@ -1995,7 +2013,15 @@ impl Motions {
         crate::rider::RestingBody::sample(body, entity, self.game_time, at)
     }
 
+    /// Draws everything at this part of the tick, whatever the clock says, for the picture tool.
+    pub fn show_at(&mut self, partial: Option<f32>) {
+        self.shown_at = partial;
+    }
+
     pub fn partial(&self) -> f32 {
+        if let Some(partial) = self.shown_at {
+            return partial;
+        }
         (self.accumulator / TICK_SECONDS).clamp(0.0, 1.0) as f32
     }
 
@@ -2106,6 +2132,40 @@ mod tests {
         for now in [f32::INFINITY, f32::NEG_INFINITY, 1.0e30, -1.0e12] {
             assert_eq!(nearest_turn(0.0, now), now);
         }
+    }
+
+    #[test]
+    fn a_death_event_alone_kills_a_mob_and_healing_stops_its_fall() {
+        let mut store = EntityStore::new();
+        store.spawn(&spawn(1, 1, 0.0, 64.0, 0.0, 0));
+        store.spawn(&spawn(2, 2, 0.0, 64.0, 0.0, 0));
+        let mut motions = Motions::default();
+        motions.track(&store);
+        die("minecraft:player", store.get_mut(1).unwrap());
+        die("cow", store.get_mut(2).unwrap());
+        motions.event(2, MotionEvent::Damage);
+        advance_ticks(&mut motions, &store, 1);
+        assert_eq!(motions.sample(2).unwrap().limb_amount, 0.0, "no kick");
+        advance_ticks(&mut motions, &store, 2);
+        assert_eq!((motions.dying(1), motions.dying(2)), (None, Some(3.0)));
+        // It stays as it is, and goes on when it dies again.
+        let health = |store: &mut EntityStore, health| {
+            let entity = store.get_mut(2).unwrap();
+            entity
+                .metadata
+                .insert(HEALTH_INDEX, EntityDataValue::Float(health));
+        };
+        health(&mut store, 20.0);
+        advance_ticks(&mut motions, &store, 5);
+        assert_eq!(motions.dying(2), Some(3.0));
+        health(&mut store, 0.0);
+        advance_ticks(&mut motions, &store, 2);
+        assert_eq!(motions.sample(2).unwrap().dying, Some(5.0));
+        // Another entity under the same number stands.
+        store.spawn(&spawn(2, 3, 0.0, 64.0, 0.0, 0));
+        motions.track(&store);
+        advance_ticks(&mut motions, &store, 1);
+        assert_eq!(motions.dying(2), None);
     }
 
     #[test]

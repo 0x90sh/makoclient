@@ -990,6 +990,7 @@ export component ThemeStudio inherits Rectangle {
                     x: 0;
                     width: parent.width - 1px;
                     height: parent.height;
+                    content-width: self.width;
                     content-height: parts.preferred-height;
 
                     parts := VerticalLayout {
@@ -1409,13 +1410,15 @@ export component ThemeStudio inherits Rectangle {
                 width: root.width - self.x;
                 height: root.height - self.y;
                 background: Theme.a(Theme.text, 8);
+                // A small window has room for the buttons only.
+                property <bool> tight: self.width < 50 * Theme.rem;
 
                 toolbar := HorizontalLayout {
                     x: root.gutter;
                     y: 0.75 * Theme.rem;
                     width: parent.width - 2 * root.gutter;
                     height: 2.25 * Theme.rem;
-                    spacing: 0.75 * Theme.rem;
+                    spacing: (stage.tight ? 0.375 : 0.75) * Theme.rem;
 
                     ToolToggle {
                         label: "Edit mode";
@@ -1453,7 +1456,7 @@ export component ThemeStudio inherits Rectangle {
                     ContrastChip { }
                     Text {
                         horizontal-stretch: 1;
-                        text: StudioEdit.edit-mode ? "Click a part to edit it" : "Alt-click a part to edit it";
+                        text: stage.tight ? "" : StudioEdit.edit-mode ? "Click a part to edit it" : "Alt-click a part to edit it";
                         color: Theme.muted;
                         font-size: 0.8125 * Theme.rem;
                         vertical-alignment: center;
@@ -1473,7 +1476,7 @@ export component ThemeStudio inherits Rectangle {
                             text: "In game: the game's title screen with this theme, drawn from the game's own layout. Minecraft's own pictures are left out. Buttons take the corner radius at half size and the accent on hover.";
                         }
                     }
-                    Text {
+                    if !stage.tight: Text {
                         // The launcher is shown at its 1180 x 780 default size, the game at 1920 x 1080.
                         property <length> pw: stage.width - 2 * root.gutter;
                         property <length> ph: stage.height - toolbar.y - toolbar.height - 0.75 * Theme.rem - root.gutter;

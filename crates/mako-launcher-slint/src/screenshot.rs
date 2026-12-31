@@ -1,4 +1,5 @@
 use crate::new_app;
+use crate::ui::Page;
 use anyhow::{Context, Result, anyhow};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Key, Platform, WindowAdapter, WindowEvent};
@@ -143,6 +144,8 @@ pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
         width,
         height,
         scale,
+        light,
+        game,
         background,
         keys,
         pointer,
@@ -171,8 +174,14 @@ pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
     let app = new_app()?;
     app.set_page(page);
     crate::pages::show_env_badge(&app);
+    if let Some(game) = game {
+        crate::pages::fixture(&app, Page::Play, game)?;
+    }
     if let Some(state) = state.or_else(|| crate::pages::default_state(page)) {
         crate::pages::fixture(&app, page, state)?;
+    }
+    if *light {
+        crate::pages::light_fixture(&app);
     }
     if let Some(path) = background {
         crate::pages::show_picture(&app, path)?;
