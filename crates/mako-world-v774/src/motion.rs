@@ -26,6 +26,9 @@ const MAX_CATCH_UP_TICKS: u32 = 10;
 pub const HEAD_LIMIT: f32 = 75.0;
 /// The head limit of players and mannequins.
 pub const AVATAR_HEAD_LIMIT: f32 = 50.0;
+/// A player that walks further aside of its look than this walks backwards (`walk_aside_fine`, oracle run
+/// 52866243315: at 95.000 degrees its body still faces the walk, at 95.002 the other way, to both sides).
+const WALKS_BACKWARDS: f32 = 95.0;
 /// Behind a shield the body trails the look by no more than this, once the shield has been up for
 /// five ticks (`1.21.11-model-use`, oracle run 52152132563).
 const SHIELD_HEAD_LIMIT: f32 = 15.0;
@@ -1539,9 +1542,9 @@ impl Motion {
             let mut facing = self.body_yaw;
             if moved_sq > MOVING_SQ {
                 facing = (dz.atan2(dx).to_degrees() - 90.0) as f32;
-                // Walking backwards: more than a quarter turn from where it looks, the body
-                // faces the other way along the walk (`mannequin_walk_back`, `_diagonal`).
-                if wrap_degrees(facing - self.yaw).abs() > 90.0 {
+                // Walking backwards the body faces the other way along the walk
+                // (`mannequin_walk_back`, `_diagonal`).
+                if wrap_degrees(facing - self.yaw).abs() > WALKS_BACKWARDS {
                     facing += 180.0;
                 }
             }
