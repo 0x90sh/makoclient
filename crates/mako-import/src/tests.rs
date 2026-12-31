@@ -1430,11 +1430,7 @@ fn dawn_takes_the_profile_that_has_settings_and_the_packs_of_every_profile() {
     assert_eq!(report.profile.as_deref(), Some("b-modern"));
     assert_eq!(
         report.option_lines,
-        [
-            "mouseSensitivity:0.3",
-            "key_key.forward:17",
-            "resourcePacks:[\"New.zip\"]"
-        ]
+        ["mouseSensitivity:0.3", "resourcePacks:[\"New.zip\"]"]
     );
     let packs: Vec<_> = report
         .packs

@@ -42,10 +42,10 @@ pub(crate) fn import(install: &Install, report: &mut ImportReport) {
         })
         .max_by_key(|(by_game, modified, _)| (*by_game, *modified));
     if let Some((_, _, pairs)) = newest {
-        let mode = match options::key_mode(&pairs) {
-            KeyMode::Names => KeyMode::Names,
-            mode if keys_allowed => mode,
-            _ => KeyMode::Skip,
+        let mode = if keys_allowed {
+            options::key_mode(&pairs)
+        } else {
+            KeyMode::Skip
         };
         let mapped = options::map_options(&pairs, mode);
         report.option_lines = mapped.lines;
