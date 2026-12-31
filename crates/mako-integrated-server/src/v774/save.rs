@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,8 +12,9 @@ use mako_protocol::v774::chunk::SECTION_BLOCKS;
 use mako_world_v774::{BlockRegistry, BlockState, ItemRegistry, Section};
 
 use crate::overworld::GENERATOR_VERSION;
+pub use crate::save::SaveLock;
+use crate::save::write_atomic;
 use crate::save::{GameMode, PlayerState, SaveError, clean_name, folder_name, valid_folder};
-use crate::save::{now_ms, write_atomic};
 
 use super::terrain_vanilla::VanillaFiles;
 use super::world::first_use_order;
@@ -31,7 +32,6 @@ pub const ENTITY_FORMAT: u32 = 1;
 const META_FILE: &str = "world.json";
 const CHUNK_FILE: &str = "chunks.bin";
 const PLAYER_DIR: &str = "players";
-const LOCK_FILE: &str = "session.lock";
 const ENTITY_FILE: &str = "entities.json";
 const CONTAINER_FILE: &str = "containers.json";
 const MOB_FILE: &str = "mobs.json";
@@ -720,34 +720,6 @@ impl<'a> Cursor<'a> {
     fn u32(&mut self) -> Result<u32, SaveError> {
         let b = self.take(4)?;
         Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-    }
-}
-
-#[derive(Debug)]
-pub struct SaveLock {
-    _file: fs::File,
-}
-
-/// Holds an operating-system lock on `session.lock` while a world is open.
-/// The lock goes away with the process, so a crash or a killed game never
-/// leaves the world locked; the file itself stays, like vanilla's.
-impl SaveLock {
-    pub fn acquire(dir: &Path) -> Result<Self, SaveError> {
-        let path = dir.join(LOCK_FILE);
-        let mut file = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path)
-            .map_err(SaveError::io("lock file"))?;
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(fs::TryLockError::WouldBlock) => return Err(SaveError::Locked),
-            Err(fs::TryLockError::Error(error)) => return Err(SaveError::io("lock file")(error)),
-        }
-        file.set_len(0).map_err(SaveError::io("lock file"))?;
-        write!(file, "{}", now_ms()).map_err(SaveError::io("lock file"))?;
-        Ok(Self { _file: file })
     }
 }
 
@@ -1789,7 +1761,7 @@ mod tests {
             .create("Crashed", 1, GameMode::Survival, WorldTypeV774::Flat, 100)
             .expect("create");
         let dir = saves.dir(&folder).expect("dir");
-        fs::write(dir.join(LOCK_FILE), "1796890499091").expect("stale lock");
+        fs::write(dir.join(crate::save::LOCK_FILE), "1796890499091").expect("stale lock");
         assert!(SaveLock::acquire(&dir).is_ok());
     }
 

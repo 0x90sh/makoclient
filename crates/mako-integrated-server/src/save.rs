@@ -20,6 +20,7 @@ const CHUNK_FILE: &str = "chunks.bin";
 const MAGIC: &[u8; 4] = b"MSVC";
 const PLAYER_FILE: &str = "player.json";
 const TILES_FILE: &str = "tiles.json";
+pub(crate) const LOCK_FILE: &str = "session.lock";
 const MAX_META_BYTES: u64 = 64 * 1024;
 const MAX_PLAYER_BYTES: u64 = 1024 * 1024;
 const MAX_TILES_BYTES: u64 = 16 * 1024 * 1024;
@@ -663,6 +664,34 @@ impl<'a> Cursor<'a> {
 }
 
 #[derive(Debug)]
+pub struct SaveLock {
+    _file: fs::File,
+}
+
+/// Holds an operating-system lock on `session.lock` while a world is open.
+/// The lock goes away with the process, so a crash or a killed game never
+/// leaves the world locked; the file itself stays, like vanilla's.
+impl SaveLock {
+    pub fn acquire(dir: &Path) -> Result<Self, SaveError> {
+        let path = dir.join(LOCK_FILE);
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(SaveError::io("lock file"))?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => return Err(SaveError::Locked),
+            Err(fs::TryLockError::Error(error)) => return Err(SaveError::io("lock file")(error)),
+        }
+        file.set_len(0).map_err(SaveError::io("lock file"))?;
+        write!(file, "{}", now_ms()).map_err(SaveError::io("lock file"))?;
+        Ok(Self { _file: file })
+    }
+}
+
+#[derive(Debug)]
 pub struct WorldEntry {
     pub folder: String,
     pub meta: Result<WorldMeta, String>,
@@ -771,7 +800,22 @@ impl Saves {
             .unwrap_or(base)
     }
 
+    /// For as long as somebody may write to the world. A second game that has the same world open
+    /// would replace all that this one built, so only one gets it. Where the lock file cannot be
+    /// made, for example on a disk without locks, the world opens without one, as it did before.
+    pub fn lock(&self, folder: &str) -> Result<Option<SaveLock>, SaveError> {
+        match SaveLock::acquire(&self.dir(folder)?) {
+            Ok(lock) => Ok(Some(lock)),
+            Err(SaveError::Locked) => Err(SaveError::Locked),
+            Err(error) => {
+                log::warn!("the world {folder} is not locked: {error}");
+                Ok(None)
+            }
+        }
+    }
+
     pub fn edit(&self, folder: &str, name: &str, settings: WorldSettings) -> Result<(), SaveError> {
+        let _lock = self.lock(folder)?;
         let dir = self.dir(folder)?;
         let mut meta = read_meta(&dir)?;
         meta.name = clean_name(name)?;
@@ -782,6 +826,8 @@ impl Saves {
     }
 
     pub fn delete(&self, folder: &str) -> Result<(), SaveError> {
+        // Windows does not remove a folder with an open file in it, so the lock is only tried.
+        drop(self.lock(folder)?);
         let dir = self.dir(folder)?;
         fs::remove_dir_all(dir).map_err(SaveError::io("world folder"))
     }

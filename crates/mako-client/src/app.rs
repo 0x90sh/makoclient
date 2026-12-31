@@ -2989,13 +2989,11 @@ impl App {
     fn enter_world_in(&mut self, saves: &Saves, folder: &str) {
         self.wait_for_saves();
         let started = Instant::now();
-        let opened = saves
-            .open_assigning_id(folder)
-            .and_then(|(meta, store, assigned)| {
-                let dir = saves.dir(folder)?;
-                Ok((meta, store, dir, assigned))
-            });
-        let (meta, store, save_dir, assigned_id) = match opened {
+        let opened = saves.lock(folder).and_then(|lock| {
+            let (meta, store, assigned) = saves.open_assigning_id(folder)?;
+            Ok((meta, store, saves.dir(folder)?, assigned, lock))
+        });
+        let (meta, store, save_dir, assigned_id, lock) = match opened {
             Ok(opened) => opened,
             Err(error) => {
                 log::warn!("cannot open the world {folder}: {error}");
@@ -3017,6 +3015,7 @@ impl App {
             save_dir.clone(),
             meta.clone(),
             store.clone(),
+            lock,
             Instant::now(),
         ) {
             Ok(save) => save,
