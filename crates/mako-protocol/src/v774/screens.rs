@@ -2,8 +2,9 @@
 //! links, books and advancements. Ids and layouts follow minecraft-data
 //! `pc/1.21.11` (the protocol wiki's tables for protocol 774).
 //!
-//! Every list and string a server sends is capped here, so no packet from a
-//! hostile server can make us reserve memory or hand a screen a huge text.
+//! Every string a server sends is capped here, and every list by a number or by
+//! the bytes left in the packet, so no packet from a hostile server can make us
+//! reserve memory or hand a screen a huge text.
 
 use super::configuration::whole_body;
 use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
@@ -24,10 +25,6 @@ pub const MAX_SIGN_LINE_CHARS: usize = 384;
 pub const MAX_BOOK_PAGES: usize = 100;
 pub const MAX_BOOK_PAGE_CHARS: usize = 1024;
 pub const MAX_BOOK_TITLE_CHARS: usize = 128;
-/// Caps on what one Update Advancements packet may carry.
-pub const MAX_ADVANCEMENTS: usize = 4096;
-pub const MAX_CRITERIA: usize = 1024;
-pub const MAX_REQUIREMENT_GROUPS: usize = 256;
 pub const MAX_SERVER_LINKS: usize = 256;
 const MAX_ID_CHARS: usize = 512;
 pub const MAX_URL_CHARS: usize = 4096;
@@ -292,14 +289,6 @@ pub mod clientbound {
         pub show: bool,
     }
 
-    fn capped_count(s: &mut &[u8], min: usize, max: usize) -> Result<usize> {
-        let n = read_count(s, min)?;
-        if n > max {
-            return Err(Error::TooManyEntries { len: n, max });
-        }
-        Ok(n)
-    }
-
     impl Packet for UpdateAdvancements {
         const ID: i32 = 0x80;
 
@@ -356,7 +345,7 @@ pub mod clientbound {
 
         slice_body!(|s| {
             let reset = read_bool(s)?;
-            let n = capped_count(s, 4, MAX_ADVANCEMENTS)?;
+            let n = read_count(s, 5)?;
             let mut added = Vec::with_capacity(n.min(64));
             for _ in 0..n {
                 let id = read_id(s)?;
@@ -389,10 +378,10 @@ pub mod clientbound {
                 } else {
                     None
                 };
-                let groups = capped_count(s, 1, MAX_REQUIREMENT_GROUPS)?;
+                let groups = read_count(s, 1)?;
                 let mut requirements = Vec::with_capacity(groups.min(16));
                 for _ in 0..groups {
-                    let m = capped_count(s, 1, MAX_CRITERIA)?;
+                    let m = read_count(s, 1)?;
                     let mut group = Vec::with_capacity(m.min(16));
                     for _ in 0..m {
                         group.push(read_id(s)?);
@@ -407,16 +396,16 @@ pub mod clientbound {
                     sends_telemetry: read_bool(s)?,
                 });
             }
-            let n = capped_count(s, 1, MAX_ADVANCEMENTS)?;
+            let n = read_count(s, 1)?;
             let mut removed = Vec::with_capacity(n.min(64));
             for _ in 0..n {
                 removed.push(read_id(s)?);
             }
-            let n = capped_count(s, 2, MAX_ADVANCEMENTS)?;
+            let n = read_count(s, 2)?;
             let mut progress = Vec::with_capacity(n.min(64));
             for _ in 0..n {
                 let id = read_id(s)?;
-                let m = capped_count(s, 2, MAX_CRITERIA)?;
+                let m = read_count(s, 2)?;
                 let mut criteria = Vec::with_capacity(m.min(16));
                 for _ in 0..m {
                     let criterion = read_id(s)?;
@@ -804,5 +793,44 @@ mod tests {
         write_var_int(&mut wire, i32::MAX);
         assert!(UpdateAdvancements::decode(&wire).is_err());
         assert!(UpdateAdvancements::decode(&[0x80, 1]).is_err());
+        let mut groups = vec![0x80, 1, 1, 1, 1, b'a', 0, 0];
+        write_var_int(&mut groups, 1000);
+        groups.resize(groups.len() + 999, 0);
+        assert!(matches!(
+            UpdateAdvancements::decode(&groups),
+            Err(Error::TooManyEntries {
+                len: 1000,
+                max: 999
+            })
+        ));
+    }
+
+    /// A data pack's goal for every item of the game: each criterion is a group of its own.
+    #[test]
+    fn an_advancement_with_over_a_thousand_criteria_is_read() {
+        let names = || (0..1300).map(|at| format!("item_{at}"));
+        let p = UpdateAdvancements {
+            reset: true,
+            added: vec![Advancement {
+                id: "pack:every_item".into(),
+                parent: None,
+                display: None,
+                requirements: names().map(|name| vec![name]).collect(),
+                sends_telemetry: false,
+            }],
+            removed: Vec::new(),
+            progress: vec![AdvancementProgress {
+                id: "pack:every_item".into(),
+                criteria: names()
+                    .map(|criterion| CriterionProgress {
+                        criterion,
+                        obtained: Some(1),
+                    })
+                    .collect(),
+            }],
+            show: false,
+        };
+        let wire = p.encode().unwrap();
+        assert_eq!(UpdateAdvancements::decode(&wire).unwrap(), p);
     }
 }

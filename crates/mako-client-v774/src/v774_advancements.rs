@@ -4,10 +4,10 @@
 //! The packet layout and the toast and frame names follow the Minecraft Wiki
 //! (Advancement, Java Edition protocol). The window, tabs, frames, hover boxes and tiled
 //! backgrounds are the jar's sprites; places and sizes were checked against real frames
-//! (`1.21.11-shots-books`, `-ui3`, `-ui13`). Everything a server sends is capped in the
-//! packet decoder; here the tab count is capped once more.
+//! (`1.21.11-shots-books`, `-ui3`, `-ui13`). A server's lists are as long as a packet allows, so an
+//! update goes over each of them once; the tab count is capped here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use mako_protocol::v774::screens::clientbound::{
     Advancement, FLAG_HIDDEN, FLAG_TOAST, FRAME_CHALLENGE, FRAME_GOAL, SelectAdvancementsTab,
@@ -108,7 +108,7 @@ struct Node {
     parent_at: Option<usize>,
     display: Option<Display>,
     requirements: Vec<Vec<String>>,
-    obtained: Vec<String>,
+    obtained: HashSet<String>,
     /// [`Node::done`] as of the last update, for drawing.
     is_done: bool,
 }
@@ -205,22 +205,16 @@ impl Advancements {
             let Some(&at) = self.index.get(&progress.id) else {
                 continue;
             };
-            let was = self.nodes[at].done();
-            let node = &mut self.nodes[at];
+            let obtained = &mut self.nodes[at].obtained;
             for c in &progress.criteria {
-                let have = node.obtained.iter().position(|o| *o == c.criterion);
-                match (c.obtained.is_some(), have) {
-                    (true, None) => node.obtained.push(c.criterion.clone()),
-                    (false, Some(i)) => {
-                        node.obtained.swap_remove(i);
-                    }
-                    _ => {}
+                if c.obtained.is_some() {
+                    obtained.insert(c.criterion.clone());
+                } else {
+                    obtained.remove(&c.criterion);
                 }
             }
-            if packet.show && !packet.reset && !was && node.done() {
-                self.toast(at, lang);
-            }
         }
+        let mut told: Vec<bool> = self.nodes.iter().map(|node| node.is_done).collect();
         for node in &mut self.nodes {
             node.parent_at = node
                 .parent
@@ -228,6 +222,16 @@ impl Advancements {
                 .and_then(|parent| self.index.get(parent))
                 .copied();
             node.is_done = node.done();
+        }
+        if packet.show && !packet.reset {
+            for progress in &packet.progress {
+                if let Some(&at) = self.index.get(&progress.id)
+                    && self.nodes[at].is_done
+                    && !std::mem::replace(&mut told[at], true)
+                {
+                    self.toast(at, lang);
+                }
+            }
         }
         self.rebuild_tabs();
     }
@@ -251,7 +255,7 @@ impl Advancements {
             parent_at: None,
             display,
             requirements: a.requirements.clone(),
-            obtained: Vec::new(),
+            obtained: HashSet::new(),
             is_done: false,
         };
         match self.index.get(&a.id) {
@@ -1247,6 +1251,40 @@ mod tests {
         assert!(a.toasts.is_empty());
         a.update(&pkt(vec![], vec![done("r", "z")], true), &Lang::new());
         assert!(!a.toasts.is_empty());
+    }
+
+    /// A data pack's goal for every item of the game, and a packet full of nothing but criteria. Going
+    /// through all of them for each one would hold the game for minutes.
+    #[test]
+    fn many_criteria_count_and_take_no_time() {
+        let names = |many: usize| (0..many).map(|at| format!("item_{at}"));
+        let goal = |many| Advancement {
+            requirements: names(many).map(|name| vec![name]).collect(),
+            ..adv("r", None, &[], true)
+        };
+        let got = |many| AdvancementProgress {
+            id: "r".into(),
+            criteria: names(many)
+                .map(|criterion| CriterionProgress {
+                    criterion,
+                    obtained: Some(1),
+                })
+                .collect(),
+        };
+        let mut a = Advancements::default();
+        let lang = Lang::new();
+        a.update(&pkt(vec![goal(1300)], vec![got(1299)], true), &lang);
+        assert_eq!(a.nodes[0].counts(), (1299, 1300));
+        assert!(a.toasts.is_empty() && !a.nodes[0].is_done);
+        a.update(&pkt(vec![], vec![got(1300)], true), &lang);
+        assert!(a.nodes[0].is_done && !a.toasts.is_empty());
+
+        let begun = std::time::Instant::now();
+        let mut full = vec![got(100_000)];
+        full.extend((0..100_000).map(|_| done("r", "item_0")));
+        a.update(&pkt(vec![goal(100_000)], full, true), &lang);
+        assert!(a.nodes[0].is_done);
+        assert!(begun.elapsed().as_secs() < 10);
     }
 
     #[test]

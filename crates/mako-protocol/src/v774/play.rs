@@ -1981,7 +1981,10 @@ pub mod clientbound {
             screens_cb::UpdateAdvancements::ID => {
                 match screens_cb::UpdateAdvancements::decode(payload) {
                     Ok(p) => PlayPacket::UpdateAdvancements(Box::new(p)),
-                    Err(_) => PlayPacket::Other(screens_cb::UpdateAdvancements::ID),
+                    Err(error) => {
+                        log::warn!("cannot read the advancements: {error}");
+                        PlayPacket::Other(screens_cb::UpdateAdvancements::ID)
+                    }
                 }
             }
             // The book only costs the player its recipe list, never the connection.
