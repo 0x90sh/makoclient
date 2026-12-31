@@ -150,6 +150,8 @@ Same skeleton as oracle-189, with modern block states:
   Fields: `sensitivity` (0 to 1), `invert_x`, `invert_y`, `smooth`, `from` (the first tick) and
   `frames`. A frame has `events` (reports of `[dx, dy]`), then a `key` or a mouse `button`, then
   `after` (more reports); `stall_ms` makes it slow, `after_tick` waits for the frame after a tick.
+  `down` and `up` press a mouse button and let go of it in different frames; with a `down` in it the
+  steps leave the attack and use keys alone (`1.21.11-toggle-keys`).
   In the trace, `look` of a tick lists the frames before it: `yaw` and `pitch` as bits, `fed` (the
   number of the frame fed after it), `grabbed`, `screen`, and how many `packets` of the tick came
   first.

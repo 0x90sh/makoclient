@@ -2403,8 +2403,10 @@ public final class Oracle {
 		o.keyJump.setDown(input.jump);
 		o.keyShift.setDown(input.sneak);
 		o.keySprint.setDown(input.sprint);
-		o.keyAttack.setDown(input.attackHeld);
-		o.keyUse.setDown(input.useHeld);
+		if (look == null || !look.holdsButtons) {
+			o.keyAttack.setDown(input.attackHeld);
+			o.keyUse.setDown(input.useHeld);
+		}
 		o.keyPlayerList.setDown(input.tab);
 		if (input.chat && mc.screen == null) {
 			KeyMapping.click(o.keyChat.getDefaultKey());
