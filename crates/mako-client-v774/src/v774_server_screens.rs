@@ -1607,6 +1607,14 @@ impl ServerScreens {
             }
             return out;
         }
+        if let Some(Screen::Sign(sign)) = &self.screen {
+            if button == MouseButton::Left && sign_done_button(size).contains(cursor) {
+                out.send.push(ScreenSend::UpdateSign(sign.packet()));
+                self.screen = None;
+                out.closed = true;
+            }
+            return out;
+        }
         let Some(Screen::Dialog(top)) = &mut self.screen else {
             return out;
         };
@@ -3121,6 +3129,32 @@ mod tests {
         assert!(approx_width(&p.lines[0]) <= MAX_SIGN_LINE_WIDTH);
         assert!(p.lines[0].len() >= 10);
         assert!(!screens.is_open());
+    }
+
+    #[test]
+    fn a_click_on_done_sends_the_sign_and_closes_it() {
+        for hanging in [false, true] {
+            let mut screens = ServerScreens::new();
+            let pos = BlockPos { x: 1, y: 64, z: 2 };
+            screens.open_sign(pos, true, "oak", hanging, Default::default(), now());
+            screens.key(KeyCode::KeyA, Some("shop"), false, false, &lang(), now());
+            let done = sign_done_button(SIZE);
+            let middle = (done.x + done.w / 2.0, done.y + done.h / 2.0);
+            let mut press = |button, at| screens.press(button, at, SIZE, &lang(), now());
+            for (button, at) in [
+                (MouseButton::Left, (middle.0, done.y - 5.0)),
+                (MouseButton::Right, middle),
+            ] {
+                let out = press(button, at);
+                assert!(out.send.is_empty() && !out.closed, "{out:?}");
+            }
+            let out = press(MouseButton::Left, middle);
+            let [ScreenSend::UpdateSign(p)] = out.send.as_slice() else {
+                panic!("{out:?}")
+            };
+            assert_eq!((p.pos, p.lines[0].as_str()), (pos, "shop"));
+            assert!(out.closed && !screens.is_open());
+        }
     }
 
     /// A hanging sign line stops at 60 pixels (10 W of 6), as in the real frame of `62_sign_hanging_oak`.
