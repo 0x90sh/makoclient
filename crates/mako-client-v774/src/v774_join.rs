@@ -336,7 +336,7 @@ pub fn run(target: &Target, seconds: u64) -> Result<()> {
                 login.view_distance,
                 login.spawn.game_mode
             ),
-            Ok(PlayEvent::ChunkBatch { size, .. }) => chunks += usize::try_from(size).unwrap_or(0),
+            Ok(PlayEvent::ChunkBatch(size)) => chunks += usize::try_from(size).unwrap_or(0),
             Ok(PlayEvent::Chat { text, .. }) => log::info!("chat: {text}"),
             Ok(PlayEvent::PlayerChat(chat)) => log::info!("chat: {}", chat.plain_text()),
             Ok(_) => {}

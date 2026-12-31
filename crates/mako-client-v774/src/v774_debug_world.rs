@@ -13,6 +13,8 @@ use mako_world_v774::Entity;
 use mako_world_v774::hanging::Hanging;
 use mako_world_v774::sizes::{baby_eye_fraction, eye_fraction, is_living};
 
+use crate::chunk_borders::ChunkBorders;
+use crate::hitbox::HitboxColors;
 use crate::v774_game::entities::Stance;
 
 const YELLOW: u32 = 0xffff00;
@@ -95,6 +97,21 @@ pub fn chunk_borders(boxes: &mut Boxes, view: &LineView, feet: [f64; 3], floor: 
     }
 }
 
+/// The Chunk Borders mod's own lines, in its colours, over the whole height of the world.
+pub fn mod_borders(
+    boxes: &mut Boxes,
+    view: &LineView,
+    borders: &ChunkBorders,
+    feet: [f64; 3],
+    (floor, ceiling): (i32, i32),
+) {
+    let shift = boxes.origin().as_vec3();
+    borders.lines_between(feet, floor, ceiling, |a, b, color| {
+        let color = rgba(color >> 8, (color & 0xff) as f32 / 255.0);
+        boxes.stroke(a - shift, b - shift, view, THIN, color);
+    });
+}
+
 /// Whether the real client draws the box of `entity` where its body is near enough to be drawn. An
 /// invisible one has no box for anybody: not for its own team, not for a spectator, not when it
 /// glows or wears armour (oracle run 52171251439, `1.21.11-shots-hitboxes`).
@@ -157,6 +174,7 @@ pub fn hitboxes<'a>(
     boxes: &mut Boxes,
     view: &LineView,
     scale: Option<i32>,
+    (tint, detail): (Option<HitboxColors>, bool),
     shown: impl Iterator<Item = Boxed<'a>>,
 ) {
     let origin = boxes.origin().as_dvec3();
@@ -168,10 +186,13 @@ pub fn hitboxes<'a>(
         let extent = extent(kind, entity, boxed.hanging, scale);
         let height = extent.map_or(0.0, |(low, high)| high.y - low.y);
         let eye = (feet + DVec3::Y * eyes(kind, entity, height)).as_vec3();
+        let line = tint.map_or(WHITE, |colors| {
+            colors.color_of(kind == "minecraft:player", is_living(kind)) >> 8
+        });
         if let Some((low, high)) = extent {
             let (min, max) = ((feet + low).as_vec3(), (feet + high).as_vec3());
             for level in [min.y, max.y] {
-                square(boxes, view, min, max, level, WHITE);
+                square(boxes, view, min, max, level, line);
             }
             for (x, z) in [
                 (min.x, min.z),
@@ -180,9 +201,9 @@ pub fn hitboxes<'a>(
                 (min.x, max.z),
             ] {
                 let (a, b) = (Vec3::new(x, min.y, z), Vec3::new(x, max.y, z));
-                boxes.stroke(a, b, view, HITBOX, rgba(WHITE, 1.0));
+                boxes.stroke(a, b, view, HITBOX, rgba(line, 1.0));
             }
-            if is_living(kind) {
+            if detail && is_living(kind) {
                 square(boxes, view, min, max, eye.y, RED);
             }
         }
@@ -192,7 +213,9 @@ pub fn hitboxes<'a>(
             -pitch.sin(),
             yaw.cos() * pitch.cos(),
         );
-        arrow(boxes, view, eye, look);
+        if detail {
+            arrow(boxes, view, eye, look);
+        }
     }
 }
 

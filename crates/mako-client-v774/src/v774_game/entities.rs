@@ -1484,6 +1484,8 @@ fn textures_of(properties: &[ProfileProperty]) -> Option<&str> {
 #[derive(Default)]
 struct SkinProperties {
     parsed: FxHashMap<u128, ParsedSkin>,
+    /// The own player while Nick Hider hides the skin.
+    hidden: Option<u128>,
 }
 
 impl SkinProperties {
@@ -1492,6 +1494,9 @@ impl SkinProperties {
     }
 
     fn decoded(&mut self, uuid: u128, value: &str) -> Option<&ParsedSkin> {
+        if self.hidden == Some(uuid) {
+            return None;
+        }
         let fresh = self
             .parsed
             .get(&uuid)
@@ -1601,6 +1606,9 @@ fn player_skin_of<'a>(
     world: &World,
     uuid: u128,
 ) -> Option<&'a ParsedSkin> {
+    if skins.hidden == Some(uuid) {
+        return None;
+    }
     let listed = world.players.get(uuid);
     if let Some(value) = listed.and_then(|info| textures_of(&info.properties)) {
         return skins.decoded(uuid, value);
@@ -2353,6 +2361,15 @@ impl EntitiesV774Client {
     }
 
     /// Starts loading a skin that is only shown as a face (the tab list).
+    pub fn set_item_style(&mut self, style: dropped::ItemStyle) {
+        self.dropped.style = style;
+    }
+
+    pub fn hide_own_skin(&mut self, uuid: Option<u128>) {
+        self.skins.hidden = uuid;
+        self.cosmetics.own_hidden = uuid.is_some();
+    }
+
     pub fn request_skin(&mut self, uuid: u128, properties: &[ProfileProperty]) {
         if let Some(url) = self
             .skins
@@ -3123,6 +3140,22 @@ impl EntitiesV774Client {
         let shown = self.own.active && self.own.shown;
         let entity = shown.then(|| self.own.store.get(self.own.id)).flatten()?;
         Some((entity, self.own.pose()?.into()))
+    }
+
+    /// Where each primed TNT in sight of the client stands, with the ticks its fuse has left.
+    pub(crate) fn fuses<'a>(
+        &'a self,
+        world: &'a World,
+    ) -> impl Iterator<Item = ([f64; 3], f32)> + 'a {
+        world
+            .entities
+            .iter()
+            .filter_map(|entity| match self.falling.sample(entity)? {
+                (at, falling::Look::Primed { left, .. }) if !entity.is_invisible() => {
+                    Some((at, left))
+                }
+                _ => None,
+            })
     }
 
     /// Where `entity` was drawn by the last [`Self::fill`] and where it looked. An interaction has no

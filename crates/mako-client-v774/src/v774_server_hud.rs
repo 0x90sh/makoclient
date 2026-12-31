@@ -19,10 +19,12 @@ use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
+use mako_render::badge::Badge;
 use mako_render::entities::{NAME_TAG_SCALE, label_lift};
+use mako_render::hearts::HeartColor;
 use mako_render::{Camera, Color, EntityMesh, LabelStyle, TextStyle, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
-use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size};
+use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size, is_living};
 use mako_world_v774::{
     DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, Entity, Motions, Objective, PlayerInfo, ScoreEntry,
     Scoreboard, Team, UiState, World,
@@ -32,13 +34,15 @@ use rustc_hash::FxHashMap;
 use crate::chat::Span;
 use crate::font::{BitmapFont, Format};
 use crate::heads;
+use crate::health_tag;
 use crate::hud_mods::element_rect;
 use crate::scoreboard_ui::{columns, ping_color, ping_icon, ping_text};
 use crate::text::{colored_glyphs, span_lines};
+use crate::tnt_timer;
 use crate::ui_style::{BoardStyle, BossStyle, TabStyle};
 use crate::v774_chat::{
     FlatSpan, MARK_ITALIC, MARK_OBFUSCATED, MARK_STRIKE, MARK_UNDERLINE, flatten, flatten_in,
-    named, spans_width, wrap_spans,
+    mask_nick, named, spans_width, wrap_spans,
 };
 use crate::v774_game::{default_skin_index, default_skin_model};
 use crate::widgets::Rect;
@@ -94,6 +98,9 @@ const SNEAKING_NAME_TAG_RANGE: f64 = 32.0;
 /// The letters of a sneaking player and of a name behind a wall are half as strong (measured on
 /// black: 130 of 255, `1.21.11-sneak-names`); 1.8.9 has an eighth.
 const FAINT_NAME: f32 = 128.0 / 255.0;
+const FUSE_LIFT: f64 = 1.3;
+const META_HEALTH: u8 = 9;
+const META_ABSORPTION: u8 = 17;
 const BELOW_NAME_RANGE: f64 = 10.0;
 const NAME_TAG_LIFT: f64 = 0.5;
 // Vanilla 1.21 draws name tags at 0.025 blocks a pixel.
@@ -303,13 +310,16 @@ pub fn named_with_team(
     lang: &Lang,
 ) -> Vec<FlatSpan> {
     let Some(team) = board.team_of(owner) else {
-        return flatten(custom, lang);
+        let mut name = flatten(custom, lang);
+        mask_nick(&mut name);
+        return name;
     };
     let color = team_color(team).unwrap_or(WHITE);
     let mut out = flatten_in(&team.prefix, lang, color);
     out.extend(flatten_in(custom, lang, color));
     out.extend(flatten_in(&team.suffix, lang, color));
     out.retain(|span| !span.text.is_empty());
+    mask_nick(&mut out);
     out
 }
 
@@ -323,13 +333,16 @@ fn owner_spans(owner: &str, color: u32, lang: &Lang) -> Vec<FlatSpan> {
 /// colour on every part that sets no colour of its own.
 pub fn team_name(board: &Scoreboard, owner: &str, lang: &Lang) -> Vec<FlatSpan> {
     let Some(team) = board.team_of(owner) else {
-        return owner_spans(owner, WHITE, lang);
+        let mut name = owner_spans(owner, WHITE, lang);
+        mask_nick(&mut name);
+        return name;
     };
     let color = team_color(team).unwrap_or(WHITE);
     let mut out = flatten_in(&team.prefix, lang, color);
     out.extend(owner_spans(owner, color, lang));
     out.extend(flatten_in(&team.suffix, lang, color));
     out.retain(|span| !span.text.is_empty());
+    mask_nick(&mut out);
     out
 }
 
@@ -341,6 +354,8 @@ fn decorate_display(
     name: Vec<FlatSpan>,
     lang: &Lang,
 ) -> Vec<FlatSpan> {
+    let mut name = name;
+    mask_nick(&mut name);
     let Some(team) = board.team_of(owner) else {
         return name;
     };
@@ -758,6 +773,7 @@ impl TabList {
                 Some(display) => flatten(display, lang),
                 None => team_name(board, &info.name, lang),
             };
+            mask_nick(&mut name);
             if spectator {
                 for span in &mut name {
                     span.marks |= MARK_ITALIC;
@@ -1584,6 +1600,42 @@ pub struct TagScene<'a> {
     pub reach: &'a dyn Fn(&Entity, &str) -> f64,
     /// The renderer's light curve: tag text is lit like the entity it belongs to.
     pub lighting: mako_render::Lighting,
+    pub badge: &'a dyn Fn(u128) -> Badge,
+    pub own: Option<OwnTag>,
+    pub player_health: Option<health_tag::Style>,
+    pub mob_health: Option<health_tag::Style>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct OwnTag {
+    pub uuid: u128,
+    pub feet: [f64; 3],
+    pub height: f32,
+    pub sneaking: bool,
+}
+
+fn vitals(world: &World, entity: &Entity, kind: &str) -> Option<health_tag::Vitals> {
+    let float = |index: u8| match entity.metadata.get(&index) {
+        Some(EntityDataValue::Float(value)) if value.is_finite() => Some(*value),
+        _ => None,
+    };
+    let health = float(META_HEALTH).filter(|health| *health > 0.0)?;
+    let max_health = world
+        .registries
+        .id("minecraft:attribute", "minecraft:max_health")
+        .and_then(|id| entity.attributes.get(&(id as i32)))
+        .map(|value| mako_physics_v774::attribute_value("max_health", value) as f32);
+    let absorption = if kind == PLAYER {
+        float(META_ABSORPTION).unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    Some(health_tag::Vitals {
+        health,
+        max_health,
+        absorption,
+        color: HeartColor::Normal,
+    })
 }
 
 /// The block light on a name in view. A standing player's never has less than 2: at night it shows
@@ -1599,6 +1651,7 @@ fn name_glow(block: u8, sneaking: bool) -> u8 {
 pub struct NameTags {
     font: BitmapFont,
     tags: FxHashMap<i32, Tag>,
+    own: Option<(TagKey, Vec<Span>, f32)>,
     frame: u64,
 }
 
@@ -1607,6 +1660,7 @@ impl Default for NameTags {
         Self {
             font: BitmapFont::from_atlas(&[]),
             tags: FxHashMap::default(),
+            own: None,
             frame: 0,
         }
     }
@@ -1616,6 +1670,7 @@ impl NameTags {
     pub fn set_font(&mut self, sheet: &Image) {
         self.font = BitmapFont::from_sheet(sheet);
         self.tags.clear();
+        self.own = None;
     }
 
     fn below_line(&self, board: &Scoreboard, name: &str, lang: &Lang) -> Option<(Vec<Span>, f32)> {
@@ -1813,13 +1868,17 @@ impl NameTags {
                     == mako_physics_v774::Pose::Crouching;
             let crouch_drop = if person && crouches { 0.125 } else { 0.0 };
             let anchor = feet + DVec3::Y * (height + NAME_TAG_LIFT - crouch_drop) - origin;
-            if !self.refresh(scene, entity, kind) {
+            let health = match kind {
+                PLAYER => scene.player_health,
+                ARMOR_STAND => None,
+                _ => scene.mob_health.filter(|_| is_living(kind)),
+            }
+            .filter(|_| !invisible)
+            .zip(vitals(world, entity, kind));
+            let named = self.refresh(scene, entity, kind);
+            if !named && health.is_none() {
                 continue;
             }
-            let Some(tag) = self.tags.get(&entity.id) else {
-                continue;
-            };
-            shown += 1;
             let light = {
                 let cell = |v: f64, lift: f64| (v + lift).floor() as i32;
                 let (x, y, z) = (cell(feet.x, 0.0), cell(feet.y, 1.0), cell(feet.z, 0.0));
@@ -1829,6 +1888,26 @@ impl NameTags {
             };
             let style = LabelStyle { light, ..style };
             let mut line = anchor.as_vec3() - up * label_lift(sneaking, style);
+            if let Some((health_style, vitals)) = health {
+                let rise = health_tag::HealthTag {
+                    vitals,
+                    style: health_style,
+                }
+                .draw_world(mesh, &self.font, line, (right, up), sneaking);
+                line += Vec3::Y * (BELOW_NAME_STEP * scene.style.scale + rise);
+            }
+            if !named {
+                continue;
+            }
+            let Some(tag) = self.tags.get(&entity.id) else {
+                continue;
+            };
+            shown += 1;
+            let badge = if kind == PLAYER {
+                (scene.badge)(entity.uuid)
+            } else {
+                Badge::None
+            };
             if let Some((below, width)) = &tag.below
                 && distance < BELOW_NAME_RANGE * BELOW_NAME_RANGE
             {
@@ -1853,14 +1932,101 @@ impl NameTags {
                     colored_glyphs(&self.font, &tag.name),
                     span_lines(&self.font, &tag.name),
                 ),
-                (sneaking, false),
+                (sneaking, badge),
                 style,
             );
+        }
+        if let Some(own) = scene.own {
+            self.fill_own(scene, own, mesh, (right, up), style);
         }
         if self.tags.len() > shown * 2 + 64 {
             let frame = self.frame;
             self.tags.retain(|_, tag| tag.seen == frame);
         }
+    }
+}
+
+impl NameTags {
+    /// The TNT Countdown mod: the seconds left above each primed TNT.
+    pub fn label_fuses(
+        &self,
+        mesh: &mut EntityMesh,
+        camera: &Camera,
+        fuses: impl Iterator<Item = ([f64; 3], f32)>,
+    ) {
+        let origin = camera.render_origin().as_dvec3();
+        let forward = camera.forward();
+        let right = forward.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(forward).normalize_or_zero();
+        let mut text = String::new();
+        for (feet, left) in fuses {
+            let feet = DVec3::from_array(feet);
+            if feet.distance_squared(camera.eye()) >= NAME_TAG_RANGE * NAME_TAG_RANGE {
+                continue;
+            }
+            let color = tnt_timer::label(left.ceil() as i32, &mut text);
+            let spans = spans_of(vec![plain(std::mem::take(&mut text), color)]);
+            mesh.label_decorated(
+                (feet + DVec3::Y * FUSE_LIFT - origin).as_vec3(),
+                right,
+                up,
+                bitmap_width(&self.font, &spans),
+                (
+                    colored_glyphs(&self.font, &spans),
+                    span_lines(&self.font, &spans),
+                ),
+                false,
+            );
+        }
+    }
+
+    fn fill_own(
+        &mut self,
+        scene: &TagScene<'_>,
+        own: OwnTag,
+        mesh: &mut EntityMesh,
+        (right, up): (Vec3, Vec3),
+        style: LabelStyle,
+    ) {
+        let world = scene.world;
+        let key = TagKey::Player {
+            board: world.ui.scoreboard.generation(),
+            players: world.players.generation(),
+        };
+        if self.own.as_ref().is_none_or(|(cached, ..)| *cached != key) {
+            let name = spans_of(team_name(
+                &world.ui.scoreboard,
+                scene.local_name,
+                scene.lang,
+            ));
+            let width = bitmap_width(&self.font, &name);
+            self.own = Some((key, name, width));
+        }
+        let Some((_, name, width)) = &self.own else {
+            return;
+        };
+        let feet = DVec3::from_array(own.feet);
+        let drop = if own.sneaking { 0.125 } else { 0.0 };
+        let origin = scene.camera.render_origin().as_dvec3();
+        let anchor = feet + DVec3::Y * (f64::from(own.height) + NAME_TAG_LIFT - drop) - origin;
+        let cell = |v: f64, lift: f64| (v + lift).floor() as i32;
+        let (x, y, z) = (cell(feet.x, 0.0), cell(feet.y, 1.0), cell(feet.z, 0.0));
+        let light = scene.lighting.light(
+            world.sky_light(x, y, z).unwrap_or(15),
+            name_glow(world.block_light(x, y, z).unwrap_or(0), own.sneaking),
+        );
+        let style = LabelStyle { light, ..style };
+        mesh.label_styled(
+            anchor.as_vec3() - up * label_lift(own.sneaking, style),
+            (right, up),
+            *width,
+            (
+                colored_glyphs(&self.font, name),
+                span_lines(&self.font, name),
+            ),
+            (own.sneaking, (scene.badge)(own.uuid)),
+            style,
+        );
     }
 }
 

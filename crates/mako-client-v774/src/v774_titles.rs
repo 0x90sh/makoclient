@@ -6,7 +6,10 @@ use mako_protocol::v774::hud::clientbound::{ClearTitles, SetTitlesAnimation};
 use mako_render::{TextStyle, Ui, Weight, rgba};
 
 use crate::titles::title_alpha;
-use crate::v774_chat::{FlatSpan, MARK_ITALIC, MARK_OBFUSCATED, MARK_STRIKE, MARK_UNDERLINE};
+use crate::ui_style::TitleStyle;
+use crate::v774_chat::{
+    FlatSpan, MARK_ITALIC, MARK_OBFUSCATED, MARK_STRIKE, MARK_UNDERLINE, mask_nick,
+};
 
 const TICKS_PER_SECOND: f32 = 20.0;
 const DEFAULT_FADE_IN: i32 = 10;
@@ -27,6 +30,8 @@ pub struct Titles {
     fade_in: i32,
     stay: i32,
     fade_out: i32,
+    /// The Titles mod's look, when the game has read it.
+    style: Option<TitleStyle>,
 }
 
 impl Default for Titles {
@@ -38,6 +43,7 @@ impl Default for Titles {
             fade_in: DEFAULT_FADE_IN,
             stay: DEFAULT_STAY,
             fade_out: DEFAULT_FADE_OUT,
+            style: None,
         }
     }
 }
@@ -47,13 +53,19 @@ impl Titles {
         (i64::from(self.fade_in) + i64::from(self.stay) + i64::from(self.fade_out)) as f32
     }
 
+    pub fn set_style(&mut self, style: TitleStyle) {
+        self.style = Some(style);
+    }
+
     /// A new title restarts the clock; a subtitle alone does not.
-    pub fn set_title(&mut self, spans: Vec<FlatSpan>) {
+    pub fn set_title(&mut self, mut spans: Vec<FlatSpan>) {
+        mask_nick(&mut spans);
         self.title = spans;
         self.timer = self.total();
     }
 
-    pub fn set_subtitle(&mut self, spans: Vec<FlatSpan>) {
+    pub fn set_subtitle(&mut self, mut spans: Vec<FlatSpan>) {
+        mask_nick(&mut spans);
         self.subtitle = spans;
     }
 
@@ -90,31 +102,39 @@ impl Titles {
 
     /// `backdrop` is the opacity of the box behind each line when Background For Chat Only is off.
     pub fn draw(&self, ui: &mut Ui, backdrop: Option<f32>) {
-        if self.timer <= 0.0 || self.title.is_empty() {
+        let hidden = self.style.is_some_and(|style| !style.titles);
+        if self.timer <= 0.0 || self.title.is_empty() || hidden {
             return;
         }
         let alpha = title_alpha(self.timer, self.fade_in, self.stay, self.fade_out);
         if alpha <= MIN_VISIBLE_ALPHA {
             return;
         }
-        let alpha = alpha as f32 / 255.0;
+        let (scale, opacity, offset) = self.style.map_or((1.0, 1.0, 0.0), |style| {
+            (style.scale, style.opacity, style.offset)
+        });
+        let alpha = alpha as f32 / 255.0 * opacity;
         let (width, height) = ui.size();
-        let (cx, cy) = ((width / 2.0).floor(), (height / 2.0).floor());
+        let (cx, cy) = (
+            (width / 2.0).floor(),
+            (height / 2.0).floor() + (height * offset).round(),
+        );
+        let (title_scale, subtitle_scale) = (TITLE_SCALE * scale, SUBTITLE_SCALE * scale);
         Self::line(
             ui,
             cx,
-            cy - 10.0 * TITLE_SCALE,
+            cy - 10.0 * title_scale,
             &self.title,
-            TITLE_SCALE,
+            title_scale,
             alpha,
             backdrop,
         );
         Self::line(
             ui,
             cx,
-            cy + 5.0 * SUBTITLE_SCALE,
+            cy + 5.0 * subtitle_scale,
             &self.subtitle,
-            SUBTITLE_SCALE,
+            subtitle_scale,
             alpha,
             backdrop,
         );
