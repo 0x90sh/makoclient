@@ -46,7 +46,7 @@ use mako_protocol::v774::recipe_book::clientbound::{
 };
 use mako_protocol::v774::recipe_book::serverbound::{ChangeRecipeBookSettings, SeenRecipe};
 use mako_protocol::v774::recipe_book::{BOOK_SMOKER, BookSetting};
-use mako_protocol::v774::screens::serverbound::EditBook;
+use mako_protocol::v774::screens::serverbound::{EditBook, ProgramCommandBlock};
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetCursorItem,
@@ -103,6 +103,9 @@ const ACTION_RELEASE_USE_ITEM: i32 = 5;
 /// Player Abilities (minecraft.wiki/w/Java_Edition_protocol).
 const ABILITY_FLYING: i8 = 0x02;
 mod books;
+#[cfg(test)]
+mod command_block_tests;
+mod command_blocks;
 mod food;
 mod held;
 #[cfg(test)]
@@ -2121,6 +2124,10 @@ impl Session {
                 let update = play_sb::SignUpdate::decode(payload)?;
                 self.write_sign(&update, world, out)
             }
+            ProgramCommandBlock::ID => {
+                let packet = ProgramCommandBlock::decode(payload)?;
+                self.program_command_block(&packet, world, out)
+            }
             PlayerCommand::ID => {
                 let command = PlayerCommand::decode(payload)?;
                 match command.action {
@@ -2926,6 +2933,15 @@ impl Session {
             && self.within_reach(action.location)
         {
             self.use_sign(action.location, state, world, out)?;
+            return out.send(&AcknowledgeBlockChange {
+                sequence: action.sequence,
+            });
+        }
+        if let Some(state) = clicked
+            && action.hand == MAIN_HAND
+            && !of_the_item
+            && self.use_command_block(action.location, state, world, out)?
+        {
             return out.send(&AcknowledgeBlockChange {
                 sequence: action.sequence,
             });
