@@ -116,6 +116,7 @@ const SETS: &[&str] = &[
     "1.21.11-springy",
     "1.21.11-springy-cover",
     "1.21.11-sliver",
+    "1.21.11-reach-limit",
 ];
 /// Stacks that can be worn, or can't, by a use from the hand and with wings on the chest.
 const WEAR_SET: &str = "1.21.11-wear-use";
