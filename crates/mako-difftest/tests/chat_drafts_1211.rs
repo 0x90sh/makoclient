@@ -68,7 +68,7 @@ fn replay(name: &str, scenario: &Value, trace: &Value) -> Result<Vec<String>> {
     // The scene before it left a draft.
     let left = ticks.iter().find_map(|tick| tick["typed"].as_str());
     chat.open(left.unwrap_or(""), Instant::now());
-    chat.close_over();
+    chat.put_away();
     let mut diffs = Vec::new();
     for tick in ticks {
         let now = tick["tick"].as_i64().ok_or("tick")?;
@@ -77,7 +77,7 @@ fn replay(name: &str, scenario: &Value, trace: &Value) -> Result<Vec<String>> {
             let at = event["tick"].as_i64().ok_or("tick")?;
             // The window of the chest arrives a tick after the server opened it.
             if event["open"].is_object() && at + 1 == now {
-                chat.close_over();
+                chat.put_away();
             }
             if at != now {
                 continue;
