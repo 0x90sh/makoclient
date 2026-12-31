@@ -7,7 +7,8 @@ use std::fs;
 use std::path::Path;
 
 use mako_particles::{
-    ParticleSystem, Setting, break_block, death_puff, explosion, from_packet, hit_block,
+    BlockTexture, ParticleSystem, Setting, break_block, death_puff, explosion, from_packet,
+    hit_block,
 };
 use mako_protocol::play::particle::Particle as Packet;
 use mako_world::World;
@@ -20,6 +21,10 @@ const SETTINGS: [(Setting, &str); 3] = [
     (Setting::Minimal, "minimal"),
 ];
 const MOB_APPEARANCE: i32 = 41;
+const TEXTURE: Option<BlockTexture> = Some(BlockTexture {
+    rect: [0.0, 0.0, 0.25, 0.25],
+    tint: [1.0; 3],
+});
 
 fn read(path: &str) -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
@@ -51,10 +56,10 @@ fn mining_and_breaking_a_block_ignore_the_particles_option_like_vanilla_1_8_9() 
     for (setting, name) in SETTINGS {
         let real = total(&fixture, &format!("dig_{name}"), "BlockDustParticle");
         let mut system = system(setting);
-        break_block(&mut system, [0, 5, 2], None);
+        break_block(&mut system, [0, 5, 2], TEXTURE);
         let broken = system.len();
         for _ in broken as u64..real {
-            hit_block(&mut system, [0, 5, 2], 2, None);
+            hit_block(&mut system, [0, 5, 2], 2, TEXTURE);
         }
         assert_eq!(broken, 64, "{setting:?}");
         assert_eq!(system.len() as u64, real, "{setting:?}");
