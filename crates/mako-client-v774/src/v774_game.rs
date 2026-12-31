@@ -4164,8 +4164,9 @@ impl Game {
         let (x, z) = (chunk.x, chunk.z);
         match chunk.take() {
             Some(Ok(decoded)) => {
+                let again = self.world.column(x, z).is_some();
                 if self.world.insert_chunk(decoded) {
-                    self.chunk_loaded(x, z);
+                    self.chunk_loaded(x, z, again);
                 } else {
                     log::warn!("chunk {x} {z} is for another dimension");
                 }
@@ -4175,8 +4176,9 @@ impl Game {
         }
     }
 
-    /// A chunk is in the world, whichever thread decoded it.
-    fn chunk_loaded(&mut self, x: i32, z: i32) {
+    /// A chunk is in the world, whichever thread decoded it; `again` when it took the place of
+    /// one that was loaded.
+    fn chunk_loaded(&mut self, x: i32, z: i32, again: bool) {
         #[cfg(feature = "dev")]
         if let Some(shots) = &self.shots {
             match shots.chunk_biomes(x, z) {
@@ -4191,7 +4193,7 @@ impl Game {
             [eye.x, eye.y, eye.z],
             (x, z),
         );
-        self.mark_column(x, z);
+        self.mark_column(x, z, again);
     }
 
     fn reset_world(&mut self, dimension: Dimension) {
@@ -4455,13 +4457,16 @@ impl Game {
                     self.day = DayClock::fixed(time.time_of_day);
                 }
             }
-            PlayEvent::Chunk(chunk) => match self.world.load_chunk(&chunk) {
-                Ok(()) => self.chunk_loaded(chunk.x, chunk.z),
-                Err(error) => log::warn!("bad chunk {} {}: {error}", chunk.x, chunk.z),
-            },
+            PlayEvent::Chunk(chunk) => {
+                let again = self.world.column(chunk.x, chunk.z).is_some();
+                match self.world.load_chunk(&chunk) {
+                    Ok(()) => self.chunk_loaded(chunk.x, chunk.z, again),
+                    Err(error) => log::warn!("bad chunk {} {}: {error}", chunk.x, chunk.z),
+                }
+            }
             PlayEvent::ChunkBiomes(packet) => {
                 for (x, z) in self.world.apply_chunk_biomes(&packet) {
-                    self.mark_column(x, z);
+                    self.mark_column(x, z, true);
                 }
             }
             PlayEvent::Unload(unload) => {
@@ -5856,19 +5861,21 @@ impl Game {
         );
     }
 
-    fn mark_column(&mut self, chunk_x: i32, chunk_z: i32) {
+    fn mark_column(&mut self, chunk_x: i32, chunk_z: i32, again: bool) {
         if let Some(pool) = &mut self.pool {
             pool.column_loaded();
         }
-        let min = self.world.dimension.min_section_y();
-        let sections = self.world.dimension.sections() as i32;
-        for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let (x, z) = (chunk_x + dx, chunk_z + dz);
-            if self.world.column(x, z).is_none() {
-                continue;
-            }
-            self.dirty.insert_column(x, z, min..min + sections);
-        }
+        let world = &self.world;
+        dirty::mark_column(
+            &mut self.dirty,
+            (chunk_x, chunk_z),
+            again,
+            (
+                world.dimension.min_section_y(),
+                world.dimension.sections() as i32,
+            ),
+            |x, z| world.column(x, z).is_some(),
+        );
     }
 
     fn drop_far_columns(&mut self, x: i32, z: i32) {
@@ -9647,7 +9654,7 @@ impl Game {
                 self.gfx = gfx;
                 let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
                 for (x, z) in columns {
-                    self.mark_column(x, z);
+                    self.mark_column(x, z, false);
                 }
                 true
             }
@@ -10269,7 +10276,7 @@ impl Game {
             DebugAction::ReloadChunks => {
                 let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
                 for (x, z) in columns {
-                    self.mark_column(x, z);
+                    self.mark_column(x, z, false);
                 }
                 say(&mut self.chat, "debug.reload_chunks.message");
             }
@@ -11963,7 +11970,7 @@ impl Game {
             if blend_changed {
                 let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
                 for (x, z) in columns {
-                    self.mark_column(x, z);
+                    self.mark_column(x, z, false);
                 }
             }
             return;
@@ -11987,7 +11994,7 @@ impl Game {
         }
         let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
         for (x, z) in columns {
-            self.mark_column(x, z);
+            self.mark_column(x, z, false);
         }
     }
 
