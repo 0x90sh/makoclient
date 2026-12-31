@@ -5733,7 +5733,10 @@ impl App {
                         hash,
                         receiver,
                         cancelled,
-                    })
+                    });
+                    // No key or button reaches the game until the pack is in use, so one that is
+                    // let go meanwhile would stay down. `next_pack_request` gives the mouse back.
+                    self.set_grab(false);
                 }
                 Err(error) => {
                     log::warn!("cannot start the resource pack worker: {error}");
@@ -13974,6 +13977,36 @@ mod tests {
         assert_eq!(saved.list(server, "nether"), [fort]);
         assert_eq!(saved.list(server, "overworld").len(), 1);
         assert_eq!(app.waypoints_file, Some(path));
+    }
+
+    #[test]
+    fn keys_let_go_while_a_server_pack_loads_do_not_stay_down() {
+        let forward = key_code(KeyCode::KeyW);
+        for still_down in [false, true] {
+            let (net, _server) = crate::net::tests::Server::connect(7);
+            let mut app = zoom_app();
+            app.net = Some(net);
+            app.hud.screen = Screen::Playing;
+            app.input.set(Action::Forward, true);
+            app.held_codes.push(forward);
+            app.attack_held = true;
+            let request = ResourcePackSend {
+                url: "nowhere".into(),
+                hash: String::new(),
+            };
+            app.begin_pack(request, true);
+            assert!(app.fetching_pack());
+            assert!(!app.input.physics().forward && !app.attack_held);
+            if !still_down {
+                app.track_code(forward, false);
+            }
+            while app.fetching_pack() {
+                std::thread::sleep(Duration::from_millis(5));
+                app.poll_resource_packs();
+            }
+            assert_eq!(app.input.physics().forward, still_down);
+            assert!(!app.attack_held);
+        }
     }
 
     #[test]
