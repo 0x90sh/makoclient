@@ -9,6 +9,11 @@ on:
       - 'tools/measure-launcher-start.py'
       - '.github/workflows/launcher-slint-shots.yml'
   workflow_dispatch:
+    inputs:
+      base:
+        description: Ref whose start time and memory are measured beside this one
+        required: false
+        default: main
 
 permissions:
   contents: read
@@ -88,11 +93,17 @@ jobs:
   measure:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v7
+        with:
+          path: head
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.base }}
+          path: base
       - name: System libraries
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
@@ -101,5 +112,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: launcher-slint-measure
-      - run: cargo build -p mako-launcher-slint --profile release-fast
-      - run: xvfb-run -a -s '-screen 0 1920x1080x24' python3 tools/measure-launcher-start.py target/release-fast/mako-launcher-slint
+          workspaces: |
+            head
+            base
+      - name: Build both
+        run: |
+          (cd base && cargo build -p mako-launcher-slint --profile release-fast)
+          (cd head && cargo build -p mako-launcher-slint --profile release-fast)
+      - name: Measure both, twice in turn
+        run: |
+          set -euo pipefail
+          for round in 1 2; do
+            for side in base head; do
+              echo "=== $side, round $round"
+              xvfb-run -a -s '-screen 0 1920x1080x24 -noreset' python3 head/tools/measure-launcher-start.py "$side/target/release-fast/mako-launcher-slint"
+            done
+          done
