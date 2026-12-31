@@ -19,6 +19,16 @@ fn add(
     if !system.allowed() {
         return;
     }
+    add_always(system, id, pos, vel, texture);
+}
+
+fn add_always(
+    system: &mut ParticleSystem,
+    id: i32,
+    pos: [f64; 3],
+    vel: [f64; 3],
+    texture: Option<Sprite>,
+) {
     if let Some(p) = make(id, pos, vel, texture, &mut system.rng) {
         system.push(p);
     }
@@ -277,7 +287,7 @@ pub fn break_block(system: &mut ParticleSystem, block: [i32; 3], texture: Option
                     f64::from(block[2]) + off[2],
                 ];
                 let vel = [off[0] - 0.5, off[1] - 0.5, off[2] - 0.5];
-                add(system, spawn::BLOCK_CRACK, pos, vel, block_sprite(texture));
+                add_always(system, spawn::BLOCK_CRACK, pos, vel, block_sprite(texture));
             }
         }
     }
@@ -302,9 +312,6 @@ pub fn hit_block(
         3 => pos[2] = f64::from(block[2]) + 1.0 + margin,
         4 => pos[0] = f64::from(block[0]) - margin,
         _ => pos[0] = f64::from(block[0]) + 1.0 + margin,
-    }
-    if !system.allowed() {
-        return;
     }
     if let Some(mut p) = make(
         spawn::BLOCK_CRACK,
@@ -761,6 +768,16 @@ mod tests {
         let mut system = ParticleSystem::new(1);
         break_block(&mut system, [0, 5, 0], TEX);
         assert_eq!(system.len(), 64);
+    }
+
+    #[test]
+    fn minimal_particles_keep_the_pieces_of_blocks_but_no_sprint_dust() {
+        let mut system = ParticleSystem::new(1);
+        system.setting = Setting::Minimal;
+        break_block(&mut system, [0, 5, 0], TEX);
+        hit_block(&mut system, [0, 5, 0], 1, TEX);
+        sprint_dust(&mut system, [0.5, 5.0, 0.5], [0.0; 3], TEX);
+        assert_eq!(system.len(), 65);
     }
 
     #[test]

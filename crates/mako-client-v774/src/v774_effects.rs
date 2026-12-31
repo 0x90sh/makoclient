@@ -873,6 +873,9 @@ impl Effects {
     /// The eight pieces a thrown item breaks into at `at` (splash potions and eyes of ender).
     pub fn item_burst(&mut self, at: [f64; 3], item: &ItemTexture) {
         for _ in 0..ITEM_BURST_PIECES {
+            if !self.system.allowed() {
+                continue;
+            }
             let rng = &mut self.system.rng;
             // Recorded: sideways speeds spread like a gaussian of 0.16, upward 0.0 to 0.2.
             let vel = [
@@ -1545,6 +1548,22 @@ mod tests {
                 data: ParticleData::None,
             },
         }
+    }
+
+    #[test]
+    fn a_thrown_item_breaks_into_nothing_on_minimal() {
+        let item = ItemTexture {
+            solid: [0.0, 0.0, 1.0, 1.0],
+            quarters: [[0.5; 3]; 4],
+            texels: None,
+        };
+        let mut effects = Effects::new(7);
+        effects.set_setting(Setting::Minimal);
+        effects.item_burst([0.5, 5.0, 0.5], &item);
+        assert!(effects.particles().is_empty());
+        effects.set_setting(Setting::All);
+        effects.item_burst([0.5, 5.0, 0.5], &item);
+        assert_eq!(effects.particles().len(), ITEM_BURST_PIECES);
     }
 
     /// An item with a texture cell shows the texels of one quarter of its icon, not a flat colour.

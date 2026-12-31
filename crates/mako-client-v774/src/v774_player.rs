@@ -11,16 +11,16 @@ use mako_physics_v774::Direction as Dir;
 use mako_physics_v774::collision::{has_collision, push_block_boxes};
 use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
-    Aabb, BlockClick, BlockHit, BlockKind, BlockPhysicsTable, Boat, Click, ClickChanges,
-    CollisionWorld, Dropped, EntityHit, EntityUse, EntityUseState, Glide, HeldAfter, Input,
-    InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, LooseState, MAIN_HAND,
-    MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pose,
-    Posture, Pusher, Rear, RiderKeys, SpinTarget, Spot, UseAction, UseContext, Viewer, WithBorder,
-    WithEntityBoxes, WorldCollider, attack_knocks_back, attribute_value, boat_seat, clamp_to_boat,
-    classify_block, click, click_changes, entity_hit_point, floats, held_item_key, mob_seat,
-    movement_flags, passenger_attachment, pick_entity, pick_in_reach, raycast_pick_block_in,
-    raycast_still_water, rider_keys, seat_offset, turn_with_boat, vehicle, view_vector,
-    wire_is_alone, wire_state,
+    Aabb, AttackCooldown, BlockClick, BlockHit, BlockKind, BlockPhysicsTable, Boat, Click,
+    ClickChanges, CollisionWorld, Dropped, EntityHit, EntityUse, EntityUseState, Glide, HeldAfter,
+    Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, LooseState,
+    MAIN_HAND, MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget,
+    Player, Pose, Posture, Pusher, Rear, RiderKeys, SpinTarget, Spot, UseAction, UseContext,
+    Viewer, WithBorder, WithEntityBoxes, WorldCollider, attack_knocks_back, attribute_value,
+    boat_seat, clamp_to_boat, classify_block, click, click_changes, entity_hit_point, floats,
+    held_item_key, mob_seat, movement_flags, passenger_attachment, pick_entity, pick_in_reach,
+    raycast_pick_block_in, raycast_still_water, rider_keys, seat_offset, turn_with_boat, vehicle,
+    view_vector, wire_is_alone, wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -813,6 +813,8 @@ pub struct LocalPlayer {
     screen: Screen,
     /// The block a click of this tick broke at once.
     broken_now: Option<[i32; 3]>,
+    /// The entity the last blow that lands a critical hit struck.
+    crit_blow: Option<i32>,
     /// The off hand holds the item in use.
     using_offhand: bool,
     cooldowns: ItemCooldowns,
@@ -2094,6 +2096,7 @@ impl LocalPlayer {
             remainders: [Slot::empty(), Slot::empty()],
             screen: Screen::default(),
             broken_now: None,
+            crit_blow: None,
             using_offhand: false,
             cooldowns: ItemCooldowns::new(),
             vitals: VitalSigns::default(),
@@ -3783,6 +3786,9 @@ impl LocalPlayer {
             speed,
             &mut self.interaction_scratch,
         );
+        if let Some(hit) = entity {
+            self.note_blow(hit.id, strength);
+        }
         if entity.is_some_and(|hit| self.is_player(world, hit.id))
             && attack_knocks_back(
                 self.player.attributes.attack_knockback,
@@ -3798,6 +3804,25 @@ impl LocalPlayer {
         if entity.is_some() {
             self.send_selected_before(at, out);
         }
+    }
+
+    pub(crate) fn note_blow(&mut self, target: i32, strength: f32) {
+        let player = &self.player;
+        if AttackCooldown::is_full_charge(strength)
+            && player.fall_distance > 0.0
+            && !player.on_ground
+            && !player.on_climbable
+            && !player.in_water
+            && !player.sprinting
+            && self.riding.is_none()
+            && !self.has_effect("minecraft:blindness")
+        {
+            self.crit_blow = Some(target);
+        }
+    }
+
+    pub(crate) fn take_crit_blow(&mut self, target: i32) -> bool {
+        self.crit_blow.take_if(|struck| *struck == target).is_some()
     }
 
     /// Only a hit on another player slows the attacker on the client; mobs, armor stands and
