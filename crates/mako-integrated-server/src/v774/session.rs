@@ -53,6 +53,7 @@ use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_world_v774::inventory::{
     CRAFTING_TABLE_SLOTS, MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS,
 };
+use mako_world_v774::menu_click::MODE_CLONE;
 use mako_world_v774::{
     AIR, BlockRegistry, Dimension, InventoryState, ItemRegistry,
     player_inventory_slot_to_menu_index,
@@ -2103,7 +2104,8 @@ impl Session {
                 changed.push(slot);
             }
         }
-        if changed.is_empty() && self.inventory.cursor == held {
+        // A client that was in Creative Mode a moment ago shows a copy on the cursor that is not there.
+        if changed.is_empty() && self.inventory.cursor == held && click.mode != MODE_CLONE {
             return Ok(());
         }
         if !changed.is_empty() {

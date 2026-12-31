@@ -1,4 +1,4 @@
-//! Packets that name another window than the open one.
+//! Packets that name another window than the open one, and the middle click of Creative Mode.
 
 use mako_world_v774::menu_click::MODE_SWAP;
 
@@ -7,6 +7,7 @@ use super::*;
 const CHEST_AT: BlockPos = BlockPos { x: 2, y: -61, z: 0 };
 const CHEST_ROW_SLOT: i16 = 4;
 const HOTBAR_IN_CHEST: i16 = 54;
+const BUTTON_MIDDLE: i8 = 2;
 const PLANKS: i32 = 25;
 
 /// A player with 5 planks in the hand who has opened a chest with 20.
@@ -120,5 +121,26 @@ fn no_packet_for_another_window_changes_how_much_there_is() {
     for slot in [CHEST_ROW_SLOT, HOTBAR_IN_CHEST] {
         let out = chest_click(&mut session, &mut world, slot, MODE_QUICK_MOVE);
         check(&session, out, "the chest itself");
+    }
+}
+
+#[test]
+fn a_middle_click_at_a_crafting_table_copies_a_stack_in_creative_only() {
+    for (mode, copied) in [(PlayerMode::Creative, 64), (PlayerMode::Survival, 0)] {
+        let (mut session, mut world) = crafting_session();
+        session.mode = mode;
+        let log = item(&session, "minecraft:oak_log");
+        session.inventory.player_slots[36] = stack(log, 3);
+        open_table(&mut session, &mut world);
+        let out = menu_click(&mut session, &mut world, 37, BUTTON_MIDDLE, MODE_CLONE);
+        assert_eq!(session.inventory.player_slots[36], stack(log, 3));
+        assert_eq!(session.inventory.cursor.count, copied, "{mode:?}");
+        let told = out
+            .own
+            .iter()
+            .find(|p| packet_id(p).unwrap() == SetCursorItem::ID)
+            .map(|p| SetCursorItem::decode(p).unwrap())
+            .unwrap();
+        assert_eq!(told.item, session.inventory.cursor, "{mode:?}");
     }
 }
