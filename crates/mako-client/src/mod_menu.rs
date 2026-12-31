@@ -7373,6 +7373,8 @@ mod tests {
                         assert!(slot < limited_rows(SECTIONS[i].0).len());
                     }
                     search::Target::Mod(i, _) => assert!(menu.offers(BUILTIN[i].id)),
+                    search::Target::Place(place) => assert_eq!(place, search::Place::Locker),
+                    search::Target::LockerTab(_) => {}
                     other => panic!("{other:?}"),
                 }
             }
