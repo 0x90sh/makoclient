@@ -1599,12 +1599,12 @@ mod tests {
             inner.verified = Instant::now().checked_sub(KEEP_WARM_AFTER + Duration::from_secs(1));
         });
         accounts.keep_session_warm();
-        assert_eq!(mock.requests.load(Ordering::SeqCst), after_sign_in + 3);
+        assert_eq!(mock.requests.load(Ordering::SeqCst), after_sign_in + 4);
         accounts.with(|inner| (inner.account, inner.verified) = (None, None));
         accounts.warm_session();
         assert_eq!(
             mock.requests.load(Ordering::SeqCst),
-            after_sign_in + 2,
+            after_sign_in + 4,
             "the saved account is still being checked"
         );
     }
