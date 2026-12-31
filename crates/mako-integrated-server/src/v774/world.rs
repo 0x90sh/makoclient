@@ -672,6 +672,8 @@ pub struct ServerWorld {
     block_data: BlockDataStore,
     registry: Option<Arc<BlockRegistry>>,
     block_entities: BlockEntities,
+    /// The blocks that changed since the last look at them.
+    changed: Vec<BlockKey>,
     /// The world has a block data file that this version cannot read and must not replace.
     foreign_block_data: bool,
 }
@@ -689,6 +691,7 @@ impl From<Ground> for ServerWorld {
             block_data: BlockDataStore::default(),
             registry: None,
             block_entities: BlockEntities::default(),
+            changed: Vec::new(),
             foreign_block_data: false,
         }
     }
@@ -908,8 +911,13 @@ impl ServerWorld {
         if set {
             let block = self.registry.as_ref().and_then(|r| r.short_name(state));
             self.block_data.block_changed((x, y, z), block);
+            self.changed.push((x, y, z));
         }
         set
+    }
+
+    pub(super) fn take_changed(&mut self) -> Vec<BlockKey> {
+        std::mem::take(&mut self.changed)
     }
 
     /// The names of the blocks, without which no block has or keeps data.

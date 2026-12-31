@@ -36,6 +36,7 @@ mod stoves;
 use self::line::{Entrance, Outlet, Queue};
 use super::chests::ChestStore;
 use super::doubled;
+use super::falling::{Around, FallingBlocks};
 use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
 use super::item_data::{Budget, to_saved};
 use super::items::{ItemDrop, ItemEntities};
@@ -62,6 +63,8 @@ const TIME_SYNC_TICKS: u64 = 20;
 /// (mobs and lamp searches reach a little beyond it).
 const EVICT_TICKS: u64 = 200;
 const EVICT_MARGIN: i32 = 4;
+/// The deepest fall takes a third of this, and a high pile falls block by block.
+const MAX_FALL_TICKS: u32 = 1000;
 // New worlds start at sunrise + 1000 ticks, like vanilla's first morning.
 const START_TIME_OF_DAY: i64 = 1000;
 /// How much of a tick the chunks for all guests together may take, give or take one chunk.
@@ -454,6 +457,7 @@ struct State {
     weather: Weather,
     lids: lids::Lids,
     pressed: BTreeMap<(i32, i32, i32), u64>,
+    falling: FallingBlocks,
 }
 
 impl State {
@@ -598,6 +602,18 @@ impl State {
         if !payloads.is_empty() {
             self.broadcast(&payloads);
         }
+    }
+
+    fn tick_falling(&mut self) {
+        let fallen = self.falling.tick(&mut Around {
+            world: &mut self.world,
+            blocks: &self.config.blocks,
+            items: &self.config.items,
+            physics: &self.physics,
+            kind: self.config.entity_ids().falling_block,
+        });
+        self.broadcast(&fallen.payloads);
+        self.spawn_drops(fallen.drops);
     }
 
     fn tick_items(&mut self) {
@@ -1195,6 +1211,13 @@ impl State {
 
     /// Saves everything. What fails is tried again by the next save.
     fn save_all(&mut self) {
+        // The files know no falling blocks, so these come down before.
+        for _ in 0..MAX_FALL_TICKS {
+            self.tick_falling();
+            if self.falling.at_rest() {
+                break;
+            }
+        }
         self.save_error = self.save_world().err();
         if let Some(error) = &self.save_error {
             log::error!("the 1.21.11 world is not fully saved: {error}");
@@ -1404,6 +1427,7 @@ impl State {
         }
         self.tick_entities();
         self.tell_bodies();
+        self.tick_falling();
         self.tick_items();
         self.tick_mobs();
         self.tell_pings();
@@ -1682,6 +1706,7 @@ fn thread_main(
         weather: Weather::new(Default::default(), 0),
         lids: lids::Lids::new(),
         pressed: BTreeMap::new(),
+        falling: FallingBlocks::default(),
     };
     state.mobs.set_spawn_lists(state.config.spawns.clone());
     state.mobs.set_entity_ids(state.config.entity_ids());
@@ -1761,6 +1786,7 @@ mod tests {
             weather: Weather::new(Default::default(), 0),
             lids: lids::Lids::new(),
             pressed: BTreeMap::new(),
+            falling: FallingBlocks::default(),
         }
     }
 

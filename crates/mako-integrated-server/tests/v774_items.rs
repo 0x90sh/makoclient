@@ -43,6 +43,7 @@ const BLOCKS_REPORT: &[u8] = br#"{
     "minecraft:stone": {"states": [{"id": 1, "default": true}]},
     "minecraft:grass_block": {"states": [{"id": 9, "default": true}]},
     "minecraft:dirt": {"states": [{"id": 10, "default": true}]},
+    "minecraft:sand": {"states": [{"id": 12, "default": true}]},
     "minecraft:bedrock": {"states": [{"id": 85, "default": true}]}
 }"#;
 
@@ -390,6 +391,25 @@ fn a_paused_world_is_saved_and_closes_when_its_player_vanishes() {
     let server = world.serve();
     let block = server.block(TARGET.x, TARGET.y, TARGET.z).unwrap();
     assert_eq!(block, Some(DIRT_STATE));
+    server.shutdown().unwrap();
+}
+
+#[test]
+fn sand_in_the_air_is_on_the_ground_after_loading() {
+    const SAND_STATE: u32 = 12;
+    let world = World::new();
+    let server = world.serve();
+    let high = BlockPos {
+        y: TARGET.y + 5,
+        ..TARGET
+    };
+    server.set_block(high, SAND_STATE).unwrap();
+    // At once, so that it is saved before it is down.
+    server.shutdown().unwrap();
+    let server = world.serve();
+    let block = |pos: BlockPos| server.block(pos.x, pos.y, pos.z).unwrap();
+    assert_eq!(block(TARGET), Some(SAND_STATE));
+    assert_eq!(block(high), Some(0));
     server.shutdown().unwrap();
 }
 
