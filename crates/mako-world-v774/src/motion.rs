@@ -59,6 +59,9 @@ const STAND_SMALL: u8 = 0x01;
 const STAND_MARKER: u8 = 0x10;
 const INTERACTION_HEIGHT_INDEX: u8 = 9;
 const SLIME_SIZE_INDEX: u8 = 16;
+/// Squared: what the server moves further than 64 blocks is there at once (`far_teleports` in
+/// `1.21.11-carried`: 63.9 blocks are walked, 64.1 are not).
+const FAR_SQ: f64 = 4096.0;
 /// Riders sitting on each other are counted no further than this, so a server cannot seat them in a
 /// circle without end.
 const HIGHEST_STACK: u32 = 64;
@@ -1554,7 +1557,9 @@ impl Motion {
             self.target_yaw = entity.yaw;
             self.target_pitch = entity.pitch;
             self.steps = self.walk.ticks(entity);
-            if self.steps == 0 {
+            let way: f64 = (0..3).map(|i| (self.target[i] - self.pos[i]).powi(2)).sum();
+            if self.steps == 0 || way > FAR_SQ {
+                self.steps = 0;
                 self.pos = self.target;
                 self.yaw = self.target_yaw;
                 self.pitch = self.target_pitch;
@@ -2820,6 +2825,24 @@ mod tests {
         // Everybody on everybody ends all the same.
         store.get_mut(2).unwrap().passengers = vec![1, 2];
         motions.seat_on_own(&[1, 2, 9], [0.0; 3], 1.8, true, &store);
+    }
+
+    /// `far_teleports` in `1.21.11-carried`.
+    #[test]
+    fn a_teleport_past_64_blocks_is_not_walked() {
+        for (way, first) in [(60.0, 20.0), (63.9, 21.3), (64.1, 64.1), (100.0, 100.0)] {
+            let (mut store, rules) = world_of(&["minecraft:pig"]);
+            let mut motions = Motions::default();
+            motions.track_rules(&store, rules);
+            advance_ticks(&mut motions, &store, 1);
+            teleport(&mut store, 1, [0.0, 64.0, way], 90.0);
+            advance_ticks(&mut motions, &store, 1);
+            let pig = motions.motions[&1];
+            assert!((pig.pos[2] - first).abs() < 1e-6, "{way}: {:?}", pig.pos);
+            let there = first == way;
+            assert_eq!(pig.prev_pos == pig.pos, there, "{way}");
+            assert_eq!((pig.prev_yaw, pig.yaw) == (90.0, 90.0), there, "{way}");
+        }
     }
 
     #[test]
