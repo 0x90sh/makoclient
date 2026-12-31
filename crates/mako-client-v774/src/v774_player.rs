@@ -305,6 +305,8 @@ struct DigData {
     attributes: ReportNames,
     /// Network id of `minecraft:scale`, resolved once when the report names load.
     scale_attribute: Option<i32>,
+    /// Network id of `minecraft:camera_distance`.
+    camera_distance_attribute: Option<i32>,
     /// Network id of `minecraft:max_health`.
     max_health_attribute: Option<i32>,
     /// Network ids of `minecraft:movement_speed`, `jump_strength` and `step_height`, which the
@@ -450,6 +452,7 @@ impl DigData {
             find("minecraft:step_height"),
             find("minecraft:max_health"),
         ];
+        let camera_distance_attribute = find("minecraft:camera_distance");
         Self {
             item_names,
             tools,
@@ -460,6 +463,7 @@ impl DigData {
             block_items,
             attributes,
             scale_attribute,
+            camera_distance_attribute,
             max_health_attribute,
             mount_attributes,
             effects,
@@ -1865,6 +1869,39 @@ impl LocalPlayer {
         }
     }
 
+    /// How far the third-person camera stands from the eye in the open: the camera distance times
+    /// the scale of the player or of the mob they ride, whichever is more. A boat has neither
+    /// (`1.21.11-camera-distance`). A `watched` entity is seen from its own distance (Minecraft
+    /// Wiki, page "Attribute").
+    pub fn camera_distance(&self, world: &World, watched: Option<i32>) -> f64 {
+        let distance_of = |id| self.distance_behind(world, world.entities.get(id)?);
+        if let Some(watched) = watched.and_then(distance_of) {
+            return watched;
+        }
+        let own = self.player.attributes.camera_distance * self.player.attributes.scale;
+        let mount = self.vehicle_id().and_then(distance_of);
+        mount.map_or(own, |mount| own.max(mount))
+    }
+
+    /// The camera distance of a living entity times its scale.
+    fn distance_behind(&self, world: &World, entity: &mako_world_v774::Entity) -> Option<f64> {
+        let name = vehicle_name(world, &self.entity_names, entity.kind)?;
+        if !sizes::is_living(name) {
+            return None;
+        }
+        let value = |id: Option<i32>, attribute: &str, default: f64| {
+            id.and_then(|id| entity.attributes.get(&id))
+                .map_or(default, |sent| attribute_value(attribute, sent))
+        };
+        let data = &self.dig_data;
+        let distance = value(
+            data.camera_distance_attribute,
+            "camera_distance",
+            crate::v774_view::default_distance(name),
+        );
+        Some(distance * value(data.scale_attribute, "scale", 1.0))
+    }
+
     /// The entity id of the vehicle the player sits on, if any.
     pub fn vehicle_id(&self) -> Option<i32> {
         self.riding.as_ref().map(|riding| riding.vehicle_id)
@@ -3003,6 +3040,21 @@ impl LocalPlayer {
         Some((self.using_offhand, kind))
     }
 
+    /// The item in use, as item definitions ask for it: whether it is in the off hand, for how many
+    /// ticks, and how far a crossbow is drawn.
+    pub fn item_in_use(&self) -> Option<(bool, u32, f32)> {
+        if !self.item_user.is_using() {
+            return None;
+        }
+        let ticks = self.item_user.use_ticks();
+        let held = self.active_use();
+        let pull = match held.action {
+            UseAction::Crossbow { .. } => ticks as f32 / held.charge_ticks.max(1) as f32,
+            _ => 0.0,
+        };
+        Some((self.using_offhand, ticks, pull.min(1.0)))
+    }
+
     /// Whether the fire overlay covers the view: the server says the player burns and the
     /// player is no spectator. Fire resistance does not hide it.
     pub fn is_glowing(&self) -> bool {
@@ -3240,6 +3292,7 @@ impl LocalPlayer {
                 "minecraft:safe_fall_distance" => attributes.safe_fall_distance = exact,
                 "minecraft:fall_damage_multiplier" => attributes.fall_damage_multiplier = exact,
                 "minecraft:scale" => attributes.scale = exact,
+                "minecraft:camera_distance" => attributes.camera_distance = exact,
                 "minecraft:armor" => self.armor = value,
                 "minecraft:max_health" => self.max_health = value,
                 "minecraft:block_break_speed" => self.dig_state.block_break_speed = value,
@@ -8410,6 +8463,28 @@ mod tests {
                 data,
             });
         world
+    }
+
+    /// The spectator's camera (Minecraft Wiki, page "Attribute"); the mounts are in `camera_1211`.
+    #[test]
+    fn a_watched_mob_is_seen_from_its_own_camera_distance() {
+        let mut world = world_with("minecraft:ghast", [0.0, 64.0, 0.0], 0);
+        let mut local = LocalPlayer::new();
+        local.dig_data = dig_data();
+        local.join(1, 0, false);
+        assert_eq!(local.camera_distance(&world, None), 4.0);
+        assert_eq!(local.camera_distance(&world, Some(10)), 8.0);
+        world.entities.update_attributes(&UpdateAttributes {
+            entity_id: 10,
+            attributes: vec![EntityAttribute {
+                id: 25,
+                base: 0.5,
+                modifiers: Vec::new(),
+            }],
+        });
+        assert_eq!(local.camera_distance(&world, Some(10)), 4.0);
+        // Nothing is there.
+        assert_eq!(local.camera_distance(&world, Some(11)), 4.0);
     }
 
     /// A Respawn into the same world keeps its entities (`respawn_same_keeps_entities` in

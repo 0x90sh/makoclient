@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use glam::{DVec3, Vec3};
 use mako_assets::{
-    AssetStore, BlockAtlas, MinecraftDir, VersionJar, decode_png, read_language_json,
+    AssetStore, BlockAtlas, InUse, MinecraftDir, VersionJar, decode_png, read_language_json,
     read_with_trims,
 };
 use mako_client_base::auto_quality::Quality;
@@ -6432,8 +6432,9 @@ impl Game {
             perspective,
             &collider,
             eye.to_array(),
-            look_yaw,
-            if sleeping.is_some() { 0.0 } else { look_pitch },
+            [look_yaw, if sleeping.is_some() { 0.0 } else { look_pitch }],
+            self.local
+                .camera_distance(&self.world, self.watched.as_ref().and_then(Watched::entity)),
             &mut self.view_boxes,
         );
         self.view_cam.set_eye(DVec3::from_array(view.eye));
@@ -7076,6 +7077,7 @@ impl Game {
                     [&self.spawn, &self.last_death],
                 );
                 let dials = &mut self.dials;
+                let in_use = own_use(&self.world, &self.local, &self.entities);
                 let mut name = |slot: &Slot, off_hand: bool| {
                     if slot.is_empty() {
                         return None;
@@ -7085,7 +7087,9 @@ impl Game {
                     } else {
                         mako_assets::Place::FirstPersonLeft
                     };
-                    let look = crate::v774_item_looks::look(slot, &self.world.registries, place);
+                    let in_use = in_use[usize::from(off_hand)];
+                    let lookups = &self.world.registries;
+                    let look = crate::v774_item_looks::look(slot, lookups, place, in_use);
                     if let Some(look) = look {
                         return Some(look.into());
                     }
@@ -8003,19 +8007,26 @@ impl Game {
                 self.advancements
                     .resolve_backgrounds(&mut |key| resolve.icon(key));
             }
-            if self.entities.has_cast(self.local.entity_id()) {
-                let selected = usize::from(self.local.selected_slot().unsigned_abs());
-                let rod = [MENU_HOTBAR_FIRST + selected, OFF_HAND_MENU_INDEX]
-                    .into_iter()
-                    .find(|&menu| {
-                        let stack = self.world.inventory.player_slots.get(menu);
-                        stack.is_some_and(|stack| {
-                            self.world.item_name(stack.item_id) == Some("minecraft:fishing_rod")
-                        })
-                    });
-                if let Some(icon) = rod.and_then(|menu| icons.get_mut(menu)) {
-                    icon.slot = resolve.icon(entities::CAST_ROD).or(icon.slot);
-                }
+            // The item definition shows an item being used as such everywhere, not only in hand.
+            let in_use = own_use(&self.world, &self.local, &self.entities);
+            for (menu, in_use) in held_menu_slots(&self.local).into_iter().zip(in_use) {
+                let stack = self.world.inventory.player_slots.get(menu);
+                let stack = stack.filter(|stack| !stack.is_empty() && in_use != InUse::default());
+                let (Some(stack), Some(icon)) = (stack, icons.get_mut(menu)) else {
+                    continue;
+                };
+                let (lookups, place) = (&self.world.registries, mako_assets::Place::Gui);
+                let stage = match crate::v774_item_looks::look(stack, lookups, place, in_use) {
+                    Some(look) => resolve.icon(&look),
+                    None if in_use.cast => resolve.icon(entities::CAST_ROD),
+                    None => self
+                        .local
+                        .hand_use()
+                        .zip(self.world.item_name(stack.item_id))
+                        .and_then(|((_, using), name)| v774_hand::use_icon(name, using))
+                        .and_then(|model| resolve.icon(model)),
+                };
+                icon.slot = stage.or(icon.slot);
             }
             input
                 .hotbar
@@ -8024,38 +8035,6 @@ impl Game {
                 .get(OFF_HAND_MENU_INDEX)
                 .copied()
                 .unwrap_or(SlotIcon::EMPTY);
-            // The item definition shows an item being used as such everywhere, not only in hand.
-            if let Some((off_hand, using)) = self.local.hand_use() {
-                let slot = if off_hand {
-                    OFF_HAND_MENU_INDEX
-                } else {
-                    MENU_HOTBAR_FIRST + usize::from(self.local.selected_slot().unsigned_abs())
-                };
-                let stage = self
-                    .world
-                    .inventory
-                    .player_slots
-                    .get(slot)
-                    .filter(|slot| !slot.is_empty())
-                    .filter(|slot| {
-                        let lookups = &self.world.registries;
-                        crate::v774_item_looks::look(slot, lookups, mako_assets::Place::Gui)
-                            .is_none()
-                    })
-                    .and_then(|slot| self.world.item_name(slot.item_id))
-                    .and_then(|name| v774_hand::use_icon(name, using))
-                    .and_then(|model| resolve.icon(model));
-                let icon = if off_hand {
-                    Some(&mut input.off_hand)
-                } else {
-                    input
-                        .hotbar
-                        .get_mut(usize::from(self.local.selected_slot().unsigned_abs()))
-                };
-                if let (Some(icon), Some(stage)) = (icon, stage) {
-                    icon.slot = Some(stage);
-                }
-            }
             let mut tab_icons: Vec<SlotIcon> = Vec::new();
             let (carried, grid) = match (&self.creative, self.inventory_open) {
                 (Some(creative), true) => {
@@ -13418,6 +13397,27 @@ fn held_stack<'a>(inventory: &'a InventoryState, local: &LocalPlayer) -> &'a Slo
 
 fn hotbar_menu(selected: i16) -> usize {
     36 + selected.clamp(0, 8) as usize
+}
+
+/// The menu slots of the main and the off hand.
+fn held_menu_slots(local: &LocalPlayer) -> [usize; 2] {
+    [hotbar_menu(local.selected_slot()), OFF_HAND_MENU_INDEX]
+}
+
+/// What the player does with the stacks in the main and the off hand, as item definitions ask for it.
+fn own_use(world: &World, local: &LocalPlayer, entities: &EntitiesV774Client) -> [InUse; 2] {
+    let items = held_menu_slots(local)
+        .map(|menu| world.item_name(world.inventory.player_slots.get(menu)?.item_id));
+    let cast = entities.cast_rods(local.entity_id(), items);
+    let mut hands = cast.map(|cast| InUse {
+        cast,
+        ..InUse::default()
+    });
+    if let Some((off_hand, ticks, pull)) = local.item_in_use() {
+        let hand = &mut hands[usize::from(off_hand)];
+        (hand.ticks, hand.pull) = (Some(ticks as f32), pull);
+    }
+    hands
 }
 
 /// A pickable entity is living unless it is a vehicle, a hanging entity or a few projectiles.

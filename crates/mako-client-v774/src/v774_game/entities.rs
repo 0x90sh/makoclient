@@ -42,7 +42,7 @@ use crate::v774_displays::{Billboards, Placement, Reach, wide_view};
 use crate::v774_draw_range::DrawRange;
 use crate::v774_hand::{coloured, hand_model, is_spear};
 use crate::v774_item_use::STABS;
-use mako_assets::Place;
+use mako_assets::{InUse, Place};
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1973,11 +1973,47 @@ fn item_look<'a>(
     stack: &Slot,
     place: Place,
 ) -> Option<std::borrow::Cow<'a, str>> {
-    if let Some(look) = crate::v774_item_looks::look(stack, &world.registries, place) {
+    let at_rest = InUse::default();
+    if let Some(look) = crate::v774_item_looks::look(stack, &world.registries, place, at_rest) {
         return Some(look.into());
     }
     let name = world.item_name(stack.item_id)?;
     Some(coloured(name, stack, &world.registries))
+}
+
+/// The look the server or a resource pack chose for what `entity` holds, as it is used.
+fn chosen_look(
+    world: &World,
+    entity: &mako_world_v774::Entity,
+    hand: u8,
+    in_use: InUse,
+) -> Option<String> {
+    let stack = entity.equipment.get(&hand);
+    let stack = stack.filter(|stack| !stack.is_empty())?;
+    let place = arm_place(world, entity, hand);
+    crate::v774_item_looks::look(stack, &world.registries, place, in_use)
+}
+
+/// Bakes the models the hands of `entity` show while they use their items.
+fn ensure_used(
+    dropped: &mut DroppedItems,
+    world: &World,
+    entity: &mako_world_v774::Entity,
+    using: Option<f32>,
+    cast: [bool; 2],
+    bake: &mut dyn FnMut(&str) -> Bake,
+) {
+    let in_use = using::in_use(world, entity, using, cast);
+    for (hand, in_use) in [MAIN_HAND, OFF_HAND].into_iter().zip(in_use) {
+        if let Some((_, Some(model))) = using::hand_use(world, entity, hand, using) {
+            dropped.ensure(model, bake);
+        }
+        if in_use != InUse::default()
+            && let Some(look) = chosen_look(world, entity, hand, in_use)
+        {
+            dropped.ensure(hand_model(&look), bake);
+        }
+    }
 }
 
 pub struct EntityScene<'a> {
@@ -2431,14 +2467,13 @@ impl EntitiesV774Client {
         // The model an item shows while it is used has a texture of its own.
         for entity in world.entities.iter() {
             let near = |axis: usize| (entity.position[axis] - center[axis]).abs() <= range;
-            let ready = active_hand(entity).is_some() || using::holds_crossbow(world, entity);
+            let cast = self.cast_rods(entity.id, using::held_items(world, entity));
+            let ready = active_hand(entity).is_some()
+                || cast != [false; 2]
+                || using::holds_crossbow(world, entity);
             if ready && near(0) && near(1) && near(2) {
                 let using = self.motions.sample(entity.id).and_then(|pose| pose.using);
-                for hand in [dropped::MAIN_HAND, dropped::OFF_HAND] {
-                    if let Some((_, Some(model))) = using::hand_use(world, entity, hand, using) {
-                        self.dropped.ensure(model, bake);
-                    }
-                }
+                ensure_used(&mut self.dropped, world, entity, using, cast, bake);
             }
         }
         // So may the inventory picture's: the hotbar (menu slots 36 to 44) and the off hand (45).
@@ -2464,10 +2499,9 @@ impl EntitiesV774Client {
                 .motions
                 .sample(self.own.id)
                 .and_then(|pose| pose.using);
+            let cast = self.cast_rods(self.own.id, using::held_items(world, entity));
+            ensure_used(&mut self.dropped, world, entity, using, cast, bake);
             for hand in [dropped::MAIN_HAND, dropped::OFF_HAND] {
-                if let Some((_, Some(model))) = using::hand_use(world, entity, hand, using) {
-                    self.dropped.ensure(model, bake);
-                }
                 if let Some(name) = entity
                     .equipment
                     .get(&hand)
@@ -4314,12 +4348,24 @@ impl EntitiesV774Client {
         let mut uses = [ArmUse::None; 2];
         // The models of a used item, `None` where it is the one it always has.
         let mut used = [None; 2];
+        // A look somebody chose has stages of its own.
+        let mut chosen = [None, None];
         if humanoid {
+            let cast = self.cast_rods(entity.id, using::held_items(world, entity));
+            let in_use = using::in_use(world, entity, pose.using, cast);
             for (i, hand) in [MAIN_HAND, OFF_HAND].into_iter().enumerate() {
                 if let Some((arm, model)) = using::hand_use(world, entity, hand, pose.using) {
                     uses[i] = arm;
                     used[i] = model;
+                    if model.is_some() || in_use[i] != InUse::default() {
+                        chosen[i] = chosen_look(world, entity, hand, in_use[i]);
+                    }
                 }
+            }
+        }
+        for (used, chosen) in used.iter_mut().zip(&chosen) {
+            if let Some(look) = chosen {
+                *used = Some(hand_model(look));
             }
         }
         let model = if slim && humanoid {

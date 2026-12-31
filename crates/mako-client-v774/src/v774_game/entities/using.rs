@@ -1,6 +1,7 @@
 //! What a player's hand does with its item, seen from outside: how the arms go and which model of
 //! the item shows (a raised shield, the stages of a bow, a crossbow and a brush).
 
+use mako_assets::InUse;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::first_person::HandUse;
@@ -26,6 +27,37 @@ pub fn active_hand(entity: &Entity) -> Option<u8> {
         }
         _ => None,
     }
+}
+
+/// The items in the main and the off hand.
+pub fn held_items<'a>(world: &'a World, entity: &Entity) -> [Option<&'a str>; 2] {
+    [MAIN_HAND, OFF_HAND].map(|hand| world.item_name(entity.equipment.get(&hand)?.item_id))
+}
+
+/// What `entity` does with the stacks in its main and its off hand, as item definitions ask for it.
+/// `using` is how long the active hand is in use, and `cast` says whose line is out.
+pub fn in_use(world: &World, entity: &Entity, using: Option<f32>, cast: [bool; 2]) -> [InUse; 2] {
+    let active = using.and_then(|ticks| Some((active_hand(entity)?, ticks.floor())));
+    let mut hands = cast.map(|cast| InUse {
+        cast,
+        ..InUse::default()
+    });
+    if let Some((hand, ticks)) = active {
+        let used = &mut hands[usize::from(hand == OFF_HAND)];
+        used.ticks = Some(ticks);
+        if let Some(stack) = entity.equipment.get(&hand)
+            && world.item_name(stack.item_id) == Some("minecraft:crossbow")
+        {
+            used.pull = (ticks / charge_ticks(world, stack)).min(1.0);
+        }
+    }
+    hands
+}
+
+/// The ticks until the crossbow `stack` is drawn.
+fn charge_ticks(world: &World, stack: &Slot) -> f32 {
+    let enchantment = |id| world.registries.name("minecraft:enchantment", id);
+    crossbow_charge_ticks(stack, enchantment).max(1) as f32
 }
 
 /// Whether a crossbow, which may be loaded, is in one of the hands.
@@ -127,10 +159,7 @@ fn of_item(world: &World, stack: &Slot, name: &str, ticks: f32) -> (ArmUse, Hand
         "minecraft:bow" => (ArmUse::Bow, HandUse::Bow { drawn: ticks }),
         "minecraft:trident" => (ArmUse::Trident, HandUse::Trident { drawn: ticks }),
         "minecraft:crossbow" => {
-            let charge = crossbow_charge_ticks(stack, |id| {
-                world.registries.name("minecraft:enchantment", id)
-            })
-            .max(1) as f32;
+            let charge = charge_ticks(world, stack);
             let using = HandUse::Crossbow {
                 drawn: ticks,
                 charge,
@@ -148,7 +177,61 @@ fn of_item(world: &World, stack: &Slot, name: &str, ticks: f32) -> (ArmUse, Hand
 
 #[cfg(test)]
 mod tests {
-    use super::lifts_arm;
+    use mako_protocol::v774::entities::clientbound::SpawnEntity;
+
+    use super::*;
+
+    /// A chosen look asks for these, whose stages come after 13 and 18 ticks for a bow and by the
+    /// share of its 25 ticks for a crossbow.
+    #[test]
+    fn the_hand_in_use_says_for_how_long_and_how_far_it_is_drawn() {
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let items = ["minecraft:air", "minecraft:bow", "minecraft:crossbow"].map(String::from);
+        world.registries.set_names("minecraft:item", &items);
+        world.entities.spawn(&SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: Default::default(),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let mut used = |flags: i8, ticks| {
+            let entity = world.entities.get_mut(1).unwrap();
+            for (hand, item_id) in [(MAIN_HAND, 1), (OFF_HAND, 2)] {
+                let stack = Slot {
+                    item_id,
+                    count: 1,
+                    ..Slot::empty()
+                };
+                entity.equipment.insert(hand, stack);
+            }
+            let flags = EntityDataValue::Byte(flags);
+            entity.metadata.insert(LIVING_FLAGS, flags);
+            in_use(&world, world.entities.get(1).unwrap(), ticks, [true, false])
+        };
+        let [idle, rest] = [true, false].map(|cast| InUse {
+            cast,
+            ..InUse::default()
+        });
+        assert_eq!(used(0, None), [idle, rest]);
+        assert_eq!(used(0, Some(4.0)), [idle, rest]);
+        let bow = InUse {
+            ticks: Some(12.0),
+            ..idle
+        };
+        assert_eq!(used(1, Some(12.9)), [bow, rest]);
+        let crossbow = |ticks, pull| InUse {
+            ticks: Some(ticks),
+            pull,
+            cast: false,
+        };
+        assert_eq!(used(3, Some(20.5)), [idle, crossbow(20.0, 0.8)]);
+        assert_eq!(used(3, Some(400.0)), [idle, crossbow(400.0, 1.0)]);
+    }
 
     #[test]
     fn a_pillager_lifts_its_arms_only_for_a_crossbow() {
