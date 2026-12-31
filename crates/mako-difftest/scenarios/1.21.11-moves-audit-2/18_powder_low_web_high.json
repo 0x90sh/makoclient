@@ -1,0 +1,85 @@
+{
+ "name": "powder_low_web_high",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    2,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    3
+   ],
+   "to": [
+    2,
+    4,
+    8
+   ],
+   "state": "minecraft:powder_snow"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    3
+   ],
+   "to": [
+    2,
+    5,
+    8
+   ],
+   "state": "minecraft:cobweb"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "effect give @p minecraft:resistance 1000 4 true",
+    "effect give @p minecraft:fire_resistance 1000 0 true"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect clear @p",
+  "effect give @p minecraft:instant_health 1 4 true",
+  "attribute @p minecraft:water_movement_efficiency base reset",
+  "item replace entity @p armor.chest with minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "W"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  }
+ ]
+}
