@@ -134,8 +134,34 @@ impl Sim {
         self.active && world.column(chunk).is_some()
     }
 
-    pub fn tick(&mut self, world: &World, input: &Input) -> Option<TickOutput> {
-        self.ready(world).then(|| self.player.tick(world, input))
+    pub fn tick(&mut self, world: &mut World, input: &Input) -> Option<TickOutput> {
+        self.ready(world).then(|| self.move_player(world, input))
+    }
+
+    fn move_player(&mut self, world: &mut World, input: &Input) -> TickOutput {
+        let anchor = match self.ride {
+            Some(mount) if mount.boat => self
+                .drive_boat(world, mount.vehicle)
+                .map(|anchor| (anchor, mount.offset, false)),
+            Some(mount) => world.entities.get(mount.vehicle).map(|e| {
+                let (x, y, z) = e.smoothed_position();
+                (
+                    self.ride_anchor.unwrap_or([x, y, z]),
+                    mount.offset,
+                    mount.horse,
+                )
+            }),
+            None => None,
+        };
+        if !self.ride.is_some_and(|mount| mount.boat) {
+            self.boat = None;
+        }
+        let output = match anchor {
+            Some((anchor, offset, horse)) => self.player.ride(world, input, anchor, offset, horse),
+            None => self.player.tick(world, input),
+        };
+        self.paddle = output.steer.map_or(0.0, |steer| steer.forward);
+        output
     }
 
     pub fn advance(
@@ -156,30 +182,7 @@ impl Sim {
             if self.ready(world) {
                 let mut tick_input = *input;
                 each(Phase::Before(&mut self.player, world, &mut tick_input))?;
-                let anchor = match self.ride {
-                    Some(mount) if mount.boat => self
-                        .drive_boat(world, mount.vehicle)
-                        .map(|anchor| (anchor, mount.offset, false)),
-                    Some(mount) => world.entities.get(mount.vehicle).map(|e| {
-                        let (x, y, z) = e.smoothed_position();
-                        (
-                            self.ride_anchor.unwrap_or([x, y, z]),
-                            mount.offset,
-                            mount.horse,
-                        )
-                    }),
-                    None => None,
-                };
-                if !self.ride.is_some_and(|mount| mount.boat) {
-                    self.boat = None;
-                }
-                let output = match anchor {
-                    Some((anchor, offset, horse)) => {
-                        self.player.ride(world, &tick_input, anchor, offset, horse)
-                    }
-                    None => self.player.tick(world, &tick_input),
-                };
-                self.paddle = output.steer.map_or(0.0, |steer| steer.forward);
+                let output = self.move_player(world, &tick_input);
                 each(Phase::After(&output, &self.player, world))?;
             }
         }
@@ -359,9 +362,9 @@ mod tests {
 
     #[test]
     fn inactive_sim_does_not_tick() {
-        let world = World::new();
+        let mut world = World::new();
         let mut sim = Sim::new();
-        assert!(sim.tick(&world, &Input::default()).is_none());
+        assert!(sim.tick(&mut world, &Input::default()).is_none());
     }
 
     #[test]

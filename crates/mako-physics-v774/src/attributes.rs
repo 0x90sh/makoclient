@@ -76,6 +76,8 @@ pub struct PlayerAttributes {
     pub safe_fall_distance: f64,
     pub fall_damage_multiplier: f64,
     pub scale: f64,
+    /// How far the third-person camera stands from the eye, before the scale.
+    pub camera_distance: f64,
 }
 
 impl Default for PlayerAttributes {
@@ -97,6 +99,7 @@ impl Default for PlayerAttributes {
             safe_fall_distance: 3.0,
             fall_damage_multiplier: 1.0,
             scale: 1.0,
+            camera_distance: 4.0,
         }
     }
 }
@@ -134,6 +137,7 @@ impl PlayerAttributes {
                 "safe_fall_distance" => self.safe_fall_distance = value,
                 "fall_damage_multiplier" => self.fall_damage_multiplier = value,
                 "scale" => self.scale = value,
+                "camera_distance" => self.camera_distance = value,
                 _ => {}
             }
         }
@@ -151,6 +155,7 @@ pub struct PlayerEffects {
     pub dolphins_grace: u16,
     pub blindness: u16,
     pub darkness: u16,
+    pub weaving: u16,
     pub strength: u16,
     pub weakness: u16,
 }

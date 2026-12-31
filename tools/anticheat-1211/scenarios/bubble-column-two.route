@@ -1,0 +1,27 @@
+# Stand in more than one bubble column at once: between two that rise, at their edge, between four, swimming into two, and between two that pull down (scenes `1.21.11-bubble-edge`).
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /gamemode creative Bot
+3
+chat /fill 206 63 29 207 63 30 soul_sand
+chat /fill 211 63 29 211 63 30 soul_sand
+chat /fill 214 63 29 214 63 30 magma_block
+20
+chat /gamemode survival Bot
+chat /effect give Bot minecraft:resistance 100000 4 true
+chat /tp Bot 211.5 64 30.0 -90 0
+60
+chat /tp Bot 212.15 64 29.747 -90 0
+60
+chat /tp Bot 207.0 64 30.0 -90 0
+80
+chat /tp Bot 208.9 64 30.0 -90 0
+5
+40 forward
+60
+chat /tp Bot 214.5 66 30.0 -90 0
+80
+chat /fill 206 63 29 214 63 30 water
+20

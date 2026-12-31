@@ -302,7 +302,6 @@ fn remove_old_runs(root: &Path, keep: &Path) {
     }
 }
 
-const RESULT_URL: &str = "https://bench.makoclient.com/v1/result";
 const GIB: f64 = 1_073_741_824.0;
 
 pub struct Run<'a> {
@@ -524,7 +523,8 @@ pub fn upload(run: &Run<'_>) {
         );
         return;
     };
-    if crate::telemetry::post_json(RESULT_URL, body.to_string().into_bytes()) {
+    let url = format!("{}/v1/result", mako_auth::MAKO_API);
+    if crate::telemetry::post_json(&url, body.to_string().into_bytes()) {
         println!("benchmark result sent");
     } else {
         log::warn!("benchmark result not sent: the server did not accept it");

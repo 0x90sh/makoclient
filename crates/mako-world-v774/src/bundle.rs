@@ -16,7 +16,8 @@ use crate::registry::ItemRegistry;
 pub const UNITS: u64 = 6336;
 /// Data component id of `bundle_contents`.
 const CONTENTS_ID: i32 = 48;
-const MAX_NESTING: u8 = 8;
+/// Sixteen bundles in one another fill the one around them.
+const MAX_NESTING: u8 = 17;
 const GRID_CELLS: usize = 12;
 
 pub fn is_bundle(items: &ItemRegistry, stack: &Slot) -> bool {
@@ -303,5 +304,34 @@ mod tests {
             removed: Vec::new(),
         };
         assert_eq!(weight(&items, &[inner]), UNITS / 16);
+    }
+
+    #[test]
+    fn sixteen_bundles_in_one_another_fill_the_one_around_them() {
+        let items = ItemRegistry::from_items_report(
+            br#"{"minecraft:bundle":{"components":{"minecraft:max_stack_size":1}}}"#,
+        )
+        .expect("items");
+        let empty = Slot {
+            count: 1,
+            item_id: i32::from(items.index("minecraft:bundle").expect("known")),
+            added: Vec::new(),
+            removed: Vec::new(),
+        };
+        let mut chain = empty.clone();
+        for more in 1..16 {
+            assert_eq!(
+                weight(&items, std::slice::from_ref(&chain)),
+                more * UNITS / 16
+            );
+            let mut outer = empty.clone();
+            set_contents(&mut outer, vec![chain]);
+            chain = outer;
+        }
+        assert_eq!(weight(&items, std::slice::from_ref(&chain)), UNITS);
+        let mut outer = empty.clone();
+        assert!(insert(&items, &mut outer, &mut chain.clone()));
+        set_contents(&mut outer, vec![empty.clone()]);
+        assert!(!insert(&items, &mut outer, &mut chain));
     }
 }

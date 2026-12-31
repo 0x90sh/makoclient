@@ -80,6 +80,17 @@ impl Place {
     }
 }
 
+/// What the one who holds a stack does with it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct InUse {
+    /// The whole ticks it has been in use, `None` while it is not.
+    pub ticks: Option<f32>,
+    /// How far a crossbow is drawn, 0 to 1.
+    pub pull: f32,
+    /// It is a fishing rod whose line is out.
+    pub cast: bool,
+}
+
 /// What a definition can ask of a stack.
 #[derive(Clone, Copy)]
 pub struct Facts<'a> {
@@ -105,6 +116,7 @@ pub struct Facts<'a> {
     pub components: &'a [&'a str],
     /// Whether the stack has a component from its item.
     pub by_default: &'a dyn Fn(&str) -> bool,
+    pub in_use: InUse,
 }
 
 impl Facts<'_> {
@@ -124,6 +136,7 @@ impl Facts<'_> {
             trim: None,
             components: &[],
             by_default: &|_| false,
+            in_use: InUse::default(),
         }
     }
 
@@ -168,6 +181,15 @@ enum Question {
     },
     Broken,
     Damaged,
+    Used,
+    Cast,
+}
+
+impl Question {
+    /// Whether the client answers it by the item's name where nothing chose the definition.
+    fn is_by_name(&self) -> bool {
+        matches!(self, Self::Used | Self::Cast)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -180,14 +202,23 @@ enum Measure {
     Count {
         share: bool,
     },
+    UseTicks,
+    Pull,
 }
 
 impl Measure {
+    /// Whether the client answers it by the item's name where nothing chose the definition.
+    fn is_by_name(&self) -> bool {
+        matches!(self, Self::UseTicks | Self::Pull)
+    }
+
     fn of(&self, facts: &Facts) -> f32 {
         let (share, [value, most]) = match *self {
             Self::Data(index) => return facts.floats.get(index).copied().unwrap_or(0.0),
             Self::Damage { share } => (share, facts.damage),
             Self::Count { share } => (share, facts.count),
+            Self::UseTicks => return facts.in_use.ticks.unwrap_or(0.0),
+            Self::Pull => return facts.in_use.pull,
         };
         let value = value.clamp(0, most.max(0)) as f32;
         match share {
@@ -432,6 +463,8 @@ fn node(value: &Value, depth: usize, left: &mut usize) -> Option<Node> {
                 "custom_model_data" => Some(Question::Data(index(value)?)),
                 "broken" => Some(Question::Broken),
                 "damaged" => Some(Question::Damaged),
+                "using_item" => Some(Question::Used),
+                "fishing_rod/cast" => Some(Question::Cast),
                 "has_component" => Some(Question::Has {
                     component: full_id(value.get("component")?.as_str()?)?,
                     ignore_default: value.get("ignore_default") == Some(&Value::Bool(true)),
@@ -474,6 +507,10 @@ fn node(value: &Value, depth: usize, left: &mut usize) -> Option<Node> {
                 "custom_model_data" => Some(Measure::Data(index(value)?)),
                 "damage" => Some(Measure::Damage { share }),
                 "count" => Some(Measure::Count { share }),
+                "use_duration" if value.get("remaining") != Some(&Value::Bool(true)) => {
+                    Some(Measure::UseTicks)
+                }
+                "crossbow/pull" => Some(Measure::Pull),
                 _ => None,
             };
             let mut entries = Vec::new();
@@ -543,10 +580,13 @@ impl Node {
                 }
             }
             Self::Flag { by, yes, no } => {
-                let answer = by.as_ref().map(|by| match by {
+                let by = by.as_ref().filter(|by| chosen || !by.is_by_name());
+                let answer = by.map(|by| match by {
                     Question::Data(index) => facts.flags.get(*index) == Some(&true),
                     Question::Broken => facts.broken(),
                     Question::Damaged => facts.damage[1] > 0 && facts.damage[0] > 0,
+                    Question::Used => facts.in_use.ticks.is_some(),
+                    Question::Cast => facts.in_use.cast,
                     Question::Has {
                         component,
                         ignore_default,
@@ -587,11 +627,12 @@ impl Node {
                 entries,
                 fallback,
             } => {
+                let by = by.as_ref().filter(|by| chosen || !by.is_by_name());
                 if by.is_none() && !chosen {
                     found.unknown = true;
                     return;
                 }
-                let value = by.as_ref().map_or(0.0, |by| by.of(facts)) * scale;
+                let value = by.map_or(0.0, |by| by.of(facts)) * scale;
                 let below = entries.partition_point(|(threshold, _)| *threshold <= value);
                 match below.checked_sub(1).and_then(|at| entries.get(at)) {
                     Some((_, model)) => {
@@ -865,6 +906,76 @@ mod tests {
             ..at
         };
         assert_eq!(models(&with_data, &floats), "look:shop:rest");
+    }
+
+    #[test]
+    fn a_chosen_definition_follows_the_use_of_its_stack() {
+        let entry =
+            |at: f32, name: &str| format!(r#"{{"threshold":{at},"model":{}}}"#, model(name));
+        let using = |property: &str, entries: &str| {
+            definition(&format!(
+                r#"{{"type":"condition","property":"minecraft:using_item","on_false":{},"on_true":
+                    {{"type":"range_dispatch",{property},"entries":[{entries}],"fallback":{}}}}}"#,
+                model("rest"),
+                model("0"),
+            ))
+        };
+        let bow = using(
+            r#""property":"minecraft:use_duration","scale":0.05"#,
+            &format!("{},{}", entry(0.65, "1"), entry(0.9, "2")),
+        );
+        let used = |ticks: Option<f32>, pull: f32| Facts {
+            named: true,
+            in_use: InUse {
+                ticks,
+                pull,
+                cast: false,
+            },
+            ..Facts::at(Place::FirstPersonRight)
+        };
+        for (ticks, name) in [
+            (None, "rest"),
+            (Some(0.0), "0"),
+            (Some(12.0), "0"),
+            (Some(13.0), "1"),
+            (Some(17.0), "1"),
+            (Some(18.0), "2"),
+            (Some(500.0), "2"),
+        ] {
+            let look = models(&bow, &used(ticks, 0.0));
+            assert_eq!(look, format!("look:shop:{name}"), "{ticks:?}");
+        }
+        let crossbow = using(
+            r#""property":"crossbow/pull""#,
+            &format!("{},{}", entry(0.58, "1"), entry(1.0, "2")),
+        );
+        for (pull, name) in [(0.0, "0"), (0.58, "1"), (1.0, "2")] {
+            let look = models(&crossbow, &used(Some(3.0), pull));
+            assert_eq!(look, format!("look:shop:{name}"), "{pull}");
+        }
+        let rod = definition(&format!(
+            r#"{{"type":"condition","property":"fishing_rod/cast","on_true":{},"on_false":{}}}"#,
+            model("cast"),
+            model("rest"),
+        ));
+        assert_eq!(models(&rod, &used(None, 0.0)), "look:shop:rest");
+        let out = InUse {
+            cast: true,
+            ..InUse::default()
+        };
+        let facts = Facts {
+            in_use: out,
+            ..used(None, 0.0)
+        };
+        assert_eq!(models(&rod, &facts), "look:shop:cast");
+        // Without a choice of the server's the item's name says it, as for the game's own items.
+        for definition in [&bow, &crossbow, &rod] {
+            let facts = Facts {
+                named: false,
+                ..used(Some(20.0), 1.0)
+            };
+            assert_eq!(definition.look(&facts), Look::Unknown);
+        }
     }
 
     #[test]

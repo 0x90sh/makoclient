@@ -1,26 +1,20 @@
-//! What the Mods and Packs pages share: icons loaded off the UI thread and cached, the short message at the top of
-//! a page, and the pure helpers both lists use.
+//! What the Mods and Packs pages share: icons loaded off the UI thread and cached, and the pure helpers both lists
+//! use.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use slint::{
-    ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Weak,
-};
+use slint::{Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer};
 
-use crate::ui::{AppWindow, ListRow};
+use crate::ui::ListRow;
 
 /// Icons are drawn 3 rem (48 px) wide; 96 px stays sharp on a 2x screen.
 const ICON_SIDE: u32 = 96;
 const WORKERS: usize = 3;
-
-pub const TOAST_TIME: Duration = Duration::from_millis(3500);
-pub const ERROR_TOAST_TIME: Duration = Duration::from_millis(6000);
 
 type Job = Box<dyn FnOnce() -> Option<String> + Send>;
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
@@ -140,18 +134,23 @@ fn decode(uri: &str) -> Option<Pixels> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
         .ok()?;
+    pixels(bytes, ICON_SIDE)
+}
+
+/// The pixels of a picture file, made smaller when a side is longer than `side`.
+pub fn pixels(bytes: Vec<u8>, side: u32) -> Option<Pixels> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
-    // An icon is at most 512 KB, but a small file can still unpack to a huge picture.
+    // The files are not large, but a small file can still unpack to a huge picture.
     let mut limits = image::Limits::no_limits();
     limits.max_image_width = Some(4096);
     limits.max_image_height = Some(4096);
     limits.max_alloc = Some(64 * 1024 * 1024);
     reader.limits(limits);
     let picture = reader.decode().ok()?;
-    let picture = if picture.width() > ICON_SIDE || picture.height() > ICON_SIDE {
-        picture.thumbnail(ICON_SIDE, ICON_SIDE)
+    let picture = if picture.width() > side || picture.height() > side {
+        picture.thumbnail(side, side)
     } else {
         picture
     };
@@ -159,37 +158,6 @@ fn decode(uri: &str) -> Option<Pixels> {
     let mut pixels = Pixels::new(rgba.width(), rgba.height());
     pixels.make_mut_bytes().copy_from_slice(rgba.as_raw());
     Some(pixels)
-}
-
-/// A running counter so that only the newest toast clears itself.
-#[derive(Default)]
-pub struct Toasts(Arc<AtomicU64>);
-
-impl Toasts {
-    /// Shows `text` through `set` (the page's `toast` property) and clears it after `time`, unless a newer one
-    /// replaced it.
-    pub fn show(
-        &self,
-        window: &Weak<AppWindow>,
-        text: &str,
-        time: Duration,
-        set: fn(&AppWindow, SharedString),
-    ) {
-        let seq = self.0.fetch_add(1, Ordering::Relaxed) + 1;
-        let current = self.0.clone();
-        let text = SharedString::from(text);
-        let _ = window.upgrade_in_event_loop(move |app| {
-            set(&app, text);
-            let window = app.as_weak();
-            slint::Timer::single_shot(time, move || {
-                if current.load(Ordering::Relaxed) == seq
-                    && let Some(app) = window.upgrade()
-                {
-                    set(&app, SharedString::new());
-                }
-            });
-        });
-    }
 }
 
 /// The first letter of a name, upper case, for an icon without a picture (`[...name][0]?.toUpperCase()`).

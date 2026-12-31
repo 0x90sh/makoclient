@@ -1,14 +1,15 @@
 //! What macOS does differently with the keyboard, the mouse and the window, in one place for both game versions.
-//! On the other systems every call here passes its input through or makes the plain winit call.
+//! On the other systems every call here passes its input through or makes the plain winit call. Input methods
+//! work the same everywhere.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize, Size};
 use winit::error::ExternalError;
 use winit::event::{
     DeviceId, ElementState, Ime, KeyEvent, Modifiers, MouseButton, MouseScrollDelta, WindowEvent,
 };
-use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
+use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowAttributes};
 
 #[cfg(not(windows))]
@@ -33,6 +34,10 @@ mod mac {
 
 const MAC: bool = cfg!(target_os = "macos");
 const WINDOW_SIZE: (u32, u32) = (1280, 720);
+
+/// The last key event of any window. Only winit can make one, so text that belongs to no key borrows it. The title
+/// screen and the game it starts share it, because an input method keeps most keys for itself.
+static LAST_KEY: Mutex<Option<(DeviceId, KeyEvent)>> = Mutex::new(None);
 
 /// Whether changing the video mode of the monitor is offered. On macOS a borderless window already goes straight
 /// to the display, the listed modes leave out the Retina ones, and winit aborts when the system refuses one.
@@ -62,24 +67,55 @@ pub struct PlatformInput {
     /// The modifiers as held on the keyboard, before Command counts as Control.
     keys: ModifiersState,
     right_click: bool,
-    typing: bool,
+    /// The text field the window was last told of. `None` until it was told something.
+    typing: Option<Option<[f32; 4]>>,
     raw: bool,
     skip_motion: bool,
     /// The mouse event being handled already turned the view.
     moved: bool,
     counts: (f64, f64),
     fullscreen: Option<bool>,
-    last_key: Option<(DeviceId, KeyEvent)>,
+    /// Text that came before the first key event.
+    waiting: String,
 }
 
 impl PlatformInput {
     /// Turns an event into what the game expects from the other systems. Call it first in `window_event`;
     /// `grabbed` is true while the game holds the cursor.
     pub fn event(&mut self, event: WindowEvent, grabbed: bool) -> WindowEvent {
+        let event = self.compose(event);
         if MAC {
             self.translate(event, grabbed)
         } else {
             event
+        }
+    }
+
+    fn compose(&mut self, event: WindowEvent) -> WindowEvent {
+        match event {
+            WindowEvent::Ime(Ime::Commit(text)) => self.typed(text),
+            WindowEvent::KeyboardInput {
+                device_id,
+                event,
+                is_synthetic,
+            } => {
+                *last_key() = Some((device_id, event.clone()));
+                let waiting = std::mem::take(&mut self.waiting);
+                if event.state.is_pressed() {
+                    if taken(&event.logical_key) {
+                        return WindowEvent::Ime(Ime::Preedit(String::new(), None));
+                    }
+                } else if !waiting.is_empty() {
+                    // The release of the key that finished the word. The game never saw its press.
+                    return self.typed(waiting);
+                }
+                WindowEvent::KeyboardInput {
+                    device_id,
+                    event,
+                    is_synthetic,
+                }
+            }
+            other => other,
         }
     }
 
@@ -113,21 +149,6 @@ impl PlatformInput {
                 state,
                 button: self.left_button(state, grabbed),
             },
-            WindowEvent::KeyboardInput {
-                device_id,
-                event,
-                is_synthetic,
-            } => {
-                if event.state.is_pressed() {
-                    self.last_key = Some((device_id, event.clone()));
-                }
-                WindowEvent::KeyboardInput {
-                    device_id,
-                    event,
-                    is_synthetic,
-                }
-            }
-            WindowEvent::Ime(Ime::Commit(text)) => self.typed(text),
             other => other,
         }
     }
@@ -151,8 +172,9 @@ impl PlatformInput {
 
     /// Text from a dead key or an input method belongs to no key. It comes as a press of a key that nothing can
     /// be bound to, so every text field takes it like any other typed text.
-    fn typed(&self, text: String) -> WindowEvent {
-        let Some((device_id, mut event)) = self.last_key.clone() else {
+    fn typed(&mut self, text: String) -> WindowEvent {
+        let Some((device_id, mut event)) = last_key().clone() else {
+            self.waiting.push_str(&text);
             return WindowEvent::Ime(Ime::Commit(text));
         };
         event.physical_key = PhysicalKey::Code(KeyCode::Convert);
@@ -236,14 +258,41 @@ impl PlatformInput {
         (counts != (0.0, 0.0)).then_some(counts)
     }
 
-    /// Lets dead keys (´ then e) and input methods compose text while a text field has the keyboard. winit does
-    /// that by itself on the other systems. Keep it off elsewhere: an input method swallows bound keys.
-    pub fn typing(&mut self, window: &Window, typing: bool) {
-        if MAC && self.typing != typing {
-            self.typing = typing;
-            window.set_ime_allowed(typing);
+    /// Lets input methods and dead keys (´ then e) compose text while the text field at `field` has the keyboard,
+    /// and keeps the list of words an input method shows off it. `None` turns them off: an input method swallows
+    /// bound keys.
+    pub fn typing(&mut self, window: &Window, field: Option<[f32; 4]>) {
+        let before = self.typing.replace(field);
+        if before == Some(field) {
+            return;
+        }
+        if before.map(|field| field.is_some()) != Some(field.is_some()) {
+            self.waiting.clear();
+            window.set_ime_allowed(field.is_some());
+        }
+        if let Some([x, y, width, height]) = field {
+            window.set_ime_cursor_area(
+                PhysicalPosition::new(x, y),
+                PhysicalSize::new(width, height),
+            );
         }
     }
+
+    /// Another `PlatformInput` had the window, so what this one told it no longer holds.
+    pub fn window_is_back(&mut self) {
+        self.typing = None;
+        self.waiting.clear();
+    }
+}
+
+fn last_key() -> MutexGuard<'static, Option<(DeviceId, KeyEvent)>> {
+    LAST_KEY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Windows still reports the keys an input method takes for itself, as `Process`: Enter picks a word there and
+/// must not send the message.
+fn taken(key: &Key) -> bool {
+    *key == Key::Named(NamedKey::Process)
 }
 
 impl PlatformInput {
@@ -339,6 +388,25 @@ mod tests {
         assert!(hold(&mut input, ModifiersState::CONTROL).control_key());
         assert!(!hold(&mut input, ModifiersState::SHIFT).control_key());
         assert!(!hold(&mut input, ModifiersState::empty()).control_key());
+    }
+
+    #[test]
+    fn only_the_keys_an_input_method_takes_are_left_out() {
+        assert!(taken(&Key::Named(NamedKey::Process)));
+        assert!(!taken(&Key::Named(NamedKey::Enter)));
+        assert!(!taken(&Key::Character("n".into())));
+    }
+
+    /// Only winit can make a key event, so what a key does with the text is not covered here.
+    #[test]
+    fn text_before_the_first_key_waits_for_one_while_the_window_stays() {
+        let mut input = PlatformInput::default();
+        for text in ["你", "好"] {
+            input.event(WindowEvent::Ime(Ime::Commit(text.to_owned())), false);
+        }
+        assert_eq!(input.waiting, "你好");
+        input.window_is_back();
+        assert_eq!(input.waiting, "");
     }
 
     #[test]

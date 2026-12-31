@@ -175,6 +175,7 @@ impl EffectList {
                 bold: false,
                 marks: 0,
                 events: None,
+                look: None,
             }]
         };
         draw_tooltip(ui, &[line(&row.name), line(&row.time)], mouse);

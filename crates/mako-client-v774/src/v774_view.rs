@@ -6,8 +6,16 @@
 use mako_physics_v774::collision::FluidState;
 use mako_physics_v774::{Aabb, CollisionWorld, WorldCollider, raycast_block_in, view_vector};
 
-/// How far the third-person camera sits from the eye in the open.
-pub const THIRD_PERSON_DISTANCE: f64 = 4.0;
+/// How far the third-person camera stands from the eye of `entity`, or of who rides it, where the
+/// server says nothing else (Minecraft Wiki, page "Attribute"; `1.21.11-camera-distance`).
+pub fn default_distance(entity: &str) -> f64 {
+    match entity {
+        "minecraft:ghast" | "minecraft:happy_ghast" => 8.0,
+        "minecraft:ender_dragon" | "minecraft:giant" => 16.0,
+        _ => 4.0,
+    }
+}
+
 /// The camera is clipped with a ray from each corner of a box this far around the eye.
 const CORNER: f64 = 0.1;
 
@@ -269,29 +277,30 @@ impl CollisionWorld for CameraWorld<'_> {
     }
 }
 
-/// The distance the camera may back off along `back` (a unit vector from the eye) before a
-/// block is in the way: the shortest of the eight rays that start a corner of a small box
+/// How much of `distance` the camera may back off along `back` (a unit vector from the eye) before
+/// a block is in the way: the shortest of the eight rays that start a corner of a small box
 /// around the eye.
 pub fn clipped_distance(
     world: &impl CollisionWorld,
     eye: [f64; 3],
     back: [f64; 3],
+    distance: f64,
     boxes: &mut Vec<Aabb>,
 ) -> f64 {
-    let mut distance = THIRD_PERSON_DISTANCE;
+    let mut clipped = distance;
     for corner in 0..8u32 {
         let offset = |bit: u32| (f64::from((corner >> bit) & 1) * 2.0 - 1.0) * CORNER;
         let start = [eye[0] + offset(0), eye[1] + offset(1), eye[2] + offset(2)];
-        let Some(hit) = raycast_block_in(world, start, back, THIRD_PERSON_DISTANCE, boxes) else {
+        let Some(hit) = raycast_block_in(world, start, back, distance, boxes) else {
             continue;
         };
         let reach = (0..3)
             .map(|axis| (hit.hit[axis] - eye[axis]).powi(2))
             .sum::<f64>()
             .sqrt();
-        distance = distance.min(reach);
+        clipped = clipped.min(reach);
     }
-    distance
+    clipped
 }
 
 /// Whether a point (the third-person camera) is in water: the block holds water and the point is
@@ -319,13 +328,14 @@ fn point_in(at: [f64; 3], fluid_at: impl Fn(i32, i32, i32) -> FluidState) -> boo
     at[1] < f64::from(y) + height
 }
 
-/// The view for `perspective` from the player's eye and look. First person is the eye itself.
+/// The view for `perspective` from the player's eye and look, `distance` away in the open. First
+/// person is the eye itself.
 pub fn view_for(
     perspective: Perspective,
     world: &impl CollisionWorld,
     eye: [f64; 3],
-    yaw: f32,
-    pitch: f32,
+    [yaw, pitch]: [f32; 2],
+    distance: f64,
     boxes: &mut Vec<Aabb>,
 ) -> View {
     let (yaw, pitch) = match perspective {
@@ -337,7 +347,7 @@ pub fn view_for(
     }
     let look = view_vector(yaw, pitch);
     let back = [-look[0], -look[1], -look[2]];
-    let distance = clipped_distance(world, eye, back, boxes);
+    let distance = clipped_distance(world, eye, back, distance, boxes);
     View {
         eye: [
             eye[0] + back[0] * distance,
@@ -424,13 +434,27 @@ mod tests {
         let mut boxes = Vec::new();
         let eye = [0.5, 5.62, 0.5];
         // Yaw 0 looks along +z, so the camera sits at -z.
-        let back = view_for(Perspective::Back, &world, eye, 0.0, 0.0, &mut boxes);
+        let back = view_for(Perspective::Back, &world, eye, [0.0; 2], 4.0, &mut boxes);
         assert!((back.eye[2] - (0.5 - 4.0)).abs() < 1e-9);
         assert_eq!((back.yaw, back.pitch), (0.0, 0.0));
-        let front = view_for(Perspective::Front, &world, eye, 0.0, 20.0, &mut boxes);
+        let front = view_for(
+            Perspective::Front,
+            &world,
+            eye,
+            [0.0, 20.0],
+            4.0,
+            &mut boxes,
+        );
         assert!((front.eye[2] - (0.5 + 4.0 * 20f64.to_radians().cos())).abs() < 1e-4);
         assert_eq!((front.yaw, front.pitch), (180.0, -20.0));
-        let first = view_for(Perspective::First, &world, eye, 10.0, 5.0, &mut boxes);
+        let first = view_for(
+            Perspective::First,
+            &world,
+            eye,
+            [10.0, 5.0],
+            4.0,
+            &mut boxes,
+        );
         assert_eq!(first.eye, eye);
     }
 
@@ -447,8 +471,8 @@ mod tests {
             Perspective::Back,
             &world,
             [0.5, 5.62, 0.5],
-            0.0,
-            0.0,
+            [0.0; 2],
+            4.0,
             &mut boxes,
         );
         // The wall's face is at z -1, 1.5 blocks behind the eye. The corner rays are measured to

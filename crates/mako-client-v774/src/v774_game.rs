@@ -1,19 +1,22 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use glam::{DVec3, Vec3};
 use mako_assets::{
-    AssetStore, BlockAtlas, MinecraftDir, VersionJar, decode_png, read_language_json,
+    AssetStore, BlockAtlas, InUse, MinecraftDir, VersionJar, decode_png, read_language_json,
     read_with_trims,
 };
 use mako_client_base::auto_quality::Quality;
 use mako_client_base::hardware::{FirstStart, Machine};
+use mako_client_base::late_input::LateInput;
 use mako_client_base::quality_control::{GameFrame, QualityControl};
 use mako_client_cosmetics::cosmetics_sync::CosmeticsSync;
+use mako_client_cosmetics::model_cosmetics;
+use mako_particles::Sprite;
 use mako_physics_v774::{
     BlockHit, BlockPhysicsTable, CollisionWorld, Input, InteractionPacket, UseAction,
     WorldCollider, raycast_pick_block, view_vector,
@@ -25,6 +28,7 @@ use mako_protocol::v774::entities::serverbound::{CloseContainer, ContainerClick,
 use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::metadata::{EntityDataValue, ParticleData};
 use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::play::serverbound::{
     CLIENT_COMMAND_RESPAWN, ChangeGameMode, ClientCommand, SwingArm, TeleportToEntity,
@@ -38,6 +42,7 @@ use mako_protocol::v774::{
 };
 use mako_render::boxes::LineView;
 use mako_render::first_person::Bobbing;
+use mako_render::mc_font::FilterOptions;
 use mako_render::screen_overlay::{
     FIRE_ALPHA, FireView, OverlayView, PortalView, SPYGLASS_OPENING, freeze_alpha, portal_alpha,
     spyglass_opening, view_distortion,
@@ -49,8 +54,8 @@ use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
 use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, block_tint, tint_rgb};
 use mako_render::{
-    Camera, CloudSettings, DayClock, EarlyGpu, Renderer, SkyState, TerrainSettings, TextureFilter,
-    WeatherView,
+    Camera, CloudSettings, DayClock, EarlyGpu, NamedFonts, Renderer, SkyState, TerrainSettings,
+    TextureFilter, WeatherView,
 };
 use mako_world::SectionPos;
 use mako_world_v774::hanging::Hanging;
@@ -69,18 +74,22 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
+use crate::environment;
 use crate::framestats::{Entry, FrameStats, Lap, MOUSE_COUNTS_PER_EVENT};
 use crate::game_options::{Clouds, GameOptions, SmoothLighting};
+use crate::health_tag;
 use crate::keybinds::{Action, Bind};
 use crate::limiter::{FrameLimiter, Pace, WindowActivity, lower_cap, vanilla_inactivity_cap};
 use crate::net_types::{Target, parse_uuid};
+use crate::safe_mode;
 use crate::startup::mark;
-use crate::v774_ambient::{self, Ambient};
+use crate::v774_ambient::{self, Ambient, Marks};
 use crate::v774_block_noises;
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
 use crate::v774_chat_events::HoverItem;
+use crate::v774_command_block::{CommandBlockScreen, CommandBlockState, CommandTarget};
 use crate::v774_configuration::{Answer, Ready, Requests, Waiting};
 use crate::v774_containers::{
     Background, CartographyPreview, ContainerPacket, ContainerScreen, ContainerTextures,
@@ -89,7 +98,7 @@ use crate::v774_containers::{
 use crate::v774_controls::{Controls, Toolbar};
 use crate::v774_corrections::{Correction, Corrections};
 use crate::v774_crafting::{draw_table, menu_slot_under, table_icons, table_open};
-use crate::v774_creative::Creative;
+use crate::v774_creative::{Creative, OpenTab};
 use crate::v774_death::{Death, DeathClick};
 use crate::v774_debug::{self, DebugAction, DebugScreen};
 use crate::v774_debug_options::{DebugOptionsScreen, Entries, Entry as DebugEntry, OptionsAction};
@@ -136,14 +145,14 @@ use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_plant_noises;
 use crate::v774_player::{
-    BrushStroke, EatCrumbs, KEEP_METADATA, Key, LocalPlayer, Outgoing, brush_stroke_due,
+    BrushStroke, EatCrumbs, KEEP_METADATA, Key, LocalPlayer, Outgoing, WindowKey, brush_stroke_due,
 };
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_saved_hotbars::{HOTBARS, SavedHotbars};
-use crate::v774_server_hud::{ServerHud, TabList, TabSource, TagScene};
+use crate::v774_server_hud::{OwnTag, ServerHud, TabList, TabSource, TagScene, seen_health};
 use crate::v774_server_packs::{DownloadNote, PackEffects, PlayPacks};
-use crate::v774_settings::{self, ModernBind, Setting};
+use crate::v774_settings::{self, ClientInformation, ModernBind, Setting};
 #[cfg(feature = "dev")]
 use crate::v774_shots::GameInput;
 use crate::v774_sight::medium_at;
@@ -152,9 +161,11 @@ use crate::v774_sounds::Sounds;
 use crate::v774_spectator_menu::SpectatorMenu;
 use crate::v774_spectator_view::{Watched, eye_height};
 use crate::v774_switcher::{MODES, Switcher};
+use crate::v774_text_objects::TextObjects;
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
 use crate::v774_world_change::{far_columns, opens_new_world};
+use crate::v774_world_letters::WorldLetters;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
 #[cfg(feature = "dev")]
@@ -185,10 +196,12 @@ pub(crate) mod entities;
 pub(crate) mod files;
 mod handover;
 mod item_baker;
+mod late_frame;
 mod lids;
 mod loops;
 pub(crate) mod maps;
 mod mesh_pool;
+mod mod_extras;
 pub mod mouse_look;
 pub(crate) mod near;
 pub(crate) mod picture;
@@ -201,7 +214,9 @@ use dirty::DirtyQueue;
 use entities::{Bake, EntitiesV774Client};
 pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
 use files::GameFiles;
+use late_frame::LateFrame;
 use mesh_pool::MeshPool;
+use mod_extras::ModExtras;
 use mouse_look::{Frame as _, MouseLook};
 use near::{Kinds, NearBlocks};
 
@@ -224,15 +239,6 @@ enum Changed {
     ByServer,
 }
 
-/// The neighbours of a section, two for each axis.
-const SIDES: [[i32; 3]; 6] = [
-    [-1, 0, 0],
-    [1, 0, 0],
-    [0, -1, 0],
-    [0, 1, 0],
-    [0, 0, -1],
-    [0, 0, 1],
-];
 const MAX_EVENTS_PER_FRAME: usize = 512;
 // A hair under 90: `90f32.to_radians()` is past a quarter turn, which would point the flat part of
 // `Camera::forward` backwards for everything that takes a right hand side from it.
@@ -305,6 +311,9 @@ fn broken_equipment(status: i8) -> Option<u8> {
 }
 /// The permission level that lets a player use game master blocks (Wiki: Permission level).
 const OPERATOR_LEVEL: i8 = 2;
+/// Entity data indexes of a minecart with a command block: the command and its last output.
+const MINECART_COMMAND: u8 = 13;
+const MINECART_OUTPUT: u8 = 14;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
 const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
@@ -426,7 +435,7 @@ pub struct Assets {
     /// The game's files, for what is needed later: items, mobs, banners, camera overlays.
     files: GameFiles,
     label_font: Option<mako_assets::Image>,
-    text_font: Option<Arc<mako_render::McFont>>,
+    fonts: TextFonts,
     fire: Option<entities::FireAnimation>,
     /// The resource packs these assets were built with.
     stamp: v774_packs::Stamp,
@@ -454,7 +463,11 @@ pub struct Net {
     /// What the server calls its software.
     brand: Option<String>,
     received: Arc<std::sync::atomic::AtomicU64>,
+    information: SharedInformation,
 }
+
+/// The settings every server is told, as they are now: a transfer tells them to the next one.
+type SharedInformation = Arc<Mutex<ClientInformation>>;
 
 impl Drop for Net {
     /// The server hears at once that the player left, also while it waits for an answer.
@@ -469,6 +482,8 @@ impl Drop for Net {
 pub enum Start {
     Connect(Target),
     Singleplayer(Target),
+    /// Only the options of the title screen; the game ends when they are left.
+    Options(Target),
     /// Joined already: the title screen connected on a worker thread.
     Connected(Target, Net),
 }
@@ -645,6 +660,8 @@ struct PreviewPlace {
     look: (f32, f32),
     /// Pixels per model block.
     scale: f32,
+    /// What the model may not reach out of with something on its head, in pixels of the screen.
+    window: Option<[u32; 4]>,
 }
 
 #[derive(Clone, Copy)]
@@ -774,6 +791,9 @@ fn refresh_player_preview(
         return;
     };
     let (slot, model) = entities.own_skin(world, input.uuid);
+    let own_head = entities.own_head_key(world, input.uuid);
+    // The real client cuts a dragon's head and a sword off there (`1.21.11-shots-own-head/doll`).
+    renderer.set_gui_v774_window(place.window.filter(|_| own_head.is_some()));
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     (
         slot,
@@ -786,6 +806,8 @@ fn refresh_player_preview(
         input.layers,
         [false, true].map(|wings| entities.shown_cape(world, input.uuid, wings)),
         entities.cosmetics.hd_front(input.uuid, true),
+        entities.cosmetics.own_hat_key(input.uuid),
+        own_head,
     )
         .hash(&mut hasher);
     for menu in (5..9).chain([hotbar_menu(input.selected), OFF_HAND_MENU]) {
@@ -1094,6 +1116,7 @@ pub struct Game {
     singleplayer: bool,
     hosted: Option<crate::v774_host::Hosted>,
     worlds: Option<WorldScreen>,
+    title_options: Option<Instant>,
     assets: Assets,
     world: World,
     mesher: MesherV774,
@@ -1251,6 +1274,7 @@ pub struct Game {
     ui_style: crate::ui_style::UiStyle,
     /// Mako's HUD mods (keystrokes, CPS, FPS, coordinates).
     mod_hud: ModHud,
+    extras: ModExtras,
     /// The in-game mod menu and HUD editor; `None` when nothing handed one in.
     mod_menu: Option<Box<dyn ModMenuHost>>,
     /// The day of the server's clock, for the Day counter mod.
@@ -1258,6 +1282,8 @@ pub struct Game {
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
     displays: Displays,
+    world_letters: WorldLetters,
+    text_objects: TextObjects,
     banners: banners::Banners,
     head_icons: entities::head_icons::HeadIcons,
     maps: maps::MapStore,
@@ -1278,7 +1304,7 @@ pub struct Game {
     /// The permission level the server sent for the player.
     op_level: i8,
     /// The creative screen's tab, kept between openings (the real client keeps it too).
-    creative_memory: (Option<usize>, bool),
+    creative_memory: OpenTab,
     lids: lids::Lids,
     signs: signs::Signs,
     sign_dirty: Vec<[i32; 3]>,
@@ -1291,9 +1317,10 @@ pub struct Game {
     /// it and the Render Distance option.
     server_distance: u32,
     /// What was last sent in Client Information, to send changes only.
-    sent_information: Option<v774_settings::ClientInformation>,
+    sent_information: Option<ClientInformation>,
     terrain: TerrainSettings,
     limiter: FrameLimiter,
+    late: LateFrame<Ticked>,
     /// Focus, occlusion and minimized state for "Reduce FPS when".
     window_activity: WindowActivity,
     /// The last key, click, scroll or mouse movement: AFK starts from here.
@@ -1320,6 +1347,10 @@ pub struct Game {
     pack_disconnect: Option<String>,
     /// Hosted by the title screen: ending returns there instead of closing.
     shell: bool,
+    /// Joined from the command line without a title screen: a lost connection ends in the world list.
+    ends_in_worlds: bool,
+    /// Off when the client was started with `--no-vsync`, whatever the option says.
+    vsync_allowed: bool,
     /// The graphics device, opening while the assets load.
     early_gpu: Option<EarlyGpu>,
     exit: Option<Exit>,
@@ -1376,9 +1407,42 @@ pub fn run_with(
 ) -> Result<()> {
     let stats = stats.or_else(FrameStats::from_env);
     mako_render::request_gpu_timing(stats.is_some());
+    let early_gpu = open_early_gpu();
+    let game = Game::new(start, freecam, load_assets()?, stats)?;
+    play(game, early_gpu, cosmetics)
+}
+
+/// Joins a server where there is no title screen to come back to: the world list tells why the join
+/// failed or the connection ended.
+pub fn run_join(target: Target, cosmetics: CosmeticsSync) -> Result<()> {
+    let early_gpu = open_early_gpu();
+    let assets = load_assets()?;
+    let (start, failed) = match connect_saved(&target, Cancel::default()) {
+        Ok(net) => (Start::Connected(target, net), None),
+        Err(error) => {
+            let address = format!("{}:{}", target.host, target.port);
+            let reason = v774_join::failure_text(&error, &address, &assets.language);
+            let reason = v774_join::plain_reason(&reason, &assets.language);
+            log::info!("the join failed: {reason}");
+            (Start::Singleplayer(target), Some(reason))
+        }
+    };
+    let mut game = Game::new(start, false, assets, None)?;
+    game.ends_in_worlds = true;
+    if let Some(reason) = failed
+        && let Some(worlds) = &mut game.worlds
+    {
+        worlds.show_error(reason);
+    }
+    play(game, early_gpu, cosmetics)
+}
+
+fn open_early_gpu() -> Option<EarlyGpu> {
     let backends = mako_render::backend_candidates();
-    let early_gpu = backends.first().copied().and_then(EarlyGpu::start);
-    let mut game = Game::new(start, freecam, load_assets()?, stats)?;
+    backends.first().copied().and_then(EarlyGpu::start)
+}
+
+fn play(mut game: Game, early_gpu: Option<EarlyGpu>, cosmetics: CosmeticsSync) -> Result<()> {
     game.early_gpu = early_gpu;
     game.lend_cosmetics(cosmetics);
     let event_loop = mako_client_base::platform_input::GameLoop::new()?;
@@ -1399,9 +1463,12 @@ impl Game {
         assets: Assets,
         frame_stats: Option<FrameStats>,
     ) -> Result<Self> {
-        let first_start = FirstStart::probe(crate::wheel::options_path().as_deref());
-        GameOptions::take_over_video(crate::wheel::options_path().as_deref());
-        let mut options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
+        let first_start = FirstStart::probe(crate::wheel::options_path().as_deref())
+            .filter(|_| !safe_mode::active());
+        if !safe_mode::active() {
+            GameOptions::take_over_video(crate::wheel::options_path().as_deref());
+        }
+        let mut options = safe_mode::modern_options(crate::wheel::options_path());
         if !options.sound_device.is_empty() {
             options.sound_device =
                 v774_devices::saved(&options.sound_device, &v774_devices::listed());
@@ -1433,6 +1500,7 @@ impl Game {
         #[cfg(feature = "dev")]
         let measured = measured || shots.is_some();
         let first_start = first_start.filter(|_| !measured);
+        let title_options = matches!(start, Start::Options(_)).then(Instant::now);
         let (net, player, target_name, worlds) = match start {
             Start::Connect(target) => {
                 let net = connect(&target, &options)?;
@@ -1449,6 +1517,7 @@ impl Game {
                 "Singleplayer".to_string(),
                 Some(WorldScreen::new(crate::v774_host::saves())),
             ),
+            Start::Options(player) => (None, player, "Options".to_string(), None),
         };
         let singleplayer = worlds.is_some();
         let mut loading = LoadingScreen::default();
@@ -1459,7 +1528,7 @@ impl Game {
         // The Tab List, Scoreboard, Boss Bar and Nametag mods restyle the server
         // HUD only when the player turned them on; the defaults are vanilla.
         #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
-        let mut mods = crate::mods::Mods::load(crate::mods::mods_path(
+        let mut mods = safe_mode::mods(crate::mods::mods_path(
             player.session.as_ref().map(|session| session.uuid.as_str()),
             &player.name,
         ));
@@ -1496,6 +1565,9 @@ impl Game {
         let language = assets.language.clone();
         let mut pause = Pause::new(singleplayer);
         pause.set_language(language.clone());
+        if title_options.is_some() {
+            pause.open_options(&options);
+        }
         let sent_information = net
             .as_ref()
             .map(|_| v774_settings::client_information(&options));
@@ -1526,6 +1598,7 @@ impl Game {
             singleplayer,
             hosted: None,
             worlds,
+            title_options,
             assets,
             world,
             mesher,
@@ -1648,11 +1721,14 @@ impl Game {
             captions: Default::default(),
             ui_style,
             mod_hud,
+            extras: ModExtras::load(),
             mod_menu: crate::v774_mod_menu::host(),
             world_day: None,
             tag_style,
             sign_text: SignTexts::default(),
             displays: Displays::default(),
+            world_letters: WorldLetters::default(),
+            text_objects: TextObjects::default(),
             banners: banners::Banners::default(),
             head_icons: Default::default(),
             maps: maps::MapStore::default(),
@@ -1665,7 +1741,7 @@ impl Game {
             last_death: None,
             preview_shown: 0,
             op_level: 0,
-            creative_memory: (Some(0), false),
+            creative_memory: (Some(0), false, false),
             lids: lids::Lids::default(),
             signs: signs::Signs::default(),
             sign_dirty: Vec::new(),
@@ -1677,6 +1753,7 @@ impl Game {
             sent_information,
             terrain,
             limiter: FrameLimiter::default(),
+            late: LateFrame::new(LateInput::from_env()),
             window_activity: WindowActivity::default(),
             last_input: Instant::now(),
             input_seen: false,
@@ -1720,6 +1797,8 @@ impl Game {
             first_start,
             quality: QualityControl::new(measured),
             shell: false,
+            ends_in_worlds: false,
+            vsync_allowed: true,
             early_gpu: None,
             exit: None,
         };
@@ -1727,6 +1806,7 @@ impl Game {
             .set_action_bar_moved(game.ui_style.action_bar_moved);
         game.chat
             .set_look(crate::v774_chat::ChatLook::from_options(&game.options));
+        game.apply_ui_style();
         crate::v774_chat::name_keys(&game.options, game.chat.lang());
         game.sounds.set_volumes(&game.options);
         game.debug.entries = Entries::load(Entries::path().as_deref());
@@ -1741,15 +1821,28 @@ impl Game {
     }
 }
 
-/// The neighbours, as `SIDES` lists them, that show one of a section's changed cells: a mesh
-/// looks at most two cells past its section.
-fn touched_sides(cells: impl IntoIterator<Item = [u8; 3]>) -> [bool; 6] {
-    let mut touched = [false; 6];
+/// How many cells a mesh looks past its section.
+const MESH_REACH: u8 = 2;
+/// The bit of a section itself among the 27 round it: x counts one, y three and z nine.
+const OWN_SECTION: u32 = 1 << 13;
+/// The section itself and the six that share a side with it.
+const SIDE_SECTIONS: u32 = OWN_SECTION | 1 << 12 | 1 << 14 | 1 << 10 | 1 << 16 | 1 << 4 | 1 << 22;
+
+/// The sections, as bits round the cells' own, that show one of the changed cells when a mesh
+/// looks `depth` cells past its section. Round an edge or a corner too: the shading and the
+/// height of water at a corner come from all the cells there.
+fn touched_sections(cells: impl IntoIterator<Item = [u8; 3]>, depth: u8) -> u32 {
+    let mut touched = OWN_SECTION;
     for cell in cells {
-        for (axis, at) in cell.map(|at| at & 15).into_iter().enumerate() {
-            touched[axis * 2] |= at < 2;
-            touched[axis * 2 + 1] |= at > 13;
+        let mut seen = OWN_SECTION;
+        for (at, step) in cell.map(|at| at & 15).into_iter().zip([1, 3, 9]) {
+            if at < depth {
+                seen |= seen >> step;
+            } else if at > 15 - depth {
+                seen |= seen << step;
+            }
         }
+        touched |= seen;
     }
     touched
 }
@@ -1794,6 +1887,11 @@ fn border_view(
     }
 }
 
+/// How many blocks around the camera the Weather Radius option lets it rain.
+fn weather_radius(options: &GameOptions) -> i32 {
+    options.modern.int(Setting::WeatherRadius).clamp(3, 10)
+}
+
 /// The mesher settings of the Smooth Lighting, Mipmap Levels and See-Through
 /// Leaves options.
 fn terrain_settings(options: &GameOptions) -> TerrainSettings {
@@ -1833,7 +1931,7 @@ fn connection_ended(reason: &str) -> anyhow::Error {
 pub fn connect_saved(target: &Target, cancel: Cancel) -> Result<Net> {
     connect_until(
         target,
-        &GameOptions::load_modern(crate::wheel::options_path().as_deref()),
+        &safe_mode::modern_options(crate::wheel::options_path()),
         cancel,
     )
 }
@@ -1867,7 +1965,9 @@ fn connect_until(target: &Target, game_options: &GameOptions, cancel: Cancel) ->
         uuid: play.configured().profile.uuid,
         brand: None,
         received: play.received(),
+        information: Arc::new(Mutex::new(options.client_information.clone())),
     };
+    let information = Arc::clone(&net.information);
     let mut decoder = chunk_threads().then(ChunkDecoder::start).flatten();
     let send = move |mut message| {
         // Reading the names from the game's report would hold up a frame.
@@ -1881,7 +1981,15 @@ fn connect_until(target: &Target, game_options: &GameOptions, cancel: Cancel) ->
         };
         messages.send(message).is_ok()
     };
-    run_network(play, target, options, signing, send, Some(ready))?;
+    run_network(
+        play,
+        target,
+        options,
+        information,
+        signing,
+        send,
+        Some(ready),
+    )?;
     match waiting.recv() {
         Ok(Ready::Playing | Ready::Asks) => Ok(net),
         Ok(Ready::Failed(error)) => {
@@ -1982,7 +2090,7 @@ fn stack_overlays(
 
 pub fn load_assets() -> Result<Assets> {
     let dir = MinecraftDir::locate().context("cannot find the Minecraft folder")?;
-    let options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
+    let options = safe_mode::modern_options(crate::wheel::options_path());
     let stamp = v774_packs::Stamp::now(&options);
     let packs = v774_packs::full_stack(&dir, &options);
     load_assets_with(&dir, packs, stamp)
@@ -2005,7 +2113,7 @@ pub fn load_assets_with(
     let split = std::thread::available_parallelism().is_ok_and(|cores| cores.get() > 2)
         && mako_sysmem::total_memory().is_none_or(|bytes| bytes > 5 << 30);
     std::thread::scope(|scope| {
-        let parts = Parts::start(scope, dir, &packs, &report, &jar, split)?;
+        let parts = Parts::start(scope, dir, &packs, &report, &jar, stamp.font, split)?;
         load_pictures(&packs, stamp, jar.clone(), parts)
     })
 }
@@ -2068,11 +2176,14 @@ struct GuiPictures {
     containers: ContainerTextures,
 }
 
+/// The game's own font, `None` when it cannot be read, and those that texts can name.
+type TextFonts = (Option<Arc<mako_render::McFont>>, Arc<NamedFonts>);
+
 /// The parts that take long. The many small pictures are read on the thread that waits for them.
 struct Parts<'scope> {
     blocks: Part<'scope, Blocks>,
     language: Part<'scope, std::collections::HashMap<String, String>>,
-    text_font: Part<'scope, Option<Arc<mako_render::McFont>>>,
+    fonts: Part<'scope, TextFonts>,
     panorama: Part<'scope, Option<[mako_assets::Image; 6]>>,
     gui: Part<'scope, GuiPictures>,
     glint_sprites: Part<'scope, mako_render::v774::GlintSprites>,
@@ -2085,6 +2196,7 @@ impl<'scope> Parts<'scope> {
         packs: &'scope [mako_assets::ResourcePack],
         report: &'scope Path,
         jar: &'scope VersionJar,
+        letters: FilterOptions,
         split: bool,
     ) -> Result<Self> {
         Ok(Self {
@@ -2094,10 +2206,12 @@ impl<'scope> Parts<'scope> {
                 mark("1.21.11 assets: language read");
                 Ok(language)
             })?,
-            text_font: Part::start(scope, split, move || {
-                let font = load_text_font(&mut jar.clone(), dir, packs);
-                mark("1.21.11 assets: font read");
-                Ok(font)
+            fonts: Part::start(scope, split, move || {
+                let mut jar = jar.clone();
+                let ids = font_ids(&mut jar);
+                let fonts = load_text_fonts(&mut jar, dir, packs, &ids, letters);
+                mark("1.21.11 assets: fonts read");
+                Ok(fonts)
             })?,
             panorama: Part::start(scope, split, move || {
                 let faces = load_panorama(dir, packs);
@@ -2424,7 +2538,7 @@ fn load_pictures(
         containers,
     } = parts.gui.finish()?;
     let language = parts.language.finish()?;
-    let text_font = parts.text_font.finish()?;
+    let fonts = parts.fonts.finish()?;
     let panorama = parts.panorama.finish()?;
     let glint_sprites = Arc::new(parts.glint_sprites.finish()?);
     let item_definitions = Arc::new(jar.pack_item_definitions());
@@ -2476,7 +2590,7 @@ fn load_pictures(
         nausea,
         files,
         label_font,
-        text_font,
+        fonts,
         fire,
         stamp,
     })
@@ -2620,16 +2734,29 @@ fn load_panorama(
 pub fn load_list_font() -> Option<Arc<mako_render::McFont>> {
     let dir = MinecraftDir::locate().ok()?;
     let mut jar = dir.version(VERSION_ID).ok()?;
-    load_text_font(&mut jar, &dir, &[])
+    let options = safe_mode::modern_options(crate::wheel::options_path());
+    let letters = v774_packs::Stamp::now(&options).font;
+    load_text_fonts(&mut jar, &dir, &[], &[], letters).0
 }
 
-/// The game's own font, from the font JSON in the jar and the unifont files in
-/// the asset index. `None` keeps the stand-in font.
-fn load_text_font(
+/// The fonts that the game and its resource packs have.
+fn font_ids(jar: &mut VersionJar) -> Vec<String> {
+    let files = jar.names_with("assets/", ".json");
+    files
+        .iter()
+        .filter_map(|path| NamedFonts::id_of(path))
+        .collect()
+}
+
+/// The game's own font and the fonts `ids`, from the font JSON in the jar and
+/// the unifont files in the asset index. `None` keeps the stand-in font.
+fn load_text_fonts(
     jar: &mut VersionJar,
     dir: &MinecraftDir,
     packs: &[mako_assets::ResourcePack],
-) -> Option<Arc<mako_render::McFont>> {
+    ids: &[String],
+    letters: FilterOptions,
+) -> TextFonts {
     let started = std::time::Instant::now();
     let store = dir
         .asset_index_for_version(VERSION_ID)
@@ -2669,16 +2796,17 @@ fn load_text_font(
         }
         from_assets(&mut reads)
     };
-    let font = mako_render::McFont::load(&mut read);
+    let (font, named) = NamedFonts::load(ids, letters, &mut read);
     match &font {
         Some(font) => log::info!(
-            "1.21.11 font loaded in {} ms ({:?})",
+            "1.21.11 font and {} more loaded in {} ms ({:?})",
+            named.len(),
             started.elapsed().as_millis(),
             font
         ),
         None => log::warn!("cannot read the 1.21.11 font files, text uses the stand-in font"),
     }
-    font.map(Arc::new)
+    (font, Arc::new(named))
 }
 
 fn load_language(
@@ -2846,12 +2974,15 @@ fn follow_transfer(
     play: &mut PlaySession,
     target: &mut Target,
     options: &mut ConnectOptions,
+    information: &SharedInformation,
     (host, port): (String, i32),
     send: &mut impl FnMut(NetMessage) -> bool,
 ) -> std::result::Result<(), String> {
     let failed = |reason: String| {
         format!("disconnected: Connection failed while transferring to the server\n{reason}")
     };
+    let old = play.sender();
+    while matches!(old.answer_cookie(), Ok(true)) {}
     play.close();
     let port = u16::try_from(port).map_err(|_| failed(format!("bad port {port}")))?;
     log::info!("the server transfers the player");
@@ -2867,10 +2998,15 @@ fn follow_transfer(
     options.transferred = true;
     // The certificates may have been renewed since the first join.
     options.chat_keys = play.configured().chat_keys().cloned();
+    let now = information.lock().unwrap_or_else(PoisonError::into_inner);
+    options.client_information.clone_from(&now);
+    drop(now);
     let mut next = match v774_join::log_in(target, options) {
         Ok(next) => next,
         Err(error) => {
-            let reason = v774_join::failure_text(&error, &address, &Default::default());
+            let none = Default::default();
+            let reason = v774_join::failure_text(&error, &address, &none);
+            let reason = v774_join::plain_reason(&reason, &none);
             send(NetMessage::TransferFailed(address, error));
             return Err(failed(reason));
         }
@@ -2893,7 +3029,8 @@ pub fn spawn_network(
     ready: Option<Sender<Ready>>,
 ) -> Result<()> {
     let send = move |message| tx.send(message).is_ok();
-    run_network(play, target, options, signing, send, ready)
+    let information = Arc::new(Mutex::new(options.client_information.clone()));
+    run_network(play, target, options, information, signing, send, ready)
 }
 
 /// Reads the connection on a thread of its own until it ends or `send` returns false.
@@ -2901,6 +3038,7 @@ fn run_network(
     mut play: PlaySession,
     target: &Target,
     mut options: ConnectOptions,
+    information: SharedInformation,
     mut signing: Option<v774_join::ChatSigning>,
     mut send: impl FnMut(NetMessage) -> bool + Send + 'static,
     mut ready: Option<Sender<Ready>>,
@@ -2918,14 +3056,28 @@ fn run_network(
                 let event = match play.next_event(&options) {
                     Ok(PlayEvent::Transfer(transfer)) => {
                         let to = (transfer.0.host, transfer.0.port);
-                        match follow_transfer(&mut play, &mut target, &mut options, to, &mut send) {
+                        match follow_transfer(
+                            &mut play,
+                            &mut target,
+                            &mut options,
+                            &information,
+                            to,
+                            &mut send,
+                        ) {
                             Ok(()) => continue,
                             Err(reason) => break reason,
                         }
                     }
                     Err(mako_protocol::Error::Transferred { host, port }) => {
                         let to = (host, port);
-                        match follow_transfer(&mut play, &mut target, &mut options, to, &mut send) {
+                        match follow_transfer(
+                            &mut play,
+                            &mut target,
+                            &mut options,
+                            &information,
+                            to,
+                            &mut send,
+                        ) {
                             Ok(()) => continue,
                             Err(reason) => {
                                 if let Some(ready) = ready.take() {
@@ -3177,7 +3329,11 @@ impl Game {
         renderer.set_modern_crumbs(true);
         renderer.set_cloud_settings(cloud_settings(self.drawn_quality().clouds));
         renderer.set_improved_transparency(self.options.modern.on(Setting::ImprovedTransparency));
-        renderer.ui_mut().set_mc_font(self.assets.text_font.clone());
+        let (font, named_fonts) = self.assets.fonts.clone();
+        renderer.ui_mut().set_mc_font(font.clone());
+        renderer.ui_mut().set_named_fonts(named_fonts);
+        self.mod_hud.set_font(font);
+        self.extras.forget_pack_sky();
         if self.frame_stats.is_some() {
             renderer.track_presents();
             renderer.set_gpu_timing(std::env::var_os("MAKO_GPU_TIMING").is_none_or(|v| v != "0"));
@@ -3316,7 +3472,8 @@ impl Game {
                 self.server_hud.tags.set_font(font);
                 self.sign_text.set_font(font);
                 self.displays.set_font(font);
-                self.displays.set_text_font(self.assets.text_font.clone());
+                let (font, named_fonts) = self.assets.fonts.clone();
+                self.world_letters.set_font(font, named_fonts);
             } else {
                 log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
             }
@@ -3341,14 +3498,21 @@ impl Game {
     }
 
     fn set_grab(&mut self, grab: bool) {
+        let grab = grab && self.title_options.is_none();
         self.look.clear();
         if grab {
             self.set_fullscreen(self.options.fullscreen);
             let held: Vec<Bind> = self.held_keys.iter().map(|k| Bind::Key(*k)).collect();
-            self.controls.resume(&held);
+            let again = self.controls.resume(&held);
+            self.server_hud.tab_held |= again.contains(&Action::PlayerList);
+            self.highlights_players |= again.contains(&Action::SpectatorOutlines);
+            if !self.freecam {
+                let [attack, use_item] = [Action::Attack, Action::Use].map(|a| again.contains(&a));
+                self.local.hold_again(attack, use_item);
+            }
         }
         if !grab {
-            self.local.release_use();
+            self.local.hold(false, false);
             self.mod_hud.release();
         }
         let Some(gfx) = &self.gfx else {
@@ -3387,7 +3551,6 @@ impl Game {
             self.server_hud.tab_held = false;
             self.highlights_players = false;
             self.controls.clear();
-            self.local.release_attack();
         }
     }
 
@@ -3672,21 +3835,31 @@ impl Game {
         if !self.inventory_open {
             return;
         }
-        let container_id = self
-            .world
-            .inventory
-            .open_container
-            .as_ref()
-            .map_or(0, |open| open.id);
+        let container_id = self.server_window().unwrap_or(0);
         self.send(&CloseContainer { container_id }, "a container close");
-        self.experience_screen_closing(container_id);
-        self.world
-            .inventory
-            .close_container(&ClosedContainer { container_id });
-        self.containers.close();
-        self.bundle_close();
-        self.recipe_book.screen_closed();
-        self.inventory_open = false;
+        self.inventory_gone();
+    }
+
+    /// The window of the server that is open.
+    fn server_window(&self) -> Option<i32> {
+        let open = self.world.inventory.open_container.as_ref()?;
+        Some(open.id)
+    }
+
+    /// The inventory or the window is closed on this side; telling the server is the caller's.
+    fn inventory_gone(&mut self) {
+        if let Some(container_id) = self.server_window() {
+            self.experience_screen_closing(container_id);
+            self.world
+                .inventory
+                .close_container(&ClosedContainer { container_id });
+        }
+        if self.inventory_open {
+            self.containers.close();
+            self.bundle_close();
+            self.recipe_book.screen_closed();
+            self.inventory_open = false;
+        }
     }
 
     /// Closing an anvil or an enchanting table brings the experience bar back for a moment.
@@ -3881,7 +4054,7 @@ impl Game {
                     }
                     self.apply(*event);
                 }
-                Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
+                Ok(NetMessage::Dimension(dimension)) => self.enter_dimension(dimension),
                 Ok(NetMessage::Ultrawarm(flag)) => self.ultrawarm = flag,
                 Ok(NetMessage::SkyLight(flag)) => {
                     self.world.set_has_sky_light(flag);
@@ -3908,6 +4081,7 @@ impl Game {
                             .registries
                             .set_names("minecraft:entity_type", &shots.entity_type_names());
                         self.world.registries.set_paintings(&shots.paintings());
+                        self.world.registries.put_biomes(shots.biomes());
                         for (registry, names) in [
                             (
                                 "minecraft:cat_variant",
@@ -4021,17 +4195,7 @@ impl Game {
                     }
                 }
                 Ok(NetMessage::Config(request)) => self.configuration_request(*request),
-                Ok(NetMessage::Transferring(to)) => {
-                    self.target_name = to;
-                    self.outgoing.clear();
-                    self.local.leave_world();
-                    // The packs stay, like the answer to the question about them (`packs_transfer`
-                    // in `scenarios/1.21.11-network`); the lines of the chat and the links in the
-                    // pause menu go.
-                    self.leave_for(Label::Transferring);
-                    self.chat.clear_messages();
-                    self.server_screens.clear_links();
-                }
+                Ok(NetMessage::Transferring(to)) => self.leave_for_server(to),
                 Ok(NetMessage::Transferred(sender, uuid)) => {
                     if let Some(net) = &mut self.net {
                         net.sender = sender;
@@ -4048,18 +4212,14 @@ impl Game {
                 Ok(NetMessage::TransferFailed(..)) => {}
                 Ok(NetMessage::Closed(reason)) => {
                     if self.singleplayer {
+                        let reason = v774_join::plain_reason(&reason, self.chat.lang());
                         self.leave_world();
                         if let Some(worlds) = &mut self.worlds {
                             worlds.show_error(format!("The world closed: {reason}"));
                         }
                         return;
                     }
-                    if self.shell {
-                        self.exit = Some(Exit::Menu(Some(reason.to_string())));
-                    } else {
-                        self.failure = Some(connection_ended(&reason.to_string()));
-                        event_loop.exit();
-                    }
+                    self.connection_over(event_loop, reason.to_string());
                     return;
                 }
                 Err(TryRecvError::Empty) => return,
@@ -4068,7 +4228,11 @@ impl Game {
                         self.leave_world();
                         return;
                     }
-                    self.finish(event_loop, Exit::Menu(Some("Connection lost".into())));
+                    if self.ends_in_worlds {
+                        self.show_lost_connection("Connection lost".into());
+                    } else {
+                        self.finish(event_loop, Exit::Menu(Some("Connection lost".into())));
+                    }
                     return;
                 }
             }
@@ -4079,8 +4243,9 @@ impl Game {
         let (x, z) = (chunk.x, chunk.z);
         match chunk.take() {
             Some(Ok(decoded)) => {
+                let again = self.world.column(x, z).is_some();
                 if self.world.insert_chunk(decoded) {
-                    self.chunk_loaded(x, z);
+                    self.chunk_loaded(x, z, again);
                 } else {
                     log::warn!("chunk {x} {z} is for another dimension");
                 }
@@ -4090,8 +4255,9 @@ impl Game {
         }
     }
 
-    /// A chunk is in the world, whichever thread decoded it.
-    fn chunk_loaded(&mut self, x: i32, z: i32) {
+    /// A chunk is in the world, whichever thread decoded it; `again` when it took the place of
+    /// one that was loaded.
+    fn chunk_loaded(&mut self, x: i32, z: i32, again: bool) {
         #[cfg(feature = "dev")]
         if let Some(shots) = &self.shots {
             match shots.chunk_biomes(x, z) {
@@ -4099,7 +4265,23 @@ impl Game {
                 Err(error) => log::warn!("shot biomes: {error}"),
             }
         }
-        self.mark_column(x, z);
+        let eye = self.local.eye();
+        self.signs.column_loaded(
+            &mut self.world,
+            &self.assets.block_kinds,
+            [eye.x, eye.y, eye.z],
+            (x, z),
+        );
+        self.mark_column(x, z, again);
+    }
+
+    /// The world of a Respawn that follows.
+    fn enter_dimension(&mut self, dimension: Dimension) {
+        // The window goes with the old world, and the Respawn still says that it closed.
+        if let Some(window) = self.server_window() {
+            self.death.keep_window(Some(window));
+        }
+        self.reset_world(dimension);
     }
 
     fn reset_world(&mut self, dimension: Dimension) {
@@ -4108,9 +4290,8 @@ impl Game {
         self.local.world_emptied();
         self.entities.clear();
         self.watched = None;
+        self.displays.clear();
         self.banners.clear();
-        self.maps.clear();
-        self.map_draw.clear();
         self.map_preview = None;
         self.loom_flags = u64::MAX;
         self.stand_shown = -2;
@@ -4196,6 +4377,16 @@ impl Game {
         )
     }
 
+    /// The player's Max Framerate, paced like the 1.8.9 path, lowered by
+    /// the vanilla "Reduce FPS when" option.
+    fn frame_limit(&self, now: Instant) -> Option<u32> {
+        let limit = self.options.fps_limit();
+        match &self.frame_stats {
+            Some(stats) => stats.fps_limit.or(limit),
+            None => lower_cap(limit, self.inactivity_cap(now)),
+        }
+    }
+
     fn apply_render_distance(&mut self) {
         let chunks = u32::from(self.drawn_quality().render_distance);
         if chunks == self.render_distance {
@@ -4214,9 +4405,15 @@ impl Game {
             self.death.set_message(spans);
         }
         let died = self.death.apply_event(&event);
+        if died {
+            self.mod_hud.mods.freelook.end();
+        }
         // A server that skips the death screen gets the respawn at once.
         if let Some(command) = self.death.take_immediate() {
             self.outgoing.push(Outgoing::Command(command));
+            if died {
+                self.die_without_screen();
+            }
         } else if died {
             self.score_death();
             self.close_screens_for_death();
@@ -4271,8 +4468,8 @@ impl Game {
                 // (`1.21.11-screens-bed`).
                 self.chat.close_empty();
             }
-            if slept && !self.screen_wants_mouse() {
-                self.set_grab(true);
+            if slept {
+                self.take_mouse_if_free();
             }
         }
         if consumed {
@@ -4290,8 +4487,14 @@ impl Game {
                 self.server_screens.close();
                 self.hud.locator.clear();
                 self.world.inventory.new_player();
+                // Another server has other maps with the same numbers.
+                self.entities.forget_maps();
+                self.maps.clear();
+                self.map_draw.clear();
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
+                let own = self.net.as_ref().map(|net| net.uuid);
+                self.chat.set_player(own, self.singleplayer);
                 self.chat.set_levels(login.world_names.clone());
                 self.server_reduces_debug = login.reduced_debug_info;
                 self.last_death = death_place(&login.spawn);
@@ -4324,6 +4527,7 @@ impl Game {
                 self.local.begin_loading();
                 self.dimension_name = login.spawn.dimension.clone();
                 self.flat_world = login.spawn.flat;
+                self.weather.set_sea_level(login.spawn.sea_level);
                 #[cfg(feature = "dev")]
                 if let Some(shots) = &mut self.shots {
                     shots.joined(&self.player.name);
@@ -4339,6 +4543,7 @@ impl Game {
             PlayEvent::ViewDistance(chunks) => self.set_render_distance(chunks),
             PlayEvent::ChunkCenter { x, z } => self.drop_far_columns(x, z),
             PlayEvent::Time(time) => {
+                self.world.age = time.world_age;
                 // Keep our own count unless the server's is off by more than a few ticks.
                 if (time.world_age as f64 - self.game_ticks).abs() > 3.0 {
                     self.game_ticks = time.world_age as f64;
@@ -4350,13 +4555,16 @@ impl Game {
                     self.day = DayClock::fixed(time.time_of_day);
                 }
             }
-            PlayEvent::Chunk(chunk) => match self.world.load_chunk(&chunk) {
-                Ok(()) => self.chunk_loaded(chunk.x, chunk.z),
-                Err(error) => log::warn!("bad chunk {} {}: {error}", chunk.x, chunk.z),
-            },
+            PlayEvent::Chunk(chunk) => {
+                let again = self.world.column(chunk.x, chunk.z).is_some();
+                match self.world.load_chunk(&chunk) {
+                    Ok(()) => self.chunk_loaded(chunk.x, chunk.z, again),
+                    Err(error) => log::warn!("bad chunk {} {}: {error}", chunk.x, chunk.z),
+                }
+            }
             PlayEvent::ChunkBiomes(packet) => {
                 for (x, z) in self.world.apply_chunk_biomes(&packet) {
-                    self.mark_column(x, z);
+                    self.mark_column(x, z, true);
                 }
             }
             PlayEvent::Unload(unload) => {
@@ -4378,13 +4586,25 @@ impl Game {
                     update.block_state as mako_world_v774::BlockState,
                 ) => {}
             PlayEvent::BlockUpdate(update) => {
+                let at = [update.location.x, update.location.y, update.location.z];
+                let moved = self.world.moving_block(at).is_some();
                 if let Ok(true) = self.world.apply_block_update(&update) {
-                    let at = update.location;
-                    self.mark_block([at.x, at.y, at.z], Changed::ByServer);
+                    if moved {
+                        self.mark_block_now(at);
+                    } else {
+                        self.mark_block(at, Changed::ByServer);
+                    }
                 }
             }
             PlayEvent::SectionBlocksUpdate(update) => {
+                let moving: Vec<_> = self.world.moving_blocks().iter().map(|b| b.at).collect();
                 if self.local.apply_section_update(&mut self.world, &update) > 0 {
+                    // The mesh takes these over from the moving blocks in this frame.
+                    for at in moving {
+                        if self.world.moving_block(at).is_none() {
+                            self.mark_block_now(at);
+                        }
+                    }
                     let at = update.section;
                     self.mark_changed_section(
                         SectionPos {
@@ -4392,7 +4612,10 @@ impl Game {
                             y: at.y,
                             z: at.z,
                         },
-                        touched_sides(update.records.iter().map(|r| [r.x, r.y, r.z])),
+                        touched_sections(
+                            update.records.iter().map(|r| [r.x, r.y, r.z]),
+                            MESH_REACH,
+                        ),
                     );
                 }
             }
@@ -4478,15 +4701,16 @@ impl Game {
                     spawn_modes(respawn.spawn.game_mode, respawn.spawn.previous_game_mode);
                 self.local.set_ultrawarm(self.ultrawarm);
                 self.flat_world = respawn.spawn.flat;
+                self.weather.set_sea_level(respawn.spawn.sea_level);
                 let backdrop = LoadingBackdrop::for_change(Some(&left), &self.dimension_name);
                 self.loading.begin(Instant::now(), backdrop);
-                self.local.begin_loading();
-                if let Some(container_id) = self.death.take_window() {
-                    self.send(&CloseContainer { container_id }, "a container close");
-                    self.world
-                        .inventory
-                        .close_container(&ClosedContainer { container_id });
+                if left != self.dimension_name {
+                    self.local.enter_dimension();
                 }
+                self.local.begin_loading();
+                // The loading screen takes the keys and the mouse, too (`1.21.11-held-keys-dimension`).
+                self.close_screens_for_loading();
+                self.set_grab(false);
             }
             PlayEvent::Chat {
                 text,
@@ -4510,7 +4734,7 @@ impl Game {
                 self.world.inventory.apply_slot(&slot, &self.assets.items);
                 self.container_changed();
                 // The real creative screen answers a slot from the server with what it has not told it.
-                if self.creative.is_some() {
+                if self.inventory_open && self.creative.is_some() {
                     let writes = self.world.inventory.creative_changes();
                     self.creative_writes(writes);
                 }
@@ -4546,9 +4770,10 @@ impl Game {
                 self.world.inventory.apply_data(&data);
             }
             // The creative window keeps its own stack on the cursor, whatever the server says
-            // (oracle runs 52301449752 and 52313357947).
+            // (oracle runs 52301449752 and 52313357947). Once it is closed the server decides again
+            // (`1.21.11-inventory-mode/09_survival_held_then_close`).
             PlayEvent::SetCursorItem(item) => {
-                if self.creative.is_none() {
+                if !self.inventory_open || self.creative.is_none() {
                     self.world.inventory.apply_cursor(&item);
                 }
             }
@@ -4578,15 +4803,7 @@ impl Game {
                     }
                 }
             }
-            PlayEvent::CloseContainer(container) => {
-                self.death.window_closed(container.container_id);
-                self.experience_screen_closing(container.container_id);
-                if self.world.inventory.close_container(&container) && self.inventory_open {
-                    self.containers.close();
-                    self.inventory_open = false;
-                    self.set_grab(true);
-                }
-            }
+            PlayEvent::CloseContainer(_) => self.closed_by_server(),
             PlayEvent::DeleteChat(packet) => self.chat.delete(&packet),
             PlayEvent::DisguisedChat(chat) => self.chat.disguised(chat.as_ref(), Instant::now()),
             PlayEvent::Title(p) => {
@@ -4607,8 +4824,16 @@ impl Game {
                     &self.world.registries,
                     &self.assets.registry,
                 );
+                if let Some(block) = self.server_screens.command_block() {
+                    block.set_commands(self.chat.commands());
+                }
             }
-            PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
+            PlayEvent::CommandCompletions(completions) => {
+                self.chat.completions(&completions);
+                if let Some(block) = self.server_screens.command_block() {
+                    block.completions(&completions);
+                }
+            }
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
             PlayEvent::GameEvent(event) => {
                 if event.reason == GAME_EVENT_WAIT_FOR_CHUNKS {
@@ -4666,6 +4891,9 @@ impl Game {
                     self.weather.lightning.remove(*id);
                 }
                 self.world.entities.remove(&remove);
+                if self.server_screens.entities_removed(&remove.entity_ids) {
+                    self.set_grab(true);
+                }
             }
             PlayEvent::MoveEntityPos(p) => {
                 self.world.entities.move_rel(&p);
@@ -4713,6 +4941,8 @@ impl Game {
             }
             PlayEvent::SetEntityData(p) => {
                 self.world.entities.apply_metadata(&p);
+                self.entities.data_changed(&p);
+                self.displays.data_changed(p.entity_id);
             }
             PlayEvent::SetEquipment(p) => {
                 self.world.entities.apply_equipment(&p);
@@ -4750,7 +4980,11 @@ impl Game {
                 self.world.players.apply_remove(&p);
             }
             PlayEvent::Animate(p) if p.animation == 4 || p.animation == 5 => {
-                self.crit_effect(p.entity_id, p.animation == 5);
+                let magic = p.animation == 5;
+                let style = self.mod_hud.mods.visual.hit_particles;
+                if !self.effects.own_hits.is_echo(&style, p.entity_id, magic) {
+                    self.crit_effect(p.entity_id, magic);
+                }
             }
             PlayEvent::Animate(p) if MotionEvent::from_animation(p.animation).is_some() => {
                 if let Some(event) = MotionEvent::from_animation(p.animation) {
@@ -4764,6 +4998,7 @@ impl Game {
                 // The player's permission level: 24 to 28 mean 0 to 4; levels 2 and up show the
                 // creative screen's operator tab.
                 self.op_level = p.status - ENTITY_EVENT_OP_FIRST;
+                self.local.set_operator(self.op_level >= OPERATOR_LEVEL);
                 if let Some(creative) = &mut self.creative {
                     creative.set_operator(
                         self.options.modern.on(Setting::OperatorItemsTab)
@@ -4788,6 +5023,10 @@ impl Game {
                 self.totem_effect(p.entity_id);
             }
             PlayEvent::EntityEvent(p) => {
+                if p.status == ENTITY_EVENT_DEATH && p.entity_id != self.local.entity_id() {
+                    self.kill_sound(p.entity_id);
+                    self.mod_hud.mods.trade.died(p.entity_id);
+                }
                 self.entities.status(&self.world, p.entity_id, p.status);
                 self.sound_of_event(p.entity_id, p.status);
                 self.entity_event(p.entity_id, p.status);
@@ -4846,6 +5085,7 @@ impl Game {
             }
             PlayEvent::BlockEntity(packet) => {
                 self.world.set_block_entity(&packet);
+                self.fill_command_block(packet.location);
             }
             PlayEvent::BlockDestruction(packet) => {
                 let at = packet.location;
@@ -4872,7 +5112,16 @@ impl Game {
                     .world
                     .block(at[0], at[1], at[2])
                     .and_then(|state| self.assets.registry.short_name(state));
-                if let Some(name) = name {
+                if matches!(name, Some("piston" | "sticky_piston")) {
+                    let mut changed = Vec::new();
+                    let registry = &self.assets.registry;
+                    self.world
+                        .piston_event(registry, at, event.b0, &mut changed);
+                    // The moving blocks take over from the mesh in this frame.
+                    for at in changed {
+                        self.mark_block_now(at);
+                    }
+                } else if let Some(name) = name {
                     self.block_things.on_event(at, name, event.b0, event.b1);
                     if name == "spawner" {
                         self.entities.cages.on_event(at, event.b0);
@@ -4945,11 +5194,8 @@ impl Game {
                 },
             },
             PlayEvent::ClearDialog => {
-                if self.server_screens.close_dialog_only()
-                    && !self.pause.come_back()
-                    && !self.chat.is_open()
-                {
-                    self.set_grab(true);
+                if self.server_screens.close_dialog_only() && !self.pause.come_back() {
+                    self.take_mouse_if_free();
                 }
             }
             PlayEvent::UpdateTags(registries) => {
@@ -4999,11 +5245,21 @@ impl Game {
                         .and_then(|name| self.item_particle_texture_named(name)),
                 };
                 self.ready_effects();
+                let picture = match packet.particle.data {
+                    ParticleData::BlockState(state)
+                        if packet.particle.id == v774_effects::ID_BLOCK_MARKER =>
+                    {
+                        self.marker_picture(state as BlockState)
+                    }
+                    _ => None,
+                };
+                let picture = picture
+                    .or_else(|| block.map(|Texture { rect, tint }| Sprite::Block { rect, tint }));
                 let (world, blend) = (&self.world, self.biome_blend);
-                self.effects.on_packet_with(
+                self.effects.on_packet_sprites(
                     &packet,
                     [eye.x, eye.y, eye.z],
-                    |_| block,
+                    |_| picture,
                     |at| tinted.map(|kind| v774_particles::rgb(block_tint(world, kind, at, blend))),
                     item,
                 );
@@ -5213,6 +5469,42 @@ impl Game {
         }))
     }
 
+    /// The whole flat picture of an item model, from the sheet of the entities.
+    fn item_picture(&mut self, model: &str) -> Option<Sprite> {
+        let [first, .., last] = self.item_texels(&format!("model:item/{model}"))?;
+        Some(Sprite::Item {
+            rect: [first[0], first[1], last[2], last[3]],
+        })
+    }
+
+    /// What the marker of a block without faces shows: the picture of its item, which is not among
+    /// the block textures.
+    fn marker_picture(&mut self, state: BlockState) -> Option<Sprite> {
+        let registry = &self.assets.registry;
+        let model = match registry.short_name(state)? {
+            name @ ("barrier" | "structure_void") => name.to_string(),
+            "light" => format!("light_{:0>2}", registry.property(state, "level")?),
+            _ => return None,
+        };
+        self.item_picture(&model)
+    }
+
+    /// The invisible blocks that show themselves to who holds their item in Creative Mode, whatever
+    /// inventory was opened.
+    fn marks(&mut self) -> Marks {
+        if self.local.game_mode() != GAME_MODE_CREATIVE {
+            return Marks::None;
+        }
+        let inventory = &self.world.inventory;
+        match inventory.held_item_name(&self.world.registries) {
+            Some("minecraft:barrier") => Marks::Barriers(self.item_picture("barrier")),
+            Some("minecraft:light") => Marks::Lights(Box::new(std::array::from_fn(|level| {
+                self.item_picture(&format!("light_{level:02}"))
+            }))),
+            _ => Marks::None,
+        }
+    }
+
     fn item_particle_texture(&mut self, item_id: i32) -> Option<ItemTexture> {
         let name = self
             .world
@@ -5278,7 +5570,21 @@ impl Game {
             return;
         };
         self.ready_effects();
+        self.effects.hit_style = self.mod_hud.mods.visual.hit_particles;
         self.effects.crit_burst(feet, width, height, magic);
+    }
+
+    /// "Always sharpness" of the Particle Changer mod: an own hit shows the particles at once,
+    /// with any item. The real client only shows them when the server says so.
+    fn own_hit_effect(&mut self, target: i32) {
+        let living = self.world.entities.get(target).is_some_and(|entity| {
+            let name = self.world.registries.entity_type_name(entity.kind);
+            name.is_some_and(mako_world_v774::sizes::is_living)
+        });
+        if living && self.mod_hud.mods.visual.hit_particles.always_sharpness {
+            self.crit_effect(target, true);
+            self.effects.own_hits.remember(target, false, true);
+        }
     }
 
     fn entity_event(&mut self, entity_id: i32, status: i8) {
@@ -5339,6 +5645,11 @@ impl Game {
             // death, and evoker fangs throw their sparks when they shut, not at their status 4.
             (0, Some("arrow")) => {
                 v774_entity_events::draw(&mut self.effects, status, &body);
+            }
+            (3, Some(name)) => {
+                if let Some(entity) = self.world.entities.get_mut(entity_id) {
+                    mako_world_v774::motion::die(name, entity);
+                }
             }
             (0 | 3 | 4, _) => {}
             _ => v774_entity_events::draw(&mut self.effects, status, &body),
@@ -5670,16 +5981,24 @@ impl Game {
     }
 
     /// Queues a section the server changed blocks of, and the neighbours that show it.
-    fn mark_changed_section(&mut self, pos: SectionPos, sides: [bool; 6]) {
+    fn mark_changed_section(&mut self, pos: SectionPos, touched: u32) {
         let near = self.near_camera(pos.x, pos.z) && self.builds_at_once(Changed::ByServer);
-        let touched = SIDES.into_iter().zip(sides).filter(|(_, touched)| *touched);
-        for [dx, dy, dz] in std::iter::once([0; 3]).chain(touched.map(|(side, _)| side)) {
+        self.mark_sections(pos, touched, if near { SIDE_SECTIONS } else { 0 });
+    }
+
+    /// Queues the `touched` sections round `pos`; those of `now` have to show this frame.
+    fn mark_sections(&mut self, pos: SectionPos, touched: u32, now: u32) {
+        // Its own first: there is only time for so many in a frame.
+        for bit in std::iter::once(13).chain((0..27).filter(|bit| *bit != 13)) {
+            if touched & 1 << bit == 0 {
+                continue;
+            }
             let pos = SectionPos {
-                x: pos.x + dx,
-                y: pos.y + dy,
-                z: pos.z + dz,
+                x: pos.x + bit % 3 - 1,
+                y: pos.y + bit / 3 % 3 - 1,
+                z: pos.z + bit / 9 - 1,
             };
-            if near {
+            if now & 1 << bit != 0 {
                 self.mark_section_now(pos);
             } else {
                 self.mark_section(pos);
@@ -5720,58 +6039,36 @@ impl Game {
     }
 
     fn mark_block_sections(&mut self, [x, y, z]: [i32; 3], now: bool) {
-        let mut mark = |pos: SectionPos| {
-            if now {
-                self.mark_section_now(pos);
-            } else {
-                self.mark_section(pos);
-            }
-        };
+        let cell = [x, y, z].map(|at| (at & 15) as u8);
         let pos = SectionPos {
             x: x >> 4,
             y: y >> 4,
             z: z >> 4,
         };
-        mark(pos);
-        let edge = |local: i32| match local {
-            0 => -1,
-            15 => 1,
-            _ => 0,
-        };
-        let (ex, ey, ez) = (edge(x & 15), edge(y & 15), edge(z & 15));
-        if ex != 0 {
-            mark(SectionPos {
-                x: pos.x + ex,
-                ..pos
-            });
-        }
-        if ey != 0 {
-            mark(SectionPos {
-                y: pos.y + ey,
-                ..pos
-            });
-        }
-        if ez != 0 {
-            mark(SectionPos {
-                z: pos.z + ez,
-                ..pos
-            });
-        }
+        // Only a section right beside the block can show a hole for a frame.
+        let beside = touched_sections([cell], 1) & SIDE_SECTIONS;
+        self.mark_sections(
+            pos,
+            touched_sections([cell], MESH_REACH),
+            if now { beside } else { 0 },
+        );
     }
 
-    fn mark_column(&mut self, chunk_x: i32, chunk_z: i32) {
+    fn mark_column(&mut self, chunk_x: i32, chunk_z: i32, again: bool) {
         if let Some(pool) = &mut self.pool {
             pool.column_loaded();
         }
-        let min = self.world.dimension.min_section_y();
-        let sections = self.world.dimension.sections() as i32;
-        for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let (x, z) = (chunk_x + dx, chunk_z + dz);
-            if self.world.column(x, z).is_none() {
-                continue;
-            }
-            self.dirty.insert_column(x, z, min..min + sections);
-        }
+        let world = &self.world;
+        dirty::mark_column(
+            &mut self.dirty,
+            (chunk_x, chunk_z),
+            again,
+            (
+                world.dimension.min_section_y(),
+                world.dimension.sections() as i32,
+            ),
+            |x, z| world.column(x, z).is_some(),
+        );
     }
 
     fn drop_far_columns(&mut self, x: i32, z: i32) {
@@ -5912,7 +6209,44 @@ impl Game {
         DEV_PLAYER_UUID
     }
 
+    /// Runs the ticks `dt` seconds bring. The blocks pistons have under way go on after each of
+    /// them, and the next one starts where they pushed the player.
+    fn run_player_ticks(&mut self, dt: f32, input: Input) {
+        let mut owed = self.local.owed_ticks(dt);
+        let mut landed = Vec::new();
+        loop {
+            let moves = !self.world.moving_blocks().is_empty();
+            let ticks = if moves { owed.min(1) } else { owed };
+            let (registry, table) = (&self.assets.registry, &self.assets.physics);
+            let collider = WorldCollider::new(&self.world, registry).with_table(table);
+            self.local
+                .run_ticks(ticks, input, &collider, &mut self.outgoing);
+            for _ in 0..ticks {
+                self.world.ui.border.tick();
+            }
+            if ticks > 0 && !self.world.ui.ticking.still() {
+                self.world.age += i64::from(ticks);
+                if moves {
+                    self.local
+                        .advance_moving_blocks(&mut self.world, registry, table, &mut landed);
+                }
+            }
+            owed -= ticks;
+            if owed == 0 {
+                break;
+            }
+        }
+        for at in landed {
+            self.mark_block_now(at);
+        }
+    }
+
     fn step_player(&mut self, dt: f32, elapsed: f32) {
+        if let Some(window) = self.local.window_key(elapsed)
+            && !(self.screen_wants_mouse() || self.mod_menu_open())
+        {
+            self.open_window(window);
+        }
         // A scenario on the harness tick clock runs the hurt tilt in scenario ticks, as the
         // entity animations do (the frames of a shot run fast and carry no wall time).
         let hurt_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
@@ -5923,7 +6257,10 @@ impl Game {
         self.hurt_view.advance(hurt_dt, self.death.is_dead());
         #[cfg_attr(not(feature = "dev"), allow(unused_mut))]
         let mut input = if self.playing() {
-            self.controls.input()
+            let mut input = self.controls.input();
+            let flying = self.local.flying();
+            v774_hud_mods::toggled_input(&mut self.mod_hud.mods, &mut input, flying);
+            input
         } else {
             Input::default()
         };
@@ -5956,7 +6293,8 @@ impl Game {
         self.local.set_watched(self.watched.clone());
         let own_inventory = self.inventory_open && self.world.inventory.open_container.is_none();
         // Our own menu and the debug options take the keys like a screen the player opened.
-        let mods = self.mod_menu_open() || self.debug_options.is_some();
+        let mods =
+            self.mod_menu_open() || self.debug_options.is_some() || self.extras.menu.is_some();
         let by_key = own_inventory || self.chat.is_open() || self.advancements.is_open() || mods;
         self.local
             .set_screen(self.screen_wants_mouse() || mods, by_key);
@@ -5967,8 +6305,6 @@ impl Game {
         self.local.set_in_rain(raining);
         self.local
             .set_left_handed(self.options.modern.int(Setting::MainHand) == 0);
-        let collider =
-            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         #[cfg(feature = "dev")]
         let held = self
             .shots
@@ -5994,21 +6330,11 @@ impl Game {
             } else {
                 elapsed
             };
-            let before = self.local.ticks();
-            self.local
-                .advance(local_dt, input, &collider, &mut self.outgoing);
-            for _ in before..self.local.ticks() {
-                self.world.ui.border.tick();
-            }
+            self.run_player_ticks(local_dt, input);
         }
         self.open_book_editor_if_used();
-        // The blocks this tick breaks are still in the world here: their sound and particles
-        // come from them, and the commit below replaces them with the client's guess.
-        let broken: Vec<([i32; 3], Option<mako_world_v774::BlockState>)> =
-            v774_particles::broken_blocks(&self.outgoing, self.local.dig_progress().is_some())
-                .into_iter()
-                .map(|at| (at, self.world.block(at[0], at[1], at[2])))
-                .collect();
+        self.open_command_block_if_clicked();
+        let broken = self.local.take_broken();
         for at in self.local.commit_predicted_placements(&mut self.world) {
             self.mark_block(at, Changed::ByPlayer);
         }
@@ -6088,7 +6414,14 @@ impl Game {
         let sender = self.net.as_ref().map(|net| &net.sender);
         let sent_at = Instant::now();
         let selected = self.local.selected_slot();
+        let watching = self.local.game_mode() == GAME_MODE_SPECTATOR;
+        let mut struck = Vec::new();
         for packet in self.outgoing.drain(..) {
+            if let Outgoing::Interact(InteractionPacket::Attack(attack)) = &packet
+                && !watching
+            {
+                struck.push(attack.target);
+            }
             if let Outgoing::Interact(interaction) = &packet {
                 let (world, mods) = (&self.world, &mut self.mod_hud);
                 mods.sent(
@@ -6136,13 +6469,17 @@ impl Game {
             }
         }
         self.outgoing.clear();
-        for (at, state) in broken {
-            if let Some(state) = state {
-                self.sounds
-                    .on_block_broken(&self.assets.registry, state, at);
-                self.own_break = Some((at, Instant::now()));
+        for target in struck {
+            self.own_hit_effect(target);
+            if self.world.entity_name(target) == Some("minecraft:player") {
+                self.mod_hud.mods.trade.attack(target, sent_at);
             }
-            if let Some(texture) = state.and_then(|state| self.crumb_texture(state, at)) {
+        }
+        for (at, state) in broken {
+            self.sounds
+                .on_block_broken(&self.assets.registry, state, at);
+            self.own_break = Some((at, Instant::now()));
+            if let Some(texture) = self.crumb_texture(state, at) {
                 self.particles.destroy(at, texture);
             }
         }
@@ -6150,6 +6487,9 @@ impl Game {
         self.local.set_fov_effects(effects);
         let window = self.options.modern.int(Setting::SprintWindow);
         self.local.set_sprint_window(window.clamp(0, 10) as u8);
+        let toggles = |setting| self.options.modern.on(setting);
+        self.local
+            .set_click_toggles(toggles(Setting::ToggleAttack), toggles(Setting::ToggleUse));
     }
 
     /// Puts the camera where the player looks from.
@@ -6174,18 +6514,29 @@ impl Game {
     /// Keeps the chat's player names current and sends what its input line asks the server.
     fn serve_chat_suggestions(&mut self) {
         let generation = self.world.players.generation();
+        let scoreboard = &self.world.ui.scoreboard;
+        let mut changed = false;
         if self.chat_players != generation {
             self.chat_players = generation;
             let names = self.world.players.names().map(str::to_string).collect();
             self.chat.set_players(names);
+            changed = true;
         }
-        let scoreboard = &self.world.ui.scoreboard;
         if self.chat_teams != scoreboard.generation() {
             self.chat_teams = scoreboard.generation();
             let teams = scoreboard.team_names().map(str::to_string).collect();
             self.chat.set_teams(teams);
+            changed = true;
         }
-        while let Some(send) = self.chat.take_request() {
+        let mut block = self.server_screens.command_block();
+        if let Some(block) = block.as_deref_mut().filter(|_| changed) {
+            block.set_commands(self.chat.commands());
+        }
+        let mut next = || {
+            let of_block = || block.as_deref_mut()?.take_request();
+            self.chat.take_request().or_else(of_block)
+        };
+        while let Some(send) = next() {
             if let Some(net) = &self.net
                 && let Err(error) = send.deliver(&net.sender)
             {
@@ -6231,21 +6582,24 @@ impl Game {
         if self.shots.is_some() {
             return;
         }
-        let focused = self.gfx.as_ref().is_some_and(|gfx| gfx.window.has_focus());
+        self.take_mouse_if_free();
+    }
+
+    /// Takes the mouse for the game after something else than the player closed a screen. A window
+    /// in the background leaves the cursor to the other application, and the next click takes it.
+    fn take_mouse_if_free(&mut self) {
+        let focused = match &self.gfx {
+            Some(gfx) => gfx.window.has_focus(),
+            None => !self.window_activity.state().unfocused,
+        };
+        #[cfg(feature = "dev")]
+        let focused = focused || self.shots.is_some();
         if takes_mouse(
             focused,
             [
-                self.chat.is_open(),
-                self.pause.is_open(),
-                self.inventory_open,
-                self.death.screen_open(),
-                self.server_screens.is_open(),
-                self.advancements.is_open(),
-                self.consent.is_some(),
-                self.pack_screen.is_some(),
-                self.debug_options.is_some(),
-                self.worlds.is_some(),
-                self.end_roll.is_some(),
+                self.screen_wants_mouse(),
+                self.mod_menu_open(),
+                self.loading.is_open(),
             ],
         ) {
             self.set_grab(true);
@@ -6274,7 +6628,16 @@ impl Game {
         } else {
             None
         };
-        if self.perspective.is_first() || !self.in_world_view() {
+        let perspective = self.view_perspective();
+        let (look_yaw, look_pitch) = match self.mod_hud.mods.freelook.angles() {
+            Some((yaw, pitch)) if sleeping.is_none() => (yaw, pitch),
+            _ => (self.local.yaw(), self.local.pitch()),
+        };
+        if perspective.is_first() || !self.world_on_screen() {
+            if self.mod_hud.mods.freelook.is_active() && self.in_world_view() {
+                self.view_cam.yaw = (180.0 - look_yaw).to_radians();
+                self.view_cam.pitch = (-look_pitch).to_radians();
+            }
             if let Some(bed) = sleeping {
                 self.view_cam.yaw = (-bed).to_radians();
                 self.view_cam.pitch = 0.0;
@@ -6288,15 +6651,12 @@ impl Game {
         );
         let eye = self.camera.eye();
         let view = view_for(
-            self.perspective,
+            perspective,
             &collider,
             eye.to_array(),
-            self.local.yaw(),
-            if sleeping.is_some() {
-                0.0
-            } else {
-                self.local.pitch()
-            },
+            [look_yaw, if sleeping.is_some() { 0.0 } else { look_pitch }],
+            self.local
+                .camera_distance(&self.world, self.watched.as_ref().and_then(Watched::entity)),
             &mut self.view_boxes,
         );
         self.view_cam.set_eye(DVec3::from_array(view.eye));
@@ -6368,6 +6728,59 @@ impl Game {
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
+        let ticked = if let Some((mut ticked, paused)) = self.late.resume(now) {
+            ticked.paused = paused;
+            ticked.lap.lap();
+            self.look_again(now);
+            ticked
+        } else {
+            self.late.begin(now);
+            let ticked = self.frame_ticks(event_loop, now);
+            let next_tick = self.next_tick(now);
+            let now = Instant::now();
+            let limit = self.frame_limit(now);
+            let harness = self.in_harness();
+            let gfx = &mut self.gfx;
+            let too_early = |now| !harness && limit.is_none() && present_waits(gfx, now);
+            match self.late.hold(now, ticked, next_tick, too_early) {
+                Some(ticked) => ticked,
+                None => return,
+            }
+        };
+        self.frame_picture(event_loop, ticked);
+        for event in self.late.queued() {
+            self.handle_event(event_loop, event);
+        }
+    }
+
+    /// Turns the view by what the mouse did while the picture waited.
+    fn look_again(&mut self, now: Instant) {
+        self.stats_mouse(now);
+        if self.freecam {
+            self.turn_freecam();
+        } else {
+            mouse_look::frame(self, |_| {});
+            self.follow_player();
+        }
+    }
+
+    fn turn_freecam(&mut self) {
+        if let Some((dx, dy)) = self.look.take()
+            && self.held()
+        {
+            self.camera.rotate(dx as f32, dy as f32);
+        }
+    }
+
+    /// When the player's next tick is due, in a frame whose ticks ran at `now`.
+    fn next_tick(&self, now: Instant) -> Option<Instant> {
+        let left = PARTICLE_TICK * (1.0 - self.local.tick_fraction());
+        let left = left / self.world.ui.ticking.own(1.0);
+        now.checked_add(Duration::try_from_secs_f32(left).ok()?)
+    }
+
+    /// The part of a frame that talks to the server: what came in, the ticks and what they send.
+    fn frame_ticks(&mut self, event_loop: &ActiveEventLoop, now: Instant) -> Ticked {
         let interval = now - self.last_frame;
         self.judge_quality(now, interval);
         let raw_dt = interval.as_secs_f32();
@@ -6375,21 +6788,18 @@ impl Game {
         self.last_frame = now;
         self.frame_ms = raw_dt * 1000.0;
         if let Some(hook) = ACTIVITY_HOOK.get() {
-            hook(if self.worlds.is_some() {
-                0
-            } else if self.singleplayer {
-                1
-            } else {
-                2
-            });
+            hook(self.activity());
         }
         self.stats_begin(now);
         let mut lap = Lap::start(self.stats_live);
         self.drain_network(event_loop);
+        self.follow_game_mode();
+        let paused = self.world_paused();
+        self.sounds.hold_world(paused);
         let ticking = &mut self.world.ui.ticking;
-        let own_dt = ticking.own(dt);
+        let own_dt = if paused { 0.0 } else { ticking.own(dt) };
         let world_dt = ticking.world(own_dt);
-        let own_elapsed = ticking.own(raw_dt);
+        let own_elapsed = if paused { 0.0 } else { ticking.own(raw_dt) };
         let still = world_dt == 0.0 && own_dt > 0.0;
         self.entities.set_frozen(still);
         // What a player sees moving by ticks runs one tick a frame on the harness tick clock.
@@ -6406,6 +6816,8 @@ impl Game {
         self.poll_packs(event_loop);
         self.update_loading(now);
         let playing = self.in_world();
+        model_cosmetics::set_hats_replace_helmets(self.options.hat_replaces_helmet);
+        self.entities.wavy_capes = self.mod_hud.mods.active(mako_mods::WAVY_CAPE);
         self.entities.cosmetics.update(
             now,
             playing,
@@ -6420,22 +6832,61 @@ impl Game {
             } else {
                 FLY_SPEED
             };
-            if let Some((dx, dy)) = self.look.take()
-                && self.held()
-            {
-                self.camera.rotate(dx as f32, dy as f32);
-            }
+            self.turn_freecam();
             self.camera.translate(self.controls.movement(), dt, speed);
         } else {
             mouse_look::frame(self, |game| game.step_player(own_dt, own_elapsed));
             self.follow_player();
         }
+        self.send_book_packets();
+        Ticked {
+            now,
+            raw_dt,
+            dt,
+            own_dt,
+            world_dt,
+            still,
+            tick_dt,
+            // The music plays on in the pause menu.
+            music_dt: if paused { dt } else { own_dt },
+            spent: lap.lap(),
+            lap,
+            paused: Duration::ZERO,
+        }
+    }
+
+    /// Whether the player's own world stands still: the pause menu or something that leads back to
+    /// it is open, and nobody else plays there.
+    fn world_paused(&self) -> bool {
+        let wanted = self.pause.is_open()
+            || self.pause.stepped_aside()
+            || self.advancements.over_pause()
+            || self.server_screens.over_pause();
+        self.hosted
+            .as_ref()
+            .is_some_and(|hosted| hosted.pause(wanted))
+    }
+
+    fn frame_picture(&mut self, event_loop: &ActiveEventLoop, ticked: Ticked) {
+        let Ticked {
+            now,
+            raw_dt,
+            dt,
+            own_dt,
+            world_dt,
+            still,
+            tick_dt,
+            music_dt,
+            spent,
+            mut lap,
+            paused,
+        } = ticked;
         self.update_view();
         let eye = self.view_cam.eye();
         self.sounds
             .set_listener(eye, 180.0 - self.view_cam.yaw.to_degrees());
         if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
-            s.phase(0, lap.lap());
+            s.phase(0, spent + lap.lap());
         }
         self.mesh_dirty();
         if let Some(s) = self.frame_stats.as_mut().filter(|_| self.stats_live) {
@@ -6461,10 +6912,12 @@ impl Game {
             self.server_ticks.push(millis);
         }
         self.hand.set_partial(self.local.tick_fraction());
-        let first_person = self.perspective.is_first();
-        self.local.set_first_person(first_person);
+        self.local.set_first_person(self.perspective.is_first());
+        let first_person = self.view_perspective().is_first();
         let scoping = self.in_world_view() && first_person && self.local.scoping();
-        let third_person = !first_person && self.in_world_view();
+        // The death screen keeps the view, and the body in it (`1.21.11-shots-dying/30_own_behind`).
+        let third_person = !first_person && self.world_on_screen();
+        let own_tag = third_person && self.in_world_view() && !self.local.sleeping();
         let in_bed = self.local.sleeping() && self.in_world_view();
         let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
         let hand_visible = self.world_on_screen()
@@ -6491,6 +6944,19 @@ impl Game {
         });
         let hit = self.crosshair_hit();
         let target = hit.map(|hit| hit.pos);
+        let custom_crosshair = self.custom_crosshair();
+        crate::v774_chat::set_nick(&self.player.name, self.mod_hud.mods.nick());
+        let own_uuid = self
+            .net
+            .as_ref()
+            .map_or_else(|| self.dev_own_uuid(), |net| net.uuid);
+        let hidden_skin = self.mod_hud.mods.nick_hides_skin().then_some(own_uuid);
+        self.entities.hide_own_skin(hidden_skin);
+        self.entities.set_item_style(entities::dropped::ItemStyle {
+            physics: self.mod_hud.mods.active(mako_mods::ITEM_PHYSICS),
+            flat: self.mod_hud.mods.active(mako_mods::ITEMS_2D),
+        });
+        self.update_waypoint_place();
         self.tick_particles(own_dt, still, hit);
         // The real client draws a world that stands still as it was after its last tick.
         let world_partial = if still {
@@ -6498,7 +6964,7 @@ impl Game {
         } else {
             (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
         };
-        self.tick_music(own_dt);
+        self.tick_music(music_dt);
         let outlined = hit.filter(|hit| {
             !self.hud_hidden
                 && self
@@ -6521,8 +6987,10 @@ impl Game {
         // Reduced Debug Info hides both at once and gives them back when it ends.
         let chunk_borders = self.debug.chunk_borders && !reduced
             || self.debug.on(DebugEntry::ChunkBorders, reduced);
-        let hitboxes =
+        let debug_hitboxes =
             self.debug.hitboxes && !reduced || self.debug.on(DebugEntry::EntityHitboxes, reduced);
+        let tint = self.mod_hud.mods.hitbox;
+        let hitboxes = debug_hitboxes || tint.is_some();
         let (biome_sky, biome_fog) = match mako_render::v774::biome_tint::installed() {
             Some(tints) if self.world_on_screen() => {
                 let at = eye.to_array();
@@ -6564,13 +7032,13 @@ impl Game {
         self.torch_flicker.advance(world_dt);
         let night_vision = self.night_vision();
         let button_sprites = self.button_sprites();
-        self.send_book_packets();
         let own_default_uuid = self.dev_own_uuid();
         let zoom_playing = self.playing();
         let toast_now = self.toast_clock(now);
         let bundle_hover = self.bundle_hovered();
         let in_harness = self.in_harness();
         let sky_lost = self.sky_lost();
+        let cloud = cloud_settings(self.drawn_quality().clouds);
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -6600,8 +7068,13 @@ impl Game {
             let sky_lift = entities::SHOT_SKY_LIFT.load(std::sync::atomic::Ordering::Relaxed);
             let sky_eye_y = eye.y + f64::from(sky_lift);
             let flat = self.flat_world && sky_lift == 0;
+            let look = environment::Look::read(&self.mod_hud.mods);
+            let mut clouds = cloud;
+            clouds.enabled &= !look.hide_clouds;
+            gfx.renderer.set_cloud_settings(clouds);
             gfx.renderer.set_sky_state(SkyState {
-                time: self.day.time(),
+                time: look.time(self.day.time()),
+                fog_start: look.fog_start,
                 eye_y: (sky_eye_y - f64::from(self.world.dimension.min_y)) as f32,
                 flat,
                 void_plane: sky_eye_y < horizon_height(flat, self.world.dimension.min_y),
@@ -6637,7 +7110,7 @@ impl Game {
                 &mut self.weather,
                 &self.world,
                 &self.assets,
-                &self.options,
+                (&self.options, look),
                 [eye.x as f32, eye.y as f32, eye.z as f32],
                 world_dt,
             );
@@ -6683,6 +7156,18 @@ impl Game {
                 let feet = self.local.position();
                 v774_debug_world::chunk_borders(boxes, &lines, feet, dimension.min_y, ceiling);
             }
+            if let Some(borders) = self.mod_hud.mods.chunk_borders {
+                let dimension = &self.world.dimension;
+                let ceiling = dimension.min_y.saturating_add_unsigned(dimension.height);
+                let feet = self.local.position();
+                v774_debug_world::mod_borders(
+                    boxes,
+                    &lines,
+                    &borders,
+                    feet,
+                    (dimension.min_y, ceiling),
+                );
+            }
             for (slot, image) in self.entities.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
                     slot,
@@ -6707,7 +7192,7 @@ impl Game {
             let tilt = if self.freecam {
                 0.0
             } else {
-                self.options.modern.get(Setting::DamageTilt)
+                self.options.modern.get(Setting::DamageTilt) * self.mod_hud.mods.visual.hurt_scale
             };
             // Distortion Effects scales the view distortion by its square; what it takes off
             // nausea shows as a green picture instead, while no portal overlay is up.
@@ -6727,7 +7212,7 @@ impl Game {
             };
             let glint = GlintClock::new(
                 f64::from(self.glint_seconds),
-                self.options.modern.get(Setting::GlintSpeed),
+                self.options.modern.get(Setting::GlintSpeed) * self.mod_hud.mods.visual.glint.speed,
             );
             let glint_strength = self.options.modern.get(Setting::GlintStrength);
             let world_mesh = gfx.renderer.entities_v774_mut();
@@ -6791,8 +7276,8 @@ impl Game {
                 spyglass: (scoping && !self.hud_hidden).then_some(self.spyglass_size),
                 fire: fire_overlay.then_some(FireView {
                     frame: fire_frame,
-                    drop: 0.0,
-                    alpha: FIRE_ALPHA,
+                    drop: self.mod_hud.mods.visual.fire_drop,
+                    alpha: FIRE_ALPHA * self.mod_hud.mods.visual.fire_alpha,
                 }),
                 vignette,
                 vignette_red,
@@ -6800,6 +7285,17 @@ impl Game {
                     .filter(|alpha| vignette_shown && *alpha > 0.0),
                 ..OverlayView::default()
             });
+            self.extras.set_renderer(
+                &mut gfx.renderer,
+                &self.assets.files,
+                &self.mod_hud.mods.visual,
+                zoom_playing,
+                dt,
+            );
+            let glint_style = self.mod_hud.mods.visual.glint;
+            self.extras
+                .set_glint(&gfx.renderer, self.assets.glint.as_ref(), glint_style.tint);
+            crate::v774_hud::set_shiny_potions(glint_style.shiny_potions);
             self.map_draw.begin_frame();
             if hand_visible {
                 let uuid = self
@@ -6822,6 +7318,7 @@ impl Game {
                     [&self.spawn, &self.last_death],
                 );
                 let dials = &mut self.dials;
+                let in_use = own_use(&self.world, &self.local, &self.entities);
                 let mut name = |slot: &Slot, off_hand: bool| {
                     if slot.is_empty() {
                         return None;
@@ -6831,7 +7328,9 @@ impl Game {
                     } else {
                         mako_assets::Place::FirstPersonLeft
                     };
-                    let look = crate::v774_item_looks::look(slot, &self.world.registries, place);
+                    let in_use = in_use[usize::from(off_hand)];
+                    let lookups = &self.world.registries;
+                    let look = crate::v774_item_looks::look(slot, lookups, place, in_use);
                     if let Some(look) = look {
                         return Some(look.into());
                     }
@@ -6965,6 +7464,13 @@ impl Game {
             };
             self.entities
                 .advance_falling(world_dt, &self.world, &blocks, looks);
+            let partial = if self.world.ui.ticking.still() {
+                1.0
+            } else {
+                self.local.tick_fraction()
+            };
+            self.entities
+                .place_moving_blocks(&self.world, looks, partial);
             for at in self.entities.drain_return_sounds() {
                 self.sounds.play_event(
                     TRIDENT_RETURN_SOUND,
@@ -7007,6 +7513,8 @@ impl Game {
             let own_shown = third_person || in_bed;
             self.entities.set_own(entities::OwnView {
                 shown: own_shown,
+                dead: self.death.is_dead(),
+                from_within: !third_person,
                 ..Self::own_view(
                     &self.local,
                     &self.world,
@@ -7184,7 +7692,13 @@ impl Game {
                         hanging: None,
                     });
                 let shown = own.into_iter().chain(others);
-                v774_debug_world::hitboxes(gfx.renderer.boxes_mut(), &lines, scale, shown);
+                v774_debug_world::hitboxes(
+                    gfx.renderer.boxes_mut(),
+                    &lines,
+                    scale,
+                    (tint, debug_hitboxes),
+                    shown,
+                );
             }
             self.entities
                 .draw_cages(&scene, world_partial, gfx.renderer.entities_v774_mut());
@@ -7220,7 +7734,9 @@ impl Game {
                 clouds
             };
             gfx.renderer.set_cloud_layer(Some(clouds));
-            for frame_map in self.entities.drain_frame_maps() {
+            let map_origin = gfx.renderer.entities_v774_mut().origin().as_dvec3();
+            let from = (self.view_cam.eye() - map_origin).as_vec3();
+            for frame_map in self.entities.drain_frame_maps(from) {
                 self.map_draw.draw(
                     &self.maps,
                     frame_map.id,
@@ -7292,6 +7808,9 @@ impl Game {
                     &image.rgba,
                 );
             }
+            for (cell, image) in self.map_draw.drain_wall_uploads() {
+                gfx.renderer.write_map_v774(cell, &image.rgba);
+            }
             for (slot, image, fine) in self.lids.drain_uploads() {
                 self.entities.set_fine_cell(slot, fine);
                 gfx.renderer.write_entity_v774_texture(
@@ -7339,6 +7858,13 @@ impl Game {
                     log::warn!("cannot upload a tab list face at {x},{y}");
                 }
             }
+            self.text_objects.update(
+                &self.assets.fonts.1,
+                &self.assets.files,
+                &mut self.head_icons,
+                &self.world.players,
+            );
+            self.world_letters.begin_frame();
             if self.hud_hidden || self.worlds.is_some() {
                 gfx.renderer.entities_mut().clear();
             } else {
@@ -7353,10 +7879,39 @@ impl Game {
                     scale_attribute: self.local.scale_attribute_id(),
                     reach: &|entity, name| self.entities.draw_reach(&self.world, entity, name),
                     lighting: gfx.renderer.world().lighting(),
+                    badge: &|uuid| {
+                        let own = self.net.as_ref().is_some_and(|net| net.uuid == uuid);
+                        self.entities.cosmetics.badge(uuid, own)
+                    },
+                    own: self
+                        .net
+                        .as_ref()
+                        .filter(|_| {
+                            own_tag
+                                && self.options.own_name_tag
+                                && self.mod_hud.mods.cosmetics_allowed()
+                        })
+                        .map(|net| OwnTag {
+                            uuid: net.uuid,
+                            feet: self.local.feet(),
+                            height: self.local.height(),
+                            sneaking: self.local.crouching(),
+                        }),
+                    player_health: mob_or_player_health(&self.mod_hud.mods, "players"),
+                    mob_health: mob_or_player_health(&self.mod_hud.mods, "mobs"),
                 };
-                self.server_hud
-                    .tags
-                    .fill(&tags, gfx.renderer.entities_mut());
+                self.server_hud.tags.fill(
+                    &tags,
+                    &mut self.world_letters,
+                    gfx.renderer.entities_mut(),
+                );
+                if self.mod_hud.mods.active(mako_mods::TNT_COUNTDOWN) {
+                    self.server_hud.tags.label_fuses(
+                        gfx.renderer.entities_mut(),
+                        &self.view_cam,
+                        self.entities.fuses(&self.world),
+                    );
+                }
             }
             if self.worlds.is_none() {
                 let signs = SignScene {
@@ -7366,10 +7921,12 @@ impl Game {
                     camera: &self.view_cam,
                     lang: self.chat.lang(),
                 };
-                self.sign_text.fill(&signs, gfx.renderer.entities_mut());
+                self.sign_text
+                    .fill(&signs, &mut self.world_letters, gfx.renderer.entities_mut());
                 let lighting = gfx.renderer.world().lighting();
                 let displays = DisplayScene {
                     world: &self.world,
+                    motions: &self.entities.motions,
                     camera: &self.view_cam,
                     aspect: view_width as f32 / (view_height.max(1) as f32),
                     lang: self.chat.lang(),
@@ -7377,8 +7934,12 @@ impl Game {
                     draw_range,
                     light: &|sky, block| lighting.light(sky, block),
                 };
-                self.displays.fill(&displays, gfx.renderer.entities_mut());
-                for (cell, picture) in self.displays.letters().take_fresh() {
+                self.displays.fill(
+                    &displays,
+                    &mut self.world_letters,
+                    gfx.renderer.entities_mut(),
+                );
+                for (cell, picture) in self.world_letters.take_fresh() {
                     gfx.renderer.set_letter(cell, &picture);
                 }
             }
@@ -7389,7 +7950,7 @@ impl Game {
             // F5 has no crosshair, and F3 draws its own.
             let collider = WorldCollider::new(&self.world, &self.assets.registry)
                 .with_table(&self.assets.physics);
-            input.crosshair = self.perspective.is_first()
+            input.crosshair = first_person
                 && !debug_axes
                 && self
                     .local
@@ -7459,6 +8020,7 @@ impl Game {
                         (origin.1 + crate::v774_hud::INV_PREVIEW_LOOK.1 - mouse.1).round(),
                     ),
                     scale: mako_render::player_model::INVENTORY_MODEL_SCALE,
+                    window: Some(crate::v774_hud::preview_window(origin, scale)),
                 })
             } else if let Some(model) = creative_model {
                 let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
@@ -7469,6 +8031,7 @@ impl Game {
                         (model.look.1 - mouse.1).round(),
                     ),
                     scale: model.scale,
+                    window: None,
                 })
             } else if !self.inventory_open {
                 self.mod_hud
@@ -7477,6 +8040,7 @@ impl Game {
                         at: view.at,
                         look: view.look,
                         scale: view.scale,
+                        window: None,
                     })
             } else {
                 None
@@ -7498,6 +8062,7 @@ impl Game {
                 // The player's own picture has to be made again afterwards.
                 self.preview_shown = 1;
                 gfx.renderer.set_gui_v774_at(Some(at));
+                gfx.renderer.set_gui_v774_window(None);
             } else if menu_dolls {
                 gfx.renderer.set_gui_v774_at(None);
             } else {
@@ -7705,19 +8270,26 @@ impl Game {
                 self.advancements
                     .resolve_backgrounds(&mut |key| resolve.icon(key));
             }
-            if self.entities.has_cast(self.local.entity_id()) {
-                let selected = usize::from(self.local.selected_slot().unsigned_abs());
-                let rod = [MENU_HOTBAR_FIRST + selected, OFF_HAND_MENU_INDEX]
-                    .into_iter()
-                    .find(|&menu| {
-                        let stack = self.world.inventory.player_slots.get(menu);
-                        stack.is_some_and(|stack| {
-                            self.world.item_name(stack.item_id) == Some("minecraft:fishing_rod")
-                        })
-                    });
-                if let Some(icon) = rod.and_then(|menu| icons.get_mut(menu)) {
-                    icon.slot = resolve.icon(entities::CAST_ROD).or(icon.slot);
-                }
+            // The item definition shows an item being used as such everywhere, not only in hand.
+            let in_use = own_use(&self.world, &self.local, &self.entities);
+            for (menu, in_use) in held_menu_slots(&self.local).into_iter().zip(in_use) {
+                let stack = self.world.inventory.player_slots.get(menu);
+                let stack = stack.filter(|stack| !stack.is_empty() && in_use != InUse::default());
+                let (Some(stack), Some(icon)) = (stack, icons.get_mut(menu)) else {
+                    continue;
+                };
+                let (lookups, place) = (&self.world.registries, mako_assets::Place::Gui);
+                let stage = match crate::v774_item_looks::look(stack, lookups, place, in_use) {
+                    Some(look) => resolve.icon(&look),
+                    None if in_use.cast => resolve.icon(entities::CAST_ROD),
+                    None => self
+                        .local
+                        .hand_use()
+                        .zip(self.world.item_name(stack.item_id))
+                        .and_then(|((_, using), name)| v774_hand::use_icon(name, using))
+                        .and_then(|model| resolve.icon(model)),
+                };
+                icon.slot = stage.or(icon.slot);
             }
             input
                 .hotbar
@@ -7726,38 +8298,6 @@ impl Game {
                 .get(OFF_HAND_MENU_INDEX)
                 .copied()
                 .unwrap_or(SlotIcon::EMPTY);
-            // The item definition shows an item being used as such everywhere, not only in hand.
-            if let Some((off_hand, using)) = self.local.hand_use() {
-                let slot = if off_hand {
-                    OFF_HAND_MENU_INDEX
-                } else {
-                    MENU_HOTBAR_FIRST + usize::from(self.local.selected_slot().unsigned_abs())
-                };
-                let stage = self
-                    .world
-                    .inventory
-                    .player_slots
-                    .get(slot)
-                    .filter(|slot| !slot.is_empty())
-                    .filter(|slot| {
-                        let lookups = &self.world.registries;
-                        crate::v774_item_looks::look(slot, lookups, mako_assets::Place::Gui)
-                            .is_none()
-                    })
-                    .and_then(|slot| self.world.item_name(slot.item_id))
-                    .and_then(|name| v774_hand::use_icon(name, using))
-                    .and_then(|model| resolve.icon(model));
-                let icon = if off_hand {
-                    Some(&mut input.off_hand)
-                } else {
-                    input
-                        .hotbar
-                        .get_mut(usize::from(self.local.selected_slot().unsigned_abs()))
-                };
-                if let (Some(icon), Some(stage)) = (icon, stage) {
-                    icon.slot = Some(stage);
-                }
-            }
             let mut tab_icons: Vec<SlotIcon> = Vec::new();
             let (carried, grid) = match (&self.creative, self.inventory_open) {
                 (Some(creative), true) => {
@@ -7887,11 +8427,11 @@ impl Game {
                     .selected
                     .and_then(|index| mako_world_v774::bundle::contents(stack).get(index))
                 {
-                    let mut lines =
-                        crate::v774_tooltip::lines(picked, lookups, items, self.chat.lang());
-                    lines.truncate(1);
                     view.selected_name =
-                        crate::v774_tooltip::spans(lines).pop().unwrap_or_default();
+                        crate::v774_tooltip::lines(picked, lookups, items, self.chat.lang())
+                            .into_iter()
+                            .next()
+                            .unwrap_or_default();
                     // The slot shows the bag open with the picked item in it.
                     let open = lookups
                         .item_name(stack.item_id)
@@ -7995,6 +8535,7 @@ impl Game {
             ui.set_icon_nudge(ICON_NUDGE);
             ui.set_glint_time(self.glint_seconds);
             ui.set_item_glint(glint, glint_strength);
+            crate::v774_chat::begin_tooltips(self.mod_hud.mods.tooltip_scroll);
             for (slot, layers) in self.assets.icons.placed.drain(..) {
                 ui.set_icon_glint(slot, layers);
             }
@@ -8031,6 +8572,57 @@ impl Game {
                 }
                 return;
             }
+            if let Some(since) = self.title_options {
+                let cursor = (
+                    self.cursor.0 / scale.max(1.0),
+                    self.cursor.1 / scale.max(1.0),
+                );
+                crate::v774_options::set_button_sprites(button_sprites);
+                crate::v774_frames::set(self.assets.containers.frames());
+                crate::v774_options::begin_buttons();
+                let speed = f64::from(self.options.modern.get(Setting::PanoramaSpeed));
+                let panorama = self
+                    .assets
+                    .panorama
+                    .is_some()
+                    .then(|| since.elapsed().as_secs_f64() * speed);
+                if self.pack_screen.is_none() {
+                    self.pause.draw(ui, cursor, &self.options);
+                }
+                self.server_screens.draw(
+                    ui,
+                    (cursor, true),
+                    self.chat.lang(),
+                    now,
+                    &self.assets.containers,
+                );
+                if let Some(screen) = &self.pack_screen {
+                    screen.draw(ui, cursor, Some(&self.assets.containers));
+                }
+                if let Some(screen) = &self.debug_options {
+                    screen.draw(ui, cursor, self.chat.lang(), &self.debug.entries);
+                }
+                if let Some(overlay) = &self.reload_overlay {
+                    let monochrome = self.options.modern.on(Setting::MonochromeLogo);
+                    overlay.draw(ui, monochrome, now);
+                }
+                let toast_time = self.options.modern.get(Setting::NotificationTime);
+                self.advancements.toasts.update(toast_now, toast_time);
+                self.advancements
+                    .toasts
+                    .draw(ui, toast_now, &self.assets.containers);
+                gfx.renderer.set_plain_panorama(panorama);
+                gfx.renderer.set_starfield_backdrop(false);
+                gfx.renderer.set_background_blur(false);
+                if self.screenshot_pending {
+                    gfx.renderer.request_screenshot();
+                }
+                gfx.renderer.render(&self.camera);
+                if std::mem::take(&mut self.screenshot_pending) {
+                    self.save_screenshot(now);
+                }
+                return;
+            }
             let menu_shows_hud = self.mod_menu.as_ref().is_some_and(|menu| menu.shows_hud());
             // The HUD editor draws the widgets itself, the boss bars and sidebar among them.
             let editing = menu_open && !menu_shows_hud;
@@ -8038,7 +8630,35 @@ impl Game {
                 if list_panel.is_some() {
                     input.effects.clear();
                 }
+                let vanilla = input.crosshair;
+                let shown = custom_crosshair.filter(|_| !debug_axes && (vanilla || !first_person));
+                input.crosshair &= self.mod_hud.mods.crosshair.is_none();
+                let health = self.mod_hud.mods.visual.low_health;
+                if let Some(warning) = health.filter(|_| matches!(input.game_mode, 0 | 2)) {
+                    let seconds = self.glint_seconds;
+                    let amount = warning.amount(input.health, seconds);
+                    if amount > 0.0 {
+                        let size = ui.size();
+                        for (x, y, w, h, color, alpha) in
+                            crate::border_view::vignette_rects(size, amount)
+                        {
+                            ui.rect(x, y, w, h, mako_render::rgba(color, alpha), 0.0);
+                        }
+                    }
+                }
+                self.extras.draw_markers(
+                    ui,
+                    self.mod_hud.font(),
+                    &self.mod_hud.mods,
+                    (&self.view_cam, width as f32 / height.max(1) as f32),
+                );
                 self.hud.draw(ui, &input);
+                if let Some((crosshair, targeting)) = shown {
+                    mod_extras::draw_crosshair(ui, crosshair, targeting);
+                    if vanilla {
+                        self.hud.draw_attack_indicator(ui, &input);
+                    }
+                }
                 if input.game_mode == GAME_MODE_SPECTATOR
                     && let Some((menu, alpha)) = self.spectator_menu.menu(toast_now)
                 {
@@ -8079,17 +8699,29 @@ impl Game {
                     position: (!self.freecam).then_some((x, y, z)),
                     yaw: self.local.yaw(),
                     sprint: v774_hud_mods::sprint_state(
-                        self.controls.sprint_toggled(),
+                        self.controls.sprint_toggled() || self.mod_hud.mods.sprint.is_latched(),
                         self.local.sprinting(),
                         self.local.crouching(),
                     ),
-                    sneak_toggled: self.controls.sneak_toggled(),
+                    sneak_toggled: self.controls.sneak_toggled()
+                        || self.mod_hud.mods.sneak.is_latched(),
                     flying: self.local.flying(),
                     speed: Some((
                         (flat * TICKS_PER_SECOND) as f32,
                         (rise * TICKS_PER_SECOND) as f32,
                     )),
                     saturation: Some(self.local.vitals().saturation),
+                    trade: self.mod_hud.mods.trade(
+                        mako_mods::Points {
+                            health: self.local.vitals().health,
+                            absorption: self.local.absorption_points() as f32,
+                        },
+                        |id| {
+                            let eye = self.local.eye();
+                            seen_health(&self.world, &self.player.name, eye, id)
+                        },
+                        now,
+                    ),
                     day: self.world_day,
                     server_pack: !self.server_packs.stack().is_empty(),
                     action_bar: (self.ui_style.action_bar_moved && self.ui_style.titles.action_bar)
@@ -8296,19 +8928,17 @@ impl Game {
                     self.options.modern.bind(ModernBind::SaveToolbar),
                     self.options.keys.get(Action::Hotbar(row as u8)),
                 ];
-                let line = crate::v774_tooltip::TooltipLine {
-                    text: hotbar_text(
+                let line = crate::v774_tooltip::line(
+                    hotbar_text(
                         self.chat.lang(),
                         "inventory.hotbarInfo",
                         "Save hotbar with %1$s + %2$s",
                         keys,
                     ),
-                    color: 0xffffff,
-                    italic: false,
-                };
+                    0xffffff,
+                );
                 let at = (self.cursor.0 / scale, self.cursor.1 / scale);
-                let spans = crate::v774_tooltip::spans(vec![line]);
-                crate::v774_chat::draw_tooltip(ui, &spans, at);
+                crate::v774_chat::draw_tooltip(ui, &[line], at);
             }
             if self.inventory_open
                 && let Some(creative) = &self.creative
@@ -8342,15 +8972,10 @@ impl Game {
                     for (at, name) in tabs.into_iter().enumerate() {
                         lines.insert(
                             (1 + at).min(lines.len()),
-                            crate::v774_tooltip::TooltipLine {
-                                text: name.to_string(),
-                                color: 0x5555ff,
-                                italic: false,
-                            },
+                            crate::v774_tooltip::line(name.to_string(), 0x5555ff),
                         );
                     }
                     let at = (self.cursor.0 / scale, self.cursor.1 / scale);
-                    let lines = crate::v774_tooltip::spans(lines);
                     match &bundle_view {
                         Some(view) => bundle_tooltip::draw(
                             ui,
@@ -8434,18 +9059,10 @@ impl Game {
                         self.chat.lang(),
                     );
                     if many && let Some(more) = self.chat.lang().get("gui.recipebook.moreRecipes") {
-                        lines.push(crate::v774_tooltip::TooltipLine {
-                            text: more.clone(),
-                            color: 0xffffff,
-                            italic: false,
-                        });
+                        lines.push(crate::v774_tooltip::line(more.clone(), 0xffffff));
                     }
                     if !lines.is_empty() {
-                        crate::v774_chat::draw_tooltip(
-                            ui,
-                            &crate::v774_tooltip::spans(lines),
-                            logical,
-                        );
+                        crate::v774_chat::draw_tooltip(ui, &lines, logical);
                     }
                 }
                 if let Some(stack) = stack {
@@ -8479,7 +9096,6 @@ impl Game {
                     // The real client's item tooltip: pitch 10 and a 2 pixel gap under the name (the
                     // same box as the enchanting offers', measured with a map in run 50504124983).
                     if !lines.is_empty() {
-                        let lines = crate::v774_tooltip::spans(lines);
                         match &bundle_view {
                             Some(view) => bundle_tooltip::draw(
                                 ui,
@@ -8531,12 +9147,12 @@ impl Game {
                         &self.assets.items,
                     )
                     .map(|stack| {
-                        crate::v774_tooltip::spans(crate::v774_tooltip::lines(
+                        crate::v774_tooltip::lines(
                             &stack,
                             &self.world.registries,
                             &self.assets.items,
                             self.chat.lang(),
-                        ))
+                        )
                     });
                     crate::v774_chat::draw_tooltip(
                         ui,
@@ -8604,18 +9220,20 @@ impl Game {
                     &self.assets.items,
                 );
                 if let Some(stack) = stack {
-                    let lines = crate::v774_tooltip::spans(crate::v774_tooltip::lines(
+                    let lines = crate::v774_tooltip::lines(
                         &stack,
                         &self.world.registries,
                         &self.assets.items,
                         self.chat.lang(),
-                    ));
+                    );
                     crate::v774_chat::draw_tooltip(ui, &lines, cursor);
                 }
             }
             if self.pack_screen.is_none() {
                 self.pause.draw(ui, cursor, &self.options);
             }
+            self.extras
+                .draw_menu(ui, self.mod_hud.font(), self.local.position());
             if let Some(icons) = switcher_icons {
                 let key = self.options.modern.bind(ModernBind::DebugGameMode).name();
                 let textures = &self.assets.containers;
@@ -8689,6 +9307,9 @@ impl Game {
             if let Some(consent) = &self.consent {
                 consent.draw(ui, cursor, !self.loading.is_open());
             }
+            if self.death.screen_open() || self.server_screens.is_open() {
+                self.extras.menu = None;
+            }
             // A screen the server or a death opened takes the menu's place.
             if (self.death.screen_open() || self.inventory_open || self.server_screens.is_open())
                 && let Some(menu) = &mut self.mod_menu
@@ -8734,6 +9355,7 @@ impl Game {
                             at: view.at,
                             look: view.look,
                             scale: view.scale,
+                            window: None,
                         }
                     });
                 refresh_player_preview(
@@ -8759,21 +9381,30 @@ impl Game {
             };
             // The hand narrows with the world under water (real frames), not with speed.
             gfx.renderer.set_hand_fov_scale(water);
-            let fov = (self.options.fov * self.local.fov_scale() * water).to_radians();
+            let visual = &self.mod_hud.mods.visual;
+            self.local
+                .set_fov_mods(visual.no_sprint_fov, visual.no_effects_fov);
+            self.local.set_hand_swap(visual.swap);
+            let base = visual.custom_fov.unwrap_or(self.options.fov);
+            let fov = (base * self.local.fov_scale() * water).to_radians();
             self.camera.fov_y = crate::fov::clamp_view(self.mod_hud.mods.zoom.apply_fov(fov, dt));
             if self.screenshot_pending {
                 gfx.renderer.request_screenshot();
             }
             let mods = &self.mod_hud.mods;
-            let menu_look = self
-                .mod_menu
-                .as_ref()
-                .is_some_and(|menu| menu.is_open())
-                .then(|| {
-                    let blur = mods.config.hud_editor.blur;
-                    mods.visual.menu_backdrop(blur, true, true, true)
-                })
-                .flatten();
+            let ours = self.mod_menu.as_ref().is_some_and(|menu| menu.is_open());
+            let other = self.pause.wants_blur()
+                || self.server_screens.wants_blur()
+                || self.advancements.wants_blur()
+                || self.debug_options.is_some()
+                || self.extras.menu.is_some()
+                || self.inventory_open;
+            let menu_look = mods.visual.menu_backdrop(
+                ours && mods.config.hud_editor.blur,
+                false,
+                ours,
+                ours || other,
+            );
             if let Some(frame) = self
                 .loading
                 .portal_frame(now, self.assets.portal_frames.len())
@@ -8828,12 +9459,26 @@ impl Game {
             }
             let stats_phase = self.stats_live.then(|| lap.lap());
             self.view_cam.fov_y = self.camera.fov_y;
+            gfx.renderer
+                .set_eye_in_solid(crate::v774_overlay::eye_in_solid(
+                    &self.world,
+                    &self.assets.models,
+                    self.view_cam.eye(),
+                ));
             mako_client_cosmetics::cosmetics::pump_hd(&mut gfx.renderer);
+            let renderer = &gfx.renderer;
+            self.entities
+                .cosmetics
+                .load_hats(|at, image| renderer.write_entity_v774_region(at, image));
+            crate::v774_chat::end_tooltips();
             let rendered = gfx.renderer.render(&self.view_cam);
             if rendered {
                 let timings = gfx.renderer.last_timings();
-                let waited = timings.acquire + timings.wait;
+                let waited = paused + timings.acquire + timings.wait;
                 self.quality.worked(now.elapsed().saturating_sub(waited));
+                if !in_harness {
+                    self.late.drawn(gfx.renderer.wait_behind_input());
+                }
             }
             if let Some(s) = self.frame_stats.as_mut().filter(|_| rendered) {
                 s.phase(2, stats_phase.unwrap_or_default());
@@ -8874,6 +9519,17 @@ impl Game {
         if !self.stats_live {
             return;
         }
+        self.stats_mouse(now);
+        if let Some(s) = &mut self.frame_stats {
+            s.begin(now);
+        }
+    }
+
+    /// Turns the view by the mouse of the measured run.
+    fn stats_mouse(&mut self, now: Instant) {
+        if !self.stats_live {
+            return;
+        }
         while let Some(at) = self
             .frame_stats
             .as_mut()
@@ -8884,9 +9540,6 @@ impl Game {
             }
             let (yaw, pitch) = self.controls.look(MOUSE_COUNTS_PER_EVENT, 0.0);
             self.local.turn(yaw, pitch);
-        }
-        if let Some(s) = &mut self.frame_stats {
-            s.begin(now);
         }
     }
 
@@ -8959,7 +9612,7 @@ impl Game {
 
     /// What the local player's model is drawn from in the F5 views.
     fn own_view<'a>(
-        local: &LocalPlayer,
+        local: &'a LocalPlayer,
         world: &'a World,
         uuid: u128,
         empty: &'a Slot,
@@ -8972,11 +9625,13 @@ impl Game {
             id: local.entity_id(),
             uuid,
             shown: true,
+            from_within: false,
             feet: local.feet(),
             yaw: local.yaw(),
             pitch: local.pitch(),
             pose: local.physics().pose,
             burning: local.fire_overlay(),
+            dead: false,
             invisible: crate::v774_hand::own_skin_hidden(
                 local.has_effect("minecraft:invisibility"),
                 local.game_mode() == 3,
@@ -8996,6 +9651,8 @@ impl Game {
                 slot(6),
                 slot(5),
             ],
+            height: local.height(),
+            riders: local.riders(),
         }
     }
 
@@ -9050,12 +9707,26 @@ impl Game {
         self.recipe_book = RecipeBookUi::new();
         self.advancements = Default::default();
         self.op_level = 0;
+        self.local.set_operator(false);
         self.spawn = None;
         self.game_ticks = 0.0;
         self.world_day = None;
         self.day = DayClock::default();
         self.chat.leave_server();
         self.wait_for_server(label);
+    }
+
+    /// The server sends the player to the one with this address.
+    fn leave_for_server(&mut self, address: String) {
+        self.target_name = address;
+        self.outgoing.clear();
+        self.local.leave_world();
+        // The packs stay, like the answer to the question about them (`packs_transfer` in
+        // `scenarios/1.21.11-network`); the lines of the chat and the links in the pause menu go.
+        self.leave_for(Label::Transferring);
+        self.chat.clear_messages();
+        self.server_screens.clear_links();
+        self.pause.set_links(false);
     }
 
     fn wait_for_server(&mut self, label: Label) {
@@ -9219,7 +9890,7 @@ impl Game {
         let stamp = v774_packs::Stamp::now(&self.options);
         self.controls.clear();
         self.held_keys.clear();
-        self.local.release_use();
+        self.local.hold(false, false);
         let now = Instant::now();
         match &mut self.reload_overlay {
             Some(overlay) => overlay.resume(now),
@@ -9263,7 +9934,7 @@ impl Game {
                 self.gfx = gfx;
                 let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
                 for (x, z) in columns {
-                    self.mark_column(x, z);
+                    self.mark_column(x, z, false);
                 }
                 true
             }
@@ -9371,12 +10042,7 @@ impl Game {
             self.show_download(note);
         }
         if let Some(reason) = self.pack_disconnect.take() {
-            if self.shell {
-                self.exit = Some(Exit::Menu(Some(reason)));
-            } else {
-                self.failure = Some(connection_ended(&reason));
-                event_loop.exit();
-            }
+            self.connection_over(event_loop, reason);
         }
     }
 
@@ -9422,9 +10088,7 @@ impl Game {
             self.options.resource_packs = screen.entries();
             self.mod_hud
                 .set_packs(self.options.resource_packs.iter().map(String::as_str));
-            if let Err(error) = self.options.save(crate::wheel::options_path().as_deref()) {
-                log::warn!("cannot save the options: {error}");
-            }
+            self.save_options();
             self.reload_packs();
         }
     }
@@ -9535,12 +10199,12 @@ impl Game {
         weather: &mut Weather,
         world: &World,
         assets: &Assets,
-        options: &GameOptions,
+        (options, look): (&GameOptions, environment::Look),
         eye: [f32; 3],
         dt: f32,
     ) {
         // Thunder is only felt where it rains: the game's thunder level is thunder times rain.
-        let mut view = weather.view();
+        let mut view = look.weather(weather.view());
         let follows = Weather::sky_follows(world, eye);
         if !follows {
             view = WeatherView::default();
@@ -9553,7 +10217,7 @@ impl Game {
         if let Some(bolts) = weather.lightning.changed() {
             gfx.renderer.set_modern_bolts(bolts);
         }
-        let radius = options.modern.int(Setting::WeatherRadius).clamp(3, 10);
+        let radius = weather_radius(options);
         let raining = follows && view.rain > 0.0;
         if weather.refresh(
             world,
@@ -9570,16 +10234,25 @@ impl Game {
 
     /// One game tick of rain around the player: the splashes and the sound.
     fn tick_rain(&mut self) {
-        let rain = self.weather.state().view().rain;
+        let look = environment::Look::read(&self.mod_hud.mods);
+        let rain = look.weather(self.weather.state().view()).rain;
         if rain <= 0.0 || !self.in_world_view() {
             return;
         }
-        let eye = self.camera.eye();
-        let feet = [eye.x, eye.y - EYE_HEIGHT, eye.z];
+        let radius = weather_radius(&self.options);
+        let fewer = self.effects.thinned();
         let effects = &mut self.effects;
-        self.weather
-            .splashes(feet, rain, self.terrain.fancy, |at| effects.rain_drop(at));
-        if let Some(sound) = self.weather.rain_sound(feet, rain) {
+        let sound = self.weather.drops(
+            &self.world,
+            &self.assets.registry,
+            &self.assets.physics,
+            self.camera.eye().to_array(),
+            radius,
+            rain,
+            fewer,
+            |at, drop| effects.rain_drop(at, drop),
+        );
+        if let Some(sound) = sound {
             self.sounds
                 .play_weather(sound.event, sound.at, sound.volume, sound.pitch);
         }
@@ -9622,12 +10295,7 @@ impl Game {
             return;
         }
         self.ready_effects();
-        let held = self.creative.is_some().then(|| {
-            self.world
-                .inventory
-                .held_item_name(&self.world.registries)
-                .map(|name| name.trim_start_matches("minecraft:"))
-        });
+        let marks = self.marks();
         let weather = self.weather.state().view_combined();
         let world = &self.world;
         let biome_name = |id: u32| {
@@ -9643,8 +10311,9 @@ impl Game {
             game_time: self.game_ticks as i64,
             raining: weather.rain > 0.2,
             thundering: weather.thunder > 0.9,
-            held: held.flatten(),
+            marks,
             biome_name: &biome_name,
+            biome_blend: self.biome_blend,
         };
         let (ambient, registry) = (&self.assets.ambient, &self.assets.registry);
         ambient.tick(
@@ -9882,7 +10551,7 @@ impl Game {
             DebugAction::ReloadChunks => {
                 let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
                 for (x, z) in columns {
-                    self.mark_column(x, z);
+                    self.mark_column(x, z, false);
                 }
                 say(&mut self.chat, "debug.reload_chunks.message");
             }
@@ -10134,7 +10803,8 @@ impl Game {
     /// A window of the server takes the place of whatever screen was there, a dialog that waits for
     /// the server too (`1.21.11-screens-dialogs4`).
     fn window_opened(&mut self) {
-        self.server_screens.close();
+        self.put_chat_away();
+        self.leave_server_screen();
         self.pause.close();
         self.close_advancements();
         self.close_mod_menu();
@@ -10174,7 +10844,28 @@ impl Game {
         }
     }
 
+    /// While the own inventory is open, its window is always that of the game mode: the other one
+    /// takes its place at once, with the stack on the cursor and without a close packet
+    /// (`1.21.11-inventory-mode`).
+    fn follow_game_mode(&mut self) {
+        let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
+        if !self.inventory_open
+            || self.world.inventory.open_container.is_some()
+            || creative == self.creative.is_some()
+        {
+            return;
+        }
+        match &self.creative {
+            Some(old) => self.creative_memory = old.memory(),
+            None => self.world.inventory.own_window_left(),
+        }
+        self.bundle_close();
+        self.recipe_book.screen_closed();
+        self.open_inventory_screen();
+    }
+
     fn open_inventory_screen(&mut self) {
+        self.local.skip_drops();
         self.inventory_open = true;
         self.containers.own_inventory_opened();
         self.recipe_book.screen_opened(Screen::Inventory);
@@ -10191,7 +10882,7 @@ impl Game {
                     self.chat.lang(),
                 )
                 .iter()
-                .map(|line| line.text.as_str())
+                .map(|line| crate::v774_server_screens::plain_text(line))
                 .collect::<Vec<_>>()
                 .join(" ")
             });
@@ -10602,6 +11293,7 @@ impl Game {
                 self.screens_outcome(out);
             } else if self.server_screens.is_open() {
                 let (size, cursor) = self.gui_geometry();
+                self.server_screens.set_shift(frame.click_shift);
                 let out = self.server_screens.press(
                     MouseButton::Left,
                     cursor,
@@ -10752,6 +11444,7 @@ impl Game {
         let mods = &self.mod_hud.mods;
         self.ui_style = mods.ui;
         self.tag_style = mods.nametag.map(|tag| tag.style).unwrap_or_default();
+        self.apply_ui_style();
         self.chat
             .set_action_bar_moved(self.ui_style.action_bar_moved);
     }
@@ -10849,6 +11542,12 @@ impl Game {
         Ok(())
     }
 
+    fn apply_ui_style(&mut self) {
+        let style = self.ui_style;
+        self.chat.set_style(style.chat, style.titles.action_bar);
+        self.titles.set_style(style.titles);
+    }
+
     /// The title screen's cosmetics run on in the game until it takes them back.
     pub fn lend_cosmetics(&mut self, sync: CosmeticsSync) {
         // Pictures for a comparison don't show the cape of whoever takes them.
@@ -10860,16 +11559,42 @@ impl Game {
         self.entities.cosmetics.lend(sync);
     }
 
+    /// Whether the disconnect screen may offer Reconnect: not for a world of the player's own,
+    /// and not where the server turned the mod off.
+    pub fn reconnect_allowed(&self) -> bool {
+        !self.singleplayer && self.mod_hud.mods.reason(mako_mods::RECONNECT).is_none()
+    }
+
     pub fn take_cosmetics(&mut self) -> CosmeticsSync {
         self.entities.cosmetics.give_back()
+    }
+
+    pub fn allow_vsync(&mut self, allowed: bool) {
+        self.vsync_allowed = allowed;
     }
 
     fn in_world(&self) -> bool {
         self.net.is_some() && self.worlds.is_none() && !self.loading.is_open()
     }
 
+    /// The code the activity hook gets: a menu, an own world or a server.
+    pub fn activity(&self) -> u8 {
+        if self.worlds.is_some() || self.title_options.is_some() {
+            0
+        } else if self.singleplayer {
+            1
+        } else {
+            2
+        }
+    }
+
     pub fn renderer_mut(&mut self) -> Option<&mut Renderer> {
         self.gfx.as_mut().map(|gfx| &mut gfx.renderer)
+    }
+
+    /// Whether a frame has begun and its picture is still to come.
+    pub fn picture_waits(&self) -> bool {
+        self.late.waits()
     }
 
     pub fn perf_view(&self) -> PerfView {
@@ -10916,6 +11641,37 @@ impl Game {
         }
     }
 
+    /// The server is gone, or the player may not stay: the screen that comes next says why.
+    fn connection_over(&mut self, event_loop: &ActiveEventLoop, reason: String) {
+        let lang = self.chat.lang();
+        if self.shell {
+            let reason = v774_join::page_reason(&reason, lang);
+            self.exit = Some(Exit::Menu(Some(reason)));
+            return;
+        }
+        let reason = v774_join::plain_reason(&reason, lang);
+        if self.ends_in_worlds {
+            self.show_lost_connection(reason);
+        } else {
+            self.failure = Some(connection_ended(&reason));
+            event_loop.exit();
+        }
+    }
+
+    fn show_lost_connection(&mut self, reason: String) {
+        log::info!("disconnected: {reason}");
+        self.leave_for(Label::Joining);
+        self.consent = None;
+        self.pop_pack(None);
+        self.leave_world();
+        self.loading = LoadingScreen::default();
+        self.singleplayer = true;
+        self.pause.set_singleplayer(true);
+        if let Some(worlds) = &mut self.worlds {
+            worlds.show_error(reason);
+        }
+    }
+
     /// Leaves the singleplayer world: the server saves it while shutting down.
     fn leave_world(&mut self) {
         self.set_grab(false);
@@ -10926,6 +11682,7 @@ impl Game {
         drop(net);
         self.pause.close();
         self.pause.set_owner(None);
+        self.extras.menu = None;
         self.close_inventory();
         self.reload_overlay = None;
         self.waiting = None;
@@ -10936,7 +11693,7 @@ impl Game {
         self.local = LocalPlayer::new();
         self.outgoing.clear();
         self.level_events.clear();
-        self.sounds.stop_all_records();
+        self.sounds.leave_world();
         self.loops.clear();
         self.mob_sounds.clear();
         self.music.world_changed(&self.sounds);
@@ -11028,6 +11785,7 @@ impl Game {
             || self.waiting.is_some()
             || self.pack_screen.is_some()
             || self.debug_options.is_some()
+            || self.extras.menu.is_some()
             || self.end_roll.is_some()
     }
 
@@ -11066,6 +11824,62 @@ impl Game {
         if let Some(hand) = hand {
             self.open_book_editor(hand);
         }
+    }
+
+    /// The screen of the command block or the minecart the last click was on. A block's data comes
+    /// with the server's answer ([`Self::fill_command_block`]), a minecart's is there already.
+    fn open_command_block_if_clicked(&mut self) {
+        let Some(target) = self.local.take_command_target() else {
+            return;
+        };
+        if self.server_screens.is_open() {
+            return;
+        }
+        let commands = self.chat.commands();
+        let mut screen = CommandBlockScreen::new(target, commands, Instant::now());
+        match target {
+            CommandTarget::Block(at) => {
+                let known = self.world.block_entity(at.x, at.y, at.z);
+                if let Some(data) = known.and_then(|entry| entry.data.as_ref()) {
+                    screen.show_output(data, self.chat.lang());
+                }
+            }
+            CommandTarget::Minecart(id) => {
+                let metadata = self.world.entities.get(id).map(|cart| &cart.metadata);
+                let value = |index: u8| metadata.and_then(|metadata| metadata.get(&index));
+                let command = match value(MINECART_COMMAND) {
+                    Some(EntityDataValue::String(command)) => command.as_str(),
+                    _ => "",
+                };
+                let output = match value(MINECART_OUTPUT) {
+                    Some(EntityDataValue::Component(text)) => Some(&**text),
+                    _ => None,
+                };
+                screen.fill_minecart(command, output, self.chat.lang());
+            }
+        }
+        self.server_screens.open_command_block(screen);
+        self.screen_opened();
+    }
+
+    /// Block Entity Data came for the block at `at`: a command block's screen may wait for it.
+    fn fill_command_block(&mut self, at: BlockPos) {
+        let Some(screen) = self.server_screens.command_block() else {
+            return;
+        };
+        if screen.waits_for() != Some(at) {
+            return;
+        }
+        let entry = self.world.block_entity(at.x, at.y, at.z);
+        let Some(data) = entry.and_then(|entry| entry.data.as_ref()) else {
+            return;
+        };
+        let registry = &self.assets.registry;
+        let state = self.world.block(at.x, at.y, at.z).and_then(|state| {
+            let conditional = registry.property(state, "conditional") == Some("true");
+            CommandBlockState::of(registry.block_name(state)?, conditional)
+        });
+        screen.fill_block(data, state, self.chat.lang());
     }
 
     /// Shows the pages of the book and quill in `hand` (0 main, 1 off hand).
@@ -11123,6 +11937,7 @@ impl Game {
         let Some(menu) = &mut self.mod_menu else {
             return;
         };
+        menu.set_options(&self.options);
         let centre = menu.open(screen);
         self.set_grab(false);
         if let (Some((x, y)), Some(gfx)) = (centre, &self.gfx) {
@@ -11170,6 +11985,7 @@ impl Game {
         let Some(menu) = &mut self.mod_menu else {
             return false;
         };
+        menu.set_options(&self.options);
         let reply = self
             .mod_hud
             .with_seen(Instant::now(), |mods, frame| {
@@ -11177,6 +11993,13 @@ impl Game {
             })
             .unwrap_or_default();
         let closed = reply.closed || !menu.is_open();
+        // The one option of the game that its rows change.
+        if let Some(options) = menu.take_options() {
+            self.options.hat_replaces_helmet = options.hat_replaces_helmet;
+            if let Err(error) = self.options.save(crate::wheel::options_path().as_deref()) {
+                log::warn!("cannot save the options: {error}");
+            }
+        }
         if reply.click {
             self.sounds.play_event(
                 "ui.button.click",
@@ -11203,7 +12026,8 @@ impl Game {
     }
 
     fn screen_opened(&mut self) {
-        // Only a dialog leads back to the menu it covers.
+        // Only a dialog leads back to the menu or the chat it covers.
+        self.put_chat_away();
         self.pause.close();
         self.make_room();
     }
@@ -11441,7 +12265,8 @@ impl Game {
         self.sounds.set_volumes(&self.options);
         let clouds = cloud_settings(self.drawn_quality().clouds);
         if let Some(gfx) = &mut self.gfx {
-            gfx.renderer.set_vsync(self.options.vsync);
+            gfx.renderer
+                .set_vsync(self.options.vsync && self.vsync_allowed);
             gfx.renderer.set_low_latency(self.options.low_latency);
             gfx.renderer.set_brightness(self.options.gamma);
             gfx.renderer.set_cloud_settings(clouds);
@@ -11460,6 +12285,7 @@ impl Game {
         }
         self.apply_render_distance();
         self.apply_terrain();
+        self.apply_font();
         let information = v774_settings::client_information(&self.options);
         if information.locale != self.loaded_locale {
             let lang = crate::v774_options::load_translations(&information.locale);
@@ -11472,14 +12298,59 @@ impl Game {
             self.pause.set_language(lang);
             self.loaded_locale.clone_from(&information.locale);
         }
-        if self.net.is_some() && self.sent_information.as_ref() != Some(&information) {
+        if let Some(net) = &self.net
+            && self.sent_information.as_ref() != Some(&information)
+        {
+            let mut told = net
+                .information
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            told.clone_from(&information);
+            drop(told);
             self.send(
                 &mako_protocol::v774::hud::serverbound::ClientInformation(information.clone()),
                 "client information",
             );
             self.sent_information = Some(information);
         }
-        if save && let Err(error) = self.options.save(crate::wheel::options_path().as_deref()) {
+        if save {
+            self.save_options();
+        }
+    }
+
+    /// Reads the letters again when Force Unicode Font or Japanese Glyph Variants changed.
+    fn apply_font(&mut self) {
+        let letters = v774_packs::Stamp::now(&self.options).font;
+        if self.assets.stamp.font == letters {
+            return;
+        }
+        if self.reload.is_some() {
+            self.reload_packs();
+            return;
+        }
+        self.assets.stamp.font = letters;
+        let packs = self.pack_stack();
+        let fonts = MinecraftDir::locate().and_then(|dir| {
+            let mut jar = dir.version(VERSION_ID)?.with_packs(packs.clone());
+            let ids = font_ids(&mut jar);
+            Ok(load_text_fonts(&mut jar, &dir, &packs, &ids, letters))
+        });
+        let Ok((Some(font), named_fonts)) = fonts else {
+            return;
+        };
+        self.assets.fonts = (Some(font.clone()), named_fonts.clone());
+        self.mod_hud.set_font(Some(font.clone()));
+        if let Some(gfx) = &mut self.gfx {
+            let ui = gfx.renderer.ui_mut();
+            ui.set_mc_font(Some(font.clone()));
+            ui.set_named_fonts(named_fonts.clone());
+        }
+        self.world_letters.set_font(Some(font), named_fonts);
+    }
+
+    fn save_options(&self) {
+        let path = safe_mode::options_save_path(crate::wheel::options_path());
+        if let Err(error) = self.options.save(path.as_deref()) {
             log::warn!("cannot save options: {error}");
         }
     }
@@ -11498,7 +12369,7 @@ impl Game {
             if blend_changed {
                 let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
                 for (x, z) in columns {
-                    self.mark_column(x, z);
+                    self.mark_column(x, z, false);
                 }
             }
             return;
@@ -11522,7 +12393,7 @@ impl Game {
         }
         let columns: Vec<(i32, i32)> = self.world.column_positions().collect();
         for (x, z) in columns {
-            self.mark_column(x, z);
+            self.mark_column(x, z, false);
         }
     }
 
@@ -11560,13 +12431,14 @@ impl Game {
         }
     }
 
-    /// Dead keys work while text is typed, and the Fullscreen option follows the green button of macOS.
+    /// Input methods and dead keys work while text is typed, and the Fullscreen option follows the green button of
+    /// macOS.
     fn sync_platform(&mut self) {
-        let Some(gfx) = &self.gfx else {
+        let Some(gfx) = &mut self.gfx else {
             return;
         };
-        let typing = self.chat.is_open() || self.server_screens.is_open() || self.worlds.is_some();
-        self.platform.typing(&gfx.window, typing);
+        let field = gfx.renderer.ui_mut().typing();
+        self.platform.typing(&gfx.window, field);
         if let Some(on) = self.platform.fullscreen_change(&gfx.window)
             && on != self.options.fullscreen
             && self.frame_stats.is_none()
@@ -11633,8 +12505,10 @@ impl Game {
             PauseAction::OpenToLan(guests, port) => {
                 // The picture tool has no server of its own.
                 let pictures = self.in_harness();
+                let session = self.player.session.as_ref();
+                let account = session.map(|session| session.uuid.clone());
                 let opened = match &mut self.hosted {
-                    Some(hosted) => hosted.open_to_lan(&self.player.name, guests, port),
+                    Some(hosted) => hosted.open_to_lan(&self.player.name, account, guests, port),
                     None if pictures => Ok(()),
                     None => return,
                 };
@@ -11657,6 +12531,13 @@ impl Game {
                 }
             }
         }
+        self.leave_title_options();
+    }
+
+    fn leave_title_options(&mut self) {
+        if self.title_options.is_some() && self.pause.at_main() {
+            self.exit = Some(Exit::Menu(None));
+        }
     }
 
     /// Runs a bound action the player triggered while in the world.
@@ -11675,9 +12556,6 @@ impl Game {
                 .mod_hud
                 .use_item(pressed && !self.freecam, Instant::now()),
             _ => {}
-        }
-        if pressed && matches!(action, Action::Inventory | Action::Chat | Action::Command) {
-            self.look.screen_key();
         }
         if !pressed {
             if action == Action::Attack && !self.freecam {
@@ -11698,12 +12576,11 @@ impl Game {
                 self.perspective = self.perspective.next();
             }
             Action::Drop if !self.freecam => self.local.press(Key::Drop { stack: self.ctrl }),
-            Action::Inventory if !self.freecam => self.ask_for_inventory(),
-            Action::Chat | Action::Command => {
-                let prefix = if action == Action::Command { "/" } else { "" };
-                self.chat.open(prefix, Instant::now());
-                self.set_grab(false);
+            Action::Inventory if !self.freecam => {
+                self.local.press(Key::Window(WindowKey::Inventory))
             }
+            Action::Chat => self.press_window_key(WindowKey::Chat),
+            Action::Command => self.press_window_key(WindowKey::Command),
             Action::Hotbar(slot) if !self.freecam && self.spectating() => {
                 let target = self.spectator_menu.key(
                     usize::from(slot),
@@ -11726,6 +12603,34 @@ impl Game {
                 self.apply_options(true);
             }
             _ => {}
+        }
+    }
+
+    /// The free camera has no ticks of the player to wait for.
+    fn press_window_key(&mut self, window: WindowKey) {
+        if self.freecam {
+            self.open_window(window);
+        } else {
+            self.local.press(Key::Window(window));
+        }
+    }
+
+    fn open_window(&mut self, window: WindowKey) {
+        match window {
+            WindowKey::Inventory => self.ask_for_inventory(),
+            WindowKey::Advancements => {
+                self.local.skip_drops();
+                self.open_advancements(false);
+            }
+            WindowKey::Chat | WindowKey::Command => {
+                let prefix = if window == WindowKey::Command {
+                    "/"
+                } else {
+                    ""
+                };
+                self.chat.open(prefix, Instant::now());
+                self.set_grab(false);
+            }
         }
     }
 
@@ -11801,9 +12706,12 @@ impl Game {
             let now = self.toast_clock(Instant::now());
             if self.spectator_menu.is_open(now) {
                 self.spectator_menu.scroll(notches, now);
-            } else {
+            } else if !self.options.scroll_only_in_menus {
                 self.local.scroll_flying_speed(notches);
             }
+            return;
+        }
+        if self.options.scroll_only_in_menus {
             return;
         }
         // Wheel down moves right, like vanilla.
@@ -11915,27 +12823,86 @@ impl Game {
         }
     }
 
+    /// A window or the inventory closes at once, and nothing toggled comes back (`102_` to `117_` in
+    /// `1.21.11-held-keys`, `30_immediate_own` and `31_immediate_creative` in
+    /// `1.21.11-screens-closed`).
+    fn die_without_screen(&mut self) {
+        self.controls.die();
+        if self.inventory_open {
+            self.close_inventory();
+            self.take_mouse_if_free();
+        }
+    }
+
     /// The death screen takes the place of every other one. A server window is closed with
     /// the respawn, as the real client does.
     fn close_screens_for_death(&mut self) {
-        self.death.keep_window(
-            self.world
-                .inventory
-                .open_container
-                .as_ref()
-                .map(|open| open.id),
-        );
+        self.death.keep_window(self.server_window());
         self.containers.close();
         self.close_mod_menu();
+        self.extras.menu = None;
         self.recipe_book.screen_closed();
         self.inventory_open = false;
         self.creative = None;
         self.pause.close();
-        self.server_screens.close();
+        self.leave_server_screen();
         self.close_advancements();
-        if self.chat.is_open() {
-            let _ = self.chat.key(KeyCode::Escape, None, false, false, false);
+        self.chat.put_away();
+    }
+
+    /// The loading screen takes the place of every other one but the chat, which is there again
+    /// afterwards with what was typed (`3*_immediate_*` in `1.21.11-screens-closed` and
+    /// `1.21.11-dimension-screens`). The server hears of a window and of the creative inventory
+    /// that they closed, and of the player's own inventory nothing.
+    fn close_screens_for_loading(&mut self) {
+        let creative = self.inventory_open && self.creative.is_some();
+        let kept = self.death.take_window();
+        let window = self.server_window().or(kept);
+        if let Some(container_id) = window.or(creative.then_some(0)) {
+            self.send(&CloseContainer { container_id }, "a container close");
         }
+        self.close_screens();
+    }
+
+    /// Close Container closes whatever screen is open, whatever window the packet names
+    /// (`0*_close_*` in `1.21.11-screens-closed`). Only the death screen stays, and its window needs
+    /// no answer any more (`45_death_chest_closed_late` in `1.21.11-dimension-screens`).
+    fn closed_by_server(&mut self) {
+        let open = self.screen_wants_mouse() || self.mod_menu_open();
+        self.death.take_window();
+        self.close_screens();
+        self.put_chat_away();
+        if open {
+            self.take_mouse_if_free();
+        }
+    }
+
+    /// Closes the screens the player or the server opened, but not the chat.
+    fn close_screens(&mut self) {
+        self.inventory_gone();
+        self.creative = None;
+        self.close_mod_menu();
+        self.extras.menu = None;
+        self.pack_screen = None;
+        self.pause.close();
+        self.leave_server_screen();
+        self.close_advancements();
+    }
+
+    /// The chat closes for another screen and keeps its line. In bed it stays: "Leave Bed" is on it.
+    fn put_chat_away(&mut self) {
+        if !self.local.sleeping() {
+            self.chat.put_away();
+        }
+    }
+
+    /// Another screen takes the place of a dialog, a book or a sign. What is on the sign so far goes
+    /// to the server (`23_sign_then_chest` and `35_immediate_sign` in `1.21.11-screens-closed`).
+    fn leave_server_screen(&mut self) {
+        if let Some(sign) = self.server_screens.unsent_sign() {
+            self.send(&sign, "a sign");
+        }
+        self.server_screens.close();
     }
 
     /// The end poem takes the place of every other screen, also of one that rolls already
@@ -12053,37 +13020,25 @@ impl mouse_look::Frame for Game {
         self.perspective.is_first()
     }
 
-    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer) {
-        (&mut self.look, &self.controls, &mut self.local)
+    fn view(
+        &mut self,
+    ) -> (
+        &mut MouseLook,
+        &Controls,
+        &mut LocalPlayer,
+        &mut mako_mods::FreeLook,
+    ) {
+        (
+            &mut self.look,
+            &self.controls,
+            &mut self.local,
+            &mut self.mod_hud.mods.freelook,
+        )
     }
 }
 
-impl ApplicationHandler for Game {
-    fn exiting(&mut self, _: &ActiveEventLoop) {
-        self.take_cosmetics().finish();
-    }
-
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.gfx.is_some() {
-            return;
-        }
-        match self.open_graphics(event_loop) {
-            Ok(gfx) => {
-                self.gfx = Some(gfx);
-                mark("1.21.11 window and graphics ready");
-            }
-            Err(error) => {
-                self.failure = Some(error);
-                event_loop.exit();
-            }
-        }
-    }
-
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
-        let event = self.platform.event(event, self.grabbed);
-        if let Some((dx, dy)) = self.platform.slow_motion() {
-            self.look.add(dx, dy);
-        }
+impl Game {
+    fn handle_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         self.window_activity.event(&event);
         if matches!(
             event,
@@ -12100,6 +13055,9 @@ impl ApplicationHandler for Game {
             return;
         }
         if self.mod_menu_open() && self.mod_menu_event(&event) {
+            return;
+        }
+        if self.waypoint_event(&event) {
             return;
         }
         // The reload overlay takes every new press; releases still arrive.
@@ -12196,6 +13154,9 @@ impl ApplicationHandler for Game {
                     self.options.modern.on(Setting::DiscreteScroll),
                 );
                 let notches = crate::wheel::wheel_notches(MouseScrollDelta::LineDelta(0.0, amount));
+                if crate::v774_chat::scroll_tooltip(notches) {
+                    return;
+                }
                 if self.debug_options.is_some() {
                     let (size, _) = self.gui_geometry();
                     if let Some(screen) = &mut self.debug_options {
@@ -12339,6 +13300,7 @@ impl ApplicationHandler for Game {
                 if self.server_screens.is_open() {
                     if pressed {
                         let (size, cursor) = self.gui_geometry();
+                        self.server_screens.set_shift(self.shift);
                         let out = self.server_screens.press(
                             button,
                             cursor,
@@ -12409,12 +13371,19 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if !self.grabbed {
-                    if pressed && button == MouseButton::Left {
+                    if pressed && button == MouseButton::Left && !self.loading.is_open() {
                         self.set_grab(true);
                     }
                     return;
                 }
                 if self.zoom_input(
+                    crate::keybinds::input_code(None, Some(button)),
+                    pressed,
+                    false,
+                ) {
+                    return;
+                }
+                if self.mod_keys(
                     crate::keybinds::input_code(None, Some(button)),
                     pressed,
                     false,
@@ -12431,7 +13400,12 @@ impl ApplicationHandler for Game {
                 if pressed {
                     self.spectator_bind(bind);
                 }
-                for action in self.controls.bind_changed(bind, pressed, false) {
+                let actions = self.controls.bind_changed(bind, pressed, false);
+                if pressed {
+                    let flying = self.local.flying();
+                    v774_hud_mods::toggle_pressed(&mut self.mod_hud.mods, &actions, flying);
+                }
+                for action in actions {
                     self.action(action, pressed);
                 }
             }
@@ -12440,9 +13414,13 @@ impl ApplicationHandler for Game {
                     return;
                 };
                 let pressed = event.state == ElementState::Pressed;
+                let clicks = pressed && (!event.repeat || crate::v774_controls::repeats(code));
                 self.track_key(code, pressed);
                 let zoom_code = crate::keybinds::input_code(Some(code), None);
                 if self.zoom_input(zoom_code, pressed, event.repeat) {
+                    return;
+                }
+                if self.mod_keys(zoom_code, pressed, event.repeat) {
                     return;
                 }
                 if pressed
@@ -12657,23 +13635,18 @@ impl ApplicationHandler for Game {
                             return;
                         }
                     }
-                    if pressed
-                        && !event.repeat
-                        && self.options.keys.get(Action::Inventory) == Bind::Key(code)
-                    {
+                    if clicks && self.options.keys.get(Action::Inventory) == Bind::Key(code) {
                         self.close_inventory();
                         self.set_grab(true);
                     }
                     return;
                 }
-                if pressed
-                    && !event.repeat
+                if clicks
                     && self.options.modern.bind(ModernBind::Advancements) == Bind::Key(code)
                     && self.grabbed
                     && self.net.is_some()
                 {
-                    self.look.screen_key();
-                    self.open_advancements(false);
+                    self.press_window_key(WindowKey::Advancements);
                     return;
                 }
                 if pressed
@@ -12701,15 +13674,23 @@ impl ApplicationHandler for Game {
                         self.hud_hidden = !self.hud_hidden;
                     }
                     self.spectator_bind(bind);
-                    if self.options.modern.bind(ModernBind::SwapOffhand) == bind && !self.freecam {
-                        self.local.press(Key::SwapHands);
-                    }
                 }
-                for action in self
-                    .controls
-                    .bind_changed(Bind::Key(code), pressed, event.repeat)
+                if clicks
+                    && self.options.modern.bind(ModernBind::SwapOffhand) == Bind::Key(code)
+                    && !self.freecam
                 {
-                    if !event.repeat {
+                    self.local.press(Key::SwapHands);
+                }
+                let actions =
+                    self.controls
+                        .bind_changed(Bind::Key(code), pressed, pressed && !clicks);
+                if pressed && !event.repeat && self.playing() {
+                    let flying = self.local.flying();
+                    v774_hud_mods::toggle_pressed(&mut self.mod_hud.mods, &actions, flying);
+                }
+                for action in actions {
+                    let once = matches!(action, Action::Screenshot | Action::Fullscreen);
+                    if !event.repeat || clicks && !once {
                         self.action(action, pressed);
                     }
                 }
@@ -12728,6 +13709,38 @@ impl ApplicationHandler for Game {
             _ => {}
         }
     }
+}
+
+impl ApplicationHandler for Game {
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.take_cosmetics().finish();
+    }
+
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.gfx.is_some() {
+            return;
+        }
+        match self.open_graphics(event_loop) {
+            Ok(gfx) => {
+                self.gfx = Some(gfx);
+                mark("1.21.11 window and graphics ready");
+            }
+            Err(error) => {
+                self.failure = Some(error);
+                event_loop.exit();
+            }
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let event = self.platform.event(event, self.grabbed);
+        if let Some((dx, dy)) = self.platform.slow_motion() {
+            self.look.add(dx, dy);
+        }
+        if let Some(event) = self.late.queue(event) {
+            self.handle_event(event_loop, event);
+        }
+    }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
         if let DeviceEvent::MouseMotion { delta } = event
@@ -12744,12 +13757,21 @@ impl ApplicationHandler for Game {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.sync_platform();
+        let now = Instant::now();
+        if self.late.waits() {
+            let limit = self.frame_limit(now);
+            let gfx = &mut self.gfx;
+            let too_early = |now| limit.is_none() && present_waits(gfx, now);
+            let flow = self.late.wait(now, too_early);
+            event_loop.set_control_flow(flow.unwrap_or(ControlFlow::Poll));
+            if let (None, Some(gfx)) = (flow, &self.gfx) {
+                gfx.window.request_redraw();
+            }
+            return;
+        }
         let Some(gfx) = &self.gfx else {
             return;
         };
-        // The player's Max Framerate, paced like the 1.8.9 path, lowered by
-        // the vanilla "Reduce FPS when" option.
-        let now = Instant::now();
         if std::mem::take(&mut self.input_seen) {
             self.last_input = now;
         }
@@ -12757,11 +13779,7 @@ impl ApplicationHandler for Game {
             self.window_activity
                 .set_minimized(gfx.window.is_minimized());
         }
-        let cap = self.inactivity_cap(now);
-        let limit = match &self.frame_stats {
-            Some(stats) => stats.fps_limit.or(self.options.fps_limit()),
-            None => lower_cap(self.options.fps_limit(), cap),
-        };
+        let limit = self.frame_limit(now);
         match self.limiter.pace(now, limit) {
             Pace::Sleep(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
             Pace::Spin => event_loop.set_control_flow(ControlFlow::Poll),
@@ -12771,6 +13789,29 @@ impl ApplicationHandler for Game {
             }
         }
     }
+}
+
+/// What the ticks of a frame leave for its picture.
+struct Ticked {
+    now: Instant,
+    raw_dt: f32,
+    dt: f32,
+    own_dt: f32,
+    world_dt: f32,
+    still: bool,
+    tick_dt: f32,
+    music_dt: f32,
+    lap: Lap,
+    /// What the ticks took, for the frame stats.
+    spent: Duration,
+    /// How long the picture waited after them.
+    paused: Duration,
+}
+
+/// Whether a picture drawn now would come too early to be shown.
+fn present_waits(gfx: &mut Option<Gfx>, now: Instant) -> bool {
+    let renderer = gfx.as_mut().map(|gfx| &mut gfx.renderer);
+    renderer.is_some_and(|renderer| renderer.present_hold(now).is_some())
 }
 
 /// Swings the own hand, or stabs with what is in it.
@@ -12803,7 +13844,33 @@ fn hotbar_menu(selected: i16) -> usize {
     36 + selected.clamp(0, 8) as usize
 }
 
+/// The menu slots of the main and the off hand.
+fn held_menu_slots(local: &LocalPlayer) -> [usize; 2] {
+    [hotbar_menu(local.selected_slot()), OFF_HAND_MENU_INDEX]
+}
+
+/// What the player does with the stacks in the main and the off hand, as item definitions ask for it.
+fn own_use(world: &World, local: &LocalPlayer, entities: &EntitiesV774Client) -> [InUse; 2] {
+    let items = held_menu_slots(local)
+        .map(|menu| world.item_name(world.inventory.player_slots.get(menu)?.item_id));
+    let cast = entities.cast_rods(local.entity_id(), items);
+    let mut hands = cast.map(|cast| InUse {
+        cast,
+        ..InUse::default()
+    });
+    if let Some((off_hand, ticks, pull)) = local.item_in_use() {
+        let hand = &mut hands[usize::from(off_hand)];
+        (hand.ticks, hand.pull) = (Some(ticks as f32), pull);
+    }
+    hands
+}
+
 /// A pickable entity is living unless it is a vehicle, a hanging entity or a few projectiles.
+fn mob_or_player_health(mods: &crate::mods::Mods, who: &str) -> Option<health_tag::Style> {
+    (mods.active(mako_mods::HEALTH_INDICATOR) && mods.config.flag(mako_mods::HEALTH_INDICATOR, who))
+        .then(|| health_tag::Style::read(&mods.config))
+}
+
 fn is_living(name: &str) -> bool {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     !(short.ends_with("_boat")
@@ -13239,28 +14306,62 @@ mod asset_part_tests {
 }
 
 #[cfg(test)]
-mod touched_sides_tests {
-    use super::{SIDES, touched_sides};
+mod touched_sections_tests {
+    use super::{MESH_REACH, OWN_SECTION, SIDE_SECTIONS, touched_sections};
+
+    const SIDES: [[i32; 3]; 6] = [
+        [-1, 0, 0],
+        [1, 0, 0],
+        [0, -1, 0],
+        [0, 1, 0],
+        [0, 0, -1],
+        [0, 0, 1],
+    ];
+
+    /// The bits of the sections at these steps, and the changed one's own.
+    fn sections(steps: &[[i32; 3]]) -> u32 {
+        let bit = |[x, y, z]: [i32; 3]| 1 << ((x + 1) + 3 * (y + 1) + 9 * (z + 1));
+        steps.iter().fold(bit([0; 3]), |all, step| all | bit(*step))
+    }
 
     #[test]
     fn only_cells_near_a_side_touch_the_neighbour_there() {
-        assert_eq!(touched_sides([[2, 7, 13]]), [false; 6]);
-        assert_eq!(touched_sides([]), [false; 6]);
-        for (side, [dx, dy, dz]) in SIDES.into_iter().enumerate() {
+        let touched = |cells: &[[u8; 3]]| touched_sections(cells.iter().copied(), MESH_REACH);
+        assert_eq!(OWN_SECTION, sections(&[]));
+        assert_eq!(SIDE_SECTIONS, sections(&SIDES));
+        assert_eq!(touched(&[[2, 7, 13]]), sections(&[]));
+        assert_eq!(touched(&[]), sections(&[]));
+        for side in SIDES {
             for depth in [0, 1] {
-                let cell = [dx, dy, dz].map(|step| match step {
+                let cell = side.map(|step| match step {
                     -1 => depth,
                     1 => 15 - depth,
                     _ => 8,
                 });
-                let expected = std::array::from_fn(|i| i == side);
-                assert_eq!(touched_sides([[8, 8, 8], cell]), expected);
+                assert_eq!(touched(&[[8, 8, 8], cell]), sections(&[side]));
             }
         }
+        // Two cells at different sides do not touch the section round the edge between them.
         assert_eq!(
-            touched_sides([[0, 15, 8]]),
-            [true, false, false, true, false, false]
+            touched(&[[0, 8, 8], [8, 15, 8]]),
+            sections(&[[-1, 0, 0], [0, 1, 0]])
         );
+    }
+
+    #[test]
+    fn a_cell_in_a_corner_touches_the_sections_round_it() {
+        let touched = |cell, depth| touched_sections([cell], depth);
+        assert_eq!(
+            touched([0, 15, 8], MESH_REACH),
+            sections(&[[-1, 0, 0], [0, 1, 0], [-1, 1, 0]])
+        );
+        for cell in [[15, 15, 15], [14, 14, 14], [0, 1, 15]] {
+            assert_eq!(touched(cell, MESH_REACH).count_ones(), 8);
+        }
+        assert_eq!(touched([15, 8, 15], MESH_REACH).count_ones(), 4);
+        assert_eq!(touched([8, 8, 8], MESH_REACH), OWN_SECTION);
+        assert_eq!(touched([14, 8, 1], 1), OWN_SECTION);
+        assert_eq!(touched([15, 8, 0], 1).count_ones(), 4);
     }
 }
 
@@ -13386,13 +14487,16 @@ mod cloud_option_tests {
 }
 
 #[cfg(test)]
+mod screen_tests;
+
+#[cfg(test)]
 mod second_game_tests {
     use std::io::Write;
 
     use super::*;
 
     /// Assets of a game with one item, made without a graphics device.
-    fn assets() -> (tempfile::TempDir, Assets) {
+    pub(super) fn assets() -> (tempfile::TempDir, Assets) {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("versions").join(VERSION_ID);
         std::fs::create_dir_all(&folder).unwrap();
@@ -13491,7 +14595,7 @@ mod second_game_tests {
             nausea: None,
             files: GameFiles::new(jar, Vec::new()),
             label_font: None,
-            text_font: None,
+            fonts: Default::default(),
             fire: None,
             stamp: Default::default(),
         };
@@ -13500,6 +14604,234 @@ mod second_game_tests {
 
     fn load(code: &str) -> Lang {
         Lang::from([("key".into(), code.into())])
+    }
+
+    #[test]
+    fn options_from_the_title_screen_are_the_pause_menus_and_lead_back_to_it() {
+        let (_root, assets) = assets();
+        let player = Target::parse("127.0.0.1", "Steve").unwrap();
+        let mut game = Game::hosted(Start::Options(player), assets).unwrap();
+        assert!(game.worlds.is_none() && game.net.is_none());
+        assert!(game.pause.is_open() && !game.pause.at_main());
+        game.leave_title_options();
+        assert_eq!(game.take_exit(), None);
+
+        let action = game.pause.escape(&mut game.options);
+        assert_eq!(action, PauseAction::Options { save: true });
+        game.leave_title_options();
+        assert_eq!(game.take_exit(), Some(Exit::Menu(None)));
+    }
+
+    /// What the packets are is in `creative_clicks_1211` (`1.21.11-inventory-mode`).
+    #[test]
+    fn the_open_inventory_follows_the_game_mode() {
+        let (_root, assets) = assets();
+        let player = Target::parse("127.0.0.1", "Steve").unwrap();
+        let mut game = Game::new(Start::Singleplayer(player), false, assets, None).unwrap();
+        let mode = |game: &mut Game, value: f32| {
+            let event = mako_protocol::v774::play::clientbound::GameEvent { reason: 3, value };
+            game.apply(PlayEvent::GameEvent(event));
+            game.follow_game_mode();
+            game.creative.is_some()
+        };
+        let stack = |item_id: i32, count: i32| Slot {
+            item_id,
+            count,
+            ..Slot::empty()
+        };
+        assert!(!mode(&mut game, 0.0));
+        assert!(!mode(&mut game, 1.0), "nothing opens by itself");
+        assert!(!game.inventory_open && !mode(&mut game, 0.0));
+
+        game.open_inventory_screen();
+        let (planks, held) = (stack(1, 10), stack(2, 32));
+        game.world.inventory.player_slots[0] = stack(3, 1);
+        game.world.inventory.player_slots[1] = planks.clone();
+        game.world.inventory.cursor = held.clone();
+        assert!(mode(&mut game, 1.0));
+        assert!(game.inventory_open);
+        assert_eq!(game.world.inventory.cursor, held);
+        assert!(game.world.inventory.player_slots[0].is_empty());
+        assert_eq!(game.world.inventory.player_slots[1], planks);
+        assert!(game.world.inventory.creative_changes().is_empty());
+        // The test assets have no category.
+        let inventory_tab = (None, false, true);
+        if let Some(creative) = &mut game.creative {
+            creative.remember(inventory_tab);
+        }
+        for other in [0.0, 1.0, 2.0, 1.0, 3.0] {
+            assert_eq!(mode(&mut game, other), other == 1.0);
+            let tab = game.creative.as_ref().map(Creative::memory);
+            assert_eq!(tab, (other == 1.0).then_some(inventory_tab));
+            assert!(game.inventory_open);
+            assert_eq!(game.world.inventory.cursor, held);
+        }
+
+        // Closed in creative with the stack still held: the server puts it away.
+        assert!(mode(&mut game, 1.0));
+        game.close_inventory();
+        let empty = mako_protocol::v774::slot::clientbound::SetCursorItem {
+            item: Slot::empty(),
+        };
+        game.apply(PlayEvent::SetCursorItem(Box::new(empty)));
+        assert!(game.world.inventory.cursor.is_empty());
+
+        // A window of the server stays, whatever the mode.
+        let chest = mako_protocol::v774::entities::clientbound::OpenScreen {
+            container_id: 1,
+            kind: 2,
+            title: Nbt::String("Chest".into()),
+        };
+        game.apply(PlayEvent::OpenScreen(chest));
+        assert!(game.inventory_open);
+        for other in [0.0, 1.0] {
+            assert!(!mode(&mut game, other));
+            assert!(game.world.inventory.open_container.is_some());
+        }
+    }
+
+    #[test]
+    fn the_pause_menu_and_what_it_opens_stop_the_players_own_world() {
+        use mako_integrated_server::v774::HostConfig;
+        use mako_protocol::v774::ConnectOptions;
+
+        let (_root, assets) = assets();
+        let player = Target::parse("127.0.0.1", "Steve").unwrap();
+        let mut game = Game::hosted(Start::Singleplayer(player), assets).unwrap();
+        game.pause.open();
+        assert!(!game.world_paused(), "a server of somebody else");
+        game.pause.close();
+
+        let hosted = crate::v774_host::start(HostConfig::localhost(0)).unwrap();
+        let port = hosted.address().port();
+        game.hosted = Some(hosted);
+        let options = ConnectOptions::default();
+        let joined = mako_protocol::v774::connect("127.0.0.1", port, "Steve", 7, None, &options);
+        let _play = joined.unwrap().play().unwrap();
+        let stands = |game: &Game| {
+            let begun = Instant::now();
+            while !game.world_paused() {
+                if begun.elapsed() > Duration::from_secs(5) {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            true
+        };
+        game.pause.open();
+        assert!(stands(&game), "the menu");
+        game.pause.open_options(&game.options.clone());
+        assert!(game.world_paused(), "its options");
+        game.pause.step_aside();
+        assert!(game.world_paused(), "a dialog that leads back");
+        game.pause.close();
+        assert!(!game.world_paused());
+
+        game.advancements.open(true);
+        assert!(stands(&game), "advancements from the menu");
+        game.advancements = Default::default();
+        assert!(!game.world_paused());
+        assert!(
+            game.server_screens
+                .open_link_prompt("https://aka.ms/snapshotbugs")
+        );
+        assert!(stands(&game), "the question about its link");
+        game.server_screens.close();
+        assert!(!game.world_paused());
+
+        game.advancements.open(false);
+        game.inventory_open = true;
+        game.chat.open("", Instant::now());
+        assert!(!game.world_paused(), "screens to play with");
+    }
+
+    #[test]
+    fn without_a_title_screen_the_world_list_tells_why_the_server_is_gone() {
+        let (_root, assets) = assets();
+        let player = Target::parse("127.0.0.1", "Steve").unwrap();
+        let mut game = Game::new(Start::Singleplayer(player), false, assets, None).unwrap();
+        game.ends_in_worlds = true;
+        game.worlds = None;
+        game.singleplayer = false;
+        game.pause.set_singleplayer(false);
+        assert_eq!(game.activity(), 2);
+        game.wait_for_server(Label::Joining);
+
+        game.show_lost_connection("Server closed".into());
+        let shown = game.worlds.as_ref().and_then(WorldScreen::message);
+        assert_eq!(shown, Some("Server closed"));
+        assert_eq!(game.activity(), 0);
+        assert!(game.singleplayer, "a world of the player's own comes next");
+        assert!(game.waiting.is_none() && !game.loading.is_open());
+        assert!(game.failure.is_none());
+    }
+
+    /// Set in a process of its own: the settings folder comes from the environment, and safe mode
+    /// lasts as long as the process.
+    const SAFE_MODE_TEST: &str = "MAKO_SAFE_MODE_TEST";
+
+    fn play(safe: bool) {
+        if safe {
+            safe_mode::enter();
+        }
+        let start = |how: fn(Target) -> Start| {
+            let (root, assets) = assets();
+            let player = Target::parse("127.0.0.1", "Steve").unwrap();
+            (root, Game::hosted(how(player), assets).unwrap())
+        };
+        // The title screen's options come first: what they save counts in the game after them.
+        let (_root, mut game) = start(Start::Options);
+        assert_eq!(game.activity(), 0);
+        let defaults = GameOptions::default();
+        assert_eq!(game.options.max_fps == 40, !safe);
+        assert_eq!(game.options.max_fps == defaults.max_fps, safe);
+        assert_eq!(game.options.render_distance == 5, !safe);
+        assert_eq!(game.options.modern.on(Setting::ImprovedTransparency), !safe);
+        assert_eq!(game.options.fov, 95.0, "safe mode keeps the rest");
+        assert_eq!(game.mod_hud.mods.active(mako_mods::ZOOM), !safe);
+
+        game.options.max_fps = 60;
+        game.apply_options(true);
+        let (_root, game) = start(Start::Singleplayer);
+        assert_eq!(game.options.max_fps, 60, "a change lasts for the run");
+        assert_eq!(game.options.render_distance == 5, !safe);
+        assert_eq!(game.mod_hud.mods.active(mako_mods::ZOOM), !safe);
+    }
+
+    #[test]
+    fn safe_mode_plays_without_mods_and_keeps_the_players_settings() {
+        if let Ok(mode) = std::env::var(SAFE_MODE_TEST) {
+            return play(mode == "safe");
+        }
+        for mode in ["normal", "safe"] {
+            let dir = tempfile::tempdir().unwrap();
+            let options = dir.path().join("options.txt");
+            let settings = "maxFps:40\nrenderDistance:5\nimprovedTransparency:true\nfov:95\n";
+            std::fs::write(&options, settings).unwrap();
+            let mods = dir.path().join("mods").join("offline-Steve.json");
+            let mut config = mako_mods::ModConfig::default();
+            config.set_enabled(mako_mods::ZOOM, true);
+            std::fs::create_dir_all(dir.path().join("mods")).unwrap();
+            config.save(&mods).unwrap();
+            let saved_mods = std::fs::read(&mods).unwrap();
+
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "--nocapture"])
+                .arg("v774_game::second_game_tests::safe_mode_plays_without_mods_and_keeps_the_players_settings")
+                .env(SAFE_MODE_TEST, mode)
+                .env("MAKO_CONFIG_DIR", dir.path())
+                .env("MAKO_MINECRAFT_DIR", dir.path())
+                .env("RUST_MIN_STACK", "67108864")
+                .output()
+                .unwrap();
+            let log =
+                String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{mode}: {log}");
+            assert!(log.contains("1 passed"), "{mode}: {log}");
+            let after = std::fs::read_to_string(&options).unwrap();
+            assert_eq!(after == settings, mode == "safe", "{mode}: {after}");
+            assert_eq!(std::fs::read(&mods).unwrap(), saved_mods);
+        }
     }
 
     #[test]

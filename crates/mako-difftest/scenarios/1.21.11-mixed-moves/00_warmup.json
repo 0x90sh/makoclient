@@ -1,0 +1,53 @@
+{
+ "name": "warmup",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    1,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    70
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect clear @p",
+  "effect give @p minecraft:instant_health 1 4 true",
+  "effect give @p minecraft:saturation 1 9 true",
+  "attribute @p minecraft:water_movement_efficiency base reset",
+  "attribute @p minecraft:movement_efficiency base reset",
+  "attribute @p minecraft:sneaking_speed base reset",
+  "attribute @p minecraft:step_height base reset",
+  "attribute @p minecraft:scale base reset",
+  "attribute @p minecraft:gravity base reset",
+  "attribute @p minecraft:jump_strength base reset"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  }
+ ]
+}

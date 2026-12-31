@@ -116,7 +116,7 @@ async fn check_and_download<R: Runtime>(
         });
         return Ok(());
     }
-    let plan = update::retry_plan(updates.failed_version(), &update.version, manual);
+    let plan = update::retry_plan(updates.failed_version().as_deref(), &update.version, manual);
     if plan == Retry::Skip || !update::should_download(auto_update, manual) {
         updates.set_phase(Phase::Available {
             version: update.version.clone(),
@@ -128,7 +128,7 @@ async fn check_and_download<R: Runtime>(
     if let Some(install_dir) = updates
         .delta_dir()
         .map(ToOwned::to_owned)
-        .filter(|_| plan == Retry::Normal)
+        .filter(|_| plan == Retry::Normal && !updates.delta_failed(&version))
     {
         let prepared = try_delta(&update, settings, install_dir, updates.clone()).await;
         if let Some(prepared) = update::delta_fallback(prepared) {

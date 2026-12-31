@@ -15,11 +15,13 @@ pub struct Choice {
     pub installed: bool,
 }
 
-/// The versions the title screen can switch between, and whether their game files are here.
-pub fn choices() -> Vec<Choice> {
+/// The versions the title screen can switch between, and whether their game files are here. `closed` are the ones the
+/// launcher does not offer right now.
+pub fn choices(closed: &[String]) -> Vec<Choice> {
     let dir = MinecraftDir::locate().ok();
     ProtocolVersion::ALL
         .into_iter()
+        .filter(|version| !closed.iter().any(|id| id == version.game_version()))
         .map(|version| Choice {
             version,
             installed: match version {
@@ -80,5 +82,23 @@ pub fn draw_list(
         };
         let (text, color) = (choice.version.game_version(), rgba(0xffffff, alpha));
         profile_chip::label(ui, rect.x + PAD, rect, text, color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_closed_version_is_not_offered() {
+        let offered = |closed: &[&str]| -> Vec<ProtocolVersion> {
+            let closed: Vec<String> = closed.iter().map(ToString::to_string).collect();
+            choices(&closed)
+                .iter()
+                .map(|choice| choice.version)
+                .collect()
+        };
+        assert_eq!(offered(&[]), ProtocolVersion::ALL);
+        assert_eq!(offered(&["1.21.11", "26.3"]), [ProtocolVersion::V1_8_9]);
     }
 }

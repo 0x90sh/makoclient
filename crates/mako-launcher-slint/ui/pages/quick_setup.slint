@@ -190,7 +190,7 @@ export component QuickSetupDialog inherits Rectangle {
                     }
                     if QuickSetupState.battery: Text {
                         text: "On battery. Plug in first, or results will be low.";
-                        color: Theme.bad-soft;
+                        color: Theme.bad-text;
                         font-size: 0.875 * Theme.rem;
                         wrap: word-wrap;
                     }
@@ -341,7 +341,7 @@ export component QuickSetupDialog inherits Rectangle {
                     spacing: 1.25 * Theme.rem;
                     Text {
                         text: QuickSetupState.error;
-                        color: Theme.bad-soft;
+                        color: Theme.bad-text;
                         font-size: 0.9375 * Theme.rem;
                         wrap: word-wrap;
                     }

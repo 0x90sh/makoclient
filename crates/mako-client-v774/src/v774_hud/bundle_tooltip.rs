@@ -101,6 +101,7 @@ pub fn draw(
             bold: false,
             marks: 0,
             events: None,
+            look: None,
         };
         wrap_spans(ui, std::slice::from_ref(&text), WIDTH)
     } else {

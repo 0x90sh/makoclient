@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use mako_assets::MinecraftDir;
 use mako_client_v774::v774_containers::PlayerView;
+use mako_mods::FreeLook;
 use mako_physics_v774::combat::{PickTarget, entity_reach_distance};
 use mako_physics_v774::interact::MAIN_HAND;
 use mako_physics_v774::{BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
@@ -98,6 +99,8 @@ struct Bot {
     options: GameOptions,
     controls: Controls,
     look: MouseLook,
+    /// The bot never looks around freely.
+    free: FreeLook,
     outgoing: Vec<Outgoing>,
     name: String,
     attack_down: bool,
@@ -130,8 +133,13 @@ impl mouse_look::Frame for Bot {
         true
     }
 
-    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer) {
-        (&mut self.look, &self.controls, &mut self.local)
+    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer, &mut FreeLook) {
+        (
+            &mut self.look,
+            &self.controls,
+            &mut self.local,
+            &mut self.free,
+        )
     }
 }
 
@@ -144,6 +152,7 @@ impl Bot {
             options: GameOptions::default(),
             controls: Controls::new(&GameOptions::default()),
             look: MouseLook::default(),
+            free: FreeLook::default(),
             outgoing: Vec::new(),
             name,
             attack_down: false,
@@ -247,7 +256,7 @@ impl Bot {
                 entity.id != self.local.entity_id()
                     && self.world.registries.entity_type_name(entity.kind) == Some(ENTITY_PLAYER)
             })
-            .map(|entity| entity.position)
+            .map(|entity| self.local.place_of(entity))
             .min_by(|a, b| {
                 let da = (a[0] - me[0]).powi(2) + (a[2] - me[2]).powi(2);
                 let db = (b[0] - me[0]).powi(2) + (b[2] - me[2]).powi(2);
@@ -964,7 +973,7 @@ mod tests {
 
     use super::*;
     use mako_protocol::v774::entities::LpVec3;
-    use mako_protocol::v774::entities::clientbound::SpawnEntity;
+    use mako_protocol::v774::entities::clientbound::{SpawnEntity, SyncEntityPosition};
     use mako_protocol::v774::hud::clientbound::{
         InitializeBorder, SetBorderCenter, SetBorderLerpSize, SetBorderSize,
     };
@@ -1321,5 +1330,22 @@ mod tests {
         assert_eq!(bot.nearest_other_player(), Some([1.5, 67.0, 8.5]));
         let (bot, _) = beside_a_horse(&[]);
         assert_eq!(bot.nearest_other_player(), None);
+    }
+
+    /// The crosshair goes by the place a moving player is shown at. In Grim run 52815233408 a player
+    /// ran past the bot: the bot looked at the newer place from the server and hit only the ground.
+    #[test]
+    fn it_aims_at_a_running_player_where_the_crosshair_finds_them() {
+        let (mut bot, data) = beside_a_horse(&["minecraft:horse", ENTITY_PLAYER]);
+        bot.apply(PlayEvent::SyncEntityPosition(SyncEntityPosition {
+            entity_id: PARTNER,
+            position: [6.0, 67.0, 8.5],
+            motion: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            on_ground: true,
+        }));
+        click(&mut bot, &data, Key::Use);
+        assert_eq!(bot.nearest_other_player(), Some([3.0, 67.0, 8.5]));
     }
 }

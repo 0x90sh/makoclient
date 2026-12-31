@@ -298,7 +298,7 @@ impl Rig {
                 self.self_model.swing();
             }
         }
-        let _ = self.sim.tick(&self.world, &input);
+        let _ = self.sim.tick(&mut self.world, &input);
         self.view_bob.tick(&self.sim.player, false, false);
         self.view_hurt.tick(false);
         self.self_model.update(TICK_DT, &self.sim.player);

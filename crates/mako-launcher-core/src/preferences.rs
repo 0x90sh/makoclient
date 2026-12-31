@@ -351,7 +351,7 @@ mod tests {
             assert!(preferences.validate().is_err(), "{version}");
         }
         preferences.game_version = "1.21.11".into();
-        assert_eq!(preferences.validate().is_ok(), DEV_BUILD);
+        assert!(preferences.validate().is_ok());
         preferences.game_version = "1.8.9".into();
         preferences.enabled_mods = vec![ModKey {
             source: mods::Source::Builtin,

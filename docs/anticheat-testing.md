@@ -52,6 +52,12 @@ Do not start the Dev client with `--help`: it ignores the flag and opens a windo
 | jump-spam | forward + jump | |
 | swing | swings the arm every 10 ticks | a target for real combat checks |
 
+## Sonar (anti-bot)
+
+`tools/sonar-test.sh` starts Velocity with the official Sonar release on `127.0.0.1` (every check on, offline mode), joins it with the headless client several times per version and fails unless Sonar logs each join as verified. It downloads both jars into `.local/sonar-server/` (git-ignored, SHA-256 checked); no jar is in the repository. Run it by hand, not in CI. 1.21.11 needs `MAKO_MINECRAFT_DIR` with `versions/1.21.11/reports`; `MAKO_CLIENT_BIN` uses an existing build.
+
+The public release is not what every network runs. Some run a newer or changed Sonar that also pushes a resource pack and asks for cookies; a pass here does not prove a pass there.
+
 ## Results
 
 Run on 2026-11-17: Paper 1.8.8 build 445, GrimAC 2.3.74, Dev client, 20 seconds per scenario, one player named Bot.
@@ -292,6 +298,34 @@ GrimAC 2.3.74 flags `Simulation` when a saddled pig is killed under a rider who 
 | `/ride ... dismount` from the pig | 0 of 20 | 0 of 20 | 0 of 20 |
 
 So `ride-mount-walking` lets the player get off before the mount is killed. Not looked into: whether the horse's flags come more often in our window than in the real client by chance.
+
+### Joining in a low tunnel (1.21.11, 2026-12-30)
+
+`creative-flight` was flagged with `Simulation` eight times, .099623 falling to .004018 (run 52722785956), before its first route tick. The route before it, `crawl`, leaves the Bot in a tunnel one block high, 1 block east of a chunk border. The Bot moved as soon as its own chunk was in. The chunk behind the border was still missing, so its walls and roof were air, and the Bot was pushed out of the blocks toward it: 0.1 blocks, then 0.091, 0.0828 and so on.
+
+The Bot did the same before. GrimAC 2.3.74 did not see it (run 52560074931, the same eight steps, clean), 2.3.75 does. Every run downloads the newest release, so a route can be flagged without a change of ours.
+
+The real client waits for the chunks around it and is not pushed in there. At the mouth of the tunnel, where the next block really is open, it is pushed, and GrimAC 2.3.75 flags it with the same eight values (run 52744569105 in 0x90sh/makoclient, 6 joins at each place for each client; our game window in run 52746967546):
+
+| Pushed and flagged | Deep in the tunnel (x 208.98) | At its mouth (x 203.3) |
+| --- | --- | --- |
+| Bot that waits for its own chunk only | 6 of 6 | 6 of 6 |
+| Bot that waits for the chunks around it | 0 of 6 | 6 of 6 |
+| Mako, game window | 0 of 6 | 6 of 6 |
+| Real client | 0 of 6 | 6 of 6 |
+
+So the Bot waits like the real client now. `loading_1211` replays the 12 joins of the real client bit by bit. A flag at the mouth of a tunnel is Grim, and no route joins there.
+
+### Two bubble columns at once (1.21.11, 2026-12-30)
+
+`ride-horse-slow-blocks` was flagged in one run (`Simulation`, 50 times from .046000 down, 52819687193 in 0x90sh/makoclient). The horse that the player had left bumped into them, and they drifted into the edge of the rising column, where they stood in two of its blocks at once. This was a fault of Mako. On one Grim server with GrimAC 2.3.75 (runs 52829439815 and 52829446684):
+
+| The player rises | Real client flagged | Mako before, game window |
+| --- | --- | --- |
+| in one column, in the middle or at its edge | 0 of 72 | 0 of 72 |
+| in two columns, in the middle or at their edge | 0 of 72 | 72 of 72 |
+
+The columns push level by level, so all top blocks push last: the real client rises 0.9 a tick between two columns, ours rose 0.8. A move of a block or more also counts the blocks on its way, for a player as for a mount. The recordings are in `1.21.11-bubble-edge` and `1.21.11-bubble-fall`, and the route `bubble-column-two` stands in two and four columns.
 
 ### Flags in the scheduled run (2026-12-27)
 

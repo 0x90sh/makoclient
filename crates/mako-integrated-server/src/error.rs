@@ -18,4 +18,6 @@ pub enum ServerError {
     Decompress,
     #[error("save error: {0}")]
     Save(#[from] SaveError),
+    #[error("the vanilla world generator cannot start: {0}")]
+    Worldgen(String),
 }

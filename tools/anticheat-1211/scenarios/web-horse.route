@@ -1,0 +1,35 @@
+# Ride a tame horse out of a thin cobweb and a berry bush (scenes `1.21.11-ride-webs`).
+# expect-log: steering mount on
+# The mount stands still until the rider sits: docs/anticheat-testing.md, "Mounting a moving mount".
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /kill @e[type=minecraft:horse]
+3
+chat /forceload add 495 515 545 530
+3
+5
+chat /fill 496 66 516 544 66 528 grass_block
+3
+chat /fill 496 67 516 544 80 528 air
+3
+chat /fill 508 67 516 508 69 528 cobweb
+3
+chat /fill 516 67 516 516 67 528 sweet_berry_bush[age=3]
+3
+chat /tp Bot 501.5 67 522.5 -90 0
+3
+30
+chat /summon minecraft:horse 501.5 67 522.5 {Rotation:[-90f,0f],Invulnerable:1b,attributes:[{id:"minecraft:movement_speed",base:0.0d}],Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+10
+chat /ride Bot mount @e[type=minecraft:horse,limit=1,sort=nearest]
+5
+chat /attribute @e[type=minecraft:horse,limit=1,sort=nearest] minecraft:movement_speed base set 0.225
+25
+110 forward
+20
+60 back
+20
+chat /kill @e[type=minecraft:horse]
+20

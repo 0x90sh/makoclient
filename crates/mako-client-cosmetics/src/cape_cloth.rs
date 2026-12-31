@@ -93,9 +93,12 @@ impl CapeCloth {
         }
     }
 
+    pub fn speed(&self, t: f32) -> f32 {
+        (self.prev_flow.lerp(self.flow, t).length() / RIPPLE_FULL_SPEED).min(1.0)
+    }
+
     pub fn sample(&self, t: f32, age: f32) -> CapeShape {
-        let flow = self.prev_flow.lerp(self.flow, t);
-        let speed = (flow.length() / RIPPLE_FULL_SPEED).min(1.0);
+        let speed = self.speed(t);
         std::array::from_fn(|i| {
             let (from, to) = (self.prev_shape[i], self.shape[i]);
             let reach = i as f32 / (CAPE_SEGMENTS - 1) as f32;

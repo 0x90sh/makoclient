@@ -13,16 +13,21 @@ use std::time::Instant;
 use glam::{DVec3, Vec3};
 use mako_assets::Image;
 use mako_auth::texture_hash;
-use mako_mods::Placement;
+use mako_mods::{Placement, Points};
 use mako_protocol::play::players::parse_textures;
 use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
+use mako_render::badge::{BADGE_ADVANCE, Badge};
 use mako_render::entities::{NAME_TAG_SCALE, label_lift};
-use mako_render::{Camera, Color, EntityMesh, LabelStyle, TextStyle, Ui, Weight, rgb, rgba};
+use mako_render::hearts::HeartColor;
+use mako_render::v774::letters::WorldLetter;
+use mako_render::{
+    Camera, Color, EntityMesh, LabelLine, LabelStyle, TextStyle, Ui, Weight, rgb, rgba,
+};
 use mako_world::SkinModel;
-use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size};
+use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size, is_living};
 use mako_world_v774::{
     DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, Entity, Motions, Objective, PlayerInfo, ScoreEntry,
     Scoreboard, Team, UiState, World,
@@ -32,15 +37,18 @@ use rustc_hash::FxHashMap;
 use crate::chat::Span;
 use crate::font::{BitmapFont, Format};
 use crate::heads;
+use crate::health_tag;
 use crate::hud_mods::element_rect;
 use crate::scoreboard_ui::{columns, ping_color, ping_icon, ping_text};
 use crate::text::{colored_glyphs, span_lines};
+use crate::tnt_timer;
 use crate::ui_style::{BoardStyle, BossStyle, TabStyle};
 use crate::v774_chat::{
     FlatSpan, MARK_ITALIC, MARK_OBFUSCATED, MARK_STRIKE, MARK_UNDERLINE, flatten, flatten_in,
-    named, spans_width, wrap_spans,
+    mask_nick, named, spans_width, wrap_spans,
 };
 use crate::v774_game::{default_skin_index, default_skin_model};
+use crate::v774_world_letters::{Fonts, Row, WorldLetters};
 use crate::widgets::Rect;
 
 type Lang = HashMap<String, String>;
@@ -53,7 +61,6 @@ const WHITE: u32 = 0xffffff;
 // Default number styles (Minecraft Wiki, Scoreboard: number formats).
 const SIDEBAR_NUMBER: u32 = 0xff5555;
 const LIST_NUMBER: u32 = 0xffff55;
-const SHADOW: f32 = 0.25;
 const GAME_MODE_SPECTATOR: i32 = 3;
 const RENDER_HEARTS: i32 = 1;
 // The 16 chat colours in formatting-code order; team colours index them.
@@ -94,6 +101,9 @@ const SNEAKING_NAME_TAG_RANGE: f64 = 32.0;
 /// The letters of a sneaking player and of a name behind a wall are half as strong (measured on
 /// black: 130 of 255, `1.21.11-sneak-names`); 1.8.9 has an eighth.
 const FAINT_NAME: f32 = 128.0 / 255.0;
+const FUSE_LIFT: f64 = 1.3;
+const META_HEALTH: u8 = 9;
+const META_ABSORPTION: u8 = 17;
 const BELOW_NAME_RANGE: f64 = 10.0;
 const NAME_TAG_LIFT: f64 = 0.5;
 // Vanilla 1.21 draws name tags at 0.025 blocks a pixel.
@@ -206,9 +216,8 @@ fn weight(bold: bool) -> Weight {
     }
 }
 
-fn tinted(color: u32, alpha: f32, shade: f32) -> Color {
-    let [r, g, b, a] = rgb(color);
-    [r * shade, g * shade, b * shade, a * alpha]
+fn faded([r, g, b, a]: Color, alpha: f32) -> Color {
+    [r, g, b, a * alpha]
 }
 
 /// One span at `(x, y)`: slanted when italic, with a one pixel line under it
@@ -221,18 +230,10 @@ pub fn draw_span(
     weight: Weight,
     color: Color,
 ) -> f32 {
-    let italic = span.marks & MARK_ITALIC != 0;
     if ui.has_mc_font() {
-        let style = TextStyle {
-            bold: weight == Weight::SemiBold,
-            italic,
-            underline: span.marks & MARK_UNDERLINE != 0,
-            strike: span.marks & MARK_STRIKE != 0,
-            obfuscated: span.marks & MARK_OBFUSCATED != 0,
-            shadow: false,
-        };
-        return ui.mc_text(x, y, &span.text, TEXT_SIZE, color, style);
+        return draw_shaded(ui, (x, y), span, weight, (color, None));
     }
+    let italic = span.marks & MARK_ITALIC != 0;
     let advance = ui.text_slanted(x, y, &span.text, TEXT_SIZE, weight, color, italic);
     if span.marks & MARK_UNDERLINE != 0 {
         ui.rect(x, y + UNDERLINE_Y, advance, 1.0, color, 0.0);
@@ -243,20 +244,77 @@ pub fn draw_span(
     advance
 }
 
+fn font_style(span: &FlatSpan, weight: Weight) -> TextStyle {
+    TextStyle {
+        bold: weight == Weight::SemiBold,
+        italic: span.marks & MARK_ITALIC != 0,
+        underline: span.marks & MARK_UNDERLINE != 0,
+        strike: span.marks & MARK_STRIKE != 0,
+        obfuscated: span.marks & MARK_OBFUSCATED != 0,
+        shadow: false,
+    }
+}
+
+/// One span in the game's font, with a shadow if it has a colour for one. Returns the advance.
+pub fn draw_shaded(
+    ui: &mut Ui,
+    at: (f32, f32),
+    span: &FlatSpan,
+    weight: Weight,
+    colors: (Color, Option<Color>),
+) -> f32 {
+    let style = font_style(span, weight);
+    ui.in_font(span.font(), |ui| {
+        ui.mc_text_shaded(at, &span.text, TEXT_SIZE, colors, style)
+    })
+}
+
+/// A span without the lines under or through it, which `draw_spans` draws after all letters.
+fn draw_letters(ui: &mut Ui, at: (f32, f32), span: &FlatSpan, color: Color) -> f32 {
+    let weight = weight(span.bold);
+    if !ui.has_mc_font() {
+        return draw_span(ui, at.0, at.1, span, weight, color);
+    }
+    let style = TextStyle {
+        underline: false,
+        strike: false,
+        ..font_style(span, weight)
+    };
+    ui.in_font(span.font(), |ui| {
+        ui.mc_text(at.0, at.1, &span.text, TEXT_SIZE, color, style)
+    })
+}
+
 /// Draws spans left to right from `(x, y)`, with vanilla's drop shadow one
-/// pixel down and right when `shadow` is set.
+/// pixel down and right when `shadow` is set or a span asks for one.
 pub fn draw_spans(ui: &mut Ui, (x, y): (f32, f32), spans: &[FlatSpan], alpha: f32, shadow: bool) {
-    if shadow {
+    let width = |ui: &mut Ui, span| spans_width(ui, std::slice::from_ref(span));
+    if shadow || spans.iter().any(|span| span.look.is_some()) {
         let mut pen = x + 1.0;
         for span in spans {
-            let color = tinted(span.color, alpha, SHADOW);
-            pen += draw_span(ui, pen, y + 1.0, span, weight(span.bold), color);
+            pen += match span.shadow(shadow) {
+                Some(color) => draw_letters(ui, (pen, y + 1.0), span, faded(color, alpha)),
+                None => width(ui, span),
+            };
         }
     }
     let mut pen = x;
     for span in spans {
-        let color = tinted(span.color, alpha, 1.0);
-        pen += draw_span(ui, pen, y, span, weight(span.bold), color);
+        pen += draw_letters(ui, (pen, y), span, faded(rgb(span.color), alpha));
+    }
+    let lined = |span: &FlatSpan| span.marks & (MARK_UNDERLINE | MARK_STRIKE) != 0;
+    if ui.has_mc_font() && spans.iter().any(lined) {
+        let mut pen = x;
+        for span in spans {
+            let (width, style) = (width(ui, span), font_style(span, weight(span.bold)));
+            if let Some(color) = span.shadow(shadow) {
+                let color = faded(color, alpha);
+                ui.mc_lines(pen + 1.0, y + 1.0, width, TEXT_SIZE, color, style);
+            }
+            let color = faded(rgb(span.color), alpha);
+            ui.mc_lines(pen, y, width, TEXT_SIZE, color, style);
+            pen += width;
+        }
     }
 }
 
@@ -267,6 +325,7 @@ fn plain(text: String, color: u32) -> FlatSpan {
         color,
         bold: false,
         marks: 0,
+        look: None,
     }
 }
 
@@ -303,13 +362,16 @@ pub fn named_with_team(
     lang: &Lang,
 ) -> Vec<FlatSpan> {
     let Some(team) = board.team_of(owner) else {
-        return flatten(custom, lang);
+        let mut name = flatten(custom, lang);
+        mask_nick(&mut name);
+        return name;
     };
     let color = team_color(team).unwrap_or(WHITE);
     let mut out = flatten_in(&team.prefix, lang, color);
     out.extend(flatten_in(custom, lang, color));
     out.extend(flatten_in(&team.suffix, lang, color));
     out.retain(|span| !span.text.is_empty());
+    mask_nick(&mut out);
     out
 }
 
@@ -323,13 +385,16 @@ fn owner_spans(owner: &str, color: u32, lang: &Lang) -> Vec<FlatSpan> {
 /// colour on every part that sets no colour of its own.
 pub fn team_name(board: &Scoreboard, owner: &str, lang: &Lang) -> Vec<FlatSpan> {
     let Some(team) = board.team_of(owner) else {
-        return owner_spans(owner, WHITE, lang);
+        let mut name = owner_spans(owner, WHITE, lang);
+        mask_nick(&mut name);
+        return name;
     };
     let color = team_color(team).unwrap_or(WHITE);
     let mut out = flatten_in(&team.prefix, lang, color);
     out.extend(owner_spans(owner, color, lang));
     out.extend(flatten_in(&team.suffix, lang, color));
     out.retain(|span| !span.text.is_empty());
+    mask_nick(&mut out);
     out
 }
 
@@ -341,6 +406,8 @@ fn decorate_display(
     name: Vec<FlatSpan>,
     lang: &Lang,
 ) -> Vec<FlatSpan> {
+    let mut name = name;
+    mask_nick(&mut name);
     let Some(team) = board.team_of(owner) else {
         return name;
     };
@@ -390,6 +457,7 @@ pub fn score_text(
                 color,
                 bold,
                 marks: 0,
+                look: None,
             }]
         }
         None => vec![plain(value.to_string(), default_color)],
@@ -758,6 +826,7 @@ impl TabList {
                 Some(display) => flatten(display, lang),
                 None => team_name(board, &info.name, lang),
             };
+            mask_nick(&mut name);
             if spectator {
                 for span in &mut name {
                     span.marks |= MARK_ITALIC;
@@ -1458,7 +1527,7 @@ impl<'a> Description<&'a Nbt> {
         }
     }
 
-    fn line(self, lang: &Lang) -> Option<Vec<Span>> {
+    fn line(self, lang: &Lang) -> Option<Vec<FlatSpan>> {
         let usual;
         let text = match self {
             Self::None => return None,
@@ -1469,37 +1538,16 @@ impl<'a> Description<&'a Nbt> {
                 &usual
             }
         };
-        Some(spans_of(flatten(text, lang)))
+        Some(flatten(text, lang))
     }
 }
 
 #[derive(Debug)]
 struct Tag {
     key: TagKey,
-    name: Vec<Span>,
-    width: f32,
-    below: Option<(Vec<Span>, f32)>,
+    name: Row,
+    below: Option<Row>,
     seen: u64,
-}
-
-fn spans_of(flat: Vec<FlatSpan>) -> Vec<Span> {
-    flat.into_iter()
-        .map(|span| Span {
-            text: span.text,
-            color: rgb(span.color),
-            format: Format {
-                bold: span.bold,
-                ..Format::default()
-            },
-        })
-        .collect()
-}
-
-fn bitmap_width(font: &BitmapFont, spans: &[Span]) -> f32 {
-    spans
-        .iter()
-        .map(|s| font.width_styled(&s.text, s.format.bold))
-        .sum()
 }
 
 fn meta_byte(entity: &Entity, index: u8) -> i8 {
@@ -1584,6 +1632,68 @@ pub struct TagScene<'a> {
     pub reach: &'a dyn Fn(&Entity, &str) -> f64,
     /// The renderer's light curve: tag text is lit like the entity it belongs to.
     pub lighting: mako_render::Lighting,
+    pub badge: &'a dyn Fn(u128) -> Badge,
+    pub own: Option<OwnTag>,
+    pub player_health: Option<health_tag::Style>,
+    pub mob_health: Option<health_tag::Style>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct OwnTag {
+    pub uuid: u128,
+    pub feet: [f64; 3],
+    pub height: f32,
+    pub sneaking: bool,
+}
+
+fn vitals(world: &World, entity: &Entity, kind: &str) -> Option<health_tag::Vitals> {
+    let float = |index: u8| match entity.metadata.get(&index) {
+        Some(EntityDataValue::Float(value)) if value.is_finite() => Some(*value),
+        _ => None,
+    };
+    let health = float(META_HEALTH).filter(|health| *health > 0.0)?;
+    let max_health = world
+        .registries
+        .id("minecraft:attribute", "minecraft:max_health")
+        .and_then(|id| entity.attributes.get(&(id as i32)))
+        .map(|value| mako_physics_v774::attribute_value("max_health", value) as f32);
+    let absorption = if kind == PLAYER {
+        float(META_ABSORPTION).unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    Some(health_tag::Vitals {
+        health,
+        max_health,
+        absorption,
+        color: HeartColor::Normal,
+    })
+}
+
+/// The health of a player as the server reported it, for the trade indicator: only while its name
+/// tag may be seen from `eye`, like the health indicator.
+pub fn seen_health(world: &World, local: &str, eye: DVec3, id: i32) -> Option<Points> {
+    let entity = world.entities.get(id)?;
+    let info = world.players.get(entity.uuid)?;
+    let flags = meta_byte(entity, META_FLAGS);
+    let range = if flags & FLAG_CROUCHING != 0 {
+        SNEAKING_NAME_TAG_RANGE
+    } else {
+        NAME_TAG_RANGE
+    };
+    let place = DVec3::from_array(world.place_of(entity));
+    if world.entity_name(id) != Some(PLAYER)
+        || info.game_mode == GAME_MODE_SPECTATOR
+        || flags & FLAG_INVISIBLE != 0
+        || place.distance_squared(eye) >= range * range
+        || !tag_allowed(&world.ui.scoreboard, local, &info.name)
+    {
+        return None;
+    }
+    vitals(world, entity, PLAYER).map(|vitals| Points {
+        health: vitals.health,
+        absorption: vitals.absorption,
+    })
 }
 
 /// The block light on a name in view. A standing player's never has less than 2: at night it shows
@@ -1593,21 +1703,32 @@ fn name_glow(block: u8, sneaking: bool) -> u8 {
 }
 
 /// Name tags above players and named mobs, drawn with the jar's
-/// `font/ascii.png` through the shared label pass: see-through when the
-/// entity stands, faint and hidden behind blocks when it sneaks.
+/// `font/ascii.png` and [`WorldLetters`] through the shared label pass:
+/// see-through when the entity stands, faint and hidden behind blocks when
+/// it sneaks.
 #[derive(Debug)]
 pub struct NameTags {
     font: BitmapFont,
+    /// The round of the letters the tags belong to, and whether they have shadows.
+    laid_out: (u64, bool),
     tags: FxHashMap<i32, Tag>,
+    own: Option<(TagKey, Row)>,
     frame: u64,
+    /// How many entities that are no players had their team looked up.
+    #[cfg(test)]
+    teams_asked: usize,
 }
 
 impl Default for NameTags {
     fn default() -> Self {
         Self {
             font: BitmapFont::from_atlas(&[]),
+            laid_out: (0, false),
             tags: FxHashMap::default(),
+            own: None,
             frame: 0,
+            #[cfg(test)]
+            teams_asked: 0,
         }
     }
 }
@@ -1616,21 +1737,40 @@ impl NameTags {
     pub fn set_font(&mut self, sheet: &Image) {
         self.font = BitmapFont::from_sheet(sheet);
         self.tags.clear();
+        self.own = None;
     }
 
-    fn below_line(&self, board: &Scoreboard, name: &str, lang: &Lang) -> Option<(Vec<Span>, f32)> {
+    fn row(&self, letters: &mut WorldLetters, line: &[FlatSpan]) -> Row {
+        let mut fonts = Fonts {
+            sheet: &self.font,
+            letters,
+        };
+        fonts.row(line, self.laid_out.1)
+    }
+
+    fn below_line(
+        &self,
+        letters: &mut WorldLetters,
+        board: &Scoreboard,
+        name: &str,
+        lang: &Lang,
+    ) -> Option<Row> {
         let objective = board.display_objective(DISPLAY_SLOT_BELOW_NAME)?;
         let mut flat = score_text(objective.scores.get(name), objective, WHITE, lang);
         flat.push(plain(" ".to_string(), WHITE));
         flat.extend(flatten(&objective.display_name, lang));
-        let spans = spans_of(flat);
-        let width = bitmap_width(&self.font, &spans);
-        Some((spans, width))
+        Some(self.row(letters, &flat))
     }
 
     /// Makes sure the cached tag for `entity` is current; `false` when it
     /// shows no name.
-    fn refresh(&mut self, scene: &TagScene<'_>, entity: &Entity, kind: &str) -> bool {
+    fn refresh(
+        &mut self,
+        scene: &TagScene<'_>,
+        letters: &mut WorldLetters,
+        entity: &Entity,
+        kind: &str,
+    ) -> bool {
         let world = scene.world;
         let board = &world.ui.scoreboard;
         let frame = self.frame;
@@ -1644,15 +1784,13 @@ impl NameTags {
             };
             let fresh = self.tags.get(&entity.id).is_some_and(|t| t.key == key);
             if !fresh {
-                let name = spans_of(team_name(board, &info.name, scene.lang));
-                let width = bitmap_width(&self.font, &name);
-                let below = self.below_line(board, &info.name, scene.lang);
+                let name = self.row(letters, &team_name(board, &info.name, scene.lang));
+                let below = self.below_line(letters, board, &info.name, scene.lang);
                 self.tags.insert(
                     entity.id,
                     Tag {
                         key,
                         name,
-                        width,
                         below,
                         seen: frame,
                     },
@@ -1679,12 +1817,10 @@ impl NameTags {
             });
             if !fresh {
                 let owner = uuid_string(entity.uuid);
-                let name = spans_of(named_with_team(board, &owner, custom, scene.lang));
-                let width = bitmap_width(&self.font, &name);
-                let below = described.line(scene.lang).map(|line| {
-                    let width = bitmap_width(&self.font, &line);
-                    (line, width)
-                });
+                let name = named_with_team(board, &owner, custom, scene.lang);
+                let name = self.row(letters, &name);
+                let below = described.line(scene.lang);
+                let below = below.map(|line| self.row(letters, &line));
                 self.tags.insert(
                     entity.id,
                     Tag {
@@ -1698,7 +1834,6 @@ impl NameTags {
                             },
                         },
                         name,
-                        width,
                         below,
                         seen: frame,
                     },
@@ -1716,9 +1851,20 @@ impl NameTags {
 
     /// Fills `mesh` with this frame's name tags. The mesh is cleared first:
     /// on the 1.21.11 path it only carries labels.
-    pub fn fill(&mut self, scene: &TagScene<'_>, mesh: &mut EntityMesh) {
+    pub fn fill(
+        &mut self,
+        scene: &TagScene<'_>,
+        letters: &mut WorldLetters,
+        mesh: &mut EntityMesh,
+    ) {
         mesh.clear();
         self.frame = self.frame.wrapping_add(1);
+        let laid_out = (letters.round(), scene.style.shadow);
+        if self.laid_out != laid_out {
+            self.laid_out = laid_out;
+            self.tags.clear();
+            self.own = None;
+        }
         let world = scene.world;
         let camera = scene.camera;
         let eye = camera.eye();
@@ -1734,6 +1880,8 @@ impl NameTags {
             modern_box: true,
             faint: FAINT_NAME,
             fog_behind_walls: false,
+            // The rows have them.
+            shadow: false,
             ..scene.style
         };
         let mut shown = 0usize;
@@ -1764,17 +1912,6 @@ impl NameTags {
                 {
                     continue;
                 }
-            } else if kind == ARMOR_STAND {
-                // Armour stands show a visible custom name whatever the team's name tag rule says.
-            } else {
-                let member = uuid_string(entity.uuid);
-                if (invisible
-                    && !local_spectator
-                    && !sees_invisible(board, scene.local_name, &member))
-                    || !tag_allowed(board, scene.local_name, &member)
-                {
-                    continue;
-                }
             }
             let place = world.place_of(entity);
             let feet = scene
@@ -1793,7 +1930,13 @@ impl NameTags {
                 continue;
             }
             let reach = (scene.reach)(entity, kind);
-            if DVec3::from_array(place).distance_squared(eye) >= reach * reach {
+            // A passenger's own place is where it got on.
+            let told = if place == entity.position {
+                scene.motions.server_place(entity)
+            } else {
+                place
+            };
+            if DVec3::from_array(told).distance_squared(eye) >= reach * reach {
                 continue;
             }
             let person = matches!(kind, PLAYER | MANNEQUIN);
@@ -1813,13 +1956,33 @@ impl NameTags {
                     == mako_physics_v774::Pose::Crouching;
             let crouch_drop = if person && crouches { 0.125 } else { 0.0 };
             let anchor = feet + DVec3::Y * (height + NAME_TAG_LIFT - crouch_drop) - origin;
-            if !self.refresh(scene, entity, kind) {
+            let health = match kind {
+                PLAYER => scene.player_health,
+                ARMOR_STAND => None,
+                _ => scene.mob_health.filter(|_| is_living(kind)),
+            }
+            .filter(|_| !invisible)
+            .zip(vitals(world, entity, kind));
+            let named = self.refresh(scene, letters, entity, kind);
+            if !named && health.is_none() {
                 continue;
             }
-            let Some(tag) = self.tags.get(&entity.id) else {
-                continue;
-            };
-            shown += 1;
+            // Asked only for what would have a tag: most of a world's entities have no name.
+            // Armour stands show a visible custom name whatever the team's name tag rule says.
+            if !matches!(kind, PLAYER | ARMOR_STAND) {
+                #[cfg(test)]
+                {
+                    self.teams_asked += 1;
+                }
+                let member = uuid_string(entity.uuid);
+                if (invisible
+                    && !local_spectator
+                    && !sees_invisible(board, scene.local_name, &member))
+                    || !tag_allowed(board, scene.local_name, &member)
+                {
+                    continue;
+                }
+            }
             let light = {
                 let cell = |v: f64, lift: f64| (v + lift).floor() as i32;
                 let (x, y, z) = (cell(feet.x, 0.0), cell(feet.y, 1.0), cell(feet.z, 0.0));
@@ -1829,39 +1992,156 @@ impl NameTags {
             };
             let style = LabelStyle { light, ..style };
             let mut line = anchor.as_vec3() - up * label_lift(sneaking, style);
-            if let Some((below, width)) = &tag.below
+            if let Some((health_style, vitals)) = health {
+                let rise = health_tag::HealthTag {
+                    vitals,
+                    style: health_style,
+                }
+                .draw_world(mesh, &self.font, line, (right, up), sneaking);
+                line += Vec3::Y * (BELOW_NAME_STEP * scene.style.scale + rise);
+            }
+            if !named {
+                continue;
+            }
+            let Some(tag) = self.tags.get(&entity.id) else {
+                continue;
+            };
+            shown += 1;
+            let badge = if kind == PLAYER {
+                (scene.badge)(entity.uuid)
+            } else {
+                Badge::None
+            };
+            if let Some(below) = &tag.below
                 && distance < BELOW_NAME_RANGE * BELOW_NAME_RANGE
             {
-                mesh.label_styled(
+                draw_row(
+                    mesh,
                     line,
                     (right, up),
-                    *width,
-                    (
-                        colored_glyphs(&self.font, below),
-                        span_lines(&self.font, below),
-                    ),
-                    (sneaking, false),
+                    below,
+                    (sneaking, Badge::None),
                     style,
                 );
                 line += Vec3::Y * BELOW_NAME_STEP * scene.style.scale;
             }
-            mesh.label_styled(
-                line,
-                (right, up),
-                tag.width,
-                (
-                    colored_glyphs(&self.font, &tag.name),
-                    span_lines(&self.font, &tag.name),
-                ),
-                (sneaking, false),
-                style,
-            );
+            draw_row(mesh, line, (right, up), &tag.name, (sneaking, badge), style);
+        }
+        if let Some(own) = scene.own {
+            self.fill_own(scene, own, (letters, mesh), (right, up), style);
         }
         if self.tags.len() > shown * 2 + 64 {
             let frame = self.frame;
             self.tags.retain(|_, tag| tag.seen == frame);
         }
     }
+}
+
+impl NameTags {
+    /// The TNT Countdown mod: the seconds left above each primed TNT.
+    pub fn label_fuses(
+        &self,
+        mesh: &mut EntityMesh,
+        camera: &Camera,
+        fuses: impl Iterator<Item = ([f64; 3], f32)>,
+    ) {
+        let origin = camera.render_origin().as_dvec3();
+        let forward = camera.forward();
+        let right = forward.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(forward).normalize_or_zero();
+        let mut text = String::new();
+        for (feet, left) in fuses {
+            let feet = DVec3::from_array(feet);
+            if feet.distance_squared(camera.eye()) >= NAME_TAG_RANGE * NAME_TAG_RANGE {
+                continue;
+            }
+            let color = tnt_timer::label(left.ceil() as i32, &mut text);
+            let spans = [Span {
+                text: std::mem::take(&mut text),
+                color: rgb(color),
+                format: Format::default(),
+            }];
+            mesh.label_decorated(
+                (feet + DVec3::Y * FUSE_LIFT - origin).as_vec3(),
+                right,
+                up,
+                self.font.width(&spans[0].text),
+                (
+                    colored_glyphs(&self.font, &spans),
+                    span_lines(&self.font, &spans),
+                ),
+                false,
+            );
+        }
+    }
+
+    fn fill_own(
+        &mut self,
+        scene: &TagScene<'_>,
+        own: OwnTag,
+        (letters, mesh): (&mut WorldLetters, &mut EntityMesh),
+        (right, up): (Vec3, Vec3),
+        style: LabelStyle,
+    ) {
+        let world = scene.world;
+        let key = TagKey::Player {
+            board: world.ui.scoreboard.generation(),
+            players: world.players.generation(),
+        };
+        if self.own.as_ref().is_none_or(|(cached, ..)| *cached != key) {
+            let name = team_name(&world.ui.scoreboard, scene.local_name, scene.lang);
+            self.own = Some((key, self.row(letters, &name)));
+        }
+        let Some((_, name)) = &self.own else {
+            return;
+        };
+        let feet = DVec3::from_array(own.feet);
+        let drop = if own.sneaking { 0.125 } else { 0.0 };
+        let origin = scene.camera.render_origin().as_dvec3();
+        let anchor = feet + DVec3::Y * (f64::from(own.height) + NAME_TAG_LIFT - drop) - origin;
+        let cell = |v: f64, lift: f64| (v + lift).floor() as i32;
+        let (x, y, z) = (cell(feet.x, 0.0), cell(feet.y, 1.0), cell(feet.z, 0.0));
+        let light = scene.lighting.light(
+            world.sky_light(x, y, z).unwrap_or(15),
+            name_glow(world.block_light(x, y, z).unwrap_or(0), own.sneaking),
+        );
+        let style = LabelStyle { light, ..style };
+        let anchor = anchor.as_vec3() - up * label_lift(own.sneaking, style);
+        let marks = (own.sneaking, (scene.badge)(own.uuid));
+        draw_row(mesh, anchor, (right, up), name, marks, style);
+    }
+}
+
+/// One line above a head: its box, the shadows of its letters and the letters.
+fn draw_row(
+    mesh: &mut EntityMesh,
+    anchor: Vec3,
+    axes: (Vec3, Vec3),
+    row: &Row,
+    (sneaking, badge): (bool, Badge),
+    mut style: LabelStyle,
+) {
+    if let Some(shadow) = &row.shadow {
+        // Room for the badge, which comes with the letters: twice it would be too strong behind walls.
+        let room = if badge.is_some() { BADGE_ADVANCE } else { 0.0 };
+        let (letters, strokes) = shadow.content();
+        let content = (
+            letters.map(move |letter| WorldLetter {
+                x: letter.x + room,
+                ..letter
+            }),
+            strokes.map(move |line| LabelLine {
+                from: line.from + room,
+                to: line.to + room,
+                ..line
+            }),
+        );
+        let marks = (sneaking, Badge::None);
+        mesh.label_styled(anchor, axes, row.width + room, content, marks, style);
+        style.background = false;
+    }
+    let marks = (sneaking, badge);
+    mesh.label_styled(anchor, axes, row.width, row.content(), marks, style);
 }
 
 /// Everything above, owned by the 1.21.11 game loop.
@@ -1956,6 +2236,56 @@ mod tests {
             list_order: order,
             show_hat: true,
         }
+    }
+
+    #[test]
+    fn health_is_seen_only_with_the_name_tag_and_when_the_server_sends_it() {
+        use mako_protocol::v774::entities::clientbound::SpawnEntity;
+        let mut world = world();
+        let types = [PLAYER.into(), "minecraft:pig".into()];
+        world.registries.set_names("minecraft:entity_type", &types);
+        for (id, kind) in [(1, 0), (2, 1)] {
+            world.entities.spawn(&SpawnEntity {
+                entity_id: id,
+                uuid: id as u128,
+                kind,
+                position: [40.0, 64.0, 0.0],
+                velocity: Default::default(),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            });
+        }
+        let seen = |world: &World, id| {
+            seen_health(world, "Steve", DVec3::new(0.0, 65.0, 0.0), id)
+                .map(|points| (points.health, points.absorption))
+        };
+        let set = |world: &mut World, id, index, value| {
+            let entity = world.entities.get_mut(id).unwrap();
+            entity.metadata.insert(index, value);
+        };
+        assert_eq!(seen(&world, 1), None, "nothing sent");
+        for id in [1, 2] {
+            set(&mut world, id, META_HEALTH, EntityDataValue::Float(15.5));
+        }
+        assert_eq!(seen(&world, 1), Some((15.5, 0.0)));
+        assert_eq!(seen(&world, 2), None, "a pig");
+        set(&mut world, 1, META_ABSORPTION, EntityDataValue::Float(4.0));
+        assert_eq!(seen(&world, 1), Some((15.5, 4.0)));
+        for flags in [FLAG_CROUCHING, FLAG_INVISIBLE] {
+            set(&mut world, 1, META_FLAGS, EntityDataValue::Byte(flags));
+            assert_eq!(seen(&world, 1), None, "{flags:#x}");
+        }
+        set(&mut world, 1, META_FLAGS, EntityDataValue::Byte(0));
+        assert!(seen(&world, 1).is_some());
+        for health in [0.0, f32::NAN] {
+            set(&mut world, 1, META_HEALTH, EntityDataValue::Float(health));
+            assert_eq!(seen(&world, 1), None);
+        }
+        set(&mut world, 1, META_HEALTH, EntityDataValue::Float(20.0));
+        team(&mut world.ui.scoreboard, "red", 12, TAGS_NEVER, &["p01"]);
+        assert_eq!(seen(&world, 1), None, "the team hides the name");
     }
 
     #[test]
@@ -2110,7 +2440,8 @@ mod tests {
                 text: "7".into(),
                 color: 0x55ffff,
                 bold: true,
-                marks: 0
+                marks: 0,
+                look: None,
             }]
         );
         let fixed = ScoreEntry {
@@ -2217,6 +2548,81 @@ mod tests {
         assert!(!tag_allowed(&board, "W", "O"));
         assert!(!tag_allowed(&board, "W", "W"));
         assert!(tag_allowed(&board, "Loner", "W"));
+    }
+
+    #[test]
+    fn only_entities_with_a_name_in_reach_ask_for_their_team() {
+        use mako_protocol::v774::entities::clientbound::SpawnEntity;
+        let mut world = World::new(Dimension::OVERWORLD);
+        world
+            .registries
+            .set_names("minecraft:entity_type", &["minecraft:husk".into()]);
+        for id in 0..500 {
+            world.entities.spawn(&SpawnEntity {
+                entity_id: id,
+                uuid: id as u128,
+                kind: 0,
+                position: [f64::from(id % 20), 64.0, 3.0],
+                velocity: Default::default(),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            });
+        }
+        let name = |world: &mut World, id: i32| {
+            let entity = world.entities.get_mut(id).unwrap();
+            let name = EntityDataValue::OptionalComponent(Some(Box::new(text("Shop"))));
+            entity.metadata.insert(META_CUSTOM_NAME, name);
+            entity
+                .metadata
+                .insert(META_NAME_VISIBLE, EntityDataValue::Boolean(true));
+        };
+        let mut tags = NameTags::default();
+        let mut letters = WorldLetters::default();
+        let mut fill = |world: &World| {
+            let before = tags.teams_asked;
+            let mut mesh = EntityMesh::default();
+            tags.fill(
+                &TagScene {
+                    world,
+                    motions: &Motions::default(),
+                    camera: &Camera::new(Vec3::new(0.0, 65.0, 0.0), 0.0, 0.0),
+                    local_id: -1,
+                    local_name: "Me",
+                    lang: &lang(),
+                    style: LabelStyle::default(),
+                    scale_attribute: None,
+                    reach: &|_, _| 64.0,
+                    lighting: mako_render::Lighting::FULL,
+                    badge: &|_| Badge::None,
+                    own: None,
+                    player_health: None,
+                    mob_health: None,
+                },
+                &mut letters,
+                &mut mesh,
+            );
+            (tags.teams_asked - before, mesh.quad_count())
+        };
+        assert_eq!(fill(&world), (0, 0));
+        // One is named here, and another one far away.
+        name(&mut world, 3);
+        name(&mut world, 4);
+        world.entities.get_mut(4).unwrap().position[0] = 100.0;
+        let (asked, quads) = fill(&world);
+        assert_eq!(asked, 1);
+        assert!(quads > 0);
+        // The rules of the teams still count.
+        let owner = uuid_string(3);
+        team(
+            &mut world.ui.scoreboard,
+            "never",
+            0,
+            TAGS_NEVER,
+            &[owner.as_str()],
+        );
+        assert_eq!(fill(&world), (1, 0));
     }
 
     #[test]
@@ -2365,6 +2771,82 @@ mod tests {
         assert_eq!(tab.key, key);
         tab.draw(&mut ui, style);
         assert!(TabList::shows(&world, true));
+    }
+
+    /// `1.21.11-shots-fonts`, frames `chat_styles` and `window_shadow`: a container's title has no
+    /// shadow but the one its text asks for.
+    #[test]
+    fn a_span_brings_its_own_shadow_or_none() {
+        let span = |shadow| {
+            let look = crate::v774_chat::SpanLook { font: None, shadow };
+            [FlatSpan {
+                look: Some(std::sync::Arc::new(look)),
+                ..plain("ab".into(), WHITE)
+            }]
+        };
+        let mut ui = Ui::new();
+        ui.begin(320, 180, 2.0);
+        let mut quads = |spans: &[FlatSpan], shadow| {
+            let before = ui.quad_count();
+            draw_spans(&mut ui, (0.0, 0.0), spans, 1.0, shadow);
+            ui.quad_count() - before
+        };
+        assert_eq!(quads(&span(Some(0xffff_0000)), false), 4);
+        assert_eq!(quads(&span(Some(0xffff_0000)), true), 4);
+        assert_eq!(quads(&span(Some(0x00ff_0000)), true), 2);
+        assert_eq!(quads(&span(None), true), 4);
+        assert_eq!(quads(&span(None), false), 2);
+    }
+
+    #[test]
+    fn a_name_with_a_shadow_has_one_badge() {
+        let sheet = BitmapFont::from_atlas(&[]);
+        let mut letters = crate::v774_world_letters::test_letters("é");
+        let mut fonts = Fonts {
+            sheet: &sheet,
+            letters: &mut letters,
+        };
+        let mut quads = |shadow, badge| {
+            let row = fonts.row(&[plain("é".into(), WHITE)], shadow);
+            let mut mesh = EntityMesh::default();
+            let axes = (Vec3::X, Vec3::Y);
+            let style = LabelStyle::default();
+            draw_row(&mut mesh, Vec3::ZERO, axes, &row, (false, badge), style);
+            mesh.quad_count()
+        };
+        // A box, and each letter once faint and once in view.
+        assert_eq!(quads(false, Badge::None), 3);
+        assert_eq!(quads(true, Badge::None), 5);
+        let badge = quads(false, Badge::Mako) - 3;
+        assert!(badge > 0);
+        assert_eq!(quads(true, Badge::Mako), 5 + badge);
+    }
+
+    #[test]
+    fn name_tags_draw_letters_beyond_the_sheet() {
+        use crate::v774_world_letters::{sheet_codes, test_letters};
+        let mut board = Scoreboard::default();
+        objective(&mut board, "life", 0, None);
+        board.apply_objective(&SetObjective {
+            name: "life".into(),
+            action: ObjectiveAction::Update {
+                display_name: text("❤"),
+                render_type: 0,
+                number_format: None,
+            },
+        });
+        board.apply_display(&SetDisplayObjective {
+            slot: DISPLAY_SLOT_BELOW_NAME,
+            objective: "life".into(),
+        });
+        score(&mut board, "life", "p01", 20);
+        let mut letters = test_letters("❤»é");
+        let tags = NameTags::default();
+        let below = tags.below_line(&mut letters, &board, "p01", &lang());
+        let codes = sheet_codes(&below.expect("an objective below the name"));
+        assert_eq!(codes, [Some('2'), Some('0'), Some(' '), None]);
+        let row = tags.row(&mut letters, &[plain("é»p".into(), WHITE)]);
+        assert_eq!(sheet_codes(&row), [None, None, Some('p')]);
     }
 
     #[test]

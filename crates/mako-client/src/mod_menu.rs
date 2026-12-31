@@ -39,6 +39,9 @@ mod pack_options;
 mod search;
 mod shaders;
 mod theme_share;
+mod unlock;
+
+pub(crate) use locker::cape_art;
 pub(crate) use shaders::{ShaderState, shader_packs_dir};
 use theme_share::ThemeHit;
 pub(crate) use theme_share::themes_dir;
@@ -718,7 +721,12 @@ fn section_rows(section: Section) -> &'static [Row] {
 fn limited_rows(section: Section) -> &'static [Row] {
     match section {
         Section::General => &[Row::Accent, Row::Blur],
-        Section::Hud => &[Row::Guides, Row::Snap, Row::ResetLayout],
+        Section::Hud => &[
+            Row::Flag(Flag::HatReplacesHelmet),
+            Row::Guides,
+            Row::Snap,
+            Row::ResetLayout,
+        ],
         _ => &[],
     }
 }
@@ -784,6 +792,8 @@ enum Hit {
     StoreCollection(usize),
     StoreLink(usize, usize),
     StoreJoin,
+    LinkDiscord,
+    LinkCancel,
     StoreSearch,
     StoreSearchClear,
     StoreSort,
@@ -943,6 +953,8 @@ impl Hit {
                 | Self::StoreCollection(_)
                 | Self::StoreLink(..)
                 | Self::StoreJoin
+                | Self::LinkDiscord
+                | Self::LinkCancel
                 | Self::StoreSearchClear
                 | Self::StoreSort
                 | Self::StoreBuy(_)
@@ -1666,6 +1678,7 @@ impl TextBox<'_> {
         }
         ui.text(x, ty, self.text, size, Weight::Regular, rgb(TEXT));
         if self.caret {
+            ui.typing_at(rect.x, rect.y, rect.w, rect.h);
             let caret = x + prefix(ui, self.text, self.edit.cursor());
             ui.rect(caret, mark_y, 0.8, mark_h, palette.accent, 0.0);
         }
@@ -3725,6 +3738,8 @@ impl ModMenu {
             Hit::StoreCollection(n) => self.enter_store(StoreView::Collection(n)),
             Hit::StoreLink(creator, link) => shop::open_creator_link(creator, link),
             Hit::StoreJoin => shop::open_discord(),
+            Hit::LinkDiscord => crate::unlocks::request_link(),
+            Hit::LinkCancel => crate::unlocks::cancel_link(),
             Hit::StoreChip(n) => {
                 self.store_chip = n;
                 self.list_scroll.reset();
@@ -4855,7 +4870,7 @@ impl ModMenu {
             hint: "Search everything",
             hovered: self.is_hovered(Hit::Search),
             left: 22.0,
-            caret: true,
+            caret: !self.capturing() && !self.peakstone_capturing(),
         }
         .draw(ui, search, &self.palette);
         search_icon(
@@ -6475,6 +6490,9 @@ impl ModMenu {
             Some(field) => format!("{}|", field.text()),
             None => codes_to_ampersand(mods.config.nick_text()),
         };
+        if editing {
+            ui.typing_at(rect.x, rect.y, rect.w, rect.h);
+        }
         let fill = if editing {
             self.palette.accent_soft
         } else if self.is_hovered(hit) {
@@ -7057,6 +7075,7 @@ mod tests {
                 day: None,
                 stopwatch: std::time::Duration::ZERO,
                 combo: 0,
+                trade: None,
                 ender_pearl: None,
                 golden_apple: None,
                 server: None,
@@ -7243,6 +7262,27 @@ mod tests {
         assert!(saved.enabled(mako_mods::FPS));
         assert!(saved.placement(mako_mods::FPS).is_some());
         assert!(!yield_to_screen(&mut host, &mods, &mut controls));
+    }
+
+    #[test]
+    fn the_menu_of_1_21_11_changes_whether_hats_replace_helmets() {
+        use crate::v774_mod_menu::ModMenuHost;
+
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut host = crate::v774_mod_menu_host::Host::new();
+        let mut options = GameOptions::default();
+        host.menu.open(Page::Settings);
+        host.set_options(&options);
+        host.menu.show_section("HUD");
+        host.menu.skip_animation();
+        draw(&mut host.menu, &mods, &fixture);
+        assert!(host.take_options().is_none());
+        let switch = Hit::Flag(Flag::HatReplacesHelmet);
+        click(&mut host.menu, &mut mods, &fixture, switch);
+        options.hat_replaces_helmet = false;
+        assert!(host.take_options().is_some_and(|taken| taken == options));
+        assert!(host.take_options().is_none());
     }
 
     #[test]
@@ -8178,8 +8218,17 @@ mod tests {
         );
         assert!(chip.1 > row.1);
 
+        // An input method would keep the key for itself.
+        let input_method = |menu: &mut ModMenu, mods: &Mods| {
+            let mut ui = Ui::new();
+            ui.begin(VIEW.width, VIEW.height, 3.0);
+            let _ = menu.draw(&mut ui, VIEW, mods, &fixture.frame());
+            ui.typing().is_some()
+        };
+        assert!(input_method(&mut menu, &mods));
         click(&mut menu, &mut mods, &fixture, Hit::PeakstoneBind(0, 1));
         assert!(menu.peakstone_capturing());
+        assert!(!input_method(&mut menu, &mods));
         assert_eq!(
             menu.peakstone_capture(Button::Key(229), true),
             Outcome::default()
@@ -8190,6 +8239,7 @@ mod tests {
         );
         assert!(menu.peakstone_capture(Button::Key(10), true).click);
         assert!(!menu.peakstone_capturing());
+        assert!(input_method(&mut menu, &mods));
         assert_eq!(
             menu.take_peakstone_action(),
             Some(PeakstoneAction::Bind(

@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 
-use mako_integrated_server::{SavedContainer, SavedFurnace, SavedSign, SavedSlot, SavedTiles};
+use mako_integrated_server::{
+    SavedCommand, SavedContainer, SavedFurnace, SavedSign, SavedSlot, SavedTiles,
+};
 use mako_inventory::items::{container_item, max_stack};
-use mako_world::{BlockState, ItemStack, SectionPos, World};
+use mako_world::{BlockState, ItemStack, SectionPos, StoredCommand, TileData, World};
 
 use super::persist::{restored_stack, saved_stack};
 
@@ -14,6 +16,10 @@ const MAX_STORED: usize = 50_000;
 const MAX_FUEL_TIME: i64 = 20_000;
 const SIGN_LINES: usize = 4;
 const MAX_SIGN_CHARS: usize = 384;
+const MAX_COMMAND_CHARS: usize = 32_767;
+/// A tile file above 16 MiB cannot be read again, and all chests would be lost with it. Commands
+/// beyond this are left out; quotes and backslashes take twice the room in the file.
+const MAX_COMMAND_BYTES: usize = 4 * 1024 * 1024;
 
 pub fn fuel_time(stack: &ItemStack) -> i16 {
     match stack.item {
@@ -201,6 +207,7 @@ pub struct LocalTiles {
     ender: Vec<Option<ItemStack>>,
     furnaces: BTreeMap<[i32; 3], Furnace>,
     signs: BTreeMap<[i32; 3], [String; SIGN_LINES]>,
+    commands: BTreeMap<[i32; 3], StoredCommand>,
 }
 
 fn padded(slots: &[Option<ItemStack>], size: usize) -> Vec<Option<ItemStack>> {
@@ -260,20 +267,33 @@ impl LocalTiles {
         }
     }
 
-    pub fn restore_signs(&self, world: &mut World, chunk: (i32, i32)) {
+    pub fn set_command(&mut self, at: [i32; 3], stored: StoredCommand) {
+        if stored == StoredCommand::default() {
+            self.commands.remove(&at);
+        } else {
+            self.commands.insert(at, stored);
+        }
+    }
+
+    /// Puts the texts of the signs and the command blocks of a chunk back into the world.
+    pub fn restore_texts(&self, world: &mut World, chunk: (i32, i32)) {
         let range = |at: &[i32; 3]| at[0] >> 4 == chunk.0 && at[2] >> 4 == chunk.1;
         for (at, lines) in self.signs.iter().filter(|(at, _)| range(at)) {
             world.tiles.set_data(
                 *at,
-                mako_world::TileData::Sign {
+                TileData::Sign {
                     lines: lines.clone(),
                 },
             );
+        }
+        for (at, stored) in self.commands.iter().filter(|(at, _)| range(at)) {
+            world.tiles.set_data(*at, TileData::Command(stored.clone()));
         }
     }
 
     pub fn forget(&mut self, at: [i32; 3]) -> Vec<ItemStack> {
         self.signs.remove(&at);
+        self.commands.remove(&at);
         let mut spilled = Vec::new();
         if let Some(slots) = self.chests.remove(&at) {
             spilled.extend(slots.into_iter().flatten());
@@ -343,8 +363,25 @@ impl LocalTiles {
                     lines: lines.to_vec(),
                 })
                 .collect(),
+            commands: self.saved_commands(),
             ender: saved_slots(&self.ender),
         }
+    }
+
+    fn saved_commands(&self) -> Vec<SavedCommand> {
+        let mut left = MAX_COMMAND_BYTES;
+        self.commands
+            .iter()
+            .map_while(|(at, stored)| {
+                left = left.checked_sub(stored.command.len() + stored.output.len())?;
+                Some(SavedCommand {
+                    position: *at,
+                    command: stored.command.clone(),
+                    output: stored.output.clone(),
+                    track_output: stored.track_output,
+                })
+            })
+            .collect()
     }
 
     pub fn restored(saved: &SavedTiles) -> Self {
@@ -386,6 +423,15 @@ impl LocalTiles {
             if !lines.iter().all(String::is_empty) {
                 tiles.signs.insert(sign.position, lines);
             }
+        }
+        for saved in saved.commands.iter().take(MAX_STORED) {
+            let cut = |text: &str| text.chars().take(MAX_COMMAND_CHARS).collect();
+            let stored = StoredCommand {
+                command: cut(&saved.command),
+                output: cut(&saved.output),
+                track_output: saved.track_output,
+            };
+            tiles.set_command(saved.position, stored);
         }
         let ender = restored_slots(&saved.ender, CHEST_SLOTS);
         if !all_empty(&ender) {
@@ -612,6 +658,12 @@ mod tests {
                 position: [2, 2, 2],
                 lines: vec!["x\u{7}y".into(); 9],
             }],
+            commands: vec![SavedCommand {
+                position: [3, 3, 3],
+                command: "a".repeat(40_000),
+                output: "{".into(),
+                track_output: true,
+            }],
             ender: Vec::new(),
         };
         let tiles = LocalTiles::restored(&saved);
@@ -625,6 +677,53 @@ mod tests {
             tiles.sign([2, 2, 2]).map(|l| l[0].clone()),
             Some("xy".to_string())
         );
+        assert_eq!(tiles.saved().commands[0].command.len(), MAX_COMMAND_CHARS);
+    }
+
+    #[test]
+    fn a_command_block_keeps_its_command_until_it_is_broken() {
+        let at = [-3, 64, 20];
+        let stored = StoredCommand {
+            command: "time set day".into(),
+            output: "\"done\"".into(),
+            track_output: false,
+        };
+        let mut tiles = LocalTiles::default();
+        tiles.set_command(at, stored.clone());
+        let mut tiles = LocalTiles::restored(&tiles.saved());
+        let mut world = World::new();
+        world.insert_column(ColumnPos { x: -1, z: 1 }, mako_world::Column::empty());
+        world.set_block(at[0], at[1], at[2], BlockState::new(137, 0));
+        tiles.restore_texts(&mut world, (0, 1));
+        assert_eq!(
+            world.tiles.get(at).map(|tile| &tile.data),
+            Some(&TileData::None)
+        );
+        tiles.restore_texts(&mut world, (-1, 1));
+        assert_eq!(
+            world.tiles.get(at).map(|tile| &tile.data),
+            Some(&TileData::Command(stored))
+        );
+        assert!(tiles.forget(at).is_empty());
+        assert!(tiles.saved().commands.is_empty());
+    }
+
+    #[test]
+    fn huge_commands_never_make_the_tile_file_too_big_to_read() {
+        let mut tiles = LocalTiles::default();
+        for x in 0..400 {
+            let command = "\"".repeat(MAX_COMMAND_CHARS);
+            tiles.set_command(
+                [x, 1, 1],
+                StoredCommand {
+                    command,
+                    ..StoredCommand::default()
+                },
+            );
+        }
+        let saved = tiles.saved().commands;
+        let bytes: usize = saved.iter().map(|saved| saved.command.len() * 2).sum();
+        assert!(!saved.is_empty() && bytes <= 8 * 1024 * 1024, "{bytes}");
     }
 
     #[test]

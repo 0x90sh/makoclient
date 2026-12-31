@@ -48,6 +48,11 @@ impl Live {
     pub(crate) fn end(&self) {
         self.ended.store(true, Ordering::Release);
     }
+
+    /// Its voice went with the output, and it gets another one.
+    pub(crate) fn revive(&self) {
+        self.ended.store(false, Ordering::Release);
+    }
 }
 
 /// A playing sound whose volume, pitch and place can still change. It stops when this is dropped.

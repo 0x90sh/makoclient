@@ -1,0 +1,176 @@
+{
+ "name": "30_own_behind",
+ "harness_view_distance": 16,
+ "harness_tick_clock": true,
+ "record_model": true,
+ "shot_after_frame": true,
+ "entity_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    13,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    11
+   ],
+   "to": [
+    0,
+    11,
+    11
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    1,
+    4,
+    11
+   ],
+   "to": [
+    13,
+    11,
+    11
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule minecraft:mob_drops false",
+    "gamerule minecraft:show_death_messages false"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "kill @p"
+   ],
+   "harness_tick": 32
+  },
+  {
+   "tick": 62,
+   "respawn": true
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "before",
+   "f5": 1,
+   "harness_partial": 0.1
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t01",
+   "harness_partial": 0.12
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t03",
+   "harness_partial": 0.12
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t05",
+   "harness_partial": 0.12
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t07",
+   "harness_partial": 0.12
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t09",
+   "harness_partial": 0.18
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t11",
+   "harness_partial": 0.2
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t13",
+   "harness_partial": 0.2
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t15",
+   "harness_partial": 0.2
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t17",
+   "harness_partial": 0.2
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t19",
+   "harness_partial": 0.2
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t21",
+   "harness_partial": 0.46
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t23",
+   "harness_partial": 0.12
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t25",
+   "harness_partial": 0.3
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t27",
+   "harness_partial": 0.86
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ]
+}

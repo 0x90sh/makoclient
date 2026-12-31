@@ -1,0 +1,83 @@
+{
+ "name": "zz_probe",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "piston_box": [
+  -7,
+  -2,
+  -7,
+  8,
+  12,
+  9
+ ],
+ "piston_probe": true,
+ "block_report": [
+  "minecraft:piston",
+  "minecraft:sticky_piston",
+  "minecraft:piston_head",
+  "minecraft:moving_piston",
+  "minecraft:slime_block",
+  "minecraft:honey_block",
+  "minecraft:redstone_block",
+  "minecraft:stone_stairs",
+  "minecraft:oak_stairs",
+  "minecraft:stone_slab",
+  "minecraft:ladder",
+  "minecraft:white_glazed_terracotta",
+  "minecraft:oak_leaves",
+  "minecraft:chest",
+  "minecraft:furnace",
+  "minecraft:oak_fence"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    -3,
+    -8
+   ],
+   "to": [
+    9,
+    13,
+    10
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -7,
+    3,
+    -7
+   ],
+   "to": [
+    8,
+    3,
+    9
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ]
+}

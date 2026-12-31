@@ -17,6 +17,8 @@ use thiserror::Error;
 
 use crate::reports::{self, ReportError};
 
+mod java;
+
 const MANIFEST_URL: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 const RESOURCES_BASE: &str = "https://resources.download.minecraft.net";
 const ALLOWED_HOSTS: [&str; 5] = [
@@ -54,6 +56,7 @@ type DownloadResult<T> = std::result::Result<T, DownloadError>;
 pub struct DownloadEndpoints {
     pub manifest_url: String,
     pub resources_base: String,
+    pub java_url: String,
     pub allow_local: bool,
 }
 
@@ -62,6 +65,7 @@ impl Default for DownloadEndpoints {
         Self {
             manifest_url: MANIFEST_URL.into(),
             resources_base: RESOURCES_BASE.into(),
+            java_url: java::LIST_URL.into(),
             allow_local: false,
         }
     }
@@ -73,6 +77,7 @@ impl DownloadEndpoints {
         Self {
             manifest_url: format!("{base}/version_manifest_v2.json"),
             resources_base: format!("{base}/objects"),
+            java_url: format!("{base}/java.json"),
             allow_local: true,
         }
     }
@@ -86,6 +91,7 @@ pub enum DownloadPhase {
     ClientJar,
     AssetIndex,
     AssetObjects,
+    Java,
     Reports,
 }
 
@@ -135,7 +141,7 @@ fn running(
         DownloadPhase::VersionMeta => 1,
         DownloadPhase::ClientJar => 2,
         DownloadPhase::AssetIndex => 5,
-        DownloadPhase::Reports => 100,
+        DownloadPhase::Java | DownloadPhase::Reports => 100,
         DownloadPhase::AssetObjects => {
             let share = if bytes_total == 0 {
                 100
@@ -226,6 +232,19 @@ struct VersionMeta {
     downloads: VersionDownloads,
     #[serde(rename = "assetIndex")]
     asset_index: AssetIndexRef,
+    #[serde(rename = "javaVersion", default)]
+    java: Option<JavaRef>,
+}
+
+#[derive(Deserialize)]
+struct JavaRef {
+    component: String,
+}
+
+/// The Java that builds the block list.
+enum JavaSource {
+    Installed(PathBuf),
+    Mojang(java::Java),
 }
 
 #[derive(Deserialize)]
@@ -442,7 +461,18 @@ impl VersionDownloader {
         let index_sha1 = normalize_sha1(&meta.asset_index.sha1, "asset index sha1")?;
         let java = if reports::required(version_id) && !reports::present(minecraft_dir, version_id)
         {
-            Some(reports::find_java()?)
+            Some(match reports::find_java() {
+                Ok(java) => JavaSource::Installed(java),
+                Err(missing) => {
+                    let offered = match (java::system(), &meta.java) {
+                        (Some(system), Some(java)) => {
+                            self.offered_java(system, &java.component, cancel)?
+                        }
+                        _ => None,
+                    };
+                    JavaSource::Mojang(offered.ok_or(missing)?)
+                }
+            })
         } else {
             None
         };
@@ -524,7 +554,7 @@ impl VersionDownloader {
         minecraft_dir: &Path,
         version_id: &str,
         meta: &VersionMeta,
-        java: &Path,
+        java: &JavaSource,
         cancel: &AtomicBool,
         on_progress: &(dyn Fn(Progress) + Sync),
     ) -> DownloadResult<()> {
@@ -532,20 +562,39 @@ impl VersionDownloader {
             DownloadError::InvalidMetadata(format!("{version_id} has no server download"))
         })?;
         let server_sha1 = normalize_sha1(&server.sha1, "server jar sha1")?;
-        on_progress(running(
-            version_id,
-            DownloadPhase::Reports,
-            0,
-            1,
-            0,
-            server.size,
-        ));
         let work_dir = version_dir(minecraft_dir, version_id).join(REPORTS_WORK);
         let _ = fs::remove_dir_all(&work_dir);
         fs::create_dir_all(&work_dir)?;
         let jar = work_dir.join("server.jar");
-        let outcome = self
-            .ensure_file(
+        let outcome = (|| {
+            let java = match java {
+                JavaSource::Installed(java) => java.clone(),
+                JavaSource::Mojang(java) => {
+                    let done = AtomicU64::new(0);
+                    let show = |bytes| {
+                        let done = done.fetch_add(bytes, Ordering::AcqRel) + bytes;
+                        on_progress(running(
+                            version_id,
+                            DownloadPhase::Java,
+                            0,
+                            1,
+                            done,
+                            java.bytes(),
+                        ));
+                    };
+                    show(0);
+                    self.fetch_java(java, &work_dir.join("java"), cancel, &show)?
+                }
+            };
+            on_progress(running(
+                version_id,
+                DownloadPhase::Reports,
+                0,
+                1,
+                0,
+                server.size,
+            ));
+            self.ensure_file(
                 &Target {
                     url: &server.url,
                     dest: &jar,
@@ -555,12 +604,11 @@ impl VersionDownloader {
                     what: "server jar",
                 },
                 cancel,
-            )
-            .and_then(|_| {
-                let generated = reports::generate(java, &jar, &work_dir, cancel)?;
-                reports::install(&generated, &reports::reports_dir(minecraft_dir, version_id))?;
-                Ok(())
-            });
+            )?;
+            let generated = reports::generate(&java, &jar, &work_dir, cancel)?;
+            reports::install(&generated, &reports::reports_dir(minecraft_dir, version_id))?;
+            Ok(())
+        })();
         let _ = fs::remove_dir_all(&work_dir);
         outcome
     }
@@ -588,81 +636,43 @@ impl VersionDownloader {
 
         let resources_base = self.endpoints.resources_base.trim_end_matches('/');
         let objects_dir = minecraft_dir.join("assets").join("objects");
-        let next = AtomicUsize::new(0);
-        let abort = AtomicBool::new(false);
         let done = AtomicUsize::new(0);
         let downloaded = AtomicUsize::new(0);
         let reused = AtomicUsize::new(0);
         let bytes_done = AtomicU64::new(0);
         let bytes_fetched = AtomicU64::new(0);
-        let failure: Mutex<Option<DownloadError>> = Mutex::new(None);
 
-        std::thread::scope(|scope| {
-            for _ in 0..WORKERS.min(total.max(1)) {
-                scope.spawn(|| {
-                    loop {
-                        if abort.load(Ordering::Acquire) || cancel.load(Ordering::Acquire) {
-                            break;
-                        }
-                        let index = next.fetch_add(1, Ordering::AcqRel);
-                        let Some((hash, size)) = objects.get(index) else {
-                            break;
-                        };
-                        let prefix = &hash[..2];
-                        let dest = objects_dir.join(prefix).join(hash);
-                        let url = format!("{resources_base}/{prefix}/{hash}");
-                        let outcome = self.ensure_file(
-                            &Target {
-                                url: &url,
-                                dest: &dest,
-                                sha1: Some(hash),
-                                size: Some(*size),
-                                max_bytes: MAX_OBJECT_BYTES,
-                                what: hash,
-                            },
-                            cancel,
-                        );
-                        match outcome {
-                            Ok((fetched, was_downloaded)) => {
-                                if was_downloaded {
-                                    downloaded.fetch_add(1, Ordering::AcqRel);
-                                    bytes_fetched.fetch_add(fetched, Ordering::AcqRel);
-                                } else {
-                                    reused.fetch_add(1, Ordering::AcqRel);
-                                }
-                                let now_done = done.fetch_add(1, Ordering::AcqRel) + 1;
-                                let now_bytes =
-                                    bytes_done.fetch_add(*size, Ordering::AcqRel) + *size;
-                                on_progress(running(
-                                    version_id,
-                                    DownloadPhase::AssetObjects,
-                                    now_done,
-                                    total,
-                                    now_bytes,
-                                    bytes_total,
-                                ));
-                            }
-                            Err(error) => {
-                                abort.store(true, Ordering::Release);
-                                if let Ok(mut slot) = failure.lock()
-                                    && slot.is_none()
-                                {
-                                    *slot = Some(error);
-                                }
-                                break;
-                            }
-                        }
-                    }
-                });
+        in_parallel(&objects, cancel, |(hash, size)| {
+            let prefix = &hash[..2];
+            let dest = objects_dir.join(prefix).join(hash);
+            let url = format!("{resources_base}/{prefix}/{hash}");
+            let (fetched, was_downloaded) = self.ensure_file(
+                &Target {
+                    url: &url,
+                    dest: &dest,
+                    sha1: Some(hash),
+                    size: Some(*size),
+                    max_bytes: MAX_OBJECT_BYTES,
+                    what: hash,
+                },
+                cancel,
+            )?;
+            if was_downloaded {
+                downloaded.fetch_add(1, Ordering::AcqRel);
+                bytes_fetched.fetch_add(fetched, Ordering::AcqRel);
+            } else {
+                reused.fetch_add(1, Ordering::AcqRel);
             }
-        });
-
-        if let Ok(mut slot) = failure.lock()
-            && let Some(error) = slot.take()
-        {
-            return Err(error);
-        }
-        check_cancel(cancel)?;
+            on_progress(running(
+                version_id,
+                DownloadPhase::AssetObjects,
+                done.fetch_add(1, Ordering::AcqRel) + 1,
+                total,
+                bytes_done.fetch_add(*size, Ordering::AcqRel) + *size,
+                bytes_total,
+            ));
+            Ok(())
+        })?;
         Ok(ObjectStats {
             downloaded: downloaded.load(Ordering::Acquire),
             reused: reused.load(Ordering::Acquire),
@@ -853,6 +863,38 @@ impl VersionDownloader {
     }
 }
 
+/// Runs `work` for every item on a few threads and stops at the first error.
+fn in_parallel<T: Sync>(
+    items: &[T],
+    cancel: &AtomicBool,
+    work: impl Fn(&T) -> DownloadResult<()> + Sync,
+) -> DownloadResult<()> {
+    let next = AtomicUsize::new(0);
+    let failure: Mutex<Option<DownloadError>> = Mutex::new(None);
+    let failed = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for _ in 0..WORKERS.min(items.len()) {
+            scope.spawn(|| {
+                while !failed.load(Ordering::Acquire) && !cancel.load(Ordering::Acquire) {
+                    let Some(item) = items.get(next.fetch_add(1, Ordering::AcqRel)) else {
+                        break;
+                    };
+                    if let Err(error) = work(item) {
+                        failed.store(true, Ordering::Release);
+                        if let Ok(mut slot) = failure.lock() {
+                            slot.get_or_insert(error);
+                        }
+                    }
+                }
+            });
+        }
+    });
+    match failure.into_inner() {
+        Ok(Some(error)) => Err(error),
+        _ => check_cancel(cancel),
+    }
+}
+
 fn resume_enabled() -> bool {
     std::env::var_os("MAKO_LAUNCHER_RESUME").is_none_or(|v| v != "0")
 }
@@ -964,12 +1006,24 @@ pub fn resolve_version(
     if version_id == mako_assets::GAME_VERSION {
         return resolve(existing, own_dir);
     }
-    if existing.is_some_and(|dir| is_version_installed(dir.root(), version_id)) {
+    // The client gets one folder, and its title screen draws with the font and the widgets of 1.8.9.
+    if existing
+        .is_some_and(|dir| is_version_installed(dir.root(), version_id) && dir.has_game_files())
+    {
         GameFiles::Existing
-    } else if is_version_installed(own_dir, version_id) {
+    } else if is_version_installed(own_dir, version_id) && own_files_complete(own_dir) {
         GameFiles::Own(own_dir.to_path_buf())
     } else {
         GameFiles::Missing
+    }
+}
+
+/// The version to download next into the launcher's own folder when `resolve_version` found files missing.
+pub fn next_download<'a>(own_dir: &Path, version_id: &'a str) -> &'a str {
+    if version_id != mako_assets::GAME_VERSION && is_version_installed(own_dir, version_id) {
+        mako_assets::GAME_VERSION
+    } else {
+        version_id
     }
 }
 
