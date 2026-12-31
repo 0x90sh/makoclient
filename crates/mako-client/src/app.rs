@@ -146,7 +146,7 @@ use crate::v774_mod_menu::MenuInput;
 use crate::view::{Perspective, SelfModel, render_camera};
 use crate::view_bob::ViewBob;
 use crate::view_hurt::ViewHurt;
-use crate::waypoints::{MarkerStyle, Place, WaypointAction, WaypointMenu};
+use crate::waypoints::{MarkerStyle, Place, WaypointAction, WaypointMenu, WaypointScope};
 use crate::weather::{RainCache, rain_radius};
 pub(crate) use crate::wheel::{options_path, wheel_notches};
 use crate::widgets::Field;
@@ -6964,7 +6964,7 @@ impl App {
         );
     }
 
-    fn waypoint_scope(&self) -> Option<(String, &'static str)> {
+    fn waypoint_scope(&self) -> Option<WaypointScope> {
         if !self.in_game {
             return None;
         }
@@ -6972,7 +6972,7 @@ impl App {
         let server = mako_mods::waypoint_server_key(self.server.as_deref(), world)?;
         Some((
             server,
-            mako_mods::waypoint_world_key(dimension_id(self.dimension)),
+            mako_mods::waypoint_world_key(dimension_id(self.dimension)).to_owned(),
         ))
     }
 
@@ -6980,8 +6980,8 @@ impl App {
         let Some((server, world)) = self.waypoint_scope() else {
             return;
         };
-        let suggested = self.waypoints.next_name(&server, world);
-        let color = self.waypoints.next_color(&server, world);
+        let suggested = self.waypoints.next_name(&server, &world);
+        let color = self.waypoints.next_color(&server, &world);
         self.waypoint_menu = Some(WaypointMenu::new((server, world), &suggested, color));
         self.set_grab(false);
     }
@@ -7023,11 +7023,11 @@ impl App {
                 );
                 let added =
                     self.waypoints
-                        .add(&server, world, mako_mods::Waypoint::new(&name, at, color));
+                        .add(&server, &world, mako_mods::Waypoint::new(&name, at, color));
                 if added && let Some(menu) = &mut self.waypoint_menu {
                     menu.reset(
-                        &self.waypoints.next_name(&server, world),
-                        self.waypoints.next_color(&server, world),
+                        &self.waypoints.next_name(&server, &world),
+                        self.waypoints.next_color(&server, &world),
                     );
                 }
                 added
@@ -7038,23 +7038,25 @@ impl App {
                 name,
                 color,
             } => {
-                let same = self.waypoints.list(&server, world).get(index) == Some(&original);
-                let edited = same && self.waypoints.edit(&server, world, index, &name, color);
+                let same = self.waypoints.list(&server, &world).get(index) == Some(&original);
+                let edited = same && self.waypoints.edit(&server, &world, index, &name, color);
                 if let Some(menu) = &mut self.waypoint_menu {
                     menu.reset(
-                        &self.waypoints.next_name(&server, world),
-                        self.waypoints.next_color(&server, world),
+                        &self.waypoints.next_name(&server, &world),
+                        self.waypoints.next_color(&server, &world),
                     );
                 }
                 edited
             }
             WaypointAction::Toggle(index) => self
                 .waypoints
-                .list_mut(&server, world)
+                .list_mut(&server, &world)
                 .and_then(|list| list.get_mut(index))
                 .map(|waypoint| waypoint.visible = !waypoint.visible)
                 .is_some(),
-            WaypointAction::Delete(index) => self.waypoints.remove(&server, world, index).is_some(),
+            WaypointAction::Delete(index) => {
+                self.waypoints.remove(&server, &world, index).is_some()
+            }
         };
         if changed
             && let Some(path) = &self.waypoints_file
@@ -7064,8 +7066,8 @@ impl App {
             self.waypoints = previous;
             if let Some(menu) = &mut self.waypoint_menu {
                 menu.reset(
-                    &self.waypoints.next_name(&server, world),
-                    self.waypoints.next_color(&server, world),
+                    &self.waypoints.next_name(&server, &world),
+                    self.waypoints.next_color(&server, &world),
                 );
             }
             self.recording_chat("The waypoint change could not be saved.");
@@ -14133,7 +14135,7 @@ mod tests {
 
     fn waypoint_names(app: &App) -> Vec<String> {
         let (server, world) = app.waypoint_scope().unwrap();
-        let list = app.waypoints.list(&server, world);
+        let list = app.waypoints.list(&server, &world);
         list.iter().map(|waypoint| waypoint.name.clone()).collect()
     }
 
