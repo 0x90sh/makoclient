@@ -280,6 +280,7 @@ fn spectator_flight_matches_the_real_client() -> Result {
         float(&initial["pitch"])?,
     );
     player.spectator = true;
+    player.no_clip = true;
     player.abilities.may_fly = true;
     player.abilities.flying = true;
     player.abilities.invulnerable = true;

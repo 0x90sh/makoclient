@@ -23,10 +23,10 @@ use mako_physics_v774::{
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::clientbound::{
-    AcknowledgeBlockChange, EntityAttribute, EntityEvent, MoveEntityPos, MoveEntityPosRot,
-    MoveEntityRot, OpenScreen, PlayerInfoRemove, PlayerInfoUpdate, RemoveEntities, RemoveMobEffect,
-    RotateHead, SetEntityMotion, SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity,
-    UpdateAttributes, UpdateMobEffect,
+    ACTION_UPDATE_GAME_MODE, AcknowledgeBlockChange, EntityAttribute, EntityEvent, MoveEntityPos,
+    MoveEntityPosRot, MoveEntityRot, OpenScreen, PlayerInfoEntry, PlayerInfoRemove,
+    PlayerInfoUpdate, RemoveEntities, RemoveMobEffect, RotateHead, SetEntityMotion, SetPassengers,
+    SpawnEntity, SyncEntityPosition, TeleportEntity, UpdateAttributes, UpdateMobEffect,
 };
 use mako_protocol::v774::hud::clientbound::{
     Animate, BlockEvent, InitializeBorder, PlayerRotation, SetBorderCenter, SetBorderLerpSize,
@@ -106,6 +106,7 @@ const SETS: &[&str] = &[
     "1.21.11-player-rotation",
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
+    "1.21.11-spectator-unlisted",
     "1.21.11-attribute-limits",
     "1.21.11-tick",
     "1.21.11-wall-hit",
@@ -558,6 +559,9 @@ struct Game {
     cells: RefCell<BTreeMap<[i32; 3], BlockState>>,
     /// The cells whose blocks the recording has for every tick.
     probe: Vec<[i32; 3]>,
+    /// The server's game mode changes reach the tab list too, unless the scene sends the game
+    /// event alone.
+    lists: bool,
 }
 
 /// Every block with its real number, and every state of those the scenes use (oracle runs
@@ -699,6 +703,7 @@ impl Game {
             states: RefCell::default(),
             cells: RefCell::default(),
             probe: serde_json::from_value(scenario["probe"].clone()).unwrap_or_default(),
+            lists: true,
         };
         // What the scene became until the recording starts: a flower without soil is gone.
         if let Some(cells) = ticks[0]["cells"].as_object() {
@@ -734,6 +739,11 @@ impl Game {
         let initial = &ticks[0];
         let creative = scenario["creative"].as_bool().unwrap_or(false);
         let id = int(&initial["entity_id"])?;
+        self.lists = scenario["events"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .all(|event| event.get("send_mode").is_none());
         let spectator = scenario["spectator"] == true;
         let mode = if spectator { 3 } else { i8::from(creative) };
         self.local.join(id, mode, false);
@@ -746,6 +756,7 @@ impl Game {
         if spectator {
             // Invulnerable, flying and allowed to.
             self.local.apply_abilities(0b0111, 0.05, 0.1);
+            self.list(3);
         }
         let mut attributes = vec![(
             ATTACK_SPEED,
@@ -806,9 +817,27 @@ impl Game {
 
     fn receive(&mut self, packet: &Value) -> Result {
         if let Some(event) = Self::event(packet)? {
+            let mode = match &event {
+                PlayEvent::GameEvent(event) if event.reason == 3 => Some(event.value as i32),
+                _ => None,
+            };
             self.apply(event);
+            if let Some(mode) = mode.filter(|_| self.lists) {
+                self.list(mode);
+            }
         }
         Ok(())
+    }
+
+    /// The player's own tab list entry, which a recording does not always hold.
+    fn list(&mut self, mode: i32) {
+        self.apply(PlayEvent::PlayerInfoUpdate(PlayerInfoUpdate {
+            actions: ACTION_UPDATE_GAME_MODE,
+            entries: vec![PlayerInfoEntry {
+                game_mode: Some(mode),
+                ..PlayerInfoEntry::default()
+            }],
+        }));
     }
 
     /// One recorded clientbound packet, as the game hands it on.

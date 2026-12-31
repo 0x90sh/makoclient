@@ -36,6 +36,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.gui.screen.ingame.SignEditScreen;
+import net.minecraft.network.packet.s2c.play.SignEditorOpenS2CPacket;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.sound.SoundCategory;
 import net.minecraft.client.sound.SoundInstance;
@@ -1027,6 +1028,15 @@ public final class Oracle {
 			}
 			if (event.serverClose) {
 				server.submit(() -> serverPlayer(mc).closeHandledScreen());
+			}
+			if (event.openSign != null) {
+				BlockPos at = new BlockPos(event.openSign[0], event.openSign[1], event.openSign[2]);
+				server.submit(() -> serverPlayer(mc).networkHandler.sendPacket(new SignEditorOpenS2CPacket(at)));
+			}
+			if (event.sendMode != null) {
+				float mode = event.sendMode;
+				abilitiesTouched = true;
+				server.submit(() -> serverPlayer(mc).networkHandler.sendPacket(new GameStateChangeS2CPacket(3, mode)));
 			}
 			if (event.particle != null) {
 				Scenario.Spawn spawn = event.particle;

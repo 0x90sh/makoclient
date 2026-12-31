@@ -932,6 +932,7 @@ fn spectator_flies_through_walls_and_ignores_ladders() {
     world.set_block(0, 64, 0, BlockState::new(65, 3));
     let mut p = Player::new(0.5, 64.0, 0.5, -90.0, 0.0);
     p.spectator = true;
+    p.no_clip = true;
     p.abilities.allow_flying = true;
     p.abilities.flying = true;
     run(&mut p, &world, &walk(), 40);
@@ -1409,6 +1410,7 @@ fn spectators_keep_flying_when_they_pass_through_the_ground() {
     let world = flat_world();
     let mut p = flying_player(&world, 0.05);
     p.spectator = true;
+    p.no_clip = true;
     p.set_position(0.5, 64.5, 0.5);
     p.motion_y = -0.6;
     let out = p.tick(&world, &Input::default());

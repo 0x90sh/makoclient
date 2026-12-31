@@ -3770,6 +3770,13 @@ impl App {
             let own = self.net.as_ref().map(NetSession::entity_id);
             self.camera_entity = (Some(id) != own).then_some(id);
         }
+        if changes.screen_taken {
+            self.close_sign_editor();
+        }
+        for position in std::mem::take(&mut changes.passed_signs) {
+            self.open_sign_editor(position);
+            self.close_sign_editor();
+        }
         if changes.book_open
             && self
                 .world
@@ -4465,6 +4472,13 @@ impl App {
             .set_driven(self.sim.ride.filter(|m| m.boat).map(|m| m.vehicle));
         let creative = self.gamemode == 1;
         let spectator = self.gamemode == 3;
+        self.sim.player.no_clip = match net.as_ref() {
+            Some(net) => net
+                .uuid()
+                .and_then(|uuid| self.world.players.get(uuid))
+                .is_some_and(|own| own.gamemode == 3),
+            None => spectator,
+        };
         let rain = self.weather.view().rain;
         let thundering = self.weather.view_combined().thunder > THUNDERING_STRENGTH;
         let fancy = self.game_options.fancy_graphics;
@@ -6224,6 +6238,11 @@ impl App {
     }
 
     fn open_screen(&mut self, screen: Screen) {
+        if let Screen::Sign(edit) = &self.hud.screen {
+            let edit = edit.clone();
+            self.hud.screen = Screen::Playing;
+            self.send_sign(edit);
+        }
         self.tab_completion.reset();
         let screen = if screen == Screen::Playing && self.is_dead() {
             Screen::dead(Instant::now())
@@ -6267,37 +6286,41 @@ impl App {
     }
 
     fn open_sign_editor(&mut self, position: [i32; 3]) {
-        let Some(tile) = self.world.tiles.get(position) else {
-            return;
-        };
-        if tile.kind != TileKind::Sign {
-            return;
-        }
-        let lines = match &tile.data {
-            TileData::Sign { lines } => lines.clone(),
+        // The real client opens the editor also where it knows of no sign (`sign_no_block`).
+        let tile = self
+            .world
+            .tiles
+            .get(position)
+            .filter(|tile| tile.kind == TileKind::Sign);
+        let lines = match tile.map(|tile| &tile.data) {
+            Some(TileData::Sign { lines }) => lines.clone(),
             _ => Default::default(),
         };
-        let standing = tile.block.id() == STANDING_SIGN;
+        let standing = tile.is_some_and(|tile| tile.block.id() == STANDING_SIGN);
         let edit = SignEdit::new(position, lines, standing, Instant::now());
         self.open_screen(Screen::Sign(edit));
     }
 
-    fn close_sign_editor(&mut self) {
-        if let Screen::Sign(edit) = self.hud.screen.clone() {
-            if let Some(survival) = self.survival.as_mut() {
-                self.world.tiles.set_data(
-                    edit.position,
-                    TileData::Sign {
-                        lines: edit.lines.clone(),
-                    },
-                );
-                survival
-                    .tiles_mut()
-                    .set_sign(edit.position, edit.lines.clone());
-            }
-            self.send_window_packets(vec![edit.packet()]);
+    /// The real client sends the text whenever the editor leaves the screen.
+    fn send_sign(&mut self, edit: SignEdit) {
+        if let Some(survival) = self.survival.as_mut() {
+            self.world.tiles.set_data(
+                edit.position,
+                TileData::Sign {
+                    lines: edit.lines.clone(),
+                },
+            );
+            survival
+                .tiles_mut()
+                .set_sign(edit.position, edit.lines.clone());
         }
-        self.open_screen(Screen::Playing);
+        self.send_window_packets(vec![edit.packet()]);
+    }
+
+    fn close_sign_editor(&mut self) {
+        if matches!(self.hud.screen, Screen::Sign(_)) {
+            self.open_screen(Screen::Playing);
+        }
     }
 
     fn command_block_button(&mut self, button: command_block::Button) {
@@ -12746,6 +12769,99 @@ mod tests {
         app.sim.spawn(SPAWN.0, SPAWN.1, SPAWN.2, SPAWN.3, SPAWN.4);
         app.sim.sync_camera(&mut app.camera);
         app
+    }
+
+    #[test]
+    fn the_sign_text_goes_out_when_it_does_in_the_real_client() {
+        use mako_protocol::codec::Position;
+        use mako_protocol::play::clientbound::{Respawn, UpdateHealth};
+        use mako_protocol::play::misc::SignEditorOpen;
+        use mako_protocol::play::window::{CloseWindow, OpenWindow};
+
+        fn until(app: &mut App, done: impl Fn(&App) -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !done(app) {
+                assert!(Instant::now() < deadline, "the packet never arrived");
+                app.update_network().unwrap();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        let editing = |app: &App| matches!(app.hud.screen, Screen::Sign(_));
+        let traces = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../mako-difftest/traces/1.8.9-sign-close");
+
+        for (scene, same_batch) in [
+            ("sign_server_close", false),
+            ("sign_server_close", true),
+            ("sign_chest", false),
+            ("sign_respawn", false),
+            ("sign_no_block", false),
+            ("sign_death", false),
+        ] {
+            let trace = std::fs::read(traces.join(format!("{scene}.json"))).unwrap();
+            let trace: serde_json::Value = serde_json::from_slice(&trace).unwrap();
+            let real: Vec<String> = trace["ticks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|tick| tick["packets"].as_array().into_iter().flatten())
+                .filter(|packet| packet["type"] == "UpdateSignC2SPacket")
+                .map(|packet| packet["wire"].as_str().unwrap().to_owned())
+                .collect();
+
+            let (net, mut server) = crate::net::tests::Server::connect(7);
+            let mut app = zoom_app();
+            app.net = Some(net);
+            app.hud.screen = Screen::Playing;
+            server.send(&SignEditorOpen {
+                position: Position { x: 0, y: 4, z: 3 },
+            });
+            if !same_batch {
+                until(&mut app, editing);
+            }
+            match scene {
+                "sign_chest" => server.send(&OpenWindow {
+                    window_id: 1,
+                    window_type: "minecraft:chest".into(),
+                    title: "{\"text\":\"Chest\"}".into(),
+                    slot_count: 27,
+                    horse_entity_id: None,
+                }),
+                "sign_respawn" => server.send(&Respawn {
+                    dimension: -1,
+                    difficulty: 1,
+                    gamemode: 0,
+                    level_type: "flat".into(),
+                }),
+                "sign_death" => server.send(&UpdateHealth {
+                    health: 0.0,
+                    food: 20,
+                    saturation: 0.0,
+                }),
+                _ => server.send(&CloseWindow { window_id: 0 }),
+            }
+            if scene == "sign_death" {
+                until(&mut app, |app| app.health == Some(0.0));
+                assert!(editing(&app), "{scene}: the editor stays");
+                assert!(real.is_empty(), "{scene}: {real:?}");
+                continue;
+            }
+            // Behind the change, so that both have arrived once the health has.
+            server.send(&UpdateHealth {
+                health: 7.0,
+                food: 20,
+                saturation: 0.0,
+            });
+            until(&mut app, |app| app.health == Some(7.0));
+            assert!(!editing(&app), "{scene}");
+            let sent: String = loop {
+                let frame = server.read();
+                if frame[0] == 0x12 {
+                    break frame[1..].iter().map(|b| format!("{b:02x}")).collect();
+                }
+            };
+            assert_eq!(real, [sent], "{scene} same batch {same_batch}");
+        }
     }
 
     #[test]

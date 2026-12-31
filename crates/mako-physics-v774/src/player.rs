@@ -243,8 +243,11 @@ pub struct Player {
     pub crouching: bool,
     /// Whether this tick throws sprint dust, decided by the flags the last tick left.
     pub kicks_up_dust: bool,
-    /// Spectator mode: always flying, through every block and fluid.
+    /// The spectator game mode: always flying.
     pub spectator: bool,
+    /// The player list has this player as a spectator: through every block and fluid. The real
+    /// client takes this from the list, not from the game mode (`54_mode_event_alone`).
+    pub no_clip: bool,
     pub swimming: bool,
     pub fall_flying: bool,
     /// A worn glider (elytra) that still has durability, from the equipment.
@@ -370,6 +373,7 @@ impl Player {
             flight_landed: false,
             honey_slide: false,
             spectator: false,
+            no_clip: false,
             fly_timer: 0,
             fly_jump_down: false,
             spin_attack: false,
@@ -713,6 +717,9 @@ impl Player {
     ) -> TickOutput {
         if self.spectator {
             self.abilities.flying = true;
+        }
+        if self.no_clip {
+            self.on_ground = false;
             let tick = self.tick_in(input, &Void(world), pushers, spin_targets);
             self.fall_distance = 0.0;
             tick
@@ -781,7 +788,7 @@ impl Player {
         };
 
         self.kicks_up_dust =
-            self.sprinting && !self.crouching && !self.spectator && !self.in_water && !self.in_lava;
+            self.sprinting && !self.crouching && !self.no_clip && !self.in_water && !self.in_lava;
         self.crouching = !self.abilities.flying
             && !self.swimming
             && !self.fall_flying
@@ -814,7 +821,7 @@ impl Player {
             }
             // A swimmer who becomes a spectator is still lying in the first tick, but flies at full
             // speed (`switch_water_swim`).
-            let crawling = self.pose == Pose::Swimming && !self.in_water && !self.spectator;
+            let crawling = self.pose == Pose::Swimming && !self.in_water && !self.no_clip;
             if self.crouching || crawling {
                 let factor = self.attributes.sneaking_speed as f32;
                 forward *= factor;
@@ -895,7 +902,7 @@ impl Player {
         }
 
         // Touching the ground ends a flight once the player has moved, before the pose is set.
-        self.flight_landed = self.on_ground && self.abilities.flying;
+        self.flight_landed = self.on_ground && self.abilities.flying && !self.spectator;
         if self.flight_landed {
             self.abilities.flying = false;
         }
@@ -1157,7 +1164,7 @@ impl Player {
     /// in nobody's way: whoever stands on soul sand, mud, farmland or a path is as high as its
     /// cell, but not in it (`1.21.11-push-out-low`).
     fn push_out_of_blocks(&mut self, world: &impl CollisionWorld) {
-        if self.spectator {
+        if self.no_clip {
             return;
         }
         let bounds = self.aabb();
@@ -1356,15 +1363,22 @@ impl Player {
             }
             let kept_y = self.velocity[1] * 0.6;
             // Until the server ends the glide, a new spectator goes on gliding (`switch_elytra`).
-            if self.spectator && self.fall_flying {
+            if self.no_clip && self.fall_flying {
                 self.apply_elytra_travel();
                 let _ = self.move_and_collide(world, false);
                 self.velocity[1] = kept_y;
                 return BlockKind::Air;
             }
+            // A flyer still standing on the ground walks on it (`1.21.11-spectator-unlisted`).
+            let (speed, friction) = if self.on_ground {
+                let slip = self.block_below(world).friction;
+                let ground = self.effective_ground_speed() * (0.21600002 / (slip * slip * slip));
+                (ground, f64::from(slip * 0.91f32))
+            } else {
+                (speed, f64::from(0.91f32))
+            };
             self.move_relative(speed, strafe, forward);
             let res = self.move_and_collide(world, false);
-            let friction = f64::from(0.91f32);
             self.velocity[0] *= friction;
             self.velocity[1] = kept_y;
             self.velocity[2] *= friction;
