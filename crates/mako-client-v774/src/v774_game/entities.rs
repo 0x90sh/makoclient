@@ -1054,7 +1054,8 @@ fn is_upside_down_name(name: &str) -> bool {
 
 /// Whether the real client turns `entity` upside down: a player named Dinnerbone or Grumm whose
 /// skin shows the cape layer (measured: oracle run of `1.21.11-shots-players` 21 and 25), or a
-/// living entity whose custom name is plain text of one of the two names.
+/// living entity whose custom name is plain text of one of the two names. An armour stand stays
+/// upright (the same scene 21, picture `d`).
 pub fn upside_down(world: &World, entity: &mako_world_v774::Entity, kind: &str) -> bool {
     if kind == "minecraft:player" {
         return world
@@ -1063,7 +1064,7 @@ pub fn upside_down(world: &World, entity: &mako_world_v774::Entity, kind: &str) 
             .is_some_and(|info| is_upside_down_name(&info.name))
             && skin_parts::shows_cape(kind, entity);
     }
-    plain_name(entity).is_some_and(is_upside_down_name)
+    kind != "minecraft:armor_stand" && plain_name(entity).is_some_and(is_upside_down_name)
 }
 
 /// The name an entity was given, when it is a plain text.
@@ -6586,6 +6587,8 @@ mod tests {
         assert!(!zombie(&world));
         named(&mut world, Nbt::String("Dinnerbone".into()));
         assert!(zombie(&world));
+        let entity = world.entities.iter().find(|e| e.id == 1).unwrap();
+        assert!(!upside_down(&world, entity, "minecraft:armor_stand"));
         named(&mut world, Nbt::String("Grumm".into()));
         assert!(zombie(&world));
         named(
