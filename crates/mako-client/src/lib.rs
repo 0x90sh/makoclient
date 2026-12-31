@@ -125,6 +125,10 @@ use winit::event_loop::ControlFlow;
 
 const OFFLINE_ALLOWED: bool = cfg!(any(debug_assertions, feature = "dev"));
 
+fn may_play_without_sign_in(offline_allowed: bool, benchmark: bool, server: bool) -> bool {
+    offline_allowed || (benchmark && !server)
+}
+
 /// Development and debug builds only: `MAKO_TEST_PANIC=<stage>` panics when the client reaches that
 /// stage (`startup`, `1.8.9` or `1.21.11`, the headless game paths), so a test can check the crash
 /// report and the log of a child process. Release builds ignore the variable.
@@ -263,7 +267,13 @@ fn run_client() -> Result<()> {
             value("--name").unwrap_or("MakoDev")
         );
     }
-    if session.is_none() && !OFFLINE_ALLOWED && benchmark.is_none() {
+    if session.is_none()
+        && !may_play_without_sign_in(
+            OFFLINE_ALLOWED,
+            benchmark.is_some(),
+            value("--connect").is_some(),
+        )
+    {
         bail!(
             "Start Mako Client from the launcher and sign in with a Microsoft account that owns Minecraft: Java Edition."
         );
@@ -518,6 +528,15 @@ mod startup_report_tests {
         for other in ["--headless", "--host", "--benchmark"] {
             assert!(!opens(other, false), "{other}");
         }
+    }
+
+    #[test]
+    fn a_release_build_without_a_session_only_measures_its_own_world() {
+        assert!(may_play_without_sign_in(false, true, false));
+        assert!(!may_play_without_sign_in(false, true, true));
+        assert!(!may_play_without_sign_in(false, false, false));
+        assert!(!may_play_without_sign_in(false, false, true));
+        assert!(may_play_without_sign_in(true, false, true));
     }
 
     #[test]
