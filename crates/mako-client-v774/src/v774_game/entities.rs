@@ -5,6 +5,8 @@
 pub(super) mod armour;
 mod cages;
 pub mod cosmetics;
+#[cfg(test)]
+mod crowd_bench;
 mod custom_armour;
 pub(super) mod dropped;
 mod end_crystal;
@@ -4259,6 +4261,9 @@ impl EntitiesV774Client {
             && !matches!(kind.role, Role::Item)
             && matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
             && !kind.fire_immune;
+        if !burning && draws_nothing(world, entity, name, scene) {
+            return;
+        }
         let (brightness, tint) = if burning || self.in_window {
             (1.0, None)
         } else {
@@ -5181,6 +5186,20 @@ impl EntitiesV774Client {
         }
         mesh.toggle_worn();
     }
+}
+
+fn draws_nothing(
+    world: &World,
+    entity: &mako_world_v774::Entity,
+    name: &str,
+    scene: &EntityScene<'_>,
+) -> bool {
+    let own = entity.id == scene.local_id;
+    name == "minecraft:armor_stand"
+        && !entity.is_glowing()
+        && !scene.viewer.highlights
+        && entity.equipment.values().all(Slot::is_empty)
+        && visibility::body_of(world, entity, name, scene.viewer, own) == Body::Hidden
 }
 
 #[cfg(test)]
@@ -7073,7 +7092,14 @@ mod tests {
         use mako_protocol::v774::configuration::{Registry, RegistryEntry};
         use mako_protocol::v774::metadata::EntityDataEntry;
         use mako_protocol::v774::metadata::clientbound::SetEntityData;
-        let kinds = ["zombie", "creaking", "horse", "wolf", "snow_golem"];
+        let kinds = [
+            "zombie",
+            "creaking",
+            "horse",
+            "wolf",
+            "snow_golem",
+            "armor_stand",
+        ];
         let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
         let entries = kinds.map(|kind| RegistryEntry {
             id: format!("minecraft:{kind}"),
@@ -7128,6 +7154,68 @@ mod tests {
             }
         }
         assert!(given_away.is_empty(), "{given_away:?}");
+    }
+
+    #[test]
+    fn an_invisible_armour_stand_still_shows_what_it_wears_and_its_glow() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        let registry = |id: &str, names: &[&str]| Registry {
+            id: id.into(),
+            entries: names
+                .iter()
+                .map(|name| RegistryEntry {
+                    id: (*name).into(),
+                    data: None,
+                })
+                .collect(),
+        };
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let drawn = |flags: u8, helmet: bool| {
+            let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+            world.registries = mako_world_v774::RegistryLookups::from_registries(
+                &[
+                    registry("minecraft:entity_type", &["minecraft:armor_stand"]),
+                    registry(
+                        "minecraft:item",
+                        &["minecraft:air", "minecraft:diamond_helmet"],
+                    ),
+                ],
+                &[],
+            )
+            .unwrap();
+            world.entities.spawn(&spawn(1, 10, 0, 4.0, 64.0, 0.0));
+            let entity = world.entities.get_mut(1).unwrap();
+            entity
+                .metadata
+                .insert(0, EntityDataValue::Byte(flags as i8));
+            if helmet {
+                let stack = Slot {
+                    item_id: 1,
+                    count: 1,
+                    ..Slot::empty()
+                };
+                entity.equipment.insert(5, stack);
+            }
+            let scene = EntityScene {
+                world: &world,
+                camera: &camera,
+                aspect: 16.0 / 9.0,
+                dt: 0.05,
+                local_id: 2,
+                viewer: Viewer::default(),
+                render_distance: 8,
+                water: None,
+            };
+            let mut mesh = EntityMeshV774::default();
+            EntitiesV774Client::default().fill(&scene, &mut mesh);
+            let entity = world.entities.get(1).unwrap();
+            let skipped = draws_nothing(&world, entity, "minecraft:armor_stand", &scene);
+            (mesh.quad_count() > 0, skipped)
+        };
+        assert_eq!(drawn(0x20, false), (false, true));
+        assert_eq!(drawn(0x20, true), (true, false));
+        assert!(!drawn(0x60, false).1);
+        assert_eq!(drawn(0x00, false), (true, false));
     }
 
     /// What the real client shows of an invisible entity: `1.21.11-shots-invisible`.
