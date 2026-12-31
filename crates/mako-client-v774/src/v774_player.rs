@@ -857,6 +857,9 @@ pub struct LocalPlayer {
     /// player sits down (`walk_horse` in `1.21.11-mount-touch`).
     last_keys: RiderKeys,
     riding: Option<Riding>,
+    /// Who sits on the player, by the server's last word, and with whoever sits on those.
+    riders: Vec<i32>,
+    aboard: Vec<i32>,
     /// Entity type names for the vehicle lookup when the world's registries have none.
     entity_names: Vec<String>,
     /// Vehicles near the player as the real client has them before anyone sits on them.
@@ -1387,6 +1390,7 @@ impl LocalPlayer {
         self.spin_targets.clear();
         self.vehicle_boxes.clear();
         self.rockets = 0;
+        self.list_aboard(world);
         let names = std::mem::take(&mut self.entity_names);
         let [px, _, pz] = self.player.position;
         // One pass over all entities; most are far away and of no use to the rest.
@@ -1483,6 +1487,7 @@ impl LocalPlayer {
             if entity.id == self.entity_id
                 || (x - px).abs() > PUSH_REACH
                 || (z - pz).abs() > PUSH_REACH
+                || self.aboard.contains(&entity.id)
             {
                 continue;
             }
@@ -1522,6 +1527,27 @@ impl LocalPlayer {
         }
     }
 
+    /// Whoever the player carries, in stacks too, is not in its way: a shulker on its head stops no
+    /// jump (`shulker_on_own_head` in `1.21.11-carried-clicks`).
+    fn list_aboard(&mut self, world: &World) {
+        self.aboard.clear();
+        self.aboard.extend_from_slice(&self.riders);
+        let mut next = 0;
+        while let Some(&id) = self.aboard.get(next) {
+            next += 1;
+            for rider in world
+                .entities
+                .get(id)
+                .into_iter()
+                .flat_map(|e| &e.passengers)
+            {
+                if !self.aboard.contains(rider) {
+                    self.aboard.push(*rider);
+                }
+            }
+        }
+    }
+
     /// What a steered vehicle bumps into besides blocks: boats and shulkers, and for a boat
     /// every living entity too (`1.21.11-ride-finish` `boat_into_pig`, `horse_into_pig`).
     fn gather_obstacles(&mut self, world: &World) {
@@ -1539,10 +1565,13 @@ impl LocalPlayer {
         let vehicle_id = *vehicle_id;
         let riders = world.entities.get(vehicle_id).map(|e| &e.passengers);
         for entity in world.entities.iter() {
-            let [x, y, z] = entity.position;
+            // Whoever sits on something is there, not where it got on (`boat_where_others_mounted`
+            // and `boat_under_a_seat` in `1.21.11-carried-boats`).
+            let [x, y, z] = self.others.server_place(entity);
             if entity.id == vehicle_id
                 || entity.id == self.entity_id
                 || riders.is_some_and(|riders| riders.contains(&entity.id))
+                || self.aboard.contains(&entity.id)
                 || (x - at[0]).abs() > PUSH_REACH
                 || (z - at[2]).abs() > PUSH_REACH
             {
@@ -1800,13 +1829,23 @@ impl LocalPlayer {
     /// Set Passengers: the server took the player off the vehicle. Handled at once, as a
     /// position often follows in the same frame.
     pub fn passengers_changed(&mut self, vehicle: i32, passengers: &[i32]) {
+        if vehicle == self.entity_id {
+            self.riders.clear();
+            self.riders.extend_from_slice(passengers);
+        }
         if self.vehicle_id() == Some(vehicle) && !passengers.contains(&self.entity_id) {
             self.riding = None;
         }
     }
 
+    /// Who sits on the player.
+    pub fn riders(&self) -> &[i32] {
+        &self.riders
+    }
+
     /// The world was emptied: none of its entities is left to have an age or a way to go.
     pub fn world_emptied(&mut self) {
+        self.riders.clear();
         self.spawned.clear();
         self.others.clear();
     }
@@ -1817,6 +1856,7 @@ impl LocalPlayer {
         for id in ids {
             self.spawned.remove(id);
         }
+        self.riders.retain(|rider| !ids.contains(rider));
         if self.vehicle_id().is_some_and(|id| ids.contains(&id)) {
             self.riding = None;
         }
@@ -2080,6 +2120,8 @@ impl LocalPlayer {
             kept_out: false,
             last_keys: RiderKeys::default(),
             riding: None,
+            riders: Vec::new(),
+            aboard: Vec::new(),
             entity_names: Vec::new(),
             waiting: Vec::new(),
             on_fire: false,
@@ -3970,7 +4012,9 @@ impl LocalPlayer {
 
     /// The entities the crosshair may target whose box can come within `reach` of `at`. Not among
     /// them: players in spectator mode, the own mount, and whoever rides it too (`bot_spectator`,
-    /// `mount_horse_55`, `boat_passenger_180`).
+    /// `mount_horse_55`, `boat_passenger_180`). Whoever rides the player is only hit while one of them
+    /// is around its eye (`shulker_on_own_head` and `own_rider_in_the_way` in
+    /// `1.21.11-carried-clicks`).
     fn targets_near<'a>(
         &'a self,
         world: &'a World,
@@ -3981,12 +4025,23 @@ impl LocalPlayer {
         let mount = self.vehicle_id();
         let riders = mount.and_then(|id| world.entities.get(id));
         let riders = riders.map_or(&[][..], |mount| &mount.passengers);
+        let covered = self.aboard.iter().any(|id| {
+            let [x, y, z] = at;
+            world.entities.get(*id).is_some_and(|entity| {
+                let name = world.registries.entity_type_name(entity.kind);
+                name.and_then(|name| {
+                    PickTarget::from_entity(name, entity, self.place_of(entity), scale)
+                })
+                .is_some_and(|target| target.bounds.contains_point(x, y, z))
+            })
+        });
         let one = move |entity: &mako_world_v774::Entity| {
             let name = world.registries.entity_type_name(entity.kind)?;
             let place = self.place_of(entity);
             let left_out = !PickTarget::may_reach(name, entity, place, scale, at, reach)
                 || Some(entity.id) == mount
                 || riders.contains(&entity.id)
+                || !covered && self.aboard.contains(&entity.id)
                 || name == "minecraft:player" && is_spectating(world, entity);
             if left_out {
                 return None;
@@ -4051,7 +4106,12 @@ impl LocalPlayer {
             self.others.freeze(still, &view.world.entities, |entity| {
                 view.world.runs_frozen(entity, self.entity_id)
             });
+            self.others
+                .set_scale_attribute(self.dig_data.scale_attribute);
             self.others.advance(TICK_SECONDS, &view.world.entities);
+            let (feet, height) = (self.player.position, f64::from(self.height()));
+            self.others
+                .seat_on_own(&self.riders, feet, height, false, &view.world.entities);
             self.flying.tick(
                 &view.world.entities,
                 |kind| view.world.registries.entity_type_name(kind),
@@ -8760,6 +8820,53 @@ mod tests {
             margin: 0.0,
         });
         assert_eq!(local.targets_in_reach(&world).count(), 1);
+    }
+
+    /// Whoever sits on the player is left out of what is in its way, until it gets off or is gone.
+    #[test]
+    fn riders_of_the_player_are_no_obstacle() {
+        let mut world = world_with("minecraft:shulker", [0.0, 64.0, 0.0], 0);
+        world
+            .entities
+            .spawn(&mako_protocol::v774::entities::clientbound::SpawnEntity {
+                entity_id: 11,
+                uuid: 11,
+                kind: 0,
+                position: [0.0, 64.0, 0.0],
+                velocity: Default::default(),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            });
+        let registry = BlockRegistry::empty();
+        let mut local = LocalPlayer::new();
+        local.join(1, 0, false);
+        local.player.position = [20.0, 64.0, 0.0];
+        let boxes = |local: &mut LocalPlayer, world: &World| {
+            local.follow_others(&WorldCollider::new(world, &registry));
+            local.gather_pushers(world, "");
+            (
+                local.vehicle_boxes.len(),
+                local.targets_in_reach(world).count(),
+            )
+        };
+        assert_eq!(boxes(&mut local, &world), (0, 0));
+        // One on the player's head and the other on that one's.
+        local.passengers_changed(1, &[10]);
+        world.entities.get_mut(10).unwrap().passengers = vec![11];
+        assert_eq!(boxes(&mut local, &world), (0, 0));
+        let above = local.place_of(world.entities.get(11).unwrap());
+        assert!((above[1] - 66.8).abs() < 0.1, "{above:?}");
+        // Off, they stay where they were.
+        local.passengers_changed(1, &[]);
+        assert_eq!(boxes(&mut local, &world), (2, 2));
+        local.passengers_changed(1, &[10]);
+        local.entities_removed(&[10]);
+        assert!(local.riders().is_empty());
+        local.passengers_changed(1, &[11]);
+        local.world_emptied();
+        assert!(local.riders().is_empty());
     }
 
     /// Their box is up to a block away from the block the server sends.

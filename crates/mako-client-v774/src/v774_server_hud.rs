@@ -1862,7 +1862,13 @@ impl NameTags {
                 continue;
             }
             let reach = (scene.reach)(entity, kind);
-            if DVec3::from_array(place).distance_squared(eye) >= reach * reach {
+            // A passenger's own place is where it got on.
+            let told = if place == entity.position {
+                scene.motions.server_place(entity)
+            } else {
+                place
+            };
+            if DVec3::from_array(told).distance_squared(eye) >= reach * reach {
                 continue;
             }
             let person = matches!(kind, PLAYER | MANNEQUIN);

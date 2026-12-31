@@ -4285,9 +4285,8 @@ impl Game {
         self.local.world_emptied();
         self.entities.clear();
         self.watched = None;
+        self.displays.clear();
         self.banners.clear();
-        self.maps.clear();
-        self.map_draw.clear();
         self.map_preview = None;
         self.loom_flags = u64::MAX;
         self.stand_shown = -2;
@@ -4483,6 +4482,10 @@ impl Game {
                 self.server_screens.close();
                 self.hud.locator.clear();
                 self.world.inventory.new_player();
+                // Another server has other maps with the same numbers.
+                self.entities.forget_maps();
+                self.maps.clear();
+                self.map_draw.clear();
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
                 let own = self.net.as_ref().map(|net| net.uuid);
@@ -4922,6 +4925,8 @@ impl Game {
             }
             PlayEvent::SetEntityData(p) => {
                 self.world.entities.apply_metadata(&p);
+                self.entities.data_changed(&p);
+                self.displays.data_changed(p.entity_id);
             }
             PlayEvent::SetEquipment(p) => {
                 self.world.entities.apply_equipment(&p);
@@ -7859,6 +7864,7 @@ impl Game {
                 let lighting = gfx.renderer.world().lighting();
                 let displays = DisplayScene {
                     world: &self.world,
+                    motions: &self.entities.motions,
                     camera: &self.view_cam,
                     aspect: view_width as f32 / (view_height.max(1) as f32),
                     lang: self.chat.lang(),
@@ -9549,7 +9555,7 @@ impl Game {
 
     /// What the local player's model is drawn from in the F5 views.
     fn own_view<'a>(
-        local: &LocalPlayer,
+        local: &'a LocalPlayer,
         world: &'a World,
         uuid: u128,
         empty: &'a Slot,
@@ -9588,6 +9594,8 @@ impl Game {
                 slot(6),
                 slot(5),
             ],
+            height: local.height(),
+            riders: local.riders(),
         }
     }
 

@@ -555,6 +555,8 @@ mod tests {
             spinning: false,
             cape_step: 0.0,
             equipment: [&empty, &empty, &empty, &empty, &empty, &helmet],
+            height: 0.2,
+            riders: &[],
         });
         let mut world = world(&[]);
         world.entities.clear();

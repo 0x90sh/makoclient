@@ -77,6 +77,7 @@ const SETS: &[&str] = &[
     "1.21.11-every-type",
     "1.21.11-dragon-hit",
     "1.21.11-eye-inside",
+    "1.21.11-carried-clicks",
     "1.21.11-pick-edge",
     "1.21.11-pick-edge-fine",
     "1.21.11-place-into",

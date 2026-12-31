@@ -13,7 +13,7 @@ use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::{Camera, EntityMesh, Frustum, LabelInk, LabelLine};
 use mako_world_v774::display::{self, Align, Billboard, Kind, Transformation};
-use mako_world_v774::{Entity, World};
+use mako_world_v774::{Entity, EntityStore, Motions, World};
 use rustc_hash::FxHashMap;
 
 use crate::font::BitmapFont;
@@ -36,8 +36,6 @@ const FAR: f32 = 4096.0;
 /// Blocks at view range 1.
 const BASE_RANGE: f64 = 64.0;
 const MAX_STATES: usize = 1024;
-/// The longest teleport duration (Minecraft Wiki, "Display").
-const MAX_GLIDE_TICKS: i32 = 59;
 /// How much wider than the view [`wide_view`] is. A hit rolls the view by at most 14 degrees,
 /// which needs 1.9 on a screen of 32 to 9.
 const WIDER: f32 = 2.0;
@@ -61,37 +59,6 @@ struct Layout {
     width: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Placement {
-    pub position: DVec3,
-    pub yaw: f32,
-    pub pitch: f32,
-}
-
-#[derive(Debug)]
-struct Glide {
-    from: Placement,
-    to: Placement,
-    start: f32,
-    duration: f32,
-    seen: u64,
-}
-
-impl Glide {
-    fn at(&self, clock: f32) -> Placement {
-        if clock - self.start >= self.duration {
-            return self.to;
-        }
-        let p = ((clock - self.start) / self.duration).clamp(0.0, 1.0);
-        let turn = |a: f32, b: f32| a + ((b - a + 180.0).rem_euclid(360.0) - 180.0) * p;
-        Placement {
-            position: self.from.position.lerp(self.to.position, f64::from(p)),
-            yaw: turn(self.from.yaw, self.to.yaw),
-            pitch: turn(self.from.pitch, self.to.pitch),
-        }
-    }
-}
-
 #[derive(Debug)]
 struct Move {
     from: Transformation,
@@ -99,6 +66,10 @@ struct Move {
     start: f32,
     duration: f32,
     seen: u64,
+    /// The entity it is of: an id is given away again ([`EntityStore::arrival`]).
+    arrival: u64,
+    /// It is in [`Interpolator::changed`].
+    changed: bool,
     /// The matrix of `to`, kept once it is reached: most displays never move.
     settled: Option<Mat4>,
 }
@@ -130,90 +101,75 @@ impl Move {
 #[derive(Debug, Default)]
 pub struct Interpolator {
     moves: FxHashMap<i32, Move>,
-    glides: FxHashMap<i32, Glide>,
-    /// How many of each may be kept before those out of sight are dropped.
-    room: [usize; 2],
+    /// The displays the server sent data of since the last frame.
+    changed: Vec<i32>,
+    /// How many may be kept before those out of sight are dropped.
+    room: usize,
     frame: u64,
     clock: f32,
 }
 
-/// Drops the states not seen last frame once there are more than `room`, which then grows with
-/// what is in use: a frame seldom has to go through all of them.
-fn prune<T>(states: &mut FxHashMap<i32, T>, room: &mut usize, seen: impl Fn(&T) -> bool) {
-    if states.len() > (*room).max(MAX_STATES) {
-        states.retain(|_, state| seen(state));
-        *room = states.len() * 2;
-    }
-}
-
 impl Interpolator {
     /// Starts a frame `dt` seconds after the last.
-    pub fn advance(&mut self, dt: f32) {
+    pub fn advance(&mut self, dt: f32, entities: &EntityStore) {
         self.frame = self.frame.wrapping_add(1);
         self.clock += dt.max(0.0);
-        let frame = self.frame;
-        let [moves, glides] = &mut self.room;
-        prune(&mut self.moves, moves, |m| m.seen + 1 >= frame);
-        prune(&mut self.glides, glides, |g| g.seen + 1 >= frame);
+        // Drops the states not seen last frame once there are more than there is room for, which
+        // then grows with what is in use: a frame seldom has to go through all of them.
+        if self.moves.len() > self.room.max(MAX_STATES) {
+            let frame = self.frame;
+            self.moves.retain(|_, state| state.seen + 1 >= frame);
+            self.room = self.moves.len() * 2;
+        }
+        let mut changed = std::mem::take(&mut self.changed);
+        for entity in changed.drain(..).filter_map(|id| entities.get(id)) {
+            let arrival = entities.arrival(entity.id);
+            self.aim(entity.id, arrival, &display::base(entity));
+        }
+        self.changed = changed;
     }
 
     pub fn clear(&mut self) {
         self.moves.clear();
-        self.glides.clear();
+        self.changed.clear();
     }
 
-    /// Where display `id` is drawn this frame: a new position or rotation from the server is
-    /// approached over `ticks` (the synched teleport duration).
-    pub fn place(&mut self, id: i32, target: Placement, ticks: i32) -> Placement {
-        let clock = self.clock;
-        let frame = self.frame;
-        let glide = self.glides.entry(id).or_insert(Glide {
-            from: target,
-            to: target,
-            start: clock,
-            duration: 0.0,
-            seen: frame,
-        });
-        glide.seen = frame;
-        if glide.to != target {
-            glide.from = glide.at(clock);
-            glide.to = target;
-            glide.start = clock;
-            glide.duration = ticks.clamp(0, MAX_GLIDE_TICKS) as f32 * TICK;
+    /// The server sent data of entity `id`. A display that was drawn before moves on from then,
+    /// also behind the player's back.
+    pub fn data_changed(&mut self, id: i32) {
+        if let Some(state) = self.moves.get_mut(&id)
+            && !std::mem::replace(&mut state.changed, true)
+        {
+            self.changed.push(id);
         }
-        glide.at(clock)
     }
 
-    /// Where display `id` is this frame, `None` for one that was not drawn.
-    pub fn drawn_at(&self, id: i32) -> Option<Placement> {
-        self.glides.get(&id).map(|glide| glide.at(self.clock))
-    }
-
-    /// The transformation display `id` is drawn with this frame.
-    pub fn current(&mut self, id: i32, base: &display::DisplayBase) -> Transformation {
-        let (state, clock) = self.aim(id, base);
-        state.at(clock)
-    }
-
-    /// The matrix of [`Self::current`].
-    pub fn matrix(&mut self, id: i32, base: &display::DisplayBase) -> Mat4 {
-        let (state, clock) = self.aim(id, base);
+    /// The matrix display `id` is drawn with this frame.
+    pub fn matrix(&mut self, id: i32, arrival: u64, base: &display::DisplayBase) -> Mat4 {
+        let (state, clock) = self.aim(id, arrival, base);
         state.matrix(clock)
     }
 
     /// Points display `id` at its synched transformation. Returns the way there and the time.
-    fn aim(&mut self, id: i32, base: &display::DisplayBase) -> (&mut Move, f32) {
+    fn aim(&mut self, id: i32, arrival: u64, base: &display::DisplayBase) -> (&mut Move, f32) {
         let clock = self.clock;
         let target = base.transformation;
-        let state = self.moves.entry(id).or_insert(Move {
+        let fresh = || Move {
             from: target,
             to: target,
             start: clock,
             duration: 0.0,
             seen: 0,
+            arrival,
+            changed: false,
             settled: None,
-        });
+        };
+        let state = self.moves.entry(id).or_insert_with(fresh);
+        if state.arrival != arrival {
+            *state = fresh();
+        }
         state.seen = self.frame;
+        state.changed = false;
         if state.to != target {
             state.from = state.at(clock);
             state.to = target;
@@ -229,7 +185,6 @@ impl Interpolator {
 /// ([`display::base`] looks up fifteen entries).
 #[derive(Debug, Clone, Copy)]
 pub struct Reach {
-    pub position_duration: i32,
     pub view_range: f32,
     width: f32,
     height: f32,
@@ -242,10 +197,6 @@ impl Reach {
             _ => default,
         };
         Self {
-            position_duration: match entity.metadata.get(&display::META_POSITION_DURATION) {
-                Some(EntityDataValue::Int(ticks)) => *ticks,
-                _ => 0,
-            },
             view_range: float(display::META_VIEW_RANGE, 1.0),
             width: float(display::META_WIDTH, 0.0),
             height: float(display::META_HEIGHT, 0.0),
@@ -292,6 +243,8 @@ pub fn box_in_view(matrix: &Mat4, middle: Vec3, half: Vec3, view: &Frustum) -> b
 
 pub struct DisplayScene<'a> {
     pub world: &'a World,
+    /// Where the entities are this frame.
+    pub motions: &'a Motions,
     pub camera: &'a Camera,
     pub aspect: f32,
     pub lang: &'a Lang,
@@ -496,6 +449,10 @@ impl Displays {
         self.motion.clear();
     }
 
+    pub fn data_changed(&mut self, id: i32) {
+        self.motion.data_changed(id);
+    }
+
     /// Adds this frame's displays to `mesh` (which the name tags cleared).
     pub fn fill(
         &mut self,
@@ -504,7 +461,7 @@ impl Displays {
         mesh: &mut EntityMesh,
     ) {
         self.frame = self.frame.wrapping_add(1);
-        self.motion.advance(scene.dt);
+        self.motion.advance(scene.dt, &scene.world.entities);
         if self.round != letters.round() {
             self.round = letters.round();
             self.layouts.clear();
@@ -526,16 +483,8 @@ impl Displays {
                 continue;
             }
             let reach = Reach::of(entity);
-            let at = self.motion.place(
-                entity.id,
-                Placement {
-                    position: DVec3::from_array(entity.position),
-                    yaw: entity.yaw,
-                    pitch: entity.pitch,
-                },
-                reach.position_duration,
-            );
-            let position = at.position;
+            let at = scene.motions.placement(entity);
+            let position = DVec3::from_array(at.position);
             let range = scene.draw_range.factor()
                 * BASE_RANGE
                 * f64::from(reach.view_range.clamp(0.0, 64.0));
@@ -544,7 +493,8 @@ impl Displays {
             }
             // Out of view a display moves on and keeps its layout.
             let base = display::base(entity);
-            let (transformation, clock) = self.motion.aim(entity.id, &base);
+            let arrival = world.entities.arrival(entity.id);
+            let (transformation, clock) = self.motion.aim(entity.id, arrival, &base);
             if let Some((_, seen)) = self.layouts.get_mut(&entity.id) {
                 *seen = self.frame;
             }
@@ -594,12 +544,7 @@ impl Displays {
             let light = match base.brightness {
                 Some((block, sky)) => (scene.light)(sky, block),
                 None => {
-                    let cell = |v: f64| v.floor() as i32;
-                    let (x, y, z) = (
-                        cell(entity.position[0]),
-                        cell(entity.position[1]),
-                        cell(entity.position[2]),
-                    );
+                    let [x, y, z] = at.position.map(|v| v.floor() as i32);
                     let sky = world.sky_light(x, y, z).unwrap_or(15);
                     let block = world.block_light(x, y, z).unwrap_or(0);
                     (scene.light)(sky, block)
@@ -664,6 +609,11 @@ impl Displays {
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::v774::entities::LpVec3;
+    use mako_protocol::v774::entities::clientbound::SpawnEntity;
+    use mako_protocol::v774::metadata::EntityDataEntry;
+    use mako_protocol::v774::metadata::clientbound::SetEntityData;
+
     use super::*;
     use crate::v774_chat::coded_spans;
 
@@ -715,8 +665,22 @@ mod tests {
         assert_eq!(wrap(&mut font, &spans(""), 200.0).len(), 1);
     }
 
+    impl Interpolator {
+        /// The transformation display `id` is drawn with this frame.
+        fn current(
+            &mut self,
+            id: i32,
+            arrival: u64,
+            base: &display::DisplayBase,
+        ) -> Transformation {
+            let (state, clock) = self.aim(id, arrival, base);
+            state.at(clock)
+        }
+    }
+
     #[test]
     fn a_changed_transformation_moves_over_its_duration_after_its_delay() {
+        let nothing = EntityStore::new();
         let mut displays = Interpolator::default();
         let mut base = display::DisplayBase {
             transformation: Transformation::default(),
@@ -732,93 +696,111 @@ mod tests {
             height: 0.0,
             glow_color: -1,
         };
-        assert_eq!(displays.current(1, &base).scale, [1.0; 3]);
+        assert_eq!(displays.current(1, 1, &base).scale, [1.0; 3]);
         base.transformation.scale = [3.0; 3];
-        displays.advance(0.05);
+        displays.advance(0.05, &nothing);
         // Before the delay is over it has not moved.
-        assert_eq!(displays.current(1, &base).scale, [1.0; 3]);
+        assert_eq!(displays.current(1, 1, &base).scale, [1.0; 3]);
         // The delay (0.1 s) and half the duration (0.5 s).
-        displays.advance(0.1 + 0.5);
-        let half = displays.current(1, &base).scale[0];
+        displays.advance(0.1 + 0.5, &nothing);
+        let half = displays.current(1, 1, &base).scale[0];
         assert!((half - 2.0).abs() < 1e-4, "{half}");
-        displays.advance(5.0);
-        assert_eq!(displays.current(1, &base).scale, [3.0; 3]);
-    }
-
-    #[test]
-    fn a_teleported_display_glides_over_its_duration() {
-        let mut displays = Interpolator::default();
-        let at = |x: f64, yaw: f32| Placement {
-            position: DVec3::new(x, 0.0, 0.0),
-            yaw,
-            pitch: 0.0,
-        };
-        assert_eq!(displays.place(1, at(0.0, 170.0), 10), at(0.0, 170.0));
-        displays.advance(0.05);
-        assert_eq!(displays.place(1, at(4.0, -170.0), 10), at(0.0, 170.0));
-        displays.advance(0.25);
-        let half = displays.place(1, at(4.0, -170.0), 10);
-        assert!((half.position.x - 2.0).abs() < 1e-4, "{half:?}");
-        assert!((half.yaw - 180.0).abs() < 1e-3, "{half:?}");
-        displays.advance(1.0);
-        assert_eq!(displays.place(1, at(4.0, -170.0), 10).position.x, 4.0);
-        assert_eq!(displays.place(1, at(8.0, -170.0), 0).position.x, 8.0);
+        displays.advance(5.0, &nothing);
+        assert_eq!(displays.current(1, 1, &base).scale, [3.0; 3]);
     }
 
     #[test]
     fn a_settled_display_keeps_the_matrix_of_its_transformation() {
+        let nothing = EntityStore::new();
         let mut displays = Interpolator::default();
         let mut base = display::base(&display_entity());
         base.transformation.translation = [0.5, 0.0, -2.0];
         base.transformation.left = [0.0, 0.6, 0.0, 0.8];
         base.transform_duration = 10;
         assert_eq!(
-            displays.matrix(1, &base),
+            displays.matrix(1, 1, &base),
             transform_matrix(&base.transformation)
         );
         base.transformation.scale = [2.0; 3];
-        displays.advance(0.05);
-        displays.matrix(1, &base);
-        displays.advance(0.25);
-        let half = displays.current(1, &base);
+        displays.advance(0.05, &nothing);
+        displays.matrix(1, 1, &base);
+        displays.advance(0.25, &nothing);
+        let half = displays.current(1, 1, &base);
         assert!((half.scale[0] - 1.5).abs() < 1e-4, "{half:?}");
-        assert_eq!(displays.matrix(1, &base), transform_matrix(&half));
-        displays.advance(1.0);
+        assert_eq!(displays.matrix(1, 1, &base), transform_matrix(&half));
+        displays.advance(1.0, &nothing);
         assert_eq!(
-            displays.matrix(1, &base),
+            displays.matrix(1, 1, &base),
             transform_matrix(&base.transformation)
         );
         assert_eq!(
-            displays.matrix(1, &base),
+            displays.matrix(1, 1, &base),
             transform_matrix(&base.transformation)
         );
     }
 
     #[test]
     fn states_out_of_sight_go_once_there_are_too_many() {
+        let nothing = EntityStore::new();
         let mut displays = Interpolator::default();
         let base = display::base(&display_entity());
-        displays.advance(0.0);
+        displays.advance(0.0, &nothing);
         for id in 0..=MAX_STATES as i32 {
-            displays.current(id, &base);
+            displays.current(id, 1, &base);
         }
-        displays.advance(0.0);
+        displays.advance(0.0, &nothing);
         assert_eq!(displays.moves.len(), MAX_STATES + 1, "all were just seen");
-        displays.advance(0.0);
+        displays.advance(0.0, &nothing);
         // Room for twice as many: nothing is looked through until they fill it.
         assert_eq!(displays.moves.len(), MAX_STATES + 1);
         for id in 0..=2 * (MAX_STATES as i32 + 1) {
-            displays.current(-id, &base);
+            displays.current(-id, 1, &base);
         }
-        displays.advance(0.0);
+        displays.advance(0.0, &nothing);
         assert_eq!(displays.moves.len(), 2 * (MAX_STATES + 1) + 1);
         assert!(!displays.moves.contains_key(&5));
     }
 
-    fn display_entity() -> Entity {
-        use mako_protocol::v774::entities::{LpVec3, clientbound::SpawnEntity};
-        let mut store = mako_world_v774::EntityStore::new();
-        store.spawn(&SpawnEntity {
+    /// A door that opens while the player looks away is open when it turns round.
+    #[test]
+    fn a_display_moves_on_while_nobody_looks() {
+        let mut store = display_store();
+        let mut displays = Interpolator::default();
+        displays.matrix(1, 1, &display::base(store.get(1).unwrap()));
+        let data = &mut store.get_mut(1).unwrap().metadata;
+        data.insert(display::META_SCALE, EntityDataValue::Vector3([3.0; 3]));
+        data.insert(display::META_TRANSFORM_DURATION, EntityDataValue::Int(20));
+        displays.data_changed(1);
+        // Of one that was never drawn there is nothing to go on from.
+        displays.data_changed(2);
+        displays.advance(0.05, &store);
+        displays.advance(0.5, &store);
+        let base = display::base(store.get(1).unwrap());
+        assert!((displays.current(1, 1, &base).scale[0] - 2.0).abs() < 1e-4);
+        displays.advance(0.5, &store);
+        assert_eq!(displays.current(1, 1, &base).scale, [3.0; 3]);
+    }
+
+    #[test]
+    fn a_display_with_the_id_of_an_older_one_starts_on_its_own() {
+        let mut store = display_store();
+        let mut displays = Interpolator::default();
+        let mut base = display::base(store.get(1).unwrap());
+        base.transform_duration = 20;
+        displays.matrix(1, store.arrival(1), &base);
+        store.spawn(&new_display());
+        displays.advance(0.05, &store);
+        base.transformation.scale = [3.0; 3];
+        let arrival = store.arrival(1);
+        assert_eq!(displays.current(1, arrival, &base).scale, [3.0; 3]);
+        // And the old world's are gone with it.
+        displays.clear();
+        base.transformation.scale = [5.0; 3];
+        assert_eq!(displays.current(1, arrival, &base).scale, [5.0; 3]);
+    }
+
+    fn new_display() -> SpawnEntity {
+        SpawnEntity {
             entity_id: 1,
             uuid: 1,
             kind: 0,
@@ -828,8 +810,17 @@ mod tests {
             yaw: 0,
             head_yaw: 0,
             data: 0,
-        });
-        store.get(1).unwrap().clone()
+        }
+    }
+
+    fn display_store() -> EntityStore {
+        let mut store = EntityStore::new();
+        store.spawn(&new_display());
+        store
+    }
+
+    fn display_entity() -> Entity {
+        display_store().get(1).unwrap().clone()
     }
 
     #[test]
@@ -837,13 +828,11 @@ mod tests {
         let mut entity = display_entity();
         let same = |entity: &Entity| {
             let (reach, base) = (Reach::of(entity), display::base(entity));
-            assert_eq!(reach.position_duration, base.position_duration);
             assert_eq!(reach.view_range, base.view_range);
             assert_eq!([reach.width, reach.height], [base.width, base.height]);
         };
         same(&entity);
         for (index, value) in [
-            (display::META_POSITION_DURATION, EntityDataValue::Int(7)),
             (display::META_VIEW_RANGE, EntityDataValue::Float(f32::NAN)),
             (display::META_WIDTH, EntityDataValue::Float(2.0)),
             (display::META_HEIGHT, EntityDataValue::Float(3.0)),
@@ -892,82 +881,129 @@ mod tests {
         assert!(toward_camera(vertical).x < -0.99);
     }
 
-    #[test]
-    fn a_text_display_fills_the_mesh_with_its_background_and_glyphs() {
+    /// A world with these, numbered from 7 on.
+    fn world_with(kinds: &[&str], position: [f64; 3]) -> World {
         use mako_protocol::v774::configuration::{Registry, RegistryEntry};
-        use mako_protocol::v774::entities::LpVec3;
-        use mako_protocol::v774::entities::clientbound::SpawnEntity;
-        use mako_protocol::v774::metadata::clientbound::SetEntityData;
-        use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
         let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
         let registries = vec![Registry {
             id: "minecraft:entity_type".into(),
-            entries: vec![RegistryEntry {
-                id: "minecraft:text_display".into(),
-                data: None,
-            }],
+            entries: kinds
+                .iter()
+                .map(|kind| RegistryEntry {
+                    id: (*kind).into(),
+                    data: None,
+                })
+                .collect(),
         }];
         world.registries = mako_world_v774::RegistryLookups::from_registries(&registries, &[])
             .expect("valid registry");
-        world.entities.spawn(&SpawnEntity {
+        for kind in 0..kinds.len() as i32 {
+            world.entities.spawn(&SpawnEntity {
+                entity_id: 7 + kind,
+                uuid: 7 + kind as u128,
+                kind,
+                position,
+                velocity: LpVec3([0.0; 3]),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            });
+        }
+        world
+    }
+
+    fn scene<'a>(
+        world: &'a World,
+        motions: &'a Motions,
+        camera: &'a Camera,
+        lang: &'a Lang,
+        light: &'a dyn Fn(u8, u8) -> [f32; 3],
+    ) -> DisplayScene<'a> {
+        DisplayScene {
+            world,
+            motions,
+            camera,
+            aspect: 16.0 / 9.0,
+            lang,
+            dt: 0.0,
+            draw_range: Default::default(),
+            light,
+        }
+    }
+
+    fn say(world: &mut World, text: &str) {
+        world.entities.apply_metadata(&SetEntityData {
             entity_id: 7,
-            uuid: 7,
-            kind: 0,
-            position: [0.0, 64.0, 5.0],
-            velocity: LpVec3([0.0; 3]),
-            pitch: 0,
-            yaw: 0,
-            head_yaw: 0,
-            data: 0,
+            entries: vec![EntityDataEntry {
+                index: display::META_TEXT,
+                value: EntityDataValue::Component(Box::new(Nbt::String(text.into()))),
+            }],
         });
+    }
+
+    /// The holograms of servers: a text that rides an armor stand gets no place of its own.
+    #[test]
+    fn a_text_on_a_stand_is_where_the_stand_is() {
+        let mut world = world_with(
+            &["minecraft:text_display", "minecraft:armor_stand"],
+            [0.0, 64.0, 500.0],
+        );
+        say(&mut world, "Hi");
+        world.entities.get_mut(8).unwrap().passengers = vec![7];
+        let mut motions = Motions::default();
+        motions.track_rules(&world.entities, |entity| {
+            mako_world_v774::motion_rules(world.entity_kind_name(entity.kind).unwrap())
+        });
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), std::f32::consts::PI, 0.0);
+        let lang = Lang::new();
+        let light = |_: u8, _: u8| [1.0; 3];
+        let mut displays = Displays::default();
+        let mut drawn = |world: &World, motions: &Motions| {
+            let mut mesh = EntityMesh::default();
+            displays.fill(
+                &scene(world, motions, &camera, &lang, &light),
+                &mut WorldLetters::default(),
+                &mut mesh,
+            );
+            !mesh.is_empty()
+        };
+        motions.advance(0.05, &world.entities);
+        assert!(!drawn(&world, &motions), "too far away");
+        world.entities.get_mut(8).unwrap().position = [0.0, 62.0, 5.0];
+        for _ in 0..2 {
+            motions.advance(0.05, &world.entities);
+        }
+        assert!(drawn(&world, &motions));
+    }
+
+    #[test]
+    fn a_text_display_fills_the_mesh_with_its_background_and_glyphs() {
+        let mut world = world_with(&["minecraft:text_display"], [0.0, 64.0, 5.0]);
         // Looking at the text: what is behind the camera is left out.
         let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), std::f32::consts::PI, 0.0);
         let lang = Lang::new();
         let light = |_: u8, _: u8| [1.0; 3];
         let mut displays = Displays::default();
-        fn scene<'a>(
-            world: &'a World,
-            camera: &'a Camera,
-            lang: &'a Lang,
-            light: &'a dyn Fn(u8, u8) -> [f32; 3],
-        ) -> DisplayScene<'a> {
-            DisplayScene {
-                world,
-                camera,
-                aspect: 16.0 / 9.0,
-                lang,
-                dt: 0.0,
-                draw_range: Default::default(),
-                light,
-            }
-        }
+        let motions = Motions::default();
         let mut mesh = EntityMesh::default();
         // No text yet: nothing to draw.
         displays.fill(
-            &scene(&world, &camera, &lang, &light),
+            &scene(&world, &motions, &camera, &lang, &light),
             &mut WorldLetters::default(),
             &mut mesh,
         );
         assert!(mesh.is_empty());
-        let say = |world: &mut World, text: &str| {
-            world.entities.apply_metadata(&SetEntityData {
-                entity_id: 7,
-                entries: vec![EntityDataEntry {
-                    index: display::META_TEXT,
-                    value: EntityDataValue::Component(Box::new(Nbt::String(text.into()))),
-                }],
-            });
-        };
         say(&mut world, "");
         displays.fill(
-            &scene(&world, &camera, &lang, &light),
+            &scene(&world, &motions, &camera, &lang, &light),
             &mut WorldLetters::default(),
             &mut mesh,
         );
         assert!(mesh.is_empty());
         say(&mut world, "Hi");
         displays.fill(
-            &scene(&world, &camera, &lang, &light),
+            &scene(&world, &motions, &camera, &lang, &light),
             &mut WorldLetters::default(),
             &mut mesh,
         );
@@ -982,7 +1018,7 @@ mod tests {
         });
         mesh.clear();
         displays.fill(
-            &scene(&world, &camera, &lang, &light),
+            &scene(&world, &motions, &camera, &lang, &light),
             &mut WorldLetters::default(),
             &mut mesh,
         );
