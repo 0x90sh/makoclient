@@ -287,6 +287,36 @@ fn only_a_guest_with_commands_sets_the_difficulty_and_the_mode() {
     assert_eq!(server.state.mobs.difficulty(), Difficulty::Hard);
 }
 
+/// Nobody gets hungry in Peaceful (Minecraft Wiki, "Hunger"), whenever it was chosen.
+#[test]
+fn a_new_difficulty_counts_for_who_already_plays() {
+    use mako_protocol::v774::play::clientbound::SetHealth;
+    let mut server = Server::new(config());
+    let food = |server: &mut Server| {
+        // The rest of the exhaustion goes with the saturation, then it is the food.
+        for _ in 0..400 {
+            let peer = server.state.peers.get_mut(&OWNER).unwrap();
+            peer.session.attacked();
+            peer.session.tick(&mut Output::default()).unwrap();
+        }
+        server.session(OWNER).vitals().food
+    };
+    let full = server.session(OWNER).vitals().food;
+    server.send(OWNER, &command("difficulty peaceful"));
+    assert_eq!(food(&mut server), full);
+    server.send(OWNER, &hud_sb::ChangeDifficulty { difficulty: 3 });
+    assert!(food(&mut server) < full);
+
+    server.send(OWNER, &command("difficulty easy"));
+    server.send(OWNER, &command("kill"));
+    server.owner.try_iter().for_each(drop);
+    server.send(OWNER, &play_sb::ClientCommand { action: 0 });
+    let told: Vec<Vec<u8>> = server.owner.try_iter().collect();
+    assert!(told.iter().any(|p| SetHealth::decode(p).is_ok()));
+    let difficulty = told.iter().find_map(|p| ChangeDifficulty::decode(p).ok());
+    assert_eq!(difficulty.unwrap().difficulty, 1);
+}
+
 /// The world goes on for the others when somebody dies in hardcore (Minecraft Wiki, "Hardcore").
 #[test]
 fn a_guest_who_dies_or_looks_on_does_not_end_a_hardcore_world() {
