@@ -1,0 +1,115 @@
+{
+ "name": "blows_on_vehicles",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    24,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "summon minecraft:oak_boat -12.5 4 8.5 {NoGravity:1b,Silent:1b,Tags:[\"v\",\"v0\"],Rotation:[0f,0f]}",
+    "summon minecraft:oak_boat -9.5 4 8.5 {NoGravity:1b,Silent:1b,Tags:[\"v\",\"v1\"],Rotation:[50f,0f]}",
+    "summon minecraft:bamboo_raft -6.5 4 8.5 {NoGravity:1b,Silent:1b,Tags:[\"v\",\"v2\"],Rotation:[0f,0f]}",
+    "summon minecraft:minecart -3.5 4 8.5 {NoGravity:1b,Silent:1b,Tags:[\"v\",\"v3\"],Rotation:[0f,0f]}",
+    "summon minecraft:minecart -0.5 4 8.5 {NoGravity:1b,Silent:1b,Tags:[\"v\",\"v4\"],Rotation:[50f,0f]}",
+    "summon minecraft:chest_minecart 2.5 4 8.5 {NoGravity:1b,Silent:1b,Tags:[\"v\",\"v5\"],Rotation:[0f,0f]}",
+    "summon minecraft:tnt_minecart 5.5 4 8.5 {NoGravity:1b,Silent:1b,Tags:[\"v\",\"v6\"],Rotation:[50f,0f]}",
+    "summon minecraft:oak_chest_boat 8.5 4 8.5 {NoGravity:1b,Silent:1b,Tags:[\"v\",\"v7\"],Rotation:[0f,0f]}",
+    "summon minecraft:oak_boat 11.5 4 8.5 {NoGravity:1b,Silent:1b,Tags:[\"v\",\"v8\"],Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "damage @e[tag=v0,limit=1] 1 minecraft:generic",
+    "damage @e[tag=v1,limit=1] 1 minecraft:generic",
+    "damage @e[tag=v2,limit=1] 1 minecraft:generic",
+    "damage @e[tag=v3,limit=1] 1 minecraft:generic",
+    "damage @e[tag=v4,limit=1] 1 minecraft:generic",
+    "damage @e[tag=v5,limit=1] 1 minecraft:generic",
+    "damage @e[tag=v6,limit=1] 1 minecraft:generic",
+    "damage @e[tag=v7,limit=1] 1 minecraft:generic",
+    "damage @e[tag=v8,limit=1] 1 minecraft:generic"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "damage @e[tag=v0,limit=1] 2 minecraft:generic",
+    "damage @e[tag=v1,limit=1] 2 minecraft:generic",
+    "damage @e[tag=v2,limit=1] 2 minecraft:generic",
+    "damage @e[tag=v3,limit=1] 2 minecraft:generic",
+    "damage @e[tag=v4,limit=1] 2 minecraft:generic",
+    "damage @e[tag=v5,limit=1] 2 minecraft:generic",
+    "damage @e[tag=v6,limit=1] 2 minecraft:generic",
+    "damage @e[tag=v7,limit=1] 2 minecraft:generic",
+    "damage @e[tag=v8,limit=1] 2 minecraft:generic"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "damage @e[tag=v0,limit=1] 0.5 minecraft:generic",
+    "damage @e[tag=v1,limit=1] 0.5 minecraft:generic",
+    "damage @e[tag=v2,limit=1] 0.5 minecraft:generic",
+    "damage @e[tag=v3,limit=1] 0.5 minecraft:generic",
+    "damage @e[tag=v4,limit=1] 0.5 minecraft:generic",
+    "damage @e[tag=v5,limit=1] 0.5 minecraft:generic",
+    "damage @e[tag=v6,limit=1] 0.5 minecraft:generic",
+    "damage @e[tag=v7,limit=1] 0.5 minecraft:generic",
+    "damage @e[tag=v8,limit=1] 0.5 minecraft:generic"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "damage @e[tag=v0,limit=1] 0.05 minecraft:generic",
+    "damage @e[tag=v1,limit=1] 0.05 minecraft:generic",
+    "damage @e[tag=v2,limit=1] 0.05 minecraft:generic",
+    "damage @e[tag=v3,limit=1] 0.05 minecraft:generic",
+    "damage @e[tag=v4,limit=1] 0.05 minecraft:generic",
+    "damage @e[tag=v5,limit=1] 0.05 minecraft:generic",
+    "damage @e[tag=v6,limit=1] 0.05 minecraft:generic",
+    "damage @e[tag=v7,limit=1] 0.05 minecraft:generic",
+    "damage @e[tag=v8,limit=1] 0.05 minecraft:generic"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 120,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true,
+ "entity_state": true,
+ "record_draws": true
+}

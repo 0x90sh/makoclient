@@ -1,0 +1,369 @@
+{
+ "name": "players_carry",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    24,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ],
+   "server_fake_player": {
+    "name": "BotA",
+    "tag": "A"
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "BotB",
+    "tag": "B"
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "BotC",
+    "tag": "C"
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "BotD",
+    "tag": "D"
+   }
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "BotE",
+    "tag": "E"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "gamemode adventure BotA",
+    "gamemode adventure BotB",
+    "gamemode adventure BotC",
+    "gamemode adventure BotD",
+    "gamemode adventure BotE",
+    "tp BotA -6.5 4 8.5 0 0",
+    "tp BotB -2.5 4 8.5 0 0",
+    "tp BotC 1.5 4 8.5 0 0",
+    "tp BotD 5.5 4 8.5 0 0",
+    "tp BotE 9.5 4 8.5 0 0",
+    "summon minecraft:zombie -6.5 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p0\"],Rotation:[0f,0f]}",
+    "summon minecraft:item_display -2.5 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p1\"],Rotation:[0f,0f],item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:armor_stand 1.5 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p2\"],Rotation:[0f,0f]}",
+    "summon minecraft:text_display 1.5 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p3\"],Rotation:[0f,0f],text:\"a\"}",
+    "summon minecraft:mannequin -6.5 4 14.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v0\"],Rotation:[0f,0f]}",
+    "summon minecraft:zombie -6.5 4 14.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p4\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p4,limit=1] mount @e[tag=v0,limit=1]",
+    "summon minecraft:mannequin -2.5 4 14.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v1\"],Rotation:[0f,0f]}",
+    "summon minecraft:mannequin 5.5 4 14.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v2\"],Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 10,
+   "client_passengers": [
+    "{A}01{p0}"
+   ]
+  },
+  {
+   "tick": 10,
+   "client_passengers": [
+    "{B}01{p1}"
+   ]
+  },
+  {
+   "tick": 10,
+   "client_passengers": [
+    "{C}02{p2}{p3}"
+   ]
+  },
+  {
+   "tick": 10,
+   "client_passengers": [
+    "{D}01{E}"
+   ]
+  },
+  {
+   "tick": 14,
+   "commands": [
+    "execute as BotA at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotB at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotC at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotD at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~ ~ 0 0"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "execute as BotA at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotB at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotC at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotD at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~ ~ 0 0"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "execute as BotA at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotB at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotC at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotD at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~ ~ 0 0"
+   ]
+  },
+  {
+   "tick": 17,
+   "commands": [
+    "execute as BotA at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotB at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotC at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotD at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~ ~ 0 0"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "execute as BotA at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotB at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotC at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotD at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~ ~ 0 0"
+   ]
+  },
+  {
+   "tick": 19,
+   "commands": [
+    "execute as BotA at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotB at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotC at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotD at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~ ~ 0 0"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute as BotA at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotB at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotC at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotD at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~ ~ 0 0"
+   ]
+  },
+  {
+   "tick": 21,
+   "commands": [
+    "execute as BotA at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotB at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotC at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotD at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~ ~ 0 0"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "execute as BotA at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotB at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotC at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotD at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~ ~ 0 0"
+   ]
+  },
+  {
+   "tick": 23,
+   "commands": [
+    "execute as BotA at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotB at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotC at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as BotD at @s run tp @s ~0.15 ~ ~ 0 0",
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~ ~ 0 0"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "execute as BotA at @s run tp @s ~ ~ ~ 80 0",
+    "execute as BotB at @s run tp @s ~ ~ ~ 80 0",
+    "execute as BotC at @s run tp @s ~ ~ ~ 80 0",
+    "execute as BotD at @s run tp @s ~ ~ ~ 80 0",
+    "execute as @e[tag=v] at @s run tp @s ~ ~ ~ 80 0"
+   ]
+  },
+  {
+   "tick": 60,
+   "server_fake_player": {
+    "name": "BotA",
+    "update": true,
+    "sneak": true
+   }
+  },
+  {
+   "tick": 60,
+   "server_fake_player": {
+    "name": "BotB",
+    "update": true,
+    "sneak": true
+   }
+  },
+  {
+   "tick": 60,
+   "server_fake_player": {
+    "name": "BotC",
+    "update": true,
+    "sneak": true
+   }
+  },
+  {
+   "tick": 66,
+   "commands": [
+    "execute as BotA at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotB at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotC at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotD at @s run tp @s ~ ~ ~0.1 80 0"
+   ]
+  },
+  {
+   "tick": 67,
+   "commands": [
+    "execute as BotA at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotB at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotC at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotD at @s run tp @s ~ ~ ~0.1 80 0"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "execute as BotA at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotB at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotC at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotD at @s run tp @s ~ ~ ~0.1 80 0"
+   ]
+  },
+  {
+   "tick": 69,
+   "commands": [
+    "execute as BotA at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotB at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotC at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotD at @s run tp @s ~ ~ ~0.1 80 0"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "execute as BotA at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotB at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotC at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotD at @s run tp @s ~ ~ ~0.1 80 0"
+   ]
+  },
+  {
+   "tick": 71,
+   "commands": [
+    "execute as BotA at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotB at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotC at @s run tp @s ~ ~ ~0.1 80 0",
+    "execute as BotD at @s run tp @s ~ ~ ~0.1 80 0"
+   ]
+  },
+  {
+   "tick": 78,
+   "server_fake_player": {
+    "name": "BotA",
+    "update": true,
+    "sneak": false
+   }
+  },
+  {
+   "tick": 78,
+   "server_fake_player": {
+    "name": "BotB",
+    "update": true,
+    "sneak": false
+   }
+  },
+  {
+   "tick": 78,
+   "server_fake_player": {
+    "name": "BotC",
+    "update": true,
+    "sneak": false
+   }
+  },
+  {
+   "tick": 84,
+   "commands": [
+    "attribute BotA minecraft:scale base set 1.5",
+    "attribute BotB minecraft:scale base set 0.5"
+   ]
+  },
+  {
+   "tick": 94,
+   "client_passengers": [
+    "{A}00"
+   ]
+  },
+  {
+   "tick": 94,
+   "client_passengers": [
+    "{B}00"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "execute as BotA at @s run tp @s ~1 ~ ~ 80 0"
+   ]
+  },
+  {
+   "tick": 110,
+   "server_fake_player": {
+    "remove": true,
+    "all": true
+   }
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 114,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true,
+ "entity_state": true,
+ "record_draws": true
+}

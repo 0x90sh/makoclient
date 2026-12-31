@@ -6,6 +6,7 @@ import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundCooldownPacket;
 import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
+import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerAbilitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
@@ -104,5 +105,10 @@ public abstract class PlayPacketsMixin {
 	@Inject(method = "handlePlayerInfoRemove", at = @At("HEAD"))
 	private void makoOraclePlayPlayerInfoRemove(ClientboundPlayerInfoRemovePacket packet, CallbackInfo ci) {
 		Oracle.get().receivedPlay("player_info_remove", packet);
+	}
+
+	@Inject(method = "handleMapItemData", at = @At("HEAD"))
+	private void makoOraclePlayMapItemData(ClientboundMapItemDataPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("map_item_data", packet);
 	}
 }
