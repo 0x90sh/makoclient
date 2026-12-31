@@ -1264,6 +1264,7 @@ mod tests {
             median: 8.0,
             cause: cause(40.0, &stages),
             stages,
+            input: None,
             context: Context {
                 in_game: true,
                 entities: 120,
@@ -1432,6 +1433,7 @@ mod tests {
             median: 2.0,
             cause: UNMEASURED,
             stages: [0.0; STAGES],
+            input: None,
             context: Context::default(),
             second: Second::default(),
             gpu_frame: 7,
