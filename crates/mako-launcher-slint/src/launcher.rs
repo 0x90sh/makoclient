@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use mako_launcher_core::account::{self, Accounts};
@@ -483,6 +484,17 @@ pub fn start(handle: &Handle, start: process::Start) -> Result<(Snapshot, bool)>
     Ok((snapshot, close))
 }
 
+/// Blocks until the game has ended. True when it ended well, false when there is a crash to tell the player about.
+pub fn wait_for_game(handle: &Handle, poll: Duration) -> bool {
+    while lock(handle).is_ok_and(|mut launcher| launcher.running()) {
+        std::thread::sleep(poll);
+    }
+    // The snapshot also counts the crash, for a launcher that ends now.
+    lock(handle)
+        .and_then(|mut launcher| launcher.snapshot())
+        .is_ok_and(|now| !now.session.failed && now.session.crash.is_none())
+}
+
 pub fn resolve_game_files(own_dir: &Path, version_id: &str) -> download::GameFiles {
     let existing = mako_assets::MinecraftDir::locate().ok();
     download::resolve_version(existing.as_ref(), own_dir, version_id)
@@ -571,6 +583,35 @@ pub mod tests {
             client,
             accounts,
         )
+    }
+
+    /// A launcher with `script` running as its game.
+    #[cfg(unix)]
+    fn playing(dir: &Path, script: &str) -> Result<Handle> {
+        let mut launcher = launcher(dir, "/bin/sh".into())?;
+        let provider = Arc::new(launcher.accounts.clone());
+        launcher.process.launch(
+            Path::new("/bin/sh"),
+            &dir.join("client.log"),
+            &["-c".into(), script.into()],
+            None,
+            None,
+            provider,
+        )?;
+        Ok(Arc::new(Mutex::new(launcher)))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn waiting_for_the_game_tells_a_crash_from_a_normal_end() -> Result<()> {
+        let (good, bad) = (tempfile::tempdir()?, tempfile::tempdir()?);
+        let poll = Duration::from_millis(10);
+        let started = std::time::Instant::now();
+        let ended = playing(good.path(), "sleep 0.3")?;
+        assert!(wait_for_game(&ended, poll));
+        assert!(started.elapsed() >= Duration::from_millis(300));
+        assert!(!wait_for_game(&playing(bad.path(), "exit 3")?, poll));
+        Ok(())
     }
 
     #[test]

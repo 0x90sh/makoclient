@@ -10,6 +10,7 @@ mod model;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -43,6 +44,7 @@ impl WindowControl for Window {
     }
 
     fn show(&self) {
+        GAME_WATCHED.store(false, Ordering::SeqCst);
         let _ = self.0.upgrade_in_event_loop(|app| show(&app));
     }
 }
@@ -75,6 +77,33 @@ pub fn return_from_browser(window: &Weak<AppWindow>, launcher: &Handle) {
     if !playing {
         let _ = window.upgrade_in_event_loop(|app| show(&app));
     }
+}
+
+/// Whether a thread waits for the running game to end and then decides about the window.
+static GAME_WATCHED: AtomicBool = AtomicBool::new(false);
+
+/// The player closed the launcher while the game runs. With "Launcher while playing: keep open" nothing else waits
+/// for the game, and the launcher would stay as a process nobody sees. It ends with the game, or comes back when
+/// the game crashed.
+pub fn closed_during_play(window: Weak<AppWindow>, launcher: Handle) {
+    if GAME_WATCHED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let ended_well = launcher::wait_for_game(&launcher, POLL);
+        GAME_WATCHED.store(false, Ordering::SeqCst);
+        let _ = window.upgrade_in_event_loop(move |app| {
+            // The player has opened the window again since then.
+            if !awake::hidden() {
+                return;
+            }
+            if ended_well {
+                let _ = slint::quit_event_loop();
+            } else {
+                show(&app);
+            }
+        });
+    });
 }
 
 static CONTROLLER: OnceLock<Arc<Controller>> = OnceLock::new();
@@ -392,6 +421,7 @@ impl Controller {
             let (_, close) = launcher::start(handle, start)?;
             crate::ui_sound::launch();
             if close {
+                GAME_WATCHED.store(true, Ordering::SeqCst);
                 process::close_until_exit(window, move || {
                     launcher::lock(&watched).is_ok_and(|mut launcher| launcher.running())
                 });

@@ -28,6 +28,7 @@ const ALL: [(&str, Page); 5] = [
     (settings::NAME, Page::Settings),
 ];
 
+pub use play::closed_during_play;
 pub use play::return_from_browser;
 pub use play::show as show_window;
 pub use play::show_env_badge;
