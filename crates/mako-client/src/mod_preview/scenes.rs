@@ -585,12 +585,19 @@ pub fn titles(s: &mut Stage, mods: &Mods) {
     hotbar(s, 0.0);
     if mods.config.flag(id, "titles") {
         let title = 3.0 * k;
-        let block = 8.0 * title + 12.0 * k + 2.0;
+        let small = 1.5 * k;
+        let block = 8.0 * title + 8.0 * small + 3.0;
         let shift = number(mods, id, "offset", 0.0) / 100.0 * H;
         let y = (12.0 + shift).clamp(1.0, (H - block - 24.0).max(1.0));
         s.text(W / 2.0, y, "Victory!", rgba(0xffaa00, alpha), title);
         let below = y + 8.0 * title + 3.0;
-        s.text(W / 2.0, below, "You won the game", rgba(WHITE, alpha), k);
+        s.text(
+            W / 2.0,
+            below,
+            "You won the game",
+            rgba(WHITE, alpha),
+            small,
+        );
     } else {
         s.chip(W / 2.0, 20.0, "Titles hidden");
     }
@@ -927,7 +934,7 @@ fn side_figure(s: &mut Stage, cx: f32, feet: f32, px: f32, stride: f32, lean: f3
         );
     });
     limb(s, shoulder, -stride, 40.0);
-    let (x, y) = (neck.0 - 4.0 * px, neck.1 - 8.0 * px);
+    let (x, y) = (neck.0 - 4.0 * px, neck.1 - 7.0 * px);
     let corners = [(x, y), (x + 8.0 * px, y), (x, y + 8.0 * px)];
     s.texture(corners, Tex::Steve, Region::skin(0.0, 8.0, 8.0, 8.0), ink);
 }
@@ -1147,8 +1154,8 @@ fn scenery(x: f32, y: f32) -> u32 {
 
 fn held(s: &mut Stage, at: (f32, f32), scale: f32, degrees: f32, alpha: f32) {
     let (x, y) = at;
-    let grip = (x + 8.0 * scale, y + 2.0 * scale);
-    let side = 34.0 * scale;
+    let grip = (x + 6.0 * scale, y - 2.0 * scale);
+    let side = 40.0 * scale;
     s.turned(grip, degrees, |s| {
         let (right, top) = (grip.0 + side * 0.18, grip.1 - side * 0.82);
         let left = right - side;
@@ -1180,8 +1187,8 @@ pub fn view_model(s: &mut Stage, mods: &Mods) {
         held(s, vanilla, 1.0, 0.0, 0.3);
     }
     held(s, moved, scale, 0.0, 1.0);
-    s.chip(30.0, 3.0, &format!("Size {:.0}%", size * 100.0));
-    s.chip(30.0, 17.0, &format!("X {x:.0}  Y {y:.0}  Z {z:.0}"));
+    s.chip(36.0, 3.0, &format!("Size {:.0}%", size * 100.0));
+    s.chip(36.0, 17.0, &format!("X {x:.0}  Y {y:.0}  Z {z:.0}"));
 }
 
 pub fn old_animations(s: &mut Stage, mods: &Mods) {
@@ -1216,7 +1223,7 @@ pub fn smooth_swap(s: &mut Stage, mods: &Mods) {
     let slot = phase as usize % 3;
     let within = phase.fract();
     let dip = (1.0 - within / 0.45).max(0.0);
-    let selected = slot as f32 + (1.0 - (within / 0.25).min(1.0)) * -1.0;
+    let selected = slot as f32 - (1.0 - (within / 0.25).min(1.0));
     s.world(52.0);
     let items = [Tex::Sword, Tex::Bow, Tex::Diamond];
     let drop = dip * depth * 28.0;
