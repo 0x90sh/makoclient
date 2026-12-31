@@ -10970,11 +10970,10 @@ impl App {
                 self.hud.draw_chat_overlay(ui, now);
             }
         } else {
-            let accent = self
-                .launcher_look
-                .shown()
-                .and_then(|look| look.accent)
-                .unwrap_or(self.mods.config.accent);
+            let theme_accent = self.launcher_look.shown().and_then(|look| look.accent);
+            let accent = theme_accent.unwrap_or(self.mods.config.accent);
+            self.menu
+                .set_logo_accent(self.mods.config.logo_accent(theme_accent));
             self.menu.draw(ui, &self.font, now, accent, &self.lang);
         }
         self.options_menu

@@ -49,7 +49,7 @@ pub use crosshair::{CROSSHAIR_GRID, CrosshairPixels};
 pub use features::{OTHER_FEATURES, ServerFeature, control_ids, server_features};
 pub use fly_boost::multiplier as fly_boost_multiplier;
 pub use freelook::FreeLook;
-pub use game_theme::GameTheme;
+pub use game_theme::{BRAND_BLUE, BRAND_LIGHT_BLUE, GameTheme, logo_colors};
 pub use glint::{GlintStyle, VANILLA_TINT, is_shiny_potion, tint as glint_tint};
 pub use hit_particles::{HitParticles, OWN_HIT_TICKS, OwnHits};
 pub use keys::{Capture, KeyBind, KeyCapture};
