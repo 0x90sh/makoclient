@@ -162,9 +162,10 @@ mod tests {
         );
         // Behind walls and in view, each with its shadow.
         assert_eq!(cells(&mesh, Layer::SeeThrough), 2);
-        assert_eq!(cells(&mesh, Layer::Label), 2);
-        assert_eq!(mesh.batches[Layer::Label as usize].vertices.len(), 4 * 4);
-        let bright = &mesh.batches[Layer::Label as usize].vertices[12..16];
+        assert_eq!(cells(&mesh, Layer::DepthOnly), 1);
+        assert_eq!(cells(&mesh, Layer::Label), 1);
+        assert_eq!(mesh.batches[Layer::Label as usize].vertices.len(), 2 * 4);
+        let bright = &mesh.batches[Layer::Label as usize].vertices[4..8];
         let size = bright[2].pos[0] - bright[0].pos[0];
         assert!((size - 5.0 * crate::entities::NAME_TAG_SCALE).abs() < 1e-6);
     }

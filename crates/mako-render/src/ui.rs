@@ -461,6 +461,18 @@ impl Ui {
         self.quads.push(line);
     }
 
+    pub fn parallelogram(&mut self, corners: [(f32, f32); 3], color: Color) {
+        if color[3] <= 0.0 {
+            return;
+        }
+        let s = self.scale;
+        let [[x0, y0], [x1, y1], bottom_left] = corners.map(|(x, y)| [x * s, y * s]);
+        let quad = self
+            .quad_of(quad::FLAT, [x0, y0, x1, y1], color)
+            .free(bottom_left);
+        self.quads.push(quad);
+    }
+
     pub fn quad_count(&self) -> usize {
         self.quads.len()
     }

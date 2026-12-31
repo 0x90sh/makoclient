@@ -11,10 +11,9 @@ use mako_protocol::client::ServerEvent;
 use mako_render::{GpuFrame, PASSES, SECTIONS, TimingMode};
 use rustc_hash::FxHashMap;
 
-use crate::framestats::{LOOP_GAP, PHASES};
+use crate::framestats::{EVENTS, LOOP_GAP, NETWORK, PHASES, RECORD_PHASES, RECORD_STAGES};
 
-pub const STAGES: usize = PHASES.len() + 1;
-const NETWORK: usize = PHASES.len();
+pub const STAGES: usize = RECORD_STAGES;
 const UNMEASURED: usize = STAGES;
 const CAUSES: usize = STAGES + 1;
 const TOP: usize = 3;
@@ -34,6 +33,14 @@ const MINUTE_PACKET_TYPES: usize = 8;
 const GPU_WAIT_FRAMES: u32 = 16;
 const PENDING_SPIKES: usize = 32;
 
+pub fn shown_path(path: &Path, folders: &[(&str, Option<PathBuf>)]) -> String {
+    let under = folders.iter().find_map(|(name, folder)| {
+        let rest = path.strip_prefix(folder.as_ref()?).ok()?;
+        Some(Path::new(name).join(rest))
+    });
+    under.as_deref().unwrap_or(path).display().to_string()
+}
+
 pub fn env_enabled() -> bool {
     std::env::var_os("MAKO_PERF_RECORD").is_some_and(|value| !value.is_empty() && value != "0")
 }
@@ -44,10 +51,14 @@ pub fn dir() -> Option<PathBuf> {
 
 pub fn stage_name(index: usize) -> &'static str {
     match index {
-        NETWORK => "network",
         UNMEASURED => "unmeasured",
         LOOP_GAP => "between frames",
-        _ => PHASES.get(index).copied().unwrap_or("unknown"),
+        _ => PHASES
+            .iter()
+            .chain(&RECORD_PHASES)
+            .nth(index)
+            .copied()
+            .unwrap_or("unknown"),
     }
 }
 
@@ -663,6 +674,8 @@ fn top_packets(totals: &FxHashMap<String, u32>) -> Vec<(String, u32)> {
 }
 
 pub struct Recorder {
+    path: PathBuf,
+    gap_spent: f32,
     sender: Option<SyncSender<Message>>,
     worker: Option<JoinHandle<()>>,
     started: Instant,
@@ -705,14 +718,17 @@ impl Recorder {
     pub fn start(dir: PathBuf, now: Instant, gpu: GpuInfo) -> Option<Self> {
         let stamp = jiff::Zoned::now().strftime("%Y-%m-%d-%H%M%S").to_string();
         let path = dir.join(format!("{stamp}.jsonl"));
+        let file = path.clone();
         let (sender, receiver) = sync_channel(QUEUE);
         let gpu_timed = gpu.timed;
         let worker = std::thread::Builder::new()
             .name("mako-perf".into())
-            .spawn(move || run_writer(&path, &receiver, &gpu))
+            .spawn(move || run_writer(&file, &receiver, &gpu))
             .map_err(|error| log::warn!("cannot start the performance recording: {error}"))
             .ok()?;
         Some(Self {
+            path,
+            gap_spent: 0.0,
             sender: Some(sender),
             worker: Some(worker),
             started: now,
@@ -750,6 +766,10 @@ impl Recorder {
             minute_gpu_total: 0.0,
             minute_gpu: [0.0; PASSES],
         })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     pub fn set_gpu_frame(&mut self, frame: u64) {
@@ -790,11 +810,20 @@ impl Recorder {
         if let Some(last) = self.begun.replace(now) {
             let total = now.saturating_duration_since(last).as_secs_f32() * 1000.0;
             if let Some(end) = self.last_end {
-                self.stages[LOOP_GAP] = now.saturating_duration_since(end).as_secs_f32() * 1000.0;
+                let gap = now.saturating_duration_since(end).as_secs_f32() * 1000.0;
+                self.stages[LOOP_GAP] = (gap - self.gap_spent).max(0.0);
             }
             self.finish_frame(now, total);
         }
         self.stages = [0.0; STAGES];
+        self.gap_spent = 0.0;
+    }
+
+    pub fn events(&mut self, spent: Duration) {
+        self.stage(EVENTS, spent);
+        if self.begun < self.last_end {
+            self.gap_spent += spent.as_secs_f32() * 1000.0;
+        }
     }
 
     pub fn stage(&mut self, index: usize, spent: Duration) {
@@ -1072,9 +1101,40 @@ mod tests {
     fn stage_names_cover_every_stage() {
         assert_eq!(stage_name(0), "game tick");
         assert_eq!(stage_name(NETWORK), "network");
+        assert_eq!(stage_name(EVENTS), "events");
         assert_eq!(stage_name(UNMEASURED), "unmeasured");
         assert_eq!(stage_name(LOOP_GAP), "between frames");
         assert!((0..CAUSES).all(|index| stage_name(index) != "unknown"));
+    }
+
+    #[test]
+    fn events_between_two_frames_are_not_time_the_loop_waited() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut recorder =
+            Recorder::start(dir.path().to_path_buf(), t0, GpuInfo::default()).expect("recorder");
+        recorder.begin(at(0));
+        recorder.events(Duration::from_millis(1));
+        recorder.end(at(2), Context::default(), 0, None);
+        recorder.events(Duration::from_millis(30));
+        recorder.begin(at(42));
+        assert_eq!(recorder.stages, [0.0; STAGES]);
+        recorder.end(at(44), Context::default(), 0, None);
+        recorder.events(Duration::from_millis(30));
+        let gap_spent = recorder.gap_spent;
+        assert!((gap_spent - 30.0).abs() < 1e-3, "{gap_spent}");
+        assert!((recorder.stages[EVENTS] - 30.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_shown_path_does_not_name_the_user() {
+        let home = PathBuf::from("home").join("somebody");
+        let file = home.join("perf").join("a.jsonl");
+        let folders = [("%APPDATA%", None), ("~", Some(home))];
+        let expected = Path::new("~").join("perf").join("a.jsonl");
+        assert_eq!(shown_path(&file, &folders), expected.display().to_string());
+        assert_eq!(shown_path(&file, &[]), file.display().to_string());
     }
 
     #[test]

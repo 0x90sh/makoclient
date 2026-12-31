@@ -8,6 +8,7 @@ use mako_physics::{
 };
 use mako_world::World;
 
+use crate::mods::KillSound;
 use crate::net::NetSound;
 use crate::world_sounds;
 
@@ -101,6 +102,13 @@ impl Sounds {
 
     pub fn local(&self, name: &str, volume: f32) {
         self.audio.play(name, None, volume, 1.0);
+    }
+
+    pub fn kill(&self, sound: &KillSound, volume: f32) {
+        match sound {
+            KillSound::Event(event) => self.local(event, volume),
+            KillSound::File(file) => self.audio.play_file(file.clone(), volume),
+        }
     }
 
     pub fn ui_click(&self) {

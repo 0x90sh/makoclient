@@ -154,6 +154,8 @@ pub struct ModConfig {
     theme_file: Option<String>,
     /// The picked shader pack: a plain folder or `.zip` name in the shader packs folder.
     shader_pack: Option<String>,
+    /// The player's own kill sound: a plain file name in the kill sounds folder.
+    kill_sound_file: Option<String>,
     pub panel_opacity: f32,
     pub gui_height: GuiHeight,
     /// The in-game HUD colours of the theme on screen. Never saved: the game sets it from the theme file when
@@ -319,12 +321,24 @@ impl Default for ModConfig {
             launcher_theme: true,
             theme_file: None,
             shader_pack: None,
+            kill_sound_file: None,
             panel_opacity: 0.0,
             gui_height: GuiHeight::default(),
             hud_theme: crate::HudColors::default(),
             peakstone_placements: BTreeMap::new(),
         }
     }
+}
+
+/// A `.wav` or `.ogg` file name with no folders in it.
+pub fn is_sound_file_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    name.len() <= 128
+        && name.len() > ".wav".len()
+        && (lower.ends_with(".wav") || lower.ends_with(".ogg"))
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\', ':'])
+        && !name.chars().any(char::is_control)
 }
 
 fn opaque(rgba: u32, alpha: bool) -> u32 {
@@ -508,6 +522,17 @@ impl ModConfig {
             .map(|(info, _)| info.id)
     }
 
+    pub fn kill_sound_file(&self) -> Option<&str> {
+        self.kill_sound_file.as_deref()
+    }
+
+    /// Keeps a plain sound file name (see [`is_sound_file_name`]); anything else clears it.
+    pub fn set_kill_sound_file(&mut self, name: Option<&str>) {
+        self.kill_sound_file = name
+            .filter(|name| is_sound_file_name(name))
+            .map(str::to_owned);
+    }
+
     /// The theme file applied in the game whose pictures show, if any.
     pub fn theme_file(&self) -> Option<&str> {
         self.theme_file.as_deref()
@@ -561,6 +586,7 @@ impl ModConfig {
         }
         config.set_theme_file(root.get("theme_file").and_then(Value::as_str));
         config.set_shader_pack(root.get("shader_pack").and_then(Value::as_str));
+        config.set_kill_sound_file(root.get("kill_sound_file").and_then(Value::as_str));
         if let Some(accent) = root
             .get("accent")
             .and_then(Value::as_str)
@@ -692,6 +718,9 @@ impl ModConfig {
         }
         if let Some(pack) = &self.shader_pack {
             root.insert("shader_pack".into(), Value::from(pack.as_str()));
+        }
+        if let Some(file) = &self.kill_sound_file {
+            root.insert("kill_sound_file".into(), Value::from(file.as_str()));
         }
         root.insert(
             "accent".into(),
@@ -893,6 +922,9 @@ impl ModConfig {
         }
         if id == crate::SHADERS {
             self.shader_pack = None;
+        }
+        if id == crate::KILL_SOUNDS {
+            self.kill_sound_file = None;
         }
         if let Some(i) = Self::index(id) {
             let State {
@@ -1481,6 +1513,27 @@ mod tests {
         std::fs::write(&path, vec![b' '; MAX_CONFIG_BYTES as usize + 10]).unwrap();
         assert!(matches!(ModConfig::load(&path), Err(ConfigError::TooLarge)));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_own_kill_sound_is_a_plain_sound_file_name() {
+        let mut config = ModConfig::default();
+        config.set_kill_sound_file(Some("Bell.WAV"));
+        assert_eq!(config.kill_sound_file(), Some("Bell.WAV"));
+        for bad in [
+            "../bell.wav",
+            "a/b.ogg",
+            "c:bell.ogg",
+            ".wav",
+            "bell.mp3",
+            "",
+        ] {
+            config.set_kill_sound_file(Some(bad));
+            assert_eq!(config.kill_sound_file(), None, "{bad}");
+        }
+        config.set_kill_sound_file(Some("bell.ogg"));
+        config.reset(crate::KILL_SOUNDS);
+        assert_eq!(config.kill_sound_file(), None);
     }
 
     #[test]
