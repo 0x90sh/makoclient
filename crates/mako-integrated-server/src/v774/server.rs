@@ -599,10 +599,7 @@ impl State {
     }
 
     fn spawn_drops(&mut self, drops: Vec<ItemDrop>) {
-        let mut payloads = Vec::new();
-        for drop in drops {
-            payloads.extend(self.items.spawn(drop));
-        }
+        let payloads = self.items.spawn_all(drops, &self.config.items);
         if !payloads.is_empty() {
             self.broadcast(&payloads);
         }
