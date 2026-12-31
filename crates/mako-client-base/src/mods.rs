@@ -12,7 +12,7 @@ use mako_world::Effects;
 use crate::chunk_borders::ChunkBorders;
 use crate::crosshair::Crosshair;
 use crate::debug_screen;
-use crate::hitbox::HitboxColors;
+use crate::hitbox::HitboxStyle;
 use crate::hud_mods::{POTION_IDS, PotionLine};
 use crate::nametag::Nametag;
 use crate::ui_style::UiStyle;
@@ -46,7 +46,7 @@ pub struct Mods {
     pub visual: Visual,
     pub ui: UiStyle,
     pub chunk_borders: Option<ChunkBorders>,
-    pub hitbox: Option<HitboxColors>,
+    pub hitbox: Option<HitboxStyle>,
     pub nametag: Option<Nametag>,
     pub tooltip_scroll: Option<u32>,
     path: Option<PathBuf>,
@@ -245,7 +245,7 @@ impl Mods {
             .then(|| ChunkBorders::from_config(&self.config));
         self.hitbox = self
             .active(mako_mods::HITBOX)
-            .then(|| HitboxColors::from_config(&self.config));
+            .then(|| HitboxStyle::from_config(&self.config));
         self.nametag = self
             .active(mako_mods::NAMETAG)
             .then(|| Nametag::from_config(&self.config));

@@ -3231,7 +3231,12 @@ impl EntitiesV774Client {
     pub fn own_shown(&self) -> Option<(&mako_world_v774::Entity, Stance)> {
         let shown = self.own.active && self.own.shown;
         let entity = shown.then(|| self.own.store.get(self.own.id)).flatten()?;
-        Some((entity, self.own.pose()?.into()))
+        let stance = Stance {
+            feet: entity.position,
+            yaw: entity.yaw,
+            pitch: entity.pitch,
+        };
+        Some((entity, stance))
     }
 
     /// Where each primed TNT in sight of the client stands, with the ticks its fuse has left.
@@ -6351,6 +6356,25 @@ mod tests {
             equipment: [empty; 6],
             height: 1.8,
             riders,
+        }
+    }
+
+    #[test]
+    fn the_own_stance_is_where_the_model_is_drawn_not_a_tick_behind() {
+        let empty = Slot::default();
+        let mut client = EntitiesV774Client::default();
+        for x in [2.0, 2.2] {
+            client.set_own(OwnView {
+                shown: true,
+                feet: [x, 64.0, 1.0],
+                yaw: 30.0,
+                pitch: 10.0,
+                ..own_view(&empty, &[])
+            });
+            let (entity, stance) = client.own_shown().unwrap();
+            assert_eq!(stance.feet, [x, 64.0, 1.0]);
+            assert_eq!(stance.feet, entity.position);
+            assert_eq!((stance.yaw, stance.pitch), (30.0, 10.0));
         }
     }
 

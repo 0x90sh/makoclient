@@ -81,6 +81,7 @@ use crate::framestats::{
 };
 use crate::game_options::{Clouds, GameOptions, SmoothLighting};
 use crate::health_tag;
+use crate::hitbox::Bodies;
 use crate::keybinds::{Action, Bind};
 use crate::limiter::{FrameLimiter, Pace, WindowActivity, lower_cap, vanilla_inactivity_cap};
 use crate::net_types::{Target, parse_uuid};
@@ -1240,6 +1241,7 @@ pub struct Game {
     /// The block under the crosshair with its state, and the outline of that.
     outlined: Option<([i32; 3], Option<BlockState>)>,
     outline: ([i32; 3], Vec<[[f32; 3]; 2]>),
+    hitbox_bodies: Bodies,
     particles: BlockParticles,
     particle_clock: f32,
     /// Harness ticks the particles have still to run (`harness_tick_clock` scenarios).
@@ -1702,6 +1704,7 @@ impl Game {
             effect_list: EffectList::default(),
             outlined: None,
             outline: Default::default(),
+            hitbox_bodies: Default::default(),
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
             shot_particle_ticks: 0,
@@ -7690,12 +7693,15 @@ impl Game {
                     let near = self.entities.in_reach(&scene, entity, kind, pose.feet);
                     let info = self.world.players.get(entity.uuid);
                     let spectator = info.is_some_and(|info| info.game_mode == 3);
-                    let shown = near && v774_debug_world::box_shown(entity, spectator);
-                    (drawn && shown).then_some(v774_debug_world::Boxed {
+                    let watcher = self.local.game_mode() == 3;
+                    let seen = near && (!spectator || watcher);
+                    (drawn && seen).then_some(v774_debug_world::Boxed {
                         kind,
                         entity,
                         pose,
                         hanging,
+                        own: false,
+                        boxed: v774_debug_world::box_shown(entity, spectator),
                     })
                 });
                 // A spectator is invisible to everybody, the own body too.
@@ -7709,13 +7715,19 @@ impl Game {
                         entity,
                         pose,
                         hanging: None,
+                        own: true,
+                        boxed: true,
                     });
                 let shown = own.into_iter().chain(others);
+                let (world, registry) = (&self.world, &self.assets.registry);
                 v774_debug_world::hitboxes(
                     gfx.renderer.boxes_mut(),
                     &lines,
                     scale,
                     (tint, debug_hitboxes),
+                    (&mut self.hitbox_bodies, |volume| {
+                        v774_debug_world::free_of_blocks(world, registry, volume)
+                    }),
                     shown,
                 );
             }
