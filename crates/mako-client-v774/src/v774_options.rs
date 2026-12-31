@@ -262,6 +262,24 @@ const DEAF: &[BindRef] = &[
     BindRef::Modern(ModernBind::DebugProfilingChart),
 ];
 
+/// The mod menu changed `after`: a changed quality option makes the graphics preset Custom, as on
+/// the Video Settings screen.
+pub fn mark_custom_preset(before: &GameOptions, after: &mut GameOptions) {
+    let quality = |options: &GameOptions| {
+        (
+            options.render_distance,
+            options.smooth_lighting,
+            options.clouds,
+            options.particles,
+            options.mipmap_levels,
+            options.entity_shadows,
+        )
+    };
+    if quality(before) != quality(after) {
+        after.modern.set(Setting::GraphicsPreset, 3.0);
+    }
+}
+
 /// The value of Texture Filtering that Anisotropic Filtering is for.
 const ANISOTROPIC: i32 = 2;
 
@@ -3114,6 +3132,18 @@ mod tests {
             }
         }
         panic!("{wanted:?} is not on {:?}", screen.page);
+    }
+
+    #[test]
+    fn a_quality_change_from_the_mod_menu_makes_the_preset_custom() {
+        let before = GameOptions::default();
+        let mut after = before.clone();
+        after.vsync = !after.vsync;
+        mark_custom_preset(&before, &mut after);
+        assert_eq!(after.modern.int(Setting::GraphicsPreset), 1);
+        after.render_distance += 1;
+        mark_custom_preset(&before, &mut after);
+        assert_eq!(after.modern.int(Setting::GraphicsPreset), 3);
     }
 
     #[test]

@@ -12005,12 +12005,15 @@ impl Game {
             })
             .unwrap_or_default();
         let closed = reply.closed || !menu.is_open();
-        // The one option of the game that its rows change.
-        if let Some(options) = menu.take_options() {
-            self.options.hat_replaces_helmet = options.hat_replaces_helmet;
-            if let Err(error) = self.options.save(crate::wheel::options_path().as_deref()) {
-                log::warn!("cannot save the options: {error}");
-            }
+        let changed = menu.take_options();
+        let save = menu.take_save();
+        if let Some(mut options) = changed {
+            crate::v774_options::mark_custom_preset(&self.options, &mut options);
+            self.options = options;
+            self.apply_options(false);
+        }
+        if save {
+            self.save_options();
         }
         if reply.click {
             self.sounds.play_event(
@@ -12821,6 +12824,11 @@ impl Game {
         }
         if let Some(url) = outcome.ask_url {
             self.server_screens.ask_url(url);
+        }
+        if let Some(url) = outcome.open_url
+            && let Err(error) = crate::links::open(&url)
+        {
+            log::warn!("cannot open {}: {error}", mako_auth::redact(&url));
         }
         if let Some((doubt, command)) = outcome.ask_command {
             self.server_screens.ask_command(doubt, command);

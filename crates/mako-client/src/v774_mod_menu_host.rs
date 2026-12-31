@@ -54,6 +54,10 @@ impl ModMenuHost for Host {
         self.menu.take_options()
     }
 
+    fn take_save(&mut self) -> bool {
+        self.menu.take_save()
+    }
+
     fn server_joined(&mut self, address: &str, mods: &mut Mods) -> Option<String> {
         self.menu.profile_server_joined(address, mods)
     }

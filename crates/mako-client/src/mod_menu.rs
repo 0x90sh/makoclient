@@ -722,13 +722,20 @@ fn section_rows(section: Section) -> &'static [Row] {
 fn limited_rows(section: Section) -> &'static [Row] {
     match section {
         Section::General => &[Row::Accent, Row::Blur],
-        Section::Hud => &[
-            Row::Flag(Flag::HatReplacesHelmet),
-            Row::Guides,
-            Row::Snap,
-            Row::ResetLayout,
+        Section::Performance => &[
+            Row::Preset,
+            Row::Slider(Slider::RenderDistance),
+            Row::Slider(Slider::MaxFps),
+            Row::Flag(Flag::Vsync),
+            Row::Flag(Flag::LowLatency),
+            Row::Cycle(Cycle::SmoothLighting),
+            Row::Cycle(Cycle::Clouds),
+            Row::Cycle(Cycle::Particles),
+            Row::Slider(Slider::Mipmap),
+            Row::Flag(Flag::EntityShadows),
         ],
-        _ => &[],
+        Section::Hud | Section::Chat | Section::Privacy => section_rows(section),
+        Section::Import | Section::Developer => &[],
     }
 }
 
@@ -7347,7 +7354,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(sections, ["General", "HUD"]);
+        assert_eq!(
+            sections,
+            ["General", "Performance", "HUD", "Chat", "Privacy"]
+        );
         assert!(has(&menu, Hit::EditorBlur) && !has(&menu, Hit::EditTheme));
         for query in ["guides", "vsync", "keystrokes", "motion blur", "e"] {
             menu.set_search_query(query);
