@@ -33,7 +33,7 @@ component Line inherits Rectangle {
         height: root.height;
         text: root.text;
         // The soft red of an error is pale, too pale for a light background.
-        color: ThemeArt.behind ? ThemeArt.header.text : !root.error ? Theme.soft : Theme.dark-text ? Theme.text : Theme.bad-soft;
+        color: ThemeArt.behind ? ThemeArt.header.text : !root.error ? Theme.soft : Theme.bad-text;
         font-size: 0.875 * Theme.rem;
         vertical-alignment: center;
         wrap: word-wrap;

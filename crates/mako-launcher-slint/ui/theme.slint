@@ -30,6 +30,8 @@ export global Theme {
     in-out property <color> good: #45d483;
     in-out property <color> bad: #ff6b78;
     in-out property <color> bad-soft: #ffc4ca;
+    /// Errors as text: the pale red is not readable on a light theme.
+    out property <color> bad-text: self.dark-text ? self.text : self.bad-soft;
     in-out property <color> surface: #0e1116;
     in-out property <color> surface-2: #151a21;
     in-out property <color> surface-3: #1c232c;

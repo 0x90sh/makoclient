@@ -251,7 +251,7 @@ export component ImportList inherits VerticalLayout {
 
     if ImportState.status != "": Text {
         text: ImportState.status;
-        color: ImportState.status-error ? Theme.bad-soft : Theme.muted;
+        color: ImportState.status-error ? Theme.bad-text : Theme.muted;
         font-size: 0.75 * Theme.rem;
         wrap: word-wrap;
     }
@@ -376,7 +376,7 @@ export component ImportHint inherits Rectangle {
 
             Text {
                 text: ImportState.hint-text;
-                color: ImportState.hint-kind == 3 ? Theme.bad-soft : Theme.soft;
+                color: ImportState.hint-kind == 3 ? Theme.bad-text : Theme.soft;
                 font-size: 0.875 * Theme.rem;
                 vertical-alignment: center;
             }

@@ -80,7 +80,7 @@ component Btn inherits Rectangle {
         x: (root.width - self.preferred-width) / 2 + (root.icon != "" ? 0.6875 * Theme.rem : 0px);
         height: root.height;
         text: root.label;
-        color: root.danger ? Theme.bad-soft : root.accent ? Theme.white : Theme.text;
+        color: root.danger ? Theme.bad-text : root.accent ? Theme.white : Theme.text;
         font-size: 0.9375 * Theme.rem;
         font-weight: Theme.semibold;
         vertical-alignment: center;
