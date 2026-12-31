@@ -11098,6 +11098,7 @@ impl Game {
                 self.cursor = (x * scale, y * scale);
                 if let Some(worlds) = &mut self.worlds {
                     worlds.press((x, y), size);
+                    worlds.release();
                 }
             }
             for (code, text, _) in &frame.keys {
@@ -13137,6 +13138,12 @@ impl Game {
                     let action = self.pause.drag(cursor, size, &mut self.options);
                     self.pause_action(action, event_loop);
                 }
+                if self.worlds.is_some() {
+                    let (size, cursor) = self.gui_geometry();
+                    if let Some(worlds) = &mut self.worlds {
+                        worlds.drag(cursor, size);
+                    }
+                }
                 if self.inventory_open {
                     let (size, cursor) = self.gui_geometry();
                     if let Some(creative) = &mut self.creative {
@@ -13284,6 +13291,10 @@ impl Game {
                             .as_mut()
                             .map_or(WorldAction::None, |worlds| worlds.press(cursor, size));
                         self.world_action(action, event_loop);
+                    } else if button == MouseButton::Left
+                        && let Some(worlds) = &mut self.worlds
+                    {
+                        worlds.release();
                     }
                     return;
                 }

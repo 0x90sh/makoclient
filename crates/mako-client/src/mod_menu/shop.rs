@@ -683,7 +683,7 @@ impl ModMenu {
         self.scrollbar(
             ui,
             Rect::new(view.x + view.w - 2.5, view.y, 2.5, view.h),
-            self.list_scroll,
+            super::scrollbar::Scroller::List,
             content,
         );
     }
