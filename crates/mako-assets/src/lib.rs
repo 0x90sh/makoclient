@@ -65,7 +65,7 @@ pub use mobs::{
 pub use pack::ResourcePack;
 pub use skin::{
     CAPE_HEIGHT, CAPE_WIDTH, LEGACY_SKIN_HEIGHT, MAX_TEXTURE_BYTES, convert_skin, player_cape,
-    player_skin,
+    player_skin, player_skin_189,
 };
 pub use store::AssetStore;
 pub use tile_items::{BANNER_TEXTURE_AT, SIGN_TEXTURE_AT, SKULL_TEXTURE_AT};
@@ -1696,6 +1696,54 @@ mod tests {
         assert_eq!(img.rgba.len(), 4);
         assert_eq!(img.rgba[0], 0xFF);
         assert_eq!(img.rgba[3], 0xFF);
+    }
+
+    /// Old skins were uploaded in every form a picture editor writes.
+    #[test]
+    fn decodes_interlaced_pictures_and_few_bits_a_pixel() {
+        // 64 x 64 in two colors, a square of the second at (40, 8), interlaced.
+        const HEX: &str = "89504e470d0a1a0a0000000d4948445200000040000000400803000001eab0b17a00000006504c54\
+            45c864320a141eb77aab51000000434944415458c3edd4310a00300843d178ff4b777672682c52ff\
+            9b250411a524e4e1cac9a12da91dc5c6369db7b96255e500e0bd286e12c0db9f75f5543e080000ac\
+            700085970041eb68d5840000000049454e44ae426082";
+        let bytes: Vec<u8> = (0..HEX.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&HEX[i..i + 2], 16).unwrap())
+            .collect();
+        let image = decode_png(&bytes).unwrap();
+        assert_eq!((image.width, image.height), (64, 64));
+        for (i, pixel) in image.rgba.as_chunks::<4>().0.iter().enumerate() {
+            let square = (40..48).contains(&(i % 64)) && (8..16).contains(&(i / 64));
+            let color = if square { [10, 20, 30] } else { [200, 100, 50] };
+            assert_eq!(pixel[..], [color[0], color[1], color[2], 255], "{i}");
+        }
+
+        let two_bits = encode(
+            4,
+            1,
+            png::ColorType::Indexed,
+            png::BitDepth::Two,
+            Some((&[9, 8, 7, 200, 100, 50, 1, 2, 3], &[0])),
+            &[0b00_01_10_01],
+        );
+        assert_eq!(
+            decode_png(&two_bits).unwrap().rgba,
+            [
+                9, 8, 7, 0, 200, 100, 50, 255, 1, 2, 3, 255, 200, 100, 50, 255
+            ]
+        );
+        let one_bit = encode(
+            8,
+            1,
+            png::ColorType::Grayscale,
+            png::BitDepth::One,
+            None,
+            &[0b1000_0000],
+        );
+        assert_eq!(
+            decode_png(&one_bit).unwrap().rgba[..8],
+            [255, 255, 255, 255, 0, 0, 0, 255]
+        );
     }
 
     #[test]

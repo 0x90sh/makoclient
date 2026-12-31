@@ -1803,7 +1803,7 @@ fn load_custom(renderer: &mut Renderer, scene: &Scene) -> Result<(Option<u16>, O
     if let Some(path) = scene.skin {
         let bytes =
             std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-        let image = mako_assets::player_skin(&bytes)?;
+        let image = mako_assets::player_skin_189(&bytes)?;
         slots.0 = renderer
             .set_skin_slot(SKIN_SLOT, &image)
             .then_some(SKIN_SLOT);
