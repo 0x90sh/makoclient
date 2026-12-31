@@ -64,7 +64,7 @@ def own_particles(particles, name, expected):
 
 
 def rows_1211(source):
-    rows = []
+    rows = {}
     for path in sorted((SCEN / "1.21.11-particles-speed").glob("*.json")):
         scenario = json.loads(path.read_text())
         ticks = json.loads((source / path.name).read_text())["ticks"]
@@ -77,10 +77,10 @@ def rows_1211(source):
             name = parts[1].split("{")[0].removeprefix("minecraft:")
             born = [p for tick, p in first.values() if tick == event["tick"] + 1]
             many = parts[-2] != "0"
-            mine = own_particles(born, name, 30 if many else 1)
+            mine = own_particles(born, name, max(int(parts[-2]), 1))
             if not mine or (name == "dust_pillar" and not many):
                 continue
-            rows.append(
+            rows[name, many] = (
                 {
                     "name": name,
                     "id": IDS[name],
@@ -91,7 +91,7 @@ def rows_1211(source):
                     ],
                 }
             )
-    return rows
+    return list(rows.values())
 
 
 def rows_189(source):

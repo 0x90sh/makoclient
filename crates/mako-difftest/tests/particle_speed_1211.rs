@@ -1,6 +1,7 @@
 //! The speed of a Level Particles packet against the real 1.21.11 client, recorded by the oracle
 //! (`scenarios/1.21.11-particles-speed`, reduced by `tools/particle-speed-reduce.py`). Every type
-//! was sent once as one particle flying east (count 0) and once as 30 particles of speed 1.
+//! was sent once as one particle flying east (count 0) and once as 30 particles of speed 1. Sculk
+//! soul was sent again as 500 particles, since 30 random speeds are too few for the bound.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
