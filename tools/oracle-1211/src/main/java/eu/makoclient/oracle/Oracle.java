@@ -177,6 +177,7 @@ public final class Oracle {
 	private Scenario scenario;
 	private Scenario previous;
 	private int waited;
+	private int setupTries;
 	private int settled;
 	private int tick;
 	private List<Map<String, Object>> trace;
@@ -398,8 +399,15 @@ public final class Oracle {
 			case WAIT_SETUP:
 				clearServerEntities(mc);
 				if (++waited > MAX_WAIT_TICKS) {
-					fail(mc, "scenario setup did not reach the client");
+					// The teleport can arrive a tick before the blocks, and the old ones push the player away.
+					if (++setupTries < 3) {
+						log("setting up " + scenario.name + " again");
+						setup(mc);
+					} else {
+						fail(mc, "scenario setup did not reach the client");
+					}
 				} else if (setupVisible(mc)) {
+					setupTries = 0;
 					phase = Phase.SETTLE;
 					settled = 0;
 					freeLook = false;
@@ -866,6 +874,9 @@ public final class Oracle {
 		if (scenario.blockPlaceAround) {
 			writeExtra("block-place-around.json", BlockPlaceProbe.around(mc));
 		}
+		if (scenario.blockReport.length > 0) {
+			writeExtra("blocks.json", blockReport(scenario.blockReport));
+		}
 		if (scenario.pistonProbe) {
 			writeExtra("piston-probe.json", PistonProbe.run(mc));
 		}
@@ -1158,6 +1169,32 @@ public final class Oracle {
 			names.addAll(Arrays.asList(listed));
 		}
 		return names;
+	}
+
+	/** The states of the named blocks in the form of the game's own blocks report. */
+	private static Map<String, Object> blockReport(String[] names) {
+		Map<String, Object> report = new LinkedHashMap<>();
+		for (String name : names) {
+			Block block = BuiltInRegistries.BLOCK.getValue(Identifier.parse(name));
+			List<Map<String, Object>> states = new ArrayList<>();
+			for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+				Map<String, String> properties = new LinkedHashMap<>();
+				for (Map.Entry<Property<?>, Comparable<?>> pair : state.getValues().entrySet()) {
+					properties.put(pair.getKey().getName(), valueName(pair.getKey(), pair.getValue()));
+				}
+				Map<String, Object> entry = new LinkedHashMap<>();
+				entry.put("id", Block.getId(state));
+				if (!properties.isEmpty()) {
+					entry.put("properties", properties);
+				}
+				if (state == block.defaultBlockState()) {
+					entry.put("default", true);
+				}
+				states.add(entry);
+			}
+			report.put(name, Map.of("states", states));
+		}
+		return report;
 	}
 
 	/** The states of the box as the last tick left them. */

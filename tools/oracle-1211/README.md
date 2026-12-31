@@ -127,6 +127,14 @@ Same skeleton as oracle-189, with modern block states:
   (slots, health, experience, attributes, entity data, block updates and so on) as `recv_*` with their `wire`
   bytes, in the order the client handled them. `latency_ms` holds every packet of the integrated
   server back that long, so the client acts before an answer arrives.
+- `piston_box` (`[x0, y0, z0, x1, y1, z1]`): each tick `cells`, the blocks of the box that changed on
+  the client since the last tick, and `moving`, the block entity of every moving piston block in it: the
+  state it holds, how far it is at partial tick 0 and 1, the way it goes and the boxes a player bumps
+  into. The event `client_block_event` (`pos`, `block`, `type`, `param`) gives the client a Block Event
+  the server never sent, so no block updates follow (`1.21.11-pistons`).
+- `piston_probe` writes `piston-probe.json`: what a piston does with every state of every block
+  (`PistonProbe`). `block_report` (a list of block names) writes their states with their numbers to
+  `blocks.json`.
 - `send`: stacks the server sends without having them, so with any count: `kind` (`content`, `slot`,
   `inventory`, `cursor`), `container` (the open menu instead of the player's own) and `items`.
 - `mob_use`: every mob with `tag` uses the item in `hand` (`main`, `off`), or stops (`stop`).

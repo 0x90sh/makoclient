@@ -8,10 +8,10 @@
  "fall": true,
  "loose": true,
  "start": {
-  "x": 2.55,
+  "x": 3.31,
   "y": 4.0,
-  "z": 1.4,
-  "yaw": 0.0,
+  "z": 1.5,
+  "yaw": 90.0,
   "pitch": 0.0
  },
  "settle": 20,
@@ -119,7 +119,15 @@
  ],
  "steps": [
   {
-   "ticks": 45,
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": "W"
+  },
+  {
+   "ticks": 23,
    "keys": ""
   }
  ]

@@ -24,6 +24,24 @@
   9
  ],
  "piston_probe": true,
+ "block_report": [
+  "minecraft:piston",
+  "minecraft:sticky_piston",
+  "minecraft:piston_head",
+  "minecraft:moving_piston",
+  "minecraft:slime_block",
+  "minecraft:honey_block",
+  "minecraft:redstone_block",
+  "minecraft:stone_stairs",
+  "minecraft:oak_stairs",
+  "minecraft:stone_slab",
+  "minecraft:ladder",
+  "minecraft:white_glazed_terracotta",
+  "minecraft:oak_leaves",
+  "minecraft:chest",
+  "minecraft:furnace",
+  "minecraft:oak_fence"
+ ],
  "blocks": [
   {
    "from": [

@@ -250,6 +250,9 @@ final class Scenario {
 	/** Asks the client what a piston does with every state of every block (PistonProbe). */
 	@SerializedName("piston_probe")
 	boolean pistonProbe;
+	/** Writes every state of these blocks with its number to `blocks.json`. */
+	@SerializedName("block_report")
+	String[] blockReport = new String[0];
 	List<Stack> hotbar = new ArrayList<>();
 	/** Maps the server creates before the scenario: known colours under a fixed map id. */
 	List<MapSpec> maps = new ArrayList<>();
