@@ -4211,12 +4211,9 @@ impl ModMenu {
         if !self.open {
             return None;
         }
-        let accent = self
-            .look
-            .as_ref()
-            .and_then(|look| look.accent)
-            .unwrap_or(mods.config.accent);
-        self.palette = Palette::new(accent);
+        let theme_accent = self.look.as_ref().and_then(|look| look.accent);
+        self.palette = Palette::new(theme_accent.unwrap_or(mods.config.accent));
+        self.palette.brand = brand::Colors::themed(mods.config.logo_accent(theme_accent));
         if self.shop_frame() {
             self.palette = self.palette.plain();
         }
