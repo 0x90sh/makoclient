@@ -53,6 +53,9 @@ jobs:
         with:
           workspaces: base
           prefix-key: v0-rust-base
+      - name: Measure the client part of a crowd of entities
+        working-directory: head
+        run: cargo test --release -p mako-client-v774 --lib -- --ignored --nocapture time_a_crowd
       - name: Build the selected ref
         working-directory: head
         run: cargo build --release -p mako-bench

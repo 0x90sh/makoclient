@@ -5,6 +5,8 @@
 pub(super) mod armour;
 mod cages;
 pub mod cosmetics;
+#[cfg(test)]
+mod crowd_bench;
 mod custom_armour;
 pub(super) mod dropped;
 mod end_crystal;
