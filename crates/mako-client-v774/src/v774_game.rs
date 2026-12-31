@@ -5470,9 +5470,9 @@ impl Game {
         let inventory = &self.world.inventory;
         match inventory.held_item_name(&self.world.registries) {
             Some("minecraft:barrier") => Marks::Barriers(self.item_picture("barrier")),
-            Some("minecraft:light") => Marks::Lights(std::array::from_fn(|level| {
+            Some("minecraft:light") => Marks::Lights(Box::new(std::array::from_fn(|level| {
                 self.item_picture(&format!("light_{level:02}"))
-            })),
+            }))),
             _ => Marks::None,
         }
     }

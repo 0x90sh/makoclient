@@ -436,7 +436,7 @@ fn a_respawn_closes_the_waypoint_menu() {
 
 fn waypoint_menu() -> mako_client_base::waypoints::WaypointMenu {
     let world = mako_mods::waypoint_world_key(0);
-    mako_client_base::waypoints::WaypointMenu::new(("server".into(), world), "Home", 0)
+    mako_client_base::waypoints::WaypointMenu::new(("server".into(), world.into()), "Home", 0)
 }
 
 /// W is let go while the menu is open: the player stands still when it closes.

@@ -189,13 +189,13 @@ struct State {
 }
 
 /// The blocks that show themselves because a creative player holds their item, and their pictures.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default)]
 pub enum Marks {
     #[default]
     None,
     Barriers(Option<Sprite>),
     /// By light level.
-    Lights([Option<Sprite>; 16]),
+    Lights(Box<[Option<Sprite>; 16]>),
 }
 
 /// What the sampler needs to know besides the world.
@@ -917,8 +917,8 @@ impl Ambient {
                 }
             }
             Class::Barrier | Class::Light(_) => {
-                let sprite = match (class, sample.marks) {
-                    (Class::Barrier, Marks::Barriers(sprite)) => sprite,
+                let sprite = match (class, &sample.marks) {
+                    (Class::Barrier, Marks::Barriers(sprite)) => *sprite,
                     (Class::Light(level), Marks::Lights(sprites)) => sprites[usize::from(level)],
                     _ => None,
                 };
@@ -1306,7 +1306,7 @@ mod tests {
         let picture = |u: f32| Sprite::Item {
             rect: [u, 0.0, u + 1.0, 1.0],
         };
-        let lights = std::array::from_fn(|level| Some(picture(level as f32)));
+        let lights = Box::new(std::array::from_fn(|level| Some(picture(level as f32))));
         let shown = |marks| {
             let ambient = Ambient::new(&registry, &BlockPhysicsTable::new(&registry));
             let mut effects = Effects::new(11);
