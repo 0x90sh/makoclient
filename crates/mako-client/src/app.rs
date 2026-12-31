@@ -2328,15 +2328,35 @@ impl App {
             }
         }
         crate::startup::mark("client assets uploaded");
+        self.direct_join();
+        let mut gfx = Gfx { window, renderer };
+        self.apply_options_to(&mut gfx);
+        Ok(gfx)
+    }
+
+    /// Joins the server the game was started for.
+    fn direct_join(&mut self) {
         if let Some(target) = self.options.connect.clone() {
             let address = format!("{}:{}", target.host, target.port);
             self.menu.set_connected_server(&address);
             self.menu.page = Page::Connecting { target: address };
-            self.start_connect(target);
+            self.join(target);
         }
-        let mut gfx = Gfx { window, renderer };
-        self.apply_options_to(&mut gfx);
-        Ok(gfx)
+    }
+
+    /// Joins a server with the version the title screen plays.
+    fn join(&mut self, target: Target) {
+        if self.modern.is_none() {
+            self.start_connect(target);
+            return;
+        }
+        let target = self.connect_target(target);
+        self.menu.page = Page::Connecting {
+            target: format!("{}:{}", target.host, target.port),
+        };
+        if let Some(shell) = &mut self.modern {
+            shell.connect(target);
+        }
     }
 
     /// Completes the tile tables with the textures only block models use. A world waits for the
@@ -2430,6 +2450,8 @@ impl App {
                 self.menu.page = Page::Title;
                 let idle = crate::cosmetics_sync::CosmeticsSync::disabled();
                 game.lend_cosmetics(std::mem::replace(&mut self.cosmetics_sync, idle));
+                game.allow_vsync(self.options.vsync);
+                self.last_frame = Instant::now();
                 self.hosted = Some(game);
             }
             Err(failed) => {
@@ -2516,9 +2538,7 @@ impl App {
             }
             self.gfx = Some(Gfx { window, renderer });
             // The game saved what was changed in it; the title must not write it back.
-            if !crate::safe_mode::active()
-                && let Some(path) = options_path()
-            {
+            if let Some(path) = crate::safe_mode::options_load_path(options_path()) {
                 self.take_saved_options(&path);
             }
             // The renderer has the textures of the other game, so there is nothing to show until these are there.
@@ -3382,17 +3402,7 @@ impl App {
                     self.game_options.last_server = last;
                     self.save_options();
                 }
-                if self.modern.is_some() {
-                    let target = self.connect_target(target);
-                    self.menu.page = Page::Connecting {
-                        target: format!("{}:{}", target.host, target.port),
-                    };
-                    if let Some(shell) = &mut self.modern {
-                        shell.connect(target);
-                    }
-                } else {
-                    self.start_connect(target)
-                }
+                self.join(target);
             }
             MenuEvent::Singleplayer => match Target::parse("127.0.0.1", &self.options.name) {
                 Ok(player) => {
@@ -9533,8 +9543,19 @@ impl App {
             )
     }
 
+    /// Counts the time the hosted game was played, as `redraw` does for 1.8.9.
+    fn count_hosted_frame(&mut self, now: Instant, activity: crate::telemetry::Activity) {
+        let interval = now.saturating_duration_since(self.last_frame);
+        self.last_frame = now;
+        self.session_stats.frame(interval.as_secs_f32(), activity);
+    }
+
     fn begin_hosted_frame(&mut self) {
         let now = Instant::now();
+        if let Some(game) = &self.hosted {
+            let activity = crate::telemetry::Activity::from_code(game.activity());
+            self.count_hosted_frame(now, activity);
+        }
         self.sync_perf(now);
         if let Some(perf) = &mut self.perf {
             perf.begin(now);
@@ -10902,7 +10923,8 @@ impl ApplicationHandler for App {
         if let Some(mut game) = self.hosted.take() {
             self.cosmetics_sync = game.take_cosmetics();
             // Saves a 1.21.11 singleplayer world while its server shuts down.
-            drop(game.detach());
+            let (gfx, _) = game.detach();
+            self.gfx = gfx.map(|(window, renderer)| Gfx { window, renderer });
         }
         self.close_world_save();
         self.wait_for_saves();
@@ -12222,6 +12244,68 @@ mod tests {
         assert_eq!(app.game_options.render_distance, 7);
         app.switch_version(V1_21_11);
         assert_eq!(app.game_options.render_distance, 20);
+    }
+
+    /// The protocol number a direct join greets the server with, and the app that joined.
+    fn direct_join_protocol(modern: bool) -> (i32, App) {
+        use std::io::Read;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let mut app = zoom_app();
+        app.in_game = false;
+        app.options.connect = Some(Target::parse(&address, "Steve").unwrap());
+        app.modern = modern.then(crate::v774_shell::Shell::default);
+        app.direct_join();
+        assert_eq!(app.menu.page, Page::Connecting { target: address });
+        assert!(app.menu.reconnect_shown());
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        // The length, the id of the handshake packet, then the protocol number, all of them VarInts.
+        let mut number = || {
+            let mut value = 0;
+            for shift in (0..35).step_by(7) {
+                let mut byte = [0];
+                stream.read_exact(&mut byte).unwrap();
+                value |= i32::from(byte[0] & 0x7f) << shift;
+                if byte[0] & 0x80 == 0 {
+                    break;
+                }
+            }
+            value
+        };
+        let (_length, id, protocol) = (number(), number(), number());
+        assert_eq!(id, 0);
+        (protocol, app)
+    }
+
+    #[test]
+    fn a_direct_join_goes_to_the_game_the_title_screen_plays() {
+        use mako_protocol::ProtocolVersion::{V1_8_9, V1_21_11};
+        let (protocol, app) = direct_join_protocol(false);
+        assert_eq!(protocol, V1_8_9.number());
+        assert!(app.connecting.is_some());
+        let (protocol, app) = direct_join_protocol(true);
+        assert_eq!(protocol, V1_21_11.number());
+        assert!(app.connecting.is_none());
+    }
+
+    #[test]
+    fn time_in_the_hosted_game_counts_as_played() {
+        use crate::telemetry::Activity;
+
+        let mut app = zoom_app();
+        app.in_game = false;
+        let start = Instant::now();
+        app.last_frame = start;
+        let at = |seconds| start + Duration::from_secs(seconds);
+        app.count_hosted_frame(at(1), Activity::Multiplayer);
+        app.count_hosted_frame(at(3), Activity::Singleplayer);
+        app.count_hosted_frame(at(10), Activity::Menu);
+        app.count_hosted_frame(at(11), Activity::Multiplayer);
+        assert_eq!(app.session_stats.played(), 4.0, "the world list is a menu");
     }
 
     #[test]

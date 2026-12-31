@@ -691,6 +691,7 @@ impl GameOptions {
         self.animated_textures = defaults.animated_textures;
         self.entity_distance = defaults.entity_distance;
         self.mesh_threads = defaults.mesh_threads;
+        self.modern.reset_graphics();
     }
 
     fn profile(&self) -> Profile {
