@@ -1,6 +1,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant};
 
+use mako_assets::{HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, ItemDisplay};
 use mako_physics_v774::{BlockPhysicsTable, WorldCollider};
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::clientbound::{PlayerInfoEntry, PlayerInfoUpdate};
@@ -13,7 +14,7 @@ use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_server_hud::{NameTags, TagScene};
 use crate::v774_world_letters::WorldLetters;
 
-const KINDS: [&str; 11] = [
+const KINDS: [&str; 12] = [
     "minecraft:armor_stand",
     "minecraft:text_display",
     "minecraft:player",
@@ -25,9 +26,11 @@ const KINDS: [&str; 11] = [
     "minecraft:skeleton",
     "minecraft:creeper",
     "minecraft:spider",
+    "minecraft:block_display",
 ];
 const ANIMALS: [i32; 4] = [3, 4, 5, 6];
 const MONSTERS: [i32; 4] = [7, 8, 9, 10];
+const BLOCK_DISPLAY: i32 = 11;
 const ITEMS: [&str; 6] = [
     "minecraft:air",
     "minecraft:diamond_helmet",
@@ -52,6 +55,7 @@ struct Crowd {
     armoured: i32,
     animals: i32,
     monsters: i32,
+    displays: i32,
 }
 
 fn registry(id: &str, names: &[&str]) -> Registry {
@@ -79,7 +83,7 @@ fn world_of(crowd: Crowd) -> World {
     ];
     world.registries = mako_world_v774::RegistryLookups::from_registries(&registries, &[])
         .expect("valid registry");
-    let kinds: [(&[i32], i32, bool, i32); 7] = [
+    let kinds: [(&[i32], i32, bool, i32); 8] = [
         (&[STAND], crowd.holograms, true, 0),
         (&[STAND], crowd.stands, false, 1),
         (&[TEXT], crowd.texts, false, 0),
@@ -87,6 +91,7 @@ fn world_of(crowd: Crowd) -> World {
         (&[PLAYER], crowd.armoured, false, 5),
         (&ANIMALS, crowd.animals, false, 0),
         (&MONSTERS, crowd.monsters, false, 0),
+        (&[BLOCK_DISPLAY], crowd.displays, false, 0),
     ];
     for x in -1..=2 {
         for z in -2..=1 {
@@ -114,7 +119,14 @@ fn world_of(crowd: Crowd) -> World {
                 data: 0,
             });
             let entity = world.entities.get_mut(id).expect("spawned");
-            if hologram {
+            if kind == BLOCK_DISPLAY {
+                entity
+                    .metadata
+                    .insert(display::META_BLOCK_STATE, EntityDataValue::BlockState(1));
+                let side = 0.25 + (id % 4) as f32 * 0.25;
+                let scale = EntityDataValue::Vector3([side; 3]);
+                entity.metadata.insert(display::META_SCALE, scale);
+            } else if hologram {
                 entity.metadata.insert(0, EntityDataValue::Byte(0x20));
                 let name = text("Sharpness V - 500 coins");
                 entity
@@ -154,6 +166,50 @@ fn world_of(crowd: Crowd) -> World {
             .collect(),
     });
     world
+}
+
+fn cube() -> HeldSprite {
+    let mut quads = Vec::new();
+    for axis in 0..3 {
+        for side in [0.0, 1.0] {
+            let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(|[a, b]| {
+                let mut corner = [0.0; 3];
+                corner[axis] = side;
+                corner[(axis + 1) % 3] = a;
+                corner[(axis + 2) % 3] = b;
+                corner
+            });
+            let mut normal = [0.0; 3];
+            normal[axis] = side * 2.0 - 1.0;
+            quads.push(HeldQuad {
+                corners,
+                uv: [[0.0, 0.0], [16.0, 0.0], [16.0, 16.0], [0.0, 16.0]],
+                normal,
+                tint: 255,
+            });
+        }
+    }
+    HeldSprite {
+        textures: Default::default(),
+        model: HeldModel {
+            quads,
+            block: true,
+            frame_turned: false,
+            third_person: ItemDisplay::default(),
+            first_person: ItemDisplay::default(),
+            head: ItemDisplay::default(),
+        },
+        special: None,
+        first_person_left: None,
+        contexts: Box::default(),
+        stack_colour: 0xff_ffff,
+        more: Vec::new(),
+        atlas: Image {
+            width: HELD_ATLAS,
+            height: HELD_ATLAS,
+            rgba: vec![255; (HELD_ATLAS * HELD_ATLAS * 4) as usize],
+        },
+    }
 }
 
 fn ground(dimension: Dimension) -> Column {
@@ -223,7 +279,9 @@ fn measure(label: &str, crowd: Crowd) {
             water: Some(collider),
         };
         let started = Instant::now();
-        entities.prepare_items(&world, center, 208.0, &mut |_| Bake::done(None));
+        entities.prepare_items(&world, center, 208.0, &mut |name| {
+            Bake::done(name.starts_with("state:").then(cube))
+        });
         entities.prepare_trims(&world, center, 208.0, &mut |_| None);
         entities.prepare_hanging(&world, center, 208.0, &mut |_| None);
         entities.prepare_passive(&world, center, 208.0, &mut |_| None);
@@ -294,6 +352,7 @@ fn time_a_crowd_of_740_entities() {
         armoured: 0,
         animals: 0,
         monsters: 0,
+        displays: 0,
     };
     measure(
         "holograms 740",
@@ -335,6 +394,24 @@ fn time_a_crowd_of_740_entities() {
         "monsters 160",
         Crowd {
             monsters: 160,
+            ..none
+        },
+    );
+    measure(
+        "block displays 420",
+        Crowd {
+            displays: 420,
+            ..none
+        },
+    );
+    measure(
+        "lobby 600",
+        Crowd {
+            displays: 450,
+            texts: 90,
+            players: 40,
+            armoured: 9,
+            holograms: 13,
             ..none
         },
     );
