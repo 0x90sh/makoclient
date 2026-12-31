@@ -4195,6 +4195,7 @@ impl Game {
         self.local.world_emptied();
         self.entities.clear();
         self.watched = None;
+        self.displays.clear();
         self.banners.clear();
         self.maps.clear();
         self.map_draw.clear();
@@ -4829,6 +4830,8 @@ impl Game {
             }
             PlayEvent::SetEntityData(p) => {
                 self.world.entities.apply_metadata(&p);
+                self.entities.data_changed(&p);
+                self.displays.data_changed(p.entity_id);
             }
             PlayEvent::SetEquipment(p) => {
                 self.world.entities.apply_equipment(&p);
@@ -7661,6 +7664,7 @@ impl Game {
                 let lighting = gfx.renderer.world().lighting();
                 let displays = DisplayScene {
                     world: &self.world,
+                    motions: &self.entities.motions,
                     camera: &self.view_cam,
                     aspect: view_width as f32 / (view_height.max(1) as f32),
                     lang: self.chat.lang(),

@@ -38,7 +38,7 @@ pub mod villager_hats;
 pub mod visibility;
 pub(crate) mod worn_head;
 
-use crate::v774_displays::{Billboards, Placement, Reach, wide_view};
+use crate::v774_displays::{Billboards, Reach, wide_view};
 use crate::v774_draw_range::DrawRange;
 use crate::v774_hand::{coloured, hand_model, is_spear};
 use crate::v774_item_use::STABS;
@@ -57,6 +57,7 @@ use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::SpawnEntity;
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
+use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::ProfileKind;
@@ -2185,7 +2186,13 @@ impl EntitiesV774Client {
         self.pickups.clear();
         self.own_place = None;
         self.hanging.clear();
+        self.display_motion.clear();
         self.known_maps.clear();
+    }
+
+    /// The server sent data of an entity.
+    pub fn data_changed(&mut self, data: &SetEntityData) {
+        self.display_motion.data_changed(data.entity_id);
     }
 
     /// Whether the world stands still this frame (`/tick freeze`).
@@ -3192,13 +3199,6 @@ impl EntitiesV774Client {
         if let Some((feet, _)) = self.falling.sample(entity) {
             return Stance { feet, ..still };
         }
-        if let Some(at) = self.display_motion.drawn_at(id) {
-            return Stance {
-                feet: at.position.to_array(),
-                yaw: at.yaw,
-                pitch: at.pitch,
-            };
-        }
         let Some(pose) = self.motions.sample(id) else {
             return still;
         };
@@ -3505,7 +3505,7 @@ impl EntitiesV774Client {
         };
         self.motions.show_at(shown_partial());
         self.display_motion
-            .advance(if self.frozen { 0.0 } else { dt });
+            .advance(if self.frozen { 0.0 } else { dt }, &world.entities);
         self.frame_dt = dt;
         self.motions.freeze(self.frozen, &world.entities, |entity| {
             world.runs_frozen(entity, scene.local_id)
@@ -3972,16 +3972,8 @@ impl EntitiesV774Client {
         let world = scene.world;
         let camera = scene.camera;
         let reach = Reach::of(entity);
-        let at = self.display_motion.place(
-            entity.id,
-            Placement {
-                position: DVec3::from_array(entity.position),
-                yaw: entity.yaw,
-                pitch: entity.pitch,
-            },
-            reach.position_duration,
-        );
-        let absolute = at.position;
+        let at = self.motions.placement(entity);
+        let absolute = DVec3::from_array(at.position);
         let position = (absolute - camera.render_origin().as_dvec3()).as_vec3();
         let far = (64.0 * self.draw_range.factor() as f32 * reach.view_range.clamp(0.0, 64.0))
             .min(max_distance);
@@ -4016,7 +4008,9 @@ impl EntitiesV774Client {
         mesh.set_light_tint(Some(tint));
         let pose = Mat4::from_translation(position)
             * billboards.turn(base.billboard, at.yaw, at.pitch)
-            * self.display_motion.matrix(entity.id, &base);
+            * self
+                .display_motion
+                .matrix(entity.id, world.entities.arrival(entity.id), &base);
         match kind {
             display::Kind::Block => {
                 if let Some(state) = display::block_state(entity)
