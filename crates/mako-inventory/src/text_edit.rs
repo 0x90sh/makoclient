@@ -45,6 +45,10 @@ impl TextEdit {
         self.chars.iter().collect()
     }
 
+    pub fn chars(&self) -> &[char] {
+        &self.chars
+    }
+
     pub fn is_empty(&self) -> bool {
         self.chars.is_empty()
     }
@@ -113,17 +117,20 @@ impl TextEdit {
     }
 
     pub fn insert(&mut self, text: &str) -> bool {
-        let mut changed = self.delete_selection();
-        for c in text.chars().filter(|c| allowed_char(*c)) {
-            if units(&self.chars) + c.len_utf16() > self.max_units {
-                break;
-            }
-            self.chars.insert(self.cursor, c);
-            self.cursor += 1;
-            changed = true;
-        }
+        let changed = self.delete_selection();
+        let mut left = self.max_units.saturating_sub(units(&self.chars));
+        let typed = text.chars().filter(|c| allowed_char(*c));
+        let fits = typed.map_while(|c| {
+            left = left.checked_sub(c.len_utf16())?;
+            Some(c)
+        });
+        let after = self.chars.split_off(self.cursor);
+        self.chars.extend(fits);
+        let inserted = self.chars.len() > self.cursor;
+        self.cursor = self.chars.len();
+        self.chars.extend(after);
         self.anchor = self.cursor;
-        changed
+        changed || inserted
     }
 
     fn word_start(&self, from: usize) -> usize {

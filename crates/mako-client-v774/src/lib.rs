@@ -30,6 +30,7 @@ pub mod v774_captions;
 pub mod v774_chat;
 pub mod v774_chat_events;
 pub mod v774_click_sounds;
+pub mod v774_command_block;
 mod v774_command_faults;
 mod v774_command_line;
 pub mod v774_configuration;

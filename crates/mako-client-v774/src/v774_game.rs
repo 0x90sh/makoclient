@@ -27,6 +27,7 @@ use mako_protocol::v774::entities::serverbound::{CloseContainer, ContainerClick,
 use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::metadata::{EntityDataValue, ParticleData};
 use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::play::serverbound::{
     CLIENT_COMMAND_RESPAWN, ChangeGameMode, ClientCommand, SwingArm, TeleportToEntity,
@@ -87,6 +88,7 @@ use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
 use crate::v774_chat_events::HoverItem;
+use crate::v774_command_block::{CommandBlockScreen, CommandBlockState, CommandTarget};
 use crate::v774_configuration::{Answer, Ready, Requests, Waiting};
 use crate::v774_containers::{
     Background, CartographyPreview, ContainerPacket, ContainerScreen, ContainerTextures,
@@ -308,6 +310,9 @@ fn broken_equipment(status: i8) -> Option<u8> {
 }
 /// The permission level that lets a player use game master blocks (Wiki: Permission level).
 const OPERATOR_LEVEL: i8 = 2;
+/// Entity data indexes of a minecart with a command block: the command and its last output.
+const MINECART_COMMAND: u8 = 13;
+const MINECART_OUTPUT: u8 = 14;
 const LEVEL_EVENT_RECORD_START: i32 = 1010;
 const LEVEL_EVENT_RECORD_STOP: i32 = 1011;
 const LABEL_FONT: &str = "assets/minecraft/textures/font/ascii.png";
@@ -4789,8 +4794,16 @@ impl Game {
                     &self.world.registries,
                     &self.assets.registry,
                 );
+                if let Some(block) = self.server_screens.command_block() {
+                    block.set_commands(self.chat.commands());
+                }
             }
-            PlayEvent::CommandCompletions(completions) => self.chat.completions(&completions),
+            PlayEvent::CommandCompletions(completions) => {
+                self.chat.completions(&completions);
+                if let Some(block) = self.server_screens.command_block() {
+                    block.completions(&completions);
+                }
+            }
             PlayEvent::ChatSuggestions(suggestions) => self.chat.chat_suggestions(&suggestions),
             PlayEvent::GameEvent(event) => {
                 if event.reason == GAME_EVENT_WAIT_FOR_CHUNKS {
@@ -4848,6 +4861,9 @@ impl Game {
                     self.weather.lightning.remove(*id);
                 }
                 self.world.entities.remove(&remove);
+                if self.server_screens.entities_removed(&remove.entity_ids) {
+                    self.set_grab(true);
+                }
             }
             PlayEvent::MoveEntityPos(p) => {
                 self.world.entities.move_rel(&p);
@@ -4946,6 +4962,7 @@ impl Game {
                 // The player's permission level: 24 to 28 mean 0 to 4; levels 2 and up show the
                 // creative screen's operator tab.
                 self.op_level = p.status - ENTITY_EVENT_OP_FIRST;
+                self.local.set_operator(self.op_level >= OPERATOR_LEVEL);
                 if let Some(creative) = &mut self.creative {
                     creative.set_operator(
                         self.options.modern.on(Setting::OperatorItemsTab)
@@ -5031,6 +5048,7 @@ impl Game {
             }
             PlayEvent::BlockEntity(packet) => {
                 self.world.set_block_entity(&packet);
+                self.fill_command_block(packet.location);
             }
             PlayEvent::BlockDestruction(packet) => {
                 let at = packet.location;
@@ -6225,6 +6243,7 @@ impl Game {
             self.run_player_ticks(local_dt, input);
         }
         self.open_book_editor_if_used();
+        self.open_command_block_if_clicked();
         // The blocks this tick breaks are still in the world here: their sound and particles
         // come from them, and the commit below replaces them with the client's guess.
         let broken: Vec<([i32; 3], Option<mako_world_v774::BlockState>)> =
@@ -6400,18 +6419,29 @@ impl Game {
     /// Keeps the chat's player names current and sends what its input line asks the server.
     fn serve_chat_suggestions(&mut self) {
         let generation = self.world.players.generation();
+        let scoreboard = &self.world.ui.scoreboard;
+        let mut changed = false;
         if self.chat_players != generation {
             self.chat_players = generation;
             let names = self.world.players.names().map(str::to_string).collect();
             self.chat.set_players(names);
+            changed = true;
         }
-        let scoreboard = &self.world.ui.scoreboard;
         if self.chat_teams != scoreboard.generation() {
             self.chat_teams = scoreboard.generation();
             let teams = scoreboard.team_names().map(str::to_string).collect();
             self.chat.set_teams(teams);
+            changed = true;
         }
-        while let Some(send) = self.chat.take_request() {
+        let mut block = self.server_screens.command_block();
+        if let Some(block) = block.as_deref_mut().filter(|_| changed) {
+            block.set_commands(self.chat.commands());
+        }
+        let mut next = || {
+            let of_block = || block.as_deref_mut()?.take_request();
+            self.chat.take_request().or_else(of_block)
+        };
+        while let Some(send) = next() {
             if let Some(net) = &self.net
                 && let Err(error) = send.deliver(&net.sender)
             {
@@ -9580,6 +9610,7 @@ impl Game {
         self.recipe_book = RecipeBookUi::new();
         self.advancements = Default::default();
         self.op_level = 0;
+        self.local.set_operator(false);
         self.spawn = None;
         self.game_ticks = 0.0;
         self.world_day = None;
@@ -11158,6 +11189,7 @@ impl Game {
                 self.screens_outcome(out);
             } else if self.server_screens.is_open() {
                 let (size, cursor) = self.gui_geometry();
+                self.server_screens.set_shift(frame.click_shift);
                 let out = self.server_screens.press(
                     MouseButton::Left,
                     cursor,
@@ -11688,6 +11720,62 @@ impl Game {
         if let Some(hand) = hand {
             self.open_book_editor(hand);
         }
+    }
+
+    /// The screen of the command block or the minecart the last click was on. A block's data comes
+    /// with the server's answer ([`Self::fill_command_block`]), a minecart's is there already.
+    fn open_command_block_if_clicked(&mut self) {
+        let Some(target) = self.local.take_command_target() else {
+            return;
+        };
+        if self.server_screens.is_open() {
+            return;
+        }
+        let commands = self.chat.commands();
+        let mut screen = CommandBlockScreen::new(target, commands, Instant::now());
+        match target {
+            CommandTarget::Block(at) => {
+                let known = self.world.block_entity(at.x, at.y, at.z);
+                if let Some(data) = known.and_then(|entry| entry.data.as_ref()) {
+                    screen.show_output(data, self.chat.lang());
+                }
+            }
+            CommandTarget::Minecart(id) => {
+                let metadata = self.world.entities.get(id).map(|cart| &cart.metadata);
+                let value = |index: u8| metadata.and_then(|metadata| metadata.get(&index));
+                let command = match value(MINECART_COMMAND) {
+                    Some(EntityDataValue::String(command)) => command.as_str(),
+                    _ => "",
+                };
+                let output = match value(MINECART_OUTPUT) {
+                    Some(EntityDataValue::Component(text)) => Some(&**text),
+                    _ => None,
+                };
+                screen.fill_minecart(command, output, self.chat.lang());
+            }
+        }
+        self.server_screens.open_command_block(screen);
+        self.screen_opened();
+    }
+
+    /// Block Entity Data came for the block at `at`: a command block's screen may wait for it.
+    fn fill_command_block(&mut self, at: BlockPos) {
+        let Some(screen) = self.server_screens.command_block() else {
+            return;
+        };
+        if screen.waits_for() != Some(at) {
+            return;
+        }
+        let entry = self.world.block_entity(at.x, at.y, at.z);
+        let Some(data) = entry.and_then(|entry| entry.data.as_ref()) else {
+            return;
+        };
+        let registry = &self.assets.registry;
+        let state = self.world.block(at.x, at.y, at.z).and_then(|state| {
+            let conditional = registry.property(state, "conditional") == Some("true");
+            CommandBlockState::of(registry.block_name(state)?, conditional)
+        });
+        screen.fill_block(data, state, self.chat.lang());
     }
 
     /// Shows the pages of the book and quill in `hand` (0 main, 1 off hand).
@@ -13046,6 +13134,7 @@ impl Game {
                 if self.server_screens.is_open() {
                     if pressed {
                         let (size, cursor) = self.gui_geometry();
+                        self.server_screens.set_shift(self.shift);
                         let out = self.server_screens.press(
                             button,
                             cursor,

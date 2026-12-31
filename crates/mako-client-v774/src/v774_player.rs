@@ -61,6 +61,7 @@ use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
 use crate::v774_adventure;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_border;
+use crate::v774_command_block::{CommandBlockState, CommandTarget};
 use crate::v774_effects::{EffectMarks, METADATA_EFFECT_PARTICLES, METADATA_EFFECTS_AMBIENT};
 use crate::v774_hand::SWING_TICKS;
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
@@ -129,6 +130,7 @@ const NO_GRAVITY: u8 = 5;
 /// Entity data index of the entity a firework rocket is attached to.
 const ROCKET_ATTACHED_TO: u8 = 9;
 const END_CRYSTAL: &str = "minecraft:end_crystal";
+const COMMAND_MINECART: &str = "minecraft:command_block_minecart";
 /// The Entity Event that ends the own meal or drink.
 const ENTITY_EVENT_USE_FINISHED: i8 = 9;
 const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
@@ -898,6 +900,9 @@ pub struct LocalPlayer {
     placed: Cell<Option<(mako_world_v774::BlockState, [i32; 3])>>,
     /// What the own hand did to a block with a tool, until the game plays it.
     tool_use: Option<ToolUse>,
+    /// The server says the player is an operator.
+    operator: bool,
+    command_target: Option<CommandTarget>,
     /// The cells the last placement check works out for a block whose state depends on the
     /// click (stairs, slabs, logs, doors, beds, trapdoors, buttons, rails), as the real client
     /// shows them at once.
@@ -2102,6 +2107,8 @@ impl LocalPlayer {
             view: None,
             placed: Cell::new(None),
             tool_use: None,
+            operator: false,
+            command_target: None,
             placed_plan: RefCell::new(Vec::new()),
             predicted_placements: Vec::new(),
             block_predictions: BlockPredictions::default(),
@@ -4216,6 +4223,9 @@ impl LocalPlayer {
         let Some(state) = self.block_now(&view, [x, y, z]) else {
             return HitUseResult::Pass;
         };
+        if !bypass_actions && self.programs(view.registry, state) {
+            return HitUseResult::Swing;
+        }
         let item_name = if slot.is_empty() {
             None
         } else {
@@ -4622,6 +4632,12 @@ impl LocalPlayer {
                         let framed = self.is_eye_in_frame(world, stack, hit.pos);
                         let bucket = self.bucket_of_snow(world, stack);
                         out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+                        if !bypass_actions && self.programs_at(world, hit.pos) {
+                            let [x, y, z] = hit.pos;
+                            let at = BlockPos { x, y, z };
+                            self.command_target = Some(CommandTarget::Block(at));
+                            return;
+                        }
                         if crystal {
                             self.spend(offhand);
                         }
@@ -4916,6 +4932,35 @@ impl LocalPlayer {
         square <= self.player.attributes.entity_interaction_range.powi(2)
     }
 
+    pub fn set_operator(&mut self, operator: bool) {
+        self.operator = operator;
+    }
+
+    /// The command block or minecart whose screen the last click opens.
+    pub fn take_command_target(&mut self) -> Option<CommandTarget> {
+        self.command_target.take()
+    }
+
+    /// Only operators in creative mode get the screen of a command block (`12_rights` in
+    /// `scenarios/1.21.11-screens-command-block`); for others it is a block like any.
+    fn may_program(&self) -> bool {
+        self.operator && self.player.abilities.instabuild
+    }
+
+    fn programs(&self, registry: &BlockRegistry, state: mako_world_v774::BlockState) -> bool {
+        self.may_program()
+            && registry
+                .block_name(state)
+                .is_some_and(|name| CommandBlockState::of(name, false).is_some())
+    }
+
+    fn programs_at(&self, world: &impl CollisionWorld, at: [i32; 3]) -> bool {
+        world.dig_world().is_some_and(|view| {
+            self.block_now(&view, at)
+                .is_some_and(|state| self.programs(view.registry, state))
+        })
+    }
+
     /// Vanilla `startUseItem` on an entity: each hand in turn interacts with it, then uses
     /// its item, until one of them is consumed or starts a use.
     fn use_on_entity(
@@ -4968,6 +5013,11 @@ impl LocalPlayer {
                 .as_ref()
                 .map(|(name, state)| EntityUse::of_state(name, state, item))
                 .unwrap_or(EntityUse::Pass);
+            // The recorded answer is the one an operator in creative mode gets.
+            let kind = match &target_state {
+                Some((COMMAND_MINECART, _)) if !self.may_program() => EntityUse::Pass,
+                _ => kind,
+            };
             let dresses = kind == EntityUse::Pass && self.dresses(world, held_slot, target);
             let kind = if dresses {
                 EntityUse::ConsumeSwing
@@ -4979,6 +5029,9 @@ impl LocalPlayer {
                     .use_on_entity(hand, target, location, self.player.crouching, kind);
             self.interact(packets, out);
             if consumed {
+                if matches!(target_state, Some((COMMAND_MINECART, _))) {
+                    self.command_target = Some(CommandTarget::Minecart(target));
+                }
                 if dresses || usual == Some(true) || kind == EntityUse::ConsumeAt {
                     self.hand_motion.left_to_server();
                 }

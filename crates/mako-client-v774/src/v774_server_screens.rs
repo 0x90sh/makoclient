@@ -24,7 +24,9 @@ use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::screens::clientbound::{ServerLinkLabel, ServerLinks};
-use mako_protocol::v774::screens::serverbound::{CustomClickAction, UpdateSign};
+use mako_protocol::v774::screens::serverbound::{
+    CustomClickAction, ProgramCommandBlock, ProgramCommandBlockMinecart, UpdateSign,
+};
 use mako_protocol::v774::slot::Slot;
 use mako_render::{Ui, Weight, rgb};
 use winit::event::MouseButton;
@@ -37,6 +39,7 @@ use crate::v774_chat::{
     FlatSpan, bare_text, draw_tooltip, flatten, shadowed_span, shadowed_text, wrap_spans,
 };
 use crate::v774_chat_events::{ClickEvent, HoverItem, SpanEvents};
+use crate::v774_command_block::{CommandBlockScreen, CommandTarget, Step};
 use crate::v774_command_line::Doubt;
 use crate::v774_containers::{ContainerTextures, draw_dim};
 use crate::v774_demo::DemoScreen;
@@ -86,6 +89,8 @@ pub enum ScreenSend {
     Command(String),
     Tab(mako_protocol::v774::screens::serverbound::AdvancementTab),
     EditBook(mako_protocol::v774::screens::serverbound::EditBook),
+    CommandBlock(ProgramCommandBlock),
+    CommandMinecart(ProgramCommandBlockMinecart),
 }
 
 impl ScreenSend {
@@ -96,6 +101,8 @@ impl ScreenSend {
             Self::Command(c) => sender.send_command(c),
             Self::Tab(p) => sender.send(p),
             Self::EditBook(p) => sender.send(p),
+            Self::CommandBlock(p) => sender.send(p),
+            Self::CommandMinecart(p) => sender.send(p),
         }
     }
 }
@@ -454,6 +461,7 @@ enum Screen {
     Book(Box<BookScreen>),
     Dialog(Box<DialogScreen>),
     Demo(Box<DemoScreen>),
+    CommandBlock(Box<CommandBlockScreen>),
 }
 
 pub struct ServerScreens {
@@ -475,6 +483,8 @@ pub struct ServerScreens {
     disconnect: bool,
     links: Vec<LinkEntry>,
     clipboard: Option<SystemClipboard>,
+    /// Shift is held during the next click.
+    shift: bool,
 }
 
 impl Default for ServerScreens {
@@ -922,6 +932,7 @@ impl ServerScreens {
             disconnect: false,
             links: Vec::new(),
             clipboard: None,
+            shift: false,
         }
     }
 
@@ -1133,7 +1144,14 @@ impl ServerScreens {
     }
 
     pub fn takes_wheel(&self) -> bool {
-        matches!(&self.screen, Some(Screen::Dialog(_)))
+        matches!(
+            &self.screen,
+            Some(Screen::Dialog(_) | Screen::CommandBlock(_))
+        )
+    }
+
+    pub fn set_shift(&mut self, shift: bool) {
+        self.shift = shift;
     }
 
     /// Mouse wheel over a dialog: 10 px a notch, the Server Links list too.
@@ -1141,7 +1159,9 @@ impl ServerScreens {
         if self.asking() {
             return;
         }
-        if let Some(Screen::Dialog(top)) = &mut self.screen {
+        if let Some(Screen::CommandBlock(block)) = &mut self.screen {
+            block.wheel(notches);
+        } else if let Some(Screen::Dialog(top)) = &mut self.screen {
             top.scroll -= notches as f32 * WHEEL_STEP;
             if matches!(top.dialog.kind, Kind::ServerLinks { .. }) {
                 place_links(top, size);
@@ -1196,6 +1216,27 @@ impl ServerScreens {
         ))));
         self.prompt = None;
         self.question = None;
+    }
+
+    /// A command block or a minecart with one was clicked.
+    pub fn open_command_block(&mut self, screen: CommandBlockScreen) {
+        self.screen = Some(Screen::CommandBlock(Box::new(screen)));
+        self.prompt = None;
+        self.question = None;
+    }
+
+    pub fn command_block(&mut self) -> Option<&mut CommandBlockScreen> {
+        match &mut self.screen {
+            Some(Screen::CommandBlock(block)) => Some(block),
+            _ => None,
+        }
+    }
+
+    fn step(&mut self, step: Step, out: &mut Outcome) {
+        if let Step::Closes(send) = step {
+            out.send.extend(send);
+            out.closed = self.close();
+        }
     }
 
     /// Open Book: the pages of the written book in the player's hand.
@@ -1319,6 +1360,16 @@ impl ServerScreens {
         false
     }
 
+    /// The screen of a minecart closes when the minecart is gone (`17_minecart` in
+    /// `scenarios/1.21.11-screens-command-block`); a block's stays when the block is.
+    pub fn entities_removed(&mut self, ids: &[i32]) -> bool {
+        let target = self.command_block().map(|block| block.target());
+        match target {
+            Some(CommandTarget::Minecart(id)) if ids.contains(&id) => self.close(),
+            _ => false,
+        }
+    }
+
     fn clipboard(&mut self) -> &mut SystemClipboard {
         self.clipboard.get_or_insert_with(SystemClipboard::new)
     }
@@ -1366,6 +1417,11 @@ impl ServerScreens {
                 if code == KeyCode::Escape {
                     out.closed = self.close();
                 }
+            }
+            Some(Screen::CommandBlock(block)) => {
+                let clip = self.clipboard.get_or_insert_with(SystemClipboard::new);
+                let step = block.key(code, text, (ctrl, shift), clip);
+                self.step(step, &mut out);
             }
             Some(Screen::Sign(sign)) => match code {
                 KeyCode::Escape => {
@@ -1614,6 +1670,13 @@ impl ServerScreens {
         if let Some(Screen::Demo(_)) = &self.screen {
             if button == MouseButton::Left && DemoScreen::closes(cursor, size) {
                 out.closed = self.close();
+            }
+            return out;
+        }
+        if let Some(Screen::CommandBlock(block)) = &mut self.screen {
+            if button == MouseButton::Left {
+                let step = block.press(cursor, size, self.shift);
+                self.step(step, &mut out);
             }
             return out;
         }
@@ -1868,9 +1931,13 @@ impl ServerScreens {
 
     // ---- drawing ----
 
-    /// Whether a sign or a book is open: the screens here that darken the world under a window.
+    /// Whether a sign, a book or a command block is open: the screens here that darken the world
+    /// under a window.
     pub fn dims_world(&self) -> bool {
-        matches!(self.screen, Some(Screen::Sign(_) | Screen::Book(_))) && !self.asking()
+        matches!(
+            self.screen,
+            Some(Screen::Sign(_) | Screen::Book(_) | Screen::CommandBlock(_))
+        ) && !self.asking()
     }
 
     /// `in_world` is false over the title panorama: that is dark already, and the real client puts
@@ -1895,6 +1962,7 @@ impl ServerScreens {
             Some(Screen::Sign(sign)) => draw_sign(ui, sign, size, lang, now, cursor, textures),
             Some(Screen::Book(book)) => book.draw(ui, cursor, lang, now, textures),
             Some(Screen::Demo(demo)) => demo.draw(ui, cursor),
+            Some(Screen::CommandBlock(block)) => block.draw(ui, cursor, lang),
             Some(Screen::Dialog(top)) => match top.waiting {
                 Some(since) => draw_waiting(ui, top, since, (size, cursor), lang, now),
                 None => draw_dialog(ui, top, size, cursor, now),
