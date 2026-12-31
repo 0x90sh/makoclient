@@ -1,9 +1,7 @@
 //! Mako's HD capes. The side of a cape that is seen behind its wearer shows the current picture of the HD
 //! cape, which lies on the entity sheet of 1.8.9. The other sides keep the cape's small picture.
 
-use super::{
-    Cell, EntityMeshV774, EntityVertex, SHEET_HEIGHT, SHEET_SIZE, light_behind, quad_vertices,
-};
+use super::{Cell, EntityMeshV774, SHEET_HEIGHT, SHEET_SIZE, light_behind, quad_vertices};
 use crate::entities::{HD_CAPE_FRONT, HD_CAPE_SCALE, HD_CAPES};
 use crate::v774::mob_models::MobQuad;
 
@@ -91,6 +89,7 @@ fn on_classic_sheet([u, v]: [f32; 2]) -> [f32; 2] {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    use super::super::EntityVertex;
     use super::*;
     use crate::v774::mob_models::{MobPose, mob_model};
 
