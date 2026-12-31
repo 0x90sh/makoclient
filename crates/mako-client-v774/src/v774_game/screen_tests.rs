@@ -411,7 +411,7 @@ fn a_window_the_server_closes_leaves_the_mouse_to_another_application() {
 fn a_respawn_closes_the_waypoint_menu() {
     let mut playing = playing(0);
     let game = &mut playing.game;
-    game.extras.menu = Some(waypoint_menu());
+    game.extras.menu = Some(waypoint_menu(game));
     game.track_key(KeyCode::KeyW, true);
     game.take_mouse_if_free();
     assert!(!walks(game), "the menu is open");
@@ -434,9 +434,11 @@ fn a_respawn_closes_the_waypoint_menu() {
     assert!(game.extras.menu.is_none());
 }
 
-fn waypoint_menu() -> mako_client_base::waypoints::WaypointMenu {
-    let world = mako_mods::waypoint_world_key(0);
-    mako_client_base::waypoints::WaypointMenu::new(("server".into(), world.into()), "Home", 0)
+/// The menu of the place the player is in: one of another place closes at the next key.
+fn waypoint_menu(game: &mut Game) -> mako_client_base::waypoints::WaypointMenu {
+    game.update_waypoint_place();
+    let scope = game.extras.place.scope().unwrap().clone();
+    mako_client_base::waypoints::WaypointMenu::new(scope, "Home", 0)
 }
 
 /// W is let go while the menu is open: the player stands still when it closes.
@@ -449,7 +451,7 @@ fn a_key_let_go_in_the_waypoint_menu_does_not_walk_on() {
         .config
         .set_enabled(mako_mods::WAYPOINTS, true);
     game.track_key(KeyCode::KeyW, true);
-    game.extras.menu = Some(waypoint_menu());
+    game.extras.menu = Some(waypoint_menu(game));
     let key = |code, pressed| MenuInput::Key {
         code,
         text: None,
