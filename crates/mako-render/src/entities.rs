@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat3, Mat4, Vec3};
 use mako_assets::{
     ARMOUR_HEIGHT, ARMOUR_TEXTURES, ARMOUR_WIDTH, GLINT_SIZE, GUI_ATLAS_HEIGHT, GUI_ATLAS_SIZE,
-    GUI_FONT, GUI_GALACTIC, GUI_ICONS, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, GUI_SKULL_TOP,
+    GUI_FONT, GUI_GALACTIC, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, GUI_SKULL_TOP,
     GUI_WINDOWS_TOP, HeldModel, HeldQuad, Image, MOB_AREA_HEIGHT, MOB_ORIGINS, MOB_TEXTURE_COUNT,
     MOB_TEXTURES, SKULL_TEXTURE_AT, TINT_NONE,
 };
@@ -22,7 +22,7 @@ use crate::entity_boxes::{
 use crate::first_person::MapArms;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, ViewUniform};
-use crate::hearts::{self, HeartBar};
+use crate::hearts::{self, HeartBar, HeartIcons};
 use crate::held_models::{
     HeldModels, MODEL_LAYOUTS, ModelGeometry, ModelInstance, TINTS, packed_tints,
 };
@@ -626,6 +626,7 @@ pub struct EntityMesh {
     held_models: HeldModels,
     /// Labels drawn from records, before the vertices of their layers.
     labels: LabelQuads,
+    heart_icons: HeartIcons,
     hd_capes: u8,
     still_capes: bool,
     worn: Vec<WornModel>,
@@ -660,6 +661,7 @@ impl Default for EntityMesh {
             box_instances: false,
             held_models: HeldModels::default(),
             labels: LabelQuads::default(),
+            heart_icons: HeartIcons::default(),
             hd_capes: 0,
             still_capes: false,
             worn: Vec::new(),
@@ -826,6 +828,11 @@ impl EntityMesh {
             Layer::Emissive if self.box_instances => Layer::DetailEmissive,
             layer => layer,
         }
+    }
+
+    /// Where health labels find their hearts, for a game whose sheet is not the 1.8.9 one.
+    pub fn set_heart_icons(&mut self, icons: HeartIcons) {
+        self.heart_icons = icons;
     }
 
     pub fn set_lamp(&mut self, lamp: impl Into<Lamp>) {
@@ -2219,6 +2226,12 @@ impl EntityMesh {
         } else {
             Layer::SeeThrough
         };
+        // A shadow that wrote its depth would fight with the letters on the same plane.
+        let solid = if style.only_shadow {
+            Layer::DepthOnly
+        } else {
+            Layer::Label
+        };
         // The shader leaves a negative alpha without fog.
         let behind = if sneaking || style.fog_behind_walls {
             1.0
@@ -2245,10 +2258,10 @@ impl EntityMesh {
             );
         }
         let faint_alpha = style.faint * behind;
-        let faint = if sneaking {
-            Layer::Label
+        let (faint, faint_shadow) = if sneaking {
+            (solid, Layer::DepthOnly)
         } else {
-            Layer::SeeThrough
+            (Layer::SeeThrough, Layer::SeeThrough)
         };
         let left = -half + badge_width;
         let lit = move |[r, g, b, a]: Color, light: [f32; 3]| {
@@ -2273,7 +2286,7 @@ impl EntityMesh {
         }
         if style.shadow {
             self.text(
-                faint,
+                faint_shadow,
                 &below,
                 left + 1.0,
                 shadowed(faint_light),
@@ -2284,13 +2297,14 @@ impl EntityMesh {
         self.lines(faint, &rect, left, lines_in(faint_light), faint_alpha);
         if !sneaking {
             if badge.is_some() {
-                self.badge(Layer::Label, &rect, -half, 1.0, badge);
+                self.badge(solid, &rect, -half, 1.0, badge);
             }
             if style.shadow {
-                self.text(Layer::Label, &below, left + 1.0, shadowed(style.light), 1.0);
+                let shadows = shadowed(style.light);
+                self.text(Layer::DepthOnly, &below, left + 1.0, shadows, 1.0);
             }
-            self.text(Layer::Label, &rect, left, glyphs_in(style.light), 1.0);
-            self.lines(Layer::Label, &rect, left, lines_in(style.light), 1.0);
+            self.text(solid, &rect, left, glyphs_in(style.light), 1.0);
+            self.lines(solid, &rect, left, lines_in(style.light), 1.0);
         }
     }
 
@@ -2319,20 +2333,22 @@ impl EntityMesh {
     }
 
     /// One line of a display entity's text with its top at `y` text units and its left edge at
-    /// `left`. `shadow` draws a copy a unit down and right in a quarter of the colour.
+    /// `left`. `only_shadow` marks the shadows of the line drawn after it.
     pub fn display_line(
         &mut self,
         m: &Mat4,
         see_through: bool,
         (left, y): (f32, f32),
-        shadow: bool,
+        only_shadow: bool,
         (glyphs, lines): (
-            impl Iterator<Item = impl LabelInk> + Clone,
-            impl Iterator<Item = LabelLine> + Clone,
+            impl Iterator<Item = impl LabelInk>,
+            impl Iterator<Item = LabelLine>,
         ),
     ) {
         let layer = if see_through {
             Layer::SeeThrough
+        } else if only_shadow {
+            Layer::DepthOnly
         } else {
             Layer::Label
         };
@@ -2345,18 +2361,6 @@ impl EntityMesh {
                 at(x0, y + y1),
             ]
         };
-        if shadow {
-            let below = |x0: f32, y0: f32, x1: f32, y1: f32| rect(x0, y0 + 1.0, x1, y1 + 1.0);
-            let dark = glyphs
-                .clone()
-                .map(|ink| ink.with_color(shadow_color(ink.color())));
-            self.text(layer, &below, left + 1.0, dark, 1.0);
-            let dark = lines.clone().map(|line| LabelLine {
-                color: shadow_color(line.color),
-                ..line
-            });
-            self.lines(layer, &below, left + 1.0, dark, 1.0);
-        }
         self.text(layer, &rect, left, glyphs, 1.0);
         self.lines(layer, &rect, left, lines, 1.0);
     }
@@ -2531,17 +2535,17 @@ impl EntityMesh {
     }
 
     fn heart_icon(&mut self, corners: [Vec3; 4], u: u8, color: Color) {
-        let origin = (GUI_ICONS.x, GUI_TOP + GUI_ICONS.y);
-        let u = f32::from(u);
-        let end = u + hearts::SIZE;
+        let [x, y] = self.heart_icons.place(u);
+        let origin = (x, GUI_TOP + y);
+        let end = hearts::SIZE;
         self.quad(
             Layer::Label,
             corners,
             [
-                sheet_uv(origin, u, 0.0),
+                sheet_uv(origin, 0.0, 0.0),
                 sheet_uv(origin, end, 0.0),
-                sheet_uv(origin, end, hearts::SIZE),
-                sheet_uv(origin, u, hearts::SIZE),
+                sheet_uv(origin, end, end),
+                sheet_uv(origin, 0.0, end),
             ],
             color,
             [if color == [1.0; 4] { 1.0 } else { 2.0 }, 0.0],
@@ -2696,6 +2700,8 @@ pub struct LabelStyle {
     pub light: [f32; 3],
     /// Whether fog, also that of Blindness and Darkness, hides a name behind a wall.
     pub fog_behind_walls: bool,
+    /// Whether this label is the shadow of the one drawn after it in the same place.
+    pub only_shadow: bool,
 }
 
 impl Default for LabelStyle {
@@ -2708,6 +2714,7 @@ impl Default for LabelStyle {
             faint: LABEL_FAINT_ALPHA,
             light: [1.0; 3],
             fog_behind_walls: true,
+            only_shadow: false,
         }
     }
 }
@@ -3801,18 +3808,19 @@ impl EntityRenderer {
         fits
     }
 
-    /// Writes a 128x128 glyph sheet (`font/ascii.png`) where world labels
-    /// read their glyphs, for clients that bring their own font image.
+    /// Writes a square glyph sheet (`font/ascii.png`) where world labels read their glyphs, for
+    /// clients that bring their own font image. A pack's sheet of another size is stretched.
     pub fn set_label_font(&self, queue: &GatedQueue, sheet: &Image) -> bool {
-        let fits = sheet.width == GUI_FONT.size
-            && sheet.height == GUI_FONT.size
-            && sheet.rgba.len() == (sheet.width * sheet.height * 4) as usize;
+        let fits = sheet.width > 0
+            && sheet.width == sheet.height
+            && sheet.rgba.len() as u64 == u64::from(sheet.width).pow(2) * 4;
         if fits {
+            let shown = mako_assets::fitted(sheet, [GUI_FONT.size; 2]);
             self.write_region(
                 queue,
-                &sheet.rgba,
+                &shown.rgba,
                 FONT_ORIGIN,
-                Region::image(sheet.width, sheet.height),
+                Region::image(shown.width, shown.height),
             );
         }
         fits
@@ -5334,13 +5342,45 @@ mod tests {
             shadow: true,
             ..LabelStyle::default()
         });
+        let shadow = &mesh.batches[Layer::DepthOnly as usize].vertices;
         let solid = &mesh.batches[Layer::Label as usize].vertices;
-        assert_eq!(solid.len(), 8);
-        assert_eq!(solid[0].color, [0.25, 0.25, 0.25, 1.0]);
-        assert_eq!(solid[4].color, [1.0, 1.0, 1.0, 1.0]);
+        assert_eq!((shadow.len(), solid.len()), (4, 4));
+        assert_eq!(shadow[0].color, [0.25, 0.25, 0.25, 1.0]);
+        assert_eq!(solid[0].color, [1.0, 1.0, 1.0, 1.0]);
         let s = NAME_TAG_SCALE;
-        assert!((solid[0].pos[0] - solid[4].pos[0] - s).abs() < 1e-6);
-        assert!((solid[4].pos[1] - solid[0].pos[1] - s).abs() < 1e-6);
+        assert!((shadow[0].pos[0] - solid[0].pos[0] - s).abs() < 1e-6);
+        assert!((solid[0].pos[1] - shadow[0].pos[1] - s).abs() < 1e-6);
+    }
+
+    /// A shadow lies on the plane of its letters. If both wrote their depth, rounding would decide
+    /// which of the two is seen, and letters came out dim and broken.
+    #[test]
+    fn no_shadow_writes_depth_in_front_of_its_letters() {
+        for sneaking in [false, true] {
+            let mut mesh = EntityMesh::default();
+            let style = LabelStyle {
+                only_shadow: true,
+                ..LabelStyle::default()
+            };
+            mesh.label_styled(
+                Vec3::ZERO,
+                (Vec3::X, Vec3::Y),
+                8.0,
+                (
+                    std::iter::once((b'a', 0.0, [0.25; 4], false)),
+                    std::iter::empty(),
+                ),
+                (sneaking, false),
+                style,
+            );
+            assert!(mesh.batches[Layer::Label as usize].is_empty(), "{sneaking}");
+        }
+        let mut mesh = EntityMesh::default();
+        let glyph = std::iter::once((b'a', 0.0, [0.25; 4], false));
+        let content = (glyph, std::iter::empty());
+        mesh.display_line(&Mat4::IDENTITY, false, (0.0, 0.0), true, content);
+        assert!(mesh.batches[Layer::Label as usize].is_empty());
+        assert_eq!(mesh.batches[Layer::DepthOnly as usize].index_count(), 6);
     }
 
     #[test]
@@ -5588,6 +5628,29 @@ mod tests {
         let expected = sheet_uv((0, GUI_TOP), 317.0, 0.0);
         let hearts = &mesh.batches[Layer::Label as usize].vertices;
         assert!(hearts.iter().any(|v| v.extra[0] > 0.5 && v.uv == expected));
+    }
+
+    #[test]
+    fn a_game_with_its_own_sheet_says_where_the_hearts_are() {
+        let mut mesh = EntityMesh::default();
+        mesh.set_heart_icons(HeartIcons(std::array::from_fn(|i| [i as u32 * 10, 26])));
+        mesh.clear();
+        let bar = HeartBar::new(1.0, 2.0, 0.0, hearts::HeartColor::Normal);
+        mesh.health_label(
+            Vec3::ZERO,
+            Vec3::X,
+            Vec3::Y,
+            HealthLabel::Hearts::<std::iter::Empty<(u8, f32)>>(bar),
+            [1.0; 4],
+            false,
+        );
+        let corners: Vec<_> = mesh.batches[Layer::Label as usize]
+            .vertices
+            .chunks(4)
+            .map(|quad| quad[0].uv)
+            .collect();
+        let at = |x| sheet_uv((0, GUI_TOP), x, 26.0);
+        assert_eq!(corners, [at(0.0), at(20.0)]);
     }
 
     #[test]
