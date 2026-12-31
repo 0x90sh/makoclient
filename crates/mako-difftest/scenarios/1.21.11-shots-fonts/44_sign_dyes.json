@@ -1,0 +1,77 @@
+{
+ "name": "sign_dyes",
+ "start": {
+  "x": 0.0,
+  "y": 4.4,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "time set noon",
+    "fill -4 4 6 3 7 6 minecraft:stone",
+    "setblock 3 7 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"white\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 2 7 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"orange\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 1 7 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"magenta\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 0 7 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"light_blue\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -1 7 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"yellow\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -2 7 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"lime\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -3 7 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"pink\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -4 7 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"gray\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 3 6 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"light_gray\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 2 6 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"cyan\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 1 6 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"purple\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 0 6 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"blue\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -1 6 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"brown\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -2 6 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"green\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -3 6 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"red\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -4 6 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"black\",has_glowing_text:0b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 3 5 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"white\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 2 5 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"orange\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 1 5 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"magenta\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 0 5 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"light_blue\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -1 5 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"yellow\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -2 5 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"lime\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -3 5 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"pink\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -4 5 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"gray\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 3 4 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"light_gray\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 2 4 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"cyan\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 1 4 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"purple\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock 0 4 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"blue\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -1 4 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"brown\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -2 4 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"green\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -3 4 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"red\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}",
+    "setblock -4 4 5 minecraft:oak_wall_sign[facing=north]{front_text:{color:\"black\",has_glowing_text:1b,messages:[\"\",\"████\",\"████\",\"Ag\"]}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "fill -4 4 5 3 7 6 minecraft:air"
+ ]
+}

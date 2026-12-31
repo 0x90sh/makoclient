@@ -46,27 +46,29 @@ const STANDING_FRONT: f32 = 0.046_666_667;
 const WALL_BACK: f32 = 0.4375;
 const HANGING_FRONT: f32 = 0.0625 + 0.005;
 const LIFT: f32 = 0.005;
-/// The dye text colours, in `dye_name` order (the Minecraft Wiki's dye table).
+/// The colours dyes give to the text of a sign, which are not those of dyed wool. They are named
+/// colours, told by what the real client draws (`1.21.11-shots-fonts`, frame `sign_dyes`, run
+/// 52960044444).
 const DYE_TEXT: [(&str, u32); 16] = [
-    ("white", 0xf9fffe),
-    ("orange", 0xf9801d),
-    ("magenta", 0xc74ebd),
-    ("light_blue", 0x3ab3da),
-    ("yellow", 0xfed83d),
-    ("lime", 0x80c71f),
-    ("pink", 0xf38baa),
-    ("gray", 0x474f52),
-    ("light_gray", 0x9d9d97),
-    ("cyan", 0x169c9c),
-    ("purple", 0x8932b8),
-    ("blue", 0x3c44aa),
-    ("brown", 0x835432),
-    ("green", 0x5e7c16),
-    ("red", 0xb02e26),
+    ("white", 0xffffff),
+    ("orange", 0xff681f),
+    ("magenta", 0xff00ff),
+    ("light_blue", 0x9ac0cd),
+    ("yellow", 0xffff00),
+    ("lime", 0xbfff00),
+    ("pink", 0xff69b4),
+    ("gray", 0x808080),
+    ("light_gray", 0xd3d3d3),
+    ("cyan", 0x00ffff),
+    ("purple", 0xa020f0),
+    ("blue", 0x0000ff),
+    ("brown", 0x8b4513),
+    ("green", 0x00ff00),
+    ("red", 0xff0000),
     ("black", 0x000000),
 ];
-/// Glowing black text is drawn in this colour with a black outline.
-const GLOW_BLACK: u32 = 0xf0ebcc;
+/// The outline of glowing black text.
+const BLACK_OUTLINE: u32 = 0xf0ebcc;
 const DARKEN: f32 = 0.4;
 const MAX_CACHED: usize = 512;
 
@@ -232,11 +234,8 @@ impl SignTexts {
         );
         let dye = dye_rgb(color_name);
         let (base, outline) = if glow {
-            if dye == 0 {
-                (GLOW_BLACK, 0)
-            } else {
-                (dye, darken(dye))
-            }
+            let outline = if dye == 0 { BLACK_OUTLINE } else { darken(dye) };
+            (dye, outline)
         } else {
             (darken(dye), 0)
         };
@@ -422,8 +421,8 @@ mod tests {
 
     #[test]
     fn dye_colours_darken_to_four_tenths() {
-        assert_eq!(dye_rgb("minecraft:red"), 0xb02e26);
-        assert_eq!(darken(0xb02e26), 0x46_120f);
+        assert_eq!(dye_rgb("minecraft:orange"), 0xff681f);
+        assert_eq!(darken(0xff681f), 0x66_290c);
         assert_eq!(dye_rgb("black"), 0);
         assert_eq!(dye_rgb("nonsense"), 0);
     }
