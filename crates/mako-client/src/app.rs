@@ -4453,7 +4453,7 @@ impl App {
             .set_driven(self.sim.ride.filter(|m| m.boat).map(|m| m.vehicle));
         let creative = self.gamemode == 1;
         let spectator = self.gamemode == 3;
-        self.sim.player.no_clip = match &self.net {
+        self.sim.player.no_clip = match net.as_ref() {
             Some(net) => net
                 .uuid()
                 .and_then(|uuid| self.world.players.get(uuid))
