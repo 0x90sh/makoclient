@@ -2622,7 +2622,10 @@ impl ChatOverlay {
             scaled_rect(ui, scale, right, rgba(0xcccccc, SCROLLBAR_ALPHA));
         }
         let first_vertex = ui.vertex_count();
-        for (row, line) in self.lines.iter().rev().skip(skip).take(limit).enumerate() {
+        // Real frames (oracle `1.21.11-shots-fonts`, `chat_more`): a tall picture of a font lies over the
+        // line above it and under the line below, so the texts are drawn from the top row down.
+        let rows = self.lines.iter().rev().skip(skip).take(limit).enumerate();
+        for (row, line) in rows.rev() {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
             };
