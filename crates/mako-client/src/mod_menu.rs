@@ -6876,7 +6876,8 @@ fn preview(
     if let Some(size) = mod_preview::size(info.id) {
         let area = inner(well);
         let base = ui.scale();
-        fitted(ui, well, size, 4.0, |ui, origin| {
+        let wide = Rect::new(well.x - 6.0, well.y - 5.0, well.w + 12.0, well.h + 10.0);
+        fitted(ui, wide, size, 4.0, |ui, origin| {
             let fit = ui.scale() / base;
             let bleed = Rect::new(
                 area.x / fit - origin.0,

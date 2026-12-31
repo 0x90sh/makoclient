@@ -241,6 +241,10 @@ impl<'u, 'f, 'h> Stage<'u, 'f, 'h> {
         points
     }
 
+    pub fn bottom(&self) -> f32 {
+        self.bleed.y + self.bleed.h
+    }
+
     pub fn sky(&mut self, top: u32, low: u32, ground: f32) {
         let area = self.bleed;
         let horizon = self.oy + ground;

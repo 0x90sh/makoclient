@@ -145,7 +145,8 @@ pub fn hurt_cam(s: &mut Stage, mods: &Mods) {
     let beat = cycle(s.t, 1.8);
     let kick = (1.0 - beat * 1.6).max(0.0);
     let tilt = HURT_TILT_DEGREES * strength * kick;
-    s.sky(SKY_TOP, SKY_LOW, H + 40.0);
+    let bottom = s.bottom();
+    s.sky(SKY_TOP, SKY_LOW, bottom);
     s.turned((W / 2.0, H / 2.0), tilt, |s| {
         for column in -5..13 {
             let x = column as f32 * BLOCK;
@@ -322,7 +323,8 @@ pub fn low_health(s: &mut Stage, mods: &Mods) {
 
 pub fn chunk_borders(s: &mut Stage, mods: &Mods) {
     let id = mako_mods::CHUNK_BORDERS;
-    s.sky(SKY_TOP, SKY_LOW, H + 40.0);
+    let bottom = s.bottom();
+    s.sky(SKY_TOP, SKY_LOW, bottom);
     let at = |i: f32, j: f32| (60.0 + (i - j) * 11.0, 24.0 + (i + j) * 6.0);
     for j in 0..6 {
         for i in 0..6 {
@@ -516,10 +518,10 @@ pub fn environment(s: &mut Stage, mods: &Mods) {
         s.figure(x, ground, 0.9, Figure::new(Tex::Zombie));
     }
     let fog = match mods.config.choice(id, "fog") {
-        0 => 0.75,
-        1 => 0.45,
-        2 => 0.2,
-        _ => (99.0 - number(mods, id, "fog_distance", 90.0)) / 24.0 * 0.75,
+        0 => 0.55,
+        1 => 0.3,
+        2 => 0.12,
+        _ => (99.0 - number(mods, id, "fog_distance", 90.0)) / 24.0 * 0.55,
     };
     let area = s.bleed;
     for step in 0..6 {
@@ -897,26 +899,36 @@ pub fn crosshair(s: &mut Stage, mods: &Mods) {
     s.ui.set_scale(base);
 }
 
-fn side_figure(s: &mut Stage, cx: f32, feet: f32, px: f32, stride: f32, lean: f32, crouch: f32) {
-    let top = feet - 32.0 * px + crouch * px;
+fn side_figure(s: &mut Stage, cx: f32, feet: f32, px: f32, stride: f32, lean: f32) {
     let hip = (cx, feet - 12.0 * px);
-    let shoulder = (cx + lean * px, top + 9.0 * px);
-    let part = |s: &mut Stage, pivot: (f32, f32), degrees: f32, u: f32, v: f32| {
+    let (sin, cos) = lean.to_radians().sin_cos();
+    let along = |length: f32| (hip.0 + sin * length * px, hip.1 - cos * length * px);
+    let shoulder = along(10.0);
+    let neck = along(12.0);
+    let ink = |pixel, _, _| color(pixel);
+    let limb = |s: &mut Stage, pivot: (f32, f32), degrees: f32, u: f32| {
         s.turned(pivot, degrees, |s| {
-            let (x, y) = (pivot.0 - 2.0 * px, pivot.1);
+            let (x, y) = (pivot.0 - 2.0 * px, pivot.1 - px);
             let corners = [(x, y), (x + 4.0 * px, y), (x, y + 12.0 * px)];
-            let ink = |pixel, _, _| color(pixel);
-            s.texture(corners, Tex::Steve, Region::skin(u, v, 4.0, 12.0), ink);
+            s.texture(corners, Tex::Steve, Region::skin(u, 20.0, 4.0, 12.0), ink);
         });
     };
-    part(s, shoulder, stride, 40.0, 20.0);
-    part(s, hip, -stride, 0.0, 20.0);
-    part(s, hip, stride, 0.0, 20.0);
-    part(s, (shoulder.0, shoulder.1 - px), -lean * 3.0, 16.0, 20.0);
-    part(s, shoulder, -stride, 40.0, 20.0);
-    let (x, y) = (shoulder.0 - 4.0 * px, top);
+    limb(s, shoulder, stride, 40.0);
+    limb(s, (hip.0, hip.1 + px), -stride, 0.0);
+    limb(s, (hip.0, hip.1 + px), stride, 0.0);
+    s.turned(hip, lean, |s| {
+        let (x, y) = (hip.0 - 2.0 * px, hip.1 - 12.0 * px);
+        let corners = [(x, y), (x + 4.0 * px, y), (x, y + 12.0 * px)];
+        s.texture(
+            corners,
+            Tex::Steve,
+            Region::skin(16.0, 20.0, 4.0, 12.0),
+            ink,
+        );
+    });
+    limb(s, shoulder, -stride, 40.0);
+    let (x, y) = (neck.0 - 4.0 * px, neck.1 - 8.0 * px);
     let corners = [(x, y), (x + 8.0 * px, y), (x, y + 8.0 * px)];
-    let ink = |pixel, _, _| color(pixel);
     s.texture(corners, Tex::Steve, Region::skin(0.0, 8.0, 8.0, 8.0), ink);
 }
 
@@ -945,7 +957,7 @@ pub fn toggle_sprint(s: &mut Stage, mods: &Mods) {
         let shift = cycle(s.t + i as f32 * 0.2, 0.5) * 10.0;
         s.rect(38.0 - shift, y, 16.0, 1.0, rgba(WHITE, 0.85));
     }
-    side_figure(s, 68.0, 68.0, 1.4, stride, 3.0, 0.0);
+    side_figure(s, 66.0, 68.0, 1.4, stride, 14.0);
     keycap(s, 22.0, 34.0, "Ctrl", cycle(s.t, 2.0) < 0.15);
     s.label(22.0, 54.0, "once");
     status_text(s, mako_mods::TOGGLE_SPRINT, mods);
@@ -953,7 +965,8 @@ pub fn toggle_sprint(s: &mut Stage, mods: &Mods) {
 
 pub fn toggle_sneak(s: &mut Stage, mods: &Mods) {
     s.world(68.0);
-    side_figure(s, 70.0, 68.0, 1.4, 10.0 * (s.t * 3.0).sin(), 4.0, 5.0);
+    let stride = 16.0 * (s.t * 3.0 + 1.2).sin();
+    side_figure(s, 68.0, 68.0, 1.4, stride, 34.0);
     keycap(s, 24.0, 34.0, "Shift", cycle(s.t, 2.0) < 0.15);
     s.label(24.0, 54.0, "once");
     status_text(s, mako_mods::TOGGLE_SNEAK, mods);
@@ -1002,7 +1015,8 @@ pub fn block_info(s: &mut Stage, mods: &Mods) {
 
 pub fn fly_boost(s: &mut Stage, mods: &Mods) {
     let times = number(mods, mako_mods::FLY_BOOST, "multiplier", 2.0);
-    s.sky(SKY_TOP, SKY_LOW, H + 40.0);
+    let bottom = s.bottom();
+    s.sky(SKY_TOP, SKY_LOW, bottom);
     for (x, y, w) in [(4.0, 62.0, 34.0), (70.0, 14.0, 40.0), (84.0, 68.0, 28.0)] {
         let drift = cycle(s.t * times * 0.15, 1.0) * 30.0;
         s.rect(x - drift, y, w, 7.0, rgba(WHITE, 0.8));
@@ -1133,31 +1147,22 @@ fn scenery(x: f32, y: f32) -> u32 {
 
 fn held(s: &mut Stage, at: (f32, f32), scale: f32, degrees: f32, alpha: f32) {
     let (x, y) = at;
-    s.turned(at, degrees, |s| {
-        let w = 13.0 * scale;
-        let corners = [
-            (x + 4.0 * scale, y + 2.0 * scale),
-            (x + 4.0 * scale + w, y - 3.0 * scale),
-            (x + 22.0 * scale, y + 38.0 * scale),
-        ];
-        s.texture(
-            corners,
-            Tex::Steve,
-            Region::skin(44.0, 20.0, 4.0, 12.0),
-            |pixel, _, _| {
-                let [r, g, b, a] = color(pixel);
-                [r, g, b, a * alpha]
-            },
-        );
-        let side = 34.0 * scale;
-        s.sprite(
-            Tex::Sword,
-            x - side * 0.72,
-            y - side * 0.82,
-            side,
-            side,
-            alpha,
-        );
+    let grip = (x + 8.0 * scale, y + 2.0 * scale);
+    let side = 34.0 * scale;
+    s.turned(grip, degrees, |s| {
+        let (right, top) = (grip.0 + side * 0.18, grip.1 - side * 0.82);
+        let left = right - side;
+        let corners = [(right, top), (left, top), (right, top + side)];
+        s.face(corners, Tex::Sword, 1.0, alpha);
+    });
+    let hand = (x + 4.0 * scale, y + 2.0 * scale);
+    let elbow = (x + 22.0 * scale, y + 38.0 * scale);
+    let (across, up) = (13.0 * scale, 5.0 * scale);
+    let corners = [elbow, (elbow.0 + across, elbow.1 - up), hand];
+    let skin = Region::skin(44.0, 20.0, 4.0, 12.0);
+    s.texture(corners, Tex::Steve, skin, |pixel, _, _| {
+        let [r, g, b, a] = color(pixel);
+        [r, g, b, a * alpha]
     });
 }
 
@@ -1191,9 +1196,9 @@ pub fn old_animations(s: &mut Stage, mods: &Mods) {
     } else {
         0.0
     };
-    let tilt = if pose { 38.0 } else { 62.0 };
-    let at = (88.0 - swing * 10.0, 52.0 + swing * 6.0);
-    held(s, at, 1.0, tilt - swing * 60.0, 1.0);
+    let tilt = if pose { -18.0 } else { 22.0 };
+    let at = (86.0 - swing * 10.0, 52.0 + swing * 6.0);
+    held(s, at, 1.0, tilt - swing * 45.0, 1.0);
     let text = match (hit, pose) {
         (true, true) => "1.7 block-hit",
         (true, false) => "Swing while blocking",
@@ -1262,7 +1267,8 @@ pub fn item_physics(s: &mut Stage) {
             let side = 20.0;
             let first = (area.x / side).floor() as i32;
             let last = ((area.x + area.w) / side).ceil() as i32;
-            for row in 0..4 {
+            let rows = ((s.bottom() - 34.0) / side).ceil() as i32;
+            for row in 0..rows {
                 for column in first..last {
                     let x = column as f32 * side;
                     let y = 34.0 + row as f32 * side;
@@ -1295,7 +1301,8 @@ pub fn wavy_cape(s: &mut Stage) {
         s.rect(x - 2.0, y, 2.2, 17.0, ink(0.80, 0.16, 0.22));
         s.rect(x - 2.0, y + 6.0, 2.2, 4.0, ink(1.0, 0.83, 0.30));
     }
-    side_figure(s, cx, feet, px, 24.0 * (s.t * 6.0 + 1.4).sin(), 1.0, 0.0);
+    let stride = 24.0 * (s.t * 6.0 + 1.4).sin();
+    side_figure(s, cx, feet, px, stride, 4.0);
     s.chip(W / 2.0, 3.0, "Capes wave as you move");
 }
 
@@ -1303,7 +1310,7 @@ pub fn scroll_tooltips(s: &mut Stage, mods: &Mods) {
     let lines = number(mods, mako_mods::SCROLL_TOOLTIPS, "lines", 1.0).round();
     s.world(56.0);
     let offset = cycle(s.t * lines + 1.0, 6.0) * 60.0;
-    let (x, y, w) = (16.0, s.bleed.y, 76.0);
+    let (x, y, w) = (8.0, s.bleed.y, 76.0);
     let h = s.bleed.h;
     s.rect(x, y, w, h, rgba(0x100010, 0.94));
     s.stroke(x + 1.0, y - 2.0, w - 2.0, h + 4.0, rgba(0x5000ff, 0.6), 1.0);
@@ -1317,7 +1324,7 @@ pub fn scroll_tooltips(s: &mut Stage, mods: &Mods) {
         ("", GREY),
         ("Forged by Jeb", 0xaa00aa),
         ("in the deep", 0xaa00aa),
-        ("mines long ago.", 0xaa00aa),
+        ("mines of old", 0xaa00aa),
         ("", GREY),
         ("+7 Damage", 0x5555ff),
     ];
@@ -1333,7 +1340,8 @@ pub fn scroll_tooltips(s: &mut Stage, mods: &Mods) {
     s.line((mouse + 4.0, 20.0), (mouse, 16.0), 1.4, arrow);
     s.line((mouse - 4.0, 58.0), (mouse, 62.0), 1.4, arrow);
     s.line((mouse + 4.0, 58.0), (mouse, 62.0), 1.4, arrow);
-    s.label(mouse, 68.0, &format!("{lines:.0} a notch"));
+    let unit = if lines == 1.0 { "line" } else { "lines" };
+    s.label(mouse, 66.0, &format!("{lines:.0} {unit}"));
 }
 
 pub fn health(s: &mut Stage, mods: &Mods) {
