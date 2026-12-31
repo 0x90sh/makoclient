@@ -897,6 +897,9 @@ fn gui_assets(
     let mut models = jar.item_models(&atlas.icons, &atlas.image.rgba, atlas.image.width);
     let tile_items = jar.tile_item_models(&mut atlas.image.rgba, &mut models);
     log::info!("added {tile_items} tile entity item models");
+    crate::preview_art::install(crate::preview_art::Art::load(&mut |path| {
+        jar.read(path).ok()
+    }));
     let icons = ItemIcons::new(models, &atlas);
     Ok((atlas.image.rgba, icons))
 }

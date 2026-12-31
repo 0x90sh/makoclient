@@ -2550,6 +2550,9 @@ fn load_pictures(
     let panorama = parts.panorama.finish()?;
     let glint_sprites = Arc::new(parts.glint_sprites.finish()?);
     let item_definitions = Arc::new(jar.pack_item_definitions());
+    crate::preview_art::install(crate::preview_art::Art::load(&mut |path| {
+        jar.read(path).ok()
+    }));
     let files = GameFiles::new(jar, packs.to_vec());
     let icon_files = files.clone();
     let icons = ItemIcons::new(move |path| {

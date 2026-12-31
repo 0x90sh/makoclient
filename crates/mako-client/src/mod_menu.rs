@@ -6441,23 +6441,6 @@ impl ModMenu {
             let edit = Rect::new(right.x + half + 6.0, buttons_y, half, 18.0);
             self.button(ui, edit, Hit::EditHud, "Edit position", false);
         }
-        if info.id == CUSTOM_CROSSHAIR {
-            ui.rect(well.x, well.y, well.w, well.h, rgb(0x808080), 7.0);
-            let center = (well.x + well.w / 2.0, well.y + well.h / 2.0);
-            Crosshair::from_config(&mods.config)
-                .for_preview()
-                .draw(ui, center, false);
-            let label = rgb(0xe8e8e8);
-            ui.text(
-                well.x + 7.0,
-                well.y + 4.0,
-                "Preview",
-                4.6,
-                Weight::Regular,
-                label,
-            );
-            return None;
-        }
         if info.id == mako_mods::KILL_SOUNDS {
             self.draw_kill_sound(ui, well, mods);
             ui.text(
@@ -6468,10 +6451,6 @@ impl ModMenu {
                 Weight::Regular,
                 self.palette.muted,
             );
-            return None;
-        }
-        if info.id == mako_mods::ZOOM {
-            zoom_controls(ui, well, mods, self.palette);
             return None;
         }
         if info.id == mako_mods::CUSTOM_SKY {
@@ -6490,7 +6469,8 @@ impl ModMenu {
             );
             return None;
         }
-        let health = if info.id == mako_mods::HEALTH_INDICATOR {
+        if info.id == mako_mods::HEALTH_INDICATOR && self.only.is_none() {
+            backdrop(ui, well, frame);
             ui.split_for_models();
             Some(fitted(ui, well, HealthPreview::SIZE, 4.0, |ui, origin| {
                 HealthPreview::new(ui, origin, self.cursor, gui_scale)
@@ -6502,16 +6482,7 @@ impl ModMenu {
                 ui.split_for_models();
             }
             None
-        };
-        ui.text(
-            well.x + 7.0,
-            well.y + 4.0,
-            "Preview",
-            4.6,
-            Weight::Regular,
-            self.palette.muted,
-        );
-        health
+        }
     }
 
     fn draw_setting(&mut self, ui: &mut Ui, row: Rect, index: usize, slot: usize, mods: &Mods) {
@@ -6911,54 +6882,6 @@ fn alignment_guides(
     }
 }
 
-fn zoom_controls(ui: &mut Ui, well: Rect, mods: &Mods, palette: Palette) {
-    let id = mako_mods::ZOOM;
-    let key = mods.config.key(id, "key");
-    let key_name = bind_label(key);
-    let (x, width) = (well.x + 12.0, well.w - 24.0);
-    search_icon(ui, (x + 8.0, well.y + 19.0), 7.0, rgb(TEXT));
-    ui.text(
-        x + 22.0,
-        well.y + 13.0,
-        "Zoom controls",
-        6.5,
-        Weight::SemiBold,
-        rgb(TEXT),
-    );
-    let scroll = if mods.config.flag(id, "scroll") {
-        "Scroll up to zoom in or down to zoom out."
-    } else {
-        "Scrolling selects hotbar slots."
-    };
-    let hold = format!("Hold {key_name} to zoom.");
-    let conflict = mods.active(mako_mods::FREELOOK)
-        && mods.config.key(mako_mods::FREELOOK, "key").same_as(key);
-    let lines = [
-        (
-            if conflict {
-                "This key is used by Freelook."
-            } else {
-                &hold
-            },
-            if conflict {
-                palette.accent_text
-            } else {
-                rgb(TEXT)
-            },
-        ),
-        (scroll, palette.muted),
-        ("Gameplay bindings take priority.", palette.muted),
-    ];
-    let mut y = well.y + 38.0;
-    for (text, color) in lines {
-        for line in wrap(ui, text, 5.5, width) {
-            ui.text(x, y, &line, 5.5, Weight::Regular, color);
-            y += 9.0;
-        }
-        y += 5.0;
-    }
-}
-
 fn sky_rect(scale: f32, well: Rect) -> [u32; 4] {
     let px = |v: f32| (v * scale).round().max(0.0) as u32;
     let (left, top) = (px(well.x + 5.0), px(well.y + 14.0));
@@ -6999,16 +6922,29 @@ fn preview(
         sample: true,
         ..*frame
     };
-    if let Some(size) = hud_mods::element_size(info.id, &mods.config, &sample) {
-        return fitted(ui, well, size, 2.5, |ui, origin| {
+    if let Some(size) = mod_preview::size(info.id) {
+        let area = inner(well);
+        let base = ui.scale();
+        let wide = Rect::new(well.x - 6.0, well.y - 5.0, well.w + 12.0, well.h + 10.0);
+        fitted(ui, wide, size, 4.0, |ui, origin| {
+            let fit = ui.scale() / base;
+            let bleed = Rect::new(
+                area.x / fit - origin.0,
+                area.y / fit - origin.1,
+                area.w / fit,
+                area.h / fit,
+            );
+            mod_preview::paint(ui, info.id, mods, frame, origin, bleed);
+        });
+    } else if let Some(size) = hud_mods::element_size(info.id, &mods.config, &sample) {
+        if info.id != mako_mods::PAPER_DOLL {
+            backdrop(ui, well, frame);
+        }
+        return fitted(ui, well, size, 3.0, |ui, origin| {
             ui.swap_mc_font();
             hud_mods::paint(ui, info.id, &mods.config, &sample, origin, size);
             ui.swap_mc_font();
             doll_spot(info.id, origin, size, ui.scale() / gui_scale)
-        });
-    } else if let Some(size) = mod_preview::size(info.id) {
-        fitted(ui, well, size, 4.0, |ui, origin| {
-            mod_preview::paint(ui, info.id, mods, frame, origin);
         });
     } else {
         let r = (well.w.min(well.h) * 0.16).min(22.0);
@@ -7023,6 +6959,15 @@ fn preview(
         }
     }
     None
+}
+
+fn inner(well: Rect) -> Rect {
+    Rect::new(well.x + 2.5, well.y + 2.5, well.w - 5.0, well.h - 5.0)
+}
+
+fn backdrop(ui: &mut Ui, well: Rect, frame: &HudFrame) {
+    let scale = (well.h / mod_preview::BACKDROP_HEIGHT).max(0.5);
+    mod_preview::backdrop(ui, frame, inner(well), scale);
 }
 
 fn fitted<R>(
