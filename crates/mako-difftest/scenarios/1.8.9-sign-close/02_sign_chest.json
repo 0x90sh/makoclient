@@ -1,0 +1,1 @@
+{"name": "sign_chest","start": {"x": 0.5,"y": 4,"z": 0.5,"yaw": 0,"pitch": 28.36905},"settle": 10,"screen_wire": true,"hotbar": [{"slot": 0,"item": 323,"count": 1,"damage": 0}],"blocks": [{"from": [-4,3,-4],"to": [4,3,5],"id": 1,"meta": 0}],"events": [{"tick": 12,"open": {"kind": "chest"}}],"steps": [{"ticks": 3,"keys": ""},{"ticks": 1,"keys": "V"},{"ticks": 30,"keys": ""}]}

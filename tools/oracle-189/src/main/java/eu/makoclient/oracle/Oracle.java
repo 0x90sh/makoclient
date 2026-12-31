@@ -1028,6 +1028,11 @@ public final class Oracle {
 			if (event.serverClose) {
 				server.submit(() -> serverPlayer(mc).closeHandledScreen());
 			}
+			if (event.sendMode != null) {
+				float mode = event.sendMode;
+				abilitiesTouched = true;
+				server.submit(() -> serverPlayer(mc).networkHandler.sendPacket(new GameStateChangeS2CPacket(3, mode)));
+			}
 			if (event.particle != null) {
 				Scenario.Spawn spawn = event.particle;
 				for (int i = 0; i < spawn.repeat; i++) {

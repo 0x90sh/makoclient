@@ -140,6 +140,9 @@ final class Scenario {
 		Stack set;
 		@SerializedName("server_close")
 		boolean serverClose;
+		/** The server sends Game State Change 3 with this game mode and nothing else: no player list update. */
+		@SerializedName("send_mode")
+		Integer sendMode;
 		Spawn particle;
 		@SerializedName("hit_animation")
 		Integer hitAnimation;
