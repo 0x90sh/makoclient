@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use crate::v774_locator::{Locator, LocatorView};
 use mako_assets::VersionJar;
 use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_render::hearts::HeartIcons;
 use mako_render::{Picture, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
@@ -1293,6 +1294,33 @@ fn heart_src(kind: HeartKind, hardcore: bool, filled: Fill, blinking: bool) -> O
     };
     let (x, y) = variant_heart_at(variant, hardcore, half, blinking);
     Some([x as f32, y as f32, ICON_SIZE, ICON_SIZE])
+}
+
+/// The hearts of the health labels above heads, in the order of [`HeartIcons`].
+pub fn label_heart_icons() -> HeartIcons {
+    let [poisoned, withered, absorbing] = [
+        HeartKind::Poisoned,
+        HeartKind::Withered,
+        HeartKind::Absorbing,
+    ]
+    .map(|kind| {
+        [Fill::Full, Fill::Half].map(|filled| {
+            let [x, y, ..] = heart_src(kind, false, filled, false).unwrap_or_default();
+            [x as u32, y as u32]
+        })
+    });
+    let at = |sprite: Sprite| [sprite.x, sprite.y];
+    HeartIcons([
+        at(HEART_CONTAINER),
+        at(HEART_FULL),
+        at(HEART_HALF),
+        poisoned[0],
+        poisoned[1],
+        withered[0],
+        withered[1],
+        absorbing[0],
+        absorbing[1],
+    ])
 }
 
 /// The heart container, full and half heart sprites, for the tab list's
@@ -2814,6 +2842,29 @@ mod tests {
         state.regeneration = true;
         let base = quads(&input(), 1280, 720, 3.0);
         assert_eq!(quads(&state, 1280, 720, 3.0), base);
+    }
+
+    /// The health labels above heads once looked for the hearts where 1.8.9 keeps them.
+    #[test]
+    fn the_hearts_above_heads_are_the_uploaded_heart_sprites() {
+        let uploaded = placements();
+        let names = [
+            "container",
+            "full",
+            "half",
+            "poisoned_full",
+            "poisoned_half",
+            "withered_full",
+            "withered_half",
+            "absorbing_full",
+            "absorbing_half",
+        ];
+        for ([x, y], name) in label_heart_icons().0.into_iter().zip(names) {
+            let path = format!("{HUD_SPRITES}heart/{name}.png");
+            let sprite = uploaded.iter().find(|sprite| sprite.path == path);
+            let sprite = sprite.expect("an uploaded heart");
+            assert_eq!([sprite.x, sprite.y], [x, y], "{name}");
+        }
     }
 
     #[test]

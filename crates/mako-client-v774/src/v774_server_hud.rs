@@ -1860,6 +1860,7 @@ impl NameTags {
         mesh: &mut EntityMesh,
     ) {
         mesh.clear();
+        mesh.set_heart_icons(crate::v774_hud::label_heart_icons());
         self.frame = self.frame.wrapping_add(1);
         let laid_out = (letters.round(), scene.style.shadow);
         if self.laid_out != laid_out {
@@ -2140,7 +2141,11 @@ fn draw_row(
             }),
         );
         let marks = (sneaking, Badge::None);
-        mesh.label_styled(anchor, axes, row.width + room, content, marks, style);
+        let under = LabelStyle {
+            only_shadow: true,
+            ..style
+        };
+        mesh.label_styled(anchor, axes, row.width + room, content, marks, under);
         style.background = false;
     }
     let marks = (sneaking, badge);

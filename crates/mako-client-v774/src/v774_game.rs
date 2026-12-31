@@ -3475,7 +3475,7 @@ impl Game {
                 let (font, named_fonts) = self.assets.fonts.clone();
                 self.world_letters.set_font(font, named_fonts);
             } else {
-                log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
+                log::warn!("{LABEL_FONT} is not a square glyph sheet; name tags stay hidden");
             }
         }
     }

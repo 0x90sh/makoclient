@@ -216,7 +216,7 @@ impl Fonts<'_> {
 
     /// `None` for a letter of the sheet.
     fn letter(&mut self, named: Option<usize>, c: char) -> Option<Letter> {
-        if named.is_none() && c.is_ascii() {
+        if named.is_none() && c.is_ascii() && !self.sheet.stretched() {
             return None;
         }
         self.letters.letter(named, c)
@@ -471,6 +471,26 @@ mod tests {
             None,
             "without a font there is no letter"
         );
+    }
+
+    #[test]
+    fn a_pack_with_a_finer_sheet_draws_its_names_with_the_whole_font() {
+        let drawn = |side: u32| {
+            let sheet = BitmapFont::from_sheet(&Image {
+                width: side,
+                height: side,
+                rgba: vec![255; (side * side * 4) as usize],
+            });
+            let mut letters = test_letters("ab");
+            let mut fonts = Fonts {
+                sheet: &sheet,
+                letters: &mut letters,
+            };
+            let line = flatten(&Nbt::String("ab".into()), &Default::default());
+            sheet_codes(&fonts.row(&line, false))
+        };
+        assert_eq!(drawn(128), [Some('a'), Some('b')]);
+        assert_eq!(drawn(256), [None, None]);
     }
 
     #[test]

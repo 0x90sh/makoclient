@@ -588,7 +588,7 @@ impl Displays {
                         &m,
                         style.see_through,
                         (left, y),
-                        false,
+                        !std::ptr::eq(part, row),
                         (
                             letters.map(move |letter| letter.with_color(tint(letter.color))),
                             strokes.map(move |line| LabelLine {
