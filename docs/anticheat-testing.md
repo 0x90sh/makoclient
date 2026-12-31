@@ -52,6 +52,12 @@ Do not start the Dev client with `--help`: it ignores the flag and opens a windo
 | jump-spam | forward + jump | |
 | swing | swings the arm every 10 ticks | a target for real combat checks |
 
+## Sonar (anti-bot)
+
+`tools/sonar-test.sh` starts Velocity with the official Sonar release on `127.0.0.1` (every check on, offline mode), joins it with the headless client several times per version and fails unless Sonar logs each join as verified. It downloads both jars into `.local/sonar-server/` (git-ignored, SHA-256 checked); no jar is in the repository. Run it by hand, not in CI. 1.21.11 needs `MAKO_MINECRAFT_DIR` with `versions/1.21.11/reports`; `MAKO_CLIENT_BIN` uses an existing build.
+
+The public release is not what every network runs. Some run a newer or changed Sonar that also pushes a resource pack and asks for cookies; a pass here does not prove a pass there.
+
 ## Results
 
 Run on 2026-11-17: Paper 1.8.8 build 445, GrimAC 2.3.74, Dev client, 20 seconds per scenario, one player named Bot.

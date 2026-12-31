@@ -104,7 +104,9 @@ fn append_text(tag: &Nbt, out: &mut String, depth: usize) {
             }
         }
         Nbt::Compound(_) => {
-            if let Some(text) = tag.get("text").and_then(Nbt::as_str) {
+            if let Some(wrapped) = tag.get("") {
+                append_text(wrapped, out, depth + 1);
+            } else if let Some(text) = tag.get("text").and_then(Nbt::as_str) {
                 out.push_str(text);
             } else if let Some(key) = tag.get("translate").and_then(Nbt::as_str) {
                 out.push_str(key);
@@ -510,6 +512,19 @@ mod tests {
         assert_eq!(sample().plain_text(), "Hello worldk.x");
         assert_eq!(Nbt::String("hi".into()).plain_text(), "hi");
         assert_eq!(Nbt::Int(1).plain_text(), "");
+    }
+
+    #[test]
+    fn plain_text_reads_the_strings_a_mixed_list_wraps() {
+        let entry =
+            |key: &str, text: &str| Nbt::Compound(vec![(key.into(), Nbt::String(text.into()))]);
+        let extra = Nbt::List(vec![
+            entry("text", "Sonar"),
+            entry("", "\n\n"),
+            entry("text", "Bye"),
+        ]);
+        let kick = Nbt::Compound(vec![("extra".into(), extra)]);
+        assert_eq!(kick.plain_text(), "Sonar\n\nBye");
     }
 
     #[test]

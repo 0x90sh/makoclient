@@ -576,7 +576,7 @@ pub(crate) fn cosmetics_without_title(
 }
 
 /// A server swing of the player's own arm, which vanilla answers with a swing packet.
-fn is_own_swing(id: i32, event: EntityEvent, own: Option<i32>) -> bool {
+pub(crate) fn is_own_swing(id: i32, event: EntityEvent, own: Option<i32>) -> bool {
     event == EntityEvent::Swing && own == Some(id)
 }
 
@@ -587,8 +587,26 @@ fn attached_vehicle(id: i32) -> Option<i32> {
     (id != mako_world::NO_ENTITY).then_some(id)
 }
 
+/// The vehicle after an Attach Entity packet for the player. Getting off puts the rider on top of
+/// the vehicle, not at its seat; servers check the fall that follows (AstralMC's join check rides
+/// you on an item).
+pub(crate) fn change_vehicle(
+    entities: &mako_world::Entities,
+    current: Option<i32>,
+    attached: i32,
+    player: &mut mako_physics::Player,
+) -> Option<i32> {
+    let next = attached_vehicle(attached).filter(|id| entities.get(*id).is_some());
+    if next.is_none()
+        && let Some(top) = current.and_then(|old| vehicle_top(entities, old))
+    {
+        player.set_position(top[0], top[1], top[2]);
+    }
+    next
+}
+
 /// How the player sits on `id`, or `None` while that entity is not (or no longer) in the world.
-fn mount_of(entities: &mako_world::Entities, id: i32) -> Option<Mount> {
+pub(crate) fn mount_of(entities: &mako_world::Entities, id: i32) -> Option<Mount> {
     let entity = entities.get(id)?;
     let (object, mob) = match entity.kind {
         mako_world::EntityKind::Object { kind, .. } => (Some(kind), None),
@@ -3668,17 +3686,12 @@ impl App {
             self.max_health = max_health;
         }
         if let Some(vehicle) = changes.vehicle {
-            let next =
-                attached_vehicle(vehicle).filter(|id| self.world.entities.get(*id).is_some());
-            if next.is_none()
-                && let Some(top) = self
-                    .vehicle
-                    .and_then(|old| vehicle_top(&self.world.entities, old))
-            {
-                // Getting off puts the rider on top of the vehicle, not at its seat; servers
-                // check the fall that follows (AstralMC's join check rides you on an item).
-                self.sim.player.set_position(top[0], top[1], top[2]);
-            }
+            let next = change_vehicle(
+                &self.world.entities,
+                self.vehicle,
+                vehicle,
+                &mut self.sim.player,
+            );
             if self.vehicle.is_none() && next.is_some() && !changes.respawned {
                 let key = self.game_options.keys.get(Action::Sneak).name();
                 let json = format!("{{\"translate\":\"mount.onboard\",\"with\":[\"{key}\"]}}");
@@ -13396,7 +13409,7 @@ mod tests {
 
     fn sent_look(app: &mut App) -> Option<(f32, f32)> {
         let input = app.input.physics();
-        match app.sim.tick(&app.world, &input)?.packet {
+        match app.sim.tick(&mut app.world, &input)?.packet {
             mako_physics::MovePacket::Look { yaw, pitch, .. }
             | mako_physics::MovePacket::PositionLook { yaw, pitch, .. } => Some((yaw, pitch)),
             _ => None,
