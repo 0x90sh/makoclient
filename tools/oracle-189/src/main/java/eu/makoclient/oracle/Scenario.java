@@ -146,6 +146,12 @@ final class Scenario {
 		Stack set;
 		@SerializedName("server_close")
 		boolean serverClose;
+		/** The server sends Game State Change 3 with this game mode and nothing else: no player list update. */
+		@SerializedName("send_mode")
+		Integer sendMode;
+		/** The server opens the sign editor at this place, whatever block is there. */
+		@SerializedName("open_sign")
+		int[] openSign;
 		Spawn particle;
 		/** A Particle packet body (hex) the client reads and handles. */
 		@SerializedName("client_particle")

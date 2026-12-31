@@ -1,9 +1,31 @@
+use mako_assets::GUI_ICONS;
+
 pub const SIZE: f32 = 9.0;
 pub const ADVANCE: f32 = 8.0;
 pub const ROW_HEIGHT: f32 = 10.0;
 pub const PER_ROW: u32 = 10;
 pub const EMPTY_ICON: u8 = 16;
 const MAX_HEARTS: u32 = 40;
+
+const ICONS: [u8; 9] = [EMPTY_ICON, 52, 61, 88, 97, 124, 133, 160, 169];
+
+/// Where each heart picture lies in the interface part of the entity sheet: the container, then
+/// full and half of the normal, poisoned, withered and absorbing hearts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeartIcons(pub [[u32; 2]; 9]);
+
+impl Default for HeartIcons {
+    /// The places in the `gui/icons.png` of 1.8.9.
+    fn default() -> Self {
+        Self(ICONS.map(|u| [GUI_ICONS.x + u32::from(u), GUI_ICONS.y]))
+    }
+}
+
+impl HeartIcons {
+    pub(crate) fn place(self, icon: u8) -> [u32; 2] {
+        self.0[ICONS.iter().position(|&u| u == icon).unwrap_or(0)]
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HeartColor {

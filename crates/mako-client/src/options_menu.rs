@@ -403,6 +403,53 @@ impl OptionsMenu {
         out
     }
 
+    /// Whether the option at `spot` is on, when it is one that is only on or off.
+    pub fn switched_on(spot: Spot, options: &GameOptions) -> Option<bool> {
+        Some(match spot.id? {
+            Id::ViewBobbing => options.view_bobbing,
+            Id::Invert => options.invert_mouse,
+            Id::ScrollOnlyInMenus => options.scroll_only_in_menus,
+            Id::AlternateBlocks => options.alternate_blocks,
+            Id::EntityShadows => options.entity_shadows,
+            Id::Fullscreen => options.fullscreen,
+            Id::Vsync => options.vsync,
+            Id::LowLatency => options.low_latency,
+            Id::PerfRecord => options.perf_record,
+            Id::ChatColors => options.chat_colors,
+            Id::ChatLinks => options.chat_links,
+            Id::ChatLinksPrompt => options.chat_links_prompt,
+            Id::ReducedDebugInfo => options.reduced_debug_info,
+            Id::ForceUnicodeFont => options.force_unicode_font,
+            Id::SkinPart(part) => options.skin_part_enabled(part),
+            _ => return None,
+        })
+    }
+
+    pub fn flip(spot: Spot, options: &mut GameOptions) {
+        let Some(id) = spot.id else {
+            return;
+        };
+        let value = match id {
+            Id::ViewBobbing => &mut options.view_bobbing,
+            Id::Invert => &mut options.invert_mouse,
+            Id::ScrollOnlyInMenus => &mut options.scroll_only_in_menus,
+            Id::AlternateBlocks => &mut options.alternate_blocks,
+            Id::EntityShadows => &mut options.entity_shadows,
+            Id::Fullscreen => &mut options.fullscreen,
+            Id::Vsync => &mut options.vsync,
+            Id::LowLatency => &mut options.low_latency,
+            Id::PerfRecord => &mut options.perf_record,
+            Id::ChatColors => &mut options.chat_colors,
+            Id::ChatLinks => &mut options.chat_links,
+            Id::ChatLinksPrompt => &mut options.chat_links_prompt,
+            Id::ReducedDebugInfo => &mut options.reduced_debug_info,
+            Id::ForceUnicodeFont => &mut options.force_unicode_font,
+            Id::SkinPart(part) => return options.toggle_skin_part(part),
+            _ => return,
+        };
+        *value = !*value;
+    }
+
     /// Shows the screen the spot is on, scrolls to it and lights it up.
     pub fn reveal(&mut self, spot: Spot, size: (f32, f32), options: &GameOptions) {
         self.show(spot.page);

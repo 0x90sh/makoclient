@@ -121,7 +121,7 @@ Sent once, right after the client's `REGISTER`:
 | `chunk_borders` | Chunk borders | No. It draws lines on the edges of the chunk you stand in like F3+G, optionally corner lines of nearby chunks. |
 | `items_2d` | 2D items | No. It draws dropped items as flat pictures facing the camera; blocks stay 3D. |
 | `item_physics` | Item physics | No. It draws dropped items lying flat on the ground; positions and pickup stay vanilla. |
-| `hitbox` | Hitbox | No. It only colors the F3+B hitboxes (players, mobs, other). The boxes keep the vanilla size and the color never depends on reach. |
+| `hitbox` | Hitbox | No. It shows and styles entity hitboxes. They keep the vanilla size, never show through blocks, and the color never depends on reach. |
 | `kill_sounds` | Kill sounds | No. It plays a local sound when an entity you attacked in the last 3 seconds dies. It sends no packet and changes no timing. |
 | `wavy_cape` | Wavy cape | No. It only changes how capes are drawn: they ripple while their wearer moves. Positions, hitboxes and packets stay vanilla. Off by default. |
 | `scroll_tooltips` | Scrollable tooltips | No. The mouse wheel moves an item tooltip that is taller than the screen. |

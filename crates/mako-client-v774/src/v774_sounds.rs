@@ -11,6 +11,7 @@ use mako_protocol::v774::play::clientbound::Explosion;
 use mako_world_v774::block_sounds::{self, BlockSound, Role};
 use mako_world_v774::{BlockRegistry, BlockState, SoundEventRegistry};
 
+use crate::mods::KillSound;
 use crate::v774_block_noises::Noise;
 use crate::v774_click_sounds::{ClickSound, Event, Manner};
 use crate::v774_devices::system_name;
@@ -509,6 +510,19 @@ impl Sounds {
             seed: None,
             range: None,
         });
+    }
+
+    pub fn play_kill(&self, sound: &KillSound, volume: f32) {
+        match sound {
+            KillSound::Event(event) => self.play_event(
+                mako_mods::modern_kill_sound_event(event),
+                None,
+                volume,
+                1.0,
+                Category::Master,
+            ),
+            KillSound::File(file) => self.audio.play_file(file.clone(), volume),
+        }
     }
 
     /// A button of a screen was clicked (the real client plays it at a quarter of the

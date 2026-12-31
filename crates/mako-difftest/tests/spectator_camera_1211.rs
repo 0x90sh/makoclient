@@ -15,9 +15,12 @@ use mako_physics_v774::{
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::LpVec3;
-use mako_protocol::v774::entities::clientbound::SpawnEntity;
+use mako_protocol::v774::entities::clientbound::{
+    ACTION_UPDATE_GAME_MODE, PlayerInfoEntry, PlayerInfoUpdate, SpawnEntity,
+};
 use mako_protocol::v774::hud::clientbound::SetCamera;
 use mako_protocol::v774::play::clientbound::SyncPosition;
+use mako_protocol::v774::session::PlayEvent;
 use mako_world_v774::{BlockRegistry, Dimension, RegistryLookups, World};
 use serde_json::Value;
 
@@ -122,6 +125,18 @@ fn looking_through_an_entity_sends_what_the_real_client_sends() -> Result {
     Ok(())
 }
 
+/// The player's own tab list entry, which the scene does not hold.
+fn tab_list(local: &mut LocalPlayer, mode: i32) {
+    let update = PlayerInfoUpdate {
+        actions: ACTION_UPDATE_GAME_MODE,
+        entries: vec![PlayerInfoEntry {
+            game_mode: Some(mode),
+            ..PlayerInfoEntry::default()
+        }],
+    };
+    local.apply_event(&PlayEvent::PlayerInfoUpdate(update), &mut Vec::new());
+}
+
 /// Replays the ticks `first` to `last` of a scene and returns how many packets and plain movement
 /// packets were compared.
 fn replay(name: &str, entity: (i32, &str, f64), first: i64, last: i64) -> Result<(usize, usize)> {
@@ -132,6 +147,7 @@ fn replay(name: &str, entity: (i32, &str, f64), first: i64, last: i64) -> Result
     let traffic = trace["traffic"].as_array().ok_or("traffic")?;
     let mut local = LocalPlayer::new();
     local.join(1, SPECTATOR, false);
+    tab_list(&mut local, SPECTATOR.into());
     local.apply_abilities(FLYING_SPECTATOR, 0.05, 0.1);
     // What stands before the first tick still carries the numbers of the scene before.
     let begin = traffic
@@ -244,6 +260,7 @@ fn a_spectator_clicks_from_inside_the_entity() -> Result {
     )?;
     let mut local = LocalPlayer::new();
     local.join(1, SPECTATOR, false);
+    tab_list(&mut local, SPECTATOR.into());
     local.apply_abilities(FLYING_SPECTATOR, 0.05, 0.1);
     let into_cow = traffic
         .iter()
