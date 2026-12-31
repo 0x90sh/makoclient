@@ -2503,6 +2503,7 @@ impl App {
                 game.allow_vsync(self.options.vsync);
                 // The game has its own music; the title's would play on under it, deaf to its sliders.
                 self.sounds.set_music(None);
+                self.sounds.forget();
                 self.music_context = None;
                 self.last_frame = Instant::now();
                 self.hosted = Some(game);
