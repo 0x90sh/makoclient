@@ -192,6 +192,14 @@ impl HandMotion {
         }
     }
 
+    /// After a Respawn, and as long as the loading screen is up, the player's charge does not grow
+    /// and nothing counts as held, while the hands themselves go on from where they were
+    /// (`01_toggled_sneak` and `06_shield_key` in `1.21.11-held-keys-dimension`).
+    pub fn new_player(&mut self) {
+        self.since = 0;
+        self.type_item = 0;
+    }
+
     pub fn set_swap(&mut self, swap: Option<SwapStyle>) {
         self.swap = swap;
     }

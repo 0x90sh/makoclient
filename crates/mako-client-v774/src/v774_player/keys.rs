@@ -21,7 +21,7 @@ const STORAGE_START: usize = 9;
 const HOTBAR: usize = 36;
 /// A miss delay that does not run down: a key held while a screen closes does nothing until it is
 /// released (`close_held_long`, 390 ticks).
-const UNTIL_RELEASED: u8 = u8::MAX;
+pub(super) const UNTIL_RELEASED: u8 = u8::MAX;
 
 /// A key that acts once per press.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

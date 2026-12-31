@@ -32,7 +32,7 @@ use mako_protocol::v774::hud::clientbound::{
 };
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::{
-    BlockUpdate, Explosion, GameEvent, PlayerAbilities, PlayerLookAt, SectionBlocksUpdate,
+    BlockUpdate, Explosion, GameEvent, PlayerAbilities, PlayerLookAt, Respawn, SectionBlocksUpdate,
     SetHealth, SetHeldSlot, SyncPosition,
 };
 use mako_protocol::v774::session::PlayEvent;
@@ -685,8 +685,15 @@ impl Game {
         Ok(())
     }
 
-    /// One recorded clientbound packet, as the game hands it on.
     fn receive(&mut self, packet: &Value) -> Result {
+        if let Some(event) = Self::event(packet)? {
+            self.apply(event);
+        }
+        Ok(())
+    }
+
+    /// One recorded clientbound packet, as the game hands it on.
+    fn event(packet: &Value) -> Result<Option<PlayEvent>> {
         let kind = packet["type"].as_str().unwrap_or("");
         let class = packet["class"].as_str().unwrap_or("");
         let event = match (kind, class) {
@@ -767,10 +774,10 @@ impl Game {
             ("recv_set_player_inventory", _) => {
                 PlayEvent::SetPlayerInventory(Box::new(body::<SetPlayerInventory>(packet)?))
             }
-            _ => return Ok(()),
+            ("recv_respawn", _) => PlayEvent::Respawn(Box::new(body::<Respawn>(packet)?)),
+            _ => return Ok(None),
         };
-        self.apply(event);
-        Ok(())
+        Ok(Some(event))
     }
 
     fn apply(&mut self, event: PlayEvent) {
@@ -842,6 +849,13 @@ impl Game {
                 self.world.players.apply_remove(&p);
             }
             PlayEvent::OpenScreen(p) => self.world.inventory.open_screen(&p),
+            PlayEvent::Respawn(p) => {
+                self.world.inventory.new_player();
+                let id = self.local.entity_id();
+                let (mode, kept) = (p.spawn.game_mode, p.copy_metadata);
+                self.local.respawn(id, mode, false, kept);
+                self.local.begin_loading();
+            }
             PlayEvent::ContainerSetSlot(p) => {
                 self.world.inventory.apply_slot(&p, &ItemRegistry::empty());
             }
@@ -1153,6 +1167,7 @@ fn sent(out: &[Outgoing]) -> Result<Vec<String>> {
                 Outgoing::PickEntity(_) => "ServerboundPickItemFromEntityPacket".into(),
                 Outgoing::ConfirmTeleport(_) => "ServerboundAcceptTeleportationPacket".into(),
                 Outgoing::TickEnd(_) => "ServerboundClientTickEndPacket".into(),
+                Outgoing::PlayerLoaded(_) => "ServerboundPlayerLoadedPacket".into(),
                 other => format!("{other:?}"),
             })
         })

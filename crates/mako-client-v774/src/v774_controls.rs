@@ -99,6 +99,15 @@ impl Controls {
         self.toolbar_held = [false; 2];
     }
 
+    /// A death without its screen lets go of sneak and sprint, and only a key that is still down
+    /// brings them back (`102_`, `103_` and `108_` in `1.21.11-held-keys`).
+    pub fn die(&mut self) {
+        self.sneak = false;
+        self.sprint_key = false;
+        self.sneak_waits = false;
+        self.sprint_waits = false;
+    }
+
     /// Loading wins when both keys are held (`1.21.11-creative-hotbars`).
     pub fn toolbar(&self) -> Option<Toolbar> {
         match self.toolbar_held {
@@ -505,6 +514,27 @@ mod tests {
         c.clear();
         c.resume(&[Bind::Key(KeyCode::ShiftLeft)]);
         assert!(!c.sneak_toggled() && c.sprint_toggled());
+    }
+
+    /// `102_toggled_sneak_immediate_respawn`, `108_keys_held_through_immediate_respawn`.
+    #[test]
+    fn a_death_without_its_screen_forgets_the_toggled_keys() {
+        let mut c = controls();
+        c.toggle_sprint = true;
+        for code in [KeyCode::KeyA, KeyCode::ShiftLeft, KeyCode::ControlLeft] {
+            c.bind_changed(Bind::Key(code), true, false);
+        }
+        c.die();
+        assert_eq!(
+            c.input(),
+            Input {
+                left: true,
+                ..Input::default()
+            }
+        );
+        c.clear();
+        c.resume(&[Bind::Key(KeyCode::ShiftLeft)]);
+        assert!(c.input().shift && !c.input().sprint);
     }
 
     #[test]

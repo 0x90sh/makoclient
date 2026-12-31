@@ -4314,6 +4314,9 @@ impl Game {
         // A server that skips the death screen gets the respawn at once.
         if let Some(command) = self.death.take_immediate() {
             self.outgoing.push(Outgoing::Command(command));
+            if died {
+                self.die_without_screen();
+            }
         } else if died {
             self.score_death();
             self.close_screens_for_death();
@@ -4581,7 +4584,16 @@ impl Game {
                 self.weather.set_sea_level(respawn.spawn.sea_level);
                 let backdrop = LoadingBackdrop::for_change(Some(&left), &self.dimension_name);
                 self.loading.begin(Instant::now(), backdrop);
+                if left != self.dimension_name {
+                    self.local.enter_dimension();
+                }
                 self.local.begin_loading();
+                // The loading screen takes the keys, the mouse and the place of a chest
+                // (`1.21.11-held-keys-dimension`).
+                if self.world.inventory.open_container.is_some() {
+                    self.close_inventory();
+                }
+                self.set_grab(false);
                 if let Some(container_id) = self.death.take_window() {
                     self.send(&CloseContainer { container_id }, "a container close");
                     self.world
@@ -12416,6 +12428,16 @@ impl Game {
         }
     }
 
+    /// The chest closes at once, and nothing toggled comes back (`102_` to `117_` in
+    /// `1.21.11-held-keys`).
+    fn die_without_screen(&mut self) {
+        self.controls.die();
+        if self.inventory_open && self.world.inventory.open_container.is_some() {
+            self.close_inventory();
+            self.set_grab(true);
+        }
+    }
+
     /// The death screen takes the place of every other one. A server window is closed with
     /// the respawn, as the real client does.
     fn close_screens_for_death(&mut self) {
@@ -12904,7 +12926,7 @@ impl Game {
                     return;
                 }
                 if !self.grabbed {
-                    if pressed && button == MouseButton::Left {
+                    if pressed && button == MouseButton::Left && !self.loading.is_open() {
                         self.set_grab(true);
                     }
                     return;

@@ -5,6 +5,7 @@
 
 use mako_client_v774::keybinds::{Action, Bind};
 use mako_client_v774::v774_controls::{Toolbar, repeats};
+use mako_client_v774::v774_death::Death;
 use mako_client_v774::v774_player::WindowKey;
 use mako_client_v774::v774_settings::ModernBind;
 use mako_client_v774::v774_view::Perspective;
@@ -12,14 +13,17 @@ use winit::keyboard::KeyCode;
 
 use super::*;
 
-const SETS: [&str; 2] = ["1.21.11-held-keys", "1.21.11-held-keys-tick"];
+const SETS: [&str; 3] = ["1.21.11-held-keys", "1.21.11-held-keys-tick", DIMENSION_SET];
+const DIMENSION_SET: &str = "1.21.11-held-keys-dimension";
+/// Where a player stands in a flat world.
+const FLAT_GROUND: i32 = -60;
 const ABILITY_MAY_FLY: i8 = 1 << 2;
 
 const ESCAPE: Bind = Bind::Key(KeyCode::Escape);
 const ADVANCEMENTS: Bind = Bind::Key(KeyCode::KeyL);
 
 /// The keys of the scenes, by the numbers GLFW gives them.
-const KEYS: [(i64, KeyCode); 20] = [
+const KEYS: [(i64, KeyCode); 21] = [
     (32, KeyCode::Space),
     (51, KeyCode::Digit3),
     (52, KeyCode::Digit4),
@@ -36,6 +40,7 @@ const KEYS: [(i64, KeyCode); 20] = [
     (84, KeyCode::KeyT),
     (87, KeyCode::KeyW),
     (256, KeyCode::Escape),
+    (257, KeyCode::Enter),
     (258, KeyCode::Tab),
     (294, KeyCode::F5),
     (340, KeyCode::ShiftLeft),
@@ -75,6 +80,8 @@ enum Over {
     Chat,
     Menu,
     Advancements,
+    Death,
+    Loading,
 }
 
 impl Over {
@@ -86,6 +93,8 @@ impl Over {
             Self::Chat => "ChatScreen",
             Self::Menu => "PauseScreen",
             Self::Advancements => "AdvancementsScreen",
+            Self::Death => "DeathScreen",
+            Self::Loading => "LevelLoadingScreen",
         }
     }
 }
@@ -111,6 +120,8 @@ struct Client {
     controls: Controls,
     options: GameOptions,
     held_keys: Vec<Bind>,
+    death: Death,
+    dimension: String,
     over: Over,
     list: bool,
     perspective: Perspective,
@@ -160,6 +171,7 @@ impl Client {
             let closes = match self.over {
                 Over::Container | Over::Inventory => bind == ESCAPE || inventory && clicks,
                 Over::Advancements => bind == ESCAPE || bind == ADVANCEMENTS,
+                Over::Death | Over::Loading => false,
                 _ => bind == ESCAPE,
             };
             if pressed && closes {
@@ -215,7 +227,47 @@ impl Client {
     }
 
     fn receive(&mut self, packet: &Value) -> Result {
-        self.game.receive(packet)?;
+        if packet["class"] == "ServerboundPlayerLoadedPacket" {
+            self.game.local.finish_loading(&mut self.game.out);
+            self.close();
+        }
+        if let Some(event) = Game::event(packet)? {
+            let died = self.death.apply_event(&event);
+            let at_once = self.death.take_immediate().is_some();
+            if died && at_once {
+                self.controls.die();
+                if self.over == Over::Container {
+                    self.close();
+                }
+            } else if died {
+                self.open(Over::Death);
+            }
+            let to = match &event {
+                PlayEvent::Respawn(p) => Some(p.spawn.dimension.clone()),
+                _ => None,
+            };
+            let placed = matches!(event, PlayEvent::Position(_));
+            self.game.apply(event);
+            if placed {
+                self.lay_ground();
+            }
+            if let Some(to) = to {
+                if to != self.dimension {
+                    self.game.local.enter_dimension();
+                    self.dimension = to;
+                    self.shorten_floor();
+                }
+                self.open(Over::Loading);
+            }
+        }
+        if packet["type"] == "client_status" && self.over == Over::Death {
+            // The button wakes up after a second, which the replay's clock does not count.
+            self.death.advance(1.0);
+            self.death.perform_respawn().ok_or("no respawn button")?;
+            if !self.death.screen_open() {
+                self.close();
+            }
+        }
         match packet["type"].as_str() {
             Some("recv_open_screen") => self.open(Over::Container),
             Some("recv_container_close") if self.over == Over::Container => {
@@ -225,6 +277,51 @@ impl Client {
             _ => {}
         }
         Ok(())
+    }
+
+    /// The floor that the scenes lay in the End is shorter than the one they start on.
+    fn shorten_floor(&mut self) {
+        for z in 21..=90 {
+            for (x, y) in (-12..=12).flat_map(|x| [(x, 2), (x, 3)]) {
+                self.game.world.set_block(x, y, z, mako_world_v774::AIR);
+            }
+        }
+    }
+
+    /// Some respawns lead past the scene's own floor, down to the ground of the recorder's flat
+    /// world, which the replay does not have.
+    fn lay_ground(&mut self) {
+        let [x, y, z] = self.game.local.position().map(|at| at.floor() as i32);
+        let world = &mut self.game.world;
+        if let Some(floor) = world.block(0, 3, 0).filter(|_| y == FLAT_GROUND) {
+            for (dx, dz) in (-2..=2).flat_map(|dx| (-2..=2).map(move |dz| (dx, dz))) {
+                world.set_block(x + dx, y - 1, z + dz, floor);
+            }
+        }
+    }
+
+    /// The player leaves the world by the menu and opens it again; `want` is the real client then.
+    fn join_again(&mut self, want: &Value) -> Result<Option<String>> {
+        self.open(Over::Menu);
+        self.close();
+        let input = self.controls.input();
+        let keys = [
+            input.forward,
+            input.backward,
+            input.left,
+            input.right,
+            input.jump,
+            input.shift,
+            input.sprint,
+        ];
+        let bits = (0..).zip(keys).map(|(bit, down)| i64::from(down) << bit);
+        let ours = (bits.sum::<i64>(), self.list);
+        let held = want["display"]["held"].as_array().ok_or("held")?;
+        let theirs = (
+            want["input"].as_i64().ok_or("input")?,
+            held.iter().any(|bind| bind == "key.playerlist"),
+        );
+        Ok((ours != theirs).then(|| format!("joined again: ours {ours:?} vs vanilla {theirs:?}")))
     }
 
     fn tick(&mut self) {
@@ -251,7 +348,7 @@ impl Client {
     }
 }
 
-fn replay_keys(scenario: &Value, trace: &Value) -> Result<Option<String>> {
+fn replay_keys(set: &str, scenario: &Value, trace: &Value) -> Result<Option<String>> {
     let ticks = trace["ticks"].as_array().ok_or("ticks")?;
     let mut options = GameOptions::default();
     for (does, input) in scenario["binds"].as_object().into_iter().flatten() {
@@ -262,10 +359,17 @@ fn replay_keys(scenario: &Value, trace: &Value) -> Result<Option<String>> {
         controls: Controls::new(&options),
         options,
         held_keys: Vec::new(),
+        death: Death::default(),
+        dimension: "minecraft:overworld".into(),
         over: Over::Nothing,
         list: false,
         perspective: Perspective::default(),
     };
+    if set == DIMENSION_SET {
+        // The recorder kept the highest number of the session, but the way back into the first
+        // dimension before each scene started the numbers over.
+        client.game.local.enter_dimension();
+    }
     if scenario["creative"] == true {
         let flags = ABILITY_INSTABUILD | ABILITY_MAY_FLY;
         client.game.local.apply_abilities(flags, 0.05, 0.1);
@@ -351,7 +455,8 @@ fn replay_keys(scenario: &Value, trace: &Value) -> Result<Option<String>> {
             return Ok(Some(format!("tick {tick}: {}", diffs.join("\n    "))));
         }
     }
-    Ok(None)
+    let rejoined = trace["rejoin"].as_array().and_then(|states| states.last());
+    rejoined.map_or(Ok(None), |want| client.join_again(want))
 }
 
 #[test]
@@ -375,7 +480,7 @@ fn keys_held_through_a_window_do_what_they_do_in_the_real_client() -> Result {
         }
         count += 1;
         let trace = fs::read(dir("traces", &name).with_extension("json"))?;
-        match replay_keys(&scenario, &serde_json::from_slice(&trace)?) {
+        match replay_keys(set, &scenario, &serde_json::from_slice(&trace)?) {
             Ok(None) => {}
             Ok(Some(failure)) => failures.push(format!("{name} {failure}")),
             Err(error) => failures.push(format!("{name}: {error}")),

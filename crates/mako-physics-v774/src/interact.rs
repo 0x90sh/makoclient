@@ -86,6 +86,23 @@ impl Interactor {
         }
     }
 
+    /// What a new player after a Respawn takes over: a dig goes on, and so do the sequence numbers.
+    /// The charge starts over (`109_attack_key_through_death` in `1.21.11-held-keys`).
+    pub fn after_respawn(self) -> Self {
+        let mut next = Self {
+            digging: self.digging,
+            attacks: self.attacks,
+            ..Self::with_sequence(self.sequence)
+        };
+        next.reset_attack();
+        next
+    }
+
+    /// Another dimension counts from the start (`05_attack_button` in `1.21.11-held-keys-dimension`).
+    pub fn restart_sequence(&mut self) {
+        self.sequence = 0;
+    }
+
     /// Advances the attack charge by one tick. Called once per player tick.
     pub fn tick_attack(&mut self) {
         self.cooldown.tick();
@@ -417,11 +434,6 @@ impl Interactor {
     pub fn is_target(&self, hit: &BlockHit) -> bool {
         !self.other_tool
             && self.digging.map_or(self.broke, |dig| Some(dig.pos)) == Some(block_pos(hit))
-    }
-
-    /// Forgets the block being dug without a packet.
-    pub fn clear_digging(&mut self) {
-        self.digging = None;
     }
 
     pub fn press_use(

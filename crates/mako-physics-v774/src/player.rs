@@ -227,6 +227,8 @@ pub struct Player {
     pub pose: Pose,
     /// The sprint flag, which the server's entity data overwrites.
     pub sprinting: bool,
+    /// A dead player's keys still go out, but they move nothing.
+    pub dead: bool,
     /// The movement speed holds the sprint bonus. The client adds and removes it when it starts
     /// and stops a sprint itself; the server's attributes replace it, its sprint flag does not.
     pub sprint_speed: bool,
@@ -343,6 +345,7 @@ impl Player {
             vertical_collision: false,
             pose: Pose::Standing,
             sprinting: false,
+            dead: false,
             sprint_speed: false,
             sprint_tap: 0,
             sprint_window: SPRINT_WINDOW,
@@ -719,6 +722,8 @@ impl Player {
         // The game ticks the camera before the player: it eases toward the pose of the last tick.
         self.ease_camera_eye();
         let input_packet = self.input_packet(input);
+        let keys = input;
+        let input = if self.dead { Input::default() } else { input };
         let watching = self.watched_eye.is_some();
         self.honey_slide = false;
         self.descending = input.shift;
@@ -776,7 +781,8 @@ impl Player {
             && (self.sneak_was_down || !self.can_fit_pose(Pose::Standing, world));
         self.sneak_was_down = input.shift;
 
-        self.update_sprinting(input, under_water);
+        // A sprint outlives its player while forward is held (`103_toggled_sprint_immediate_respawn`).
+        self.update_sprinting(keys, under_water);
 
         let jump_pressed = input.jump && !self.jump_was_down;
         self.jump_was_down = input.jump;
