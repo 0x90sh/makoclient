@@ -3329,6 +3329,7 @@ impl LocalPlayer {
             "minecraft:dolphins_grace" => Some(&mut self.player.effects.dolphins_grace),
             "minecraft:blindness" => Some(&mut self.player.effects.blindness),
             "minecraft:darkness" => Some(&mut self.player.effects.darkness),
+            "minecraft:weaving" => Some(&mut self.player.effects.weaving),
             _ => None,
         }
     }
