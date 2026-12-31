@@ -2,7 +2,7 @@ import { StudioParts, PartColorRow, PartNumberRow, PartSwatch } from "studio_par
 import { StudioVariants } from "studio_variants.slint";
 import { Theme, ThemeParts, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, Tip } from "theme.slint";
 import { AccountState, AccountMenu, SignInDialog } from "accounts.slint";
-import { UpdateState, CrashState, PillKind, UpdateToast, CrashDialog } from "updates.slint";
+import { UpdateState, CrashState, PillKind, CrashDialog } from "updates.slint";
 import { PlayState } from "pages/play.slint";
 import { ImportState, ImportDialog } from "pages/import.slint";
 import { QuickSetupState, QuickSetupDialog } from "pages/quick_setup.slint";
@@ -17,12 +17,13 @@ import { DiscordState, DiscordStep } from "pages/discord.slint";
 import { ThemeStudio } from "studio.slint";
 import { FocusTrap, FocusMemory } from "pressable.slint";
 import { Page, LauncherShell } from "shell.slint";
+import { Messages, Toast } from "messages.slint";
 import { StudioPick, StudioPart, StudioEdit, StudioLayers, StudioIssues, ContrastRow } from "pick.slint";
 import { StudioCompare } from "studio_compare.slint";
 import { Snapping, SnapQuery, SnapHit } from "snap.slint";
 import { Intro, IntroDrop, IntroSheet } from "intro.slint";
 
-export { Intro, StudioVariants, StudioParts, PartColorRow, PartNumberRow, PartSwatch, Theme, ThemeParts, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ThemeCard, StudioSlot, ConsentState, DiscordState, DiscordStep, ChangelogState, NoteLine, ReleaseEntry, LogState, FocusMemory, Page, StudioPick, StudioPart, StudioEdit, StudioLayers, StudioIssues, ContrastRow, Snapping, SnapQuery, SnapHit, StudioCompare }
+export { Messages, Intro, StudioVariants, StudioParts, PartColorRow, PartNumberRow, PartSwatch, Theme, ThemeParts, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ThemeCard, StudioSlot, ConsentState, DiscordState, DiscordStep, ChangelogState, NoteLine, ReleaseEntry, LogState, FocusMemory, Page, StudioPick, StudioPart, StudioEdit, StudioLayers, StudioIssues, ContrastRow, Snapping, SnapQuery, SnapHit, StudioCompare }
 
 
 export component AppWindow inherits Window {
@@ -33,6 +34,12 @@ export component AppWindow inherits Window {
     callback title-bar-pressed();
     /// The pop-out Theme Studio (`--theme-studio`): only the studio under the title bar.
     in property <bool> studio-only: false;
+    /// How large the window may be on its screen, set before it opens (`src/placement.rs`).
+    in property <length> room-width: 100000px;
+    in property <length> room-height: 100000px;
+    // The studio's own window is wider, so its live preview shows the launcher close to its real size.
+    out property <length> wanted-width: root.studio-only ? 1600px : 1180px;
+    out property <length> wanted-height: root.studio-only ? 940px : 780px;
     in-out property <Page> page: Page.play;
     // True while any dialog or the account menu is open; the button that opened it gets the focus back after.
     property <bool> any-dialog: AccountState.menu-open || AccountState.dialog-open || ChangelogState.open
@@ -60,11 +67,10 @@ export component AppWindow inherits Window {
     icon: @image-url("../../../launcher/assets/mark.svg");
     no-frame: !Theme.native-title-bar;
     resize-border-width: 6px;
-    // The studio's own window is wider, so its live preview shows the launcher close to its real size.
-    preferred-width: root.studio-only ? 1600px : 1180px;
-    preferred-height: root.studio-only ? 940px : 780px;
-    min-width: 1024px;
-    min-height: 640px;
+    preferred-width: min(root.wanted-width, root.room-width);
+    preferred-height: min(root.wanted-height, root.room-height);
+    min-width: min(1024px, root.room-width);
+    min-height: min(640px, root.room-height);
     // The start animation begins as a drop on the desktop, so the window behind it is see-through until it is open.
     background: Intro.open || Theme.native-title-bar ? Theme.bg : transparent;
     default-font-family: Theme.font;
@@ -159,16 +165,17 @@ export component AppWindow inherits Window {
 
     if Intro.open && !root.studio-only && (CrashState.open): CrashDialog { }
 
-    if Intro.open && !root.studio-only && (UpdateState.toast != ""): UpdateToast {
-        x: (root.width - self.width) / 2;
-        y: Theme.bar + 0.5 * Theme.rem;
-    }
-
     if Intro.open && !root.studio-only && (ImportState.dialog-open): ImportDialog { }
 
     if Intro.open && !root.studio-only && (QuickSetupState.dialog-open): QuickSetupDialog { }
 
     if Intro.open && !root.studio-only && (ConsentState.open): ConsentDialog { }
+
+    if Intro.open && !root.studio-only && Messages.toast != "": Toast {
+        x: (root.width - self.width) / 2;
+        y: Theme.bar + 0.5 * Theme.rem;
+        room: root.width - 2 * Theme.rem;
+    }
 
     if Tip.text != "": Rectangle {
         width: 20 * Theme.rem;

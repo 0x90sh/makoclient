@@ -210,6 +210,8 @@ pub struct Renderer {
     gui_v774: crate::v774::EntityMeshV774,
     /// Where the GUI model in `gui_v774` stands, in GUI pixels; none draws nothing.
     gui_v774_at: Option<(f32, f32)>,
+    /// The pixels that model is cut to, if it may not reach out of them.
+    gui_v774_window: Option<[u32; 4]>,
     hd_capes: Vec<(u16, HdCape)>,
     gui_entities: EntityMesh,
     hand_entities: EntityMesh,
@@ -1115,6 +1117,11 @@ impl Renderer {
             multi_draw,
         } = gpu;
         crate::deferred::renderer_opened(adapter_info.backend);
+        if !crate::opengl::reads_depth_texels(adapter_info.backend) {
+            log::info!(
+                "OpenGL cannot read the depth picture: Improved Transparency and kept terrain stay off"
+            );
+        }
         let drawable_ahead = metal::DrawableAhead::new(
             adapter_info.backend,
             std::env::var_os("MAKO_EARLY_DRAWABLE"),
@@ -1290,6 +1297,7 @@ impl Renderer {
             hand_v774: crate::v774::EntityMeshV774::default(),
             gui_v774: crate::v774::EntityMeshV774::default(),
             gui_v774_at: None,
+            gui_v774_window: None,
             hd_capes: Vec::new(),
             gui_entities: EntityMesh::default(),
             hand_entities: EntityMesh::default(),
@@ -1546,6 +1554,7 @@ impl Renderer {
 
     /// Shows clouds, rain and particles behind stained glass, ice and water (1.21.11).
     pub fn set_improved_transparency(&mut self, on: bool) {
+        let on = on && crate::opengl::reads_depth_texels(self.adapter_info.backend);
         if on != self.behind_glass.is_some() {
             self.behind_glass = on.then(|| crate::v774::BehindGlass::new(&self.device));
         }
@@ -2178,6 +2187,11 @@ impl Renderer {
 
     pub fn set_gui_v774_at(&mut self, at: Option<(f32, f32)>) {
         self.gui_v774_at = at;
+    }
+
+    /// Cuts the GUI model to these pixels: left, top, width and height.
+    pub fn set_gui_v774_window(&mut self, window: Option<[u32; 4]>) {
+        self.gui_v774_window = window;
     }
 
     pub fn hand_v774_mut(&mut self) -> &mut crate::v774::EntityMeshV774 {
@@ -3475,7 +3489,11 @@ impl Renderer {
                     self.sky.draw_preview(&mut pass, preview_target);
                     self.entity_renderer.reset_depth(&mut pass);
                     self.entity_renderer.draw_gui(&mut pass);
-                    self.entities_v774_renderer.draw_gui(&mut pass);
+                    self.entities_v774_renderer.draw_gui(
+                        &mut pass,
+                        self.gui_v774_window,
+                        preview_target,
+                    );
                     self.ui_renderer.draw_after_models_in_depth_pass(&mut pass);
                 } else {
                     self.ui_renderer.draw_in_depth_pass(&mut pass);
@@ -3653,7 +3671,11 @@ impl Renderer {
                 self.ui_renderer.draw_before_models_in_depth_pass(&mut pass);
                 self.sky.draw_preview(&mut pass, preview_target);
                 self.entity_renderer.draw_gui(&mut pass);
-                self.entities_v774_renderer.draw_gui(&mut pass);
+                self.entities_v774_renderer.draw_gui(
+                    &mut pass,
+                    self.gui_v774_window,
+                    preview_target,
+                );
                 self.ui_renderer.draw_after_models_in_depth_pass(&mut pass);
             } else if hud_under_blur {
                 self.ui_renderer.draw_over_blur(&mut pass);
@@ -4588,6 +4610,23 @@ mod tests {
             pollster::block_on(Renderer::offscreen(&instance, (64, 48), &atlas)).ok()?;
         renderer.build_inline = true;
         Some(renderer)
+    }
+
+    #[test]
+    fn what_reads_depth_texels_is_not_built_with_opengl() {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).unwrap();
+        for (backend, built) in [(wgpu::Backend::Vulkan, true), (wgpu::Backend::Gl, false)] {
+            renderer.adapter_info.backend = backend;
+            renderer.set_improved_transparency(true);
+            assert_eq!(renderer.behind_glass.is_some(), built, "{backend:?}");
+            let format = renderer.config.format;
+            let still = StillTerrain::new(&renderer.device, 1.0, backend, format, DEPTH_FORMAT);
+            assert_eq!(still.can_keep(), built, "{backend:?}");
+        }
+        // The GPU culling reads them too. It needs a feature that wgpu does not have for OpenGL.
+        assert!(!crate::cull::supported(
+            wgpu::Features::all() - wgpu::Features::MULTI_DRAW_INDIRECT_COUNT
+        ));
     }
 
     fn solid(width: u32, height: u32) -> Image {

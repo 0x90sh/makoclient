@@ -1,0 +1,93 @@
+import { Theme, ThemeArt, Shade } from "theme.slint";
+import { PlayState, SmallButton } from "pages/play.slint";
+
+/// The short message that shows for a moment, on whatever page the player is (`src/messages.rs`).
+export global Messages {
+    in property <string> toast;
+}
+
+/// A dot and a sentence. Over a theme's picture the sentence takes the colour that reads there.
+component Line inherits Rectangle {
+    in property <string> text;
+    in property <bool> error;
+    height: label.preferred-height;
+
+    Shade {
+        width: min(label.x + label.preferred-width, root.width);
+        height: root.height;
+        dark: ThemeArt.header-dark;
+        strength: ThemeArt.header-scrim;
+    }
+
+    Rectangle {
+        x: 0;
+        y: (root.height - self.height) / 2 + 1px;
+        width: 6px;
+        height: 6px;
+        background: root.error ? Theme.bad : Theme.accent-bright;
+    }
+
+    label := Text {
+        x: 6px + 0.5 * Theme.rem;
+        width: root.width - self.x;
+        height: root.height;
+        text: root.text;
+        // The soft red of an error is pale, too pale for a light background.
+        color: ThemeArt.behind ? ThemeArt.header.text : !root.error ? Theme.soft : Theme.dark-text ? Theme.text : Theme.bad-soft;
+        font-size: 0.875 * Theme.rem;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+/// What the player has to know until it is over: an error, and that the game is in safe mode. It stands above every
+/// page, which moves down for it, and takes no room when there is nothing to say.
+export component Notices inherits VerticalLayout {
+    if PlayState.notice != "": VerticalLayout {
+        padding-bottom: Theme.rem;
+        Line {
+            text: PlayState.notice;
+            error: PlayState.notice-error;
+        }
+    }
+
+    if PlayState.safe-mode: Rectangle {
+        height: 2.75 * Theme.rem + Theme.rem;
+
+        Line {
+            x: 0;
+            y: (2.75 * Theme.rem - self.height) / 2;
+            width: parent.width - leave.width - Theme.rem;
+            text: "Safe mode: mods off, default graphics.";
+            error: true;
+        }
+
+        leave := SmallButton {
+            x: parent.width - self.width;
+            y: 0;
+            label: "Turn them back on";
+            enabled: PlayState.safe-mode-enabled;
+            clicked => { PlayState.leave-safe-mode(); }
+        }
+    }
+}
+
+/// The message of `Messages.toast`, centred at the top of the window. A long one breaks instead of leaving it.
+export component Toast inherits Rectangle {
+    in property <length> room;
+    width: min(text.preferred-width + 6 * Theme.rem, root.room);
+    height: text.preferred-height + 2 * Theme.rem;
+    background: @radial-gradient(circle, Theme.a(Theme.bg, 242) 0%, Theme.a(Theme.bg, 204) 55%, Theme.a(Theme.bg, 0) 100%);
+
+    text := Text {
+        x: 3 * Theme.rem;
+        y: Theme.rem;
+        width: root.width - 6 * Theme.rem;
+        text: Messages.toast;
+        color: Theme.text;
+        font-size: 0.875 * Theme.rem;
+        font-weight: Theme.semibold;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}

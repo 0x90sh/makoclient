@@ -56,7 +56,7 @@ areas! {
     Crystal: 1, 1;
     Beam: 1, 1;
     ShotObjects: shot_objects::CELLS, 1;
-    /// A block of cells in two rows, see [`cosmetics::HD_CELLS`].
+    /// A block of cells in two rows, with those of the hats between them, see [`cosmetics::HD_CELLS`].
     HdCapes: cosmetics::HD_CELLS, cosmetics::HD_COLUMNS;
     /// Two rows with the dragon in the last two columns and more skins in the others.
     DragonAndSkins: 2 * COLUMNS, COLUMNS;
