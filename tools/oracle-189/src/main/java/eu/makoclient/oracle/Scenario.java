@@ -47,6 +47,10 @@ final class Scenario {
 	int[][] probe = new int[0][];
 	@SerializedName("light_probe")
 	int[][] lightProbe = new int[0][];
+
+	/** Feet of players that stand there for a moment: what light the client draws them in, sky then block. */
+	@SerializedName("entity_light_probe")
+	double[][] entityLightProbe = new double[0][];
 	List<Stack> hotbar = new ArrayList<>();
 	List<Stack> armor = new ArrayList<>();
 	List<Stack> inventory = new ArrayList<>();
