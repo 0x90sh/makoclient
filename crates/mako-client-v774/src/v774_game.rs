@@ -6180,7 +6180,7 @@ impl Game {
             signs: &self.signs,
         };
         pool.pump(&mut self.dirty, &scene, budget, &mut |pos, mesh| {
-            renderer.upload_section(pos, mesh);
+            renderer.update_section(pos, mesh);
         });
     }
 
