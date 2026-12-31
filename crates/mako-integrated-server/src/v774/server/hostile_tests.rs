@@ -502,6 +502,31 @@ fn a_guest_gets_the_chunks_of_a_new_place_over_the_next_ticks() {
     assert_eq!(server.session(GUEST).loaded_chunks(), 9 * 9);
 }
 
+/// A guest falls where it has no ground, and ground that comes after that does not stop it.
+#[test]
+fn a_guest_put_far_away_has_ground_there_first() {
+    use mako_protocol::v774::chunk::ChunkData;
+    use mako_protocol::v774::play::clientbound::SyncPosition;
+    let mut server = Server::new(config());
+    let guest = server.guest(GUEST, PlayerMode::Survival, false);
+    guest.rx.try_iter().for_each(drop);
+
+    server.send(OWNER, &command("tp Guest 5000.5 200 0.5"));
+    let told: Vec<Vec<u8>> = guest.rx.try_iter().collect();
+    let put = told.iter().position(|p| SyncPosition::decode(p).is_ok());
+    let put = put.expect("the guest hears of it");
+    let ground: Vec<(i32, i32)> = told[..put]
+        .iter()
+        .filter_map(|p| ChunkData::decode(p).ok())
+        .map(|chunk| (chunk.x, chunk.z))
+        .collect();
+    for x in 311..=313 {
+        for z in -1..=1 {
+            assert!(ground.contains(&(x, z)), "chunk {x} {z}");
+        }
+    }
+}
+
 /// Ticks that are all late must not keep the owner's packets and the end of the world waiting.
 #[test]
 fn guests_who_jump_around_do_not_keep_the_owner_waiting() {
