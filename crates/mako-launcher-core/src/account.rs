@@ -527,6 +527,17 @@ impl Accounts {
         Ok(())
     }
 
+    /// Whether a sign-in waits for the player or for the servers.
+    pub fn signing_in(&self) -> bool {
+        self.with(|inner| {
+            matches!(
+                inner.phase,
+                Phase::Starting | Phase::Browser | Phase::Waiting { .. } | Phase::Checking
+            )
+        })
+        .unwrap_or(true)
+    }
+
     pub fn cancel_sign_in(self: &Arc<Self>) {
         let cancelled = self
             .with(|inner| {
@@ -785,15 +796,7 @@ impl Accounts {
     fn verified_session(&self, report: bool, max_age: Duration) -> Result<GameSession, String> {
         let client_id = self.client_id.clone().ok_or(NO_SIGN_IN)?;
         let _only_one = self.verify.lock().unwrap_or_else(|e| e.into_inner());
-        let busy = self
-            .with(|inner| {
-                matches!(
-                    inner.phase,
-                    Phase::Starting | Phase::Browser | Phase::Waiting { .. } | Phase::Checking
-                )
-            })
-            .unwrap_or(true);
-        if busy {
+        if self.signing_in() {
             return Err("Finish signing in first.".into());
         }
         let (attempt, current, verified) = self
@@ -1578,6 +1581,7 @@ mod tests {
         assert_eq!(progress(Phase::Starting), Ok(AddProgress::Starting));
         assert_eq!(progress(Phase::Browser), Ok(AddProgress::Browser));
         assert_eq!(progress(Phase::Checking), Ok(AddProgress::Checking));
+        assert!(accounts.signing_in());
         assert_eq!(
             progress(Phase::Waiting {
                 user_code: "AB12".into(),
@@ -1602,6 +1606,7 @@ mod tests {
             }),
             Err("Sign-in failed.".to_string())
         );
+        assert!(!accounts.signing_in());
     }
     #[test]
     fn the_game_can_list_accounts_and_get_a_session_for_another_one() {

@@ -288,8 +288,12 @@ impl Launcher {
     }
 
     /// The accounts, for an action that changes them (sign in, switch, remove). Refused while the game starts or
-    /// runs, as `account_change_allowed` does in the Tauri launcher: the running game holds its own session.
+    /// runs, as `account_change_allowed` does in the Tauri launcher: the running game holds its own session. Also
+    /// refused while an update installs, because the restart would lose a sign-in in the browser.
     pub fn accounts_for_change(&mut self) -> Result<Arc<Accounts>> {
+        if self.updates.installing() {
+            bail!("Wait for the launcher update to finish.");
+        }
         if self.launch_in_progress || self.process.status()?.running {
             bail!("Close the game first, or change the account in its Accounts screen.");
         }
@@ -596,6 +600,14 @@ pub mod tests {
             .err()
             .map(|error| format!("{error:#}"));
         assert!(refused.is_some_and(|text| text.contains("Close the game first")));
+        launcher.launch_in_progress = false;
+        launcher.updates.set_phase(update::Phase::Installing {
+            version: "9.9.9".into(),
+        });
+        assert!(
+            launcher.accounts_for_change().is_err(),
+            "the restart would lose a sign-in in the browser"
+        );
         Ok(())
     }
 
