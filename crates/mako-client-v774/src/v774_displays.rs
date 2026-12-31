@@ -56,6 +56,7 @@ struct Line {
 struct Layout {
     text: Nbt,
     line_width: i32,
+    shadow: bool,
     rows: Vec<Row>,
     width: f32,
 }
@@ -339,7 +340,7 @@ fn wrap(font: &mut Fonts<'_>, spans: &[FlatSpan], max: f32) -> Vec<Line> {
             && last.text.ends_with(' ')
         {
             last.text.pop();
-            trimmed -= font.width(" ", last.bold);
+            trimmed -= font.width(" ", last);
         }
         lines.push(Line {
             spans: std::mem::take(current),
@@ -351,9 +352,9 @@ fn wrap(font: &mut Fonts<'_>, spans: &[FlatSpan], max: f32) -> Vec<Line> {
         let mut segments = span.text.split('\n').peekable();
         while let Some(segment) = segments.next() {
             for word in segment.split_inclusive(' ') {
-                let w = font.width(word, span.bold);
+                let w = font.width(word, span);
                 let w_trim = if word.ends_with(' ') {
-                    w - font.width(" ", span.bold)
+                    w - font.width(" ", span)
                 } else {
                     w
                 };
@@ -461,14 +462,20 @@ pub fn billboard_rotation(mode: Billboard, yaw: f32, pitch: f32, forward: Vec3) 
     Billboards::new(forward).turn(mode, yaw, pitch)
 }
 
-fn lay_out(font: &mut Fonts<'_>, text: &Nbt, lang: &Lang, line_width: i32) -> Layout {
+fn lay_out(
+    font: &mut Fonts<'_>,
+    text: &Nbt,
+    lang: &Lang,
+    (line_width, shadow): (i32, bool),
+) -> Layout {
     let lines = wrap(font, &flatten(text, lang), line_width.max(1) as f32);
     let width = lines.iter().map(|l| l.width).fold(0.0, f32::max);
-    let rows = lines.iter().map(|line| font.row(&line.spans)).collect();
+    let rows = lines.iter().map(|line| font.row(&line.spans, shadow));
     Layout {
         text: text.clone(),
         line_width,
-        rows,
+        shadow,
+        rows: rows.collect(),
         width,
     }
 }
@@ -549,16 +556,20 @@ impl Displays {
                 continue;
             };
             let style = display::text_style(entity);
-            let known = self
-                .layouts
-                .get(&entity.id)
-                .is_some_and(|(l, _)| l.line_width == style.line_width && &l.text == text);
+            let known = self.layouts.get(&entity.id).is_some_and(|(l, _)| {
+                (l.line_width, l.shadow) == (style.line_width, style.shadow) && &l.text == text
+            });
             if !known {
                 let mut fonts = Fonts {
                     sheet: &self.font,
                     letters,
                 };
-                let layout = lay_out(&mut fonts, text, scene.lang, style.line_width);
+                let layout = lay_out(
+                    &mut fonts,
+                    text,
+                    scene.lang,
+                    (style.line_width, style.shadow),
+                );
                 self.layouts.insert(entity.id, (layout, self.frame));
             }
             let Some((layout, _)) = self.layouts.get(&entity.id) else {
@@ -626,20 +637,22 @@ impl Displays {
                     [r * light[0], g * light[1], b * light[2], a * alpha]
                 };
                 let y = index as f32 * LINE_HEIGHT;
-                let (letters, strokes) = row.content();
-                mesh.display_line(
-                    &m,
-                    style.see_through,
-                    (left, y),
-                    style.shadow,
-                    (
-                        letters.map(move |letter| letter.with_color(tint(letter.color))),
-                        strokes.map(move |line| LabelLine {
-                            color: tint(line.color),
-                            ..line
-                        }),
-                    ),
-                );
+                for part in row.parts() {
+                    let (letters, strokes) = part.content();
+                    mesh.display_line(
+                        &m,
+                        style.see_through,
+                        (left, y),
+                        false,
+                        (
+                            letters.map(move |letter| letter.with_color(tint(letter.color))),
+                            strokes.map(move |line| LabelLine {
+                                color: tint(line.color),
+                                ..line
+                            }),
+                        ),
+                    );
+                }
             }
         }
         if self.layouts.len() > MAX_STATES {
@@ -652,6 +665,7 @@ impl Displays {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::v774_chat::coded_spans;
 
     fn spans(text: &str) -> Vec<FlatSpan> {
         flatten(&Nbt::String(text.into()), &Lang::new())
@@ -664,18 +678,20 @@ mod tests {
         let mut read = |path: &str| path.ends_with("font/default.json").then(|| file.to_vec());
         let sheet = BitmapFont::from_atlas(&[]);
         let mut letters = WorldLetters::default();
-        letters.set_font(mako_render::McFont::load(&mut read).map(std::sync::Arc::new));
+        let usual = mako_render::McFont::load(&mut read);
+        letters.set_font(usual.map(std::sync::Arc::new), Default::default());
         let mut font = Fonts {
             sheet: &sheet,
             letters: &mut letters,
         };
         let a = sheet.char_advance_styled('a', false);
-        assert_eq!(font.width("a\u{e4}\u{65e5}", false), a + 21.0);
-        assert_eq!(font.width("\u{e4}", true), 10.0);
+        let bold = &coded_spans("\u{a7}lx")[0];
+        assert_eq!(font.width("a\u{e4}\u{65e5}", &spans("x")[0]), a + 21.0);
+        assert_eq!(font.width("\u{e4}", bold), 10.0);
         let lines = wrap(&mut font, &spans("\u{e4}\u{e4} \u{e4}\u{e4}"), 30.0);
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].width, 18.0);
-        let row = font.row(&lines[0].spans);
+        let row = font.row(&lines[0].spans, false);
         assert_eq!((row.letters.len(), row.width), (0, 18.0));
     }
 

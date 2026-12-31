@@ -104,7 +104,7 @@ pub use lod::LodStats;
 pub use lod_layout::{FarDetail, LodConfig};
 pub use lod_mesh::{Canopy, LodPalette, SurfaceSample, SurfaceSource};
 pub use lod_voxel::VoxelChunk;
-pub use mc_font::McFont;
+pub use mc_font::{McFont, NamedFonts};
 pub use mesh_queue::MeshQueue;
 pub use mesher::{
     Mesher, SectionMesh, TerrainSettings, mesh_sections, mesh_sections_with, sections_affected_by,

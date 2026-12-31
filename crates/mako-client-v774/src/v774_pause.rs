@@ -1055,6 +1055,7 @@ impl Pause {
                     bold: false,
                     marks: 0,
                     events: None,
+                    look: None,
                 };
                 // The real tooltip sits under the tab bar, not beside the cursor (frame `83_stats_a`).
                 crate::v774_chat::draw_tooltip(ui, &[vec![span]], (cursor.0, 40.0));

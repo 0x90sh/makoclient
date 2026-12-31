@@ -9,7 +9,7 @@ use mako_render::mc_font::Ink;
 use mako_render::v774::letters::{
     LETTER_CELL, LETTER_COLUMNS, LETTER_ROWS, LetterInk, LetterPicture, WorldLetter,
 };
-use mako_render::{LabelLine, McFont, rgb};
+use mako_render::{LabelLine, McFont, NamedFonts, rgb};
 use rustc_hash::FxHashMap;
 
 use crate::font::{BitmapFont, Format};
@@ -23,6 +23,8 @@ const FULL_FRAMES: u64 = 200;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Letter {
     pub advance: f32,
+    /// How far to the right bold text draws it again, and how much wider it is then.
+    pub bold: f32,
     pub ink: Option<LetterInk>,
 }
 
@@ -57,7 +59,9 @@ impl Cells {
 #[derive(Debug, Default)]
 pub struct WorldLetters {
     font: Option<Arc<McFont>>,
-    known: FxHashMap<char, Letter>,
+    named: Arc<NamedFonts>,
+    /// By the number of a named font, `None` for the usual one.
+    known: FxHashMap<(Option<usize>, char), Letter>,
     cells: Cells,
     /// A letter found no room.
     full: bool,
@@ -69,8 +73,9 @@ pub struct WorldLetters {
 }
 
 impl WorldLetters {
-    pub fn set_font(&mut self, font: Option<Arc<McFont>>) {
+    pub fn set_font(&mut self, font: Option<Arc<McFont>>, named: Arc<NamedFonts>) {
         self.font = font;
+        self.named = named;
         self.start_over();
     }
 
@@ -89,19 +94,24 @@ impl WorldLetters {
     }
 
     /// The letter `c`, the box of an unknown one, or `None` without the game's font.
-    fn letter(&mut self, c: char) -> Option<Letter> {
-        if let Some(&letter) = self.known.get(&c) {
+    fn letter(&mut self, named: Option<usize>, c: char) -> Option<Letter> {
+        if let Some(&letter) = self.known.get(&(named, c)) {
             return Some(letter);
         }
-        let info = {
-            let font = self.font.as_ref()?;
-            font.glyph(c).unwrap_or_else(McFont::missing)
+        let usual = self.font.as_ref()?;
+        let font = match named {
+            Some(number) => self.named.get(number),
+            None => Some(usual),
         };
+        let info = font
+            .and_then(|font| font.glyph(c))
+            .unwrap_or_else(McFont::missing);
         let letter = Letter {
             advance: info.advance,
+            bold: info.bold,
             ink: info.ink.as_ref().and_then(|ink| self.place(ink)),
         };
-        self.known.insert(c, letter);
+        self.known.insert((named, c), letter);
         Some(letter)
     }
 
@@ -147,9 +157,16 @@ pub struct Row {
     pub letters: Vec<WorldLetter>,
     pub strokes: Vec<LabelLine>,
     pub width: f32,
+    /// The shadows of the letters and strokes, in their places.
+    pub shadow: Option<Box<Row>>,
 }
 
 impl Row {
+    /// The shadows and what lies on them, in the order they are drawn.
+    pub fn parts(&self) -> impl Iterator<Item = &Row> {
+        self.shadow.as_deref().into_iter().chain([self])
+    }
+
     pub fn content(
         &self,
     ) -> (
@@ -161,43 +178,62 @@ impl Row {
 }
 
 impl Fonts<'_> {
-    /// How far `c` moves the pen, and its ink when it is not on the sheet.
-    fn letter(&mut self, c: char, bold: bool) -> Option<(f32, Option<LetterInk>)> {
-        if c.is_ascii() {
-            return None;
-        }
-        let letter = self.letters.letter(c)?;
-        let bold = if bold { 1.0 } else { 0.0 };
-        Some((letter.advance + bold, letter.ink))
+    /// The number of a span's font.
+    fn named(&self, span: &FlatSpan) -> Option<usize> {
+        span.font().map(|id| self.letters.named.number(id))
     }
 
-    pub fn width(&mut self, text: &str, bold: bool) -> f32 {
+    /// `None` for a letter of the sheet.
+    fn letter(&mut self, named: Option<usize>, c: char) -> Option<Letter> {
+        if named.is_none() && c.is_ascii() {
+            return None;
+        }
+        self.letters.letter(named, c)
+    }
+
+    /// How wide `text` is in the looks of `span`.
+    pub fn width(&mut self, text: &str, span: &FlatSpan) -> f32 {
+        let named = self.named(span);
         text.chars()
-            .map(|c| match self.letter(c, bold) {
-                Some((advance, _)) => advance,
-                None => self.sheet.char_advance_styled(c, bold),
+            .map(|c| match self.letter(named, c) {
+                Some(letter) if span.bold => letter.advance + letter.bold,
+                Some(letter) => letter.advance,
+                None => self.sheet.char_advance_styled(c, span.bold),
             })
             .sum()
     }
 
-    /// Puts the letters of a line in their places.
-    pub fn row(&mut self, line: &[FlatSpan]) -> Row {
+    /// Puts the letters of a line in their places, and their shadows when `shadows` or a span wants them.
+    pub fn row(&mut self, line: &[FlatSpan], shadows: bool) -> Row {
         let mut row = Row::default();
+        let mut below = Row::default();
         let mut pen = 0.0f32;
         for span in line {
             let start = pen;
             let color = rgb(span.color);
+            let named = self.named(span);
+            let shadow = span.shadow(shadows);
             let italic = span.marks & MARK_ITALIC != 0;
             let mut put = |x, picture| {
-                row.letters.push(WorldLetter {
+                let letter = WorldLetter {
                     x,
+                    y: 0.0,
                     picture,
                     color,
                     italic,
-                });
+                };
+                row.letters.push(letter);
+                if let Some(color) = shadow {
+                    below.letters.push(WorldLetter {
+                        x: x + 1.0,
+                        y: 1.0,
+                        color,
+                        ..letter
+                    });
+                }
             };
             for c in span.text.chars() {
-                let Some((advance, ink)) = self.letter(c, span.bold) else {
+                let Some(letter) = self.letter(named, c) else {
                     let format = Format {
                         bold: span.bold,
                         ..Format::default()
@@ -210,21 +246,30 @@ impl Fonts<'_> {
                     pen += advance;
                     continue;
                 };
-                if let Some(ink) = ink {
+                let bold = if span.bold { letter.bold } else { 0.0 };
+                if let Some(ink) = letter.ink {
                     put(pen, LetterPicture::Cell(ink));
                     if span.bold {
-                        put(pen + 1.0, LetterPicture::Cell(ink));
+                        put(pen + bold, LetterPicture::Cell(ink));
                     }
                 }
-                pen += advance;
+                pen += letter.advance + bold;
             }
-            let mut stroke = |from, y| {
+            let mut stroke = |from: f32, y: f32| {
                 row.strokes.push(LabelLine {
                     from,
                     to: pen,
                     y,
                     color,
                 });
+                if let Some(color) = shadow {
+                    below.strokes.push(LabelLine {
+                        from: from + 1.0,
+                        to: pen + 1.0,
+                        y: y + 1.0,
+                        color,
+                    });
+                }
             };
             if span.marks & MARK_STRIKE != 0 {
                 stroke(start, 3.0);
@@ -234,6 +279,9 @@ impl Fonts<'_> {
             }
         }
         row.width = pen;
+        if !(below.letters.is_empty() && below.strokes.is_empty()) {
+            row.shadow = Some(Box::new(below));
+        }
         row
     }
 }
@@ -257,7 +305,8 @@ fn cell_picture(ink: &Ink) -> Image {
     }
 }
 
-/// Letters of a font with one glyph for each of `chars`, two wide and with ink.
+/// Letters of a font with one glyph for each of `chars`, two wide and with ink. The font `hud` has
+/// the same.
 #[cfg(test)]
 pub(crate) fn test_letters(chars: &str) -> WorldLetters {
     let width = 4 * chars.chars().count() as u32;
@@ -273,12 +322,15 @@ pub(crate) fn test_letters(chars: &str) -> WorldLetters {
     );
     let png = png.expect("a picture");
     let mut read = |path: &str| match path {
-        "assets/minecraft/font/default.json" => Some(json.clone().into_bytes()),
+        "assets/minecraft/font/default.json" | "assets/minecraft/font/hud.json" => {
+            Some(json.clone().into_bytes())
+        }
         "assets/t/textures/f.png" => Some(png.clone()),
         _ => None,
     };
     let mut letters = WorldLetters::default();
-    letters.set_font(McFont::load(&mut read).map(Arc::new));
+    let (font, named) = NamedFonts::load(&["minecraft:hud".into()], &mut read);
+    letters.set_font(font, Arc::new(named));
     letters
 }
 
@@ -383,7 +435,7 @@ mod tests {
         assert_ne!(letters.round(), round, "the texts are laid out anew");
         assert_eq!(letters.place(&ink(8, 8)).map(|ink| ink.cell), Some(0));
         assert_eq!(
-            letters.letter('ä'),
+            letters.letter(None, 'ä'),
             None,
             "without a font there is no letter"
         );
@@ -405,7 +457,7 @@ mod tests {
         };
         let mut spans = flatten(&part("é1", "bold"), &Default::default());
         spans.extend(flatten(&part("ě❤", "underlined"), &Default::default()));
-        let row = fonts.row(&spans);
+        let row = fonts.row(&spans, false);
         assert_eq!(
             sheet_codes(&row),
             [None, None, Some('1'), Some('1'), None, None]
@@ -416,10 +468,49 @@ mod tests {
         assert_eq!(row.width, 10.0 + one);
         assert_eq!(
             row.width,
-            fonts.width("é1", true) + fonts.width("ě❤", false)
+            fonts.width("é1", &spans[0]) + fonts.width("ě❤", &spans[1])
         );
         let line = row.strokes[0];
         assert_eq!((line.from, line.to), (3.0 + one, row.width));
         assert_eq!(letters.take_fresh().count(), 3);
+    }
+
+    /// `1.21.11-shots-fonts`, frames `tags` and `world_shadow`.
+    #[test]
+    fn spans_have_letters_of_their_font_and_shadows_of_their_colour() {
+        let sheet = BitmapFont::from_atlas(&[]);
+        let mut letters = test_letters("aé");
+        let mut fonts = Fonts {
+            sheet: &sheet,
+            letters: &mut letters,
+        };
+        let span = |font: &str, shadow| {
+            let text = Nbt::Compound(vec![
+                ("text".into(), Nbt::String("a".into())),
+                ("font".into(), Nbt::String(font.into())),
+                ("shadow_color".into(), Nbt::Int(shadow)),
+            ]);
+            flatten(&text, &Default::default())
+        };
+        let line = [span("hud", 0), span("default", -65536), span("none", 0)].concat();
+        let row = fonts.row(&line, true);
+        assert_eq!(sheet_codes(&row), [None, Some('a'), None]);
+        let box_width = 6.0;
+        assert_eq!(
+            row.width,
+            3.0 + sheet.char_advance_styled('a', false) + box_width
+        );
+        let shadow = row.shadow.as_deref().expect("the shadow of the middle one");
+        assert_eq!(sheet_codes(shadow), [Some('a')]);
+        let dark = shadow.letters[0];
+        assert_eq!((dark.x, dark.y), (4.0, 1.0));
+        assert_eq!(dark.color, [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(row.parts().count(), 2);
+        assert!(fonts.row(&line[..1], true).shadow.is_none());
+
+        let usual = flatten(&Nbt::String("é".into()), &Default::default());
+        assert!(fonts.row(&usual, false).shadow.is_none());
+        let shadow = fonts.row(&usual, true).shadow.expect("a usual shadow");
+        assert_eq!(shadow.letters[0].color, [0.25, 0.25, 0.25, 1.0]);
     }
 }

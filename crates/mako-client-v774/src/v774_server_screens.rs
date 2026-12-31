@@ -33,7 +33,9 @@ use winit::keyboard::KeyCode;
 use crate::clipboard::SystemClipboard;
 use crate::text_field::{blink, edit_key};
 use crate::v774_book::{BookAction, BookScreen};
-use crate::v774_chat::{FlatSpan, bare_text, draw_tooltip, flatten, shadowed_text, wrap_spans};
+use crate::v774_chat::{
+    FlatSpan, bare_text, draw_tooltip, flatten, shadowed_span, shadowed_text, wrap_spans,
+};
 use crate::v774_chat_events::{ClickEvent, HoverItem, SpanEvents};
 use crate::v774_command_line::Doubt;
 use crate::v774_containers::{ContainerTextures, draw_dim};
@@ -806,6 +808,7 @@ fn plain_span(text: &str) -> FlatSpan {
         bold: false,
         marks: 0,
         events: None,
+        look: None,
     }
 }
 
@@ -2910,13 +2913,25 @@ fn draw_note(
     crate::v774_options::shadowed(ui, (cx - tw / 2.0).floor(), top, title, WHITE);
     let mut y = top + LINE + 8.0;
     for line in &lines {
-        let text: String = line.iter().map(|span| span.text.as_str()).collect();
-        let lw = ui.text_width(text.trim_end(), TEXT_SIZE, Weight::Regular);
+        let lw: f32 = line
+            .iter()
+            .enumerate()
+            .map(|(index, span)| {
+                let last = index + 1 == line.len();
+                let text = if last {
+                    span.text.trim_end()
+                } else {
+                    &span.text
+                };
+                ui.in_font(span.font(), |ui| {
+                    ui.text_width(text, TEXT_SIZE, Weight::Regular)
+                })
+            })
+            .sum();
         // The real widget halves the line's width in whole pixels.
         let mut x = cx - (lw / 2.0).floor();
         for span in line {
-            crate::v774_options::shadowed(ui, x, y, &span.text, span.color);
-            x += ui.text_width(&span.text, TEXT_SIZE, Weight::Regular);
+            x += shadowed_span(ui, x, y, span, span.color);
         }
         y += LINE;
     }

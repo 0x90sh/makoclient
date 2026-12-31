@@ -201,6 +201,10 @@ pub struct Ui {
     mc: Option<mc_text::McState>,
     /// The game font while it is set aside, see `swap_mc_font`.
     parked_mc: Option<mc_text::McState>,
+    named_fonts: std::sync::Arc<crate::mc_font::NamedFonts>,
+    /// The fonts of `named_fonts` that texts have used, by their number. While one draws, the game
+    /// font waits in its place.
+    named: Vec<Option<mc_text::McState>>,
     /// The font of the last `wide_glyph`.
     wide: Option<mc_text::McState>,
     /// Where each baked particle shape sits in the glyph atlas, small and large; baked on first use.
@@ -250,6 +254,8 @@ impl Ui {
             unfinished: false,
             mc: None,
             parked_mc: None,
+            named_fonts: Default::default(),
+            named: Vec::new(),
             wide: None,
             particles: [[None; 2]; PARTICLE_SHAPES],
             masks: HashMap::new(),
@@ -1198,7 +1204,7 @@ impl Ui {
         self.particles = [[None; 2]; PARTICLE_SHAPES];
         self.masks.clear();
         let fonts = [&mut self.mc, &mut self.parked_mc, &mut self.wide];
-        for mc in fonts.into_iter().flatten() {
+        for mc in fonts.into_iter().chain(&mut self.named).flatten() {
             mc.forget_glyphs();
         }
         self.uploads.restart();

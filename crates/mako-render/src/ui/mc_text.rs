@@ -9,7 +9,7 @@ use std::sync::Arc;
 use super::glyph_table::GlyphTable;
 use super::quad::{self, PackedColor, Quad, pack_color};
 use super::{Color, Ui};
-use crate::mc_font::{Bitmap, GlyphInfo, McFont, Pixels};
+use crate::mc_font::{Bitmap, GlyphInfo, McFont, NamedFonts, Pixels};
 
 const UNDERLINE_Y: f32 = 8.0;
 const STRIKE_Y: f32 = 3.0;
@@ -41,6 +41,7 @@ pub(super) struct McInk {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct McGlyph {
     advance: f32,
+    bold: f32,
     ink: Option<McInk>,
 }
 
@@ -77,9 +78,10 @@ pub fn mc_factor(size: f32) -> f32 {
 impl Ui {
     /// Makes every `text` call draw in the game font (bold for the semi-bold
     /// weight) until it is called with `None`. The bitmap glyphs are packed
-    /// into the atlas now, so the first frame does not stall on them.
+    /// into the atlas now, so the first frame does not stall on them. The fonts
+    /// of `set_named_fonts` belong to the font before and go with it.
     pub fn set_mc_font(&mut self, font: Option<Arc<McFont>>) {
-        self.generation = self.generation.wrapping_add(1);
+        self.set_named_fonts(Default::default());
         self.mc = font.map(McState::new);
         let Some(chars) = self.mc.as_ref().map(|m| m.font.chars().to_vec()) else {
             return;
@@ -94,6 +96,37 @@ impl Ui {
     /// font. Does nothing when no game font was set.
     pub fn swap_mc_font(&mut self) {
         std::mem::swap(&mut self.mc, &mut self.parked_mc);
+    }
+
+    /// The fonts that `in_font` finds.
+    pub fn set_named_fonts(&mut self, fonts: Arc<NamedFonts>) {
+        self.generation = self.generation.wrapping_add(1);
+        self.named_fonts = fonts;
+        self.named.clear();
+    }
+
+    /// Runs `draw` with the font `id` as the game font, for one span of a text; `None` is the game
+    /// font itself. Not for one call inside another. Without a game font nothing changes.
+    pub fn in_font<T>(&mut self, id: Option<&str>, draw: impl FnOnce(&mut Self) -> T) -> T {
+        let Some(id) = id.filter(|_| self.mc.is_some()) else {
+            return draw(self);
+        };
+        let number = self.named_fonts.number(id);
+        self.swap_named(number);
+        let result = draw(self);
+        self.swap_named(number);
+        result
+    }
+
+    fn swap_named(&mut self, number: usize) {
+        if self.named.len() <= number {
+            self.named.resize_with(number + 1, || None);
+        }
+        let font = || self.named_fonts.get(number).cloned().unwrap_or_default();
+        let state = self.named[number].get_or_insert_with(|| McState::new(font()));
+        if let Some(mc) = &mut self.mc {
+            std::mem::swap(mc, state);
+        }
     }
 
     pub fn has_mc_font(&self) -> bool {
@@ -133,6 +166,7 @@ impl Ui {
         let Some(font) = self.mc.as_ref().map(|m| Arc::clone(&m.font)) else {
             return McGlyph {
                 advance: 0.0,
+                bold: 0.0,
                 ink: None,
             };
         };
@@ -163,6 +197,7 @@ impl Ui {
         });
         McGlyph {
             advance: info.advance,
+            bold: info.bold,
             ink,
         }
     }
@@ -193,10 +228,11 @@ impl Ui {
     /// Width of `text` in GUI pixels, as `mc_text` would draw it.
     pub fn mc_text_width(&mut self, text: &str, size: f32, style: TextStyle) -> f32 {
         let f = mc_factor(size);
-        let extra = if style.bold { 1.0 } else { 0.0 };
         let mut width = 0.0;
         for c in text.chars() {
-            width += (self.mc_glyph(c).advance + extra) * f;
+            let glyph = self.mc_glyph(c);
+            let extra = if style.bold { glyph.bold } else { 0.0 };
+            width += (glyph.advance + extra) * f;
         }
         width
     }
@@ -237,7 +273,6 @@ impl Ui {
         color: Color,
         style: TextStyle,
     ) -> f32 {
-        let extra = if style.bold { 1.0 } else { 0.0 };
         let ink_color = pack_color(color);
         let mut pen = x;
         for c in text.chars() {
@@ -249,9 +284,10 @@ impl Ui {
             if let Some(ink) = glyph.ink {
                 self.mc_quad(pen, y, &ink, f, style.italic, ink_color);
                 if style.bold {
-                    self.mc_quad(pen + f, y, &ink, f, style.italic, ink_color);
+                    self.mc_quad(pen + glyph.bold * f, y, &ink, f, style.italic, ink_color);
                 }
             }
+            let extra = if style.bold { glyph.bold } else { 0.0 };
             pen += (glyph.advance + extra) * f;
         }
         if style.strike {
@@ -483,6 +519,86 @@ mod tests {
             ui.mc_text(0.0, 0.0, "rr", 8.0, WHITE, TextStyle::default());
         }
         assert_eq!(ui.colored.waiting(), 1);
+    }
+
+    /// `hud` has an 'a' of its own.
+    fn ui_with_named_fonts() -> Ui {
+        let json = |c: &str, advance: u32| {
+            let space = format!(r#"{{"type":"space","advances":{{"{c}":{advance}}}}}"#);
+            Some(format!(r#"{{"providers":[{space}]}}"#).into_bytes())
+        };
+        let mut read = |path: &str| match path {
+            "assets/minecraft/font/default.json" => json(" ", 4),
+            "assets/minecraft/font/hud.json" => json("a", 30),
+            _ => None,
+        };
+        let (_, fonts) = NamedFonts::load(&["minecraft:hud".into()], &mut read);
+        let mut ui = ui();
+        ui.set_named_fonts(Arc::new(fonts));
+        ui
+    }
+
+    #[test]
+    fn a_named_font_takes_the_place_of_the_game_font_for_one_text() {
+        let mut ui = ui_with_named_fonts();
+        let width = |ui: &mut Ui, id| ui.in_font(id, |ui| ui.text_width("a", 8.0, Weight::Regular));
+        assert_eq!(width(&mut ui, Some("minecraft:hud")), 30.0);
+        assert_eq!(width(&mut ui, None), 3.0);
+        assert_eq!(width(&mut ui, Some("minecraft:none")), 6.0, "a box");
+        assert_eq!(width(&mut ui, Some("minecraft:hud")), 30.0);
+        assert_eq!(ui.text_width("a", 8.0, Weight::Regular), 3.0);
+        ui.set_mc_font(None);
+        let interface = ui.text_width("a", 8.0, Weight::Regular);
+        assert_eq!(width(&mut ui, Some("minecraft:hud")), interface);
+    }
+
+    #[test]
+    fn a_full_atlas_forgets_the_glyphs_of_every_font() {
+        let mut ui = ui_with_named_fonts();
+        let boxes = |ui: &mut Ui| {
+            ui.in_font(Some("minecraft:none"), |ui| {
+                ui.mc_text(0.0, 0.0, "x", 8.0, WHITE, TextStyle::default())
+            });
+            ui.shelf_x
+        };
+        let packed = boxes(&mut ui);
+        assert_eq!(boxes(&mut ui), packed);
+        ui.in_font(Some("minecraft:hud"), |ui| ui.reset_atlas());
+        assert!(ui.shelf_x < packed);
+        let glyphs = ui.shelf_x;
+        let packed = boxes(&mut ui);
+        assert!(packed > glyphs, "the box is packed again");
+        ui.mc_text(0.0, 0.0, "a", 8.0, WHITE, TextStyle::default());
+        assert!(ui.shelf_x > packed, "the game font too");
+    }
+
+    /// `1.21.11-shots-fonts`, frame `chat_more`: "Bold" in the font `uniform`.
+    #[test]
+    fn fine_letters_are_half_as_bold() {
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut zip = zip::ZipWriter::new(&mut out);
+        zip.start_file("a.hex", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        let line = format!("0041:{}", "FC".repeat(16));
+        std::io::Write::write_all(&mut zip, line.as_bytes()).unwrap();
+        zip.finish().unwrap();
+        let json = br#"{"providers":[{"type":"unihex","hex_file":"t:u.zip"}]}"#;
+        let mut read = |path: &str| match path {
+            "assets/t/font/default.json" => Some(json.to_vec()),
+            "assets/t/u.zip" => Some(out.get_ref().clone()),
+            _ => None,
+        };
+        let font = McFont::load_font("t:default", &mut read, FilterOptions::default());
+        let mut ui = ui();
+        ui.set_mc_font(font.map(Arc::new));
+        let style = TextStyle {
+            bold: true,
+            ..TextStyle::default()
+        };
+        assert_eq!(ui.mc_text_width("A", 8.0, style), 4.5);
+        assert_eq!(ui.mc_text(0.0, 0.0, "A", 8.0, WHITE, style), 4.5);
+        let [first, second] = [0, 1].map(|index| ui.quads[index].corner(0)[0]);
+        assert_eq!(second - first, 1.0, "half a GUI pixel at scale 2");
     }
 
     #[test]

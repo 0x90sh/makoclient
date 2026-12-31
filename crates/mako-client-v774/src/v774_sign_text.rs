@@ -251,7 +251,7 @@ impl SignTexts {
         let lines = std::array::from_fn(|i| {
             messages
                 .get(i)
-                .map(|message| fonts.row(&flatten_in(message, lang, base)))
+                .map(|message| fonts.row(&flatten_in(message, lang, base), false))
                 .unwrap_or_default()
         });
         Side {
@@ -337,22 +337,34 @@ fn draw_side(side: &Side, kind: SignKind, base: Vec3, face: Face, mesh: &mut Ent
             px,
             lift: face.normal * LIFT,
         };
-        let (letters, strokes) = line.content();
-        mesh.world_text(
-            plane,
-            letters
-                .filter(move |letter| letter.x + left + max_width / 2.0 <= max_width)
-                .map(move |letter| WorldLetter {
-                    x: letter.x + left,
-                    ..letter
+        let mut draw = |part: &Row, outline| {
+            let (letters, strokes) = part.content();
+            mesh.world_text(
+                plane,
+                letters
+                    .filter(move |letter| letter.x + left + max_width / 2.0 <= max_width)
+                    .map(move |letter| WorldLetter {
+                        x: letter.x + left,
+                        ..letter
+                    }),
+                strokes.map(move |l| LabelLine {
+                    from: l.from + left,
+                    to: l.to + left,
+                    ..l
                 }),
-            strokes.map(move |l| LabelLine {
-                from: l.from + left,
-                to: l.to + left,
-                ..l
-            }),
-            outline,
-        );
+                outline,
+            );
+        };
+        if let Some(shadow) = &line.shadow {
+            // It lies on the outline of the letters (`1.21.11-shots-fonts`, frame `world_shadow`).
+            if outline.is_some() {
+                draw(line, outline);
+            }
+            draw(shadow, None);
+            draw(line, None);
+        } else {
+            draw(line, outline);
+        }
     }
 }
 
@@ -382,6 +394,30 @@ mod tests {
         let (front, _) = faces(SignKind::Standing, &props(&[("rotation", "0")]));
         draw_side(&side, SignKind::Standing, Vec3::ZERO, front, &mut mesh);
         assert!(!mesh.is_empty());
+    }
+
+    /// `1.21.11-shots-fonts`, frame `world_shadow`.
+    #[test]
+    fn the_shadow_of_a_glowing_sign_lies_on_the_outline() {
+        use crate::v774_world_letters::test_letters;
+        let quads = |shadow: Option<i32>| {
+            let mut line = vec![("text".into(), Nbt::String("é".into()))];
+            line.extend(shadow.map(|color| ("shadow_color".into(), Nbt::Int(color))));
+            let text = Nbt::Compound(vec![
+                ("messages".into(), Nbt::List(vec![Nbt::Compound(line)])),
+                ("has_glowing_text".into(), Nbt::Byte(1)),
+            ]);
+            let mut letters = test_letters("é");
+            let side = SignTexts::default().side(Some(&text), &Lang::new(), &mut letters);
+            let mut mesh = EntityMesh::default();
+            let (front, _) = faces(SignKind::Standing, &props(&[("rotation", "0")]));
+            draw_side(&side, SignKind::Standing, Vec3::ZERO, front, &mut mesh);
+            mesh.quad_count()
+        };
+        assert_eq!(quads(None), 9, "eight around the letter and the letter");
+        // The letter once more, over its shadow.
+        assert_eq!(quads(Some(-65536)), 11);
+        assert_eq!(quads(Some(0)), 9);
     }
 
     #[test]

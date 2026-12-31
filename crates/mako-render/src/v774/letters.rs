@@ -44,10 +44,12 @@ pub enum LetterPicture {
     Cell(LetterInk),
 }
 
-/// A letter of a text in the world, `x` text units from the left of its line.
+/// A letter of a text in the world, `x` text units from the left of its line and `y` below its place in
+/// it: 1 for a shadow.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WorldLetter {
     pub x: f32,
+    pub y: f32,
     pub picture: LetterPicture,
     pub color: Color,
     pub italic: bool,
@@ -64,7 +66,11 @@ impl LabelInk for WorldLetter {
 
     fn piece(&self) -> Option<LabelPiece> {
         let ink = match self.picture {
-            LetterPicture::Sheet(code) => return (code, self.x, self.color, self.italic).piece(),
+            LetterPicture::Sheet(code) => {
+                let mut piece = (code, self.x, self.color, self.italic).piece()?;
+                piece.at[1] += self.y;
+                return Some(piece);
+            }
             LetterPicture::Cell(ink) => ink,
         };
         // The same slant as the letters of the sheet: one unit to the right at the top of a line and
@@ -73,7 +79,7 @@ impl LabelInk for WorldLetter {
         let origin = letter_origin(ink.cell);
         let [w, h] = ink.texels;
         Some(LabelPiece {
-            at: [self.x, ink.top],
+            at: [self.x, ink.top + self.y],
             size: ink.size,
             lean: [lean(ink.top), lean(ink.top + ink.size[1])],
             uv: [
@@ -124,6 +130,7 @@ mod tests {
         };
         [LetterPicture::Sheet(b'a'), LetterPicture::Cell(ink)].map(|picture| WorldLetter {
             x: 2.0,
+            y: 0.0,
             picture,
             color: [1.0; 4],
             italic: false,

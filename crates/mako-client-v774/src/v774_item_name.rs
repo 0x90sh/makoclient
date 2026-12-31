@@ -265,6 +265,7 @@ pub fn display_name(
         color,
         bold: false,
         marks: 0,
+        look: None,
     }]
 }
 

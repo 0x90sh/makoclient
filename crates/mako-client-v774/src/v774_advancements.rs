@@ -21,7 +21,7 @@ use winit::keyboard::KeyCode;
 use winit::window::CursorIcon;
 
 use crate::keybinds::Bind;
-use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, wrap_spans};
+use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, shadowed_span, wrap_spans};
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item};
 use crate::v774_hud::SlotIcon;
 use crate::v774_options::{draw_button, draw_title, shadowed};
@@ -924,7 +924,7 @@ impl Advancements {
         for (row, line) in hover.title.iter().enumerate() {
             let mut tx = text_x;
             for span in line {
-                tx += shadow_span(ui, tx, top + 9.0 + row as f32 * LINE_H, span, span.color);
+                tx += shadowed_span(ui, tx, top + 9.0 + row as f32 * LINE_H, span, span.color);
             }
         }
         if let Some(text) = &hover.progress {
@@ -945,7 +945,7 @@ impl Advancements {
                 } else {
                     span.color
                 };
-                tx += shadow_span(ui, tx, first + row as f32 * LINE_H, span, color);
+                tx += shadowed_span(ui, tx, first + row as f32 * LINE_H, span, color);
             }
         }
         if let Some(icon) = d.icon {
@@ -990,7 +990,9 @@ impl Advancements {
                 .map(|line| {
                     let trailing = line.last().map_or(0.0, |last| {
                         let kept = last.text.trim_end().len();
-                        ui.text_width(&last.text[kept..], TEXT_SIZE, Weight::Regular)
+                        ui.in_font(last.font(), |ui| {
+                            ui.text_width(&last.text[kept..], TEXT_SIZE, Weight::Regular)
+                        })
                     });
                     spans_width(ui, line) - trailing
                 })
@@ -1131,22 +1133,22 @@ fn draw_bar(
 fn spans_width(ui: &mut Ui, spans: &[FlatSpan]) -> f32 {
     spans
         .iter()
-        .map(|s| ui.text_width(&s.text, TEXT_SIZE, Weight::Regular))
+        .map(|s| {
+            ui.in_font(s.font(), |ui| {
+                ui.text_width(&s.text, TEXT_SIZE, Weight::Regular)
+            })
+        })
         .sum()
-}
-
-/// One span with the menu text shadow; the advance.
-fn shadow_span(ui: &mut Ui, x: f32, y: f32, span: &FlatSpan, color: u32) -> f32 {
-    shadowed(ui, x, y, &span.text, color);
-    ui.text_width(&span.text, TEXT_SIZE, Weight::Regular)
 }
 
 /// Spans without a shadow in one colour.
 fn draw_spans_plain(ui: &mut Ui, (x, y): (f32, f32), spans: &[FlatSpan], color: u32) {
     let mut pen = x;
     for span in spans {
-        ui.text(pen, y, &span.text, TEXT_SIZE, Weight::Regular, rgb(color));
-        pen += ui.text_width(&span.text, TEXT_SIZE, Weight::Regular);
+        ui.in_font(span.font(), |ui| {
+            ui.text(pen, y, &span.text, TEXT_SIZE, Weight::Regular, rgb(color));
+        });
+        pen += spans_width(ui, std::slice::from_ref(span));
     }
 }
 

@@ -11,6 +11,9 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::sync::Arc;
 
+mod named;
+pub use named::NamedFonts;
+
 /// Reads one file by its path inside the game files (`assets/minecraft/...`).
 pub type ReadFn<'a> = dyn FnMut(&str) -> Option<Vec<u8>> + 'a;
 
@@ -26,7 +29,7 @@ const MAX_FONT_JSON_BYTES: usize = 64 * 1024 * 1024;
 const MAX_FAILED_READS: usize = 16;
 /// The most font files one font may pull in through references.
 const MAX_FONT_FILES: usize = 1024;
-/// The most bytes the pictures and `.hex` files of one font may take: the files as they are read,
+/// The most bytes the pictures and `.hex` files of all fonts together may take: the files as they are read,
 /// what a `.hex` file unpacks and one byte a pixel, or four for a picture with colours. Enough for
 /// fifteen white pictures of 4096 x 4096 or three coloured ones.
 const MAX_FONT_BYTES: usize = 256 * 1024 * 1024;
@@ -403,6 +406,9 @@ impl Pixels {
 #[derive(Debug, Clone, PartialEq)]
 pub struct GlyphInfo {
     pub advance: f32,
+    /// How far to the right bold text draws it a second time, and how much wider it is then: half as
+    /// far in the fine letters of a `.hex` file (`1.21.11-shots-fonts`, frame `chat_more`).
+    pub bold: f32,
     pub ink: Option<Ink>,
 }
 
@@ -688,6 +694,7 @@ impl Hex {
         }
         Some(GlyphInfo {
             advance: hex_advance(columns),
+            bold: HEX_SCALE,
             ink: Some(Ink {
                 width: columns as f32 * HEX_SCALE,
                 height: HEX_ROWS as f32 * HEX_SCALE,
@@ -715,11 +722,14 @@ enum Layer {
     Hex(Arc<Hex>, Vec<SizeOverride>),
 }
 
+#[derive(Default)]
 pub struct McFont {
     sheets: Vec<Arc<Sheet>>,
     layers: Vec<Layer>,
     same_width: HashMap<i32, Vec<char>>,
     chars: Vec<char>,
+    /// Has the letters this one lacks, because they are in files that are not read here (`ttf`).
+    rest: Option<Arc<McFont>>,
 }
 
 impl std::fmt::Debug for McFont {
@@ -830,8 +840,7 @@ impl McFont {
         let mut font = Self {
             sheets,
             layers,
-            same_width: HashMap::new(),
-            chars: Vec::new(),
+            ..Self::default()
         };
         font.index_chars();
         Some(font)
@@ -895,12 +904,12 @@ impl McFont {
                 }
             }
         }
-        None
+        self.rest.as_ref()?.glyph(c)
     }
 
     /// The advance of `c` and how much wider it is when bold, without building its picture.
     pub fn measure(&self, c: char) -> Option<(f32, f32)> {
-        self.layers.iter().find_map(|layer| match layer {
+        let own = self.layers.iter().find_map(|layer| match layer {
             Layer::Map(map) => map.get(&c).map(|source| match *source {
                 Source::Space(advance) => (advance, 1.0),
                 Source::Cell(cell) => (bitmap_advance(cell.width, cell.scale), 1.0),
@@ -909,22 +918,32 @@ impl McFont {
             Layer::Hex(hex, overrides) => hex
                 .columns(c, overrides)
                 .map(|(_, _, left, right)| (hex_advance(right - left + 1), HEX_SCALE)),
-        })
+        });
+        own.or_else(|| self.rest.as_ref()?.measure(c))
     }
 
     fn resolve(&self, source: Source) -> GlyphInfo {
         match source {
-            Source::Space(advance) => GlyphInfo { advance, ink: None },
+            Source::Space(advance) => GlyphInfo {
+                advance,
+                bold: 1.0,
+                ink: None,
+            },
             Source::Missing => Self::missing(),
             Source::Cell(cell) => {
                 let advance = bitmap_advance(cell.width, cell.scale);
                 if cell.width == 0 {
-                    return GlyphInfo { advance, ink: None };
+                    return GlyphInfo {
+                        advance,
+                        bold: 1.0,
+                        ink: None,
+                    };
                 }
                 let sheet = &self.sheets[cell.sheet as usize];
                 let place = [cell.x, cell.y, cell.width, cell.cell_h].map(|side| side as usize);
                 GlyphInfo {
                     advance,
+                    bold: 1.0,
                     ink: Some(Ink {
                         width: cell.width as f32 * cell.scale,
                         height: cell.cell_h as f32 * cell.scale,
@@ -952,6 +971,7 @@ impl McFont {
         }
         GlyphInfo {
             advance: MISSING_W as f32 + 1.0,
+            bold: 1.0,
             ink: Some(Ink {
                 width: MISSING_W as f32,
                 height: MISSING_H as f32,
@@ -1345,8 +1365,7 @@ mod tests {
                 Arc::new(Hex::from_zip(&hex_zip(text.trim_end()), &mut { usize::MAX }).unwrap()),
                 Vec::new(),
             )],
-            same_width: HashMap::new(),
-            chars: Vec::new(),
+            ..McFont::default()
         };
         let width = |c: char| font.glyph(c).map(|glyph| glyph.ink.unwrap().bitmap.w);
         assert_eq!(width(' '), Some(4), "the first line of a character wins");

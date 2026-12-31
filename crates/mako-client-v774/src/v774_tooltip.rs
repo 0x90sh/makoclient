@@ -30,6 +30,7 @@ pub fn spans(lines: Vec<TooltipLine>) -> Vec<Vec<FlatSpan>> {
                 bold: false,
                 marks: if line.italic { MARK_ITALIC } else { 0 },
                 events: None,
+                look: None,
             }]
         })
         .collect()
@@ -362,6 +363,7 @@ pub fn enchant_offer_lines(
         bold: false,
         marks: 0,
         events: None,
+        look: None,
     };
     let mut out = Vec::new();
     let Some(name) = (offer.clue >= 0)
