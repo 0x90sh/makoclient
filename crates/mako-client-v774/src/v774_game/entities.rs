@@ -1690,6 +1690,7 @@ struct OwnPlayer {
     id: i32,
     active: bool,
     shown: bool,
+    doll: bool,
     /// The yaw of the boat the player sits in: the body turns with it, the head with the look.
     ride_yaw: Option<f32>,
     height: f32,
@@ -1710,6 +1711,23 @@ impl OwnPlayer {
         }
         Some(pose)
     }
+}
+
+pub const DOLL_SAMPLE_ITEM: &str = "minecraft:diamond_sword";
+const DOLL_EYE: Vec3 = Vec3::new(0.0, 1.0, 100.0);
+
+fn turn_doll(
+    pose: &mut mako_world_v774::EntityPose,
+    look: mako_render::player_model::InventoryLook,
+) {
+    let (sin, cos) = (look.body_yaw - pose.body_yaw).to_radians().sin_cos();
+    for flat in [&mut pose.velocity, &mut pose.cape_lag] {
+        let [x, y, z] = *flat;
+        *flat = [x * cos - z * sin, y, x * sin + z * cos];
+    }
+    pose.body_yaw = look.body_yaw;
+    pose.head_yaw = look.head_yaw;
+    pose.pitch = look.head_pitch;
 }
 
 /// Where an entity is drawn this frame and where it looks.
@@ -1782,6 +1800,7 @@ pub struct EntitiesV774Client {
     flames: bool,
     /// A mob is being drawn into a window, see [`Self::fill_window`].
     in_window: bool,
+    window_eye: Option<Vec3>,
     shadows_off: bool,
     draw_range: DrawRange,
     lighting: LightingState,
@@ -2361,6 +2380,10 @@ impl EntitiesV774Client {
         self.own.ride_yaw = yaw;
     }
 
+    pub fn set_doll(&mut self, on: bool) {
+        self.own.doll = on;
+    }
+
     /// The local player this frame. Its model moves on while it is not drawn, so a camera that
     /// leaves the head finds a swimmer level and a walker in the middle of a step.
     pub fn set_own(&mut self, view: OwnView<'_>) {
@@ -2544,7 +2567,7 @@ impl EntitiesV774Client {
             self.dropped.ensure(hand_model(&name), bake);
         }
         // The own model's held items (third person) need cells too.
-        if self.own.shown
+        if (self.own.shown || self.own.doll)
             && let Some(entity) = self.own.store.iter().next()
         {
             let using = self
@@ -3944,20 +3967,107 @@ impl EntitiesV774Client {
         let tilt = Mat3::from_rotation_x(look.tilt.to_radians());
         // Down is positive on the screen.
         let upright = Mat4::from_scale(Vec3::new(scale, -scale, scale));
+        let kind = Kind::of(name);
+        self.draw_in_window(
+            scene,
+            entity,
+            name,
+            &pose,
+            upright * Mat4::from_mat3(tilt),
+            mesh,
+        );
+        Some(kind.height(name, entity) as f32)
+    }
+
+    pub fn fill_doll(
+        &mut self,
+        scene: &EntityScene<'_>,
+        look: mako_render::player_model::InventoryLook,
+        scale: f32,
+        sample: bool,
+        mesh: &mut EntityMeshV774,
+    ) -> bool {
+        let mut own = std::mem::take(&mut self.own);
+        let drawn = self.draw_doll(&mut own, scene, look, scale, sample, mesh);
+        self.own = own;
+        drawn
+    }
+
+    fn draw_doll(
+        &mut self,
+        own: &mut OwnPlayer,
+        scene: &EntityScene<'_>,
+        look: mako_render::player_model::InventoryLook,
+        scale: f32,
+        sample: bool,
+        mesh: &mut EntityMeshV774,
+    ) -> bool {
+        let Some(mut pose) = own.pose().filter(|_| own.active) else {
+            return false;
+        };
+        let Some(entity) = own.store.get_mut(own.id) else {
+            return false;
+        };
+        if sample {
+            pose.swing = mako_render::player_model::sample_swing(pose.age);
+            pose.swing_off_hand = false;
+        }
+        let empty_hand = entity
+            .equipment
+            .get(&dropped::MAIN_HAND)
+            .is_none_or(Slot::is_empty);
+        let lent = scene
+            .world
+            .registries
+            .id("minecraft:item", DOLL_SAMPLE_ITEM)
+            .filter(|_| sample && empty_hand);
+        if let Some(id) = lent {
+            let stack = Slot {
+                count: 1,
+                item_id: id as i32,
+                added: Vec::new(),
+                removed: Vec::new(),
+            };
+            entity.equipment.insert(dropped::MAIN_HAND, stack);
+        }
+        turn_doll(&mut pose, look);
+        self.own_profile.set(entity.uuid, fetch_own_profile);
+        let within = std::mem::replace(&mut self.cosmetics.hats.from_within, false);
+        mesh.clear();
+        mesh.set_fine_cells(self.fine_cells());
+        self.window_eye = Some(DOLL_EYE);
+        let matrix = mako_render::player_model::inventory_matrix(0.0, 0.0, scale, look);
+        self.draw_in_window(scene, entity, "minecraft:player", &pose, matrix, mesh);
+        self.window_eye = None;
+        self.cosmetics.hats.from_within = within;
+        if lent.is_some() {
+            entity.equipment.insert(dropped::MAIN_HAND, Slot::empty());
+        }
+        true
+    }
+
+    fn draw_in_window(
+        &mut self,
+        scene: &EntityScene<'_>,
+        entity: &mako_world_v774::Entity,
+        name: &str,
+        pose: &mako_world_v774::EntityPose,
+        matrix: Mat4,
+        mesh: &mut EntityMeshV774,
+    ) {
         mesh.set_origin(IVec3::ZERO);
         mesh.set_outline(None);
         mesh.hide_shadows(true);
-        mesh.place_in_window(upright * Mat4::from_mat3(tilt));
+        mesh.place_in_window(matrix);
         self.dropped.look_from(None);
         self.in_window = true;
-        let kind = Kind::of(name);
         let absolute = DVec3::from_array(pose.position);
         self.draw_living(
             scene,
             entity,
             name,
-            &kind,
-            &pose,
+            &Kind::of(name),
+            pose,
             absolute,
             Vec3::ZERO,
             mesh,
@@ -3965,7 +4075,6 @@ impl EntitiesV774Client {
         self.in_window = false;
         mesh.set_light_tint(None);
         mesh.leave_window();
-        Some(kind.height(name, entity) as f32)
     }
 
     /// Where the body of the animal or monster under `rider` faces; none on a boat or a cart.
@@ -4260,7 +4369,7 @@ impl EntitiesV774Client {
     ) {
         let world = scene.world;
         let camera = scene.camera;
-        let viewer = self.eye(scene);
+        let viewer = self.window_eye.unwrap_or_else(|| self.eye(scene));
         let burning = self.flames
             && !self.in_window
             && !matches!(kind.role, Role::Item)
@@ -6389,6 +6498,44 @@ mod tests {
             render_distance: 8,
             water: None,
         }
+    }
+
+    #[test]
+    fn the_paper_doll_swings_and_holds_like_the_own_player() {
+        let mut world = world_with_entities();
+        world.registries = mako_world_v774::RegistryLookups::from_registries(
+            &[registry("item", &["air", "diamond_sword"])],
+            &[],
+        )
+        .unwrap();
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let empty = Slot::default();
+        let look = mako_render::player_model::InventoryLook::new(40.0, 0.0);
+        let drawn = |swings: bool, sample: bool| {
+            let mut client = EntitiesV774Client::default();
+            let mut sword = |_: &str| Bake::done(Some(coloured_sprite()));
+            let mut mesh = EntityMeshV774::default();
+            assert!(!client.fill_doll(&look_east(&world, &camera), look, 30.0, sample, &mut mesh));
+            client.set_doll(true);
+            for tick in 0..5 {
+                if tick == 2 && swings {
+                    client.own_event(MotionEvent::Swing);
+                }
+                client.set_own(own_view(&empty, &[]));
+                client.prepare_items(&world, [0.0, 64.0, 0.0], 64.0, &mut sword);
+                client.fill(&look_east(&world, &camera), &mut EntityMeshV774::default());
+            }
+            client.item_icon_place(DOLL_SAMPLE_ITEM, &mut |_| Some(coloured_sprite()));
+            assert!(client.fill_doll(&look_east(&world, &camera), look, 30.0, sample, &mut mesh));
+            let entity = client.own.store.get(99).unwrap();
+            assert!(
+                entity.equipment[&dropped::MAIN_HAND].is_empty(),
+                "given back"
+            );
+            format!("{:?}", mesh.vertices())
+        };
+        assert_ne!(drawn(false, false), drawn(true, false));
+        assert_ne!(drawn(false, false), drawn(false, true));
     }
 
     /// The server names no place for a passenger: whoever got on far away and was carried here is
