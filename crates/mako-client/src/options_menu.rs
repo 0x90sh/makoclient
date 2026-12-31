@@ -51,6 +51,7 @@ enum Id {
     Fullscreen,
     FullscreenMode,
     Invert,
+    ScrollOnlyInMenus,
     ResetKeys,
     Graphics,
     SmoothLighting,
@@ -378,6 +379,9 @@ impl OptionsMenu {
                     Id::Slider(Slider::Sensitivity) | Id::Invert => {
                         (page, Some(widget.id), name, "mouse")
                     }
+                    Id::ScrollOnlyInMenus => {
+                        (page, Some(widget.id), name, "mouse wheel hotbar disable")
+                    }
                     Id::Vsync => (page, Some(widget.id), name, "vsync tearing"),
                     Id::SkinPart(_) => (page, Some(widget.id), name, "skin layer"),
                     _ => (page, Some(widget.id), name, ""),
@@ -688,6 +692,13 @@ impl OptionsMenu {
                     "Touchscreen Mode: OFF".into(),
                     false,
                 );
+                add(
+                    cx + 5.0,
+                    42.0,
+                    Id::ScrollOnlyInMenus,
+                    options.scroll_only_in_menus_label(),
+                    true,
+                );
                 add(cx - 155.0, h - 29.0, Id::Done, "Done".into(), true);
                 add(
                     cx + 5.0,
@@ -958,6 +969,9 @@ impl OptionsMenu {
                 outcome.video = true;
             }
             Id::Invert => options.invert_mouse = !options.invert_mouse,
+            Id::ScrollOnlyInMenus => {
+                options.scroll_only_in_menus = !options.scroll_only_in_menus;
+            }
             Id::Graphics => {
                 options.cycle_graphics();
                 outcome.video = true;
@@ -1141,12 +1155,13 @@ impl OptionsMenu {
             Page::Language => ("Language...", 16.0),
             _ => ("Controls", 8.0),
         };
-        font.draw_centered(ui, cx, title_y, title, rgb(WHITE));
+        if page == Page::Controls && self.reserved_hint {
+            font.draw_centered(ui, cx, title_y, RESERVED_HINT, rgb(RED));
+        } else {
+            font.draw_centered(ui, cx, title_y, title, rgb(WHITE));
+        }
         for widget in items.iter().filter(|w| !w.in_list) {
             self.draw_widget(ui, font, widget, options);
-        }
-        if page == Page::Controls && self.reserved_hint {
-            font.draw_centered(ui, cx + 80.0, 48.0, RESERVED_HINT, rgb(RED));
         }
         self.draw_spot(ui, &items);
     }
@@ -1549,6 +1564,31 @@ mod tests {
         assert!(options.keys.is_default(Action::Attack));
         click(&mut menu, &mut options, Id::ResetKeys);
         assert!(options.keys.all_default());
+    }
+
+    #[test]
+    fn the_controls_page_keeps_the_wheel_for_menus() {
+        let mut menu = OptionsMenu::new();
+        let mut options = GameOptions::default();
+        menu.open(true, None);
+        click(&mut menu, &mut options, Id::Controls);
+        let button = find_widget(&menu, &options, Id::ScrollOnlyInMenus);
+        assert_eq!(button.label, "Scroll Only in Menus: OFF");
+        assert_eq!((button.rect.x, button.rect.y), (218.0, 42.0));
+        let pressed = click(&mut menu, &mut options, Id::ScrollOnlyInMenus);
+        assert!(pressed.click && options.scroll_only_in_menus);
+        assert_eq!(
+            find_widget(&menu, &options, Id::ScrollOnlyInMenus).label,
+            "Scroll Only in Menus: ON"
+        );
+        // The wheel still moves the key list.
+        menu.wheel(-3, SIZE);
+        assert!(menu.scroll > 0.0);
+        assert!(
+            OptionsMenu::search_entries(&options)
+                .iter()
+                .any(|found| found.name == "Scroll Only in Menus" && found.screen == "Controls")
+        );
     }
 
     #[test]

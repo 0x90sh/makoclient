@@ -417,6 +417,8 @@ pub struct GameOptions {
     pub gamma: f32,
     pub sensitivity: f32,
     pub invert_mouse: bool,
+    /// The wheel does nothing while playing; screens and mods that ask for it keep it.
+    pub scroll_only_in_menus: bool,
     pub resource_packs: Vec<String>,
     pub fancy_graphics: bool,
     pub smooth_lighting: SmoothLighting,
@@ -531,6 +533,7 @@ impl Default for GameOptions {
             gamma: 0.0,
             sensitivity: 0.5,
             invert_mouse: false,
+            scroll_only_in_menus: false,
             resource_packs: Vec::new(),
             fancy_graphics: true,
             smooth_lighting: SmoothLighting::Maximum,
@@ -866,6 +869,13 @@ impl GameOptions {
 
     pub fn invert_label(&self) -> String {
         format!("Invert Mouse: {}", on_off(self.invert_mouse))
+    }
+
+    pub fn scroll_only_in_menus_label(&self) -> String {
+        format!(
+            "Scroll Only in Menus: {}",
+            on_off(self.scroll_only_in_menus)
+        )
     }
 
     pub fn cycle_gui_scale(&mut self) {
@@ -1380,6 +1390,11 @@ impl GameOptions {
                     self.invert_mouse = v;
                 }
             }
+            "makoScrollOnlyInMenus" => {
+                if let Some(v) = parse_bool(value) {
+                    self.scroll_only_in_menus = v;
+                }
+            }
             "fancyGraphics" => {
                 if let Some(v) = parse_bool(value) {
                     self.fancy_graphics = v;
@@ -1608,6 +1623,10 @@ impl GameOptions {
         line("gamma", format!("{}", self.gamma));
         line("mouseSensitivity", format!("{}", self.sensitivity));
         line("invertYMouse", self.invert_mouse.to_string());
+        line(
+            "makoScrollOnlyInMenus",
+            self.scroll_only_in_menus.to_string(),
+        );
         if let Ok(packs) = serde_json::to_string(&self.resource_packs) {
             line("resourcePacks", packs);
         }
@@ -2291,6 +2310,23 @@ mod tests {
         assert!(GameOptions::parse("fov:70\nmakoOwnNameTag:false\n").hat_replaces_helmet);
         assert!(!GameOptions::parse("makoHatOverHelmet:false\n").hat_replaces_helmet);
         assert!(GameOptions::parse("makoHatOverHelmet:maybe\n").hat_replaces_helmet);
+    }
+
+    #[test]
+    fn the_wheel_works_while_playing_unless_the_file_says_otherwise() {
+        assert!(!GameOptions::default().scroll_only_in_menus);
+        assert!(!GameOptions::parse("invertYMouse:true\n").scroll_only_in_menus);
+        assert!(!GameOptions::parse("makoScrollOnlyInMenus:maybe\n").scroll_only_in_menus);
+        let options = GameOptions::parse("makoScrollOnlyInMenus:true\n");
+        assert!(options.scroll_only_in_menus);
+        assert_eq!(
+            options.scroll_only_in_menus_label(),
+            "Scroll Only in Menus: ON"
+        );
+        // Both versions read and write the same line.
+        let modern = GameOptions::parse(&options.to_text()).for_modern();
+        assert!(modern.scroll_only_in_menus);
+        assert!(GameOptions::parse(&modern.to_text()).scroll_only_in_menus);
     }
 
     #[test]

@@ -9115,6 +9115,10 @@ impl App {
         if self.mods.zoom.scroll(wheel_lines(delta)) {
             return;
         }
+        // The two above have the wheel on purpose, so they keep it.
+        if self.game_options.scroll_only_in_menus {
+            return;
+        }
         let step = -wheel_notches(delta);
         if step != 0 {
             let slot = (i32::from(self.world.inventory.selected()) + step).rem_euclid(9) as u8;
@@ -13078,6 +13082,27 @@ mod tests {
         assert!(zoomed.fov_y < app.camera.fov_y);
         assert_ne!(zoomed.view_proj(aspect), app.camera.view_proj(aspect));
         assert_eq!(hand_projection(aspect), hand);
+    }
+
+    #[test]
+    fn scroll_only_in_menus_leaves_the_hotbar_alone_but_not_the_zoom() {
+        let mut app = zoom_app();
+        let turn = MouseScrollDelta::LineDelta(0.0, 1.0);
+        app.game_options.scroll_only_in_menus = true;
+        app.scroll_playing(turn);
+        assert_eq!(app.world.inventory.selected(), 0);
+
+        let c = LookTrigger::Key(KeyCode::KeyC);
+        assert!(app.playing_bind(c, true, false, false));
+        let zoomed = app.render_camera(0.5).fov_y;
+        app.scroll_playing(turn);
+        assert!(app.render_camera(0.5).fov_y < zoomed);
+        assert!(app.playing_bind(c, false, false, false));
+        assert_eq!(app.world.inventory.selected(), 0);
+
+        app.game_options.scroll_only_in_menus = false;
+        app.scroll_playing(turn);
+        assert_eq!(app.world.inventory.selected(), 8);
     }
 
     #[test]

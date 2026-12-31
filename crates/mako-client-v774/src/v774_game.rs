@@ -12663,9 +12663,12 @@ impl Game {
             let now = self.toast_clock(Instant::now());
             if self.spectator_menu.is_open(now) {
                 self.spectator_menu.scroll(notches, now);
-            } else {
+            } else if !self.options.scroll_only_in_menus {
                 self.local.scroll_flying_speed(notches);
             }
+            return;
+        }
+        if self.options.scroll_only_in_menus {
             return;
         }
         // Wheel down moves right, like vanilla.

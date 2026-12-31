@@ -525,3 +525,43 @@ fn a_transfer_tells_the_settings_of_now() {
     assert!(reader.join().unwrap());
     assert_eq!(server.join().unwrap(), [None, Some(now)]);
 }
+
+/// "Scroll Only in Menus" stops the wheel over the hotbar.
+#[test]
+fn the_wheel_leaves_the_hotbar_alone_when_it_is_kept_for_menus() {
+    let mut playing = playing(0);
+    let game = &mut playing.game;
+    let slot = game.local.selected_slot();
+    game.options.scroll_only_in_menus = true;
+    game.scroll_hotbar(-1);
+    assert_eq!(game.local.selected_slot(), slot);
+    game.options.scroll_only_in_menus = false;
+    game.scroll_hotbar(-1);
+    assert_eq!(game.local.selected_slot(), slot + 1);
+}
+
+/// A spectator's wheel changes the flying speed, but over the open spectator menu it picks an entry.
+#[test]
+fn a_spectator_keeps_the_wheel_for_the_menu_only() {
+    let mut playing = playing(GAME_MODE_SPECTATOR);
+    let game = &mut playing.game;
+    let speed = |game: &Game| game.local.physics().abilities.flying_speed;
+    let before = speed(game);
+    game.options.scroll_only_in_menus = true;
+    game.scroll_hotbar(1);
+    assert_eq!(speed(game), before);
+
+    let now = game.toast_clock(Instant::now());
+    game.spectator_menu
+        .use_selected(&game.world, game.chat.lang(), now);
+    let picked = |game: &Game| game.spectator_menu.menu(now).unwrap().0.selected();
+    assert_eq!(picked(game), None);
+    game.scroll_hotbar(-1);
+    assert!(picked(game).is_some());
+    assert_eq!(speed(game), before);
+
+    game.spectator_menu.close();
+    game.options.scroll_only_in_menus = false;
+    game.scroll_hotbar(1);
+    assert!(speed(game) > before);
+}
