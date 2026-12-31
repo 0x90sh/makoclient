@@ -12027,6 +12027,10 @@ impl Game {
                 mako_audio::Category::Master,
             );
         }
+        if reply.kill_sound {
+            let (sound, volume) = self.mod_hud.mods.chosen_kill_sound();
+            self.sounds.play_kill(&sound, volume);
+        }
         self.restyle();
         if closed {
             self.set_grab(true);

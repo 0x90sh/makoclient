@@ -201,7 +201,13 @@ pub const STYLE_KEYS: &[&str] = &[
 ];
 
 pub const FREELOOK_MODES: &[&str] = &["Hold", "Toggle", "Snap"];
-pub const KILL_SOUND_NAMES: &[&str] = &["Experience orb", "Level up", "Pling", "Anvil"];
+pub const KILL_SOUND_NAMES: &[&str] = &[
+    "Experience orb",
+    "Level up",
+    "Pling",
+    "Anvil",
+    "Your own file",
+];
 pub const COUNTER_ITEMS: &[&str] = &[
     "Arrows",
     "Golden apples",
@@ -1940,7 +1946,7 @@ pub const BUILTIN: &[ModInfo] = &[
             choice(
                 "sound",
                 "Sound",
-                "Which sound plays when you get a kill.",
+                "Which sound plays when you get a kill. Your own file takes a .wav or .ogg.",
                 KILL_SOUND_NAMES,
             ),
             range(

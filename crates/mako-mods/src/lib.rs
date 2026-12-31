@@ -40,8 +40,8 @@ pub use clicks::ClickRate;
 pub use combo::Combo;
 pub use config::{
     ButtonStyle, ConfigError, DEFAULT_ACCENT, GuiHeight, MAX_CONFIG_BYTES, MenuTheme, ModConfig,
-    PEAKSTONE_PREFIX, Placement, SettingValue, WALLPAPERS, Wallpaper, format_color, parse_color,
-    valid_pack_name,
+    PEAKSTONE_PREFIX, Placement, SettingValue, WALLPAPERS, Wallpaper, format_color,
+    is_sound_file_name, parse_color, valid_pack_name,
 };
 pub use control::{ControlError, ServerPolicy};
 pub use cooldown::{Cooldown, Cooldowns, ENDER_PEARL, GOLDEN_APPLE, length as cooldown_length};
@@ -54,7 +54,8 @@ pub use glint::{GlintStyle, VANILLA_TINT, is_shiny_potion, tint as glint_tint};
 pub use hit_particles::{HitParticles, OWN_HIT_TICKS, OwnHits};
 pub use keys::{Capture, KeyBind, KeyCapture};
 pub use kill_sounds::{
-    KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, kill_sound_event, modern_kill_sound_event,
+    KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, OWN_KILL_SOUND, kill_sound_event,
+    modern_kill_sound_event,
 };
 pub use launcher_theme::{
     ArtSide, AssetKind, BackgroundFit, BackgroundKind, FIGURE_OVERHANG, FONT_FAMILIES, HudColors,

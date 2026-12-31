@@ -101,6 +101,7 @@ impl ModMenuHost for Host {
             Handled::Outcome(outcome) => MenuReply {
                 click: outcome.click,
                 closed: outcome.closed,
+                kill_sound: outcome.kill_sound,
             },
             Handled::Done | Handled::Changed => MenuReply::default(),
         }
