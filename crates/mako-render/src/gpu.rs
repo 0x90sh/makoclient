@@ -3689,6 +3689,24 @@ impl Renderer {
     }
 
     pub fn render(&mut self, camera: &Camera) -> bool {
+        let rendered = self.draw_and_send(camera);
+        if !rendered {
+            self.write_backlog();
+        }
+        rendered
+    }
+
+    /// Only a frame takes the waiting writes with it. A hidden window draws none, but its game goes on and writes
+    /// moving textures and new chunks all the time, so without a frame they are written here.
+    fn write_backlog(&mut self) {
+        self.gate.wait_idle();
+        self.queue.flush_deferred();
+        // wgpu gives the memory of the writes back only after a submit.
+        self.queue.submit([]);
+    }
+
+    /// Whether there was a frame. The writes of one without still wait.
+    fn draw_and_send(&mut self, camera: &Camera) -> bool {
         profiling::scope!("render");
         threads::sample(FrameThread::Main);
         if self.suspended {
@@ -4611,6 +4629,54 @@ mod tests {
             pollster::block_on(Renderer::offscreen(&instance, (64, 48), &atlas)).ok()?;
         renderer.build_inline = true;
         Some(renderer)
+    }
+
+    /// A minimized window is 0 by 0 and shows no frames, but the game behind it goes on.
+    #[test]
+    fn writes_do_not_pile_up_while_the_window_is_hidden() {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).unwrap();
+        renderer.queue.set_deferred(true);
+        let camera = Camera::new(Vec3::ZERO, 0.0, 0.0);
+        let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 16,
+                height: 16,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let tick = |renderer: &Renderer| {
+            for _ in 0..800 {
+                renderer.queue.write_texture(
+                    texture.as_image_copy(),
+                    &[7; 16 * 16 * 4],
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(64),
+                        rows_per_image: None,
+                    },
+                    texture.size(),
+                );
+            }
+        };
+        renderer.resize(0, 0);
+        for _ in 0..20 {
+            tick(&renderer);
+            assert_eq!(renderer.queue.waiting(), 800);
+            assert!(!renderer.render(&camera));
+            assert_eq!(renderer.queue.waiting(), 0);
+        }
+        // Back on the screen the next frame takes them with it as always.
+        renderer.resize(64, 48);
+        tick(&renderer);
+        assert!(renderer.render(&camera));
+        assert_eq!(renderer.queue.waiting(), 0);
     }
 
     #[test]
