@@ -531,7 +531,7 @@ impl Launcher {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     struct NoItems;
@@ -548,7 +548,7 @@ mod tests {
         }
     }
 
-    fn launcher(dir: &Path, client: PathBuf) -> Result<Launcher> {
+    pub fn launcher(dir: &Path, client: PathBuf) -> Result<Launcher> {
         let accounts = Arc::new(Accounts::new(
             None,
             false,

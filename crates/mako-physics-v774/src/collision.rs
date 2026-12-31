@@ -259,6 +259,9 @@ pub struct BlockPhysics {
     /// Whether water beside a drop is held back here, where that differs from what
     /// [`Self::is_solid_support`] says.
     pub water_wall: Option<bool>,
+    /// The ladder an open trapdoor carries on when it is the block right above it: the one that
+    /// faces the same way (`1.21.11-moves-audit` `trapdoor_same`).
+    pub ladder_top: Option<BlockKind>,
 }
 
 impl Default for BlockPhysics {
@@ -291,6 +294,7 @@ impl BlockPhysics {
         speed_factor: 1.0,
         jump_factor: 1.0,
         water_wall: None,
+        ladder_top: None,
     };
 
     pub const SOLID: Self = Self {
@@ -299,6 +303,7 @@ impl BlockPhysics {
         speed_factor: 1.0,
         jump_factor: 1.0,
         water_wall: None,
+        ladder_top: None,
     };
 
     pub fn is_liquid(self) -> bool {
@@ -422,9 +427,21 @@ fn classify_entry<'a>(
     entry: &BlockEntry,
     property: impl Fn(&str) -> Option<&'a str>,
 ) -> BlockPhysics {
+    let ladder_top = (entry.short_name.ends_with("_trapdoor") && property("open") == Some("true"))
+        .then(|| ladder_kind(property("facing")));
     BlockPhysics {
         water_wall: water_wall(&entry.short_name),
+        ladder_top,
         ..solid_physics(entry, property)
+    }
+}
+
+fn ladder_kind(facing: Option<&str>) -> BlockKind {
+    match facing {
+        Some("south") => BlockKind::LadderSouth,
+        Some("east") => BlockKind::LadderEast,
+        Some("west") => BlockKind::LadderWest,
+        _ => BlockKind::LadderNorth,
     }
 }
 
@@ -533,12 +550,7 @@ fn solid_physics<'a>(
             ..BlockPhysics::AIR
         },
         "ladder" => BlockPhysics {
-            kind: match property("facing") {
-                Some("south") => BlockKind::LadderSouth,
-                Some("east") => BlockKind::LadderEast,
-                Some("west") => BlockKind::LadderWest,
-                _ => BlockKind::LadderNorth,
-            },
+            kind: ladder_kind(property("facing")),
             ..BlockPhysics::AIR
         },
         "vine"
@@ -667,7 +679,7 @@ struct StatePhysics {
 type StateKey = (
     BlockKind,
     [u32; 3],
-    Option<bool>,
+    (Option<bool>, Option<BlockKind>),
     Option<Outline>,
     FluidState,
     FluidState,
@@ -708,11 +720,12 @@ impl StatePhysics {
             speed_factor,
             jump_factor,
             water_wall,
+            ladder_top,
         } = self.physics;
         (
             kind,
             [friction, speed_factor, jump_factor].map(f32::to_bits),
-            water_wall,
+            (water_wall, ladder_top),
             self.outline,
             self.water,
             self.lava,

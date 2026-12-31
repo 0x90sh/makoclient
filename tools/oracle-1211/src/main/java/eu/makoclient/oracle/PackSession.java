@@ -461,6 +461,11 @@ final class PackSession {
 		throw new IllegalStateException("no widget with text " + text);
 	}
 
+	static boolean hasButton(Screen screen, String text) {
+		return widgets(screen).stream().anyMatch(widget -> widget instanceof Button button
+				&& button.getMessage().getString().toLowerCase().contains(text.toLowerCase()));
+	}
+
 	static void pressText(Screen screen, String text) throws Exception {
 		for (AbstractWidget widget : widgets(screen)) {
 			if (widget instanceof Button button && button.getMessage().getString().toLowerCase().contains(text.toLowerCase())) {

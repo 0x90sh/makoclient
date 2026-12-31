@@ -48,6 +48,17 @@ final class Scenario {
 	/** Leaves a chat screen open that something else than a step opened. */
 	@SerializedName("keep_chat")
 	boolean keepChat;
+	/** Only the display's own keyboard and mouse play the run (ui hold_keys, hold_buttons); steps[].keys press nothing. */
+	@SerializedName("display_input")
+	boolean displayInput;
+	/**
+	 * After the last tick, with the game menu open and display_input on: the player leaves the world by the menu's
+	 * button and opens it again. The trace gets a `rejoin` with one state per tick. A load_options event after the
+	 * last step runs when that is over.
+	 */
+	boolean rejoin;
+	/** The player dies and comes back without a `respawn` event: by a key, or because the server skips the screen. */
+	boolean dies;
 	/** Writes `entity-range-<name>.json`: from which distance on the client stops drawing each entity type. */
 	@SerializedName("entity_range")
 	boolean entityRange;
@@ -502,6 +513,9 @@ final class Scenario {
 		 */
 		@SerializedName("client_particles")
 		List<String> clientParticles = new ArrayList<>();
+		/** Set Entity Data packet bodies (hex), handled the same way; the server knows nothing of them. {tag} as above. */
+		@SerializedName("client_entity_data")
+		List<String> clientEntityData = new ArrayList<>();
 		/** Set Experience packet bodies (hex), handled the same way. */
 		@SerializedName("client_experience")
 		List<String> clientExperience = new ArrayList<>();
@@ -644,6 +658,11 @@ final class Scenario {
 		/** X key names from hold_keys let go of. */
 		@SerializedName("release_keys")
 		List<String> releaseKeys = new ArrayList<>();
+		/** Mouse buttons of the display (1 left, 3 right) held down and let go of. */
+		@SerializedName("hold_buttons")
+		List<String> holdButtons = new ArrayList<>();
+		@SerializedName("release_buttons")
+		List<String> releaseButtons = new ArrayList<>();
 		/** Wheel notches through the real mouse handler, positive is away from the user. */
 		Double wheel;
 		/** Sideways wheel notches through the real mouse handler. */
@@ -788,6 +807,9 @@ final class Scenario {
 		if (name == null || start == null || steps.isEmpty()) {
 			throw new IllegalStateException(file + ": name, start and steps are required");
 		}
+		if (rejoin && !displayInput) {
+			throw new IllegalStateException(file + ": rejoin needs display_input");
+		}
 		for (Box box : blocks) {
 			if (box.from == null || box.to == null || box.from.length != 3 || box.to.length != 3) {
 				throw new IllegalStateException(file + ": block boxes need from and to [x, y, z]");
@@ -831,7 +853,7 @@ final class Scenario {
 			}
 		}
 		for (Event event : events) {
-			if (event.tick < 0 || event.tick >= totalTicks()) {
+			if (event.tick < 0 || event.tick >= totalTicks() && !(rejoin && !event.loadOptions.isEmpty())) {
 				throw new IllegalStateException(file + ": event tick is outside the scenario");
 			}
 			if (event.heldSlot != null && (event.heldSlot < 0 || event.heldSlot > 8)) {

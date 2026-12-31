@@ -1,0 +1,107 @@
+{
+ "name": "24_every_type",
+ "harness_view_distance": 16,
+ "harness_tick_clock": true,
+ "record_model": true,
+ "shot_after_frame": true,
+ "start": {
+  "x": 0.5,
+  "y": 12.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 32.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -6
+   ],
+   "to": [
+    17,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    11,
+    0
+   ],
+   "to": [
+    0,
+    11,
+    0
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule minecraft:mob_drops false",
+    "gamerule minecraft:show_death_messages false",
+    "summon minecraft:ghast 12.5 4 16.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[0f,0f],NoGravity:1b}",
+    "summon minecraft:happy_ghast 4.5 4 16.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[30f,0f],NoGravity:1b}",
+    "summon minecraft:giant -3.5 4 16.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[60f,0f],NoGravity:1b}",
+    "summon minecraft:ravager -11.5 4 16.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[90f,0f],NoGravity:1b}",
+    "summon minecraft:wither 12.5 4 24.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[120f,0f],NoGravity:1b}",
+    "summon minecraft:warden 4.5 4 24.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[150f,0f],NoGravity:1b}",
+    "summon minecraft:elder_guardian -3.5 4 24.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[180f,0f],NoGravity:1b}",
+    "summon minecraft:sniffer -11.5 4 24.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[210f,0f],NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "kill @e[tag=d]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "before",
+   "f1": true,
+   "harness_partial": 0.08
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t04",
+   "harness_partial": 0.44
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t09",
+   "harness_partial": 0.12
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t14",
+   "harness_partial": 0.48
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t19",
+   "harness_partial": 0.16
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t24",
+   "harness_partial": 0.52
+  }
+ ]
+}
