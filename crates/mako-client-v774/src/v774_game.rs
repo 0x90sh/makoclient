@@ -9938,7 +9938,10 @@ impl Game {
                 let mut gfx = self.gfx.take();
                 if let Some(gfx) = &mut gfx {
                     match gfx.renderer.set_block_atlas(&self.assets.atlas) {
-                        Ok(()) => self.install(&mut gfx.renderer),
+                        Ok(()) => {
+                            gfx.renderer.drop_far_palette();
+                            self.install(&mut gfx.renderer);
+                        }
                         Err(error) => log::warn!("the new block atlas was rejected: {error}"),
                     }
                 }

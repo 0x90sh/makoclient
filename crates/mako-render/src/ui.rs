@@ -218,7 +218,10 @@ pub struct Ui {
 
 impl Ui {
     pub fn new() -> Self {
-        let settings = fontdue::FontSettings::default();
+        let settings = fontdue::FontSettings {
+            load_substitutions: false,
+            ..fontdue::FontSettings::default()
+        };
         let load = |bytes| match fontdue::Font::from_bytes(bytes, settings) {
             Ok(font) => font,
             Err(error) => panic!("bundled UI font is invalid: {error}"),

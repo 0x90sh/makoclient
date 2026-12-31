@@ -17,6 +17,8 @@ pub fn take_over(
     if taken.is_err() {
         // It goes back to 1.8.9, which has other tiles.
         renderer.leave_game();
+    } else {
+        renderer.drop_far_palette();
     }
     taken
 }

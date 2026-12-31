@@ -156,8 +156,8 @@ impl Entry {
 #[derive(Debug, Clone, Default)]
 pub struct Pictures {
     entries: Vec<Entry>,
-    /// For each row and column of the sheet the entry there, from 1.
-    owner: Vec<u16>,
+    /// For each row of the sheet the columns a picture takes, from and to, and its entry from 1.
+    rows: Vec<Vec<[u16; 3]>>,
     /// Whether a picture is not on the sheet; without one no quad has to be looked up.
     any_fine: bool,
     /// Whether a sprite is not simply stretched.
@@ -275,7 +275,7 @@ impl Pictures {
         };
         let mut all = Self {
             entries: Vec::with_capacity(pictures.len()),
-            owner: vec![0; (GUI_WIDTH * GUI_HEIGHT) as usize],
+            rows: vec![Vec::new(); GUI_HEIGHT as usize],
             any_fine: !sizes.is_empty(),
             any_scaled: pictures.iter().any(|p| p.scaling != Scaling::Stretch),
         };
@@ -315,9 +315,8 @@ impl Pictures {
             entry.show(0);
             all.entries.push(entry);
             let number = all.entries.len() as u16;
-            for row in y..y + h {
-                let start = (row * GUI_WIDTH + x) as usize;
-                all.owner[start..start + w as usize].fill(number);
+            for row in &mut all.rows[y as usize..(y + h) as usize] {
+                row.push([x as u16, (x + w) as u16, number]);
             }
         }
         (all, sheet)
@@ -327,9 +326,13 @@ impl Pictures {
         if self.entries.is_empty() || !(0.0..GUI_WIDTH as f32).contains(&x) {
             return None;
         }
-        let index = (y.max(0.0) as usize) * GUI_WIDTH as usize + x as usize;
-        let number = usize::from(*self.owner.get(index)?);
-        self.entries.get(number.checked_sub(1)?)
+        let column = x as u16;
+        let row = self.rows.get(y.max(0.0) as usize)?;
+        let &[_, _, number] = row
+            .iter()
+            .rev()
+            .find(|&&[from, to, _]| (from..to).contains(&column))?;
+        self.entries.get(usize::from(number).checked_sub(1)?)
     }
 
     /// The same for the corners of an upright rectangle in any turn.
@@ -509,6 +512,22 @@ mod tests {
         assert_eq!(part, [x + 32.0, y + FINE_TOP + 16.0, whole[2], whole[3]]);
         let turned = all.part([46.0, 24.0, 38.0, 28.0]);
         assert_eq!(turned, [part[2], part[1], part[0], part[3]]);
+    }
+
+    #[test]
+    fn the_later_of_two_pictures_on_one_place_is_shown() {
+        let under = picture([0, 0, 8, 8], 16, 16);
+        let over = picture([4, 4, 8, 8], 24, 24);
+        let (all, sheet) = Pictures::new(&[under, over], 8192);
+        let size = |x: f32, y: f32| {
+            let [left, top, right, bottom] = all.part([x, y, x + 1.0, y + 1.0]);
+            [right - left, bottom - top]
+        };
+        assert_eq!(sheet.parts.len(), 2);
+        assert_eq!(size(1.0, 1.0), [2.0, 2.0]);
+        assert_eq!(size(6.0, 6.0), [3.0, 3.0]);
+        assert_eq!(size(10.0, 10.0), [3.0, 3.0]);
+        assert_eq!(size(14.0, 1.0), [1.0, 1.0]);
     }
 
     #[test]
