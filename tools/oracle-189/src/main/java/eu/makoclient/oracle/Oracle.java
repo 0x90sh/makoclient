@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.minecraft.client.util.ScreenshotUtils;
 import org.lwjgl.opengl.Display;
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import java.io.File;
 import java.io.IOException;
@@ -184,6 +185,8 @@ public final class Oracle {
 	private List<Map<String, Object>> sounds = new ArrayList<>();
 	private List<List<Integer>> velocityUpdates = new ArrayList<>();
 	private boolean inSoundPacket;
+	private final List<Map<String, Object>> readWire = Collections.synchronizedList(new ArrayList<>());
+	private boolean lanOpen;
 	private final List<Particle> spawned = new ArrayList<>();
 	private List<Map<String, Object>> births = new ArrayList<>();
 
@@ -326,6 +329,9 @@ public final class Oracle {
 					if (scenario.windows()) {
 						initial.put("ui", uiState(mc));
 					}
+					if (scenario.screenWire) {
+						initial.put("read", takeRead());
+					}
 					if (scenario.sounds) {
 						EntityAccessor entity = (EntityAccessor) mc.player;
 						Map<String, Object> sound = new LinkedHashMap<>();
@@ -358,6 +364,13 @@ public final class Oracle {
 				state.put("packets", packets);
 				if (mc.currentScreen instanceof SignEditScreen) {
 					state.put("sign_editor", true);
+				}
+				if (scenario.screenWire) {
+					state.put("read", takeRead());
+					state.put("paused", mc.isPaused());
+					if (mc.currentScreen != null) {
+						state.put("screen", PlainScreen.state(mc.currentScreen));
+					}
 				}
 				if (scenario.sounds) {
 					state.put("sounds", sounds);
@@ -511,13 +524,33 @@ public final class Oracle {
 	}
 
 	public boolean screenInput(Screen screen) {
-		if (!enabled || phase != Phase.RUN || !(screen instanceof HandledScreen)) {
+		if (!enabled || phase != Phase.RUN) {
 			return false;
+		}
+		if (!(screen instanceof HandledScreen)) {
+			return scenario.screenWire && pressScreen(screen);
 		}
 		MinecraftClient mc = MinecraftClient.getInstance();
 		for (Scenario.Event event : scenario.events) {
 			if (event.tick == tick && event.ui != null && event.ui.open == null && mc.currentScreen == screen) {
 				ui(mc, (HandledScreen) screen, event.ui);
+			}
+		}
+		return true;
+	}
+
+	private boolean pressScreen(Screen screen) {
+		for (Scenario.Event event : scenario.events) {
+			if (event.tick != tick || event.press == null || MinecraftClient.getInstance().currentScreen != screen) {
+				continue;
+			}
+			shiftNow = event.press.shift;
+			controlNow = event.press.ctrl;
+			try {
+				PlainScreen.press(screen, event.press);
+			} finally {
+				shiftNow = null;
+				controlNow = null;
 			}
 		}
 		return true;
@@ -613,6 +646,25 @@ public final class Oracle {
 			throw new IllegalStateException(e);
 		}
 		return hex(buf);
+	}
+
+	/** A packet as the client's network thread gets it, also while the world is still being set up. */
+	public void readOnConnection(Packet<?> packet) {
+		if (!enabled || scenario == null || !scenario.screenWire || !PlainScreen.reads(packet)) {
+			return;
+		}
+		Map<String, Object> r = new LinkedHashMap<>();
+		r.put("type", packet.getClass().getSimpleName());
+		r.put("wire", packetWire(packet));
+		readWire.add(r);
+	}
+
+	private List<Map<String, Object>> takeRead() {
+		synchronized (readWire) {
+			List<Map<String, Object>> taken = new ArrayList<>(readWire);
+			readWire.clear();
+			return taken;
+		}
 	}
 
 	private static String hex(PacketByteBuf buf) {
@@ -751,6 +803,12 @@ public final class Oracle {
 			mc.player.fallDistance = 0.0F;
 		}
 		((ScreenHandlerAccessor) mc.player.playerScreenHandler).makoSetActionId((short) 0);
+		readWire.clear();
+		if (target.lan && !lanOpen) {
+			lanOpen = true;
+			// The mapping calls "open to LAN" getPort: it answers with the port.
+			log("open to the network at " + server.getPort(LevelInfo.GameMode.CREATIVE, target.cheats));
+		}
 		server.submit(() -> {
 			ServerWorld world = server.getWorld(0);
 			if (clear != null) {
@@ -769,6 +827,9 @@ public final class Oracle {
 			}
 			for (Scenario.SignText sign : target.signs) {
 				placeSign(server, sign);
+			}
+			for (String command : target.commands) {
+				log("command " + command + ": " + server.getCommandManager().execute(server, command));
 			}
 			if (shots) {
 				world.setTimeOfDay(target.time == null ? 6000L : target.time);
@@ -883,6 +944,10 @@ public final class Oracle {
 						fill(world, box, Block.getById(box.id).stateFromData(box.meta));
 					}
 				});
+			}
+			if (event.command != null) {
+				String command = event.command;
+				server.submit(() -> log("command " + command + ": " + server.getCommandManager().execute(server, command)));
 			}
 			if (event.explosion != null) {
 				Scenario.Blast blast = event.explosion;
@@ -2034,6 +2099,14 @@ public final class Oracle {
 						Integer.toHexString(Float.floatToRawIntBits((float) use.getHitPosition().x)),
 						Integer.toHexString(Float.floatToRawIntBits((float) use.getHitPosition().y)),
 						Integer.toHexString(Float.floatToRawIntBits((float) use.getHitPosition().z))));
+			}
+		} else if (scenario.screenWire) {
+			List<ByteBuf> buffers = PlainScreen.buffers(packet);
+			int[] starts = buffers.stream().mapToInt(ByteBuf::readerIndex).toArray();
+			p.put("type", packet.getClass().getSimpleName());
+			p.put("wire", packetWire(packet));
+			for (int i = 0; i < starts.length; i++) {
+				buffers.get(i).readerIndex(starts[i]);
 			}
 		} else {
 			return;
