@@ -230,10 +230,36 @@ impl Item {
             Self::Opt(Opt::M(Setting::Anisotropy)) => {
                 options.modern.int(Setting::TextureFiltering) == ANISOTROPIC
             }
+            Self::Opt(Opt::M(setting)) => !WITHOUT_EFFECT.contains(&setting),
             _ => true,
         }
     }
 }
+
+/// Settings nothing in this client reads yet. Their buttons are grey, unlike the real ones; what
+/// options.txt says of them stays. Take one off the list with the code that reads it.
+const WITHOUT_EFFECT: &[Setting] = &[
+    Setting::AutoJump,
+    Setting::Touchscreen,
+    Setting::AllowCursorChanges,
+    Setting::DirectionalAudio,
+    Setting::HideMatchedNames,
+    Setting::HighContrast,
+    Setting::HideSplashTexts,
+    Setting::NarratorHotkey,
+    Setting::RealmsNotifications,
+];
+
+/// Keys nothing in this client listens to yet, grey like [`WITHOUT_EFFECT`].
+const DEAF: &[BindRef] = &[
+    BindRef::Shared(Action::SmoothCamera),
+    BindRef::Modern(ModernBind::SocialInteractions),
+    BindRef::Modern(ModernBind::SpectatorShaders),
+    BindRef::Modern(ModernBind::DebugCrash),
+    BindRef::Modern(ModernBind::DebugDumpTextures),
+    BindRef::Modern(ModernBind::DebugProfiling),
+    BindRef::Modern(ModernBind::DebugProfilingChart),
+];
 
 /// The value of Texture Filtering that Anisotropic Filtering is for.
 const ANISOTROPIC: i32 = 2;
@@ -1200,6 +1226,10 @@ impl BindRef {
             Self::Modern(which) => which.default_bind(),
         }
     }
+
+    fn usable(self) -> bool {
+        !DEAF.contains(&self)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1773,9 +1803,12 @@ impl OptionsScreen {
         let Some(hit) = self.hit(cursor, size) else {
             return Outcome::None;
         };
-        if let Hit::Item(item, _) = hit
-            && !item.usable(options)
-        {
+        let grey = match hit {
+            Hit::Item(item, _) => !item.usable(options),
+            Hit::BindKey(which) => !which.usable(),
+            _ => false,
+        };
+        if grey {
             return Outcome::None;
         }
         self.keyboard = false;
@@ -2000,7 +2033,9 @@ impl OptionsScreen {
                         continue;
                     };
                     let (key, reset) = bind_rects(x, y);
-                    out.push((Hit::BindKey(*which), key));
+                    if which.usable() {
+                        out.push((Hit::BindKey(*which), key));
+                    }
                     if which.get(options) != which.default_bind() {
                         out.push((Hit::BindReset(*which), reset));
                     }
@@ -2559,7 +2594,8 @@ impl OptionsScreen {
                 let color = if capturing || shared { CAPTURE } else { TEXT };
                 let focused = |spot| self.focus == Some(spot);
                 let hover = in_list && key_rect.contains(cursor) || focused(Spot::BindKey(which));
-                draw_button(ui, key_rect, out, true, hover, color);
+                let usable = which.usable();
+                draw_button(ui, key_rect, out, usable, usable && hover, color);
                 let width = ui.text_width(out, TEXT_SIZE, Weight::Regular);
                 if shared && width <= key_rect.w - 2.0 * LABEL_MARGIN {
                     // Only the brackets are yellow.
@@ -3602,6 +3638,74 @@ mod tests {
         ));
         assert!(!options.modern.on(Setting::RotateWithMinecart));
         assert_eq!(screen.focus, None);
+    }
+
+    /// Kept by hand: whoever writes the code for one of these also takes it off here.
+    #[test]
+    fn settings_without_an_effect_are_grey_and_keep_their_value() {
+        use Setting as S;
+        let grey = [
+            (Page::Controls, S::AutoJump),
+            (Page::Mouse, S::Touchscreen),
+            (Page::Mouse, S::AllowCursorChanges),
+            (Page::Sounds, S::DirectionalAudio),
+            (Page::Chat, S::HideMatchedNames),
+            (Page::Accessibility, S::HighContrast),
+            (Page::Accessibility, S::HideSplashTexts),
+            (Page::Accessibility, S::NarratorHotkey),
+            (Page::Online, S::RealmsNotifications),
+        ];
+        for (page, setting) in grey {
+            let mut options = GameOptions::default();
+            for _ in 0..2 {
+                let before = options.modern.get(setting);
+                let outcome = click(&mut screen(page), m(setting), &mut options);
+                assert!(matches!(outcome, Outcome::None), "{setting:?}");
+                assert_eq!(options.modern.get(setting), before, "{setting:?}");
+                options.modern.toggle(setting);
+            }
+        }
+        let read = [
+            (Page::Controls, m(S::ToggleAttack)),
+            (Page::Controls, m(S::ToggleUse)),
+            (Page::Chat, m(S::OnlyShowSecureChat)),
+            (Page::Chat, m(S::SaveChatDrafts)),
+            (Page::Font, m(S::JapaneseGlyphVariants)),
+            (Page::Font, o(Opt::ForceUnicode)),
+        ];
+        for (page, item) in read {
+            let mut options = GameOptions::default();
+            let outcome = click(&mut screen(page), item, &mut options);
+            assert!(matches!(outcome, Outcome::Changed), "{item:?}");
+        }
+    }
+
+    #[test]
+    fn keys_without_an_effect_are_grey_but_can_be_reset() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::KeyBinds);
+        let mut press = |options: &mut GameOptions, wanted: BindRef, reset: bool| {
+            let is_it =
+                |row: &BindRow| matches!(row, BindRow::Bind { which, .. } if *which == wanted);
+            let index = screen.binds.iter().position(is_it).expect("a row");
+            screen.capture = None;
+            screen.scroll = 0.0;
+            screen.scroll = screen.row_y(index) - HEADER - 20.0;
+            let rects = bind_rects((SIZE.0 / 2.0).floor(), screen.row_y(index));
+            let rect = if reset { rects.1 } else { rects.0 };
+            let at = (rect.x + 5.0, rect.y + 5.0);
+            screen.press(MouseButton::Left, at, SIZE, options);
+            screen.capture
+        };
+        let social = BindRef::Modern(ModernBind::SocialInteractions);
+        let camera = BindRef::Shared(Action::SmoothCamera);
+        assert_eq!(press(&mut options, social, false), None);
+        assert_eq!(press(&mut options, camera, false), None);
+        let chat = BindRef::Shared(Action::Chat);
+        assert_eq!(press(&mut options, chat, false), Some(chat));
+        social.set(&mut options, Bind::Key(KeyCode::KeyJ));
+        press(&mut options, social, true);
+        assert_eq!(social.get(&options), Bind::Key(KeyCode::KeyP));
     }
 
     #[test]

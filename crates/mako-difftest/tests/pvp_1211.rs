@@ -142,6 +142,8 @@ const PISTON_UNTIL: [(&str, i64); 2] = [
 ];
 /// Stacks that can be worn, or can't, by a use from the hand and with wings on the chest.
 const WEAR_SET: &str = "1.21.11-wear-use";
+/// The attack and use keys on "Toggle", pressed and let go between the frames.
+const TOGGLE_SET: &str = "1.21.11-toggle-keys";
 const TICK: f32 = 0.05;
 /// The hands start lowered in the test; by this tick both clients have raised them.
 const HANDS_RAISED: i64 = 7;
@@ -525,6 +527,8 @@ struct Game {
     table: BlockPhysicsTable,
     local: LocalPlayer,
     out: Vec<Outgoing>,
+    /// The scene is one of [`TOGGLE_SET`], where the keys stay as the frames left them.
+    toggles: bool,
     /// The scene is one of [`WEAR_SET`], which also compares the slots of the own menu.
     wears: bool,
     /// The states of the names in the `cells` of [`PISTON_SETS`].
@@ -660,6 +664,7 @@ impl Game {
             blocks,
             local,
             out: Vec::new(),
+            toggles: scenario["set"] == TOGGLE_SET,
             wears,
             states: RefCell::default(),
             cells: RefCell::default(),
@@ -677,6 +682,9 @@ impl Game {
             }
         }
         game.start(scenario, ticks)?;
+        let toggled = |option: &str| scenario["options"][option] == 1;
+        game.local
+            .set_click_toggles(toggled("toggleAttack"), toggled("toggleUse"));
         Ok(game)
     }
 
@@ -1016,7 +1024,9 @@ impl Game {
         if first && has('M') {
             self.local.press(Key::Pick { data: false });
         }
-        self.local.hold(has('L'), has('U'));
+        if !self.toggles {
+            self.local.hold(has('L'), has('U'));
+        }
         Ok(())
     }
 
@@ -1693,6 +1703,16 @@ impl<'a> Replay<'a> {
             Some(2) => local.press(Key::Pick { data: false }),
             _ => {}
         }
+        match fed["down"].as_u64() {
+            Some(0) => local.press(Key::Attack),
+            Some(1) => local.press(Key::Use),
+            _ => {}
+        }
+        match fed["up"].as_u64() {
+            Some(0) => local.release_attack(),
+            Some(1) => local.release_use(),
+            _ => {}
+        }
         self.report(&fed["after"])
     }
 
@@ -1857,6 +1877,11 @@ fn motion_before_the_key_of_a_screen_turns_like_in_the_real_client() -> Result {
         turned.len()
     );
     Ok(())
+}
+
+#[test]
+fn toggled_keys_match_the_real_client_tick_for_tick() -> Result {
+    replay_all(&[TOGGLE_SET])
 }
 
 #[test]

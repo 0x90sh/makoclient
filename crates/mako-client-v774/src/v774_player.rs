@@ -773,6 +773,8 @@ pub struct LocalPlayer {
     miss_delay: u8,
     item_user: ItemUser,
     use_down: bool,
+    attack_toggles: bool,
+    use_toggles: bool,
     /// What the use key does with the main-hand stack.
     held_use: HeldUse,
     held_attack: HeldAttack,
@@ -1983,6 +1985,8 @@ impl LocalPlayer {
             miss_delay: 0,
             item_user: ItemUser::new(),
             use_down: false,
+            attack_toggles: false,
+            use_toggles: false,
             held_use: HeldUse::default(),
             held_attack: HeldAttack::default(),
             sent_slot: 0,
