@@ -3,6 +3,8 @@
 //! loaded from the player's jar on demand into the shared rows of the entity sheet (`sheet_pool`).
 
 use glam::{Mat4, Vec3};
+use mako_protocol::v774::metadata::EntityDataValue;
+use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_render::v774::farm_animals;
 use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
 use mako_render::v774::{
@@ -34,6 +36,29 @@ pub fn model_of(name: &str) -> Option<&'static PModel> {
 struct Rowing {
     time: [f32; 2],
     age: f32,
+    /// The whole ticks of its age when the server last said how long it rocks after a blow.
+    told: f32,
+}
+
+/// The ticks a boat or a minecart still rocks after a blow, the way of it and the damage, in the
+/// entity data.
+const META_ROCKS: u8 = 8;
+const META_ROCKS_TO: u8 = 9;
+const META_ROCK_DAMAGE: u8 = 10;
+
+/// How far a blow has rocked a vehicle `past` ticks after the server said so. Both numbers go down
+/// by one a tick until the server says others.
+fn rock_of(entity: &Entity, past: f32) -> f32 {
+    let number = |index: u8| match entity.metadata.get(&index) {
+        Some(EntityDataValue::Int(value)) => *value,
+        _ => 0,
+    };
+    let damage = match entity.metadata.get(&META_ROCK_DAMAGE) {
+        Some(EntityDataValue::Float(value)) if value.is_finite() => *value,
+        _ => return 0.0,
+    };
+    let left = number(META_ROCKS) as f32 - past;
+    mako_render::v774::vehicles::rock_angle(left, damage - past, number(META_ROCKS_TO))
 }
 
 /// The rowing time gained a tick while a paddle is in the water.
@@ -99,6 +124,15 @@ impl Passive {
             for &rider in &entity.passengers {
                 self.riders.entry(rider).or_insert(entity.id);
             }
+        }
+    }
+
+    /// The server sent data of an entity that is `age` ticks old.
+    pub fn data_changed(&mut self, data: &SetEntityData, age: impl FnOnce() -> f32) {
+        if data.entries.iter().any(|entry| entry.index == META_ROCKS)
+            && let Some(vehicle) = self.rowing.get_mut(&data.entity_id)
+        {
+            vehicle.told = age().floor();
         }
     }
 
@@ -617,12 +651,13 @@ impl EntitiesV774Client {
             let flag = |index: u8| {
                 matches!(
                     entity.metadata.get(&index),
-                    Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
-                        true
-                    ))
+                    Some(EntityDataValue::Boolean(true))
                 )
             };
-            let rowing = self.passive.rowing.entry(entity.id).or_default();
+            let rowing = self.passive.rowing.entry(entity.id).or_insert(Rowing {
+                told: motion.age.floor(),
+                ..Rowing::default()
+            });
             let ticks = (motion.age - rowing.age).clamp(0.0, 4.0);
             rowing.age = motion.age;
             for (time, paddled) in rowing.time.iter_mut().zip([flag(11), flag(12)]) {
@@ -644,6 +679,8 @@ impl EntitiesV774Client {
                     motion.pitch
                 },
                 rowing: rowing.time,
+                // An id is given away again, to one that is younger.
+                rock: rock_of(entity, (motion.age - rowing.told).max(0.0)),
                 offset: super::vehicles::display_offset(name, entity),
             }
         });
@@ -893,6 +930,53 @@ mod tests {
         }
         assert!(!angry("minecraft:bee", 18, EntityDataValue::Long(-1), 0));
         assert!(!angry("minecraft:bee", 17, EntityDataValue::Byte(2), 0));
+    }
+
+    /// The server says how long a boat rocks and the client counts on from there
+    /// (`1.21.11-vehicle-blows`, oracle run 52878000948).
+    #[test]
+    fn a_boat_rocks_from_the_tick_of_the_blow() {
+        use mako_protocol::v774::entities::{LpVec3, clientbound::SpawnEntity};
+        use mako_protocol::v774::metadata::EntityDataEntry;
+        let mut store = mako_world_v774::EntityStore::new();
+        store.spawn(&SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        assert_eq!(rock_of(store.get(1).unwrap(), 0.0), 0.0);
+        let data = |entries: &[(u8, EntityDataValue)]| SetEntityData {
+            entity_id: 1,
+            entries: entries
+                .iter()
+                .cloned()
+                .map(|(index, value)| EntityDataEntry { index, value })
+                .collect(),
+        };
+        let blow = data(&[
+            (META_ROCKS, EntityDataValue::Int(10)),
+            (META_ROCKS_TO, EntityDataValue::Int(-1)),
+            (META_ROCK_DAMAGE, EntityDataValue::Float(10.0)),
+        ]);
+        store.apply_metadata(&blow);
+        let boat = store.get(1).unwrap();
+        assert!((rock_of(boat, 1.68) + 6.184).abs() < 0.01);
+        assert_eq!(rock_of(boat, 10.0), 0.0);
+
+        let mut passive = Passive::default();
+        passive.data_changed(&blow, || panic!("nobody has seen this boat"));
+        passive.rowing.insert(1, Rowing::default());
+        passive.data_changed(&blow, || 20.4);
+        assert_eq!(passive.rowing[&1].told, 20.0);
+        let paddles = data(&[(11, EntityDataValue::Boolean(true))]);
+        passive.data_changed(&paddles, || 25.0);
+        assert_eq!(passive.rowing[&1].told, 20.0);
     }
 
     /// Every texture that a mob or vehicle can show, with its size.

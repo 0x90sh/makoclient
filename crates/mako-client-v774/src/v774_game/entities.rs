@@ -2198,6 +2198,8 @@ impl EntitiesV774Client {
     /// The server sent data of an entity.
     pub fn data_changed(&mut self, data: &SetEntityData) {
         self.display_motion.data_changed(data.entity_id);
+        let age = || self.motions.sample(data.entity_id).map_or(0.0, |m| m.age);
+        self.passive.data_changed(data, age);
     }
 
     /// Whether the world stands still this frame (`/tick freeze`).
