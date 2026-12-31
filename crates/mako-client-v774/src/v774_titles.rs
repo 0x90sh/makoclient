@@ -207,7 +207,7 @@ impl Titles {
 
 /// Half of a line `total` wide, rounded down to whole text pixels of `scale`, as the real client
 /// centres a scaled line.
-fn centred(total: f32, scale: f32) -> f32 {
+pub(crate) fn centred(total: f32, scale: f32) -> f32 {
     (total / scale / 2.0).floor() * scale
 }
 

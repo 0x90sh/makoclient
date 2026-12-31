@@ -2537,7 +2537,8 @@ impl ChatOverlay {
             && let Some(bar_alpha) = bar.alpha(now)
         {
             let total = spans_width(ui, &bar.spans);
-            let mut pen = ((width - total) / 2.0).max(0.0);
+            let half = crate::v774_titles::centred(total, 1.0);
+            let mut pen = ((width / 2.0).floor() - half).max(0.0);
             let y = height - ACTION_BAR_BOTTOM;
             let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
             crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
