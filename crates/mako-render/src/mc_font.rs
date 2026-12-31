@@ -12,7 +12,7 @@ use std::io::Read;
 use std::sync::Arc;
 
 mod named;
-pub use named::NamedFonts;
+pub use named::{NamedFonts, OBJECT};
 
 /// Reads one file by its path inside the game files (`assets/minecraft/...`).
 pub type ReadFn<'a> = dyn FnMut(&str) -> Option<Vec<u8>> + 'a;
@@ -410,7 +410,13 @@ pub struct GlyphInfo {
     /// far in the fine letters of a `.hex` file (`1.21.11-shots-fonts`, frame `chat_more`).
     pub bold: f32,
     pub ink: Option<Ink>,
+    /// A sprite or a head: bold and italic text draws it like any other.
+    pub object: bool,
 }
+
+/// How wide and high a sprite or a head in a text is, and how far above the letters it starts.
+const OBJECT_SIDE: f32 = 8.0;
+const OBJECT_TOP: f32 = -1.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ink {
@@ -705,6 +711,7 @@ impl Hex {
                     pixels: Pixels::Alpha(alpha),
                 },
             }),
+            object: false,
         })
     }
 }
@@ -730,6 +737,8 @@ pub struct McFont {
     chars: Vec<char>,
     /// Has the letters this one lacks, because they are in files that are not read here (`ttf`).
     rest: Option<Arc<McFont>>,
+    /// Stands for every character.
+    object: Option<GlyphInfo>,
 }
 
 impl std::fmt::Debug for McFont {
@@ -888,8 +897,38 @@ impl McFont {
             .map_or(&[], Vec::as_slice)
     }
 
+    /// A sprite or a head of a text, whatever the size of its picture; without one, the room for it.
+    pub fn object(image: Option<&mako_assets::Image>) -> Self {
+        let ink = image.map(|image| {
+            let [w, h] = [image.width, image.height];
+            let pixels = Pixels::of(image.rgba.clone());
+            Ink {
+                width: OBJECT_SIDE,
+                height: OBJECT_SIDE,
+                top: OBJECT_TOP,
+                bitmap: Bitmap {
+                    w,
+                    h,
+                    pixels: pixels.part(w as usize, [0, 0, w as usize, h as usize]),
+                },
+            }
+        });
+        Self {
+            object: Some(GlyphInfo {
+                advance: OBJECT_SIDE,
+                bold: 1.0,
+                ink,
+                object: true,
+            }),
+            ..Self::default()
+        }
+    }
+
     /// The first provider that has `c`, in provider order.
     pub fn glyph(&self, c: char) -> Option<GlyphInfo> {
+        if self.object.is_some() {
+            return self.object.clone();
+        }
         for layer in &self.layers {
             match layer {
                 Layer::Map(map) => {
@@ -928,6 +967,7 @@ impl McFont {
                 advance,
                 bold: 1.0,
                 ink: None,
+                object: false,
             },
             Source::Missing => Self::missing(),
             Source::Cell(cell) => {
@@ -937,6 +977,7 @@ impl McFont {
                         advance,
                         bold: 1.0,
                         ink: None,
+                        object: false,
                     };
                 }
                 let sheet = &self.sheets[cell.sheet as usize];
@@ -954,6 +995,7 @@ impl McFont {
                             pixels: sheet.pixels.part(sheet.w as usize, place),
                         },
                     }),
+                    object: false,
                 }
             }
         }
@@ -982,6 +1024,7 @@ impl McFont {
                     pixels: Pixels::Alpha(alpha),
                 },
             }),
+            object: false,
         }
     }
 }

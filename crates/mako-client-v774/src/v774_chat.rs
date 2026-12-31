@@ -221,7 +221,8 @@ pub struct FlatSpan {
 /// A font and a shadow of its own.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SpanLook {
-    /// With its namespace; `None` for `minecraft:default`.
+    /// With its namespace; `None` for `minecraft:default`. A sprite or a head is a font of its own
+    /// (`v774_text_objects`).
     pub font: Option<Box<str>>,
     /// Alpha, red, green and blue of the shadow. Text that has none gets one by it, and with an alpha
     /// of 0 a text that has one loses it (`1.21.11-shots-fonts`, frames `world_shadow` and `window_shadow`).
@@ -231,6 +232,12 @@ pub struct SpanLook {
 impl FlatSpan {
     pub fn font(&self) -> Option<&str> {
         self.look.as_ref()?.font.as_deref()
+    }
+
+    /// Whether it is a sprite or a head, which a text without looks cannot show.
+    pub fn is_object(&self) -> bool {
+        self.font()
+            .is_some_and(|font| font.starts_with(mako_render::mc_font::OBJECT))
     }
 
     /// The colour of its shadow in a text that has shadows, or has none.
@@ -747,6 +754,16 @@ fn walk(
                 } else {
                     format_translation(pattern, &args, style, out);
                 }
+            } else if let Some(object) = crate::v774_text_objects::id_of(tag) {
+                let look = SpanLook {
+                    font: Some(object),
+                    shadow: style.look.as_ref().and_then(|look| look.shadow),
+                };
+                let style = Style {
+                    look: Some(Arc::new(look)),
+                    ..style.clone()
+                };
+                push_piece("\u{fffc}", &style, out);
             }
             if let Some(key) = tag.get("keybind").and_then(Nbt::as_str) {
                 KEY_NAMES.with(|names| {
@@ -3203,6 +3220,38 @@ mod tests {
         assert_eq!(usual[0].look, None);
         assert_eq!(usual[0].shadow(false), None);
         assert_eq!(usual[0].shadow(true), Some([0.25, 0.25, 0.25, 1.0]));
+    }
+
+    /// `1.21.11-shots-fonts`, frames `chat_objects` and `window_shadow`.
+    #[test]
+    fn sprites_and_heads_are_letters_of_their_own() {
+        let component = compound(vec![
+            ("sprite", text("block/stone")),
+            ("bold", Nbt::Byte(1)),
+            ("shadow_color", Nbt::Int(-65536)),
+            (
+                "extra",
+                Nbt::List(vec![
+                    text("a"),
+                    compound(vec![("player", text("Steve")), ("color", text("red"))]),
+                ]),
+            ),
+        ]);
+        let spans = flatten(&component, &lang());
+        let texts: Vec<_> = spans.iter().map(|span| span.text.as_str()).collect();
+        assert_eq!(texts, ["\u{fffc}", "a", "\u{fffc}"]);
+        let objects: Vec<_> = spans.iter().map(FlatSpan::is_object).collect();
+        assert_eq!(objects, [true, false, true]);
+        let plain = crate::v774_containers::flat_text(&component, &lang());
+        assert_eq!(plain, "a", "a text of one colour leaves them out");
+        assert!(spans.iter().all(|span| span.bold));
+        let red = Some([1.0, 0.0, 0.0, 1.0]);
+        assert!(spans.iter().all(|span| span.shadow(true) == red));
+        assert_eq!(spans[1].font(), None);
+        assert_ne!(spans[0].font(), spans[2].font());
+        assert_eq!(spans[2].color, 0xff5555);
+        let written = compound(vec![("text", text("b")), ("sprite", text("block/stone"))]);
+        assert_eq!(flatten(&written, &lang())[0].text, "b");
     }
 
     #[test]

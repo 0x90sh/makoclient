@@ -43,6 +43,7 @@ pub(super) struct McGlyph {
     advance: f32,
     bold: f32,
     ink: Option<McInk>,
+    object: bool,
 }
 
 pub(super) struct McState {
@@ -112,6 +113,19 @@ impl Ui {
             return draw(self);
         };
         let number = self.named_fonts.number(id);
+        if self.named.len() <= number {
+            self.named.resize_with(number + 1, || None);
+        }
+        let font = self.named_fonts.get(number);
+        let state = &mut self.named[number];
+        // The picture of an object can change.
+        let known = state.as_ref().is_some_and(|state| {
+            let same = |font| Arc::ptr_eq(font, &state.font);
+            font.as_ref().is_none_or(same)
+        });
+        if !known {
+            *state = Some(McState::new(font.unwrap_or_default()));
+        }
         self.swap_named(number);
         let result = draw(self);
         self.swap_named(number);
@@ -119,12 +133,7 @@ impl Ui {
     }
 
     fn swap_named(&mut self, number: usize) {
-        if self.named.len() <= number {
-            self.named.resize_with(number + 1, || None);
-        }
-        let font = || self.named_fonts.get(number).cloned().unwrap_or_default();
-        let state = self.named[number].get_or_insert_with(|| McState::new(font()));
-        if let Some(mc) = &mut self.mc {
+        if let (Some(mc), Some(Some(state))) = (&mut self.mc, self.named.get_mut(number)) {
             std::mem::swap(mc, state);
         }
     }
@@ -168,6 +177,7 @@ impl Ui {
                 advance: 0.0,
                 bold: 0.0,
                 ink: None,
+                object: false,
             };
         };
         let info = font.glyph(c).unwrap_or_else(McFont::missing);
@@ -199,6 +209,7 @@ impl Ui {
             advance: info.advance,
             bold: info.bold,
             ink,
+            object: info.object,
         }
     }
 
@@ -282,9 +293,10 @@ impl Ui {
                 glyph = self.mc_glyph(other);
             }
             if let Some(ink) = glyph.ink {
-                self.mc_quad(pen, y, &ink, f, style.italic, ink_color);
-                if style.bold {
-                    self.mc_quad(pen + glyph.bold * f, y, &ink, f, style.italic, ink_color);
+                let italic = style.italic && !glyph.object;
+                self.mc_quad(pen, y, &ink, f, italic, ink_color);
+                if style.bold && !glyph.object {
+                    self.mc_quad(pen + glyph.bold * f, y, &ink, f, italic, ink_color);
                 }
             }
             let extra = if style.bold { glyph.bold } else { 0.0 };
@@ -550,6 +562,43 @@ mod tests {
         ui.set_mc_font(None);
         let interface = ui.text_width("a", 8.0, Weight::Regular);
         assert_eq!(width(&mut ui, Some("minecraft:hud")), interface);
+    }
+
+    /// `1.21.11-shots-fonts`, frame `chat_objects`: the lines "Bold" and "Slant".
+    #[test]
+    fn an_object_is_drawn_once_and_upright() {
+        let mut ui = ui_with_named_fonts();
+        let picture = |side: u32| Image {
+            width: side,
+            height: side,
+            rgba: vec![90; (side * side * 4) as usize],
+        };
+        let style = TextStyle {
+            bold: true,
+            italic: true,
+            ..TextStyle::default()
+        };
+        let draw = |ui: &mut Ui| {
+            let before = ui.quads.len();
+            let width = ui.in_font(Some("\0stone"), |ui| {
+                ui.mc_text(0.0, 0.0, "\u{fffc}", 8.0, WHITE, style)
+            });
+            let corners = ui.quads[before..]
+                .iter()
+                .map(|quad| [quad.corner(0), quad.corner(2)]);
+            (width, corners.collect::<Vec<_>>())
+        };
+        assert_eq!(draw(&mut ui), (9.0, vec![]), "it has no picture yet");
+        ui.named_fonts.set_object("\0stone", &picture(16));
+        let (width, corners) = draw(&mut ui);
+        assert_eq!(width, 9.0);
+        assert_eq!(corners, [[[0.0, -2.0], [16.0, 14.0]]], "at scale 2");
+        let waiting = ui.colored.waiting();
+        draw(&mut ui);
+        assert_eq!(ui.colored.waiting(), waiting);
+        ui.named_fonts.set_object("\0stone", &picture(8));
+        draw(&mut ui);
+        assert_eq!(ui.colored.waiting(), waiting + 1, "the new picture");
     }
 
     #[test]

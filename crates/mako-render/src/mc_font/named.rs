@@ -1,7 +1,9 @@
 //! The fonts a text names with its `font` style: ranks, menus and pictures of server packs.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use mako_assets::Image;
 
 use super::{Entry, FilterOptions, FontFiles, MAX_FONT_BYTES, McFont, Provider, ReadFn, flatten};
 
@@ -9,11 +11,44 @@ const DEFAULT: &str = "minecraft:default";
 /// The most fonts that are read.
 const MAX_FONTS: usize = 4096;
 
-/// The fonts of the game and its resource packs besides `minecraft:default`.
+/// What the names of objects begin with. No font has such a name.
+pub const OBJECT: char = '\0';
+/// The most objects at a time. When there are more, all are asked for again.
+const MAX_OBJECTS: usize = 1024;
+
+/// The sprites and heads in texts. A text names one like a font, whose only letter it is.
+#[derive(Debug, Default)]
+struct Objects {
+    places: HashMap<String, usize>,
+    fonts: Vec<Arc<McFont>>,
+    wanted: Vec<String>,
+    changes: u64,
+}
+
+impl Objects {
+    fn place(&mut self, id: &str) -> usize {
+        if let Some(&place) = self.places.get(id) {
+            return place;
+        }
+        if self.fonts.len() == MAX_OBJECTS {
+            *self = Self {
+                changes: self.changes + 1,
+                ..Self::default()
+            };
+        }
+        self.places.insert(id.to_owned(), self.fonts.len());
+        self.fonts.push(Arc::new(McFont::object(None)));
+        self.wanted.push(id.to_owned());
+        self.fonts.len() - 1
+    }
+}
+
+/// The fonts of the game and its resource packs besides `minecraft:default`, and the objects in texts.
 #[derive(Debug, Default)]
 pub struct NamedFonts {
     numbers: HashMap<String, usize>,
     fonts: Vec<Arc<McFont>>,
+    objects: Mutex<Objects>,
 }
 
 fn entries_of(id: &str, read: &mut ReadFn<'_>) -> Vec<Entry> {
@@ -57,15 +92,48 @@ impl NamedFonts {
         self.fonts.is_empty()
     }
 
-    /// The number of a font, 0 for one that does not exist.
+    /// The number of a font, 0 for one that does not exist. An object always has one.
     pub fn number(&self, id: &str) -> usize {
+        if id.starts_with(OBJECT) {
+            return self.fonts.len() + 1 + self.objects().place(id);
+        }
         self.numbers.get(id).copied().unwrap_or(0)
     }
 
     /// `None` for number 0: every letter of a font that does not exist is the box of a missing one
     /// (`1.21.11-shots-fonts`, frame `chat_styles`).
-    pub fn get(&self, number: usize) -> Option<&Arc<McFont>> {
-        self.fonts.get(number.checked_sub(1)?)
+    pub fn get(&self, number: usize) -> Option<Arc<McFont>> {
+        let index = number.checked_sub(1)?;
+        match index.checked_sub(self.fonts.len()) {
+            Some(place) => self.objects().fonts.get(place).cloned(),
+            None => self.fonts.get(index).cloned(),
+        }
+    }
+
+    fn objects(&self) -> MutexGuard<'_, Objects> {
+        self.objects.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The names of up to `most` objects that texts have shown for the first time. The rest waits here,
+    /// where it is forgotten together with the objects.
+    pub fn take_wanted(&self, most: usize) -> Vec<String> {
+        let wanted = &mut self.objects().wanted;
+        let count = most.min(wanted.len());
+        wanted.drain(..count).collect()
+    }
+
+    /// Gives an object its picture, or another one.
+    pub fn set_object(&self, id: &str, image: &Image) {
+        let mut objects = self.objects();
+        if let Some(&place) = objects.places.get(id) {
+            objects.fonts[place] = Arc::new(McFont::object(Some(image)));
+            objects.changes += 1;
+        }
+    }
+
+    /// Another number whenever `get` gives something else for an object than before.
+    pub fn changes(&self) -> u64 {
+        self.objects().changes
     }
 }
 
@@ -123,6 +191,52 @@ mod tests {
         assert_eq!(fonts.number("hud:none"), 0);
         assert!(fonts.get(0).is_none());
         assert_eq!(pictures, 1);
+    }
+
+    #[test]
+    fn an_object_is_asked_for_once_and_shown_when_it_has_a_picture() {
+        let (_, fonts, _) = load(&[
+            ("assets/minecraft/font/default.json", LETTERS),
+            ("assets/hud/font/icons.json", LETTERS),
+        ]);
+        let number = fonts.number("\0stone");
+        assert_eq!((fonts.number("\0stone"), number), (number, 2));
+        assert_eq!(fonts.take_wanted(9), ["\0stone"]);
+        assert!(fonts.take_wanted(9).is_empty());
+        let glyph = || fonts.get(number).unwrap().glyph('\u{fffc}').unwrap();
+        assert_eq!((glyph().advance, glyph().ink), (8.0, None));
+        let picture = Image {
+            width: 16,
+            height: 32,
+            rgba: vec![9; 16 * 32 * 4],
+        };
+        let before = fonts.changes();
+        fonts.set_object("\0stone", &picture);
+        assert_ne!(fonts.changes(), before);
+        let ink = glyph().ink.unwrap();
+        assert_eq!((ink.width, ink.height, ink.top), (8.0, 8.0, -1.0));
+        assert_eq!((ink.bitmap.w, ink.bitmap.h), (16, 32));
+        fonts.set_object("\0never shown", &picture);
+        assert_eq!(fonts.number("hud:icons"), 1);
+    }
+
+    #[test]
+    fn too_many_objects_are_asked_for_again() {
+        let (_, fonts, _) = load(&[]);
+        for n in 0..MAX_OBJECTS {
+            fonts.number(&format!("\0{n}"));
+        }
+        assert_eq!(fonts.take_wanted(2), [0, 1].map(|n| format!("\0{n}")));
+        assert_eq!(fonts.objects().wanted.len(), MAX_OBJECTS - 2);
+        let before = fonts.changes();
+        assert_eq!(fonts.number("\0one more"), 1);
+        assert_ne!(fonts.changes(), before);
+        fonts.number("\0one more");
+        assert_eq!(
+            fonts.take_wanted(9),
+            ["\0one more"],
+            "the others are forgotten"
+        );
     }
 
     #[test]

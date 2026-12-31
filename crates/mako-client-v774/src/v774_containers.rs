@@ -1537,10 +1537,7 @@ pub fn flat_text(
     tag: &mako_protocol::v774::nbt::Nbt,
     language: &HashMap<String, String>,
 ) -> String {
-    crate::v774_chat::flatten(tag, language)
-        .into_iter()
-        .map(|span| span.text)
-        .collect()
+    crate::v774_server_screens::plain_text(&crate::v774_chat::flatten(tag, language))
 }
 
 /// The text of one page of a written book, empty when the stack is no book.

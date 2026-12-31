@@ -483,8 +483,10 @@ impl Default for ServerScreens {
     }
 }
 
-fn plain_text(spans: &[FlatSpan]) -> String {
-    spans.iter().map(|s| s.text.as_str()).collect()
+/// The letters alone: a sprite or a head needs a font of its own.
+pub(crate) fn plain_text(spans: &[FlatSpan]) -> String {
+    let letters = spans.iter().filter(|span| !span.is_object());
+    letters.map(|span| span.text.as_str()).collect()
 }
 
 fn lines_of(tag: &Nbt, lang: &Lang) -> Vec<Vec<FlatSpan>> {
@@ -2514,7 +2516,7 @@ fn place_links(d: &mut DialogScreen, size: (f32, f32)) {
 
 fn layout_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32)) {
     let (w, h) = size;
-    let title: String = d.title.iter().flatten().map(|s| s.text.as_str()).collect();
+    let title: String = d.title.iter().map(|line| plain_text(line)).collect();
     let tw = ui.text_width(&title, TEXT_SIZE, Weight::Regular);
     let row = tw + 10.0 + BUTTON_H;
     d.title_x = ((w - row) / 2.0).floor();
@@ -2533,7 +2535,7 @@ fn layout_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32)) {
 }
 
 fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32, f32)) {
-    let title: String = d.title.iter().flatten().map(|s| s.text.as_str()).collect();
+    let title: String = d.title.iter().map(|line| plain_text(line)).collect();
     crate::v774_options::shadowed(ui, d.title_x, d.title_y, &title, WHITE);
     // The warning button is the jar's own sprite; the stacked bars only stand in when the jar has none.
     let lit = d.icon.contains(cursor) || d.focus == Some(Spot::Icon);

@@ -157,6 +157,7 @@ use crate::v774_sounds::Sounds;
 use crate::v774_spectator_menu::SpectatorMenu;
 use crate::v774_spectator_view::{Watched, eye_height};
 use crate::v774_switcher::{MODES, Switcher};
+use crate::v774_text_objects::TextObjects;
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
 use crate::v774_world_change::{far_columns, opens_new_world};
@@ -1280,6 +1281,7 @@ pub struct Game {
     sign_text: SignTexts,
     displays: Displays,
     world_letters: WorldLetters,
+    text_objects: TextObjects,
     banners: banners::Banners,
     head_icons: entities::head_icons::HeadIcons,
     maps: maps::MapStore,
@@ -1723,6 +1725,7 @@ impl Game {
             sign_text: SignTexts::default(),
             displays: Displays::default(),
             world_letters: WorldLetters::default(),
+            text_objects: TextObjects::default(),
             banners: banners::Banners::default(),
             head_icons: Default::default(),
             maps: maps::MapStore::default(),
@@ -7583,6 +7586,12 @@ impl Game {
                     log::warn!("cannot upload a tab list face at {x},{y}");
                 }
             }
+            self.text_objects.update(
+                &self.assets.fonts.1,
+                &self.assets.files,
+                &mut self.head_icons,
+                &self.world.players,
+            );
             self.world_letters.begin_frame();
             if self.hud_hidden || self.worlds.is_some() {
                 gfx.renderer.entities_mut().clear();

@@ -25,6 +25,8 @@ pub struct Letter {
     pub advance: f32,
     /// How far to the right bold text draws it again, and how much wider it is then.
     pub bold: f32,
+    /// A sprite or a head: drawn once and upright, whatever the text looks like.
+    pub object: bool,
     pub ink: Option<LetterInk>,
 }
 
@@ -60,6 +62,9 @@ impl Cells {
 pub struct WorldLetters {
     font: Option<Arc<McFont>>,
     named: Arc<NamedFonts>,
+    /// The named fonts that `known` has letters of, and `NamedFonts::changes` when they were looked at.
+    used: FxHashMap<usize, Option<Arc<McFont>>>,
+    changes: u64,
     /// By the number of a named font, `None` for the usual one.
     known: FxHashMap<(Option<usize>, char), Letter>,
     cells: Cells,
@@ -86,6 +91,26 @@ impl WorldLetters {
             self.filled = self.frame;
             self.start_over();
         }
+        let changes = self.named.changes();
+        if self.changes != changes {
+            self.changes = changes;
+            self.forget_changed();
+        }
+    }
+
+    /// Forgets the objects that have another picture now.
+    fn forget_changed(&mut self) {
+        let before = self.used.len();
+        self.used.retain(|&number, font| {
+            let now = self.named.get(number);
+            font.as_ref().map(Arc::as_ptr) == now.as_ref().map(Arc::as_ptr)
+        });
+        if self.used.len() < before {
+            self.known.retain(|(number, _), _| {
+                number.is_none_or(|number| self.used.contains_key(&number))
+            });
+            self.round = self.round.wrapping_add(1);
+        }
     }
 
     /// Changes whenever the cells are given out anew: texts laid out before show other letters then.
@@ -100,8 +125,12 @@ impl WorldLetters {
         }
         let usual = self.font.as_ref()?;
         let font = match named {
-            Some(number) => self.named.get(number),
-            None => Some(usual),
+            Some(number) => {
+                let font = self.named.get(number);
+                self.used.insert(number, font.clone());
+                font
+            }
+            None => Some(Arc::clone(usual)),
         };
         let info = font
             .and_then(|font| font.glyph(c))
@@ -109,6 +138,7 @@ impl WorldLetters {
         let letter = Letter {
             advance: info.advance,
             bold: info.bold,
+            object: info.object,
             ink: info.ink.as_ref().and_then(|ink| self.place(ink)),
         };
         self.known.insert((named, c), letter);
@@ -133,6 +163,7 @@ impl WorldLetters {
 
     fn start_over(&mut self) {
         self.known.clear();
+        self.used.clear();
         self.fresh.clear();
         self.cells = Cells::default();
         self.full = false;
@@ -214,7 +245,7 @@ impl Fonts<'_> {
             let named = self.named(span);
             let shadow = span.shadow(shadows);
             let italic = span.marks & MARK_ITALIC != 0;
-            let mut put = |x, picture| {
+            let mut put = |x, picture, italic| {
                 let letter = WorldLetter {
                     x,
                     y: 0.0,
@@ -239,18 +270,19 @@ impl Fonts<'_> {
                         ..Format::default()
                     };
                     let (code, advance, echo) = self.sheet.label_char(c, format);
-                    put(pen, LetterPicture::Sheet(code));
+                    put(pen, LetterPicture::Sheet(code), italic);
                     if let Some(dx) = echo {
-                        put(pen + dx, LetterPicture::Sheet(code));
+                        put(pen + dx, LetterPicture::Sheet(code), italic);
                     }
                     pen += advance;
                     continue;
                 };
                 let bold = if span.bold { letter.bold } else { 0.0 };
                 if let Some(ink) = letter.ink {
-                    put(pen, LetterPicture::Cell(ink));
-                    if span.bold {
-                        put(pen + bold, LetterPicture::Cell(ink));
+                    let italic = italic && !letter.object;
+                    put(pen, LetterPicture::Cell(ink), italic);
+                    if span.bold && !letter.object {
+                        put(pen + bold, LetterPicture::Cell(ink), italic);
                     }
                 }
                 pen += letter.advance + bold;
@@ -473,6 +505,49 @@ mod tests {
         let line = row.strokes[0];
         assert_eq!((line.from, line.to), (3.0 + one, row.width));
         assert_eq!(letters.take_fresh().count(), 3);
+    }
+
+    /// `1.21.11-shots-fonts`, frames `tags`, `displays` and `chat_objects`.
+    #[test]
+    fn an_object_is_one_upright_letter_that_can_change() {
+        let sheet = BitmapFont::from_atlas(&[]);
+        let mut letters = test_letters("a");
+        let stone = Nbt::Compound(vec![
+            ("sprite".into(), Nbt::String("block/stone".into())),
+            ("bold".into(), Nbt::Byte(1)),
+            ("italic".into(), Nbt::Byte(1)),
+        ]);
+        let line = flatten(&stone, &Default::default());
+        let row = |letters: &mut WorldLetters| {
+            letters.begin_frame();
+            let sheet = &sheet;
+            Fonts { sheet, letters }.row(&line, false)
+        };
+        let empty = row(&mut letters);
+        assert_eq!((empty.width, empty.letters.len()), (9.0, 0));
+        let named = Arc::clone(&letters.named);
+        let ids = named.take_wanted(9);
+        for side in [16, 8] {
+            let round = letters.round();
+            let picture = Image {
+                width: side,
+                height: side,
+                rgba: vec![90; (side * side * 4) as usize],
+            };
+            named.set_object(&ids[0], &picture);
+            let shown = row(&mut letters);
+            assert_ne!(letters.round(), round, "other texts are laid out anew too");
+            assert_eq!((shown.width, shown.letters.len()), (9.0, 1));
+            assert!(!shown.letters[0].italic);
+            let LetterPicture::Cell(ink) = shown.letters[0].picture else {
+                panic!("it is no letter of the sheet");
+            };
+            assert_eq!((ink.top, ink.size), (-1.0, [8.0; 2]));
+            assert_eq!(ink.texels, [side as f32; 2]);
+        }
+        let round = letters.round();
+        row(&mut letters);
+        assert_eq!(letters.round(), round);
     }
 
     /// `1.21.11-shots-fonts`, frames `tags` and `world_shadow`.
