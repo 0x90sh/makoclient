@@ -29,6 +29,16 @@ impl HitboxColors {
         }
     }
 
+    pub fn color_of(&self, player: bool, living: bool) -> u32 {
+        if player {
+            self.players
+        } else if living {
+            self.mobs
+        } else {
+            self.other
+        }
+    }
+
     pub fn color(&self, kind: &EntityKind) -> u32 {
         match kind {
             EntityKind::Player { .. } => self.players,

@@ -3097,7 +3097,8 @@ impl Renderer {
         self.entities_v774_renderer.prepare_hand(
             &mut self.frame_uniforms,
             &mut self.frame_arena,
-            &hand_projection_fov(aspect, HAND_FOV_DEGREES * self.hand_fov_scale),
+            &(hand_projection_fov(aspect, HAND_FOV_DEGREES * self.hand_fov_scale)
+                * self.hand_offset),
             &self.hand_v774,
         );
         self.particles.prepare(

@@ -464,7 +464,53 @@ pub struct DroppedItems {
     /// Where the textures `quads` show lie in their atlas.
     textures: Arc<[HeldTexture]>,
     viewer: Option<Onlooker>,
+    pub style: ItemStyle,
 }
+
+/// The Item Physics and 2D Items mods.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ItemStyle {
+    pub physics: bool,
+    pub flat: bool,
+}
+
+/// How a mod puts a thin item down, instead of the bobbing and spinning one.
+fn modded(
+    look: &ItemLook,
+    shift: Vec3,
+    lowest: f32,
+    style: ItemStyle,
+    viewer: Option<Onlooker>,
+    thin: bool,
+) -> Option<Mat4> {
+    let phase = phase_of(look.uuid);
+    let ground = Vec3::Y * REST_FIT;
+    if style.physics {
+        let turned = Mat4::from_translation(look.position + ground)
+            * Mat4::from_rotation_y(phase)
+            * Mat4::from_translation(shift);
+        return Some(if thin {
+            turned
+                * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+                * Mat4::from_translation(Vec3::Y * -(lowest + LYING_CENTRE))
+        } else {
+            turned * Mat4::from_translation(Vec3::Y * -lowest)
+        });
+    }
+    if !style.flat || !thin {
+        return None;
+    }
+    let toward = viewer?.eye - look.position;
+    let lift = Vec3::Y * (bob(look.age, phase) + REST_FIT - lowest);
+    Some(
+        Mat4::from_translation(look.position + lift)
+            * Mat4::from_rotation_y(toward.x.atan2(toward.z))
+            * Mat4::from_translation(shift),
+    )
+}
+
+/// Half the height of a flat icon as it lies on the ground.
+const LYING_CENTRE: f32 = 0.25;
 
 /// Who the models are drawn for, to leave out what they cannot see.
 #[derive(Clone, Copy)]
@@ -1384,8 +1430,10 @@ impl DroppedItems {
         let n = copies(count);
         let shifts = copy_offsets(n, look.item_id, baked.depth);
         self.textures = Arc::clone(&sprite.textures);
+        let thin = baked.depth <= FLAT_DEPTH;
         for shift in shifts.iter().take(n) {
-            let pose = resting(look, *shift, Mat4::IDENTITY, baked.lowest);
+            let pose = modded(look, *shift, baked.lowest, self.style, self.viewer, thin)
+                .unwrap_or_else(|| resting(look, *shift, Mat4::IDENTITY, baked.lowest));
             push_quads(
                 baked,
                 item,

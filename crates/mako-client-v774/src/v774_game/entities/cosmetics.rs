@@ -7,6 +7,7 @@ use std::time::Instant;
 use mako_client_cosmetics::cosmetics::{self, CapeChoice};
 use mako_client_cosmetics::cosmetics_sync::CosmeticsSync;
 use mako_client_cosmetics::model_cosmetics;
+use mako_render::badge::Badge;
 use mako_render::v774::{CELL_SIZE, COSMETIC_CELLS, EntityMeshV774, HdFront, cell_origin};
 use mako_render::{HD_CAPE_FRONT, HD_CAPES};
 
@@ -48,6 +49,8 @@ pub struct Cosmetics {
     pub(super) hats: Hats,
     /// A server can turn Mako's cosmetics off.
     pub(super) allowed: bool,
+    /// Nick Hider hides the own skin: the own cape and hat go with it.
+    pub(super) own_hidden: bool,
     /// Asks for the HD picture of a cape and gives the place that has it.
     hd: fn(CapeChoice) -> Option<u16>,
 }
@@ -59,6 +62,7 @@ impl Default for Cosmetics {
             own: CapeChoice::NONE,
             hats: Hats::default(),
             allowed: true,
+            own_hidden: false,
             hd: cosmetics::hd_worn,
         }
     }
@@ -96,13 +100,24 @@ impl Cosmetics {
     }
 
     fn choice(&self, uuid: u128, own: bool) -> Option<CapeChoice> {
-        if !self.allowed {
+        if !self.allowed || own && self.own_hidden {
             return None;
         }
         if own {
             Some(self.own)
         } else {
             self.sync.as_ref()?.cape(uuid)
+        }
+    }
+
+    pub fn badge(&self, uuid: u128, own: bool) -> Badge {
+        let mako = own || self.sync.as_ref().is_some_and(|sync| sync.is_mako(uuid));
+        if !self.allowed || !mako {
+            Badge::None
+        } else if crate::owner_badge::is_owner(uuid) {
+            Badge::Owner
+        } else {
+            Badge::Mako
         }
     }
 
