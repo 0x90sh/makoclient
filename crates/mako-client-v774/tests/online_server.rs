@@ -67,7 +67,7 @@ impl Player {
             loop {
                 apply_refresh(&mut play, signing.as_mut());
                 let told = match play.next_event(&options) {
-                    Ok(PlayEvent::ChunkBatch { .. }) => tell.send(Heard::Ready),
+                    Ok(PlayEvent::ChunkBatch(_)) => tell.send(Heard::Ready),
                     Ok(PlayEvent::PlayerChat(chat)) => tell.send(Heard::Player(chat)),
                     Ok(PlayEvent::Chat { text, .. }) => tell.send(Heard::System(text)),
                     Ok(_) => Ok(()),

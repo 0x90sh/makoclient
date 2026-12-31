@@ -14,6 +14,7 @@ pub use mako_client_base::{
     sign_editor, skins, smooth_scroll, startup, statistics, stats_data, text, text_field, titles,
     tooltip, ui_style, unicode_font, v774_settings, visual, vitals, wheel, widgets,
 };
+pub use mako_client_base::{environment, health_tag, tnt_timer, waypoints};
 
 pub mod ride_ready;
 pub mod v774_accounts;

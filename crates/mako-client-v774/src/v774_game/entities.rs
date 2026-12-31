@@ -1469,6 +1469,8 @@ fn textures_of(properties: &[ProfileProperty]) -> Option<&str> {
 #[derive(Default)]
 struct SkinProperties {
     parsed: FxHashMap<u128, ParsedSkin>,
+    /// The own player while Nick Hider hides the skin.
+    hidden: Option<u128>,
 }
 
 impl SkinProperties {
@@ -1477,6 +1479,9 @@ impl SkinProperties {
     }
 
     fn decoded(&mut self, uuid: u128, value: &str) -> Option<&ParsedSkin> {
+        if self.hidden == Some(uuid) {
+            return None;
+        }
         let fresh = self
             .parsed
             .get(&uuid)
@@ -1586,6 +1591,9 @@ fn player_skin_of<'a>(
     world: &World,
     uuid: u128,
 ) -> Option<&'a ParsedSkin> {
+    if skins.hidden == Some(uuid) {
+        return None;
+    }
     let listed = world.players.get(uuid);
     if let Some(value) = listed.and_then(|info| textures_of(&info.properties)) {
         return skins.decoded(uuid, value);
@@ -1936,6 +1944,18 @@ impl Default for PartMats {
     fn default() -> Self {
         Self([Mat4::IDENTITY; MAX_PARTS])
     }
+}
+
+/// What the own player has in the head slot of the inventory.
+fn own_head(world: &World) -> Option<&Slot> {
+    let stack = world.inventory.player_slots.get(5)?;
+    Some(stack).filter(|stack| !stack.is_empty())
+}
+
+/// The model of an item on a head, `None` for armour and skulls.
+fn head_look<'a>(world: &'a World, stack: &Slot) -> Option<std::borrow::Cow<'a, str>> {
+    let item = world.item_name(stack.item_id)?;
+    worn_head::is_item_head(item, stack).then(|| item_look(world, stack, Place::Head))?
 }
 
 /// The name an item's model is kept under: the item's, with the colour of this stack.
@@ -2336,6 +2356,15 @@ impl EntitiesV774Client {
     }
 
     /// Starts loading a skin that is only shown as a face (the tab list).
+    pub fn set_item_style(&mut self, style: dropped::ItemStyle) {
+        self.dropped.style = style;
+    }
+
+    pub fn hide_own_skin(&mut self, uuid: Option<u128>) {
+        self.skins.hidden = uuid;
+        self.cosmetics.own_hidden = uuid.is_some();
+    }
+
     pub fn request_skin(&mut self, uuid: u128, properties: &[ProfileProperty]) {
         if let Some(url) = self
             .skins
@@ -2412,6 +2441,10 @@ impl EntitiesV774Client {
                     self.dropped.ensure(hand_model(&name), bake);
                 }
             }
+        }
+        // What is on the own head is seen in third person and in the inventory.
+        if let Some(name) = own_head(world).and_then(|stack| head_look(world, stack)) {
+            self.dropped.ensure(hand_model(&name), bake);
         }
         // The own model's held items (third person) need cells too.
         if self.own.shown
@@ -2818,6 +2851,24 @@ impl EntitiesV774Client {
         if let Some(hat) = &hat {
             self.draw_hat(hat, model, matrix, 1.0, Vec3::ZERO, mesh);
         }
+        if let (Some(stack), Some(part)) = (own_head(world), model.part_index("head")) {
+            let head = matrix * self.part_mats.0[part];
+            self.draw_worn_head(world, uuid, stack, head, 1.0, mesh);
+        }
+    }
+
+    /// Changes when the block or skull on the own head can be drawn or gets another skin.
+    pub fn own_head_key(&mut self, world: &World, uuid: u128) -> Option<(u32, u32)> {
+        let stack = own_head(world)?;
+        let kind = world
+            .item_name(stack.item_id)
+            .and_then(worn_head::HeadKind::of_item);
+        if let Some(kind) = kind {
+            let (slot, _) = self.skull_cell(kind, uuid, Some(stack))?;
+            return Some((slot.into(), 0));
+        }
+        self.dropped
+            .icon_origin(hand_model(&head_look(world, stack)?))
     }
 
     /// The texture cell of the local player's cape once it is ready.
@@ -2852,37 +2903,28 @@ impl EntitiesV774Client {
         }
     }
 
-    /// Draws what the entity wears in its head slot that is not armour: a skull (a player head
-    /// with the skin of its profile) or an item with its `head` display.
+    /// Draws what is in the head slot and is not armour, on a head with the model matrix `matrix`: a
+    /// skull (a player head with the skin of its profile) or an item with its `head` display.
     #[allow(clippy::too_many_arguments)]
     fn draw_worn_head(
         &mut self,
         world: &World,
-        entity: &mako_world_v774::Entity,
-        part: usize,
+        wearer: u128,
+        stack: &Slot,
+        matrix: Mat4,
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
-        let Some(stack) = entity
-            .equipment
-            .get(&worn_head::HEAD)
-            .filter(|s| !s.is_empty())
-        else {
-            return;
-        };
         let Some(item) = world.item_name(stack.item_id) else {
             return;
         };
-        let matrix = self.part_mats.0[part];
         let Some(kind) = worn_head::HeadKind::of_item(item) else {
-            if worn_head::is_item_head(item, stack)
-                && let Some(look) = item_look(world, stack, Place::Head)
-            {
+            if let Some(look) = head_look(world, stack) {
                 let look = hand_model(&look);
                 if let Some(kind) = self.dropped.skull(look) {
                     if let Some(placed) = self.dropped.skull_worn(look, matrix) {
                         let stack = Some(stack);
-                        self.draw_skull_item(kind, placed, entity.uuid, stack, brightness, mesh);
+                        self.draw_skull_item(kind, placed, wearer, stack, brightness, mesh);
                     }
                     return;
                 }
@@ -2890,7 +2932,7 @@ impl EntitiesV774Client {
             }
             return;
         };
-        let Some((slot, tex)) = self.skull_cell(kind, entity.uuid, Some(stack)) else {
+        let Some((slot, tex)) = self.skull_cell(kind, wearer, Some(stack)) else {
             return;
         };
         self.worn_heads
@@ -3093,6 +3135,22 @@ impl EntitiesV774Client {
         let shown = self.own.active && self.own.shown;
         let entity = shown.then(|| self.own.store.get(self.own.id)).flatten()?;
         Some((entity, self.own.pose()?.into()))
+    }
+
+    /// Where each primed TNT in sight of the client stands, with the ticks its fuse has left.
+    pub(crate) fn fuses<'a>(
+        &'a self,
+        world: &'a World,
+    ) -> impl Iterator<Item = ([f64; 3], f32)> + 'a {
+        world
+            .entities
+            .iter()
+            .filter_map(|entity| match self.falling.sample(entity)? {
+                (at, falling::Look::Primed { left, .. }) if !entity.is_invisible() => {
+                    Some((at, left))
+                }
+                _ => None,
+            })
     }
 
     /// Where `entity` was drawn by the last [`Self::fill`] and where it looked. An interaction has no
@@ -4847,8 +4905,12 @@ impl EntitiesV774Client {
                 }
             }
         }
-        if let Some(part) = model.part_index("head") {
-            self.draw_worn_head(world, entity, part, brightness, mesh);
+        let on_head = entity.equipment.get(&worn_head::HEAD);
+        if let (Some(stack), Some(part)) =
+            (on_head.filter(|s| !s.is_empty()), model.part_index("head"))
+        {
+            let head = self.part_mats.0[part];
+            self.draw_worn_head(world, entity.uuid, stack, head, brightness, mesh);
         }
         if let Some(hat) = &hat {
             self.draw_hat(hat, model, Mat4::IDENTITY, brightness, viewer, mesh);
@@ -6110,6 +6172,54 @@ mod tests {
                 "{name}: {asked:?}"
             );
         }
+    }
+
+    /// A pumpkin on the own head (`1.21.11-shots-own-head`) is asked for and drawn, in the world and in the
+    /// inventory.
+    #[test]
+    fn what_is_on_the_own_head_is_loaded_and_drawn() {
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let registries = [
+            registry("entity_type", &["player"]),
+            registry("item", &["air", "carved_pumpkin", "skeleton_skull"]),
+        ];
+        world.registries =
+            mako_world_v774::RegistryLookups::from_registries(&registries, &[]).unwrap();
+        world.inventory.player_slots.resize(46, Slot::default());
+        let mut client = EntitiesV774Client::default();
+        let doll = |client: &mut EntitiesV774Client, world: &World| {
+            let hands = PreviewHands {
+                selected: 0,
+                left_handed: false,
+                hidden: false,
+                layers: 0x7f,
+            };
+            let look = mako_render::player_model::InventoryLook::new(0.0, 0.0);
+            let mut mesh = EntityMeshV774::default();
+            client.fill_inventory_player(world, 1, hands, look, Mat4::IDENTITY, &mut mesh);
+            mesh.quad_count()
+        };
+        let bare = doll(&mut client, &world);
+        assert_eq!(client.own_head_key(&world, 1), None);
+
+        world.inventory.player_slots[5] = Slot {
+            count: 1,
+            item_id: 1,
+            ..Slot::default()
+        };
+        assert_eq!(client.own_head_key(&world, 1), None);
+        let mut asked = Vec::new();
+        client.prepare_items(&world, [0.0; 3], 32.0, &mut |item| {
+            asked.push(item.to_string());
+            Bake::done(Some(coloured_sprite()))
+        });
+        assert_eq!(asked, ["minecraft:carved_pumpkin"]);
+        assert!(client.own_head_key(&world, 1).is_some());
+        assert_eq!(doll(&mut client, &world), bare + 1);
+
+        world.inventory.player_slots[5].item_id = 2;
+        assert!(client.own_head_key(&world, 1).is_some());
+        assert_eq!(doll(&mut client, &world), bare + 6);
     }
 
     /// A witch drinks under her nose (`1.21.11-mob-items/03_holders_side`, oracle run 52144153204)

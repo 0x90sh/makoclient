@@ -112,7 +112,7 @@ impl Gear {
 impl Cosmetics {
     /// The item on a player, as far as it can be drawn: known, allowed, and with its texture loaded.
     fn worn(&mut self, uuid: u128, own: bool) -> Option<WornModel> {
-        if !self.allowed {
+        if !self.allowed || own && self.own_hidden {
             return None;
         }
         #[cfg(feature = "dev")]
