@@ -14,7 +14,7 @@ use mako_protocol::v774::login::{LoginAcknowledged, LoginStart};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::serverbound as play_sb;
 use mako_protocol::v774::recipe_book::serverbound::{ChangeRecipeBookSettings, SeenRecipe};
-use mako_protocol::v774::screens::serverbound::EditBook;
+use mako_protocol::v774::screens::serverbound::{CommandBlockMode, EditBook, ProgramCommandBlock};
 use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
@@ -1199,6 +1199,15 @@ impl Hostile {
                 title: self.coin().then(|| self.string(30)),
             })
             .encode(),
+            26 => (ProgramCommandBlock {
+                pos: self.place(),
+                command: self.string(300),
+                mode: CommandBlockMode::Chain,
+                track_output: self.coin(),
+                conditional: self.coin(),
+                always_active: self.coin(),
+            })
+            .encode(),
             _ => {
                 let kind = match self.below(3) {
                     0 => InteractKind::Attack,
@@ -1251,7 +1260,7 @@ impl Hostile {
     }
 }
 
-const LATE_KINDS: usize = 27;
+const LATE_KINDS: usize = 28;
 
 /// `packets` hostile packets from guests that come and go, with fixed `seed`s.
 fn storm(server: &mut Server, seed: u64, packets: usize) {

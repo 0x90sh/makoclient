@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
+use mako_protocol::v774::hud::MAX_CHAT_MESSAGE_CHARS;
 use mako_protocol::v774::play::{
     COMMAND_NODE_ARGUMENT, COMMAND_NODE_LITERAL, CommandNode, CommandProperties,
 };
@@ -106,8 +107,8 @@ pub enum Hint {
 }
 
 impl CommandLine {
-    /// `line` with its slash, the cursor as a byte offset in it. `offered` says that there are
-    /// suggestions for the word at the cursor, also when their list was closed.
+    /// `line` with or without a slash, the cursor as a byte offset in it. `offered` says that there
+    /// are suggestions for the word at the cursor, also when their list was closed.
     pub fn read(
         tree: &CommandTree,
         known: &KnownNames,
@@ -116,9 +117,6 @@ impl CommandLine {
         offered: bool,
         lang: &HashMap<String, String>,
     ) -> Self {
-        if !line.starts_with('/') {
-            return Self::default();
-        }
         let parsed = tree.read(known, line);
         let mut arguments = Vec::new();
         for step in parsed.steps.iter().filter(|step| step.argument) {
@@ -132,17 +130,18 @@ impl CommandLine {
         let hint = if wrong && cursor == line.len() && !offered {
             Some(Hint::Errors(parsed.errors(line, word, lang)))
         } else {
-            let (parent, at) = parsed
+            let step = parsed
                 .steps
                 .iter()
-                .find(|step| step.range.start <= cursor && cursor <= step.range.end)
-                .map_or((parsed.node, word), |step| (step.parent, step.range.start));
+                .find(|step| step.range.start <= cursor && cursor <= step.range.end);
+            let (parent, at) =
+                step.map_or((parsed.node, word), |step| (step.parent, step.range.start));
             let lines = tree.usages(parent);
             // Real frames: `/time ` is an error once its list is closed, `/execute at @s ` is not.
             let jumped = parsed.jumps > parsed.steps.last().map_or(0, |step| step.jumps);
             if !lines.is_empty() {
                 Some(Hint::Usage { at, lines })
-            } else if wrong || !(rest.is_empty() || jumped) {
+            } else if step.is_none() && (wrong || !(rest.is_empty() || jumped)) {
                 let at = if wrong { word } else { parsed.end };
                 Some(Hint::Errors(vec![parsed.unknown(at).text(line, lang)]))
             } else {
@@ -168,12 +167,14 @@ impl Parsed {
     }
 
     fn unknown(&self, at: usize) -> Fault {
+        // Spaces in front of the first word do not move the place (`13_typed` in
+        // `scenarios/1.21.11-screens-command-block`).
+        let (key, at) = match self.steps.is_empty() {
+            true => ("command.unknown.command", self.end),
+            false => ("command.unknown.argument", at),
+        };
         Fault {
-            key: if self.steps.is_empty() {
-                "command.unknown.command"
-            } else {
-                "command.unknown.argument"
-            },
+            key,
             args: Vec::new(),
             at,
         }
@@ -388,6 +389,15 @@ fn argument_end(
         }
         // `/random value 1..5`.
         Some(39) => return range_end(line, at, Number::Whole),
+        Some(MESSAGE_PARSER) => {
+            let units = taken.encode_utf16().count();
+            if units > MAX_CHAT_MESSAGE_CHARS {
+                let most = MAX_CHAT_MESSAGE_CHARS.to_string();
+                let units = units.to_string();
+                let args = [units.as_str(), &most];
+                return fault("argument.message.too_long", &args, NOWHERE);
+            }
+        }
         // A number and a unit. Only a wrong unit is recorded; days, seconds and ticks are not checked.
         Some(43) => {
             let digits = taken
@@ -571,11 +581,12 @@ impl CommandTree {
         }
     }
 
-    /// Reads `line`, which starts with a slash.
+    /// Reads `line`, whose slash may be missing.
     fn read(&self, known: &KnownNames, line: &str) -> Parsed {
+        let first = usize::from(line.starts_with('/'));
         let start = Parsed {
             node: self.root,
-            end: 1,
+            end: first,
             ..Parsed::default()
         };
         Reader {
@@ -584,15 +595,20 @@ impl CommandTree {
             line,
             visits: 0,
         }
-        .descend(start, 1, 0)
+        .descend(start, first, 0)
     }
 
     /// What can stand at the end of `line`, the text before the cursor with its slash.
     pub fn offers(&self, known: &KnownNames, names: &Names, line: &str) -> Offers {
-        let mut out = Offers::default();
-        if !line.starts_with('/') {
-            return out;
+        match line.starts_with('/') {
+            true => self.bare_offers(known, names, line),
+            false => Offers::default(),
         }
+    }
+
+    /// The same for the line of a command block, which needs no slash.
+    pub fn bare_offers(&self, known: &KnownNames, names: &Names, line: &str) -> Offers {
+        let mut out = Offers::default();
         let parsed = self.read(known, line);
         let step = parsed
             .steps
@@ -600,7 +616,7 @@ impl CommandTree {
             .find(|step| step.range.end == line.len());
         let (parent, at) = match step {
             Some(step) => (step.parent, step.range.start),
-            None if parsed.steps.is_empty() => (self.root, 1),
+            None if parsed.steps.is_empty() => (self.root, parsed.end),
             None if line[parsed.end..].starts_with(' ') => (parsed.node, parsed.end + 1),
             None => return out,
         };

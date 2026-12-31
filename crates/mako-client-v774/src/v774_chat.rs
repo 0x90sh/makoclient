@@ -42,7 +42,7 @@ pub use crate::v774_command_line::Doubt;
 use crate::v774_command_line::{CommandLine, Hint, KnownNames};
 use crate::v774_offers::{Names, Offers, block_properties};
 use crate::v774_settings::ModernBind;
-use crate::v774_suggest::{CommandTree, SuggestList};
+use crate::v774_suggest::{CHAT_ROWS, CommandTree, SuggestList};
 
 const MAX_DEPTH: usize = 32;
 const MAX_CHAT_FORMATS: usize = 256;
@@ -1212,9 +1212,24 @@ fn replace_units(text: &str, start: usize, length: usize, insert: &str) -> Strin
     out
 }
 
-struct InputState {
-    edit: TextEdit,
+/// What the client knows about the server's commands. A clone shares it all.
+#[derive(Clone, Default)]
+pub struct Commands {
+    tree: Option<Arc<CommandTree>>,
+    known: Arc<KnownNames>,
+    names: Arc<Names>,
+    /// Command Suggestions: the list opens by itself while a command is typed.
+    suggest: bool,
+}
+
+/// A line that can be a command, with what is offered for it: the chat's, or a command block's.
+pub(crate) struct InputState {
+    pub(crate) edit: TextEdit,
     opened_at: Instant,
+    /// The line is a command also without a slash in front.
+    bare: bool,
+    /// How many suggestions are shown at once.
+    rows: usize,
     list: Option<SuggestList>,
     /// Suggestions that are not shown until Tab asks for them.
     closed: Option<SuggestList>,
@@ -1257,8 +1272,216 @@ enum Place {
 }
 
 impl InputState {
+    fn new(edit: TextEdit, now: Instant) -> Self {
+        Self {
+            edit,
+            opened_at: now,
+            bare: false,
+            rows: CHAT_ROWS,
+            list: None,
+            closed: None,
+            recalled: None,
+            pending: None,
+            command: None,
+            offered: false,
+            answered: false,
+            scroll: 0,
+            restored: false,
+        }
+    }
+
+    /// The line of a command block.
+    pub(crate) fn command_block(edit: TextEdit, rows: usize, now: Instant) -> Self {
+        Self {
+            bare: true,
+            rows,
+            ..Self::new(edit, now)
+        }
+    }
+
+    fn forget_offers(&mut self) {
+        self.list = None;
+        self.closed = None;
+        self.recalled = None;
+        self.pending = None;
+        self.offered = false;
+        self.answered = false;
+    }
+
+    pub(crate) fn is_command(&self, line: &str) -> bool {
+        self.bare || line.starts_with('/')
+    }
+
+    /// Builds the suggestions for the command before the cursor, and returns what the server is
+    /// asked for them. `tab` asks also when they do not open by themselves.
+    pub(crate) fn suggest(
+        &mut self,
+        commands: &Commands,
+        next_id: &mut i32,
+        tab: bool,
+    ) -> Option<Send> {
+        self.forget_offers();
+        // Without Command Suggestions the list waits for Tab, but the server is asked all the same.
+        let place = match tab || commands.suggest {
+            true => Place::Open,
+            false => Place::Closed,
+        };
+        if commands.tree.is_none() && !tab {
+            return None;
+        }
+        self.complete(commands, next_id, self.edit.before_cursor(), place)
+    }
+
+    fn complete(
+        &mut self,
+        commands: &Commands,
+        next_id: &mut i32,
+        line: String,
+        place: Place,
+    ) -> Option<Send> {
+        let offers = match &commands.tree {
+            Some(tree) if self.bare => tree.bare_offers(&commands.known, &commands.names, &line),
+            Some(tree) => tree.offers(&commands.known, &commands.names, &line),
+            None => Offers {
+                ask: true,
+                ..Offers::default()
+            },
+        };
+        if !offers.ask {
+            self.offer(&line, offers, place);
+            return None;
+        }
+        let id = *next_id;
+        *next_id = id.wrapping_add(1);
+        let text = line.clone();
+        self.pending = Some(Pending {
+            id,
+            line,
+            offers,
+            place,
+        });
+        Some(Send::TabComplete { id, text })
+    }
+
+    pub(crate) fn completions(&mut self, packet: &CommandCompletions) {
+        // The answer to an earlier question leaves the last one waiting.
+        let Some(pending) = self
+            .pending
+            .take_if(|pending| pending.id == packet.transaction_id)
+        else {
+            return;
+        };
+        if self.edit.before_cursor() != pending.line {
+            return;
+        }
+        let (original, mut offers) = (pending.line, pending.offers);
+        if packet.start < 0 || packet.length < 0 {
+            return;
+        }
+        let (start, length) = (packet.start as usize, packet.length as usize);
+        let total = units_of(&original);
+        if start > total || length > total - start {
+            return;
+        }
+        let (Some(from), Some(to)) = (
+            char_index_at_units(&original, start),
+            char_index_at_units(&original, start + length),
+        ) else {
+            return;
+        };
+        let after = &original[byte_at(&original, to)..];
+        let matches = packet.matches.iter().map(|m| format!("{}{after}", m.text));
+        offers.add(&original, byte_at(&original, from), matches);
+        self.offer(&original, offers.finish(&original), pending.place);
+    }
+
+    /// The entries for the line and what they replace, also while their list waits for Tab.
+    pub(crate) fn offered(&self) -> Option<(usize, usize, &[String])> {
+        let list = self.list.as_ref().or(self.closed.as_ref())?;
+        Some((list.start, list.length, &list.items))
+    }
+
+    /// The first shown character of a line that is too long for its box.
+    pub(crate) fn scrolled(&self) -> usize {
+        self.scroll
+    }
+
+    /// The commands changed: the line is read again.
+    pub(crate) fn forget_reading(&mut self) {
+        self.command = None;
+    }
+
+    pub(crate) fn list_open(&self) -> bool {
+        self.list.is_some()
+    }
+
+    /// Whether Tab has something to do with suggestions.
+    pub(crate) fn has_list(&self) -> bool {
+        self.list.is_some() || self.closed.is_some()
+    }
+
+    /// Escape: the list goes away until Tab brings it back.
+    pub(crate) fn hide_list(&mut self) {
+        if self.list.is_some() {
+            self.closed = self.list.take();
+        }
+    }
+
+    /// Tab: writes the next entry of the list into the line, or brings a hidden list back.
+    pub(crate) fn take_next(&mut self, back: bool) {
+        if let Some(list) = &mut self.list {
+            if list.applied {
+                list.select(if back { -1 } else { 1 });
+            }
+            apply_suggestion(list, &mut self.edit);
+        } else if self.closed.is_some() {
+            self.list = self.closed.take();
+        }
+    }
+
+    pub(crate) fn select(&mut self, step: isize) {
+        if let Some(list) = &mut self.list {
+            list.select(step);
+            list.applied = false;
+        }
+    }
+
+    pub(crate) fn scroll_list(&mut self, rows: isize) {
+        if let Some(list) = &mut self.list {
+            list.scroll(rows);
+        }
+    }
+
+    /// A click on the list drawn at `rect`.
+    pub(crate) fn take_at(&mut self, rect: [f32; 4], cursor: (f32, f32)) {
+        if let Some(list) = &mut self.list {
+            let row = ((cursor.1 - rect[1]) / ROW) as usize;
+            list.selected = (list.offset + row).min(list.items.len() - 1);
+            apply_suggestion(list, &mut self.edit);
+        }
+    }
+
+    /// The usage or error lines for the command, the one next to the line first.
+    pub(crate) fn hints(
+        &mut self,
+        commands: &Commands,
+        lang: &HashMap<String, String>,
+    ) -> &[String] {
+        self.read_command(commands, lang);
+        match &self.command {
+            Some((_, _, _, command)) => match &command.hint {
+                Some(Hint::Usage { lines, .. } | Hint::Errors(lines)) => lines,
+                None => &[],
+            },
+            None => &[],
+        }
+    }
+
     fn offer(&mut self, line: &str, offers: Offers, place: Place) {
-        let list = word_choices(line, self.edit.text(), offers);
+        let mut list = word_choices(line, self.edit.text(), offers);
+        if let Some(list) = &mut list {
+            list.rows = self.rows;
+        }
         self.offered = list.is_some();
         self.answered = !matches!(place, Place::Recalled);
         match place {
@@ -1269,12 +1492,10 @@ impl InputState {
     }
 
     /// Reads the line again when it or the cursor changed.
-    fn read_command(
-        &mut self,
-        tree: &CommandTree,
-        known: &KnownNames,
-        lang: &HashMap<String, String>,
-    ) {
+    pub(crate) fn read_command(&mut self, commands: &Commands, lang: &HashMap<String, String>) {
+        let Some(tree) = &commands.tree else {
+            return;
+        };
         let (line, cursor) = (self.edit.text(), self.edit.cursor());
         let offered = self.offered;
         let same = |(text, at, was, _): &(String, usize, bool, CommandLine)| {
@@ -1282,9 +1503,231 @@ impl InputState {
         };
         if !self.command.as_ref().is_some_and(same) {
             let at = byte_at(&line, cursor);
-            let command = CommandLine::read(tree, known, &line, at, offered, lang);
+            let command = if self.is_command(&line) {
+                CommandLine::read(tree, &commands.known, &line, at, offered, lang)
+            } else {
+                CommandLine::default()
+            };
             self.command = Some((line, cursor, offered, command));
         }
+    }
+}
+
+/// Where a line is drawn, and what is offered for it.
+pub(crate) struct LinePlace {
+    /// The left end of the text and its top.
+    pub x: f32,
+    pub y: f32,
+    pub room: f32,
+    /// How far the cursor stands behind the last letter.
+    pub gap: f32,
+    pub caret: f32,
+    /// Where the suggestions and the usage of a word at the left end start.
+    pub offers_x: f32,
+    pub usage_x: f32,
+    pub offers: OffersPlace,
+    /// How dark the black behind the suggestions, usages and errors is.
+    pub offers_alpha: f32,
+}
+
+/// The rows of the suggestions, usages and errors end here or start here. Below a line the
+/// suggestions have a top of their own.
+#[derive(Clone, Copy)]
+pub(crate) enum OffersPlace {
+    Above(f32),
+    Below { list: f32, lines: f32 },
+}
+
+impl OffersPlace {
+    /// The top of a list of `rows` suggestions.
+    fn top(self, rows: usize) -> f32 {
+        match self {
+            Self::Above(bottom) => bottom - rows as f32 * ROW,
+            Self::Below { list, .. } => list,
+        }
+    }
+
+    /// The top of the line `row`, counted from the box.
+    fn line(self, row: usize) -> f32 {
+        match self {
+            Self::Above(bottom) => bottom - (row + 1) as f32 * ROW,
+            Self::Below { lines, .. } => lines + row as f32 * ROW,
+        }
+    }
+}
+
+/// The first shown character of a line in a box `room` wide and the end of the shown ones. A line
+/// that is too long scrolls so far that the cursor stays in the box.
+pub(crate) fn shown_part(ui: &mut Ui, edit: &TextEdit, scroll: usize, room: f32) -> (usize, usize) {
+    let chars = edit.chars();
+    let cursor = edit.cursor().min(chars.len());
+    let mut fits = |chars: &mut dyn Iterator<Item = &char>| {
+        let mut width = 0.0;
+        chars
+            .take_while(|c| {
+                width += ui.text_width(c.encode_utf8(&mut [0; 4]), TEXT_SIZE, Weight::Regular);
+                width <= room
+            })
+            .count()
+    };
+    if fits(&mut chars.iter()) == chars.len() {
+        return (0, chars.len());
+    }
+    let earliest = cursor - fits(&mut chars[..cursor].iter().rev());
+    let first = scroll.min(cursor).max(earliest);
+    (first, first + fits(&mut chars[first..].iter()))
+}
+
+impl InputState {
+    /// Draws the text, its cursor and the rest of the selected suggestion.
+    pub(crate) fn draw_line(&mut self, ui: &mut Ui, place: &LinePlace, focused: bool) {
+        let &LinePlace { x, y, .. } = place;
+        let count = self.edit.len();
+        let cursor_at = self.edit.cursor().min(count);
+        let (first, last) = shown_part(ui, &self.edit, self.scroll, place.room);
+        self.scroll = first;
+        let shown = self.edit.slice(first, last);
+        match &self.command {
+            // Real frames (`draft_look_on`): a draft is grey and slanted until it is touched.
+            _ if self.restored => {
+                let draft = FlatSpan {
+                    events: None,
+                    text: shown,
+                    color: COMMAND_WORD,
+                    bold: false,
+                    marks: MARK_ITALIC,
+                    look: None,
+                };
+                ChatOverlay::draw_piece(ui, x, y, &draft, 1.0);
+            }
+            Some((line, _, _, command)) if self.is_command(line) => {
+                let from = byte_at(line, first);
+                let mut pen = x;
+                for (part, color) in command_colours(command, line.len()) {
+                    let part = part.start.max(from)..part.end.min(from + shown.len());
+                    if part.start < part.end {
+                        shadowed_text(ui, pen, y, &line[part.clone()], color);
+                        pen += ui.text_width(&line[part], TEXT_SIZE, Weight::Regular);
+                    }
+                }
+            }
+            _ => shadowed_text(ui, x, y, &shown, INPUT_TEXT),
+        }
+        let before = self.edit.slice(first, cursor_at);
+        let mut cursor_x = x + ui.text_width(&before, TEXT_SIZE, Weight::Regular);
+        if cursor_at == count && count > 0 {
+            cursor_x += place.gap;
+        }
+        if focused && text_field::blink(self.opened_at.elapsed().as_millis()) {
+            if cursor_at < count {
+                ui.rect(cursor_x, y - 1.0, 1.0, place.caret, rgb(INPUT_TEXT), 0.0);
+            } else {
+                shadowed_text(ui, cursor_x, y, "_", INPUT_TEXT);
+            }
+        }
+        if cursor_at == count
+            && let Some(list) = self.list.as_ref().or(self.recalled.as_ref())
+        {
+            let applied = replace_units(
+                &list.original,
+                list.start,
+                list.length,
+                &list.items[list.selected],
+            );
+            if let Some(rest) = applied.strip_prefix(self.edit.text().as_str()) {
+                shadowed_text(ui, cursor_x - place.gap, y, rest, GHOST);
+            }
+        }
+    }
+
+    /// Draws the suggestions, or else the usage or the errors. Returns where the list is; the mouse
+    /// selects an entry when it `moved` over it.
+    pub(crate) fn draw_offers(
+        &mut self,
+        ui: &mut Ui,
+        place: &LinePlace,
+        cursor: (f32, f32),
+        moved: bool,
+    ) -> Option<[f32; 4]> {
+        let width = ui.size().0;
+        let (first, count) = (self.scroll, self.edit.len());
+        let fill = rgba(0x000000, place.offers_alpha);
+        if let Some(list) = &mut self.list {
+            let widest = *list.width.get_or_insert_with(|| {
+                list.items
+                    .iter()
+                    .map(|item| ui.text_width(item, TEXT_SIZE, Weight::Regular))
+                    .fold(0.0, f32::max)
+            });
+            let typed = char_index_at_units(&list.original, list.start).unwrap_or(0);
+            let before = self.edit.slice(first, typed.clamp(first, count));
+            let word_x = place.offers_x + ui.text_width(&before, TEXT_SIZE, Weight::Regular);
+            let w = widest.ceil() + 1.0;
+            let x = (word_x - 1.0).min(place.offers_x + place.room - w).max(0.0);
+            let shown = list.shown();
+            let top = place.offers.top(shown);
+            let bottom = top + shown as f32 * ROW;
+            let rect = [x, top, w, bottom - top];
+            if moved && contains(rect, cursor) {
+                let row = list.offset + ((cursor.1 - top) / ROW) as usize;
+                if row < list.items.len() && row != list.selected {
+                    list.selected = row;
+                    list.applied = false;
+                }
+            }
+            for row in 0..shown {
+                let at = top + row as f32 * ROW;
+                ui.rect(x, at, w, ROW, fill, 0.0);
+                let index = list.offset + row;
+                let colour = if index == list.selected {
+                    SELECTED
+                } else {
+                    UNSELECTED
+                };
+                shadowed_text(ui, x + 1.0, at + 2.0, &list.items[index], colour);
+            }
+            if list.items.len() > shown {
+                let below = list.items.len() - list.offset - shown;
+                for (at, hidden) in [(top - 1.0, list.offset), (bottom, below)] {
+                    ui.rect(x, at, w, 1.0, fill, 0.0);
+                    if hidden > 0 {
+                        for dot in (0..w as u32).step_by(2) {
+                            ui.rect(x + dot as f32, at, 1.0, 1.0, rgb(0xffffff), 0.0);
+                        }
+                    }
+                }
+            }
+            return Some(rect);
+        }
+        if self.pending.is_some() {
+            return None;
+        }
+        let (line, _, _, command) = self.command.as_ref()?;
+        match command.hint.as_ref()? {
+            Hint::Errors(lines) => {
+                for (row, text) in lines.iter().enumerate() {
+                    let top = place.offers.line(row);
+                    ui.rect(0.0, top, width, ROW, fill, 0.0);
+                    shadowed_text(ui, 0.0, top + 2.0, text, COMMAND_ERROR);
+                }
+            }
+            Hint::Usage { at, lines } => {
+                let widest = lines
+                    .iter()
+                    .map(|text| ui.text_width(text, TEXT_SIZE, Weight::Regular))
+                    .fold(0.0, f32::max);
+                let before = &line[byte_at(line, first).min(*at)..*at];
+                let word_x = place.usage_x + ui.text_width(before, TEXT_SIZE, Weight::Regular);
+                let w = widest.ceil() + 2.0;
+                let x = (word_x.min(width - widest.ceil()) - 1.0).max(0.0);
+                for (row, text) in lines.iter().enumerate() {
+                    let top = place.offers.line(row);
+                    ui.rect(x, top, w, ROW, fill, 0.0);
+                    shadowed_text(ui, x + 1.0, top + 2.0, text, COMMAND_WORD);
+                }
+            }
+        }
+        None
     }
 }
 
@@ -1511,9 +1954,7 @@ pub struct ChatOverlay {
     history: ChatHistory,
     clipboard: SystemClipboard,
     next_completion_id: i32,
-    tree: Option<CommandTree>,
-    known: KnownNames,
-    names: Names,
+    commands: Commands,
     requests: VecDeque<Send>,
     /// The suggestion list's rows on screen, and where the cursor was last drawn.
     list_rect: Option<[f32; 4]>,
@@ -1565,9 +2006,10 @@ impl ChatOverlay {
             history: ChatHistory::default(),
             clipboard: SystemClipboard::new(),
             next_completion_id: 0,
-            tree: None,
-            known: KnownNames::default(),
-            names: Names::default(),
+            commands: Commands {
+                suggest: ChatLook::default().suggest,
+                ..Commands::default()
+            },
             requests: VecDeque::new(),
             list_rect: None,
             cursor: (0.0, 0.0),
@@ -1595,6 +2037,7 @@ impl ChatOverlay {
 
     pub fn set_look(&mut self, look: ChatLook) {
         self.look = look;
+        self.commands.suggest = look.suggest;
     }
 
     pub fn set_language(&mut self, lang: HashMap<String, String>) {
@@ -1958,38 +2401,14 @@ impl ChatOverlay {
     }
 
     pub fn completions(&mut self, packet: &CommandCompletions) {
-        let Some(input) = &mut self.input else {
-            return;
-        };
-        // The answer to an earlier question leaves the last one waiting.
-        let Some(pending) = input
-            .pending
-            .take_if(|pending| pending.id == packet.transaction_id)
-        else {
-            return;
-        };
-        if input.edit.before_cursor() != pending.line {
-            return;
+        if let Some(input) = &mut self.input {
+            input.completions(packet);
         }
-        let (original, mut offers) = (pending.line, pending.offers);
-        if packet.start < 0 || packet.length < 0 {
-            return;
-        }
-        let (start, length) = (packet.start as usize, packet.length as usize);
-        let total = units_of(&original);
-        if start > total || length > total - start {
-            return;
-        }
-        let (Some(from), Some(to)) = (
-            char_index_at_units(&original, start),
-            char_index_at_units(&original, start + length),
-        ) else {
-            return;
-        };
-        let after = &original[byte_at(&original, to)..];
-        let matches = packet.matches.iter().map(|m| format!("{}{after}", m.text));
-        offers.add(&original, byte_at(&original, from), matches);
-        input.offer(&original, offers.finish(&original), pending.place);
+    }
+
+    /// What is known about the server's commands, for another box than the chat's.
+    pub fn commands(&self) -> Commands {
+        self.commands.clone()
     }
 
     pub fn set_commands(
@@ -1999,28 +2418,29 @@ impl ChatOverlay {
         lookups: &RegistryLookups,
         blocks: &BlockRegistry,
     ) {
-        self.known = KnownNames::new(&nodes, lookups);
-        self.names.read(&nodes, lookups);
-        if self.names.properties.is_empty() {
-            self.names.properties = Arc::new(block_properties(blocks));
+        self.commands.known = Arc::new(KnownNames::new(&nodes, lookups));
+        let names = Arc::make_mut(&mut self.commands.names);
+        names.read(&nodes, lookups);
+        if names.properties.is_empty() {
+            names.properties = Arc::new(block_properties(blocks));
         }
         if let Some(input) = &mut self.input {
-            input.command = None;
+            input.forget_reading();
         }
-        self.tree = Some(CommandTree::new(nodes, root));
+        self.commands.tree = Some(Arc::new(CommandTree::new(nodes, root)));
     }
 
     pub fn set_players(&mut self, names: Vec<String>) {
-        self.names.players = names;
+        Arc::make_mut(&mut self.commands.names).players = names;
     }
 
     pub fn set_teams(&mut self, names: Vec<String>) {
-        self.names.teams = names;
+        Arc::make_mut(&mut self.commands.names).teams = names;
     }
 
     /// The dimensions of the server, from the join packet.
     pub fn set_levels(&mut self, names: Vec<String>) {
-        self.names.levels = names;
+        Arc::make_mut(&mut self.commands.names).levels = names;
     }
 
     /// The line in the open box, for replays.
@@ -2032,24 +2452,14 @@ impl ChatOverlay {
     /// The entries offered for the typed line and what they replace, in UTF-16 units, also while
     /// their list waits for Tab.
     pub fn offered(&self) -> Option<(usize, usize, &[String])> {
-        let input = self.input.as_ref()?;
-        let list = input.list.as_ref().or(input.closed.as_ref())?;
-        Some((list.start, list.length, &list.items))
+        self.input.as_ref()?.offered()
     }
 
     /// The usage or error lines for the typed command, the lowest first.
     pub fn hints(&mut self) -> Vec<String> {
-        let (Some(input), Some(tree)) = (&mut self.input, &self.tree) else {
-            return Vec::new();
-        };
-        input.read_command(tree, &self.known, &self.lang);
-        match input
-            .command
-            .as_ref()
-            .map(|(_, _, _, command)| &command.hint)
-        {
-            Some(Some(Hint::Usage { lines, .. } | Hint::Errors(lines))) => lines.clone(),
-            _ => Vec::new(),
+        match &mut self.input {
+            Some(input) => input.hints(&self.commands, &self.lang).to_vec(),
+            None => Vec::new(),
         }
     }
 
@@ -2073,55 +2483,16 @@ impl ChatOverlay {
         let Some(input) = &mut self.input else {
             return;
         };
-        input.list = None;
-        input.closed = None;
-        input.recalled = None;
-        input.pending = None;
-        input.offered = false;
-        input.answered = false;
         let before = input.edit.before_cursor();
         if !before.starts_with('/') {
+            input.forget_offers();
             if tab && !before.is_empty() {
-                input.list = word_list(&self.names.players, &self.suggestions, input);
+                input.list = word_list(&self.commands.names.players, &self.suggestions, input);
             }
             return;
         }
-        // Without Command Suggestions the list waits for Tab, but the server is asked all the same.
-        let place = match tab || self.look.suggest {
-            true => Place::Open,
-            false => Place::Closed,
-        };
-        if self.tree.is_some() || tab {
-            self.complete(before, place);
-        }
-    }
-
-    fn complete(&mut self, line: String, place: Place) {
-        let Some(input) = &mut self.input else {
-            return;
-        };
-        let offers = match &self.tree {
-            Some(tree) => tree.offers(&self.known, &self.names, &line),
-            None => Offers {
-                ask: true,
-                ..Offers::default()
-            },
-        };
-        if !offers.ask {
-            return input.offer(&line, offers, place);
-        }
-        let id = self.next_completion_id;
-        self.next_completion_id = id.wrapping_add(1);
-        self.requests.push_back(Send::TabComplete {
-            id,
-            text: line.clone(),
-        });
-        input.pending = Some(Pending {
-            id,
-            line,
-            offers,
-            place,
-        });
+        let asked = input.suggest(&self.commands, &mut self.next_completion_id, tab);
+        self.requests.extend(asked);
     }
 
     /// A line out of the history opens no list, but the rest of its first suggestion stands after
@@ -2130,21 +2501,17 @@ impl ChatOverlay {
         let Some(input) = &mut self.input else {
             return;
         };
-        input.recalled = None;
-        input.closed = None;
-        input.pending = None;
-        input.offered = false;
-        input.answered = false;
+        input.forget_offers();
         let before = input.edit.before_cursor();
-        if before.starts_with('/') && self.tree.is_some() {
-            self.complete(before.clone(), Place::Recalled);
+        if before.starts_with('/') && self.commands.tree.is_some() {
             // The real client asks twice for such a line (`13_keys`).
-            if self
-                .input
-                .as_ref()
-                .is_some_and(|input| input.pending.is_some())
-            {
-                self.complete(before, Place::Recalled);
+            for _ in 0..2 {
+                let next = &mut self.next_completion_id;
+                let asked = input.complete(&self.commands, next, before.clone(), Place::Recalled);
+                if asked.is_none() {
+                    break;
+                }
+                self.requests.extend(asked);
             }
         }
     }
@@ -2179,17 +2546,8 @@ impl ChatOverlay {
         edit.insert(if restored { &self.draft } else { prefix });
         self.history.reset();
         self.input = Some(InputState {
-            edit,
-            opened_at: now,
-            list: None,
-            closed: None,
-            recalled: None,
-            pending: None,
-            command: None,
-            offered: false,
-            answered: false,
-            scroll: 0,
             restored,
+            ..InputState::new(edit, now)
         });
         self.suggest(false);
     }
@@ -2215,9 +2573,9 @@ impl ChatOverlay {
     pub fn wheel(&mut self, notches: i32, shift: bool) {
         if let Some(rect) = self.list_rect
             && contains(rect, self.cursor)
-            && let Some(list) = self.input.as_mut().and_then(|input| input.list.as_mut())
+            && let Some(input) = self.input.as_mut().filter(|input| input.list_open())
         {
-            list.scroll(-notches.signum() as isize);
+            input.scroll_list(-notches.signum() as isize);
             return;
         }
         let step = if shift { 1 } else { SCROLL_ROWS };
@@ -2255,7 +2613,7 @@ impl ChatOverlay {
         let mut paged = 0;
         match code {
             KeyCode::Escape if !repeat && input.list.is_some() => {
-                input.closed = input.list.take();
+                input.hide_list();
                 recompute = false;
             }
             KeyCode::Escape if !repeat => {
@@ -2269,13 +2627,8 @@ impl ChatOverlay {
             }
             KeyCode::Tab if !repeat => {
                 recompute = false;
-                if let Some(list) = &mut input.list {
-                    if list.applied {
-                        list.select(if shift { -1 } else { 1 });
-                    }
-                    apply_suggestion(list, &mut input.edit);
-                } else if input.closed.is_some() {
-                    input.list = input.closed.take();
+                if input.has_list() {
+                    input.take_next(shift);
                 } else if !input.answered {
                     reopen = true;
                 }
@@ -2286,10 +2639,7 @@ impl ChatOverlay {
             }
             KeyCode::ArrowUp | KeyCode::ArrowDown if input.list.is_some() => {
                 recompute = false;
-                if let Some(list) = &mut input.list {
-                    list.select(if code == KeyCode::ArrowUp { -1 } else { 1 });
-                    list.applied = false;
-                }
+                input.select(if code == KeyCode::ArrowUp { -1 } else { 1 });
             }
             KeyCode::ArrowUp if !repeat => {
                 recompute = false;
@@ -2366,12 +2716,9 @@ impl ChatOverlay {
         }
         if let Some(rect) = self.list_rect
             && contains(rect, cursor)
-            && let Some(input) = &mut self.input
-            && let Some(list) = &mut input.list
+            && let Some(input) = self.input.as_mut().filter(|input| input.list_open())
         {
-            list.selected =
-                (list.offset + ((cursor.1 - rect[1]) / ROW) as usize).min(list.items.len() - 1);
-            apply_suggestion(list, &mut input.edit);
+            input.take_at(rect, cursor);
             input.restored = false;
             return outcome;
         }
@@ -2432,8 +2779,8 @@ impl ChatOverlay {
     pub fn doubt(&self, command: &str) -> Option<Doubt> {
         // Without a command tree every command is an unknown one (`no_tree_*` in
         // `scenarios/1.21.11-network/camera_more.json`).
-        match &self.tree {
-            Some(tree) => tree.doubt(&self.known, command),
+        match &self.commands.tree {
+            Some(tree) => tree.doubt(&self.commands.known, command),
             None => Some(Doubt::Unknown),
         }
     }
@@ -2713,9 +3060,7 @@ impl ChatOverlay {
         let Some(input) = &mut self.input else {
             return;
         };
-        if let Some(tree) = &self.tree {
-            input.read_command(tree, &self.known, &self.lang);
-        }
+        input.read_command(&self.commands, &self.lang);
         let strip_top = height - INPUT_STRIP_HEIGHT;
         let strip = [2.0, strip_top, width - 4.0, 12.0];
         ui.rect(
@@ -2727,175 +3072,21 @@ impl ChatOverlay {
             0.0,
         );
         self.input_rect = Some(strip);
-        let y = strip_top + 2.0;
         ui.typing_at(2.0, strip_top, width - 4.0, 12.0);
-        // A line wider than the box scrolls so the caret stays inside it.
-        let room = width - INPUT_LEFT - INPUT_RIGHT;
-        let count = input.edit.len();
-        let cursor_at = input.edit.cursor().min(count);
-        let mut first = input.scroll.min(cursor_at);
-        let mut last = count;
-        if ui.text_width(&input.edit.text(), TEXT_SIZE, Weight::Regular) <= room {
-            first = 0;
-        } else {
-            while first < cursor_at
-                && ui.text_width(
-                    &input.edit.slice(first, cursor_at),
-                    TEXT_SIZE,
-                    Weight::Regular,
-                ) > room
-            {
-                first += 1;
-            }
-            last = first;
-            while last < count
-                && ui.text_width(
-                    &input.edit.slice(first, last + 1),
-                    TEXT_SIZE,
-                    Weight::Regular,
-                ) <= room
-            {
-                last += 1;
-            }
-        }
-        input.scroll = first;
-        let shown = input.edit.slice(first, last);
-        match &input.command {
-            // Real frames (`draft_look_on`): a draft is grey and slanted until it is touched.
-            _ if input.restored => {
-                let draft = FlatSpan {
-                    events: None,
-                    text: shown,
-                    color: COMMAND_WORD,
-                    bold: false,
-                    marks: MARK_ITALIC,
-                    look: None,
-                };
-                Self::draw_piece(ui, INPUT_LEFT, y, &draft, 1.0);
-            }
-            Some((line, _, _, command)) if line.starts_with('/') => {
-                let from = byte_at(line, first);
-                let mut pen = INPUT_LEFT;
-                for (part, color) in command_colours(command, line.len()) {
-                    let part = part.start.max(from)..part.end.min(from + shown.len());
-                    if part.start < part.end {
-                        shadowed_text(ui, pen, y, &line[part.clone()], color);
-                        pen += ui.text_width(&line[part], TEXT_SIZE, Weight::Regular);
-                    }
-                }
-            }
-            _ => shadowed_text(ui, INPUT_LEFT, y, &shown, INPUT_TEXT),
-        }
-        if text_field::blink(input.opened_at.elapsed().as_millis()) {
-            let cursor_x = INPUT_LEFT
-                + ui.text_width(
-                    &input.edit.slice(first, cursor_at),
-                    TEXT_SIZE,
-                    Weight::Regular,
-                );
-            if cursor_at < count {
-                ui.rect(cursor_x, y - 1.0, 1.0, LINE + 1.0, rgb(INPUT_TEXT), 0.0);
-            } else {
-                shadowed_text(ui, cursor_x, y, "_", INPUT_TEXT);
-            }
-        }
+        let place = LinePlace {
+            x: INPUT_LEFT,
+            y: strip_top + 2.0,
+            room: width - INPUT_LEFT - INPUT_RIGHT,
+            gap: 0.0,
+            caret: LINE + 1.0,
+            offers_x: INPUT_LEFT,
+            usage_x: INPUT_LEFT,
+            offers: OffersPlace::Above(height - LIST_BOTTOM),
+            offers_alpha: LIST_ALPHA,
+        };
+        input.draw_line(ui, &place, true);
         let moved = std::mem::replace(&mut self.cursor, cursor) != cursor;
-        self.list_rect = None;
-        if cursor_at == count
-            && let Some(list) = input.list.as_ref().or(input.recalled.as_ref())
-        {
-            let applied = replace_units(
-                &list.original,
-                list.start,
-                list.length,
-                &list.items[list.selected],
-            );
-            if let Some(rest) = applied.strip_prefix(input.edit.text().as_str()) {
-                let pen = INPUT_LEFT
-                    + ui.text_width(&input.edit.slice(first, count), TEXT_SIZE, Weight::Regular);
-                shadowed_text(ui, pen, y, rest, GHOST);
-            }
-        }
-        if let Some(list) = &mut input.list {
-            let widest = *list.width.get_or_insert_with(|| {
-                list.items
-                    .iter()
-                    .map(|item| ui.text_width(item, TEXT_SIZE, Weight::Regular))
-                    .fold(0.0, f32::max)
-            });
-            let typed = char_index_at_units(&list.original, list.start).unwrap_or(0);
-            let word_x = INPUT_LEFT
-                + ui.text_width(
-                    &input.edit.slice(first, typed.clamp(first, count)),
-                    TEXT_SIZE,
-                    Weight::Regular,
-                );
-            let w = widest.ceil() + 1.0;
-            let x = (word_x - 1.0).min(INPUT_LEFT + room - w).max(0.0);
-            let shown = list.shown();
-            let top = height - LIST_BOTTOM - shown as f32 * ROW;
-            let rect = [x, top, w, shown as f32 * ROW];
-            self.list_rect = Some(rect);
-            if moved && contains(rect, cursor) {
-                let row = list.offset + ((cursor.1 - top) / ROW) as usize;
-                if row < list.items.len() && row != list.selected {
-                    list.selected = row;
-                    list.applied = false;
-                }
-            }
-            let fill = rgba(0x000000, LIST_ALPHA);
-            for row in 0..shown {
-                let at = top + row as f32 * ROW;
-                ui.rect(x, at, w, ROW, fill, 0.0);
-                let index = list.offset + row;
-                let colour = if index == list.selected {
-                    SELECTED
-                } else {
-                    UNSELECTED
-                };
-                shadowed_text(ui, x + 1.0, at + 2.0, &list.items[index], colour);
-            }
-            if list.items.len() > shown {
-                let below = list.items.len() - list.offset - shown;
-                for (at, hidden) in [(top - 1.0, list.offset), (height - LIST_BOTTOM, below)] {
-                    ui.rect(x, at, w, 1.0, fill, 0.0);
-                    if hidden > 0 {
-                        for dot in (0..w as u32).step_by(2) {
-                            ui.rect(x + dot as f32, at, 1.0, 1.0, rgb(0xffffff), 0.0);
-                        }
-                    }
-                }
-            }
-        } else if input.pending.is_none()
-            && let Some((line, _, _, command)) = &input.command
-            && let Some(hint) = &command.hint
-        {
-            let fill = rgba(0x000000, LIST_ALPHA);
-            match hint {
-                Hint::Errors(lines) => {
-                    for (row, text) in lines.iter().enumerate() {
-                        let top = height - LIST_BOTTOM - (row + 1) as f32 * ROW;
-                        ui.rect(0.0, top, width, ROW, fill, 0.0);
-                        shadowed_text(ui, 0.0, top + 2.0, text, COMMAND_ERROR);
-                    }
-                }
-                Hint::Usage { at, lines } => {
-                    let widest = lines
-                        .iter()
-                        .map(|text| ui.text_width(text, TEXT_SIZE, Weight::Regular))
-                        .fold(0.0, f32::max);
-                    let before = &line[byte_at(line, first).min(*at)..*at];
-                    let word_x = INPUT_LEFT + ui.text_width(before, TEXT_SIZE, Weight::Regular);
-                    let w = widest.ceil() + 2.0;
-                    let x = (word_x.min(width - widest.ceil()) - 1.0).max(0.0);
-                    for (row, text) in lines.iter().enumerate() {
-                        let top = height - LIST_BOTTOM - (row + 1) as f32 * ROW;
-                        ui.rect(x, top, w, ROW, fill, 0.0);
-                        shadowed_text(ui, x + 1.0, top + 2.0, text, COMMAND_WORD);
-                    }
-                }
-            }
-        }
+        self.list_rect = input.draw_offers(ui, &place, cursor, moved);
         self.draw_overlays(ui, cursor);
     }
 

@@ -14,8 +14,8 @@ use super::slot::Slot;
 use super::wire::{read_byte_array, read_string, read_var_int};
 use super::{read_count, write_count};
 use crate::codec::{
-    MAX_STRING_CHARS, read_bool, read_f32, read_i32, read_i64, write_bool, write_byte_array,
-    write_f32, write_i32, write_i64, write_string, write_var_int,
+    MAX_STRING_CHARS, read_bool, read_f32, read_i32, read_i64, read_u8, write_bool,
+    write_byte_array, write_f32, write_i32, write_i64, write_string, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;
@@ -26,6 +26,8 @@ pub const MAX_BOOK_PAGES: usize = 100;
 pub const MAX_BOOK_PAGE_CHARS: usize = 1024;
 pub const MAX_BOOK_TITLE_CHARS: usize = 128;
 pub const MAX_SERVER_LINKS: usize = 256;
+/// What the box of a command block takes (`16_long` in `scenarios/1.21.11-screens-command-block`).
+pub const MAX_COMMAND_BLOCK_CHARS: usize = 32_500;
 const MAX_ID_CHARS: usize = 512;
 pub const MAX_URL_CHARS: usize = 4096;
 const MAX_CLICK_PAYLOAD: usize = 1 << 20;
@@ -467,6 +469,96 @@ pub mod serverbound {
         });
     }
 
+    /// The three blocks a command block can be, as its packet counts them.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum CommandBlockMode {
+        Chain,
+        Repeat,
+        Impulse,
+    }
+
+    /// Program Command Block: what the player set in a command block's screen.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ProgramCommandBlock {
+        pub pos: BlockPos,
+        pub command: String,
+        pub mode: CommandBlockMode,
+        pub track_output: bool,
+        pub conditional: bool,
+        /// It runs without redstone.
+        pub always_active: bool,
+    }
+
+    impl Packet for ProgramCommandBlock {
+        const ID: i32 = 0x35;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_i64(out, self.pos.to_packed());
+            write_string(out, &self.command, MAX_STRING_CHARS)?;
+            write_var_int(
+                out,
+                match self.mode {
+                    CommandBlockMode::Chain => 0,
+                    CommandBlockMode::Repeat => 1,
+                    CommandBlockMode::Impulse => 2,
+                },
+            );
+            out.push(
+                u8::from(self.track_output)
+                    | u8::from(self.conditional) << 1
+                    | u8::from(self.always_active) << 2,
+            );
+            Ok(())
+        }
+
+        slice_body!(|s| {
+            let pos = BlockPos::from_packed(read_i64(s)?);
+            let command = read_string(s, MAX_STRING_CHARS)?;
+            let mode = match read_var_int(s)? {
+                0 => CommandBlockMode::Chain,
+                1 => CommandBlockMode::Repeat,
+                2 => CommandBlockMode::Impulse,
+                _ => return Err(Error::InvalidNbt("unknown command block mode")),
+            };
+            let flags = read_u8(s)?;
+            Ok(Self {
+                pos,
+                command,
+                mode,
+                track_output: flags & 1 != 0,
+                conditional: flags & 2 != 0,
+                always_active: flags & 4 != 0,
+            })
+        });
+    }
+
+    /// Program Command Block Minecart: the same screen for a minecart with a command block.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ProgramCommandBlockMinecart {
+        pub entity: i32,
+        pub command: String,
+        pub track_output: bool,
+    }
+
+    impl Packet for ProgramCommandBlockMinecart {
+        const ID: i32 = 0x36;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_var_int(out, self.entity);
+            write_string(out, &self.command, MAX_STRING_CHARS)?;
+            write_bool(out, self.track_output);
+            Ok(())
+        }
+
+        slice_body!(|s| {
+            Ok(Self {
+                entity: read_var_int(s)?,
+                command: read_string(s, MAX_STRING_CHARS)?,
+                track_output: read_bool(s)?,
+            })
+        });
+    }
+
     /// Edit Book: the pages and, when signing, the title.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct EditBook {
@@ -624,6 +716,62 @@ mod tests {
         wire.extend_from_slice(&[1, 2, b'a', b'b', 0, 1, b'c', 0]);
         assert_eq!(p.encode().unwrap(), wire);
         assert_eq!(UpdateSign::decode(&wire).unwrap(), p);
+    }
+
+    /// The bytes after the packet id are the real client's (`14_buttons`, `18_states` and
+    /// `17_minecart` in `scenarios/1.21.11-screens-command-block`, run 52960607910).
+    #[test]
+    fn program_command_block_matches_the_real_clients_bytes() {
+        let at = [0, 0, 0, 0, 0, 0, 0x20, 0x05];
+        for (body, command, mode, [track_output, conditional, always_active]) in [
+            (
+                &b"\x06say hi\x02\x01"[..],
+                "say hi",
+                CommandBlockMode::Impulse,
+                [true, false, false],
+            ),
+            (
+                b"\x06say hi\x01\x06",
+                "say hi",
+                CommandBlockMode::Repeat,
+                [false, true, true],
+            ),
+            (
+                b"\x01a\x00\x07",
+                "a",
+                CommandBlockMode::Chain,
+                [true, true, true],
+            ),
+            (
+                b"\x00\x02\x01",
+                "",
+                CommandBlockMode::Impulse,
+                [true, false, false],
+            ),
+        ] {
+            let wire = [&[0x35], &at[..], body].concat();
+            let packet = ProgramCommandBlock {
+                pos: BlockPos { x: 0, y: 5, z: 2 },
+                command: command.into(),
+                mode,
+                track_output,
+                conditional,
+                always_active,
+            };
+            assert_eq!(packet.encode().unwrap(), wire);
+            assert_eq!(ProgramCommandBlock::decode(&wire).unwrap(), packet);
+        }
+        let unknown = [&[0x35], &at[..], b"\x00\x03\x01"].concat();
+        assert!(ProgramCommandBlock::decode(&unknown).is_err());
+
+        let packet = ProgramCommandBlockMinecart {
+            entity: 3,
+            command: "say cart".into(),
+            track_output: true,
+        };
+        let wire = b"\x36\x03\x08say cart\x01";
+        assert_eq!(packet.encode().unwrap(), wire);
+        assert_eq!(ProgramCommandBlockMinecart::decode(wire).unwrap(), packet);
     }
 
     #[test]
