@@ -4870,7 +4870,7 @@ impl ModMenu {
             hint: "Search everything",
             hovered: self.is_hovered(Hit::Search),
             left: 22.0,
-            caret: !self.capturing(),
+            caret: !self.capturing() && !self.peakstone_capturing(),
         }
         .draw(ui, search, &self.palette);
         search_icon(
@@ -8217,8 +8217,17 @@ mod tests {
         );
         assert!(chip.1 > row.1);
 
+        // An input method would keep the key for itself.
+        let input_method = |menu: &mut ModMenu, mods: &Mods| {
+            let mut ui = Ui::new();
+            ui.begin(VIEW.width, VIEW.height, 3.0);
+            let _ = menu.draw(&mut ui, VIEW, mods, &fixture.frame());
+            ui.typing().is_some()
+        };
+        assert!(input_method(&mut menu, &mods));
         click(&mut menu, &mut mods, &fixture, Hit::PeakstoneBind(0, 1));
         assert!(menu.peakstone_capturing());
+        assert!(!input_method(&mut menu, &mods));
         assert_eq!(
             menu.peakstone_capture(Button::Key(229), true),
             Outcome::default()
@@ -8229,6 +8238,7 @@ mod tests {
         );
         assert!(menu.peakstone_capture(Button::Key(10), true).click);
         assert!(!menu.peakstone_capturing());
+        assert!(input_method(&mut menu, &mods));
         assert_eq!(
             menu.take_peakstone_action(),
             Some(PeakstoneAction::Bind(
