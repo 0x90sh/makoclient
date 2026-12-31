@@ -434,3 +434,26 @@ fn waypoint_menu() -> mako_client_base::waypoints::WaypointMenu {
     let world = mako_mods::waypoint_world_key(0);
     mako_client_base::waypoints::WaypointMenu::new(("server".into(), world), "Home", 0)
 }
+
+/// W is let go while the menu is open: the player stands still when it closes.
+#[test]
+fn a_key_let_go_in_the_waypoint_menu_does_not_walk_on() {
+    let mut playing = playing(0);
+    let game = &mut playing.game;
+    game.mod_hud
+        .mods
+        .config
+        .set_enabled(mako_mods::WAYPOINTS, true);
+    game.track_key(KeyCode::KeyW, true);
+    game.extras.menu = Some(waypoint_menu());
+    let key = |code, pressed| MenuInput::Key {
+        code,
+        text: None,
+        pressed,
+        repeat: false,
+    };
+    assert!(game.waypoint_input(key(KeyCode::KeyW, false)));
+    assert!(game.waypoint_input(key(KeyCode::Escape, true)));
+    assert!(game.extras.menu.is_none());
+    assert!(!walks(game));
+}
