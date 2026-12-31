@@ -1,5 +1,4 @@
 use mako_protocol::play::particle::Particle as Packet;
-use mako_world::World;
 
 use crate::{Behaviour, Particle, ParticleSystem, Rng, Sprite};
 
@@ -108,9 +107,6 @@ pub fn sent_motion(id: i32, particle: &mut Particle, sent: [f64; 3], rng: &mut R
         }
         BLOCK_CRACK => *motion = spread_motion(rng, sent),
         BLOCK_DUST => *motion = sent,
-        CRIT | CRIT_MAGIC => {
-            crate::step(particle, &World::new(), &mut Vec::new(), rng);
-        }
         _ => {}
     }
 }

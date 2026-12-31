@@ -5,9 +5,12 @@
 
 mod particle_speed;
 
-use mako_particles::spawn::{BLOCK_CRACK, BLOCK_DUST, ITEM_CRACK, SLIME, SNOWBALL, from_packet};
+use mako_particles::spawn::{
+    BLOCK_CRACK, BLOCK_DUST, CRIT, CRIT_MAGIC, ITEM_CRACK, SLIME, SNOWBALL, from_packet,
+};
 use mako_particles::{ParticleSystem, Sprite};
 use mako_protocol::play::particle::Particle as Packet;
+use mako_world::World;
 
 fn packet_of(hex: &str) -> Packet {
     let bytes: Vec<u8> = (0..hex.len() / 2)
@@ -48,6 +51,9 @@ fn packet_speed_moves_every_particle_type_like_vanilla_1_8_9() {
         let eye = [0.5, 8.0, 6.5];
         for _ in 0..if many { 40 } else { 400 } {
             from_packet(&mut system, &packet, eye, |id, _| sprite(id));
+        }
+        if matches!(packet.id, CRIT | CRIT_MAGIC) {
+            system.tick(&World::new());
         }
         let ours: Vec<[f64; 3]> = system.particles().iter().map(|p| p.vel).collect();
         let name = format!("particle {} speed {}", packet.id, packet.speed);

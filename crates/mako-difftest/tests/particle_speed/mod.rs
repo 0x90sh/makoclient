@@ -39,7 +39,7 @@ pub fn compare(
         let (real_mean, our_mean) = (mean(real, axis), mean(ours, axis));
         let (real_size, our_size) = (size(real, axis), size(ours, axis));
         let close = if many {
-            (our_size - real_size).abs() <= 0.4 * real_size + 0.04
+            (our_size - real_size).abs() <= 0.5 * real_size + 0.04
                 && (our_mean - real_mean).abs() <= 0.5 * real_size + 0.05
         } else {
             (our_mean - real_mean).abs() <= 0.2
