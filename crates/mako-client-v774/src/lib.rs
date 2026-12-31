@@ -101,6 +101,7 @@ pub mod v774_options;
 pub mod v774_overlay;
 mod v774_own_teleport;
 pub mod v774_pack_screen;
+pub mod v774_pack_shop;
 pub mod v774_packs;
 pub mod v774_particles;
 pub mod v774_pause;
