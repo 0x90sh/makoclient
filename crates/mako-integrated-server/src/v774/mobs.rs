@@ -1283,7 +1283,8 @@ impl Mob {
             entity_id: self.id,
             uuid: self.uuid(),
             kind: ids.mob(self.kind),
-            position: self.position,
+            // The next move counts from here, for somebody who joins as well.
+            position: self.sent_position,
             velocity: LpVec3([0.0; 3]),
             pitch: angle_byte(self.pitch),
             yaw: angle_byte(self.yaw),
@@ -1443,7 +1444,7 @@ impl Orb {
             entity_id: self.id,
             uuid: self.uuid(),
             kind: ids.experience_orb,
-            position: self.position,
+            position: self.sent,
             velocity: LpVec3(self.velocity),
             pitch: 0,
             yaw: 0,
@@ -1495,7 +1496,7 @@ impl Arrow {
             entity_id: self.id,
             uuid: self.uuid(),
             kind: ids.arrow,
-            position: self.position,
+            position: self.sent,
             velocity: LpVec3(self.velocity),
             pitch: 0,
             yaw: 0,
@@ -4698,6 +4699,20 @@ mod tests {
             .find_map(|p| SpawnEntity::decode(p).ok());
         assert_eq!(spawn.unwrap().position, [0.8, 64.0, 0.5]);
         assert!(mobs.list[0].id == id && mobs.list[0].sync_payloads().is_empty());
+    }
+
+    /// A mob is told every few ticks, and somebody can join in between.
+    #[test]
+    fn who_joins_sees_a_walking_mob_where_the_others_see_it() {
+        let mut mobs = quiet();
+        mobs.spawn(MobKind::Cow, [0.5, 64.0, 0.5], 0.0);
+        mobs.list[0].position[0] += 0.5;
+        let shown = mobs.announce();
+        let shown = shown.iter().find_map(|p| SpawnEntity::decode(p).ok());
+        let told = mobs.list[0].sync_payloads();
+        let moved = told.iter().find_map(|p| MoveEntityPos::decode(p).ok());
+        let steps = f64::from(moved.unwrap().dx) / 4096.0;
+        assert_eq!(shown.unwrap().position[0] + steps, 1.0);
     }
 
     #[test]

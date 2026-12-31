@@ -21,9 +21,9 @@ pub struct Budget {
     lost: usize,
 }
 
-/// The window of a double chest goes to the player in one packet together with the inventory, and a
-/// packet can hold 2 MiB.
-const MAX_BLOCK_DATA: usize = 512 * 1024;
+/// Room for 27 books with 100 pages of 1024 characters, each up to three bytes and a third more as
+/// text. A single chest must not take the room of all others.
+const MAX_BLOCK_DATA: usize = 12 * 1024 * 1024;
 
 impl Budget {
     /// For the inventory of a player; the file may have 1 MiB.
@@ -31,9 +31,14 @@ impl Budget {
         Self::of(768 * 1024)
     }
 
-    /// For the containers or the items on the ground of a world; each file may have 8 MiB.
+    /// For the items on the ground or on the mobs of a world; each file may have 8 MiB.
     pub fn world() -> Self {
         Self::of(5 * 1024 * 1024)
+    }
+
+    /// For the containers of a world; the file may have 128 MiB.
+    pub fn containers() -> Self {
+        Self::of(48 * 1024 * 1024)
     }
 
     fn of(left: usize) -> Self {
@@ -199,17 +204,17 @@ mod tests {
         assert_eq!(kept, [true, false, false]);
         assert_eq!(budget.lost, 2);
 
-        // Each chest has a share of its own, so its window can still be sent.
-        let mut budget = Budget::world();
-        let huge = "n".repeat(60_000);
+        // Each chest has a share of its own.
+        let mut budget = Budget::containers();
+        let huge = bow(&"n".repeat(60_000));
         let mut fitted = || {
             budget.next_block();
-            (0..20)
-                .map(|_| to_saved(&bow(&huge), &items, &mut budget).unwrap())
+            (0..200)
+                .map(|_| to_saved(&huge, &items, &mut budget).unwrap())
                 .filter(|saved| saved.patch.data.is_some())
                 .count()
         };
-        assert_eq!([fitted(), fitted()], [6, 6]);
+        assert_eq!([fitted(), fitted()], [157, 157]);
     }
 
     #[test]
