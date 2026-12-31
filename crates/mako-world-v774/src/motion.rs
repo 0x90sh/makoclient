@@ -28,7 +28,7 @@ pub const HEAD_LIMIT: f32 = 75.0;
 pub const AVATAR_HEAD_LIMIT: f32 = 50.0;
 /// A player that walks further aside of its look than this walks backwards (`walk_aside_fine`, oracle run
 /// 52866243315: at 95.000 degrees its body still faces the walk, at 95.002 the other way, to both sides).
-const WALKS_BACKWARDS: f32 = 95.0;
+const WALKS_BACKWARDS: f32 = 90.0;
 /// Behind a shield the body trails the look by no more than this, once the shield has been up for
 /// five ticks (`1.21.11-model-use`, oracle run 52152132563).
 const SHIELD_HEAD_LIMIT: f32 = 15.0;
