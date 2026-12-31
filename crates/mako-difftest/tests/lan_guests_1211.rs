@@ -216,7 +216,10 @@ impl Guest {
                 token[0] ^= 1;
                 answer.verify_token = encrypt(&token);
             }
-            Some("garbage") => answer.shared_secret = vec![0x5a; answer.shared_secret.len()],
+            // The recording sent 0x5a. That is a number the key can open, and `rsa` then makes up a
+            // secret instead of an error, one time in 118 of the right length. This one is too large
+            // for every key.
+            Some("garbage") => answer.shared_secret = vec![0xff; answer.shared_secret.len()],
             Some("short_secret") => answer.shared_secret = encrypt(&secret[..8]),
             Some("no_acknowledge") | None => {
                 self.send(&answer);
