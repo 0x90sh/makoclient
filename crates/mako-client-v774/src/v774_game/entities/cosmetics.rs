@@ -39,6 +39,14 @@ fn hd_front(index: u16) -> HdFront {
     }
 }
 
+/// What the own player is drawn with.
+pub(super) struct Outfit {
+    pub cape: CapeChoice,
+    pub hat: Option<Arc<str>>,
+    pub allowed: bool,
+    pub hidden: bool,
+}
+
 /// The name of a cape's picture and the picture itself, a PNG.
 type Picture = (Arc<str>, Arc<[u8]>);
 
@@ -77,6 +85,16 @@ impl Cosmetics {
         self.own = CapeChoice::NONE;
         self.hats.own = None;
         self.sync.take().unwrap_or_else(CosmeticsSync::disabled)
+    }
+
+    /// Dresses the own player and gives back what it wore.
+    pub(super) fn dress(&mut self, outfit: Outfit) -> Outfit {
+        Outfit {
+            cape: std::mem::replace(&mut self.own, outfit.cape),
+            hat: std::mem::replace(&mut self.hats.own, outfit.hat),
+            allowed: std::mem::replace(&mut self.allowed, outfit.allowed),
+            hidden: std::mem::replace(&mut self.own_hidden, outfit.hidden),
+        }
     }
 
     /// Once per drawn frame. `players` are those of the player list.
@@ -376,6 +394,7 @@ mod tests {
                 left_handed: false,
                 hidden: false,
                 layers: ALL_PARTS as u8,
+                bare: false,
             };
             let look = mako_render::player_model::InventoryLook::new(0.0, 0.0);
             let mut mesh = EntityMeshV774::default();

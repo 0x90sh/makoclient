@@ -563,6 +563,26 @@ fn settings_path() -> Option<std::path::PathBuf> {
     config_dir().map(|dir| dir.join("settings.json"))
 }
 
+pub(crate) type Outfit = (crate::cosmetics::CapeChoice, Option<std::sync::Arc<str>>);
+
+pub(crate) fn outfit() -> Outfit {
+    (crate::cosmetics::current(), crate::model_cosmetics::hat())
+}
+
+/// Saves what the player wears now, for a game that has no [`App`] to save it.
+pub(crate) fn remember_worn() {
+    save_worn(settings_path().as_deref(), outfit());
+}
+
+fn save_worn(path: Option<&std::path::Path>, (cape, hat): Outfit) {
+    let mut settings = Settings::load(path);
+    settings.cape = cape;
+    settings.hat = hat.map(|hat| hat.to_string());
+    if let Err(error) = settings.save(path) {
+        log::warn!("cannot save settings: {error}");
+    }
+}
+
 /// Puts on the cape and the hat the player chose last.
 fn wear(settings: &Settings) {
     crate::cosmetics::set(settings.cape);
@@ -12445,6 +12465,21 @@ mod tests {
     use mako_mods::{ModConfig, SettingValue};
     use mako_render::first_person::hand_projection;
     use mako_world::Entities;
+
+    #[test]
+    fn what_a_game_without_the_app_wears_is_saved_beside_the_other_settings() {
+        let dir = std::env::temp_dir().join(format!("mako-worn-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let cape = crate::cosmetics::CapeChoice::MAKO_BETA;
+        save_worn(Some(&path), (cape, Some("hat_cap".into())));
+        let saved = Settings::load(Some(&path));
+        assert_eq!((saved.cape, saved.hat.as_deref()), (cape, Some("hat_cap")));
+        save_worn(Some(&path), (crate::cosmetics::CapeChoice::NONE, None));
+        let saved = Settings::load(Some(&path));
+        assert_eq!(saved.cape, crate::cosmetics::CapeChoice::NONE);
+        assert_eq!(saved.hat, None);
+        std::fs::remove_dir_all(dir).ok();
+    }
 
     #[test]
     fn only_a_swing_of_our_own_arm_is_echoed() {
