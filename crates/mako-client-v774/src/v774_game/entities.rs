@@ -3371,7 +3371,6 @@ impl EntitiesV774Client {
         });
     }
 
-    /// The maps in item frames the last `fill` met.
     /// Notes that the data of map `id` has arrived.
     pub fn note_map(&mut self, id: i32) {
         self.known_maps.insert(id);
@@ -6388,7 +6387,7 @@ mod tests {
             frame.metadata.insert(9, stack);
             client.fill(&look_east(&world, &camera), &mut EntityMeshV774::default());
             client
-                .drain_frame_maps()
+                .drain_frame_maps(camera.position)
                 .map(|map| map.id)
                 .collect::<Vec<_>>()
         };
