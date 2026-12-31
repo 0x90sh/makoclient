@@ -32,6 +32,7 @@ pub use play::closed_during_play;
 pub use play::return_from_browser;
 pub use play::show as show_window;
 pub use play::show_env_badge;
+pub use play::warm_sign_in;
 pub use settings::Studio;
 
 /// Connects the pages that talk to the launcher state. Call once, on the main thread, before the event loop starts.

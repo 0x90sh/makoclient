@@ -863,9 +863,11 @@ impl Accounts {
     }
 
     pub fn warm_session(&self) {
+        // Without an account the saved one is still being read and checked, which this would only do a second time.
         let stale = self
             .with(|inner| {
                 matches!(inner.phase, Phase::SignedIn { .. })
+                    && inner.account.is_some()
                     && inner.verified.is_none_or(|at| at.elapsed() >= WARM_AFTER)
             })
             .unwrap_or(false);
@@ -1557,6 +1559,13 @@ mod tests {
         });
         accounts.warm_session();
         assert_eq!(mock.requests.load(Ordering::SeqCst), after_sign_in + 2);
+        accounts.with(|inner| (inner.account, inner.verified) = (None, None));
+        accounts.warm_session();
+        assert_eq!(
+            mock.requests.load(Ordering::SeqCst),
+            after_sign_in + 2,
+            "the saved account is still being checked"
+        );
     }
 
     #[test]

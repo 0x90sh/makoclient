@@ -65,6 +65,8 @@ pub fn show(app: &AppWindow) {
     crate::ui_sound::window_hidden(false);
     crate::appearance::game_exited();
     app.global::<PlayState>().set_scene_awake(true);
+    // After a game not every system tells the window that it has the focus.
+    warm_sign_in();
     if app.show().is_ok() {
         crate::front::raise(app);
     }
@@ -116,6 +118,21 @@ pub fn launch(start: process::Start) {
     {
         controller.launch(start);
     }
+}
+
+/// Checks the sign-in again in the background when the last check is a few minutes old, so that Play does not have
+/// to wait for it. Called each time the player comes to the launcher.
+pub fn warm_sign_in() {
+    let Some(controller) = CONTROLLER.get() else {
+        return;
+    };
+    let launcher = controller.launcher.clone();
+    std::thread::spawn(move || {
+        let accounts = launcher::lock(&launcher).map(|launcher| launcher.accounts());
+        if let Ok(accounts) = accounts {
+            accounts.warm_session();
+        }
+    });
 }
 
 /// Play was pressed and the files were missing: the game starts when the download finishes.
