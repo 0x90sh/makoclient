@@ -1,12 +1,14 @@
 //! Texts in the world in the game's whole font: name tags, signs and text displays. The sheet of the
-//! name tags has only `font/ascii.png`; every other letter gets a cell of the entity sheet when a text
+//! name tags has only `font/ascii.png`; every other letter gets cells of the entity sheet when a text
 //! needs it.
 
 use std::sync::Arc;
 
 use mako_assets::Image;
 use mako_render::mc_font::Ink;
-use mako_render::v774::letters::{LETTER_CELL, LETTERS, LetterInk, LetterPicture, WorldLetter};
+use mako_render::v774::letters::{
+    LETTER_CELL, LETTER_COLUMNS, LETTER_ROWS, LetterInk, LetterPicture, WorldLetter,
+};
 use mako_render::{LabelLine, McFont, rgb};
 use rustc_hash::FxHashMap;
 
@@ -24,11 +26,41 @@ pub struct Letter {
     pub ink: Option<LetterInk>,
 }
 
+/// Which cells of the sheet are taken: a bit for each column of each row.
+#[derive(Debug, Default)]
+struct Cells([u128; LETTER_ROWS as usize]);
+
+impl Cells {
+    /// The first free block of `w` by `h` cells, taken from now on.
+    fn take(&mut self, w: u32, h: u32) -> Option<u16> {
+        const ALL: u128 = (1 << LETTER_COLUMNS) - 1;
+        if w == 0 || h == 0 || w > LETTER_COLUMNS || h > LETTER_ROWS {
+            return None;
+        }
+        for top in 0..=LETTER_ROWS - h {
+            let rows = &mut self.0[top as usize..(top + h) as usize];
+            let mut free = !rows.iter().fold(0, |taken, row| taken | row) & ALL;
+            for _ in 1..w {
+                free &= free >> 1;
+            }
+            if free != 0 {
+                let left = free.trailing_zeros();
+                let block = ((1u128 << w) - 1) << left;
+                rows.iter_mut().for_each(|row| *row |= block);
+                return Some((top * LETTER_COLUMNS + left) as u16);
+            }
+        }
+        None
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct WorldLetters {
     font: Option<Arc<McFont>>,
     known: FxHashMap<char, Letter>,
-    used: u16,
+    cells: Cells,
+    /// A letter found no room.
+    full: bool,
     fresh: Vec<(u16, Image)>,
     frame: u64,
     /// The frame in which the cells were last given out anew.
@@ -45,7 +77,7 @@ impl WorldLetters {
     /// Before the texts of a frame are laid out: a full sheet is given out anew now and then.
     pub fn begin_frame(&mut self) {
         self.frame = self.frame.wrapping_add(1);
-        if self.used >= LETTERS && self.frame.wrapping_sub(self.filled) > FULL_FRAMES {
+        if self.full && self.frame.wrapping_sub(self.filled) > FULL_FRAMES {
             self.filled = self.frame;
             self.start_over();
         }
@@ -74,25 +106,26 @@ impl WorldLetters {
     }
 
     fn place(&mut self, ink: &Ink) -> Option<LetterInk> {
-        if self.used >= LETTERS {
+        let size = [ink.bitmap.w, ink.bitmap.h];
+        let [w, h] = size.map(|side| side.div_ceil(LETTER_CELL));
+        let Some(cell) = self.cells.take(w, h) else {
+            self.full = true;
             return None;
-        }
-        let cell = self.used;
-        let (image, texels) = cell_picture(ink);
-        self.used += 1;
-        self.fresh.push((cell, image));
+        };
+        self.fresh.push((cell, cell_picture(ink)));
         Some(LetterInk {
             cell,
             top: ink.top,
             size: [ink.width, ink.height],
-            texels,
+            texels: size.map(|side| side as f32),
         })
     }
 
     fn start_over(&mut self) {
         self.known.clear();
         self.fresh.clear();
-        self.used = 0;
+        self.cells = Cells::default();
+        self.full = false;
         self.round = self.round.wrapping_add(1);
     }
 
@@ -205,26 +238,23 @@ impl Fonts<'_> {
     }
 }
 
-/// The ink as white texels in a cell, and how many texels it takes there. A pack's letter that is
-/// larger than a cell loses rows and columns.
-fn cell_picture(ink: &Ink) -> (Image, [f32; 2]) {
-    let (w, h) = (ink.bitmap.w.max(1), ink.bitmap.h.max(1));
-    let (tw, th) = (w.min(LETTER_CELL), h.min(LETTER_CELL));
-    let mut rgba = vec![0u8; (LETTER_CELL * LETTER_CELL * 4) as usize];
-    for y in 0..th {
-        for x in 0..tw {
-            let from = (y * h / th * w + x * w / tw) as usize;
-            let to = ((y * LETTER_CELL + x) * 4) as usize;
-            let alpha = ink.bitmap.alpha.get(from).copied().unwrap_or(0);
-            rgba[to..to + 4].copy_from_slice(&[255, 255, 255, alpha]);
+/// The ink in the upper left corner of its cells, the rest of them clear.
+fn cell_picture(ink: &Ink) -> Image {
+    let [w, h] = [ink.bitmap.w, ink.bitmap.h];
+    let [width, height] = [w, h].map(|side| side.next_multiple_of(LETTER_CELL));
+    let mut rgba = vec![0u8; (width * height * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let to = ((y * width + x) * 4) as usize;
+            let texel = ink.bitmap.pixels.rgba((y * w + x) as usize);
+            rgba[to..to + 4].copy_from_slice(&texel);
         }
     }
-    let image = Image {
-        width: LETTER_CELL,
-        height: LETTER_CELL,
+    Image {
+        width,
+        height,
         rgba,
-    };
-    (image, [tw as f32, th as f32])
+    }
 }
 
 /// Letters of a font with one glyph for each of `chars`, two wide and with ink.
@@ -267,7 +297,8 @@ mod tests {
     use super::*;
     use crate::v774_chat::flatten;
     use mako_protocol::v774::nbt::Nbt;
-    use mako_render::mc_font::Bitmap;
+    use mako_render::mc_font::{Bitmap, Pixels};
+    use mako_render::v774::letters::LETTERS;
 
     fn ink(w: u32, h: u32) -> Ink {
         Ink {
@@ -277,19 +308,63 @@ mod tests {
             bitmap: Bitmap {
                 w,
                 h,
-                alpha: (0..w * h).map(|i| (i % 251) as u8).collect(),
+                pixels: Pixels::Alpha((0..w * h).map(|i| (i % 251) as u8).collect()),
             },
         }
     }
 
     #[test]
-    fn a_letter_keeps_its_texels_and_a_large_one_loses_some() {
-        let (image, texels) = cell_picture(&ink(9, 12));
-        assert_eq!(texels, [9.0, 12.0]);
+    fn a_letter_keeps_its_texels() {
+        let image = cell_picture(&ink(9, 12));
+        assert_eq!([image.width, image.height], [16, 16]);
         assert_eq!(image.rgba[((2 * 16 + 3) * 4 + 3) as usize], 2 * 9 + 3);
         assert_eq!(image.rgba[(12 * 16 * 4 + 3) as usize], 0);
-        let (_, texels) = cell_picture(&ink(32, 64));
-        assert_eq!(texels, [16.0, 16.0]);
+    }
+
+    #[test]
+    fn a_large_coloured_picture_takes_a_block_of_cells() {
+        let mut picture = ink(40, 20);
+        let colors = (0..40 * 20).flat_map(|at| [(at % 40) as u8, (at / 40) as u8, 7, 255]);
+        picture.bitmap.pixels = Pixels::Rgba(colors.collect());
+        let mut letters = WorldLetters::default();
+        let small = letters.place(&ink(8, 8)).expect("room for a letter");
+        let large = letters.place(&picture).expect("room for a picture");
+        assert_eq!((small.cell, large.cell), (0, 1));
+        assert_eq!(large.texels, [40.0, 20.0]);
+        assert_eq!(large.size, [20.0, 10.0]);
+        // Past the three columns of the picture.
+        let next = [(); 3].map(|()| letters.place(&ink(16, 16)).map(|ink| ink.cell));
+        assert_eq!(next, [4, 5, 6].map(Some));
+        let (cell, image) = letters.take_fresh().nth(1).expect("the picture");
+        assert_eq!((cell, image.width, image.height), (1, 48, 32));
+        let texel = |x: usize, y: usize| &image.rgba[(y * 48 + x) * 4..][..4];
+        assert_eq!(texel(39, 19), [39, 19, 7, 255]);
+        assert_eq!(texel(40, 19), [0; 4]);
+        assert_eq!(texel(0, 20), [0; 4]);
+    }
+
+    #[test]
+    fn blocks_of_cells_never_overlap() {
+        let mut cells = Cells::default();
+        let mut taken = vec![false; usize::from(LETTERS)];
+        let mixed = (0..200u32).map(|step| (1 + step * 7 % 16, 1 + step * 5 % 16));
+        for (w, h) in mixed.chain(std::iter::repeat_n((1, 1), taken.len())) {
+            let Some(cell) = cells.take(w, h) else {
+                continue;
+            };
+            let (left, top) = (
+                u32::from(cell) % LETTER_COLUMNS,
+                u32::from(cell) / LETTER_COLUMNS,
+            );
+            assert!(left + w <= LETTER_COLUMNS && top + h <= LETTER_ROWS);
+            for at in (top..top + h).flat_map(|y| (left..left + w).map(move |x| (x, y))) {
+                let cell = &mut taken[(at.1 * LETTER_COLUMNS + at.0) as usize];
+                assert!(!std::mem::replace(cell, true));
+            }
+        }
+        assert!(taken.iter().all(|&cell| cell), "single cells fill the gaps");
+        assert_eq!(cells.take(1, 1), None);
+        assert_eq!(Cells::default().take(17, 17), None);
     }
 
     #[test]

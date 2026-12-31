@@ -1,14 +1,15 @@
 //! Text in the 1.21.x font: glyphs come from an [`McFont`] read out of the
 //! player's game files. Each glyph is packed into the shared glyph atlas the
-//! first time it is used (the bitmap providers all at install), so drawing
-//! a line is one lookup and one quad per glyph.
+//! first time it is used (the white bitmaps all at install), so drawing a line
+//! is one lookup and one quad per glyph. Coloured pictures lie in a texture of
+//! their own.
 
 use std::sync::Arc;
 
 use super::glyph_table::GlyphTable;
 use super::quad::{self, PackedColor, Quad, pack_color};
 use super::{Color, Ui};
-use crate::mc_font::{GlyphInfo, McFont};
+use crate::mc_font::{Bitmap, GlyphInfo, McFont, Pixels};
 
 const UNDERLINE_Y: f32 = 8.0;
 const STRIKE_Y: f32 = 3.0;
@@ -29,6 +30,8 @@ pub struct TextStyle {
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct McInk {
+    /// `TEXT`, or `COLOR_TEXT` for a picture with colours of its own.
+    kind: u32,
     uv: [f32; 4],
     w: f32,
     h: f32,
@@ -143,15 +146,15 @@ impl Ui {
 
     fn mc_pack(&mut self, info: &GlyphInfo) -> McGlyph {
         let ink = info.ink.as_ref().and_then(|ink| {
-            let bitmap = &ink.bitmap;
-            let uv = match self.pack_alpha(bitmap.w, bitmap.h, &bitmap.alpha) {
-                Some(uv) => uv,
+            let (kind, uv) = match self.pack_picture(&ink.bitmap) {
+                Some(place) => place,
                 None => {
                     self.reset_atlas();
-                    self.pack_alpha(bitmap.w, bitmap.h, &bitmap.alpha)?
+                    self.pack_picture(&ink.bitmap)?
                 }
             };
             Some(McInk {
+                kind,
                 uv,
                 w: ink.width,
                 h: ink.height,
@@ -162,6 +165,15 @@ impl Ui {
             advance: info.advance,
             ink,
         }
+    }
+
+    /// Copies a glyph's picture into the texture for it: the kind of quad that shows it, and where it lies.
+    fn pack_picture(&mut self, bitmap: &Bitmap) -> Option<(u32, [f32; 4])> {
+        let (w, h) = (bitmap.w, bitmap.h);
+        Some(match &bitmap.pixels {
+            Pixels::Alpha(alpha) => (quad::TEXT, self.pack_alpha(w, h, alpha)?),
+            Pixels::Rgba(rgba) => (quad::COLOR_TEXT, self.colored.pack(w, h, rgba)?),
+        })
     }
 
     fn mc_scramble(&mut self, c: char, advance: f32) -> char {
@@ -257,10 +269,10 @@ impl Ui {
         let s = self.scale;
         let quad = if italic {
             let upper = [(x + f) * s, top * s, (x + w + f) * s, top * s];
-            Quad::new(quad::TEXT, upper, color, self.cut).free([(x - f) * s, (top + h) * s])
+            Quad::new(ink.kind, upper, color, self.cut).free([(x - f) * s, (top + h) * s])
         } else {
             let rect = [x * s, top * s, (x + w) * s, (top + h) * s];
-            Quad::new(quad::TEXT, rect, color, self.cut)
+            Quad::new(ink.kind, rect, color, self.cut)
         };
         self.quads.push(quad.picture(ink.uv));
     }
@@ -406,6 +418,71 @@ mod tests {
         let width = ui.mc_text(0.0, 0.0, "z", 8.0, WHITE, TextStyle::default());
         assert_eq!(width, 6.0);
         assert_eq!(ui.quad_count(), 1);
+    }
+
+    /// 'r' is red with a white middle and half clear below, 'w' is white; both 8 wide.
+    fn colored_font() -> Arc<McFont> {
+        let mut rgba = Vec::new();
+        for y in 0..8 {
+            for x in 0..16 {
+                let middle = (2..6).contains(&x) && (2..6).contains(&y);
+                let color = if x >= 8 || middle {
+                    [255; 3]
+                } else {
+                    [255, 0, 0]
+                };
+                rgba.extend(color);
+                rgba.push(if y < 6 || x >= 8 { 255 } else { 128 });
+            }
+        }
+        let (width, height) = (16, 8);
+        let png = encode_png(&Image {
+            width,
+            height,
+            rgba,
+        });
+        let png = png.unwrap();
+        let json = br#"{"providers":[
+            {"type":"bitmap","file":"t:f.png","ascent":7,"chars":["rw"]}]}"#;
+        let mut read = move |path: &str| match path {
+            "assets/t/font/default.json" => Some(json.to_vec()),
+            "assets/t/textures/f.png" => Some(png.clone()),
+            _ => None,
+        };
+        Arc::new(McFont::load_font("t:default", &mut read, FilterOptions::default()).unwrap())
+    }
+
+    /// `1.21.11-shots-fonts`, frame `chat_colour`: the picture is multiplied with the text's colour,
+    /// also in the shadow, twice in bold and slanted in italics.
+    #[test]
+    fn a_coloured_picture_is_drawn_like_a_letter() {
+        let mut ui = ui();
+        ui.set_mc_font(Some(colored_font()));
+        let style = TextStyle {
+            bold: true,
+            shadow: true,
+            ..TextStyle::default()
+        };
+        let yellow = [1.0, 1.0, 0.0, 1.0];
+        assert_eq!(ui.mc_text(0.0, 0.0, "r", 8.0, yellow, style), 10.0);
+        let packed = |color| quad::unpack_color(pack_color(color));
+        let dark = packed([0.25, 0.25, 0.0, 1.0]);
+        let drawn: Vec<_> = ui.quads.iter().map(|q| (q.kind(), q.color())).collect();
+        let pair = |color| [(quad::COLOR_TEXT, color); 2];
+        assert_eq!(drawn, [pair(dark), pair(packed(yellow))].concat());
+        ui.mc_text(0.0, 0.0, "w", 8.0, WHITE, TextStyle::default());
+        assert_eq!(ui.quads[4].kind(), quad::TEXT, "a white letter");
+    }
+
+    #[test]
+    fn coloured_pictures_take_memory_when_they_are_drawn() {
+        let mut ui = ui();
+        ui.set_mc_font(Some(colored_font()));
+        assert_eq!(ui.colored.waiting(), 0);
+        for _ in 0..3 {
+            ui.mc_text(0.0, 0.0, "rr", 8.0, WHITE, TextStyle::default());
+        }
+        assert_eq!(ui.colored.waiting(), 1);
     }
 
     #[test]

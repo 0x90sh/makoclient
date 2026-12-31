@@ -90,6 +90,7 @@ const REGULAR_TTF: &[u8] = include_bytes!("../assets/fonts/Poppins-Regular.ttf")
 const SEMIBOLD_TTF: &[u8] = include_bytes!("../assets/fonts/Poppins-SemiBold.ttf");
 const BRAND_TTF: &[u8] = include_bytes!("../assets/fonts/Tektur-SemiBold.ttf");
 
+mod color_glyphs;
 mod glyph_table;
 mod glyph_uploads;
 mod kept;
@@ -98,6 +99,7 @@ mod mc_text;
 mod pictures;
 mod quad;
 mod retained;
+use color_glyphs::{COLOR_SIZE, ColorGlyphs};
 use glyph_table::GlyphTable;
 use glyph_uploads::GlyphUploads;
 pub use kept::Kept;
@@ -166,6 +168,8 @@ pub struct Ui {
     /// The face the last glyph came from; a line of text stays in one.
     face: usize,
     uploads: GlyphUploads,
+    /// Glyphs with colours of their own.
+    colored: ColorGlyphs,
     /// Goes up when glyphs may have moved in their textures, so kept quads are drawn again.
     generation: u32,
     shelf_x: u32,
@@ -220,6 +224,7 @@ impl Ui {
             faces: Vec::new(),
             face: 0,
             uploads: GlyphUploads::default(),
+            colored: ColorGlyphs::default(),
             generation: 0,
             shelf_x: GLYPH_PADDING,
             shelf_y: GLYPH_PADDING,
@@ -1197,6 +1202,7 @@ impl Ui {
             mc.forget_glyphs();
         }
         self.uploads.restart();
+        self.colored.restart();
         self.generation = self.generation.wrapping_add(1);
         self.shelf_x = GLYPH_PADDING;
         self.shelf_y = GLYPH_PADDING;
@@ -1385,6 +1391,7 @@ pub struct UiRenderer {
     theme: wgpu::TextureView,
     icons: LazyTexture,
     capes: LazyTexture,
+    colored: LazyTexture,
     /// A clear texel, for the textures that hold nothing yet.
     empty: wgpu::TextureView,
     /// The finer pictures of a resource pack.
@@ -1424,7 +1431,7 @@ fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 
 /// The bindings of the samplers and textures, in the order [`UiRenderer::make_bind_group`] takes them.
 const SAMPLER_BINDINGS: [u32; 3] = [2, 5, 9];
-const TEXTURE_BINDINGS: [u32; 11] = [1, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14];
+const TEXTURE_BINDINGS: [u32; 12] = [1, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14, 15];
 
 impl UiRenderer {
     pub fn new(
@@ -1474,6 +1481,7 @@ impl UiRenderer {
             "ui cape faces",
             (CAPE_FACE.0, CAPE_FACE.1 * CAPE_SLOTS),
         );
+        let colored = LazyTexture::new(device, "ui coloured glyphs", (COLOR_SIZE, COLOR_SIZE));
         let glint = device.create_texture_with_data(
             queue,
             &wgpu::TextureDescriptor {
@@ -1554,6 +1562,7 @@ impl UiRenderer {
                 texture_entry(12),
                 texture_entry(13),
                 texture_entry(14),
+                texture_entry(15),
             ],
         });
         let bind_group = Self::make_bind_group(
@@ -1573,6 +1582,7 @@ impl UiRenderer {
                 &empty,
                 &empty,
                 &view,
+                &empty,
             ],
         );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1663,6 +1673,7 @@ impl UiRenderer {
             theme,
             icons,
             capes,
+            colored,
             fine: empty.clone(),
             empty,
             glint,
@@ -1809,6 +1820,7 @@ impl UiRenderer {
         let view = |texture: &LazyTexture| texture.view().unwrap_or_else(|| self.empty.clone());
         let [gui, cells, large_icons] = self.gui.each_ref().map(view);
         let (icons, capes) = (view(&self.icons), view(&self.capes));
+        let colored = view(&self.colored);
         self.bind_group = Self::make_bind_group(
             device,
             &self.layout,
@@ -1826,6 +1838,7 @@ impl UiRenderer {
                 &large_icons,
                 &self.fine,
                 &self.atlas_view,
+                &colored,
             ],
         );
     }
@@ -2013,12 +2026,13 @@ impl UiRenderer {
     ) {
         uniforms.set(Slot::Screen, bytemuck::bytes_of(&ScreenUniform::new(ui)));
         ui.uploads.send(queue, &self.atlas);
+        ui.colored.send(queue, &self.colored);
         self.send_cells(queue, &mut ui.cell_uploads);
         let mut changed = false;
-        for texture in self
-            .gui
-            .iter_mut()
-            .chain([&mut self.icons, &mut self.capes])
+        for texture in
+            self.gui
+                .iter_mut()
+                .chain([&mut self.icons, &mut self.capes, &mut self.colored])
         {
             changed |= texture.take_changed();
         }

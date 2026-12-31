@@ -10,22 +10,24 @@ use crate::entities::{
 use crate::queue_gate::GatedQueue;
 use crate::ui::Color;
 
-/// The side of a cell in texels: a letter of the game's largest font fits in.
+/// The side of a cell in texels: a letter of the game's largest font fits in. A pack's larger picture
+/// takes a block of cells.
 pub const LETTER_CELL: u32 = 16;
-const COLUMNS: u32 = (SHEET_WIDTH - LETTERS_ORIGIN.0) / LETTER_CELL;
-pub(crate) const LETTER_ROWS: u32 = 16;
-/// How many letters the sheet holds at a time.
-pub const LETTERS: u16 = (COLUMNS * LETTER_ROWS) as u16;
+pub const LETTER_COLUMNS: u32 = (SHEET_WIDTH - LETTERS_ORIGIN.0) / LETTER_CELL;
+/// The largest picture of a font, 256 texels high, just fits.
+pub const LETTER_ROWS: u32 = 16;
+/// How many letters of one cell the sheet holds at a time.
+pub const LETTERS: u16 = (LETTER_COLUMNS * LETTER_ROWS) as u16;
 
 fn letter_origin(cell: u16) -> (u32, u32) {
     let cell = u32::from(cell.min(LETTERS - 1));
     (
-        LETTERS_ORIGIN.0 + cell % COLUMNS * LETTER_CELL,
-        LETTERS_ORIGIN.1 + cell / COLUMNS * LETTER_CELL,
+        LETTERS_ORIGIN.0 + cell % LETTER_COLUMNS * LETTER_CELL,
+        LETTERS_ORIGIN.1 + cell / LETTER_COLUMNS * LETTER_CELL,
     )
 }
 
-/// The picture of a letter in its cell: the top in text units from the top of its line, the size in
+/// The picture of a letter from its first cell on: the top in text units from the top of its line, the size in
 /// text units and in texels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LetterInk {
@@ -85,18 +87,25 @@ impl LabelInk for WorldLetter {
 }
 
 impl EntityRenderer {
-    /// Writes a letter into its cell. `false` when the picture is no cell.
+    /// Writes a letter into the block of cells that starts at `cell`. `false` when it does not fit.
     pub fn set_letter(&self, queue: &GatedQueue, cell: u16, image: &Image) -> bool {
-        let side = LETTER_CELL;
-        let fits = cell < LETTERS
-            && (image.width, image.height) == (side, side)
-            && image.rgba.len() == (side * side * 4) as usize;
+        let (w, h) = (image.width, image.height);
+        let fits = letter_fits(cell, w, h) && image.rgba.len() == (w * h * 4) as usize;
         if fits {
-            let layout = Region::image(side, side);
+            let layout = Region::image(w, h);
             self.write_region(queue, &image.rgba, letter_origin(cell), layout);
         }
         fits
     }
+}
+
+fn letter_fits(cell: u16, w: u32, h: u32) -> bool {
+    let cell = u32::from(cell);
+    let room = |cells: u32, at: u32| cells.saturating_sub(at) * LETTER_CELL;
+    w > 0
+        && h > 0
+        && w <= room(LETTER_COLUMNS, cell % LETTER_COLUMNS)
+        && h <= room(LETTER_ROWS, cell / LETTER_COLUMNS)
 }
 
 #[cfg(test)]
@@ -166,6 +175,19 @@ mod tests {
         let dark = Some([0.0, 0.0, 0.0, 1.0]);
         mesh.world_text(plane, letters().into_iter(), std::iter::empty(), dark);
         assert_eq!(cells(&mesh, Layer::Label), 9);
+    }
+
+    #[test]
+    fn a_block_of_cells_stays_inside_the_letters() {
+        let last_row = LETTERS - LETTER_COLUMNS as u16;
+        assert!(letter_fits(0, 256, 256));
+        assert!(!letter_fits(LETTER_COLUMNS as u16, 256, 256));
+        assert!(letter_fits(LETTERS - 1, 16, 16));
+        assert!(!letter_fits(LETTERS - 1, 17, 16));
+        assert!(letter_fits(last_row, 16 * LETTER_COLUMNS, 16));
+        assert!(!letter_fits(last_row, 16, 17));
+        assert!(!letter_fits(LETTERS, 16, 16));
+        assert!(!letter_fits(0, 0, 16));
     }
 
     #[test]
