@@ -74,6 +74,10 @@ impl Sounds {
         }
     }
 
+    pub fn end_engine(&mut self) {
+        self.audio = Audio::silent(self.audio.volumes().clone());
+    }
+
     pub fn volumes(&self) -> &Arc<Volumes> {
         self.audio.volumes()
     }

@@ -11776,6 +11776,7 @@ impl Game {
              }| {
                 renderer.set_v774(false);
                 renderer.leave_game();
+                renderer.free_modern_sheets();
                 (window, renderer)
             },
         );
