@@ -461,7 +461,7 @@ impl MeshPool {
         let lidless = scene
             .lids
             .positions()
-            .chain(scene.signs.hidden())
+            .chain(scene.signs.hidden(x, z))
             .filter(|at| (at[0] >> 4, at[2] >> 4) == (x, z) && world.is_lidless(*at))
             .collect();
         Some(MeshJob {

@@ -4184,6 +4184,13 @@ impl Game {
                 Err(error) => log::warn!("shot biomes: {error}"),
             }
         }
+        let eye = self.local.eye();
+        self.signs.column_loaded(
+            &mut self.world,
+            &self.assets.block_kinds,
+            [eye.x, eye.y, eye.z],
+            (x, z),
+        );
         self.mark_column(x, z);
     }
 
