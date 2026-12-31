@@ -4744,6 +4744,12 @@ impl Shots {
                     word(5).parse().unwrap_or(0.0f32),
                     word(6).parse().unwrap_or(0.0f32),
                 );
+                // The real server sends 180 as -180, and the body turns the other way round.
+                let yaw = if self.tp_walks {
+                    (yaw + 180.0).rem_euclid(360.0) - 180.0
+                } else {
+                    yaw
+                };
                 let angle = |degrees: f32| (degrees / 360.0 * 256.0).round() as i32 as i8;
                 let kind = self
                     .names
