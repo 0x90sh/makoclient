@@ -6154,9 +6154,13 @@ impl ModMenu {
         }
     }
 
-    fn mod_items(info: &ModInfo) -> Vec<Item> {
+    /// A limited menu leaves out the settings of 1.8.9 only: 1.21.11 never moves the inventory
+    /// aside for potion effects.
+    fn mod_items(&self, info: &ModInfo) -> Vec<Item> {
         let style = |slot: &usize| STYLE_KEYS.contains(&info.settings[*slot].key);
-        let slots: Vec<usize> = (0..info.settings.len()).collect();
+        let shown =
+            |slot: &usize| self.only.is_none() || info.settings[*slot].key != "center_inventory";
+        let slots: Vec<usize> = (0..info.settings.len()).filter(shown).collect();
         let general: Vec<usize> = slots.iter().copied().filter(|s| !style(s)).collect();
         let styled: Vec<usize> = slots.iter().copied().filter(style).collect();
         let mut items = Vec::new();
@@ -6306,7 +6310,7 @@ impl ModMenu {
         }
         let column = (body.w * 0.58).floor();
         let list = Rect::new(body.x, y, column, body.y + body.h - y);
-        let mut items = Self::mod_items(info);
+        let mut items = self.mod_items(info);
         if !self.shaders.has_options() && !self.shaders.reading_options() {
             items.retain(|&item| item != Item::ShaderOptions);
         }
@@ -7373,6 +7377,17 @@ mod tests {
                 }
             }
         }
+        let potions = BUILTIN
+            .iter()
+            .find(|info| info.id == mako_mods::POTION_STATUS)
+            .unwrap();
+        let slot = potions.setting("center_inventory").unwrap().0;
+        assert!(!menu.mod_items(potions).contains(&Item::Setting(slot)));
+        assert!(
+            ModMenu::new()
+                .mod_items(potions)
+                .contains(&Item::Setting(slot))
+        );
         menu.set_search_query("guides");
         assert!(
             menu.search

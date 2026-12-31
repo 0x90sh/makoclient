@@ -440,7 +440,7 @@ impl ModMenu {
             }
         }
         for &(at, info) in &offered {
-            for item in Self::mod_items(info) {
+            for item in self.mod_items(info) {
                 let (label, hint) = match item {
                     Item::Setting(slot) => {
                         let def = &info.settings[slot];
