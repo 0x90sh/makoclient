@@ -6,6 +6,11 @@ use std::thread::JoinHandle;
 
 use mako_protocol::v774::configuration::clientbound::FinishConfiguration;
 use mako_protocol::v774::configuration::serverbound::ClientInformation as ConfigInformation;
+use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+use mako_protocol::v774::entities::LpVec3;
+use mako_protocol::v774::entities::clientbound::{EntityEvent, SpawnEntity};
+use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
+use mako_protocol::v774::hud::clientbound::Animate;
 use mako_protocol::v774::login::LoginSuccess;
 use mako_protocol::v774::play::clientbound::{GameEvent, Respawn, SetHealth};
 use mako_protocol::v774::play::{BlockPos, SpawnInfo};
@@ -524,4 +529,166 @@ fn a_transfer_tells_the_settings_of_now() {
     sender.close();
     assert!(reader.join().unwrap());
     assert_eq!(server.join().unwrap(), [None, Some(now)]);
+}
+
+/// "Scroll Only in Menus" stops the wheel over the hotbar.
+#[test]
+fn the_wheel_leaves_the_hotbar_alone_when_it_is_kept_for_menus() {
+    let mut playing = playing(0);
+    let game = &mut playing.game;
+    let slot = game.local.selected_slot();
+    game.options.scroll_only_in_menus = true;
+    game.scroll_hotbar(-1);
+    assert_eq!(game.local.selected_slot(), slot);
+    game.options.scroll_only_in_menus = false;
+    game.scroll_hotbar(-1);
+    assert_eq!(game.local.selected_slot(), slot + 1);
+}
+
+/// A spectator's wheel changes the flying speed, but over the open spectator menu it picks an entry.
+#[test]
+fn a_spectator_keeps_the_wheel_for_the_menu_only() {
+    let mut playing = playing(GAME_MODE_SPECTATOR);
+    let game = &mut playing.game;
+    let speed = |game: &Game| game.local.physics().abilities.flying_speed;
+    let before = speed(game);
+    game.options.scroll_only_in_menus = true;
+    game.scroll_hotbar(1);
+    assert_eq!(speed(game), before);
+
+    let now = game.toast_clock(Instant::now());
+    game.spectator_menu
+        .use_selected(&game.world, game.chat.lang(), now);
+    let picked = |game: &Game| game.spectator_menu.menu(now).unwrap().0.selected();
+    assert_eq!(picked(game), None);
+    game.scroll_hotbar(-1);
+    assert!(picked(game).is_some());
+    assert_eq!(speed(game), before);
+
+    game.spectator_menu.close();
+    game.options.scroll_only_in_menus = false;
+    game.scroll_hotbar(1);
+    assert!(speed(game) > before);
+}
+
+/// A game whose server showed a pig (7), a painting (8) and a player (9) next to the player.
+fn with_a_pig(playing: &mut Playing) -> &mut Game {
+    let game = &mut playing.game;
+    let names = ["minecraft:pig", "minecraft:painting", "minecraft:player"];
+    let entries = names.map(|id| RegistryEntry {
+        id: id.into(),
+        data: None,
+    });
+    let types = Registry {
+        id: "minecraft:entity_type".into(),
+        entries: entries.to_vec(),
+    };
+    game.world.registries = RegistryLookups::from_registries(&[types], &[]).unwrap();
+    for (entity_id, kind) in [(7, 0), (8, 1), (9, 2)] {
+        game.world.entities.spawn(&SpawnEntity {
+            entity_id,
+            uuid: entity_id as u128,
+            kind,
+            // Near the player, who stands at 0: particles more than 32 blocks away are not made.
+            position: [2.0, 0.0, 0.0],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+    }
+    game
+}
+
+/// The hit particles a tick after `change`.
+fn new_particles(game: &mut Game, change: impl FnOnce(&mut Game)) -> usize {
+    let own_hits = game.effects.own_hits.clone();
+    game.effects.clear();
+    game.effects.own_hits = own_hits;
+    change(game);
+    game.effects.tick_in(|_, _, _| [15, 15], |_, _, _| false);
+    game.effects.particles().len()
+}
+
+fn hit(game: &mut Game, target: i32) {
+    game.outgoing
+        .push(Outgoing::Interact(InteractionPacket::Attack(Interact {
+            target,
+            kind: InteractKind::Attack,
+            sneaking: false,
+        })));
+    game.step_player(0.0, 0.0);
+}
+
+/// "Always sharpness" in the Particle Changer mod shows an own hit at once and leaves out the
+/// server's packet for it, but not the packet for a crit or for somebody else's hit.
+#[test]
+fn always_sharpness_shows_every_own_hit_once() {
+    let mut playing = playing(0);
+    let game = with_a_pig(&mut playing);
+    let animate = |game: &mut Game, animation| {
+        game.apply(PlayEvent::Animate(Animate {
+            entity_id: 7,
+            animation,
+        }));
+    };
+    assert_eq!(new_particles(game, |game| hit(game, 7)), 0);
+
+    game.mod_hud.mods.visual.hit_particles.always_sharpness = true;
+    assert_eq!(new_particles(game, |game| hit(game, 8)), 0, "a painting");
+    assert!(new_particles(game, |game| hit(game, 7)) > 0);
+    assert_eq!(new_particles(game, |game| animate(game, 5)), 0);
+    assert!(new_particles(game, |game| animate(game, 5)) > 0);
+    hit(game, 7);
+    assert!(new_particles(game, |game| animate(game, 4)) > 0);
+}
+
+#[test]
+fn a_spectators_click_shows_no_sharpness() {
+    let mut playing = playing(GAME_MODE_SPECTATOR);
+    let game = with_a_pig(&mut playing);
+    game.mod_hud.mods.visual.hit_particles.always_sharpness = true;
+    assert_eq!(new_particles(game, |game| hit(game, 7)), 0);
+    let sent = PlayEvent::Animate(Animate {
+        entity_id: 7,
+        animation: 5,
+    });
+    assert!(new_particles(game, |game| game.apply(sent)) > 0);
+}
+
+/// The trade indicator follows the last player hit, until it dies or the player respawns.
+#[test]
+fn the_trade_indicator_follows_the_player_hit_last() {
+    let mut playing = playing(0);
+    let game = with_a_pig(&mut playing);
+    let target = |game: &Game| {
+        let hold = Duration::from_secs(60);
+        game.mod_hud.mods.trade.target(hold, Instant::now())
+    };
+    hit(game, 7);
+    assert_eq!(target(game), None, "a pig");
+    hit(game, 9);
+    assert_eq!(target(game), Some(9));
+    let dies = |entity_id| EntityEvent {
+        entity_id,
+        status: ENTITY_EVENT_DEATH,
+    };
+    game.apply(PlayEvent::EntityEvent(dies(7)));
+    assert_eq!(target(game), Some(9));
+    game.apply(PlayEvent::EntityEvent(dies(9)));
+    assert_eq!(target(game), None);
+    hit(game, 9);
+    game.mod_hud.respawned();
+    assert_eq!(target(game), None);
+}
+
+#[test]
+fn a_spectators_click_starts_no_fight() {
+    let mut playing = playing(GAME_MODE_SPECTATOR);
+    let game = with_a_pig(&mut playing);
+    hit(game, 9);
+    let hold = Duration::from_secs(60);
+    let target = game.mod_hud.mods.trade.target(hold, Instant::now());
+    assert_eq!(target, None);
 }

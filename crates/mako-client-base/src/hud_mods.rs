@@ -49,6 +49,11 @@ const WHITE: u32 = 0xffffff;
 const DIM: u32 = 0xa9b4c2;
 const HARVEST_OK: u32 = 0x55ff55;
 const HARVEST_NO: u32 = 0xff5555;
+const TRADE_AHEAD: u32 = 0x55ff55;
+const TRADE_BEHIND: u32 = 0xff5555;
+/// The room of the trade indicator, whatever its number: it stays centred and other widgets do not
+/// move with the digits.
+const TRADE_WIDTH: f32 = 24.0;
 const PANEL: u32 = 0x0f1217;
 const KEY: f32 = 20.0;
 const GAP: f32 = 2.0;
@@ -127,6 +132,7 @@ pub struct HudFrame<'a> {
     pub day: Option<u64>,
     pub stopwatch: Duration,
     pub combo: u32,
+    pub trade: Option<i32>,
     pub ender_pearl: Option<u32>,
     pub golden_apple: Option<u32>,
     pub server: Option<&'a str>,
@@ -856,6 +862,26 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
             }
             let x = p.text(0.0, 0.0, itoa::Buffer::new().format(count), p.ink);
             p.text(x + 3.0, 0.0, "Combo", p.label);
+        }
+        mako_mods::TRADE_INDICATOR => {
+            let difference = frame.trade.or(frame.sample.then_some(4))?;
+            let text = if difference == 0 {
+                StackText::<16>::of(format_args!("0"))
+            } else {
+                StackText::of(format_args!("{difference:+}"))
+            };
+            let color = if config.flag(id, "colors") && difference != 0 {
+                if difference > 0 {
+                    TRADE_AHEAD
+                } else {
+                    TRADE_BEHIND
+                }
+            } else {
+                p.ink
+            };
+            let room = Rect::new(0.0, 0.0, TRADE_WIDTH, TEXT_H);
+            p.grow(room.w, room.h);
+            p.centered(room, text.as_str(), color, true);
         }
         mako_mods::COOLDOWNS => {
             let apple_on = mako_mods::cooldown_length(config, mako_mods::Cooldown::GoldenApple)
@@ -1831,7 +1857,7 @@ fn make_room_at_edge(
     entries: &[(&str, Rect, f32)],
     pending: &[bool],
     index: usize,
-    reserved: [Option<Rect>; 2],
+    reserved: [Option<Rect>; 3],
 ) -> Option<(Rect, usize, Rect)> {
     let rect = entries[index].1;
     let mut nearest: Option<(f32, Rect, usize, Rect)> = None;
@@ -1865,6 +1891,7 @@ fn make_room_at_edge(
                 continue;
             };
             if is_server_widget(id)
+                || id == mako_mods::TRADE_INDICATOR
                 || config.saved_placement(id).is_some()
                 || colliding.next().is_some()
             {
@@ -1893,7 +1920,12 @@ fn shift_conflicting_defaults(
     screen: (f32, f32),
     entries: &mut [(&str, Rect, f32)],
 ) {
-    let reserved = [mako_mods::BOSS_BAR, mako_mods::SCOREBOARD].map(|id| {
+    let reserved = [
+        mako_mods::BOSS_BAR,
+        mako_mods::SCOREBOARD,
+        mako_mods::TRADE_INDICATOR,
+    ]
+    .map(|id| {
         entries
             .iter()
             .find(|(entry, ..)| *entry == id)
@@ -1905,6 +1937,7 @@ fn shift_conflicting_defaults(
     let mut pending = [false; BUILTIN.len()];
     for (index, &(id, rect, _)) in entries.iter().enumerate() {
         pending[index] = !is_server_widget(id)
+            && id != mako_mods::TRADE_INDICATOR
             && reserved
                 .iter()
                 .flatten()
@@ -1967,13 +2000,22 @@ fn collect(
             }
             continue;
         }
-        let (Some(size), Some(placement)) = (element_size(id, config, frame), config.placement(id))
+        // Between fights the trade indicator keeps its place (at scale 0, so it is not drawn):
+        // what stands there by default moves away once and not with every hit.
+        let hidden = id == mako_mods::TRADE_INDICATOR && frame.trade.is_none() && !frame.sample;
+        let measured = HudFrame {
+            sample: frame.sample || hidden,
+            ..*frame
+        };
+        let (Some(size), Some(placement)) =
+            (element_size(id, config, &measured), config.placement(id))
         else {
             continue;
         };
         let scale = snapped_scale(placement.scale, base);
         let placement = Placement { scale, ..placement };
-        out.push((id, element_rect(placement, size, screen), scale));
+        let shown = if hidden { 0.0 } else { scale };
+        out.push((id, element_rect(placement, size, screen), shown));
     }
 }
 
@@ -2049,6 +2091,7 @@ mod tests {
             day: None,
             stopwatch: Duration::ZERO,
             combo: 0,
+            trade: None,
             ender_pearl: None,
             golden_apple: None,
             server: None,
@@ -2412,6 +2455,101 @@ mod tests {
         assert_eq!(element_size(mako_mods::COMBO, &config, &live), None);
         live.combo = 4;
         assert!(element_size(mako_mods::COMBO, &config, &live).is_some());
+    }
+
+    #[test]
+    fn the_trade_indicator_shows_a_sign_and_keeps_its_size() {
+        let font = BitmapFont::from_atlas(&[]);
+        let items = ItemIcons::default();
+        let inventory = Inventory::default();
+        let lang = Translations::default();
+        let mut config = ModConfig::default();
+        let id = mako_mods::TRADE_INDICATOR;
+        let mut live = frame(&font, &items, &inventory, &lang, false);
+        assert_eq!(element_size(id, &config, &live), None);
+        let drawn = |config: &ModConfig, live: &HudFrame, text: Option<(&str, u32)>| {
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            let mut kept = Kept::default();
+            for _ in 0..2 {
+                ui.keep(&mut kept, (), |ui| {
+                    let mut painter = Painter {
+                        ui: Some(ui),
+                        font: &font,
+                        items: &items,
+                        origin: (0.0, 0.0),
+                        extent: (0.0, 0.0),
+                        glass: false,
+                        ink: WHITE,
+                        label: WHITE,
+                        edge: None,
+                    };
+                    match text {
+                        Some((text, color)) => {
+                            painter.centered(Rect::new(0.0, 0.0, 24.0, 8.0), text, color, true);
+                        }
+                        None => {
+                            content(id, config, live, &mut painter);
+                        }
+                    }
+                });
+            }
+            format!("{kept:?}")
+        };
+        for (value, text, color) in [
+            (4, "+4", TRADE_AHEAD),
+            (-3, "-3", TRADE_BEHIND),
+            (-20, "-20", TRADE_BEHIND),
+            (0, "0", WHITE),
+        ] {
+            live.trade = Some(value);
+            assert_eq!(element_size(id, &config, &live), Some((24.0, 8.0)));
+            assert_eq!(
+                drawn(&config, &live, None),
+                drawn(&config, &live, Some((text, color)))
+            );
+        }
+        assert!(config.set_value(id, "colors", SettingValue::Bool(false)));
+        live.trade = Some(-3);
+        assert_eq!(
+            drawn(&config, &live, None),
+            drawn(&config, &live, Some(("-3", WHITE)))
+        );
+    }
+
+    #[test]
+    fn the_inventory_hud_makes_room_for_the_trade_indicator_once() {
+        let font = BitmapFont::from_atlas(&[]);
+        let items = ItemIcons::default();
+        // An empty inventory hides the panel.
+        let mut inventory = Inventory::default();
+        inventory.set_slot(MAIN_START, Some(ItemStack::new(322, 1, 0)));
+        let lang = Translations::default();
+        let mut config = ModConfig::default();
+        let (trade, grid) = (mako_mods::TRADE_INDICATOR, mako_mods::INVENTORY_HUD);
+        let sample = frame(&font, &items, &inventory, &lang, true);
+        let mut live = frame(&font, &items, &inventory, &lang, false);
+        let place = |config: &ModConfig, live: &HudFrame, with_trade: bool| {
+            let mut rects = Vec::new();
+            let active = |id: &str| id == grid || (with_trade && id == trade);
+            layout(config, active, live, ((480.0, 270.0), 4.0), &mut rects);
+            let of = |wanted| rects.iter().find(|(id, ..)| *id == wanted).copied();
+            (of(grid).map(|entry| entry.1), of(trade))
+        };
+        let alone = place(&config, &live, false).0.unwrap();
+        let (between, hidden) = place(&config, &live, true);
+        live.trade = Some(-12);
+        let (fighting, shown) = place(&config, &live, true);
+        let (hidden, shown) = (hidden.unwrap(), shown.unwrap());
+        assert_eq!((hidden.2, shown.2), (0.0, 1.0));
+        assert_eq!(hidden.1, shown.1);
+        assert!(overlaps(alone, shown.1));
+        assert!(!overlaps(fighting.unwrap(), shown.1));
+        assert_eq!(between, fighting);
+        assert_eq!(place(&config, &sample, true).0, fighting);
+
+        config.set_placement(grid, config.placement(grid));
+        assert_eq!(place(&config, &live, true).0, Some(alone));
     }
 
     #[test]

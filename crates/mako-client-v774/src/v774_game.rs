@@ -150,7 +150,7 @@ use crate::v774_player::{
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_saved_hotbars::{HOTBARS, SavedHotbars};
-use crate::v774_server_hud::{OwnTag, ServerHud, TabList, TabSource, TagScene};
+use crate::v774_server_hud::{OwnTag, ServerHud, TabList, TabSource, TagScene, seen_health};
 use crate::v774_server_packs::{DownloadNote, PackEffects, PlayPacks};
 use crate::v774_settings::{self, ClientInformation, ModernBind, Setting};
 #[cfg(feature = "dev")]
@@ -4980,7 +4980,11 @@ impl Game {
                 self.world.players.apply_remove(&p);
             }
             PlayEvent::Animate(p) if p.animation == 4 || p.animation == 5 => {
-                self.crit_effect(p.entity_id, p.animation == 5);
+                let magic = p.animation == 5;
+                let style = self.mod_hud.mods.visual.hit_particles;
+                if !self.effects.own_hits.is_echo(&style, p.entity_id, magic) {
+                    self.crit_effect(p.entity_id, magic);
+                }
             }
             PlayEvent::Animate(p) if MotionEvent::from_animation(p.animation).is_some() => {
                 if let Some(event) = MotionEvent::from_animation(p.animation) {
@@ -5021,6 +5025,7 @@ impl Game {
             PlayEvent::EntityEvent(p) => {
                 if p.status == ENTITY_EVENT_DEATH && p.entity_id != self.local.entity_id() {
                     self.kill_sound(p.entity_id);
+                    self.mod_hud.mods.trade.died(p.entity_id);
                 }
                 self.entities.status(&self.world, p.entity_id, p.status);
                 self.sound_of_event(p.entity_id, p.status);
@@ -5567,6 +5572,19 @@ impl Game {
         self.ready_effects();
         self.effects.hit_style = self.mod_hud.mods.visual.hit_particles;
         self.effects.crit_burst(feet, width, height, magic);
+    }
+
+    /// "Always sharpness" of the Particle Changer mod: an own hit shows the particles at once,
+    /// with any item. The real client only shows them when the server says so.
+    fn own_hit_effect(&mut self, target: i32) {
+        let living = self.world.entities.get(target).is_some_and(|entity| {
+            let name = self.world.registries.entity_type_name(entity.kind);
+            name.is_some_and(mako_world_v774::sizes::is_living)
+        });
+        if living && self.mod_hud.mods.visual.hit_particles.always_sharpness {
+            self.crit_effect(target, true);
+            self.effects.own_hits.remember(target, false, true);
+        }
     }
 
     fn entity_event(&mut self, entity_id: i32, status: i8) {
@@ -6396,7 +6414,14 @@ impl Game {
         let sender = self.net.as_ref().map(|net| &net.sender);
         let sent_at = Instant::now();
         let selected = self.local.selected_slot();
+        let watching = self.local.game_mode() == GAME_MODE_SPECTATOR;
+        let mut struck = Vec::new();
         for packet in self.outgoing.drain(..) {
+            if let Outgoing::Interact(InteractionPacket::Attack(attack)) = &packet
+                && !watching
+            {
+                struck.push(attack.target);
+            }
             if let Outgoing::Interact(interaction) = &packet {
                 let (world, mods) = (&self.world, &mut self.mod_hud);
                 mods.sent(
@@ -6444,6 +6469,12 @@ impl Game {
             }
         }
         self.outgoing.clear();
+        for target in struck {
+            self.own_hit_effect(target);
+            if self.world.entity_name(target) == Some("minecraft:player") {
+                self.mod_hud.mods.trade.attack(target, sent_at);
+            }
+        }
         for (at, state) in broken {
             self.sounds
                 .on_block_broken(&self.assets.registry, state, at);
@@ -8680,6 +8711,17 @@ impl Game {
                         (rise * TICKS_PER_SECOND) as f32,
                     )),
                     saturation: Some(self.local.vitals().saturation),
+                    trade: self.mod_hud.mods.trade(
+                        mako_mods::Points {
+                            health: self.local.vitals().health,
+                            absorption: self.local.absorption_points() as f32,
+                        },
+                        |id| {
+                            let eye = self.local.eye();
+                            seen_health(&self.world, &self.player.name, eye, id)
+                        },
+                        now,
+                    ),
                     day: self.world_day,
                     server_pack: !self.server_packs.stack().is_empty(),
                     action_bar: (self.ui_style.action_bar_moved && self.ui_style.titles.action_bar)
@@ -12664,9 +12706,12 @@ impl Game {
             let now = self.toast_clock(Instant::now());
             if self.spectator_menu.is_open(now) {
                 self.spectator_menu.scroll(notches, now);
-            } else {
+            } else if !self.options.scroll_only_in_menus {
                 self.local.scroll_flying_speed(notches);
             }
+            return;
+        }
+        if self.options.scroll_only_in_menus {
             return;
         }
         // Wheel down moves right, like vanilla.
