@@ -2183,7 +2183,7 @@ impl EntityMesh {
         (right, up): (Vec3, Vec3),
         width: f32,
         (glyphs, lines): (
-            impl Iterator<Item = (u8, f32, Color, bool)> + Clone,
+            impl Iterator<Item = impl LabelInk> + Clone,
             impl Iterator<Item = LabelLine> + Clone,
         ),
         (sneaking, badge): (bool, impl Into<Badge>),
@@ -2247,7 +2247,7 @@ impl EntityMesh {
         let faint_light = if sneaking { style.light } else { [1.0; 3] };
         let glyphs_in = move |light: [f32; 3]| {
             let glyphs = glyphs.clone();
-            glyphs.map(move |(code, x, color, italic)| (code, x, lit(color, light), italic))
+            glyphs.map(move |ink| ink.with_color(lit(ink.color(), light)))
         };
         let lines_in = move |light: [f32; 3]| {
             let lines = lines.clone();
@@ -2256,21 +2256,8 @@ impl EntityMesh {
                 ..line
             })
         };
-        let shadowed = |light: [f32; 3]| {
-            glyphs_in(light).map(|(code, x, [r, g, b, a], italic)| {
-                (
-                    code,
-                    x,
-                    [
-                        r * LABEL_SHADOW_FACTOR,
-                        g * LABEL_SHADOW_FACTOR,
-                        b * LABEL_SHADOW_FACTOR,
-                        a,
-                    ],
-                    italic,
-                )
-            })
-        };
+        let shadowed =
+            |light: [f32; 3]| glyphs_in(light).map(|ink| ink.with_color(shadow_color(ink.color())));
         if badge.is_some() {
             self.badge(faint, &rect, -half, faint_alpha, badge);
         }
@@ -2330,7 +2317,7 @@ impl EntityMesh {
         (left, y): (f32, f32),
         shadow: bool,
         (glyphs, lines): (
-            impl Iterator<Item = (u8, f32, Color, bool)> + Clone,
+            impl Iterator<Item = impl LabelInk> + Clone,
             impl Iterator<Item = LabelLine> + Clone,
         ),
     ) {
@@ -2350,29 +2337,13 @@ impl EntityMesh {
         };
         if shadow {
             let below = |x0: f32, y0: f32, x1: f32, y1: f32| rect(x0, y0 + 1.0, x1, y1 + 1.0);
-            let dark = glyphs.clone().map(|(code, x, [r, g, b, a], italic)| {
-                (
-                    code,
-                    x,
-                    [
-                        r * LABEL_SHADOW_FACTOR,
-                        g * LABEL_SHADOW_FACTOR,
-                        b * LABEL_SHADOW_FACTOR,
-                        a,
-                    ],
-                    italic,
-                )
-            });
+            let dark = glyphs
+                .clone()
+                .map(|ink| ink.with_color(shadow_color(ink.color())));
             self.text(layer, &below, left + 1.0, dark, 1.0);
-            let dark = lines.clone().map(|line| {
-                let [r, g, b, a] = line.color;
-                let color = [
-                    r * LABEL_SHADOW_FACTOR,
-                    g * LABEL_SHADOW_FACTOR,
-                    b * LABEL_SHADOW_FACTOR,
-                    a,
-                ];
-                LabelLine { color, ..line }
+            let dark = lines.clone().map(|line| LabelLine {
+                color: shadow_color(line.color),
+                ..line
             });
             self.lines(layer, &below, left + 1.0, dark, 1.0);
         }
@@ -2388,7 +2359,7 @@ impl EntityMesh {
     pub fn world_text(
         &mut self,
         plane: WorldTextPlane,
-        glyphs: impl Iterator<Item = (u8, f32, Color, bool)> + Clone,
+        glyphs: impl Iterator<Item = impl LabelInk> + Clone,
         lines: impl Iterator<Item = LabelLine> + Clone,
         outline: Option<Color>,
     ) {
@@ -2402,9 +2373,7 @@ impl EntityMesh {
         let at =
             |x: f32, y: f32, depth: f32| anchor + lift * depth + right * (x * px) - up * (y * px);
         if let Some(color) = outline {
-            let shade = glyphs
-                .clone()
-                .map(move |(code, x, _, italic)| (code, x, color, italic));
+            let shade = glyphs.clone().map(move |ink| ink.with_color(color));
             for (dx, dy) in WORLD_OUTLINE {
                 let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
                     [
@@ -2594,34 +2563,84 @@ impl EntityMesh {
         layer: Layer,
         rect: &impl Fn(f32, f32, f32, f32) -> [Vec3; 4],
         left: f32,
-        glyphs: impl Iterator<Item = (u8, f32, Color, bool)>,
+        glyphs: impl Iterator<Item = impl LabelInk>,
         alpha: f32,
     ) {
-        for (code, x, tint, italic) in glyphs {
-            if code == b' ' || code >= 128 {
-                continue;
-            }
-            let x = left + x;
-            let u = f32::from(code % 16) * GLYPH_CELL;
-            let v = f32::from(code / 16) * GLYPH_CELL;
-            let uv = [
-                sheet_uv(FONT_ORIGIN, u, v),
-                sheet_uv(FONT_ORIGIN, u + GLYPH_CELL, v),
-                sheet_uv(FONT_ORIGIN, u + GLYPH_CELL, v + GLYPH_CELL),
-                sheet_uv(FONT_ORIGIN, u, v + GLYPH_CELL),
-            ];
-            let lean = if italic { 1.0 } else { 0.0 };
-            let top = rect(x + lean, 0.0, x + GLYPH_CELL + lean, GLYPH_CELL);
-            let bottom = rect(x - lean, 0.0, x + GLYPH_CELL - lean, GLYPH_CELL);
+        for ink in glyphs {
+            let Some(piece) = ink.piece() else { continue };
+            let (x0, y0) = (left + piece.at[0], piece.at[1]);
+            let (x1, y1) = (x0 + piece.size[0], y0 + piece.size[1]);
+            let [lean, back] = piece.lean;
+            let top = rect(x0 + lean, y0, x1 + lean, y1);
+            let bottom = rect(x0 + back, y0, x1 + back, y1);
+            let [r, g, b, a] = ink.color();
             self.quad(
                 layer,
                 [top[0], top[1], bottom[2], bottom[3]],
-                uv,
-                [tint[0], tint[1], tint[2], tint[3] * alpha],
+                piece.uv,
+                [r, g, b, a * alpha],
                 [1.0, 0.0],
             );
         }
     }
+}
+
+/// What a line of a label draws: a letter of the sheet, or of a cell of its own.
+pub trait LabelInk: Copy {
+    fn color(&self) -> Color;
+    fn with_color(self, color: Color) -> Self;
+    /// `None` when there is nothing to see.
+    fn piece(&self) -> Option<LabelPiece>;
+}
+
+/// The place of a letter on its line in text units, and its picture on the sheet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LabelPiece {
+    pub at: [f32; 2],
+    pub size: [f32; 2],
+    /// How far a slanted letter is moved to the right at its top and at its bottom.
+    pub lean: [f32; 2],
+    pub uv: [[f32; 2]; 4],
+}
+
+/// A character code of the 128 x 128 sheet, its place, its colour and whether it slants.
+impl LabelInk for (u8, f32, Color, bool) {
+    fn color(&self) -> Color {
+        self.2
+    }
+
+    fn with_color(self, color: Color) -> Self {
+        (self.0, self.1, color, self.3)
+    }
+
+    fn piece(&self) -> Option<LabelPiece> {
+        let (code, x, _, italic) = *self;
+        if code == b' ' || code >= 128 {
+            return None;
+        }
+        let u = f32::from(code % 16) * GLYPH_CELL;
+        let v = f32::from(code / 16) * GLYPH_CELL;
+        Some(LabelPiece {
+            at: [x, 0.0],
+            size: [GLYPH_CELL; 2],
+            lean: if italic { [1.0, -1.0] } else { [0.0; 2] },
+            uv: [
+                sheet_uv(FONT_ORIGIN, u, v),
+                sheet_uv(FONT_ORIGIN, u + GLYPH_CELL, v),
+                sheet_uv(FONT_ORIGIN, u + GLYPH_CELL, v + GLYPH_CELL),
+                sheet_uv(FONT_ORIGIN, u, v + GLYPH_CELL),
+            ],
+        })
+    }
+}
+
+fn shadow_color([r, g, b, a]: Color) -> Color {
+    [
+        r * LABEL_SHADOW_FACTOR,
+        g * LABEL_SHADOW_FACTOR,
+        b * LABEL_SHADOW_FACTOR,
+        a,
+    ]
 }
 
 pub enum HealthLabel<G> {

@@ -160,6 +160,7 @@ use crate::v774_switcher::{MODES, Switcher};
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
 use crate::v774_world_change::{far_columns, opens_new_world};
+use crate::v774_world_letters::WorldLetters;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
 #[cfg(feature = "dev")]
@@ -1278,6 +1279,7 @@ pub struct Game {
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
     displays: Displays,
+    world_letters: WorldLetters,
     banners: banners::Banners,
     head_icons: entities::head_icons::HeadIcons,
     maps: maps::MapStore,
@@ -1720,6 +1722,7 @@ impl Game {
             tag_style,
             sign_text: SignTexts::default(),
             displays: Displays::default(),
+            world_letters: WorldLetters::default(),
             banners: banners::Banners::default(),
             head_icons: Default::default(),
             maps: maps::MapStore::default(),
@@ -3396,7 +3399,7 @@ impl Game {
                 self.server_hud.tags.set_font(font);
                 self.sign_text.set_font(font);
                 self.displays.set_font(font);
-                self.displays.set_text_font(self.assets.text_font.clone());
+                self.world_letters.set_font(self.assets.text_font.clone());
             } else {
                 log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
             }
@@ -7569,6 +7572,7 @@ impl Game {
                     log::warn!("cannot upload a tab list face at {x},{y}");
                 }
             }
+            self.world_letters.begin_frame();
             if self.hud_hidden || self.worlds.is_some() {
                 gfx.renderer.entities_mut().clear();
             } else {
@@ -7605,9 +7609,11 @@ impl Game {
                     player_health: mob_or_player_health(&self.mod_hud.mods, "players"),
                     mob_health: mob_or_player_health(&self.mod_hud.mods, "mobs"),
                 };
-                self.server_hud
-                    .tags
-                    .fill(&tags, gfx.renderer.entities_mut());
+                self.server_hud.tags.fill(
+                    &tags,
+                    &mut self.world_letters,
+                    gfx.renderer.entities_mut(),
+                );
                 if self.mod_hud.mods.active(mako_mods::TNT_COUNTDOWN) {
                     self.server_hud.tags.label_fuses(
                         gfx.renderer.entities_mut(),
@@ -7624,7 +7630,8 @@ impl Game {
                     camera: &self.view_cam,
                     lang: self.chat.lang(),
                 };
-                self.sign_text.fill(&signs, gfx.renderer.entities_mut());
+                self.sign_text
+                    .fill(&signs, &mut self.world_letters, gfx.renderer.entities_mut());
                 let lighting = gfx.renderer.world().lighting();
                 let displays = DisplayScene {
                     world: &self.world,
@@ -7635,8 +7642,12 @@ impl Game {
                     draw_range,
                     light: &|sky, block| lighting.light(sky, block),
                 };
-                self.displays.fill(&displays, gfx.renderer.entities_mut());
-                for (cell, picture) in self.displays.letters().take_fresh() {
+                self.displays.fill(
+                    &displays,
+                    &mut self.world_letters,
+                    gfx.renderer.entities_mut(),
+                );
+                for (cell, picture) in self.world_letters.take_fresh() {
                     gfx.renderer.set_letter(cell, &picture);
                 }
             }

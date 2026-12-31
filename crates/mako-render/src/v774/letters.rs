@@ -2,11 +2,10 @@
 //! Japanese, symbols. The 1.21.11 client writes the ones it needs into a free part of the entity
 //! sheet, one cell each.
 
-use glam::{Mat4, Vec3};
 use mako_assets::Image;
 
 use crate::entities::{
-    EntityMesh, EntityRenderer, LETTERS_ORIGIN, Layer, Region, SHEET_WIDTH, sheet_uv,
+    EntityRenderer, LETTERS_ORIGIN, LabelInk, LabelPiece, Region, SHEET_WIDTH, sheet_uv,
 };
 use crate::queue_gate::GatedQueue;
 use crate::ui::Color;
@@ -26,60 +25,62 @@ fn letter_origin(cell: u16) -> (u32, u32) {
     )
 }
 
-/// A letter's ink on its line: the corner and size in text units, and its size in texels.
+/// The picture of a letter in its cell: the top in text units from the top of its line, the size in
+/// text units and in texels.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct WorldLetter {
+pub struct LetterInk {
     pub cell: u16,
-    pub at: [f32; 2],
+    pub top: f32,
     pub size: [f32; 2],
     pub texels: [f32; 2],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LetterPicture {
+    /// A character code of the 128 x 128 sheet.
+    Sheet(u8),
+    Cell(LetterInk),
+}
+
+/// A letter of a text in the world, `x` text units from the left of its line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WorldLetter {
+    pub x: f32,
+    pub picture: LetterPicture,
+    pub color: Color,
     pub italic: bool,
 }
 
-impl EntityMesh {
-    /// A letter of a display entity's text: `m` maps text units (x right, y down) to the render
-    /// origin's space, and `y` is the top of its line.
-    pub fn display_letter(
-        &mut self,
-        m: &Mat4,
-        see_through: bool,
-        (left, y): (f32, f32),
-        letter: &WorldLetter,
-        color: Color,
-    ) {
-        let layer = if see_through {
-            Layer::SeeThrough
-        } else {
-            Layer::Label
+impl LabelInk for WorldLetter {
+    fn color(&self) -> Color {
+        self.color
+    }
+
+    fn with_color(self, color: Color) -> Self {
+        Self { color, ..self }
+    }
+
+    fn piece(&self) -> Option<LabelPiece> {
+        let ink = match self.picture {
+            LetterPicture::Sheet(code) => return (code, self.x, self.color, self.italic).piece(),
+            LetterPicture::Cell(ink) => ink,
         };
-        let at = |x: f32, y: f32| m.transform_point3(Vec3::new(x, -y, 0.0));
-        let (x0, y0) = (left + letter.at[0], y + letter.at[1]);
-        let (x1, y1) = (x0 + letter.size[0], y0 + letter.size[1]);
         // The same slant as the letters of the sheet: one unit to the right at the top of a line and
         // one to the left eight units below; an umlaut's dots reach higher than that.
-        let lean = |y: f32| {
-            if letter.italic { 1.0 - y / 4.0 } else { 0.0 }
-        };
-        let (top, bottom) = (lean(letter.at[1]), lean(letter.at[1] + letter.size[1]));
-        let origin = letter_origin(letter.cell);
-        let [w, h] = letter.texels;
-        self.quad(
-            layer,
-            [
-                at(x0 + top, y0),
-                at(x1 + top, y0),
-                at(x1 + bottom, y1),
-                at(x0 + bottom, y1),
-            ],
-            [
+        let lean = |y: f32| if self.italic { 1.0 - y / 4.0 } else { 0.0 };
+        let origin = letter_origin(ink.cell);
+        let [w, h] = ink.texels;
+        Some(LabelPiece {
+            at: [self.x, ink.top],
+            size: ink.size,
+            lean: [lean(ink.top), lean(ink.top + ink.size[1])],
+            uv: [
                 sheet_uv(origin, 0.0, 0.0),
                 sheet_uv(origin, w, 0.0),
                 sheet_uv(origin, w, h),
                 sheet_uv(origin, 0.0, h),
             ],
-            color,
-            [1.0, 0.0],
-        );
+        })
     }
 }
 
@@ -101,7 +102,71 @@ impl EntityRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::entities::{BORDER_TEXTURE_SIZE, SHEET_HEIGHT};
+    use crate::entities::{BORDER_TEXTURE_SIZE, EntityMesh, LabelStyle, SHEET_HEIGHT};
+    use crate::{WorldTextPlane, entities::Layer};
+    use glam::Vec3;
+
+    fn letters() -> [WorldLetter; 2] {
+        let ink = LetterInk {
+            cell: 3,
+            top: -1.0,
+            size: [5.0, 9.0],
+            texels: [10.0, 16.0],
+        };
+        [LetterPicture::Sheet(b'a'), LetterPicture::Cell(ink)].map(|picture| WorldLetter {
+            x: 2.0,
+            picture,
+            color: [1.0; 4],
+            italic: false,
+        })
+    }
+
+    /// How many quads of a layer show the picture of the cell.
+    fn cells(mesh: &EntityMesh, layer: Layer) -> usize {
+        let (x, y) = letter_origin(3);
+        let corner = sheet_uv((x, y), 0.0, 0.0);
+        let quads = mesh.batches[layer as usize].vertices.chunks(4);
+        quads.filter(|quad| quad[0].uv == corner).count()
+    }
+
+    #[test]
+    fn a_name_draws_the_letters_of_cells_like_those_of_the_sheet() {
+        let mut mesh = EntityMesh::default();
+        let style = LabelStyle {
+            shadow: true,
+            ..LabelStyle::default()
+        };
+        mesh.label_styled(
+            Vec3::ZERO,
+            (Vec3::X, Vec3::Y),
+            12.0,
+            (letters().into_iter(), std::iter::empty()),
+            (false, false),
+            style,
+        );
+        // Behind walls and in view, each with its shadow.
+        assert_eq!(cells(&mesh, Layer::SeeThrough), 2);
+        assert_eq!(cells(&mesh, Layer::Label), 2);
+        assert_eq!(mesh.batches[Layer::Label as usize].vertices.len(), 4 * 4);
+        let bright = &mesh.batches[Layer::Label as usize].vertices[12..16];
+        let size = bright[2].pos[0] - bright[0].pos[0];
+        assert!((size - 5.0 * crate::entities::NAME_TAG_SCALE).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_glowing_sign_puts_its_outline_around_letters_of_cells() {
+        let mut mesh = EntityMesh::default();
+        let plane = WorldTextPlane {
+            anchor: Vec3::ZERO,
+            right: Vec3::X,
+            up: Vec3::Y,
+            px: 0.01,
+            lift: Vec3::Z,
+        };
+        let dark = Some([0.0, 0.0, 0.0, 1.0]);
+        mesh.world_text(plane, letters().into_iter(), std::iter::empty(), dark);
+        assert_eq!(cells(&mesh, Layer::Label), 9);
+    }
 
     #[test]
     fn the_cells_lie_beside_the_art_of_the_maps() {
