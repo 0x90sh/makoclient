@@ -14,6 +14,7 @@ use super::maps::MapStore;
 use super::server::Guests;
 use mako_protocol::Error as ProtocolError;
 use mako_protocol::codec::{read_string, write_string};
+use mako_protocol::frame::MAX_FRAME_LEN;
 use mako_protocol::packet::{
     Handshake, NextState, Packet, Ping, Pong, StatusRequest, StatusResponse, packet_id,
 };
@@ -50,7 +51,7 @@ use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetCursorItem,
 };
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
-use mako_world_v774::inventory::{MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS};
+use mako_world_v774::inventory::{MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS, stack_limit};
 use mako_world_v774::{
     AIR, BlockRegistry, Dimension, InventoryState, ItemRegistry,
     player_inventory_slot_to_menu_index,
@@ -345,6 +346,36 @@ impl Output {
         self.broadcast.push(packet.encode()?);
         Ok(())
     }
+
+    /// Sends all slots of a window. When their data does not fit into one packet, the stacks with
+    /// the most of it go without.
+    fn send_window(&mut self, mut window: ContainerSetContent) -> Result<(), SessionError> {
+        let mut payload = window.encode()?;
+        if payload.len() > MAX_FRAME_LEN {
+            let carried = std::iter::once(&mut window.carried_item);
+            for stack in window.items.iter_mut().chain(carried) {
+                if data_size(stack).is_none_or(|size| size > MAX_FRAME_LEN / MOST_WINDOW_SLOTS) {
+                    stack.added.clear();
+                    stack.removed.clear();
+                }
+            }
+            payload = window.encode()?;
+        }
+        self.own.push(payload);
+        Ok(())
+    }
+}
+
+/// More than any window has slots, the player's own and the cursor included.
+const MOST_WINDOW_SLOTS: usize = 128;
+/// How much a stack may take that a guest makes in Creative. Everybody gets it in one packet when it
+/// lies on the ground, and a packet to the owner holds 2 MiB. A full book in any script fits.
+const MAX_GUEST_STACK: usize = 512 * 1024;
+
+fn data_size(stack: &Slot) -> Option<usize> {
+    let mut bytes = Vec::new();
+    stack.write(&mut bytes).ok()?;
+    Some(bytes.len())
 }
 
 /// The level and the progress to the next one for a total of experience points: the next level
@@ -1535,7 +1566,7 @@ impl Session {
     }
 
     fn send_inventory(&mut self, out: &mut Output) -> Result<(), SessionError> {
-        out.send(&ContainerSetContent {
+        out.send_window(ContainerSetContent {
             container_id: 0,
             state_id: self.inventory.player_state_id,
             items: self.inventory.player_slots.clone(),
@@ -1951,7 +1982,9 @@ impl Session {
                     .ok()
                     .filter(|&i| i < PLAYER_MENU_SLOTS)
                 {
-                    self.inventory.player_slots[menu] = set.item;
+                    if !self.guest || self.may_make(&set.item) {
+                        self.inventory.player_slots[menu] = set.item;
+                    }
                     self.inventory.bump_state_id();
                     self.send_slot_update(menu, out)?;
                 }
@@ -2078,6 +2111,17 @@ impl Session {
         }
     }
 
+    /// Whether a guest may have this stack out of nothing. An unknown item would end the game of
+    /// everybody who gets to see it.
+    fn may_make(&self, stack: &Slot) -> bool {
+        let items = &self.config.items;
+        let known = u16::try_from(stack.item_id).is_ok_and(|id| items.item(id).is_some());
+        stack.is_empty()
+            || (known
+                && stack.count <= stack_limit(items, stack)
+                && data_size(stack).is_some_and(|size| size <= MAX_GUEST_STACK))
+    }
+
     fn click_container(
         &mut self,
         click: &ContainerClick,
@@ -2191,7 +2235,7 @@ impl Session {
     }
 
     fn send_menu(&mut self, out: &mut Output) -> Result<(), SessionError> {
-        out.send(&ContainerSetContent {
+        out.send_window(ContainerSetContent {
             container_id: self.crafting.container_id(),
             state_id: self.crafting.state_id(&self.inventory),
             items: self.crafting.contents(&self.inventory),
@@ -2318,7 +2362,7 @@ impl Session {
         open.slots.extend_from_slice(
             &self.inventory.player_slots[CHEST_STORAGE_FIRST..CHEST_STORAGE_END],
         );
-        out.send(&ContainerSetContent {
+        out.send_window(ContainerSetContent {
             container_id: open.id,
             state_id: open.state_id,
             items: open.slots.clone(),

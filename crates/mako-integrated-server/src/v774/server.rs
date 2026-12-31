@@ -1792,6 +1792,28 @@ mod tests {
         assert!(chunks.get(bed.x >> 4, bed.z >> 4).is_some());
     }
 
+    /// The item stays in the world, so the connection would end again at every start.
+    #[test]
+    fn a_packet_that_is_too_large_does_not_end_the_connection() {
+        use std::sync::atomic::AtomicBool;
+        let (to_player, from_server) = crossbeam_channel::unbounded();
+        let (to_server, _inbox) = crossbeam_channel::unbounded();
+        let connection = LocalConnection {
+            peer: 1,
+            to_server,
+            from_server,
+            guest: None,
+        };
+        for size in [3, mako_protocol::frame::MAX_FRAME_LEN + 1, 4] {
+            to_player.send(vec![7; size]).unwrap();
+        }
+        drop(to_player);
+        let (mut wire, on) = (Vec::new(), AtomicBool::new(false));
+        let codec = mako_protocol::frame::FrameCodec::new();
+        super::super::tcp::write_all(&mut wire, codec, &connection, &on, &on);
+        assert_eq!(wire, [3, 7, 7, 7, 4, 7, 7, 7, 7]);
+    }
+
     #[test]
     fn angles_wrap_into_one_byte() {
         assert_eq!(angle_byte(0.0), 0);

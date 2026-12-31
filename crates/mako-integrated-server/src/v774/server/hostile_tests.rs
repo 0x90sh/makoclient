@@ -355,6 +355,84 @@ fn a_guest_in_adventure_places_nothing() {
     }
 }
 
+fn with_data(item_id: i32, count: i32, bytes: usize) -> Slot {
+    Slot {
+        count,
+        item_id,
+        added: vec![DataComponent::CustomData(Nbt::ByteArray(vec![0; bytes]))],
+        removed: Vec::new(),
+    }
+}
+
+/// What a guest makes in Creative can lie on the ground, where everybody gets all of it.
+#[test]
+fn a_guest_in_creative_makes_no_item_that_ends_the_game_of_others() {
+    let mut server = Server::new(config());
+    let _guest = server.guest(GUEST, PlayerMode::Creative, false);
+    let stone = i32::from(server.state.config.items.index("minecraft:stone").unwrap());
+    let sign = i32::from(
+        server
+            .state
+            .config
+            .items
+            .index("minecraft:oak_sign")
+            .unwrap(),
+    );
+    let book = with_data(stone, 1, 300_000);
+    for (item, taken) in [
+        (book.clone(), true),
+        (with_data(stone, 1, 2_500_000), false),
+        (with_data(30_000, 1, 0), false),
+        (with_data(-1, 1, 0), false),
+        (with_data(stone, 64, 0), true),
+        (with_data(stone, 65, 0), false),
+        (with_data(sign, 17, 0), false),
+        (Slot::empty(), true),
+    ] {
+        server.send(
+            GUEST,
+            &SetCreativeModeSlot {
+                slot: 36,
+                item: book.clone(),
+            },
+        );
+        let wanted = if taken { &item } else { &book };
+        server.send(
+            GUEST,
+            &SetCreativeModeSlot {
+                slot: 36,
+                item: item.clone(),
+            },
+        );
+        let has = &server.session(GUEST).inventory().player_slots[36];
+        assert!(has == wanted, "{} of {}", item.count, item.item_id);
+    }
+}
+
+/// A window goes out in one packet, however much the stacks in it hold.
+#[test]
+fn a_chest_full_of_large_items_still_opens() {
+    use mako_protocol::frame::MAX_FRAME_LEN;
+    use mako_protocol::v774::slot::clientbound::ContainerSetContent;
+    let mut server = Server::new(config());
+    let y = server.y;
+    let mut rows = vec![with_data(1, 5, 100_000); 27];
+    rows[3] = with_data(1, 5, 10);
+    let chests = server.state.config.chests.clone();
+    chests.lock().unwrap().set((2, y, 2), &rows);
+    server.owner.try_iter().for_each(drop);
+    server.send(OWNER, &use_on(2, y, 2));
+    let told: Vec<Vec<u8>> = server.owner.try_iter().collect();
+    assert!(told.iter().all(|payload| payload.len() <= MAX_FRAME_LEN));
+    let content = told
+        .iter()
+        .find_map(|p| ContainerSetContent::decode(p).ok());
+    let items = content.unwrap().items;
+    assert!(items[..27].iter().all(|stack| stack.count == 5));
+    assert!(items[0].added.is_empty());
+    assert!(items[3] == rows[3], "a small one keeps its data");
+}
+
 /// Every player has to be in bed for the night to end (Minecraft Wiki, "Bed").
 #[test]
 fn one_sleeper_does_not_end_the_night_for_everybody() {
