@@ -62,6 +62,18 @@ def fine(x, y):
     return RED if ring % 2 == 0 else (255, 255, 0, 255)
 
 
+def wide(x, y):
+    """Wider than the 256 pixels a letter may have."""
+    return GREEN if x < 260 else RED
+
+
+def whole(x, y):
+    """As large as a letter may be: a frame around four colours."""
+    if min(x, y, 255 - x, 255 - y) < 16:
+        return WHITE
+    return (RED, GREEN, BLUE, CLEAR)[x // 128 + y // 128 * 2]
+
+
 def letters(x, y):
     """`A` a red arrow, `B` a blue block with a hole."""
     cell, x = x // 8, x % 8
@@ -81,6 +93,8 @@ FILES = {
             bitmap("mako:font/icons.png", 8, 7, ["\ue001\ue002\ue003\ue004"]),
             bitmap("mako:font/panel.png", 32, 14, ["\ue005"]),
             bitmap("mako:font/fine.png", 8, 7, ["\ue006"]),
+            bitmap("mako:font/wide.png", 10, 8, ["\ue007"]),
+            bitmap("mako:font/whole.png", 16, 11, ["\ue008"]),
         ]
     },
     "assets/mako/font/hud.json": {
@@ -92,6 +106,8 @@ FILES = {
     "assets/mako/textures/font/icons.png": png(32, 8, icons),
     "assets/mako/textures/font/panel.png": png(64, 32, panel),
     "assets/mako/textures/font/fine.png": png(32, 32, fine),
+    "assets/mako/textures/font/wide.png": png(300, 10, wide),
+    "assets/mako/textures/font/whole.png": png(256, 256, whole),
     "assets/mako/textures/font/letters.png": png(16, 8, letters),
 }
 
