@@ -333,8 +333,8 @@ fn a_new_difficulty_counts_for_who_already_plays() {
     use mako_protocol::v774::play::clientbound::SetHealth;
     let mut server = Server::new(config());
     let food = |server: &mut Server| {
-        // The rest of the exhaustion goes with the saturation, then it is the food.
-        for _ in 0..400 {
+        // First it costs the saturation, which Peaceful fills up to 20, then the food.
+        for _ in 0..1000 {
             let peer = server.state.peers.get_mut(&OWNER).unwrap();
             peer.session.attacked();
             peer.session.tick(&mut Output::default()).unwrap();
