@@ -11392,6 +11392,11 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // The launcher's "Stop game" or a logout. `exiting` saves the world.
+        if mako_sysmem::quit::asked() {
+            event_loop.exit();
+            return;
+        }
         if let Some(game) = &mut self.hosted {
             game.about_to_wait(event_loop);
             self.after_hosted(event_loop);

@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use mako_launcher_core::account::{self, Accounts};
@@ -280,10 +280,6 @@ impl Launcher {
         self.save(next)
     }
 
-    pub fn stop(&mut self) -> Result<()> {
-        self.process.stop().map(drop)
-    }
-
     pub fn recheck_beta(&self) {
         self.accounts.recheck_beta();
     }
@@ -484,6 +480,28 @@ pub fn start(handle: &Handle, start: process::Start) -> Result<(Snapshot, bool)>
     Ok((snapshot, close))
 }
 
+/// How long the game may take to save its world after "Stop game".
+const QUIT_TIME: Duration = Duration::from_secs(10);
+
+/// Ends the running game. It is asked to quit first, which saves the world, and ended by force when it does not do
+/// that in time. Blocks, but the lock is free while it waits.
+pub fn stop(handle: &Handle) -> Result<()> {
+    stop_within(handle, QUIT_TIME)
+}
+
+fn stop_within(handle: &Handle, time: Duration) -> Result<()> {
+    if lock(handle)?.process.ask_to_quit()? {
+        let deadline = Instant::now() + time;
+        while Instant::now() < deadline {
+            if !lock(handle)?.running() {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    lock(handle)?.process.stop().map(drop)
+}
+
 /// Blocks until the game has ended. True when it ended well, false when there is a crash to tell the player about.
 pub fn wait_for_game(handle: &Handle, poll: Duration) -> bool {
     while lock(handle).is_ok_and(|mut launcher| launcher.running()) {
@@ -606,11 +624,39 @@ pub mod tests {
     fn waiting_for_the_game_tells_a_crash_from_a_normal_end() -> Result<()> {
         let (good, bad) = (tempfile::tempdir()?, tempfile::tempdir()?);
         let poll = Duration::from_millis(10);
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let ended = playing(good.path(), "sleep 0.3")?;
         assert!(wait_for_game(&ended, poll));
         assert!(started.elapsed() >= Duration::from_millis(300));
         assert!(!wait_for_game(&playing(bad.path(), "exit 3")?, poll));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_lets_the_game_save_and_ends_one_that_does_not_answer() -> Result<()> {
+        for (trap, saves) in [("echo saved > world; exit 0", true), ("", false)] {
+            let dir = tempfile::tempdir()?;
+            let at = |name: &str| dir.path().join(name);
+            let script = format!(
+                "cd '{}'; trap '{trap}' TERM; : > ready; while :; do sleep 0.01; done",
+                dir.path().display()
+            );
+            let handle = playing(dir.path(), &script)?;
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !at("ready").exists() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let time = if saves {
+                QUIT_TIME
+            } else {
+                Duration::from_millis(300)
+            };
+            stop_within(&handle, time)?;
+            assert!(!lock(&handle)?.running());
+            assert_eq!(at("world").exists(), saves);
+            assert!(!lock(&handle)?.snapshot()?.session.failed);
+        }
         Ok(())
     }
 

@@ -460,7 +460,7 @@ impl Controller {
 
     fn stop(self: &Arc<Self>) {
         self.work(Pending::Stopping, |handle| {
-            launcher::lock(handle)?.stop()?;
+            launcher::stop(handle)?;
             Ok(Some("Game stopped.".into()))
         });
     }
