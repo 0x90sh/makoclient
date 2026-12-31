@@ -1292,6 +1292,9 @@ impl Session {
             self.phase = Phase::Closed;
             return Ok(());
         }
+        if !self.had_save {
+            self.position = self.free_spawn(world);
+        }
         self.center = (
             (self.position[0].floor() as i32) >> 4,
             (self.position[2].floor() as i32) >> 4,
@@ -3191,6 +3194,23 @@ mod tests {
 
         let sync = play_cb::SyncPosition::decode(&out.own[position]).unwrap();
         assert_eq!(sync.position, [0.5, -60.0, 0.5]);
+    }
+
+    #[test]
+    fn a_new_player_stands_on_what_was_built_at_the_spawn() {
+        let mut session = Session::new(ServerConfig::default());
+        let mut world = world();
+        let [x, y, z] = world.spawn_point();
+        for up in 0..3 {
+            assert!(world.set_block(0, y as i32 + up, 0, 1));
+        }
+        let out = join(&mut session, &mut world);
+        assert_eq!(session.position(), [x, y + 3.0, z]);
+        let told = out
+            .own
+            .iter()
+            .find_map(|p| play_cb::SyncPosition::decode(p).ok());
+        assert_eq!(told.unwrap().position, session.position());
     }
 
     #[test]
