@@ -22,6 +22,7 @@ What attackers in the Minecraft scene really go after:
   - Windows: Credential Manager,
   - Linux: Secret Service (GNOME Keyring, KWallet),
   - macOS: Keychain.
+- One exception on Windows: if the Credential Manager takes no more entries, the refresh token goes into a file that Windows encrypts for the signed-in Windows user (DPAPI).
 - Minecraft access token only in memory, never on disk.
 - Never in logs, crash reports or URLs.
 - Logout deletes tokens from the keychain.
@@ -29,6 +30,7 @@ What attackers in the Minecraft scene really go after:
 ### How the launcher handles them (2026-11-12)
 
 - Only Microsoft refresh tokens are stored, one keychain item per Minecraft profile: service `eu.makomc.launcher`, item `microsoft-refresh-token.<profile UUID>`. Windows Credential Manager takes at most 2560 bytes per item, so a longer token is split into `microsoft-refresh-token.<UUID>.1`, `.2` … (2048 bytes each, at most 8). Each refresh rotates it; the new one replaces the old pieces. Removing an account deletes all its pieces. A refused refresh (`invalid_grant`) deletes them and drops the account from the list. The list itself (`accounts.json` in the launcher config folder) holds only UUID, name and which account is active, never a token. At most 8 accounts. The old single item `microsoft-refresh-token` is migrated on the next start: the launcher refreshes it, stores the new token under the profile UUID and deletes the old item.
+- The Windows Credential Manager has a limit for all programs together. When it is full, every write fails with error 8, on some computers because other programs left hundreds of entries. Then the launcher writes the same items as files into `sign-in` in its config folder, one per item, encrypted with `CryptProtectData`. Only the same Windows user can decrypt them, and the item name is part of the encryption, so a file can't be used for another account. The launcher tries the Credential Manager first on every write and deletes the file once that works. Other programs of the same Windows user can decrypt such a file, as they can also read the Credential Manager. Without either place the launcher says that the sign-in was not saved.
 - Microsoft access token, Xbox tokens, XSTS token and the Minecraft access token live only in memory (`mako_auth::Secret`: wiped on drop, `Debug` and `Display` print `<redacted>`). Error messages are fixed texts and never contain response bodies.
 - The webview never sees a token. It gets the name, UUID, the device code and an 8×8 head image (a `data:` URL made in Rust, so the CSP stays closed).
 - The launcher passes the session to `mako-client --session-from-stdin` as one JSON line with the name, UUID and access token. It keeps stdin open for the account channel when the game signals support. Without that signal, it closes stdin after a short timeout so older builds can finish reading the session. Command lines and environment variables can be read by other processes of the user (on Linux `/proc/<pid>/cmdline` by every user), a pipe only by the two processes. The game reads at most 32 KiB, validates name, UUID and token, and keeps the token in memory.

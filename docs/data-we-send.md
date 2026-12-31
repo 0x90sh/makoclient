@@ -9,7 +9,7 @@ Checked against the code on 2026-11-23 (`main` at `5c63150a`); hosts in the code
 - No ads. Not in the website, the launcher or the game.
 - We do not sell or share player data.
 - No third-party trackers or analytics in the website, the launcher or the client.
-- We never receive your Microsoft, Xbox or Minecraft tokens. They go only to Microsoft, Xbox and Mojang. The refresh token stays in your operating system keychain; the access token stays in memory.
+- We never receive your Microsoft, Xbox or Minecraft tokens. They go only to Microsoft, Xbox and Mojang. The refresh token stays on your computer, in your operating system keychain or, if that is full on Windows, in a file that Windows encrypts for you; the access token stays in memory.
 - Everything below is the full list. A request that is not listed here is a bug. Tell us.
 
 Builds made for development (the `dev` feature or a debug build) send no crash reports, daily player count, usage statistics or benchmark results, and do not check for updates or beta access. Quick setup results (row 5), Mako cosmetics and coins (rows 7 and 7d) and the cape catalog (row 7c) are the exceptions: development builds send them too.
@@ -94,7 +94,7 @@ Resource packs on the launcher's Packs page and in the game's Download packs scr
 ## What is written on your computer and not sent
 
 - Launcher settings: the launcher config folder, `preferences.json`.
-- Refresh token: your operating system keychain (`crates/mako-launcher/src/keychain.rs`).
+- Refresh token: your operating system keychain. If the Windows Credential Manager is full, an encrypted file in `sign-in` in the launcher config folder (`crates/mako-launcher-core/src/keychain.rs`).
 - Client log: `client.log` in the launcher log folder.
 - Crash report file for you to read: `crash-reports` in the `mako-client` config folder. Row 2 is a separate, shorter copy.
 - Telemetry queue and install ID: `telemetry` in the `mako-client` config folder.

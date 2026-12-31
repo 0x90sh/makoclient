@@ -286,6 +286,8 @@ So `ride-boat` waits 80 ticks before the mount, and the animals are summoned wit
 
 So the horses of `ride-mount-walking` get their speed five ticks after the mount too.
 
+**A drifting nautilus, 2026-12-31.** `ride-nautilus` was flagged once (run 52977570355, 0.027402): a nautilus drifts up through the water also with a speed of 0, and in that run the player sat down one step before the end of its walk. 28 recordings of the real client (`1.21.11-ride-late-nautilus`: drifting, pushed, moved and swimming as the player sits down) move as ours do, tick for tick, also in that case (`nautilus_drifts_12` glides on for three ticks like the bot). In one, ours sent -225 for the direction where the real client sends 135 (the same direction), which is fixed. Whether Grim flags the real client there was not run. The nautilus of the route now has `NoAI` until five ticks after the mount.
+
 ### A mount that dies under its rider (1.21.11, 2026-12-28)
 
 GrimAC 2.3.74 flags `Simulation` when a saddled pig is killed under a rider who holds a carrot on a stick, and the rider falls the quarter of a block to the ground. The real 1.21.11 client gets the same flag with the same value every time (run 52386822693 in 0x90sh/makoclient, 20 rides of each kind for each client, ours in two builds, with animals that cannot walk):
