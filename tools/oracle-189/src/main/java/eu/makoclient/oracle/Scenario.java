@@ -18,6 +18,12 @@ final class Scenario {
 	boolean allowDeath;
 	@SerializedName("hit_particles")
 	boolean hitParticles;
+	/** Writes down the class of every particle the client adds, each tick. */
+	@SerializedName("count_particles")
+	boolean countParticles;
+	/** The Particles option for this scenario: 0 all, 1 decreased, 2 minimal. */
+	@SerializedName("particle_setting")
+	Integer particleSetting;
 	boolean projectiles;
 	@SerializedName("held_state")
 	boolean heldState;

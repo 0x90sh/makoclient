@@ -189,6 +189,7 @@ public final class Oracle {
 	private boolean lanOpen;
 	private final List<Particle> spawned = new ArrayList<>();
 	private List<Map<String, Object>> births = new ArrayList<>();
+	private List<String> added = new ArrayList<>();
 
 	public static Oracle get() {
 		return INSTANCE;
@@ -346,6 +347,7 @@ public final class Oracle {
 					tick = 0;
 					spawned.clear();
 					births = new ArrayList<>();
+					added = new ArrayList<>();
 					received = new ArrayList<>();
 					sounds = new ArrayList<>();
 					velocityUpdates = new ArrayList<>();
@@ -466,6 +468,10 @@ public final class Oracle {
 				if (scenario.hitParticles) {
 					state.put("hit_particles", births);
 					births = new ArrayList<>();
+				}
+				if (scenario.countParticles) {
+					state.put("added_particles", added);
+					added = new ArrayList<>();
 				}
 				if (combat) {
 					state.put("entities", boxes);
@@ -819,6 +825,9 @@ public final class Oracle {
 			mc.options.hudHidden = !target.shotHud;
 			mc.options.particle = target.shotParticles ? 0 : 2;
 			mc.options.perspective = target.perspective;
+		}
+		if (target.particleSetting != null) {
+			mc.options.particle = target.particleSetting;
 		}
 		if (mc.currentScreen != null) {
 			mc.player.closeHandledScreen();
@@ -1283,6 +1292,9 @@ public final class Oracle {
 	}
 
 	public void addedHitParticle(Particle particle) {
+		if (receiving() && scenario.countParticles) {
+			added.add(particle.getClass().getSimpleName());
+		}
 		if (receiving() && scenario.hitParticles
 				&& "DamageParticle".equals(particle.getClass().getSimpleName())) {
 			births.add(ParticleProbe.state(particle, true));

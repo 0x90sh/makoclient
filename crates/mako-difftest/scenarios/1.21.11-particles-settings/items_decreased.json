@@ -1,0 +1,98 @@
+{
+ "name": "items_decreased",
+ "record_particles": true,
+ "loose": true,
+ "options": {
+  "particles": 1
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 3,
+   "commands": [
+    "summon minecraft:snowball 3.5 6 5.5",
+    "summon minecraft:snowball -3.5 6 5.5",
+    "summon minecraft:egg 2.5 6 9.5",
+    "summon minecraft:egg -2.5 6 9.5"
+   ]
+  },
+  {
+   "tick": 30,
+   "level_event": {
+    "type": 2002,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 3694022
+   }
+  },
+  {
+   "tick": 40,
+   "level_event": {
+    "type": 2007,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 16262179
+   }
+  },
+  {
+   "tick": 50,
+   "level_event": {
+    "type": 2003,
+    "pos": [
+     0,
+     4,
+     6
+    ],
+    "data": 0
+   }
+  },
+  {
+   "tick": 60,
+   "level_event": {
+    "type": 2001,
+    "pos": [
+     3,
+     4,
+     4
+    ],
+    "data": 1
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!player]"
+ ]
+}
