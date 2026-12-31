@@ -34,6 +34,7 @@ mod input;
 mod kill_sound;
 mod locker;
 mod peakstone;
+mod profile_popup;
 mod profiles;
 mod scrollbar;
 mod shop;
@@ -3364,6 +3365,9 @@ impl ModMenu {
         mods: &mut Mods,
         frame: &HudFrame,
     ) {
+        if self.profiles.popup_open() {
+            return;
+        }
         let (amount, direct) = match delta {
             MouseScrollDelta::LineDelta(_, y) => (y * LINE_STEP, false),
             MouseScrollDelta::PixelDelta(p) => (p.y as f32 / view.menu_scale(), true),
@@ -4515,6 +4519,10 @@ impl ModMenu {
             self.draw_sidebar(ui, p, mods);
         }
         self.frame_rect = p;
+        if self.profiles.popup_open() {
+            self.draw_profile_popup(ui, (w, h), mods);
+            return preview;
+        }
         match self.picker {
             Some(picker) => self.draw_picker(ui, picker, (w, h)),
             None if self.help_visible() => self.draw_help(ui, mods, frame, gui_scale),
