@@ -2083,6 +2083,11 @@ impl Session {
         if click.container_id != self.crafting.container_id() {
             return Ok(());
         }
+        // Under a chest or furnace the own menu is not open. Played out, the click would move the
+        // stacks of that window's copy, and what the block holds would not follow.
+        if self.chest.is_some() {
+            return self.send_inventory(out);
+        }
         if click.state_id != self.crafting.state_id(&self.inventory) {
             return self.send_menu(out);
         }
@@ -5697,6 +5702,7 @@ mod tests {
     }
 
     mod oracle_crafting;
+    mod window_clicks;
 }
 
 #[cfg(test)]
