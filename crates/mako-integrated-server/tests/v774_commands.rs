@@ -351,6 +351,7 @@ fn with_chest<T>(play: impl FnOnce(&LocalServer, &Client) -> T) -> (usize, T) {
     let chest = SavedContainerV774 {
         position: [3, -60, 3],
         items: vec![stones],
+        furnace: None,
     };
     write_containers(&dir, &[chest]).unwrap();
     let server = start();

@@ -68,6 +68,9 @@ pub use end_crystal::{
     CRYSTAL_TEXTURE, beam_cell, beam_end, beam_triangles, centre_height, crystal_age,
     crystal_quads,
 };
+pub use entities::cosmetics::{
+    COSMETIC_CELLS, COSMETIC_PLACES, Wearer, body_parts, cosmetic_texture_at, cosmetic_white_at,
+};
 pub(crate) use entities::glow::GlowOutline;
 pub use entities::hd_capes::HdFront;
 pub use entities::{
@@ -84,7 +87,7 @@ pub use mesher::{
 pub use mob_models::{
     ARMOUR_TEX_SIZE, ArmourPiece, Baby, CROUCH_DROP, DEFAULT_STAND_POSES, Glow, GlowKind,
     GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPart, MobPose, MobQuad, PartAnim, PiglinArms,
-    VILLAGER_TEX_SIZE, build_quads, mob_model, phantom_beat, villager_layer_quads,
+    VILLAGER_TEX_SIZE, build_quads, death_fall, mob_model, phantom_beat, villager_layer_quads,
 };
 pub use models::{MAX_V774_TILES, ModelSetV774, TintKind, V774Model, V774Quad};
 pub use passive_models::{Layer, Layers, Look, PASSIVE_MODELS, PModel, PandaLook, passive_model};

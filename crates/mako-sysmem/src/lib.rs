@@ -1,6 +1,8 @@
 pub mod background;
 pub mod cache_groups;
 pub mod cores;
+#[cfg(windows)]
+pub mod desktop;
 #[allow(unsafe_code)]
 pub mod helpers;
 pub mod keyboard;

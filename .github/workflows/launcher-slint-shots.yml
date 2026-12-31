@@ -48,6 +48,10 @@ jobs:
             target/debug/mako-launcher-slint --screenshot "shots/settings-$state.png" --page settings --state "$state"
           done
           target/debug/mako-launcher-slint --screenshot shots/play-1024x640.png --size 1024x640
+          # The smallest screen the pages are made for: 1280x720 at 125 % with a taskbar.
+          for page in play mods packs servers settings; do
+            target/debug/mako-launcher-slint --screenshot "shots/$page-1024x528.png" --page "$page" --size 1024x528 --game crashed
+          done
           target/debug/mako-launcher-slint --screenshot shots/mods-add.png --page mods --state add
           target/debug/mako-launcher-slint --screenshot shots/mods-offline.png --page mods --state offline
           target/debug/mako-launcher-slint --screenshot shots/packs-installed.png --page packs --state installed

@@ -103,7 +103,7 @@ impl Activity {
         }
     }
 
-    const fn from_code(code: u8) -> Self {
+    pub const fn from_code(code: u8) -> Self {
         match code {
             1 => Self::Singleplayer,
             2 => Self::Multiplayer,
@@ -1076,6 +1076,12 @@ impl SessionStats {
             mode.slow += 1;
             mode.causes[parts.cause(ms) as usize] += 1;
         }
+    }
+
+    /// The seconds in a world so far.
+    #[cfg(test)]
+    pub fn played(&self) -> f64 {
+        self.in_game
     }
 
     fn slow_frame_ms(&self) -> f64 {

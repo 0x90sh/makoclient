@@ -7,6 +7,7 @@ use mako_render::Ui;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
+use crate::game_options::GameOptions;
 use crate::hud_mods::{DollSpot, HudFrame};
 use crate::mods::Mods;
 use crate::v774_controls::Controls;
@@ -78,6 +79,12 @@ pub struct MenuReply {
 pub trait ModMenuHost {
     fn is_open(&self) -> bool;
 
+    /// The options of the game as they are now, for the rows of the menu that show some of them.
+    fn set_options(&mut self, options: &GameOptions);
+
+    /// The options once more if the player changed one of them in the menu.
+    fn take_options(&mut self) -> Option<GameOptions>;
+
     /// The server at `address` was joined: switches to the profile picked for it and gives that
     /// profile's name.
     fn server_joined(&mut self, address: &str, mods: &mut Mods) -> Option<String>;
@@ -135,15 +142,12 @@ pub fn host() -> Option<Box<dyn ModMenuHost>> {
     HOST.get().map(|make| make())
 }
 
-/// The mods 1.21.11 has: its HUD widgets and the other mods its drawing reads. Shaders are listed although they
-/// do not run in 1.21.11, so that their page can say so instead of the mod being missing.
+/// The mods 1.8.9 has that 1.21.11 does not. Creative fly boost would move the player other
+/// than the real client does, and the Old Animations are not drawn there yet.
+const MISSING: [&str; 2] = [mako_mods::FLY_BOOST, mako_mods::OLD_ANIMATIONS];
+
+/// The mods 1.21.11 has. Shaders are listed although they do not run in 1.21.11, so that their
+/// page can say so instead of the mod being missing.
 pub fn has(id: &str) -> bool {
-    crate::v774_hud_mods::supported(id)
-        || [
-            mako_mods::ZOOM,
-            mako_mods::NAMETAG,
-            mako_mods::TAB_LIST,
-            mako_mods::SHADERS,
-        ]
-        .contains(&id)
+    !MISSING.contains(&id)
 }

@@ -1,0 +1,278 @@
+{
+ "name": "13_poses",
+ "harness_view_distance": 16,
+ "harness_tick_clock": true,
+ "harness_tp_walks": true,
+ "record_model": true,
+ "shot_after_frame": true,
+ "entity_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    13,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    11
+   ],
+   "to": [
+    0,
+    11,
+    11
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    1,
+    4,
+    11
+   ],
+   "to": [
+    13,
+    11,
+    11
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    8
+   ],
+   "to": [
+    -5,
+    4,
+    8
+   ],
+   "state": "minecraft:white_bed[facing=south,part=head]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    7
+   ],
+   "to": [
+    -5,
+    4,
+    7
+   ],
+   "state": "minecraft:white_bed[facing=south,part=foot]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule minecraft:mob_drops false",
+    "gamerule minecraft:show_death_messages false",
+    "summon minecraft:armor_stand 5.2 4 6.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"s\"],Rotation:[180f,0f],NoGravity:1b,equipment:{head:{id:\"minecraft:iron_helmet\",count:1},chest:{id:\"minecraft:iron_chestplate\",count:1},legs:{id:\"minecraft:iron_leggings\",count:1},feet:{id:\"minecraft:iron_boots\",count:1},mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:armor_stand 4.0 4 6.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"n\"],Rotation:[90f,0f]}",
+    "summon minecraft:villager -4.5 4.6875 8.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"v\"],Rotation:[0f,0f],NoGravity:1b}",
+    "summon minecraft:shulker 5.5 6 9.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[0f,0f],AttachFace:1b}",
+    "summon minecraft:shulker 3.5 6 9.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[0f,0f],AttachFace:2b}",
+    "summon minecraft:shulker 1.5 6 9.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[0f,0f],AttachFace:4b}"
+   ]
+  },
+  {
+   "tick": 1,
+   "server_fake_player": {
+    "name": "Bot",
+    "tag": "g",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 2,
+   "server_fake_player": {
+    "name": "Ann",
+    "tag": "w",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 3,
+   "server_fake_player": {
+    "name": "Cap",
+    "tag": "t",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 4,
+   "server_fake_player": {
+    "name": "Dinnerbone",
+    "tag": "u",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "tp Bot 0.0 0 0.0 0 0",
+    "tp Ann 0.0 0 0.0 0 0",
+    "tp Cap 0.0 0 0.0 0 0",
+    "tp Dinnerbone 0.0 0 0.0 0 0"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "tp Bot 2.4 5 6.0 200 0",
+    "tp Ann 0.4 4 6.0 160 0",
+    "tp Cap -1.4 4.5 6.0 180 0",
+    "tp Dinnerbone -3.0 4 6.5 180 0",
+    "item replace entity Bot armor.chest with minecraft:elytra"
+   ]
+  },
+  {
+   "tick": 14,
+   "client_entity_data": [
+    "{g}000080061401ff",
+    "{w}000010061403ff",
+    "{t}080004061404ff",
+    "{v}0614020e0b01fffffec000008004ff"
+   ]
+  },
+  {
+   "tick": 30,
+   "client_entity_data": [
+    "{s}090300000000ff",
+    "{g}090300000000ff",
+    "{w}090300000000ff",
+    "{t}090300000000ff",
+    "{u}090300000000ff",
+    "{v}090300000000ff"
+   ]
+  },
+  {
+   "tick": 30,
+   "entity_event": {
+    "tag": "n",
+    "status": 3
+   }
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "kill @e[tag=d]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "before",
+   "f1": true,
+   "harness_partial": 0.4
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t01",
+   "harness_partial": 0.56
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t03",
+   "harness_partial": 0.4
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t05",
+   "harness_partial": 0.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t07",
+   "harness_partial": 0.02
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t09",
+   "harness_partial": 0.36
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t11",
+   "harness_partial": 0.36
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t13",
+   "harness_partial": 0.38
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t15",
+   "harness_partial": 0.42
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t17",
+   "harness_partial": 0.44
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t19",
+   "harness_partial": 0.44
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t21",
+   "harness_partial": 0.48
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t23",
+   "harness_partial": 0.48
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t25",
+   "harness_partial": 0.54
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t27",
+   "harness_partial": 0.54
+  }
+ ]
+}

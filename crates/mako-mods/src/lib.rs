@@ -52,7 +52,9 @@ pub use game_theme::GameTheme;
 pub use glint::{GlintStyle, VANILLA_TINT, is_shiny_potion, tint as glint_tint};
 pub use hit_particles::HitParticles;
 pub use keys::{Capture, KeyBind, KeyCapture};
-pub use kill_sounds::{KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, kill_sound_event};
+pub use kill_sounds::{
+    KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, kill_sound_event, modern_kill_sound_event,
+};
 pub use launcher_theme::{
     ArtSide, AssetKind, BackgroundFit, BackgroundKind, FIGURE_OVERHANG, FONT_FAMILIES, HudColors,
     LauncherArt, LauncherBackground, LauncherButton, LauncherEffects, LauncherFigure,
@@ -70,6 +72,9 @@ pub use nick::{
 pub use old_animations::{OldAnimations, block_hit_swing, use_swing_active};
 pub use particle_pool::{DEFAULT_DENSITY, DEFAULT_SPEED, Drift, ParticlePool};
 pub use paths::{config_dir, config_dir_from, player_file};
+
+pub const MAX_SERVERS: usize = 4096;
+pub const MAX_SERVERS_FILE_BYTES: u64 = MAX_SERVERS as u64 * (80 << 10);
 pub use shaders::ShaderSettings;
 pub use sneak::SneakToggle;
 pub use sprint::SprintToggle;

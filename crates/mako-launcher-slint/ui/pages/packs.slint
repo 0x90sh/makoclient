@@ -1,5 +1,5 @@
 import { Theme, ThemeArt, Shade } from "../theme.slint";
-import { Button, Dropdown, ListItem, ListNote, ListRow, PageToast, SearchBox } from "../list.slint";
+import { Button, Dropdown, ListItem, ListNote, ListRow, SearchBox } from "../list.slint";
 
 /// What the Packs page shows and asks for. Rust sets the properties (`src/pages/packs.rs`) and handles the callbacks.
 export global PacksState {
@@ -7,7 +7,6 @@ export global PacksState {
     in property <string> count-text;
     in property <string> note: "Loading packs...";
     in property <bool> busy;
-    in property <string> toast;
     in-out property <string> query;
     in-out property <int> show-index;
     in-out property <int> sort-index;
@@ -189,10 +188,5 @@ export component PacksPage inherits Rectangle {
                 }
             }
         }
-    }
-
-    if PacksState.toast != "": PageToast {
-        x: (root.width - self.width) / 2;
-        text: PacksState.toast;
     }
 }

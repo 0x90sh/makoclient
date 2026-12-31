@@ -38,9 +38,9 @@ use mako_protocol::v774::play::clientbound::{
     LookAtAnchor, PlayerLookAt, SectionBlocksUpdate, SetExperience, SetHealth, SyncPosition,
 };
 use mako_protocol::v774::play::serverbound::{
-    ChunkBatchReceived, ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot,
-    MovePlayerRot, MoveVehicle, PickItemFromBlock, PickItemFromEntity, PlayerAbilities,
-    PlayerInput, PlayerLoaded, Pong, SetHeldSlot, SteerBoat,
+    ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MovePlayerRot, MoveVehicle,
+    PickItemFromBlock, PickItemFromEntity, PlayerAbilities, PlayerInput, PlayerLoaded, Pong,
+    SetHeldSlot, SteerBoat,
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -73,8 +73,8 @@ mod click_sounds;
 mod keys;
 
 use click_sounds::{ClickSound, ItemSounds, default_sounds};
-pub use keys::Key;
 use keys::{Aim, Clicks, Screen, same_item};
+pub use keys::{Key, WindowKey};
 use mako_world_v774::flight::{DRAGON_PARTS, dragon_sits};
 
 const TICK_US: u32 = 50_000;
@@ -113,6 +113,7 @@ const MISS_DELAY_TICKS: u8 = 10;
 const ATTACK_READY_MIN_PERIOD: f32 = 5.0;
 /// Id of the movement speed modifier vanilla adds while sprinting.
 const SPRINTING_MODIFIER: &str = "minecraft:sprinting";
+const EFFECT_SPEED_MODIFIERS: [&str; 2] = ["minecraft:effect.speed", "minecraft:effect.slowness"];
 const LIVING_FLAG_HAND_ACTIVE: u8 = 0x01;
 const LIVING_FLAG_OFF_HAND: u8 = 0x02;
 const LIVING_FLAG_SPIN_ATTACK: u8 = 0x04;
@@ -233,7 +234,6 @@ pub enum Outgoing {
     PlayerLoaded(PlayerLoaded),
     PickBlock(PickItemFromBlock),
     PickEntity(PickItemFromEntity),
-    ChunkBatchReceived(ChunkBatchReceived),
     CookieResponse,
     AcknowledgeConfiguration,
     Difficulty(mako_protocol::v774::hud::serverbound::ChangeDifficulty),
@@ -274,7 +274,6 @@ impl Outgoing {
             Self::PlayerLoaded(packet) => sender.send(packet),
             Self::PickBlock(packet) => sender.send(packet),
             Self::PickEntity(packet) => sender.send(packet),
-            Self::ChunkBatchReceived(packet) => sender.send(packet),
             Self::CookieResponse => sender.answer_cookie().map(drop),
             Self::AcknowledgeConfiguration => sender.acknowledge_configuration(),
             Self::Difficulty(packet) => sender.send(packet),
@@ -865,6 +864,9 @@ pub struct LocalPlayer {
     /// The field of view modifier before and after the last tick.
     fov: [f32; 2],
     fov_effects: f32,
+    no_sprint_fov: bool,
+    no_effects_fov: bool,
+    speed_without_effects: Option<f64>,
     #[cfg(feature = "dev")]
     shot_partial: Option<f32>,
     hand_motion: HandMotion,
@@ -2038,6 +2040,9 @@ impl LocalPlayer {
             view_bob: ViewBob::default(),
             fov: [1.0; 2],
             fov_effects: 1.0,
+            no_sprint_fov: false,
+            no_effects_fov: false,
+            speed_without_effects: None,
             #[cfg(feature = "dev")]
             shot_partial: None,
             hand_motion: HandMotion::default(),
@@ -2190,8 +2195,18 @@ impl LocalPlayer {
                 std::mem::take(&mut self.effect_marks),
                 self.glowing,
                 self.player.fall_flying,
+                // The pose and the sprint go on, and what the server knows about them
+                // (`01_` to `03_` in `1.21.11-held-keys-dimension`).
+                (
+                    self.player.pose,
+                    self.player.sprinting,
+                    self.player.sprint_speed,
+                ),
+                (self.player.sent.inputs, self.sent_sprinting),
             )
         });
+        let interactor = self.interactor.after_respawn();
+        let hand_motion = std::mem::take(&mut self.hand_motion);
         let bases = std::mem::take(&mut self.attribute_bases);
         let world_ticks = self.world_ticks;
         let spawned = std::mem::take(&mut self.spawned);
@@ -2200,6 +2215,12 @@ impl LocalPlayer {
         self.world_ticks = world_ticks;
         self.spawned = spawned;
         self.others = others;
+        self.interactor = interactor;
+        self.hand_motion = hand_motion;
+        self.hand_motion.new_player();
+        // The loading screen lets go of the attack key like any other (`04_attack_key` in
+        // `1.21.11-held-keys-dimension`, `112_attack_key_immediate_respawn`).
+        self.miss_delay = keys::UNTIL_RELEASED;
         self.apply_attributes(&UpdateAttributes {
             entity_id,
             attributes: bases
@@ -2232,6 +2253,8 @@ impl LocalPlayer {
             effect_marks,
             glowing,
             fall_flying,
+            moves,
+            told,
         )) = data
         {
             (self.player.yaw, self.player.pitch, self.player.velocity) = look;
@@ -2244,7 +2267,18 @@ impl LocalPlayer {
             self.effect_marks = effect_marks;
             self.glowing = glowing;
             self.player.fall_flying = fall_flying;
+            (
+                self.player.pose,
+                self.player.sprinting,
+                self.player.sprint_speed,
+            ) = moves;
+            (self.player.sent.inputs, self.sent_sprinting) = told;
         }
+    }
+
+    /// The Respawn led into another dimension.
+    pub fn enter_dimension(&mut self) {
+        self.interactor.restart_sequence();
     }
 
     /// The shot harness's hosted world is never hardcore; its hardcore scenarios turn it on.
@@ -2634,15 +2668,15 @@ impl LocalPlayer {
         };
         let dead = packet.health <= 0.0;
         if dead && !self.dead {
-            // Death interrupts digging silently.
+            // A dig and an item in use wait behind the death screen, as behind any other; without
+            // that screen the next tick ends them (`109_` to `116_` in `1.21.11-held-keys`).
             self.clicks = Clicks::default();
             self.attack_held = false;
             self.suppress_dig_continue = false;
-            self.interactor.clear_digging();
             self.use_down = false;
-            self.item_user.stop();
         }
         self.dead = dead;
+        self.player.dead = dead;
     }
 
     pub fn is_dead(&self) -> bool {
@@ -2706,6 +2740,10 @@ impl LocalPlayer {
     }
 
     /// How both hands move.
+    pub fn set_hand_swap(&mut self, swap: Option<crate::hand::SwapStyle>) {
+        self.hand_motion.set_swap(swap);
+    }
+
     pub fn hand_motion(&self) -> &HandMotion {
         &self.hand_motion
     }
@@ -2735,12 +2773,13 @@ impl LocalPlayer {
         let walking = f64::from(self.player.abilities.walking_speed);
         let mut target = 1.0;
         if walking > 0.0 {
-            let sprint = if self.player.sprint_speed {
+            let sprint = if self.player.sprint_speed && !self.no_sprint_fov {
                 1.0 + mako_physics_v774::SPRINT_SPEED_MODIFIER
             } else {
                 1.0
             };
-            let speed = self.player.attributes.movement_speed * sprint;
+            let unboosted = self.speed_without_effects.filter(|_| self.no_effects_fov);
+            let speed = unboosted.unwrap_or(self.player.attributes.movement_speed) * sprint;
             target = ((speed / walking + 1.0) / 2.0) as f32;
         }
         if self.flying() {
@@ -2770,6 +2809,13 @@ impl LocalPlayer {
     /// The FOV Effects option, from 0 to 1.
     pub fn set_fov_effects(&mut self, scale: f32) {
         self.fov_effects = scale;
+    }
+
+    /// The FOV Changer mod: the view does not widen while sprinting or with speed effects. Only the
+    /// picture changes.
+    pub fn set_fov_mods(&mut self, no_sprint: bool, no_effects: bool) {
+        self.no_sprint_fov = no_sprint;
+        self.no_effects_fov = no_effects;
     }
 
     /// The texture ids of the pictures the worn armour draws over the view (a carved pumpkin's
@@ -3044,11 +3090,6 @@ impl LocalPlayer {
         match event {
             PlayEvent::Position(sync) => self.apply_position(sync, out),
             PlayEvent::Ping(id) => out.push(Outgoing::Pong(Pong { id: *id })),
-            PlayEvent::ChunkBatch {
-                chunks_per_tick, ..
-            } => out.push(Outgoing::ChunkBatchReceived(ChunkBatchReceived {
-                chunks_per_tick: *chunks_per_tick,
-            })),
             PlayEvent::CookieRequest(_) => out.push(Outgoing::CookieResponse),
             PlayEvent::SpawnEntity(spawn) => {
                 if self.spawned.len() < MAX_AGES || self.spawned.contains_key(&spawn.entity_id) {
@@ -3167,6 +3208,11 @@ impl LocalPlayer {
             let attributes = &mut self.player.attributes;
             match name {
                 "minecraft:movement_speed" => {
+                    let mut plain = instance.clone();
+                    plain
+                        .modifiers
+                        .retain(|(id, _)| !EFFECT_SPEED_MODIFIERS.contains(&id.as_str()));
+                    self.speed_without_effects = Some(attribute_value(name, &plain));
                     attributes.movement_speed = exact;
                     self.player.sprint_speed = attribute
                         .modifiers
@@ -3661,7 +3707,7 @@ impl LocalPlayer {
     fn goes_on_digging(&mut self, aim: Aim, out: &mut Vec<Outgoing>) -> bool {
         let Some(hit) = aim.block.filter(|_| aim.entity.is_none()) else {
             if let Some(packet) = self.interactor.interrupt() {
-                self.interactor.reset_attack();
+                self.interactor.restart_charge();
                 out.push(Outgoing::Interact(packet));
             }
             return false;
@@ -3683,7 +3729,7 @@ impl LocalPlayer {
             self.miss_delay = 0;
             let packets = self.interactor.release_attack();
             if !packets.is_empty() {
-                self.interactor.reset_attack();
+                self.interactor.restart_charge();
             }
             self.interact(packets, out);
             return;
@@ -3713,7 +3759,7 @@ impl LocalPlayer {
         }
         if aim.entity.is_some() {
             if let Some(packet) = self.interactor.interrupt() {
-                self.interactor.reset_attack();
+                self.interactor.restart_charge();
                 out.push(Outgoing::Interact(packet));
             }
             return;
@@ -4028,6 +4074,12 @@ impl LocalPlayer {
     /// boxes. Those out of reach of the hands and of the weapon, which a crowd in view mostly is,
     /// are left out. The iterator is lazy: no entity is inspected unless a click or the
     /// charged-attack indicator consumes it.
+    pub fn points_at_entity(&self, world: &World, collider: &impl CollisionWorld) -> bool {
+        let block = self.crosshair_hit(collider);
+        self.crosshair_entity(block.as_ref(), self.targets_in_reach(world))
+            .is_some()
+    }
+
     pub fn targets_in_reach<'a>(
         &'a self,
         world: &'a World,
@@ -4944,10 +4996,9 @@ impl LocalPlayer {
             return;
         }
         self.eyes_in_water = self.eye_in_water(world);
-        // While dead the keyboard belongs to the death screen: movement input
-        // reads as zero and the body stays where it died. The physics tick
-        // and its packets keep their usual cadence; the server ignores them.
-        let input = if self.dead || self.loading {
+        // A dead player stays where it died, whatever keys go out. The physics tick and its packets
+        // keep their usual cadence; the server ignores them.
+        let input = if self.loading || self.dead && self.riding.is_some() {
             Input::default()
         } else {
             input
@@ -5054,6 +5105,9 @@ impl LocalPlayer {
             self.send_selected_before(out.len(), out);
             self.named_slot = self.sent_slot;
             self.ride_while_loading(input, moving, out);
+            self.refresh_hands(world);
+            self.move_hands();
+            self.hand_motion.new_player();
             out.push(Outgoing::TickEnd(ClientTickEnd));
             return;
         }
@@ -5326,6 +5380,10 @@ impl LocalPlayer {
         self.track_held_item(world);
         self.interactor
             .set_attack_speed(self.player.attributes.attack_speed);
+        self.move_hands();
+    }
+
+    fn move_hands(&mut self) {
         self.hand_motion.tick(HandTick {
             yaw: self.player.yaw,
             pitch: self.player.pitch,
@@ -8102,28 +8160,37 @@ mod tests {
         });
     }
 
+    /// `110_attack_key_released_on_death_screen`, `112_attack_key_immediate_respawn`.
     #[test]
-    fn death_interrupts_digging_without_a_cancel_packet() {
-        let mut local = looking_down();
-        let mut out = Vec::new();
-        local.press(Key::Attack);
-        local.advance(0.05, Input::default(), &world(), &mut out);
-        assert_eq!(interactions(&out).len(), 3);
-        out.clear();
-        assert!(!local.is_dead());
-        dead(&mut local);
-        assert!(local.is_dead());
-        assert!(
-            interactions(&out).is_empty(),
-            "death drops the dig silently"
-        );
-        local.release_attack();
-        local.advance(0.05, Input::default(), &world(), &mut out);
-        assert!(interactions(&out).is_empty());
+    fn a_dig_waits_behind_the_death_screen_and_ends_at_once_without_one() {
+        let tick = |local: &mut LocalPlayer| {
+            let mut out = Vec::new();
+            local.advance(0.05, Input::default(), &world(), &mut out);
+            interactions(&out).len()
+        };
+        for screen in [true, false] {
+            let mut local = looking_down();
+            local.press(Key::Attack);
+            assert_eq!(tick(&mut local), 3);
+            dead(&mut local);
+            assert!(local.is_dead());
+            if screen {
+                local.set_screen(true, false);
+                assert_eq!(tick(&mut local), 0);
+                local.respawn(1, 0, false, 0);
+                local.set_screen(false, false);
+                local.hold_again(true, false);
+                assert_eq!(tick(&mut local), 0, "the key is still down");
+                local.release_attack();
+            }
+            assert!(local.is_destroying());
+            assert_eq!(tick(&mut local), 1);
+            assert!(!local.is_destroying());
+        }
     }
 
     #[test]
-    fn death_freezes_interaction_and_movement_input() {
+    fn death_freezes_interaction_and_movement() {
         let mut local = looking_down();
         dead(&mut local);
         let mut out = Vec::new();
@@ -8140,9 +8207,6 @@ mod tests {
             local.advance(0.05, forward, &world(), &mut out);
         }
         for packet in &out {
-            if let Outgoing::Input(input) = packet {
-                assert_eq!(input.inputs & 1, 0, "no forward bit while dead");
-            }
             assert!(
                 !matches!(packet, Outgoing::Interact(_)),
                 "no interaction packets while dead"

@@ -13,6 +13,7 @@ use mako_physics_v774::EntityUse;
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::slot::{DataComponent, EitherHolder, RegistryHolder, Slot};
 use mako_world_v774::RegistryLookups;
+use mako_world_v774::block_sounds::use_event;
 use mako_world_v774::bundle::BundleSound;
 use serde_json::{Map, Value};
 
@@ -103,30 +104,6 @@ pub struct OnBlock {
     pub place: Place,
 }
 
-/// The kind of wood in the names of the events of `block`; plain wood has none for gates.
-fn hinge_event(block: &str, part: &str, open: bool) -> String {
-    let wood = if block.starts_with("cherry_") {
-        "cherry_wood_"
-    } else if block.starts_with("bamboo_") {
-        "bamboo_wood_"
-    } else if block.starts_with("crimson_") || block.starts_with("warped_") {
-        "nether_wood_"
-    } else if block.contains("copper_") {
-        "copper_"
-    } else if part == "fence_gate" {
-        ""
-    } else {
-        "wooden_"
-    };
-    let action = match (part, open) {
-        ("button", _) => "click_on",
-        // It is open now, so this click closes it.
-        (_, true) => "close",
-        (_, false) => "open",
-    };
-    format!("block.{wood}{part}.{action}")
-}
-
 /// What a click that `block` or `item` takes with a swing sounds like, without the sound of a
 /// placed block. `reacts` says that the block takes the click whatever is held. `item` has no
 /// namespace.
@@ -152,13 +129,8 @@ pub fn on_block<'a>(
             {
                 continue;
             }
-            let stone = matches!(block, "stone_button" | "polished_blackstone_button");
             return Some(OnBlock {
-                event: if stone {
-                    "block.stone_button.click_on".into()
-                } else {
-                    hinge_event(block, part, property("open") == Some("true")).into()
-                },
+                event: use_event(block, part, property("open") == Some("true")).into(),
                 manner: if part == "button" { PLAIN } else { HINGE },
                 place: Place::Block,
             });

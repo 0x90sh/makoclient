@@ -4,13 +4,16 @@ mod appearance;
 mod contrast;
 mod file_pick;
 mod focus;
+mod front;
 #[cfg(test)]
 mod intro_tests;
 mod launcher;
 #[cfg(target_os = "macos")]
 mod macos;
+mod messages;
 mod pages;
 mod picture_clean;
+mod placement;
 mod release_notes;
 mod rows;
 mod screenshot;
@@ -24,6 +27,8 @@ mod theme_parts;
 mod ui_sound;
 mod updates;
 mod window_drag;
+#[cfg(test)]
+mod window_tests;
 
 use anyhow::{Context, Result, bail};
 use mako_launcher_core::single_instance::{self, Message, Outcome};
@@ -49,6 +54,10 @@ struct ScreenshotArgs {
     height: u32,
     /// The display scale (`--scale 1.5`), as a desktop set to 150 %.
     scale: f32,
+    /// The light theme on any page (`--light`).
+    light: bool,
+    /// What the game is doing while another page shows (`--game crashed`), one of the Play page's states.
+    game: Option<String>,
     /// A picture shown as a theme's background (`--background sky.png`).
     background: Option<String>,
     /// Keys pressed before the picture is taken (`--tab N`, `--keys tab,down,return`).
@@ -75,8 +84,7 @@ fn main() -> Result<()> {
         if !studio_window::AVAILABLE {
             bail!("the Theme Studio is not available in this build");
         }
-        #[cfg(target_os = "macos")]
-        macos::select_backend()?;
+        select_backend()?;
         return studio_window::run(theme);
     }
     if list.iter().any(|arg| arg == "--screenshot")
@@ -102,18 +110,21 @@ fn show_start_error(error: &anyhow::Error) {
     }
 }
 
-fn run_window() -> Result<()> {
+/// Call before the first window.
+fn select_backend() -> Result<()> {
     #[cfg(target_os = "macos")]
-    macos::select_backend()?;
+    return macos::select_backend();
+    #[cfg(not(target_os = "macos"))]
+    placement::select_backend()
+}
+
+fn run_window() -> Result<()> {
+    select_backend()?;
     let app = new_app()?;
     // A second launcher asks the first one to show its window, also when it is hidden for the game.
     let shower = app.as_weak();
     let primary = match single_instance::acquire(move |Message::Show| {
-        let _ = shower.upgrade_in_event_loop(|app| {
-            pages::show_window(&app);
-            #[cfg(target_os = "macos")]
-            macos::activate(&app);
-        });
+        let _ = shower.upgrade_in_event_loop(|app| pages::show_window(&app));
     }) {
         Ok(Outcome::First(primary)) => Some(primary),
         Ok(Outcome::Second) => return Ok(()),
@@ -133,6 +144,7 @@ fn run_window() -> Result<()> {
             return updates::restart();
         }
     }
+    let updated = boot.updated_to.is_some();
     let launcher: launcher::Handle = Arc::new(Mutex::new(launcher::Launcher::open(boot)?));
     // A launcher whose preferences cannot be read yet still opens, with the default look.
     let preferences = launcher::lock(&launcher)
@@ -162,7 +174,12 @@ fn run_window() -> Result<()> {
     if !preferences.light_launcher && mako_sysmem::motion::animations_wanted() {
         app.global::<ui::Intro>().set_playing(true);
     }
+    placement::attach(&app);
     app.show().context("show the launcher window")?;
+    // The installer has started this launcher, not the player, so Windows would leave it behind other windows.
+    if updated {
+        front::raise(&app);
+    }
     slint::run_event_loop_until_quit().context("run the launcher window")?;
     drop(primary);
     // An installed update starts the new launcher now that this one no longer holds the single-instance name.
@@ -189,6 +206,8 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
     let mut state = None;
     let mut size = (1180, 780);
     let mut scale = 1.0;
+    let mut light = false;
+    let mut game = None;
     let mut background = None;
     let mut keys = Vec::new();
     let mut pointer = Vec::new();
@@ -208,6 +227,8 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
             "--state" => state = Some(value()?),
             "--size" => size = parse_size(&value()?)?,
             "--scale" => scale = parse_scale(&value()?)?,
+            "--light" => light = true,
+            "--game" => game = Some(value()?),
             "--background" => background = Some(value()?),
             "--tab" => {
                 let count: usize = value()?.parse().context("--tab needs a count")?;
@@ -240,6 +261,8 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
         width: size.0,
         height: size.1,
         scale,
+        light,
+        game,
         background,
         keys,
         pointer,
@@ -294,6 +317,9 @@ mod tests {
             "1280x800",
             "--scale",
             "1.5",
+            "--light",
+            "--game",
+            "crashed",
             "--tab",
             "2",
             "--keys",
@@ -309,6 +335,8 @@ mod tests {
         assert_eq!(parsed.state.as_deref(), Some("running"));
         assert_eq!((parsed.width, parsed.height), (1280, 800));
         assert!((parsed.scale - 1.5).abs() < f32::EPSILON);
+        assert!(parsed.light);
+        assert_eq!(parsed.game.as_deref(), Some("crashed"));
         use screenshot::Press;
         assert_eq!(
             parsed.keys,

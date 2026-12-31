@@ -15,9 +15,10 @@ use mako_peakstone::catalog::MAX_PACKAGE_BYTES;
 use mako_peakstone::mods::{Catalog, ModView, Reach};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 
-use super::listing::{self, ERROR_TOAST_TIME, Icons, TOAST_TIME, Toasts};
+use super::listing::{self, Icons};
 use crate::launcher::{self, Handle};
-use crate::ui::{AppWindow, ListRow, ModsState, RowTag};
+use crate::messages;
+use crate::ui::{AppWindow, ListRow, Messages, ModsState, RowTag};
 use logic::{Action, Filter, Show, Sort};
 
 pub const NAME: &str = "mods";
@@ -28,7 +29,6 @@ struct Controller {
     data: Mutex<Data>,
     busy: AtomicBool,
     request: AtomicU64,
-    toasts: Toasts,
     icons: Arc<Icons>,
 }
 
@@ -54,7 +54,6 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         data: Mutex::new(Data::default()),
         busy: AtomicBool::new(false),
         request: AtomicU64::new(0),
-        toasts: Toasts::default(),
         icons,
     });
     let state = app.global::<ModsState>();
@@ -136,12 +135,6 @@ impl Controller {
         data.shown = shown;
     }
 
-    fn toast(&self, text: &str, time: std::time::Duration) {
-        self.toasts.show(&self.window, text, time, |app, text| {
-            app.global::<ModsState>().set_toast(text);
-        });
-    }
-
     fn act(self: &Arc<Self>, index: usize) {
         let Some(item) = self
             .data
@@ -176,7 +169,7 @@ impl Controller {
         let path = match logic::local_package_path(typed, dirs::home_dir().as_deref()) {
             Ok(path) => path,
             Err(message) => {
-                self.toast(message, TOAST_TIME);
+                messages::post(&self.window, message, messages::TIME);
                 return;
             }
         };
@@ -185,7 +178,7 @@ impl Controller {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
         if let Some(refusal) = logic::package_refusal(&name) {
-            self.toast(refusal, TOAST_TIME);
+            messages::post(&self.window, refusal, messages::TIME);
             return;
         }
         self.task(
@@ -231,13 +224,17 @@ impl Controller {
             match work(&game_version) {
                 Ok(message) => {
                     controller.icons.forget_prefix("local:");
-                    controller.toast(&message, TOAST_TIME);
+                    messages::post(&controller.window, &message, messages::TIME);
                     let _ = controller
                         .window
                         .upgrade_in_event_loop(move |app| done(&app));
                     controller.load();
                 }
-                Err(error) => controller.toast(&format!("{error:#}"), ERROR_TOAST_TIME),
+                Err(error) => messages::post(
+                    &controller.window,
+                    &format!("{error:#}"),
+                    messages::ERROR_TIME,
+                ),
             }
             controller.busy.store(false, Ordering::SeqCst);
             let _ = controller
@@ -416,7 +413,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         }
         "add" => app.global::<ModsState>().set_add_open(true),
         "toast" => app
-            .global::<ModsState>()
+            .global::<Messages>()
             .set_toast("Travel stats removed.".into()),
         other => {
             anyhow::bail!("unknown mods state {other}, use one of list, offline, empty, add, toast")

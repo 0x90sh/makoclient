@@ -51,6 +51,20 @@ export component Pressable inherits FocusScope {
         }
     }
 
+    // Slint scrolls a page to what gets the focus, but only so far that the ring around it is cut off. This comes
+    // after it and scrolls on until the ring and a little more is in view.
+    changed has-focus => {
+        if self.has-focus && root.keyboard {
+            in-view.ensure-visible(ScrollBehavior.smooth);
+        }
+    }
+    in-view := Rectangle {
+        x: -0.75 * Theme.rem;
+        y: -0.75 * Theme.rem;
+        width: root.width + 1.5 * Theme.rem;
+        height: root.height + 1.5 * Theme.rem;
+    }
+
     focus-on-click: false;
     focus-gained(reason) => {
         if reason == FocusReason.tab-navigation {

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use mako_assets::MinecraftDir;
 use mako_client_v774::v774_containers::PlayerView;
+use mako_mods::FreeLook;
 use mako_physics_v774::combat::{PickTarget, entity_reach_distance};
 use mako_physics_v774::interact::MAIN_HAND;
 use mako_physics_v774::{BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
@@ -98,6 +99,8 @@ struct Bot {
     options: GameOptions,
     controls: Controls,
     look: MouseLook,
+    /// The bot never looks around freely.
+    free: FreeLook,
     outgoing: Vec<Outgoing>,
     name: String,
     attack_down: bool,
@@ -130,8 +133,13 @@ impl mouse_look::Frame for Bot {
         true
     }
 
-    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer) {
-        (&mut self.look, &self.controls, &mut self.local)
+    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer, &mut FreeLook) {
+        (
+            &mut self.look,
+            &self.controls,
+            &mut self.local,
+            &mut self.free,
+        )
     }
 }
 
@@ -144,6 +152,7 @@ impl Bot {
             options: GameOptions::default(),
             controls: Controls::new(&GameOptions::default()),
             look: MouseLook::default(),
+            free: FreeLook::default(),
             outgoing: Vec::new(),
             name,
             attack_down: false,

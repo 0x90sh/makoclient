@@ -22,6 +22,9 @@ use crate::v774_server_hud::draw_span;
 use crate::widgets::Rect;
 
 const TEXT_SIZE: f32 = 8.0;
+const LINE_H: f32 = 9.0;
+/// The most lines of a message over the list.
+const MESSAGE_LINES: usize = 6;
 const GAME_VERSION: &str = "1.21.11";
 /// The list lies between this height and 60 above the bottom of the screen.
 const LIST_TOP: f32 = 49.0;
@@ -215,6 +218,11 @@ impl WorldScreen {
         self.refresh();
         self.page = Page::List;
         self.message = Some(message);
+    }
+
+    #[cfg(test)]
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_deref()
     }
 
     fn refresh(&mut self) {
@@ -719,7 +727,17 @@ impl WorldScreen {
             draw_button(ui, rect, &self.label(button, lang), enabled, hover, TEXT);
         }
         if let Some(message) = &self.message {
-            centred(ui, w, h - 66.0, message, ERROR);
+            // A server's reason for a kick can be long: its last line stays above the footer.
+            let mut lines = crate::v774_pack_screen::wrap_text(ui, message, w - 20.0);
+            lines.truncate(MESSAGE_LINES);
+            let top = h - LIST_FOOT - 3.0 - LINE_H * lines.len() as f32;
+            if lines.len() > 1 {
+                let height = LINE_H * lines.len() as f32 + 3.0;
+                ui.rect(0.0, top - 3.0, w, height, [0.0, 0.0, 0.0, 0.8], 0.0);
+            }
+            for (row, line) in lines.iter().enumerate() {
+                centred(ui, w, top + LINE_H * row as f32, line, ERROR);
+            }
         }
         self.draw_tooltip(ui, cursor, lang);
     }

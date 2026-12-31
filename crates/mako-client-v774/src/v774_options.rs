@@ -2982,7 +2982,7 @@ pub fn load_translations(code: &str) -> Lang {
     let code = code.to_ascii_lowercase();
     let load = || -> mako_assets::Result<Lang> {
         let dir = MinecraftDir::locate()?;
-        let options = GameOptions::load(crate::wheel::options_path().as_deref());
+        let options = crate::safe_mode::modern_options(crate::wheel::options_path());
         let packs = crate::v774_packs::full_stack(&dir, &options);
         let mut jar = dir
             .version(crate::v774_game::VERSION_ID)?
