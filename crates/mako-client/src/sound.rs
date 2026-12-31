@@ -91,6 +91,10 @@ impl Sounds {
         self.audio.set_music(context);
     }
 
+    pub fn forget(&self) {
+        self.audio.forget_sounds();
+    }
+
     pub fn reset(&mut self) {
         self.walker.reset();
         self.stop_records();
