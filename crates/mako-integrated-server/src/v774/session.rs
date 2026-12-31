@@ -50,7 +50,9 @@ use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetCursorItem,
 };
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
-use mako_world_v774::inventory::{MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS};
+use mako_world_v774::inventory::{
+    CRAFTING_TABLE_SLOTS, MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS,
+};
 use mako_world_v774::{
     AIR, BlockRegistry, Dimension, InventoryState, ItemRegistry,
     player_inventory_slot_to_menu_index,
@@ -2083,19 +2085,24 @@ impl Session {
         if click.state_id != self.crafting.state_id(&self.inventory) {
             return self.send_menu(out);
         }
-        let changed = self.crafting.click(
-            &mut self.inventory,
-            &self.config.recipes,
-            &self.config.items,
-            click.slot,
-            click.button,
-            click.mode,
-        );
+        let held = self.inventory.cursor.clone();
+        let mut changed = self.play_crafting_click(click, out);
         let awarded = self.crafting.take_awarded();
-        if changed.is_empty() {
+        // What the client believes to have changed is told too, so that no wrong guess stays.
+        for &(slot, _) in &click.changed_slots {
+            if let Ok(slot) = usize::try_from(slot)
+                && slot < CRAFTING_TABLE_SLOTS
+                && !changed.contains(&slot)
+            {
+                changed.push(slot);
+            }
+        }
+        if changed.is_empty() && self.inventory.cursor == held {
             return Ok(());
         }
-        self.send_menu_changes(changed, out)?;
+        if !changed.is_empty() {
+            self.send_menu_changes(changed, out)?;
+        }
         out.send(&SetCursorItem {
             item: self.inventory.cursor.clone(),
         })?;
@@ -2923,6 +2930,7 @@ mod tests {
 
     use crate::v774::crafting::{MODE_PICKUP, MODE_QUICK_MOVE};
     use crate::v774::world::FlatBlocks;
+    use mako_world_v774::menu_click::MODE_THROW;
 
     const UUID: u128 = 0x1111_2222_3333_4444_5555_6666_7777_8888;
 
@@ -4927,11 +4935,11 @@ mod tests {
             &mut world,
             &ContainerClick {
                 state_id: 2,
-                mode: 4,
+                mode: 9,
                 ..click.clone()
             },
         );
-        assert!(out.own.is_empty(), "unsupported click modes are ignored");
+        assert!(out.own.is_empty(), "unknown click modes are ignored");
     }
 
     #[test]
@@ -5459,6 +5467,31 @@ mod tests {
         assert_eq!(update.item, stack(log, 2));
         assert_eq!(session.inventory().player_slots[36], stack(log, 2));
         assert_eq!(session.inventory().cursor, stack(log, 2));
+    }
+
+    #[test]
+    fn the_drop_key_throws_one_item_or_one_whole_craft_and_all_with_control() {
+        let (mut session, mut world) = crafting_session();
+        let log = item(&session, "minecraft:oak_log");
+        let planks = item(&session, "minecraft:oak_planks");
+        session.inventory.player_slots[36] = stack(log, 5);
+        let mut throw = |slot, button| -> Vec<Slot> {
+            let out = menu_click(&mut session, &mut world, slot, button, MODE_THROW);
+            out.drops.into_iter().map(|drop| drop.stack).collect()
+        };
+        assert_eq!(throw(36, 0), [stack(log, 1)]);
+        assert_eq!(throw(36, 1), [stack(log, 4)]);
+        assert_eq!(throw(36, 0), []);
+        session.inventory.player_slots[9] = stack(log, 3);
+        menu_click(&mut session, &mut world, 9, CLICK_LEFT, MODE_PICKUP);
+        menu_click(&mut session, &mut world, 1, CLICK_LEFT, MODE_PICKUP);
+        let mut throw = |button| -> Vec<Slot> {
+            let out = menu_click(&mut session, &mut world, 0, button, MODE_THROW);
+            out.drops.into_iter().map(|drop| drop.stack).collect()
+        };
+        assert_eq!(throw(0), [stack(planks, 4)]);
+        assert_eq!(throw(1), [stack(planks, 4), stack(planks, 4)]);
+        assert_eq!(throw(1), []);
     }
 
     #[test]
