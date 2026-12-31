@@ -941,6 +941,7 @@ impl Session {
         if self.phase == Phase::Play {
             self.check_recipe_unlocks(out)?;
             self.tick_eating(out)?;
+            self.close_far_window(out)?;
         }
         if self.phase != Phase::Play || !self.mode.mortal() {
             return Ok(());
@@ -2365,9 +2366,9 @@ impl Session {
         self.config.blocks.short_name(state) == Some(CRAFTING_TABLE)
     }
 
-    fn open_crafting_table(&mut self, out: &mut Output) -> Result<(), SessionError> {
+    fn open_crafting_table(&mut self, pos: BlockPos, out: &mut Output) -> Result<(), SessionError> {
         self.put_away(out);
-        let container_id = self.crafting.open_table();
+        let container_id = self.crafting.open_table((pos.x, pos.y, pos.z));
         out.send(&OpenScreen {
             container_id,
             kind: MENU_CRAFTING,
@@ -2680,6 +2681,7 @@ impl Session {
         }
         self.xp_total = 0;
         self.send_experience(out)?;
+        self.close_chest(out);
         let mut stacks = self.crafting.close(&mut self.inventory, &self.config.items);
         for slot in &mut self.inventory.player_slots[FIRST_DROPPED_MENU_SLOT..] {
             if !slot.is_empty() {
@@ -2770,7 +2772,7 @@ impl Session {
         if clicked.is_some_and(|state| self.is_crafting_table(state))
             && self.within_reach(action.location)
         {
-            self.open_crafting_table(out)?;
+            self.open_crafting_table(action.location, out)?;
             return out.send(&AcknowledgeBlockChange {
                 sequence: action.sequence,
             });
