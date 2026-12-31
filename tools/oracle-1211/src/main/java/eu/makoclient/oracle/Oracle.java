@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -42,6 +43,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
@@ -4691,22 +4693,54 @@ public final class Oracle {
 		}
 		if (scenario.tooltips && tick == scenario.totalTicks() - 1) {
 			List<Object> tips = new ArrayList<>();
+			List<Object> styled = new ArrayList<>();
 			for (Slot slot : menu.slots) {
 				ItemStack stack = slot.getItem();
 				if (stack.isEmpty()) {
 					tips.add(null);
+					styled.add(null);
 					continue;
 				}
 				List<String> lines = new ArrayList<>();
+				List<Object> parts = new ArrayList<>();
 				for (Component line : stack.getTooltipLines(Item.TooltipContext.of(mc.level), mc.player,
 						TooltipFlag.NORMAL)) {
 					lines.add(line.getString());
+					parts.add(styledParts(line));
 				}
 				tips.add(lines);
+				styled.add(parts);
 			}
 			ui.put("tooltips", tips);
+			ui.put("tooltip_styles", styled);
 		}
 		return ui;
+	}
+
+	/** The parts of a text, each with what its style or that of a text around it says. */
+	private static List<Object> styledParts(Component text) {
+		List<Object> parts = new ArrayList<>();
+		text.visit((style, letters) -> {
+			Map<String, Object> part = new LinkedHashMap<>();
+			part.put("text", letters);
+			if (style.getColor() != null) {
+				part.put("color", style.getColor().getValue());
+			}
+			if (style.getShadowColor() != null) {
+				part.put("shadow_color", style.getShadowColor());
+			}
+			if (!style.getFont().equals(Style.EMPTY.getFont())) {
+				part.put("font", String.valueOf(style.getFont()));
+			}
+			part.put("bold", style.isBold());
+			part.put("italic", style.isItalic());
+			part.put("underlined", style.isUnderlined());
+			part.put("strikethrough", style.isStrikethrough());
+			part.put("obfuscated", style.isObfuscated());
+			parts.add(part);
+			return Optional.<Object>empty();
+		}, Style.EMPTY);
+		return parts;
 	}
 
 	private static ServerPlayer serverPlayer(Minecraft mc) {
