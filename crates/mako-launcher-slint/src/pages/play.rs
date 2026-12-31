@@ -179,12 +179,7 @@ impl Controller {
         let controller = self.clone();
         std::thread::spawn(move || {
             loop {
-                if let Ok(mut launcher) = launcher::lock(&controller.launcher)
-                    && let Ok(snapshot) = launcher.snapshot()
-                {
-                    drop(launcher);
-                    controller.update(snapshot);
-                }
+                controller.refresh();
                 awake::wait(POLL);
             }
         });
@@ -338,14 +333,18 @@ impl Controller {
         let controller = self.clone();
         std::thread::spawn(move || {
             let result = job(&controller.launcher);
-            if let Ok(mut launcher) = launcher::lock(&controller.launcher)
-                && let Ok(snapshot) = launcher.snapshot()
-            {
-                drop(launcher);
-                controller.update(snapshot);
-            }
+            controller.refresh();
             controller.finish(result);
         });
+    }
+
+    fn refresh(self: &Arc<Self>) {
+        if let Ok(mut launcher) = launcher::lock(&self.launcher)
+            && let Ok(snapshot) = launcher.snapshot()
+        {
+            drop(launcher);
+            self.update(snapshot);
+        }
     }
 
     fn launch(self: &Arc<Self>, start: process::Start) {
