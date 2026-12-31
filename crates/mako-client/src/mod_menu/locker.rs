@@ -10,7 +10,7 @@ use super::{
     DANGER, Glyph, Hit, ModMenu, STORE_BUTTON_H, TEXT, alpha, cosmetics_icon, fit, lock_icon,
     outline, poly, ring,
 };
-use crate::cosmetics::{self, CapeChoice};
+use crate::cosmetics::{self, CapeChoice, Hd};
 use crate::mod_preview::{FloatHat, LockerPreview};
 use crate::mods::Mods;
 use crate::store::{CAPE_H, CAPE_W, Offer};
@@ -221,7 +221,11 @@ pub(crate) fn cape_art(
 ) {
     let scale = ui.scale().max(1.0);
     let snap = |v: f32| (v * scale).round() / scale;
-    if let Some(slot) = cosmetics::hd_face(choice) {
+    let face = cosmetics::hd_face(choice);
+    if face == Hd::Pending {
+        return;
+    }
+    if let Hd::Ready(slot) = face {
         let face_h = (height * scale).floor() / scale;
         let face_w = face_h * CAPE_W as f32 / CAPE_H as f32;
         ui.cape_face(

@@ -2864,9 +2864,10 @@ impl EntitiesV774Client {
             }
             place(&mut self.accessory_quads);
             let alpha = if wings { 1.0 } else { SOLID_ALPHA };
-            self.show_hd_cape(uuid, cell, mesh);
-            let quads = &self.accessory_quads;
-            mesh.push_alpha(quads, false, cell, size, 1.0, false, [1.0; 3], alpha);
+            if self.show_hd_cape(uuid, cell, 1.0, alpha, mesh) {
+                let quads = &self.accessory_quads;
+                mesh.push_alpha(quads, false, cell, size, 1.0, false, [1.0; 3], alpha);
+            }
         }
         let hat = match (hands.hidden, hands.bare) {
             (true, _) => None,
@@ -4902,23 +4903,25 @@ impl EntitiesV774Client {
             } else {
                 1.0
             };
-            self.show_hd_cape(entity.uuid, cell, mesh);
+            let drawn = self.show_hd_cape(entity.uuid, cell, brightness, alpha, mesh);
             let wings = accessories & 2 != 0;
             if wings {
                 mesh.toggle_worn();
             }
-            mesh.push_alpha(
-                &self.accessory_quads,
-                false,
-                cell,
-                size,
-                brightness,
-                // Neither a cape nor wings take the hurt flash (`1.21.11-shots-flash4`, a
-                // black cape stays black).
-                false,
-                [1.0; 3],
-                alpha,
-            );
+            if drawn {
+                mesh.push_alpha(
+                    &self.accessory_quads,
+                    false,
+                    cell,
+                    size,
+                    brightness,
+                    // Neither a cape nor wings take the hurt flash (`1.21.11-shots-flash4`, a
+                    // black cape stays black).
+                    false,
+                    [1.0; 3],
+                    alpha,
+                );
+            }
             if wings {
                 mesh.toggle_worn();
             }
@@ -6275,12 +6278,6 @@ mod tests {
             (
                 "shot objects",
                 run(shot_objects::first_cell(), shot_objects::CELLS.into()),
-            ),
-            (
-                "hd capes",
-                [0, COLUMNS]
-                    .map(|row| run(Area::HdCapes.start() + row, cosmetics::HD_COLUMNS.into()))
-                    .concat(),
             ),
             (
                 "hats",
