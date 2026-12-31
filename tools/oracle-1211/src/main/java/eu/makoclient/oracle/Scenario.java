@@ -493,6 +493,9 @@ final class Scenario {
 		 */
 		@SerializedName("client_particles")
 		List<String> clientParticles = new ArrayList<>();
+		/** Set Entity Data packet bodies (hex), handled the same way; the server knows nothing of them. {tag} as above. */
+		@SerializedName("client_entity_data")
+		List<String> clientEntityData = new ArrayList<>();
 		/** Set Experience packet bodies (hex), handled the same way. */
 		@SerializedName("client_experience")
 		List<String> clientExperience = new ArrayList<>();

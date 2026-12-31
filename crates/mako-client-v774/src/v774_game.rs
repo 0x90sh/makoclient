@@ -4311,6 +4311,9 @@ impl Game {
             self.death.set_message(spans);
         }
         let died = self.death.apply_event(&event);
+        if died {
+            self.mod_hud.mods.freelook.end();
+        }
         // A server that skips the death screen gets the respawn at once.
         if let Some(command) = self.death.take_immediate() {
             self.outgoing.push(Outgoing::Command(command));
@@ -5457,6 +5460,11 @@ impl Game {
             (0, Some("arrow")) => {
                 v774_entity_events::draw(&mut self.effects, status, &body);
             }
+            (3, Some(name)) => {
+                if let Some(entity) = self.world.entities.get_mut(entity_id) {
+                    mako_world_v774::motion::die(name, entity);
+                }
+            }
             (0 | 3 | 4, _) => {}
             _ => v774_entity_events::draw(&mut self.effects, status, &body),
         }
@@ -6405,7 +6413,7 @@ impl Game {
             Some((yaw, pitch)) if sleeping.is_none() => (yaw, pitch),
             _ => (self.local.yaw(), self.local.pitch()),
         };
-        if perspective.is_first() || !self.in_world_view() {
+        if perspective.is_first() || !self.world_on_screen() {
             if self.mod_hud.mods.freelook.is_active() && self.in_world_view() {
                 self.view_cam.yaw = (180.0 - look_yaw).to_radians();
                 self.view_cam.pitch = (-look_pitch).to_radians();
@@ -6667,7 +6675,9 @@ impl Game {
         self.local.set_first_person(self.perspective.is_first());
         let first_person = self.view_perspective().is_first();
         let scoping = self.in_world_view() && first_person && self.local.scoping();
-        let third_person = !first_person && self.in_world_view();
+        // The death screen keeps the view, and the body in it (`1.21.11-shots-dying/30_own_behind`).
+        let third_person = !first_person && self.world_on_screen();
+        let own_tag = third_person && self.in_world_view() && !self.local.sleeping();
         let in_bed = self.local.sleeping() && self.in_world_view();
         let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
         let hand_visible = self.world_on_screen()
@@ -7253,6 +7263,7 @@ impl Game {
             let own_shown = third_person || in_bed;
             self.entities.set_own(entities::OwnView {
                 shown: own_shown,
+                dead: self.death.is_dead(),
                 from_within: !third_person,
                 ..Self::own_view(
                     &self.local,
@@ -7614,8 +7625,7 @@ impl Game {
                         .net
                         .as_ref()
                         .filter(|_| {
-                            third_person
-                                && !in_bed
+                            own_tag
                                 && self.options.own_name_tag
                                 && self.mod_hud.mods.cosmetics_allowed()
                         })
@@ -9375,6 +9385,7 @@ impl Game {
             pitch: local.pitch(),
             pose: local.physics().pose,
             burning: local.fire_overlay(),
+            dead: false,
             invisible: crate::v774_hand::own_skin_hidden(
                 local.has_effect("minecraft:invisibility"),
                 local.game_mode() == 3,
