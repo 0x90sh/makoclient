@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Reduces oracle traces to how many particles of each class appeared, per scenario and ten ticks.
+"""Reduces oracle traces to how many particles of each class appeared, per scenario and tick.
 
 usage: particle-counts-reduce.py TRACE_DIR -o fixture.json
 
 Reads `added_particles` (oracle-189, `count_particles`) and `particles` (oracle-1211,
-`record_particles`); a particle of the latter counts once, in the ten ticks it was first seen in.
+`record_particles`); a particle of the latter counts once, in the tick it was first seen in.
 """
 import collections
 import json
@@ -22,14 +22,14 @@ def counts(trace):
                 seen.add(particle["uid"])
                 born.append(particle["class"].rsplit(".", 1)[-1])
         for name in born:
-            out[str(state["tick"] // 10 * 10)][name] += 1
+            out[str(state["tick"])][name] += 1
     return out
 
 
 def main(args):
     traces, out_path = args[0], args[args.index("-o") + 1]
     fixture = {}
-    for file in sorted(os.listdir(traces)):
+    for file in sorted(f for f in os.listdir(traces) if f.endswith(".json")):
         with open(os.path.join(traces, file), encoding="utf-8") as handle:
             trace = json.load(handle)
         if isinstance(trace, dict) and "ticks" in trace:

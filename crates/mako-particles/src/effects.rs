@@ -16,7 +16,7 @@ fn add(
     vel: [f64; 3],
     texture: Option<Sprite>,
 ) {
-    if !system.allowed() {
+    if !spawn::always_drawn(id) && !system.allowed() {
         return;
     }
     add_always(system, id, pos, vel, texture);
