@@ -250,6 +250,13 @@ export component InfoTip inherits Rectangle {
             root.pinned = false;
         }
     }
+    // The tooltip stays with its sign while the page scrolls.
+    property <Point> place: root.absolute-position;
+    changed place => {
+        if Tip.text == root.text {
+            root.show-tip();
+        }
+    }
     width: 1.25 * Theme.rem;
     height: 1.25 * Theme.rem;
     accessible-role: button;
@@ -859,7 +866,16 @@ component Select inherits Rectangle {
                 for option[index] in root.options: Rectangle {
                     height: 2.25 * Theme.rem;
                     border-radius: 8px;
-                    background: option-touch.has-hover || index == root.highlight ? Theme.surface : transparent;
+                    background: option-touch.has-hover || self.lit ? Theme.surface : transparent;
+                    // A long list follows the arrow keys.
+                    property <bool> lit: index == root.highlight;
+                    function follow() {
+                        if self.lit {
+                            self.ensure-visible(ScrollBehavior.instant);
+                        }
+                    }
+                    init => { self.follow(); }
+                    changed lit => { self.follow(); }
 
                     Text {
                         x: 0.625 * Theme.rem;
@@ -1198,6 +1214,8 @@ export component SettingsPage inherits Rectangle {
 
             Rectangle {
                 width: 12.5 * Theme.rem;
+                // The whole menu also beside a low card, but no more than there is under the title.
+                min-height: min(menu.preferred-height, root.height - 5.25 * Theme.rem);
 
                 // A small shade around the menu when the picture behind it is too busy (`Shade`).
                 Rectangle {
@@ -1233,77 +1251,89 @@ export component SettingsPage inherits Rectangle {
                     }
                 }
 
-                menu := VerticalLayout {
-                    y: 0;
-                    width: 12.5 * Theme.rem;
-                    height: self.preferred-height;
-                    spacing: 2px;
-                    accessible-role: tab-list;
-                    accessible-label: "Settings sections";
+                // Larger than the menu, so that the ring of a focused row is not cut.
+                Flickable {
+                    x: -0.5 * Theme.rem;
+                    y: -0.5 * Theme.rem;
+                    width: parent.width + Theme.rem;
+                    height: parent.height + 0.5 * Theme.rem;
+                    interactive: false;
+                    content-width: self.width;
+                    content-height: menu.height + Theme.rem;
 
-                    MenuItem {
-                        label: "Play";
-                        icon: "M6 8h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L15.5 13h-7l-1.1 1.8A3 3 0 0 1 2 13v-1a4 4 0 0 1 4-4zM8 10v2M7 11h2M16 11h.01M18 10h.01";
-                        active: SettingsState.section == 0;
-                        wanted: root.menu-focus == 0;
-                        clicked => { SettingsState.section = 0; }
-                        step(delta) => { root.menu-step(0, delta); }
-                        taken => { root.menu-focus = -1; }
-                    }
-                    MenuItem {
-                        label: "Appearance";
-                        icon: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.6-2.5H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01";
-                        active: SettingsState.section == 1;
-                        wanted: root.menu-focus == 1;
-                        clicked => { SettingsState.section = 1; }
-                        step(delta) => { root.menu-step(1, delta); }
-                        taken => { root.menu-focus = -1; }
-                    }
-                    MenuItem {
-                        label: "Privacy";
-                        icon: "M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z";
-                        active: SettingsState.section == 2;
-                        wanted: root.menu-focus == 2;
-                        clicked => { SettingsState.section = 2; }
-                        step(delta) => { root.menu-step(2, delta); }
-                        taken => { root.menu-focus = -1; }
-                    }
-                    MenuItem {
-                        label: "Updates";
-                        icon: "M12 3v12m-5-5 5 5 5-5M4 21h16";
-                        active: SettingsState.section == 3;
-                        wanted: root.menu-focus == 3;
-                        clicked => { SettingsState.section = 3; }
-                        step(delta) => { root.menu-step(3, delta); }
-                        taken => { root.menu-focus = -1; }
-                    }
-                    MenuItem {
-                        label: "Import";
-                        icon: "M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4";
-                        active: SettingsState.section == 4;
-                        wanted: root.menu-focus == 4;
-                        clicked => { SettingsState.section = 4; }
-                        step(delta) => { root.menu-step(4, delta); }
-                        taken => { root.menu-focus = -1; }
-                    }
-                    MenuItem {
-                        label: "Discord";
-                        icon: DiscordState.logo;
-                        solid: true;
-                        active: SettingsState.section == 7;
-                        wanted: root.menu-focus == 5;
-                        clicked => { SettingsState.section = 7; }
-                        step(delta) => { root.menu-step(5, delta); }
-                        taken => { root.menu-focus = -1; }
-                    }
-                    MenuItem {
-                        label: "About";
-                        icon: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7h.01";
-                        active: SettingsState.section == 5;
-                        wanted: root.menu-focus == 6;
-                        clicked => { SettingsState.section = 5; }
-                        step(delta) => { root.menu-step(6, delta); }
-                        taken => { root.menu-focus = -1; }
+                    menu := VerticalLayout {
+                        x: 0.5 * Theme.rem;
+                        y: 0.5 * Theme.rem;
+                        width: 12.5 * Theme.rem;
+                        height: self.preferred-height;
+                        spacing: 2px;
+                        accessible-role: tab-list;
+                        accessible-label: "Settings sections";
+
+                        MenuItem {
+                            label: "Play";
+                            icon: "M6 8h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L15.5 13h-7l-1.1 1.8A3 3 0 0 1 2 13v-1a4 4 0 0 1 4-4zM8 10v2M7 11h2M16 11h.01M18 10h.01";
+                            active: SettingsState.section == 0;
+                            wanted: root.menu-focus == 0;
+                            clicked => { SettingsState.section = 0; }
+                            step(delta) => { root.menu-step(0, delta); }
+                            taken => { root.menu-focus = -1; }
+                        }
+                        MenuItem {
+                            label: "Appearance";
+                            icon: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.6-2.5H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01";
+                            active: SettingsState.section == 1;
+                            wanted: root.menu-focus == 1;
+                            clicked => { SettingsState.section = 1; }
+                            step(delta) => { root.menu-step(1, delta); }
+                            taken => { root.menu-focus = -1; }
+                        }
+                        MenuItem {
+                            label: "Privacy";
+                            icon: "M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z";
+                            active: SettingsState.section == 2;
+                            wanted: root.menu-focus == 2;
+                            clicked => { SettingsState.section = 2; }
+                            step(delta) => { root.menu-step(2, delta); }
+                            taken => { root.menu-focus = -1; }
+                        }
+                        MenuItem {
+                            label: "Updates";
+                            icon: "M12 3v12m-5-5 5 5 5-5M4 21h16";
+                            active: SettingsState.section == 3;
+                            wanted: root.menu-focus == 3;
+                            clicked => { SettingsState.section = 3; }
+                            step(delta) => { root.menu-step(3, delta); }
+                            taken => { root.menu-focus = -1; }
+                        }
+                        MenuItem {
+                            label: "Import";
+                            icon: "M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4";
+                            active: SettingsState.section == 4;
+                            wanted: root.menu-focus == 4;
+                            clicked => { SettingsState.section = 4; }
+                            step(delta) => { root.menu-step(4, delta); }
+                            taken => { root.menu-focus = -1; }
+                        }
+                        MenuItem {
+                            label: "Discord";
+                            icon: DiscordState.logo;
+                            solid: true;
+                            active: SettingsState.section == 7;
+                            wanted: root.menu-focus == 5;
+                            clicked => { SettingsState.section = 7; }
+                            step(delta) => { root.menu-step(5, delta); }
+                            taken => { root.menu-focus = -1; }
+                        }
+                        MenuItem {
+                            label: "About";
+                            icon: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7h.01";
+                            active: SettingsState.section == 5;
+                            wanted: root.menu-focus == 6;
+                            clicked => { SettingsState.section = 5; }
+                            step(delta) => { root.menu-step(6, delta); }
+                            taken => { root.menu-focus = -1; }
+                        }
                     }
                 }
             }

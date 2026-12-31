@@ -13,11 +13,10 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use mako_launcher_core::account::{self, Phase as AccountPhase, View};
-use mako_launcher_core::process::WindowControl;
 use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 
+use super::Controller;
 use super::model::Pending;
-use super::{Controller, Window};
 use crate::launcher::Snapshot;
 use crate::ui::{AccountEntry, AccountState, AppWindow, Page};
 
@@ -318,12 +317,14 @@ impl Controller {
     }
 
     pub(super) fn sign_in(self: &Arc<Self>, via_link: bool) {
-        let window = Arc::new(Window(self.window.clone()));
+        let window = self.window.clone();
         self.work(Pending::SignIn, move |handle| {
             let accounts = crate::launcher::lock(handle)?.accounts_for_change()?;
-            // The window comes back to the front when the browser returns, as `bring_to_front` does in Tauri.
+            let launcher = handle.clone();
             accounts
-                .sign_in(via_link, move || window.show())
+                .sign_in(via_link, move || {
+                    super::return_from_browser(&window, &launcher)
+                })
                 .map_err(anyhow::Error::msg)?;
             Ok(None)
         });

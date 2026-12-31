@@ -14,6 +14,7 @@ import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveMobEffectPacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
@@ -35,6 +36,11 @@ public abstract class PlayPacketsMixin {
 	@Inject(method = "handleMovePlayer", at = @At("HEAD"))
 	private void makoOraclePlayMovePlayer(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
 		Oracle.get().receivedPlay("player_position", packet);
+	}
+
+	@Inject(method = "handleRespawn", at = @At("HEAD"))
+	private void makoOraclePlayRespawn(ClientboundRespawnPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("respawn", packet);
 	}
 
 	@Inject(method = "handlePlayerAbilities", at = @At("HEAD"))

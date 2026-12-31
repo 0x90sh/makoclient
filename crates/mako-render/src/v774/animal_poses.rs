@@ -460,7 +460,9 @@ pub fn salmon(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
 }
 
 pub fn pufferfish(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
-    rig.lean = Mat4::from_translation(Vec3::Y * (pose.age * 0.05).cos() * 0.08);
+    // Straight up and down, also while it falls over.
+    let up = Mat4::from_rotation_z(-pose.fall.unwrap_or(0.0)).transform_vector3(Vec3::Y);
+    rig.lean = Mat4::from_translation(up * (pose.age * 0.05).cos() * 0.08);
     let wave = 0.2 - (pose.age * 0.2).sin() * 0.4;
     for name in ["small_left_fin", "mid_left_blue_fin", "left_blue_fin"] {
         rig.with(name, |j| j.angles.z = wave);

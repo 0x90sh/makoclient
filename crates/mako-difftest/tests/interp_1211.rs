@@ -53,6 +53,7 @@ fn byte_of(angle: f32) -> i8 {
 
 /// Angles of players and mannequins that turn toward where they walk come from the real client's
 /// own `atan2` approximation, which differs from the exact one by up to this many degrees.
+/// `walk_aside` therefore leaves out the two bodies that walked this close to the limit of 95 degrees.
 const WALK_ANGLE_TOLERANCE: f32 = 1.5e-4;
 
 /// Replays one trace; returns the first mismatch per scenario, or none.
