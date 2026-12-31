@@ -31,7 +31,7 @@ pub use overworld::{GENERATOR_VERSION, Surface, Terrain};
 pub use physics::{MoveQuery, body_box, move_body, reach_to_box, sprint_horizontal_scale};
 pub use save::{
     ChunkStore, Difficulty, FORMAT_VERSION, GameMode, GameRules, MAX_NAME_CHARS, PlayerData,
-    PlayerState, SECTION_BLOCKS, SECTIONS_PER_CHUNK, SaveError, SaveLock, SavedChunk,
+    PlayerState, SECTION_BLOCKS, SECTIONS_PER_CHUNK, SaveError, SaveLock, SavedChunk, SavedCommand,
     SavedContainer, SavedDrop, SavedEnchantment, SavedExperience, SavedFurnace, SavedMob,
     SavedMobs, SavedRegion, SavedSign, SavedSlot, SavedStack, SavedTiles, SavedVitals, Saves,
     WorldEntry, WorldMeta, WorldSettings, WorldType, now_ms, random_seed, read_meta, read_player,

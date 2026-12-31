@@ -328,6 +328,22 @@ pub struct SavedSign {
     pub lines: Vec<String>,
 }
 
+/// A command block; `output` is the JSON text of what it answered last.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedCommand {
+    pub position: [i32; 3],
+    #[serde(default)]
+    pub command: String,
+    #[serde(default)]
+    pub output: String,
+    #[serde(default = "output_is_tracked")]
+    pub track_output: bool,
+}
+
+const fn output_is_tracked() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedTiles {
     #[serde(default)]
@@ -336,6 +352,8 @@ pub struct SavedTiles {
     pub furnaces: Vec<SavedFurnace>,
     #[serde(default)]
     pub signs: Vec<SavedSign>,
+    #[serde(default)]
+    pub commands: Vec<SavedCommand>,
     #[serde(default)]
     pub ender: Vec<SavedSlot>,
 }
@@ -1434,6 +1452,12 @@ mod tests {
                 position: [9, 9, 9],
                 lines: vec!["hi".into()],
             }],
+            commands: vec![SavedCommand {
+                position: [7, 8, 9],
+                command: "say \"hi\"".into(),
+                output: "\"done\"".into(),
+                track_output: false,
+            }],
             ..SavedTiles::default()
         };
         write_tiles(&dir, &tiles).expect("write");
@@ -1444,6 +1468,11 @@ mod tests {
         assert!(read_tiles(&dir).is_err());
         fs::write(dir.join("tiles.json"), b"{\"furnaces\": []}").expect("write");
         assert_eq!(read_tiles(&dir).expect("sparse"), SavedTiles::default());
+        let sparse = br#"{"commands": [{"position": [1, 2, 3]}]}"#;
+        fs::write(dir.join("tiles.json"), sparse).expect("write");
+        let read = read_tiles(&dir).expect("sparse command");
+        assert_eq!(read.commands[0].command, "");
+        assert!(read.commands[0].track_output);
     }
 
     #[test]

@@ -53,7 +53,8 @@ use mako_world::tiles::STANDING_SIGN;
 use mako_world::{
     BlockState, ColumnPos, EQUIPMENT_SLOTS, Entity, EntityKind, MOB_ENDER_DRAGON, Medium,
     OBJECT_ARMOR_STAND, OBJECT_ITEM, OBJECT_ITEM_FRAME, PlayerInfo, PlayerListUpdate,
-    SECTIONS_PER_COLUMN, SKIN_PART_CAPE, SLOT_HELD, SectionPos, TileData, TileKind, World, Worn,
+    SECTIONS_PER_COLUMN, SKIN_PART_CAPE, SLOT_HELD, SectionPos, StoredCommand, TileData, TileKind,
+    World, Worn,
     item_data::{ITEM_BOW, is_sword},
     mob_size, object_size,
 };
@@ -75,6 +76,7 @@ use crate::chat::{self, Click, Translations};
 use crate::chat_badge;
 use crate::chat_history::ChatHistory;
 use crate::chat_view::ChatSettings;
+use crate::command_block::{self, CommandBlockEdit};
 use crate::commands::{self, Change};
 pub(crate) use crate::connect_error::{friendly_connect_error, vanilla_disconnect_text};
 use crate::containers::{ContainerUi, PlayerPreview};
@@ -484,6 +486,10 @@ pub struct App {
     local_packs: Vec<ResourcePack>,
     server_pack: Option<ResourcePack>,
     book_use: bool,
+    /// The command block or the minecart with one that was clicked in the last tick.
+    command_use: Option<command_block::Target>,
+    /// Command blocks of an own world whose command is due.
+    due_commands: Vec<[i32; 3]>,
     pack_prompt: Option<(ResourcePackSend, PackPrompt)>,
     pack_download: Option<PackDownload>,
     pack_requests: VecDeque<ResourcePackSend>,
@@ -2027,6 +2033,8 @@ impl App {
             local_packs: Vec::new(),
             server_pack: None,
             book_use: false,
+            command_use: None,
+            due_commands: Vec::new(),
             pack_prompt: None,
             pack_download: None,
             pack_requests: VecDeque::new(),
@@ -3126,7 +3134,7 @@ impl App {
             .map(|(pos, _)| (pos.x, pos.z))
             .collect();
         for chunk in columns {
-            survival.tiles().restore_signs(&mut self.world, chunk);
+            survival.tiles().restore_texts(&mut self.world, chunk);
         }
         self.containers.set_local(true);
         self.survival = Some(survival);
@@ -4404,6 +4412,8 @@ impl App {
         let ctrl = self.ctrl;
         let actions = &mut self.click_actions;
         let book_use = &mut self.book_use;
+        let command_use = &mut self.command_use;
+        let due_commands = &mut self.due_commands;
         let pick_boxes = &mut self.pick_boxes;
         let self_model = &mut self.self_model;
         let broken = &mut self.broken;
@@ -4603,6 +4613,7 @@ impl App {
                         for at in out.lit_tnt.drain(..) {
                             mobs.light_tnt(world, at);
                         }
+                        due_commands.append(&mut out.commands);
                         for (at, state) in out.broken.drain(..) {
                             if let Some(survival) = survival {
                                 survival.world_broke(world, at, state);
@@ -4783,6 +4794,10 @@ impl App {
                                 if let Some(net) = net {
                                     net.send_interact(id, None)?;
                                 }
+                                if creative {
+                                    *command_use = command_use
+                                        .or_else(|| command_block::in_minecart(world, id));
+                                }
                                 if local
                                     && !spectator
                                     && let Some(survival) = survival
@@ -4799,9 +4814,13 @@ impl App {
                                 if let Some(stack) = &stack {
                                     cooldowns.use_item(stack.item, Instant::now());
                                 }
-                                if local && !spectator {
-                                    *local_use =
-                                        Some((block, face, player.sneaking && stack.is_some()));
+                                let bypass = player.sneaking && stack.is_some();
+                                if creative && !bypass {
+                                    *command_use = command_use
+                                        .or_else(|| command_block::in_block(world, block));
+                                }
+                                if local && !spectator && command_use.is_none() {
+                                    *local_use = Some((block, face, bypass));
                                 }
                                 if let Some(net) = net {
                                     net.send_use_on_block(block, face, cursor, stack)?;
@@ -4836,6 +4855,13 @@ impl App {
                             }
                             ClickAction::Turn { yaw, pitch } => player.set_rotation(yaw, pitch),
                         }
+                    }
+                    // The screen opens with the click, so the keys are already let go in this tick.
+                    if command_use.is_some() {
+                        *tick_input = mako_physics::Input {
+                            using_item: tick_input.using_item,
+                            ..mako_physics::Input::default()
+                        };
                     }
                     Ok(())
                 }
@@ -4881,6 +4907,12 @@ impl App {
         }
         if std::mem::take(&mut self.book_use) {
             self.open_held_book();
+        }
+        if let Some(target) = self.command_use.take() {
+            let now = Instant::now();
+            if let Some(edit) = CommandBlockEdit::open(target, &self.world, &self.lang, now) {
+                self.open_screen(Screen::CommandBlock(edit));
+            }
         }
         let mut placed_sign = None;
         let mut bed_use = None;
@@ -4945,6 +4977,7 @@ impl App {
             self.use_local_bed(at);
         }
         self.settle_local_sleep();
+        self.run_command_blocks();
         for [x, y, z] in self.sim.cleared.drain(..) {
             self.world.relight_block(x, y, z, &mut self.broken);
         }
@@ -5156,7 +5189,7 @@ impl App {
                 &mut relit,
             );
             if let Some(survival) = &self.survival {
-                survival.tiles().restore_signs(&mut self.world, (cx, cz));
+                survival.tiles().restore_texts(&mut self.world, (cx, cz));
             }
             self.mesh_queue.push(&relit);
             relit.clear();
@@ -6223,11 +6256,109 @@ impl App {
         self.open_screen(Screen::Playing);
     }
 
+    fn command_block_button(&mut self, button: command_block::Button) {
+        match button {
+            command_block::Button::TrackOutput => self.hud.toggle_command_output(),
+            command_block::Button::Cancel => self.open_screen(Screen::Playing),
+            command_block::Button::Done => {
+                let Screen::CommandBlock(edit) = &self.hud.screen else {
+                    return;
+                };
+                let Some(packet) = edit.packet() else {
+                    return;
+                };
+                if self.survival.is_some() {
+                    let edit = edit.clone();
+                    self.set_local_command(&edit);
+                } else {
+                    edit.keep_output_choice(&mut self.world);
+                    self.send_window_packets(vec![packet]);
+                }
+                self.open_screen(Screen::Playing);
+            }
+        }
+    }
+
+    /// Answers like the server of an own world: only a player with cheats may set a command.
+    fn set_local_command(&mut self, edit: &CommandBlockEdit) {
+        let command_block::Target::Block(at) = edit.target() else {
+            return;
+        };
+        let cheats = self
+            .world_save
+            .as_ref()
+            .is_some_and(|save| save.meta().cheats);
+        let (key, args) = if cheats {
+            let mut stored = self.stored_command(at).unwrap_or_default();
+            stored.command = edit.command();
+            stored.track_output = edit.tracks_output();
+            if !stored.track_output {
+                stored.output.clear();
+            }
+            let args = vec![commands::Arg::Text(stored.command.clone())];
+            self.store_command(at, stored);
+            ("advMode.setCommand.success", args)
+        } else {
+            ("advMode.notAllowed", Vec::new())
+        };
+        let reply = commands::Reply::Translated {
+            key,
+            args,
+            error: false,
+        };
+        let line = commands::render(&reply, &self.lang);
+        self.hud.push_chat(line, 1, Instant::now());
+    }
+
+    fn stored_command(&self, at: [i32; 3]) -> Option<StoredCommand> {
+        match &self.world.tiles.get(at)?.data {
+            TileData::Command(stored) => Some(stored.clone()),
+            _ => None,
+        }
+    }
+
+    fn store_command(&mut self, at: [i32; 3], stored: StoredCommand) {
+        self.world
+            .tiles
+            .set_data(at, TileData::Command(stored.clone()));
+        if let Some(survival) = self.survival.as_mut() {
+            survival.tiles_mut().set_command(at, stored);
+        }
+    }
+
+    fn run_command_blocks(&mut self) {
+        for at in std::mem::take(&mut self.due_commands) {
+            let Some(mut stored) = self.stored_command(at) else {
+                continue;
+            };
+            if stored.command.trim().is_empty() {
+                continue;
+            }
+            let Some(run) = self
+                .with_command_context(|context| commands::run_from_block(&stored.command, context))
+            else {
+                return;
+            };
+            for change in run.changes {
+                self.apply_command(change);
+            }
+            stored.output = match stored.track_output {
+                true => {
+                    let time = jiff::Zoned::now().strftime("%H:%M:%S").to_string();
+                    commands::block_output(&run.reply, &self.lang, &time)
+                }
+                false => String::new(),
+            };
+            self.store_command(at, stored);
+        }
+    }
+
     fn menu_action(&mut self, action: MenuAction, event_loop: &ActiveEventLoop) {
         match action {
             MenuAction::Resume | MenuAction::CancelLink => self.open_screen(Screen::Playing),
             MenuAction::SignDone => self.close_sign_editor(),
             MenuAction::Book(action) => self.book_action(action),
+            MenuAction::CommandBlock(button) => self.command_block_button(button),
             MenuAction::Options => {
                 self.options_menu.open(true, self.difficulty);
                 if self.survival.is_some() && self.world_save.is_some() {
@@ -7285,6 +7416,7 @@ impl App {
             ticks: survival.total_ticks(),
             rules: meta.rules,
             effects: &effects,
+            from_block: false,
         }))
     }
 
@@ -9563,6 +9695,7 @@ impl App {
                     | Screen::Achievements
                     | Screen::Statistics
                     | Screen::ConfirmAccountSwitch
+                    | Screen::CommandBlock(_)
             )
     }
 
@@ -11135,6 +11268,7 @@ impl ApplicationHandler for App {
                 | Screen::Dead { .. }
                 | Screen::Sign(_)
                 | Screen::Book(_)
+                | Screen::CommandBlock(_)
                 | Screen::ConfirmDeathQuit
                 | Screen::ConfirmAccountSwitch => {
                     if let Some(gfx) = &mut self.gfx {
@@ -11142,6 +11276,7 @@ impl ApplicationHandler for App {
                         if self.hud.button_hovered(size) {
                             self.sounds.ui_click();
                         }
+                        self.hud.press_text_box(size);
                         if let Some(action) = self.hud.click(size) {
                             self.menu_action(action, event_loop);
                         } else if self.hud.screen == Screen::Achievements {
@@ -11266,6 +11401,30 @@ impl ApplicationHandler for App {
                                 }
                             }
                             KeyCode::Backspace => self.hud.backspace(),
+                            _ => {
+                                if let Some(typed) = &event.text {
+                                    self.hud.type_text(typed);
+                                }
+                            }
+                        }
+                    }
+                    Screen::CommandBlock(_) => {
+                        if !pressed {
+                            return;
+                        }
+                        match code {
+                            KeyCode::Escape => {
+                                self.command_block_button(command_block::Button::Cancel);
+                            }
+                            KeyCode::Enter | KeyCode::NumpadEnter => {
+                                self.command_block_button(command_block::Button::Done);
+                            }
+                            _ if self.hud.edit_chat(
+                                code,
+                                self.ctrl,
+                                self.shift,
+                                &mut self.clipboard,
+                            ) => {}
                             _ => {
                                 if let Some(typed) = &event.text {
                                     self.hud.type_text(typed);
@@ -12678,6 +12837,100 @@ mod tests {
         let mut again = zoom_app();
         again.enter_world_in(&saves, &folder);
         assert_eq!(chests(&again), placed, "the chest is placed once");
+    }
+
+    /// The text of what a command block of the open world answered last, without the time of day.
+    fn block_answer(app: &App, at: [i32; 3]) -> Option<String> {
+        let stored = app.stored_command(at)?;
+        let shown = chat::plain(&chat::parse(&stored.output, &app.lang));
+        (!shown.is_empty()).then(|| shown.split_once("] ").map_or(shown.clone(), |p| p.1.into()))
+    }
+
+    #[test]
+    fn a_command_block_of_an_own_world_runs_with_power_and_is_saved() {
+        let root = tempfile::tempdir().unwrap();
+        let saves = Saves::new(Some(root.path().to_path_buf()));
+        let settings = mako_integrated_server::WorldSettings {
+            game_mode: GameMode::Creative,
+            cheats: true,
+            world_type: mako_integrated_server::WorldType::Flat,
+            generator_options: mako_integrated_server::CLASSIC_FLAT.into(),
+            ..Default::default()
+        };
+        let (folder, _) = saves.create("Commands", 5, settings, 0).unwrap();
+        let mut app = zoom_app();
+        app.player_name = "Steve".to_string();
+        app.enter_world_in(&saves, &folder);
+        let p = &app.sim.player;
+        let at = [p.x.floor() as i32, 200, p.z.floor() as i32];
+        let lever = [at[0] + 1, at[1], at[2]];
+        for x in -1..3 {
+            app.world
+                .set_block(at[0] + x, at[1] - 1, at[2], BlockState::new(1, 0));
+        }
+        app.world
+            .set_block(at[0], at[1], at[2], BlockState::new(137, 0));
+        let power = |app: &mut App, on: u8| {
+            app.world
+                .set_block(lever[0], lever[1], lever[2], BlockState::new(69, 5 | on));
+            for _ in 0..3 {
+                app.run_physics(0.05).unwrap();
+            }
+        };
+        let set = |app: &mut App, command: &str| {
+            app.command_use = Some(command_block::Target::Block(at));
+            app.run_physics(0.05).unwrap();
+            assert!(app.world_paused(), "the game waits behind the screen");
+            app.hud.edit_chat(
+                KeyCode::KeyA,
+                true,
+                false,
+                &mut crate::clipboard::SystemClipboard::new(),
+            );
+            app.hud.type_text(command);
+            app.command_block_button(command_block::Button::Done);
+            assert!(!app.world_paused());
+        };
+        set(&mut app, "difficulty peaceful");
+        let last = app.hud.chat_message_texts().pop().unwrap();
+        assert!(last.contains("advMode.setCommand.success"), "{last}");
+        assert_ne!(app.difficulty, Some(0), "no power yet");
+        power(&mut app, 8);
+        assert_eq!(app.difficulty, Some(0));
+        assert_eq!(app.world.block(at[0], at[1], at[2]).meta(), 1);
+        let answer = block_answer(&app, at);
+        assert_eq!(
+            answer.as_deref(),
+            Some("commands.difficulty.success options.difficulty.peaceful")
+        );
+
+        app.difficulty = Some(3);
+        for _ in 0..5 {
+            app.run_physics(0.05).unwrap();
+        }
+        assert_eq!(
+            app.difficulty,
+            Some(3),
+            "once for each time the power comes"
+        );
+        set(&mut app, "gamemode 0");
+        power(&mut app, 0);
+        power(&mut app, 8);
+        assert_eq!(app.gamemode, 1, "a command block is not the player");
+
+        app.leave_game(Page::Title);
+        app.wait_for_saves();
+        let mut again = zoom_app();
+        again.enter_world_in(&saves, &folder);
+        let stored = again.stored_command(at).unwrap();
+        assert_eq!(stored.command, "gamemode 0");
+        assert!(stored.output.contains("specify which player"));
+
+        again.world_save.as_mut().unwrap().meta_mut().cheats = false;
+        set(&mut again, "seed");
+        let last = again.hud.chat_message_texts().pop().unwrap();
+        assert!(last.contains("advMode.notAllowed"), "{last}");
+        assert_eq!(again.stored_command(at).unwrap().command, "gamemode 0");
     }
 
     #[test]
@@ -14510,6 +14763,61 @@ mod tests {
             mako_world::BlockState::new(9, 0),
         );
         assert!((app.view_fov_scale() - 60.0 / 70.0).abs() < 1e-6);
+    }
+
+    /// The player walks towards a command block two blocks away and clicks on it.
+    fn app_with_a_click_on_a_command_block(gamemode: u8) -> App {
+        let mut app = zoom_app();
+        app.world = World::new();
+        app.world
+            .insert_column(ColumnPos { x: 0, z: 0 }, mako_world::Column::empty());
+        for z in 0..8 {
+            app.world.set_block(4, 63, z, BlockState::new(1, 0));
+        }
+        app.world.set_block(4, 65, 6, BlockState::new(137, 0));
+        app.world.tiles.set_data(
+            [4, 65, 6],
+            TileData::Command(mako_world::StoredCommand {
+                command: "say hi".into(),
+                ..Default::default()
+            }),
+        );
+        app.sim.spawn(4.5, 64.0, 4.5, 0.0, 0.0);
+        app.sim.player.on_ground = true;
+        app.gamemode = gamemode;
+        app.input.set(Action::Forward, true);
+        app.use_clicks = 1;
+        app.run_physics(0.05).unwrap();
+        app
+    }
+
+    #[test]
+    fn a_click_on_a_command_block_opens_its_screen_only_in_creative_mode() {
+        for gamemode in [0, 2] {
+            let app = app_with_a_click_on_a_command_block(gamemode);
+            assert_eq!(app.hud.screen, Screen::Playing);
+            assert!(app.sim.player.motion_z > 0.0, "still walking");
+        }
+        let mut app = app_with_a_click_on_a_command_block(1);
+        assert_eq!(app.sim.player.motion_z, 0.0, "the keys are let go at once");
+        let Screen::CommandBlock(edit) = &app.hud.screen else {
+            panic!("no screen: {:?}", app.hud.screen);
+        };
+        assert_eq!(edit.command(), "say hi");
+        app.command_block_button(command_block::Button::TrackOutput);
+        app.command_block_button(command_block::Button::Cancel);
+        assert_eq!(app.hud.screen, Screen::Playing);
+        let tracks = |app: &App| match &app.world.tiles.get([4, 65, 6]).unwrap().data {
+            TileData::Command(stored) => stored.track_output,
+            data => panic!("{data:?}"),
+        };
+        assert!(tracks(&app));
+        app.use_clicks = 1;
+        app.run_physics(0.05).unwrap();
+        app.command_block_button(command_block::Button::TrackOutput);
+        app.command_block_button(command_block::Button::Done);
+        assert_eq!(app.hud.screen, Screen::Playing);
+        assert!(!tracks(&app));
     }
 
     #[test]

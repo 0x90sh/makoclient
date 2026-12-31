@@ -4830,6 +4830,28 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             Instant::now(),
         ));
     }
+    if scene.name == Some("command-block") {
+        use crate::command_block::{CommandBlockEdit, Target};
+        let (at, stored) = (
+            [0, 64, 0],
+            mako_world::StoredCommand {
+                command: "time query daytime".into(),
+                output: r#"{"text":"[12:00:00] ","extra":["The time is 5"]}"#.into(),
+                track_output: true,
+            },
+        );
+        let mut world = World::new();
+        world.insert_column(ColumnPos { x: 0, z: 0 }, Column::empty());
+        world.set_block(at[0], at[1], at[2], BlockState::new(137, 0));
+        world
+            .tiles
+            .set_data(at, mako_world::TileData::Command(stored));
+        let edit = CommandBlockEdit::open(Target::Block(at), &world, &lang, Instant::now());
+        hud.screen = edit.map_or(
+            crate::hud::Screen::Playing,
+            crate::hud::Screen::CommandBlock,
+        );
+    }
     // `MAKO_SCENE_CLEAN=1` leaves the vanilla HUD out, for clean landscape shots in videos.
     let clean = std::env::var_os("MAKO_SCENE_CLEAN").is_some();
     if sky.is_none()

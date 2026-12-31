@@ -325,6 +325,19 @@ mod tests {
     }
 
     #[test]
+    fn a_pasted_text_stops_at_the_first_letter_that_does_not_fit() {
+        let mut e = edit("ab");
+        e.left(false, false);
+        assert!(e.insert("0123456789\n\u{a7}xy\u{1f600}z"));
+        assert_eq!(e.text(), "a0123456789xyb");
+        assert_eq!(e.cursor(), 13);
+        assert!(!e.insert("\u{1f600}"));
+        e.select_all();
+        assert!(e.insert(""));
+        assert!(e.is_empty());
+    }
+
+    #[test]
     fn section_signs_and_controls_are_refused() {
         let mut e = edit("");
         assert!(!e.insert("\u{a7}\n\u{7f}"));
