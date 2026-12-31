@@ -233,15 +233,6 @@ enum Changed {
     ByServer,
 }
 
-/// The neighbours of a section, two for each axis.
-const SIDES: [[i32; 3]; 6] = [
-    [-1, 0, 0],
-    [1, 0, 0],
-    [0, -1, 0],
-    [0, 1, 0],
-    [0, 0, -1],
-    [0, 0, 1],
-];
 const MAX_EVENTS_PER_FRAME: usize = 512;
 // A hair under 90: `90f32.to_radians()` is past a quarter turn, which would point the flat part of
 // `Camera::forward` backwards for everything that takes a right hand side from it.
@@ -1812,15 +1803,28 @@ impl Game {
     }
 }
 
-/// The neighbours, as `SIDES` lists them, that show one of a section's changed cells: a mesh
-/// looks at most two cells past its section.
-fn touched_sides(cells: impl IntoIterator<Item = [u8; 3]>) -> [bool; 6] {
-    let mut touched = [false; 6];
+/// How many cells a mesh looks past its section.
+const MESH_REACH: u8 = 2;
+/// The bit of a section itself among the 27 round it: x counts one, y three and z nine.
+const OWN_SECTION: u32 = 1 << 13;
+/// The section itself and the six that share a side with it.
+const SIDE_SECTIONS: u32 = OWN_SECTION | 1 << 12 | 1 << 14 | 1 << 10 | 1 << 16 | 1 << 4 | 1 << 22;
+
+/// The sections, as bits round the cells' own, that show one of the changed cells when a mesh
+/// looks `depth` cells past its section. Round an edge or a corner too: the shading and the
+/// height of water at a corner come from all the cells there.
+fn touched_sections(cells: impl IntoIterator<Item = [u8; 3]>, depth: u8) -> u32 {
+    let mut touched = OWN_SECTION;
     for cell in cells {
-        for (axis, at) in cell.map(|at| at & 15).into_iter().enumerate() {
-            touched[axis * 2] |= at < 2;
-            touched[axis * 2 + 1] |= at > 13;
+        let mut seen = OWN_SECTION;
+        for (at, step) in cell.map(|at| at & 15).into_iter().zip([1, 3, 9]) {
+            if at < depth {
+                seen |= seen >> step;
+            } else if at > 15 - depth {
+                seen |= seen << step;
+            }
         }
+        touched |= seen;
     }
     touched
 }
@@ -4486,7 +4490,10 @@ impl Game {
                             y: at.y,
                             z: at.z,
                         },
-                        touched_sides(update.records.iter().map(|r| [r.x, r.y, r.z])),
+                        touched_sections(
+                            update.records.iter().map(|r| [r.x, r.y, r.z]),
+                            MESH_REACH,
+                        ),
                     );
                 }
             }
@@ -5769,16 +5776,24 @@ impl Game {
     }
 
     /// Queues a section the server changed blocks of, and the neighbours that show it.
-    fn mark_changed_section(&mut self, pos: SectionPos, sides: [bool; 6]) {
+    fn mark_changed_section(&mut self, pos: SectionPos, touched: u32) {
         let near = self.near_camera(pos.x, pos.z) && self.builds_at_once(Changed::ByServer);
-        let touched = SIDES.into_iter().zip(sides).filter(|(_, touched)| *touched);
-        for [dx, dy, dz] in std::iter::once([0; 3]).chain(touched.map(|(side, _)| side)) {
+        self.mark_sections(pos, touched, if near { SIDE_SECTIONS } else { 0 });
+    }
+
+    /// Queues the `touched` sections round `pos`; those of `now` have to show this frame.
+    fn mark_sections(&mut self, pos: SectionPos, touched: u32, now: u32) {
+        // Its own first: there is only time for so many in a frame.
+        for bit in std::iter::once(13).chain((0..27).filter(|bit| *bit != 13)) {
+            if touched & 1 << bit == 0 {
+                continue;
+            }
             let pos = SectionPos {
-                x: pos.x + dx,
-                y: pos.y + dy,
-                z: pos.z + dz,
+                x: pos.x + bit % 3 - 1,
+                y: pos.y + bit / 3 % 3 - 1,
+                z: pos.z + bit / 9 - 1,
             };
-            if near {
+            if now & 1 << bit != 0 {
                 self.mark_section_now(pos);
             } else {
                 self.mark_section(pos);
@@ -5819,43 +5834,19 @@ impl Game {
     }
 
     fn mark_block_sections(&mut self, [x, y, z]: [i32; 3], now: bool) {
-        let mut mark = |pos: SectionPos| {
-            if now {
-                self.mark_section_now(pos);
-            } else {
-                self.mark_section(pos);
-            }
-        };
+        let cell = [x, y, z].map(|at| (at & 15) as u8);
         let pos = SectionPos {
             x: x >> 4,
             y: y >> 4,
             z: z >> 4,
         };
-        mark(pos);
-        let edge = |local: i32| match local {
-            0 => -1,
-            15 => 1,
-            _ => 0,
-        };
-        let (ex, ey, ez) = (edge(x & 15), edge(y & 15), edge(z & 15));
-        if ex != 0 {
-            mark(SectionPos {
-                x: pos.x + ex,
-                ..pos
-            });
-        }
-        if ey != 0 {
-            mark(SectionPos {
-                y: pos.y + ey,
-                ..pos
-            });
-        }
-        if ez != 0 {
-            mark(SectionPos {
-                z: pos.z + ez,
-                ..pos
-            });
-        }
+        // Only a section right beside the block can show a hole for a frame.
+        let beside = touched_sections([cell], 1) & SIDE_SECTIONS;
+        self.mark_sections(
+            pos,
+            touched_sections([cell], MESH_REACH),
+            if now { beside } else { 0 },
+        );
     }
 
     fn mark_column(&mut self, chunk_x: i32, chunk_z: i32) {
@@ -13781,28 +13772,62 @@ mod asset_part_tests {
 }
 
 #[cfg(test)]
-mod touched_sides_tests {
-    use super::{SIDES, touched_sides};
+mod touched_sections_tests {
+    use super::{MESH_REACH, OWN_SECTION, SIDE_SECTIONS, touched_sections};
+
+    const SIDES: [[i32; 3]; 6] = [
+        [-1, 0, 0],
+        [1, 0, 0],
+        [0, -1, 0],
+        [0, 1, 0],
+        [0, 0, -1],
+        [0, 0, 1],
+    ];
+
+    /// The bits of the sections at these steps, and the changed one's own.
+    fn sections(steps: &[[i32; 3]]) -> u32 {
+        let bit = |[x, y, z]: [i32; 3]| 1 << ((x + 1) + 3 * (y + 1) + 9 * (z + 1));
+        steps.iter().fold(bit([0; 3]), |all, step| all | bit(*step))
+    }
 
     #[test]
     fn only_cells_near_a_side_touch_the_neighbour_there() {
-        assert_eq!(touched_sides([[2, 7, 13]]), [false; 6]);
-        assert_eq!(touched_sides([]), [false; 6]);
-        for (side, [dx, dy, dz]) in SIDES.into_iter().enumerate() {
+        let touched = |cells: &[[u8; 3]]| touched_sections(cells.iter().copied(), MESH_REACH);
+        assert_eq!(OWN_SECTION, sections(&[]));
+        assert_eq!(SIDE_SECTIONS, sections(&SIDES));
+        assert_eq!(touched(&[[2, 7, 13]]), sections(&[]));
+        assert_eq!(touched(&[]), sections(&[]));
+        for side in SIDES {
             for depth in [0, 1] {
-                let cell = [dx, dy, dz].map(|step| match step {
+                let cell = side.map(|step| match step {
                     -1 => depth,
                     1 => 15 - depth,
                     _ => 8,
                 });
-                let expected = std::array::from_fn(|i| i == side);
-                assert_eq!(touched_sides([[8, 8, 8], cell]), expected);
+                assert_eq!(touched(&[[8, 8, 8], cell]), sections(&[side]));
             }
         }
+        // Two cells at different sides do not touch the section round the edge between them.
         assert_eq!(
-            touched_sides([[0, 15, 8]]),
-            [true, false, false, true, false, false]
+            touched(&[[0, 8, 8], [8, 15, 8]]),
+            sections(&[[-1, 0, 0], [0, 1, 0]])
         );
+    }
+
+    #[test]
+    fn a_cell_in_a_corner_touches_the_sections_round_it() {
+        let touched = |cell, depth| touched_sections([cell], depth);
+        assert_eq!(
+            touched([0, 15, 8], MESH_REACH),
+            sections(&[[-1, 0, 0], [0, 1, 0], [-1, 1, 0]])
+        );
+        for cell in [[15, 15, 15], [14, 14, 14], [0, 1, 15]] {
+            assert_eq!(touched(cell, MESH_REACH).count_ones(), 8);
+        }
+        assert_eq!(touched([15, 8, 15], MESH_REACH).count_ones(), 4);
+        assert_eq!(touched([8, 8, 8], MESH_REACH), OWN_SECTION);
+        assert_eq!(touched([14, 8, 1], 1), OWN_SECTION);
+        assert_eq!(touched([15, 8, 0], 1).count_ones(), 4);
     }
 }
 
