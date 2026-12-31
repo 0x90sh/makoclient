@@ -67,6 +67,8 @@ pub fn show(app: &AppWindow) {
     app.global::<PlayState>().set_scene_awake(true);
     // After a game not every system tells the window that it has the focus.
     warm_sign_in();
+    #[cfg(target_os = "macos")]
+    crate::macos::unhide_app();
     if app.show().is_ok() {
         crate::front::raise(app);
     }
