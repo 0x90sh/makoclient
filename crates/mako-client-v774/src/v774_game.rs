@@ -6105,13 +6105,7 @@ impl Game {
             }
         }
         self.open_book_editor_if_used();
-        // The blocks this tick breaks are still in the world here: their sound and particles
-        // come from them, and the commit below replaces them with the client's guess.
-        let broken: Vec<([i32; 3], Option<mako_world_v774::BlockState>)> =
-            v774_particles::broken_blocks(&self.outgoing, self.local.dig_progress().is_some())
-                .into_iter()
-                .map(|at| (at, self.world.block(at[0], at[1], at[2])))
-                .collect();
+        let broken = self.local.take_broken();
         for at in self.local.commit_predicted_placements(&mut self.world) {
             self.mark_block(at, Changed::ByPlayer);
         }
@@ -6240,12 +6234,10 @@ impl Game {
         }
         self.outgoing.clear();
         for (at, state) in broken {
-            if let Some(state) = state {
-                self.sounds
-                    .on_block_broken(&self.assets.registry, state, at);
-                self.own_break = Some((at, Instant::now()));
-            }
-            if let Some(texture) = state.and_then(|state| self.crumb_texture(state, at)) {
+            self.sounds
+                .on_block_broken(&self.assets.registry, state, at);
+            self.own_break = Some((at, Instant::now()));
+            if let Some(texture) = self.crumb_texture(state, at) {
                 self.particles.destroy(at, texture);
             }
         }

@@ -901,6 +901,8 @@ pub struct LocalPlayer {
     block_predictions: BlockPredictions,
     /// The cells of `predicted_placements`, shared with the view a tick moves in.
     predicted_cells: Arc<PlacedCells>,
+    /// The blocks the player broke in the last `advance`, with the state each had.
+    broken: Vec<([i32; 3], mako_world_v774::BlockState)>,
 }
 
 /// The equipment slot of a happy ghast's harness.
@@ -2066,6 +2068,7 @@ impl LocalPlayer {
             predicted_placements: Vec::new(),
             block_predictions: BlockPredictions::default(),
             predicted_cells: Default::default(),
+            broken: Vec::new(),
         }
     }
 
@@ -4977,6 +4980,7 @@ impl LocalPlayer {
         world: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.broken.clear();
         if !self.in_world {
             return;
         }
@@ -4994,8 +4998,8 @@ impl LocalPlayer {
         if let Some(view) = world.dig_world() {
             self.border = view.world.ui.border;
         }
-        // Blocks placed by a use before the move are in the player's world for that move, as in
-        // the real client; the owner of the world commits them after this call.
+        // What the keys placed and broke before the move is in the player's world for that move and
+        // for the next ticks of this call; the owner of the world commits it afterwards.
         let cells = Arc::clone(&self.predicted_cells);
         for _ in 0..ticks {
             let shown = PredictedCells {
@@ -5018,31 +5022,31 @@ impl LocalPlayer {
             self.border.tick();
         }
         self.vehicle_boxes = boxes;
-        self.predict_breaks(world, out);
     }
 
     /// The real client breaks a block in its own world the moment it sends the packet that
     /// breaks it (Stop Destroy Block, or Start Destroy Block for a creative or instant break)
     /// and keeps that guess until the server acknowledges the sequence number; a refusal
-    /// puts the server's block back. The blocks that broke with the packets in `out` join the
-    /// predictions the owner of the world commits.
-    fn predict_breaks(&mut self, world: &impl CollisionWorld, out: &[Outgoing]) {
-        if !out.iter().any(|packet| {
+    /// puts the server's block back. The blocks that broke with the packets one tick `sent` join
+    /// the predictions the owner of the world commits.
+    fn predict_breaks(&mut self, world: &impl CollisionWorld, sent: &[Outgoing]) {
+        if !sent.iter().any(|packet| {
             matches!(packet, Outgoing::Interact(InteractionPacket::Action(action))
                 if action.status == 0 || action.status == 2)
         }) {
             return;
         }
         let digging = self.dig_progress().is_some();
-        for (at, sequence) in v774_particles::broken_blocks_sequenced(out, digging) {
+        for (at, sequence) in v774_particles::broken_blocks_sequenced(sent, digging) {
             // Such a dig ends, but its block stays (`spectator_finish`, `mode_late`).
             if !self.may_break(world, at) {
                 continue;
             }
-            let replacement = world
-                .dig_world()
+            let view = world.dig_world();
+            let broken = view.as_ref().and_then(|view| self.block_now(view, at));
+            let replacement = view
                 .and_then(|view| {
-                    let state = view.world.block(at[0], at[1], at[2])?;
+                    let state = broken?;
                     let name = &view.registry.block(state)?.short_name;
                     let properties = &view.registry.state(state)?.properties;
                     // Kelp, seagrass and waterlogged blocks leave their water behind
@@ -5052,8 +5056,15 @@ impl LocalPlayer {
                         .flatten()
                 })
                 .unwrap_or(mako_world_v774::AIR);
+            self.broken.extend(broken.map(|state| (at, state)));
             self.predicted_placements.push((replacement, at, sequence));
+            self.predicted_cells.push((replacement, at));
         }
+    }
+
+    /// The blocks the last `advance` broke and what they were, for their sounds and particles.
+    pub fn take_broken(&mut self) -> Vec<([i32; 3], mako_world_v774::BlockState)> {
+        std::mem::take(&mut self.broken)
     }
 
     fn tick(
@@ -5141,7 +5152,9 @@ impl LocalPlayer {
         // the start of the tick (`1.21.11-held-key`, `1.21.11-held-slot`, `1.21.11-wheel`).
         self.send_selected_before(out.len(), out);
         self.named_slot = self.sent_slot;
+        let before = out.len();
         self.handle_keys(world, moving, out);
+        self.predict_breaks(world, &out[before..]);
         self.stop_changed_use();
         self.stop_brushing(world);
         let held_ticks = self.item_user.use_ticks();
