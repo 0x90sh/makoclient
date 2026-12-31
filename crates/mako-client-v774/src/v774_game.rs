@@ -141,7 +141,7 @@ use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
 use crate::v774_plant_noises;
 use crate::v774_player::{
-    BrushStroke, EatCrumbs, KEEP_METADATA, Key, LocalPlayer, Outgoing, brush_stroke_due,
+    BrushStroke, EatCrumbs, KEEP_METADATA, Key, LocalPlayer, Outgoing, WindowKey, brush_stroke_due,
 };
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
@@ -3460,7 +3460,13 @@ impl Game {
         if grab {
             self.set_fullscreen(self.options.fullscreen);
             let held: Vec<Bind> = self.held_keys.iter().map(|k| Bind::Key(*k)).collect();
-            self.controls.resume(&held);
+            let again = self.controls.resume(&held);
+            self.server_hud.tab_held |= again.contains(&Action::PlayerList);
+            self.highlights_players |= again.contains(&Action::SpectatorOutlines);
+            if !self.freecam {
+                let [attack, use_item] = [Action::Attack, Action::Use].map(|a| again.contains(&a));
+                self.local.hold_again(attack, use_item);
+            }
         }
         if !grab {
             self.local.release_use();
@@ -3787,20 +3793,20 @@ impl Game {
         if !self.inventory_open {
             return;
         }
-        let container_id = self.open_window().unwrap_or(0);
+        let container_id = self.server_window().unwrap_or(0);
         self.send(&CloseContainer { container_id }, "a container close");
         self.inventory_gone();
     }
 
     /// The window of the server that is open.
-    fn open_window(&self) -> Option<i32> {
+    fn server_window(&self) -> Option<i32> {
         let open = self.world.inventory.open_container.as_ref()?;
         Some(open.id)
     }
 
     /// The inventory or the window is closed on this side; telling the server is the caller's.
     fn inventory_gone(&mut self) {
-        if let Some(container_id) = self.open_window() {
+        if let Some(container_id) = self.server_window() {
             self.experience_screen_closing(container_id);
             self.world
                 .inventory
@@ -4220,7 +4226,7 @@ impl Game {
     /// The world of a Respawn that follows.
     fn enter_dimension(&mut self, dimension: Dimension) {
         // The window goes with the old world, and the Respawn still says that it closed.
-        if let Some(window) = self.open_window() {
+        if let Some(window) = self.server_window() {
             self.death.keep_window(Some(window));
         }
         self.reset_world(dimension);
@@ -4348,14 +4354,14 @@ impl Game {
             self.death.set_message(spans);
         }
         let died = self.death.apply_event(&event);
+        if died {
+            self.mod_hud.mods.freelook.end();
+        }
         // A server that skips the death screen gets the respawn at once.
         if let Some(command) = self.death.take_immediate() {
             self.outgoing.push(Outgoing::Command(command));
-            // The inventory of a dead player closes also without that screen (`30_immediate_own` and
-            // `31_immediate_creative` in `1.21.11-screens-closed`).
-            if self.inventory_open {
-                self.close_inventory();
-                self.take_mouse_if_free();
+            if died {
+                self.die_without_screen();
             }
         } else if died {
             self.score_death();
@@ -4624,8 +4630,13 @@ impl Game {
                 self.weather.set_sea_level(respawn.spawn.sea_level);
                 let backdrop = LoadingBackdrop::for_change(Some(&left), &self.dimension_name);
                 self.loading.begin(Instant::now(), backdrop);
+                if left != self.dimension_name {
+                    self.local.enter_dimension();
+                }
                 self.local.begin_loading();
+                // The loading screen takes the keys and the mouse, too (`1.21.11-held-keys-dimension`).
                 self.close_screens_for_loading();
+                self.set_grab(false);
             }
             PlayEvent::Chat {
                 text,
@@ -5472,6 +5483,11 @@ impl Game {
             (0, Some("arrow")) => {
                 v774_entity_events::draw(&mut self.effects, status, &body);
             }
+            (3, Some(name)) => {
+                if let Some(entity) = self.world.entities.get_mut(entity_id) {
+                    mako_world_v774::motion::die(name, entity);
+                }
+            }
             (0 | 3 | 4, _) => {}
             _ => v774_entity_events::draw(&mut self.effects, status, &body),
         }
@@ -6045,6 +6061,11 @@ impl Game {
     }
 
     fn step_player(&mut self, dt: f32, elapsed: f32) {
+        if let Some(window) = self.local.window_key(elapsed)
+            && !(self.screen_wants_mouse() || self.mod_menu_open())
+        {
+            self.open_window(window);
+        }
         // A scenario on the harness tick clock runs the hurt tilt in scenario ticks, as the
         // entity animations do (the frames of a shot run fast and carry no wall time).
         let hurt_dt = if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
@@ -6410,7 +6431,7 @@ impl Game {
             Some((yaw, pitch)) if sleeping.is_none() => (yaw, pitch),
             _ => (self.local.yaw(), self.local.pitch()),
         };
-        if perspective.is_first() || !self.in_world_view() {
+        if perspective.is_first() || !self.world_on_screen() {
             if self.mod_hud.mods.freelook.is_active() && self.in_world_view() {
                 self.view_cam.yaw = (180.0 - look_yaw).to_radians();
                 self.view_cam.pitch = (-look_pitch).to_radians();
@@ -6672,7 +6693,9 @@ impl Game {
         self.local.set_first_person(self.perspective.is_first());
         let first_person = self.view_perspective().is_first();
         let scoping = self.in_world_view() && first_person && self.local.scoping();
-        let third_person = !first_person && self.in_world_view();
+        // The death screen keeps the view, and the body in it (`1.21.11-shots-dying/30_own_behind`).
+        let third_person = !first_person && self.world_on_screen();
+        let own_tag = third_person && self.in_world_view() && !self.local.sleeping();
         let in_bed = self.local.sleeping() && self.in_world_view();
         let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
         let hand_visible = self.world_on_screen()
@@ -7258,6 +7281,7 @@ impl Game {
             let own_shown = third_person || in_bed;
             self.entities.set_own(entities::OwnView {
                 shown: own_shown,
+                dead: self.death.is_dead(),
                 from_within: !third_person,
                 ..Self::own_view(
                     &self.local,
@@ -7619,8 +7643,7 @@ impl Game {
                         .net
                         .as_ref()
                         .filter(|_| {
-                            third_person
-                                && !in_bed
+                            own_tag
                                 && self.options.own_name_tag
                                 && self.mod_hud.mods.cosmetics_allowed()
                         })
@@ -9380,6 +9403,7 @@ impl Game {
             pitch: local.pitch(),
             pose: local.physics().pose,
             burning: local.fire_overlay(),
+            dead: false,
             invisible: crate::v774_hand::own_skin_hidden(
                 local.has_effect("minecraft:invisibility"),
                 local.game_mode() == 3,
@@ -10595,6 +10619,7 @@ impl Game {
     }
 
     fn open_inventory_screen(&mut self) {
+        self.local.skip_drops();
         self.inventory_open = true;
         self.containers.own_inventory_opened();
         self.recipe_book.screen_opened(Screen::Inventory);
@@ -12192,9 +12217,6 @@ impl Game {
                 .use_item(pressed && !self.freecam, Instant::now()),
             _ => {}
         }
-        if pressed && matches!(action, Action::Inventory | Action::Chat | Action::Command) {
-            self.look.screen_key();
-        }
         if !pressed {
             if action == Action::Attack && !self.freecam {
                 self.local.release_attack();
@@ -12214,12 +12236,11 @@ impl Game {
                 self.perspective = self.perspective.next();
             }
             Action::Drop if !self.freecam => self.local.press(Key::Drop { stack: self.ctrl }),
-            Action::Inventory if !self.freecam => self.ask_for_inventory(),
-            Action::Chat | Action::Command => {
-                let prefix = if action == Action::Command { "/" } else { "" };
-                self.chat.open(prefix, Instant::now());
-                self.set_grab(false);
+            Action::Inventory if !self.freecam => {
+                self.local.press(Key::Window(WindowKey::Inventory))
             }
+            Action::Chat => self.press_window_key(WindowKey::Chat),
+            Action::Command => self.press_window_key(WindowKey::Command),
             Action::Hotbar(slot) if !self.freecam && self.spectating() => {
                 let target = self.spectator_menu.key(
                     usize::from(slot),
@@ -12242,6 +12263,34 @@ impl Game {
                 self.apply_options(true);
             }
             _ => {}
+        }
+    }
+
+    /// The free camera has no ticks of the player to wait for.
+    fn press_window_key(&mut self, window: WindowKey) {
+        if self.freecam {
+            self.open_window(window);
+        } else {
+            self.local.press(Key::Window(window));
+        }
+    }
+
+    fn open_window(&mut self, window: WindowKey) {
+        match window {
+            WindowKey::Inventory => self.ask_for_inventory(),
+            WindowKey::Advancements => {
+                self.local.skip_drops();
+                self.open_advancements(false);
+            }
+            WindowKey::Chat | WindowKey::Command => {
+                let prefix = if window == WindowKey::Command {
+                    "/"
+                } else {
+                    ""
+                };
+                self.chat.open(prefix, Instant::now());
+                self.set_grab(false);
+            }
         }
     }
 
@@ -12431,10 +12480,21 @@ impl Game {
         }
     }
 
+    /// A window or the inventory closes at once, and nothing toggled comes back (`102_` to `117_` in
+    /// `1.21.11-held-keys`, `30_immediate_own` and `31_immediate_creative` in
+    /// `1.21.11-screens-closed`).
+    fn die_without_screen(&mut self) {
+        self.controls.die();
+        if self.inventory_open {
+            self.close_inventory();
+            self.take_mouse_if_free();
+        }
+    }
+
     /// The death screen takes the place of every other one. A server window is closed with
     /// the respawn, as the real client does.
     fn close_screens_for_death(&mut self) {
-        self.death.keep_window(self.open_window());
+        self.death.keep_window(self.server_window());
         self.containers.close();
         self.close_mod_menu();
         self.extras.menu = None;
@@ -12454,7 +12514,7 @@ impl Game {
     fn close_screens_for_loading(&mut self) {
         let creative = self.inventory_open && self.creative.is_some();
         let kept = self.death.take_window();
-        let window = self.open_window().or(kept);
+        let window = self.server_window().or(kept);
         if let Some(container_id) = window.or(creative.then_some(0)) {
             self.send(&CloseContainer { container_id }, "a container close");
         }
@@ -12967,7 +13027,7 @@ impl Game {
                     return;
                 }
                 if !self.grabbed {
-                    if pressed && button == MouseButton::Left {
+                    if pressed && button == MouseButton::Left && !self.loading.is_open() {
                         self.set_grab(true);
                     }
                     return;
@@ -13010,6 +13070,7 @@ impl Game {
                     return;
                 };
                 let pressed = event.state == ElementState::Pressed;
+                let clicks = pressed && (!event.repeat || crate::v774_controls::repeats(code));
                 self.track_key(code, pressed);
                 let zoom_code = crate::keybinds::input_code(Some(code), None);
                 if self.zoom_input(zoom_code, pressed, event.repeat) {
@@ -13230,23 +13291,18 @@ impl Game {
                             return;
                         }
                     }
-                    if pressed
-                        && !event.repeat
-                        && self.options.keys.get(Action::Inventory) == Bind::Key(code)
-                    {
+                    if clicks && self.options.keys.get(Action::Inventory) == Bind::Key(code) {
                         self.close_inventory();
                         self.set_grab(true);
                     }
                     return;
                 }
-                if pressed
-                    && !event.repeat
+                if clicks
                     && self.options.modern.bind(ModernBind::Advancements) == Bind::Key(code)
                     && self.grabbed
                     && self.net.is_some()
                 {
-                    self.look.screen_key();
-                    self.open_advancements(false);
+                    self.press_window_key(WindowKey::Advancements);
                     return;
                 }
                 if pressed
@@ -13274,19 +13330,23 @@ impl Game {
                         self.hud_hidden = !self.hud_hidden;
                     }
                     self.spectator_bind(bind);
-                    if self.options.modern.bind(ModernBind::SwapOffhand) == bind && !self.freecam {
-                        self.local.press(Key::SwapHands);
-                    }
                 }
-                let actions = self
-                    .controls
-                    .bind_changed(Bind::Key(code), pressed, event.repeat);
+                if clicks
+                    && self.options.modern.bind(ModernBind::SwapOffhand) == Bind::Key(code)
+                    && !self.freecam
+                {
+                    self.local.press(Key::SwapHands);
+                }
+                let actions =
+                    self.controls
+                        .bind_changed(Bind::Key(code), pressed, pressed && !clicks);
                 if pressed && !event.repeat && self.playing() {
                     let flying = self.local.flying();
                     v774_hud_mods::toggle_pressed(&mut self.mod_hud.mods, &actions, flying);
                 }
                 for action in actions {
-                    if !event.repeat {
+                    let once = matches!(action, Action::Screenshot | Action::Fullscreen);
+                    if !event.repeat || clicks && !once {
                         self.action(action, pressed);
                     }
                 }

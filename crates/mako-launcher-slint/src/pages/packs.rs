@@ -17,9 +17,10 @@ use mako_launcher_core::download::GameFiles;
 use mako_launcher_core::packs::{self, InstalledPack, Places};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 
-use super::listing::{self, ERROR_TOAST_TIME, Icons, TOAST_TIME, Toasts};
+use super::listing::{self, Icons};
 use crate::launcher::{self, Handle};
-use crate::ui::{AppWindow, ListRow, PacksState, RowTag};
+use crate::messages;
+use crate::ui::{AppWindow, ListRow, Messages, PacksState, RowTag};
 use logic::{Card, View};
 
 pub const NAME: &str = "packs";
@@ -34,7 +35,6 @@ struct Controller {
     busy: AtomicBool,
     /// Numbers the searches; an answer is used only if no newer search was started.
     request: AtomicU64,
-    toasts: Toasts,
     icons: Arc<Icons>,
 }
 
@@ -61,7 +61,6 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         data: Mutex::new(Data::default()),
         busy: AtomicBool::new(false),
         request: AtomicU64::new(0),
-        toasts: Toasts::default(),
         icons,
     });
     let state = app.global::<PacksState>();
@@ -196,12 +195,6 @@ impl Controller {
         data.shown = shown;
     }
 
-    fn toast(&self, text: &str, time: Duration) {
-        self.toasts.show(&self.window, text, time, |app, text| {
-            app.global::<PacksState>().set_toast(text);
-        });
-    }
-
     fn act(self: &Arc<Self>, index: usize) {
         if self.busy.load(Ordering::SeqCst) {
             return;
@@ -254,7 +247,7 @@ impl Controller {
         std::thread::spawn(move || {
             match work(&controller.places()) {
                 Ok(message) => {
-                    controller.toast(&message, TOAST_TIME);
+                    messages::post(&controller.window, &message, messages::TIME);
                     let again = controller.clone();
                     let offset = controller.data.lock().map_or(0, |data| data.offset);
                     let _ = controller
@@ -262,7 +255,11 @@ impl Controller {
                         .upgrade_in_event_loop(move |_| again.search(offset));
                 }
                 Err(error) => {
-                    controller.toast(&format!("{error:#}"), ERROR_TOAST_TIME);
+                    messages::post(
+                        &controller.window,
+                        &format!("{error:#}"),
+                        messages::ERROR_TIME,
+                    );
                     // The button said "Installing..."; show the rows as they are.
                     let again = controller.clone();
                     let _ = controller
@@ -438,7 +435,9 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             view.total = 0;
             view.installed.clear();
         }
-        "toast" => state.set_toast("Faithful 32x removed.".into()),
+        "toast" => app
+            .global::<Messages>()
+            .set_toast("Faithful 32x removed.".into()),
         other => anyhow::bail!(
             "unknown packs state {other}, use one of list, installed, offline, empty, toast"
         ),

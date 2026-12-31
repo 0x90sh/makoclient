@@ -470,7 +470,9 @@ mod tests {
             assert_eq!(of_a_hat(&lying), item.map_or(0, |_| 2 * BOX));
 
             let feet = Vec3::new(4.0, 0.0, 0.0);
-            let fall = death_fall("minecraft:player", 20.0, feet, 0.0).unwrap();
+            let angle = mako_render::v774::death_fall("minecraft:player", 20.0).unwrap();
+            let facing = Mat4::from_translation(feet) * Mat4::from_rotation_y(std::f32::consts::PI);
+            let fall = facing * Mat4::from_rotation_z(angle) * facing.inverse();
             let mut on_the_head = 0;
             for (up, down) in standing.iter().zip(&lying) {
                 let (up, down) = (Vec3::from(up.pos), Vec3::from(down.pos));
@@ -537,6 +539,7 @@ mod tests {
             id: 7,
             uuid: PLAYER_UUID,
             shown: true,
+            dead: false,
             from_within: within,
             feet: [4.0, 64.0, 0.0],
             yaw: 0.0,
