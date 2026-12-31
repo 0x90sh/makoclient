@@ -61,6 +61,8 @@ fn option_line(line: &str) -> Option<(OptionDef, Option<&str>)> {
         if !values.iter().any(|value| value == default) {
             values.insert(0, default.to_owned());
         }
+        // A value that cannot go into the shader is not offered. The default is there already.
+        values.retain(|value| value == default || safe_value(value));
         OptionDef {
             name: name.to_owned(),
             kind,
@@ -367,6 +369,35 @@ mod tests {
             "float a = 2; // [1 2]",
         ] {
             assert_eq!(find(none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn only_values_that_can_be_applied_are_offered() {
+        for (line, offered) in [
+            (
+                "#define A vec3(0.1,0.2) // [vec3(0.1,0.2) vec3(0.3,0.4)]",
+                &["vec3(0.1,0.2)"][..],
+            ),
+            (
+                "#define A (-30.0) // [10.0 (5.0) 20.0]",
+                &["(-30.0)", "10.0", "20.0"],
+            ),
+            ("const float A = 1.0; // [1.0 2.0*3.0 2.0]", &["1.0", "2.0"]),
+        ] {
+            let files = PackFiles::from_texts(&[("a.glsl", line)]);
+            let options = scan_options(&files);
+            let option = &options["A"];
+            assert_eq!(option.values, offered, "{line}");
+            for value in option
+                .values
+                .iter()
+                .filter(|value| **value != option.default)
+            {
+                let chosen = values(&[("A", value)]);
+                assert_eq!(parse_option_values(&write_option_values(&chosen)), chosen);
+                assert_ne!(apply_options(line, &chosen, 1000).as_deref(), Some(line));
+            }
         }
     }
 
