@@ -1491,6 +1491,7 @@ impl BossBars {
 #[derive(Debug, Clone, PartialEq)]
 enum TagKey {
     Player {
+        uuid: u128,
         board: u64,
         players: u64,
     },
@@ -1781,6 +1782,7 @@ impl NameTags {
                 return false;
             };
             let key = TagKey::Player {
+                uuid: entity.uuid,
                 board: board.generation(),
                 players: world.players.generation(),
             };
@@ -2088,6 +2090,7 @@ impl NameTags {
     ) {
         let world = scene.world;
         let key = TagKey::Player {
+            uuid: own.uuid,
             board: world.ui.scoreboard.generation(),
             players: world.players.generation(),
         };
@@ -2631,6 +2634,67 @@ mod tests {
             &[owner.as_str()],
         );
         assert_eq!(fill(&world), (1, 0));
+    }
+
+    #[test]
+    fn a_player_number_taken_by_another_player_gets_its_name() {
+        use mako_protocol::v774::entities::clientbound::{
+            PlayerInfoEntry, PlayerInfoUpdate, SpawnEntity,
+        };
+        let mut world = World::new(Dimension::OVERWORLD);
+        world
+            .registries
+            .set_names("minecraft:entity_type", &[PLAYER.into()]);
+        world.players.apply_update(&PlayerInfoUpdate {
+            actions: 0x01,
+            entries: [(1, "a"), (2, "a_longer_name")]
+                .into_iter()
+                .map(|(uuid, name)| PlayerInfoEntry {
+                    uuid,
+                    name: Some(name.into()),
+                    ..Default::default()
+                })
+                .collect(),
+        });
+        let mut tags = NameTags::default();
+        let mut letters = WorldLetters::default();
+        let mut fill = |world: &mut World, uuid: u128| {
+            world.entities.spawn(&SpawnEntity {
+                entity_id: 7,
+                uuid,
+                kind: 0,
+                position: [0.0, 64.0, 3.0],
+                velocity: Default::default(),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            });
+            let mut mesh = EntityMesh::default();
+            tags.fill(
+                &TagScene {
+                    world,
+                    motions: &Motions::default(),
+                    camera: &Camera::new(Vec3::new(0.0, 65.0, 0.0), 0.0, 0.0),
+                    local_id: -1,
+                    local_name: "Me",
+                    lang: &lang(),
+                    style: LabelStyle::default(),
+                    scale_attribute: None,
+                    reach: &|_, _| 64.0,
+                    lighting: mako_render::Lighting::FULL,
+                    badge: &|_| Badge::None,
+                    own: None,
+                    player_health: None,
+                    mob_health: None,
+                },
+                &mut letters,
+                &mut mesh,
+            );
+            mesh.quad_count()
+        };
+        let short = fill(&mut world, 1);
+        assert!(fill(&mut world, 2) > short);
     }
 
     #[test]
