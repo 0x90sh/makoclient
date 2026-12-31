@@ -1,0 +1,176 @@
+{
+ "name": "riders_of_riders",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    24,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "summon minecraft:pig -12.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v0\"],Rotation:[20f,0f]}",
+    "summon minecraft:interaction -12.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p0x1\"],Rotation:[20f,0f],width:1f,height:1f}",
+    "summon minecraft:item_display -12.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p0x2\"],Rotation:[20f,0f],item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:zombie -12.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p0x3\"],Rotation:[20f,0f]}",
+    "summon minecraft:text_display -12.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p0x4\"],Rotation:[20f,0f],text:\"a\"}",
+    "ride @e[tag=p0x4,limit=1] mount @e[tag=p0x3,limit=1]",
+    "ride @e[tag=p0x3,limit=1] mount @e[tag=p0x2,limit=1]",
+    "ride @e[tag=p0x2,limit=1] mount @e[tag=p0x1,limit=1]",
+    "ride @e[tag=p0x1,limit=1] mount @e[tag=v0,limit=1]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:block_display -7.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v1\"],Rotation:[20f,0f],block_state:{Name:\"minecraft:stone\"},teleport_duration:5}",
+    "summon minecraft:item_display -7.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p1x1\"],Rotation:[20f,0f],item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:armor_stand -7.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p1x2\"],Rotation:[20f,0f],Small:1b}",
+    "summon minecraft:text_display -7.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p1x3\"],Rotation:[20f,0f],text:\"b\",teleport_duration:8}",
+    "ride @e[tag=p1x3,limit=1] mount @e[tag=p1x2,limit=1]",
+    "ride @e[tag=p1x2,limit=1] mount @e[tag=p1x1,limit=1]",
+    "ride @e[tag=p1x1,limit=1] mount @e[tag=v1,limit=1]"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "summon minecraft:minecart -2.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v2\"],Rotation:[20f,0f]}",
+    "summon minecraft:item_display -2.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p2x1\"],Rotation:[20f,0f],item:{id:\"minecraft:stone\",count:1},teleport_duration:10}",
+    "summon minecraft:item_display -2.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p2x2\"],Rotation:[20f,0f],item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:shulker -2.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p2x3\"],Rotation:[20f,0f]}",
+    "ride @e[tag=p2x3,limit=1] mount @e[tag=p2x2,limit=1]",
+    "ride @e[tag=p2x2,limit=1] mount @e[tag=p2x1,limit=1]",
+    "ride @e[tag=p2x1,limit=1] mount @e[tag=v2,limit=1]"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:text_display 2.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v3\"],Rotation:[20f,0f],text:\"c\",teleport_duration:12}",
+    "summon minecraft:mannequin 2.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p3x1\"],Rotation:[20f,0f]}",
+    "summon minecraft:mannequin 2.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p3x2\"],Rotation:[20f,0f]}",
+    "summon minecraft:mannequin 2.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p3x3\"],Rotation:[20f,0f]}",
+    "ride @e[tag=p3x3,limit=1] mount @e[tag=p3x2,limit=1]",
+    "ride @e[tag=p3x2,limit=1] mount @e[tag=p3x1,limit=1]",
+    "ride @e[tag=p3x1,limit=1] mount @e[tag=v3,limit=1]"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:oak_boat 7.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v4\"],Rotation:[20f,0f]}",
+    "summon minecraft:villager 7.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p4x1\"],Rotation:[20f,0f]}",
+    "summon minecraft:armor_stand 7.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p4x2\"],Rotation:[20f,0f],Marker:1b}",
+    "summon minecraft:interaction 7.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p4x3\"],Rotation:[20f,0f],width:1f,height:2f}",
+    "summon minecraft:block_display 7.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p4x4\"],Rotation:[20f,0f],block_state:{Name:\"minecraft:stone\"}}",
+    "ride @e[tag=p4x4,limit=1] mount @e[tag=p4x3,limit=1]",
+    "ride @e[tag=p4x3,limit=1] mount @e[tag=p4x2,limit=1]",
+    "ride @e[tag=p4x2,limit=1] mount @e[tag=p4x1,limit=1]",
+    "ride @e[tag=p4x1,limit=1] mount @e[tag=v4,limit=1]"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "summon minecraft:interaction 12.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v5\"],Rotation:[20f,0f],width:1f,height:1f}",
+    "summon minecraft:text_display 12.5 4 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p5x1\"],Rotation:[20f,0f],text:\"d\"}",
+    "ride @e[tag=p5x1,limit=1] mount @e[tag=v5,limit=1]"
+   ]
+  },
+  {
+   "tick": 14,
+   "commands": [
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~0 ~0"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~0 ~0"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~0 ~0"
+   ]
+  },
+  {
+   "tick": 17,
+   "commands": [
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~0 ~0"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~0 ~0"
+   ]
+  },
+  {
+   "tick": 19,
+   "commands": [
+    "execute as @e[tag=v] at @s run tp @s ~0.15 ~0 ~0"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "execute as @e[tag=v] at @s run tp @s ~ ~1 ~0.5 100 10"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "execute as @e[tag=v] at @s run tp @s ~1 ~ ~ 100 0"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "ride @e[tag=p0x2,limit=1] dismount",
+    "ride @e[tag=p1x2,limit=1] dismount",
+    "ride @e[tag=p2x2,limit=1] dismount",
+    "ride @e[tag=p3x2,limit=1] dismount",
+    "ride @e[tag=p4x2,limit=1] dismount"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 70,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true,
+ "entity_state": true,
+ "play_packets": true,
+ "record_draws": true
+}

@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -34,12 +35,14 @@ use crate::game_options::{ChatVisibility, GameOptions};
 use crate::keybinds::Action;
 use crate::text_field;
 use crate::titles::ActionLine;
+use crate::tooltip::TooltipScroll;
+use crate::ui_style::ChatStyle;
 use crate::v774_chat_events::{ClickEvent, HoverEvent, SpanEvents, parse_events, same_events};
 pub use crate::v774_command_line::Doubt;
 use crate::v774_command_line::{CommandLine, Hint, KnownNames};
 use crate::v774_offers::{Names, Offers, block_properties};
 use crate::v774_settings::ModernBind;
-use crate::v774_suggest::{CommandTree, SuggestList};
+use crate::v774_suggest::{CHAT_ROWS, CommandTree, SuggestList};
 
 const MAX_DEPTH: usize = 32;
 const MAX_CHAT_FORMATS: usize = 256;
@@ -58,6 +61,70 @@ const OLD_KEYS: [Action; 4] = [
 thread_local! {
     /// What the player's keys are called, by the name of the key bind.
     static KEY_NAMES: RefCell<HashMap<String, String>> = RefCell::default();
+}
+
+thread_local! {
+    static NICK: RefCell<Option<(String, String)>> = RefCell::default();
+}
+
+/// Nick Hider: the own name `local` shows as `nick` in the texts of players from now on.
+pub fn set_nick(local: &str, nick: Option<&str>) {
+    let next = nick.filter(|_| !local.is_empty()).map(|nick| (local, nick));
+    NICK.with_borrow_mut(|current| {
+        if current.as_ref().map(|(l, n)| (l.as_str(), n.as_str())) != next {
+            *current = next.map(|(l, n)| (l.to_owned(), n.to_owned()));
+        }
+    });
+}
+
+pub fn mask_nick(spans: &mut [FlatSpan]) {
+    NICK.with_borrow(|nick| {
+        let Some((local, shown)) = nick else {
+            return;
+        };
+        for span in spans {
+            if span.text.contains(local.as_str()) {
+                span.text = span.text.replace(local.as_str(), shown);
+            }
+        }
+    });
+}
+
+thread_local! {
+    static TOOLTIP_SCROLL: RefCell<(bool, TooltipScroll)> = RefCell::default();
+}
+
+/// The Scroll Tooltips mod, at the start of a frame: how many lines a wheel notch moves, or off.
+pub fn begin_tooltips(lines: Option<u32>) {
+    TOOLTIP_SCROLL.with_borrow_mut(|(on, scroll)| {
+        *on = lines.is_some();
+        scroll.configure(lines);
+        scroll.begin_frame();
+    });
+}
+
+pub fn end_tooltips() {
+    TOOLTIP_SCROLL.with_borrow_mut(|(_, scroll)| scroll.end_frame());
+}
+
+/// Whether a tooltip taller than the screen took the wheel.
+pub fn scroll_tooltip(notches: i32) -> bool {
+    TOOLTIP_SCROLL.with_borrow_mut(|(_, scroll)| scroll.wheel(notches))
+}
+
+/// The top of a tooltip box `height` high that would be at `y`.
+fn scrolled_top(ui: &Ui, lines: &[Vec<FlatSpan>], y: f32, height: f32) -> f32 {
+    let screen = ui.size().1;
+    TOOLTIP_SCROLL.with_borrow_mut(|(on, scroll)| {
+        if !*on || height <= screen {
+            return y;
+        }
+        let mut hasher = std::hash::DefaultHasher::new();
+        for span in lines.iter().flatten() {
+            span.text.hash(&mut hasher);
+        }
+        TOOLTIP_PAD - scroll.show(hasher.finish(), height + 2.0 * TOOLTIP_PAD - screen)
+    })
 }
 
 /// Tells the texts that name a key (`{"keybind":"key.jump"}`) which ones the player has set.
@@ -100,6 +167,9 @@ const COMMAND_ERROR: u32 = 0xfcfcfc;
 const MAX_SERVER_SUGGESTIONS: usize = 4096;
 
 const CHAT_SHOW: Duration = Duration::from_secs(10);
+const SLIDE: Duration = Duration::from_millis(140);
+const STACK_WITHIN: Duration = Duration::from_secs(60);
+const NOTE: u32 = 0xaaaaaa;
 const ACTION_BAR_SHOW: Duration = Duration::from_secs(3);
 const LINE: f32 = 9.0;
 /// The typed text's colour: 221 on every channel in the real 1.21.11 frames (`chat_input-typed`).
@@ -133,6 +203,8 @@ const HOVER_MIN_WIDTH: f32 = 200.0;
 const TOOLTIP_PAD: f32 = 4.0;
 const TOOLTIP_PITCH: f32 = 10.0;
 const TOOLTIP_TITLE_GAP: f32 = 2.0;
+/// How much of a text's brightness its shadow has.
+const SHADOW: f32 = 0.25;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlatSpan {
@@ -142,6 +214,41 @@ pub struct FlatSpan {
     /// `MARK_*` bits: italic, underline, strikethrough, obfuscated.
     pub marks: u8,
     pub events: Option<Arc<SpanEvents>>,
+    /// `None` for what nearly every text has: the usual font and shadow.
+    pub look: Option<Arc<SpanLook>>,
+}
+
+/// A font and a shadow of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SpanLook {
+    /// With its namespace; `None` for `minecraft:default`. A sprite or a head is a font of its own
+    /// (`v774_text_objects`).
+    pub font: Option<Box<str>>,
+    /// Alpha, red, green and blue of the shadow. Text that has none gets one by it, and with an alpha
+    /// of 0 a text that has one loses it (`1.21.11-shots-fonts`, frames `world_shadow` and `window_shadow`).
+    pub shadow: Option<u32>,
+}
+
+impl FlatSpan {
+    pub fn font(&self) -> Option<&str> {
+        self.look.as_ref()?.font.as_deref()
+    }
+
+    /// Whether it is a sprite or a head, which a text without looks cannot show.
+    pub fn is_object(&self) -> bool {
+        self.font()
+            .is_some_and(|font| font.starts_with(mako_render::mc_font::OBJECT))
+    }
+
+    /// The colour of its shadow in a text that has shadows, or has none.
+    pub fn shadow(&self, usual: bool) -> Option<Color> {
+        if let Some(color) = self.look.as_ref().and_then(|look| look.shadow) {
+            let [a, r, g, b] = color.to_be_bytes().map(|part| f32::from(part) / 255.0);
+            return (a > 0.0).then_some([r, g, b, a]);
+        }
+        let [r, g, b, a] = rgb(self.color);
+        usual.then_some([r * SHADOW, g * SHADOW, b * SHADOW, a])
+    }
 }
 
 pub const MARK_ITALIC: u8 = 1;
@@ -155,6 +262,7 @@ struct Style {
     bold: bool,
     marks: u8,
     events: Option<Arc<SpanEvents>>,
+    look: Option<Arc<SpanLook>>,
 }
 
 const BASE: Style = Style {
@@ -162,6 +270,7 @@ const BASE: Style = Style {
     bold: false,
     marks: 0,
     events: None,
+    look: None,
 };
 
 fn style_of_span(span: &FlatSpan) -> Style {
@@ -170,6 +279,7 @@ fn style_of_span(span: &FlatSpan) -> Style {
         bold: span.bold,
         marks: span.marks,
         events: span.events.clone(),
+        look: span.look.clone(),
     }
 }
 
@@ -181,6 +291,7 @@ fn apply_code(code: char, state: &Style, base: &Style) -> Style {
             bold: false,
             marks: 0,
             events: state.events.clone(),
+            look: state.look.clone(),
         };
     }
     match code {
@@ -213,6 +324,7 @@ fn same_style(a: &Style, b: &Style) -> bool {
     a.color == b.color
         && a.bold == b.bold
         && a.marks == b.marks
+        && a.look == b.look
         && same_events(&a.events, &b.events)
 }
 
@@ -256,6 +368,7 @@ fn push_piece(text: &str, style: &Style, out: &mut Vec<FlatSpan>) {
             if last.color == style.color
                 && last.bold == style.bold
                 && last.marks == style.marks
+                && last.look == style.look
                 && same_events(&last.events, &style.events) =>
         {
             last.text.push_str(text);
@@ -266,6 +379,7 @@ fn push_piece(text: &str, style: &Style, out: &mut Vec<FlatSpan>) {
             bold: style.bold,
             marks: style.marks,
             events: style.events.clone(),
+            look: style.look.clone(),
         }),
     }
 }
@@ -292,8 +406,26 @@ fn push_legacy(text: &str, base: &Style, out: &mut Vec<FlatSpan>) {
 
 /// The spans of a line of plain text with colour codes in it, white where none is.
 pub fn coded_spans(text: &str) -> Vec<FlatSpan> {
+    coded_spans_in(text, WHITE, 0)
+}
+
+/// Like `coded_spans`, with `color` and `marks` where no code says otherwise.
+pub fn coded_spans_in(text: &str, color: u32, marks: u8) -> Vec<FlatSpan> {
+    let base = Style {
+        color,
+        marks,
+        ..BASE
+    };
     let mut out = Vec::new();
-    push_legacy(text, &BASE, &mut out);
+    push_legacy(text, &base, &mut out);
+    out
+}
+
+/// A line of the language file with texts of their own looks in its places.
+pub fn fill_line(pattern: &str, args: &[Vec<FlatSpan>], color: u32) -> Vec<FlatSpan> {
+    let base = Style { color, ..BASE };
+    let mut out = Vec::new();
+    with_text_budget(|| format_translation(pattern, args, &base, &mut out));
     out
 }
 
@@ -324,7 +456,49 @@ fn style_of(tag: &Nbt, inherited: &Style) -> Style {
         };
         style.marks = (style.marks & !mark) | if on { mark } else { 0 };
     }
+    let font = tag.get("font").and_then(Nbt::as_str);
+    let shadow = tag.get("shadow_color").and_then(shadow_color);
+    if font.is_some() || shadow.is_some() {
+        let mut look = inherited.look.as_deref().cloned().unwrap_or_default();
+        if let Some(id) = font {
+            look.font = font_id(id);
+        }
+        look.shadow = shadow.or(look.shadow);
+        style.look = (look != SpanLook::default()).then(|| Arc::new(look));
+    }
     style
+}
+
+/// The name of a font with its namespace, `None` for the usual one.
+fn font_id(id: &str) -> Option<Box<str>> {
+    let id = match id.split_once(':') {
+        Some(("", path)) => format!("minecraft:{path}"),
+        Some(_) => id.to_owned(),
+        None => format!("minecraft:{id}"),
+    };
+    (id != "minecraft:default").then(|| id.into())
+}
+
+/// A `shadow_color` as alpha, red, green and blue: a number, or a list of red, green, blue and alpha
+/// from 0 to 1.
+fn shadow_color(tag: &Nbt) -> Option<u32> {
+    let Nbt::List(parts) = tag else {
+        return tag.as_f64().map(|color| color as i64 as u32);
+    };
+    let [r, g, b, a] = parts.as_slice() else {
+        return None;
+    };
+    let level = |part: &Nbt| {
+        // A list of mixed kinds arrives with each value wrapped under an empty name.
+        let level = part.get("").unwrap_or(part).as_f64()?;
+        Some((level.clamp(0.0, 1.0) * 255.0) as u8)
+    };
+    Some(u32::from_be_bytes([
+        level(a)?,
+        level(r)?,
+        level(g)?,
+        level(b)?,
+    ]))
 }
 
 fn format_translation(
@@ -561,9 +735,16 @@ fn walk(
         Nbt::Long(number) => push_legacy(&number.to_string(), inherited, out),
         Nbt::Float(number) => push_legacy(&format!("{number:?}"), inherited, out),
         Nbt::Double(number) => push_legacy(&format!("{number:?}"), inherited, out),
+        // The first text of a list is the parent of the others (Minecraft Wiki, "Text component
+        // format").
         Nbt::List(items) => {
-            for item in items {
-                walk(item, inherited, lang, depth + 1, out);
+            let Some((first, rest)) = items.split_first() else {
+                return;
+            };
+            walk(first, inherited, lang, depth + 1, out);
+            let style = style_with_events(root_of(first), inherited, lang, depth);
+            for item in rest {
+                walk(item, &style, lang, depth + 1, out);
             }
         }
         // A list of mixed kinds arrives with each plain value wrapped under an empty name.
@@ -571,11 +752,7 @@ fn walk(
             walk(&entries[0].1, inherited, lang, depth + 1, out);
         }
         Nbt::Compound(_) => {
-            let mut style = style_of(tag, inherited);
-            if let Some(events) = parse_events(tag, &inherited.events, lang, depth) {
-                style.events = Some(events);
-            }
-            let style = &style;
+            let style = &style_with_events(tag, inherited, lang, depth);
             if let Some(text) = tag.get("text").and_then(Nbt::as_str) {
                 push_legacy(text, style, out);
             } else if let Some(key) = tag.get("translate").and_then(Nbt::as_str) {
@@ -598,6 +775,16 @@ fn walk(
                 } else {
                     format_translation(pattern, &args, style, out);
                 }
+            } else if let Some(object) = crate::v774_text_objects::id_of(tag) {
+                let look = SpanLook {
+                    font: Some(object),
+                    shadow: style.look.as_ref().and_then(|look| look.shadow),
+                };
+                let style = Style {
+                    look: Some(Arc::new(look)),
+                    ..style.clone()
+                };
+                push_piece("\u{fffc}", &style, out);
             }
             if let Some(key) = tag.get("keybind").and_then(Nbt::as_str) {
                 KEY_NAMES.with(|names| {
@@ -606,12 +793,42 @@ fn walk(
                     push_legacy(name, style, out);
                 });
             }
-            if let Some(extra) = tag.get("extra") {
-                walk(extra, style, lang, depth + 1, out);
+            match tag.get("extra") {
+                Some(Nbt::List(extra)) => {
+                    for part in extra {
+                        walk(part, style, lang, depth + 1, out);
+                    }
+                }
+                Some(extra) => walk(extra, style, lang, depth + 1, out),
+                None => {}
             }
         }
         _ => {}
     }
+}
+
+/// The text whose looks the ones added to `tag` start from: of a list, that is its first.
+fn root_of(tag: &Nbt) -> &Nbt {
+    let mut root = tag;
+    while let Nbt::List(items) = root
+        && let Some(first) = items.first()
+    {
+        root = first;
+    }
+    root
+}
+
+fn style_with_events(
+    tag: &Nbt,
+    inherited: &Style,
+    lang: &HashMap<String, String>,
+    depth: usize,
+) -> Style {
+    let mut style = style_of(tag, inherited);
+    if let Some(events) = parse_events(tag, &inherited.events, lang, depth) {
+        style.events = Some(events);
+    }
+    style
 }
 
 /// Hover text: no events of its own, white unless the component says otherwise.
@@ -637,6 +854,19 @@ pub fn flatten_in(tag: &Nbt, lang: &HashMap<String, String>, color: u32) -> Vec<
     flatten_marked(tag, lang, color, 0)
 }
 
+/// Like `flatten_in`, with `more` behind it in the looks the whole text has.
+pub fn flatten_with(
+    tag: &Nbt,
+    lang: &HashMap<String, String>,
+    color: u32,
+    more: &str,
+) -> Vec<FlatSpan> {
+    let base = Style { color, ..BASE };
+    let mut out = flatten_within(tag, lang, &base);
+    push_legacy(more, &style_of(root_of(tag), &base), &mut out);
+    out
+}
+
 /// Like `flatten_in`, with parts that set no mark of their own also taking
 /// `marks`.
 pub fn flatten_marked(
@@ -645,14 +875,19 @@ pub fn flatten_marked(
     color: u32,
     marks: u8,
 ) -> Vec<FlatSpan> {
-    let mut out = Vec::new();
     let base = Style {
         color,
         bold: false,
         marks,
         events: None,
+        look: None,
     };
-    with_text_budget(|| walk(tag, &base, lang, 0, &mut out));
+    flatten_within(tag, lang, &base)
+}
+
+fn flatten_within(tag: &Nbt, lang: &HashMap<String, String>, base: &Style) -> Vec<FlatSpan> {
+    let mut out = Vec::new();
+    with_text_budget(|| walk(tag, base, lang, 0, &mut out));
     out.retain(|span| !span.text.is_empty());
     out
 }
@@ -665,16 +900,23 @@ pub struct ChatFormat {
 }
 
 impl ChatFormat {
-    fn new(key: &str, parameters: &[i32], color: Option<u32>) -> Self {
+    fn new(key: &str, parameters: &[i32]) -> Self {
         Self {
             key: key.into(),
             parameters: parameters.to_vec(),
+            style: BASE,
+        }
+    }
+
+    /// Real frames (oracle run 52824022613): a whisper is grey and italic from end to end.
+    fn whisper(key: &str, parameters: &[i32]) -> Self {
+        Self {
             style: Style {
-                color: color.unwrap_or(BASE.color),
-                bold: false,
-                marks: 0,
-                events: None,
+                color: GRAY,
+                marks: MARK_ITALIC,
+                ..BASE
             },
+            ..Self::new(key, parameters)
         }
     }
 
@@ -697,27 +939,21 @@ impl ChatFormat {
 
     fn vanilla(name: &str) -> Option<Self> {
         Some(match name {
-            "minecraft:chat" => Self::new("chat.type.text", &[SENDER, CONTENT], None),
-            "minecraft:say_command" => {
-                Self::new("chat.type.announcement", &[SENDER, CONTENT], None)
+            "minecraft:chat" => Self::new("chat.type.text", &[SENDER, CONTENT]),
+            "minecraft:say_command" => Self::new("chat.type.announcement", &[SENDER, CONTENT]),
+            "minecraft:msg_command_incoming" => {
+                Self::whisper("commands.message.display.incoming", &[SENDER, CONTENT])
             }
-            "minecraft:msg_command_incoming" => Self::new(
-                "commands.message.display.incoming",
-                &[SENDER, CONTENT],
-                Some(GRAY),
-            ),
-            "minecraft:msg_command_outgoing" => Self::new(
-                "commands.message.display.outgoing",
-                &[TARGET, CONTENT],
-                Some(GRAY),
-            ),
+            "minecraft:msg_command_outgoing" => {
+                Self::whisper("commands.message.display.outgoing", &[TARGET, CONTENT])
+            }
             "minecraft:team_msg_command_incoming" => {
-                Self::new("chat.type.team.text", &[TARGET, SENDER, CONTENT], None)
+                Self::new("chat.type.team.text", &[TARGET, SENDER, CONTENT])
             }
             "minecraft:team_msg_command_outgoing" => {
-                Self::new("chat.type.team.sent", &[TARGET, SENDER, CONTENT], None)
+                Self::new("chat.type.team.sent", &[TARGET, SENDER, CONTENT])
             }
-            "minecraft:emote_command" => Self::new("chat.type.emote", &[SENDER, CONTENT], None),
+            "minecraft:emote_command" => Self::new("chat.type.emote", &[SENDER, CONTENT]),
             _ => return None,
         })
     }
@@ -759,19 +995,17 @@ pub fn chat_formats(registry: &Registry) -> Vec<ChatFormat> {
                 .as_ref()
                 .and_then(ChatFormat::from_data)
                 .or_else(|| ChatFormat::vanilla(&entry.id))
-                .unwrap_or_else(|| ChatFormat::new("chat.type.text", &[SENDER, CONTENT], None))
+                .unwrap_or_else(|| ChatFormat::new("chat.type.text", &[SENDER, CONTENT]))
         })
         .collect()
 }
 
 fn decorate(
     bound: &ChatTypeBound,
-    content: Vec<FlatSpan>,
+    content: &Nbt,
     lang: &HashMap<String, String>,
     formats: &[ChatFormat],
 ) -> Vec<FlatSpan> {
-    let sender = flatten(&bound.name, lang);
-    let target = bound.target_name.as_ref().map(|name| flatten(name, lang));
     let (key, parameters, base) = match &bound.chat_type {
         ChatTypeHolder::Direct(direct) => (
             direct.chat.translation_key.as_str(),
@@ -789,6 +1023,11 @@ fn decorate(
             }
         }
     };
+    // What has no looks of its own takes those of the chat type, the names too.
+    let sender = flatten_within(&bound.name, lang, &base);
+    let target = bound.target_name.as_ref();
+    let target = target.map(|name| flatten_within(name, lang, &base));
+    let content = flatten_within(content, lang, &base);
     let positional = |index: i32| -> &[FlatSpan] {
         match index {
             0 => &sender,
@@ -890,7 +1129,8 @@ struct Message {
     spans: Vec<FlatSpan>,
     signature: Option<Box<[u8; SIGNATURE_LEN]>>,
     at: Instant,
-    /// A server message (System Chat, Disguised Chat): its lines carry the grey tag bar.
+    /// A server message (System Chat, Disguised Chat) or one of a player without a signature: its
+    /// lines carry the grey tag bar (real frames, oracle runs 52818421797 and 52824022613).
     server: bool,
 }
 
@@ -996,9 +1236,24 @@ fn replace_units(text: &str, start: usize, length: usize, insert: &str) -> Strin
     out
 }
 
-struct InputState {
-    edit: TextEdit,
+/// What the client knows about the server's commands. A clone shares it all.
+#[derive(Clone, Default)]
+pub struct Commands {
+    tree: Option<Arc<CommandTree>>,
+    known: Arc<KnownNames>,
+    names: Arc<Names>,
+    /// Command Suggestions: the list opens by itself while a command is typed.
+    suggest: bool,
+}
+
+/// A line that can be a command, with what is offered for it: the chat's, or a command block's.
+pub(crate) struct InputState {
+    pub(crate) edit: TextEdit,
     opened_at: Instant,
+    /// The line is a command also without a slash in front.
+    bare: bool,
+    /// How many suggestions are shown at once.
+    rows: usize,
     list: Option<SuggestList>,
     /// Suggestions that are not shown until Tab asks for them.
     closed: Option<SuggestList>,
@@ -1013,6 +1268,8 @@ struct InputState {
     answered: bool,
     /// The first character shown when the line is wider than the box.
     scroll: usize,
+    /// The line is a draft nobody has touched since it came back.
+    restored: bool,
 }
 
 /// The keys that move the cursor ask for suggestions also when it stays where it is.
@@ -1039,8 +1296,216 @@ enum Place {
 }
 
 impl InputState {
+    fn new(edit: TextEdit, now: Instant) -> Self {
+        Self {
+            edit,
+            opened_at: now,
+            bare: false,
+            rows: CHAT_ROWS,
+            list: None,
+            closed: None,
+            recalled: None,
+            pending: None,
+            command: None,
+            offered: false,
+            answered: false,
+            scroll: 0,
+            restored: false,
+        }
+    }
+
+    /// The line of a command block.
+    pub(crate) fn command_block(edit: TextEdit, rows: usize, now: Instant) -> Self {
+        Self {
+            bare: true,
+            rows,
+            ..Self::new(edit, now)
+        }
+    }
+
+    fn forget_offers(&mut self) {
+        self.list = None;
+        self.closed = None;
+        self.recalled = None;
+        self.pending = None;
+        self.offered = false;
+        self.answered = false;
+    }
+
+    pub(crate) fn is_command(&self, line: &str) -> bool {
+        self.bare || line.starts_with('/')
+    }
+
+    /// Builds the suggestions for the command before the cursor, and returns what the server is
+    /// asked for them. `tab` asks also when they do not open by themselves.
+    pub(crate) fn suggest(
+        &mut self,
+        commands: &Commands,
+        next_id: &mut i32,
+        tab: bool,
+    ) -> Option<Send> {
+        self.forget_offers();
+        // Without Command Suggestions the list waits for Tab, but the server is asked all the same.
+        let place = match tab || commands.suggest {
+            true => Place::Open,
+            false => Place::Closed,
+        };
+        if commands.tree.is_none() && !tab {
+            return None;
+        }
+        self.complete(commands, next_id, self.edit.before_cursor(), place)
+    }
+
+    fn complete(
+        &mut self,
+        commands: &Commands,
+        next_id: &mut i32,
+        line: String,
+        place: Place,
+    ) -> Option<Send> {
+        let offers = match &commands.tree {
+            Some(tree) if self.bare => tree.bare_offers(&commands.known, &commands.names, &line),
+            Some(tree) => tree.offers(&commands.known, &commands.names, &line),
+            None => Offers {
+                ask: true,
+                ..Offers::default()
+            },
+        };
+        if !offers.ask {
+            self.offer(&line, offers, place);
+            return None;
+        }
+        let id = *next_id;
+        *next_id = id.wrapping_add(1);
+        let text = line.clone();
+        self.pending = Some(Pending {
+            id,
+            line,
+            offers,
+            place,
+        });
+        Some(Send::TabComplete { id, text })
+    }
+
+    pub(crate) fn completions(&mut self, packet: &CommandCompletions) {
+        // The answer to an earlier question leaves the last one waiting.
+        let Some(pending) = self
+            .pending
+            .take_if(|pending| pending.id == packet.transaction_id)
+        else {
+            return;
+        };
+        if self.edit.before_cursor() != pending.line {
+            return;
+        }
+        let (original, mut offers) = (pending.line, pending.offers);
+        if packet.start < 0 || packet.length < 0 {
+            return;
+        }
+        let (start, length) = (packet.start as usize, packet.length as usize);
+        let total = units_of(&original);
+        if start > total || length > total - start {
+            return;
+        }
+        let (Some(from), Some(to)) = (
+            char_index_at_units(&original, start),
+            char_index_at_units(&original, start + length),
+        ) else {
+            return;
+        };
+        let after = &original[byte_at(&original, to)..];
+        let matches = packet.matches.iter().map(|m| format!("{}{after}", m.text));
+        offers.add(&original, byte_at(&original, from), matches);
+        self.offer(&original, offers.finish(&original), pending.place);
+    }
+
+    /// The entries for the line and what they replace, also while their list waits for Tab.
+    pub(crate) fn offered(&self) -> Option<(usize, usize, &[String])> {
+        let list = self.list.as_ref().or(self.closed.as_ref())?;
+        Some((list.start, list.length, &list.items))
+    }
+
+    /// The first shown character of a line that is too long for its box.
+    pub(crate) fn scrolled(&self) -> usize {
+        self.scroll
+    }
+
+    /// The commands changed: the line is read again.
+    pub(crate) fn forget_reading(&mut self) {
+        self.command = None;
+    }
+
+    pub(crate) fn list_open(&self) -> bool {
+        self.list.is_some()
+    }
+
+    /// Whether Tab has something to do with suggestions.
+    pub(crate) fn has_list(&self) -> bool {
+        self.list.is_some() || self.closed.is_some()
+    }
+
+    /// Escape: the list goes away until Tab brings it back.
+    pub(crate) fn hide_list(&mut self) {
+        if self.list.is_some() {
+            self.closed = self.list.take();
+        }
+    }
+
+    /// Tab: writes the next entry of the list into the line, or brings a hidden list back.
+    pub(crate) fn take_next(&mut self, back: bool) {
+        if let Some(list) = &mut self.list {
+            if list.applied {
+                list.select(if back { -1 } else { 1 });
+            }
+            apply_suggestion(list, &mut self.edit);
+        } else if self.closed.is_some() {
+            self.list = self.closed.take();
+        }
+    }
+
+    pub(crate) fn select(&mut self, step: isize) {
+        if let Some(list) = &mut self.list {
+            list.select(step);
+            list.applied = false;
+        }
+    }
+
+    pub(crate) fn scroll_list(&mut self, rows: isize) {
+        if let Some(list) = &mut self.list {
+            list.scroll(rows);
+        }
+    }
+
+    /// A click on the list drawn at `rect`.
+    pub(crate) fn take_at(&mut self, rect: [f32; 4], cursor: (f32, f32)) {
+        if let Some(list) = &mut self.list {
+            let row = ((cursor.1 - rect[1]) / ROW) as usize;
+            list.selected = (list.offset + row).min(list.items.len() - 1);
+            apply_suggestion(list, &mut self.edit);
+        }
+    }
+
+    /// The usage or error lines for the command, the one next to the line first.
+    pub(crate) fn hints(
+        &mut self,
+        commands: &Commands,
+        lang: &HashMap<String, String>,
+    ) -> &[String] {
+        self.read_command(commands, lang);
+        match &self.command {
+            Some((_, _, _, command)) => match &command.hint {
+                Some(Hint::Usage { lines, .. } | Hint::Errors(lines)) => lines,
+                None => &[],
+            },
+            None => &[],
+        }
+    }
+
     fn offer(&mut self, line: &str, offers: Offers, place: Place) {
-        let list = word_choices(line, self.edit.text(), offers);
+        let mut list = word_choices(line, self.edit.text(), offers);
+        if let Some(list) = &mut list {
+            list.rows = self.rows;
+        }
         self.offered = list.is_some();
         self.answered = !matches!(place, Place::Recalled);
         match place {
@@ -1051,12 +1516,10 @@ impl InputState {
     }
 
     /// Reads the line again when it or the cursor changed.
-    fn read_command(
-        &mut self,
-        tree: &CommandTree,
-        known: &KnownNames,
-        lang: &HashMap<String, String>,
-    ) {
+    pub(crate) fn read_command(&mut self, commands: &Commands, lang: &HashMap<String, String>) {
+        let Some(tree) = &commands.tree else {
+            return;
+        };
         let (line, cursor) = (self.edit.text(), self.edit.cursor());
         let offered = self.offered;
         let same = |(text, at, was, _): &(String, usize, bool, CommandLine)| {
@@ -1064,9 +1527,231 @@ impl InputState {
         };
         if !self.command.as_ref().is_some_and(same) {
             let at = byte_at(&line, cursor);
-            let command = CommandLine::read(tree, known, &line, at, offered, lang);
+            let command = if self.is_command(&line) {
+                CommandLine::read(tree, &commands.known, &line, at, offered, lang)
+            } else {
+                CommandLine::default()
+            };
             self.command = Some((line, cursor, offered, command));
         }
+    }
+}
+
+/// Where a line is drawn, and what is offered for it.
+pub(crate) struct LinePlace {
+    /// The left end of the text and its top.
+    pub x: f32,
+    pub y: f32,
+    pub room: f32,
+    /// How far the cursor stands behind the last letter.
+    pub gap: f32,
+    pub caret: f32,
+    /// Where the suggestions and the usage of a word at the left end start.
+    pub offers_x: f32,
+    pub usage_x: f32,
+    pub offers: OffersPlace,
+    /// How dark the black behind the suggestions, usages and errors is.
+    pub offers_alpha: f32,
+}
+
+/// The rows of the suggestions, usages and errors end here or start here. Below a line the
+/// suggestions have a top of their own.
+#[derive(Clone, Copy)]
+pub(crate) enum OffersPlace {
+    Above(f32),
+    Below { list: f32, lines: f32 },
+}
+
+impl OffersPlace {
+    /// The top of a list of `rows` suggestions.
+    fn top(self, rows: usize) -> f32 {
+        match self {
+            Self::Above(bottom) => bottom - rows as f32 * ROW,
+            Self::Below { list, .. } => list,
+        }
+    }
+
+    /// The top of the line `row`, counted from the box.
+    fn line(self, row: usize) -> f32 {
+        match self {
+            Self::Above(bottom) => bottom - (row + 1) as f32 * ROW,
+            Self::Below { lines, .. } => lines + row as f32 * ROW,
+        }
+    }
+}
+
+/// The first shown character of a line in a box `room` wide and the end of the shown ones. A line
+/// that is too long scrolls so far that the cursor stays in the box.
+pub(crate) fn shown_part(ui: &mut Ui, edit: &TextEdit, scroll: usize, room: f32) -> (usize, usize) {
+    let chars = edit.chars();
+    let cursor = edit.cursor().min(chars.len());
+    let mut fits = |chars: &mut dyn Iterator<Item = &char>| {
+        let mut width = 0.0;
+        chars
+            .take_while(|c| {
+                width += ui.text_width(c.encode_utf8(&mut [0; 4]), TEXT_SIZE, Weight::Regular);
+                width <= room
+            })
+            .count()
+    };
+    if fits(&mut chars.iter()) == chars.len() {
+        return (0, chars.len());
+    }
+    let earliest = cursor - fits(&mut chars[..cursor].iter().rev());
+    let first = scroll.min(cursor).max(earliest);
+    (first, first + fits(&mut chars[first..].iter()))
+}
+
+impl InputState {
+    /// Draws the text, its cursor and the rest of the selected suggestion.
+    pub(crate) fn draw_line(&mut self, ui: &mut Ui, place: &LinePlace, focused: bool) {
+        let &LinePlace { x, y, .. } = place;
+        let count = self.edit.len();
+        let cursor_at = self.edit.cursor().min(count);
+        let (first, last) = shown_part(ui, &self.edit, self.scroll, place.room);
+        self.scroll = first;
+        let shown = self.edit.slice(first, last);
+        match &self.command {
+            // Real frames (`draft_look_on`): a draft is grey and slanted until it is touched.
+            _ if self.restored => {
+                let draft = FlatSpan {
+                    events: None,
+                    text: shown,
+                    color: COMMAND_WORD,
+                    bold: false,
+                    marks: MARK_ITALIC,
+                    look: None,
+                };
+                ChatOverlay::draw_piece(ui, x, y, &draft, 1.0);
+            }
+            Some((line, _, _, command)) if self.is_command(line) => {
+                let from = byte_at(line, first);
+                let mut pen = x;
+                for (part, color) in command_colours(command, line.len()) {
+                    let part = part.start.max(from)..part.end.min(from + shown.len());
+                    if part.start < part.end {
+                        shadowed_text(ui, pen, y, &line[part.clone()], color);
+                        pen += ui.text_width(&line[part], TEXT_SIZE, Weight::Regular);
+                    }
+                }
+            }
+            _ => shadowed_text(ui, x, y, &shown, INPUT_TEXT),
+        }
+        let before = self.edit.slice(first, cursor_at);
+        let mut cursor_x = x + ui.text_width(&before, TEXT_SIZE, Weight::Regular);
+        if cursor_at == count && count > 0 {
+            cursor_x += place.gap;
+        }
+        if focused && text_field::blink(self.opened_at.elapsed().as_millis()) {
+            if cursor_at < count {
+                ui.rect(cursor_x, y - 1.0, 1.0, place.caret, rgb(INPUT_TEXT), 0.0);
+            } else {
+                shadowed_text(ui, cursor_x, y, "_", INPUT_TEXT);
+            }
+        }
+        if cursor_at == count
+            && let Some(list) = self.list.as_ref().or(self.recalled.as_ref())
+        {
+            let applied = replace_units(
+                &list.original,
+                list.start,
+                list.length,
+                &list.items[list.selected],
+            );
+            if let Some(rest) = applied.strip_prefix(self.edit.text().as_str()) {
+                shadowed_text(ui, cursor_x - place.gap, y, rest, GHOST);
+            }
+        }
+    }
+
+    /// Draws the suggestions, or else the usage or the errors. Returns where the list is; the mouse
+    /// selects an entry when it `moved` over it.
+    pub(crate) fn draw_offers(
+        &mut self,
+        ui: &mut Ui,
+        place: &LinePlace,
+        cursor: (f32, f32),
+        moved: bool,
+    ) -> Option<[f32; 4]> {
+        let width = ui.size().0;
+        let (first, count) = (self.scroll, self.edit.len());
+        let fill = rgba(0x000000, place.offers_alpha);
+        if let Some(list) = &mut self.list {
+            let widest = *list.width.get_or_insert_with(|| {
+                list.items
+                    .iter()
+                    .map(|item| ui.text_width(item, TEXT_SIZE, Weight::Regular))
+                    .fold(0.0, f32::max)
+            });
+            let typed = char_index_at_units(&list.original, list.start).unwrap_or(0);
+            let before = self.edit.slice(first, typed.clamp(first, count));
+            let word_x = place.offers_x + ui.text_width(&before, TEXT_SIZE, Weight::Regular);
+            let w = widest.ceil() + 1.0;
+            let x = (word_x - 1.0).min(place.offers_x + place.room - w).max(0.0);
+            let shown = list.shown();
+            let top = place.offers.top(shown);
+            let bottom = top + shown as f32 * ROW;
+            let rect = [x, top, w, bottom - top];
+            if moved && contains(rect, cursor) {
+                let row = list.offset + ((cursor.1 - top) / ROW) as usize;
+                if row < list.items.len() && row != list.selected {
+                    list.selected = row;
+                    list.applied = false;
+                }
+            }
+            for row in 0..shown {
+                let at = top + row as f32 * ROW;
+                ui.rect(x, at, w, ROW, fill, 0.0);
+                let index = list.offset + row;
+                let colour = if index == list.selected {
+                    SELECTED
+                } else {
+                    UNSELECTED
+                };
+                shadowed_text(ui, x + 1.0, at + 2.0, &list.items[index], colour);
+            }
+            if list.items.len() > shown {
+                let below = list.items.len() - list.offset - shown;
+                for (at, hidden) in [(top - 1.0, list.offset), (bottom, below)] {
+                    ui.rect(x, at, w, 1.0, fill, 0.0);
+                    if hidden > 0 {
+                        for dot in (0..w as u32).step_by(2) {
+                            ui.rect(x + dot as f32, at, 1.0, 1.0, rgb(0xffffff), 0.0);
+                        }
+                    }
+                }
+            }
+            return Some(rect);
+        }
+        if self.pending.is_some() {
+            return None;
+        }
+        let (line, _, _, command) = self.command.as_ref()?;
+        match command.hint.as_ref()? {
+            Hint::Errors(lines) => {
+                for (row, text) in lines.iter().enumerate() {
+                    let top = place.offers.line(row);
+                    ui.rect(0.0, top, width, ROW, fill, 0.0);
+                    shadowed_text(ui, 0.0, top + 2.0, text, COMMAND_ERROR);
+                }
+            }
+            Hint::Usage { at, lines } => {
+                let widest = lines
+                    .iter()
+                    .map(|text| ui.text_width(text, TEXT_SIZE, Weight::Regular))
+                    .fold(0.0, f32::max);
+                let before = &line[byte_at(line, first).min(*at)..*at];
+                let word_x = place.usage_x + ui.text_width(before, TEXT_SIZE, Weight::Regular);
+                let w = widest.ceil() + 2.0;
+                let x = (word_x.min(width - widest.ceil()) - 1.0).max(0.0);
+                for (row, text) in lines.iter().enumerate() {
+                    let top = place.offers.line(row);
+                    ui.rect(x, top, w, ROW, fill, 0.0);
+                    shadowed_text(ui, x + 1.0, top + 2.0, text, COMMAND_WORD);
+                }
+            }
+        }
+        None
     }
 }
 
@@ -1177,6 +1862,10 @@ pub struct ChatLook {
     pub delay: Duration,
     /// Command Suggestions: the list opens by itself while a command is typed.
     pub suggest: bool,
+    /// Save Unsent Chats: Escape keeps the line for the next time.
+    pub keep_drafts: bool,
+    /// Only Show Secure Chat: other players' messages without a valid signature stay away.
+    pub only_secure: bool,
 }
 
 impl Default for ChatLook {
@@ -1184,6 +1873,8 @@ impl Default for ChatLook {
         Self {
             visibility: ChatVisibility::Shown,
             suggest: true,
+            keep_drafts: false,
+            only_secure: false,
             text_alpha: 1.0,
             background_alpha: 0.5,
             backdrop: None,
@@ -1208,6 +1899,8 @@ impl ChatLook {
         Self {
             visibility: options.chat_visibility,
             suggest: options.modern.on(Setting::AutoSuggestions),
+            keep_drafts: options.modern.on(Setting::SaveChatDrafts),
+            only_secure: options.modern.on(Setting::OnlyShowSecureChat),
             text_alpha: options.chat_opacity * 0.9 + 0.1,
             background_alpha: options.modern.get(Setting::TextBackgroundOpacity),
             backdrop: (!options.modern.on(Setting::BackgroundForChatOnly))
@@ -1261,6 +1954,10 @@ pub struct ChatOverlay {
     /// The server's enforces-secure-chat flag (Login packet): an unsigned player message then
     /// shows the validation error instead of its text, as the real client does.
     enforce_secure_chat: bool,
+    own: Option<u128>,
+    /// The player, in a world of their own. There the real game signs their lines; ours cannot, but
+    /// nobody else can have written them.
+    host: Option<u128>,
     /// Players with a chat session (a profile key): only their signatures can be verified, so
     /// only their messages can be deleted by signature.
     sessions: std::collections::HashSet<u128>,
@@ -1281,9 +1978,7 @@ pub struct ChatOverlay {
     history: ChatHistory,
     clipboard: SystemClipboard,
     next_completion_id: i32,
-    tree: Option<CommandTree>,
-    known: KnownNames,
-    names: Names,
+    commands: Commands,
     requests: VecDeque<Send>,
     /// The suggestion list's rows on screen, and where the cursor was last drawn.
     list_rect: Option<[f32; 4]>,
@@ -1291,10 +1986,25 @@ pub struct ChatOverlay {
     suggestions: Vec<String>,
     hover: Option<Arc<SpanEvents>>,
     hover_layout: Option<HoverLayout>,
-    /// The line left in the box when the chat was closed with Escape.
+    /// The line left in the box when the chat was closed.
     draft: String,
+    /// Where the box was drawn.
+    input_rect: Option<[f32; 4]>,
     /// The Action bar mod draws the line, at the player's place.
     action_bar_moved: bool,
+    /// The Chat mod's look and whether the Titles mod shows the action bar.
+    style: ChatStyle,
+    action_bar_shown: bool,
+    /// The newest message's text, its rows, how often it came and when, for Stack Messages.
+    repeat: Option<Repeat>,
+    newest: Option<Instant>,
+}
+
+struct Repeat {
+    spans: Vec<FlatSpan>,
+    rows: usize,
+    count: u32,
+    at: Instant,
 }
 
 impl ChatOverlay {
@@ -1304,6 +2014,8 @@ impl ChatOverlay {
             lang,
             formats: Vec::new(),
             enforce_secure_chat: false,
+            own: None,
+            host: None,
             sessions: std::collections::HashSet::new(),
             messages: VecDeque::new(),
             delayed: VecDeque::new(),
@@ -1318,9 +2030,10 @@ impl ChatOverlay {
             history: ChatHistory::default(),
             clipboard: SystemClipboard::new(),
             next_completion_id: 0,
-            tree: None,
-            known: KnownNames::default(),
-            names: Names::default(),
+            commands: Commands {
+                suggest: ChatLook::default().suggest,
+                ..Commands::default()
+            },
             requests: VecDeque::new(),
             list_rect: None,
             cursor: (0.0, 0.0),
@@ -1328,7 +2041,12 @@ impl ChatOverlay {
             hover: None,
             hover_layout: None,
             draft: String::new(),
+            input_rect: None,
             action_bar_moved: false,
+            style: ChatStyle::default(),
+            action_bar_shown: true,
+            repeat: None,
+            newest: None,
         }
     }
 
@@ -1343,6 +2061,7 @@ impl ChatOverlay {
 
     pub fn set_look(&mut self, look: ChatLook) {
         self.look = look;
+        self.commands.suggest = look.suggest;
     }
 
     pub fn set_language(&mut self, lang: HashMap<String, String>) {
@@ -1351,6 +2070,12 @@ impl ChatOverlay {
 
     pub fn set_enforce_secure_chat(&mut self, enforce: bool) {
         self.enforce_secure_chat = enforce;
+    }
+
+    /// Who plays, and whether the world is their own.
+    pub fn set_player(&mut self, own: Option<u128>, hosts: bool) {
+        self.own = own;
+        self.host = own.filter(|_| hosts);
     }
 
     /// A Player Info Update gave (or took) this player's chat session.
@@ -1446,6 +2171,7 @@ impl ChatOverlay {
                 color: 0xffffff,
                 bold: false,
                 marks: 0,
+                look: None,
             }],
             false,
             now,
@@ -1471,6 +2197,7 @@ impl ChatOverlay {
             bold: false,
             marks: 0,
             events: None,
+            look: None,
         };
         let mut link = plain(&name);
         link.marks = MARK_UNDERLINE;
@@ -1496,6 +2223,7 @@ impl ChatOverlay {
             bold: false,
             marks: 0,
             events: None,
+            look: None,
         };
         let hover = translated("chat.copy.click", "Click to Copy to Clipboard");
         let mut number = plain(port.clone());
@@ -1524,6 +2252,7 @@ impl ChatOverlay {
             color,
             bold,
             marks: 0,
+            look: None,
         };
         let translated = |key: &str| self.lang.get(key).map_or(key, String::as_str).to_string();
         let prefix = if warning { 0xff5555 } else { 0xffff55 };
@@ -1551,31 +2280,37 @@ impl ChatOverlay {
         {
             return;
         }
-        let content = if self.enforce_secure_chat && chat.signature.is_none() {
-            vec![FlatSpan {
-                events: None,
-                text: self
-                    .lang
-                    .get("chat.validation_error")
-                    .map_or("Chat validation error", String::as_str)
-                    .into(),
-                color: 0xff5555,
-                bold: false,
-                marks: MARK_ITALIC,
-            }]
+        let unsigned = chat.signature.is_none();
+        let verified = self.sessions.contains(&chat.sender) && !unsigned;
+        if self.look.only_secure
+            && self.own != Some(chat.sender)
+            && (!verified || chat.unsigned_content.is_some())
+        {
+            return;
+        }
+        let content = if self.enforce_secure_chat && unsigned {
+            Nbt::Compound(vec![
+                (
+                    "translate".into(),
+                    Nbt::String("chat.validation_error".into()),
+                ),
+                (
+                    "fallback".into(),
+                    Nbt::String("Chat validation error".into()),
+                ),
+                ("color".into(), Nbt::String("red".into())),
+                ("italic".into(), Nbt::Byte(1)),
+            ])
         } else {
             match &chat.unsigned_content {
-                Some(component) => flatten(component, &self.lang),
-                None => flatten(&Nbt::String(chat.plain_message.clone()), &self.lang),
+                Some(component) => component.clone(),
+                None => Nbt::String(chat.plain_message.clone()),
             }
         };
-        let spans = decorate(&chat.chat_type, content, &self.lang, &self.formats);
-        let signature = if self.sessions.contains(&chat.sender) {
-            chat.signature.clone()
-        } else {
-            None
-        };
-        self.push_delayed(spans, signature, false, now);
+        let spans = decorate(&chat.chat_type, &content, &self.lang, &self.formats);
+        let signature = chat.signature.clone().filter(|_| verified);
+        let marked = unsigned && !self.enforce_secure_chat && self.host != Some(chat.sender);
+        self.push_delayed(spans, signature, marked, now);
     }
 
     pub fn delete(&mut self, packet: &DeleteChat) {
@@ -1615,6 +2350,7 @@ impl ChatOverlay {
             color: GRAY,
             bold: false,
             marks: 0,
+            look: None,
         }]
     }
 
@@ -1622,13 +2358,17 @@ impl ChatOverlay {
         if self.look.visibility != ChatVisibility::Shown {
             return;
         }
-        let content = flatten(&chat.message, &self.lang);
-        let spans = decorate(&chat.chat_type, content, &self.lang, &self.formats);
+        let spans = decorate(&chat.chat_type, &chat.message, &self.lang, &self.formats);
         self.push_delayed(spans, None, true, now);
     }
 
     pub fn set_action_bar_moved(&mut self, moved: bool) {
         self.action_bar_moved = moved;
+    }
+
+    pub fn set_style(&mut self, style: ChatStyle, action_bar_shown: bool) {
+        self.style = style;
+        self.action_bar_shown = action_bar_shown;
     }
 
     /// The action bar line still showing, for the Action bar mod's widget.
@@ -1641,7 +2381,8 @@ impl ChatOverlay {
     }
 
     pub fn set_action_bar(&mut self, text: &Nbt, now: Instant) {
-        let spans = flatten(text, &self.lang);
+        let mut spans = flatten(text, &self.lang);
+        mask_nick(&mut spans);
         if !spans.is_empty() {
             self.action_bar = Some(ActionBar::new(spans, now));
         }
@@ -1684,38 +2425,14 @@ impl ChatOverlay {
     }
 
     pub fn completions(&mut self, packet: &CommandCompletions) {
-        let Some(input) = &mut self.input else {
-            return;
-        };
-        // The answer to an earlier question leaves the last one waiting.
-        let Some(pending) = input
-            .pending
-            .take_if(|pending| pending.id == packet.transaction_id)
-        else {
-            return;
-        };
-        if input.edit.before_cursor() != pending.line {
-            return;
+        if let Some(input) = &mut self.input {
+            input.completions(packet);
         }
-        let (original, mut offers) = (pending.line, pending.offers);
-        if packet.start < 0 || packet.length < 0 {
-            return;
-        }
-        let (start, length) = (packet.start as usize, packet.length as usize);
-        let total = units_of(&original);
-        if start > total || length > total - start {
-            return;
-        }
-        let (Some(from), Some(to)) = (
-            char_index_at_units(&original, start),
-            char_index_at_units(&original, start + length),
-        ) else {
-            return;
-        };
-        let after = &original[byte_at(&original, to)..];
-        let matches = packet.matches.iter().map(|m| format!("{}{after}", m.text));
-        offers.add(&original, byte_at(&original, from), matches);
-        input.offer(&original, offers.finish(&original), pending.place);
+    }
+
+    /// What is known about the server's commands, for another box than the chat's.
+    pub fn commands(&self) -> Commands {
+        self.commands.clone()
     }
 
     pub fn set_commands(
@@ -1725,51 +2442,48 @@ impl ChatOverlay {
         lookups: &RegistryLookups,
         blocks: &BlockRegistry,
     ) {
-        self.known = KnownNames::new(&nodes, lookups);
-        self.names.read(&nodes, lookups);
-        if self.names.properties.is_empty() {
-            self.names.properties = Arc::new(block_properties(blocks));
+        self.commands.known = Arc::new(KnownNames::new(&nodes, lookups));
+        let names = Arc::make_mut(&mut self.commands.names);
+        names.read(&nodes, lookups);
+        if names.properties.is_empty() {
+            names.properties = Arc::new(block_properties(blocks));
         }
         if let Some(input) = &mut self.input {
-            input.command = None;
+            input.forget_reading();
         }
-        self.tree = Some(CommandTree::new(nodes, root));
+        self.commands.tree = Some(Arc::new(CommandTree::new(nodes, root)));
     }
 
     pub fn set_players(&mut self, names: Vec<String>) {
-        self.names.players = names;
+        Arc::make_mut(&mut self.commands.names).players = names;
     }
 
     pub fn set_teams(&mut self, names: Vec<String>) {
-        self.names.teams = names;
+        Arc::make_mut(&mut self.commands.names).teams = names;
     }
 
     /// The dimensions of the server, from the join packet.
     pub fn set_levels(&mut self, names: Vec<String>) {
-        self.names.levels = names;
+        Arc::make_mut(&mut self.commands.names).levels = names;
+    }
+
+    /// The line in the open box, for replays.
+    #[doc(hidden)]
+    pub fn typed(&self) -> Option<String> {
+        self.input.as_ref().map(|input| input.edit.text())
     }
 
     /// The entries offered for the typed line and what they replace, in UTF-16 units, also while
     /// their list waits for Tab.
     pub fn offered(&self) -> Option<(usize, usize, &[String])> {
-        let input = self.input.as_ref()?;
-        let list = input.list.as_ref().or(input.closed.as_ref())?;
-        Some((list.start, list.length, &list.items))
+        self.input.as_ref()?.offered()
     }
 
     /// The usage or error lines for the typed command, the lowest first.
     pub fn hints(&mut self) -> Vec<String> {
-        let (Some(input), Some(tree)) = (&mut self.input, &self.tree) else {
-            return Vec::new();
-        };
-        input.read_command(tree, &self.known, &self.lang);
-        match input
-            .command
-            .as_ref()
-            .map(|(_, _, _, command)| &command.hint)
-        {
-            Some(Some(Hint::Usage { lines, .. } | Hint::Errors(lines))) => lines.clone(),
-            _ => Vec::new(),
+        match &mut self.input {
+            Some(input) => input.hints(&self.commands, &self.lang).to_vec(),
+            None => Vec::new(),
         }
     }
 
@@ -1793,55 +2507,16 @@ impl ChatOverlay {
         let Some(input) = &mut self.input else {
             return;
         };
-        input.list = None;
-        input.closed = None;
-        input.recalled = None;
-        input.pending = None;
-        input.offered = false;
-        input.answered = false;
         let before = input.edit.before_cursor();
         if !before.starts_with('/') {
+            input.forget_offers();
             if tab && !before.is_empty() {
-                input.list = word_list(&self.names.players, &self.suggestions, input);
+                input.list = word_list(&self.commands.names.players, &self.suggestions, input);
             }
             return;
         }
-        // Without Command Suggestions the list waits for Tab, but the server is asked all the same.
-        let place = match tab || self.look.suggest {
-            true => Place::Open,
-            false => Place::Closed,
-        };
-        if self.tree.is_some() || tab {
-            self.complete(before, place);
-        }
-    }
-
-    fn complete(&mut self, line: String, place: Place) {
-        let Some(input) = &mut self.input else {
-            return;
-        };
-        let offers = match &self.tree {
-            Some(tree) => tree.offers(&self.known, &self.names, &line),
-            None => Offers {
-                ask: true,
-                ..Offers::default()
-            },
-        };
-        if !offers.ask {
-            return input.offer(&line, offers, place);
-        }
-        let id = self.next_completion_id;
-        self.next_completion_id = id.wrapping_add(1);
-        self.requests.push_back(Send::TabComplete {
-            id,
-            text: line.clone(),
-        });
-        input.pending = Some(Pending {
-            id,
-            line,
-            offers,
-            place,
-        });
+        let asked = input.suggest(&self.commands, &mut self.next_completion_id, tab);
+        self.requests.extend(asked);
     }
 
     /// A line out of the history opens no list, but the rest of its first suggestion stands after
@@ -1850,21 +2525,17 @@ impl ChatOverlay {
         let Some(input) = &mut self.input else {
             return;
         };
-        input.recalled = None;
-        input.closed = None;
-        input.pending = None;
-        input.offered = false;
-        input.answered = false;
+        input.forget_offers();
         let before = input.edit.before_cursor();
-        if before.starts_with('/') && self.tree.is_some() {
-            self.complete(before.clone(), Place::Recalled);
+        if before.starts_with('/') && self.commands.tree.is_some() {
             // The real client asks twice for such a line (`13_keys`).
-            if self
-                .input
-                .as_ref()
-                .is_some_and(|input| input.pending.is_some())
-            {
-                self.complete(before, Place::Recalled);
+            for _ in 0..2 {
+                let next = &mut self.next_completion_id;
+                let asked = input.complete(&self.commands, next, before.clone(), Place::Recalled);
+                if asked.is_none() {
+                    break;
+                }
+                self.requests.extend(asked);
             }
         }
     }
@@ -1874,36 +2545,33 @@ impl ChatOverlay {
     pub fn hold_open(&mut self, open: bool, now: Instant) {
         if open && self.input.is_none() {
             self.open("", now);
-        } else if !open && self.input.is_some() {
-            self.draft = self
-                .input
-                .as_ref()
-                .map(|input| input.edit.text())
-                .unwrap_or_default();
-            self.input = None;
-            self.hover = None;
+        } else if !open {
+            self.put_away();
         }
     }
 
+    fn closed_with(&mut self, draft: String) {
+        self.draft = draft;
+        self.input = None;
+        self.hover = None;
+        self.scrolled = 0;
+        self.unseen = false;
+        self.requests.clear();
+        self.list_rect = None;
+        self.input_rect = None;
+    }
+
+    /// Opens the box with the draft, if there is one. The command key only takes a draft that is a
+    /// command (`draft_slash_*`).
     pub fn open(&mut self, prefix: &str, now: Instant) {
         let mut edit = TextEdit::new(MAX_CHAT_MESSAGE_CHARS);
-        if !prefix.is_empty() {
-            edit.insert(prefix);
-        } else if !self.draft.is_empty() {
-            edit.insert(&self.draft);
-        }
+        let fits = prefix.is_empty() || prefix == "/" && self.draft.starts_with('/');
+        let restored = fits && !self.draft.is_empty();
+        edit.insert(if restored { &self.draft } else { prefix });
         self.history.reset();
         self.input = Some(InputState {
-            edit,
-            opened_at: now,
-            list: None,
-            closed: None,
-            recalled: None,
-            pending: None,
-            command: None,
-            offered: false,
-            answered: false,
-            scroll: 0,
+            restored,
+            ..InputState::new(edit, now)
         });
         self.suggest(false);
     }
@@ -1916,13 +2584,22 @@ impl ChatOverlay {
         }
     }
 
+    /// Something else than the player closes the chat: what was typed is there again the next time
+    /// it opens, whatever Save Unsent Chats says (`04_close_chat` and `20_chat_then_chest` in
+    /// `1.21.11-screens-closed`, `draft_opened_over_*` in `1.21.11-chat-drafts`).
+    pub fn put_away(&mut self) {
+        if let Some(input) = self.input.take() {
+            self.closed_with(input.edit.text());
+        }
+    }
+
     /// Wheel notches on the open chat, up positive: seven rows a notch, one with Shift.
     pub fn wheel(&mut self, notches: i32, shift: bool) {
         if let Some(rect) = self.list_rect
             && contains(rect, self.cursor)
-            && let Some(list) = self.input.as_mut().and_then(|input| input.list.as_mut())
+            && let Some(input) = self.input.as_mut().filter(|input| input.list_open())
         {
-            list.scroll(-notches.signum() as isize);
+            input.scroll_list(-notches.signum() as isize);
             return;
         }
         let step = if shift { 1 } else { SCROLL_ROWS };
@@ -1960,7 +2637,7 @@ impl ChatOverlay {
         let mut paged = 0;
         match code {
             KeyCode::Escape if !repeat && input.list.is_some() => {
-                input.closed = input.list.take();
+                input.hide_list();
                 recompute = false;
             }
             KeyCode::Escape if !repeat => {
@@ -1974,13 +2651,8 @@ impl ChatOverlay {
             }
             KeyCode::Tab if !repeat => {
                 recompute = false;
-                if let Some(list) = &mut input.list {
-                    if list.applied {
-                        list.select(if shift { -1 } else { 1 });
-                    }
-                    apply_suggestion(list, &mut input.edit);
-                } else if input.closed.is_some() {
-                    input.list = input.closed.take();
+                if input.has_list() {
+                    input.take_next(shift);
                 } else if !input.answered {
                     reopen = true;
                 }
@@ -1991,10 +2663,7 @@ impl ChatOverlay {
             }
             KeyCode::ArrowUp | KeyCode::ArrowDown if input.list.is_some() => {
                 recompute = false;
-                if let Some(list) = &mut input.list {
-                    list.select(if code == KeyCode::ArrowUp { -1 } else { 1 });
-                    list.applied = false;
-                }
+                input.select(if code == KeyCode::ArrowUp { -1 } else { 1 });
             }
             KeyCode::ArrowUp if !repeat => {
                 recompute = false;
@@ -2018,6 +2687,9 @@ impl ChatOverlay {
             _ => {
                 if let Some(edit_key) = text_field::edit_key(code, ctrl) {
                     input.edit.apply(edit_key, ctrl, shift, &mut self.clipboard);
+                } else if code == KeyCode::Backspace && input.restored {
+                    // Nothing of a draft stays when it was not touched before (`draft_again_back_on`).
+                    input.edit.set("");
                 } else if code == KeyCode::Backspace {
                     input.edit.backspace(ctrl);
                 } else if let Some(typed) = text {
@@ -2025,20 +2697,19 @@ impl ChatOverlay {
                 }
             }
         }
+        if asks_again(code, ctrl) || input.edit.text() != before.0 {
+            input.restored = false;
+        }
         if close {
-            // Closing with Escape keeps the line as a draft for the next time the chat opens
-            // (real 1.21.11 frames: a line left in the box came back); sending clears it.
-            self.draft = if code == KeyCode::Escape {
+            // Escape keeps the line only with Save Unsent Chats, sending never (`draft_escape_*`,
+            // `draft_send_*`).
+            let kept = code == KeyCode::Escape && self.look.keep_drafts;
+            let draft = if kept {
                 input.edit.text()
             } else {
                 String::new()
             };
-            self.input = None;
-            self.hover = None;
-            self.scrolled = 0;
-            self.unseen = false;
-            self.requests.clear();
-            self.list_rect = None;
+            self.closed_with(draft);
         } else if recompute
             && let Some(input) = &mut self.input
             && ((input.edit.text(), input.edit.cursor()) != before || asks_again(code, ctrl))
@@ -2069,13 +2740,16 @@ impl ChatOverlay {
         }
         if let Some(rect) = self.list_rect
             && contains(rect, cursor)
-            && let Some(input) = &mut self.input
-            && let Some(list) = &mut input.list
+            && let Some(input) = self.input.as_mut().filter(|input| input.list_open())
         {
-            list.selected =
-                (list.offset + ((cursor.1 - rect[1]) / ROW) as usize).min(list.items.len() - 1);
-            apply_suggestion(list, &mut input.edit);
+            input.take_at(rect, cursor);
+            input.restored = false;
             return outcome;
+        }
+        if self.input_rect.is_some_and(|rect| contains(rect, cursor))
+            && let Some(input) = &mut self.input
+        {
+            input.restored = false;
         }
         let Some(events) = self.hover.clone() else {
             return outcome;
@@ -2085,6 +2759,7 @@ impl ChatOverlay {
                 && let Some(input) = &mut self.input
             {
                 input.edit.insert(text);
+                input.restored = false;
                 self.suggest(false);
             }
             return outcome;
@@ -2128,8 +2803,8 @@ impl ChatOverlay {
     pub fn doubt(&self, command: &str) -> Option<Doubt> {
         // Without a command tree every command is an unknown one (`no_tree_*` in
         // `scenarios/1.21.11-network/camera_more.json`).
-        match &self.tree {
-            Some(tree) => tree.doubt(&self.known, command),
+        match &self.commands.tree {
+            Some(tree) => tree.doubt(&self.commands.known, command),
             None => Some(Doubt::Unknown),
         }
     }
@@ -2138,7 +2813,11 @@ impl ChatOverlay {
         let scale = self.look.scale.max(MIN_SCALE);
         self.release_delayed(now);
         while let Some(message) = self.messages.pop_front() {
-            for pieces in wrap_chat_spans(ui, &message.spans, (self.look.width / scale).floor()) {
+            let (spans, repeats, stacked) = self.styled(&message);
+            self.newest = Some(message.at);
+            let mut rows = 0;
+            for pieces in wrap_chat_spans(ui, &spans, (self.look.width / scale).floor()) {
+                rows += 1;
                 self.lines.push_back(Line {
                     pieces,
                     signature: message.signature.clone(),
@@ -2146,18 +2825,70 @@ impl ChatOverlay {
                     server: message.server,
                 });
                 // A scrolled view stays on the same text.
-                if self.scrolled > 0 {
+                if self.scrolled > 0 && !stacked {
                     self.scrolled += 1;
                     self.unseen = true;
                 }
             }
+            if self.style.stack {
+                self.repeat = Some(Repeat {
+                    spans: message.spans,
+                    rows,
+                    count: repeats,
+                    at: message.at,
+                });
+            }
         }
-        while self.lines.len() > MAX_LINES {
+        while self.lines.len() > self.style.keep.max(1) {
             self.lines.pop_front();
         }
         self.scrolled = self
             .scrolled
             .min(self.lines.len().saturating_sub(self.look.lines_open));
+    }
+
+    /// The message as the Chat mod writes it: with the time, and with how often it came. A
+    /// repeat takes the rows of the one before it.
+    fn styled(&mut self, message: &Message) -> (Vec<FlatSpan>, u32, bool) {
+        let note = |text: String| FlatSpan {
+            text,
+            color: NOTE,
+            bold: false,
+            marks: 0,
+            events: None,
+            look: None,
+        };
+        let mut spans = message.spans.clone();
+        mask_nick(&mut spans);
+        let mut count = 1;
+        let mut stacked = false;
+        if self.style.stack
+            && let Some(last) = &self.repeat
+            && last.spans == message.spans
+            && message.at.saturating_duration_since(last.at) < STACK_WITHIN
+            && self.lines.back().is_some_and(|line| line.at == last.at)
+        {
+            count = last.count.saturating_add(1);
+            stacked = true;
+            let kept = self.lines.len().saturating_sub(last.rows);
+            self.lines.truncate(kept);
+            spans.push(note(format!(" (x{count})")));
+        }
+        if self.style.timestamps {
+            let now = jiff::Zoned::now().time();
+            spans.insert(0, note(format!("[{:02}:{:02}] ", now.hour(), now.minute())));
+        }
+        (spans, count, stacked)
+    }
+
+    /// How far the newest row still has to slide up, with Smooth Chat.
+    fn slide(&self, now: Instant) -> f32 {
+        let Some(newest) = self.newest.filter(|_| self.style.smooth) else {
+            return 0.0;
+        };
+        let age = now.saturating_duration_since(newest);
+        let left = 1.0 - (age.as_secs_f32() / SLIDE.as_secs_f32()).min(1.0);
+        left * left * self.look.line_height
     }
 
     fn fade_alpha(at: Instant, open: bool, now: Instant) -> Option<f32> {
@@ -2184,11 +2915,11 @@ impl ChatOverlay {
             Weight::Regular
         };
         let color = with_alpha(rgb(piece.color), alpha);
-        if ui.has_mc_font() {
-            let dark = [color[0] * 0.25, color[1] * 0.25, color[2] * 0.25, color[3]];
-            crate::v774_server_hud::draw_span(ui, pen + 1.0, y + 1.0, piece, weight, dark);
+        if !ui.has_mc_font() {
+            return crate::v774_server_hud::draw_span(ui, pen, y, piece, weight, color);
         }
-        crate::v774_server_hud::draw_span(ui, pen, y, piece, weight, color)
+        let shadow = piece.shadow(true).map(|dark| with_alpha(dark, alpha));
+        crate::v774_server_hud::draw_shaded(ui, (pen, y), piece, weight, (color, shadow))
     }
 
     /// The "[+2 pending line(s)]" row under the chat, in chat space.
@@ -2206,6 +2937,7 @@ impl ChatOverlay {
                 color: WHITE,
                 bold: false,
                 marks: 0,
+                look: None,
             };
             self.queue_label = Some((count, span));
         }
@@ -2220,11 +2952,13 @@ impl ChatOverlay {
     fn draw_action_bar(&self, ui: &mut Ui, now: Instant) {
         let (width, height) = ui.size();
         if let Some(bar) = &self.action_bar
+            && self.action_bar_shown
             && !self.action_bar_moved
             && let Some(bar_alpha) = bar.alpha(now)
         {
             let total = spans_width(ui, &bar.spans);
-            let mut pen = ((width - total) / 2.0).max(0.0);
+            let half = crate::v774_titles::centred(total, 1.0);
+            let mut pen = ((width / 2.0).floor() - half).max(0.0);
             let y = height - ACTION_BAR_BOTTOM;
             let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
             crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
@@ -2267,14 +3001,18 @@ impl ChatOverlay {
         // 12 chat pixels past the chat width, whatever the text size.
         let chat_width = (look.width / scale).floor() + BACKGROUND_EXTRA;
         let skip = if open { self.scrolled } else { 0 };
+        let slide = if skip == 0 { self.slide(now) } else { 0.0 };
         // The backgrounds are placed on whole screen pixels before the text is scaled: a scaled soft
         // edge would leave seams between the rows.
         for (row, line) in self.lines.iter().rev().skip(skip).take(limit).enumerate() {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
             };
-            let y = bottom - (row + 1) as f32 * look.line_height;
-            let color = rgba(0x000000, look.background_alpha * fade);
+            let y = bottom - (row + 1) as f32 * look.line_height + slide;
+            let color = rgba(
+                0x000000,
+                look.background_alpha * self.style.background * fade,
+            );
             scaled_rect(ui, scale, (0.0, y, chat_width, look.line_height), color);
             if line.server {
                 // Real frames (oracle `chat_fade`): a 2 px bar of 0xd0d0d0 at the left edge, as high as the
@@ -2304,11 +3042,14 @@ impl ChatOverlay {
             scaled_rect(ui, scale, right, rgba(0xcccccc, SCROLLBAR_ALPHA));
         }
         let first_vertex = ui.vertex_count();
-        for (row, line) in self.lines.iter().rev().skip(skip).take(limit).enumerate() {
+        // Real frames (oracle `1.21.11-shots-fonts`, `chat_more`): a tall picture of a font lies over the
+        // line above it and under the line below, so the texts are drawn from the top row down.
+        let rows = self.lines.iter().rev().skip(skip).take(limit).enumerate();
+        for (row, line) in rows.rev() {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
             };
-            let y = bottom - (row + 1) as f32 * look.line_height;
+            let y = bottom - (row + 1) as f32 * look.line_height + slide;
             let alpha = fade * look.text_alpha;
             // Real frames (oracle `chat_default`, `chat_look`): the glyphs sit 1 GUI pixel below the row
             // top at 9 px rows and 3 at 13 px rows, which is `5/9 * row height - 4` rounded down.
@@ -2343,167 +3084,33 @@ impl ChatOverlay {
         let Some(input) = &mut self.input else {
             return;
         };
-        if let Some(tree) = &self.tree {
-            input.read_command(tree, &self.known, &self.lang);
-        }
+        input.read_command(&self.commands, &self.lang);
         let strip_top = height - INPUT_STRIP_HEIGHT;
-        ui.rect(2.0, strip_top, width - 4.0, 12.0, rgba(0x000000, 0.5), 0.0);
-        let y = strip_top + 2.0;
-        // A line wider than the box scrolls so the caret stays inside it.
-        let room = width - INPUT_LEFT - INPUT_RIGHT;
-        let count = input.edit.len();
-        let cursor_at = input.edit.cursor().min(count);
-        let mut first = input.scroll.min(cursor_at);
-        let mut last = count;
-        if ui.text_width(&input.edit.text(), TEXT_SIZE, Weight::Regular) <= room {
-            first = 0;
-        } else {
-            while first < cursor_at
-                && ui.text_width(
-                    &input.edit.slice(first, cursor_at),
-                    TEXT_SIZE,
-                    Weight::Regular,
-                ) > room
-            {
-                first += 1;
-            }
-            last = first;
-            while last < count
-                && ui.text_width(
-                    &input.edit.slice(first, last + 1),
-                    TEXT_SIZE,
-                    Weight::Regular,
-                ) <= room
-            {
-                last += 1;
-            }
-        }
-        input.scroll = first;
-        let shown = input.edit.slice(first, last);
-        match &input.command {
-            Some((line, _, _, command)) if line.starts_with('/') => {
-                let from = byte_at(line, first);
-                let mut pen = INPUT_LEFT;
-                for (part, color) in command_colours(command, line.len()) {
-                    let part = part.start.max(from)..part.end.min(from + shown.len());
-                    if part.start < part.end {
-                        shadowed_text(ui, pen, y, &line[part.clone()], color);
-                        pen += ui.text_width(&line[part], TEXT_SIZE, Weight::Regular);
-                    }
-                }
-            }
-            _ => shadowed_text(ui, INPUT_LEFT, y, &shown, INPUT_TEXT),
-        }
-        if text_field::blink(input.opened_at.elapsed().as_millis()) {
-            let cursor_x = INPUT_LEFT
-                + ui.text_width(
-                    &input.edit.slice(first, cursor_at),
-                    TEXT_SIZE,
-                    Weight::Regular,
-                );
-            if cursor_at < count {
-                ui.rect(cursor_x, y - 1.0, 1.0, LINE + 1.0, rgb(INPUT_TEXT), 0.0);
-            } else {
-                shadowed_text(ui, cursor_x, y, "_", INPUT_TEXT);
-            }
-        }
+        let strip = [2.0, strip_top, width - 4.0, 12.0];
+        ui.rect(
+            strip[0],
+            strip[1],
+            strip[2],
+            strip[3],
+            rgba(0x000000, 0.5),
+            0.0,
+        );
+        self.input_rect = Some(strip);
+        ui.typing_at(2.0, strip_top, width - 4.0, 12.0);
+        let place = LinePlace {
+            x: INPUT_LEFT,
+            y: strip_top + 2.0,
+            room: width - INPUT_LEFT - INPUT_RIGHT,
+            gap: 0.0,
+            caret: LINE + 1.0,
+            offers_x: INPUT_LEFT,
+            usage_x: INPUT_LEFT,
+            offers: OffersPlace::Above(height - LIST_BOTTOM),
+            offers_alpha: LIST_ALPHA,
+        };
+        input.draw_line(ui, &place, true);
         let moved = std::mem::replace(&mut self.cursor, cursor) != cursor;
-        self.list_rect = None;
-        if cursor_at == count
-            && let Some(list) = input.list.as_ref().or(input.recalled.as_ref())
-        {
-            let applied = replace_units(
-                &list.original,
-                list.start,
-                list.length,
-                &list.items[list.selected],
-            );
-            if let Some(rest) = applied.strip_prefix(input.edit.text().as_str()) {
-                let pen = INPUT_LEFT
-                    + ui.text_width(&input.edit.slice(first, count), TEXT_SIZE, Weight::Regular);
-                shadowed_text(ui, pen, y, rest, GHOST);
-            }
-        }
-        if let Some(list) = &mut input.list {
-            let widest = *list.width.get_or_insert_with(|| {
-                list.items
-                    .iter()
-                    .map(|item| ui.text_width(item, TEXT_SIZE, Weight::Regular))
-                    .fold(0.0, f32::max)
-            });
-            let typed = char_index_at_units(&list.original, list.start).unwrap_or(0);
-            let word_x = INPUT_LEFT
-                + ui.text_width(
-                    &input.edit.slice(first, typed.clamp(first, count)),
-                    TEXT_SIZE,
-                    Weight::Regular,
-                );
-            let w = widest.ceil() + 1.0;
-            let x = (word_x - 1.0).min(INPUT_LEFT + room - w).max(0.0);
-            let shown = list.shown();
-            let top = height - LIST_BOTTOM - shown as f32 * ROW;
-            let rect = [x, top, w, shown as f32 * ROW];
-            self.list_rect = Some(rect);
-            if moved && contains(rect, cursor) {
-                let row = list.offset + ((cursor.1 - top) / ROW) as usize;
-                if row < list.items.len() && row != list.selected {
-                    list.selected = row;
-                    list.applied = false;
-                }
-            }
-            let fill = rgba(0x000000, LIST_ALPHA);
-            for row in 0..shown {
-                let at = top + row as f32 * ROW;
-                ui.rect(x, at, w, ROW, fill, 0.0);
-                let index = list.offset + row;
-                let colour = if index == list.selected {
-                    SELECTED
-                } else {
-                    UNSELECTED
-                };
-                shadowed_text(ui, x + 1.0, at + 2.0, &list.items[index], colour);
-            }
-            if list.items.len() > shown {
-                let below = list.items.len() - list.offset - shown;
-                for (at, hidden) in [(top - 1.0, list.offset), (height - LIST_BOTTOM, below)] {
-                    ui.rect(x, at, w, 1.0, fill, 0.0);
-                    if hidden > 0 {
-                        for dot in (0..w as u32).step_by(2) {
-                            ui.rect(x + dot as f32, at, 1.0, 1.0, rgb(0xffffff), 0.0);
-                        }
-                    }
-                }
-            }
-        } else if input.pending.is_none()
-            && let Some((line, _, _, command)) = &input.command
-            && let Some(hint) = &command.hint
-        {
-            let fill = rgba(0x000000, LIST_ALPHA);
-            match hint {
-                Hint::Errors(lines) => {
-                    for (row, text) in lines.iter().enumerate() {
-                        let top = height - LIST_BOTTOM - (row + 1) as f32 * ROW;
-                        ui.rect(0.0, top, width, ROW, fill, 0.0);
-                        shadowed_text(ui, 0.0, top + 2.0, text, COMMAND_ERROR);
-                    }
-                }
-                Hint::Usage { at, lines } => {
-                    let widest = lines
-                        .iter()
-                        .map(|text| ui.text_width(text, TEXT_SIZE, Weight::Regular))
-                        .fold(0.0, f32::max);
-                    let before = &line[byte_at(line, first).min(*at)..*at];
-                    let word_x = INPUT_LEFT + ui.text_width(before, TEXT_SIZE, Weight::Regular);
-                    let w = widest.ceil() + 2.0;
-                    let x = (word_x.min(width - widest.ceil()) - 1.0).max(0.0);
-                    for (row, text) in lines.iter().enumerate() {
-                        let top = height - LIST_BOTTOM - (row + 1) as f32 * ROW;
-                        ui.rect(x, top, w, ROW, fill, 0.0);
-                        shadowed_text(ui, x + 1.0, top + 2.0, text, COMMAND_WORD);
-                    }
-                }
-            }
-        }
+        self.list_rect = input.draw_offers(ui, &place, cursor, moved);
         self.draw_overlays(ui, cursor);
     }
 
@@ -2546,6 +3153,22 @@ impl ChatOverlay {
             }
         }
     }
+}
+
+/// A span in `color` without its marks, with its shadow. Returns how wide it is.
+pub(crate) fn shadowed_span(ui: &mut Ui, x: f32, y: f32, span: &FlatSpan, color: u32) -> f32 {
+    ui.in_font(span.font(), |ui| {
+        if span.look.as_ref().is_some_and(|look| look.shadow.is_some()) {
+            if let Some(shadow) = span.shadow(true) {
+                let (x, y) = (x + 1.0, y + 1.0);
+                ui.text(x, y, &span.text, TEXT_SIZE, Weight::Regular, shadow);
+            }
+            ui.text(x, y, &span.text, TEXT_SIZE, Weight::Regular, rgb(color));
+        } else {
+            crate::v774_options::shadowed(ui, x, y, &span.text, color);
+        }
+        ui.text_width(&span.text, TEXT_SIZE, Weight::Regular)
+    })
 }
 
 /// Text with the game font's drop shadow (a quarter of the colour, one pixel down and right).
@@ -2595,6 +3218,7 @@ pub fn draw_tooltip_around(
         .map(|line| spans_width(ui, line))
         .fold(part.0, f32::max);
     let (x, y, w, h) = tooltip_rect(widest, lines.len(), part.1, cursor, ui.size());
+    let y = scrolled_top(ui, lines, y, h);
     draw_tooltip_box(ui, x, y, w, h);
     for (row, line) in lines.iter().enumerate() {
         let mut pen = x + TOOLTIP_PAD;
@@ -2677,8 +3301,18 @@ fn weight_of(bold: bool) -> Weight {
 pub fn spans_width(ui: &mut Ui, spans: &[FlatSpan]) -> f32 {
     spans
         .iter()
-        .map(|piece| ui.text_width(&piece.text, TEXT_SIZE, weight_of(piece.bold)))
+        .map(|piece| {
+            ui.in_font(piece.font(), |ui| {
+                ui.text_width(&piece.text, TEXT_SIZE, weight_of(piece.bold))
+            })
+        })
         .sum()
+}
+
+fn char_width(ui: &mut Ui, c: char, span: &FlatSpan) -> f32 {
+    ui.in_font(span.font(), |ui| {
+        ui.text_width(c.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight_of(span.bold))
+    })
 }
 
 fn push_wrapped(piece: &mut String, span: &FlatSpan, lines: &mut [Vec<FlatSpan>]) {
@@ -2712,7 +3346,6 @@ fn wrap_spans_with(
     let mut width = 0.0f32;
     let mut at_line_start = true;
     for span in spans {
-        let weight = weight_of(span.bold);
         let mut piece = String::new();
         let mut word = String::new();
         let mut word_width = 0.0f32;
@@ -2767,7 +3400,7 @@ fn wrap_spans_with(
                 at_line_start = true;
                 continue;
             }
-            let advance = ui.text_width(c.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight);
+            let advance = char_width(ui, c, span);
             if c == ' ' {
                 flush_word(
                     &mut word,
@@ -2787,7 +3420,7 @@ fn wrap_spans_with(
             word_width += advance;
             if word_width > wrap_width {
                 for wc in word.drain(..) {
-                    let advance = ui.text_width(wc.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight);
+                    let advance = char_width(ui, wc, span);
                     if width + advance > wrap_width && !at_line_start {
                         push_wrapped(&mut piece, span, &mut lines);
                         lines.push(Vec::new());
@@ -2868,6 +3501,111 @@ mod tests {
         assert_eq!(arguments_needed("%s: %s"), 2);
         assert_eq!(arguments_needed("%2$s and %1$s, 100%%"), 2);
         assert_eq!(arguments_needed("100%% sure"), 0);
+    }
+
+    /// `1.21.11-shots-fonts`, frames `chat_styles` and `chat_more`: children keep the font and the
+    /// shadow of their parent, and colour codes change neither.
+    #[test]
+    fn fonts_and_shadow_colours_are_passed_on() {
+        let half_green = Nbt::List([0.0, 1.0, 0.0, 0.5].map(Nbt::Float).into());
+        let component = compound(vec![
+            ("text", text("A\u{a7}cB\u{a7}rC")),
+            ("font", text("hud")),
+            ("shadow_color", Nbt::Int(-65536)),
+            (
+                "extra",
+                Nbt::List(vec![
+                    compound(vec![("text", text("d")), ("shadow_color", Nbt::Int(0))]),
+                    compound(vec![("text", text("e")), ("font", text("a:b/c"))]),
+                    compound(vec![
+                        ("text", text("f")),
+                        ("font", text("minecraft:default")),
+                        ("shadow_color", half_green),
+                    ]),
+                ]),
+            ),
+        ]);
+        let spans = flatten(&component, &lang());
+        let looks: Vec<_> = spans
+            .iter()
+            .map(|span| (span.text.as_str(), span.font(), span.shadow(true)))
+            .collect();
+        let (hud, red) = (Some("minecraft:hud"), Some([1.0, 0.0, 0.0, 1.0]));
+        let green = Some([0.0, 1.0, 0.0, 127.0 / 255.0]);
+        assert_eq!(
+            looks,
+            [
+                ("A", hud, red),
+                ("B", hud, red),
+                ("C", hud, red),
+                ("d", hud, None),
+                ("e", Some("a:b/c"), red),
+                ("f", None, green),
+            ]
+        );
+        assert_eq!(spans[0].shadow(false), red, "also where none is usual");
+        let usual = flatten(&compound(vec![("text", text("a"))]), &lang());
+        assert_eq!(usual[0].look, None);
+        assert_eq!(usual[0].shadow(false), None);
+        assert_eq!(usual[0].shadow(true), Some([0.25, 0.25, 0.25, 1.0]));
+    }
+
+    /// `1.21.11-shots-fonts`, frames `chat_objects` and `window_shadow`.
+    #[test]
+    fn sprites_and_heads_are_letters_of_their_own() {
+        let component = compound(vec![
+            ("sprite", text("block/stone")),
+            ("bold", Nbt::Byte(1)),
+            ("shadow_color", Nbt::Int(-65536)),
+            (
+                "extra",
+                Nbt::List(vec![
+                    text("a"),
+                    compound(vec![("player", text("Steve")), ("color", text("red"))]),
+                ]),
+            ),
+        ]);
+        let spans = flatten(&component, &lang());
+        let texts: Vec<_> = spans.iter().map(|span| span.text.as_str()).collect();
+        assert_eq!(texts, ["\u{fffc}", "a", "\u{fffc}"]);
+        let objects: Vec<_> = spans.iter().map(FlatSpan::is_object).collect();
+        assert_eq!(objects, [true, false, true]);
+        let plain = crate::v774_containers::flat_text(&component, &lang());
+        assert_eq!(plain, "a", "a text of one colour leaves them out");
+        assert!(spans.iter().all(|span| span.bold));
+        let red = Some([1.0, 0.0, 0.0, 1.0]);
+        assert!(spans.iter().all(|span| span.shadow(true) == red));
+        assert_eq!(spans[1].font(), None);
+        assert_ne!(spans[0].font(), spans[2].font());
+        assert_eq!(spans[2].color, 0xff5555);
+        let written = compound(vec![("text", text("b")), ("sprite", text("block/stone"))]);
+        assert_eq!(flatten(&written, &lang())[0].text, "b");
+    }
+
+    #[test]
+    fn the_first_text_of_a_list_is_the_parent_of_the_others() {
+        let red = compound(vec![("text", text("a")), ("color", text("red"))]);
+        let list = Nbt::List(vec![red, text("b")]);
+        let colors = |tag: &Nbt| {
+            let spans = flatten(tag, &lang());
+            let colors = spans.iter().map(|span| (span.text.clone(), span.color));
+            colors.collect::<Vec<_>>()
+        };
+        assert_eq!(colors(&list), [("ab".to_string(), 0xff5555)]);
+        let extra = compound(vec![("text", text("")), ("extra", list)]);
+        let apart = [("a".to_string(), 0xff5555), ("b".to_string(), 0xffffff)];
+        assert_eq!(colors(&extra), apart);
+    }
+
+    #[test]
+    fn a_list_of_mixed_numbers_is_a_shadow_colour_too() {
+        let wrapped = |number| compound(vec![("", number)]);
+        let numbers = [Nbt::Int(1), Nbt::Double(0.0), Nbt::Int(0), Nbt::Int(1)];
+        let list = Nbt::List(numbers.map(wrapped).into());
+        assert_eq!(shadow_color(&list), Some(0xffff_0000));
+        assert_eq!(shadow_color(&Nbt::List(vec![Nbt::Int(1)])), None);
+        assert_eq!(shadow_color(&text("red")), None);
+        assert_eq!(shadow_color(&Nbt::Long(0xff00_ff00)), Some(0xff00_ff00));
     }
 
     #[test]
@@ -2966,6 +3704,7 @@ mod tests {
                     color: WHITE,
                     bold: false,
                     marks: 0,
+                    look: None,
                 },
                 FlatSpan {
                     events: None,
@@ -2973,6 +3712,7 @@ mod tests {
                     color: 0xff5555,
                     bold: false,
                     marks: 0,
+                    look: None,
                 },
                 FlatSpan {
                     events: None,
@@ -2980,6 +3720,7 @@ mod tests {
                     color: 0x12ab34,
                     bold: true,
                     marks: 0,
+                    look: None,
                 },
             ]
         );
@@ -3033,6 +3774,7 @@ mod tests {
                     color: 0x55ff55,
                     bold: false,
                     marks: 0,
+                    look: None,
                 },
                 FlatSpan {
                     events: None,
@@ -3040,6 +3782,7 @@ mod tests {
                     color: 0xffff55,
                     bold: false,
                     marks: 0,
+                    look: None,
                 },
             ]
         );
@@ -3062,6 +3805,7 @@ mod tests {
                     color: 0xff5555,
                     bold: false,
                     marks: 0,
+                    look: None,
                 },
                 FlatSpan {
                     events: None,
@@ -3069,6 +3813,7 @@ mod tests {
                     color: 0xff5555,
                     bold: true,
                     marks: 0,
+                    look: None,
                 },
                 FlatSpan {
                     events: None,
@@ -3076,6 +3821,7 @@ mod tests {
                     color: WHITE,
                     bold: false,
                     marks: 0,
+                    look: None,
                 },
             ]
         );
@@ -3814,7 +4560,12 @@ mod tests {
             ]
         );
         let lines: Vec<_> = overlay.lines.iter().collect();
-        assert!(lines[1].pieces.iter().any(|piece| piece.color == GRAY));
+        // Steve is green by himself; the rest of a whisper is grey, all of it is italic.
+        let whisper = &lines[1].pieces;
+        assert!(whisper.iter().all(|piece| piece.marks == MARK_ITALIC));
+        let grey = whisper.iter().filter(|piece| piece.color == GRAY);
+        let grey: String = grey.map(|piece| piece.text.as_str()).collect();
+        assert_eq!(grey, " whispers to you: hello");
         assert!(lines[2].pieces.iter().any(|piece| piece.color == 0xffaa00));
     }
 
@@ -4231,6 +4982,7 @@ mod tests {
             overlay.key(KeyCode::ArrowLeft, None, false, true, false);
             let cursor = (10.0, row_y(0));
             draw_at(&mut overlay, &mut ui, now, cursor);
+            assert!(ui.typing().is_some());
             assert_eq!(overlay.press(cursor, true), ClickOutcome::default());
             assert_eq!(overlay.input.as_ref().unwrap().edit.text(), expected);
         }
@@ -4373,6 +5125,74 @@ mod tests {
                 "<Steve> signed".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn lines_nobody_signed_carry_the_grey_bar_except_the_hosts_own() {
+        let now = Instant::now();
+        let mut overlay = ChatOverlay::new(lang());
+        let bars = |overlay: &mut ChatOverlay| {
+            overlay.player_chat(&player_chat("unsigned"), now);
+            overlay.player_chat(&signed_chat("signed", 1), now);
+            let mut ui = Ui::new();
+            draw(overlay, &mut ui, now);
+            let bars: Vec<bool> = overlay.lines.iter().map(|line| line.server).collect();
+            overlay.lines.clear();
+            bars
+        };
+        assert_eq!(bars(&mut overlay), [true, false]);
+        overlay.set_player(Some(player_chat("").sender), true);
+        assert_eq!(bars(&mut overlay), [false, false]);
+        overlay.set_player(Some(player_chat("").sender + 1), true);
+        assert_eq!(bars(&mut overlay), [true, false]);
+    }
+
+    #[test]
+    fn only_show_secure_chat_leaves_out_what_others_did_not_sign() {
+        let now = Instant::now();
+        let mut overlay = ChatOverlay::new(lang());
+        overlay.set_look(ChatLook {
+            only_secure: true,
+            ..ChatLook::default()
+        });
+        let steve = player_chat("").sender;
+        let mut changed = signed_chat("changed", 4);
+        changed.unsigned_content = Some(Nbt::String("something else".into()));
+        overlay.player_chat(&signed_chat("no session", 1), now);
+        overlay.set_chat_session(steve, true);
+        overlay.player_chat(&player_chat("unsigned"), now);
+        overlay.player_chat(&changed, now);
+        overlay.player_chat(&signed_chat("signed", 2), now);
+        overlay.set_player(Some(steve), false);
+        overlay.player_chat(&player_chat("mine"), now);
+        let mut ui = Ui::new();
+        draw(&mut overlay, &mut ui, now);
+        let mut shown = line_texts(&overlay);
+        shown.sort();
+        assert_eq!(shown, ["<Steve> mine", "<Steve> signed"]);
+    }
+
+    /// The other ways to touch a draft are in `chat_drafts_1211`.
+    #[test]
+    fn a_click_into_the_box_takes_a_draft_as_typed() {
+        let now = Instant::now();
+        let mut overlay = open_overlay();
+        for clicked in [false, true] {
+            type_text(&mut overlay, "ab");
+            overlay.put_away();
+            overlay.open("", now);
+            let mut ui = Ui::new();
+            draw(&mut overlay, &mut ui, now);
+            if clicked {
+                let [x, y, ..] = overlay.input_rect.unwrap();
+                overlay.press((x + 1.0, y + 1.0), false);
+            }
+            press(&mut overlay, KeyCode::Backspace);
+            assert_eq!(
+                overlay.typed().as_deref(),
+                Some(if clicked { "a" } else { "" })
+            );
+        }
     }
 
     #[test]

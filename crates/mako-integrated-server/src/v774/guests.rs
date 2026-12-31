@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::io::{BufReader, ErrorKind, Read, Write};
 use std::net::{IpAddr, Shutdown, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use mako_protocol::crypto::{CipherReader, CipherWriter, HostKey, server_hash, verify_token};
@@ -41,6 +41,8 @@ const MAX_LOGINS_PER_ADDRESS: usize = 8;
 const COMPRESSION: i32 = 256;
 pub(super) const NAME_TAKEN: &str = "multiplayer.disconnect.name_taken";
 pub(super) const DUPLICATE_LOGIN: &str = "multiplayer.disconnect.duplicate_login";
+pub(super) const UNREADABLE: &str = "multiplayer.disconnect.illegal_characters";
+pub(super) const TOO_FAST: &str = "disconnect.spam";
 const SERVER_FULL: &str = "multiplayer.disconnect.server_full";
 
 /// What the session service knows about a guest.
@@ -55,6 +57,9 @@ pub struct Account {
 /// it knows, or no answer. It has to come back within a few seconds.
 pub type AskAccount = dyn Fn(&str, &str) -> Option<Account> + Send + Sync;
 
+/// What the guests see of the player whose world it is. It may take its time.
+pub type AskSkin = dyn Fn() -> Vec<ProfileProperty> + Send + Sync;
+
 /// A world as the player opens it to the network.
 pub struct OpenWorld {
     /// The name of the player whose world it is. No guest gets it.
@@ -63,6 +68,7 @@ pub struct OpenWorld {
     pub motd: String,
     pub guests: Guests,
     pub ask: Arc<AskAccount>,
+    pub skin: Arc<AskSkin>,
 }
 
 /// A guest whose login is through.
@@ -277,6 +283,8 @@ pub(super) struct Gate {
     entry: Entry,
     world: OpenWorld,
     key: HostKey,
+    /// The first guest who gets in sees to it that the host has its skin.
+    owner_dressed: OnceLock<()>,
     logins: Arc<Logins>,
     players: Arc<AtomicUsize>,
     max_players: usize,
@@ -295,6 +303,7 @@ impl Gate {
             entry,
             world,
             key: HostKey::generate()?,
+            owner_dressed: OnceLock::new(),
             logins: Arc::default(),
             players: Arc::default(),
             max_players,
@@ -341,6 +350,8 @@ impl Gate {
                 return Err(error);
             }
         };
+        self.owner_dressed
+            .get_or_init(|| self.entry.dress_owner((self.world.skin)()));
         let start = LoginStart {
             name: guest.name.clone(),
             uuid: guest.uuid,
@@ -480,6 +491,7 @@ mod tests {
             motd: String::new(),
             guests,
             ask: Arc::new(|_, _| None),
+            skin: Arc::new(Vec::new),
         };
         let stop = Arc::new(AtomicBool::new(false));
         let gate = Gate::new(server.entry(), world, 7, stop.clone()).unwrap();

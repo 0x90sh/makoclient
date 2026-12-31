@@ -65,7 +65,7 @@
       <li><strong>No third-party trackers</strong> on the website or in the client.</li>
       <li><strong>We never receive your Microsoft or Minecraft tokens.</strong> Sign-in stays between your computer and Microsoft.</li>
     </ul>
-    <p class="text">All our services run on our own Cloudflare Workers under makoclient.com. We use no other analytics, crash or advertising company.</p>
+    <p class="text">What the launcher and the game send us goes to api.makoclient.com, our own server at OVH in France. Only the website and the updates are at Cloudflare, and Cloudflare also passes the requests on to our server. Cloudflare sees your IP address when it does that, like any web host. We use no analytics, crash or advertising company.</p>
   </section>
 
   <section class="part">
@@ -87,7 +87,13 @@
         <dt>Discord<small>Our server</small></dt>
         <dd>
           <p>Our Discord server is on Discord, a separate service with its own privacy policy. Our site only links to it and loads nothing from it.</p>
-          <p>Our Discord bot stores the Discord ID of everyone who enters a giveaway, until a week after the giveaway ends, and nothing else: no name, no email address, no IP address. The database is at Cloudflare, in the EU. The beta waitlist ended on 29 November 2026, when Mako Client became free for everyone; its data was deleted the same day. We have no email list.</p>
+          <p>Our own Discord bot works there. It gets no email address and no IP address from Discord. The beta waitlist ended on 29 November 2026, when Mako Client became free for everyone; its data was deleted the same day. We have no email list.</p>
+          <p><strong>Members:</strong> for everyone on the server we store the Discord ID, name and picture, when you joined or left, and who invited you. If you came through an invite and link your Minecraft account, we also keep the first account you linked, so that an invite counts only once.</p>
+          <p><strong>Tickets:</strong> we store what you write into the form, such as your Minecraft name, and every message of the ticket with its author and the names of attached files. An edited message is kept in its newest text. A deleted message stays, marked as deleted. When a ticket is closed, the bot can also post a copy into a channel for our team on Discord.</p>
+          <p><strong>Suggestions:</strong> we store the text, who wrote it, and who voted for or against it.</p>
+          <p><strong>Greetings:</strong> we store who waved at a new member, so that everyone counts once.</p>
+          <p><strong>Giveaways:</strong> if you enter one, we store your Discord ID until a week after it ends.</p>
+          <p><strong>Kept:</strong> ticket messages for one year after the ticket is closed, greetings for 90 days. There is no automatic deletion yet for members, the ticket itself and suggestions. Write to us and we delete them.</p>
         </dd>
       </div>
     </dl>
@@ -111,7 +117,7 @@
         <dd>
           <p>So we know how many people play and for how long. Sent once a day when you start the game, unless you turn off <strong>Count me as a player</strong> in the launcher: Settings, Privacy.</p>
           <p><strong>What:</strong> client version, operating system, CPU type and today's date. If you played on an earlier day, also that date and how many minutes you were in a world. There is no install ID and no time of day. We store the date and the minutes as separate rows that hold only the date, so your days cannot be linked to each other or to you. Turning it off also deletes the count the game has not sent yet.</p>
-          <p><strong>Playing now:</strong> under the same setting, the open game says so every 5 minutes with a random number that is made new each time you start the game and is never saved. It says whether you are in a menu, in a world of your own or on a server (never which server), the client version, the game version (1.8.9 or 1.21.11) and your operating system: the Windows build number, or the name and version of your macOS or Linux system, and on Linux whether the window runs on Wayland or X11. We forget all of it 10 minutes after the last message. We look only at how many games are open for each system, version and activity, and keep the highest number so far. The number of open games, the highest number so far and the split by system, client version, game version and activity are public on <a href="/stats">makoclient.com/stats</a>. They are totals only, and a group of fewer than 3 games is merged into "other", so no row fits one player.</p>
+          <p><strong>Playing now:</strong> under the same setting, the open game says so every 5 minutes with a random number that is made new each time you start the game and is never saved. It says whether you are in a menu, in a world of your own or on a server (never which server), the client version, the game version (1.8.9 or 1.21.11) and your operating system: the Windows build number, or the name and version of your macOS or Linux system, and on Linux whether the window runs on Wayland or X11. We forget all of it 10 minutes after the last message. We look only at how many games are open and how many of them are in a world. The number of open games and the highest number so far are public on <a href="/stats">makoclient.com/stats</a>. To draw how busy a day was, we keep both numbers for every 5 minutes.</p>
           <p><strong>Public:</strong> the totals (players per day, hours played, and the share of each system and client version) are public on <a href="/stats">makoclient.com/stats</a> and in our Discord. The running total of hours played is one number that we keep after the 90 days.</p>
           <p><strong>Kept:</strong> 90 days.</p>
         </dd>
@@ -129,15 +135,15 @@
         <dt>Benchmark results<small>Only if you allow it, sent after each run</small></dt>
         <dd>
           <p>If you allowed usage statistics and benchmark results, each finished benchmark run is sent by itself. There is no second question per run. Nothing is sent without your answer, and builds made for development never send.</p>
-          <p><strong>What:</strong> client version, operating system, CPU name and cores, RAM size, graphics card and driver, resolution, refresh rate, and the results: FPS average, 1% and 0.1% lows, frame time (99th percentile and worst), GPU time, time to a full view and render distance. No install ID, no nickname, no name or account. The database is at Cloudflare, in the EU.</p>
-          <p><strong>Kept:</strong> there is no automatic deletion yet. Write to us and we delete your results.</p>
+          <p><strong>What:</strong> client version, operating system, CPU name and cores, RAM size, graphics card and driver, resolution, refresh rate, and the results: FPS average, 1% and 0.1% lows, frame time (99th percentile and worst), GPU time, time to a full view and render distance. No install ID, no nickname, no name or account.</p>
+          <p><strong>Kept:</strong> 90 days.</p>
         </dd>
       </div>
       <div class="row">
         <dt>Quick setup results<small>Only if you allow it, sent after each Quick setup</small></dt>
         <dd>
-          <p>If you allowed usage statistics and benchmark results, the launcher sends one report to telemetry.makoclient.com when Quick setup finishes. There is no second question. Unlike benchmark results, builds made for development send it too.</p>
-          <p><strong>What:</strong> launcher version, operating system, CPU type, CPU name and cores, RAM size, monitor refresh rate, whether the computer ran on battery and the target FPS. For each graphics API and setting that was tested: render distance, graphics quality, smooth lighting, the graphics card, backend and driver, whether the test worked, failed, crashed or timed out, average FPS and 1% low FPS. Then the settings Quick setup chose. No install ID, no nickname, no name or account. The database is at Cloudflare, in the EU.</p>
+          <p>If you allowed usage statistics and benchmark results, the launcher sends one report to us when Quick setup finishes. There is no second question. Unlike benchmark results, builds made for development send it too.</p>
+          <p><strong>What:</strong> launcher version, operating system, CPU type, CPU name and cores, RAM size, monitor refresh rate, whether the computer ran on battery and the target FPS. For each graphics API and setting that was tested: render distance, graphics quality, smooth lighting, the graphics card, backend and driver, whether the test worked, failed, crashed or timed out, average FPS and 1% low FPS. Then the settings Quick setup chose. No install ID, no nickname, no name or account.</p>
           <p><strong>Kept:</strong> 90 days.</p>
         </dd>
       </div>
@@ -151,28 +157,62 @@
       </div>
       <div class="row">
         <dt>Update checks</dt>
-        <dd><p>The launcher asks updates.makoclient.com for new versions. The request names the update channel, your operating system, CPU type and current version. An update is then downloaded, as a whole or only the changed files, with a normal download request. We do not store either.</p></dd>
+        <dd>
+          <p>The launcher asks for new versions once at every start and when you change the update channel, also with <strong>Automatic updates</strong> turned off. With it on, the launcher also asks every 6 hours and downloads an update by itself. With it off, the download starts when you ask for it.</p>
+          <p><strong>Windows:</strong> it asks updates.makoclient.com. The request names the update channel, your operating system, CPU type and current version. The update comes from there too, as a whole or only the changed files. We do not store these requests.</p>
+          <p><strong>Linux and macOS:</strong> the check and the download go to GitHub (github.com), where our releases are. They name the file and the launcher version, and nothing about you. GitHub sees your IP address, like any website.</p>
+        </dd>
+      </div>
+      <div class="row">
+        <dt>Release notes, versions and cape pictures</dt>
+        <dd><p>The launcher loads the release notes and the list of game versions with their pictures from our server, and the game loads the list of capes and their pictures. These are normal download requests without your name, account or install ID. We do not store these requests.</p></dd>
       </div>
       <div class="row">
         <dt>Microsoft sign-in</dt>
-        <dd><p>You sign in with Microsoft, and the launcher talks to Microsoft and Mojang directly. The refresh token is kept in your operating system's keychain. The access token stays in memory. None of it comes to us. Sign-out deletes the stored token.</p></dd>
+        <dd><p>You sign in with Microsoft, and the launcher talks to Microsoft and Mojang directly. The refresh token is kept in your operating system's keychain or, if that is full on Windows, in a file on your computer that Windows encrypts for you. The access token stays in memory. None of it comes to us. Sign-out deletes the stored token.</p></dd>
       </div>
       <div class="row">
-        <dt>Texture packs from Modrinth<small>Only when you open the Packs page</small></dt>
-        <dd><p>The Packs page in the launcher asks Modrinth (api.modrinth.com and cdn.modrinth.com) for the list of packs, their icons and the pack you install. It sends your search words, the sort order and which pack you chose, with the user agent MakoLauncher and the launcher version. No account, name or install ID is sent. Modrinth sees your IP address, like any website. Nothing goes to Modrinth unless you open the Packs page. Nothing about it comes to us.</p></dd>
+        <dt>Texture packs from Modrinth<small>Only when you open the Packs page or Download packs</small></dt>
+        <dd><p>The Packs page in the launcher and the Download packs screen in the game ask Modrinth (api.modrinth.com and cdn.modrinth.com) for the list of packs, their icons and the pack you install. They send your search words, the sort order, the game version and which pack you chose, with the name and version of the launcher or the game as the user agent. No account, name or install ID is sent. Modrinth sees your IP address, like any website. Nothing goes to Modrinth unless you open one of these two. Nothing about it comes to us.</p></dd>
+      </div>
+      <div class="row">
+        <dt>Mods from Peakstone<small>Only when you open the Mods page or the Peakstone page</small></dt>
+        <dd><p>The Mods page in the launcher and the Peakstone page in the game load the list of mods from peakstone.app, or from its storage at r2.dev when that does not answer, and the icons and the mod you install from the addresses in that list. These are normal download requests without your name, account or install ID. The host sees your IP address, like any website.</p></dd>
+      </div>
+      <div class="row">
+        <dt>Chat signing key<small>When you play on a 1.21.11 server</small></dt>
+        <dd><p>Your game sends your Minecraft access token to Mojang (api.minecraftservices.com), which answers with the key that signs your chat messages. Nothing about it comes to us.</p></dd>
+      </div>
+      <div class="row">
+        <dt>Minecraft's own files<small>When the launcher finds no Minecraft of that version</small></dt>
+        <dd><p>The launcher downloads Minecraft from Mojang's servers, and Java for 1.21.11 if your computer has none that is new enough. These are normal download requests with the launcher's version, and nothing about you. Mojang sees your IP address, like any website. Nothing about it comes to us.</p></dd>
+      </div>
+      <div class="row">
+        <dt>Skins</dt>
+        <dd><p>The game loads the skins of the players you see from Mojang (textures.minecraft.net), as Minecraft does. For your own skin, the launcher and the game also ask Mojang with your UUID (sessionserver.mojang.com). Nothing about it comes to us.</p></dd>
+      </div>
+      <div class="row">
+        <dt>Player heads<small>When a head carries only a player name</small></dt>
+        <dd><p>To show the skin of such a head, the game sends that name and then the UUID that belongs to it to Mojang (api.minecraftservices.com and sessionserver.mojang.com). Nothing about it comes to us.</p></dd>
+      </div>
+      <div class="row">
+        <dt>Friends who join your world<small>Only when you open a 1.21.11 world to your network</small></dt>
+        <dd><p>When somebody joins, your game asks Mojang (sessionserver.mojang.com) which account it is, as Minecraft does. It sends the name that the guest's game gave and a code made new for every join, and nothing about you or your world. Mojang sees your IP address, like any website. While the world is open, computers in your network see your player name and the name of the world. Nothing about it comes to us.</p></dd>
       </div>
       <div class="row">
         <dt>Mako account and cosmetics<small>When you play signed in</small></dt>
         <dd>
-          <p>The launcher and the game sign in to account.makoclient.com with Mojang's own check: your game tells Mojang it joins a one-time code, and our server asks Mojang to confirm it. Your Microsoft and Minecraft tokens never come to us.</p>
-          <p><strong>What we store:</strong> your Minecraft UUID and name, the time of your first and last sign-in, what you own (beta access, cosmetics), how you got it, and which cape you wear. No email, no IP address.</p>
+          <p>The launcher and the game sign in to our server with Mojang's own check: your game tells Mojang it joins a one-time code, and our server asks Mojang to confirm it. Your Microsoft and Minecraft tokens never come to us.</p>
+          <p><strong>What we store:</strong> your Minecraft UUID, name and skin, the time of your first and last sign-in, how many minutes you played on each day, what you own, how you got it, and which cape and hat you wear. If we ban an account, we store when and why. No email, no IP address.</p>
+          <p><strong>Coins and codes:</strong> your coins, every change with its reason and time, your daily streak, the codes you used, and the rewards you got or were refused.</p>
+          <p><strong>Discord:</strong> only if you link it in the launcher: your Discord ID, name and picture. We get no email address, servers or messages with it. The launcher loads the picture through our server. Unlinking deletes the link.</p>
           <p><strong>Other players' capes:</strong> to show Mako capes, the game sends the UUIDs of the players it sees, at most 64 at a time. It sends no server address and no names. We do not store these requests. Servers can turn Mako cosmetics off for their players.</p>
-          <p><strong>Mojang checks:</strong> Mojang blocks requests from Cloudflare, so our server reaches Mojang through our own machine at Oracle Cloud in Frankfurt. It passes the sign-in check and name lookups and stores nothing.</p>
-          <p><strong>Kept:</strong> while the account exists. Write to us and we delete it.</p>
+          <p><strong>Kept:</strong> while the account exists. Write to us and we delete it. After that your UUID stays in the record of used codes, rewards, items and invites, so that nobody can take them twice. The log of what our team did keeps your UUID and name if it was about your account.</p>
         </dd>
       </div>
     </dl>
     <p class="text">For crash reports, the player count, statistics, benchmark results, Quick setup results and update checks we do not store your IP address, user agent, player name, account, chat or the servers you play on. Your IP address is used in memory only, to limit how fast one computer can send, and is never written to our database.</p>
+    <p class="text">We save a copy of our database once a day and delete each copy after about two weeks. What we delete for you can stay in those copies until then.</p>
   </section>
 
   <section class="part">
@@ -194,7 +234,7 @@
     <p class="kicker">Your rights</p>
     <h2>Ask us anything.</h2>
     <p class="text">You can ask what we hold about you, ask us to correct or delete it, or ask us anything about this page: <a href="mailto:privacy@makoclient.com">privacy@makoclient.com</a>. If you are not happy with our answer, you can complain to the Czech data protection office (ÚOOÚ). If you are under 15, ask a parent before you sign up for anything.</p>
-    <p class="text">Last changed: 23 December 2026. If we ever change what we collect, we change this page first.</p>
+    <p class="text">Last changed: 31 December 2026. If we ever change what we collect, we change this page first.</p>
   </section>
 </main>
 

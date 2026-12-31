@@ -1,0 +1,59 @@
+{
+ "name": "hud",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "title @a times 0 200 0",
+    "title @a subtitle {\"text\": \"\", \"extra\": [\"Sub \", {\"text\": \"AB\", \"font\": \"mako:hud\", \"color\": \"yellow\"}, {\"text\": \" none\", \"shadow_color\": 0}]}",
+    "title @a title {\"text\": \"\", \"extra\": [{\"text\": \"AB\", \"font\": \"mako:hud\"}, {\"text\": \"T\", \"color\": \"gold\"}, {\"sprite\": \"block/stone\"}]}",
+    "title @a actionbar {\"text\": \"\", \"extra\": [\"Bar  \", {\"text\": \"A+B\", \"font\": \"mako:hud\"}, {\"atlas\": \"minecraft:items\", \"sprite\": \"item/apple\"}]}",
+    "bossbar add mako:one {\"text\": \"\", \"extra\": [\"Boss  \", {\"text\": \"BA\", \"font\": \"mako:hud\", \"shadow_color\": 0}, {\"player\": {\"texture\": \"minecraft:entity/player/wide/steve\"}}]}",
+    "bossbar set mako:one max 100",
+    "bossbar set mako:one value 60",
+    "bossbar set mako:one players @a",
+    "scoreboard objectives add side dummy {\"text\": \"\", \"extra\": [\"Side  \", {\"text\": \"AB\", \"font\": \"mako:hud\"}]}",
+    "scoreboard objectives setdisplay sidebar side",
+    "team add t1",
+    "team modify t1 prefix {\"text\": \"\", \"extra\": [\" \", {\"text\": \"A\", \"font\": \"mako:hud\"}, {\"sprite\": \"block/stone\"}]}",
+    "team join t1 One",
+    "scoreboard players set One side 3"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "title @a clear",
+  "bossbar remove mako:one",
+  "scoreboard objectives remove side",
+  "team remove t1"
+ ]
+}

@@ -32,6 +32,7 @@ impl Renderer {
             hand_v774,
             gui_v774,
             gui_v774_at,
+            gui_v774_window,
             gui_entities,
             hand_entities,
             outline_target,
@@ -157,6 +158,7 @@ impl Renderer {
         hand_v774.clear();
         gui_v774.clear();
         *gui_v774_at = None;
+        *gui_v774_window = None;
         gui_entities.clear();
         hand_entities.clear();
         outline_target.clear();
@@ -289,11 +291,12 @@ mod tests {
             (
                 "models",
                 format!(
-                    "{} {} {} {:?}",
+                    "{} {} {} {:?} {:?}",
                     r.entities_v774.is_empty(),
                     r.hand_v774.is_empty(),
                     r.gui_v774.is_empty(),
-                    r.gui_v774_at
+                    r.gui_v774_at,
+                    r.gui_v774_window
                 ),
             ),
             ("outline", format!("{:?}", r.outline_target)),
@@ -409,6 +412,7 @@ mod tests {
             mesh.push(&[quad], false, 0, [64, 64], 1.0, false);
         }
         r.set_gui_v774_at(Some((1.0, 2.0)));
+        r.set_gui_v774_window(Some([1, 2, 3, 4]));
         let untouched: Vec<_> = state(&r)
             .into_iter()
             .zip(&new)

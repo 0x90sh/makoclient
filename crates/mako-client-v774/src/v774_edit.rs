@@ -131,6 +131,9 @@ impl Field {
         ground: u32,
         focused: bool,
     ) {
+        if focused {
+            ui.typing_at(x, y, width, rows);
+        }
         let count = self.edit.len();
         let cursor = self.edit.cursor().min(count);
         let anchor = self.edit.selection().map_or(

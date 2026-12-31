@@ -1,9 +1,7 @@
 //! Beds: lying down, the spawn point they set and getting up (`1.21.11-survival-loop`).
 
-use mako_physics_v774::Direction;
+use mako_physics_v774::{Direction, is_solid};
 use mako_protocol::v774::hud::clientbound::Animate;
-use mako_protocol::v774::metadata::clientbound::SetEntityData;
-use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
@@ -14,10 +12,6 @@ use crate::v774::world::ServerWorld;
 
 /// How long a player lies in bed before the night is over.
 const SLEEP_TICKS: u32 = 100;
-const DATA_POSE: u8 = 6;
-const DATA_SLEEPING_POS: u8 = 14;
-const POSE_STANDING: i32 = 0;
-const POSE_SLEEPING: i32 = 2;
 const ANIMATION_SWING: u8 = 0;
 const ANIMATION_WAKE: u8 = 2;
 const DAY: i64 = 24_000;
@@ -36,7 +30,7 @@ impl SleepConditions {
 /// The bed a player lies in, by the position of its head.
 #[derive(Debug, Clone, Copy)]
 pub struct Sleep {
-    head: BlockPos,
+    pub(super) head: BlockPos,
     ticks: u32,
 }
 
@@ -165,27 +159,6 @@ impl Session {
         Ok(())
     }
 
-    fn send_pose(
-        &mut self,
-        pose: i32,
-        bed: Option<BlockPos>,
-        out: &mut Output,
-    ) -> Result<(), SessionError> {
-        out.send_all(&SetEntityData {
-            entity_id: self.entity_id,
-            entries: vec![
-                EntityDataEntry {
-                    index: DATA_POSE,
-                    value: EntityDataValue::Pose(pose),
-                },
-                EntityDataEntry {
-                    index: DATA_SLEEPING_POS,
-                    value: EntityDataValue::OptionalBlockPos(bed),
-                },
-            ],
-        })
-    }
-
     /// A use click on a bed: it becomes the spawn point, and the player lies down at night.
     pub fn use_bed(
         &mut self,
@@ -248,7 +221,7 @@ impl Session {
             f64::from(head.z) + 0.5,
         ];
         self.vitals.reset_fall();
-        self.send_pose(POSE_SLEEPING, Some(head), out)
+        self.tell_body(out)
     }
 
     /// One tick in bed. True once the player has slept long enough for the night to end.
@@ -287,7 +260,7 @@ impl Session {
         }
         self.last_move = None;
         self.send_position(out)?;
-        self.send_pose(POSE_STANDING, None, out)
+        self.tell_body(out)
     }
 
     /// Where the player comes back after a death: beside the bed, or the world's spawn when
@@ -307,7 +280,22 @@ impl Session {
                 value: 0.0,
             })?;
         }
-        Ok((world.spawn_point(), 0.0))
+        Ok((self.free_spawn(world), 0.0))
+    }
+
+    /// The world's spawn, or the next place above it with room for a player when something was
+    /// built there.
+    pub(super) fn free_spawn(&self, world: &mut ServerWorld) -> [f64; 3] {
+        let [x, y, z] = world.spawn_point();
+        let at = [x, y, z].map(|v| v.floor() as i32);
+        let blocks = &self.config.blocks;
+        // Nothing is solid above the world.
+        let mut free = |y| {
+            let state = world.block(at[0], y, at[2]);
+            state.is_none_or(|state| !is_solid(blocks, state))
+        };
+        let up = (0..).find(|up| free(at[1] + up) && free(at[1] + up + 1));
+        [x, y + f64::from(up.unwrap_or(0)), z]
     }
 }
 

@@ -47,6 +47,10 @@ final class Scenario {
 	int[][] probe = new int[0][];
 	@SerializedName("light_probe")
 	int[][] lightProbe = new int[0][];
+
+	/** Feet of players that stand there for a moment: what light the client draws them in, sky then block. */
+	@SerializedName("entity_light_probe")
+	double[][] entityLightProbe = new double[0][];
 	List<Stack> hotbar = new ArrayList<>();
 	List<Stack> armor = new ArrayList<>();
 	List<Stack> inventory = new ArrayList<>();
@@ -55,6 +59,15 @@ final class Scenario {
 	List<Box> blocks = new ArrayList<>();
 	/** Sign blocks with text, placed after the blocks through the server's setblock command. */
 	List<SignText> signs = new ArrayList<>();
+	/** Commands the server runs after the blocks are placed. */
+	List<String> commands = new ArrayList<>();
+	/** Writes down every screen, every packet the client sends and the packets about command blocks it gets. */
+	@SerializedName("screen_wire")
+	boolean screenWire;
+	/** Opens the world to the network first, so a screen does not pause it. It stays open for the later files. */
+	boolean lan;
+	/** With lan: players may use commands. */
+	boolean cheats;
 	List<Step> steps = new ArrayList<>();
 	List<Target> entities = new ArrayList<>();
 	Mount mount;
@@ -150,6 +163,22 @@ final class Scenario {
 		/** Blocks the integrated server sets at this tick, for example a water source taken away so the water drains. */
 		@SerializedName("set_blocks")
 		List<Box> setBlocks;
+		/** A command the server runs at this tick. */
+		String command;
+		/** Keys and clicks on a screen without slots. */
+		Press press;
+	}
+
+	static final class Press {
+		/** Place in the screen's list of buttons. */
+		Integer button;
+		/** Click at x and y, in the screen's own pixels. */
+		int[] at;
+		String type;
+		Integer key;
+		String ch;
+		boolean shift;
+		boolean ctrl;
 	}
 
 	static final class ServerSpeed {

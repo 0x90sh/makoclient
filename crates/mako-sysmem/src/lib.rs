@@ -1,14 +1,20 @@
 pub mod background;
 pub mod cache_groups;
 pub mod cores;
+#[cfg(windows)]
+pub mod desktop;
 #[allow(unsafe_code)]
 pub mod helpers;
 pub mod keyboard;
+pub mod motion;
 pub mod power;
+pub mod quit;
 #[cfg(any(windows, test))]
 pub mod raw_mouse;
 pub mod threads;
 mod trim;
+#[cfg(windows)]
+pub mod user_secret;
 
 #[cfg(target_os = "linux")]
 mod linux;

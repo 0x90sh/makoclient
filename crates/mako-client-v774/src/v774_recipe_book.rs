@@ -686,6 +686,7 @@ impl RecipeBookUi {
         self.select(screen);
         self.focused = self.open;
         self.ghost = None;
+        self.overlay = None;
         self.time = 0.0;
         self.clock = None;
         self.button_focused = false;
@@ -699,6 +700,7 @@ impl RecipeBookUi {
         let old = self.screen.book();
         self.books[old] = (self.open, self.filtering);
         self.screen = screen;
+        self.overlay = None;
         let (open, filtering) = self.books[screen.book()];
         self.open = open;
         self.filtering = filtering;
@@ -796,6 +798,8 @@ impl RecipeBookUi {
     /// recipes in that order); collections are built from them.
     fn entries_changed(&mut self) {
         self.entries.sort_by_key(|entry| entry.display_id);
+        // The overlay holds places in the list, which now belong to other recipes or to none.
+        self.overlay = None;
         self.craftable.clear();
         self.craftable.resize(self.entries.len(), false);
         self.evaluated = None;
@@ -934,6 +938,7 @@ impl RecipeBookUi {
     /// The screen with the book closed.
     pub fn screen_closed(&mut self) {
         self.ghost = None;
+        self.overlay = None;
         self.button_focused = false;
     }
 
@@ -2436,6 +2441,48 @@ mod tests {
             Press::Handled
         );
         assert!(book.typing());
+    }
+
+    #[test]
+    fn the_overlay_goes_with_its_recipes_and_its_screen() {
+        let inventory = InventoryState::default();
+        let open_overlay = || {
+            let mut book = book_with(vec![
+                grouped(7, entry(10, CATEGORY_CRAFTING_BUILDING, 10, &[])),
+                grouped(7, entry(20, CATEGORY_CRAFTING_BUILDING, 11, &[])),
+            ]);
+            prepare(&mut book, &inventory);
+            let cell = book_point(GRID_X + 3.0, GRID_Y + 3.0);
+            assert_eq!(book.press_right(cell, SIZE, Screen::Table), Press::Handled);
+            prepare(&mut book, &inventory);
+            assert!(book.overlay.is_some());
+            book
+        };
+        let mut book = open_overlay();
+        book.remove(&[10, 20]);
+        prepare(&mut book, &inventory);
+        let mut ui = Ui::new();
+        ui.begin(1280, 720, 2.0);
+        book.draw_overlay(
+            &mut ui,
+            &ContainerTextures::empty(),
+            Screen::Table,
+            (0.0, 0.0),
+        );
+        assert!(book.overlay.is_none());
+
+        // A new recipe moves the others to other places in the list.
+        let mut book = open_overlay();
+        let unlocked = RecipeBookAdd {
+            entries: vec![entry(5, CATEGORY_CRAFTING_MISC, 12, &[])],
+            replace: false,
+        };
+        book.add(&unlocked, &RegistryLookups::empty());
+        assert!(book.overlay.is_none());
+
+        let mut book = open_overlay();
+        book.screen_opened(Screen::Table);
+        assert!(book.overlay.is_none());
     }
 
     /// The real smelting recipes (the oracle's packet): each book lists its own categories.

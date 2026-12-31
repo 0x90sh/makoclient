@@ -56,7 +56,10 @@ const NIGHT: i32 = 13_000;
 const EFFECT_TICKS: i32 = 600;
 const MAX_EFFECT_SECONDS: i32 = 1_000_000;
 const NAMESPACE: &str = "minecraft:";
+/// The real client has this as plain English text, without a key of its own.
+const NAME_A_PLAYER: &str = "You must specify which player you wish to perform this action on.";
 
+#[derive(Clone, Copy)]
 pub struct Context<'a> {
     pub player: &'a str,
     pub position: [f64; 3],
@@ -66,6 +69,8 @@ pub struct Context<'a> {
     pub ticks: u64,
     pub rules: GameRules,
     pub effects: &'a [u8],
+    /// A command block runs the command, not the player.
+    pub from_block: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,6 +154,24 @@ fn text(value: impl ToString) -> Arg {
 
 fn usage(key: &'static str) -> Reply {
     fail("commands.generic.usage", vec![Arg::Key(key)])
+}
+
+/// A command block may do everything, but it is no player: commands that mean the one who typed them
+/// need a name or a selector.
+pub fn run_from_block(line: &str, ctx: &Context) -> Run {
+    let block = Context {
+        cheats: true,
+        from_block: true,
+        ..*ctx
+    };
+    run(line, &block)
+}
+
+fn sender<'a>(ctx: &Context<'a>) -> Step<&'a str> {
+    match ctx.from_block {
+        true => Err(fail(NAME_A_PLAYER, Vec::new())),
+        false => Ok(ctx.player),
+    }
 }
 
 pub fn run(line: &str, ctx: &Context) -> Run {
@@ -287,17 +310,22 @@ fn gamemode(args: &[&str], ctx: &Context) -> Step<(Vec<Change>, Reply)> {
             _ => return Err(usage("commands.gamemode.usage")),
         },
     };
-    if let Some(target) = args.get(1) {
-        player(target, ctx)?;
-    }
+    let target = match args.get(1) {
+        Some(target) => player(target, ctx)?,
+        None => sender(ctx)?,
+    };
     let name = match mode {
         GameMode::Survival => "gameMode.survival",
         GameMode::Creative => "gameMode.creative",
     };
-    Ok((
-        vec![Change::GameMode(mode)],
-        ok("commands.gamemode.success.self", vec![Arg::Key(name)]),
-    ))
+    let reply = match ctx.from_block {
+        true => ok(
+            "commands.gamemode.success.other",
+            vec![text(target), Arg::Key(name)],
+        ),
+        false => ok("commands.gamemode.success.self", vec![Arg::Key(name)]),
+    };
+    Ok((vec![Change::GameMode(mode)], reply))
 }
 
 fn time(args: &[&str], ctx: &Context) -> Step<(Vec<Change>, Reply)> {
@@ -344,6 +372,7 @@ fn teleport(args: &[&str], ctx: &Context) -> Step<(Vec<Change>, Reply)> {
         player(args[0], ctx)?;
         1
     } else {
+        sender(ctx)?;
         0
     };
     if count <= 2 {
@@ -465,7 +494,7 @@ fn difficulty(args: &[&str]) -> Step<(Vec<Change>, Reply)> {
 fn kill(args: &[&str], ctx: &Context) -> Step<(Vec<Change>, Reply)> {
     let target = match args.first() {
         Some(word) => player(word, ctx)?,
-        None => ctx.player,
+        None => sender(ctx)?,
     };
     Ok((
         vec![Change::Kill],
@@ -565,7 +594,7 @@ fn experience(args: &[&str], ctx: &Context) -> Step<(Vec<Change>, Reply)> {
     let amount = int(number, i32::MIN, i32::MAX)?;
     let target = match args.get(1) {
         Some(word) => player(word, ctx)?,
-        None => ctx.player,
+        None => sender(ctx)?,
     };
     if levels {
         let reply = if amount < 0 {
@@ -687,7 +716,16 @@ fn owned(words: &[&str]) -> Vec<String> {
 }
 
 pub fn render(reply: &Reply, lang: &Translations) -> Vec<Span> {
-    let value = match reply {
+    chat::parse(&message(reply, lang).to_string(), lang)
+}
+
+/// What a command block keeps as its last output: the answer behind the time of day.
+pub fn block_output(reply: &Reply, lang: &Translations, time: &str) -> String {
+    json!({ "text": format!("[{time}] "), "extra": [message(reply, lang)] }).to_string()
+}
+
+fn message(reply: &Reply, lang: &Translations) -> Value {
+    match reply {
         Reply::Plain(line) => json!({ "text": line }),
         Reply::Translated { key, args, error } => {
             let with: Vec<Value> = args
@@ -704,8 +742,7 @@ pub fn render(reply: &Reply, lang: &Translations) -> Vec<Span> {
             }
             value
         }
-    };
-    chat::parse(&value.to_string(), lang)
+    }
 }
 
 #[cfg(test)]
@@ -744,6 +781,7 @@ tile.stone.name=Stone
             ticks: 25_000,
             rules: GameRules::default(),
             effects: &[1],
+            from_block: false,
         }
     }
 
@@ -955,6 +993,52 @@ tile.stone.name=Stone
             ["minecraft:night_vision"]
         );
         assert!(complete("hello", &on).is_empty());
+    }
+
+    #[test]
+    fn a_command_block_has_to_name_the_player() {
+        // The answers of the real client to `600_run` to `620_run`.
+        for line in ["gamemode 1", "kill", "xp 5", "tp 0 4 0", "tp ~ ~ ~"] {
+            let run = run_from_block(line, &ctx(false));
+            assert_eq!(
+                run.reply,
+                fail(NAME_A_PLAYER, Vec::new()),
+                "{line} in a block"
+            );
+            assert!(run.changes.is_empty());
+        }
+        for line in [
+            "gamemode 1 @p",
+            "kill @p",
+            "xp 5 @p",
+            "tp @p ~ ~ ~",
+            "/time set 6000",
+        ] {
+            let run = run_from_block(line, &ctx(false));
+            assert_eq!(run.changes.len(), 1, "{line}");
+        }
+        let run = run_from_block("gamemode 1 @p", &ctx(false));
+        let args = vec![text("Steve"), Arg::Key("gameMode.creative")];
+        assert_eq!(run.reply, ok("commands.gamemode.success.other", args));
+    }
+
+    #[test]
+    fn a_command_block_keeps_the_answer_behind_the_time_of_day() {
+        let lang = Translations::parse(LANG);
+        let shown = |line: &str| {
+            let reply = run_from_block(line, &ctx(false)).reply;
+            chat::parse(&block_output(&reply, &lang, "12:03:12"), &lang)
+        };
+        let error = shown("nothing here");
+        assert_eq!(
+            chat::plain(&error),
+            "[12:03:12] Unknown command. Try /help for a list of commands"
+        );
+        assert_ne!(error[0].color, error[1].color, "only the answer is red");
+        assert_eq!(
+            chat::plain(&shown("gamemode 1")),
+            format!("[12:03:12] {NAME_A_PLAYER}")
+        );
     }
 
     #[test]

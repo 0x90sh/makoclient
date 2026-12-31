@@ -2,12 +2,14 @@
 //! recipe declaration the stonecutter reads its choices from, and the beacon
 //! effect choice. Ids and layouts follow minecraft-data `pc/1.21.11`.
 
-use super::slot::{HolderSet, MAX_SLOT_DEPTH, RegistryHolder, Slot, TrimPatternData};
+use super::slot::{HolderSet, RegistryHolder, Slot, TrimPatternData};
 use super::wire::{read_string, read_var_int};
 use super::{read_count, write_count};
 use crate::codec::{MAX_STRING_CHARS, write_string, write_var_int};
 use crate::error::{Error, Result};
 use crate::packet::Packet;
+
+const MAX_DISPLAY_DEPTH: usize = 8;
 
 /// How a recipe shows an item (`SlotDisplay`). The stonecutter list only
 /// needs the shown result; every variant is read so the packet stays in step.
@@ -36,7 +38,7 @@ impl SlotDisplay {
     }
 
     fn read_depth(r: &mut &[u8], depth: usize) -> Result<Self> {
-        if depth >= MAX_SLOT_DEPTH {
+        if depth >= MAX_DISPLAY_DEPTH {
             return Err(Error::SlotTooDeep);
         }
         let nested = |r: &mut &[u8]| Self::read_depth(r, depth + 1).map(Box::new);
@@ -322,7 +324,7 @@ mod tests {
         write_var_int(&mut deep, 0);
         write_var_int(&mut deep, 1);
         write_var_int(&mut deep, 1);
-        for _ in 0..MAX_SLOT_DEPTH + 1 {
+        for _ in 0..MAX_DISPLAY_DEPTH + 1 {
             write_var_int(&mut deep, 6);
         }
         assert!(DeclareRecipes::decode(&deep).is_err());

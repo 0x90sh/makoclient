@@ -3,8 +3,6 @@ import { BackgroundPicture } from "background.slint";
 import { AccountState, AccountChip } from "accounts.slint";
 import { UpdateState, PillKind, UpdatePill } from "updates.slint";
 import { PlayPage, PlayState } from "pages/play.slint";
-import { ImportState, ImportHint } from "pages/import.slint";
-import { QuickSetupState } from "pages/quick_setup.slint";
 import { ModsPage } from "pages/mods.slint";
 import { PacksPage } from "pages/packs.slint";
 import { ServersPage } from "pages/servers.slint";
@@ -12,6 +10,8 @@ import { SettingsPage, SettingsState } from "pages/settings.slint";
 import { Pressable } from "pressable.slint";
 import { StudioPart, PickZone, StudioLayers } from "pick.slint";
 import { SafeZone } from "snap.slint";
+import { Notices } from "messages.slint";
+import { Intro } from "intro.slint";
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -166,11 +166,11 @@ export component LauncherShell inherits Rectangle {
     callback close();
     property <length> inline: Theme.inline(root.width);
     property <int> settings-section: SettingsState.section;
-    /// Where the page sits: below the top bar, above the footer, within the side gutters.
+    /// Where the page sits: below the top bar and the notices, above the footer, within the side gutters.
     out property <length> main-x: root.inline;
-    out property <length> main-y: Theme.bar;
+    out property <length> main-y: Theme.bar + notices.height;
     out property <length> main-width: root.width - 2 * root.inline;
-    out property <length> main-height: root.height - Theme.bar - Theme.footer-height;
+    out property <length> main-height: root.height - root.main-y - Theme.footer-height;
 
     /// Tells the theme which page shows and how big the window is, for the text colours over its picture. Called
     /// again when another shell (the in-window studio's preview) has set them.
@@ -236,8 +236,9 @@ export component LauncherShell inherits Rectangle {
     }
 
     title-bar := Rectangle {
-        y: 0;
+        y: -0.875 * Theme.rem * (1 - Intro.out(1180, 1520));
         height: Theme.bar;
+        opacity: Intro.part(1180, 1420);
 
         // A press on the empty bar hands the window to the system's move (Rust: `window_drag.rs`); a second press
         // soon after maximises or restores it. `WindowMoveArea` waited for a drag past a threshold, which Windows
@@ -334,6 +335,8 @@ export component LauncherShell inherits Rectangle {
                 has-head: AccountState.has-head;
                 chevron: AccountState.entries.length > 0;
                 open: AccountState.menu-open;
+                inviting: AccountState.inviting;
+                asks: AccountState.asks;
                 clicked => { AccountState.chip-clicked(); }
             }
         }
@@ -362,6 +365,13 @@ export component LauncherShell inherits Rectangle {
         }
     }
 
+    notices := Notices {
+        x: root.main-x;
+        y: Theme.bar;
+        width: root.main-width;
+        height: self.preferred-height;
+    }
+
     main := Rectangle {
         x: root.main-x;
         y: root.main-y;
@@ -371,6 +381,7 @@ export component LauncherShell inherits Rectangle {
         if root.page == Page.play: PlayPage {
             window-width: root.width;
             window-height: root.height;
+            window-y: root.main-y;
             figures-editable: root.figures-editable;
         }
         if root.page == Page.play && ThemeArt.has-art: Image {
@@ -389,21 +400,18 @@ export component LauncherShell inherits Rectangle {
         if root.page == Page.servers: ServersPage {
             window-width: root.width;
             window-height: root.height;
+            window-y: root.main-y;
         }
         if root.page == Page.settings: SettingsPage {
             width: parent.width;
             height: parent.height;
-        }
-
-        if root.page == Page.play && ImportState.hint-visible && !ImportState.dialog-open && !QuickSetupState.dialog-open: ImportHint {
-            x: Theme.rem;
-            y: Theme.rem;
         }
     }
 
     footer := Rectangle {
         y: root.height - self.height;
         height: Theme.footer-height;
+        opacity: Intro.part(1360, 1600);
 
         version-text := Shade {
             x: root.inline;

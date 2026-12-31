@@ -906,7 +906,7 @@ Planned flow (the launcher side is not built yet, the server side is live): the 
 
 After the run the launcher shows exactly what will be sent and sends only after the tester presses Send. Nothing is sent without that press. The data is the run results, the GPU name and driver, the CPU name and core count, the RAM size, the OS version, the resolution, the refresh rate, the client version and an optional nickname the tester types. No account name, UUID, token, IP address or hardware ID.
 
-The result goes to `https://bench.makoclient.com/v1/result` as JSON. The Worker checks the exact schema, stores one row per result in the EU D1 database `mako-bench-eu`, and answers with an id. Its code, deploy steps and the viewer `tools/bench-results.ps1` are in `services/bench-worker` in the private `Jan1k1/mako-backend` repo. The data handling is described in [05-security.md](05-security.md#benchmark-results).
+The result goes to `https://api.makoclient.com/v1/result` as JSON. Our server checks every field, stores the result for 90 days and answers with an id. Its code is in the private `Jan1k1/mako-backend` repo. The data handling is described in [05-security.md](05-security.md#benchmark-results).
 
 ## Far horizon: exact chunks near, far terrain beyond (2026-11-19, issue #215 step 3)
 

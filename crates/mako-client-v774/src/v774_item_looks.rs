@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use mako_assets::{Facts, ItemDefinitions, Look, MISSING_MODEL, MODEL_LOOK, Place, full_id};
+use mako_assets::{Facts, InUse, ItemDefinitions, Look, MISSING_MODEL, MODEL_LOOK, Place, full_id};
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::{ItemRegistry, RegistryLookups};
 
@@ -29,13 +29,18 @@ pub fn use_definitions(definitions: &Arc<ItemDefinitions>, items: &Arc<ItemRegis
 
 /// The look of a stack, or the name of another item of the game whose look it takes. `None` for a
 /// stack that looks like the item it is.
-pub fn look(stack: &Slot, lookups: &RegistryLookups, place: Place) -> Option<String> {
+pub fn look(
+    stack: &Slot,
+    lookups: &RegistryLookups,
+    place: Place,
+    in_use: InUse,
+) -> Option<String> {
     let known = DEFINITIONS
         .read()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
     let known = known.as_ref().map(|(all, items)| (&**all, &**items));
-    look_in(known, stack, lookups, place)
+    look_in(known, stack, lookups, place, in_use)
 }
 
 fn look_in(
@@ -43,6 +48,7 @@ fn look_in(
     stack: &Slot,
     lookups: &RegistryLookups,
     place: Place,
+    in_use: InUse,
 ) -> Option<String> {
     let asked = stack.added.iter().find_map(|component| match component {
         DataComponent::ItemModel(name) => Some(name.as_str()),
@@ -63,6 +69,7 @@ fn look_in(
     // Asked for every item in the world in every frame, and most packs define a few items only.
     if let Some((definitions, items)) = known.filter(|(definitions, _)| definitions.has(&name)) {
         let mut facts = Facts::at(place);
+        facts.in_use = in_use;
         facts.named = asked.is_some_and(|_| own != Some(&*name));
         let item_name = |id: i32| lookups.item_name(id);
         facts.charge = match loaded_crossbow_model(CROSSBOW, stack, item_name) {
@@ -138,12 +145,53 @@ mod tests {
             added,
             ..Slot::empty()
         };
-        let look = |stack: &Slot| look_in(None, stack, &lookups, Place::Gui);
+        let look = |stack: &Slot| look_in(None, stack, &lookups, Place::Gui, InUse::default());
         assert_eq!(look(&stack(Vec::new())), None);
         let missing = format!("{MODEL_LOOK}{MISSING_MODEL}");
         for name in ["shop:sword", "Shop:Sword", "../x", ""] {
             let asked = stack(vec![DataComponent::ItemModel(name.into())]);
             assert_eq!(look(&asked).as_deref(), Some(missing.as_str()), "{name}");
+        }
+    }
+
+    /// A bow of a server's own: `item_model` names its definition, which asks for the draw.
+    #[test]
+    fn a_bow_with_a_model_of_its_own_is_drawn_in_stages() {
+        let model = |name: &str| format!(r#"{{"type":"model","model":"shop:{name}"}}"#);
+        let bow = format!(
+            r#"{{"model":{{"type":"condition","property":"using_item","on_false":{},"on_true":
+                {{"type":"range_dispatch","property":"use_duration","scale":0.05,"entries":[
+                    {{"threshold":0.65,"model":{}}},{{"threshold":0.9,"model":{}}}],"fallback":{}}}}}}}"#,
+            model("bow"),
+            model("pulling_1"),
+            model("pulling_2"),
+            model("pulling_0"),
+        );
+        let definitions = ItemDefinitions::from_files([("shop:bow", bow.as_bytes())]);
+        let mut lookups = RegistryLookups::empty();
+        let names = ["minecraft:air".to_string(), "minecraft:bow".to_string()];
+        lookups.set_names("minecraft:item", &names);
+        let stack = Slot {
+            count: 1,
+            item_id: 1,
+            added: vec![DataComponent::ItemModel("shop:bow".into())],
+            ..Slot::empty()
+        };
+        for (ticks, name) in [
+            (None, "bow"),
+            (Some(0.0), "pulling_0"),
+            (Some(13.0), "pulling_1"),
+            (Some(18.0), "pulling_2"),
+        ] {
+            let in_use = InUse {
+                ticks,
+                ..InUse::default()
+            };
+            for place in [Place::FirstPersonRight, Place::ThirdPersonLeft, Place::Gui] {
+                let known = Some((&definitions, &ItemRegistry::empty()));
+                let look = look_in(known, &stack, &lookups, place, in_use);
+                assert_eq!(look, Some(format!("look:shop:{name}")), "{ticks:?}");
+            }
         }
     }
 
@@ -198,7 +246,16 @@ mod tests {
                 },
             ))]
         };
-        for place in [Place::Gui, Place::FirstPersonRight] {
+        let used = InUse {
+            ticks: Some(20.0),
+            pull: 0.8,
+            cast: false,
+        };
+        for (place, in_use) in [
+            (Place::Gui, InUse::default()),
+            (Place::FirstPersonRight, InUse::default()),
+            (Place::FirstPersonRight, used),
+        ] {
             for (item, added, alone, copied) in [
                 (1, Vec::new(), "minecraft:crossbow", None),
                 (1, loaded(2), "minecraft:crossbow_arrow", None),
@@ -224,6 +281,7 @@ mod tests {
                     &stack,
                     &lookups,
                     place,
+                    in_use,
                 );
                 assert_eq!(look.as_deref(), copied, "{alone} {place:?}");
             }

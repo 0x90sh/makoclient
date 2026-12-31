@@ -16,6 +16,18 @@ pub fn kill_sound_event(index: usize) -> &'static str {
         .unwrap_or(KILL_SOUND_EVENTS[0])
 }
 
+const MODERN_KILL_SOUND_EVENTS: &[&str] = &[
+    "minecraft:entity.experience_orb.pickup",
+    "minecraft:entity.player.levelup",
+    "minecraft:block.note_block.pling",
+    "minecraft:block.anvil.land",
+];
+
+pub fn modern_kill_sound_event(legacy: &str) -> &'static str {
+    let index = KILL_SOUND_EVENTS.iter().position(|event| *event == legacy);
+    MODERN_KILL_SOUND_EVENTS[index.unwrap_or(0)]
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct KillTracker {
     last: Option<(i32, bool, Instant)>,

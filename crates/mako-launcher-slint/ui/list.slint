@@ -457,21 +457,3 @@ export component ListNote inherits Rectangle {
         wrap: word-wrap;
     }
 }
-
-/// The short message at the top of a page (the web launcher's `notify`).
-export component PageToast inherits Rectangle {
-    in property <string> text;
-    y: 0.5 * Theme.rem;
-    width: toast-text.preferred-width + 6 * Theme.rem;
-    height: toast-text.preferred-height + 2 * Theme.rem;
-    background: @radial-gradient(circle, Theme.a(Theme.bg, 242) 0%, Theme.a(Theme.bg, 204) 55%, Theme.a(Theme.bg, 0) 100%);
-
-    toast-text := Text {
-        x: 3 * Theme.rem;
-        y: Theme.rem;
-        text: root.text;
-        color: Theme.text;
-        font-size: 0.875 * Theme.rem;
-        font-weight: Theme.semibold;
-    }
-}

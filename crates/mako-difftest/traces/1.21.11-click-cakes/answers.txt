@@ -1,0 +1,913 @@
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 -1 stone
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 candle_cake[lit=false]
+F
+S|0 0 0 red_candle_cake[lit=false]
+F
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+S|0 0 -1 stone
+S|0 0 0 cake[bites=2]
+P
+S|0 0 0 cake[bites=2]
+P
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+F
+S|0 0 0 cake[bites=2]
+F
+S|0 0 0 cake[bites=2]
+F
+S|0 0 0 cake[bites=2]
+F
+S|0 0 0 cake[bites=2]
+P
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+P
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 -1 stone
+S|0 0 0 cake[bites=3]
+P
+S|0 0 0 cake[bites=3]
+P
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+F
+S|0 0 0 cake[bites=3]
+F
+S|0 0 0 cake[bites=3]
+F
+S|0 0 0 cake[bites=3]
+F
+S|0 0 0 cake[bites=3]
+P
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+P
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+S|0 0 -1 stone
+S|0 0 0 cake[bites=4]
+P
+S|0 0 0 cake[bites=4]
+P
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+F
+S|0 0 0 cake[bites=4]
+F
+S|0 0 0 cake[bites=4]
+F
+S|0 0 0 cake[bites=4]
+F
+S|0 0 0 cake[bites=4]
+P
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+P
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+S|0 0 -1 stone
+S|0 0 0 cake[bites=5]
+P
+S|0 0 0 cake[bites=5]
+P
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+F
+S|0 0 0 cake[bites=5]
+F
+S|0 0 0 cake[bites=5]
+F
+S|0 0 0 cake[bites=5]
+F
+S|0 0 0 cake[bites=5]
+P
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+P
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+S|0 0 -1 stone
+S|0 0 0 cake[bites=6]
+P
+S|0 0 0 cake[bites=6]
+P
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+F
+S|0 0 0 cake[bites=6]
+F
+S|0 0 0 cake[bites=6]
+F
+S|0 0 0 cake[bites=6]
+F
+S|0 0 0 cake[bites=6]
+P
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+P
+S|0 0 0 cake[bites=6]
+S|0 0 0 air
+S|0 0 0 air
+S|0 0 0 air
+S|0 0 -1 stone
+S|0 0 0 air
+P
+S|0 0 0 air
+P
+S|0 0 0 air
+S|0 0 0 air
+F
+S|0 0 0 air
+F
+S|0 0 0 air
+F
+S|0 0 0 air
+F
+S|0 0 0 air
+P
+S|0 0 0 air
+S|0 0 0 air
+P
+S|0 0 0 air
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 -1 stone
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+F
+F
+F
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 -1 stone
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 candle_cake[lit=true]
+S|0 0 0 candle_cake[lit=true]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 -1 stone
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+F
+F
+F
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 -1 stone
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 red_candle_cake[lit=true]
+S|0 0 0 red_candle_cake[lit=true]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 candle_cake[lit=false]
+S|0 0 0 red_candle_cake[lit=false]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=2]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=4]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=5]
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+S|0 0 0 cake[bites=6]
+S|0 0 0 air
+S|0 0 0 air
+S|0 0 0 air
+S|0 0 0 air
+S|0 0 0 air
+S|0 0 0 air
+S|0 0 0 air
+S|0 0 0 air
+S|0 0 0 air
+S|0 0 0 air
+S|0 0 0 air
+S|0 0 0 air
+S|0 0 0 air
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 candle_cake[lit=true]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 red_candle_cake[lit=true]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+C
+C
+S|0 0 -1 stone
+S|0 0 -1 stone
+P
+P
+P
+P
+P
+S|0 0 0 candle_cake[lit=false]
+F
+S|0 0 0 red_candle_cake[lit=false]
+F
+F
+F
+F
+F
+P
+P
+S|0 0 -1 oak_wall_sign[facing=north,waterlogged=false]
+P
+P
+P
+C
+C
+S|0 0 -1 stone
+S|0 0 -1 stone
+P
+P
+P
+P
+P
+F
+F
+F
+F
+F
+F
+F
+F
+P
+P
+S|0 0 -1 oak_wall_sign[facing=north,waterlogged=false]
+P
+P
+P
+C
+C
+S|0 0 -1 stone
+S|0 0 -1 stone
+P
+P
+P
+P
+P
+F
+F
+F
+F
+F
+F
+F
+F
+P
+P
+S|0 0 -1 oak_wall_sign[facing=north,waterlogged=false]
+P
+P
+P
+C
+C
+S|0 0 -1 stone
+S|0 0 -1 stone
+P
+P
+P
+P
+P
+F
+F
+F
+F
+F
+F
+F
+F
+P
+P
+S|0 0 -1 oak_wall_sign[facing=north,waterlogged=false]
+P
+P
+P
+C
+C
+S|0 0 -1 stone
+S|0 0 -1 stone
+P
+P
+P
+P
+P
+F
+F
+F
+F
+F
+F
+F
+F
+P
+P
+S|0 0 -1 oak_wall_sign[facing=north,waterlogged=false]
+P
+P
+P
+C
+C
+S|0 0 -1 stone
+S|0 0 -1 stone
+P
+P
+P
+P
+P
+F
+F
+F
+F
+F
+F
+F
+F
+P
+P
+S|0 0 -1 oak_wall_sign[facing=north,waterlogged=false]
+P
+P
+P
+C
+C
+S|0 0 -1 stone
+S|0 0 -1 stone
+P
+P
+P
+P
+P
+F
+F
+F
+F
+F
+F
+F
+F
+P
+P
+S|0 0 -1 oak_wall_sign[facing=north,waterlogged=false]
+P
+P
+P
+P
+P
+S|0 0 -1 stone
+S|0 0 -1 stone
+P
+P
+P
+P
+P
+F
+F
+F
+F
+F
+F
+F
+F
+P
+P
+S|0 0 -1 oak_wall_sign[facing=north,waterlogged=false]
+P
+P
+P
+P
+P
+S|0 0 -1 stone
+S|0 0 -1 stone
+P
+P
+P
+P
+P
+F
+F
+F
+F
+S|0 0 0 candle_cake[lit=true]
+S|0 0 0 candle_cake[lit=true]
+F
+F
+P
+P
+S|0 0 -1 oak_wall_sign[facing=north,waterlogged=false]
+P
+P
+P
+P
+P
+S|0 0 -1 stone
+S|0 0 -1 stone
+P
+P
+P
+P
+P
+F
+F
+F
+F
+F
+F
+F
+F
+P
+P
+S|0 0 -1 oak_wall_sign[facing=north,waterlogged=false]
+P
+P
+P
+P
+P
+S|0 0 -1 stone
+S|0 0 -1 stone
+P
+P
+P
+P
+P
+F
+F
+F
+F
+S|0 0 0 red_candle_cake[lit=true]
+S|0 0 0 red_candle_cake[lit=true]
+F
+F
+P
+P
+S|0 0 -1 oak_wall_sign[facing=north,waterlogged=false]
+P
+P
+P
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+P
+P
+F
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+P
+P
+F
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+P
+P
+F
+F
+S|0 0 0 candle_cake[lit=false]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 candle_cake[lit=false]
+P
+F
+F
+S|0 0 0 candle_cake[lit=false]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 candle_cake[lit=false]
+P
+F
+F
+S|0 0 0 candle_cake[lit=false]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 candle_cake[lit=false]
+P
+F
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 candle_cake[lit=true]
+S|0 0 0 cake[bites=1]
+P
+P
+S|0 0 0 candle_cake[lit=true]
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 candle_cake[lit=true]
+S|0 0 0 cake[bites=1]
+P
+P
+S|0 0 0 candle_cake[lit=true]
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 candle_cake[lit=true]
+S|0 0 0 cake[bites=1]
+P
+P
+S|0 0 0 candle_cake[lit=true]
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 candle_cake[lit=true]
+S|0 0 0 cake[bites=1]
+P
+P
+S|0 0 0 candle_cake[lit=true]
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 candle_cake[lit=true]
+S|0 0 0 cake[bites=1]
+P
+P
+S|0 0 0 candle_cake[lit=true]
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+S|0 0 0 candle_cake[lit=true]
+S|0 0 0 cake[bites=1]
+P
+P
+S|0 0 0 candle_cake[lit=true]
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+P
+P
+F
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+P
+P
+F
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+P
+P
+F
+F
+S|0 0 0 red_candle_cake[lit=false]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 red_candle_cake[lit=false]
+P
+F
+F
+S|0 0 0 red_candle_cake[lit=false]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 red_candle_cake[lit=false]
+P
+F
+F
+S|0 0 0 red_candle_cake[lit=false]
+S|0 0 0 cake[bites=1]
+F
+S|0 0 0 cake[bites=1]
+S|0 0 0 red_candle_cake[lit=false]
+P
+F
+F
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+C
+P
+F
+F
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+C
+P
+F
+F
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+C
+P
+F
+F
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+C
+P
+F
+F
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+C
+P
+F
+F
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+S|0 0 0 cake[bites=3]
+C
+P
+F
+F
+S
+S
+S
+S
+S
+S
+P
+P
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]
+S|0 0 0 candle[candles=1,lit=false,waterlogged=false]
+S|0 0 0 candle[candles=1,lit=false,waterlogged=false]
+S
+P
+S
+P
+S
+P
+P
+P
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]
+P
+P
+P
+S
+P
+S
+P
+S
+P
+S
+P
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]
+P
+P
+P
+S
+S
+S
+S
+S
+S
+P
+P
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]
+S|0 0 0 candle[candles=1,lit=false,waterlogged=false]
+S|0 0 0 candle[candles=1,lit=false,waterlogged=false]
+S
+P
+S
+P
+S
+P
+P
+P
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]
+P
+P
+P
+S
+P
+S
+P
+S
+P
+S
+P
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]
+P
+P
+P

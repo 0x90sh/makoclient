@@ -5,8 +5,8 @@ use anyhow::{Context, Result};
 use mako_assets::MinecraftDir;
 use mako_auth::Endpoints;
 use mako_integrated_server::v774::{
-    Distances, FlatBlocks, Guests, HostConfig, LanDoor, LocalServer, OpenWorld, PlayerMode,
-    RecipeBook, SavesV774, ServerConfig, SpawnLists, TcpHost, item_blocks,
+    Distances, FlatBlocks, Guests, HostConfig, LanDoor, LocalServer, OpenWorld, Pause, PlayerMode,
+    RecipeBook, SavesV774, ServerConfig, SpawnLists, TcpHost, VanillaFiles, item_blocks,
 };
 use mako_protocol::v774::address::offline_uuid;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
@@ -22,8 +22,17 @@ pub struct Hosted {
     door: Option<LanDoor>,
     host: TcpHost,
     distances: Arc<Distances>,
+    pause: Arc<Pause>,
     name: String,
+    /// The world's name among the waypoints.
+    pub waypoints: String,
     owner: Guests,
+}
+
+/// What the waypoints of the player's own world are kept under. No world of 1.8.9 has a slash in
+/// its name, and the time tells a new world from a deleted one that had the same folder.
+pub fn waypoints_name(folder: &str, created: i64) -> String {
+    format!("{VERSION_ID}/{created}/{folder}")
 }
 
 impl Hosted {
@@ -37,13 +46,20 @@ impl Hosted {
     }
 
     /// Lets others from the network in on `port`, where the list of LAN worlds shows this one as
-    /// `<player> - <world>`.
-    pub fn open_to_lan(&mut self, player: &str, guests: Guests, port: u16) -> Result<()> {
+    /// `<player> - <world>`. The player's `account` is the one the guests see the skin of.
+    pub fn open_to_lan(
+        &mut self,
+        player: &str,
+        account: Option<String>,
+        guests: Guests,
+        port: u16,
+    ) -> Result<()> {
         let world = OpenWorld {
             owner: player.to_owned(),
             motd: format!("{player} - {}", self.name),
             guests,
             ask: crate::v774_accounts::ask_at(Endpoints::default()),
+            skin: crate::v774_accounts::skin_at(Endpoints::default(), account),
         };
         self.door = Some(
             self.host
@@ -57,6 +73,13 @@ impl Hosted {
     pub fn set_distances(&self, view: i32, simulation: i32) {
         self.distances.set(view, simulation);
     }
+
+    /// Whether the player wants the world to stand still. True once it does: somebody else who
+    /// plays in it keeps it going.
+    pub fn pause(&self, wanted: bool) -> bool {
+        self.pause.want(wanted);
+        wanted && self.pause.stands()
+    }
 }
 
 fn read_registries() -> Option<(BlockRegistry, Option<ItemRegistry>)> {
@@ -65,6 +88,17 @@ fn read_registries() -> Option<(BlockRegistry, Option<ItemRegistry>)> {
     let blocks = BlockRegistry::from_file(&report).ok()?;
     let items = ItemRegistry::from_file(&report.with_file_name("items.json")).ok();
     Some((blocks, items))
+}
+
+fn vanilla_files() -> Option<VanillaFiles> {
+    let dir = MinecraftDir::locate().ok()?;
+    let report = dir.blocks_report_path(VERSION_ID)?;
+    Some(VanillaFiles {
+        jar: dir.version_jar_path(VERSION_ID).ok()?,
+        biome_parameters: report
+            .parent()?
+            .join("biome_parameters/minecraft/overworld.json"),
+    })
 }
 
 type TagFiles = std::collections::HashMap<String, Vec<String>>;
@@ -184,6 +218,7 @@ pub fn open_world(
     distances: Distances,
 ) -> Result<Hosted> {
     let distances = Arc::new(distances);
+    let pause = Arc::new(Pause::default());
     let blocks = Arc::new(blocks.clone());
     let items = Arc::new(items.clone());
     let config_with_recipes = ServerConfig {
@@ -191,16 +226,19 @@ pub fn open_world(
         spawns: Arc::new(read_spawn_lists()),
         data: crate::v774_host_data::read_game_data(),
         distances: Some(distances.clone()),
+        pause: pause.clone(),
         one_player: config.bind.ip().is_loopback(),
         ..ServerConfig::default()
     };
-    let target = saves()
+    let mut target = saves()
         .open_locked(folder, blocks.clone(), items)
         .with_context(|| format!("cannot open the world {folder}"))?;
     if let Some(name) = nameless {
         target.hand_over_nameless_player(offline_uuid(name));
     }
+    target.vanilla = vanilla_files();
     let name = target.meta.name.clone();
+    let waypoints = waypoints_name(folder, target.meta.created);
     let owner = Guests {
         mode: target.meta.game_mode.into(),
         commands: target.meta.allows_commands(),
@@ -215,7 +253,9 @@ pub fn open_world(
         door: None,
         host,
         distances,
+        pause,
         name,
+        waypoints,
         owner,
     })
 }
@@ -263,6 +303,7 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
     } else {
         server_config
     };
+    let pause = server_config.pause.clone();
     let server = LocalServer::spawn(server_config, flat).context("cannot start the server")?;
     let host = TcpHost::start(server, config)
         .with_context(|| format!("cannot listen on {}", config.bind))?;
@@ -271,7 +312,9 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
         door: None,
         host,
         distances: Arc::new(Distances::new(8, 8)),
+        pause,
         name: String::new(),
+        waypoints: String::new(),
         owner: Guests {
             mode: PlayerMode::Creative,
             commands: false,

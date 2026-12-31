@@ -654,7 +654,10 @@ impl Environment {
         }
         if let Some(sight) = state.sight {
             let view = chunks as f32 * 16.0;
-            let [start, end] = sight.range(view);
+            let [mut start, end] = sight.range(view);
+            if sight.medium == FogMedium::Air && state.fog_start > FOG_START_FRACTION {
+                start = start.max(end * state.fog_start.min(0.99));
+            }
             shape = FogShape::Modern { start, end };
             fog = sight.color(fog, state.night_vision);
             let water = sight.medium == FogMedium::Water;
@@ -1579,7 +1582,7 @@ impl Lighting {
     }
 
     pub fn at(&self, world: &mako_world::World, point: glam::Vec3) -> Lamp {
-        let (sky, block) = world.entity_light(
+        let (sky, block) = world.drawn_light(
             point.x.floor() as i32,
             point.y.floor() as i32,
             point.z.floor() as i32,

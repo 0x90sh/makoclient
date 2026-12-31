@@ -464,7 +464,53 @@ pub struct DroppedItems {
     /// Where the textures `quads` show lie in their atlas.
     textures: Arc<[HeldTexture]>,
     viewer: Option<Onlooker>,
+    pub style: ItemStyle,
 }
+
+/// The Item Physics and 2D Items mods.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ItemStyle {
+    pub physics: bool,
+    pub flat: bool,
+}
+
+/// How a mod puts a thin item down, instead of the bobbing and spinning one.
+fn modded(
+    look: &ItemLook,
+    shift: Vec3,
+    lowest: f32,
+    style: ItemStyle,
+    viewer: Option<Onlooker>,
+    thin: bool,
+) -> Option<Mat4> {
+    let phase = phase_of(look.uuid);
+    let ground = Vec3::Y * REST_FIT;
+    if style.physics {
+        let turned = Mat4::from_translation(look.position + ground)
+            * Mat4::from_rotation_y(phase)
+            * Mat4::from_translation(shift);
+        return Some(if thin {
+            turned
+                * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+                * Mat4::from_translation(Vec3::Y * -(lowest + LYING_CENTRE))
+        } else {
+            turned * Mat4::from_translation(Vec3::Y * -lowest)
+        });
+    }
+    if !style.flat || !thin {
+        return None;
+    }
+    let toward = viewer?.eye - look.position;
+    let lift = Vec3::Y * (bob(look.age, phase) + REST_FIT - lowest);
+    Some(
+        Mat4::from_translation(look.position + lift)
+            * Mat4::from_rotation_y(toward.x.atan2(toward.z))
+            * Mat4::from_translation(shift),
+    )
+}
+
+/// Half the height of a flat icon as it lies on the ground.
+const LYING_CENTRE: f32 = 0.25;
 
 /// Who the models are drawn for, to leave out what they cannot see.
 #[derive(Clone, Copy)]
@@ -495,6 +541,18 @@ const IDLE: u64 = 200;
 /// So often a finer model looks for room though nothing left the sheet.
 const SEARCH: u64 = 64;
 
+/// A block out of the chunk mesh.
+pub struct LoneBlock<'a> {
+    pub state: i32,
+    /// Which of the state's models it shows.
+    pub choice: usize,
+    /// The corner of its cell.
+    pub corner: Vec3,
+    pub sides: &'a mako_render::v774::SideLights,
+    /// It is blended over what is behind it, like slime in the chunk mesh.
+    pub translucent: bool,
+}
+
 impl DroppedItems {
     /// Leaves out what `viewer` cannot see from now on, or nothing.
     pub fn look_from(&mut self, viewer: Option<Onlooker>) {
@@ -503,6 +561,7 @@ impl DroppedItems {
 
     /// Makes sure every item lying within `range` of `center` has a texture
     /// cell. `bake` loads an item the first time it is seen.
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
         world: &World,
@@ -510,10 +569,20 @@ impl DroppedItems {
         center: [f64; 3],
         range: f64,
         variant: &dyn Fn(i32) -> usize,
+        moving: &[super::pistons::MovingPiece],
         bake: Baker<'_>,
     ) {
         self.frame += 1;
         self.kinds.begin();
+        for piece in moving {
+            let distance: f64 = (0..3)
+                .map(|axis| (piece.at[axis] - center[axis]).powi(2))
+                .sum();
+            if distance <= range * range {
+                self.asking = distance as f32;
+                self.ensure_state(piece.state as i32, piece.choice, bake);
+            }
+        }
         for entity in world.entities.iter().chain(caged.iter()) {
             let distance: f64 = entity
                 .position
@@ -531,19 +600,11 @@ impl DroppedItems {
                     .equipment
                     .get(&hand)
                     .filter(|stack| !stack.is_empty())
-                    .filter(|stack| {
-                        hand != super::worn_head::HEAD
-                            || world
-                                .item_name(stack.item_id)
-                                .is_some_and(|item| super::worn_head::is_item_head(item, stack))
-                    })
                     .and_then(|stack| {
-                        let place = if hand == super::worn_head::HEAD {
-                            Place::Head
-                        } else {
-                            super::arm_place(world, entity, hand)
-                        };
-                        super::item_look(world, stack, place)
+                        if hand == super::worn_head::HEAD {
+                            return super::head_look(world, stack);
+                        }
+                        super::item_look(world, stack, super::arm_place(world, entity, hand))
                     })
                 {
                     self.ensure(hand_model(&name), bake);
@@ -757,19 +818,22 @@ impl DroppedItems {
         }
     }
 
-    /// Draws a falling block, its cell's corner at `corner`, lit like the terrain. Sides turned
-    /// away from `eye` are left out: a dripstone's two sides of one plane would flicker.
-    #[allow(clippy::too_many_arguments)]
-    pub fn draw_falling(
+    /// Draws a falling block or one a piston moves, lit like the terrain. Sides turned away from
+    /// `eye` are left out: a dripstone's two sides of one plane would flicker.
+    pub fn draw_block(
         &mut self,
-        state: i32,
-        choice: usize,
-        corner: Vec3,
+        block: LoneBlock<'_>,
         eye: Vec3,
-        sides: &mako_render::v774::SideLights,
         lighting: &mako_render::Lighting,
         mesh: &mut EntityMeshV774,
     ) {
+        let LoneBlock {
+            state,
+            choice,
+            corner,
+            sides,
+            translucent,
+        } = block;
         self.quads.clear();
         if let Some(baked) = self.models.of_state(state, choice)
             && let Some((item, slot)) = baked.drawable()
@@ -794,6 +858,7 @@ impl DroppedItems {
                     mesh.nether(),
                 );
                 quad.corners = quad.corners.map(|c| c + corner);
+                quad.translucent = translucent;
                 mesh.push_block(quad, slot, [HELD_ATLAS; 2], colors);
             }
         }
@@ -1392,8 +1457,10 @@ impl DroppedItems {
         let n = copies(count);
         let shifts = copy_offsets(n, look.item_id, baked.depth);
         self.textures = Arc::clone(&sprite.textures);
+        let thin = baked.depth <= FLAT_DEPTH;
         for shift in shifts.iter().take(n) {
-            let pose = resting(look, *shift, Mat4::IDENTITY, baked.lowest);
+            let pose = modded(look, *shift, baked.lowest, self.style, self.viewer, thin)
+                .unwrap_or_else(|| resting(look, *shift, Mat4::IDENTITY, baked.lowest));
             push_quads(
                 baked,
                 item,

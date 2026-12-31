@@ -1,11 +1,16 @@
 import { Theme, ThemeArt } from "theme.slint";
 import { StudioPart, PickZone } from "pick.slint";
 import { Pressable, FocusTrap } from "pressable.slint";
+import { Intro } from "intro.slint";
 
 export struct AccountEntry {
     uuid: string,
     name: string,
     active: bool,
+    /// What a click does while the active account is not signed in, for example "Sign in again".
+    detail: string,
+    has-head: bool,
+    head: image,
 }
 
 /// The account chip, the account menu and the sign-in dialog. Rust sets the properties and handles the callbacks
@@ -15,6 +20,10 @@ export global AccountState {
     in property <bool> chip-visible;
     in property <string> label: "Sign in";
     in property <bool> signed-in;
+    /// No account is known: the chip stands out as a button.
+    in property <bool> inviting;
+    /// The account is known, but it has to sign in again.
+    in property <bool> asks;
     in property <image> head;
     in property <bool> has-head;
     in property <[AccountEntry]> entries;
@@ -53,6 +62,37 @@ component Icon inherits Path {
     stroke-line-join: round;
 }
 
+/// The head of an account, or our logo while it has none.
+component Head inherits Rectangle {
+    in property <image> head;
+    in property <bool> has-head;
+    in property <length> size;
+    in property <color> ink: Theme.soft;
+    width: root.size;
+
+    if root.has-head: Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: root.size;
+        height: root.size;
+        border-radius: root.size / 6;
+        clip: true;
+        Image {
+            width: 100%;
+            height: 100%;
+            source: root.head;
+            image-rendering: pixelated;
+        }
+    }
+    if !root.has-head: Image {
+        y: (parent.height - self.height) / 2;
+        width: root.size;
+        height: root.size;
+        source: @image-url("../../../launcher/assets/mark.svg");
+        image-fit: contain;
+        colorize: root.ink;
+    }
+}
+
 export component AccountChip inherits Rectangle {
     callback clicked;
     in property <string> label;
@@ -60,35 +100,59 @@ export component AccountChip inherits Rectangle {
     in property <bool> has-head;
     in property <bool> chevron;
     in property <bool> open;
+    /// A button in the accent colour instead of plain text, while no account is known.
+    in property <bool> inviting;
+    in property <bool> asks;
+    property <bool> lit: touch.has-hover || root.open;
     width: row.preferred-width;
     height: 2.5 * Theme.rem;
     accessible-role: button;
-    accessible-label: AccountState.signed-in ? "Account: " + root.label : root.label;
+    accessible-label: root.asks ? "Account: " + root.label + ", not signed in"
+        : AccountState.signed-in ? "Account: " + root.label : root.label;
     accessible-expanded: root.open;
     accessible-action-default => { root.clicked(); }
 
+    if root.inviting: Rectangle {
+        y: 0.125 * Theme.rem;
+        height: 2.25 * Theme.rem;
+        border-radius: Theme.button-radius;
+        border-width: 1px;
+        border-color: Theme.accent-bright.with-alpha(root.lit ? 1 : 0.55);
+        background: root.lit ? Theme.accent : Theme.accent.with-alpha(0.26);
+        animate background, border-color { duration: Theme.fast; }
+
+        // One gleam when the launcher opens, then it stays calm.
+        if Intro.playing: Rectangle {
+            property <float> way: -0.3 + 1.6 * Intro.part(1420, 1800);
+            border-radius: Theme.button-radius;
+            background: @linear-gradient(105deg,
+                Theme.white.with-alpha(0) clamp(self.way - 0.25, 0, 1) * 100%,
+                Theme.white.with-alpha(0.45) clamp(self.way, 0, 1) * 100%,
+                Theme.white.with-alpha(0) clamp(self.way + 0.25, 0, 1) * 100%);
+            visible: self.way > -0.25 && self.way < 1.25;
+        }
+    }
+
     row := HorizontalLayout {
-        padding-left: 4px;
-        padding-right: 4px;
-        spacing: 0.625 * Theme.rem;
+        padding-left: root.inviting ? 0.75 * Theme.rem : 4px;
+        padding-right: root.inviting ? 0.875 * Theme.rem : 4px;
+        spacing: root.inviting ? 0.5 * Theme.rem : 0.625 * Theme.rem;
         alignment: start;
 
-        if root.has-head: Rectangle {
-            width: 1.75 * Theme.rem;
-            Image {
-                y: (parent.height - self.height) / 2;
-                width: 1.75 * Theme.rem;
-                height: 1.75 * Theme.rem;
-                source: root.head;
-                image-rendering: pixelated;
-            }
+        Head {
+            size: root.inviting ? 1.125 * Theme.rem : root.has-head ? 1.625 * Theme.rem : 1.25 * Theme.rem;
+            head: root.head;
+            has-head: root.has-head;
+            ink: root.inviting && root.lit ? Theme.white : ThemeArt.bar.text;
+            opacity: root.asks && !root.lit ? 0.6 : 1;
+            animate opacity { duration: Theme.fast; }
         }
 
         Text {
             text: root.label;
             max-width: 10 * Theme.rem;
             overflow: elide;
-            color: touch.has-hover || root.open ? ThemeArt.bar.text : ThemeArt.bar.soft;
+            color: root.inviting && root.lit ? Theme.white : root.inviting || root.lit ? ThemeArt.bar.text : ThemeArt.bar.soft;
             font-size: 0.875 * Theme.rem;
             font-weight: Theme.semibold;
             vertical-alignment: center;
@@ -118,33 +182,46 @@ export component AccountChip inherits Rectangle {
 }
 
 component MenuRow inherits Rectangle {
-    in property <string> label;
-    in property <bool> active;
+    in property <AccountEntry> entry;
     callback clicked;
-    height: 2.3125 * Theme.rem;
+    height: (root.entry.detail == "" ? 2.625 : 3.125) * Theme.rem;
     border-radius: 6px;
     background: touch.has-hover ? Theme.surface-3 : transparent;
     accessible-role: button;
-    accessible-label: root.label;
+    accessible-label: root.entry.detail == "" ? root.entry.name : root.entry.name + ". " + root.entry.detail;
     accessible-checkable: true;
-    accessible-checked: root.active;
+    accessible-checked: root.entry.active;
     accessible-action-default => { root.clicked(); }
 
     HorizontalLayout {
-        padding-left: 0.75 * Theme.rem;
+        padding-left: 0.5 * Theme.rem;
         padding-right: 0.75 * Theme.rem;
-        spacing: Theme.rem;
+        spacing: 0.75 * Theme.rem;
 
-        Text {
-            text: root.label;
-            overflow: elide;
-            color: root.active || touch.has-hover ? Theme.text : Theme.soft;
-            font-size: 0.875 * Theme.rem;
-            font-weight: Theme.semibold;
-            vertical-alignment: center;
+        Head {
+            size: 1.5 * Theme.rem;
+            head: root.entry.head;
+            has-head: root.entry.has-head;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+
+            Text {
+                text: root.entry.name;
+                overflow: elide;
+                color: root.entry.active || touch.has-hover ? Theme.text : Theme.soft;
+                font-size: 0.875 * Theme.rem;
+                font-weight: Theme.semibold;
+            }
+            if root.entry.detail != "": Text {
+                text: root.entry.detail;
+                color: Theme.accent-bright;
+                font-size: 0.75 * Theme.rem;
+            }
         }
 
-        if root.active: Icon {
+        if root.entry.active && root.entry.detail == "": Icon {
             y: (parent.height - self.height) / 2;
             commands: "m5 12 4 4L19 6";
             stroke: Theme.muted;
@@ -205,8 +282,7 @@ export component AccountMenu inherits Rectangle {
             spacing: 0.25 * Theme.rem;
 
             MenuRow {
-                label: entry.name;
-                active: entry.active;
+                entry: entry;
                 clicked => { AccountState.switch-account(entry.uuid); }
             }
             RemoveButton {
@@ -217,7 +293,7 @@ export component AccountMenu inherits Rectangle {
         }
 
         Rectangle {
-            height: 2.3125 * Theme.rem;
+            height: 2.625 * Theme.rem;
             border-radius: 6px;
             background: add-touch.has-hover ? Theme.surface-3 : transparent;
             accessible-role: button;
@@ -225,14 +301,19 @@ export component AccountMenu inherits Rectangle {
             accessible-action-default => { AccountState.add-account(); }
 
             HorizontalLayout {
-                padding-left: 0.75 * Theme.rem;
-                spacing: Theme.rem;
+                padding-left: 0.5 * Theme.rem;
+                spacing: 0.75 * Theme.rem;
                 alignment: start;
 
-                Icon {
-                    y: (parent.height - self.height) / 2;
-                    commands: "M4 8h13m-4-4 4 4-4 4M20 16H7m4-4-4 4 4 4";
-                    stroke: Theme.muted;
+                // As wide as a head, so all the names start on one line.
+                Rectangle {
+                    width: 1.5 * Theme.rem;
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        commands: "M12 5v14M5 12h14";
+                        stroke: Theme.muted;
+                    }
                 }
                 Text {
                     text: "Add account";
@@ -261,10 +342,12 @@ component MicrosoftButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     callback clicked;
-    height: 2.5 * Theme.rem;
-    width: row.preferred-width;
-    border-radius: 6px;
-    background: touch.has-hover && root.enabled ? #3b3b3b : #2f2f2f;
+    property <color> ink: Theme.light ? #ffffff : #1f1f1f;
+    height: 3 * Theme.rem;
+    border-radius: Theme.button-radius;
+    background: Theme.light
+        ? (touch.has-hover && root.enabled ? #444444 : #2f2f2f)
+        : touch.pressed && root.enabled ? #d9dee5 : touch.has-hover && root.enabled ? #e9eef5 : #ffffff;
     opacity: root.enabled ? 1 : 0.7;
     animate background { duration: Theme.fast; }
     accessible-role: button;
@@ -272,32 +355,36 @@ component MicrosoftButton inherits Rectangle {
     accessible-enabled: root.enabled;
     accessible-action-default => { root.clicked(); }
 
-    row := HorizontalLayout {
-        padding-left: 0.875 * Theme.rem;
-        padding-right: 0.875 * Theme.rem;
-        spacing: 0.75 * Theme.rem;
+    // The logo and the text sit in the middle as one group.
+    property <length> gap: 0.75 * Theme.rem;
+    property <length> left: (self.width - logo.width - self.gap - text.preferred-width) / 2;
 
-        logo := Rectangle {
-            width: 1.3125 * Theme.rem;
-            // The four squares of the Microsoft logo (viewBox 21, squares 9 wide, 1 from the edge).
-            property <length> unit: self.width / 21;
-            Rectangle { x: logo.unit; y: logo.unit; width: 9 * logo.unit; height: 9 * logo.unit; background: #f25022; }
-            Rectangle { x: 11 * logo.unit; y: logo.unit; width: 9 * logo.unit; height: 9 * logo.unit; background: #7fba00; }
-            Rectangle { x: logo.unit; y: 11 * logo.unit; width: 9 * logo.unit; height: 9 * logo.unit; background: #00a4ef; }
-            Rectangle { x: 11 * logo.unit; y: 11 * logo.unit; width: 9 * logo.unit; height: 9 * logo.unit; background: #ffb900; }
-        }
-        Text {
-            text: root.label;
-            color: Theme.white;
-            font-size: 0.9375 * Theme.rem;
-            font-weight: Theme.semibold;
-            vertical-alignment: center;
-        }
+    logo := Rectangle {
+        // The four squares of the Microsoft logo: each 10 of 21 wide, with a gap of 1.
+        property <length> unit: 1.25 * Theme.rem / 21;
+        x: root.left;
+        y: (root.height - self.height) / 2;
+        width: 21 * self.unit;
+        height: 21 * self.unit;
+        Rectangle { x: 0; y: 0; width: 10 * logo.unit; height: 10 * logo.unit; background: #f25022; }
+        Rectangle { x: 11 * logo.unit; y: 0; width: 10 * logo.unit; height: 10 * logo.unit; background: #7fba00; }
+        Rectangle { x: 0; y: 11 * logo.unit; width: 10 * logo.unit; height: 10 * logo.unit; background: #00a4ef; }
+        Rectangle { x: 11 * logo.unit; y: 11 * logo.unit; width: 10 * logo.unit; height: 10 * logo.unit; background: #ffb900; }
+    }
+
+    text := Text {
+        x: root.left + logo.width + root.gap;
+        height: root.height;
+        text: root.label;
+        color: root.ink;
+        font-size: Theme.rem;
+        font-weight: Theme.semibold;
+        vertical-alignment: center;
     }
 
     touch := Pressable {
         enabled: root.enabled;
-        mouse-cursor: pointer;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
 }
@@ -317,8 +404,9 @@ component TextAction inherits Rectangle {
     text := Text {
         text: root.label;
         color: touch.has-hover && root.enabled ? Theme.text : Theme.muted;
-        font-size: 0.875 * Theme.rem;
+        font-size: 0.9375 * Theme.rem;
         font-weight: Theme.semibold;
+        horizontal-alignment: center;
         vertical-alignment: center;
         animate color { duration: Theme.fast; }
     }
@@ -333,7 +421,17 @@ component TextAction inherits Rectangle {
 /// The sign-in dialog: the full window dimmed, the panel in the middle.
 export component SignInDialog inherits Rectangle {
     callback close;
+    /// The code that was copied last, so a new one can be copied again.
+    property <string> copied;
     background: Theme.a(Theme.bg, 153);
+
+    clip := TextInput {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        read-only: true;
+        text: AccountState.user-code;
+    }
 
     TouchArea {
         clicked => { root.close(); }
@@ -427,10 +525,8 @@ export component SignInDialog inherits Rectangle {
                     }
                 }
 
-                HorizontalLayout {
-                    spacing: Theme.rem;
-                    alignment: start;
-                    height: 2.5 * Theme.rem;
+                VerticalLayout {
+                    spacing: 0.5 * Theme.rem;
 
                     if !AccountState.waiting: MicrosoftButton {
                         label: AccountState.browser ? "Finish in your browser"
@@ -438,14 +534,31 @@ export component SignInDialog inherits Rectangle {
                         enabled: !AccountState.busy && !AccountState.browser;
                         clicked => { AccountState.sign-in(); }
                     }
-                    if !AccountState.waiting && !AccountState.busy && !AccountState.browser: TextAction {
-                        label: "Use a code instead";
-                        clicked => { AccountState.sign-in-link(); }
+                    if !AccountState.waiting && !AccountState.busy && !AccountState.browser: HorizontalLayout {
+                        alignment: center;
+
+                        TextAction {
+                            label: "Use a code instead";
+                            clicked => { AccountState.sign-in-link(); }
+                        }
                     }
-                    if AccountState.waiting || AccountState.browser: TextAction {
-                        label: AccountState.canceling ? "Canceling…" : "Cancel";
-                        enabled: !AccountState.canceling;
-                        clicked => { AccountState.cancel-sign-in(); }
+                    if AccountState.waiting || AccountState.browser: HorizontalLayout {
+                        alignment: AccountState.waiting ? start : center;
+                        spacing: 1.5 * Theme.rem;
+
+                        if AccountState.waiting: TextAction {
+                            label: root.copied == AccountState.user-code ? "Copied" : "Copy code";
+                            clicked => {
+                                clip.select-all();
+                                clip.copy();
+                                root.copied = AccountState.user-code;
+                            }
+                        }
+                        TextAction {
+                            label: AccountState.canceling ? "Canceling…" : "Cancel";
+                            enabled: !AccountState.canceling;
+                            clicked => { AccountState.cancel-sign-in(); }
+                        }
                     }
                 }
             }

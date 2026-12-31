@@ -48,11 +48,15 @@ jobs:
             target/debug/mako-launcher-slint --screenshot "shots/settings-$state.png" --page settings --state "$state"
           done
           target/debug/mako-launcher-slint --screenshot shots/play-1024x640.png --size 1024x640
+          # The smallest screen the pages are made for: 1280x720 at 125 % with a taskbar.
+          for page in play mods packs servers settings; do
+            target/debug/mako-launcher-slint --screenshot "shots/$page-1024x528.png" --page "$page" --size 1024x528 --game crashed
+          done
           target/debug/mako-launcher-slint --screenshot shots/mods-add.png --page mods --state add
           target/debug/mako-launcher-slint --screenshot shots/mods-offline.png --page mods --state offline
           target/debug/mako-launcher-slint --screenshot shots/packs-installed.png --page packs --state installed
           target/debug/mako-launcher-slint --screenshot shots/packs-offline.png --page packs --state offline
-          for state in downloading download-started download-failed download-cancelled signed-out account-menu-open several-accounts sign-in-dialog sign-in-browser sign-in-waiting sign-in-failed beta-locked dev \
+          for state in downloading download-started download-failed download-cancelled signed-out account-menu-open several-accounts sign-in-dialog sign-in-browser sign-in-waiting sign-in-failed beta-locked dev picker picker-closed \
             update-checking update-up-to-date update-available update-available-portable update-downloading \
             update-downloading-unknown update-verifying update-ready update-ready-auto update-ready-running \
             update-installing update-failed update-offline update-toast-ready update-toast-installing \

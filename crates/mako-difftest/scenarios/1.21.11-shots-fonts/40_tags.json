@@ -1,0 +1,51 @@
+{
+ "name": "tags",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "time set noon",
+    "summon minecraft:armor_stand 2.5 4.4 4.5 {Marker:1b,Invisible:1b,NoGravity:1b,CustomName:\"★ é » │ ü ě ř Ж ❤\",CustomNameVisible:1b}",
+    "summon minecraft:armor_stand -1.5 4.4 4.5 {Marker:1b,Invisible:1b,NoGravity:1b,CustomName:{\"text\": \"é ě b\", \"bold\": true, \"color\": \"gold\"},CustomNameVisible:1b}",
+    "summon minecraft:armor_stand 2.5 5.0 4.5 {Marker:1b,Invisible:1b,NoGravity:1b,CustomName:\"Icons \",CustomNameVisible:1b}",
+    "summon minecraft:armor_stand -1.5 5.0 4.5 {Marker:1b,Invisible:1b,NoGravity:1b,CustomName:{\"text\": \"\", \"extra\": [\"Hud \", {\"text\": \"AB\", \"font\": \"mako:hud\"}, \" \", {\"sprite\": \"block/stone\"}, {\"player\": {\"texture\": \"minecraft:entity/player/wide/steve\"}}]},CustomNameVisible:1b}",
+    "summon minecraft:armor_stand 2.5 5.6 4.5 {Marker:1b,Invisible:1b,NoGravity:1b,CustomName:{\"text\": \"Panel \", \"color\": \"white\"},CustomNameVisible:1b}",
+    "summon minecraft:armor_stand -1.5 5.6 4.5 {Marker:1b,Invisible:1b,NoGravity:1b,CustomName:{\"text\": \"Lines ě é\", \"italic\": true, \"underlined\": true, \"strikethrough\": true},CustomNameVisible:1b}",
+    "summon minecraft:armor_stand 0.5 6.2 4.5 {Marker:1b,Invisible:1b,NoGravity:1b,CustomName:{\"text\": \"Fine  中 가\"},CustomNameVisible:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ]
+}

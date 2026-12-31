@@ -1,9 +1,9 @@
 //! 1.21.11 biome colours: grass, foliage, dry foliage and water, the sky and the fog.
 //!
-//! Everything comes from the player's own install, read once at start: the three colour maps
-//! (`textures/colormap/{grass,foliage,dry_foliage}.png`) and the biome definitions
-//! (`data/minecraft/worldgen/biome/*.json`: temperature, downfall, the colour overrides, the
-//! grass modifier and the sky colour). Nothing of it is committed.
+//! The three colour maps (`textures/colormap/{grass,foliage,dry_foliage}.png`) come from the player's
+//! own install, read once at start. What a biome is like (temperature, downfall, the colour overrides,
+//! the grass modifier and the sky colour) is what the server says; where it only names a biome, the
+//! install's own definition counts (`data/minecraft/worldgen/biome/*.json`). Nothing of it is committed.
 //!
 //! The colour of a block is the average over the square around it that the Biome Blend option
 //! sets (5x5 by default), taken at the block's own height.
@@ -12,7 +12,9 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use mako_assets::{Image, VersionJar};
-use serde_json::Value;
+pub use mako_world_v774::environment::GrassModifier;
+use mako_world_v774::environment::{BiomeInfo, FogEnd, biome_file};
+use mako_world_v774::{BiomeId, World};
 
 use super::fog::{WATER_COLOR, WATER_END};
 
@@ -34,15 +36,8 @@ pub enum Source {
     Water,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GrassModifier {
-    None,
-    DarkForest,
-    Swamp,
-}
-
 /// The parts of a biome definition that decide colours.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BiomeVisual {
     pub temperature: f32,
     pub downfall: f32,
@@ -97,44 +92,27 @@ impl BiomeVisual {
         }
     }
 
-    fn from_json(json: &Value) -> Option<Self> {
-        let effects = &json["effects"];
-        let attributes = &json["attributes"];
-        let colour = |value: &Value| -> Option<[u8; 3]> {
-            let text = value.as_str()?.strip_prefix('#')?;
-            let rgb = u32::from_str_radix(text, 16).ok()?;
-            Some([(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8])
-        };
-        Some(Self {
-            temperature: json["temperature"].as_f64()? as f32,
-            downfall: json["downfall"].as_f64()? as f32,
-            grass: colour(&effects["grass_color"]),
-            foliage: colour(&effects["foliage_color"]),
-            dry_foliage: colour(&effects["dry_foliage_color"]),
-            water: colour(&effects["water_color"]).unwrap_or(Self::plains().water),
-            water_fog: colour(&attributes["minecraft:visual/water_fog_color"]),
-            water_fog_end: distance(
-                &attributes["minecraft:visual/water_fog_end_distance"],
-                WATER_END,
-            ),
-            sky: colour(&attributes["minecraft:visual/sky_color"]),
-            fog: colour(&attributes["minecraft:visual/fog_color"]),
-            modifier: match effects["grass_color_modifier"].as_str() {
-                Some("dark_forest") => GrassModifier::DarkForest,
-                Some("swamp") => GrassModifier::Swamp,
-                _ => GrassModifier::None,
+    /// A biome as a data pack or the server describes it.
+    fn of(info: &BiomeInfo) -> Self {
+        let look = &info.look;
+        Self {
+            temperature: info.temperature,
+            downfall: look.downfall,
+            grass: look.grass,
+            foliage: look.foliage,
+            dry_foliage: look.dry_foliage,
+            water: look.water.unwrap_or(Self::plains().water),
+            water_fog: look.water_fog,
+            water_fog_end: match look.water_fog_end {
+                Some(FogEnd::Blocks(blocks)) => blocks,
+                Some(FogEnd::Times(part)) => (WATER_END * part).min(f32::MAX),
+                None => WATER_END,
             },
-        })
+            sky: look.sky,
+            fog: look.fog,
+            modifier: look.grass_modifier,
+        }
     }
-}
-
-/// A distance attribute of a biome: a number, or a factor for `base`.
-fn distance(value: &Value, base: f32) -> f32 {
-    let factor = (value["modifier"] == "multiply")
-        .then(|| value["argument"].as_f64())
-        .flatten();
-    let blocks = factor.map_or(value.as_f64(), |factor| Some(factor * f64::from(base)));
-    blocks.map_or(base, |blocks| (blocks as f32).max(0.0))
 }
 
 /// The colour maps and every biome of the install.
@@ -207,11 +185,8 @@ impl BiomeTints {
                 continue;
             };
             let Ok(bytes) = jar.read(&path) else { continue };
-            let Ok(json) = serde_json::from_slice::<Value>(&bytes) else {
-                continue;
-            };
-            if let Some(visual) = BiomeVisual::from_json(&json) {
-                biomes.insert(name.to_string(), visual);
+            if let Some(info) = biome_file(&bytes) {
+                biomes.insert(name.to_string(), BiomeVisual::of(&info));
             }
         }
         if biomes.is_empty() {
@@ -233,6 +208,16 @@ impl BiomeTints {
             biomes,
             plains: BiomeVisual::plains(),
             maps,
+        }
+    }
+
+    /// The biome with this registry id: as the server describes it, else the install's own of that
+    /// name.
+    pub fn biome(&self, world: &World, id: BiomeId) -> BiomeVisual {
+        let (registries, id) = (&world.registries, id as i32);
+        match registries.biome_info(id) {
+            Some(info) => BiomeVisual::of(info),
+            None => *self.visual(registries.name(BIOME_REGISTRY_NAME, id).unwrap_or_default()),
         }
     }
 
@@ -291,7 +276,7 @@ const KERNEL: [f64; 7] = [0.0, 1.0, 4.0, 6.0, 4.0, 1.0, 0.0];
 /// the Gaussian kernel the client uses, so it fades across biome borders. `value` gets each
 /// cell's biome; cells outside the loaded world count as plains.
 pub fn blend_around(
-    world: &mako_world_v774::World,
+    world: &World,
     tints: &BiomeTints,
     pos: [f64; 3],
     value: impl Fn(&BiomeVisual) -> [f32; 3],
@@ -310,7 +295,7 @@ pub fn blend_around(
     let mut sum = [0.0f64; 3];
     let mut total = 0.0f64;
     // Nearly always all of the cells are of one biome.
-    let mut last: Option<(Option<mako_world_v774::BiomeId>, [f32; 3])> = None;
+    let mut last: Option<(Option<BiomeId>, [f32; 3])> = None;
     for (i, wx) in wx.iter().enumerate() {
         for (j, wy) in wy.iter().enumerate() {
             for (k, wz) in wz.iter().enumerate() {
@@ -329,12 +314,7 @@ pub fn blend_around(
                 let biome = world.biome(bx, by, bz);
                 let colour = match last {
                     Some((known, colour)) if known == biome => colour,
-                    _ => {
-                        let visual = biome
-                            .and_then(|id| world.registries.name(BIOME_REGISTRY_NAME, id as i32))
-                            .map_or(tints.visual("minecraft:plains"), |name| tints.visual(name));
-                        value(visual)
-                    }
+                    _ => value(&biome.map_or(tints.plains, |id| tints.biome(world, id))),
                 };
                 last = Some((biome, colour));
                 for (acc, channel) in sum.iter_mut().zip(colour) {
@@ -345,7 +325,7 @@ pub fn blend_around(
         }
     }
     if total <= 0.0 {
-        return value(tints.visual("minecraft:plains"));
+        return value(&tints.plains);
     }
     sum.map(|acc| (acc / total) as f32)
 }
@@ -357,6 +337,11 @@ pub fn pack_rgb(colour: [u8; 3]) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+    use mako_protocol::v774::nbt::Nbt;
+    use mako_world_v774::{Dimension, RegistryLookups};
+    use serde_json::Value;
+
     use super::*;
 
     fn gradient_map() -> Vec<[u8; 3]> {
@@ -402,6 +387,103 @@ mod tests {
         assert_eq!(t.visual("some_mod:odd"), &BiomeVisual::plains());
     }
 
+    /// `lobby:winter`, `lobby:cold` and the forest of `1.21.11-shots-canopy` (oracle run 52821173911):
+    /// the server's own word counts, also for a name the game has.
+    #[test]
+    fn a_biome_looks_as_the_server_describes_it() {
+        let entry = |id: &str, data: Option<Value>| RegistryEntry {
+            id: id.into(),
+            data: data.and_then(|json| Nbt::from_json(&json)),
+        };
+        let biomes = Registry {
+            id: BIOME_REGISTRY_NAME.into(),
+            entries: vec![
+                entry(
+                    "lobby:winter",
+                    Some(serde_json::json!({
+                        "temperature": 0.0, "downfall": 0.5,
+                        "effects": {"water_color": "#90c0ff", "foliage_color": "#a8aca8"},
+                        "attributes": {"minecraft:visual/sky_color": "#d0d8e0"}
+                    })),
+                ),
+                entry(
+                    "lobby:cold",
+                    Some(serde_json::json!({
+                        "temperature": -0.5, "downfall": 0.9, "effects": {"water_color": "#3f76e4"}
+                    })),
+                ),
+                entry(
+                    "minecraft:swamp",
+                    Some(serde_json::json!({
+                        "temperature": 0.7, "downfall": 0.8,
+                        "effects": {"water_color": "#c02060", "foliage_color": "#ff3030"}
+                    })),
+                ),
+                entry("minecraft:swamp", None),
+                entry("lobby:unknown", None),
+            ],
+        };
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.registries = RegistryLookups::from_registries(&[biomes], &[]).unwrap();
+        let t = tints();
+        let foliage = |id| t.colour(&t.biome(&world, id), Source::Foliage, 0, 0);
+        assert_eq!(foliage(0), [0xA8, 0xAC, 0xA8]);
+        assert_eq!(t.biome(&world, 0).sky, Some([0xD0, 0xD8, 0xE0]));
+        // Below zero counts as zero: the corner of the map.
+        assert_eq!(foliage(1), [255, 255, 7]);
+        assert_eq!(foliage(2), [0xFF, 0x30, 0x30]);
+        assert_eq!(t.biome(&world, 2).modifier, GrassModifier::None);
+        assert_eq!(t.biome(&world, 3), *t.visual("minecraft:swamp"));
+        for nowhere in [4, 5, BiomeId::MAX] {
+            assert_eq!(t.biome(&world, nowhere), BiomeVisual::plains());
+        }
+    }
+
+    #[test]
+    fn hostile_numbers_stay_inside_the_maps_and_leave_the_fog_finite() {
+        let t = tints();
+        for temperature in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX, 0.5] {
+            for downfall in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MIN, 0.5] {
+                let visual = BiomeVisual {
+                    temperature,
+                    downfall,
+                    ..BiomeVisual::plains()
+                };
+                for source in [Source::Grass, Source::Foliage, Source::DryFoliage] {
+                    t.colour(&visual, source, 0, 0);
+                }
+            }
+        }
+        let fog = |value: Value| {
+            serde_json::json!({
+                "temperature": 0.5, "downfall": 0.5,
+                "attributes": {"minecraft:visual/water_fog_end_distance": value}
+            })
+        };
+        for value in [
+            serde_json::json!(1e300),
+            serde_json::json!(3e38),
+            serde_json::json!({"modifier": "multiply", "argument": 3e38}),
+        ] {
+            let biomes = Registry {
+                id: BIOME_REGISTRY_NAME.into(),
+                entries: vec![RegistryEntry {
+                    id: "lobby:odd".into(),
+                    data: Nbt::from_json(&fog(value.clone())),
+                }],
+            };
+            let mut world = World::new(Dimension::OVERWORLD);
+            world.registries = RegistryLookups::from_registries(&[biomes], &[]).unwrap();
+            let visual = t.biome(&world, 0);
+            assert!(visual.water_fog_end.is_finite(), "{value}");
+            // Between two cells, where some weights are 0.
+            for at in [2.0, 3.0] {
+                let end = blend_around(&world, &t, [at; 3], |_| [visual.water_fog_end; 3])[0];
+                assert!(end.is_finite(), "{value} at {at}");
+            }
+        }
+    }
+
     #[test]
     fn overrides_win_over_the_map() {
         let t = tints();
@@ -438,11 +520,11 @@ mod tests {
 
     #[test]
     fn biome_json_is_parsed() {
-        let json: Value = serde_json::from_str(
-            r##"{"temperature":0.8,"downfall":0.9,"effects":{"water_color":"#617b64","grass_color_modifier":"swamp","foliage_color":"#6a7039"},"attributes":{"minecraft:visual/sky_color":"#78a7ff","minecraft:visual/water_fog_color":"#232317","minecraft:visual/water_fog_end_distance":{"argument":0.85,"modifier":"multiply"}}}"##,
+        let info = biome_file(
+            br##"{"temperature":0.8,"downfall":0.9,"effects":{"water_color":"#617b64","grass_color_modifier":"swamp","foliage_color":"#6a7039"},"attributes":{"minecraft:visual/sky_color":"#78a7ff","minecraft:visual/water_fog_color":"#232317","minecraft:visual/water_fog_end_distance":{"argument":0.85,"modifier":"multiply"}}}"##,
         )
         .unwrap();
-        let v = BiomeVisual::from_json(&json).unwrap();
+        let v = BiomeVisual::of(&info);
         assert_eq!(v.water, [0x61, 0x7B, 0x64]);
         assert_eq!(v.foliage, Some([0x6A, 0x70, 0x39]));
         assert_eq!(v.sky, Some([0x78, 0xA7, 0xFF]));

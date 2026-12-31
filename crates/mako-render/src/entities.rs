@@ -409,14 +409,34 @@ pub struct WornModel {
     pub phase: f32,
 }
 
+impl WornModel {
+    /// Whether the rest of the player's gear hides it. `armour` tells which slots hold armour (boots 0,
+    /// helmet 3), `crowned` whether there is a block or a skull on the head.
+    pub fn is_hidden(&self, armour: impl Fn(usize) -> bool, crowned: bool) -> bool {
+        if self.over_armour {
+            return false;
+        }
+        let attach = self.model.attach();
+        if crowned && attach == Attach::Head {
+            return true;
+        }
+        !self.takes_helmet_off(crowned) && attach.armour_slot().is_some_and(armour)
+    }
+
+    /// Whether the helmet is not drawn while this is.
+    pub fn takes_helmet_off(&self, crowned: bool) -> bool {
+        self.replaces_helmet && !self.over_armour && !crowned && self.model.attach() == Attach::Head
+    }
+}
+
 pub const LEATHER_DEFAULT: u32 = 0xa06540;
 const LEATHER_MATERIAL: u8 = 0;
-const GLOW_FLOOR: f32 = 0.82;
-const AURA: [(f32, f32); 2] = [(0.3, 0.2), (0.75, 0.08)];
+pub(crate) const GLOW_FLOOR: f32 = 0.82;
+pub(crate) const AURA: [(f32, f32); 2] = [(0.3, 0.2), (0.75, 0.08)];
 const TEXEL_MIDDLE: [f32; 2] = [0.5; 2];
-const SPARKLE_EDGE: f32 = 0.75;
-const SPARKLE_SHARPEN: f32 = 1.6;
-const SPARKLE_FAINTEST: f32 = 0.08;
+pub(crate) const SPARKLE_EDGE: f32 = 0.75;
+pub(crate) const SPARKLE_SHARPEN: f32 = 1.6;
+pub(crate) const SPARKLE_FAINTEST: f32 = 0.08;
 const CUBE_FACES: [[u8; 4]; 6] = [
     [0, 1, 3, 2],
     [4, 6, 7, 5],
@@ -500,28 +520,6 @@ pub(crate) fn head_item_lifted(crown: &HeadItem<'_>, lift: f32) -> Mat4 {
         * Mat4::from_rotation_y(std::f32::consts::PI)
         * Mat4::from_scale(Vec3::new(BLOCK_ON_HEAD, -BLOCK_ON_HEAD, -BLOCK_ON_HEAD))
         * display_matrix(&crown.held.model.head)
-}
-
-fn hidden_by_gear(
-    item: &WornModel,
-    armour: &[Option<Armour>; ARMOUR_SLOTS],
-    crowned: bool,
-) -> bool {
-    if item.over_armour {
-        return false;
-    }
-    let attach = item.model.attach();
-    if crowned && attach == Attach::Head {
-        return true;
-    }
-    !replaces_helmet(item, crowned)
-        && attach
-            .armour_slot()
-            .is_some_and(|slot| armour[slot].is_some())
-}
-
-fn replaces_helmet(item: &WornModel, crowned: bool) -> bool {
-    item.replaces_helmet && !item.over_armour && !crowned && item.model.attach() == Attach::Head
 }
 
 fn texel_of(origin: (u32, u32), uv: [[f32; 2]; 4]) -> [f32; 2] {
@@ -1155,7 +1153,7 @@ impl EntityMesh {
         if !self.ghost {
             let rest = PlayerPose::default().skeleton(player.model);
             for item in &worn {
-                if hidden_by_gear(item, &player.armour, crowned) {
+                if item.is_hidden(|slot| player.armour[slot].is_some(), crowned) {
                     continue;
                 }
                 let mut matrices = [Mat4::IDENTITY; 6];
@@ -1652,7 +1650,7 @@ impl EntityMesh {
             && self
                 .worn
                 .iter()
-                .any(|item| replaces_helmet(item, crown.is_some()))
+                .any(|item| item.takes_helmet_off(crown.is_some()))
         {
             armour[helmet] = None;
         }
@@ -2185,7 +2183,7 @@ impl EntityMesh {
         (right, up): (Vec3, Vec3),
         width: f32,
         (glyphs, lines): (
-            impl Iterator<Item = (u8, f32, Color, bool)> + Clone,
+            impl Iterator<Item = impl LabelInk> + Clone,
             impl Iterator<Item = LabelLine> + Clone,
         ),
         (sneaking, badge): (bool, impl Into<Badge>),
@@ -2249,7 +2247,7 @@ impl EntityMesh {
         let faint_light = if sneaking { style.light } else { [1.0; 3] };
         let glyphs_in = move |light: [f32; 3]| {
             let glyphs = glyphs.clone();
-            glyphs.map(move |(code, x, color, italic)| (code, x, lit(color, light), italic))
+            glyphs.map(move |ink| ink.with_color(lit(ink.color(), light)))
         };
         let lines_in = move |light: [f32; 3]| {
             let lines = lines.clone();
@@ -2258,21 +2256,8 @@ impl EntityMesh {
                 ..line
             })
         };
-        let shadowed = |light: [f32; 3]| {
-            glyphs_in(light).map(|(code, x, [r, g, b, a], italic)| {
-                (
-                    code,
-                    x,
-                    [
-                        r * LABEL_SHADOW_FACTOR,
-                        g * LABEL_SHADOW_FACTOR,
-                        b * LABEL_SHADOW_FACTOR,
-                        a,
-                    ],
-                    italic,
-                )
-            })
-        };
+        let shadowed =
+            |light: [f32; 3]| glyphs_in(light).map(|ink| ink.with_color(shadow_color(ink.color())));
         if badge.is_some() {
             self.badge(faint, &rect, -half, faint_alpha, badge);
         }
@@ -2332,7 +2317,7 @@ impl EntityMesh {
         (left, y): (f32, f32),
         shadow: bool,
         (glyphs, lines): (
-            impl Iterator<Item = (u8, f32, Color, bool)> + Clone,
+            impl Iterator<Item = impl LabelInk> + Clone,
             impl Iterator<Item = LabelLine> + Clone,
         ),
     ) {
@@ -2352,29 +2337,13 @@ impl EntityMesh {
         };
         if shadow {
             let below = |x0: f32, y0: f32, x1: f32, y1: f32| rect(x0, y0 + 1.0, x1, y1 + 1.0);
-            let dark = glyphs.clone().map(|(code, x, [r, g, b, a], italic)| {
-                (
-                    code,
-                    x,
-                    [
-                        r * LABEL_SHADOW_FACTOR,
-                        g * LABEL_SHADOW_FACTOR,
-                        b * LABEL_SHADOW_FACTOR,
-                        a,
-                    ],
-                    italic,
-                )
-            });
+            let dark = glyphs
+                .clone()
+                .map(|ink| ink.with_color(shadow_color(ink.color())));
             self.text(layer, &below, left + 1.0, dark, 1.0);
-            let dark = lines.clone().map(|line| {
-                let [r, g, b, a] = line.color;
-                let color = [
-                    r * LABEL_SHADOW_FACTOR,
-                    g * LABEL_SHADOW_FACTOR,
-                    b * LABEL_SHADOW_FACTOR,
-                    a,
-                ];
-                LabelLine { color, ..line }
+            let dark = lines.clone().map(|line| LabelLine {
+                color: shadow_color(line.color),
+                ..line
             });
             self.lines(layer, &below, left + 1.0, dark, 1.0);
         }
@@ -2390,7 +2359,7 @@ impl EntityMesh {
     pub fn world_text(
         &mut self,
         plane: WorldTextPlane,
-        glyphs: impl Iterator<Item = (u8, f32, Color, bool)> + Clone,
+        glyphs: impl Iterator<Item = impl LabelInk> + Clone,
         lines: impl Iterator<Item = LabelLine> + Clone,
         outline: Option<Color>,
     ) {
@@ -2404,9 +2373,7 @@ impl EntityMesh {
         let at =
             |x: f32, y: f32, depth: f32| anchor + lift * depth + right * (x * px) - up * (y * px);
         if let Some(color) = outline {
-            let shade = glyphs
-                .clone()
-                .map(move |(code, x, _, italic)| (code, x, color, italic));
+            let shade = glyphs.clone().map(move |ink| ink.with_color(color));
             for (dx, dy) in WORLD_OUTLINE {
                 let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
                     [
@@ -2596,34 +2563,84 @@ impl EntityMesh {
         layer: Layer,
         rect: &impl Fn(f32, f32, f32, f32) -> [Vec3; 4],
         left: f32,
-        glyphs: impl Iterator<Item = (u8, f32, Color, bool)>,
+        glyphs: impl Iterator<Item = impl LabelInk>,
         alpha: f32,
     ) {
-        for (code, x, tint, italic) in glyphs {
-            if code == b' ' || code >= 128 {
-                continue;
-            }
-            let x = left + x;
-            let u = f32::from(code % 16) * GLYPH_CELL;
-            let v = f32::from(code / 16) * GLYPH_CELL;
-            let uv = [
-                sheet_uv(FONT_ORIGIN, u, v),
-                sheet_uv(FONT_ORIGIN, u + GLYPH_CELL, v),
-                sheet_uv(FONT_ORIGIN, u + GLYPH_CELL, v + GLYPH_CELL),
-                sheet_uv(FONT_ORIGIN, u, v + GLYPH_CELL),
-            ];
-            let lean = if italic { 1.0 } else { 0.0 };
-            let top = rect(x + lean, 0.0, x + GLYPH_CELL + lean, GLYPH_CELL);
-            let bottom = rect(x - lean, 0.0, x + GLYPH_CELL - lean, GLYPH_CELL);
+        for ink in glyphs {
+            let Some(piece) = ink.piece() else { continue };
+            let (x0, y0) = (left + piece.at[0], piece.at[1]);
+            let (x1, y1) = (x0 + piece.size[0], y0 + piece.size[1]);
+            let [lean, back] = piece.lean;
+            let top = rect(x0 + lean, y0, x1 + lean, y1);
+            let bottom = rect(x0 + back, y0, x1 + back, y1);
+            let [r, g, b, a] = ink.color();
             self.quad(
                 layer,
                 [top[0], top[1], bottom[2], bottom[3]],
-                uv,
-                [tint[0], tint[1], tint[2], tint[3] * alpha],
+                piece.uv,
+                [r, g, b, a * alpha],
                 [1.0, 0.0],
             );
         }
     }
+}
+
+/// What a line of a label draws: a letter of the sheet, or of a cell of its own.
+pub trait LabelInk: Copy {
+    fn color(&self) -> Color;
+    fn with_color(self, color: Color) -> Self;
+    /// `None` when there is nothing to see.
+    fn piece(&self) -> Option<LabelPiece>;
+}
+
+/// The place of a letter on its line in text units, and its picture on the sheet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LabelPiece {
+    pub at: [f32; 2],
+    pub size: [f32; 2],
+    /// How far a slanted letter is moved to the right at its top and at its bottom.
+    pub lean: [f32; 2],
+    pub uv: [[f32; 2]; 4],
+}
+
+/// A character code of the 128 x 128 sheet, its place, its colour and whether it slants.
+impl LabelInk for (u8, f32, Color, bool) {
+    fn color(&self) -> Color {
+        self.2
+    }
+
+    fn with_color(self, color: Color) -> Self {
+        (self.0, self.1, color, self.3)
+    }
+
+    fn piece(&self) -> Option<LabelPiece> {
+        let (code, x, _, italic) = *self;
+        if code == b' ' || code >= 128 {
+            return None;
+        }
+        let u = f32::from(code % 16) * GLYPH_CELL;
+        let v = f32::from(code / 16) * GLYPH_CELL;
+        Some(LabelPiece {
+            at: [x, 0.0],
+            size: [GLYPH_CELL; 2],
+            lean: if italic { [1.0, -1.0] } else { [0.0; 2] },
+            uv: [
+                sheet_uv(FONT_ORIGIN, u, v),
+                sheet_uv(FONT_ORIGIN, u + GLYPH_CELL, v),
+                sheet_uv(FONT_ORIGIN, u + GLYPH_CELL, v + GLYPH_CELL),
+                sheet_uv(FONT_ORIGIN, u, v + GLYPH_CELL),
+            ],
+        })
+    }
+}
+
+fn shadow_color([r, g, b, a]: Color) -> Color {
+    [
+        r * LABEL_SHADOW_FACTOR,
+        g * LABEL_SHADOW_FACTOR,
+        b * LABEL_SHADOW_FACTOR,
+        a,
+    ]
 }
 
 pub enum HealthLabel<G> {
@@ -4153,6 +4170,89 @@ mod tests {
             "{top}"
         );
         assert!(face.z < 0.0, "{face}");
+    }
+
+    #[test]
+    fn a_worn_skull_faces_where_the_head_of_its_wearer_does() {
+        let side = |z: f32| mako_assets::HeldQuad {
+            corners: [[0.0, 1.0, z], [1.0, 1.0, z], [1.0, 0.0, z], [0.0, 0.0, z]],
+            uv: [[0.0; 2]; 4],
+            normal: [0.0, 0.0, z * 2.0 - 1.0],
+            tint: TINT_NONE,
+        };
+        let model = HeldModel {
+            quads: vec![side(1.0), side(0.0)],
+            block: true,
+            frame_turned: false,
+            third_person: Default::default(),
+            first_person: Default::default(),
+            head: Default::default(),
+        };
+        let crown = HeadItem {
+            held: HeldItem {
+                model: &model,
+                enchanted: false,
+                uv_shift: [0.0; 2],
+                skull_skin: None,
+                tints: [[1.0; 4]; 5],
+            },
+            skull: true,
+        };
+        let facing = |sides: &[Vec3]| {
+            let centre = |side: &[Vec3]| side.iter().copied().sum::<Vec3>() / 4.0;
+            (centre(&sides[..4]) - centre(&sides[4..8])).normalize()
+        };
+        let turned = Vec3::new(-0.866_025_4, -0.5, 0.0);
+        let mut wearer = player(SkinModel::Classic, false);
+        wearer.pose.head_yaw = 60.0;
+        wearer.pose.head_pitch = 30.0;
+
+        let mut bare = EntityMesh::default();
+        bare.player_dressed(&wearer, None, None);
+        let mut dressed = EntityMesh::default();
+        dressed.player_dressed(&wearer, None, Some(&crown));
+        let head: Vec<Vec3> = bare.positions().take(8).collect();
+        let skull: Vec<Vec3> = dressed.positions().skip(bare.positions().count()).collect();
+        assert_eq!(skull.len(), 8);
+        assert!(facing(&head).distance(turned) < 1e-3, "{}", facing(&head));
+        assert!(facing(&skull).distance(turned) < 1e-3, "{}", facing(&skull));
+
+        for mouse in [(0.0, 0.0), (60.0, -30.0), (-60.0, 30.0)] {
+            let mut bare = EntityMesh::default();
+            bare.inventory_player_items(&wearer, (100.0, 100.0), mouse, 30.0, None, None);
+            let mut dressed = EntityMesh::default();
+            dressed.inventory_player_items(
+                &wearer,
+                (100.0, 100.0),
+                mouse,
+                30.0,
+                None,
+                Some(&crown),
+            );
+            let head: Vec<Vec3> = bare.positions().take(8).collect();
+            let skull: Vec<Vec3> = dressed.positions().skip(bare.positions().count()).collect();
+            assert_eq!(skull.len(), 8);
+            assert!(
+                facing(&skull).distance(facing(&head)) < 1e-3,
+                "{mouse:?} {} {}",
+                facing(&skull),
+                facing(&head)
+            );
+        }
+
+        let mut zombie = crate::mob_model::MobInstance::new(
+            crate::mob_model::MobKind::Zombie,
+            crate::mob_model::MobLook::default(),
+            Vec3::new(0.5, 64.0, 0.5),
+        );
+        zombie.body_yaw = 30.0;
+        zombie.head_yaw = 60.0;
+        zombie.head_pitch = 30.0;
+        let mut mesh = EntityMesh::default();
+        mesh.mob_crown(&zombie, &crown);
+        let skull: Vec<Vec3> = mesh.positions().collect();
+        assert_eq!(skull.len(), 8);
+        assert!(facing(&skull).distance(turned) < 1e-3, "{}", facing(&skull));
     }
 
     fn player(model: SkinModel, textured: bool) -> PlayerInstance {

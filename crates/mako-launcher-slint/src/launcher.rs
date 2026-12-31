@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use mako_launcher_core::account::{self, Accounts};
@@ -13,6 +14,7 @@ use mako_launcher_core::preferences::{self, Preferences};
 use mako_launcher_core::process::{self, ClientProcess, Session};
 use mako_launcher_core::quick_setup::QuickSetup;
 use mako_launcher_core::update::{self, Channel, Updates};
+use mako_launcher_core::version_offers::{self, Offers};
 use mako_launcher_core::{client_binary, crash, download, import, keychain, link, versions};
 
 mod setup;
@@ -35,6 +37,8 @@ pub struct Snapshot {
     pub warning: Option<String>,
     pub account: account::View,
     pub files: Files,
+    /// The versions our server keeps closed, and the picture of each.
+    pub offers: version_offers::View,
 }
 
 /// The Minecraft files, as the Tauri launcher's `GameFilesView` has them.
@@ -58,6 +62,7 @@ pub struct Launcher {
     import_in_progress: bool,
     quick_setup: Arc<QuickSetup>,
     downloader: Arc<download::VersionInstaller>,
+    offers: Arc<Offers>,
     game_files_ready: bool,
     setup_cache: Option<setup::SetupCache>,
     updates: Arc<Updates>,
@@ -116,7 +121,7 @@ impl Launcher {
             ),
             account::DEV_BUILD,
             mako_auth::Endpoints::default(),
-            keychain::TokenStore::new(Box::new(keychain::SystemKeychain)),
+            keychain::TokenStore::system(folders.config.join("sign-in")),
             folders.cache.as_ref().map(|dir| dir.join("skins")),
             Some(folders.config.join("accounts.json")),
             Some(folders.config.join("entitlements.json")),
@@ -137,7 +142,7 @@ impl Launcher {
             None,
             account::DEV_BUILD,
             mako_auth::Endpoints::default(),
-            keychain::TokenStore::new(Box::new(keychain::SystemKeychain)),
+            keychain::TokenStore::system(folders.config.join("sign-in")),
             None,
             None,
             None,
@@ -167,6 +172,7 @@ impl Launcher {
             import_in_progress: false,
             quick_setup: Arc::new(QuickSetup::default()),
             downloader: Arc::default(),
+            offers: Arc::new(kept_offers(folders)),
             game_files_ready: false,
             setup_cache: None,
             // `open` replaces this with the real updater; without it the launcher never checks for updates.
@@ -187,6 +193,7 @@ impl Launcher {
                 ready: self.game_files_ready,
                 progress: self.downloader.progress(),
             },
+            offers: self.offers.view(),
         })
     }
 
@@ -261,6 +268,7 @@ impl Launcher {
         if versions::playable(id).is_none() {
             bail!("Choose an available Minecraft version.");
         }
+        self.offers.view().check(id)?;
         let mut next = self.preferences.clone();
         next.game_version = id.to_owned();
         self.save(next)
@@ -272,17 +280,17 @@ impl Launcher {
         self.save(next)
     }
 
-    pub fn stop(&mut self) -> Result<()> {
-        self.process.stop().map(drop)
-    }
-
     pub fn recheck_beta(&self) {
         self.accounts.recheck_beta();
     }
 
     /// The accounts, for an action that changes them (sign in, switch, remove). Refused while the game starts or
-    /// runs, as `account_change_allowed` does in the Tauri launcher: the running game holds its own session.
+    /// runs, as `account_change_allowed` does in the Tauri launcher: the running game holds its own session. Also
+    /// refused while an update installs, because the restart would lose a sign-in in the browser.
     pub fn accounts_for_change(&mut self) -> Result<Arc<Accounts>> {
+        if self.updates.installing() {
+            bail!("Wait for the launcher update to finish.");
+        }
         if self.launch_in_progress || self.process.status()?.running {
             bail!("Close the game first, or change the account in its Accounts screen.");
         }
@@ -368,6 +376,7 @@ impl Launcher {
         if self.downloader.running() {
             bail!("Wait for the Minecraft files to finish downloading.");
         }
+        self.offers.view().check(&self.preferences.game_version)?;
         self.launch_in_progress = true;
         Ok((
             self.accounts.clone(),
@@ -386,19 +395,36 @@ impl Launcher {
 pub fn ensure_game_files(handle: &Handle) -> Result<bool> {
     let (own_dir, version_id) = {
         let launcher = lock(handle)?;
+        launcher
+            .offers
+            .view()
+            .check(&launcher.preferences.game_version)?;
         (
             launcher.minecraft_dir.clone(),
             launcher.preferences.game_version.clone(),
         )
     };
     let files = resolve_game_files(&own_dir, &version_id);
+    let next = download::next_download(&own_dir, &version_id).to_owned();
     let mut launcher = lock(handle)?;
     let missing = files == download::GameFiles::Missing && launcher.needs_game_files();
     launcher.game_files_ready = !missing;
     if missing && !launcher.downloader.running() {
-        launcher.downloader.start(own_dir, version_id)?;
+        launcher.downloader.start(own_dir, next)?;
     }
     Ok(!missing)
+}
+
+/// What our server said about the versions the last time.
+pub fn kept_offers(folders: &Folders) -> Offers {
+    Offers::kept(folders.cache.as_ref().map(|dir| dir.join("versions")))
+}
+
+/// Asks our server in the background which versions are open. The next snapshot has the answer.
+pub fn refresh_offers(handle: &Handle) {
+    if let Ok(offers) = lock(handle).map(|launcher| launcher.offers.clone()) {
+        std::thread::spawn(move || offers.refresh());
+    }
 }
 
 /// Asks the running download to stop. It ends within a chunk or two.
@@ -432,7 +458,8 @@ pub fn start(handle: &Handle, start: process::Start) -> Result<(Snapshot, bool)>
         (process::Start::Multiplayer, Some(address)) => process::Start::Join(address),
         (start, _) => start,
     };
-    let args = process::arguments(&launcher.preferences, session.as_ref(), start)?;
+    let mut args = process::arguments(&launcher.preferences, session.as_ref(), start)?;
+    args.extend(launcher.offers.view().arguments());
     let provider: Arc<dyn link::Provider> = Arc::new(launcher.accounts.clone());
     let Launcher {
         process,
@@ -451,6 +478,39 @@ pub fn start(handle: &Handle, start: process::Start) -> Result<(Snapshot, bool)>
     let snapshot = launcher.snapshot()?;
     let close = !snapshot.preferences.keep_open;
     Ok((snapshot, close))
+}
+
+/// How long the game may take to save its world after "Stop game".
+const QUIT_TIME: Duration = Duration::from_secs(10);
+
+/// Ends the running game. It is asked to quit first, which saves the world, and ended by force when it does not do
+/// that in time. Blocks, but the lock is free while it waits.
+pub fn stop(handle: &Handle) -> Result<()> {
+    stop_within(handle, QUIT_TIME)
+}
+
+fn stop_within(handle: &Handle, time: Duration) -> Result<()> {
+    if lock(handle)?.process.ask_to_quit()? {
+        let deadline = Instant::now() + time;
+        while Instant::now() < deadline {
+            if !lock(handle)?.running() {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    lock(handle)?.process.stop().map(drop)
+}
+
+/// Blocks until the game has ended. True when it ended well, false when there is a crash to tell the player about.
+pub fn wait_for_game(handle: &Handle, poll: Duration) -> bool {
+    while lock(handle).is_ok_and(|mut launcher| launcher.running()) {
+        std::thread::sleep(poll);
+    }
+    // The snapshot also counts the crash, for a launcher that ends now.
+    lock(handle)
+        .and_then(|mut launcher| launcher.snapshot())
+        .is_ok_and(|now| !now.session.failed && now.session.crash.is_none())
 }
 
 pub fn resolve_game_files(own_dir: &Path, version_id: &str) -> download::GameFiles {
@@ -505,7 +565,7 @@ impl Launcher {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     struct NoItems;
@@ -522,7 +582,7 @@ mod tests {
         }
     }
 
-    fn launcher(dir: &Path, client: PathBuf) -> Result<Launcher> {
+    pub fn launcher(dir: &Path, client: PathBuf) -> Result<Launcher> {
         let accounts = Arc::new(Accounts::new(
             None,
             false,
@@ -541,6 +601,63 @@ mod tests {
             client,
             accounts,
         )
+    }
+
+    /// A launcher with `script` running as its game.
+    #[cfg(unix)]
+    fn playing(dir: &Path, script: &str) -> Result<Handle> {
+        let mut launcher = launcher(dir, "/bin/sh".into())?;
+        let provider = Arc::new(launcher.accounts.clone());
+        launcher.process.launch(
+            Path::new("/bin/sh"),
+            &dir.join("client.log"),
+            &["-c".into(), script.into()],
+            None,
+            None,
+            provider,
+        )?;
+        Ok(Arc::new(Mutex::new(launcher)))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn waiting_for_the_game_tells_a_crash_from_a_normal_end() -> Result<()> {
+        let (good, bad) = (tempfile::tempdir()?, tempfile::tempdir()?);
+        let poll = Duration::from_millis(10);
+        let started = Instant::now();
+        let ended = playing(good.path(), "sleep 0.3")?;
+        assert!(wait_for_game(&ended, poll));
+        assert!(started.elapsed() >= Duration::from_millis(300));
+        assert!(!wait_for_game(&playing(bad.path(), "exit 3")?, poll));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_lets_the_game_save_and_ends_one_that_does_not_answer() -> Result<()> {
+        for (trap, saves) in [("echo saved > world; exit 0", true), ("", false)] {
+            let dir = tempfile::tempdir()?;
+            let at = |name: &str| dir.path().join(name);
+            let script = format!(
+                "cd '{}'; trap '{trap}' TERM; : > ready; while :; do sleep 0.01; done",
+                dir.path().display()
+            );
+            let handle = playing(dir.path(), &script)?;
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !at("ready").exists() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let time = if saves {
+                QUIT_TIME
+            } else {
+                Duration::from_millis(300)
+            };
+            stop_within(&handle, time)?;
+            assert!(!lock(&handle)?.running());
+            assert_eq!(at("world").exists(), saves);
+            assert!(!lock(&handle)?.snapshot()?.session.failed);
+        }
+        Ok(())
     }
 
     #[test]
@@ -570,6 +687,14 @@ mod tests {
             .err()
             .map(|error| format!("{error:#}"));
         assert!(refused.is_some_and(|text| text.contains("Close the game first")));
+        launcher.launch_in_progress = false;
+        launcher.updates.set_phase(update::Phase::Installing {
+            version: "9.9.9".into(),
+        });
+        assert!(
+            launcher.accounts_for_change().is_err(),
+            "the restart would lose a sign-in in the browser"
+        );
         Ok(())
     }
 
@@ -582,6 +707,39 @@ mod tests {
         let saved = preferences::load(&dir.path().join("config/preferences.json"))?;
         assert_eq!(saved.game_version, versions::DEFAULT);
         Ok(())
+    }
+
+    #[test]
+    fn a_closed_version_cannot_be_chosen_or_started() -> Result<()> {
+        if account::DEV_BUILD {
+            return Ok(());
+        }
+        let dir = tempfile::tempdir()?;
+        let mut closed = launcher(dir.path(), dir.path().join("none"))?;
+        assert!(
+            closed.select_version("1.21.11").is_err(),
+            "nobody opened it"
+        );
+        std::fs::write(
+            dir.path().join("versions.json"),
+            r#"{"versions":[{"line":"1.21","open":false}]}"#,
+        )?;
+        closed.offers = Arc::new(Offers::kept(Some(dir.path().to_path_buf())));
+        assert!(closed.select_version("1.21.11").is_err());
+        assert_eq!(closed.preferences.game_version, versions::DEFAULT);
+        // It was open when the player chose it.
+        closed.preferences.game_version = "1.21.11".into();
+        let handle: Handle = Arc::new(Mutex::new(closed));
+        for refused in [
+            ensure_game_files(&handle).err(),
+            start(&handle, process::Start::Multiplayer).err(),
+        ] {
+            let message = refused.map(|error| format!("{error:#}"));
+            assert!(message.is_some_and(|text| text.contains("not open right now")));
+        }
+        let mut launcher = lock(&handle)?;
+        assert!(!launcher.launch_in_progress && !launcher.downloader.running());
+        launcher.select_version("1.8.9")
     }
 
     #[test]

@@ -1,0 +1,57 @@
+# Hold jump on slime, swim with Depth Strider, sink with Slow Falling and climb through an open trapdoor over a ladder (scenes `1.21.11-moves-audit`).
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /forceload add 495 535 545 560
+3
+5
+chat /fill 496 60 536 544 66 558 stone
+3
+chat /fill 496 67 536 544 95 558 air
+3
+chat /fill 498 66 538 506 66 556 slime_block
+3
+chat /fill 511 61 538 535 66 556 water
+3
+chat /fill 540 67 546 540 72 546 stone
+3
+chat /fill 539 67 546 539 70 546 ladder[facing=west]
+3
+chat /setblock 539 71 546 oak_trapdoor[facing=west,half=top,open=true]
+3
+chat /effect give Bot minecraft:resistance 100000 4 true
+3
+chat /tp Bot 500.5 78 547.5 -90 0
+3
+60 jump
+chat /tp Bot 500.5 78 547.5 -90 0
+3
+30 forward sprint jump
+20
+chat /attribute Bot minecraft:water_movement_efficiency base set 1.0
+3
+chat /tp Bot 512.5 64 547.5 -90 0
+3
+20
+45 forward sprint
+10
+chat /tp Bot 512.5 64 547.5 -90 0
+3
+20
+40 forward jump
+chat /effect give Bot minecraft:slow_falling 100000 0 true
+3
+chat /tp Bot 512.5 66 547.5 -90 0
+3
+60
+chat /effect clear Bot
+3
+chat /attribute Bot minecraft:water_movement_efficiency base reset
+3
+chat /tp Bot 537.5 67 546.5 -90 0
+3
+30
+60 forward
+20 sneak
+30

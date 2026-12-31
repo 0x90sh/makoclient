@@ -3,13 +3,14 @@ use std::cmp::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use mako_auth::CoinStatus;
+use mako_auth::{CoinStatus, Unlock};
 use mako_render::{Color, Renderer, Ui, Weight, rgb, rgba};
 
 use super::locker::{
     COIN, COIN_RIM, CapeRow, Pill, PillIcon, ROW_GAP, TILE_H, TILE_RADIUS, TILE_W, category_icon,
     pill_width, tile,
 };
+use super::unlock::{self, Head};
 use super::{
     CLAIM_ERROR, Hit, ModMenu, STORE_BUTTON_H, STORE_CLAIM_H, STORE_CLAIM_W, StoreField, StoreView,
     TEXT, TextBox, alpha, centered_text, close_icon, contains_query, fit, search_icon,
@@ -19,6 +20,7 @@ use crate::coins::{Buy, Missing};
 use crate::cosmetics::{CapeChoice, CreatorLinks, ItemMeta, Source};
 use crate::mod_preview::LockerPreview;
 use crate::store::{Item, Offer};
+use crate::unlocks;
 use crate::widgets::Rect;
 
 struct Entry {
@@ -33,6 +35,26 @@ struct Entry {
     how: Arc<str>,
     id: Arc<str>,
     sub: Cow<'static, str>,
+    /// The way to get it without a code or coins.
+    unlock: Option<Arc<Unlock>>,
+}
+
+/// What the server says about unlocking an item that cannot be bought.
+fn way_to(item: &str, owned: bool, offer: Offer) -> Option<Arc<Unlock>> {
+    let locked = !owned && offer == Offer::Code;
+    locked.then(|| unlocks::of(item)).flatten()
+}
+
+const SECRET: &str = "That is a secret";
+
+/// The height of the row with other items.
+pub(super) fn more_like_h(ui: &Ui) -> f32 {
+    ui.line_height(5.4) + 4.0 + TILE_H
+}
+
+/// The bar on a card, for an item with steps the player may see.
+pub(super) fn progress(unlock: Option<&Unlock>) -> Option<f32> {
+    unlock.filter(|unlock| !unlock.secret).map(unlocks::share)
 }
 
 fn entry_total(items: &[Item]) -> usize {
@@ -100,6 +122,7 @@ fn entry_at(items: &[Item], index: usize) -> Option<Entry> {
             sub: sub_line(meta.as_ref(), false),
             meta,
             how,
+            unlock: way_to(&item.grant, owned, item.offer),
             id: item.grant.clone(),
         });
     }
@@ -121,6 +144,7 @@ fn entry_at(items: &[Item], index: usize) -> Option<Entry> {
         equipped: crate::model_cosmetics::effective_hat().as_deref() == Some(&*hat.item),
         sub: sub_line(Some(&hat.meta), true),
         meta: Some(hat.meta.clone()),
+        unlock: way_to(&hat.item, owned, offer),
         id: hat.item.clone(),
         how: if owned {
             hat.hint.clone()
@@ -225,6 +249,7 @@ enum Footer {
     Equip,
     TakeOff,
     Redeem,
+    Secret,
     Buying,
     Bought,
     Confirm(u32),
@@ -243,6 +268,7 @@ fn footer(entry: &Entry, confirm: bool, buy: &Buy, balance: Result<u64, Missing>
         };
     }
     let price = match entry.offer {
+        Offer::Code if entry.unlock.is_some() => return Footer::Secret,
         Offer::Code => return Footer::Redeem,
         Offer::Free => return Footer::Included,
         Offer::Coins(price) => price,
@@ -517,7 +543,7 @@ fn hop(time: f32) -> (f32, f32, f32) {
     (0.0, 1.0, 1.0)
 }
 
-fn share_bar(ui: &mut Ui, bar: Rect, share: f32) {
+pub(super) fn share_bar(ui: &mut Ui, bar: Rect, share: f32) {
     ui.rect(bar.x, bar.y, bar.w, bar.h, rgba(0xffffff, 0.1), bar.h / 2.0);
     let filled = bar.w * share.clamp(0.0, 1.0);
     if filled >= bar.h {
@@ -541,6 +567,7 @@ fn coin(ui: &mut Ui, (cx, cy): (f32, f32), d: f32) {
 impl ModMenu {
     pub(super) fn draw_store(&mut self, ui: &mut Ui, body: Rect, gui_scale: f32) {
         let items = crate::store::items();
+        unlocks::look(Instant::now());
         self.draw_store_bar(ui, Rect::new(body.x, body.y, body.w, BAR_H));
         let view = Rect::new(
             body.x,
@@ -969,7 +996,7 @@ impl ModMenu {
             h,
         );
         if let Some(cape) = item.cape {
-            self.cape_thumb(ui, cape, rect);
+            self.cape_thumb(ui, cape, rect, 1.0);
             self.draw_hero_player(ui, hero, view, cape, gui_scale);
         }
         for n in 0..capes {
@@ -1046,7 +1073,7 @@ impl ModMenu {
             let dim = alpha(self.palette.muted, 0.45);
             if n == 0 {
                 if let Some(cape) = cape {
-                    self.cape_thumb(ui, cape, pic);
+                    self.cape_thumb(ui, cape, pic, 1.0);
                 }
             } else if n == 1 {
                 if let Some(hat) = hats.first() {
@@ -1582,11 +1609,15 @@ impl ModMenu {
             return (Cow::Borrowed("Owned"), accent, PillIcon::Check);
         }
         match entry.offer {
-            Offer::Code => (
-                Cow::Borrowed("Code only"),
-                self.palette.muted,
-                PillIcon::Lock,
-            ),
+            Offer::Code => match &entry.unlock {
+                Some(unlock) if !unlock.secret => (
+                    Cow::Owned(unlocks::short(unlock)),
+                    rgb(COIN),
+                    PillIcon::None,
+                ),
+                Some(_) => (Cow::Borrowed("Secret"), self.palette.muted, PillIcon::Lock),
+                None => (Cow::Borrowed("Locked"), self.palette.muted, PillIcon::Lock),
+            },
             Offer::Free => (Cow::Borrowed("Free"), accent, PillIcon::Check),
             Offer::Coins(amount) => (Cow::Owned(amount.to_string()), rgb(COIN), PillIcon::Coin),
         }
@@ -1688,6 +1719,7 @@ impl ModMenu {
             selected: false,
             equipped: entry.equipped,
             open: entry.owned || entry.offer != Offer::Code,
+            progress: progress(entry.unlock.as_deref()),
             phase: n as f32 * 1.7,
         };
         self.draw_cape_row(ui, card, view, &spec, gui_scale);
@@ -1793,6 +1825,17 @@ impl ModMenu {
         let x = card.x + 9.0;
         let w = (card.w - 18.0).max(60.0);
         let mut y = top + 8.0;
+        if let Some(unlock) = item.unlock.as_deref().filter(|unlock| !unlock.secret) {
+            let area = Rect::new(x, y, w, view.y + view.h - 8.0 - y);
+            let head = Head {
+                name: &item.name,
+                sub: &item.sub,
+                about: &item.about,
+            };
+            let rest = self.draw_unlock(ui, area, &head, unlock);
+            self.draw_more_like(ui, rest, view, items, (index, &item), gui_scale);
+            return;
+        }
         let owned = item.owned;
         let meta = item.meta.clone();
         let name = fit(ui, &item.name, 12.0, Weight::SemiBold, w);
@@ -1825,6 +1868,7 @@ impl ModMenu {
 
         let how = match item.offer {
             Offer::Coins(_) if !owned => "With Mako Coins, right here",
+            _ if item.unlock.is_some() => SECRET,
             _ => &item.how,
         };
         let how = fit(ui, how, 4.8, Weight::SemiBold, (w - 46.0).max(20.0));
@@ -1858,32 +1902,39 @@ impl ModMenu {
         }
         y += 6.0;
 
-        let columns = (((w + ROW_GAP) / (TILE_W + ROW_GAP)).floor() as usize).min(4);
-        let head = ui.line_height(5.4) + 4.0;
-        let mut shown = 0;
-        for other in 0..entry_total(items) {
-            if shown >= columns || y + head + TILE_H > content_end {
-                break;
-            }
-            if other == index {
-                continue;
-            }
-            let Some(entry) = entry_at(items, other) else {
-                continue;
-            };
-            if entry.hat.is_some() != item.hat.is_some() {
-                continue;
-            }
-            if shown == 0 {
-                ui.text(x, y, "More like this", 5.4, Weight::SemiBold, rgb(TEXT));
-            }
-            let at = x + shown as f32 * (TILE_W + ROW_GAP);
-            let card = Rect::new(at, y + head, TILE_W, TILE_H);
-            self.draw_store_card(ui, card, view, other, &entry, gui_scale);
-            shown += 1;
-        }
-
+        let rest = Rect::new(x, y, w, content_end - y);
+        self.draw_more_like(ui, rest, view, items, (index, &item), gui_scale);
         self.draw_store_footer(ui, Rect::new(x, foot, w, STORE_BUTTON_H), &item, index);
+    }
+
+    fn draw_more_like(
+        &mut self,
+        ui: &mut Ui,
+        area: Rect,
+        view: Rect,
+        items: &[Item],
+        (index, item): (usize, &Entry),
+        gui_scale: f32,
+    ) {
+        let columns = (((area.w + ROW_GAP) / (TILE_W + ROW_GAP)).floor() as usize).min(4);
+        let head = more_like_h(ui) - TILE_H;
+        if head + TILE_H > area.h {
+            return;
+        }
+        let others = (0..entry_total(items))
+            .filter(|&other| other != index)
+            .filter_map(|other| Some((other, entry_at(items, other)?)))
+            .filter(|(_, entry)| entry.hat.is_some() == item.hat.is_some())
+            .take(columns);
+        for (shown, (other, entry)) in others.enumerate() {
+            if shown == 0 {
+                let title = "More like this";
+                ui.text(area.x, area.y, title, 5.4, Weight::SemiBold, rgb(TEXT));
+            }
+            let at = area.x + shown as f32 * (TILE_W + ROW_GAP);
+            let card = Rect::new(at, area.y + head, TILE_W, TILE_H);
+            self.draw_store_card(ui, card, view, other, &entry, gui_scale);
+        }
     }
 
     fn draw_store_footer(&mut self, ui: &mut Ui, button: Rect, item: &Entry, index: usize) {
@@ -1908,6 +1959,7 @@ impl ModMenu {
                 self.button(ui, button, Hit::StoreEquip(index), label, equip);
             }
             Footer::Redeem => self.button(ui, button, Hit::Redeem, "Redeem a code", true),
+            Footer::Secret => note(self, ui, middle, unlock::BY_ITSELF, None),
             Footer::Included => note(self, ui, middle, "Free for everyone", None),
             Footer::Buying => note(self, ui, middle, "Getting it for you...", None),
             Footer::Bought => note(self, ui, middle, "It is yours.", Some(rgb(OK))),
@@ -2057,6 +2109,7 @@ mod tests {
             how: "".into(),
             id: "hat_tricorn".into(),
             sub: Cow::Borrowed("by M00nNeo"),
+            unlock: None,
         }
     }
 

@@ -1,0 +1,119 @@
+{
+ "name": "glide_into_water_sprint",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 11.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 2,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    2,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    10,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    9,
+    59
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -5,
+    10,
+    -5
+   ],
+   "to": [
+    5,
+    12,
+    59
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "effect give @p minecraft:resistance 1000 4 true",
+    "effect give @p minecraft:fire_resistance 1000 0 true"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "item replace entity @p armor.chest with minecraft:elytra"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp @p 0.5 20.0 0.5"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect clear @p",
+  "effect give @p minecraft:instant_health 1 4 true",
+  "attribute @p minecraft:water_movement_efficiency base reset",
+  "item replace entity @p armor.chest with minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "J"
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 60,
+   "keys": "WR",
+   "pitch": 40.0
+  }
+ ]
+}

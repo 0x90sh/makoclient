@@ -58,6 +58,8 @@ pub struct Death {
     focus: Option<usize>,
     /// The server said to respawn at once, without this screen.
     immediate: bool,
+    /// This death went without the screen.
+    skipped: bool,
     /// The server gave health back without a respawn: the player lives, but the screen stays until
     /// a button or a Respawn (`1.21.11-join-dead`, `alive_again`).
     healed: bool,
@@ -102,8 +104,10 @@ impl Death {
         self.dead && !self.healed
     }
 
+    /// The screen stays until the Respawn, also after its button (`100_toggled_sneak_death` in
+    /// `1.21.11-held-keys`).
     pub fn screen_open(&self) -> bool {
-        self.dead && !self.sent
+        self.dead && !self.skipped
     }
 
     pub fn apply_event(&mut self, event: &PlayEvent) -> bool {
@@ -119,12 +123,13 @@ impl Death {
                     self.dead = true;
                     return true;
                 }
-                if self.screen_open() && !self.immediate {
+                if self.screen_open() && !self.sent && !self.immediate {
                     self.healed = true;
                     return false;
                 }
                 self.dead = false;
                 self.sent = false;
+                self.skipped = false;
                 self.message.clear();
                 self.asked = None;
                 self.focus = None;
@@ -148,11 +153,6 @@ impl Death {
         self.window = id;
     }
 
-    /// The server closed a window itself: nothing is left for us to close.
-    pub fn window_closed(&mut self, id: i32) {
-        self.window.take_if(|window| *window == id);
-    }
-
     /// The window to close as the Respawn arrives (`1.21.11-death-screen`, `chest`: the close
     /// goes out on the tick after the click, ahead of the position answer).
     pub fn take_window(&mut self) -> Option<i32> {
@@ -174,7 +174,7 @@ impl Death {
     }
 
     pub fn respawn_available(&self) -> bool {
-        self.screen_open() && self.activated()
+        self.screen_open() && !self.sent && self.activated()
     }
 
     pub fn perform_respawn(&mut self) -> Option<ClientCommand> {
@@ -215,10 +215,11 @@ impl Death {
 
     /// The respawn a server that skips the screen is sent the moment the player dies.
     pub fn take_immediate(&mut self) -> Option<ClientCommand> {
-        if !(self.immediate && self.screen_open()) {
+        if self.sent || !(self.immediate && self.screen_open()) {
             return None;
         }
         self.sent = true;
+        self.skipped = true;
         Some(ClientCommand {
             action: CLIENT_COMMAND_RESPAWN,
         })
@@ -433,13 +434,11 @@ mod tests {
     }
 
     #[test]
-    fn the_window_of_a_dead_player_is_forgotten_when_the_server_drops_it() {
+    fn the_window_of_a_dead_player_waits_for_the_respawn_but_not_for_a_new_game() {
         let mut death = Death::default();
         death.keep_window(Some(3));
         death.apply_event(&health(0.0));
-        death.window_closed(2);
-        assert_eq!(death.clone().take_window(), Some(3));
-        death.window_closed(3);
+        assert_eq!(death.take_window(), Some(3));
         assert_eq!(death.take_window(), None);
         death.keep_window(Some(4));
         death.apply_event(&joined_packet());
@@ -455,6 +454,7 @@ mod tests {
             bold: false,
             marks: 0,
             events: None,
+            look: None,
         }]);
         death.apply_event(&health(0.0));
         assert_eq!(death.message[0].text, "Tester was slain by Zombie");
@@ -512,8 +512,11 @@ mod tests {
             })
         );
         assert!(death.is_dead(), "stays dead until the server answers");
-        assert!(!death.screen_open(), "the screen closes like vanilla");
+        assert!(death.screen_open(), "the screen waits for the Respawn");
         assert_eq!(death.perform_respawn(), None);
+        // A server that heals instead of sending a Respawn closes it, too.
+        death.apply_event(&health(20.0));
+        assert!(!death.is_dead() && !death.screen_open());
     }
 
     #[test]
@@ -660,11 +663,11 @@ mod tests {
         death.perform_respawn();
         ui.begin(1280, 720, 3.0);
         death.draw(&mut ui, false, (0.0, 0.0), &HashMap::new());
-        assert_eq!(
-            ui.vertex_count(),
-            0,
-            "the screen closed and the flash faded during the wait"
-        );
+        assert!(ui.vertex_count() > 0, "the screen waits for the Respawn");
+        death.apply_event(&PlayEvent::Respawn(Box::new(respawn_packet())));
+        ui.begin(1280, 720, 3.0);
+        death.draw(&mut ui, false, (0.0, 0.0), &HashMap::new());
+        assert_eq!(ui.vertex_count(), 0, "the Respawn closes it");
         let mut hardcore = Death::default();
         hardcore.apply_event(&health(0.0));
         ui.begin(1280, 720, 3.0);

@@ -21,7 +21,7 @@ const STORAGE_START: usize = 9;
 const HOTBAR: usize = 36;
 /// A miss delay that does not run down: a key held while a screen closes does nothing until it is
 /// released (`close_held_long`, 390 ticks).
-const UNTIL_RELEASED: u8 = u8::MAX;
+pub(super) const UNTIL_RELEASED: u8 = u8::MAX;
 
 /// A key that acts once per press.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +38,20 @@ pub enum Key {
     Pick {
         data: bool,
     },
+    Window(WindowKey),
+}
+
+/// A window that a key of the player opens. The key counts like the others and the next tick opens
+/// the window, so whatever is pressed before that tick still goes to the game
+/// (`1.21.11-held-keys-tick`). The inventory wins over the chat, whichever key came first
+/// (`69_two_window_keys`, `70_two_window_keys_other_order`); the other pairs were not recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WindowKey {
+    Inventory,
+    Advancements,
+    Chat,
+    /// The chat with a slash in it.
+    Command,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -50,6 +64,7 @@ pub(super) struct Clicks {
     use_item: u8,
     pick: u8,
     pick_data: bool,
+    window: Option<WindowKey>,
 }
 
 /// What the crosshair is on: the block, and an entity in front of it.
@@ -65,10 +80,12 @@ pub(super) struct Aim {
 }
 
 /// The keys do nothing while a screen is open. A dig waits until it closes and ends then, a meal
-/// goes on, and a use click that came just before the screen acts after it, but an attack click
-/// is lost (`close_after_dig`, `eat_chest`, `use_chest_close_3`, `click_chest_close_3`). A key
+/// goes on, and a use click that came just before the screen acts after it, but every other click
+/// is lost (`close_after_dig`, `eat_chest`, `use_chest_close_3`, `click_chest_close_3`, and
+/// `50_drop_tapped_at_chest` to `71_attack_key_tapped_at_chest`). A key
 /// opens its screen inside the tick, so the rest of that tick still finds the held keys up
-/// (`dig_inventory`, `eat_open_0`).
+/// (`dig_inventory`, `eat_open_0`), but attacks and uses, though it does not pick
+/// (`12_pick_then_inventory_key`, `13_chat_key_then_pick`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Screen {
     #[default]
@@ -80,6 +97,11 @@ pub(super) enum Screen {
 impl LocalPlayer {
     /// Counts a press for the next tick.
     pub fn press(&mut self, key: Key) {
+        if let Key::Window(window) = key {
+            let first = self.clicks.window.map_or(window, |other| other.min(window));
+            self.clicks.window = Some(first);
+            return;
+        }
         if self.dead || self.loading {
             return;
         }
@@ -100,34 +122,64 @@ impl LocalPlayer {
                 &mut clicks.drop
             }
             Key::Attack => {
-                self.attack_held = true;
+                self.attack_held = !(self.attack_toggles && self.attack_held);
                 &mut clicks.attack
             }
             Key::Use => {
-                self.use_down = true;
+                self.use_down = !(self.use_toggles && self.use_down);
                 &mut clicks.use_item
             }
             Key::Pick { data } => {
                 clicks.pick_data = data;
                 &mut clicks.pick
             }
+            Key::Window(_) => return,
         };
         *count = count.saturating_add(1);
     }
 
-    /// Keys that are down without a press of their own, for replays.
-    #[doc(hidden)]
+    /// The window that opens now, before the tick that `dt` brings.
+    pub fn window_key(&mut self, dt: f32) -> Option<WindowKey> {
+        let mut clock = self.clock;
+        if self.in_world && clock.advance(dt) == 0 {
+            return None;
+        }
+        self.clicks.window.take()
+    }
+
+    /// The inventory and the advancements open before the keys that swap the hands and drop, which
+    /// then do nothing in that tick. The chat opens after them.
+    pub fn skip_drops(&mut self) {
+        self.clicks.swap = 0;
+        self.clicks.drop = 0;
+    }
+
+    /// Sets which of the two keys are down, whatever was pressed.
     pub fn hold(&mut self, attack: bool, use_item: bool) {
         self.attack_held = attack;
         self.use_down = use_item;
     }
 
+    /// The options Attack/Destroy and Use Item/Place Block on "Toggle": a press holds the key until
+    /// the next one, and letting go of it does nothing (`1.21.11-toggle-keys`).
+    pub fn set_click_toggles(&mut self, attack: bool, use_item: bool) {
+        self.attack_toggles = attack;
+        self.use_toggles = use_item;
+    }
+
+    /// Keyboard keys bound to attack or use that are still down when a screen closes. One that
+    /// toggles is left as the screen made it, like a toggled sneak.
+    pub fn hold_again(&mut self, attack: bool, use_item: bool) {
+        self.attack_held |= attack && !self.attack_toggles;
+        self.use_down |= use_item && !self.use_toggles;
+    }
+
     pub fn release_attack(&mut self) {
-        self.attack_held = false;
+        self.attack_held &= self.attack_toggles;
     }
 
     pub fn release_use(&mut self) {
-        self.use_down = false;
+        self.use_down &= self.use_toggles;
     }
 
     pub(super) fn aim(&self, world: &impl CollisionWorld) -> Aim {
@@ -173,8 +225,15 @@ impl LocalPlayer {
     ) {
         match self.screen {
             Screen::None => {}
-            Screen::OpenedByKey => self.screen = Screen::Open,
+            Screen::OpenedByKey => {
+                self.screen = Screen::Open;
+                self.clicks.pick = 0;
+            }
             Screen::Open => {
+                self.clicks = Clicks {
+                    use_item: self.clicks.use_item,
+                    ..Clicks::default()
+                };
                 self.miss_delay = UNTIL_RELEASED;
                 self.refresh_hands(world);
                 return;
@@ -273,7 +332,10 @@ impl LocalPlayer {
         if self.held.is_empty() {
             return;
         }
+        let before = self.held.clone();
         self.shrink(false, if whole { self.held.count } else { 1 });
+        // The hand shows what is left at once and without a dip (`64_drop_held` to `66_drop_stack`).
+        self.hand_motion.changed(false, &before, &self.held);
         out.push(Outgoing::Interact(self.interactor.swing_in(MAIN_HAND)));
     }
 
@@ -416,7 +478,7 @@ impl LocalPlayer {
         fits
     }
 
-    fn shrink(&mut self, offhand: bool, by: i32) {
+    pub(super) fn shrink(&mut self, offhand: bool, by: i32) {
         let (stack, held_use) = if offhand {
             (&mut self.offhand, &mut self.offhand_use)
         } else {

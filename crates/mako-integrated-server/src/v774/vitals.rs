@@ -14,6 +14,10 @@ const EXHAUSTION_CAP: f32 = 4.0;
 const REGEN_EXHAUSTION: f32 = 6.0;
 const SPRINT_EXHAUSTION_PER_METER: f32 = 0.1;
 const BREAK_EXHAUSTION: f32 = 0.005;
+const JUMP_EXHAUSTION: f32 = 0.05;
+const SPRINT_JUMP_EXHAUSTION: f32 = 0.2;
+const ATTACK_EXHAUSTION: f32 = 0.1;
+const HURT_EXHAUSTION: f32 = 0.1;
 const SAFE_FALL_DISTANCE: f32 = 3.0;
 /// A hurt player takes no new damage for this long, except the part of a bigger hit that is
 /// over the last one (the recordings: fire and lava hurt every ten ticks).
@@ -28,6 +32,10 @@ const FIRE_TICKS: i32 = 160;
 const MAX_FIRE: i32 = 6000;
 const LAVA_FIRE_TICKS: i32 = 300;
 const BURN_INTERVAL: i32 = 20;
+/// In Peaceful a hungry player gets a point of food this often, a hurt one a point of health, and
+/// a point of saturation comes with it (`1.21.11-own-worlds/peaceful.json`).
+const PEACEFUL_FOOD_TICKS: u32 = 10;
+const PEACEFUL_HEAL_TICKS: u32 = 20;
 const SPRINT_MIN_PER_PACKET: f64 = 0.24;
 
 const FALL_RESET_BLOCKS: &[&str] = &[
@@ -140,8 +148,6 @@ pub struct Surroundings {
 pub struct EnvironmentTick {
     pub damage: Option<(Hazard, VitalsChange)>,
     pub air_changed: bool,
-    /// The player started or stopped burning.
-    pub burning_changed: bool,
     /// Water or rain put a burning player out.
     pub extinguished: bool,
 }
@@ -187,6 +193,7 @@ pub struct Vitals {
     /// Ticks left burning, or minus the contact ticks still to go before catching fire.
     pub fire: i32,
     fire_step: bool,
+    peaceful_ticks: u32,
 }
 
 impl Vitals {
@@ -204,6 +211,7 @@ impl Vitals {
             air: MAX_AIR,
             fire: -FIRE_CONTACT_TICKS,
             fire_step: false,
+            peaceful_ticks: 0,
         }
     }
 
@@ -221,6 +229,7 @@ impl Vitals {
             air: saved.air,
             fire: saved.fire,
             fire_step: false,
+            peaceful_ticks: 0,
         }
     }
 
@@ -247,6 +256,27 @@ impl Vitals {
 
     pub fn broke_block(&mut self) {
         self.add_exhaustion(BREAK_EXHAUSTION);
+    }
+
+    pub fn jumped(&mut self, sprinting: bool) {
+        self.add_exhaustion(if sprinting {
+            SPRINT_JUMP_EXHAUSTION
+        } else {
+            JUMP_EXHAUSTION
+        });
+    }
+
+    pub fn attacked(&mut self) {
+        self.add_exhaustion(ATTACK_EXHAUSTION);
+    }
+
+    pub fn hurt_exhausts(&mut self) {
+        self.add_exhaustion(HURT_EXHAUSTION);
+    }
+
+    pub fn eat(&mut self, nutrition: i32, saturation: f32) {
+        self.food = self.food.saturating_add(nutrition).clamp(0, MAX_FOOD);
+        self.saturation = (self.saturation + saturation).clamp(0.0, self.food as f32);
     }
 
     fn add_exhaustion(&mut self, amount: f32) {
@@ -276,6 +306,22 @@ impl Vitals {
         }
     }
 
+    /// What Peaceful gives in a tick; true when the player has to hear of it.
+    fn peace(&mut self) -> bool {
+        self.peaceful_ticks = self.peaceful_ticks.wrapping_add(1);
+        let mut changed = false;
+        if self.peaceful_ticks.is_multiple_of(PEACEFUL_HEAL_TICKS) {
+            changed = self.health < MAX_HEALTH;
+            self.health = (self.health + 1.0).min(MAX_HEALTH);
+            self.saturation = (self.saturation + 1.0).min(MAX_FOOD as f32);
+        }
+        if self.peaceful_ticks.is_multiple_of(PEACEFUL_FOOD_TICKS) && self.food < MAX_FOOD {
+            self.food += 1;
+            changed = true;
+        }
+        changed
+    }
+
     /// Hurts with a hazard's exhaustion; `amount` is what is left after armour.
     pub fn hazard(&mut self, hazard: Hazard, amount: f32) -> VitalsChange {
         let change = self.damage(amount);
@@ -293,6 +339,9 @@ impl Vitals {
             return change;
         }
         self.invulnerable = (self.invulnerable - 1).max(0);
+        if difficulty == 0 {
+            change.vitals_changed = self.peace();
+        }
         if self.exhaustion > EXHAUSTION_CAP {
             self.exhaustion -= EXHAUSTION_CAP;
             if self.saturation > 0.0 {
@@ -349,13 +398,11 @@ impl Vitals {
         let mut out = EnvironmentTick {
             damage: None,
             air_changed: false,
-            burning_changed: false,
             extinguished: false,
         };
         if self.dead {
             return out;
         }
-        let burning = self.fire > 0;
         let air = self.air;
         let mut hit = |vitals: &mut Self, hazard: Hazard, amount: f32| {
             let change = vitals.hazard(hazard, armour(hazard, amount));
@@ -405,7 +452,6 @@ impl Vitals {
             self.fire = self.fire.min(-FIRE_CONTACT_TICKS);
         }
         out.air_changed = self.air != air;
-        out.burning_changed = (self.fire > 0) != burning;
         out
     }
 
@@ -506,6 +552,46 @@ mod tests {
         assert_eq!(v.saturation, 5.0);
         assert!(!v.dead);
         assert_eq!(v.tick(2), VitalsChange::NONE);
+    }
+
+    /// Every number the real server told a hurt player in Peaceful (Oracle traces run
+    /// 52883437756), who was full, hungry or starved. The second scene began with a bit of
+    /// exhaustion left from the first.
+    #[test]
+    fn peaceful_heals_and_feeds_like_the_real_server() {
+        type Told = Vec<(u32, f32, i32, f32)>;
+        let recorded: std::collections::BTreeMap<String, Told> = serde_json::from_str(
+            include_str!("../../../mako-difftest/traces/1.21.11-own-worlds/peaceful.json"),
+        )
+        .unwrap();
+        assert_eq!(recorded.len(), 3);
+        for (scene, peaceful_ticks, food_timer, exhaustion) in [
+            ("peaceful_full", 4, 1, 0.0),
+            ("peaceful_hungry", 5, 0, 1.0),
+            ("peaceful_starved", 6, 0, 0.0),
+        ] {
+            let recorded = &recorded[scene];
+            let (_, health, food, saturation) = recorded[0];
+            let mut v = Vitals {
+                peaceful_ticks,
+                food_timer,
+                exhaustion,
+                ..hurt(health, food, saturation)
+            };
+            let mut told = vec![recorded[0]];
+            for tick in 1..=300 {
+                let before = (v.health, v.food);
+                let change = v.tick(0);
+                if (v.health, v.food) != before {
+                    assert!(change.vitals_changed && !change.damaged);
+                    told.push((tick, v.health, v.food, v.saturation));
+                }
+            }
+            assert_eq!(&told, recorded, "{scene}");
+        }
+        let mut dead = hurt(0.0, 4, 0.0);
+        dead.dead = true;
+        assert!((0..100).all(|_| dead.tick(0) == VitalsChange::NONE));
     }
 
     #[test]
@@ -730,6 +816,28 @@ mod tests {
         assert!(v.exhaustion < 4.0);
         v.tick(2);
         assert_eq!(v.saturation, 4.0);
+    }
+
+    #[test]
+    fn food_fills_hunger_and_saturation_stays_below_it() {
+        let mut v = hurt(20.0, 10, 0.0);
+        v.eat(4, 2.4);
+        assert_eq!((v.food, v.saturation), (14, 2.4));
+        v.eat(8, 12.8);
+        assert_eq!(v.food, 20);
+        assert!((v.saturation - 15.2).abs() < 1.0e-5);
+        let mut v = hurt(20.0, 1, 0.0);
+        v.eat(1, 14.4);
+        assert_eq!((v.food, v.saturation), (2, 2.0));
+    }
+
+    #[test]
+    fn jumping_exhausts_more_while_sprinting() {
+        let mut v = Vitals::new();
+        v.jumped(false);
+        assert_eq!(v.exhaustion, 0.05);
+        v.jumped(true);
+        assert!((v.exhaustion - 0.25).abs() < 1.0e-6);
     }
 
     #[test]

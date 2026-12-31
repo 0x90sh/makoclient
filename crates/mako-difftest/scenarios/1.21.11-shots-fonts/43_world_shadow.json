@@ -1,0 +1,54 @@
+{
+ "name": "world_shadow",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "time set noon",
+    "summon minecraft:armor_stand 2.5 4.4 4.5 {Marker:1b,Invisible:1b,NoGravity:1b,CustomName:{\"text\": \"Red shadow\", \"shadow_color\": -65536},CustomNameVisible:1b}",
+    "summon minecraft:armor_stand -1.5 4.4 4.5 {Marker:1b,Invisible:1b,NoGravity:1b,CustomName:{\"text\": \"\", \"extra\": [\"Obj \", {\"sprite\": \"block/stone\", \"shadow_color\": -65536}, {\"text\": \" \", \"shadow_color\": -65536}]},CustomNameVisible:1b}",
+    "summon minecraft:armor_stand 2.5 5.0 4.5 {Marker:1b,Invisible:1b,NoGravity:1b,CustomName:{\"text\": \"Uniform é b\", \"font\": \"minecraft:uniform\"},CustomNameVisible:1b}",
+    "summon minecraft:armor_stand -1.5 5.0 4.5 {Marker:1b,Invisible:1b,NoGravity:1b,CustomName:{\"text\": \"Uni bold\", \"font\": \"minecraft:uniform\", \"bold\": true},CustomNameVisible:1b}",
+    "summon minecraft:armor_stand 2.5 5.6 4.5 {Marker:1b,Invisible:1b,NoGravity:1b,CustomName:{\"text\": \"Lines\", \"underlined\": true, \"shadow_color\": -65536},CustomNameVisible:1b}",
+    "summon minecraft:armor_stand -1.5 5.6 4.5 {Marker:1b,Invisible:1b,NoGravity:1b,CustomName:{\"text\": \"中가 中가\", \"bold\": true},CustomNameVisible:1b}",
+    "summon minecraft:text_display 2.5 6.3 4.5 {Rotation:[180f,0f],text:{\"text\": \"No drop\", \"shadow_color\": -65536}}",
+    "summon minecraft:text_display -1.5 6.3 4.5 {Rotation:[180f,0f],text:{\"text\": \"Drop none\", \"shadow_color\": 0},shadow:1b}",
+    "setblock -1 4 4 minecraft:oak_sign[rotation=8]{front_text:{messages:[{\"text\": \"Shadow\", \"shadow_color\": -65536},\"plain\",\"\",\"\"],color:\"white\",has_glowing_text:0b},is_waxed:0b}",
+    "setblock 2 4 4 minecraft:oak_sign[rotation=8]{front_text:{messages:[{\"text\": \"Shadow\", \"shadow_color\": -65536},{\"text\": \"plain\", \"underlined\": true},\"\",\"\"],color:\"white\",has_glowing_text:1b},is_waxed:0b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ]
+}

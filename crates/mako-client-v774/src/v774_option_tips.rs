@@ -145,6 +145,7 @@ fn wrapped(ui: &mut Ui, text: &str) -> (Vec<Vec<FlatSpan>>, f32) {
         bold: false,
         marks: 0,
         events: None,
+        look: None,
     };
     let mut lines = wrap_spans(ui, &[span], LINE_W);
     let mut width = 0.0_f32;

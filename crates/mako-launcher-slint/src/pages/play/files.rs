@@ -18,6 +18,8 @@ const SAMPLES: usize = 20;
 pub struct View {
     pub title: String,
     pub detail: String,
+    /// The time left, empty while it is not known.
+    pub left: String,
     /// None for a failure: there is no bar.
     pub percent: Option<u8>,
     pub failed: bool,
@@ -38,12 +40,9 @@ fn step(phase: DownloadPhase) -> &'static str {
         DownloadPhase::ClientJar => "The game's textures and models",
         DownloadPhase::AssetIndex => "Reading the list of sounds and languages",
         DownloadPhase::AssetObjects => "Sounds, music and languages",
+        DownloadPhase::Java => "Java from Mojang, used once",
         DownloadPhase::Reports => "Building the block list with Java, one time",
     }
-}
-
-fn megabytes(out: &mut String, bytes: f64) {
-    let _ = write!(out, "{:.1} MB", bytes / MB);
 }
 
 fn time_left(seconds: f64) -> Option<String> {
@@ -51,9 +50,9 @@ fn time_left(seconds: f64) -> Option<String> {
         return None;
     }
     Some(if seconds < 60.0 {
-        format!("about {} s left", seconds.ceil().max(1.0))
+        format!("{} s left", seconds.ceil().max(1.0))
     } else {
-        format!("about {} min left", (seconds / 60.0).ceil())
+        format!("{} min left", (seconds / 60.0).ceil())
     })
 }
 
@@ -61,43 +60,43 @@ fn time_left(seconds: f64) -> Option<String> {
 pub fn view(progress: &Progress, speed: f64) -> Option<View> {
     match progress {
         Progress::Failed { message, .. } => Some(View {
-            title: "Could not download the Minecraft files".to_owned(),
+            title: "Could not download Minecraft".to_owned(),
             detail: message.clone(),
+            left: String::new(),
             percent: None,
             failed: true,
         }),
         Progress::Running {
             version,
             phase,
-            done,
-            total,
             bytes_done,
             bytes_total,
             percent,
+            ..
         } => {
-            let mut detail = String::from(step(*phase));
-            if *phase == DownloadPhase::AssetObjects {
-                let _ = write!(detail, ", {done} of {total} files");
-            }
+            // The long step is the sounds: there the numbers say more than its name.
+            let mut detail = if *phase == DownloadPhase::AssetObjects && *bytes_total > 0 {
+                String::new()
+            } else {
+                String::from(step(*phase))
+            };
             if *bytes_total > 0 {
-                detail.push_str(", ");
-                megabytes(&mut detail, *bytes_done as f64);
-                detail.push_str(" of ");
-                megabytes(&mut detail, *bytes_total as f64);
-            }
-            if speed > 0.0 {
-                detail.push_str(", ");
-                megabytes(&mut detail, speed);
-                detail.push_str("/s");
-                let left = bytes_total.saturating_sub(*bytes_done) as f64 / speed;
-                if let Some(left) = time_left(left) {
+                if !detail.is_empty() {
                     detail.push_str(", ");
-                    detail.push_str(&left);
                 }
+                let (done, total) = (*bytes_done as f64 / MB, *bytes_total as f64 / MB);
+                let _ = write!(detail, "{done:.0} of {total:.0} MB");
+            }
+            let mut left = String::new();
+            if speed > 0.0 {
+                let _ = write!(detail, ", {:.1} MB/s", speed / MB);
+                let bytes = bytes_total.saturating_sub(*bytes_done);
+                left = time_left(bytes as f64 / speed).unwrap_or_default();
             }
             Some(View {
-                title: format!("Downloading Minecraft {version} from Mojang, only needed once"),
+                title: format!("Downloading Minecraft {version}, only once"),
                 detail,
+                left,
                 percent: Some(*percent),
                 failed: false,
             })
@@ -192,28 +191,24 @@ mod tests {
             &running_at(DownloadPhase::AssetObjects, 44_040_192),
             2.0 * MB,
         );
-        assert_eq!(
-            view.title,
-            "Downloading Minecraft 1.8.9 from Mojang, only needed once"
-        );
-        assert_eq!(
-            view.detail,
-            "Sounds, music and languages, 420 of 726 files, 42.0 MB of 100.0 MB, 2.0 MB/s, about 29 s left"
-        );
+        assert_eq!(view.title, "Downloading Minecraft 1.8.9, only once");
+        assert_eq!(view.detail, "42 of 100 MB, 2.0 MB/s");
+        assert_eq!(view.left, "29 s left");
         assert_eq!(view.percent, Some(45));
         assert!(!view.failed);
     }
 
     #[test]
-    fn other_steps_have_no_file_count() {
+    fn other_steps_say_what_they_do() {
         let mut progress = running_at(DownloadPhase::ClientJar, 0);
         if let Progress::Running { bytes_total, .. } = &mut progress {
             *bytes_total = 0;
         }
-        assert_eq!(
-            shown(&progress, 0.0).detail,
-            "The game's textures and models"
-        );
+        let view = shown(&progress, 0.0);
+        assert_eq!(view.detail, "The game's textures and models");
+        assert_eq!(view.left, "");
+        let view = shown(&running_at(DownloadPhase::ClientJar, 44_040_192), 0.0);
+        assert_eq!(view.detail, "The game's textures and models, 42 of 100 MB");
     }
 
     #[test]
@@ -223,7 +218,7 @@ mod tests {
             message: "network error".into(),
         };
         let shown = shown(&progress, 0.0);
-        assert_eq!(shown.title, "Could not download the Minecraft files");
+        assert_eq!(shown.title, "Could not download Minecraft");
         assert_eq!(shown.detail, "network error");
         assert!(shown.percent.is_none() && shown.failed);
         assert!(view(&Progress::Idle, 0.0).is_none());
@@ -232,9 +227,9 @@ mod tests {
 
     #[test]
     fn time_left_counts_seconds_then_minutes() {
-        assert_eq!(time_left(0.2).as_deref(), Some("about 1 s left"));
-        assert_eq!(time_left(59.0).as_deref(), Some("about 59 s left"));
-        assert_eq!(time_left(61.0).as_deref(), Some("about 2 min left"));
+        assert_eq!(time_left(0.2).as_deref(), Some("1 s left"));
+        assert_eq!(time_left(59.0).as_deref(), Some("59 s left"));
+        assert_eq!(time_left(61.0).as_deref(), Some("2 min left"));
         assert_eq!(time_left(f64::INFINITY), None);
     }
 

@@ -81,6 +81,7 @@ mod tests {
             bold: false,
             marks: 0,
             events: None,
+            look: None,
         }]
     }
 

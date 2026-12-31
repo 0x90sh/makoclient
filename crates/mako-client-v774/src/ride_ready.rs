@@ -93,10 +93,11 @@ impl Waiting {
         if entity.moves != self.moves || (entity.places != self.places && !aboard) {
             self.moves = entity.moves;
             self.places = entity.places;
-            // A move without a turn keeps the turns it has made on the way to this yaw, one with a
-            // turn goes to the yaw as the server wrote it (`turned_before_1`, `turned_moved_1`).
+            // A move with a turn goes to the yaw as the server wrote it, and so does one without that
+            // comes while it still turns. Once it has turned, it keeps the turns it made on the way
+            // (`turned_moved_1`, `nautilus_pushed_up_1`, `turned_before_1`).
             let now = self.yaw();
-            let yaw = if entity.turns == self.turns {
+            let yaw = if entity.turns == self.turns && !self.glide.active() {
                 now + wrap_degrees(entity.yaw - now)
             } else {
                 entity.yaw

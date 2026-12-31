@@ -14,6 +14,7 @@ use mako_protocol::v774::login::{LoginAcknowledged, LoginStart};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::serverbound as play_sb;
 use mako_protocol::v774::recipe_book::serverbound::{ChangeRecipeBookSettings, SeenRecipe};
+use mako_protocol::v774::screens::serverbound::{CommandBlockMode, EditBook, ProgramCommandBlock};
 use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
@@ -26,7 +27,7 @@ use super::tests::state_with;
 use super::*;
 use crate::save::GameMode;
 
-const OWNER: u64 = 1;
+pub(super) const OWNER: u64 = 1;
 const GUEST: u64 = 2;
 
 const BLOCKS: &[u8] = br#"{
@@ -49,11 +50,17 @@ const BLOCKS: &[u8] = br#"{
         {"id": 94, "properties": {"rotation": "8", "waterlogged": "false"}}
     ]},
     "minecraft:oak_wall_sign": {"states": [{"id": 95, "default": true, "properties": {"facing": "north", "waterlogged": "false"}}]},
+    "minecraft:fire": {"states": [{"id": 97, "default": true, "properties": {"age": "0"}}]},
+    "minecraft:stone_slab": {"states": [{"id": 96, "default": true, "properties": {"type": "top", "waterlogged": "false"}}]},
     "minecraft:red_bed": {"states": [
         {"id": 100, "default": true, "properties": {"facing": "south", "occupied": "false", "part": "foot"}},
         {"id": 101, "properties": {"facing": "south", "occupied": "false", "part": "head"}},
         {"id": 102, "properties": {"facing": "south", "occupied": "true", "part": "foot"}},
         {"id": 103, "properties": {"facing": "south", "occupied": "true", "part": "head"}}
+    ]},
+    "minecraft:furnace": {"states": [
+        {"id": 104, "default": true, "properties": {"facing": "north", "lit": "false"}},
+        {"id": 105, "properties": {"facing": "north", "lit": "true"}}
     ]}
 }"#;
 
@@ -77,28 +84,43 @@ const ITEMS: &[u8] = br#"{
     "minecraft:diamond_sword": {"components": {"minecraft:max_stack_size": 1, "minecraft:max_damage": 1561}},
     "minecraft:leather_boots": {"components": {"minecraft:max_stack_size": 1, "minecraft:max_damage": 65}},
     "minecraft:map": {"components": {"minecraft:max_stack_size": 64}},
-    "minecraft:filled_map": {"components": {"minecraft:max_stack_size": 64}}
+    "minecraft:filled_map": {"components": {"minecraft:max_stack_size": 64}},
+    "minecraft:raw_iron": {"components": {"minecraft:max_stack_size": 64}},
+    "minecraft:iron_ingot": {"components": {"minecraft:max_stack_size": 64}},
+    "minecraft:writable_book": {"components": {"minecraft:max_stack_size": 1}},
+    "minecraft:written_book": {"components": {"minecraft:max_stack_size": 16}}
 }"#;
 
-const RECIPES: [&str; 3] = [
+const RECIPES: [&str; 4] = [
     r###"{"type":"minecraft:crafting_shaped","key":{"#":"minecraft:oak_planks"},"pattern":["#","#"],"result":{"id":"minecraft:stick","count":4}}"###,
     r###"{"type":"minecraft:crafting_shaped","key":{"#":"minecraft:oak_planks"},"pattern":["##","##"],"result":{"id":"minecraft:crafting_table"}}"###,
     r#"{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:oak_planks"],"result":{"id":"minecraft:stick","count":2}}"#,
+    r#"{"type":"minecraft:smelting","ingredient":"minecraft:raw_iron","result":{"id":"minecraft:iron_ingot"}}"#,
 ];
 
-struct Guest {
-    rx: Receiver<Vec<u8>>,
+pub(super) struct Guest {
+    pub(super) rx: Receiver<Vec<u8>>,
+    unread: Arc<AtomicUsize>,
     _entrance: Entrance,
 }
 
-struct Server {
-    state: State,
-    owner: Receiver<Vec<u8>>,
-    /// The floor beside the spawn, where the blocks to use stand.
-    y: i32,
+impl Guest {
+    /// Takes all packets, as its connection does.
+    fn read(&self) {
+        for payload in self.rx.try_iter() {
+            line::taken(&self.unread, &payload);
+        }
+    }
 }
 
-fn config() -> ServerConfig {
+pub(super) struct Server {
+    pub(super) state: State,
+    pub(super) owner: Receiver<Vec<u8>>,
+    /// The floor beside the spawn, where the blocks to use stand.
+    pub(super) y: i32,
+}
+
+pub(super) fn config() -> ServerConfig {
     let blocks = BlockRegistry::from_blocks_report(BLOCKS).unwrap();
     let items = ItemRegistry::from_items_report(ITEMS).unwrap();
     let recipes = RECIPES.map(|recipe| recipe.as_bytes().to_vec());
@@ -115,7 +137,11 @@ fn config() -> ServerConfig {
 }
 
 impl Server {
-    fn new(config: ServerConfig) -> Self {
+    pub(super) fn new(config: ServerConfig) -> Self {
+        Self::owned_by("Owner", 7, config)
+    }
+
+    pub(super) fn owned_by(name: &str, uuid: u128, config: ServerConfig) -> Self {
         let mut world = ServerWorld::flat(config.dimension, FlatBlocks::default());
         world.set_registry(config.blocks.clone());
         let y = world.surface_y();
@@ -136,7 +162,7 @@ impl Server {
         let (tx, owner) = crossbeam_channel::unbounded();
         state.handle(Inbound::Open(OWNER, Outlet::new(tx, None), None));
         let mut server = Self { state, owner, y };
-        server.join(OWNER, "Owner");
+        server.join(OWNER, name, uuid);
         server.send(OWNER, &command("summon minecraft:cow 2.5 ~ 4.5"));
         server.send(OWNER, &command("summon minecraft:sheep 4.5 ~ 4.5"));
         server
@@ -146,11 +172,13 @@ impl Server {
     fn open(&mut self, id: u64, guests: Guests, known: Option<Known>) -> Guest {
         let (tx, rx) = crossbeam_channel::unbounded();
         let (entrance, queue) = line::queue();
-        let outlet = Outlet::new(tx, Some(Arc::default()));
+        let unread = Arc::<AtomicUsize>::default();
+        let outlet = Outlet::new(tx, Some(unread.clone()));
         self.state
             .handle(Inbound::Open(id, outlet, Some((guests, queue, known))));
         Guest {
             rx,
+            unread,
             _entrance: entrance,
         }
     }
@@ -163,42 +191,47 @@ impl Server {
         self.guest_known(Known::new(name.into(), None), id, mode, commands)
     }
 
-    fn guest_known(&mut self, known: Known, id: u64, mode: PlayerMode, commands: bool) -> Guest {
+    pub(super) fn guest_known(
+        &mut self,
+        known: Known,
+        id: u64,
+        mode: PlayerMode,
+        commands: bool,
+    ) -> Guest {
         let name = known.name.clone();
         let guest = self.open(id, Guests { mode, commands }, Some(known));
-        self.join(id, &name);
+        self.join(id, &name, 7);
         assert!(self.playing(id));
         guest
     }
 
-    fn give(&mut self, id: u64, payload: Vec<u8>) {
+    pub(super) fn give(&mut self, id: u64, payload: Vec<u8>) {
         self.state.handle(Inbound::Packet(id, payload));
-        self.state.next_turn(id);
+        let waits = |state: &State| {
+            let queue = state.peers.get(&id).and_then(|peer| peer.queue.as_ref());
+            queue.is_some_and(|queue| !queue.is_empty())
+        };
+        while waits(&self.state) {
+            self.state.next_turn(id);
+        }
     }
 
-    fn send(&mut self, id: u64, packet: &impl Packet) {
+    pub(super) fn send(&mut self, id: u64, packet: &impl Packet) {
         self.give(id, packet.encode().unwrap());
     }
 
-    fn join(&mut self, id: u64, name: &str) {
-        self.send(id, &handshake(PROTOCOL, NextState::Login));
-        let start = LoginStart {
-            name: name.into(),
-            uuid: 7,
-        };
-        self.send(id, &start);
-        self.send(id, &LoginAcknowledged);
-        self.send(id, &cfg_sb::ClientInformation::default());
-        self.send(id, &cfg_sb::KnownPacks { packs: Vec::new() });
-        self.send(id, &cfg_sb::AcknowledgeFinishConfiguration);
+    fn join(&mut self, id: u64, name: &str, uuid: u128) {
+        for payload in joining(name, uuid) {
+            self.give(id, payload);
+        }
     }
 
-    fn playing(&self, id: u64) -> bool {
+    pub(super) fn playing(&self, id: u64) -> bool {
         let peer = self.state.peers.get(&id);
         peer.is_some_and(|peer| peer.session.phase() == Phase::Play)
     }
 
-    fn session(&self, id: u64) -> &Session {
+    pub(super) fn session(&self, id: u64) -> &Session {
         &self.state.peers[&id].session
     }
 
@@ -220,13 +253,39 @@ fn handshake(protocol_version: i32, next_state: NextState) -> Handshake {
     }
 }
 
-fn command(command: &str) -> play_sb::ChatCommand {
+/// What a client sends until it plays.
+fn joining(name: &str, uuid: u128) -> [Vec<u8>; 6] {
+    let start = LoginStart {
+        name: name.into(),
+        uuid,
+    };
+    [
+        handshake(PROTOCOL, NextState::Login).encode(),
+        start.encode(),
+        LoginAcknowledged.encode(),
+        cfg_sb::ClientInformation::default().encode(),
+        cfg_sb::KnownPacks { packs: Vec::new() }.encode(),
+        cfg_sb::AcknowledgeFinishConfiguration.encode(),
+    ]
+    .map(Result::unwrap)
+}
+
+fn far_away(jump: i32) -> play_sb::MovePlayerPos {
+    play_sb::MovePlayerPos {
+        x: f64::from(jump) * 1000.0,
+        y: 100.0,
+        z: 0.0,
+        flags: 0,
+    }
+}
+
+pub(super) fn command(command: &str) -> play_sb::ChatCommand {
     play_sb::ChatCommand {
         command: command.into(),
     }
 }
 
-fn use_on(x: i32, y: i32, z: i32) -> UseItemOn {
+pub(super) fn use_on(x: i32, y: i32, z: i32) -> UseItemOn {
     UseItemOn {
         hand: 0,
         location: BlockPos { x, y, z },
@@ -275,6 +334,36 @@ fn only_a_guest_with_commands_sets_the_difficulty_and_the_mode() {
     assert_eq!(server.state.mobs.difficulty(), Difficulty::Hard);
 }
 
+/// Nobody gets hungry in Peaceful (Minecraft Wiki, "Hunger"), whenever it was chosen.
+#[test]
+fn a_new_difficulty_counts_for_who_already_plays() {
+    use mako_protocol::v774::play::clientbound::SetHealth;
+    let mut server = Server::new(config());
+    let food = |server: &mut Server| {
+        // First it costs the saturation, which Peaceful fills up to 20, then the food.
+        for _ in 0..1000 {
+            let peer = server.state.peers.get_mut(&OWNER).unwrap();
+            peer.session.attacked();
+            peer.session.tick(&mut Output::default()).unwrap();
+        }
+        server.session(OWNER).vitals().food
+    };
+    let full = server.session(OWNER).vitals().food;
+    server.send(OWNER, &command("difficulty peaceful"));
+    assert_eq!(food(&mut server), full);
+    server.send(OWNER, &hud_sb::ChangeDifficulty { difficulty: 3 });
+    assert!(food(&mut server) < full);
+
+    server.send(OWNER, &command("difficulty easy"));
+    server.send(OWNER, &command("kill"));
+    server.owner.try_iter().for_each(drop);
+    server.send(OWNER, &play_sb::ClientCommand { action: 0 });
+    let told: Vec<Vec<u8>> = server.owner.try_iter().collect();
+    assert!(told.iter().any(|p| SetHealth::decode(p).is_ok()));
+    let difficulty = told.iter().find_map(|p| ChangeDifficulty::decode(p).ok());
+    assert_eq!(difficulty.unwrap().difficulty, 1);
+}
+
 /// The world goes on for the others when somebody dies in hardcore (Minecraft Wiki, "Hardcore").
 #[test]
 fn a_guest_who_dies_or_looks_on_does_not_end_a_hardcore_world() {
@@ -311,6 +400,202 @@ fn a_guest_in_adventure_places_nothing() {
         let open = server.session(GUEST).inventory().open_container.is_some();
         assert_eq!(open, mode != PlayerMode::Spectator);
     }
+}
+
+fn with_data(item_id: i32, count: i32, bytes: usize) -> Slot {
+    Slot {
+        count,
+        item_id,
+        added: vec![DataComponent::CustomData(Nbt::ByteArray(vec![0; bytes]))],
+        removed: Vec::new(),
+    }
+}
+
+/// What a guest makes in Creative can lie on the ground, where everybody gets all of it.
+#[test]
+fn a_guest_in_creative_makes_no_item_that_ends_the_game_of_others() {
+    let mut server = Server::new(config());
+    let _guest = server.guest(GUEST, PlayerMode::Creative, false);
+    let stone = i32::from(server.state.config.items.index("minecraft:stone").unwrap());
+    let sign = i32::from(
+        server
+            .state
+            .config
+            .items
+            .index("minecraft:oak_sign")
+            .unwrap(),
+    );
+    let book = with_data(stone, 1, 300_000);
+    for (item, taken) in [
+        (book.clone(), true),
+        (with_data(stone, 1, 2_500_000), false),
+        (with_data(30_000, 1, 0), false),
+        (with_data(-1, 1, 0), false),
+        (with_data(stone, 64, 0), true),
+        (with_data(stone, 65, 0), false),
+        (with_data(sign, 17, 0), false),
+        (Slot::empty(), true),
+    ] {
+        server.send(
+            GUEST,
+            &SetCreativeModeSlot {
+                slot: 36,
+                item: book.clone(),
+            },
+        );
+        let wanted = if taken { &item } else { &book };
+        server.send(
+            GUEST,
+            &SetCreativeModeSlot {
+                slot: 36,
+                item: item.clone(),
+            },
+        );
+        let has = &server.session(GUEST).inventory().player_slots[36];
+        assert!(has == wanted, "{} of {}", item.count, item.item_id);
+    }
+}
+
+/// A window goes out in one packet, however much the stacks in it hold.
+#[test]
+fn a_chest_full_of_large_items_still_opens() {
+    use mako_protocol::frame::MAX_FRAME_LEN;
+    use mako_protocol::v774::slot::clientbound::ContainerSetContent;
+    let mut server = Server::new(config());
+    let y = server.y;
+    let mut rows = vec![with_data(1, 5, 100_000); 27];
+    rows[3] = with_data(1, 5, 10);
+    let chests = server.state.config.chests.clone();
+    chests.lock().unwrap().set((2, y, 2), &rows);
+    server.owner.try_iter().for_each(drop);
+    server.send(OWNER, &use_on(2, y, 2));
+    let told: Vec<Vec<u8>> = server.owner.try_iter().collect();
+    assert!(told.iter().all(|payload| payload.len() <= MAX_FRAME_LEN));
+    let content = told
+        .iter()
+        .find_map(|p| ContainerSetContent::decode(p).ok());
+    let items = content.unwrap().items;
+    assert!(items[..27].iter().all(|stack| stack.count == 5));
+    assert!(items[0].added.is_empty());
+    assert!(items[3] == rows[3], "a small one keeps its data");
+}
+
+/// New chunks take long to make, so they are not made for every packet.
+#[test]
+fn a_guest_gets_the_chunks_of_a_new_place_over_the_next_ticks() {
+    let mut server = Server::new(config());
+    let guest = server.guest(GUEST, PlayerMode::Survival, false);
+    let made = server.state.world.loaded_chunks();
+    for jump in 1..=20 {
+        server.send(GUEST, &far_away(jump));
+        server.send(GUEST, &use_on(-1000 * jump, 0, 0));
+        for status in [0, 2] {
+            let dig = PlayerAction {
+                status,
+                location: BlockPos {
+                    x: -1000 * jump,
+                    y: 0,
+                    z: 500,
+                },
+                face: 1,
+                sequence: 1,
+            };
+            server.send(GUEST, &dig);
+        }
+    }
+    let made = server.state.world.loaded_chunks() - made;
+    assert!(made <= 20, "{made} chunks, one at the feet for each place");
+    for _ in 0..200 {
+        guest.read();
+        server.state.tick();
+    }
+    assert_eq!(server.session(GUEST).loaded_chunks(), 9 * 9);
+}
+
+/// A guest falls where it has no ground, and ground that comes after that does not stop it.
+#[test]
+fn a_guest_put_far_away_has_ground_there_first() {
+    use mako_protocol::v774::chunk::ChunkData;
+    use mako_protocol::v774::play::clientbound::SyncPosition;
+    let mut server = Server::new(config());
+    let guest = server.guest(GUEST, PlayerMode::Survival, false);
+    guest.rx.try_iter().for_each(drop);
+
+    server.send(OWNER, &command("tp Guest 5000.5 200 0.5"));
+    let told: Vec<Vec<u8>> = guest.rx.try_iter().collect();
+    let put = told.iter().position(|p| SyncPosition::decode(p).is_ok());
+    let put = put.expect("the guest hears of it");
+    let ground: Vec<(i32, i32)> = told[..put]
+        .iter()
+        .filter_map(|p| ChunkData::decode(p).ok())
+        .map(|chunk| (chunk.x, chunk.z))
+        .collect();
+    for x in 311..=313 {
+        for z in -1..=1 {
+            assert!(ground.contains(&(x, z)), "chunk {x} {z}");
+        }
+    }
+}
+
+/// Every chunk a fill changes stays in memory and in the file of the world.
+#[test]
+fn a_fill_from_one_player_to_another_far_away_makes_no_chunks() {
+    use mako_protocol::v774::play::clientbound::SystemChat;
+    let mut server = Server::new(config());
+    let _guest = server.guest(GUEST, PlayerMode::Survival, true);
+    server.send(OWNER, &command("tp Guest 1000.5 200 0.5"));
+    let made = server.state.world.loaded_chunks();
+    let mut fill = |to: i32| {
+        server.owner.try_iter().for_each(drop);
+        server.send(OWNER, &command(&format!("fill 0 200 0 {to} 200 0 stone")));
+        let told: Vec<Vec<u8>> = server.owner.try_iter().collect();
+        let line = told.iter().find_map(|p| SystemChat::decode(p).ok());
+        format!("{:?}", line.unwrap().content)
+    };
+    assert!(fill(1000).contains("argument.pos.unloaded"));
+    assert!(fill(20).contains("commands.fill.success"));
+    assert_eq!(server.state.world.loaded_chunks(), made);
+}
+
+/// Ticks that are all late must not keep the owner's packets and the end of the world waiting.
+#[test]
+fn guests_who_jump_around_do_not_keep_the_owner_waiting() {
+    const LONG: Duration = Duration::from_secs(20);
+    let config = config();
+    let blocks = TerrainBlocks::from_registry(&config.blocks);
+    let server = LocalServer::spawn_generated(config, blocks, 774).unwrap();
+    let owner = server.connect().unwrap();
+    for payload in joining("Owner", 7) {
+        owner.send(payload).unwrap();
+    }
+    let guests = Guests {
+        mode: PlayerMode::Survival,
+        commands: false,
+    };
+    // So many that a tick is late even when each of them has a small share of it.
+    let guests: Vec<LocalConnection> = (0..20)
+        .map(|number| {
+            let known = Known::new(format!("Guest{number}"), None);
+            let guest = server.entry().connect(Some((guests, Some(known)))).unwrap();
+            let moves = (0..900).map(|jump| far_away(900 * number + jump + 1));
+            let moves = moves.map(|jump| jump.encode().unwrap());
+            for payload in joining("Guest", 0).into_iter().chain(moves) {
+                guest.send(payload).unwrap();
+            }
+            guest
+        })
+        .collect();
+    let begun = Instant::now();
+    owner
+        .send(hud_sb::PingRequest { payload: 5 }.encode().unwrap())
+        .unwrap();
+    while PongResponse::decode(&owner.recv_timeout(LONG).unwrap()).is_err() {
+        assert!(begun.elapsed() < LONG, "the owner gets no answer");
+    }
+    let begun = Instant::now();
+    server.shutdown().unwrap();
+    assert!(begun.elapsed() < LONG, "{:?}", begun.elapsed());
+    drop(guests);
 }
 
 /// Every player has to be in bed for the night to end (Minecraft Wiki, "Bed").
@@ -452,8 +737,49 @@ fn nobody_gets_the_items_of_another_guest() {
     assert_eq!(visit(with_account("First", FIRST_OWNER), 8, 0), 2);
 
     let save = server.state.save.as_ref().unwrap();
-    assert_eq!(save.load_player(unchecked), Some(mine.clone()), "kept");
-    assert_eq!(save.load_player(FIRST_OWNER), Some(mine), "the owner's");
+    assert_eq!(
+        save.load_player(unchecked).unwrap(),
+        Some(mine.clone()),
+        "kept"
+    );
+    assert_eq!(
+        save.load_player(FIRST_OWNER).unwrap(),
+        Some(mine),
+        "the owner's"
+    );
+}
+
+/// Whoever played on with nothing would have nothing in the file at the next save.
+#[test]
+fn a_guest_whose_file_cannot_be_read_does_not_play() {
+    use super::super::save::SavesV774;
+    let temp = tempfile::tempdir().unwrap();
+    let saves = SavesV774::new(Some(temp.path().join("saves")));
+    let (folder, _) = saves
+        .create("Test", 0, GameMode::Survival, WorldTypeV774::Flat, now_ms())
+        .unwrap();
+    let players = saves.dir(&folder).unwrap().join("players");
+    std::fs::create_dir(&players).unwrap();
+    let file = players.join(format!("{ACCOUNT:032x}.json"));
+    let newer = br#"{"format": 2, "packed": "eJwDAAAAAAE"}"#;
+    std::fs::write(&file, newer).unwrap();
+
+    let config = config();
+    let target = saves.open_locked(&folder, config.blocks.clone(), config.items.clone());
+    let mut server = Server::new(config);
+    server.state.save = Some(target.unwrap());
+    let guests = Guests {
+        mode: PlayerMode::Survival,
+        commands: false,
+    };
+    let guest = server.open(GUEST, guests, Some(with_account("Friend", ACCOUNT)));
+    server.join(GUEST, "Friend", ACCOUNT);
+    assert!(!server.playing(GUEST) && server.playing(OWNER));
+    let last = guest.rx.try_iter().last().unwrap();
+    assert!(play_cb::Disconnect::decode(&last).is_ok());
+    server.state.handle(Inbound::Close(GUEST));
+    server.state.handle(Inbound::Shutdown);
+    assert_eq!(std::fs::read(&file).unwrap(), newer);
 }
 
 /// As in the real game (`traces/1.21.11-lan-guests`), but no guest takes the place of the owner.
@@ -503,7 +829,7 @@ fn nobody_logs_in_past_the_check() {
         commands: false,
     };
     let guest = server.open(GUEST, guests, None);
-    server.join(GUEST, "Guest");
+    server.join(GUEST, "Guest", 7);
     assert!(!server.state.peers.contains_key(&GUEST));
     assert!(guest.rx.try_recv().is_err());
 }
@@ -641,7 +967,7 @@ impl Hostile {
         };
         let who = self.pick(&["@s", "@a", "@e", "@p", "Guest", "Owner", "@e[", "\u{1f600}"]);
         let at = format!("{number} ~ {number}");
-        match self.below(16) {
+        match self.below(17) {
             0 => format!("give {who} {} {number}", self.item_name()),
             1 => format!("tp {who} {at}"),
             2 => format!("tp {at} {number} {number}"),
@@ -660,6 +986,7 @@ impl Hostile {
             12 => format!("me {}", self.string(200)),
             13 => format!("kill {who}"),
             14 => self.string(200),
+            15 => format!("fill {at} ~ ~9 ~ {}", self.item_name()),
             _ => format!(
                 "{} {}",
                 self.pick(&["give", "tp", "time", "xp", "\u{e4}\u{e4}"]),
@@ -886,6 +1213,21 @@ impl Hostile {
                 id: self.rng.seed(),
             })
             .encode(),
+            25 => (EditBook {
+                slot: self.int(),
+                pages: (0..self.below(4)).map(|_| self.string(300)).collect(),
+                title: self.coin().then(|| self.string(30)),
+            })
+            .encode(),
+            26 => (ProgramCommandBlock {
+                pos: self.place(),
+                command: self.string(300),
+                mode: CommandBlockMode::Chain,
+                track_output: self.coin(),
+                conditional: self.coin(),
+                always_active: self.coin(),
+            })
+            .encode(),
             _ => {
                 let kind = match self.below(3) {
                     0 => InteractKind::Attack,
@@ -938,7 +1280,7 @@ impl Hostile {
     }
 }
 
-const LATE_KINDS: usize = 26;
+const LATE_KINDS: usize = 28;
 
 /// `packets` hostile packets from guests that come and go, with fixed `seed`s.
 fn storm(server: &mut Server, seed: u64, packets: usize) {
@@ -1030,6 +1372,7 @@ fn a_world_with_hostile_guests_is_saved_and_opens_again() {
         "{:?}",
         server.state.save_error
     );
+    assert!(server.state.lost_player.is_none());
     drop(server);
     assert!(open().is_ok());
 }

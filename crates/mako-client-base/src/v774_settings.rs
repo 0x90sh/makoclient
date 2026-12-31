@@ -548,6 +548,16 @@ impl ModernOptions {
         }
     }
 
+    /// Puts the graphics back to default, as safe mode does.
+    pub fn reset_graphics(&mut self) {
+        let others = [Setting::GraphicsPreset, Setting::InactivityFpsLimit];
+        for setting in Setting::ALL.iter().copied() {
+            if setting.in_quality_section() || others.contains(&setting) {
+                self.values[setting.index()] = setting.kind().default_value();
+            }
+        }
+    }
+
     /// Every 1.21.11-only bind is at its default.
     pub fn binds_default(&self) -> bool {
         ModernBind::ALL
