@@ -176,6 +176,10 @@ impl CommandBlockEdit {
         Some(edit)
     }
 
+    pub fn target(&self) -> Target {
+        self.target
+    }
+
     pub fn command(&self) -> String {
         self.command.edit.text()
     }
