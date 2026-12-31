@@ -2029,6 +2029,25 @@ impl ChatOverlay {
         }
     }
 
+    /// Something else than the player closes the chat: what was typed is there again the next time
+    /// it opens (`04_close_chat` and `20_chat_then_chest` in `1.21.11-screens-closed`).
+    pub fn put_away(&mut self) {
+        if let Some(input) = &self.input {
+            let draft = input.edit.text();
+            self.close_with(draft);
+        }
+    }
+
+    fn close_with(&mut self, draft: String) {
+        self.draft = draft;
+        self.input = None;
+        self.hover = None;
+        self.scrolled = 0;
+        self.unseen = false;
+        self.requests.clear();
+        self.list_rect = None;
+    }
+
     /// Wheel notches on the open chat, up positive: seven rows a notch, one with Shift.
     pub fn wheel(&mut self, notches: i32, shift: bool) {
         if let Some(rect) = self.list_rect
@@ -2141,17 +2160,12 @@ impl ChatOverlay {
         if close {
             // Closing with Escape keeps the line as a draft for the next time the chat opens
             // (real 1.21.11 frames: a line left in the box came back); sending clears it.
-            self.draft = if code == KeyCode::Escape {
+            let draft = if code == KeyCode::Escape {
                 input.edit.text()
             } else {
                 String::new()
             };
-            self.input = None;
-            self.hover = None;
-            self.scrolled = 0;
-            self.unseen = false;
-            self.requests.clear();
-            self.list_rect = None;
+            self.close_with(draft);
         } else if recompute
             && let Some(input) = &mut self.input
             && ((input.edit.text(), input.edit.cursor()) != before || asks_again(code, ctrl))

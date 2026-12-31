@@ -148,11 +148,6 @@ impl Death {
         self.window = id;
     }
 
-    /// The server closed a window itself: nothing is left for us to close.
-    pub fn window_closed(&mut self, id: i32) {
-        self.window.take_if(|window| *window == id);
-    }
-
     /// The window to close as the Respawn arrives (`1.21.11-death-screen`, `chest`: the close
     /// goes out on the tick after the click, ahead of the position answer).
     pub fn take_window(&mut self) -> Option<i32> {
@@ -433,13 +428,11 @@ mod tests {
     }
 
     #[test]
-    fn the_window_of_a_dead_player_is_forgotten_when_the_server_drops_it() {
+    fn the_window_of_a_dead_player_waits_for_the_respawn_but_not_for_a_new_game() {
         let mut death = Death::default();
         death.keep_window(Some(3));
         death.apply_event(&health(0.0));
-        death.window_closed(2);
-        assert_eq!(death.clone().take_window(), Some(3));
-        death.window_closed(3);
+        assert_eq!(death.take_window(), Some(3));
         assert_eq!(death.take_window(), None);
         death.keep_window(Some(4));
         death.apply_event(&joined_packet());

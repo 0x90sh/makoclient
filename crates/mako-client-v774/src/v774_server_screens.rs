@@ -1302,6 +1302,14 @@ impl ServerScreens {
         self.screen.take().is_some()
     }
 
+    /// The open sign with what is written on it.
+    pub fn unsent_sign(&self) -> Option<UpdateSign> {
+        match &self.screen {
+            Some(Screen::Sign(sign)) => Some(sign.packet()),
+            _ => None,
+        }
+    }
+
     pub fn close_dialog_only(&mut self) -> bool {
         if matches!(self.screen, Some(Screen::Dialog(_))) {
             return self.close();

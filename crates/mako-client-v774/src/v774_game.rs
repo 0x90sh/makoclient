@@ -3753,21 +3753,31 @@ impl Game {
         if !self.inventory_open {
             return;
         }
-        let container_id = self
-            .world
-            .inventory
-            .open_container
-            .as_ref()
-            .map_or(0, |open| open.id);
+        let container_id = self.open_window().unwrap_or(0);
         self.send(&CloseContainer { container_id }, "a container close");
-        self.experience_screen_closing(container_id);
-        self.world
-            .inventory
-            .close_container(&ClosedContainer { container_id });
-        self.containers.close();
-        self.bundle_close();
-        self.recipe_book.screen_closed();
-        self.inventory_open = false;
+        self.inventory_gone();
+    }
+
+    /// The window of the server that is open.
+    fn open_window(&self) -> Option<i32> {
+        let open = self.world.inventory.open_container.as_ref()?;
+        Some(open.id)
+    }
+
+    /// The inventory or the window is closed on this side; telling the server is the caller's.
+    fn inventory_gone(&mut self) {
+        if let Some(container_id) = self.open_window() {
+            self.experience_screen_closing(container_id);
+            self.world
+                .inventory
+                .close_container(&ClosedContainer { container_id });
+        }
+        if self.inventory_open {
+            self.containers.close();
+            self.bundle_close();
+            self.recipe_book.screen_closed();
+            self.inventory_open = false;
+        }
     }
 
     /// Closing an anvil or an enchanting table brings the experience bar back for a moment.
@@ -3962,7 +3972,7 @@ impl Game {
                     }
                     self.apply(*event);
                 }
-                Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
+                Ok(NetMessage::Dimension(dimension)) => self.enter_dimension(dimension),
                 Ok(NetMessage::Ultrawarm(flag)) => self.ultrawarm = flag,
                 Ok(NetMessage::SkyLight(flag)) => {
                     self.world.set_has_sky_light(flag);
@@ -4183,6 +4193,15 @@ impl Game {
         self.mark_column(x, z);
     }
 
+    /// The world of a Respawn that follows.
+    fn enter_dimension(&mut self, dimension: Dimension) {
+        // The window goes with the old world, and the Respawn still says that it closed.
+        if let Some(window) = self.open_window() {
+            self.death.keep_window(Some(window));
+        }
+        self.reset_world(dimension);
+    }
+
     fn reset_world(&mut self, dimension: Dimension) {
         self.cracks.clear();
         self.world.reset(dimension);
@@ -4308,6 +4327,12 @@ impl Game {
         // A server that skips the death screen gets the respawn at once.
         if let Some(command) = self.death.take_immediate() {
             self.outgoing.push(Outgoing::Command(command));
+            // The inventory of a dead player closes also without that screen (`30_immediate_own` and
+            // `31_immediate_creative` in `1.21.11-screens-closed`).
+            if self.inventory_open {
+                self.close_inventory();
+                self.take_mouse_if_free();
+            }
         } else if died {
             self.score_death();
             self.close_screens_for_death();
@@ -4362,8 +4387,8 @@ impl Game {
                 // (`1.21.11-screens-bed`).
                 self.chat.close_empty();
             }
-            if slept && !self.screen_wants_mouse() {
-                self.set_grab(true);
+            if slept {
+                self.take_mouse_if_free();
             }
         }
         if consumed {
@@ -4576,12 +4601,7 @@ impl Game {
                 let backdrop = LoadingBackdrop::for_change(Some(&left), &self.dimension_name);
                 self.loading.begin(Instant::now(), backdrop);
                 self.local.begin_loading();
-                if let Some(container_id) = self.death.take_window() {
-                    self.send(&CloseContainer { container_id }, "a container close");
-                    self.world
-                        .inventory
-                        .close_container(&ClosedContainer { container_id });
-                }
+                self.close_screens_for_loading();
             }
             PlayEvent::Chat {
                 text,
@@ -4673,15 +4693,7 @@ impl Game {
                     }
                 }
             }
-            PlayEvent::CloseContainer(container) => {
-                self.death.window_closed(container.container_id);
-                self.experience_screen_closing(container.container_id);
-                if self.world.inventory.close_container(&container) && self.inventory_open {
-                    self.containers.close();
-                    self.inventory_open = false;
-                    self.set_grab(true);
-                }
-            }
+            PlayEvent::CloseContainer(_) => self.closed_by_server(),
             PlayEvent::DeleteChat(packet) => self.chat.delete(&packet),
             PlayEvent::DisguisedChat(chat) => self.chat.disguised(chat.as_ref(), Instant::now()),
             PlayEvent::Title(p) => {
@@ -5043,11 +5055,8 @@ impl Game {
                 },
             },
             PlayEvent::ClearDialog => {
-                if self.server_screens.close_dialog_only()
-                    && !self.pause.come_back()
-                    && !self.chat.is_open()
-                {
-                    self.set_grab(true);
+                if self.server_screens.close_dialog_only() && !self.pause.come_back() {
+                    self.take_mouse_if_free();
                 }
             }
             PlayEvent::UpdateTags(registries) => {
@@ -6326,21 +6335,24 @@ impl Game {
         if self.shots.is_some() {
             return;
         }
-        let focused = self.gfx.as_ref().is_some_and(|gfx| gfx.window.has_focus());
+        self.take_mouse_if_free();
+    }
+
+    /// Takes the mouse for the game after something else than the player closed a screen. A window
+    /// in the background leaves the cursor to the other application, and the next click takes it.
+    fn take_mouse_if_free(&mut self) {
+        let focused = match &self.gfx {
+            Some(gfx) => gfx.window.has_focus(),
+            None => !self.window_activity.state().unfocused,
+        };
+        #[cfg(feature = "dev")]
+        let focused = focused || self.shots.is_some();
         if takes_mouse(
             focused,
             [
-                self.chat.is_open(),
-                self.pause.is_open(),
-                self.inventory_open,
-                self.death.screen_open(),
-                self.server_screens.is_open(),
-                self.advancements.is_open(),
-                self.consent.is_some(),
-                self.pack_screen.is_some(),
-                self.debug_options.is_some(),
-                self.worlds.is_some(),
-                self.end_roll.is_some(),
+                self.screen_wants_mouse(),
+                self.mod_menu_open(),
+                self.loading.is_open(),
             ],
         ) {
             self.set_grab(true);
@@ -10504,7 +10516,8 @@ impl Game {
     /// A window of the server takes the place of whatever screen was there, a dialog that waits for
     /// the server too (`1.21.11-screens-dialogs4`).
     fn window_opened(&mut self) {
-        self.server_screens.close();
+        self.put_chat_away();
+        self.leave_server_screen();
         self.pause.close();
         self.close_advancements();
         self.close_mod_menu();
@@ -11643,7 +11656,8 @@ impl Game {
     }
 
     fn screen_opened(&mut self) {
-        // Only a dialog leads back to the menu it covers.
+        // Only a dialog leads back to the menu or the chat it covers.
+        self.put_chat_away();
         self.pause.close();
         self.make_room();
     }
@@ -12375,24 +12389,72 @@ impl Game {
     /// The death screen takes the place of every other one. A server window is closed with
     /// the respawn, as the real client does.
     fn close_screens_for_death(&mut self) {
-        self.death.keep_window(
-            self.world
-                .inventory
-                .open_container
-                .as_ref()
-                .map(|open| open.id),
-        );
+        self.death.keep_window(self.open_window());
         self.containers.close();
         self.close_mod_menu();
+        self.extras.menu = None;
         self.recipe_book.screen_closed();
         self.inventory_open = false;
         self.creative = None;
         self.pause.close();
-        self.server_screens.close();
+        self.leave_server_screen();
         self.close_advancements();
-        if self.chat.is_open() {
-            let _ = self.chat.key(KeyCode::Escape, None, false, false, false);
+        self.chat.put_away();
+    }
+
+    /// The loading screen takes the place of every other one but the chat, which is there again
+    /// afterwards with what was typed (`3*_immediate_*` in `1.21.11-screens-closed` and
+    /// `1.21.11-dimension-screens`). The server hears of a window and of the creative inventory
+    /// that they closed, and of the player's own inventory nothing.
+    fn close_screens_for_loading(&mut self) {
+        let creative = self.inventory_open && self.creative.is_some();
+        let kept = self.death.take_window();
+        let window = self.open_window().or(kept);
+        if let Some(container_id) = window.or(creative.then_some(0)) {
+            self.send(&CloseContainer { container_id }, "a container close");
         }
+        self.close_screens();
+    }
+
+    /// Close Container closes whatever screen is open, whatever window the packet names
+    /// (`0*_close_*` in `1.21.11-screens-closed`). Only the death screen stays, and its window needs
+    /// no answer any more (`45_death_chest_closed_late` in `1.21.11-dimension-screens`).
+    fn closed_by_server(&mut self) {
+        let open = self.screen_wants_mouse() || self.mod_menu_open();
+        self.death.take_window();
+        self.close_screens();
+        self.put_chat_away();
+        if open {
+            self.take_mouse_if_free();
+        }
+    }
+
+    /// Closes the screens the player or the server opened, but not the chat.
+    fn close_screens(&mut self) {
+        self.inventory_gone();
+        self.creative = None;
+        self.close_mod_menu();
+        self.extras.menu = None;
+        self.pack_screen = None;
+        self.pause.close();
+        self.leave_server_screen();
+        self.close_advancements();
+    }
+
+    /// The chat closes for another screen and keeps its line. In bed it stays: "Leave Bed" is on it.
+    fn put_chat_away(&mut self) {
+        if !self.local.sleeping() {
+            self.chat.put_away();
+        }
+    }
+
+    /// Another screen takes the place of a dialog, a book or a sign. What is on the sign so far goes
+    /// to the server (`23_sign_then_chest` and `35_immediate_sign` in `1.21.11-screens-closed`).
+    fn leave_server_screen(&mut self) {
+        if let Some(sign) = self.server_screens.unsent_sign() {
+            self.send(&sign, "a sign");
+        }
+        self.server_screens.close();
     }
 
     /// The end poem takes the place of every other screen, also of one that rolls already
@@ -13920,13 +13982,16 @@ mod cloud_option_tests {
 }
 
 #[cfg(test)]
+mod screen_tests;
+
+#[cfg(test)]
 mod second_game_tests {
     use std::io::Write;
 
     use super::*;
 
     /// Assets of a game with one item, made without a graphics device.
-    fn assets() -> (tempfile::TempDir, Assets) {
+    pub(super) fn assets() -> (tempfile::TempDir, Assets) {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("versions").join(VERSION_ID);
         std::fs::create_dir_all(&folder).unwrap();
