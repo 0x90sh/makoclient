@@ -14,7 +14,7 @@
 
 use std::cell::RefCell;
 use std::path::Path;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, Weak as ArcWeak};
 use std::time::{Duration, Instant};
 
@@ -26,12 +26,12 @@ use mako_launcher_core::{account, crash, delta, update_feed};
 use slint::{ComponentHandle, Weak};
 
 use crate::launcher::{self, Handle};
+use crate::messages;
 use crate::ui::{AppWindow, CrashState, Page, PillKind, UpdateState};
 
 const TICK: Duration = Duration::from_secs(1);
 const HIDDEN_TICK: Duration = Duration::from_secs(15);
 const UP_TO_DATE_TIME: Duration = Duration::from_secs(5);
-const NOTICE_TIME: Duration = Duration::from_secs(8);
 
 const SHARED: &str = "The error text and stack trace are sent to us at the next start, because Send crash reports automatically is on in Settings. We receive no name, account or IP address.";
 const NOT_SHARED: &str =
@@ -227,22 +227,6 @@ fn apply_pill(app: &AppWindow, pill: &Pill) {
     }
 }
 
-static TOASTS: AtomicU64 = AtomicU64::new(0);
-
-/// Shows a notice at the top and removes it after `time`, unless a newer one replaced it. Main thread only.
-fn toast(app: &AppWindow, text: &str, time: Duration) {
-    let seq = TOASTS.fetch_add(1, Ordering::Relaxed) + 1;
-    app.global::<UpdateState>().set_toast(text.into());
-    let window = app.as_weak();
-    slint::Timer::single_shot(time, move || {
-        if TOASTS.load(Ordering::Relaxed) == seq
-            && let Some(app) = window.upgrade()
-        {
-            app.global::<UpdateState>().set_toast("".into());
-        }
-    });
-}
-
 thread_local! {
     static NOTICE: RefCell<Option<String>> = const { RefCell::new(None) };
 }
@@ -258,7 +242,7 @@ fn show_notice(app: &AppWindow, notice: Option<String>) {
         changed
     });
     if changed && let Some(message) = message {
-        toast(app, &message, NOTICE_TIME);
+        messages::show(app, &message, messages::NOTICE_TIME);
     }
 }
 
@@ -495,10 +479,7 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
 
 impl Updater {
     fn toast(&self, text: &str) {
-        let text = text.to_owned();
-        let _ = self
-            .window
-            .upgrade_in_event_loop(move |app| toast(&app, &text, NOTICE_TIME));
+        messages::post(&self.window, text, messages::NOTICE_TIME);
     }
 
     fn lock(&self) -> Option<std::sync::MutexGuard<'_, State>> {
@@ -892,7 +873,11 @@ pub fn fixture(app: &AppWindow, name: &str) -> Option<Result<()>> {
         },
         "update-offline" => Phase::Offline,
         "update-toast-updated" => {
-            toast(app, "Updated to Mako Launcher 0.1.5.", NOTICE_TIME);
+            messages::show(
+                app,
+                "Updated to Mako Launcher 0.1.5.",
+                messages::NOTICE_TIME,
+            );
             return Some(Ok(()));
         }
         "crash-dialog" | "crash-dialog-shared" | "crash-dialog-copied" => {
@@ -920,7 +905,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Option<Result<()>> {
     if name.starts_with("update-toast")
         && let Some(text) = notice(&view, &ctx)
     {
-        toast(app, &text, NOTICE_TIME);
+        messages::show(app, &text, messages::NOTICE_TIME);
     }
     Some(Ok(()))
 }

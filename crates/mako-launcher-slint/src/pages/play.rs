@@ -10,7 +10,6 @@ mod model;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -18,17 +17,17 @@ use anyhow::{Result, bail};
 use mako_launcher_core::download::Progress;
 use mako_launcher_core::process::{self, Session, WindowControl};
 use mako_launcher_core::versions;
-use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Image, ModelRc, VecModel, Weak};
 
 use super::{awake, listing};
 use crate::launcher::{self, Files, Handle, Snapshot};
-use crate::ui::{AccountState, AppWindow, LaunchPhase, Page, PlayState, VersionCard};
+use crate::messages;
+use crate::ui::{AccountState, AppWindow, LaunchPhase, Messages, Page, PlayState, VersionCard};
 use model::{Model, Pending, Phase, Ui};
 
 pub const NAME: &str = "play";
 
 const POLL: Duration = Duration::from_millis(500);
-const TOAST_TIME: Duration = Duration::from_millis(3500);
 /// Twice the size of a version card, for screens with 200 percent scaling.
 const PICTURE_SIDE: u32 = 1080;
 
@@ -58,13 +57,23 @@ pub fn hide(app: &AppWindow) {
     }
 }
 
+/// Shows the window again and puts it in front.
 pub fn show(app: &AppWindow) {
     awake::set_hidden(false);
     crate::ui_sound::window_hidden(false);
     crate::appearance::game_exited();
     app.global::<PlayState>().set_scene_awake(true);
     if app.show().is_ok() {
-        app.window().set_minimized(false);
+        crate::front::raise(app);
+    }
+}
+
+/// Puts the window in front when a sign-in comes back from the browser, unless the player is in the game by then.
+/// Any thread but the one that holds the launcher's lock.
+pub fn return_from_browser(window: &Weak<AppWindow>, launcher: &Handle) {
+    let playing = launcher::lock(launcher).is_ok_and(|mut launcher| launcher.busy());
+    if !playing {
+        let _ = window.upgrade_in_event_loop(|app| show(&app));
     }
 }
 
@@ -93,11 +102,10 @@ struct Controller {
     ui: Mutex<Ui>,
     last: Mutex<Option<Snapshot>>,
     shown: Mutex<Option<Model>>,
-    toasts: Arc<AtomicU64>,
     speed: Mutex<files::Speed>,
     wish: Mutex<Wish>,
-    /// What to start once a sign-in that Play asked for is done.
-    sign_in_start: Mutex<process::Start>,
+    /// The last start the player asked for. A sign-in or a new try of the download goes on with it.
+    asked: Mutex<process::Start>,
 }
 
 /// Connects the page to the launcher state. Call once, on the main thread, before the event loop starts.
@@ -108,10 +116,9 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         ui: Mutex::new(Ui::default()),
         last: Mutex::new(None),
         shown: Mutex::new(None),
-        toasts: Arc::new(AtomicU64::new(0)),
         speed: Mutex::new(files::Speed::default()),
         wish: Mutex::new(Wish::default()),
-        sign_in_start: Mutex::new(process::Start::Multiplayer),
+        asked: Mutex::new(process::Start::Multiplayer),
     });
     let _ = CONTROLLER.set(controller.clone());
     crate::theme_particles::watch_awake(app);
@@ -156,7 +163,7 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         let controller = controller.clone();
         move || {
             if controller.can_launch() {
-                controller.launch(process::Start::Multiplayer);
+                controller.resume_launch();
             }
         }
     });
@@ -249,13 +256,15 @@ impl Controller {
         })
     }
 
-    /// Picks the start a finished sign-in resumes.
+    /// Goes on with the start the player asked for, after a sign-in or a download that had failed.
     pub(super) fn resume_launch(self: &Arc<Self>) {
-        let start = self
-            .sign_in_start
+        self.launch(self.asked());
+    }
+
+    fn asked(&self) -> process::Start {
+        self.asked
             .lock()
-            .map_or(process::Start::Multiplayer, |start| start.clone());
-        self.launch(start);
+            .map_or(process::Start::Multiplayer, |start| start.clone())
     }
 
     fn render(&self) {
@@ -315,20 +324,7 @@ impl Controller {
     }
 
     fn toast(&self, text: &str) {
-        let seq = self.toasts.fetch_add(1, Ordering::Relaxed) + 1;
-        let current = self.toasts.clone();
-        let text = SharedString::from(text);
-        let _ = self.window.upgrade_in_event_loop(move |app| {
-            app.global::<PlayState>().set_toast(text);
-            let window = app.as_weak();
-            slint::Timer::single_shot(TOAST_TIME, move || {
-                if current.load(Ordering::Relaxed) == seq
-                    && let Some(app) = window.upgrade()
-                {
-                    app.global::<PlayState>().set_toast(SharedString::new());
-                }
-            });
-        });
+        messages::post(&self.window, text, messages::TIME);
     }
 
     fn work(
@@ -353,6 +349,9 @@ impl Controller {
     }
 
     fn launch(self: &Arc<Self>, start: process::Start) {
+        if let Ok(mut asked) = self.asked.lock() {
+            *asked = start.clone();
+        }
         let signed_out = self
             .last
             .lock()
@@ -361,9 +360,6 @@ impl Controller {
             .unwrap_or(false);
         if signed_out {
             self.clear_wish();
-            if let Ok(mut pending) = self.sign_in_start.lock() {
-                *pending = start;
-            }
             self.sign_in_then_launch();
             return;
         }
@@ -663,7 +659,8 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         }
         "download-cancelled" => {
             snapshot.files.progress = Progress::Cancelled;
-            state.set_toast("Download cancelled.".into());
+            app.global::<Messages>()
+                .set_toast("Download cancelled.".into());
         }
         "picker" => {
             snapshot.offers.open.insert("1.21".into(), true);
@@ -675,11 +672,40 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             snapshot.offers = launcher::kept_offers(&launcher::Folders::for_user()?).view();
             state.set_picker_open(true);
         }
-        "toast" => state.set_toast("Game stopped.".into()),
+        "toast" => app.global::<Messages>().set_toast("Game stopped.".into()),
         other => bail!(
             "unknown play state {other}, use one of idle, starting, running, safe-mode, crashed, no-client, beta-locked, signed-out, signed-in, account-menu-open, several-accounts, signed-out-known, no-head, sign-in-dialog, sign-in-browser, sign-in-waiting, sign-in-failed, dev, downloading, download-started, download-failed, download-cancelled, picker, picker-closed, picker-kept, toast"
         ),
     }
     apply(app, &Model::build(&snapshot, &ui));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_try_still_knows_the_server() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let launcher = launcher::tests::launcher(dir.path(), dir.path().join("none"))?;
+        let controller = Arc::new(Controller {
+            launcher: Arc::new(Mutex::new(launcher)),
+            window: Weak::default(),
+            // Another action is still running, so nothing really starts.
+            ui: Mutex::new(Ui {
+                pending: Pending::Stopping,
+                ..Ui::default()
+            }),
+            last: Mutex::new(None),
+            shown: Mutex::new(None),
+            speed: Mutex::new(files::Speed::default()),
+            wish: Mutex::new(Wish::default()),
+            asked: Mutex::new(process::Start::Multiplayer),
+        });
+        let server = process::Start::Join("play.example.org".into());
+        controller.launch(server.clone());
+        assert_eq!(controller.asked(), server);
+        Ok(())
+    }
 }

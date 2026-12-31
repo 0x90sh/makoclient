@@ -836,3 +836,14 @@ After the founder's try with a bright landscape: the picture now shows as it is.
 ## Java for the block list: 2026-12-30
 
 The first start of 1.21.11 builds a list of blocks and items with Mojang's own generator, a Java program inside the server file. The game itself never uses Java. A player without Java 21 had to install one by hand. Now the launcher takes Java from Mojang's public list (`launchermeta.mojang.com`, the one the Minecraft launcher reads), about 85 MB, checks every file against its SHA-1, uses it once in the work folder and deletes it. A Java that is already there is used first. Systems Mojang has no Java for, for example Linux on ARM, still get the hint to install one. `cargo test -p mako-launcher-core -- --ignored installs_from_mojang` runs the whole installation.
+
+## Slint launcher: small screens, front, messages: 2026-12-31
+
+- **Fits the screen.** The window asks for 1180x780. On a screen with less room it takes what is free without the taskbar, and it always stands completely inside, in the middle. Its smallest size (1024x640) shrinks with the screen too (`src/placement.rs`, `room-width` and `room-height` in `ui/app.slint`; the Theme Studio's own window does the same). Windows and macOS say how much is free. X11 only says how large the monitor is, so 48 logical pixels are kept for a panel, the height of the Windows 11 taskbar. On Wayland the desktop limits the window itself.
+- **Smallest screen.** Every page works down to 1024x528 logical pixels, a 1280x720 screen at 125 % with a taskbar. What is higher than the window scrolls, now also Play and the Settings menu. On a narrower screen the window gets as narrow as the screen, but the pages are not laid out for it.
+- **To the front.** The window comes to the front after a sign-in in the browser, after a second start and after an update (`src/front.rs`). Windows only lets a program do that which the player used last, so the second start hands this right to the first one before it leaves. Where Windows still refuses, the button in the taskbar blinks. While a game starts or runs, a finished sign-in leaves the focus where it is.
+- **Messages.** Notices and errors stand under the top bar and short messages float below it, on every page, drawn in one place (`ui/messages.slint`, `src/messages.rs`). The newest message stays its full time.
+- **Keyboard.** A long page scrolls until the ring around the focus is in view, and a long drop-down list follows the arrow keys.
+- **Sign-in code.** "Copy code" beside the code puts it into the clipboard.
+- **Retry** after a failed download starts what was asked for, also a server.
+- **Screenshots.** `--light` draws the light launcher theme, and `--game crashed` or another state of Play shows its notice on any page.

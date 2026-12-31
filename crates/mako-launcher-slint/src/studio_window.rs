@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 use slint::ComponentHandle;
 
 use crate::ui::{Page, SettingsState};
-use crate::{appearance, launcher, pages};
+use crate::{appearance, front, launcher, pages, placement};
 
 /// Whether players can open the studio: only in Dev builds, until it is ready.
 pub const AVAILABLE: bool = mako_launcher_core::account::DEV_BUILD;
@@ -102,14 +102,6 @@ fn take_request(config: &Path) -> Option<Option<PathBuf>> {
     Some(theme)
 }
 
-/// Brings the window forward, as far as the desktop allows it (Wayland may only mark it as wanting attention).
-fn raise(app: &crate::ui::AppWindow) {
-    use slint::winit_030::WinitWindowAccessor;
-    let window = app.window();
-    window.set_minimized(false);
-    let _ = window.with_winit_window(|window| window.focus_window());
-}
-
 /// Looks once in a while for a request from a launcher (own thread: only a file is read).
 fn watch_requests(
     config: PathBuf,
@@ -127,7 +119,10 @@ fn watch_requests(
                 if let Some(theme) = theme {
                     studio.load(theme);
                 }
-                if window.upgrade_in_event_loop(|app| raise(&app)).is_err() {
+                if window
+                    .upgrade_in_event_loop(|app| front::raise(&app))
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -184,6 +179,7 @@ pub fn run(theme: Option<PathBuf>) -> Result<()> {
         let _ = slint::quit_event_loop();
         slint::CloseRequestResponse::HideWindow
     });
+    placement::attach(&app);
     app.show().context("show the Theme Studio window")?;
     slint::run_event_loop_until_quit().context("run the Theme Studio window")?;
     Ok(())

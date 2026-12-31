@@ -20,7 +20,6 @@ export global ServersState {
     in property <[ServerRow]> rows;
     /// True while the game runs or starts: the saved list must not change then.
     in property <bool> locked;
-    in property <string> toast;
 
     in-out property <bool> form-open;
     in property <string> form-title: "Add server";
@@ -487,6 +486,8 @@ component RemoveDialog inherits Rectangle {
 export component ServersPage inherits Rectangle {
     in property <length> window-width;
     in property <length> window-height;
+    /// How far below the window's top edge the page starts.
+    in property <length> window-y;
     property <bool> can-start: PlayState.can-launch;
 
     init => { ServersState.reload(); }
@@ -585,33 +586,16 @@ export component ServersPage inherits Rectangle {
         }
     }
 
-    if ServersState.toast != "": Rectangle {
-        x: (root.width - self.width) / 2;
-        y: 0.5 * Theme.rem;
-        width: toast-text.preferred-width + 6 * Theme.rem;
-        height: toast-text.preferred-height + 2 * Theme.rem;
-        background: @radial-gradient(circle, Theme.a(Theme.bg, 242) 0%, Theme.a(Theme.bg, 204) 55%, Theme.a(Theme.bg, 0) 100%);
-
-        toast-text := Text {
-            x: 3 * Theme.rem;
-            y: Theme.rem;
-            text: ServersState.toast;
-            color: Theme.text;
-            font-size: 0.875 * Theme.rem;
-            font-weight: Theme.semibold;
-        }
-    }
-
     if ServersState.form-open: FormDialog {
         x: -(root.window-width - root.width) / 2;
-        y: -Theme.bar;
+        y: -root.window-y;
         width: root.window-width;
         height: root.window-height;
     }
 
     if ServersState.remove-open: RemoveDialog {
         x: -(root.window-width - root.width) / 2;
-        y: -Theme.bar;
+        y: -root.window-y;
         width: root.window-width;
         height: root.window-height;
     }
