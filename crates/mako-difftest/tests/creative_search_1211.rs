@@ -164,10 +164,10 @@ fn the_list_shows_what_the_real_client_lists() -> Result {
         });
         // The tab the scenario before it left open.
         screen.remember(match name {
-            "011_search_rules" | "072_search_more" => (Some(0), true),
-            "021_wheel_rows" => (None, false),
-            "031_t_search" => (Some(4), false),
-            _ => (Some(0), false),
+            "011_search_rules" | "072_search_more" => (Some(0), true, false),
+            "021_wheel_rows" => (None, false, false),
+            "031_t_search" => (Some(4), false, false),
+            _ => (Some(0), false, false),
         });
         let mut inventory = InventoryState::default();
         let events = scenario["events"].as_array().ok_or("events")?;
