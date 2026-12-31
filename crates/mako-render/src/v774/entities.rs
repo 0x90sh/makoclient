@@ -41,6 +41,9 @@ pub const SHEET_HEIGHT: u32 = 3968;
 const _: () = assert!(SHEET_HEIGHT * 16 <= u16::MAX as u32);
 pub const CELL_SIZE: u32 = 128;
 pub const SHEET_SLOTS: u16 = (SHEET_SIZE / CELL_SIZE) as u16 * (SHEET_HEIGHT / CELL_SIZE) as u16;
+/// The maps that find no place on the sheet have a texture of their own, as wide and this high.
+const MAP_SHEET_HEIGHT: u32 = 13 * CELL_SIZE;
+pub const MAP_CELLS: u16 = (SHEET_SIZE / CELL_SIZE) as u16 * (MAP_SHEET_HEIGHT / CELL_SIZE) as u16;
 
 const VERTEX_SIZE: usize = std::mem::size_of::<EntityVertex>();
 
@@ -318,6 +321,8 @@ pub struct EntityMeshV774 {
     glint_vertices: Vec<EntityVertex>,
     charge_vertices: Vec<EntityVertex>,
     mask_vertices: Vec<EntityVertex>,
+    /// See [`Self::push_map`].
+    map_vertices: Vec<EntityVertex>,
     starfield: Vec<SurfaceVertex>,
     glint: Glint,
     sprites: Arc<GlintSprites>,
@@ -482,6 +487,7 @@ impl EntityMeshV774 {
         self.glint_vertices.clear();
         self.charge_vertices.clear();
         self.mask_vertices.clear();
+        self.map_vertices.clear();
         self.starfield.clear();
         self.glow.clear();
         self.fine.near = 0;
@@ -498,6 +504,7 @@ impl EntityMeshV774 {
             && self.glint_vertices.is_empty()
             && self.charge_vertices.is_empty()
             && self.mask_vertices.is_empty()
+            && self.map_vertices.is_empty()
             && self.glow.vertices.is_empty()
     }
 
@@ -663,7 +670,8 @@ impl EntityMeshV774 {
     pub fn quad_count(&self) -> usize {
         let loose = self.see_through_vertices.len()
             + self.translucent_vertices.len()
-            + self.layer_vertices.len();
+            + self.layer_vertices.len()
+            + self.map_vertices.len();
         self.opaque.quad_count() + self.worn.quad_count() + self.still.quad_count() + loose / 4
     }
 
@@ -727,6 +735,25 @@ impl EntityMeshV774 {
         let cell = self.cell(slot, tex_size);
         let color = [tint[0], tint[1], tint[2], alpha];
         self.push_shaded(quads, overlay, cell, self.lit(brightness), color, hurt);
+    }
+
+    /// Like [`Self::push`], with the picture of a map from a cell of the maps' own texture.
+    pub fn push_map(&mut self, quads: &[MobQuad], cell: u16, brightness: f32) {
+        let quads = &*self.posed(quads);
+        let light = self.light_tint.unwrap_or([1.0; 3]);
+        let cell = sheet_cell(cell % MAP_CELLS, [CELL_SIZE; 2]);
+        for quad in quads {
+            let color = vertex_color(self.shade(quad.normal), brightness, light, 1.0);
+            let Some(mut vertices) = quad_vertices(quad, cell, [color; 4], [0; 4]) else {
+                continue;
+            };
+            light_behind(&mut vertices, quad, |normal| self.shade(normal));
+            for vertex in &mut vertices {
+                // That texture is as wide as the sheet, but not as high.
+                vertex.uv[1] *= SHEET_HEIGHT as f32 / MAP_SHEET_HEIGHT as f32;
+            }
+            self.map_vertices.extend(vertices);
+        }
     }
 
     /// Faces lit by the lamps of the place, in light this bright.
@@ -818,6 +845,7 @@ impl EntityMeshV774 {
             (&mut self.glint_vertices, &kept.glint_vertices),
             (&mut self.charge_vertices, &kept.charge_vertices),
             (&mut self.mask_vertices, &kept.mask_vertices),
+            (&mut self.map_vertices, &kept.map_vertices),
             (&mut self.glow.vertices, &kept.glow.vertices),
         ] {
             list.extend(kept.iter().map(|vertex| vertex.moved(by)));
@@ -915,7 +943,11 @@ impl EntityMeshV774 {
         let cell = self.cell(slot, tex_size);
         let colors = colors.map(|[r, g, b]| [r, g, b, 1.0]);
         if let Some(vertices) = quad_vertices(quad, cell, colors, [0; 4]) {
-            self.opaque.loose().extend(vertices);
+            if quad.translucent {
+                self.translucent_vertices.extend(vertices);
+            } else {
+                self.opaque.loose().extend(vertices);
+            }
         }
     }
 
@@ -1129,12 +1161,12 @@ struct BindGroups {
     gui: wgpu::BindGroup,
 }
 
-fn create_sheet(device: &wgpu::Device) -> wgpu::Texture {
+fn create_sheet(device: &wgpu::Device, label: &str, height: u32) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("v774 entity sheet"),
+        label: Some(label),
         size: wgpu::Extent3d {
             width: SHEET_SIZE,
-            height: SHEET_HEIGHT,
+            height,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
@@ -1156,6 +1188,8 @@ pub struct EntitiesV774 {
     sampler: wgpu::Sampler,
     layout: wgpu::BindGroupLayout,
     bind_groups: OnceLock<BindGroups>,
+    /// Made with the first map that has no place on the sheet: 13 MB few servers need.
+    map_sheet: OnceLock<(wgpu::Texture, wgpu::BindGroup)>,
     uniforms: wgpu::Buffer,
     fog: wgpu::Buffer,
     hand_fog: wgpu::Buffer,
@@ -1173,6 +1207,7 @@ pub struct EntitiesV774 {
     gui: BoxedBatch,
     gui_charge: Batch,
     glowing: Batch,
+    maps: Batch,
 }
 
 impl EntitiesV774 {
@@ -1352,6 +1387,7 @@ impl EntitiesV774 {
             sampler,
             layout,
             bind_groups: OnceLock::new(),
+            map_sheet: OnceLock::new(),
             uniforms: uniforms.buffer().clone(),
             fog,
             hand_fog,
@@ -1366,6 +1402,7 @@ impl EntitiesV774 {
             gui: BoxedBatch::default(),
             gui_charge: Batch::EMPTY,
             glowing: Batch::EMPTY,
+            maps: Batch::EMPTY,
         }
     }
 
@@ -1418,36 +1455,81 @@ impl EntitiesV774 {
     }
 
     fn sheet(&self) -> &wgpu::Texture {
-        self.sheet.get_or_init(|| create_sheet(&self.device))
+        self.sheet
+            .get_or_init(|| create_sheet(&self.device, "v774 entity sheet", SHEET_HEIGHT))
+    }
+
+    fn map_sheet(&self) -> &(wgpu::Texture, wgpu::BindGroup) {
+        self.map_sheet.get_or_init(|| {
+            let sheet = create_sheet(&self.device, "v774 maps", MAP_SHEET_HEIGHT);
+            let view = sheet.create_view(&Default::default());
+            let group = self.bind_group(&view, Slot::EntitiesV774, &self.fog);
+            (sheet, group)
+        })
+    }
+
+    /// Writes the picture of a map to a cell of the maps' own texture.
+    pub fn write_map(&self, queue: &GatedQueue, cell: u16, rgba: &[u8]) -> bool {
+        if cell >= MAP_CELLS || rgba.len() != (CELL_SIZE * CELL_SIZE * 4) as usize {
+            return false;
+        }
+        let [x, y] = cell_origin(cell);
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.map_sheet().0,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x, y, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(CELL_SIZE * 4),
+                rows_per_image: Some(CELL_SIZE),
+            },
+            wgpu::Extent3d {
+                width: CELL_SIZE,
+                height: CELL_SIZE,
+                depth_or_array_layers: 1,
+            },
+        );
+        true
+    }
+
+    fn bind_group(
+        &self,
+        view: &wgpu::TextureView,
+        slot: Slot,
+        fog: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("v774 entities"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: slot_binding(&self.uniforms, slot, VIEW_UNIFORM_SIZE),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: fog.as_entire_binding(),
+                },
+            ],
+        })
     }
 
     fn bind_groups(&self) -> &BindGroups {
         self.bind_groups.get_or_init(|| {
             let view = self.sheet_view();
-            let group = |slot: Slot, fog: &wgpu::Buffer| {
-                self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("v774 entities"),
-                    layout: &self.layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: slot_binding(&self.uniforms, slot, VIEW_UNIFORM_SIZE),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::TextureView(&view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 3,
-                            resource: fog.as_entire_binding(),
-                        },
-                    ],
-                })
-            };
+            let group = |slot: Slot, fog: &wgpu::Buffer| self.bind_group(&view, slot, fog);
             BindGroups {
                 world: group(Slot::EntitiesV774, &self.fog),
                 hand: group(Slot::HandV774, &self.hand_fog),
@@ -1524,6 +1606,7 @@ impl EntitiesV774 {
         self.charge = Batch::EMPTY;
         self.mask = Batch::EMPTY;
         self.glowing = Batch::EMPTY;
+        self.maps = Batch::EMPTY;
         if mesh.is_empty() {
             return;
         }
@@ -1543,6 +1626,7 @@ impl EntitiesV774 {
             .max(self.charge.prepare(arena, &mesh.charge_vertices))
             .max(self.mask.prepare(arena, &mesh.mask_vertices))
             .max(self.glowing.prepare(arena, &mesh.glow.vertices))
+            .max(self.maps.prepare(arena, &mesh.map_vertices))
             .max(self.still.prepare(&self.device, &mesh.still, mesh.origin()));
         self.quad_indices.ensure(&self.device, quads);
     }
@@ -1646,8 +1730,15 @@ impl EntitiesV774 {
             && self.layers.quads == 0
             && self.glint.quads == 0
             && self.charge.quads == 0
+            && self.maps.quads == 0
         {
             return;
+        }
+        // Before the rest: the markers on them are on the sheet.
+        if self.maps.quads > 0 {
+            self.begin(pass, &self.map_sheet().1);
+            pass.set_pipeline(&self.pipelines.opaque);
+            self.maps.draw(pass);
         }
         self.begin(pass, &self.bind_groups().world);
         self.world.draw(pass, &self.pipelines);
@@ -1735,6 +1826,35 @@ mod tests {
             include_str!("entity_boxes.wgsl").contains(&parts),
             "{parts}"
         );
+    }
+
+    #[test]
+    fn a_map_of_the_maps_texture_is_lit_like_one_of_the_sheet() {
+        let map = MobQuad {
+            uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            ..quad(2.0)
+        };
+        let mut mesh = EntityMeshV774::default();
+        mesh.set_light_tint(Some([1.0, 0.9, 0.8]));
+        mesh.push(&[map], false, 0, [CELL_SIZE; 2], 0.7, false);
+        let on_sheet = mesh.vertices();
+        mesh.clear();
+        let last = MAP_CELLS - 1;
+        mesh.push_map(&[map], last, 0.7);
+        assert!(!mesh.is_empty());
+        assert_eq!(mesh.quad_count(), 1);
+        for (own, sheet) in mesh.map_vertices.iter().zip(&on_sheet) {
+            assert_eq!((own.pos, own.color), (sheet.pos, sheet.color));
+            assert_eq!(own.behind, sheet.behind);
+        }
+        // The last cell ends in the corner of the texture.
+        assert!((mesh.map_vertices[2].uv[0] - 1.0).abs() < 1e-6);
+        assert!((mesh.map_vertices[2].uv[1] - 1.0).abs() < 1e-6);
+        let mut other = EntityMeshV774::default();
+        other.append(&mesh);
+        assert_eq!(other.map_vertices.len(), 4);
+        mesh.clear();
+        assert!(mesh.is_empty());
     }
 
     #[test]

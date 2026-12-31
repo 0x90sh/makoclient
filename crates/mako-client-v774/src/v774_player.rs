@@ -11,15 +11,16 @@ use mako_physics_v774::Direction as Dir;
 use mako_physics_v774::collision::{has_collision, push_block_boxes};
 use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{
-    Aabb, BlockClick, BlockHit, BlockKind, Boat, Click, ClickChanges, CollisionWorld, Dropped,
-    EntityHit, EntityUse, EntityUseState, Glide, HeldAfter, Input, InteractionPacket, Interactor,
-    ItemCooldowns, ItemUser, JumpCharge, LooseState, MAIN_HAND, MountKind, MountStats, MovePacket,
-    OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pose, Posture, Pusher, Rear, RiderKeys,
-    SpinTarget, Spot, UseAction, UseContext, Viewer, WithBorder, WithEntityBoxes, WorldCollider,
-    attack_knocks_back, attribute_value, boat_seat, clamp_to_boat, classify_block, click,
-    click_changes, entity_hit_point, floats, held_item_key, mob_seat, movement_flags,
-    passenger_attachment, pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water,
-    rider_keys, seat_offset, turn_with_boat, vehicle, view_vector, wire_is_alone, wire_state,
+    Aabb, BlockClick, BlockHit, BlockKind, BlockPhysicsTable, Boat, Click, ClickChanges,
+    CollisionWorld, Dropped, EntityHit, EntityUse, EntityUseState, Glide, HeldAfter, Input,
+    InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, LooseState, MAIN_HAND,
+    MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pose,
+    Posture, Pusher, Rear, RiderKeys, SpinTarget, Spot, UseAction, UseContext, Viewer, WithBorder,
+    WithEntityBoxes, WorldCollider, attack_knocks_back, attribute_value, boat_seat, clamp_to_boat,
+    classify_block, click, click_changes, entity_hit_point, floats, held_item_key, mob_seat,
+    movement_flags, passenger_attachment, pick_entity, pick_in_reach, raycast_pick_block_in,
+    raycast_still_water, rider_keys, seat_offset, turn_with_boat, vehicle, view_vector,
+    wire_is_alone, wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -61,6 +62,7 @@ use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
 use crate::v774_adventure;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_border;
+use crate::v774_command_block::{CommandBlockState, CommandTarget};
 use crate::v774_effects::{EffectMarks, METADATA_EFFECT_PARTICLES, METADATA_EFFECTS_AMBIENT};
 use crate::v774_hand::SWING_TICKS;
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
@@ -130,6 +132,7 @@ const NO_GRAVITY: u8 = 5;
 /// Entity data index of the entity a firework rocket is attached to.
 const ROCKET_ATTACHED_TO: u8 = 9;
 const END_CRYSTAL: &str = "minecraft:end_crystal";
+const COMMAND_MINECART: &str = "minecraft:command_block_minecart";
 /// The Entity Event that ends the own meal or drink.
 const ENTITY_EVENT_USE_FINISHED: i8 = 9;
 const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
@@ -307,6 +310,8 @@ struct DigData {
     attributes: ReportNames,
     /// Network id of `minecraft:scale`, resolved once when the report names load.
     scale_attribute: Option<i32>,
+    /// Network id of `minecraft:camera_distance`.
+    camera_distance_attribute: Option<i32>,
     /// Network id of `minecraft:max_health`.
     max_health_attribute: Option<i32>,
     /// Network ids of `minecraft:movement_speed`, `jump_strength` and `step_height`, which the
@@ -452,6 +457,7 @@ impl DigData {
             find("minecraft:step_height"),
             find("minecraft:max_health"),
         ];
+        let camera_distance_attribute = find("minecraft:camera_distance");
         Self {
             item_names,
             tools,
@@ -462,6 +468,7 @@ impl DigData {
             block_items,
             attributes,
             scale_attribute,
+            camera_distance_attribute,
             max_health_attribute,
             mount_attributes,
             effects,
@@ -776,6 +783,8 @@ pub struct LocalPlayer {
     miss_delay: u8,
     item_user: ItemUser,
     use_down: bool,
+    attack_toggles: bool,
+    use_toggles: bool,
     /// What the use key does with the main-hand stack.
     held_use: HeldUse,
     held_attack: HeldAttack,
@@ -850,6 +859,9 @@ pub struct LocalPlayer {
     /// player sits down (`walk_horse` in `1.21.11-mount-touch`).
     last_keys: RiderKeys,
     riding: Option<Riding>,
+    /// Who sits on the player, by the server's last word, and with whoever sits on those.
+    riders: Vec<i32>,
+    aboard: Vec<i32>,
     /// Entity type names for the vehicle lookup when the world's registries have none.
     entity_names: Vec<String>,
     /// Vehicles near the player as the real client has them before anyone sits on them.
@@ -895,6 +907,9 @@ pub struct LocalPlayer {
     placed: Cell<Option<(mako_world_v774::BlockState, [i32; 3])>>,
     /// What the own hand did to a block with a tool, until the game plays it.
     tool_use: Option<ToolUse>,
+    /// The server says the player is an operator.
+    operator: bool,
+    command_target: Option<CommandTarget>,
     /// The cells the last placement check works out for a block whose state depends on the
     /// click (stairs, slabs, logs, doors, beds, trapdoors, buttons, rails), as the real client
     /// shows them at once.
@@ -906,6 +921,8 @@ pub struct LocalPlayer {
     block_predictions: BlockPredictions,
     /// The cells of `predicted_placements`, shared with the view a tick moves in.
     predicted_cells: Arc<PlacedCells>,
+    /// The blocks the player broke in the last `advance`, with the state each had.
+    broken: Vec<([i32; 3], mako_world_v774::BlockState)>,
 }
 
 /// The equipment slot of a happy ghast's harness.
@@ -1286,6 +1303,7 @@ const PUSH_REACH: f64 = 4.0;
 const BOAT_PUSH_REACH: [f64; 3] = [0.2, -0.01, 0.2];
 /// Boats and mobs this near on x or z are followed until the player sits on one.
 const WATCH_REACH: f64 = 16.0;
+const GAME_MODE_CREATIVE: i8 = 1;
 const GAME_MODE_ADVENTURE: i8 = 2;
 const GAME_MODE_SPECTATOR: i8 = 3;
 const PLAYER_SPECTATOR: i32 = 3;
@@ -1377,6 +1395,7 @@ impl LocalPlayer {
         self.spin_targets.clear();
         self.vehicle_boxes.clear();
         self.rockets = 0;
+        self.list_aboard(world);
         let names = std::mem::take(&mut self.entity_names);
         let [px, _, pz] = self.player.position;
         // One pass over all entities; most are far away and of no use to the rest.
@@ -1473,6 +1492,7 @@ impl LocalPlayer {
             if entity.id == self.entity_id
                 || (x - px).abs() > PUSH_REACH
                 || (z - pz).abs() > PUSH_REACH
+                || self.aboard.contains(&entity.id)
             {
                 continue;
             }
@@ -1512,6 +1532,27 @@ impl LocalPlayer {
         }
     }
 
+    /// Whoever the player carries, in stacks too, is not in its way: a shulker on its head stops no
+    /// jump (`shulker_on_own_head` in `1.21.11-carried-clicks`).
+    fn list_aboard(&mut self, world: &World) {
+        self.aboard.clear();
+        self.aboard.extend_from_slice(&self.riders);
+        let mut next = 0;
+        while let Some(&id) = self.aboard.get(next) {
+            next += 1;
+            for rider in world
+                .entities
+                .get(id)
+                .into_iter()
+                .flat_map(|e| &e.passengers)
+            {
+                if !self.aboard.contains(rider) {
+                    self.aboard.push(*rider);
+                }
+            }
+        }
+    }
+
     /// What a steered vehicle bumps into besides blocks: boats and shulkers, and for a boat
     /// every living entity too (`1.21.11-ride-finish` `boat_into_pig`, `horse_into_pig`).
     fn gather_obstacles(&mut self, world: &World) {
@@ -1529,10 +1570,13 @@ impl LocalPlayer {
         let vehicle_id = *vehicle_id;
         let riders = world.entities.get(vehicle_id).map(|e| &e.passengers);
         for entity in world.entities.iter() {
-            let [x, y, z] = entity.position;
+            // Whoever sits on something is there, not where it got on (`boat_where_others_mounted`
+            // and `boat_under_a_seat` in `1.21.11-carried-boats`).
+            let [x, y, z] = self.others.server_place(entity);
             if entity.id == vehicle_id
                 || entity.id == self.entity_id
                 || riders.is_some_and(|riders| riders.contains(&entity.id))
+                || self.aboard.contains(&entity.id)
                 || (x - at[0]).abs() > PUSH_REACH
                 || (z - at[2]).abs() > PUSH_REACH
             {
@@ -1790,13 +1834,23 @@ impl LocalPlayer {
     /// Set Passengers: the server took the player off the vehicle. Handled at once, as a
     /// position often follows in the same frame.
     pub fn passengers_changed(&mut self, vehicle: i32, passengers: &[i32]) {
+        if vehicle == self.entity_id {
+            self.riders.clear();
+            self.riders.extend_from_slice(passengers);
+        }
         if self.vehicle_id() == Some(vehicle) && !passengers.contains(&self.entity_id) {
             self.riding = None;
         }
     }
 
+    /// Who sits on the player.
+    pub fn riders(&self) -> &[i32] {
+        &self.riders
+    }
+
     /// The world was emptied: none of its entities is left to have an age or a way to go.
     pub fn world_emptied(&mut self) {
+        self.riders.clear();
         self.spawned.clear();
         self.others.clear();
     }
@@ -1807,6 +1861,7 @@ impl LocalPlayer {
         for id in ids {
             self.spawned.remove(id);
         }
+        self.riders.retain(|rider| !ids.contains(rider));
         if self.vehicle_id().is_some_and(|id| ids.contains(&id)) {
             self.riding = None;
         }
@@ -1868,6 +1923,39 @@ impl LocalPlayer {
             action: COMMAND_OPEN_INVENTORY,
             jump_boost: 0,
         }
+    }
+
+    /// How far the third-person camera stands from the eye in the open: the camera distance times
+    /// the scale of the player or of the mob they ride, whichever is more. A boat has neither
+    /// (`1.21.11-camera-distance`). A `watched` entity is seen from its own distance (Minecraft
+    /// Wiki, page "Attribute").
+    pub fn camera_distance(&self, world: &World, watched: Option<i32>) -> f64 {
+        let distance_of = |id| self.distance_behind(world, world.entities.get(id)?);
+        if let Some(watched) = watched.and_then(distance_of) {
+            return watched;
+        }
+        let own = self.player.attributes.camera_distance * self.player.attributes.scale;
+        let mount = self.vehicle_id().and_then(distance_of);
+        mount.map_or(own, |mount| own.max(mount))
+    }
+
+    /// The camera distance of a living entity times its scale.
+    fn distance_behind(&self, world: &World, entity: &mako_world_v774::Entity) -> Option<f64> {
+        let name = vehicle_name(world, &self.entity_names, entity.kind)?;
+        if !sizes::is_living(name) {
+            return None;
+        }
+        let value = |id: Option<i32>, attribute: &str, default: f64| {
+            id.and_then(|id| entity.attributes.get(&id))
+                .map_or(default, |sent| attribute_value(attribute, sent))
+        };
+        let data = &self.dig_data;
+        let distance = value(
+            data.camera_distance_attribute,
+            "camera_distance",
+            crate::v774_view::default_distance(name),
+        );
+        Some(distance * value(data.scale_attribute, "scale", 1.0))
     }
 
     /// The entity id of the vehicle the player sits on, if any.
@@ -1989,6 +2077,8 @@ impl LocalPlayer {
             miss_delay: 0,
             item_user: ItemUser::new(),
             use_down: false,
+            attack_toggles: false,
+            use_toggles: false,
             held_use: HeldUse::default(),
             held_attack: HeldAttack::default(),
             sent_slot: 0,
@@ -2035,6 +2125,8 @@ impl LocalPlayer {
             kept_out: false,
             last_keys: RiderKeys::default(),
             riding: None,
+            riders: Vec::new(),
+            aboard: Vec::new(),
             entity_names: Vec::new(),
             waiting: Vec::new(),
             on_fire: false,
@@ -2067,18 +2159,21 @@ impl LocalPlayer {
             view: None,
             placed: Cell::new(None),
             tool_use: None,
+            operator: false,
+            command_target: None,
             placed_plan: RefCell::new(Vec::new()),
             clicked: RefCell::default(),
             predicted_placements: Vec::new(),
             block_predictions: BlockPredictions::default(),
             predicted_cells: Default::default(),
+            broken: Vec::new(),
         }
     }
 
     pub fn join(&mut self, entity_id: i32, game_mode: i8, hardcore: bool) {
         self.leave_world();
         self.entity_id = entity_id;
-        self.game_mode = game_mode;
+        self.set_game_mode(game_mode);
         self.in_world = true;
         // Where the real client's player stands until the server places it
         // (`join_late_position`); the last sent look stays 0.
@@ -2635,6 +2730,19 @@ impl LocalPlayer {
         }
     }
 
+    /// The game mode says what the player may do until an abilities packet says it: a death sends
+    /// that packet before the Respawn and none after it (`31_immediate_creative` and
+    /// `50_respawn_creative` in `1.21.11-screens-closed`).
+    fn set_game_mode(&mut self, mode: i8) {
+        self.game_mode = mode;
+        let abilities = &mut self.player.abilities;
+        let (creative, spectator) = (mode == GAME_MODE_CREATIVE, mode == GAME_MODE_SPECTATOR);
+        abilities.invulnerable = creative || spectator;
+        abilities.may_fly = creative || spectator;
+        abilities.instabuild = creative;
+        abilities.flying = spectator || creative && abilities.flying;
+    }
+
     pub fn apply_abilities(&mut self, flags: i8, flying_speed: f32, walking_speed: f32) {
         let abilities = &mut self.player.abilities;
         abilities.invulnerable = flags & ABILITY_INVULNERABLE != 0;
@@ -3013,6 +3121,21 @@ impl LocalPlayer {
         Some((self.using_offhand, kind))
     }
 
+    /// The item in use, as item definitions ask for it: whether it is in the off hand, for how many
+    /// ticks, and how far a crossbow is drawn.
+    pub fn item_in_use(&self) -> Option<(bool, u32, f32)> {
+        if !self.item_user.is_using() {
+            return None;
+        }
+        let ticks = self.item_user.use_ticks();
+        let held = self.active_use();
+        let pull = match held.action {
+            UseAction::Crossbow { .. } => ticks as f32 / held.charge_ticks.max(1) as f32,
+            _ => 0.0,
+        };
+        Some((self.using_offhand, ticks, pull.min(1.0)))
+    }
+
     /// Whether the fire overlay covers the view: the server says the player burns and the
     /// player is no spectator. Fire resistance does not hide it.
     pub fn is_glowing(&self) -> bool {
@@ -3154,7 +3277,7 @@ impl LocalPlayer {
                     // (`1.21.11-spectator-switch`).
                     self.player.velocity[1] = 0.0;
                 }
-                self.game_mode = mode;
+                self.set_game_mode(mode);
             }
             PlayEvent::Cooldown(cooldown) => self
                 .cooldowns
@@ -3250,6 +3373,7 @@ impl LocalPlayer {
                 "minecraft:safe_fall_distance" => attributes.safe_fall_distance = exact,
                 "minecraft:fall_damage_multiplier" => attributes.fall_damage_multiplier = exact,
                 "minecraft:scale" => attributes.scale = exact,
+                "minecraft:camera_distance" => attributes.camera_distance = exact,
                 "minecraft:armor" => self.armor = value,
                 "minecraft:max_health" => self.max_health = value,
                 "minecraft:block_break_speed" => self.dig_state.block_break_speed = value,
@@ -3895,7 +4019,9 @@ impl LocalPlayer {
 
     /// The entities the crosshair may target whose box can come within `reach` of `at`. Not among
     /// them: players in spectator mode, the own mount, and whoever rides it too (`bot_spectator`,
-    /// `mount_horse_55`, `boat_passenger_180`).
+    /// `mount_horse_55`, `boat_passenger_180`). Whoever rides the player is only hit while one of them
+    /// is around its eye (`shulker_on_own_head` and `own_rider_in_the_way` in
+    /// `1.21.11-carried-clicks`).
     fn targets_near<'a>(
         &'a self,
         world: &'a World,
@@ -3906,12 +4032,23 @@ impl LocalPlayer {
         let mount = self.vehicle_id();
         let riders = mount.and_then(|id| world.entities.get(id));
         let riders = riders.map_or(&[][..], |mount| &mount.passengers);
+        let covered = self.aboard.iter().any(|id| {
+            let [x, y, z] = at;
+            world.entities.get(*id).is_some_and(|entity| {
+                let name = world.registries.entity_type_name(entity.kind);
+                name.and_then(|name| {
+                    PickTarget::from_entity(name, entity, self.place_of(entity), scale)
+                })
+                .is_some_and(|target| target.bounds.contains_point(x, y, z))
+            })
+        });
         let one = move |entity: &mako_world_v774::Entity| {
             let name = world.registries.entity_type_name(entity.kind)?;
             let place = self.place_of(entity);
             let left_out = !PickTarget::may_reach(name, entity, place, scale, at, reach)
                 || Some(entity.id) == mount
                 || riders.contains(&entity.id)
+                || !covered && self.aboard.contains(&entity.id)
                 || name == "minecraft:player" && is_spectating(world, entity);
             if left_out {
                 return None;
@@ -3976,7 +4113,12 @@ impl LocalPlayer {
             self.others.freeze(still, &view.world.entities, |entity| {
                 view.world.runs_frozen(entity, self.entity_id)
             });
+            self.others
+                .set_scale_attribute(self.dig_data.scale_attribute);
             self.others.advance(TICK_SECONDS, &view.world.entities);
+            let (feet, height) = (self.player.position, f64::from(self.height()));
+            self.others
+                .seat_on_own(&self.riders, feet, height, false, &view.world.entities);
             self.flying.tick(
                 &view.world.entities,
                 |kind| view.world.registries.entity_type_name(kind),
@@ -4177,6 +4319,9 @@ impl LocalPlayer {
         let Some(state) = self.block_now(&view, [x, y, z]) else {
             return HitUseResult::Pass;
         };
+        if !bypass_actions && self.programs(view.registry, state) {
+            return HitUseResult::Swing;
+        }
         let item_name = if slot.is_empty() {
             None
         } else {
@@ -4635,6 +4780,12 @@ impl LocalPlayer {
                         let placed = self.placed.get().is_some();
                         let bucket = self.bucket_of_snow(world, stack);
                         out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+                        if !bypass_actions && self.programs_at(world, hit.pos) {
+                            let [x, y, z] = hit.pos;
+                            let at = BlockPos { x, y, z };
+                            self.command_target = Some(CommandTarget::Block(at));
+                            return;
+                        }
                         if crystal {
                             self.spend_on_block(offhand);
                         }
@@ -4936,6 +5087,35 @@ impl LocalPlayer {
         square <= self.player.attributes.entity_interaction_range.powi(2)
     }
 
+    pub fn set_operator(&mut self, operator: bool) {
+        self.operator = operator;
+    }
+
+    /// The command block or minecart whose screen the last click opens.
+    pub fn take_command_target(&mut self) -> Option<CommandTarget> {
+        self.command_target.take()
+    }
+
+    /// Only operators in creative mode get the screen of a command block (`12_rights` in
+    /// `scenarios/1.21.11-screens-command-block`); for others it is a block like any.
+    fn may_program(&self) -> bool {
+        self.operator && self.player.abilities.instabuild
+    }
+
+    fn programs(&self, registry: &BlockRegistry, state: mako_world_v774::BlockState) -> bool {
+        self.may_program()
+            && registry
+                .block_name(state)
+                .is_some_and(|name| CommandBlockState::of(name, false).is_some())
+    }
+
+    fn programs_at(&self, world: &impl CollisionWorld, at: [i32; 3]) -> bool {
+        world.dig_world().is_some_and(|view| {
+            self.block_now(&view, at)
+                .is_some_and(|state| self.programs(view.registry, state))
+        })
+    }
+
     /// Vanilla `startUseItem` on an entity: each hand in turn interacts with it, then uses
     /// its item, until one of them is consumed or starts a use.
     fn use_on_entity(
@@ -4988,6 +5168,11 @@ impl LocalPlayer {
                 .as_ref()
                 .map(|(name, state)| EntityUse::of_state(name, state, item))
                 .unwrap_or(EntityUse::Pass);
+            // The recorded answer is the one an operator in creative mode gets.
+            let kind = match &target_state {
+                Some((COMMAND_MINECART, _)) if !self.may_program() => EntityUse::Pass,
+                _ => kind,
+            };
             let dresses = kind == EntityUse::Pass && self.dresses(world, held_slot, target);
             let kind = if dresses {
                 EntityUse::ConsumeSwing
@@ -4999,6 +5184,9 @@ impl LocalPlayer {
                     .use_on_entity(hand, target, location, self.player.crouching, kind);
             self.interact(packets, out);
             if consumed {
+                if matches!(target_state, Some((COMMAND_MINECART, _))) {
+                    self.command_target = Some(CommandTarget::Minecart(target));
+                }
                 if dresses || usual == Some(true) || kind == EntityUse::ConsumeAt {
                     self.hand_motion.left_to_server();
                 }
@@ -5070,6 +5258,28 @@ impl LocalPlayer {
         world: &impl CollisionWorld,
         out: &mut Vec<Outgoing>,
     ) {
+        self.broken.clear();
+        let ticks = self.owed_ticks(dt);
+        self.run_ticks(ticks, input, world, out);
+    }
+
+    /// The ticks to run after `dt` more seconds, for a caller that does something between them.
+    pub fn owed_ticks(&mut self, dt: f32) -> u32 {
+        if self.in_world {
+            self.clock.advance(dt)
+        } else {
+            0
+        }
+    }
+
+    /// Runs `ticks` of the player. What they break waits in `take_broken`.
+    pub fn run_ticks(
+        &mut self,
+        ticks: u32,
+        input: Input,
+        world: &impl CollisionWorld,
+        out: &mut Vec<Outgoing>,
+    ) {
         if !self.in_world {
             return;
         }
@@ -5081,13 +5291,12 @@ impl LocalPlayer {
         } else {
             input
         };
-        let ticks = self.clock.advance(dt);
         let boxes = std::mem::take(&mut self.vehicle_boxes);
         if let Some(view) = world.dig_world() {
             self.border = view.world.ui.border;
         }
-        // Blocks placed by a use before the move are in the player's world for that move, as in
-        // the real client; the owner of the world commits them after this call.
+        // What the keys placed and broke before the move is in the player's world for that move and
+        // for the next ticks of this call; the owner of the world commits it afterwards.
         let cells = Arc::clone(&self.predicted_cells);
         for _ in 0..ticks {
             let shown = PredictedCells {
@@ -5110,31 +5319,46 @@ impl LocalPlayer {
             self.border.tick();
         }
         self.vehicle_boxes = boxes;
-        self.predict_breaks(world, out);
+    }
+
+    /// The end of a tick for the blocks pistons have under way, which push the player. The cells
+    /// that changed join `changed`.
+    pub fn advance_moving_blocks(
+        &mut self,
+        world: &mut World,
+        registry: &BlockRegistry,
+        table: &BlockPhysicsTable,
+        changed: &mut Vec<[i32; 3]>,
+    ) {
+        // A vehicle is pushed, not who sits in it.
+        let free = self.in_world && !self.loading && !self.removed && self.riding.is_none();
+        let player = free.then_some(&mut self.player);
+        mako_physics_v774::pistons::advance_moving_blocks(player, world, registry, table, changed);
     }
 
     /// The real client breaks a block in its own world the moment it sends the packet that
     /// breaks it (Stop Destroy Block, or Start Destroy Block for a creative or instant break)
     /// and keeps that guess until the server acknowledges the sequence number; a refusal
-    /// puts the server's block back. The blocks that broke with the packets in `out` join the
-    /// predictions the owner of the world commits.
-    fn predict_breaks(&mut self, world: &impl CollisionWorld, out: &[Outgoing]) {
-        if !out.iter().any(|packet| {
+    /// puts the server's block back. The blocks that broke with the packets one tick `sent` join
+    /// the predictions the owner of the world commits.
+    fn predict_breaks(&mut self, world: &impl CollisionWorld, sent: &[Outgoing]) {
+        if !sent.iter().any(|packet| {
             matches!(packet, Outgoing::Interact(InteractionPacket::Action(action))
                 if action.status == 0 || action.status == 2)
         }) {
             return;
         }
         let digging = self.dig_progress().is_some();
-        for (at, sequence) in v774_particles::broken_blocks_sequenced(out, digging) {
+        for (at, sequence) in v774_particles::broken_blocks_sequenced(sent, digging) {
             // Such a dig ends, but its block stays (`spectator_finish`, `mode_late`).
             if !self.may_break(world, at) {
                 continue;
             }
-            let replacement = world
-                .dig_world()
+            let view = world.dig_world();
+            let broken = view.as_ref().and_then(|view| self.block_now(view, at));
+            let replacement = view
                 .and_then(|view| {
-                    let state = view.world.block(at[0], at[1], at[2])?;
+                    let state = broken?;
                     let name = &view.registry.block(state)?.short_name;
                     let properties = &view.registry.state(state)?.properties;
                     // Kelp, seagrass and waterlogged blocks leave their water behind
@@ -5144,8 +5368,15 @@ impl LocalPlayer {
                         .flatten()
                 })
                 .unwrap_or(mako_world_v774::AIR);
+            self.broken.extend(broken.map(|state| (at, state)));
             self.predicted_placements.push((replacement, at, sequence));
+            self.predicted_cells.push((replacement, at));
         }
+    }
+
+    /// The blocks the last `advance` broke and what they were, for their sounds and particles.
+    pub fn take_broken(&mut self) -> Vec<([i32; 3], mako_world_v774::BlockState)> {
+        std::mem::take(&mut self.broken)
     }
 
     fn tick(
@@ -5236,7 +5467,9 @@ impl LocalPlayer {
         // the start of the tick (`1.21.11-held-key`, `1.21.11-held-slot`, `1.21.11-wheel`).
         self.send_selected_before(out.len(), out);
         self.named_slot = self.sent_slot;
+        let before = out.len();
         self.handle_keys(world, moving, out);
+        self.predict_breaks(world, &out[before..]);
         self.stop_changed_use();
         self.stop_brushing(world);
         let held_ticks = self.item_user.use_ticks();
@@ -7838,6 +8071,7 @@ mod tests {
                 bold: false,
                 marks: 0,
                 events: None,
+                look: None,
             }]
         };
         let (mut local, _) = joined();
@@ -8063,6 +8297,16 @@ mod tests {
         local
     }
 
+    /// `1.21.11-own-worlds/respawn.json`: a new life starts on the first slot.
+    #[test]
+    fn a_respawn_goes_back_to_the_first_slot() {
+        let mut local = worn_player();
+        local.apply_held_slot(3);
+        assert_eq!(local.selected_slot(), 3);
+        local.respawn(5, 0, false, 0x00);
+        assert_eq!(local.selected_slot(), 0);
+    }
+
     /// `respawn_slot` of the own-world recordings: after a death on slot 3 the new player is on
     /// slot 0 and says so once.
     #[test]
@@ -8174,6 +8418,68 @@ mod tests {
         local.advance(0.05, Input::default(), &world(), &mut out);
         assert!(local.dig_progress().is_some());
         local
+    }
+
+    /// After a death the abilities come before the Respawn and not again, and a game mode event may
+    /// come without them: the real client goes by the game mode then.
+    #[test]
+    fn the_game_mode_says_what_the_player_may_do() {
+        use mako_protocol::v774::play::clientbound::{GameEvent, PlayerAbilities, Respawn};
+
+        fn body<P: mako_protocol::Packet>(packet: &serde_json::Value) -> P {
+            let wire = packet["wire"].as_str().unwrap();
+            let bytes: Vec<u8> = (0..wire.len())
+                .step_by(2)
+                .map(|at| u8::from_str_radix(&wire[at..at + 2], 16).unwrap())
+                .collect();
+            P::decode_body(&mut bytes.as_slice()).unwrap()
+        }
+
+        for (name, mode, until) in [
+            ("50_respawn_creative", 1, 44),
+            ("51_respawn_spectator", 3, 70),
+            ("52_respawn_survival", 0, 70),
+            ("53_respawn_immediate_creative", 1, 44),
+            ("54_mode_event_alone", 0, 80),
+        ] {
+            let folder = concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../mako-difftest/traces/1.21.11-screens-closed"
+            );
+            let trace = std::fs::read(format!("{folder}/{name}.json")).unwrap();
+            let trace: serde_json::Value = serde_json::from_slice(&trace).unwrap();
+            let mut local = LocalPlayer::new();
+            local.join(1, mode, false);
+            for tick in &trace["ticks"].as_array().unwrap()[1..until] {
+                for packet in tick["packets"].as_array().unwrap() {
+                    let event = match packet["type"].as_str().unwrap() {
+                        "recv_player_abilities" => {
+                            PlayEvent::Abilities(body::<PlayerAbilities>(packet))
+                        }
+                        "recv_game_event" => PlayEvent::GameEvent(body::<GameEvent>(packet)),
+                        "recv_respawn" => {
+                            let respawn: Respawn = body(packet);
+                            local.respawn(1, respawn.spawn.game_mode, false, respawn.copy_metadata);
+                            continue;
+                        }
+                        _ => continue,
+                    };
+                    local.apply_event(&event, &mut Vec::new());
+                }
+                let ours = local.player().abilities;
+                let real = &tick["spectator"];
+                assert_eq!(
+                    (Some(ours.flying), Some(ours.may_fly), Some(ours.instabuild)),
+                    (
+                        real["flying"].as_bool(),
+                        real["may_fly"].as_bool(),
+                        tick["creative_mode"].as_bool()
+                    ),
+                    "{name} tick {}",
+                    tick["tick"]
+                );
+            }
+        }
     }
 
     #[test]
@@ -8510,6 +8816,28 @@ mod tests {
         world
     }
 
+    /// The spectator's camera (Minecraft Wiki, page "Attribute"); the mounts are in `camera_1211`.
+    #[test]
+    fn a_watched_mob_is_seen_from_its_own_camera_distance() {
+        let mut world = world_with("minecraft:ghast", [0.0, 64.0, 0.0], 0);
+        let mut local = LocalPlayer::new();
+        local.dig_data = dig_data();
+        local.join(1, 0, false);
+        assert_eq!(local.camera_distance(&world, None), 4.0);
+        assert_eq!(local.camera_distance(&world, Some(10)), 8.0);
+        world.entities.update_attributes(&UpdateAttributes {
+            entity_id: 10,
+            attributes: vec![EntityAttribute {
+                id: 25,
+                base: 0.5,
+                modifiers: Vec::new(),
+            }],
+        });
+        assert_eq!(local.camera_distance(&world, Some(10)), 4.0);
+        // Nothing is there.
+        assert_eq!(local.camera_distance(&world, Some(11)), 4.0);
+    }
+
     /// A Respawn into the same world keeps its entities (`respawn_same_keeps_entities` in
     /// `1.21.11-network/limbo-again`): one that has walked is where it walked to, not where it once
     /// came into view.
@@ -8545,6 +8873,53 @@ mod tests {
             margin: 0.0,
         });
         assert_eq!(local.targets_in_reach(&world).count(), 1);
+    }
+
+    /// Whoever sits on the player is left out of what is in its way, until it gets off or is gone.
+    #[test]
+    fn riders_of_the_player_are_no_obstacle() {
+        let mut world = world_with("minecraft:shulker", [0.0, 64.0, 0.0], 0);
+        world
+            .entities
+            .spawn(&mako_protocol::v774::entities::clientbound::SpawnEntity {
+                entity_id: 11,
+                uuid: 11,
+                kind: 0,
+                position: [0.0, 64.0, 0.0],
+                velocity: Default::default(),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            });
+        let registry = BlockRegistry::empty();
+        let mut local = LocalPlayer::new();
+        local.join(1, 0, false);
+        local.player.position = [20.0, 64.0, 0.0];
+        let boxes = |local: &mut LocalPlayer, world: &World| {
+            local.follow_others(&WorldCollider::new(world, &registry));
+            local.gather_pushers(world, "");
+            (
+                local.vehicle_boxes.len(),
+                local.targets_in_reach(world).count(),
+            )
+        };
+        assert_eq!(boxes(&mut local, &world), (0, 0));
+        // One on the player's head and the other on that one's.
+        local.passengers_changed(1, &[10]);
+        world.entities.get_mut(10).unwrap().passengers = vec![11];
+        assert_eq!(boxes(&mut local, &world), (0, 0));
+        let above = local.place_of(world.entities.get(11).unwrap());
+        assert!((above[1] - 66.8).abs() < 0.1, "{above:?}");
+        // Off, they stay where they were.
+        local.passengers_changed(1, &[]);
+        assert_eq!(boxes(&mut local, &world), (2, 2));
+        local.passengers_changed(1, &[10]);
+        local.entities_removed(&[10]);
+        assert!(local.riders().is_empty());
+        local.passengers_changed(1, &[11]);
+        local.world_emptied();
+        assert!(local.riders().is_empty());
     }
 
     /// Their box is up to a block away from the block the server sends.

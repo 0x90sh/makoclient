@@ -180,6 +180,19 @@ impl Tiles {
         self.version
     }
 
+    /// Light changed in this section. The mesh of the tiles holds the light they stand in, so
+    /// those there have to be built again.
+    pub(crate) fn light_changed(&mut self, column: ColumnPos, section_y: i32) {
+        let here = |at: &[i32; 3]| at[1] >> 4 == section_y;
+        if self
+            .by_column
+            .get(&column)
+            .is_some_and(|places| places.iter().any(here))
+        {
+            self.version += 1;
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.tiles.len()
     }

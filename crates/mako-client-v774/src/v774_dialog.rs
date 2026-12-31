@@ -113,12 +113,9 @@ impl Dialogs {
     pub fn label(&self, name: &str, lang: &HashMap<String, String>) -> Option<String> {
         let dialog = parse(&Nbt::String(name.to_owned()), self)?;
         let title = dialog.external_title.as_ref().unwrap_or(&dialog.title);
-        Some(
-            flatten(title, lang)
-                .iter()
-                .map(|span| span.text.as_str())
-                .collect(),
-        )
+        Some(crate::v774_server_screens::plain_text(&flatten(
+            title, lang,
+        )))
     }
 
     /// The dialogs and tags of a data pack folder, which the harness's world does not send.

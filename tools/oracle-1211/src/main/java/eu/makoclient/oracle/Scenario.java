@@ -37,7 +37,7 @@ final class Scenario {
 	List<PlaceCase> blockPlaceCases = new ArrayList<>();
 	@SerializedName("entity_use_probe")
 	boolean entityUseProbe;
-	/** Records the tooltip lines of every stack in the open menu at the last tick. */
+	/** Records the tooltip lines of every stack in the open menu at the last tick, plain and with their styles. */
 	boolean tooltips;
 	/** Records, for each slot of the first open container menu, which items it accepts. */
 	@com.google.gson.annotations.SerializedName("slot_rules")
@@ -87,12 +87,14 @@ final class Scenario {
 	/** Writes every packet the client received and sent since the last scenario, with its payload. */
 	@SerializedName("received_wire")
 	boolean receivedWire;
-	/** Records what the open chat offers for the typed line and the lines above its box, when they change. */
+	/** Records what the open chat (or command block screen) offers for the typed line and the lines above its box, when they change. */
 	@SerializedName("chat_line")
 	boolean chatLine;
 	/** How many of the offered texts chat_line writes. */
 	@SerializedName("chat_line_max")
 	int chatLineMax = 40;
+	/** Records the buttons and text boxes of the open screen when they change: place, label, state and text. */
+	boolean widgets;
 	/** Keeps the toasts the real client shows (the shot runs clear them every tick otherwise). */
 	boolean toasts;
 
@@ -253,6 +255,20 @@ final class Scenario {
 	int selected;
 	int food = 20;
 	int[][] probe = new int[0][];
+	/**
+	 * A box (x0, y0, z0, x1, y1, z1) whose cells are recorded: every state the client changed since the last
+	 * tick (`cells`), and what every moving piston block in it holds (`moving`: its cell, the moved state, how far
+	 * it is at partial tick 0 and 1, the way it goes, whether it extends, whether it is the piston itself and
+	 * the boxes a player bumps into).
+	 */
+	@SerializedName("piston_box")
+	int[] pistonBox;
+	/** Asks the client what a piston does with every state of every block (PistonProbe). */
+	@SerializedName("piston_probe")
+	boolean pistonProbe;
+	/** Writes every state of these blocks with its number to `blocks.json`. */
+	@SerializedName("block_report")
+	String[] blockReport = new String[0];
 	List<Stack> hotbar = new ArrayList<>();
 	/** Maps the server creates before the scenario: known colours under a fixed map id. */
 	List<MapSpec> maps = new ArrayList<>();
@@ -456,6 +472,9 @@ final class Scenario {
 		 */
 		@SerializedName("server_block_event")
 		BlockEventSpec serverBlockEvent;
+		/** The client handles a Block Event packet the server never sent, so no block updates follow. */
+		@SerializedName("client_block_event")
+		BlockEventSpec clientBlockEvent;
 		/** The integrated server adds (or removes) a second connected player. */
 		@SerializedName("server_fake_player")
 		FakePlayerSpec serverFakePlayer;
@@ -481,6 +500,12 @@ final class Scenario {
 		Swing mobUse;
 		@SerializedName("server_close")
 		boolean serverClose;
+		/** The server sends a Close Container with this window number, whatever is open. */
+		@SerializedName("send_close")
+		Integer sendClose;
+		/** The server sends Game Event 3 with this game mode and nothing else. */
+		@SerializedName("send_mode")
+		Integer sendMode;
 		/** A command the integrated server runs with full permission, for example a give with components. */
 		String command;
 		/** Lines the client reads as its options.txt, as at a start. */
@@ -494,6 +519,9 @@ final class Scenario {
 		/** Set Block Destroy Stage packet bodies (hex), handled the same way: another player's crack. */
 		@SerializedName("client_crack")
 		List<String> clientCrack = new ArrayList<>();
+		/** The client handles an Update Time packet whose world age is its own and this many ticks. */
+		@SerializedName("client_clock")
+		Integer clientClock;
 		/**
 		 * Level Particles packet bodies (hex), handled the same way. {player} and {tag} stand for the VarInt id of
 		 * the player and of the entity with that tag.
@@ -509,6 +537,9 @@ final class Scenario {
 		/** Update Attributes packet bodies (hex), for what no server command sends. {player} stands for the player's id. */
 		@SerializedName("client_attributes")
 		List<String> clientAttributes = new ArrayList<>();
+		/** Set Passengers packet bodies (hex), for riders no server command seats, as on a player. {player} and {tag} as above. */
+		@SerializedName("client_passengers")
+		List<String> clientPassengers = new ArrayList<>();
 		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
 		boolean respawn;
 		/** The integrated server awards the player statistics, as mining, crafting or killing would. */

@@ -1197,6 +1197,7 @@ impl Hud {
         self.chat.draw(ui, &self.font, open, now);
         if let Screen::Chat(line) = &self.screen {
             ui.rect(2.0, h - 14.0, w - 4.0, 12.0, rgba(0, 0.5), 0.0);
+            ui.typing_at(2.0, h - 14.0, w - 4.0, 12.0);
             let blink = (now.elapsed().as_millis() / 300).is_multiple_of(2);
             line.draw_line(ui, &self.font, (4.0, h - 12.0, w - 12.0), 0xe0e0e0, blink);
         }

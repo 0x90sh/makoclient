@@ -52,6 +52,11 @@ export component AppWindow inherits Window {
             FocusMemory.restore += 1;
         }
     }
+    /// A dialog or a page in the browser waits for the player: no update restarts the launcher by itself then.
+    out property <bool> player-busy: root.any-dialog || DiscordState.step == DiscordStep.browser;
+    changed player-busy => {
+        UpdateState.player-busy-changed(root.player-busy);
+    }
     // The studio inside this window (when its own window could not start) shows a second launcher as its preview,
     // which tells the theme its own page; the window's launcher takes that back when the studio closes.
     property <bool> studio-shown: SettingsState.studio-open && root.page == Page.settings && !root.studio-only;

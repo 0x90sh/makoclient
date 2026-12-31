@@ -48,7 +48,9 @@ const FADE_NEAR: f32 = 27.0;
 const FADE_STEPS: f64 = 64.0;
 pub const PAGE_VERTICES: u32 = 1 << 22;
 pub const PAGE_VERTICES_INTEGRATED: u32 = 1 << 18;
-pub const MAX_QUADS_PER_SECTION: u32 = 4096 * 6;
+/// Six faces a block is not enough for a section of hoppers or scaffolding. The cull records hold
+/// face counts in 16 bits, and a smallest page (`PAGE_VERTICES_INTEGRATED`) just fits this many.
+pub const MAX_QUADS_PER_SECTION: u32 = 0xFFFF;
 const SMALL_PAGES_PER_SIZE: usize = 4;
 /// How long an empty vertex page is kept, in case new sections come right away.
 const EMPTY_PAGE_KEPT: Duration = Duration::from_secs(1);
@@ -1940,7 +1942,11 @@ impl WorldRenderer {
         if same {
             return None;
         }
-        if mesh.is_empty() || mesh.quad_count() > MAX_QUADS_PER_SECTION as usize {
+        let too_big = mesh.quad_count() > MAX_QUADS_PER_SECTION as usize;
+        if too_big {
+            log::warn!("{} faces are too many, dropping {pos:?}", mesh.quad_count());
+        }
+        if mesh.is_empty() || too_big {
             self.drop_resident(pos);
             return None;
         }
@@ -4104,15 +4110,30 @@ mod tests {
         r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
     }
 
-    #[test]
-    fn empty_pages_are_given_back_and_their_places_used_again() {
-        let mut r = renderer();
-        let big = |quads: usize| SectionMesh {
+    fn big(quads: usize) -> SectionMesh {
+        SectionMesh {
             vertices: vec![quad().vertices[0]; quads * 4],
             counts: [quads as u32 * 4, 0, 0],
             face_counts: [[quads as u32 * 4, 0, 0, 0, 0, 0, 0], [0; 7], [0; 7]],
             ..quad()
-        };
+        }
+    }
+
+    #[test]
+    fn a_section_full_of_many_faced_blocks_is_drawn() {
+        let mut r = renderer();
+        // Three layers of 1.8.9 hoppers with 42 faces each.
+        r.update_section(pos(0), big(3 * 256 * 42));
+        r.upload_section(pos(1), &big(MAX_QUADS_PER_SECTION as usize));
+        assert!(r.contains_section(pos(0)) && r.contains_section(pos(1)));
+        // The smallest page takes the biggest section.
+        const { assert!(MAX_QUADS_PER_SECTION * 4 <= PAGE_VERTICES_INTEGRATED) };
+        assert_eq!(index_data().last(), Some(&(MAX_QUADS_PER_SECTION * 4 - 1)));
+    }
+
+    #[test]
+    fn empty_pages_are_given_back_and_their_places_used_again() {
+        let mut r = renderer();
         let most = MAX_QUADS_PER_SECTION as usize;
         r.page_vertices = MAX_QUADS_PER_SECTION * 4;
         r.largest_page = r.page_vertices;
@@ -4145,14 +4166,8 @@ mod tests {
         r.page_vertices = MAX_QUADS_PER_SECTION * 4;
         r.largest_page = r.page_vertices;
         let quads = MAX_QUADS_PER_SECTION as usize / 4;
-        let part = || SectionMesh {
-            vertices: vec![quad().vertices[0]; quads * 4],
-            counts: [quads as u32 * 4, 0, 0],
-            face_counts: [[quads as u32 * 4, 0, 0, 0, 0, 0, 0], [0; 7], [0; 7]],
-            ..quad()
-        };
         for x in 0..80 {
-            r.update_section(pos(x), part());
+            r.update_section(pos(x), big(quads));
         }
         assert_eq!(r.open_pages(), 20);
         for x in (0..80).filter(|x| x % 4 != 0) {

@@ -541,6 +541,18 @@ const IDLE: u64 = 200;
 /// So often a finer model looks for room though nothing left the sheet.
 const SEARCH: u64 = 64;
 
+/// A block out of the chunk mesh.
+pub struct LoneBlock<'a> {
+    pub state: i32,
+    /// Which of the state's models it shows.
+    pub choice: usize,
+    /// The corner of its cell.
+    pub corner: Vec3,
+    pub sides: &'a mako_render::v774::SideLights,
+    /// It is blended over what is behind it, like slime in the chunk mesh.
+    pub translucent: bool,
+}
+
 impl DroppedItems {
     /// Leaves out what `viewer` cannot see from now on, or nothing.
     pub fn look_from(&mut self, viewer: Option<Onlooker>) {
@@ -549,6 +561,7 @@ impl DroppedItems {
 
     /// Makes sure every item lying within `range` of `center` has a texture
     /// cell. `bake` loads an item the first time it is seen.
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
         world: &World,
@@ -556,10 +569,20 @@ impl DroppedItems {
         center: [f64; 3],
         range: f64,
         variant: &dyn Fn(i32) -> usize,
+        moving: &[super::pistons::MovingPiece],
         bake: Baker<'_>,
     ) {
         self.frame += 1;
         self.kinds.begin();
+        for piece in moving {
+            let distance: f64 = (0..3)
+                .map(|axis| (piece.at[axis] - center[axis]).powi(2))
+                .sum();
+            if distance <= range * range {
+                self.asking = distance as f32;
+                self.ensure_state(piece.state as i32, piece.choice, bake);
+            }
+        }
         for entity in world.entities.iter().chain(caged.iter()) {
             let distance: f64 = entity
                 .position
@@ -795,19 +818,22 @@ impl DroppedItems {
         }
     }
 
-    /// Draws a falling block, its cell's corner at `corner`, lit like the terrain. Sides turned
-    /// away from `eye` are left out: a dripstone's two sides of one plane would flicker.
-    #[allow(clippy::too_many_arguments)]
-    pub fn draw_falling(
+    /// Draws a falling block or one a piston moves, lit like the terrain. Sides turned away from
+    /// `eye` are left out: a dripstone's two sides of one plane would flicker.
+    pub fn draw_block(
         &mut self,
-        state: i32,
-        choice: usize,
-        corner: Vec3,
+        block: LoneBlock<'_>,
         eye: Vec3,
-        sides: &mako_render::v774::SideLights,
         lighting: &mako_render::Lighting,
         mesh: &mut EntityMeshV774,
     ) {
+        let LoneBlock {
+            state,
+            choice,
+            corner,
+            sides,
+            translucent,
+        } = block;
         self.quads.clear();
         if let Some(baked) = self.models.of_state(state, choice)
             && let Some((item, slot)) = baked.drawable()
@@ -832,6 +858,7 @@ impl DroppedItems {
                     mesh.nether(),
                 );
                 quad.corners = quad.corners.map(|c| c + corner);
+                quad.translucent = translucent;
                 mesh.push_block(quad, slot, [HELD_ATLAS; 2], colors);
             }
         }

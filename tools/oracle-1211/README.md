@@ -132,14 +132,30 @@ Same skeleton as oracle-189, with modern block states:
   event after the last step runs when that is over.
 - `dies`: the player may die although no event has `respawn`: a key presses the button, or the game rule
   skips the death screen.
+- `widgets`: the buttons and text boxes of the open screen when they change: place, label, state and text
+  (`1.21.11-screens-command-block`).
 - `all_packets`: list the class name of every serverbound packet the recorder
   does not classify (as `other`), not only in combat scenarios.
 - `play_packets`: also list the clientbound packets that change the own player or its blocks
   (slots, health, experience, attributes, entity data, block updates and so on) as `recv_*` with their `wire`
   bytes, in the order the client handled them. `latency_ms` holds every packet of the integrated
   server back that long, so the client acts before an answer arrives.
+- `piston_box` (`[x0, y0, z0, x1, y1, z1]`): each tick `cells`, the blocks of the box that changed on
+  the client since the last tick, and `moving`, the block entity of every moving piston block in it: the
+  state it holds, how far it is at partial tick 0 and 1, the way it goes and the boxes a player bumps
+  into. The event `client_block_event` (`pos`, `block`, `type`, `param`) gives the client a Block Event
+  the server never sent, so no block updates follow (`1.21.11-pistons`). Each tick also has the `clock`,
+  the world's age as the client counts it. The event `client_clock` gives the client an Update Time that
+  sets it back or on by that many ticks (`1.21.11-pistons-clock`).
+- `piston_probe` writes `piston-probe.json`: what a piston does with every state of every block
+  (`PistonProbe`). `block_report` (a list of block names) writes their states with their numbers to
+  `blocks.json`.
 - `send`: stacks the server sends without having them, so with any count: `kind` (`content`, `slot`,
   `inventory`, `cursor`), `container` (the open menu instead of the player's own) and `items`.
+- `send_close`: the server sends a Close Container with this window number, whatever is open.
+  `send_mode`: it sends Game Event 3 with this game mode alone, without the abilities.
+- `client_passengers`: Set Passengers packet bodies (hex; `{player}` and `{tag}` stand for ids) the server sends, to
+  seat somebody where no command does, as on a player.
 - `mob_use`: every mob with `tag` uses the item in `hand` (`main`, `off`), or stops (`stop`).
 - `steps[].attack_clicks` and `use_clicks` add clicks to the first tick of a step, for two clicks
   in one tick. `still_held` says that `L` or `U` was already down in the step before, so the first
@@ -153,6 +169,8 @@ Same skeleton as oracle-189, with modern block states:
   Fields: `sensitivity` (0 to 1), `invert_x`, `invert_y`, `smooth`, `from` (the first tick) and
   `frames`. A frame has `events` (reports of `[dx, dy]`), then a `key` or a mouse `button`, then
   `after` (more reports); `stall_ms` makes it slow, `after_tick` waits for the frame after a tick.
+  `down` and `up` press a mouse button and let go of it in different frames; with a `down` in it the
+  steps leave the attack and use keys alone (`1.21.11-toggle-keys`).
   In the trace, `look` of a tick lists the frames before it: `yaw` and `pitch` as bits, `fed` (the
   number of the frame fed after it), `grabbed`, `screen`, and how many `packets` of the tick came
   first.

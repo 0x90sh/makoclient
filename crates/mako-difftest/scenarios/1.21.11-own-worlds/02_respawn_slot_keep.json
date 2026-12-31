@@ -1,0 +1,108 @@
+{
+ "name": "respawn_slot_keep",
+ "received_wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    14,
+    12
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule keep_inventory true",
+    "clear @p",
+    "give @p minecraft:cobblestone 5",
+    "item replace entity @p hotbar.3 with minecraft:dirt 5"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "kill @p"
+   ]
+  },
+  {
+   "tick": 60,
+   "respawn": true
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "clear @p",
+    "give @p minecraft:cobblestone 5"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "slot": 3
+  },
+  {
+   "ticks": 100,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "pitch": 50.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "slot": 5
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "gamerule keep_inventory false",
+  "clear @p"
+ ]
+}

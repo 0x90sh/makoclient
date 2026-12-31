@@ -72,6 +72,14 @@ pub fn hide_app() {
     }
 }
 
+/// Undoes [`hide_app`]. While the app is hidden its window does not count as visible, and winit gives the focus only
+/// to a visible window.
+pub fn unhide_app() {
+    if let Some(mtm) = MainThreadMarker::new() {
+        NSApplication::sharedApplication(mtm).unhide(None);
+    }
+}
+
 /// System Settings → Desktop & Dock → "Double-click a window's title bar to": `Maximize`, `Minimize` or `None`.
 pub fn title_bar_double_click() -> Option<String> {
     NSUserDefaults::standardUserDefaults()

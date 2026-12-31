@@ -1,12 +1,14 @@
 //! The 1.21.11 resource pack stack: the packs the player enabled from the `resourcepacks` folder
-//! (saved in options.txt, bottom to top; the plain name or the vanilla `file/NAME` form), with the
-//! packs the server pushed on top. The game's own files stay at the bottom; textures, models,
+//! (saved in options.txt, top to bottom as 1.8.9 saves them; the plain name or the vanilla `file/NAME`
+//! form), with the packs the server pushed on top. The game's own files stay at the bottom; textures, models,
 //! sounds, language and fonts are read through [`mako_assets::VersionJar`] and
 //! [`mako_assets::AssetStore`], which ask the stack first.
 
 use mako_assets::{AssetStore, MinecraftDir, ResourcePack};
 use mako_client_base::game_options::GameOptions;
 use mako_client_base::server_packs;
+use mako_client_base::v774_settings::Setting;
+use mako_render::mc_font::FilterOptions;
 
 const FILE_PREFIX: &str = "file/";
 
@@ -55,6 +57,7 @@ pub fn local_stack(dir: &MinecraftDir, options: &GameOptions) -> Vec<ResourcePac
     options
         .resource_packs
         .iter()
+        .rev()
         .filter_map(|entry| entry_name(entry))
         .filter_map(|name| {
             if BUILTIN_IDS.contains(&name) && !folder.join(name).exists() {
@@ -122,6 +125,8 @@ pub fn open_folder(path: &std::path::Path) {
 pub struct Stamp {
     local: Vec<String>,
     server: u64,
+    /// Force Unicode Font and Japanese Glyph Variants, which choose among the letters.
+    pub font: FilterOptions,
 }
 
 impl Stamp {
@@ -133,6 +138,10 @@ impl Stamp {
                 .filter_map(|entry| entry_name(entry).map(str::to_owned))
                 .collect(),
             server: server_packs::generation(),
+            font: FilterOptions {
+                uniform: options.force_unicode_font,
+                jp: options.modern.on(Setting::JapaneseGlyphVariants),
+            },
         }
     }
 }
@@ -158,5 +167,23 @@ mod tests {
             assert_eq!(entry_name(bad), None, "{bad}");
         }
         assert_eq!(option_entry("a.zip"), "a.zip");
+    }
+
+    #[test]
+    fn the_first_pack_of_the_saved_list_wins() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = MinecraftDir::at(root.path());
+        for name in ["Top", "Bottom"] {
+            let lang = dir.resource_pack_dir().join(name).join("assets/x/lang");
+            std::fs::create_dir_all(&lang).unwrap();
+            std::fs::write(lang.join("en_us.json"), name).unwrap();
+            let meta = r#"{"pack":{"min_format":75,"max_format":75,"description":""}}"#;
+            std::fs::write(dir.resource_pack_dir().join(name).join("pack.mcmeta"), meta).unwrap();
+        }
+        let options = GameOptions::parse(r#"resourcePacks:["Top","Bottom"]"#);
+        let store = AssetStore::from_index(br#"{"objects":{}}"#, root.path().into())
+            .unwrap()
+            .with_packs(local_stack(&dir, &options));
+        assert_eq!(store.read("x/lang/en_us.json").unwrap(), b"Top");
     }
 }

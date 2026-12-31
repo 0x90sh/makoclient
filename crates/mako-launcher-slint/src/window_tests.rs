@@ -1,5 +1,7 @@
 //! The whole window without a screen: messages on every page, the keyboard on long pages, small windows.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use slint::platform::Key;
@@ -7,7 +9,10 @@ use slint::{ComponentHandle, Rgb8Pixel};
 
 use crate::intro_tests::{Show, different};
 use crate::messages;
-use crate::ui::{AccountState, Messages, Page, PlayState, SettingsState};
+use crate::ui::{
+    AccountState, ConsentState, DiscordState, DiscordStep, Messages, Page, PlayState,
+    SettingsState, UpdateState,
+};
 
 const PAGES: [(Page, &str); 5] = [
     (Page::Play, "signed-in"),
@@ -165,6 +170,34 @@ fn a_long_drop_down_follows_the_arrow_keys() {
         );
         last = now;
     }
+}
+
+/// What the automatic update hears (`updates::State::player_busy`).
+#[test]
+fn an_open_dialog_and_a_page_in_the_browser_are_told_to_the_updater() {
+    let show = Show::open("signed-in");
+    let told = Rc::new(RefCell::new(Vec::new()));
+    show.app.global::<UpdateState>().on_player_busy_changed({
+        let told = told.clone();
+        move |busy| told.borrow_mut().push(busy)
+    });
+    let account = show.app.global::<AccountState>();
+    let consent = show.app.global::<ConsentState>();
+    let discord = show.app.global::<DiscordState>();
+    for open in [true, false] {
+        account.set_dialog_open(open);
+        show.pass(100);
+        assert_eq!(show.app.get_player_busy(), open);
+    }
+    for open in [true, false] {
+        consent.set_open(open);
+        show.pass(100);
+    }
+    for step in [DiscordStep::Browser, DiscordStep::Linked] {
+        discord.set_step(step);
+        show.pass(100);
+    }
+    assert_eq!(*told.borrow(), [true, false, true, false, true, false]);
 }
 
 #[test]

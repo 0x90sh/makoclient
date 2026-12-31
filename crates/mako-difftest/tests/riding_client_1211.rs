@@ -36,6 +36,7 @@ const SETS: &[&str] = &[
     "1.21.11-ride-nautilus",
     "1.21.11-ride-late",
     "1.21.11-ride-webs",
+    "1.21.11-carried-boats",
 ];
 const TICK: f32 = 0.05;
 /// The relative motion bits of Player Position.
@@ -184,6 +185,7 @@ fn decode<P: Packet>(bytes: &[u8]) -> Result<P> {
 fn apply(
     world: &mut World,
     packet: &Value,
+    named: &HashMap<i32, i32>,
     spawns: &mut VecDeque<i32>,
     local_kind: i32,
     local: &mut LocalPlayer,
@@ -198,7 +200,8 @@ fn apply(
     match (kind, class) {
         ("recv_add_entity", _) => {
             let mut spawn: SpawnEntity = decode(&bytes)?;
-            spawn.kind = spawns.pop_front().unwrap_or(local_kind);
+            let named = named.get(&spawn.entity_id).copied();
+            spawn.kind = named.unwrap_or_else(|| spawns.pop_front().unwrap_or(local_kind));
             store.spawn(&spawn);
         }
         ("recv_move_entity", "Pos") => {
@@ -373,7 +376,7 @@ fn events<'a>(scenario: &'a Value, key: &str) -> VecDeque<&'a Value> {
 }
 
 /// Scenarios that are compared only up to a tick, each a known difference.
-const KNOWN: [(&str, usize); 7] = [
+const KNOWN: [(&str, usize); 8] = [
     // Boat against a pig or a boat in water: heights about 1e-9 apart.
     ("boat_into_pig", 98),
     ("boat_into_boat", 98),
@@ -386,6 +389,8 @@ const KNOWN: [(&str, usize); 7] = [
     ("ghast_snap", 71),
     // We tick the boat once more while the server takes the rider off.
     ("boat_tp_far", 128),
+    // Beside a mob it does not quite touch, the real boat leaves out the last 7e-8 of its way up.
+    ("boat_under_a_seat", 117),
 ];
 
 fn replay(path: &Path, set: &str) -> Result<Option<String>> {
@@ -413,6 +418,15 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
         spawns.push_back(kinds.id(vehicle["name"].as_str().ok_or("name")?)?);
     }
 
+    // The kinds of those a command summons, which the recorder names.
+    let mut named = HashMap::new();
+    for entity in recorded.iter().flat_map(|tick| tick["remote"].as_array()) {
+        for entity in entity {
+            let kind = kinds.id(entity["type"].as_str().ok_or("type")?)?;
+            named.insert(int(&entity["id"])?, kind);
+        }
+    }
+
     let blocks = scene_blocks::registry().ok_or("block registry")?;
     let mut world = World::new(Dimension::OVERWORLD);
     for (index, entity) in scenario["entities"]
@@ -436,6 +450,11 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
         });
     }
 
+    if !named.is_empty() {
+        world
+            .registries
+            .set_names("minecraft:entity_type", &kinds.0);
+    }
     let mut local = LocalPlayer::new();
     local.join(int(&initial["entity_id"])?, 0, false);
     local.set_entity_names(kinds.0.clone());
@@ -538,7 +557,14 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
                     },
                 )));
             } else {
-                apply(&mut world, packet, &mut spawns, local_kind, &mut local)?;
+                apply(
+                    &mut world,
+                    packet,
+                    &named,
+                    &mut spawns,
+                    local_kind,
+                    &mut local,
+                )?;
             }
         }
         // The recordings name a mount's speed, not the packets that change it: a horse in powder

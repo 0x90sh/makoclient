@@ -23,6 +23,7 @@ pub mod math;
 pub mod mount;
 pub mod outline;
 pub mod pickup;
+pub mod pistons;
 pub mod placement;
 pub mod player;
 pub mod pose;

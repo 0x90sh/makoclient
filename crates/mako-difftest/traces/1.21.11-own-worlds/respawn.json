@@ -1,0 +1,4 @@
+{
+  "respawn_slot": {"selected": [[0, 0], [10, 3], [62, 0], [141, 5]], "told_by_client": [[10, 3], [62, 0], [141, 5]], "respawn": [61], "told_by_server": []},
+  "respawn_slot_keep": {"selected": [[0, 0], [10, 3], [61, 0], [141, 5]], "told_by_client": [[10, 3], [61, 0], [141, 5]], "respawn": [60], "told_by_server": []}
+}

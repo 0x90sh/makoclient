@@ -8,6 +8,7 @@ use crate::aabb::{Aabb, COLLISION_EPSILON};
 use crate::block_shapes::{self, PixelBoxes};
 use crate::math::floor_double;
 use crate::outline::{self, Outline};
+use crate::pistons;
 use mako_world_v774::position::outline_offset;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1053,6 +1054,8 @@ pub struct WorldCollider<'a> {
     pub world: &'a World,
     pub registry: &'a BlockRegistry,
     table: Option<&'a BlockPhysicsTable>,
+    /// The way of the block under way that is pushing a body through this world.
+    pub(crate) pushing: Option<[i32; 3]>,
 }
 
 impl<'a> WorldCollider<'a> {
@@ -1061,6 +1064,7 @@ impl<'a> WorldCollider<'a> {
             world,
             registry,
             table: None,
+            pushing: None,
         }
     }
 
@@ -1120,6 +1124,9 @@ impl CollisionWorld for WorldCollider<'_> {
 
     fn boxes_of(&self, physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
         push_block_boxes(physics, x, y, z, out);
+        if !self.world.moving_blocks().is_empty() {
+            pistons::boxes_in(self, [x, y, z], out);
+        }
     }
 
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {

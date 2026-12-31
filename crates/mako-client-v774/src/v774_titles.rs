@@ -158,23 +158,20 @@ impl Titles {
                 underline: span.marks & MARK_UNDERLINE != 0,
                 strike: span.marks & MARK_STRIKE != 0,
                 obfuscated: span.marks & MARK_OBFUSCATED != 0,
-                shadow: true,
+                shadow: false,
             };
             let total: f32 = spans
                 .iter()
-                .map(|s| ui.mc_text_width(&s.text, size, style(s)))
+                .map(|s| ui.in_font(s.font(), |ui| ui.mc_text_width(&s.text, size, style(s))))
                 .sum();
             let mut pen = cx - centred(total, scale);
             text_backdrop(ui, (pen, y), total, scale, backdrop.map(|a| a * alpha));
             for span in spans {
-                pen += ui.mc_text(
-                    pen,
-                    y,
-                    &span.text,
-                    size,
-                    rgba(span.color, alpha),
-                    style(span),
-                );
+                let shadow = span.shadow(true).map(|[r, g, b, a]| [r, g, b, a * alpha]);
+                let colors = (rgba(span.color, alpha), shadow);
+                pen += ui.in_font(span.font(), |ui| {
+                    ui.mc_text_shaded((pen, y), &span.text, size, colors, style(span))
+                });
             }
             return;
         }
@@ -210,7 +207,7 @@ impl Titles {
 
 /// Half of a line `total` wide, rounded down to whole text pixels of `scale`, as the real client
 /// centres a scaled line.
-fn centred(total: f32, scale: f32) -> f32 {
+pub(crate) fn centred(total: f32, scale: f32) -> f32 {
     (total / scale / 2.0).floor() * scale
 }
 
@@ -247,6 +244,7 @@ mod tests {
             bold: false,
             marks: 0,
             events: None,
+            look: None,
         }]
     }
 

@@ -3,9 +3,12 @@ package eu.makoclient.oracle.mixin;
 import eu.makoclient.oracle.Oracle;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundBlockEventPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundCooldownPacket;
 import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
+import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerAbilitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
@@ -77,6 +80,16 @@ public abstract class PlayPacketsMixin {
 		Oracle.get().receivedPlay("section_blocks_update", packet);
 	}
 
+	@Inject(method = "handleBlockEvent", at = @At("HEAD"))
+	private void makoOraclePlayBlockEvent(ClientboundBlockEventPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("block_event", packet);
+	}
+
+	@Inject(method = "handleBlockEntityData", at = @At("HEAD"))
+	private void makoOraclePlayBlockEntityData(ClientboundBlockEntityDataPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("block_entity_data", packet);
+	}
+
 	@Inject(method = "handleBlockChangedAck", at = @At("HEAD"))
 	private void makoOraclePlayBlockChangedAck(ClientboundBlockChangedAckPacket packet, CallbackInfo ci) {
 		Oracle.get().receivedPlay("block_changed_ack", packet);
@@ -110,5 +123,10 @@ public abstract class PlayPacketsMixin {
 	@Inject(method = "handlePlayerInfoRemove", at = @At("HEAD"))
 	private void makoOraclePlayPlayerInfoRemove(ClientboundPlayerInfoRemovePacket packet, CallbackInfo ci) {
 		Oracle.get().receivedPlay("player_info_remove", packet);
+	}
+
+	@Inject(method = "handleMapItemData", at = @At("HEAD"))
+	private void makoOraclePlayMapItemData(ClientboundMapItemDataPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("map_item_data", packet);
 	}
 }

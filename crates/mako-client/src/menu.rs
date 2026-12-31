@@ -75,6 +75,10 @@ const ACCOUNT_ROWS_Y: f32 = 48.0;
 const ACCOUNT_ROW_STEP: f32 = BUTTON_H + 4.0;
 const ACCOUNT_FOOTER: f32 = 28.0;
 const ACCOUNT_STATUS_LINES: usize = 3;
+/// So many lines of a kick reason fit between the title and the buttons before either moves.
+const REASON_LINES: usize = 5;
+/// What stays free above the title and below the buttons of a long reason.
+const REASON_MARGIN: f32 = 8.0;
 const ACCOUNT_REMOVE_W: f32 = BUTTON_H;
 const ACCOUNT_HEAD: f32 = 16.0;
 const CROSS: i32 = 7;
@@ -445,6 +449,8 @@ pub struct Menu {
     versions_open: bool,
     /// How wide the longest version is in the switcher.
     version_text_w: f32,
+    /// How many lines the disconnect page wraps its reason to, which moves its buttons.
+    reason_lines: usize,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -778,6 +784,7 @@ impl Menu {
             versions: Vec::new(),
             versions_open: false,
             version_text_w: 0.0,
+            reason_lines: 0,
             lang: Arc::new(Translations::default()),
             lan: None,
             lan_tried: false,
@@ -1804,7 +1811,7 @@ impl Menu {
                 Action::CancelConnect,
             )],
             Page::Disconnected { .. } => {
-                let back = h / 2.0 + 30.0;
+                let (_, _, back) = self.reason_layout(h);
                 let mut buttons = Vec::new();
                 if self.reconnect_shown() {
                     buttons.push(item(
@@ -1831,6 +1838,20 @@ impl Menu {
                 buttons
             }
         }
+    }
+
+    /// The y of the disconnect page's title, how many lines of its reason show and the y of "Back".
+    /// A long reason pushes the title up and the buttons down as far as the screen allows.
+    fn reason_layout(&self, h: f32) -> (f32, usize, f32) {
+        let lift = if self.reconnect_shown() { 24.0 } else { 0.0 };
+        let (title, back) = (h / 2.0 - 40.0 - lift, h / 2.0 + 30.0);
+        let above = (title - REASON_MARGIN).max(0.0);
+        let below = (h - REASON_MARGIN - BUTTON_H - back).max(0.0);
+        let more = self.reason_lines.saturating_sub(REASON_LINES) as f32 * LINE;
+        let down = (more / 2.0).ceil().max(more - above).min(below);
+        let up = (more - down).min(above);
+        let shown = REASON_LINES + ((up + down) / LINE) as usize;
+        (title - up, shown, back + down)
     }
 
     fn account_status_y(h: f32) -> f32 {
@@ -2936,28 +2957,19 @@ impl Menu {
             Page::Disconnected { kind, reason } => {
                 background(ui);
                 dim(ui);
-                let lift = if self.reconnect_shown() { 24.0 } else { 0.0 };
-                font.draw_centered(
-                    ui,
-                    w / 2.0,
-                    h / 2.0 - 40.0 - lift,
-                    &kind.title(lang),
-                    rgb(GRAY),
-                );
-                let mut y = h / 2.0 - 20.0 - lift;
-                if reason.contains('\u{a7}') {
-                    // A server reason with colour codes, such as "§cBanned".
-                    let spans = chat::legacy(reason, rgb(WHITE));
-                    for line in wrap_spans(font, &spans, w - 40.0).iter().take(5) {
-                        let width = spans_width(font, line);
-                        draw_spans(font, ui, ((w - width) / 2.0, y), line, 1.0, true);
-                        y += LINE;
-                    }
-                } else {
-                    for line in wrap(ui, font, reason, w - 40.0).into_iter().take(5) {
-                        font.draw_centered(ui, w / 2.0, y, &line, rgb(WHITE));
-                        y += LINE;
-                    }
+                let mut lines = wrap_spans(font, &reason_spans(reason, lang), w - 40.0);
+                self.reason_lines = lines.len();
+                let (title, shown, _) = self.reason_layout(h);
+                font.draw_centered(ui, w / 2.0, title, &kind.title(lang), rgb(GRAY));
+                if lines.len() > shown {
+                    lines.truncate(shown - 1);
+                    lines.push(chat::legacy("...", rgb(WHITE)));
+                }
+                let mut y = title + 20.0;
+                for line in &lines {
+                    let x = ((w - spans_width(font, line)) / 2.0).round();
+                    draw_spans(font, ui, (x, y), line, 1.0, true);
+                    y += LINE;
                 }
             }
         }
@@ -3542,6 +3554,18 @@ fn arrow(ui: &mut Ui, cx: f32, top: f32, up: bool) {
     }
 }
 
+/// What the server or the client gave as the reason: a text component as JSON, or text with or
+/// without colour codes.
+fn reason_spans(reason: &str, lang: &Translations) -> Vec<Span> {
+    let mut spans = chat::parse(reason, lang);
+    for span in &mut spans {
+        // Of the control characters only the line break counts; the others have no picture.
+        span.text = span.text.replace('\t', " ");
+        span.text.retain(|c| c == '\n' || !c.is_control());
+    }
+    spans
+}
+
 fn wrap(ui: &mut Ui, font: &BitmapFont, text: &str, max: f32) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
@@ -3695,6 +3719,78 @@ mod tests {
         assert_eq!((target.host.as_str(), target.port), ("127.0.0.1", 25570));
         assert!(matches!(m.page, Page::Connecting { ref target } if target == "127.0.0.1:25570"));
         assert_eq!(m.act(Action::Reconnect, &lang), None);
+    }
+
+    /// Draws the page and gives what it wraps the reason to, and where its parts are.
+    fn kicked(
+        reason: &str,
+        size: (u32, u32),
+    ) -> (Menu, Vec<(String, mako_render::Color)>, Vec<f32>) {
+        let lang = Arc::new(Translations::default());
+        let mut m = lost_from_server(0);
+        m.page = Page::Disconnected {
+            kind: DisconnectKind::Lost,
+            reason: reason.into(),
+        };
+        let font = BitmapFont::from_atlas(&[]);
+        let mut ui = Ui::new();
+        ui.begin(size.0, size.1, 1.0);
+        let accent = mako_mods::DEFAULT_ACCENT;
+        m.draw(&mut ui, &font, Instant::now(), accent, &lang);
+        let lines = wrap_spans(&font, &reason_spans(reason, &lang), size.0 as f32 - 40.0)
+            .into_iter()
+            .map(|line| (chat::plain(&line), line.first().map_or(rgb(0), |s| s.color)))
+            .collect();
+        let buttons = m.items(ui.size()).iter().map(|i| i.rect.y).collect();
+        (m, lines, buttons)
+    }
+
+    #[test]
+    fn a_kick_reason_keeps_its_colours_and_line_breaks() {
+        let [red, own, white] = [0xff5555, 0x12ab34, 0xffffff].map(rgb);
+        let modern =
+            r##"[{"text":"Banned\n\n","color":"red"},{"text":"by a mod","color":"#12ab34"}]"##;
+        let (_, lines, _) = kicked(modern, (427, 240));
+        let want = [("Banned", red), ("", rgb(0)), ("by a mod", own)];
+        assert_eq!(lines, want.map(|(text, color)| (text.to_owned(), color)));
+
+        // 1.8.9: colour codes inside a component, and in bare text.
+        for reason in [
+            "{\"text\":\"§cBanned\\n§fby a mod\"}",
+            "§cBanned\r\n§fby a mod",
+        ] {
+            let (_, lines, _) = kicked(reason, (427, 240));
+            let want = [("Banned", red), ("by a mod", white)];
+            assert_eq!(lines, want.map(|(text, color)| (text.to_owned(), color)));
+        }
+    }
+
+    #[test]
+    fn a_long_kick_reason_makes_room_for_itself() {
+        let reason = |lines: usize| vec!["x"; lines].join("\n");
+        let (h, reconnect_and_back) = (240.0, [126.0, 150.0]);
+        for lines in [1, 5] {
+            let (m, _, buttons) = kicked(&reason(lines), (427, 240));
+            assert_eq!(m.reason_layout(h), (56.0, 5, 150.0));
+            assert_eq!(buttons, reconnect_and_back);
+        }
+        for lines in 6..=17 {
+            let (m, wrapped, buttons) = kicked(&reason(lines), (427, 240));
+            assert_eq!(wrapped.len(), lines);
+            let (title, shown, back) = m.reason_layout(h);
+            assert!(shown >= lines, "{lines} lines, {shown} shown");
+            assert!(title >= REASON_MARGIN && back + BUTTON_H <= h - REASON_MARGIN);
+            assert!(title + 20.0 + lines as f32 * LINE <= buttons[0]);
+            assert_eq!(buttons, [back - BUTTON_H - 4.0, back]);
+        }
+        // More than the screen holds: the page stays on it.
+        let (m, _, buttons) = kicked(&reason(60), (427, 240));
+        let (title, shown, back) = m.reason_layout(h);
+        assert_eq!((title, shown, back), (8.0, 17, 212.0));
+        assert!(title + 20.0 + shown as f32 * LINE <= buttons[0]);
+        // A bigger window shows it all.
+        let (m, _, _) = kicked(&reason(60), (1280, 720));
+        assert!(m.reason_layout(720.0).1 >= 60);
     }
 
     #[test]
@@ -4168,6 +4264,8 @@ mod tests {
                 mako_mods::DEFAULT_ACCENT,
                 &Arc::new(Translations::default()),
             );
+            let has_field = matches!(m.page, Page::Edit { .. } | Page::Direct { .. });
+            assert_eq!(ui.typing().is_some(), has_field);
         }
         assert!(wrap(&mut ui, &font, "a b c", 1000.0).len() == 1);
     }

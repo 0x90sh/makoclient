@@ -85,8 +85,8 @@ pub use theme::{
 };
 pub use waypoints::{
     MAX_PER_WORLD, MAX_WAYPOINT_NAME, WAYPOINT_COLORS, Waypoint, WaypointError, WaypointStore,
-    clean_name as clean_waypoint_name, server_key as waypoint_server_key,
-    world_key as waypoint_world_key,
+    clean_name as clean_waypoint_name, dimension_key as waypoint_dimension_key,
+    server_key as waypoint_server_key, world_key as waypoint_world_key,
 };
 pub use zoom::Zoom;
 
@@ -139,6 +139,7 @@ pub const ITEMS_2D: &str = "items_2d";
 pub const ITEM_PHYSICS: &str = "item_physics";
 pub const KILL_SOUNDS: &str = "kill_sounds";
 pub const SCROLL_TOOLTIPS: &str = "scroll_tooltips";
+pub const WAVY_CAPE: &str = "wavy_cape";
 pub const ENVIRONMENT: &str = "environment";
 pub const CUSTOM_SKY: &str = "custom_sky";
 pub const SPEEDOMETER: &str = "speedometer";

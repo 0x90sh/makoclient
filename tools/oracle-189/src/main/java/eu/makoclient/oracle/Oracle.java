@@ -228,7 +228,7 @@ public final class Oracle {
 				boot(mc);
 				break;
 			case WAIT_WORLD:
-				if (mc.player != null && mc.world != null && serverPlayer(mc) != null) {
+				if (mc.player != null && mc.world != null && serverPlayer(mc) != null && SkinProbe.done(mc, outDir)) {
 					IntegratedServer world = mc.getServer();
 					world.submit(() -> {
 						ServerWorld overworld = world.getWorld(0);
@@ -386,6 +386,9 @@ public final class Oracle {
 						lights.add(one);
 					}
 					state.put("light", lights);
+				}
+				if (scenario.entityLightProbe.length > 0) {
+					state.put("entity_light", entityLight(mc));
 				}
 				if (scenario.windows()) {
 					state.put("ui", uiState(mc));
@@ -649,6 +652,31 @@ public final class Oracle {
 			throw new UncheckedIOException(e);
 		}
 		log("screenshot " + name);
+	}
+
+	/** The packed light an entity is drawn with, which the client gives for a part of a tick. */
+	private List<List<Integer>> entityLight(MinecraftClient mc) {
+		java.lang.reflect.Method packed = null;
+		for (java.lang.reflect.Method method : Entity.class.getMethods()) {
+			if (method.getReturnType() == int.class && Arrays.equals(method.getParameterTypes(), new Class<?>[] {float.class})) {
+				if (packed != null) {
+					throw new IllegalStateException("two light methods: " + packed + " " + method);
+				}
+				packed = method;
+			}
+		}
+		List<List<Integer>> lights = new ArrayList<>();
+		for (double[] at : scenario.entityLightProbe) {
+			Entity player = new OtherClientPlayerEntity(mc.world, new GameProfile(new UUID(1L, 2L), "probe"));
+			player.updatePosition(at[0], at[1], at[2]);
+			try {
+				int light = (Integer) packed.invoke(player, 1.0F);
+				lights.add(Arrays.asList(light >> 20 & 15, light >> 4 & 15));
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+		}
+		return lights;
 	}
 
 	private void boot(MinecraftClient mc) {

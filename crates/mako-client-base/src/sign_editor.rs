@@ -124,6 +124,9 @@ impl SignEdit {
         let start = ui.vertex_count();
         for (index, text) in self.lines.iter().enumerate() {
             let y = first + index as f32 * LINE_SPACING;
+            if index == self.line {
+                ui.typing_at(cx - BOARD_W / 2.0, y, BOARD_W, LINE_SPACING);
+            }
             let shown = if index == self.line && cursor {
                 format!("> {text} <")
             } else {

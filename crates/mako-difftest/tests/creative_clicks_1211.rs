@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use mako_client_v774::keybinds::{Action, Bind, KeyBinds};
 use mako_client_v774::v774_containers::{ContainerScreen, swings};
-use mako_client_v774::v774_creative::{Creative, DROP_SLOT, Writes};
+use mako_client_v774::v774_creative::{Creative, DROP_SLOT, OpenTab, Writes};
 use mako_client_v774::v774_edit::Mods;
 use mako_client_v774::v774_hud::{inventory_origin, inventory_slot_at};
 use mako_client_v774::v774_menu_keys::BoundInput;
@@ -21,6 +21,7 @@ use mako_client_v774::v774_settings::{ModernBind, ModernOptions};
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
+use mako_protocol::v774::play::clientbound::GameEvent;
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetCursorItem, SetPlayerInventory,
 };
@@ -55,6 +56,12 @@ const BIG_SET: &str = "1.21.11-creative-big-stacks";
 const PANEL_SET: &str = "1.21.11-panel-clicks";
 /// Stacks whose own `equippable` component differs from that of their item, in the survival tab.
 const WEAR_SET: &str = "1.21.11-wear-creative";
+/// The server changes the game mode while the player's own inventory is open.
+const MODE_SET: &str = "1.21.11-inventory-mode";
+/// No screen, a chest instead of the own inventory, and a scene about endermen.
+const MODE_OTHERS: [&str; 3] = ["00_warmup", "16_chest_stays", "20_enderman_block"];
+const CHANGE_GAME_MODE: u8 = 3;
+const CREATIVE: f32 = 1.0;
 const GLFW_E: i64 = 69;
 
 fn dir(kind: &str, set: &str) -> PathBuf {
@@ -375,11 +382,34 @@ struct Player<'a> {
     is_creative: bool,
     /// The operator tab is shown.
     operator: bool,
+    /// The creative tab a scene leaves to the next one, where the recording kept it.
+    tab: Option<OpenTab>,
+    /// The survival window took the place of the creative one while it was open.
+    stale: bool,
     binds: Binds,
     bundle_sounds: Vec<BundleSound>,
 }
 
 impl Player<'_> {
+    /// Like the game: the window of the other mode takes the place of the open one.
+    fn follow_game_mode(&mut self) -> Result<Vec<Sent>> {
+        let open = self.screen.is_some() || self.survival.is_some();
+        if !open || self.is_creative == self.screen.is_some() {
+            return Ok(Vec::new());
+        }
+        if self.is_creative {
+            self.inventory.own_window_left();
+        }
+        self.tab = self
+            .tab
+            .and(self.screen.as_ref().map(Creative::memory))
+            .or(self.tab);
+        self.stale = !self.is_creative;
+        self.screen = None;
+        self.survival = None;
+        self.act(&json!({"open": "inventory"}))
+    }
+
     fn act(&mut self, ui: &Value) -> Result<Vec<Sent>> {
         let mut out = Vec::new();
         if ui["open"].as_str() == Some("inventory") && !self.is_creative {
@@ -401,6 +431,9 @@ impl Player<'_> {
                 let item = item.and_then(|id| items.item(id));
                 item.map_or(String::new(), |item| item.short_name.replace('_', " "))
             });
+            if let Some(tab) = self.tab {
+                screen.remember(tab);
+            }
             self.screen = Some(screen);
             let writes = self.inventory.creative_changes();
             push(&mut out, writes);
@@ -411,6 +444,7 @@ impl Player<'_> {
         };
         let key = ui["key"].as_i64();
         if ui["close"].is_string() || key == Some(GLFW_E) {
+            self.tab = self.tab.map(|_| screen.memory());
             self.screen = None;
             return Ok(vec![Sent::Close]);
         }
@@ -663,6 +697,31 @@ fn rebound_menu_keys_and_mouse_buttons_match_the_real_client() -> Result {
     Ok(())
 }
 
+/// The server changes the game mode while the inventory is open: which window shows, what the cursor
+/// holds and what the server hears.
+#[test]
+fn the_open_inventory_follows_the_game_mode_like_the_real_client() -> Result {
+    let (scenarios, packets) = replay(MODE_SET)?;
+    assert!(scenarios == 16 && packets > 40, "{scenarios} {packets}");
+    Ok(())
+}
+
+/// The window and the cursor stack of a tick, in the words of the recording.
+fn shown(player: &Player, ids: &HashMap<String, i32>) -> (Value, Value) {
+    let screen = match (&player.screen, &player.survival) {
+        (Some(_), _) => json!("CreativeModeInventoryScreen"),
+        (None, Some(_)) => json!("InventoryScreen"),
+        (None, None) => Value::Null,
+    };
+    let held = &player.inventory.cursor;
+    let name = ids.iter().find(|(_, id)| **id == held.item_id);
+    let cursor = match name {
+        Some((name, _)) if !held.is_empty() => json!(format!("{name}*{}", held.count)),
+        _ => Value::Null,
+    };
+    (screen, cursor)
+}
+
 /// Returns the scenarios and recorded packets compared.
 fn replay(set: &str) -> Result<(usize, usize)> {
     let traces = dir("traces", set);
@@ -672,6 +731,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         .filter_map(|e| e.ok())
         .filter_map(|e| e.file_name().to_str().map(str::to_owned))
         .filter_map(|n| n.strip_suffix(".json").map(str::to_owned))
+        .filter(|n| set != MODE_SET || !MODE_OTHERS.contains(&n.as_str()))
         .collect();
     names.sort();
     // The stacks with components as the real client first told the server.
@@ -699,6 +759,8 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         later: Vec::new(),
         is_creative: true,
         operator: false,
+        tab: (set == MODE_SET).then_some((Some(0), false, false)),
+        stale: false,
         binds: Binds::default(),
         bundle_sounds: Vec::new(),
     };
@@ -740,6 +802,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         player.survival = None;
         player.pointer = None;
         player.later.clear();
+        player.stale = false;
         player.is_creative = scenario["creative"].as_bool().unwrap_or(!own_menu);
         player.binds = Binds::of(&scenario)?;
         let events = scenario["events"].as_array().ok_or("events")?;
@@ -758,7 +821,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                         }
                     }
                     "recv_container_set_content"
-                        if matches!(set, BIG_SET | PANEL_SET | WEAR_SET) =>
+                        if matches!(set, BIG_SET | PANEL_SET | WEAR_SET | MODE_SET) =>
                     {
                         let packet =
                             body::<ContainerSetContent>(p["wire"].as_str().ok_or("wire")?)?;
@@ -774,8 +837,17 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                             player.inventory.apply_cursor(&packet);
                         }
                     }
+                    "recv_game_event" => {
+                        let packet = body::<GameEvent>(p["wire"].as_str().ok_or("wire")?)?;
+                        if packet.reason == CHANGE_GAME_MODE {
+                            player.is_creative = packet.value == CREATIVE;
+                        }
+                    }
                     _ => {}
                 }
+            }
+            if set == MODE_SET {
+                ours.extend(player.follow_game_mode()?);
             }
             for event in events.iter().filter(|e| e["tick"].as_i64() == Some(number)) {
                 if event["ui"].is_object() {
@@ -801,8 +873,28 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                     "{name} tick {number}: sounds {made:?}, real {heard:?}"
                 ));
             }
-            let real = recorded(tick)?;
+            let mut real = recorded(tick)?;
             packets += real.len();
+            if set == MODE_SET {
+                let (screen, cursor) = shown(&player, &ids);
+                let (real_screen, real_cursor) = (&tick["ui"]["screen"], &tick["ui"]["cursor"]);
+                if screen != *real_screen || (cursor != *real_cursor && !player.stale) {
+                    failures.push(format!(
+                        "{name} tick {number}: {screen} {cursor}, real {real_screen} {real_cursor}"
+                    ));
+                }
+            }
+            if player.stale {
+                // The real client still clicks in the menu of the creative window here and tells the
+                // server stacks that are not in the slot, which the server then corrects. Ours clicks
+                // in the inventory it shows: the slot, the button and the kind of click are the same.
+                for sent in ours.iter_mut().chain(&mut real) {
+                    if let Sent::Click(click) = sent {
+                        click.changed_slots.clear();
+                        click.cursor = None;
+                    }
+                }
+            }
             // Only the first difference of a scenario; the rest of it still runs.
             if ours != real && !failed {
                 failed = true;
@@ -851,6 +943,8 @@ fn stacks_of_the_operator_tab_carry_their_state() -> Result {
         later: Vec::new(),
         is_creative: true,
         operator: true,
+        tab: None,
+        stale: false,
         binds: Binds::of(&scenario)?,
         bundle_sounds: Vec::new(),
     };

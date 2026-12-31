@@ -1,0 +1,118 @@
+{
+ "name": "draft_escape_on",
+ "chat_line": true,
+ "keep_chat": true,
+ "wire": true,
+ "all_packets": true,
+ "options": {
+  "saveChatDrafts": 1
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 6,
+   "ui": {
+    "press": [
+     84
+    ],
+    "lift": [
+     84
+    ]
+   }
+  },
+  {
+   "tick": 10,
+   "ui": {
+    "text": "hello"
+   }
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "press": [
+     256
+    ],
+    "lift": [
+     256
+    ]
+   }
+  },
+  {
+   "tick": 18,
+   "ui": {
+    "press": [
+     84
+    ],
+    "lift": [
+     84
+    ]
+   }
+  },
+  {
+   "tick": 22,
+   "ui": {
+    "text": " you"
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "press": [
+     256
+    ],
+    "lift": [
+     256
+    ]
+   }
+  },
+  {
+   "tick": 30,
+   "ui": {
+    "press": [
+     84
+    ],
+    "lift": [
+     84
+    ]
+   }
+  },
+  {
+   "tick": 34,
+   "ui": {
+    "press": [
+     256
+    ],
+    "lift": [
+     256
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 42,
+   "keys": ""
+  }
+ ]
+}

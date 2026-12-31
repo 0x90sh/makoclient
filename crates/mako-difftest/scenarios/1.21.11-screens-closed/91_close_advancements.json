@@ -1,0 +1,1 @@
+{"name":"91_close_advancements","wire":true,"all_packets":true,"play_packets":true,"spectator_state":true,"start":{"x":0.5,"y":4.0,"z":0.5,"yaw":0.0,"pitch":0.0},"blocks":[{"from":[-12,2,-6],"to":[12,3,20],"state":"minecraft:stone"}],"events":[{"tick":5,"ui":{"open":"advancements"}},{"tick":15,"server_close":true}],"steps":[{"ticks":35,"keys":""}]}

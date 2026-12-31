@@ -485,6 +485,7 @@ fn run_client() -> Result<()> {
     event_loop.set_control_flow(ControlFlow::Poll);
     startup::mark("event loop created");
     app.open_graphics_early();
+    mako_sysmem::quit::listen();
     event_loop.run_app(&mut app)?;
     app.finish()
 }

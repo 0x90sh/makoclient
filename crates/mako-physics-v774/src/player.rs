@@ -15,6 +15,7 @@ use crate::item_use::UseEffects;
 use crate::math::{
     cos, cos_wide, floor_double, sin, sin_wide, sqrt_float, view_vector, wrap_degrees_f32,
 };
+use crate::pistons::Pushed;
 use crate::pose::Pose;
 
 const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
@@ -295,6 +296,8 @@ pub struct Player {
     /// Whether the last tick began in powder snow: the climb out of it lags the stuck test by
     /// one tick (`powder_walk_boots`).
     powder_last_tick: bool,
+    /// What pistons did at the last time of the client's clock they moved the player.
+    pub(crate) pushed: Pushed,
     /// The client's freeze counter (`ticks_frozen`, entity data 7): it counts up in powder snow
     /// and the server's value replaces it. Only the server drains it: every decrease in the
     /// recordings came with a packet.
@@ -381,6 +384,7 @@ impl Player {
             stuck: None,
             in_powder_snow: false,
             powder_last_tick: false,
+            pushed: Pushed::default(),
             ticks_frozen: 0,
             powder_touched: false,
             on_climbable: false,
@@ -1826,6 +1830,26 @@ impl Player {
         let c = f64::from(cos(rad));
         self.velocity[0] += vx * c - vz * s;
         self.velocity[2] += vz * c + vx * s;
+    }
+
+    /// Moves the player by `by` and leaves their motion as it is, unless they bump into something.
+    /// What holds the player does not slow this, but takes the motion as in a move of their own
+    /// (`push_web`).
+    pub(crate) fn shove(&mut self, by: [f64; 3], world: &impl CollisionWorld) {
+        let start = self.aabb();
+        if self.stuck.take().is_some() && !self.abilities.flying {
+            self.velocity = [0.0; 3];
+        }
+        let motion = std::mem::replace(&mut self.velocity, by);
+        let moved = self.move_and_collide(world, false);
+        self.velocity = motion;
+        let stopped = [moved.collided_x, moved.collided_y, moved.collided_z];
+        for (axis, stopped) in stopped.into_iter().enumerate() {
+            if stopped {
+                self.velocity[axis] = 0.0;
+            }
+        }
+        self.stuck = self.grip_after(&start, world);
     }
 
     /// What stops a move up or down decides what is left of the motion, after the move: from above,
