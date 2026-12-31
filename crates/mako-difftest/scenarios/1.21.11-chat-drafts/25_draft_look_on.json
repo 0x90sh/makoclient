@@ -1,0 +1,122 @@
+{
+ "name": "draft_look_on",
+ "chat_line": true,
+ "keep_chat": true,
+ "wire": true,
+ "all_packets": true,
+ "options": {
+  "saveChatDrafts": 1
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 6,
+   "ui": {
+    "press": [
+     84
+    ],
+    "lift": [
+     84
+    ]
+   }
+  },
+  {
+   "tick": 10,
+   "ui": {
+    "press": [
+     259
+    ],
+    "lift": [
+     259
+    ]
+   }
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "text": "Hello you"
+   }
+  },
+  {
+   "tick": 18,
+   "ui": {
+    "press": [
+     256
+    ],
+    "lift": [
+     256
+    ]
+   }
+  },
+  {
+   "tick": 22,
+   "ui": {
+    "press": [
+     84
+    ],
+    "lift": [
+     84
+    ]
+   }
+  },
+  {
+   "tick": 34,
+   "ui": {
+    "text": "."
+   }
+  },
+  {
+   "tick": 46,
+   "ui": {
+    "press": [
+     256
+    ],
+    "lift": [
+     256
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "typed"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "restored"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "typed_on"
+  },
+  {
+   "ticks": 14,
+   "keys": ""
+  }
+ ]
+}

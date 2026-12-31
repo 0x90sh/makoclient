@@ -122,11 +122,11 @@ impl LocalPlayer {
                 &mut clicks.drop
             }
             Key::Attack => {
-                self.attack_held = true;
+                self.attack_held = !(self.attack_toggles && self.attack_held);
                 &mut clicks.attack
             }
             Key::Use => {
-                self.use_down = true;
+                self.use_down = !(self.use_toggles && self.use_down);
                 &mut clicks.use_item
             }
             Key::Pick { data } => {
@@ -154,25 +154,32 @@ impl LocalPlayer {
         self.clicks.drop = 0;
     }
 
-    /// Keys that are down without a press of their own, for replays.
-    #[doc(hidden)]
+    /// Sets which of the two keys are down, whatever was pressed.
     pub fn hold(&mut self, attack: bool, use_item: bool) {
         self.attack_held = attack;
         self.use_down = use_item;
     }
 
-    /// Keyboard keys bound to attack or use that are still down when a screen closes.
+    /// The options Attack/Destroy and Use Item/Place Block on "Toggle": a press holds the key until
+    /// the next one, and letting go of it does nothing (`1.21.11-toggle-keys`).
+    pub fn set_click_toggles(&mut self, attack: bool, use_item: bool) {
+        self.attack_toggles = attack;
+        self.use_toggles = use_item;
+    }
+
+    /// Keyboard keys bound to attack or use that are still down when a screen closes. One that
+    /// toggles is left as the screen made it, like a toggled sneak.
     pub fn hold_again(&mut self, attack: bool, use_item: bool) {
-        self.attack_held |= attack;
-        self.use_down |= use_item;
+        self.attack_held |= attack && !self.attack_toggles;
+        self.use_down |= use_item && !self.use_toggles;
     }
 
     pub fn release_attack(&mut self) {
-        self.attack_held = false;
+        self.attack_held &= self.attack_toggles;
     }
 
     pub fn release_use(&mut self) {
-        self.use_down = false;
+        self.use_down &= self.use_toggles;
     }
 
     pub(super) fn aim(&self, world: &impl CollisionWorld) -> Aim {

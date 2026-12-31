@@ -40,6 +40,7 @@ use mako_protocol::v774::{
 };
 use mako_render::boxes::LineView;
 use mako_render::first_person::Bobbing;
+use mako_render::mc_font::FilterOptions;
 use mako_render::screen_overlay::{
     FIRE_ALPHA, FireView, OverlayView, PortalView, SPYGLASS_OPENING, freeze_alpha, portal_alpha,
     spyglass_opening, view_distortion,
@@ -2086,7 +2087,7 @@ pub fn load_assets_with(
     let split = std::thread::available_parallelism().is_ok_and(|cores| cores.get() > 2)
         && mako_sysmem::total_memory().is_none_or(|bytes| bytes > 5 << 30);
     std::thread::scope(|scope| {
-        let parts = Parts::start(scope, dir, &packs, &report, &jar, split)?;
+        let parts = Parts::start(scope, dir, &packs, &report, &jar, stamp.font, split)?;
         load_pictures(&packs, stamp, jar.clone(), parts)
     })
 }
@@ -2166,6 +2167,7 @@ impl<'scope> Parts<'scope> {
         packs: &'scope [mako_assets::ResourcePack],
         report: &'scope Path,
         jar: &'scope VersionJar,
+        letters: FilterOptions,
         split: bool,
     ) -> Result<Self> {
         Ok(Self {
@@ -2176,7 +2178,7 @@ impl<'scope> Parts<'scope> {
                 Ok(language)
             })?,
             text_font: Part::start(scope, split, move || {
-                let font = load_text_font(&mut jar.clone(), dir, packs);
+                let font = load_text_font(&mut jar.clone(), dir, packs, letters);
                 mark("1.21.11 assets: font read");
                 Ok(font)
             })?,
@@ -2701,7 +2703,8 @@ fn load_panorama(
 pub fn load_list_font() -> Option<Arc<mako_render::McFont>> {
     let dir = MinecraftDir::locate().ok()?;
     let mut jar = dir.version(VERSION_ID).ok()?;
-    load_text_font(&mut jar, &dir, &[])
+    let options = safe_mode::modern_options(crate::wheel::options_path());
+    load_text_font(&mut jar, &dir, &[], v774_packs::Stamp::now(&options).font)
 }
 
 /// The game's own font, from the font JSON in the jar and the unifont files in
@@ -2710,6 +2713,7 @@ fn load_text_font(
     jar: &mut VersionJar,
     dir: &MinecraftDir,
     packs: &[mako_assets::ResourcePack],
+    letters: FilterOptions,
 ) -> Option<Arc<mako_render::McFont>> {
     let started = std::time::Instant::now();
     let store = dir
@@ -2750,7 +2754,7 @@ fn load_text_font(
         }
         from_assets(&mut reads)
     };
-    let font = mako_render::McFont::load(&mut read);
+    let font = mako_render::McFont::load_font("minecraft:default", &mut read, letters);
     match &font {
         Some(font) => log::info!(
             "1.21.11 font loaded in {} ms ({:?})",
@@ -3442,7 +3446,7 @@ impl Game {
             }
         }
         if !grab {
-            self.local.release_use();
+            self.local.hold(false, false);
             self.mod_hud.release();
         }
         let Some(gfx) = &self.gfx else {
@@ -3481,7 +3485,6 @@ impl Game {
             self.server_hud.tab_held = false;
             self.highlights_players = false;
             self.controls.clear();
-            self.local.release_attack();
         }
     }
 
@@ -4413,7 +4416,7 @@ impl Game {
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
                 let own = self.net.as_ref().map(|net| net.uuid);
-                self.chat.set_host(own.filter(|_| self.singleplayer));
+                self.chat.set_player(own, self.singleplayer);
                 self.chat.set_levels(login.world_names.clone());
                 self.server_reduces_debug = login.reduced_debug_info;
                 self.last_death = death_place(&login.spawn);
@@ -4462,6 +4465,7 @@ impl Game {
             PlayEvent::ViewDistance(chunks) => self.set_render_distance(chunks),
             PlayEvent::ChunkCenter { x, z } => self.drop_far_columns(x, z),
             PlayEvent::Time(time) => {
+                self.world.age = time.world_age;
                 // Keep our own count unless the server's is off by more than a few ticks.
                 if (time.world_age as f64 - self.game_ticks).abs() > 3.0 {
                     self.game_ticks = time.world_age as f64;
@@ -4504,13 +4508,25 @@ impl Game {
                     update.block_state as mako_world_v774::BlockState,
                 ) => {}
             PlayEvent::BlockUpdate(update) => {
+                let at = [update.location.x, update.location.y, update.location.z];
+                let moved = self.world.moving_block(at).is_some();
                 if let Ok(true) = self.world.apply_block_update(&update) {
-                    let at = update.location;
-                    self.mark_block([at.x, at.y, at.z], Changed::ByServer);
+                    if moved {
+                        self.mark_block_now(at);
+                    } else {
+                        self.mark_block(at, Changed::ByServer);
+                    }
                 }
             }
             PlayEvent::SectionBlocksUpdate(update) => {
+                let moving: Vec<_> = self.world.moving_blocks().iter().map(|b| b.at).collect();
                 if self.local.apply_section_update(&mut self.world, &update) > 0 {
+                    // The mesh takes these over from the moving blocks in this frame.
+                    for at in moving {
+                        if self.world.moving_block(at).is_none() {
+                            self.mark_block_now(at);
+                        }
+                    }
                     let at = update.section;
                     self.mark_changed_section(
                         SectionPos {
@@ -5015,7 +5031,16 @@ impl Game {
                     .world
                     .block(at[0], at[1], at[2])
                     .and_then(|state| self.assets.registry.short_name(state));
-                if let Some(name) = name {
+                if matches!(name, Some("piston" | "sticky_piston")) {
+                    let mut changed = Vec::new();
+                    let registry = &self.assets.registry;
+                    self.world
+                        .piston_event(registry, at, event.b0, &mut changed);
+                    // The moving blocks take over from the mesh in this frame.
+                    for at in changed {
+                        self.mark_block_now(at);
+                    }
+                } else if let Some(name) = name {
                     self.block_things.on_event(at, name, event.b0, event.b1);
                     if name == "spawner" {
                         self.entities.cages.on_event(at, event.b0);
@@ -6047,6 +6072,41 @@ impl Game {
         DEV_PLAYER_UUID
     }
 
+    /// Runs the ticks `dt` seconds bring. The blocks pistons have under way go on after each of
+    /// them, and the next one starts where they pushed the player.
+    fn run_player_ticks(&mut self, dt: f32, input: Input) {
+        let mut owed = self.local.owed_ticks(dt);
+        let mut landed = Vec::new();
+        loop {
+            let moves = !self.world.moving_blocks().is_empty();
+            let ticks = if moves { owed.min(1) } else { owed };
+            let (registry, table) = (&self.assets.registry, &self.assets.physics);
+            let collider = WorldCollider::new(&self.world, registry).with_table(table);
+            self.local
+                .run_ticks(ticks, input, &collider, &mut self.outgoing);
+            for _ in 0..ticks {
+                self.world.ui.border.tick();
+            }
+            if ticks > 0 && !self.world.ui.ticking.still() {
+                self.world.age += i64::from(ticks);
+                if moves {
+                    self.local
+                        .advance_moving_blocks(&mut self.world, registry, table, &mut landed);
+                }
+            }
+            owed -= ticks;
+            if owed == 0 {
+                break;
+            }
+        }
+        let (registry, table) = (&self.assets.registry, &self.assets.physics);
+        let collider = WorldCollider::new(&self.world, registry).with_table(table);
+        self.local.predict_breaks(&collider, &self.outgoing);
+        for at in landed {
+            self.mark_block_now(at);
+        }
+    }
+
     fn step_player(&mut self, dt: f32, elapsed: f32) {
         if let Some(window) = self.local.window_key(elapsed)
             && !(self.screen_wants_mouse() || self.mod_menu_open())
@@ -6111,8 +6171,6 @@ impl Game {
         self.local.set_in_rain(raining);
         self.local
             .set_left_handed(self.options.modern.int(Setting::MainHand) == 0);
-        let collider =
-            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         #[cfg(feature = "dev")]
         let held = self
             .shots
@@ -6138,12 +6196,7 @@ impl Game {
             } else {
                 elapsed
             };
-            let before = self.local.ticks();
-            self.local
-                .advance(local_dt, input, &collider, &mut self.outgoing);
-            for _ in before..self.local.ticks() {
-                self.world.ui.border.tick();
-            }
+            self.run_player_ticks(local_dt, input);
         }
         self.open_book_editor_if_used();
         // The blocks this tick breaks are still in the world here: their sound and particles
@@ -6294,6 +6347,9 @@ impl Game {
         self.local.set_fov_effects(effects);
         let window = self.options.modern.int(Setting::SprintWindow);
         self.local.set_sprint_window(window.clamp(0, 10) as u8);
+        let toggles = |setting| self.options.modern.on(setting);
+        self.local
+            .set_click_toggles(toggles(Setting::ToggleAttack), toggles(Setting::ToggleUse));
     }
 
     /// Puts the camera where the player looks from.
@@ -7253,6 +7309,13 @@ impl Game {
             };
             self.entities
                 .advance_falling(world_dt, &self.world, &blocks, looks);
+            let partial = if self.world.ui.ticking.still() {
+                1.0
+            } else {
+                self.local.tick_fraction()
+            };
+            self.entities
+                .place_moving_blocks(&self.world, looks, partial);
             for at in self.entities.drain_return_sounds() {
                 self.sounds.play_event(
                     TRIDENT_RETURN_SOUND,
@@ -9646,7 +9709,7 @@ impl Game {
         let stamp = v774_packs::Stamp::now(&self.options);
         self.controls.clear();
         self.held_keys.clear();
-        self.local.release_use();
+        self.local.hold(false, false);
         let now = Instant::now();
         match &mut self.reload_overlay {
             Some(overlay) => overlay.resume(now),
@@ -10566,6 +10629,7 @@ impl Game {
     /// the server too (`1.21.11-screens-dialogs4`).
     fn window_opened(&mut self) {
         self.server_screens.close();
+        self.chat.close_over();
         self.pause.close();
         self.close_advancements();
         self.close_mod_menu();
@@ -11730,8 +11794,9 @@ impl Game {
     }
 
     fn screen_opened(&mut self) {
-        // Only a dialog leads back to the menu it covers.
+        // Only a dialog leads back to the menu or the chat it covers.
         self.pause.close();
+        self.chat.close_over();
         self.make_room();
     }
 
@@ -11988,6 +12053,7 @@ impl Game {
         }
         self.apply_render_distance();
         self.apply_terrain();
+        self.apply_font();
         let information = v774_settings::client_information(&self.options);
         if information.locale != self.loaded_locale {
             let lang = crate::v774_options::load_translations(&information.locale);
@@ -12009,6 +12075,33 @@ impl Game {
         }
         if save {
             self.save_options();
+        }
+    }
+
+    /// Reads the letters again when Force Unicode Font or Japanese Glyph Variants changed.
+    fn apply_font(&mut self) {
+        let letters = v774_packs::Stamp::now(&self.options).font;
+        if self.assets.stamp.font == letters {
+            return;
+        }
+        if self.reload.is_some() {
+            self.reload_packs();
+            return;
+        }
+        self.assets.stamp.font = letters;
+        let packs = self.pack_stack();
+        let font = MinecraftDir::locate().and_then(|dir| {
+            let mut jar = dir.version(VERSION_ID)?.with_packs(packs.clone());
+            Ok(load_text_font(&mut jar, &dir, &packs, letters))
+        });
+        let Ok(Some(font)) = font else {
+            return;
+        };
+        self.assets.text_font = Some(font.clone());
+        self.mod_hud.set_font(Some(font.clone()));
+        self.displays.set_text_font(Some(font.clone()));
+        if let Some(gfx) = &mut self.gfx {
+            gfx.renderer.ui_mut().set_mc_font(Some(font));
         }
     }
 
@@ -12512,9 +12605,7 @@ impl Game {
         self.pause.close();
         self.server_screens.close();
         self.close_advancements();
-        if self.chat.is_open() {
-            let _ = self.chat.key(KeyCode::Escape, None, false, false, false);
-        }
+        self.chat.close_over();
     }
 
     /// The end poem takes the place of every other screen, also of one that rolls already

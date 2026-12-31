@@ -3,6 +3,8 @@ package eu.makoclient.oracle.mixin;
 import eu.makoclient.oracle.Oracle;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundBlockEventPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundCooldownPacket;
 import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
@@ -75,6 +77,16 @@ public abstract class PlayPacketsMixin {
 	@Inject(method = "handleChunkBlocksUpdate", at = @At("HEAD"))
 	private void makoOraclePlayChunkBlocksUpdate(ClientboundSectionBlocksUpdatePacket packet, CallbackInfo ci) {
 		Oracle.get().receivedPlay("section_blocks_update", packet);
+	}
+
+	@Inject(method = "handleBlockEvent", at = @At("HEAD"))
+	private void makoOraclePlayBlockEvent(ClientboundBlockEventPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("block_event", packet);
+	}
+
+	@Inject(method = "handleBlockEntityData", at = @At("HEAD"))
+	private void makoOraclePlayBlockEntityData(ClientboundBlockEntityDataPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("block_entity_data", packet);
 	}
 
 	@Inject(method = "handleBlockChangedAck", at = @At("HEAD"))

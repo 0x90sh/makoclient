@@ -87,6 +87,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerButtonClickPacket;
@@ -181,6 +182,7 @@ public final class Oracle {
 	private Scenario scenario;
 	private Scenario previous;
 	private int waited;
+	private int setupTries;
 	private int settled;
 	private int tick;
 	private List<Map<String, Object>> trace;
@@ -409,8 +411,15 @@ public final class Oracle {
 			case WAIT_SETUP:
 				clearServerEntities(mc);
 				if (++waited > MAX_WAIT_TICKS) {
-					fail(mc, "scenario setup did not reach the client");
+					// The teleport can arrive a tick before the blocks, and the old ones push the player away.
+					if (++setupTries < 3) {
+						log("setting up " + scenario.name + " again");
+						setup(mc);
+					} else {
+						fail(mc, "scenario setup did not reach the client");
+					}
 				} else if (setupVisible(mc)) {
+					setupTries = 0;
 					phase = Phase.SETTLE;
 					settled = 0;
 					freeLook = false;
@@ -459,6 +468,10 @@ public final class Oracle {
 					initial.put("attributes", attributesState(mc.player, false));
 					initial.put("abilities", abilitiesState(mc.player));
 					initial.put("interaction_sequence", interactionSequence);
+					if (scenario.pistonBox != null) {
+						pistonCells.clear();
+						pistonState(mc, initial);
+					}
 					trace.add(initial);
 					lastHeld = mc.player.getInventory().getSelectedItem();
 					tick = 0;
@@ -542,6 +555,9 @@ public final class Oracle {
 					}
 					state.put("probe", probed);
 				}
+				if (scenario.pistonBox != null) {
+					pistonState(mc, state);
+				}
 				if (scenario.usesItems()) {
 					ItemStack stack = mc.player.getInventory().getSelectedItem();
 					Map<String, Object> held = new LinkedHashMap<>();
@@ -612,6 +628,13 @@ public final class Oracle {
 				}
 				if (scenario.chatLine) {
 					Map<String, Object> line = mc.screen instanceof ChatScreen ? ChatLineRecorder.take(mc.screen, scenario.chatLineMax) : Map.of();
+					if (mc.screen instanceof ChatScreen) {
+						for (var child : mc.screen.children()) {
+							if (child instanceof net.minecraft.client.gui.components.EditBox box) {
+								state.put("typed", box.getValue());
+							}
+						}
+					}
 					if (!line.equals(lastChatLine)) {
 						state.put("chat_line", line);
 						lastChatLine = line;
@@ -942,6 +965,12 @@ public final class Oracle {
 		if (scenario.blockPlaceAround) {
 			writeExtra("block-place-around.json", BlockPlaceProbe.around(mc));
 		}
+		if (scenario.blockReport.length > 0) {
+			writeExtra("blocks.json", blockReport(scenario.blockReport));
+		}
+		if (scenario.pistonProbe) {
+			writeExtra("piston-probe.json", PistonProbe.run(mc));
+		}
 		if (!scenario.blockPlaceCases.isEmpty()) {
 			writeExtra("block-place-cases.json", BlockPlaceProbe.cases(mc, scenario.blockPlaceCases));
 		}
@@ -1231,6 +1260,67 @@ public final class Oracle {
 			names.addAll(Arrays.asList(listed));
 		}
 		return names;
+	}
+
+	/** The states of the named blocks in the form of the game's own blocks report. */
+	private static Map<String, Object> blockReport(String[] names) {
+		Map<String, Object> report = new LinkedHashMap<>();
+		for (String name : names) {
+			Block block = BuiltInRegistries.BLOCK.getValue(Identifier.parse(name));
+			List<Map<String, Object>> states = new ArrayList<>();
+			for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+				Map<String, String> properties = new LinkedHashMap<>();
+				for (Map.Entry<Property<?>, Comparable<?>> pair : state.getValues().entrySet()) {
+					properties.put(pair.getKey().getName(), valueName(pair.getKey(), pair.getValue()));
+				}
+				Map<String, Object> entry = new LinkedHashMap<>();
+				entry.put("id", Block.getId(state));
+				if (!properties.isEmpty()) {
+					entry.put("properties", properties);
+				}
+				if (state == block.defaultBlockState()) {
+					entry.put("default", true);
+				}
+				states.add(entry);
+			}
+			report.put(name, Map.of("states", states));
+		}
+		return report;
+	}
+
+	/** The states of the box as the last tick left them. */
+	private final Map<BlockPos, BlockState> pistonCells = new LinkedHashMap<>();
+
+	private void pistonState(Minecraft mc, Map<String, Object> state) {
+		int[] box = scenario.pistonBox;
+		Map<String, Object> cells = new LinkedHashMap<>();
+		List<Map<String, Object>> moving = new ArrayList<>();
+		for (BlockPos seen : BlockPos.betweenClosed(box[0], box[1], box[2], box[3], box[4], box[5])) {
+			BlockState now = mc.level.getBlockState(seen);
+			BlockPos at = seen.immutable();
+			BlockState before = pistonCells.put(at, now);
+			if (before == null ? !now.isAir() : before != now) {
+				cells.put(at.getX() + " " + at.getY() + " " + at.getZ(), stateId(now));
+			}
+			if (mc.level.getBlockEntity(at) instanceof net.minecraft.world.level.block.piston.PistonMovingBlockEntity m) {
+				Map<String, Object> entry = new LinkedHashMap<>();
+				entry.put("at", List.of(at.getX(), at.getY(), at.getZ()));
+				entry.put("state", stateId(m.getMovedState()));
+				entry.put("progress", List.of(floatBits(m.getProgress(0.0F)), floatBits(m.getProgress(1.0F))));
+				entry.put("goes", m.getMovementDirection().getName());
+				entry.put("extending", m.isExtending());
+				entry.put("piston", m.isSourcePiston());
+				List<List<Double>> boxes = new ArrayList<>();
+				for (AABB part : now.getCollisionShape(mc.level, at).toAabbs()) {
+					boxes.add(List.of(part.minX, part.minY, part.minZ, part.maxX, part.maxY, part.maxZ));
+				}
+				entry.put("boxes", boxes);
+				moving.add(entry);
+			}
+		}
+		state.put("cells", cells);
+		state.put("moving", moving);
+		state.put("clock", mc.level.getGameTime());
 	}
 
 	private static String stateId(BlockState state) {
@@ -1623,6 +1713,13 @@ public final class Oracle {
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
 			}
+			if (event.clientClock != null) {
+				RegistryFriendlyByteBuf time = new RegistryFriendlyByteBuf(Unpooled.buffer(), mc.level.registryAccess());
+				time.writeLong(mc.level.getGameTime() + event.clientClock);
+				time.writeLong(mc.level.getDayTime());
+				time.writeBoolean(false);
+				ClientboundSetTimePacket.STREAM_CODEC.decode(time).handle(mc.getConnection());
+			}
 			for (String hex : event.clientWaypoint) {
 				ClientboundTrackedWaypointPacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
 			}
@@ -1719,6 +1816,13 @@ public final class Oracle {
 					net.minecraft.server.level.ServerLevel level = server.overworld();
 					level.blockEvent(at, level.getBlockState(at).getBlock(), spec.type, spec.param);
 				});
+			}
+			if (event.clientBlockEvent != null) {
+				Scenario.BlockEventSpec spec = event.clientBlockEvent;
+				new net.minecraft.network.protocol.game.ClientboundBlockEventPacket(
+						new BlockPos(spec.pos[0], spec.pos[1], spec.pos[2]),
+						BuiltInRegistries.BLOCK.getValue(Identifier.parse(spec.block)), spec.type, spec.param)
+						.handle(mc.getConnection());
 			}
 			if (event.serverTabList != null) {
 				Scenario.TabText text = event.serverTabList;
@@ -2408,8 +2512,10 @@ public final class Oracle {
 		o.keyJump.setDown(input.jump);
 		o.keyShift.setDown(input.sneak);
 		o.keySprint.setDown(input.sprint);
-		o.keyAttack.setDown(input.attackHeld);
-		o.keyUse.setDown(input.useHeld);
+		if (look == null || !look.holdsButtons) {
+			o.keyAttack.setDown(input.attackHeld);
+			o.keyUse.setDown(input.useHeld);
+		}
 		o.keyPlayerList.setDown(input.tab);
 		if (input.chat && mc.screen == null) {
 			KeyMapping.click(o.keyChat.getDefaultKey());

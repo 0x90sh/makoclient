@@ -138,6 +138,16 @@ Same skeleton as oracle-189, with modern block states:
   (slots, health, experience, attributes, entity data, block updates and so on) as `recv_*` with their `wire`
   bytes, in the order the client handled them. `latency_ms` holds every packet of the integrated
   server back that long, so the client acts before an answer arrives.
+- `piston_box` (`[x0, y0, z0, x1, y1, z1]`): each tick `cells`, the blocks of the box that changed on
+  the client since the last tick, and `moving`, the block entity of every moving piston block in it: the
+  state it holds, how far it is at partial tick 0 and 1, the way it goes and the boxes a player bumps
+  into. The event `client_block_event` (`pos`, `block`, `type`, `param`) gives the client a Block Event
+  the server never sent, so no block updates follow (`1.21.11-pistons`). Each tick also has the `clock`,
+  the world's age as the client counts it. The event `client_clock` gives the client an Update Time that
+  sets it back or on by that many ticks (`1.21.11-pistons-clock`).
+- `piston_probe` writes `piston-probe.json`: what a piston does with every state of every block
+  (`PistonProbe`). `block_report` (a list of block names) writes their states with their numbers to
+  `blocks.json`.
 - `send`: stacks the server sends without having them, so with any count: `kind` (`content`, `slot`,
   `inventory`, `cursor`), `container` (the open menu instead of the player's own) and `items`.
 - `mob_use`: every mob with `tag` uses the item in `hand` (`main`, `off`), or stops (`stop`).
@@ -153,6 +163,8 @@ Same skeleton as oracle-189, with modern block states:
   Fields: `sensitivity` (0 to 1), `invert_x`, `invert_y`, `smooth`, `from` (the first tick) and
   `frames`. A frame has `events` (reports of `[dx, dy]`), then a `key` or a mouse `button`, then
   `after` (more reports); `stall_ms` makes it slow, `after_tick` waits for the frame after a tick.
+  `down` and `up` press a mouse button and let go of it in different frames; with a `down` in it the
+  steps leave the attack and use keys alone (`1.21.11-toggle-keys`).
   In the trace, `look` of a tick lists the frames before it: `yaw` and `pitch` as bits, `fed` (the
   number of the frame fed after it), `grabbed`, `screen`, and how many `packets` of the tick came
   first.

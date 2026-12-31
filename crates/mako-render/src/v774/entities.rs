@@ -943,7 +943,11 @@ impl EntityMeshV774 {
         let cell = self.cell(slot, tex_size);
         let colors = colors.map(|[r, g, b]| [r, g, b, 1.0]);
         if let Some(vertices) = quad_vertices(quad, cell, colors, [0; 4]) {
-            self.opaque.loose().extend(vertices);
+            if quad.translucent {
+                self.translucent_vertices.extend(vertices);
+            } else {
+                self.opaque.loose().extend(vertices);
+            }
         }
     }
 

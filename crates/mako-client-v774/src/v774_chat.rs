@@ -1092,6 +1092,8 @@ struct InputState {
     answered: bool,
     /// The first character shown when the line is wider than the box.
     scroll: usize,
+    /// The line is a draft nobody has touched since it came back.
+    restored: bool,
 }
 
 /// The keys that move the cursor ask for suggestions also when it stays where it is.
@@ -1256,6 +1258,10 @@ pub struct ChatLook {
     pub delay: Duration,
     /// Command Suggestions: the list opens by itself while a command is typed.
     pub suggest: bool,
+    /// Save Unsent Chats: Escape keeps the line for the next time.
+    pub keep_drafts: bool,
+    /// Only Show Secure Chat: other players' messages without a valid signature stay away.
+    pub only_secure: bool,
 }
 
 impl Default for ChatLook {
@@ -1263,6 +1269,8 @@ impl Default for ChatLook {
         Self {
             visibility: ChatVisibility::Shown,
             suggest: true,
+            keep_drafts: false,
+            only_secure: false,
             text_alpha: 1.0,
             background_alpha: 0.5,
             backdrop: None,
@@ -1287,6 +1295,8 @@ impl ChatLook {
         Self {
             visibility: options.chat_visibility,
             suggest: options.modern.on(Setting::AutoSuggestions),
+            keep_drafts: options.modern.on(Setting::SaveChatDrafts),
+            only_secure: options.modern.on(Setting::OnlyShowSecureChat),
             text_alpha: options.chat_opacity * 0.9 + 0.1,
             background_alpha: options.modern.get(Setting::TextBackgroundOpacity),
             backdrop: (!options.modern.on(Setting::BackgroundForChatOnly))
@@ -1340,6 +1350,7 @@ pub struct ChatOverlay {
     /// The server's enforces-secure-chat flag (Login packet): an unsigned player message then
     /// shows the validation error instead of its text, as the real client does.
     enforce_secure_chat: bool,
+    own: Option<u128>,
     /// The player, in a world of their own. There the real game signs their lines; ours cannot, but
     /// nobody else can have written them.
     host: Option<u128>,
@@ -1373,8 +1384,10 @@ pub struct ChatOverlay {
     suggestions: Vec<String>,
     hover: Option<Arc<SpanEvents>>,
     hover_layout: Option<HoverLayout>,
-    /// The line left in the box when the chat was closed with Escape.
+    /// The line left in the box when the chat was closed.
     draft: String,
+    /// Where the box was drawn.
+    input_rect: Option<[f32; 4]>,
     /// The Action bar mod draws the line, at the player's place.
     action_bar_moved: bool,
     /// The Chat mod's look and whether the Titles mod shows the action bar.
@@ -1399,6 +1412,7 @@ impl ChatOverlay {
             lang,
             formats: Vec::new(),
             enforce_secure_chat: false,
+            own: None,
             host: None,
             sessions: std::collections::HashSet::new(),
             messages: VecDeque::new(),
@@ -1424,6 +1438,7 @@ impl ChatOverlay {
             hover: None,
             hover_layout: None,
             draft: String::new(),
+            input_rect: None,
             action_bar_moved: false,
             style: ChatStyle::default(),
             action_bar_shown: true,
@@ -1453,9 +1468,10 @@ impl ChatOverlay {
         self.enforce_secure_chat = enforce;
     }
 
-    /// Whose world this is, when it is the player's own.
-    pub fn set_host(&mut self, host: Option<u128>) {
-        self.host = host;
+    /// Who plays, and whether the world is their own.
+    pub fn set_player(&mut self, own: Option<u128>, hosts: bool) {
+        self.own = own;
+        self.host = own.filter(|_| hosts);
     }
 
     /// A Player Info Update gave (or took) this player's chat session.
@@ -1657,6 +1673,13 @@ impl ChatOverlay {
             return;
         }
         let unsigned = chat.signature.is_none();
+        let verified = self.sessions.contains(&chat.sender) && !unsigned;
+        if self.look.only_secure
+            && self.own != Some(chat.sender)
+            && (!verified || chat.unsigned_content.is_some())
+        {
+            return;
+        }
         let content = if self.enforce_secure_chat && unsigned {
             Nbt::Compound(vec![
                 (
@@ -1677,11 +1700,7 @@ impl ChatOverlay {
             }
         };
         let spans = decorate(&chat.chat_type, &content, &self.lang, &self.formats);
-        let signature = if self.sessions.contains(&chat.sender) {
-            chat.signature.clone()
-        } else {
-            None
-        };
+        let signature = chat.signature.clone().filter(|_| verified);
         let marked = unsigned && !self.enforce_secure_chat && self.host != Some(chat.sender);
         self.push_delayed(spans, signature, marked, now);
     }
@@ -1862,6 +1881,12 @@ impl ChatOverlay {
         self.names.levels = names;
     }
 
+    /// The line in the open box, for replays.
+    #[doc(hidden)]
+    pub fn typed(&self) -> Option<String> {
+        self.input.as_ref().map(|input| input.edit.text())
+    }
+
     /// The entries offered for the typed line and what they replace, in UTF-16 units, also while
     /// their list waits for Tab.
     pub fn offered(&self) -> Option<(usize, usize, &[String])> {
@@ -1987,24 +2012,37 @@ impl ChatOverlay {
     pub fn hold_open(&mut self, open: bool, now: Instant) {
         if open && self.input.is_none() {
             self.open("", now);
-        } else if !open && self.input.is_some() {
-            self.draft = self
-                .input
-                .as_ref()
-                .map(|input| input.edit.text())
-                .unwrap_or_default();
-            self.input = None;
-            self.hover = None;
+        } else if !open {
+            self.close_over();
         }
     }
 
+    /// Another screen takes the place of the chat. What was typed comes back the next time the chat
+    /// opens, whatever the option says (`draft_opened_over_*` in `1.21.11-chat-drafts`).
+    pub fn close_over(&mut self) {
+        if let Some(input) = self.input.take() {
+            self.closed_with(input.edit.text());
+        }
+    }
+
+    fn closed_with(&mut self, draft: String) {
+        self.draft = draft;
+        self.input = None;
+        self.hover = None;
+        self.scrolled = 0;
+        self.unseen = false;
+        self.requests.clear();
+        self.list_rect = None;
+        self.input_rect = None;
+    }
+
+    /// Opens the box with the draft, if there is one. The command key only takes a draft that is a
+    /// command (`draft_slash_*`).
     pub fn open(&mut self, prefix: &str, now: Instant) {
         let mut edit = TextEdit::new(MAX_CHAT_MESSAGE_CHARS);
-        if !prefix.is_empty() {
-            edit.insert(prefix);
-        } else if !self.draft.is_empty() {
-            edit.insert(&self.draft);
-        }
+        let fits = prefix.is_empty() || prefix == "/" && self.draft.starts_with('/');
+        let restored = fits && !self.draft.is_empty();
+        edit.insert(if restored { &self.draft } else { prefix });
         self.history.reset();
         self.input = Some(InputState {
             edit,
@@ -2017,6 +2055,7 @@ impl ChatOverlay {
             offered: false,
             answered: false,
             scroll: 0,
+            restored,
         });
         self.suggest(false);
     }
@@ -2131,6 +2170,9 @@ impl ChatOverlay {
             _ => {
                 if let Some(edit_key) = text_field::edit_key(code, ctrl) {
                     input.edit.apply(edit_key, ctrl, shift, &mut self.clipboard);
+                } else if code == KeyCode::Backspace && input.restored {
+                    // Nothing of a draft stays when it was not touched before (`draft_again_back_on`).
+                    input.edit.set("");
                 } else if code == KeyCode::Backspace {
                     input.edit.backspace(ctrl);
                 } else if let Some(typed) = text {
@@ -2138,20 +2180,19 @@ impl ChatOverlay {
                 }
             }
         }
+        if asks_again(code, ctrl) || input.edit.text() != before.0 {
+            input.restored = false;
+        }
         if close {
-            // Closing with Escape keeps the line as a draft for the next time the chat opens
-            // (real 1.21.11 frames: a line left in the box came back); sending clears it.
-            self.draft = if code == KeyCode::Escape {
+            // Escape keeps the line only with Save Unsent Chats, sending never (`draft_escape_*`,
+            // `draft_send_*`).
+            let kept = code == KeyCode::Escape && self.look.keep_drafts;
+            let draft = if kept {
                 input.edit.text()
             } else {
                 String::new()
             };
-            self.input = None;
-            self.hover = None;
-            self.scrolled = 0;
-            self.unseen = false;
-            self.requests.clear();
-            self.list_rect = None;
+            self.closed_with(draft);
         } else if recompute
             && let Some(input) = &mut self.input
             && ((input.edit.text(), input.edit.cursor()) != before || asks_again(code, ctrl))
@@ -2188,7 +2229,13 @@ impl ChatOverlay {
             list.selected =
                 (list.offset + ((cursor.1 - rect[1]) / ROW) as usize).min(list.items.len() - 1);
             apply_suggestion(list, &mut input.edit);
+            input.restored = false;
             return outcome;
+        }
+        if self.input_rect.is_some_and(|rect| contains(rect, cursor))
+            && let Some(input) = &mut self.input
+        {
+            input.restored = false;
         }
         let Some(events) = self.hover.clone() else {
             return outcome;
@@ -2198,6 +2245,7 @@ impl ChatOverlay {
                 && let Some(input) = &mut self.input
             {
                 input.edit.insert(text);
+                input.restored = false;
                 self.suggest(false);
             }
             return outcome;
@@ -2520,7 +2568,16 @@ impl ChatOverlay {
             input.read_command(tree, &self.known, &self.lang);
         }
         let strip_top = height - INPUT_STRIP_HEIGHT;
-        ui.rect(2.0, strip_top, width - 4.0, 12.0, rgba(0x000000, 0.5), 0.0);
+        let strip = [2.0, strip_top, width - 4.0, 12.0];
+        ui.rect(
+            strip[0],
+            strip[1],
+            strip[2],
+            strip[3],
+            rgba(0x000000, 0.5),
+            0.0,
+        );
+        self.input_rect = Some(strip);
         let y = strip_top + 2.0;
         ui.typing_at(2.0, strip_top, width - 4.0, 12.0);
         // A line wider than the box scrolls so the caret stays inside it.
@@ -2555,6 +2612,17 @@ impl ChatOverlay {
         input.scroll = first;
         let shown = input.edit.slice(first, last);
         match &input.command {
+            // Real frames (`draft_look_on`): a draft is grey and slanted until it is touched.
+            _ if input.restored => {
+                let draft = FlatSpan {
+                    events: None,
+                    text: shown,
+                    color: COMMAND_WORD,
+                    bold: false,
+                    marks: MARK_ITALIC,
+                };
+                Self::draw_piece(ui, INPUT_LEFT, y, &draft, 1.0);
+            }
             Some((line, _, _, command)) if line.starts_with('/') => {
                 let from = byte_at(line, first);
                 let mut pen = INPUT_LEFT;
@@ -4570,10 +4638,58 @@ mod tests {
             bars
         };
         assert_eq!(bars(&mut overlay), [true, false]);
-        overlay.set_host(Some(player_chat("").sender));
+        overlay.set_player(Some(player_chat("").sender), true);
         assert_eq!(bars(&mut overlay), [false, false]);
-        overlay.set_host(Some(player_chat("").sender + 1));
+        overlay.set_player(Some(player_chat("").sender + 1), true);
         assert_eq!(bars(&mut overlay), [true, false]);
+    }
+
+    #[test]
+    fn only_show_secure_chat_leaves_out_what_others_did_not_sign() {
+        let now = Instant::now();
+        let mut overlay = ChatOverlay::new(lang());
+        overlay.set_look(ChatLook {
+            only_secure: true,
+            ..ChatLook::default()
+        });
+        let steve = player_chat("").sender;
+        let mut changed = signed_chat("changed", 4);
+        changed.unsigned_content = Some(Nbt::String("something else".into()));
+        overlay.player_chat(&signed_chat("no session", 1), now);
+        overlay.set_chat_session(steve, true);
+        overlay.player_chat(&player_chat("unsigned"), now);
+        overlay.player_chat(&changed, now);
+        overlay.player_chat(&signed_chat("signed", 2), now);
+        overlay.set_player(Some(steve), false);
+        overlay.player_chat(&player_chat("mine"), now);
+        let mut ui = Ui::new();
+        draw(&mut overlay, &mut ui, now);
+        let mut shown = line_texts(&overlay);
+        shown.sort();
+        assert_eq!(shown, ["<Steve> mine", "<Steve> signed"]);
+    }
+
+    /// The other ways to touch a draft are in `chat_drafts_1211`.
+    #[test]
+    fn a_click_into_the_box_takes_a_draft_as_typed() {
+        let now = Instant::now();
+        let mut overlay = open_overlay();
+        for clicked in [false, true] {
+            type_text(&mut overlay, "ab");
+            overlay.close_over();
+            overlay.open("", now);
+            let mut ui = Ui::new();
+            draw(&mut overlay, &mut ui, now);
+            if clicked {
+                let [x, y, ..] = overlay.input_rect.unwrap();
+                overlay.press((x + 1.0, y + 1.0), false);
+            }
+            press(&mut overlay, KeyCode::Backspace);
+            assert_eq!(
+                overlay.typed().as_deref(),
+                Some(if clicked { "a" } else { "" })
+            );
+        }
     }
 
     #[test]

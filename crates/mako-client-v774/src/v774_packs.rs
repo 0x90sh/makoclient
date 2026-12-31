@@ -7,6 +7,8 @@
 use mako_assets::{AssetStore, MinecraftDir, ResourcePack};
 use mako_client_base::game_options::GameOptions;
 use mako_client_base::server_packs;
+use mako_client_base::v774_settings::Setting;
+use mako_render::mc_font::FilterOptions;
 
 const FILE_PREFIX: &str = "file/";
 
@@ -123,6 +125,8 @@ pub fn open_folder(path: &std::path::Path) {
 pub struct Stamp {
     local: Vec<String>,
     server: u64,
+    /// Force Unicode Font and Japanese Glyph Variants, which choose among the letters.
+    pub font: FilterOptions,
 }
 
 impl Stamp {
@@ -134,6 +138,10 @@ impl Stamp {
                 .filter_map(|entry| entry_name(entry).map(str::to_owned))
                 .collect(),
             server: server_packs::generation(),
+            font: FilterOptions {
+                uniform: options.force_unicode_font,
+                jp: options.modern.on(Setting::JapaneseGlyphVariants),
+            },
         }
     }
 }

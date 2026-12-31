@@ -250,6 +250,20 @@ final class Scenario {
 	int selected;
 	int food = 20;
 	int[][] probe = new int[0][];
+	/**
+	 * A box (x0, y0, z0, x1, y1, z1) whose cells are recorded: every state the client changed since the last
+	 * tick (`cells`), and what every moving piston block in it holds (`moving`: its cell, the moved state, how far
+	 * it is at partial tick 0 and 1, the way it goes, whether it extends, whether it is the piston itself and
+	 * the boxes a player bumps into).
+	 */
+	@SerializedName("piston_box")
+	int[] pistonBox;
+	/** Asks the client what a piston does with every state of every block (PistonProbe). */
+	@SerializedName("piston_probe")
+	boolean pistonProbe;
+	/** Writes every state of these blocks with its number to `blocks.json`. */
+	@SerializedName("block_report")
+	String[] blockReport = new String[0];
 	List<Stack> hotbar = new ArrayList<>();
 	/** Maps the server creates before the scenario: known colours under a fixed map id. */
 	List<MapSpec> maps = new ArrayList<>();
@@ -449,6 +463,9 @@ final class Scenario {
 		 */
 		@SerializedName("server_block_event")
 		BlockEventSpec serverBlockEvent;
+		/** The client handles a Block Event packet the server never sent, so no block updates follow. */
+		@SerializedName("client_block_event")
+		BlockEventSpec clientBlockEvent;
 		/** The integrated server adds (or removes) a second connected player. */
 		@SerializedName("server_fake_player")
 		FakePlayerSpec serverFakePlayer;
@@ -487,6 +504,9 @@ final class Scenario {
 		/** Set Block Destroy Stage packet bodies (hex), handled the same way: another player's crack. */
 		@SerializedName("client_crack")
 		List<String> clientCrack = new ArrayList<>();
+		/** The client handles an Update Time packet whose world age is its own and this many ticks. */
+		@SerializedName("client_clock")
+		Integer clientClock;
 		/**
 		 * Level Particles packet bodies (hex), handled the same way. {player} and {tag} stand for the VarInt id of
 		 * the player and of the entity with that tag.
