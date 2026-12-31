@@ -12591,7 +12591,7 @@ mod tests {
             });
             until(&mut app, |app| app.health == Some(7.0));
             assert!(!editing(&app), "{scene}");
-            let sent = loop {
+            let sent: String = loop {
                 let frame = server.read();
                 if frame[0] == 0x12 {
                     break frame[1..].iter().map(|b| format!("{b:02x}")).collect();
