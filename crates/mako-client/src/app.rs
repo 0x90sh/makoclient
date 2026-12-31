@@ -1755,10 +1755,11 @@ impl App {
         if options.modern && !options.smoke && !crate::safe_mode::active() {
             GameOptions::take_over_video(options_path().as_deref());
         }
-        let mut game_options = GameOptions::load(options_path().as_deref());
-        if options.modern {
-            game_options = game_options.for_modern();
-        }
+        let mut game_options = if options.modern {
+            GameOptions::load_modern(options_path().as_deref())
+        } else {
+            GameOptions::load(options_path().as_deref())
+        };
         if crate::safe_mode::active() {
             game_options.reset_graphics();
         }
@@ -2480,7 +2481,8 @@ impl App {
             options.for_modern()
         } else {
             options.for_classic()
-        };
+        }
+        .with_default_gamma(options_path().as_deref(), modern);
         if crate::safe_mode::active() {
             self.game_options.reset_graphics();
         }
@@ -12202,8 +12204,8 @@ mod tests {
         mako_mods::KeyBind::single(mako_mods::keys::MOUSE_BASE + 3)
     }
 
-    fn zoom_app() -> App {
-        let mut app = App::new(Options {
+    fn new_app(modern: bool) -> App {
+        App::new(Options {
             smoke: true,
             checker: false,
             vsync: false,
@@ -12215,9 +12217,13 @@ mod tests {
             benchmark: None,
             backends: mako_render::backend_candidates(),
             record_packets: false,
-            modern: false,
+            modern,
             closed_versions: Vec::new(),
-        });
+        })
+    }
+
+    fn zoom_app() -> App {
+        let mut app = new_app(false);
         app.game_options = GameOptions::default();
         app.mods = Mods::new(ModConfig::default(), None);
         app.mods.toggle(mako_mods::ZOOM);
@@ -12244,6 +12250,22 @@ mod tests {
         assert_eq!(app.game_options.render_distance, 7);
         app.switch_version(V1_21_11);
         assert_eq!(app.game_options.render_distance, 20);
+    }
+
+    #[test]
+    fn a_new_player_gets_the_brightness_of_the_version() {
+        use mako_protocol::ProtocolVersion::{V1_8_9, V1_21_11};
+        let path = options_path();
+        let default = |modern| GameOptions::default().with_default_gamma(path.as_deref(), modern);
+        let app = new_app(true);
+        let saved = GameOptions::load_modern(path.as_deref());
+        assert_eq!(app.game_options.gamma, saved.gamma);
+        let mut app = zoom_app();
+        app.in_game = false;
+        app.switch_version(V1_21_11);
+        assert_eq!(app.game_options.gamma, default(true).gamma);
+        app.switch_version(V1_8_9);
+        assert_eq!(app.game_options.gamma, default(false).gamma);
     }
 
     /// The protocol number a direct join greets the server with, and the app that joined.

@@ -1687,18 +1687,29 @@ impl GameOptions {
         }
     }
 
-    /// Like [`Self::load`] for the 1.21.11 client, whose default brightness is 50 % (the real
-    /// client's `options.txt` starts at `gamma:0.5`; 1.8.9's is 0): a file that has no `gamma`
-    /// line, or no file, gets 0.5. A saved value is kept. The video settings are its own.
+    /// Like [`Self::load`] for the 1.21.11 client, with its default brightness and its own video
+    /// settings.
     pub fn load_modern(path: Option<&Path>) -> Self {
-        let mut options = Self::load(path).for_modern();
-        let has_gamma = path
+        Self::load(path).for_modern().with_default_gamma(path, true)
+    }
+
+    /// The default brightness of the version that is played: 50 % for 1.21.11 (the real client's
+    /// `options.txt` starts at `gamma:0.5`) and 0 for 1.8.9. Both share one line in the file, and
+    /// once `path` has it the saved value counts.
+    #[must_use]
+    pub fn with_default_gamma(mut self, path: Option<&Path>, modern: bool) -> Self {
+        let saved = path
             .and_then(|p| std::fs::read_to_string(p).ok())
             .is_some_and(|text| text.lines().any(|l| l.starts_with("gamma:")));
-        if !has_gamma {
-            options.gamma = MODERN_DEFAULT_GAMMA;
+        let (other, own) = if modern {
+            (0.0, MODERN_DEFAULT_GAMMA)
+        } else {
+            (MODERN_DEFAULT_GAMMA, 0.0)
+        };
+        if !saved && self.gamma == other {
+            self.gamma = own;
         }
-        options
+        self
     }
 
     pub fn save(&self, path: Option<&Path>) -> std::io::Result<()> {
@@ -1966,6 +1977,26 @@ mod tests {
         assert_eq!(GameOptions::load_modern(Some(&saved)).gamma, 0.5);
         let _ = std::fs::remove_file(&saved);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn brightness_starts_at_the_default_of_the_version_until_it_is_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("options.txt");
+        let path = Some(path.as_path());
+        let mut options = GameOptions::load_modern(path);
+        for (modern, gamma) in [(false, 0.0), (true, 0.5), (false, 0.0)] {
+            options = options.with_default_gamma(path, modern);
+            assert_eq!(options.gamma, gamma);
+        }
+        for saved in [0.0, 0.5, 0.25] {
+            options.gamma = saved;
+            options.save(path).unwrap();
+            for modern in [true, false] {
+                options = options.with_default_gamma(path, modern);
+                assert_eq!(options.gamma, saved);
+            }
+        }
     }
 
     #[test]
