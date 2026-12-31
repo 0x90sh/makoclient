@@ -719,6 +719,7 @@ impl Player {
             self.abilities.flying = true;
         }
         if self.no_clip {
+            self.on_ground = false;
             let tick = self.tick_in(input, &Void(world), pushers, spin_targets);
             self.fall_distance = 0.0;
             tick
