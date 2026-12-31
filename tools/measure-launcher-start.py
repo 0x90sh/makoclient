@@ -56,6 +56,14 @@ def status(pid):
     return values
 
 
+def wait_for_window(started):
+    search = ["xdotool", "search", "--onlyvisible", "--name", "Mako Launcher"]
+    while subprocess.run(search, stdout=subprocess.DEVNULL).returncode != 0:
+        if time.monotonic() - started > 60:
+            sys.exit("no launcher window")
+        time.sleep(0.01)
+
+
 def run(binary, themed):
     with tempfile.TemporaryDirectory() as home:
         home = Path(home)
@@ -75,12 +83,7 @@ def run(binary, themed):
         started = time.monotonic()
         launcher = subprocess.Popen([binary], env=env)
         try:
-            subprocess.run(
-                ["xdotool", "search", "--sync", "--onlyvisible", "--name", "Mako Launcher"],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                timeout=60,
-            )
+            wait_for_window(started)
             window = (time.monotonic() - started) * 1000
             time.sleep(SETTLE)
             if launcher.poll() is not None:
