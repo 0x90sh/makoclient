@@ -165,7 +165,8 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
     }
 }
 
-/// A light theme with its own accent, for `--light`, `--state light` and `changelog-light`: text and cards must stay readable.
+/// A light theme with its own accent, for `--light`, `--state light` and `changelog-light`: text and cards must stay
+/// readable.
 pub fn light_fixture(app: &AppWindow) {
     use mako_mods::{LauncherPalette, LauncherTheme};
     let theme = LauncherTheme {
