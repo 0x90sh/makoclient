@@ -654,7 +654,10 @@ impl Environment {
         }
         if let Some(sight) = state.sight {
             let view = chunks as f32 * 16.0;
-            let [start, end] = sight.range(view);
+            let [mut start, end] = sight.range(view);
+            if sight.medium == FogMedium::Air && state.fog_start > FOG_START_FRACTION {
+                start = start.max(end * state.fog_start.min(0.99));
+            }
             shape = FogShape::Modern { start, end };
             fog = sight.color(fog, state.night_vision);
             let water = sight.medium == FogMedium::Water;

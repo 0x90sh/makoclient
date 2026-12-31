@@ -4,6 +4,7 @@
 //! `mako-particles`; the sprites come from a sheet built from the player's own
 //! 1.21.11 particle textures.
 
+use mako_mods::HitParticles;
 use mako_particles::firework;
 use mako_particles::spawn::{
     BLOCK_DUST, BUBBLE, CLOUD, CRIT, CRIT_MAGIC, DROPLET, EXPLOSION_NORMAL, FLAME, HEART, SMOKE,
@@ -285,6 +286,8 @@ pub struct Effects {
     curses: Vec<u32>,
     /// What is seen while the server's world stands still.
     still: Option<ParticleSystem>,
+    /// The Particle Changer mod: how many and how big the particles of a hit are.
+    pub hit_style: HitParticles,
 }
 
 fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
@@ -326,6 +329,7 @@ impl Effects {
             debris: 0,
             stars: Vec::new(),
             still: None,
+            hit_style: HitParticles::default(),
         }
     }
 
@@ -1239,7 +1243,8 @@ impl Effects {
                     } else {
                         1
                     };
-                    for _ in 0..TRACKING_TRIES * rounds {
+                    let waves = usize::from(self.hit_style.waves(magic));
+                    for _ in 0..TRACKING_TRIES * rounds * waves {
                         let rng = &mut self.system.rng;
                         let d = [rng.signed(), rng.signed(), rng.signed()];
                         if d.iter().map(|v| v * v).sum::<f64>() > 1.0 {
@@ -1254,7 +1259,14 @@ impl Effects {
                         if !self.admit(particle, pos, false, false) {
                             continue;
                         }
-                        self.spawn(Kind::Plain(id), pos, [d[0], d[1] + 0.2, d[2]], None);
+                        let vel = [d[0], d[1] + 0.2, d[2]];
+                        let rng = &mut self.system.rng;
+                        if let Some(mut particle) =
+                            make(id, pos, vel, None, rng).map(|p| modern(id, p, vel, rng))
+                        {
+                            particle.scale *= self.hit_style.size;
+                            self.system.push(particle);
+                        }
                     }
                 }
                 EmitterKind::Totem {

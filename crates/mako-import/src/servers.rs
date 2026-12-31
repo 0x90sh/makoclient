@@ -1,11 +1,11 @@
 use std::path::Path;
 
+use mako_mods::{MAX_SERVERS, MAX_SERVERS_FILE_BYTES};
+
 use crate::nbt::{self, NbtError, Tag};
 use crate::reader::Scan;
 use crate::report::{Reason, ServerImport, note};
 
-const MAX_SERVERS_BYTES: u64 = 4 << 20;
-pub(crate) const MAX_SERVERS: usize = 64;
 pub(crate) const MAX_NAME_CHARS: usize = 32;
 pub(crate) const MAX_ADDRESS_CHARS: usize = 128;
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
@@ -71,7 +71,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Vec<ServerImport>, NbtError> {
 }
 
 pub(crate) fn read(scan: &mut Scan, path: &Path, label: &str) -> Option<Vec<ServerImport>> {
-    let bytes = scan.bytes(path, label, MAX_SERVERS_BYTES)?;
+    let bytes = scan.bytes(path, label, MAX_SERVERS_FILE_BYTES)?;
     match parse(&bytes) {
         Ok(servers) => Some(servers),
         Err(_) => {
@@ -161,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn the_list_stops_at_the_mako_limit() {
+    fn a_long_list_is_read_whole() {
         let addresses: Vec<String> = (0..80).map(|n| format!("s{n}.net")).collect();
         let entries: Vec<Vec<write::Field>> = addresses
             .iter()
@@ -169,7 +169,7 @@ mod tests {
             .collect();
         let refs: Vec<&[write::Field]> = entries.iter().map(Vec::as_slice).collect();
         let servers = parse(&write::servers(&refs)).unwrap();
-        assert_eq!(servers.len(), MAX_SERVERS);
-        assert_eq!(servers[63].address, "s63.net");
+        assert_eq!(servers.len(), 80);
+        assert_eq!(servers[79].address, "s79.net");
     }
 }

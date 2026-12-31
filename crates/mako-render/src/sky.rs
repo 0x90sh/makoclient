@@ -210,7 +210,7 @@ fn preview_view_proj(angle: f32, aspect: f32) -> Mat4 {
     ) * Mat4::look_to_rh(Vec3::ZERO, preview_forward(angle), Vec3::Y)
 }
 
-fn clamp_rect([x, y, w, h]: [u32; 4], (width, height): (u32, u32)) -> Option<[u32; 4]> {
+pub(crate) fn clamp_rect([x, y, w, h]: [u32; 4], (width, height): (u32, u32)) -> Option<[u32; 4]> {
     if x >= width || y >= height {
         return None;
     }

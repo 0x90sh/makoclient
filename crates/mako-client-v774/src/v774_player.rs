@@ -38,9 +38,9 @@ use mako_protocol::v774::play::clientbound::{
     LookAtAnchor, PlayerLookAt, SectionBlocksUpdate, SetExperience, SetHealth, SyncPosition,
 };
 use mako_protocol::v774::play::serverbound::{
-    ChunkBatchReceived, ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot,
-    MovePlayerRot, MoveVehicle, PickItemFromBlock, PickItemFromEntity, PlayerAbilities,
-    PlayerInput, PlayerLoaded, Pong, SetHeldSlot, SteerBoat,
+    ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MovePlayerRot, MoveVehicle,
+    PickItemFromBlock, PickItemFromEntity, PlayerAbilities, PlayerInput, PlayerLoaded, Pong,
+    SetHeldSlot, SteerBoat,
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -113,6 +113,7 @@ const MISS_DELAY_TICKS: u8 = 10;
 const ATTACK_READY_MIN_PERIOD: f32 = 5.0;
 /// Id of the movement speed modifier vanilla adds while sprinting.
 const SPRINTING_MODIFIER: &str = "minecraft:sprinting";
+const EFFECT_SPEED_MODIFIERS: [&str; 2] = ["minecraft:effect.speed", "minecraft:effect.slowness"];
 const LIVING_FLAG_HAND_ACTIVE: u8 = 0x01;
 const LIVING_FLAG_OFF_HAND: u8 = 0x02;
 const LIVING_FLAG_SPIN_ATTACK: u8 = 0x04;
@@ -233,7 +234,6 @@ pub enum Outgoing {
     PlayerLoaded(PlayerLoaded),
     PickBlock(PickItemFromBlock),
     PickEntity(PickItemFromEntity),
-    ChunkBatchReceived(ChunkBatchReceived),
     CookieResponse,
     AcknowledgeConfiguration,
     Difficulty(mako_protocol::v774::hud::serverbound::ChangeDifficulty),
@@ -274,7 +274,6 @@ impl Outgoing {
             Self::PlayerLoaded(packet) => sender.send(packet),
             Self::PickBlock(packet) => sender.send(packet),
             Self::PickEntity(packet) => sender.send(packet),
-            Self::ChunkBatchReceived(packet) => sender.send(packet),
             Self::CookieResponse => sender.answer_cookie().map(drop),
             Self::AcknowledgeConfiguration => sender.acknowledge_configuration(),
             Self::Difficulty(packet) => sender.send(packet),
@@ -865,6 +864,9 @@ pub struct LocalPlayer {
     /// The field of view modifier before and after the last tick.
     fov: [f32; 2],
     fov_effects: f32,
+    no_sprint_fov: bool,
+    no_effects_fov: bool,
+    speed_without_effects: Option<f64>,
     #[cfg(feature = "dev")]
     shot_partial: Option<f32>,
     hand_motion: HandMotion,
@@ -2038,6 +2040,9 @@ impl LocalPlayer {
             view_bob: ViewBob::default(),
             fov: [1.0; 2],
             fov_effects: 1.0,
+            no_sprint_fov: false,
+            no_effects_fov: false,
+            speed_without_effects: None,
             #[cfg(feature = "dev")]
             shot_partial: None,
             hand_motion: HandMotion::default(),
@@ -2706,6 +2711,10 @@ impl LocalPlayer {
     }
 
     /// How both hands move.
+    pub fn set_hand_swap(&mut self, swap: Option<crate::hand::SwapStyle>) {
+        self.hand_motion.set_swap(swap);
+    }
+
     pub fn hand_motion(&self) -> &HandMotion {
         &self.hand_motion
     }
@@ -2735,12 +2744,13 @@ impl LocalPlayer {
         let walking = f64::from(self.player.abilities.walking_speed);
         let mut target = 1.0;
         if walking > 0.0 {
-            let sprint = if self.player.sprint_speed {
+            let sprint = if self.player.sprint_speed && !self.no_sprint_fov {
                 1.0 + mako_physics_v774::SPRINT_SPEED_MODIFIER
             } else {
                 1.0
             };
-            let speed = self.player.attributes.movement_speed * sprint;
+            let unboosted = self.speed_without_effects.filter(|_| self.no_effects_fov);
+            let speed = unboosted.unwrap_or(self.player.attributes.movement_speed) * sprint;
             target = ((speed / walking + 1.0) / 2.0) as f32;
         }
         if self.flying() {
@@ -2770,6 +2780,13 @@ impl LocalPlayer {
     /// The FOV Effects option, from 0 to 1.
     pub fn set_fov_effects(&mut self, scale: f32) {
         self.fov_effects = scale;
+    }
+
+    /// The FOV Changer mod: the view does not widen while sprinting or with speed effects. Only the
+    /// picture changes.
+    pub fn set_fov_mods(&mut self, no_sprint: bool, no_effects: bool) {
+        self.no_sprint_fov = no_sprint;
+        self.no_effects_fov = no_effects;
     }
 
     /// The texture ids of the pictures the worn armour draws over the view (a carved pumpkin's
@@ -3044,11 +3061,6 @@ impl LocalPlayer {
         match event {
             PlayEvent::Position(sync) => self.apply_position(sync, out),
             PlayEvent::Ping(id) => out.push(Outgoing::Pong(Pong { id: *id })),
-            PlayEvent::ChunkBatch {
-                chunks_per_tick, ..
-            } => out.push(Outgoing::ChunkBatchReceived(ChunkBatchReceived {
-                chunks_per_tick: *chunks_per_tick,
-            })),
             PlayEvent::CookieRequest(_) => out.push(Outgoing::CookieResponse),
             PlayEvent::SpawnEntity(spawn) => {
                 if self.spawned.len() < MAX_AGES || self.spawned.contains_key(&spawn.entity_id) {
@@ -3167,6 +3179,11 @@ impl LocalPlayer {
             let attributes = &mut self.player.attributes;
             match name {
                 "minecraft:movement_speed" => {
+                    let mut plain = instance.clone();
+                    plain
+                        .modifiers
+                        .retain(|(id, _)| !EFFECT_SPEED_MODIFIERS.contains(&id.as_str()));
+                    self.speed_without_effects = Some(attribute_value(name, &plain));
                     attributes.movement_speed = exact;
                     self.player.sprint_speed = attribute
                         .modifiers
@@ -4028,6 +4045,12 @@ impl LocalPlayer {
     /// boxes. Those out of reach of the hands and of the weapon, which a crowd in view mostly is,
     /// are left out. The iterator is lazy: no entity is inspected unless a click or the
     /// charged-attack indicator consumes it.
+    pub fn points_at_entity(&self, world: &World, collider: &impl CollisionWorld) -> bool {
+        let block = self.crosshair_hit(collider);
+        self.crosshair_entity(block.as_ref(), self.targets_in_reach(world))
+            .is_some()
+    }
+
     pub fn targets_in_reach<'a>(
         &'a self,
         world: &'a World,

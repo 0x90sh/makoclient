@@ -134,6 +134,9 @@ const COUNT_SHADOW: u32 = 0x3f3f3f;
 /// Where the inventory's player stands (its feet) and where it looks, in panel pixels.
 pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.8);
 pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 42.0);
+/// The black window that player stands in: left, top, width and height in panel pixels, from the panel's
+/// texture.
+pub const INV_PREVIEW_WINDOW: [f32; 4] = [26.0, 8.0, 49.0, 70.0];
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotIcon {
     pub rgb: u32,
@@ -243,6 +246,13 @@ pub fn slot_icon(
 /// Whether the stack shows the enchantment glint: it is enchanted (or holds stored enchantments),
 /// its glint override is on, or it is an item whose override is on by default (the seven of the
 /// game's item report).
+static SHINY_POTIONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The Glint Color mod's Shiny Potions: potions glint as they did before 1.19.4.
+pub fn set_shiny_potions(on: bool) {
+    SHINY_POTIONS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
     let mut glint = None;
     let compass = lookups.item_name(slot.item_id) == Some("minecraft:compass");
@@ -257,20 +267,26 @@ pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
             _ => {}
         }
     }
-    glint.unwrap_or_else(|| {
-        matches!(
+    let potion = SHINY_POTIONS.load(std::sync::atomic::Ordering::Relaxed)
+        && matches!(
             lookups.item_name(slot.item_id),
-            Some(
-                "minecraft:enchanted_golden_apple"
-                    | "minecraft:experience_bottle"
-                    | "minecraft:enchanted_book"
-                    | "minecraft:nether_star"
-                    | "minecraft:debug_stick"
-                    | "minecraft:end_crystal"
-                    | "minecraft:written_book"
+            Some("minecraft:potion" | "minecraft:splash_potion" | "minecraft:lingering_potion")
+        );
+    potion
+        || glint.unwrap_or_else(|| {
+            matches!(
+                lookups.item_name(slot.item_id),
+                Some(
+                    "minecraft:enchanted_golden_apple"
+                        | "minecraft:experience_bottle"
+                        | "minecraft:enchanted_book"
+                        | "minecraft:nether_star"
+                        | "minecraft:debug_stick"
+                        | "minecraft:end_crystal"
+                        | "minecraft:written_book"
+                )
             )
-        )
-    })
+        })
 }
 
 /// A stack that shows another model than its item's, chosen by the server or a resource pack.
@@ -497,6 +513,12 @@ pub fn inventory_origin(width: f32, height: f32) -> (f32, f32) {
         ((width - INV_PANEL_WIDTH) / 2.0).floor(),
         ((height - INV_PANEL_HEIGHT) / 2.0).floor(),
     )
+}
+
+/// [`INV_PREVIEW_WINDOW`] of the inventory at `origin` in pixels of the screen, `scale` to one of the GUI.
+pub fn preview_window(origin: (f32, f32), scale: f32) -> [u32; 4] {
+    let [x, y, width, height] = INV_PREVIEW_WINDOW;
+    [origin.0 + x, origin.1 + y, width, height].map(|at| (at * scale).round().max(0.0) as u32)
 }
 
 pub fn inventory_slot_rect(origin: (f32, f32), menu: usize) -> Option<(f32, f32)> {
@@ -1895,6 +1917,15 @@ impl Hud {
         );
     }
 
+    pub fn draw_attack_indicator(&self, ui: &mut Ui, input: &HudInput) {
+        if input.attack_indicator == AttackIndicator::Crosshair {
+            let (width, height) = ui.size();
+            ui.begin_invert();
+            crosshair_attack_indicator(ui, width, height, input);
+            ui.end_invert();
+        }
+    }
+
     pub fn draw(&self, ui: &mut Ui, input: &HudInput) {
         if input.freecam {
             return;
@@ -2249,6 +2280,14 @@ mod tests {
 
     const WIDTH: f32 = 427.0;
     const HEIGHT: f32 = 240.0;
+
+    /// The black of the window in `1.21.11-shots-own-head/doll` (854 by 480 pixels, two for one of the GUI):
+    /// the dragon's head and the sword end at its left and upper edge.
+    #[test]
+    fn the_inventory_player_is_cut_to_the_black_window() {
+        let origin = inventory_origin(427.0, 240.0);
+        assert_eq!(preview_window(origin, 2.0), [302, 90, 98, 140]);
+    }
 
     #[test]
     fn the_level_number_sits_where_the_real_client_draws_it() {
