@@ -1521,7 +1521,7 @@ impl Shots {
                 .as_str()
                 .filter(|name| {
                     name.starts_with("credits_roll_")
-                        || name.starts_with("mod_menu:")
+                        || name.starts_with("mod_")
                         || matches!(
                             *name,
                             // F3+B and F3+G, which the real client's recording cannot press.
@@ -4523,7 +4523,12 @@ impl Shots {
                 }
             }
             ("swing", tag) => {
-                let animation = if word(2) == "off" { 3 } else { 0 };
+                let animation = match word(2) {
+                    "off" => 3,
+                    "crit" => 4,
+                    "magic" => 5,
+                    _ => 0,
+                };
                 for (id, .., tags) in &self.summoned {
                     if tags.iter().any(|t| t == tag) {
                         out.push(PlayEvent::Animate(hud_cb::Animate {

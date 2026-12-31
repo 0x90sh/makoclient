@@ -1,0 +1,43 @@
+{
+ "version": 1,
+ "mods": {
+  "stopwatch": {
+   "enabled": true,
+   "settings": {
+    "key": [
+     72
+    ]
+   }
+  },
+  "combo_counter": {
+   "enabled": true
+  },
+  "block_info": {
+   "enabled": true
+  },
+  "cooldowns": {
+   "enabled": true
+  },
+  "clock": {
+   "enabled": true
+  },
+  "pack_display": {
+   "enabled": true
+  },
+  "speedometer": {
+   "enabled": true
+  },
+  "compass": {
+   "enabled": true
+  },
+  "inventory_hud": {
+   "enabled": true
+  },
+  "paper_doll": {
+   "enabled": true
+  },
+  "action_bar": {
+   "enabled": true
+  }
+ }
+}

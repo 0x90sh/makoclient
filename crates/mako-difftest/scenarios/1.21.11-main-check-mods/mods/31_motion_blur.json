@@ -1,0 +1,11 @@
+{
+ "version": 1,
+ "mods": {
+  "motion_blur": {
+   "enabled": true,
+   "settings": {
+    "strength": 7
+   }
+  }
+ }
+}

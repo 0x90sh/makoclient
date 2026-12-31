@@ -1,0 +1,13 @@
+{
+ "version": 1,
+ "mods": {
+  "fullbright": {
+   "enabled": true,
+   "settings": {
+    "key": [
+     71
+    ]
+   }
+  }
+ }
+}

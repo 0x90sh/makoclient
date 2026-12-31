@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "mods": {
+  "fov_changer": {
+   "enabled": true,
+   "settings": {
+    "custom_fov": true,
+    "fov": 120
+   }
+  }
+ }
+}

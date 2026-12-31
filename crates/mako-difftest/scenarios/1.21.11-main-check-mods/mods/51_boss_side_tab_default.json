@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "mods": {
+  "boss_bar": {
+   "enabled": true
+  },
+  "scoreboard": {
+   "enabled": true
+  },
+  "tab_list": {
+   "enabled": true
+  }
+ }
+}

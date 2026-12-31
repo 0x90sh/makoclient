@@ -1,0 +1,192 @@
+{
+ "name": "31_motion_blur",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    26
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    18
+   ],
+   "to": [
+    -9,
+    8,
+    18
+   ],
+   "state": "minecraft:oak_planks"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    18
+   ],
+   "to": [
+    -3,
+    7,
+    18
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    18
+   ],
+   "to": [
+    8,
+    7,
+    18
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    9,
+    4,
+    18
+   ],
+   "to": [
+    14,
+    8,
+    18
+   ],
+   "state": "minecraft:bricks"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "ui": {
+    "open": "mod_play:1"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:zombie -3 4 7 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Tags:[\"m\"]}",
+    "summon minecraft:cow 3 4 7 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Tags:[\"m\"]}",
+    "summon minecraft:tnt 5.5 4 9 {fuse:200s}",
+    "summon minecraft:tnt -5.5 4 9 {fuse:90s}"
+   ]
+  },
+  {
+   "tick": 4,
+   "server_fake_player": {
+    "name": "Alpha",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 4,
+   "server_fake_player": {
+    "name": "Beta",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "tp Alpha -1.2 4 5.5 180 0",
+    "tp Beta 1.2 4 6.5 180 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "still"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 9.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 18.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 27.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "turn4",
+   "yaw": 36.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 54.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 63.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 72.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "turn9",
+   "yaw": 81.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "rest"
+  }
+ ],
+ "cleanup": []
+}

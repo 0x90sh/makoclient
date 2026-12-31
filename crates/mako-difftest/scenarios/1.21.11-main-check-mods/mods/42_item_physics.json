@@ -1,0 +1,8 @@
+{
+ "version": 1,
+ "mods": {
+  "item_physics": {
+   "enabled": true
+  }
+ }
+}

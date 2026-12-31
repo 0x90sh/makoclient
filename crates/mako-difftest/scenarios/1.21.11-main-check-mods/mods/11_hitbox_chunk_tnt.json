@@ -1,0 +1,27 @@
+{
+ "version": 1,
+ "mods": {
+  "hitbox": {
+   "enabled": true,
+   "settings": {
+    "players": "#00ff00ff",
+    "mobs": "#ff0000ff",
+    "other": "#ffff00ff"
+   }
+  },
+  "chunk_borders": {
+   "enabled": true,
+   "settings": {
+    "color": "#00ffffff",
+    "nearby": true,
+    "nearby_color": "#ff00ffff"
+   }
+  },
+  "tnt_countdown": {
+   "enabled": true
+  },
+  "health_indicator": {
+   "enabled": true
+  }
+ }
+}

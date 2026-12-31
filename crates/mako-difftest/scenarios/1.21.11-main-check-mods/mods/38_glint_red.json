@@ -1,0 +1,13 @@
+{
+ "version": 1,
+ "mods": {
+  "glint_color": {
+   "enabled": true,
+   "settings": {
+    "color": "#ff2020ff",
+    "strength": 200,
+    "shiny_potions": true
+   }
+  }
+ }
+}

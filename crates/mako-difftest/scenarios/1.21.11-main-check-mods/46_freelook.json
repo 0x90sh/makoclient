@@ -1,0 +1,188 @@
+{
+ "name": "46_freelook",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    26
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    18
+   ],
+   "to": [
+    -9,
+    8,
+    18
+   ],
+   "state": "minecraft:oak_planks"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    18
+   ],
+   "to": [
+    -3,
+    7,
+    18
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    18
+   ],
+   "to": [
+    8,
+    7,
+    18
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    9,
+    4,
+    18
+   ],
+   "to": [
+    14,
+    8,
+    18
+   ],
+   "state": "minecraft:bricks"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "ui": {
+    "open": "mod_play:1"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:zombie -3 4 7 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Tags:[\"m\"]}",
+    "summon minecraft:cow 3 4 7 {NoAI:1b,Silent:1b,Rotation:[180f,0f],Tags:[\"m\"]}",
+    "summon minecraft:tnt 5.5 4 9 {fuse:200s}",
+    "summon minecraft:tnt -5.5 4 9 {fuse:90s}"
+   ]
+  },
+  {
+   "tick": 4,
+   "server_fake_player": {
+    "name": "Alpha",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 4,
+   "server_fake_player": {
+    "name": "Beta",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "tp Alpha -1.2 4 5.5 180 0",
+    "tp Beta 1.2 4 6.5 180 0"
+   ]
+  },
+  {
+   "tick": 22,
+   "ui": {
+    "open": "mod_key:freelook"
+   }
+  },
+  {
+   "tick": 32,
+   "ui": {
+    "open": "mod_look:70,20"
+   }
+  },
+  {
+   "tick": 42,
+   "ui": {
+    "open": "mod_key_up:freelook"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "before"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "held"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "turned"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "released"
+  }
+ ],
+ "cleanup": [],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:iron_sword"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:bow"
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:golden_apple",
+   "count": 3
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:stone",
+   "count": 64
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:torch",
+   "count": 16
+  },
+  {
+   "slot": 8,
+   "item": "minecraft:arrow",
+   "count": 40
+  }
+ ]
+}

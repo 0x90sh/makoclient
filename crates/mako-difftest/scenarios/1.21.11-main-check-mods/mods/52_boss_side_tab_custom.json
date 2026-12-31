@@ -1,0 +1,30 @@
+{
+ "version": 1,
+ "mods": {
+  "boss_bar": {
+   "enabled": true,
+   "settings": {
+    "scale": 150,
+    "offset": 20
+   }
+  },
+  "scoreboard": {
+   "enabled": true,
+   "settings": {
+    "side": "Left",
+    "scale": 130,
+    "hide_numbers": false,
+    "shadow": true
+   }
+  },
+  "tab_list": {
+   "enabled": true,
+   "settings": {
+    "scale": 140,
+    "header": false,
+    "heads": false,
+    "background": 200
+   }
+  }
+ }
+}

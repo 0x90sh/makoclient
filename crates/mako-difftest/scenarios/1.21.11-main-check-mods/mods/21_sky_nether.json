@@ -1,0 +1,11 @@
+{
+ "version": 1,
+ "mods": {
+  "custom_sky": {
+   "enabled": true,
+   "settings": {
+    "sky": "Nebula"
+   }
+  }
+ }
+}

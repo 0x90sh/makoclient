@@ -361,6 +361,19 @@ impl Game {
         true
     }
 
+    #[cfg(feature = "dev")]
+    pub(super) fn shot_waypoint_click(&mut self, cursor: (f32, f32)) {
+        let (size, _) = self.gui_geometry();
+        let Some(menu) = &mut self.extras.menu else {
+            return;
+        };
+        menu.set_cursor(cursor);
+        let (server, world) = menu.scope();
+        let list = self.extras.waypoints.list(server, world);
+        let action = menu.press(list, size);
+        self.apply_waypoint_action(action);
+    }
+
     fn apply_waypoint_action(&mut self, action: WaypointAction) {
         let Some((server, world)) = self.extras.menu.as_ref().map(|menu| menu.scope().clone())
         else {

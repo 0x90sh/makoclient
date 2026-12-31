@@ -1,0 +1,281 @@
+{
+ "name": "56_menu_pages_b",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    26
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    18
+   ],
+   "to": [
+    -9,
+    8,
+    18
+   ],
+   "state": "minecraft:oak_planks"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    18
+   ],
+   "to": [
+    -3,
+    7,
+    18
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    18
+   ],
+   "to": [
+    8,
+    7,
+    18
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    9,
+    4,
+    18
+   ],
+   "to": [
+    14,
+    8,
+    18
+   ],
+   "state": "minecraft:bricks"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "ui": {
+    "open": "mod_play:1"
+   }
+  },
+  {
+   "tick": 12,
+   "ui": {
+    "open": "mod_menu:chat"
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "open": "mod_menu:titles"
+   }
+  },
+  {
+   "tick": 28,
+   "ui": {
+    "open": "mod_menu:nick_hider"
+   }
+  },
+  {
+   "tick": 36,
+   "ui": {
+    "open": "mod_menu:health_indicator"
+   }
+  },
+  {
+   "tick": 44,
+   "ui": {
+    "open": "mod_menu:environment"
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "open": "mod_menu:custom_sky"
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "open": "mod_menu:glint_color"
+   }
+  },
+  {
+   "tick": 68,
+   "ui": {
+    "open": "mod_menu:particle_changer"
+   }
+  },
+  {
+   "tick": 76,
+   "ui": {
+    "open": "mod_menu:items_2d"
+   }
+  },
+  {
+   "tick": 84,
+   "ui": {
+    "open": "mod_menu:item_physics"
+   }
+  },
+  {
+   "tick": 92,
+   "ui": {
+    "open": "mod_menu:smooth_swap"
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "open": "mod_menu:freelook"
+   }
+  },
+  {
+   "tick": 108,
+   "ui": {
+    "open": "mod_menu:zoom"
+   }
+  },
+  {
+   "tick": 116,
+   "ui": {
+    "open": "mod_menu:shaders"
+   }
+  },
+  {
+   "tick": 124,
+   "ui": {
+    "open": "mod_menu:toggle_sprint"
+   }
+  },
+  {
+   "tick": 132,
+   "ui": {
+    "open": "mod_menu:kill_sounds"
+   }
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "open": "mod_menu:scroll_tooltips"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "chat"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "titles"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "nick_hider"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "health_indicator"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "environment"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "custom_sky"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "glint_color"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "particle_changer"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "items_2d"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "item_physics"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "smooth_swap"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "freelook"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "zoom"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "shaders"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "toggle_sprint"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "kill_sounds"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "scroll_tooltips"
+  }
+ ],
+ "cleanup": []
+}

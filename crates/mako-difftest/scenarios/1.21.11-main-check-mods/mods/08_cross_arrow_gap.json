@@ -1,0 +1,17 @@
+{
+ "version": 1,
+ "mods": {
+  "custom_crosshair": {
+   "enabled": true,
+   "settings": {
+    "shape": "Gapped cross",
+    "size": 8,
+    "gap": 4,
+    "color": "Cyan",
+    "dot": true,
+    "dot_size": 3,
+    "vanilla_blend": true
+   }
+  }
+ }
+}

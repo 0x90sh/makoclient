@@ -1,0 +1,121 @@
+{
+ "name": "26_fov_no_sprint",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    26
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    18
+   ],
+   "to": [
+    -9,
+    8,
+    18
+   ],
+   "state": "minecraft:oak_planks"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    18
+   ],
+   "to": [
+    -3,
+    7,
+    18
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    18
+   ],
+   "to": [
+    8,
+    7,
+    18
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    9,
+    4,
+    18
+   ],
+   "to": [
+    14,
+    8,
+    18
+   ],
+   "state": "minecraft:bricks"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "ui": {
+    "open": "mod_play:1"
+   }
+  },
+  {
+   "tick": 0,
+   "commands": [
+    "effect give @p minecraft:speed 1000 1",
+    "effect give @p minecraft:strength 1000 0",
+    "effect give @p minecraft:fire_resistance 90 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "still"
+  },
+  {
+   "ticks": 20,
+   "keys": "WR",
+   "screenshot": "sprint"
+  }
+ ],
+ "cleanup": [],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:stone"
+  }
+ ],
+ "offhand": {
+  "item": "minecraft:shield"
+ }
+}

@@ -11812,6 +11812,9 @@ impl Game {
             self.debug_action(DebugAction::ChunkBorders);
             return;
         }
+        if self.shot_mod_input(menu) {
+            return;
+        }
         if let Some(page) = menu.strip_prefix("mod_menu:") {
             if let Some(menu) = &mut self.mod_menu {
                 menu.show(page);
@@ -11856,6 +11859,63 @@ impl Game {
         self.pause
             .open_page_for_shot(menu.trim_end_matches("_online"), &self.options);
         self.cursor = self.shot_middle();
+    }
+
+    /// What the player does to a mod, by name: `mod_key:<id>` and `mod_key_up:<id>` for the key of a
+    /// mod, `mod_look:<yaw>,<pitch>` for the mouse while Freelook is on, `mod_click:<x>,<y>` for the
+    /// mod menu or the waypoint list, `mod_wheel:<notches>` for a tooltip, `mod_play:1` for a game
+    /// that holds the mouse and `mod_press:sprint` or `mod_press:sneak` for the toggle mods.
+    #[cfg(feature = "dev")]
+    fn shot_mod_input(&mut self, name: &str) -> bool {
+        let Some((what, value)) = name.split_once(':') else {
+            return false;
+        };
+        let mut numbers = value.split(',').filter_map(|n| n.parse::<f32>().ok());
+        let (x, y) = (numbers.next().unwrap_or(0.0), numbers.next().unwrap_or(0.0));
+        match what {
+            "mod_key" | "mod_key_up" if value == mako_mods::ZOOM => {
+                self.mod_hud.mods.zoom.set_held(what == "mod_key");
+            }
+            "mod_play" => self.grabbed = value == "1",
+            "mod_press" => {
+                let action = if value == "sprint" {
+                    Action::Sprint
+                } else {
+                    Action::Sneak
+                };
+                let flying = self.local.flying();
+                v774_hud_mods::toggle_pressed(&mut self.mod_hud.mods, &[action], flying);
+            }
+            "mod_key" | "mod_key_up" => {
+                let code = self.mod_hud.mods.config.key(value, "key").trigger();
+                let taken = if value == mako_mods::STOPWATCH {
+                    self.stopwatch_input(Some(code))
+                } else {
+                    self.mod_keys(Some(code), what == "mod_key", false)
+                };
+                log::info!("{name}: key {code}, taken {taken}");
+            }
+            "mod_look" => {
+                let taken = self.mod_hud.mods.freelook.add_degrees(x, y);
+                log::info!("{name}: taken {taken}");
+            }
+            "mod_wheel" => {
+                let taken = crate::v774_chat::scroll_tooltip(x as i32);
+                log::info!("{name}: taken {taken}");
+            }
+            "mod_click" if self.extras.menu.is_some() => self.shot_waypoint_click((x, y)),
+            "mod_click" => {
+                let scale = self.shot_scale();
+                let (x, y) = (x * scale, y * scale);
+                self.mod_menu_input(MenuInput::Cursor { x, y });
+                for pressed in [true, false] {
+                    let button = MouseButton::Left;
+                    self.mod_menu_input(MenuInput::Button { button, pressed });
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// Where the widget sprites of the jar are in the GUI atlas, once they are loaded.

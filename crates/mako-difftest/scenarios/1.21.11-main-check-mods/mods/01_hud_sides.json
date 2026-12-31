@@ -1,0 +1,53 @@
+{
+ "version": 1,
+ "mods": {
+  "keystrokes": {
+   "enabled": true
+  },
+  "cps": {
+   "enabled": true
+  },
+  "fps": {
+   "enabled": true
+  },
+  "ping": {
+   "enabled": true
+  },
+  "coordinates": {
+   "enabled": true
+  },
+  "direction": {
+   "enabled": true
+  },
+  "toggle_sprint": {
+   "enabled": true
+  },
+  "toggle_sneak": {
+   "enabled": true
+  },
+  "potion_status": {
+   "enabled": true
+  },
+  "saturation": {
+   "enabled": true
+  },
+  "server_address": {
+   "enabled": true
+  },
+  "armor_status": {
+   "enabled": true
+  },
+  "item_counter": {
+   "enabled": true
+  },
+  "playtime": {
+   "enabled": true
+  },
+  "memory": {
+   "enabled": true
+  },
+  "day_counter": {
+   "enabled": true
+  }
+ }
+}

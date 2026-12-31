@@ -1,0 +1,8 @@
+{
+ "version": 1,
+ "mods": {
+  "block_outline": {
+   "enabled": true
+  }
+ }
+}

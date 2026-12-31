@@ -1,0 +1,11 @@
+{
+ "version": 1,
+ "mods": {
+  "fullbright": {
+   "enabled": true,
+   "settings": {
+    "brightness": 50
+   }
+  }
+ }
+}

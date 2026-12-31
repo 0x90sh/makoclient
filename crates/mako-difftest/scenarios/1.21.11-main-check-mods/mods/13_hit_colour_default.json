@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "mods": {
+  "hit_colour": {
+   "enabled": true
+  },
+  "health_indicator": {
+   "enabled": true,
+   "settings": {
+    "color_by_health": true
+   }
+  }
+ }
+}

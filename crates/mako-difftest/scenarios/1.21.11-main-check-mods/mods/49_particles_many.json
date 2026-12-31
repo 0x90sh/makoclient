@@ -1,0 +1,13 @@
+{
+ "version": 1,
+ "mods": {
+  "particle_changer": {
+   "enabled": true,
+   "settings": {
+    "crit_multiplier": 10,
+    "sharpness_multiplier": 10,
+    "size": 200
+   }
+  }
+ }
+}

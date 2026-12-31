@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "mods": {
+  "view_model": {
+   "enabled": true,
+   "settings": {
+    "size": 60,
+    "x": -20,
+    "y": 14,
+    "z": -20
+   }
+  }
+ }
+}

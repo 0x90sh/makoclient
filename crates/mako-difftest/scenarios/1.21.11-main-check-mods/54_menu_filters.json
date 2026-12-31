@@ -1,0 +1,204 @@
+{
+ "name": "54_menu_filters",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    26
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    18
+   ],
+   "to": [
+    -9,
+    8,
+    18
+   ],
+   "state": "minecraft:oak_planks"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    18
+   ],
+   "to": [
+    -3,
+    7,
+    18
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    18
+   ],
+   "to": [
+    8,
+    7,
+    18
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    9,
+    4,
+    18
+   ],
+   "to": [
+    14,
+    8,
+    18
+   ],
+   "state": "minecraft:bricks"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "ui": {
+    "open": "mod_play:1"
+   }
+  },
+  {
+   "tick": 11,
+   "ui": {
+    "open": "mod_menu:mods"
+   }
+  },
+  {
+   "tick": 21,
+   "ui": {
+    "scroll": -4
+   }
+  },
+  {
+   "tick": 29,
+   "ui": {
+    "scroll": -4
+   }
+  },
+  {
+   "tick": 37,
+   "ui": {
+    "scroll": -4
+   }
+  },
+  {
+   "tick": 45,
+   "ui": {
+    "scroll": -4
+   }
+  },
+  {
+   "tick": 53,
+   "ui": {
+    "scroll": -4
+   }
+  },
+  {
+   "tick": 61,
+   "ui": {
+    "scroll": -4
+   }
+  },
+  {
+   "tick": 68,
+   "ui": {
+    "open": "mod_menu:settings"
+   }
+  },
+  {
+   "tick": 76,
+   "ui": {
+    "open": "mod_menu:settings_hud"
+   }
+  },
+  {
+   "tick": 84,
+   "ui": {
+    "open": "mod_menu:editor"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "all"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "all2"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "all3"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "all4"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "all5"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "all6"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "all7"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "settings"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "settings_hud"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "editor"
+  }
+ ],
+ "cleanup": []
+}

@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "mods": {
+  "menu_blur": {
+   "enabled": true,
+   "settings": {
+    "strength": 10,
+    "saturation": 0
+   }
+  }
+ }
+}

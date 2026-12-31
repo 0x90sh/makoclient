@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "mods": {
+  "environment": {
+   "enabled": true,
+   "settings": {
+    "time": "Sunset",
+    "weather": "Clear",
+    "fog": "Less",
+    "hide_clouds": true
+   }
+  }
+ }
+}

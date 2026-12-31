@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "mods": {
+  "fps": {
+   "enabled": true
+  },
+  "zoom": {
+   "enabled": true
+  },
+  "custom_crosshair": {
+   "enabled": true
+  }
+ }
+}

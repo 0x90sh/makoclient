@@ -1,0 +1,270 @@
+{
+ "name": "55_menu_pages_a",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    26
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    18
+   ],
+   "to": [
+    -9,
+    8,
+    18
+   ],
+   "state": "minecraft:oak_planks"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    18
+   ],
+   "to": [
+    -3,
+    7,
+    18
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    18
+   ],
+   "to": [
+    8,
+    7,
+    18
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    9,
+    4,
+    18
+   ],
+   "to": [
+    14,
+    8,
+    18
+   ],
+   "state": "minecraft:bricks"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "ui": {
+    "open": "mod_play:1"
+   }
+  },
+  {
+   "tick": 12,
+   "ui": {
+    "open": "mod_menu:keystrokes"
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "open": "mod_menu:custom_crosshair"
+   }
+  },
+  {
+   "tick": 28,
+   "ui": {
+    "open": "mod_menu:waypoints"
+   }
+  },
+  {
+   "tick": 36,
+   "ui": {
+    "open": "mod_menu:fullbright"
+   }
+  },
+  {
+   "tick": 44,
+   "ui": {
+    "open": "mod_menu:block_outline"
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "open": "mod_menu:hit_colour"
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "open": "mod_menu:hurt_cam"
+   }
+  },
+  {
+   "tick": 68,
+   "ui": {
+    "open": "mod_menu:fov_changer"
+   }
+  },
+  {
+   "tick": 76,
+   "ui": {
+    "open": "mod_menu:motion_blur"
+   }
+  },
+  {
+   "tick": 84,
+   "ui": {
+    "open": "mod_menu:menu_blur"
+   }
+  },
+  {
+   "tick": 92,
+   "ui": {
+    "open": "mod_menu:view_model"
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "open": "mod_menu:low_fire"
+   }
+  },
+  {
+   "tick": 108,
+   "ui": {
+    "open": "mod_menu:low_health"
+   }
+  },
+  {
+   "tick": 116,
+   "ui": {
+    "open": "mod_menu:hitbox"
+   }
+  },
+  {
+   "tick": 124,
+   "ui": {
+    "open": "mod_menu:chunk_borders"
+   }
+  },
+  {
+   "tick": 132,
+   "ui": {
+    "open": "mod_menu:tnt_countdown"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "keystrokes"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "custom_crosshair"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "waypoints"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "fullbright"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "block_outline"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "hit_colour"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "hurt_cam"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "fov_changer"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "motion_blur"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "menu_blur"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "view_model"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "low_fire"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "low_health"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "hitbox"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "chunk_borders"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "tnt_countdown"
+  }
+ ],
+ "cleanup": []
+}

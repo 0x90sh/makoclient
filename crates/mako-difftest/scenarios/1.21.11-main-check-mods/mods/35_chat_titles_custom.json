@@ -1,0 +1,26 @@
+{
+ "version": 1,
+ "mods": {
+  "chat": {
+   "enabled": true,
+   "settings": {
+    "timestamps": true,
+    "background": 200
+   }
+  },
+  "titles": {
+   "enabled": true,
+   "settings": {
+    "scale": 140,
+    "opacity": 50,
+    "offset": 20
+   }
+  },
+  "action_bar": {
+   "enabled": true,
+   "settings": {
+    "shadow": true
+   }
+  }
+ }
+}

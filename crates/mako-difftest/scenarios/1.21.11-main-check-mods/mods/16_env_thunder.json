@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "mods": {
+  "environment": {
+   "enabled": true,
+   "settings": {
+    "time": "Morning",
+    "weather": "Thunder",
+    "fog": "Custom",
+    "fog_distance": 75
+   }
+  }
+ }
+}

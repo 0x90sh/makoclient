@@ -1,0 +1,188 @@
+{
+ "version": 1,
+ "mods": {
+  "keystrokes": {
+   "enabled": true
+  },
+  "cps": {
+   "enabled": true
+  },
+  "fps": {
+   "enabled": true
+  },
+  "ping": {
+   "enabled": true
+  },
+  "direction": {
+   "enabled": true
+  },
+  "armor_status": {
+   "enabled": true
+  },
+  "potion_status": {
+   "enabled": true
+  },
+  "coordinates": {
+   "enabled": true
+  },
+  "toggle_sprint": {
+   "enabled": true
+  },
+  "toggle_sneak": {
+   "enabled": true
+  },
+  "freelook": {
+   "enabled": true
+  },
+  "custom_crosshair": {
+   "enabled": true
+  },
+  "zoom": {
+   "enabled": true
+  },
+  "item_counter": {
+   "enabled": true
+  },
+  "playtime": {
+   "enabled": true
+  },
+  "day_counter": {
+   "enabled": true
+  },
+  "stopwatch": {
+   "enabled": true
+  },
+  "combo_counter": {
+   "enabled": true
+  },
+  "clock": {
+   "enabled": true
+  },
+  "server_address": {
+   "enabled": true
+  },
+  "memory": {
+   "enabled": true
+  },
+  "hurt_cam": {
+   "enabled": true
+  },
+  "block_outline": {
+   "enabled": true
+  },
+  "fov_changer": {
+   "enabled": true
+  },
+  "hit_colour": {
+   "enabled": true
+  },
+  "nick_hider": {
+   "enabled": true
+  },
+  "nametag": {
+   "enabled": true
+  },
+  "health_indicator": {
+   "enabled": true
+  },
+  "cooldowns": {
+   "enabled": true
+  },
+  "glint_color": {
+   "enabled": true
+  },
+  "motion_blur": {
+   "enabled": true
+  },
+  "particle_changer": {
+   "enabled": true
+  },
+  "menu_blur": {
+   "enabled": true
+  },
+  "smooth_swap": {
+   "enabled": true
+  },
+  "waypoints": {
+   "enabled": true
+  },
+  "pack_display": {
+   "enabled": true
+  },
+  "fullbright": {
+   "enabled": true
+  },
+  "block_info": {
+   "enabled": true
+  },
+  "tnt_countdown": {
+   "enabled": true
+  },
+  "chunk_borders": {
+   "enabled": true
+  },
+  "hitbox": {
+   "enabled": true
+  },
+  "items_2d": {
+   "enabled": true
+  },
+  "item_physics": {
+   "enabled": true
+  },
+  "kill_sounds": {
+   "enabled": true
+  },
+  "scroll_tooltips": {
+   "enabled": true
+  },
+  "environment": {
+   "enabled": true
+  },
+  "custom_sky": {
+   "enabled": true
+  },
+  "speedometer": {
+   "enabled": true
+  },
+  "saturation": {
+   "enabled": true
+  },
+  "compass": {
+   "enabled": true
+  },
+  "inventory_hud": {
+   "enabled": true
+  },
+  "low_fire": {
+   "enabled": true
+  },
+  "view_model": {
+   "enabled": true
+  },
+  "low_health": {
+   "enabled": true
+  },
+  "scoreboard": {
+   "enabled": true
+  },
+  "chat": {
+   "enabled": true
+  },
+  "tab_list": {
+   "enabled": true
+  },
+  "titles": {
+   "enabled": true
+  },
+  "boss_bar": {
+   "enabled": true
+  },
+  "action_bar": {
+   "enabled": true
+  },
+  "paper_doll": {
+   "enabled": true
+  }
+ }
+}

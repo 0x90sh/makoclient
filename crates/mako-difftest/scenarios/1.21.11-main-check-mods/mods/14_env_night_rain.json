@@ -1,0 +1,13 @@
+{
+ "version": 1,
+ "mods": {
+  "environment": {
+   "enabled": true,
+   "settings": {
+    "time": "Night",
+    "weather": "Rain",
+    "fog": "Minimal"
+   }
+  }
+ }
+}

@@ -1,0 +1,144 @@
+{
+ "name": "51_boss_side_tab_default",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    26
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    18
+   ],
+   "to": [
+    -9,
+    8,
+    18
+   ],
+   "state": "minecraft:oak_planks"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    18
+   ],
+   "to": [
+    -3,
+    7,
+    18
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    18
+   ],
+   "to": [
+    8,
+    7,
+    18
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    9,
+    4,
+    18
+   ],
+   "to": [
+    14,
+    8,
+    18
+   ],
+   "state": "minecraft:bricks"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "ui": {
+    "open": "mod_play:1"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "bossbar add a:b {\"text\":\"Boss of the test\"}",
+    "bossbar set a:b color red",
+    "bossbar set a:b value 60",
+    "bossbar set a:b players @a",
+    "scoreboard objectives add k dummy {\"text\":\"Sidebar\"}",
+    "scoreboard objectives setdisplay sidebar k",
+    "scoreboard players set line1 k 1",
+    "scoreboard players set line2 k 2",
+    "scoreboard players set line3 k 3",
+    "scoreboard players set line4 k 4",
+    "scoreboard players set line5 k 5",
+    "scoreboard players set line6 k 6",
+    "scoreboard players set line7 k 7"
+   ]
+  },
+  {
+   "tick": 2,
+   "server_fake_player": {
+    "name": "Alpha",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 2,
+   "server_fake_player": {
+    "name": "Beta",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 3,
+   "server_tab_list": {
+    "header": {
+     "text": "Header"
+    },
+    "footer": {
+     "text": "Footer"
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "side"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "tab",
+   "tab": true
+  }
+ ],
+ "cleanup": []
+}

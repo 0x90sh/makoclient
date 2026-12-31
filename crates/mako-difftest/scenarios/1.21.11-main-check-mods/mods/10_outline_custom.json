@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "mods": {
+  "block_outline": {
+   "enabled": true,
+   "settings": {
+    "color": "#00ffffff",
+    "thickness": 5,
+    "fill": true,
+    "fill_color": "#ff00ff66"
+   }
+  }
+ }
+}

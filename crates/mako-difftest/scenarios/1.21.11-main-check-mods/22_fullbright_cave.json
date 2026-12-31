@@ -1,0 +1,140 @@
+{
+ "name": "22_fullbright_cave",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    26
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    9,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    8,
+    11
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    8
+   ],
+   "to": [
+    -3,
+    4,
+    8
+   ],
+   "state": "minecraft:torch"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "ui": {
+    "open": "mod_play:1"
+   }
+  },
+  {
+   "tick": 32,
+   "ui": {
+    "open": "mod_key:fullbright"
+   }
+  },
+  {
+   "tick": 42,
+   "ui": {
+    "open": "mod_key:fullbright"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:zombie 2 4 6 {NoAI:1b,Silent:1b,Rotation:[180f,0f]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "on"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "off"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "on_again"
+  }
+ ],
+ "cleanup": [],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:iron_sword"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:bow"
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:golden_apple",
+   "count": 3
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:stone",
+   "count": 64
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:torch",
+   "count": 16
+  },
+  {
+   "slot": 8,
+   "item": "minecraft:arrow",
+   "count": 40
+  }
+ ]
+}

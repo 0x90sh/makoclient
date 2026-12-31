@@ -1,0 +1,26 @@
+{
+ "version": 1,
+ "mods": {
+  "low_fire": {
+   "enabled": true,
+   "settings": {
+    "lower": 100,
+    "opacity": 40
+   }
+  },
+  "low_health": {
+   "enabled": true,
+   "settings": {
+    "hearts": 10,
+    "strength": 100,
+    "pulse": false
+   }
+  },
+  "hurt_cam": {
+   "enabled": true,
+   "settings": {
+    "strength": 0
+   }
+  }
+ }
+}

@@ -1,0 +1,194 @@
+{
+ "version": 1,
+ "mods": {
+  "keystrokes": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "cps": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "fps": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "ping": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "coordinates": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "direction": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "toggle_sprint": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "toggle_sneak": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "potion_status": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "saturation": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "server_address": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "armor_status": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "item_counter": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "playtime": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "memory": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "day_counter": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "stopwatch": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "combo_counter": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "block_info": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "cooldowns": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "clock": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "pack_display": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "speedometer": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "compass": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "inventory_hud": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "paper_doll": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  },
+  "action_bar": {
+   "enabled": true,
+   "settings": {
+    "match_theme": true,
+    "border": true
+   }
+  }
+ }
+}

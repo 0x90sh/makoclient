@@ -1,0 +1,11 @@
+{
+ "version": 1,
+ "mods": {
+  "low_fire": {
+   "enabled": true
+  },
+  "low_health": {
+   "enabled": true
+  }
+ }
+}

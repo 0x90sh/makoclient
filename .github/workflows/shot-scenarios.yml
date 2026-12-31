@@ -151,7 +151,17 @@ jobs:
             case "$sc" in *[!A-Za-z0-9._-]*) echo "bad name $sc"; failed=1; continue ;; esac
             port=$((port+1))
             echo "== $sc"
-            MAKO_SHOT_SCENARIO="$PWD/crates/mako-difftest/scenarios/$DIR/$sc.json" MAKO_SHOT_DIR="$PWD/out/$sc" MAKO_SHOT_STATE="$STATE_DIR" \
+            # A scene with a file of the same name in `mods/` plays with those mods, in a settings folder
+            # of its own and without recorded states.
+            export MAKO_SHOT_STATE="$STATE_DIR"
+            mods="crates/mako-difftest/scenarios/$DIR/mods/$sc.json"
+            if [ -f "$mods" ]; then
+              unset MAKO_SHOT_STATE
+              export MAKO_CONFIG_DIR="$RUNNER_TEMP/config-$sc"
+              mkdir -p "$MAKO_CONFIG_DIR/mods"
+              cp "$mods" "$MAKO_CONFIG_DIR/mods/offline-$name.json"
+            fi
+            MAKO_SHOT_SCENARIO="$PWD/crates/mako-difftest/scenarios/$DIR/$sc.json" MAKO_SHOT_DIR="$PWD/out/$sc" \
               timeout 400 xvfb-run -a -s "-screen 0 2560x1440x24" target/release/mako-client --game-version 1.21.11 --host --host-port "$port" --name "$name" > "out/$sc.log" 2>&1 || { echo "exit $?"; failed=1; }
             if [ -z "$(find "out/$sc" -name '*.png' -print -quit 2>/dev/null)" ]; then
               echo "::error::$sc gave no frame"; tail -n 5 "out/$sc.log"; failed=1

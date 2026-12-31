@@ -1,0 +1,305 @@
+{
+ "version": 1,
+ "mods": {
+  "keystrokes": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "cps": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "fps": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "ping": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "coordinates": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "direction": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "toggle_sprint": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "toggle_sneak": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "potion_status": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "saturation": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "server_address": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "armor_status": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "item_counter": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "playtime": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "memory": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "day_counter": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "stopwatch": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff",
+    "key": [
+     72
+    ]
+   }
+  },
+  "combo_counter": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "block_info": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "cooldowns": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "clock": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "pack_display": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "speedometer": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "compass": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "inventory_hud": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "paper_doll": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  },
+  "action_bar": {
+   "enabled": true,
+   "settings": {
+    "background": true,
+    "blur": true,
+    "background_color": "#30406099",
+    "text_color": "#ffd060ff",
+    "border": true,
+    "border_color": "#ff4040ff"
+   }
+  }
+ }
+}

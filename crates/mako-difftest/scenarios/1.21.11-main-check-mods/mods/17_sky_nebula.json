@@ -1,0 +1,18 @@
+{
+ "version": 1,
+ "mods": {
+  "environment": {
+   "enabled": true,
+   "settings": {
+    "time": "Night"
+   }
+  },
+  "custom_sky": {
+   "enabled": true,
+   "settings": {
+    "sky": "Nebula",
+    "stars": true
+   }
+  }
+ }
+}
