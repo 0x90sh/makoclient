@@ -436,13 +436,13 @@ pub fn cancel_download(handle: &Handle) -> Result<()> {
 /// Starts the client. The slow checks (the sign-in session and the game files) run without the lock.
 /// Returns the new snapshot and whether the launcher window should close while the game runs.
 pub fn start(handle: &Handle, start: process::Start) -> Result<(Snapshot, bool)> {
+    let asked = Instant::now();
     let (accounts, own_dir, version_id) = lock(handle)?.begin_start()?;
     let checked_version = version_id.clone();
-    let (session, files) = {
-        let session = accounts.launch_session();
-        let files = resolve_game_files(&own_dir, &checked_version);
-        (session, files)
-    };
+    let session = accounts.launch_session();
+    let signed_in = asked.elapsed();
+    let files = resolve_game_files(&own_dir, &checked_version);
+    let found = asked.elapsed();
     let mut launcher = lock(handle)?;
     launcher.launch_in_progress = false;
     let session = session.map_err(anyhow::Error::msg)?;
@@ -467,6 +467,12 @@ pub fn start(handle: &Handle, start: process::Start) -> Result<(Snapshot, bool)>
         log_path,
         ..
     } = &mut *launcher;
+    process.note(format!(
+        "Play took {} ms before the game was started (sign-in check {} ms, game files {} ms)",
+        asked.elapsed().as_millis(),
+        signed_in.as_millis(),
+        (found - signed_in).as_millis(),
+    ));
     process.launch(
         client_path,
         log_path,

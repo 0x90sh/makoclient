@@ -2,11 +2,11 @@ use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, bail};
 use mako_auth::GameSession;
-use mako_auth::channel::LINK_ENV;
+use mako_auth::channel::{LINK_ENV, SPAWNED_AT_ENV};
 use serde::Serialize;
 
 use crate::client_log::{self, ClientLog};
@@ -83,6 +83,7 @@ pub struct ClientProcess {
     ended: Option<Session>,
     /// The game was asked to quit by "Stop game" and has not ended yet.
     stopping: bool,
+    notes: Vec<String>,
 }
 
 const EXIT_NOTE: &str = "last-exit";
@@ -184,6 +185,11 @@ impl ClientProcess {
     pub fn with_exit_notes(mut self, dir: Option<PathBuf>) -> Self {
         self.exit_note_dir = dir;
         self
+    }
+
+    /// A line for the start of the next game's log.
+    pub fn note(&mut self, line: String) {
+        self.notes.push(line);
     }
 
     fn note_exit(&self, how: &str) {
@@ -319,13 +325,17 @@ impl ClientProcess {
         if !executable.is_file() {
             bail!("Client executable was not found. Build mako-client beside the launcher first.");
         }
-        let sink = ClientLog::create(log, client_log::LIMIT)
+        let mut sink = ClientLog::create(log, client_log::LIMIT)
             .context("Could not create the client log.")?;
+        for line in self.notes.drain(..) {
+            let _ = sink.write_text(&format!("launcher: {line}\n"));
+        }
         let (reader, writer) = std::io::pipe().context("Could not create the client log.")?;
         let link = Link {
             provider,
             log: Box::new(writer.try_clone()?),
         };
+        let writer_for_launcher = writer.try_clone()?;
         let mut command = Command::new(executable);
         command
             .args(args)
@@ -340,6 +350,7 @@ impl ClientProcess {
         if let Some(launcher) = launcher_exe() {
             command.env(LAUNCHER_EXE_ENV, launcher);
         }
+        let mut own = writer_for_launcher;
         std::thread::spawn(move || client_log::pump(reader, sink));
         #[cfg(windows)]
         {
@@ -347,7 +358,17 @@ impl ClientProcess {
             const CREATE_NO_WINDOW: u32 = 0x08000000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
-        self.start(&mut command, session, Some(link))
+        if let Ok(now) = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH) {
+            command.env(SPAWNED_AT_ENV, now.as_millis().to_string());
+        }
+        let begun = Instant::now();
+        let started = self.start(&mut command, session, Some(link))?;
+        let _ = writeln!(
+            own,
+            "launcher: the system took {} ms to start the game process",
+            begun.elapsed().as_millis()
+        );
+        Ok(started)
     }
 
     /// Asks the game to quit, which saves the world, and returns at once. False when nothing could be asked. The

@@ -18,6 +18,7 @@ mod release_notes;
 mod rows;
 mod screenshot;
 mod snap;
+mod start_times;
 mod studio_compare;
 mod studio_window;
 mod theme_art;
@@ -102,8 +103,10 @@ fn select_backend() -> Result<()> {
 }
 
 fn run_window() -> Result<()> {
+    let mut times = start_times::StartTimes::begin();
     select_backend()?;
     let app = new_app()?;
+    times.mark("window created");
     // A second launcher asks the first one to show its window, also when it is hidden for the game.
     let shower = app.as_weak();
     let primary = match single_instance::acquire(move |Message::Show| {
@@ -126,6 +129,7 @@ fn run_window() -> Result<()> {
     }
     let updated = boot.updated_to.is_some();
     let launcher: launcher::Handle = Arc::new(Mutex::new(launcher::Launcher::open(boot)?));
+    times.mark("state opened");
     // A launcher whose preferences cannot be read yet still opens, with the default look.
     let preferences = launcher::lock(&launcher)
         .and_then(|mut launcher| launcher.snapshot())
@@ -157,7 +161,14 @@ fn run_window() -> Result<()> {
         app.global::<ui::Intro>().set_playing(true);
     }
     placement::attach(&app);
+    times.mark("pages attached");
     app.show().context("show the launcher window")?;
+    times.mark("window shown");
+    let log = folders.logs.join("launcher.log");
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        times.mark("event loop running");
+        times.write(log);
+    });
     // The installer has started this launcher, not the player, so Windows would leave it behind other windows.
     if updated {
         front::raise(&app);

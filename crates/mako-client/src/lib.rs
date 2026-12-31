@@ -182,6 +182,15 @@ fn run_client() -> Result<()> {
     )))
     .init();
 
+    if let Some(took) = std::env::var(mako_auth::channel::SPAWNED_AT_ENV)
+        .ok()
+        .and_then(|sent| startup::since_spawn(&sent, std::time::SystemTime::now()))
+    {
+        log::info!(
+            "startup: the program ran {} ms after the launcher started it",
+            took.as_millis()
+        );
+    }
     crash::install();
     // Here and nowhere else: both game versions come through this function.
     mako_sysmem::start_returning_memory();
