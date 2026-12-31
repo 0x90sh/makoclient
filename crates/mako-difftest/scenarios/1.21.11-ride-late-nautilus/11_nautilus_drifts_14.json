@@ -1,0 +1,137 @@
+{
+ "name": "nautilus_drifts_14",
+ "start": {
+  "x": 0.5,
+  "y": 9.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -12
+   ],
+   "to": [
+    36,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -12
+   ],
+   "to": [
+    36,
+    14,
+    -12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    12
+   ],
+   "to": [
+    36,
+    14,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -12
+   ],
+   "to": [
+    -10,
+    14,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    36,
+    4,
+    -12
+   ],
+   "to": [
+    36,
+    14,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    -11
+   ],
+   "to": [
+    35,
+    14,
+    11
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 20,
+   "server_vehicle": {
+    "type": "mob",
+    "name": "minecraft:nautilus",
+    "x": 4.5,
+    "y": 8.0,
+    "z": 0.5,
+    "yaw": -90.0,
+    "saddled": true
+   }
+  },
+  {
+   "tick": 21,
+   "commands": [
+    "data modify entity @e[type=minecraft:nautilus,limit=1,sort=nearest] Owner set from entity @p UUID",
+    "attribute @e[type=minecraft:nautilus,limit=1,sort=nearest] minecraft:movement_speed base set 0.0"
+   ]
+  },
+  {
+   "tick": 34,
+   "server_ride": true
+  },
+  {
+   "tick": 39,
+   "commands": [
+    "attribute @e[type=minecraft:nautilus,limit=1,sort=nearest] minecraft:movement_speed base set 1.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 44,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": "W"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ]
+}

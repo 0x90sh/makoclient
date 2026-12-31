@@ -35,6 +35,7 @@ const SETS: &[&str] = &[
     "1.21.11-ride-boat-floors",
     "1.21.11-ride-nautilus",
     "1.21.11-ride-late",
+    "1.21.11-ride-late-nautilus",
     "1.21.11-ride-webs",
     "1.21.11-carried-boats",
 ];
