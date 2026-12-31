@@ -448,9 +448,10 @@ impl Player {
         }
     }
 
-    /// Nothing pushes a player on a ladder (`on_ladder_beside_bee` in `1.21.11-push-teams`).
+    /// Nothing pushes a player on a ladder, unless it flies there (`on_ladder_beside_bee` and
+    /// `flying_on_ladder_beside_bee` in `1.21.11-push-teams`).
     pub fn can_be_pushed(&self, world: &impl CollisionWorld) -> bool {
-        !self.feet_climbable(world)
+        self.abilities.flying || !self.feet_climbable(world)
     }
 
     /// What `pusher` adds to the velocity on x and z of the player in `bounds`.
