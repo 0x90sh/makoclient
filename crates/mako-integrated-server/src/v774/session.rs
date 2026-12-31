@@ -2438,7 +2438,11 @@ impl Session {
     ) -> Result<(), SessionError> {
         match world.block(pos.x, pos.y, pos.z) {
             Some(state) if state != AIR && self.within_reach(pos) => {
+                let other = doubled::other_half(&self.config.blocks, world, pos, state);
                 self.change_block(pos, AIR, world, out)?;
+                if let Some(other) = other {
+                    self.change_block(other, AIR, world, out)?;
+                }
                 out.send_all(&hud_cb::LevelEvent {
                     event: LEVEL_EVENT_BLOCK_BREAK,
                     location: pos,
@@ -3911,6 +3915,74 @@ mod tests {
     const SNOW_ITEMS_REPORT: &[u8] = br#"{
         "minecraft:snow": {"components": {"minecraft:item_name": {"translate": "block.minecraft.snow"}}}
     }"#;
+
+    const HALVES_REPORT: &[u8] = br#"{
+        "minecraft:air": {"states": [{"id": 0, "default": true}]},
+        "minecraft:oak_door": {"states": [
+            {"id": 100, "default": true, "properties": {"facing": "north", "half": "lower"}},
+            {"id": 101, "properties": {"facing": "north", "half": "upper"}}
+        ]},
+        "minecraft:sunflower": {"states": [
+            {"id": 110, "properties": {"half": "upper"}},
+            {"id": 111, "default": true, "properties": {"half": "lower"}}
+        ]},
+        "minecraft:red_bed": {"states": [
+            {"id": 120, "default": true, "properties": {"facing": "east", "part": "foot"}},
+            {"id": 121, "properties": {"facing": "east", "part": "head"}},
+            {"id": 122, "properties": {"facing": "west", "part": "head"}}
+        ]},
+        "minecraft:oak_stairs": {"states": [
+            {"id": 130, "default": true, "properties": {"facing": "north", "half": "bottom"}},
+            {"id": 131, "properties": {"facing": "north", "half": "top"}}
+        ]}
+    }"#;
+
+    #[test]
+    fn breaking_one_half_takes_the_other_and_drops_one_item() {
+        let items = br#"{"minecraft:oak_door": {}, "minecraft:sunflower": {},
+            "minecraft:red_bed": {}, "minecraft:oak_stairs": {}}"#;
+        let config = ServerConfig {
+            game_mode: GameMode::Survival,
+            items: Arc::new(ItemRegistry::from_items_report(items).unwrap()),
+            blocks: Arc::new(BlockRegistry::from_blocks_report(HALVES_REPORT).unwrap()),
+            ..Default::default()
+        };
+        let mut session = Session::new(config);
+        let mut world = world();
+        join(&mut session, &mut world);
+        move_to(&mut session, &mut world, 0.5, -60.0, 0.5, 1);
+        let first = pos(2, world.surface_y(), 0);
+        let up = pos(2, first.y + 1, 0);
+        let east = pos(3, first.y, 0);
+        for (cells, both) in [
+            ([(first, 100), (up, 101)], true),
+            ([(first, 111), (up, 110)], true),
+            ([(first, 120), (east, 121)], true),
+            ([(first, 120), (east, 122)], false),
+            ([(first, 100), (up, 100)], false),
+            ([(first, 130), (up, 131)], false),
+        ] {
+            for broken in 0..2 {
+                for (at, state) in cells {
+                    assert!(world.set_block(at.x, at.y, at.z, state));
+                }
+                // A flower breaks at once, the others with the second packet.
+                let mut out = dig(&mut session, &mut world, cells[broken].0, 1);
+                if out.drops.is_empty() {
+                    out = mine(&mut session, &mut world, cells[broken].0, 2);
+                }
+                let what = format!("{cells:?}, {broken}");
+                assert_eq!(out.drops.len(), 1, "{what}");
+                let (other, state) = cells[1 - broken];
+                let left = if both { AIR } else { state };
+                assert_eq!(world.block(other.x, other.y, other.z), Some(left), "{what}");
+                let updates = out.broadcast.iter();
+                let updates = updates.filter(|p| play_cb::BlockUpdate::decode(p).is_ok());
+                assert_eq!(updates.count(), if both { 2 } else { 1 }, "{what}");
+                world.set_block(other.x, other.y, other.z, AIR);
+            }
+        }
+    }
 
     fn with_snow_item() -> (Session, ServerWorld) {
         let items = ItemRegistry::from_items_report(SNOW_ITEMS_REPORT).unwrap();
