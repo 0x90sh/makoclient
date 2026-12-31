@@ -1,0 +1,20 @@
+{
+ "version": 1,
+ "mods": {
+  "inventory_hud": {
+   "enabled": true
+  },
+  "cooldowns": {
+   "enabled": true
+  },
+  "keystrokes": {
+   "enabled": true
+  },
+  "cps": {
+   "enabled": true
+  },
+  "speedometer": {
+   "enabled": true
+  }
+ }
+}

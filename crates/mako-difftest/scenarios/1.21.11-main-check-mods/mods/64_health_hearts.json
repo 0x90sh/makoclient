@@ -1,0 +1,8 @@
+{
+ "version": 1,
+ "mods": {
+  "health_indicator": {
+   "enabled": true
+  }
+ }
+}

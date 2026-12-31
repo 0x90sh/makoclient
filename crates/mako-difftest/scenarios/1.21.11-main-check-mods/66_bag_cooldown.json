@@ -1,0 +1,174 @@
+{
+ "name": "66_bag_cooldown",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    26
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    18
+   ],
+   "to": [
+    -9,
+    8,
+    18
+   ],
+   "state": "minecraft:oak_planks"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    18
+   ],
+   "to": [
+    -3,
+    7,
+    18
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    18
+   ],
+   "to": [
+    8,
+    7,
+    18
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    9,
+    4,
+    18
+   ],
+   "to": [
+    14,
+    8,
+    18
+   ],
+   "state": "minecraft:bricks"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "ui": {
+    "open": "mod_play:1"
+   }
+  },
+  {
+   "tick": 21,
+   "cooldown": {
+    "item": "minecraft:ender_pearl",
+    "ticks": 20
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "before"
+  },
+  {
+   "ticks": 1,
+   "keys": "U"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "thrown"
+  },
+  {
+   "ticks": 10,
+   "keys": "WR",
+   "screenshot": "walk"
+  },
+  {
+   "ticks": 4,
+   "keys": "WRJ",
+   "screenshot": "jump"
+  }
+ ],
+ "cleanup": [],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:ender_pearl",
+   "count": 16
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:bow"
+  }
+ ],
+ "inventory": [
+  {
+   "slot": 9,
+   "item": "minecraft:ender_pearl",
+   "count": 16
+  },
+  {
+   "slot": 10,
+   "item": "minecraft:golden_apple",
+   "count": 5
+  },
+  {
+   "slot": 12,
+   "item": "minecraft:cobblestone",
+   "count": 64
+  },
+  {
+   "slot": 17,
+   "item": "minecraft:arrow",
+   "count": 40
+  },
+  {
+   "slot": 18,
+   "item": "minecraft:oak_planks",
+   "count": 64
+  },
+  {
+   "slot": 26,
+   "item": "minecraft:torch",
+   "count": 9
+  },
+  {
+   "slot": 27,
+   "item": "minecraft:diamond",
+   "count": 3
+  },
+  {
+   "slot": 35,
+   "item": "minecraft:bread",
+   "count": 12
+  }
+ ]
+}

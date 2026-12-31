@@ -4486,6 +4486,8 @@ impl Shots {
                     (_, "false") => EntityDataValue::Boolean(false),
                     // The flags of every entity, of a living one, of a mob and of a vex.
                     (0 | 8 | 15 | 16, value) => EntityDataValue::Byte(value.parse()?),
+                    // How much health a living entity has.
+                    (9, value) => EntityDataValue::Float(value.parse()?),
                     (_, value) => EntityDataValue::Int(value.parse()?),
                 };
                 for (id, _, kind, tags) in &self.summoned {

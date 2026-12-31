@@ -155,6 +155,7 @@ jobs:
             # of its own and without recorded states.
             export MAKO_SHOT_STATE="$STATE_DIR"
             mods="crates/mako-difftest/scenarios/$DIR/mods/$sc.json"
+            [ -n "$PACKS" ] || unset MAKO_CONFIG_DIR
             if [ -f "$mods" ]; then
               unset MAKO_SHOT_STATE
               export MAKO_CONFIG_DIR="$RUNNER_TEMP/config-$sc"

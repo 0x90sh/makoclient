@@ -1,0 +1,15 @@
+{
+ "version": 1,
+ "mods": {
+  "custom_crosshair": {
+   "enabled": true,
+   "settings": {
+    "shape": "Cross",
+    "size": 7,
+    "scale": 2,
+    "color": "Green",
+    "highlight": true
+   }
+  }
+ }
+}
