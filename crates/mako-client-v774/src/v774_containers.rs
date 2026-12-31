@@ -1537,10 +1537,7 @@ pub fn flat_text(
     tag: &mako_protocol::v774::nbt::Nbt,
     language: &HashMap<String, String>,
 ) -> String {
-    crate::v774_chat::flatten(tag, language)
-        .into_iter()
-        .map(|span| span.text)
-        .collect()
+    crate::v774_server_screens::plain_text(&crate::v774_chat::flatten(tag, language))
 }
 
 /// The text of one page of a written book, empty when the stack is no book.
@@ -2338,6 +2335,9 @@ impl ContainerScreen {
             local,
             player,
         );
+        // The title of a server's menu can be a picture that reaches under the items
+        // (`1.21.11-shots-fonts`, frame `window_items`).
+        self.draw_labels(ui, kind, &frame, (left, top));
         let hovered = slot_at(kind, &frame, local);
         for (menu, icon) in self.icons.iter().enumerate() {
             let Some((x, y)) = slot_pos(kind, &frame, menu) else {
@@ -2356,7 +2356,6 @@ impl ContainerScreen {
                 }
             }
         }
-        self.draw_labels(ui, kind, &frame, (left, top));
         if !carried.is_empty() {
             draw_item(ui, mouse.0 - 8.0, mouse.1 - 8.0, carried);
         }
@@ -4894,6 +4893,41 @@ mod tests {
             );
             assert!(ui.vertex_count() / 4 >= 3, "{kind:?}");
         }
+    }
+
+    #[test]
+    fn items_lie_on_the_title() {
+        let (mut screen, inventory) = opened(2);
+        let (title, item) = (0xff_8800, 0x00_ff00);
+        screen.title[0].color = title;
+        screen.icons = vec![SlotIcon::EMPTY; MenuKind::Generic { rows: 3 }.total_slots()];
+        screen.icons[0] = SlotIcon {
+            rgb: item,
+            count: 1,
+            ..SlotIcon::EMPTY
+        };
+        let mut ui = Ui::new();
+        ui.begin(1280, 720, 3.0);
+        let textures = ContainerTextures::empty();
+        let mouse = (0.0, 0.0);
+        screen.draw(
+            &mut ui,
+            &inventory,
+            &textures,
+            mouse,
+            SlotIcon::EMPTY,
+            SURVIVAL,
+        );
+        let first = |color: u32| {
+            let near = |drawn: mako_render::Color| {
+                let mut both = drawn.iter().zip(rgb(color));
+                both.all(|(a, b)| (a - b).abs() < 0.01)
+            };
+            let mut quads = (0..ui.vertex_count()).step_by(4);
+            quads.find(|&at| ui.vertex_color(at).is_some_and(near))
+        };
+        assert!(first(title).is_some());
+        assert!(first(title) < first(item));
     }
 
     #[test]

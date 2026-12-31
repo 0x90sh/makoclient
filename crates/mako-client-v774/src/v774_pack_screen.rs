@@ -186,12 +186,15 @@ impl Line {
                 } else {
                     Weight::Regular
                 };
-                let color = if shadow {
-                    (span.color & 0xfcfcfc) >> 2
+                let own = span.look.as_ref().and_then(|look| look.shadow);
+                let color = if !shadow {
+                    rgb(span.color)
+                } else if own.is_some() {
+                    span.shadow(true).unwrap_or([0.0; 4])
                 } else {
-                    span.color
+                    rgb((span.color & 0xfcfcfc) >> 2)
                 };
-                pen += draw_span(ui, pen, y + offset, span, weight, rgb(color));
+                pen += draw_span(ui, pen, y + offset, span, weight, color);
             }
         }
     }
@@ -204,6 +207,7 @@ fn plain_spans(text: String) -> Vec<FlatSpan> {
         bold: false,
         marks: 0,
         events: None,
+        look: None,
     }]
 }
 
@@ -248,7 +252,9 @@ fn wrap(ui: &mut Ui, spans: &[FlatSpan], room: f32) -> Vec<Line> {
         for c in span.text.chars() {
             let width = match c {
                 '\n' => 0.0,
-                _ => ui.text_width(c.encode_utf8(&mut [0; 4]), SIZE, weight),
+                _ => ui.in_font(span.font(), |ui| {
+                    ui.text_width(c.encode_utf8(&mut [0; 4]), SIZE, weight)
+                }),
             };
             letters.push((c, index, width));
         }

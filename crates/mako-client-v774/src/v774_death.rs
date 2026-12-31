@@ -461,6 +461,7 @@ mod tests {
             bold: false,
             marks: 0,
             events: None,
+            look: None,
         }]);
         death.apply_event(&health(0.0));
         assert_eq!(death.message[0].text, "Tester was slain by Zombie");

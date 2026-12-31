@@ -1131,6 +1131,7 @@ fn draw_hover_text(ui: &mut Ui, cursor: (f32, f32), widget: Rect, text: &str) {
         color: WHITE,
         bold: false,
         marks: 0,
+        look: None,
     };
     // Real tooltips (runs 50960239749, 50995912492) keep a 170 wide line and never one of 178.
     let lines = wrap_spans(ui, &[span], 170.0);
@@ -1220,6 +1221,7 @@ pub(crate) fn draw_hint(ui: &mut Ui, rect: Rect, text: &str) {
         color: HINT,
         bold: false,
         marks: MARK_ITALIC,
+        look: None,
     };
     let (x, y) = (rect.x + 4.0, rect.y + 6.0);
     let dark = rgb((HINT >> 2) & 0x3f3f3f);

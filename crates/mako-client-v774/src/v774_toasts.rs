@@ -449,6 +449,7 @@ fn draw_notice(
             color: 0xffffff,
             bold: false,
             marks: 0,
+            look: None,
         }];
         *lines = wrap_spans(ui, &message, NOTICE_WRAP);
     }

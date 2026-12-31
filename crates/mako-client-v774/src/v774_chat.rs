@@ -203,6 +203,8 @@ const HOVER_MIN_WIDTH: f32 = 200.0;
 const TOOLTIP_PAD: f32 = 4.0;
 const TOOLTIP_PITCH: f32 = 10.0;
 const TOOLTIP_TITLE_GAP: f32 = 2.0;
+/// How much of a text's brightness its shadow has.
+const SHADOW: f32 = 0.25;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlatSpan {
@@ -212,6 +214,41 @@ pub struct FlatSpan {
     /// `MARK_*` bits: italic, underline, strikethrough, obfuscated.
     pub marks: u8,
     pub events: Option<Arc<SpanEvents>>,
+    /// `None` for what nearly every text has: the usual font and shadow.
+    pub look: Option<Arc<SpanLook>>,
+}
+
+/// A font and a shadow of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SpanLook {
+    /// With its namespace; `None` for `minecraft:default`. A sprite or a head is a font of its own
+    /// (`v774_text_objects`).
+    pub font: Option<Box<str>>,
+    /// Alpha, red, green and blue of the shadow. Text that has none gets one by it, and with an alpha
+    /// of 0 a text that has one loses it (`1.21.11-shots-fonts`, frames `world_shadow` and `window_shadow`).
+    pub shadow: Option<u32>,
+}
+
+impl FlatSpan {
+    pub fn font(&self) -> Option<&str> {
+        self.look.as_ref()?.font.as_deref()
+    }
+
+    /// Whether it is a sprite or a head, which a text without looks cannot show.
+    pub fn is_object(&self) -> bool {
+        self.font()
+            .is_some_and(|font| font.starts_with(mako_render::mc_font::OBJECT))
+    }
+
+    /// The colour of its shadow in a text that has shadows, or has none.
+    pub fn shadow(&self, usual: bool) -> Option<Color> {
+        if let Some(color) = self.look.as_ref().and_then(|look| look.shadow) {
+            let [a, r, g, b] = color.to_be_bytes().map(|part| f32::from(part) / 255.0);
+            return (a > 0.0).then_some([r, g, b, a]);
+        }
+        let [r, g, b, a] = rgb(self.color);
+        usual.then_some([r * SHADOW, g * SHADOW, b * SHADOW, a])
+    }
 }
 
 pub const MARK_ITALIC: u8 = 1;
@@ -225,6 +262,7 @@ struct Style {
     bold: bool,
     marks: u8,
     events: Option<Arc<SpanEvents>>,
+    look: Option<Arc<SpanLook>>,
 }
 
 const BASE: Style = Style {
@@ -232,6 +270,7 @@ const BASE: Style = Style {
     bold: false,
     marks: 0,
     events: None,
+    look: None,
 };
 
 fn style_of_span(span: &FlatSpan) -> Style {
@@ -240,6 +279,7 @@ fn style_of_span(span: &FlatSpan) -> Style {
         bold: span.bold,
         marks: span.marks,
         events: span.events.clone(),
+        look: span.look.clone(),
     }
 }
 
@@ -251,6 +291,7 @@ fn apply_code(code: char, state: &Style, base: &Style) -> Style {
             bold: false,
             marks: 0,
             events: state.events.clone(),
+            look: state.look.clone(),
         };
     }
     match code {
@@ -283,6 +324,7 @@ fn same_style(a: &Style, b: &Style) -> bool {
     a.color == b.color
         && a.bold == b.bold
         && a.marks == b.marks
+        && a.look == b.look
         && same_events(&a.events, &b.events)
 }
 
@@ -326,6 +368,7 @@ fn push_piece(text: &str, style: &Style, out: &mut Vec<FlatSpan>) {
             if last.color == style.color
                 && last.bold == style.bold
                 && last.marks == style.marks
+                && last.look == style.look
                 && same_events(&last.events, &style.events) =>
         {
             last.text.push_str(text);
@@ -336,6 +379,7 @@ fn push_piece(text: &str, style: &Style, out: &mut Vec<FlatSpan>) {
             bold: style.bold,
             marks: style.marks,
             events: style.events.clone(),
+            look: style.look.clone(),
         }),
     }
 }
@@ -394,7 +438,49 @@ fn style_of(tag: &Nbt, inherited: &Style) -> Style {
         };
         style.marks = (style.marks & !mark) | if on { mark } else { 0 };
     }
+    let font = tag.get("font").and_then(Nbt::as_str);
+    let shadow = tag.get("shadow_color").and_then(shadow_color);
+    if font.is_some() || shadow.is_some() {
+        let mut look = inherited.look.as_deref().cloned().unwrap_or_default();
+        if let Some(id) = font {
+            look.font = font_id(id);
+        }
+        look.shadow = shadow.or(look.shadow);
+        style.look = (look != SpanLook::default()).then(|| Arc::new(look));
+    }
     style
+}
+
+/// The name of a font with its namespace, `None` for the usual one.
+fn font_id(id: &str) -> Option<Box<str>> {
+    let id = match id.split_once(':') {
+        Some(("", path)) => format!("minecraft:{path}"),
+        Some(_) => id.to_owned(),
+        None => format!("minecraft:{id}"),
+    };
+    (id != "minecraft:default").then(|| id.into())
+}
+
+/// A `shadow_color` as alpha, red, green and blue: a number, or a list of red, green, blue and alpha
+/// from 0 to 1.
+fn shadow_color(tag: &Nbt) -> Option<u32> {
+    let Nbt::List(parts) = tag else {
+        return tag.as_f64().map(|color| color as i64 as u32);
+    };
+    let [r, g, b, a] = parts.as_slice() else {
+        return None;
+    };
+    let level = |part: &Nbt| {
+        // A list of mixed kinds arrives with each value wrapped under an empty name.
+        let level = part.get("").unwrap_or(part).as_f64()?;
+        Some((level.clamp(0.0, 1.0) * 255.0) as u8)
+    };
+    Some(u32::from_be_bytes([
+        level(a)?,
+        level(r)?,
+        level(g)?,
+        level(b)?,
+    ]))
 }
 
 fn format_translation(
@@ -668,6 +754,16 @@ fn walk(
                 } else {
                     format_translation(pattern, &args, style, out);
                 }
+            } else if let Some(object) = crate::v774_text_objects::id_of(tag) {
+                let look = SpanLook {
+                    font: Some(object),
+                    shadow: style.look.as_ref().and_then(|look| look.shadow),
+                };
+                let style = Style {
+                    look: Some(Arc::new(look)),
+                    ..style.clone()
+                };
+                push_piece("\u{fffc}", &style, out);
             }
             if let Some(key) = tag.get("keybind").and_then(Nbt::as_str) {
                 KEY_NAMES.with(|names| {
@@ -720,6 +816,7 @@ pub fn flatten_marked(
         bold: false,
         marks,
         events: None,
+        look: None,
     };
     flatten_within(tag, lang, &base)
 }
@@ -1567,6 +1664,7 @@ impl ChatOverlay {
                 color: 0xffffff,
                 bold: false,
                 marks: 0,
+                look: None,
             }],
             false,
             now,
@@ -1592,6 +1690,7 @@ impl ChatOverlay {
             bold: false,
             marks: 0,
             events: None,
+            look: None,
         };
         let mut link = plain(&name);
         link.marks = MARK_UNDERLINE;
@@ -1617,6 +1716,7 @@ impl ChatOverlay {
             bold: false,
             marks: 0,
             events: None,
+            look: None,
         };
         let hover = translated("chat.copy.click", "Click to Copy to Clipboard");
         let mut number = plain(port.clone());
@@ -1645,6 +1745,7 @@ impl ChatOverlay {
             color,
             bold,
             marks: 0,
+            look: None,
         };
         let translated = |key: &str| self.lang.get(key).map_or(key, String::as_str).to_string();
         let prefix = if warning { 0xff5555 } else { 0xffff55 };
@@ -1742,6 +1843,7 @@ impl ChatOverlay {
             color: GRAY,
             bold: false,
             marks: 0,
+            look: None,
         }]
     }
 
@@ -2342,6 +2444,7 @@ impl ChatOverlay {
             bold: false,
             marks: 0,
             events: None,
+            look: None,
         };
         let mut spans = message.spans.clone();
         mask_nick(&mut spans);
@@ -2400,8 +2503,10 @@ impl ChatOverlay {
             Weight::Regular
         };
         let color = with_alpha(rgb(piece.color), alpha);
-        if ui.has_mc_font() {
-            let dark = [color[0] * 0.25, color[1] * 0.25, color[2] * 0.25, color[3]];
+        if ui.has_mc_font()
+            && let Some(dark) = piece.shadow(true)
+        {
+            let dark = with_alpha(dark, alpha);
             crate::v774_server_hud::draw_span(ui, pen + 1.0, y + 1.0, piece, weight, dark);
         }
         crate::v774_server_hud::draw_span(ui, pen, y, piece, weight, color)
@@ -2422,6 +2527,7 @@ impl ChatOverlay {
                 color: WHITE,
                 bold: false,
                 marks: 0,
+                look: None,
             };
             self.queue_label = Some((count, span));
         }
@@ -2790,6 +2896,22 @@ impl ChatOverlay {
     }
 }
 
+/// A span in `color` without its marks, with its shadow. Returns how wide it is.
+pub(crate) fn shadowed_span(ui: &mut Ui, x: f32, y: f32, span: &FlatSpan, color: u32) -> f32 {
+    ui.in_font(span.font(), |ui| {
+        if span.look.as_ref().is_some_and(|look| look.shadow.is_some()) {
+            if let Some(shadow) = span.shadow(true) {
+                let (x, y) = (x + 1.0, y + 1.0);
+                ui.text(x, y, &span.text, TEXT_SIZE, Weight::Regular, shadow);
+            }
+            ui.text(x, y, &span.text, TEXT_SIZE, Weight::Regular, rgb(color));
+        } else {
+            crate::v774_options::shadowed(ui, x, y, &span.text, color);
+        }
+        ui.text_width(&span.text, TEXT_SIZE, Weight::Regular)
+    })
+}
+
 /// Text with the game font's drop shadow (a quarter of the colour, one pixel down and right).
 pub(crate) fn shadowed_text(ui: &mut Ui, x: f32, y: f32, text: &str, color: u32) {
     if ui.has_mc_font() {
@@ -2920,8 +3042,18 @@ fn weight_of(bold: bool) -> Weight {
 pub fn spans_width(ui: &mut Ui, spans: &[FlatSpan]) -> f32 {
     spans
         .iter()
-        .map(|piece| ui.text_width(&piece.text, TEXT_SIZE, weight_of(piece.bold)))
+        .map(|piece| {
+            ui.in_font(piece.font(), |ui| {
+                ui.text_width(&piece.text, TEXT_SIZE, weight_of(piece.bold))
+            })
+        })
         .sum()
+}
+
+fn char_width(ui: &mut Ui, c: char, span: &FlatSpan) -> f32 {
+    ui.in_font(span.font(), |ui| {
+        ui.text_width(c.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight_of(span.bold))
+    })
 }
 
 fn push_wrapped(piece: &mut String, span: &FlatSpan, lines: &mut [Vec<FlatSpan>]) {
@@ -2955,7 +3087,6 @@ fn wrap_spans_with(
     let mut width = 0.0f32;
     let mut at_line_start = true;
     for span in spans {
-        let weight = weight_of(span.bold);
         let mut piece = String::new();
         let mut word = String::new();
         let mut word_width = 0.0f32;
@@ -3010,7 +3141,7 @@ fn wrap_spans_with(
                 at_line_start = true;
                 continue;
             }
-            let advance = ui.text_width(c.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight);
+            let advance = char_width(ui, c, span);
             if c == ' ' {
                 flush_word(
                     &mut word,
@@ -3030,7 +3161,7 @@ fn wrap_spans_with(
             word_width += advance;
             if word_width > wrap_width {
                 for wc in word.drain(..) {
-                    let advance = ui.text_width(wc.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight);
+                    let advance = char_width(ui, wc, span);
                     if width + advance > wrap_width && !at_line_start {
                         push_wrapped(&mut piece, span, &mut lines);
                         lines.push(Vec::new());
@@ -3111,6 +3242,96 @@ mod tests {
         assert_eq!(arguments_needed("%s: %s"), 2);
         assert_eq!(arguments_needed("%2$s and %1$s, 100%%"), 2);
         assert_eq!(arguments_needed("100%% sure"), 0);
+    }
+
+    /// `1.21.11-shots-fonts`, frames `chat_styles` and `chat_more`: children keep the font and the
+    /// shadow of their parent, and colour codes change neither.
+    #[test]
+    fn fonts_and_shadow_colours_are_passed_on() {
+        let half_green = Nbt::List([0.0, 1.0, 0.0, 0.5].map(Nbt::Float).into());
+        let component = compound(vec![
+            ("text", text("A\u{a7}cB\u{a7}rC")),
+            ("font", text("hud")),
+            ("shadow_color", Nbt::Int(-65536)),
+            (
+                "extra",
+                Nbt::List(vec![
+                    compound(vec![("text", text("d")), ("shadow_color", Nbt::Int(0))]),
+                    compound(vec![("text", text("e")), ("font", text("a:b/c"))]),
+                    compound(vec![
+                        ("text", text("f")),
+                        ("font", text("minecraft:default")),
+                        ("shadow_color", half_green),
+                    ]),
+                ]),
+            ),
+        ]);
+        let spans = flatten(&component, &lang());
+        let looks: Vec<_> = spans
+            .iter()
+            .map(|span| (span.text.as_str(), span.font(), span.shadow(true)))
+            .collect();
+        let (hud, red) = (Some("minecraft:hud"), Some([1.0, 0.0, 0.0, 1.0]));
+        let green = Some([0.0, 1.0, 0.0, 127.0 / 255.0]);
+        assert_eq!(
+            looks,
+            [
+                ("A", hud, red),
+                ("B", hud, red),
+                ("C", hud, red),
+                ("d", hud, None),
+                ("e", Some("a:b/c"), red),
+                ("f", None, green),
+            ]
+        );
+        assert_eq!(spans[0].shadow(false), red, "also where none is usual");
+        let usual = flatten(&compound(vec![("text", text("a"))]), &lang());
+        assert_eq!(usual[0].look, None);
+        assert_eq!(usual[0].shadow(false), None);
+        assert_eq!(usual[0].shadow(true), Some([0.25, 0.25, 0.25, 1.0]));
+    }
+
+    /// `1.21.11-shots-fonts`, frames `chat_objects` and `window_shadow`.
+    #[test]
+    fn sprites_and_heads_are_letters_of_their_own() {
+        let component = compound(vec![
+            ("sprite", text("block/stone")),
+            ("bold", Nbt::Byte(1)),
+            ("shadow_color", Nbt::Int(-65536)),
+            (
+                "extra",
+                Nbt::List(vec![
+                    text("a"),
+                    compound(vec![("player", text("Steve")), ("color", text("red"))]),
+                ]),
+            ),
+        ]);
+        let spans = flatten(&component, &lang());
+        let texts: Vec<_> = spans.iter().map(|span| span.text.as_str()).collect();
+        assert_eq!(texts, ["\u{fffc}", "a", "\u{fffc}"]);
+        let objects: Vec<_> = spans.iter().map(FlatSpan::is_object).collect();
+        assert_eq!(objects, [true, false, true]);
+        let plain = crate::v774_containers::flat_text(&component, &lang());
+        assert_eq!(plain, "a", "a text of one colour leaves them out");
+        assert!(spans.iter().all(|span| span.bold));
+        let red = Some([1.0, 0.0, 0.0, 1.0]);
+        assert!(spans.iter().all(|span| span.shadow(true) == red));
+        assert_eq!(spans[1].font(), None);
+        assert_ne!(spans[0].font(), spans[2].font());
+        assert_eq!(spans[2].color, 0xff5555);
+        let written = compound(vec![("text", text("b")), ("sprite", text("block/stone"))]);
+        assert_eq!(flatten(&written, &lang())[0].text, "b");
+    }
+
+    #[test]
+    fn a_list_of_mixed_numbers_is_a_shadow_colour_too() {
+        let wrapped = |number| compound(vec![("", number)]);
+        let numbers = [Nbt::Int(1), Nbt::Double(0.0), Nbt::Int(0), Nbt::Int(1)];
+        let list = Nbt::List(numbers.map(wrapped).into());
+        assert_eq!(shadow_color(&list), Some(0xffff_0000));
+        assert_eq!(shadow_color(&Nbt::List(vec![Nbt::Int(1)])), None);
+        assert_eq!(shadow_color(&text("red")), None);
+        assert_eq!(shadow_color(&Nbt::Long(0xff00_ff00)), Some(0xff00_ff00));
     }
 
     #[test]
@@ -3209,6 +3430,7 @@ mod tests {
                     color: WHITE,
                     bold: false,
                     marks: 0,
+                    look: None,
                 },
                 FlatSpan {
                     events: None,
@@ -3216,6 +3438,7 @@ mod tests {
                     color: 0xff5555,
                     bold: false,
                     marks: 0,
+                    look: None,
                 },
                 FlatSpan {
                     events: None,
@@ -3223,6 +3446,7 @@ mod tests {
                     color: 0x12ab34,
                     bold: true,
                     marks: 0,
+                    look: None,
                 },
             ]
         );
@@ -3276,6 +3500,7 @@ mod tests {
                     color: 0x55ff55,
                     bold: false,
                     marks: 0,
+                    look: None,
                 },
                 FlatSpan {
                     events: None,
@@ -3283,6 +3508,7 @@ mod tests {
                     color: 0xffff55,
                     bold: false,
                     marks: 0,
+                    look: None,
                 },
             ]
         );
@@ -3305,6 +3531,7 @@ mod tests {
                     color: 0xff5555,
                     bold: false,
                     marks: 0,
+                    look: None,
                 },
                 FlatSpan {
                     events: None,
@@ -3312,6 +3539,7 @@ mod tests {
                     color: 0xff5555,
                     bold: true,
                     marks: 0,
+                    look: None,
                 },
                 FlatSpan {
                     events: None,
@@ -3319,6 +3547,7 @@ mod tests {
                     color: WHITE,
                     bold: false,
                     marks: 0,
+                    look: None,
                 },
             ]
         );

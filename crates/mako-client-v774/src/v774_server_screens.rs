@@ -33,7 +33,9 @@ use winit::keyboard::KeyCode;
 use crate::clipboard::SystemClipboard;
 use crate::text_field::{blink, edit_key};
 use crate::v774_book::{BookAction, BookScreen};
-use crate::v774_chat::{FlatSpan, bare_text, draw_tooltip, flatten, shadowed_text, wrap_spans};
+use crate::v774_chat::{
+    FlatSpan, bare_text, draw_tooltip, flatten, shadowed_span, shadowed_text, wrap_spans,
+};
 use crate::v774_chat_events::{ClickEvent, HoverItem, SpanEvents};
 use crate::v774_command_line::Doubt;
 use crate::v774_containers::{ContainerTextures, draw_dim};
@@ -481,8 +483,10 @@ impl Default for ServerScreens {
     }
 }
 
-fn plain_text(spans: &[FlatSpan]) -> String {
-    spans.iter().map(|s| s.text.as_str()).collect()
+/// The letters alone: a sprite or a head needs a font of its own.
+pub(crate) fn plain_text(spans: &[FlatSpan]) -> String {
+    let letters = spans.iter().filter(|span| !span.is_object());
+    letters.map(|span| span.text.as_str()).collect()
 }
 
 fn lines_of(tag: &Nbt, lang: &Lang) -> Vec<Vec<FlatSpan>> {
@@ -806,6 +810,7 @@ fn plain_span(text: &str) -> FlatSpan {
         bold: false,
         marks: 0,
         events: None,
+        look: None,
     }
 }
 
@@ -2530,7 +2535,7 @@ fn place_links(d: &mut DialogScreen, size: (f32, f32)) {
 
 fn layout_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32)) {
     let (w, h) = size;
-    let title: String = d.title.iter().flatten().map(|s| s.text.as_str()).collect();
+    let title: String = d.title.iter().map(|line| plain_text(line)).collect();
     let tw = ui.text_width(&title, TEXT_SIZE, Weight::Regular);
     let row = tw + 10.0 + BUTTON_H;
     d.title_x = ((w - row) / 2.0).floor();
@@ -2549,7 +2554,7 @@ fn layout_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32)) {
 }
 
 fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32, f32)) {
-    let title: String = d.title.iter().flatten().map(|s| s.text.as_str()).collect();
+    let title: String = d.title.iter().map(|line| plain_text(line)).collect();
     crate::v774_options::shadowed(ui, d.title_x, d.title_y, &title, WHITE);
     // The warning button is the jar's own sprite; the stacked bars only stand in when the jar has none.
     let lit = d.icon.contains(cursor) || d.focus == Some(Spot::Icon);
@@ -2929,13 +2934,25 @@ fn draw_note(
     crate::v774_options::shadowed(ui, (cx - tw / 2.0).floor(), top, title, WHITE);
     let mut y = top + LINE + 8.0;
     for line in &lines {
-        let text: String = line.iter().map(|span| span.text.as_str()).collect();
-        let lw = ui.text_width(text.trim_end(), TEXT_SIZE, Weight::Regular);
+        let lw: f32 = line
+            .iter()
+            .enumerate()
+            .map(|(index, span)| {
+                let last = index + 1 == line.len();
+                let text = if last {
+                    span.text.trim_end()
+                } else {
+                    &span.text
+                };
+                ui.in_font(span.font(), |ui| {
+                    ui.text_width(text, TEXT_SIZE, Weight::Regular)
+                })
+            })
+            .sum();
         // The real widget halves the line's width in whole pixels.
         let mut x = cx - (lw / 2.0).floor();
         for span in line {
-            crate::v774_options::shadowed(ui, x, y, &span.text, span.color);
-            x += ui.text_width(&span.text, TEXT_SIZE, Weight::Regular);
+            x += shadowed_span(ui, x, y, span, span.color);
         }
         y += LINE;
     }

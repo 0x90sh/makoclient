@@ -227,6 +227,7 @@ fn plain(text: String, color: u32) -> FlatSpan {
         bold: false,
         marks: 0,
         events: None,
+        look: None,
     }
 }
 

@@ -30,6 +30,7 @@ pub fn spans(lines: Vec<TooltipLine>) -> Vec<Vec<FlatSpan>> {
                 bold: false,
                 marks: if line.italic { MARK_ITALIC } else { 0 },
                 events: None,
+                look: None,
             }]
         })
         .collect()
@@ -200,7 +201,7 @@ fn trim(value: &Nbt, lookups: &RegistryLookups) -> Option<DataComponent> {
 }
 
 /// A head's profile: a name alone, or the id, name, properties and textures of its own.
-fn profile(value: &Nbt) -> ResolvableProfile {
+pub(crate) fn profile(value: &Nbt) -> ResolvableProfile {
     let text = |key: &str| value.get(key).and_then(Nbt::as_str).map(str::to_string);
     let uuid = match value.get("id") {
         Some(Nbt::IntArray(words)) if words.len() == 4 => Some(
@@ -362,6 +363,7 @@ pub fn enchant_offer_lines(
         bold: false,
         marks: 0,
         events: None,
+        look: None,
     };
     let mut out = Vec::new();
     let Some(name) = (offer.clue >= 0)
@@ -722,7 +724,7 @@ fn number(value: f64) -> String {
 }
 
 fn plain(spans: Vec<FlatSpan>) -> String {
-    spans.into_iter().map(|span| span.text).collect()
+    crate::v774_server_screens::plain_text(&spans)
 }
 
 /// A duration the way potion lines show it: `mm:ss`, or `hh:mm:ss` from an hour on.

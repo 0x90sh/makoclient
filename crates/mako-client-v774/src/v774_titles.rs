@@ -162,19 +162,22 @@ impl Titles {
             };
             let total: f32 = spans
                 .iter()
-                .map(|s| ui.mc_text_width(&s.text, size, style(s)))
+                .map(|s| ui.in_font(s.font(), |ui| ui.mc_text_width(&s.text, size, style(s))))
                 .sum();
             let mut pen = cx - centred(total, scale);
             text_backdrop(ui, (pen, y), total, scale, backdrop.map(|a| a * alpha));
             for span in spans {
-                pen += ui.mc_text(
-                    pen,
-                    y,
-                    &span.text,
-                    size,
-                    rgba(span.color, alpha),
-                    style(span),
-                );
+                let mut style = style(span);
+                pen += ui.in_font(span.font(), |ui| {
+                    if span.look.as_ref().is_some_and(|look| look.shadow.is_some()) {
+                        style.shadow = false;
+                        if let Some([r, g, b, a]) = span.shadow(true) {
+                            let color = [r, g, b, a * alpha];
+                            ui.mc_text(pen + scale, y + scale, &span.text, size, color, style);
+                        }
+                    }
+                    ui.mc_text(pen, y, &span.text, size, rgba(span.color, alpha), style)
+                });
             }
             return;
         }
@@ -247,6 +250,7 @@ mod tests {
             bold: false,
             marks: 0,
             events: None,
+            look: None,
         }]
     }
 

@@ -52,8 +52,8 @@ use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
 use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, block_tint, tint_rgb};
 use mako_render::{
-    Camera, CloudSettings, DayClock, EarlyGpu, Renderer, SkyState, TerrainSettings, TextureFilter,
-    WeatherView,
+    Camera, CloudSettings, DayClock, EarlyGpu, NamedFonts, Renderer, SkyState, TerrainSettings,
+    TextureFilter, WeatherView,
 };
 use mako_world::SectionPos;
 use mako_world_v774::hanging::Hanging;
@@ -158,9 +158,11 @@ use crate::v774_sounds::Sounds;
 use crate::v774_spectator_menu::SpectatorMenu;
 use crate::v774_spectator_view::{Watched, eye_height};
 use crate::v774_switcher::{MODES, Switcher};
+use crate::v774_text_objects::TextObjects;
 use crate::v774_view::{Perspective, view_for};
 use crate::v774_weather::Weather;
 use crate::v774_world_change::{far_columns, opens_new_world};
+use crate::v774_world_letters::WorldLetters;
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
 #[cfg(feature = "dev")]
@@ -427,7 +429,7 @@ pub struct Assets {
     /// The game's files, for what is needed later: items, mobs, banners, camera overlays.
     files: GameFiles,
     label_font: Option<mako_assets::Image>,
-    text_font: Option<Arc<mako_render::McFont>>,
+    fonts: TextFonts,
     fire: Option<entities::FireAnimation>,
     /// The resource packs these assets were built with.
     stamp: v774_packs::Stamp,
@@ -1270,6 +1272,8 @@ pub struct Game {
     tag_style: mako_render::LabelStyle,
     sign_text: SignTexts,
     displays: Displays,
+    world_letters: WorldLetters,
+    text_objects: TextObjects,
     banners: banners::Banners,
     head_icons: entities::head_icons::HeadIcons,
     maps: maps::MapStore,
@@ -1713,6 +1717,8 @@ impl Game {
             tag_style,
             sign_text: SignTexts::default(),
             displays: Displays::default(),
+            world_letters: WorldLetters::default(),
+            text_objects: TextObjects::default(),
             banners: banners::Banners::default(),
             head_icons: Default::default(),
             maps: maps::MapStore::default(),
@@ -2150,11 +2156,14 @@ struct GuiPictures {
     containers: ContainerTextures,
 }
 
+/// The game's own font, `None` when it cannot be read, and those that texts can name.
+type TextFonts = (Option<Arc<mako_render::McFont>>, Arc<NamedFonts>);
+
 /// The parts that take long. The many small pictures are read on the thread that waits for them.
 struct Parts<'scope> {
     blocks: Part<'scope, Blocks>,
     language: Part<'scope, std::collections::HashMap<String, String>>,
-    text_font: Part<'scope, Option<Arc<mako_render::McFont>>>,
+    fonts: Part<'scope, TextFonts>,
     panorama: Part<'scope, Option<[mako_assets::Image; 6]>>,
     gui: Part<'scope, GuiPictures>,
     glint_sprites: Part<'scope, mako_render::v774::GlintSprites>,
@@ -2177,10 +2186,12 @@ impl<'scope> Parts<'scope> {
                 mark("1.21.11 assets: language read");
                 Ok(language)
             })?,
-            text_font: Part::start(scope, split, move || {
-                let font = load_text_font(&mut jar.clone(), dir, packs, letters);
-                mark("1.21.11 assets: font read");
-                Ok(font)
+            fonts: Part::start(scope, split, move || {
+                let mut jar = jar.clone();
+                let ids = font_ids(&jar);
+                let fonts = load_text_fonts(&mut jar, dir, packs, &ids, letters);
+                mark("1.21.11 assets: fonts read");
+                Ok(fonts)
             })?,
             panorama: Part::start(scope, split, move || {
                 let faces = load_panorama(dir, packs);
@@ -2507,7 +2518,7 @@ fn load_pictures(
         containers,
     } = parts.gui.finish()?;
     let language = parts.language.finish()?;
-    let text_font = parts.text_font.finish()?;
+    let fonts = parts.fonts.finish()?;
     let panorama = parts.panorama.finish()?;
     let glint_sprites = Arc::new(parts.glint_sprites.finish()?);
     let item_definitions = Arc::new(jar.pack_item_definitions());
@@ -2559,7 +2570,7 @@ fn load_pictures(
         nausea,
         files,
         label_font,
-        text_font,
+        fonts,
         fire,
         stamp,
     })
@@ -2704,17 +2715,28 @@ pub fn load_list_font() -> Option<Arc<mako_render::McFont>> {
     let dir = MinecraftDir::locate().ok()?;
     let mut jar = dir.version(VERSION_ID).ok()?;
     let options = safe_mode::modern_options(crate::wheel::options_path());
-    load_text_font(&mut jar, &dir, &[], v774_packs::Stamp::now(&options).font)
+    let letters = v774_packs::Stamp::now(&options).font;
+    load_text_fonts(&mut jar, &dir, &[], &[], letters).0
 }
 
-/// The game's own font, from the font JSON in the jar and the unifont files in
-/// the asset index. `None` keeps the stand-in font.
-fn load_text_font(
+/// The fonts that the game and its resource packs have.
+fn font_ids(jar: &VersionJar) -> Vec<String> {
+    let files = jar.names_with("assets/", ".json");
+    files
+        .iter()
+        .filter_map(|path| NamedFonts::id_of(path))
+        .collect()
+}
+
+/// The game's own font and the fonts `ids`, from the font JSON in the jar and
+/// the unifont files in the asset index. `None` keeps the stand-in font.
+fn load_text_fonts(
     jar: &mut VersionJar,
     dir: &MinecraftDir,
     packs: &[mako_assets::ResourcePack],
+    ids: &[String],
     letters: FilterOptions,
-) -> Option<Arc<mako_render::McFont>> {
+) -> TextFonts {
     let started = std::time::Instant::now();
     let store = dir
         .asset_index_for_version(VERSION_ID)
@@ -2754,16 +2776,17 @@ fn load_text_font(
         }
         from_assets(&mut reads)
     };
-    let font = mako_render::McFont::load_font("minecraft:default", &mut read, letters);
+    let (font, named) = NamedFonts::load(ids, letters, &mut read);
     match &font {
         Some(font) => log::info!(
-            "1.21.11 font loaded in {} ms ({:?})",
+            "1.21.11 font and {} more loaded in {} ms ({:?})",
+            named.len(),
             started.elapsed().as_millis(),
             font
         ),
         None => log::warn!("cannot read the 1.21.11 font files, text uses the stand-in font"),
     }
-    font.map(Arc::new)
+    (font, Arc::new(named))
 }
 
 fn load_language(
@@ -3266,8 +3289,10 @@ impl Game {
         renderer.set_modern_crumbs(true);
         renderer.set_cloud_settings(cloud_settings(self.drawn_quality().clouds));
         renderer.set_improved_transparency(self.options.modern.on(Setting::ImprovedTransparency));
-        renderer.ui_mut().set_mc_font(self.assets.text_font.clone());
-        self.mod_hud.set_font(self.assets.text_font.clone());
+        let (font, named_fonts) = self.assets.fonts.clone();
+        renderer.ui_mut().set_mc_font(font.clone());
+        renderer.ui_mut().set_named_fonts(named_fonts);
+        self.mod_hud.set_font(font);
         self.extras.forget_pack_sky();
         if self.frame_stats.is_some() {
             renderer.track_presents();
@@ -3407,7 +3432,8 @@ impl Game {
                 self.server_hud.tags.set_font(font);
                 self.sign_text.set_font(font);
                 self.displays.set_font(font);
-                self.displays.set_text_font(self.assets.text_font.clone());
+                let (font, named_fonts) = self.assets.fonts.clone();
+                self.world_letters.set_font(font, named_fonts);
             } else {
                 log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
             }
@@ -7703,6 +7729,13 @@ impl Game {
                     log::warn!("cannot upload a tab list face at {x},{y}");
                 }
             }
+            self.text_objects.update(
+                &self.assets.fonts.1,
+                &self.assets.files,
+                &mut self.head_icons,
+                &self.world.players,
+            );
+            self.world_letters.begin_frame();
             if self.hud_hidden || self.worlds.is_some() {
                 gfx.renderer.entities_mut().clear();
             } else {
@@ -7738,9 +7771,11 @@ impl Game {
                     player_health: mob_or_player_health(&self.mod_hud.mods, "players"),
                     mob_health: mob_or_player_health(&self.mod_hud.mods, "mobs"),
                 };
-                self.server_hud
-                    .tags
-                    .fill(&tags, gfx.renderer.entities_mut());
+                self.server_hud.tags.fill(
+                    &tags,
+                    &mut self.world_letters,
+                    gfx.renderer.entities_mut(),
+                );
                 if self.mod_hud.mods.active(mako_mods::TNT_COUNTDOWN) {
                     self.server_hud.tags.label_fuses(
                         gfx.renderer.entities_mut(),
@@ -7757,7 +7792,8 @@ impl Game {
                     camera: &self.view_cam,
                     lang: self.chat.lang(),
                 };
-                self.sign_text.fill(&signs, gfx.renderer.entities_mut());
+                self.sign_text
+                    .fill(&signs, &mut self.world_letters, gfx.renderer.entities_mut());
                 let lighting = gfx.renderer.world().lighting();
                 let displays = DisplayScene {
                     world: &self.world,
@@ -7768,8 +7804,12 @@ impl Game {
                     draw_range,
                     light: &|sky, block| lighting.light(sky, block),
                 };
-                self.displays.fill(&displays, gfx.renderer.entities_mut());
-                for (cell, picture) in self.displays.letters().take_fresh() {
+                self.displays.fill(
+                    &displays,
+                    &mut self.world_letters,
+                    gfx.renderer.entities_mut(),
+                );
+                for (cell, picture) in self.world_letters.take_fresh() {
                     gfx.renderer.set_letter(cell, &picture);
                 }
             }
@@ -12090,19 +12130,22 @@ impl Game {
         }
         self.assets.stamp.font = letters;
         let packs = self.pack_stack();
-        let font = MinecraftDir::locate().and_then(|dir| {
+        let fonts = MinecraftDir::locate().and_then(|dir| {
             let mut jar = dir.version(VERSION_ID)?.with_packs(packs.clone());
-            Ok(load_text_font(&mut jar, &dir, &packs, letters))
+            let ids = font_ids(&jar);
+            Ok(load_text_fonts(&mut jar, &dir, &packs, &ids, letters))
         });
-        let Ok(Some(font)) = font else {
+        let Ok((Some(font), named_fonts)) = fonts else {
             return;
         };
-        self.assets.text_font = Some(font.clone());
+        self.assets.fonts = (Some(font.clone()), named_fonts.clone());
         self.mod_hud.set_font(Some(font.clone()));
-        self.displays.set_text_font(Some(font.clone()));
         if let Some(gfx) = &mut self.gfx {
-            gfx.renderer.ui_mut().set_mc_font(Some(font));
+            let ui = gfx.renderer.ui_mut();
+            ui.set_mc_font(Some(font.clone()));
+            ui.set_named_fonts(named_fonts.clone());
         }
+        self.world_letters.set_font(Some(font), named_fonts);
     }
 
     fn save_options(&self) {
@@ -14294,7 +14337,7 @@ mod second_game_tests {
             nausea: None,
             files: GameFiles::new(jar, Vec::new()),
             label_font: None,
-            text_font: None,
+            fonts: Default::default(),
             fire: None,
             stamp: Default::default(),
         };

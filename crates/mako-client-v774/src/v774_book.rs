@@ -413,6 +413,7 @@ impl BookScreen {
                 bold: false,
                 marks: 0,
                 events: None,
+                look: None,
             }]
         } else {
             self.written.get(self.page).cloned().unwrap_or_default()
@@ -573,7 +574,9 @@ impl BookScreen {
             draw_spans(ui, (x, y), line, 1.0, false);
             let mut pen = x;
             for span in line {
-                let width = ui.text_width(&span.text, TEXT_SIZE, Weight::Regular);
+                let width = ui.in_font(span.font(), |ui| {
+                    ui.text_width(&span.text, TEXT_SIZE, Weight::Regular)
+                });
                 if let Some(events) = &span.events
                     && events.click.is_some()
                 {

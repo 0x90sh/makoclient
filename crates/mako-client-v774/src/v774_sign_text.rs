@@ -14,15 +14,15 @@ use std::collections::HashMap;
 use glam::{DVec3, Vec3};
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::v774::block_entities::{SignKind, rotation_degrees, sign_of};
+use mako_render::v774::letters::WorldLetter;
 use mako_render::{Camera, EntityMesh, LabelLine, WorldTextPlane, rgb};
 use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::FxHashMap;
 
-use crate::chat::Span;
-use crate::font::{BitmapFont, Format};
-use crate::text::{colored_glyphs, span_lines};
-use crate::v774_chat::{FlatSpan, MARK_ITALIC, MARK_STRIKE, MARK_UNDERLINE, flatten_in};
+use crate::font::BitmapFont;
+use crate::v774_chat::flatten_in;
 use crate::v774_game::near::{Kind, NearBlocks};
+use crate::v774_world_letters::{Fonts, Row, WorldLetters};
 
 type Lang = HashMap<String, String>;
 
@@ -86,14 +86,8 @@ fn darken(color: u32) -> u32 {
 }
 
 #[derive(Debug)]
-struct Line {
-    spans: Vec<Span>,
-    width: f32,
-}
-
-#[derive(Debug)]
 struct Side {
-    lines: [Line; SIGN_LINES],
+    lines: [Row; SIGN_LINES],
     glow: bool,
     /// The outline of glowing text.
     outline: u32,
@@ -119,6 +113,8 @@ pub struct SignScene<'a> {
 #[derive(Debug)]
 pub struct SignTexts {
     font: BitmapFont,
+    /// The round of the letters the texts belong to.
+    round: u64,
     cache: FxHashMap<[i32; 3], Cached>,
     frame: u64,
 }
@@ -127,6 +123,7 @@ impl Default for SignTexts {
     fn default() -> Self {
         Self {
             font: BitmapFont::from_atlas(&[]),
+            round: 0,
             cache: FxHashMap::default(),
             frame: 0,
         }
@@ -140,8 +137,17 @@ impl SignTexts {
     }
 
     /// Adds this frame's sign text to `mesh` (which the name tags cleared).
-    pub fn fill(&mut self, scene: &SignScene<'_>, mesh: &mut EntityMesh) {
+    pub fn fill(
+        &mut self,
+        scene: &SignScene<'_>,
+        letters: &mut WorldLetters,
+        mesh: &mut EntityMesh,
+    ) {
         self.frame = self.frame.wrapping_add(1);
+        if self.round != letters.round() {
+            self.round = letters.round();
+            self.cache.clear();
+        }
         let eye = scene.camera.eye();
         let origin = scene.camera.render_origin().as_dvec3();
         mesh.set_origin(scene.camera.render_origin());
@@ -169,7 +175,7 @@ impl SignTexts {
             let Some((_, kind)) = sign_of(&block.short_name) else {
                 continue;
             };
-            if !self.refresh(pos, data, scene.lang) {
+            if !self.refresh(pos, data, scene.lang, letters) {
                 continue;
             }
             let Some(cached) = self.cache.get_mut(&pos) else {
@@ -181,7 +187,7 @@ impl SignTexts {
                 .as_vec3();
             let (front, back) = faces(kind, &info.properties);
             for (side, normal) in cached.sides.iter().zip([front, back]) {
-                draw_side(&self.font, side, kind, base, normal, mesh);
+                draw_side(side, kind, base, normal, mesh);
             }
         }
         if self.cache.len() > MAX_CACHED {
@@ -190,13 +196,19 @@ impl SignTexts {
         }
     }
 
-    fn refresh(&mut self, pos: [i32; 3], data: &Nbt, lang: &Lang) -> bool {
+    fn refresh(
+        &mut self,
+        pos: [i32; 3],
+        data: &Nbt,
+        lang: &Lang,
+        letters: &mut WorldLetters,
+    ) -> bool {
         if self.cache.get(&pos).is_some_and(|c| &c.data == data) {
             return true;
         }
         let sides = [
-            self.side(data.get("front_text"), lang),
-            self.side(data.get("back_text"), lang),
+            self.side(data.get("front_text"), lang, letters),
+            self.side(data.get("back_text"), lang, letters),
         ];
         self.cache.insert(
             pos,
@@ -209,7 +221,7 @@ impl SignTexts {
         true
     }
 
-    fn side(&self, text: Option<&Nbt>, lang: &Lang) -> Side {
+    fn side(&self, text: Option<&Nbt>, lang: &Lang, letters: &mut WorldLetters) -> Side {
         let color_name = text
             .and_then(|t| t.get("color"))
             .and_then(Nbt::as_str)
@@ -232,16 +244,15 @@ impl SignTexts {
             Some(Nbt::List(list)) => list,
             _ => &[],
         };
+        let mut fonts = Fonts {
+            sheet: &self.font,
+            letters,
+        };
         let lines = std::array::from_fn(|i| {
-            let spans = messages
+            messages
                 .get(i)
-                .map(|m| spans_of(flatten_in(m, lang, base)))
-                .unwrap_or_default();
-            let width = spans
-                .iter()
-                .map(|s| self.font.width_styled(&s.text, s.format.bold))
-                .sum();
-            Line { spans, width }
+                .map(|message| fonts.row(&flatten_in(message, lang, base), false))
+                .unwrap_or_default()
         });
         Side {
             lines,
@@ -249,22 +260,6 @@ impl SignTexts {
             outline,
         }
     }
-}
-
-fn spans_of(flat: Vec<FlatSpan>) -> Vec<Span> {
-    flat.into_iter()
-        .map(|span| Span {
-            text: span.text,
-            color: rgb(span.color),
-            format: Format {
-                bold: span.bold,
-                italic: span.marks & MARK_ITALIC != 0,
-                underline: span.marks & MARK_UNDERLINE != 0,
-                strike: span.marks & MARK_STRIKE != 0,
-                ..Format::default()
-            },
-        })
-        .collect()
 }
 
 /// Where one side of a sign's text sits: the point on the board it is centred
@@ -320,14 +315,7 @@ fn faces(kind: SignKind, properties: &[(Box<str>, Box<str>)]) -> (Face, Face) {
     )
 }
 
-fn draw_side(
-    font: &BitmapFont,
-    side: &Side,
-    kind: SignKind,
-    base: Vec3,
-    face: Face,
-    mesh: &mut EntityMesh,
-) {
+fn draw_side(side: &Side, kind: SignKind, base: Vec3, face: Face, mesh: &mut EntityMesh) {
     let hanging = matches!(kind, SignKind::Hanging | SignKind::WallHanging);
     let (px, line_height, max_width) = if hanging {
         (HANGING_PX, HANGING_LINE_HEIGHT, HANGING_MAX_WIDTH)
@@ -337,7 +325,7 @@ fn draw_side(
     let right = Vec3::Y.cross(face.normal);
     let outline = side.glow.then(|| rgb(side.outline));
     for (index, line) in side.lines.iter().enumerate() {
-        if line.spans.is_empty() || line.width <= 0.0 {
+        if line.width <= 0.0 {
             continue;
         }
         let top = (index as f32 - SIGN_LINES as f32 / 2.0) * line_height;
@@ -349,18 +337,34 @@ fn draw_side(
             px,
             lift: face.normal * LIFT,
         };
-        mesh.world_text(
-            plane,
-            colored_glyphs(font, &line.spans)
-                .filter(move |(_, x, _, _)| *x + left + max_width / 2.0 <= max_width)
-                .map(move |(code, x, color, italic)| (code, x + left, color, italic)),
-            span_lines(font, &line.spans).map(move |l| LabelLine {
-                from: l.from + left,
-                to: l.to + left,
-                ..l
-            }),
-            outline,
-        );
+        let mut draw = |part: &Row, outline| {
+            let (letters, strokes) = part.content();
+            mesh.world_text(
+                plane,
+                letters
+                    .filter(move |letter| letter.x + left + max_width / 2.0 <= max_width)
+                    .map(move |letter| WorldLetter {
+                        x: letter.x + left,
+                        ..letter
+                    }),
+                strokes.map(move |l| LabelLine {
+                    from: l.from + left,
+                    to: l.to + left,
+                    ..l
+                }),
+                outline,
+            );
+        };
+        if let Some(shadow) = &line.shadow {
+            // It lies on the outline of the letters (`1.21.11-shots-fonts`, frame `world_shadow`).
+            if outline.is_some() {
+                draw(line, outline);
+            }
+            draw(shadow, None);
+            draw(line, None);
+        } else {
+            draw(line, outline);
+        }
     }
 }
 
@@ -373,6 +377,47 @@ mod tests {
             .iter()
             .map(|(k, v)| ((*k).into(), (*v).into()))
             .collect()
+    }
+
+    #[test]
+    fn a_sign_draws_letters_beyond_the_sheet() {
+        use crate::v774_world_letters::{sheet_codes, test_letters};
+        let messages = ["ěé»", "Hi", "", ""].map(|line| Nbt::String(line.into()));
+        let text = Nbt::Compound(vec![("messages".into(), Nbt::List(messages.into()))]);
+        let mut letters = test_letters("ěé»");
+        let signs = SignTexts::default();
+        let side = signs.side(Some(&text), &Lang::new(), &mut letters);
+        assert_eq!(sheet_codes(&side.lines[0]), [None; 3]);
+        assert_eq!(side.lines[0].width, 9.0);
+        assert_eq!(sheet_codes(&side.lines[1]), [Some('H'), Some('i')]);
+        let mut mesh = EntityMesh::default();
+        let (front, _) = faces(SignKind::Standing, &props(&[("rotation", "0")]));
+        draw_side(&side, SignKind::Standing, Vec3::ZERO, front, &mut mesh);
+        assert!(!mesh.is_empty());
+    }
+
+    /// `1.21.11-shots-fonts`, frame `world_shadow`.
+    #[test]
+    fn the_shadow_of_a_glowing_sign_lies_on_the_outline() {
+        use crate::v774_world_letters::test_letters;
+        let quads = |shadow: Option<i32>| {
+            let mut line = vec![("text".into(), Nbt::String("é".into()))];
+            line.extend(shadow.map(|color| ("shadow_color".into(), Nbt::Int(color))));
+            let text = Nbt::Compound(vec![
+                ("messages".into(), Nbt::List(vec![Nbt::Compound(line)])),
+                ("has_glowing_text".into(), Nbt::Byte(1)),
+            ]);
+            let mut letters = test_letters("é");
+            let side = SignTexts::default().side(Some(&text), &Lang::new(), &mut letters);
+            let mut mesh = EntityMesh::default();
+            let (front, _) = faces(SignKind::Standing, &props(&[("rotation", "0")]));
+            draw_side(&side, SignKind::Standing, Vec3::ZERO, front, &mut mesh);
+            mesh.quad_count()
+        };
+        assert_eq!(quads(None), 9, "eight around the letter and the letter");
+        // The letter once more, over its shadow.
+        assert_eq!(quads(Some(-65536)), 11);
+        assert_eq!(quads(Some(0)), 9);
     }
 
     #[test]
