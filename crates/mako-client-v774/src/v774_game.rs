@@ -16,6 +16,7 @@ use mako_client_base::late_input::LateInput;
 use mako_client_base::quality_control::{GameFrame, QualityControl};
 use mako_client_cosmetics::cosmetics_sync::CosmeticsSync;
 use mako_client_cosmetics::model_cosmetics;
+use mako_particles::Sprite;
 use mako_physics_v774::{
     BlockHit, BlockPhysicsTable, CollisionWorld, Input, InteractionPacket, UseAction,
     WorldCollider, raycast_pick_block, view_vector,
@@ -81,7 +82,7 @@ use crate::limiter::{FrameLimiter, Pace, WindowActivity, lower_cap, vanilla_inac
 use crate::net_types::{Target, parse_uuid};
 use crate::safe_mode;
 use crate::startup::mark;
-use crate::v774_ambient::{self, Ambient};
+use crate::v774_ambient::{self, Ambient, Marks};
 use crate::v774_block_noises;
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
@@ -5193,11 +5194,21 @@ impl Game {
                         .and_then(|name| self.item_particle_texture_named(name)),
                 };
                 self.ready_effects();
+                let picture = match packet.particle.data {
+                    ParticleData::BlockState(state)
+                        if packet.particle.id == v774_effects::ID_BLOCK_MARKER =>
+                    {
+                        self.marker_picture(state as BlockState)
+                    }
+                    _ => None,
+                };
+                let picture = picture
+                    .or_else(|| block.map(|Texture { rect, tint }| Sprite::Block { rect, tint }));
                 let (world, blend) = (&self.world, self.biome_blend);
-                self.effects.on_packet_with(
+                self.effects.on_packet_sprites(
                     &packet,
                     [eye.x, eye.y, eye.z],
-                    |_| block,
+                    |_| picture,
                     |at| tinted.map(|kind| v774_particles::rgb(block_tint(world, kind, at, blend))),
                     item,
                 );
@@ -5405,6 +5416,42 @@ impl Game {
             let v = y as f32 + (q / 2) as f32 * half;
             [u / w, v / h, (u + half) / w, (v + half) / h]
         }))
+    }
+
+    /// The whole flat picture of an item model, from the sheet of the entities.
+    fn item_picture(&mut self, model: &str) -> Option<Sprite> {
+        let [first, .., last] = self.item_texels(&format!("model:item/{model}"))?;
+        Some(Sprite::Item {
+            rect: [first[0], first[1], last[2], last[3]],
+        })
+    }
+
+    /// What the marker of a block without faces shows: the picture of its item, which is not among
+    /// the block textures.
+    fn marker_picture(&mut self, state: BlockState) -> Option<Sprite> {
+        let registry = &self.assets.registry;
+        let model = match registry.short_name(state)? {
+            name @ ("barrier" | "structure_void") => name.to_string(),
+            "light" => format!("light_{:0>2}", registry.property(state, "level")?),
+            _ => return None,
+        };
+        self.item_picture(&model)
+    }
+
+    /// The invisible blocks that show themselves to who holds their item in Creative Mode, whatever
+    /// inventory was opened.
+    fn marks(&mut self) -> Marks {
+        if self.local.game_mode() != GAME_MODE_CREATIVE {
+            return Marks::None;
+        }
+        let inventory = &self.world.inventory;
+        match inventory.held_item_name(&self.world.registries) {
+            Some("minecraft:barrier") => Marks::Barriers(self.item_picture("barrier")),
+            Some("minecraft:light") => Marks::Lights(std::array::from_fn(|level| {
+                self.item_picture(&format!("light_{level:02}"))
+            })),
+            _ => Marks::None,
+        }
     }
 
     fn item_particle_texture(&mut self, item_id: i32) -> Option<ItemTexture> {
@@ -10154,13 +10201,7 @@ impl Game {
             return;
         }
         self.ready_effects();
-        // Barriers and light show themselves to who holds them in creative, whatever was opened.
-        let held = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
-            self.world
-                .inventory
-                .held_item_name(&self.world.registries)
-                .map(|name| name.trim_start_matches("minecraft:"))
-        });
+        let marks = self.marks();
         let weather = self.weather.state().view_combined();
         let world = &self.world;
         let biome_name = |id: u32| {
@@ -10176,7 +10217,7 @@ impl Game {
             game_time: self.game_ticks as i64,
             raining: weather.rain > 0.2,
             thundering: weather.thunder > 0.9,
-            held: held.flatten(),
+            marks,
             biome_name: &biome_name,
             biome_blend: self.biome_blend,
         };
