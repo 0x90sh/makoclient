@@ -1368,9 +1368,16 @@ impl Player {
                 self.velocity[1] = kept_y;
                 return BlockKind::Air;
             }
+            // A flyer still standing on the ground walks on it (`1.21.11-spectator-unlisted`).
+            let (speed, friction) = if self.on_ground {
+                let slip = self.block_below(world).friction;
+                let ground = self.effective_ground_speed() * (0.21600002 / (slip * slip * slip));
+                (ground, f64::from(slip * 0.91f32))
+            } else {
+                (speed, f64::from(0.91f32))
+            };
             self.move_relative(speed, strafe, forward);
             let res = self.move_and_collide(world, false);
-            let friction = f64::from(0.91f32);
             self.velocity[0] *= friction;
             self.velocity[1] = kept_y;
             self.velocity[2] *= friction;
