@@ -219,6 +219,11 @@ recorded as `recv_*`. The event `{"tick": N, "server_swing": {"tag": "x", "hand"
 makes tagged mobs swing on the server. Scenarios: `crates/mako-difftest/scenarios/1.21.11-entity-state`
 (traces) and `1.21.11-entity-state-shots` (frames).
 
+## Block pick probe
+
+`"block_pick_probe": true` writes `block-pick-probe.json`: which face and point of a block the crosshair is on,
+for 48 rays into every block state (`BlockPickProbe`).
+
 ## Block place probe
 
 `"block_place_probe": true` asks the client, after the scenario, what it predicts when each block item is
@@ -228,7 +233,7 @@ the records of `1.21.11-block-place-probe` and `-dark` into the client's table a
 
 `"block_place_around": true` asks what a placed block takes from its neighbours and what it changes in them
 (`block-place-around.json`, `tools/gen-around-record.py`). `block_place_cases` is a list of single placings
-(`item`, `yaw`, `pitch`, `face`, and `blocks` by their place from the target cell, up to two away); every cell that
+(`item`, `yaw`, `pitch`, `face`, `sneak`, `food`, `height` of the hit in the cell, and `blocks` by their place from the target cell, up to two away); every cell that
 changes is written to `block-place-cases.json`.
 
 ## Mixin interception points

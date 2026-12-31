@@ -936,6 +936,9 @@ public final class Oracle {
 		if (scenario.blockUseProbe) {
 			writeExtra("block-use-probe.json", BlockUseProbe.run(mc));
 		}
+		if (scenario.blockPickProbe) {
+			writeExtra("block-pick-probe.json", BlockPickProbe.run(mc));
+		}
 		if (scenario.blockPlaceProbe) {
 			writeExtra("block-place-probe.json", BlockPlaceProbe.run(mc, scenario.blockPlaceItems));
 		}
