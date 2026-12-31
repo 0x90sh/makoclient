@@ -41,6 +41,8 @@ const MAX_SAVED_POPULATED: usize = 262_144;
 pub const CONTAINER_FORMAT: u32 = 1;
 const MAX_SAVED_CONTAINERS: usize = 65_536;
 const MAX_ENTITY_BYTES: u64 = 8 * 1024 * 1024;
+/// 48 MiB for what the items hold (`item_data.rs`) and room for some 30,000 full chests.
+const MAX_CONTAINER_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_SAVED_ITEM_ENTITIES: usize = 4096;
 const MAGIC: &[u8; 4] = b"M774";
 const MAX_META_BYTES: u64 = 64 * 1024;
@@ -1279,10 +1281,10 @@ pub fn read_containers(dir: &Path) -> Result<Vec<SavedContainerV774>, SaveError>
         Err(error) => return Err(SaveError::io(WHAT)(error)),
     };
     let mut bytes = Vec::new();
-    file.take(MAX_ENTITY_BYTES + 1)
+    file.take(MAX_CONTAINER_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(SaveError::io(WHAT))?;
-    if bytes.len() as u64 > MAX_ENTITY_BYTES {
+    if bytes.len() as u64 > MAX_CONTAINER_BYTES {
         return Err(SaveError::damaged(WHAT, "it is too large"));
     }
     check_format(&bytes, CONTAINER_FORMAT, WHAT)?;
@@ -1311,6 +1313,13 @@ pub fn write_containers(dir: &Path, containers: &[SavedContainerV774]) -> Result
         containers: containers.to_vec(),
     })
     .map_err(|_| SaveError::damaged("container file", "it cannot be written"))?;
+    // It would be taken for damaged at the next start, and all chests would be empty.
+    if containers.len() > MAX_SAVED_CONTAINERS || bytes.len() as u64 > MAX_CONTAINER_BYTES {
+        return Err(SaveError::damaged(
+            "container file",
+            "it would be too large",
+        ));
+    }
     write_atomic(&path, &bytes, "container file")
 }
 
