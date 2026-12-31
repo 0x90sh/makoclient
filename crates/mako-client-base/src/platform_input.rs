@@ -2,7 +2,7 @@
 //! On the other systems every call here passes its input through or makes the plain winit call. Input methods
 //! work the same everywhere.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize, Size};
 use winit::error::ExternalError;
@@ -34,6 +34,10 @@ mod mac {
 
 const MAC: bool = cfg!(target_os = "macos");
 const WINDOW_SIZE: (u32, u32) = (1280, 720);
+
+/// The last key event of any window. Only winit can make one, so text that belongs to no key borrows it. The title
+/// screen and the game it starts share it, because an input method keeps most keys for itself.
+static LAST_KEY: Mutex<Option<(DeviceId, KeyEvent)>> = Mutex::new(None);
 
 /// Whether changing the video mode of the monitor is offered. On macOS a borderless window already goes straight
 /// to the display, the listed modes leave out the Retina ones, and winit aborts when the system refuses one.
@@ -71,7 +75,8 @@ pub struct PlatformInput {
     moved: bool,
     counts: (f64, f64),
     fullscreen: Option<bool>,
-    last_key: Option<(DeviceId, KeyEvent)>,
+    /// Text that came before the first key event.
+    waiting: String,
 }
 
 impl PlatformInput {
@@ -93,10 +98,16 @@ impl PlatformInput {
                 device_id,
                 event,
                 is_synthetic,
-            } if event.state.is_pressed() => {
-                self.last_key = Some((device_id, event.clone()));
-                if taken(&event.logical_key) {
-                    return WindowEvent::Ime(Ime::Preedit(String::new(), None));
+            } => {
+                *last_key() = Some((device_id, event.clone()));
+                let waiting = std::mem::take(&mut self.waiting);
+                if event.state.is_pressed() {
+                    if taken(&event.logical_key) {
+                        return WindowEvent::Ime(Ime::Preedit(String::new(), None));
+                    }
+                } else if !waiting.is_empty() {
+                    // The release of the key that finished the word. The game never saw its press.
+                    return self.typed(waiting);
                 }
                 WindowEvent::KeyboardInput {
                     device_id,
@@ -161,8 +172,9 @@ impl PlatformInput {
 
     /// Text from a dead key or an input method belongs to no key. It comes as a press of a key that nothing can
     /// be bound to, so every text field takes it like any other typed text.
-    fn typed(&self, text: String) -> WindowEvent {
-        let Some((device_id, mut event)) = self.last_key.clone() else {
+    fn typed(&mut self, text: String) -> WindowEvent {
+        let Some((device_id, mut event)) = last_key().clone() else {
+            self.waiting.push_str(&text);
             return WindowEvent::Ime(Ime::Commit(text));
         };
         event.physical_key = PhysicalKey::Code(KeyCode::Convert);
@@ -255,6 +267,7 @@ impl PlatformInput {
             return;
         }
         if before.map(|field| field.is_some()) != Some(field.is_some()) {
+            self.waiting.clear();
             window.set_ime_allowed(field.is_some());
         }
         if let Some([x, y, width, height]) = field {
@@ -268,7 +281,12 @@ impl PlatformInput {
     /// Another `PlatformInput` had the window, so what this one told it no longer holds.
     pub fn window_is_back(&mut self) {
         self.typing = None;
+        self.waiting.clear();
     }
+}
+
+fn last_key() -> MutexGuard<'static, Option<(DeviceId, KeyEvent)>> {
+    LAST_KEY.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Windows still reports the keys an input method takes for itself, as `Process`: Enter picks a word there and
@@ -377,6 +395,18 @@ mod tests {
         assert!(taken(&Key::Named(NamedKey::Process)));
         assert!(!taken(&Key::Named(NamedKey::Enter)));
         assert!(!taken(&Key::Character("n".into())));
+    }
+
+    /// Only winit can make a key event, so what a key does with the text is not covered here.
+    #[test]
+    fn text_before_the_first_key_waits_for_one_while_the_window_stays() {
+        let mut input = PlatformInput::default();
+        for text in ["你", "好"] {
+            input.event(WindowEvent::Ime(Ime::Commit(text.to_owned())), false);
+        }
+        assert_eq!(input.waiting, "你好");
+        input.window_is_back();
+        assert_eq!(input.waiting, "");
     }
 
     #[test]
