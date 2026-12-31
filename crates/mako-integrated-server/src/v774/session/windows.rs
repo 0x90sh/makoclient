@@ -138,7 +138,8 @@ impl Session {
         if let Some(stack) = thrown {
             self.throw(stack, out);
         }
-        let taken = self.stove_window()
+        let stove = self.stove_window();
+        let taken = stove
             && self
                 .inventory
                 .menu_slot(STOVE_SLOTS - 1)
@@ -151,6 +152,10 @@ impl Session {
             let mut chests = self.chests();
             for (key, kept) in storage.keys().zip(open.slots.chunks(rows)) {
                 chests.set(key, kept);
+            }
+            // A furnace with nothing to do is forgotten, so what is put in has to start it.
+            if stove {
+                chests.wake_stove(storage.first);
             }
         }
         if taken {

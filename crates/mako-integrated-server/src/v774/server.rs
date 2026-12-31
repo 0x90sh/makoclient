@@ -30,6 +30,8 @@ mod line;
 mod looks_tests;
 mod players;
 mod stoves;
+#[cfg(test)]
+mod window_tests;
 
 use self::line::{Entrance, Outlet, Queue};
 use super::chests::ChestStore;
