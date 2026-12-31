@@ -297,7 +297,7 @@ class Windows:
     def check_window(self, out):
         window, free, front = self.window()
         check(f'the window {window} lies inside the free screen {free}', inside(window, free))
-        check(f'the launcher is in front, not {front!r}', front == WINDOW_TITLE)
+        check(f'the window in front is the launcher: {front!r}', front == WINDOW_TITLE)
         # The player starts the launcher once more while another program is in front.
         other = subprocess.Popen(['notepad'])
         wait_for('another program is in front', 30, self.other_window_in_front)
