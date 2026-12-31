@@ -291,7 +291,9 @@ pub fn boot(config_dir: &Path) -> Result<Boot> {
     let updated_to =
         update::take_install_confirmation(&config_dir.join(update::INSTALL_MARKER), &version);
     let kind = InstallKind::detect();
-    let can_self_update = update::can_self_update(kind, std::env::var_os("APPIMAGE").is_some());
+    let appimage = std::env::var_os("APPIMAGE")
+        .is_some_and(|image| update::appimage_replaceable(image.as_ref()));
+    let can_self_update = update::can_self_update(kind, appimage);
     let exe = std::env::current_exe().context("find the launcher file")?;
     let delta_dir = update::delta_install_dir(kind, can_self_update, &exe);
     let mut start = Start::Run;
@@ -584,13 +586,11 @@ impl Updater {
         };
         std::thread::spawn(move || {
             std::thread::sleep(update::INSTALL_HANDOFF_DELAY);
-            let installed = std::env::current_exe()
-                .map_err(|error| error.to_string())
-                .and_then(|launcher| staged.install(&marker, &launcher));
-            match installed {
-                Ok(Installed::Restart) => finish_with(EXIT_RESTART),
-                Ok(Installed::HandedOff) => finish_with(EXIT_HANDED_OFF),
-                Err(message) => updates.fail(message),
+            let launcher = std::env::current_exe().unwrap_or_default();
+            match updates.finish_install(staged, &marker, &launcher) {
+                Some(Installed::Restart) => finish_with(EXIT_RESTART),
+                Some(Installed::HandedOff) => finish_with(EXIT_HANDED_OFF),
+                None => {}
             }
         });
         Ok(())

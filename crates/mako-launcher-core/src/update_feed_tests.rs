@@ -797,6 +797,39 @@ fn run_check_stages_a_verified_full_update() {
     assert!(updates.begin_install(true).is_err());
 }
 
+#[cfg(not(windows))]
+#[test]
+fn an_update_that_cannot_be_installed_is_downloaded_again_only_on_request() {
+    let published = Published::new("0.2.0", "none", INSTALLER);
+    host_manifest(&published, "0.2.0", INSTALLER);
+    let updates = updates_for(&published.server, &published.keys, true);
+    let check = |updates: &Arc<Updates>, manual| {
+        run_check(updates, InstallKind::Nsis, Channel::Stable, true, manual);
+        let seen = published.server.seen();
+        let downloads = seen.iter().filter(|path| *path == "/file").count();
+        (updates.view().phase, downloads)
+    };
+    let version = || "0.2.0".to_string();
+    let ready = Phase::Ready { version: version() };
+    let available = Phase::Available { version: version() };
+    assert_eq!(check(&updates, false), (ready.clone(), 1));
+
+    let dir = tempfile::tempdir().expect("dir");
+    let marker = dir.path().join("update-target");
+    let staged = updates.begin_install(false).expect("staged");
+    // A Windows installer does not run here.
+    assert_eq!(updates.finish_install(staged, &marker, &marker), None);
+    assert!(updates.failed() && !marker.exists());
+
+    assert!(updates.begin_check());
+    assert_eq!(check(&updates, false), (available.clone(), 1));
+    assert!(updates.begin_check());
+    assert_eq!(check(&updates, true), (ready, 2));
+    let other_channel = Arc::new(updates.for_channel_change());
+    assert!(other_channel.begin_check());
+    assert_eq!(check(&other_channel, false), (available, 2));
+}
+
 #[test]
 fn run_check_reports_each_outcome_in_the_state_machine() {
     let published = Published::new("0.2.0", "none", INSTALLER);
