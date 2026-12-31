@@ -386,6 +386,7 @@ impl Book {
         let top = BOOK_TOP;
         let mut title = self.title.clone();
         if self.unsigned {
+            ui.typing_at(left + 36.0, top + 48.0, TEXT_WIDTH, LINE_HEIGHT);
             title.push('_');
             if !self.cursor_on(now) {
                 title.pop();
@@ -442,6 +443,11 @@ impl Book {
         };
         let lines = wrap(font, &text, TEXT_WIDTH);
         let visible = (MAX_EDIT_HEIGHT / LINE_HEIGHT) as usize;
+        if self.unsigned {
+            let row = lines.len().clamp(1, visible) - 1;
+            let y = top + 32.0 + row as f32 * LINE_HEIGHT;
+            ui.typing_at(left + 36.0, y, TEXT_WIDTH, LINE_HEIGHT);
+        }
         for (index, line) in lines.iter().take(visible).enumerate() {
             font.draw_flat(
                 ui,

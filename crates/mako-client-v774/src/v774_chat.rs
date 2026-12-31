@@ -2522,6 +2522,7 @@ impl ChatOverlay {
         let strip_top = height - INPUT_STRIP_HEIGHT;
         ui.rect(2.0, strip_top, width - 4.0, 12.0, rgba(0x000000, 0.5), 0.0);
         let y = strip_top + 2.0;
+        ui.typing_at(2.0, strip_top, width - 4.0, 12.0);
         // A line wider than the box scrolls so the caret stays inside it.
         let room = width - INPUT_LEFT - INPUT_RIGHT;
         let count = input.edit.len();
@@ -4410,6 +4411,7 @@ mod tests {
             overlay.key(KeyCode::ArrowLeft, None, false, true, false);
             let cursor = (10.0, row_y(0));
             draw_at(&mut overlay, &mut ui, now, cursor);
+            assert!(ui.typing().is_some());
             assert_eq!(overlay.press(cursor, true), ClickOutcome::default());
             assert_eq!(overlay.input.as_ref().unwrap().edit.text(), expected);
         }

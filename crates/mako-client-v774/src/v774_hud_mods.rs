@@ -263,12 +263,11 @@ impl ModHud {
         }
     }
 
-    /// The enabled local resource packs, lowest priority first (the options' order).
-    pub fn set_packs<'a>(&mut self, entries: impl DoubleEndedIterator<Item = &'a str>) {
+    /// The enabled local resource packs, highest priority first (the options' order).
+    pub fn set_packs<'a>(&mut self, entries: impl Iterator<Item = &'a str>) {
         self.packs.clear();
         self.packs.extend(
             entries
-                .rev()
                 .filter_map(crate::v774_packs::entry_name)
                 .map(str::to_string),
         );
@@ -1199,7 +1198,7 @@ mod tests {
     #[test]
     fn packs_are_listed_highest_priority_first() {
         let mut hud = ModHud::new(Mods::paused(), Instant::now());
-        hud.set_packs(["vanilla", "file/low.zip", "file/high.zip"].into_iter());
+        hud.set_packs(["high.zip", "file/low.zip"].into_iter());
         assert_eq!(hud.packs, ["high.zip", "low.zip"]);
     }
 

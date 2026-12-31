@@ -1031,7 +1031,7 @@ impl Pause {
                 let bar = Rect::new(x + 148.0, top, 6.0, track);
                 v774_frames::scroll_track(ui, bar);
                 if content > track {
-                    let thumb = (track * track / content).clamp(32.0, track);
+                    let thumb = (track * track / content).clamp(32.0, track.max(32.0));
                     let max = content - track;
                     let at = top + (track - thumb) * (self.stats_scroll / max).clamp(0.0, 1.0);
                     v774_frames::scroll_bar(ui, bar, at, thumb);
@@ -1512,6 +1512,18 @@ mod tests {
             let areas = if page == Page::Statistics { 2 } else { 1 };
             assert_eq!(shades, areas * 4, "{page:?}");
         }
+    }
+
+    #[test]
+    fn statistics_draw_in_a_window_lower_than_a_scroll_thumb() {
+        let mut pause = Pause::new(true);
+        pause.open();
+        pause.page = Page::Statistics;
+        pause.stats = Some(vec![("Jumps".into(), "1".into()); 40]);
+        let mut ui = Ui::new();
+        ui.begin(640, 120, 2.0);
+        pause.draw(&mut ui, (0.0, 0.0), &GameOptions::default());
+        assert!(ui.vertex_count() > 0);
     }
 
     #[test]

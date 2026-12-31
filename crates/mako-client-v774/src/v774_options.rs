@@ -2330,7 +2330,7 @@ impl OptionsScreen {
             let track = bottom - top;
             let thumb = (track * track / (track + max))
                 .floor()
-                .clamp(32.0, track - 8.0);
+                .clamp(32.0, (track - 8.0).max(32.0));
             let thumb_y = top + ((track - thumb) * self.scroll / max).floor();
             // 8 right of the row's right edge: 155 (buttons), 135 (languages), 168 (key binds).
             let bar_x = x + match self.page {
@@ -3651,8 +3651,11 @@ mod tests {
             Page::Accessibility,
         ] {
             let mut screen = screen(page);
-            ui.begin(1280, 720, 3.0);
-            screen.draw(&mut ui, (10.0, 10.0), &options);
+            // The second window is lower than a scroll bar's thumb.
+            for (width, height, scale) in [(1280, 720, 3.0), (640, 120, 2.0)] {
+                ui.begin(width, height, scale);
+                screen.draw(&mut ui, (10.0, 10.0), &options);
+            }
         }
     }
 }

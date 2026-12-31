@@ -1607,6 +1607,14 @@ impl ServerScreens {
             }
             return out;
         }
+        if let Some(Screen::Sign(sign)) = &self.screen {
+            if button == MouseButton::Left && sign_done_button(size).contains(cursor) {
+                out.send.push(ScreenSend::UpdateSign(sign.packet()));
+                self.screen = None;
+                out.closed = true;
+            }
+            return out;
+        }
         let Some(Screen::Dialog(top)) = &mut self.screen else {
             return out;
         };
@@ -2105,6 +2113,9 @@ fn draw_sign(
         let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
         let x = cx + 0.5 - (width / 2.0).floor();
         ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(0));
+        if row == sign.row {
+            ui.typing_at(cx - BOARD_W / 2.0, y, BOARD_W, LINE);
+        }
         if row == sign.row && caret {
             let at = sign.lines[row].cursor().saturating_sub(*skipped);
             if at >= text.chars().count() {
@@ -2161,6 +2172,9 @@ fn draw_hanging_sign(
         let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
         let x = cx + 0.5 - (width / 2.0).floor();
         ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(0));
+        if row == sign.row {
+            ui.typing_at(cx - HANG_SIZE / 2.0, y, HANG_SIZE, LINE);
+        }
         if row == sign.row && caret {
             let at = sign.lines[row].cursor().saturating_sub(*skipped);
             if at >= text.chars().count() {
@@ -2566,7 +2580,7 @@ fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32,
     let max = links_max_scroll(d, size);
     if max > 0.0 {
         let bar_x = area.x + area.w - LINKS_BAR_W;
-        let handle = (area.h * area.h / links_content(d)).clamp(32.0, area.h);
+        let handle = (area.h * area.h / links_content(d)).clamp(32.0, area.h.max(32.0));
         let y = area.y + (area.h - handle) * d.scroll / max;
         let track = Rect::new(bar_x, area.y, LINKS_BAR_W, area.h);
         crate::v774_frames::scroll_bar(ui, track, y, handle);
@@ -3123,6 +3137,51 @@ mod tests {
         assert!(!screens.is_open());
     }
 
+    #[test]
+    fn a_click_on_done_sends_the_sign_and_closes_it() {
+        for hanging in [false, true] {
+            let mut screens = ServerScreens::new();
+            let pos = BlockPos { x: 1, y: 64, z: 2 };
+            screens.open_sign(pos, true, "oak", hanging, Default::default(), now());
+            screens.key(KeyCode::KeyA, Some("shop"), false, false, &lang(), now());
+            let done = sign_done_button(SIZE);
+            let middle = (done.x + done.w / 2.0, done.y + done.h / 2.0);
+            let mut press = |button, at| screens.press(button, at, SIZE, &lang(), now());
+            for (button, at) in [
+                (MouseButton::Left, (middle.0, done.y - 5.0)),
+                (MouseButton::Right, middle),
+            ] {
+                let out = press(button, at);
+                assert!(out.send.is_empty() && !out.closed, "{out:?}");
+            }
+            let out = press(MouseButton::Left, middle);
+            let [ScreenSend::UpdateSign(p)] = out.send.as_slice() else {
+                panic!("{out:?}")
+            };
+            assert_eq!((p.pos, p.lines[0].as_str()), (pos, "shop"));
+            assert!(out.closed && !screens.is_open());
+        }
+    }
+
+    #[test]
+    fn input_methods_work_on_signs_and_not_on_a_screen_without_text() {
+        let mut screens = ServerScreens::new();
+        let typing = |screens: &mut ServerScreens| {
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            let mouse = ((0.0, 0.0), true);
+            screens.draw(&mut ui, mouse, &lang(), now(), &ContainerTextures::empty());
+            ui.typing().is_some()
+        };
+        for hanging in [false, true] {
+            let pos = BlockPos { x: 1, y: 64, z: 2 };
+            screens.open_sign(pos, true, "oak", hanging, Default::default(), now());
+            assert!(typing(&mut screens));
+        }
+        assert!(screens.show_dialog(&notice(None), &lang(), now()));
+        assert!(!typing(&mut screens));
+    }
+
     /// A hanging sign line stops at 60 pixels (10 W of 6), as in the real frame of `62_sign_hanging_oak`.
     #[test]
     fn hanging_sign_lines_stop_at_sixty_pixels() {
@@ -3538,6 +3597,13 @@ mod tests {
         place_links(top, size);
         assert_eq!(top.scroll, 66.0);
         assert_eq!(top.buttons[10].rect.y, 33.0 + 220.0 - 66.0);
+        // A window lower than the thumb of the scroll bar.
+        let mut ui = Ui::new();
+        ui.begin(640, 120, 2.0);
+        let mouse = ((0.0, 0.0), true);
+        let textures = ContainerTextures::empty();
+        screens.draw(&mut ui, mouse, &lang(), now(), &textures);
+        assert!(ui.vertex_count() > 0);
     }
 
     #[test]

@@ -398,6 +398,9 @@ impl Field {
             0.0,
         );
         ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0), 0.0);
+        if focused {
+            ui.typing_at(rect.x, rect.y, rect.w, rect.h);
+        }
         let at = (rect.x + 4.0, rect.y + (rect.h - 8.0) / 2.0, rect.w - 10.0);
         self.draw_line(ui, font, at, TEXT, focused && blink);
     }

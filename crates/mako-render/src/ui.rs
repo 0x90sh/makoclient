@@ -199,6 +199,8 @@ pub struct Ui {
     parked_mc: Option<mc_text::McState>,
     /// The font of the last `wide_glyph`.
     wide: Option<mc_text::McState>,
+    /// The text field of this frame that has the keyboard.
+    typing: Option<[f32; 4]>,
     /// Where each baked particle shape sits in the glyph atlas, small and large; baked on first use.
     particles: [[Option<[f32; 4]>; 2]; PARTICLE_SHAPES],
     /// Glyph atlas rectangles of `mask_icon` pictures, by picture address and pixel size.
@@ -246,6 +248,7 @@ impl Ui {
             mc: None,
             parked_mc: None,
             wide: None,
+            typing: None,
             particles: [[None; 2]; PARTICLE_SHAPES],
             masks: HashMap::new(),
             pictures: Default::default(),
@@ -282,6 +285,7 @@ impl Ui {
         self.invert = 0..0;
         self.restore_clip(NO_CLIP);
         self.icon_nudge = 0.0;
+        self.typing = None;
         if self.cells_full {
             self.cells_full = false;
             self.cells.clear();
@@ -294,6 +298,16 @@ impl Ui {
         };
         self.width = width_px.max(1) as f32;
         self.height = height_px.max(1) as f32;
+    }
+
+    /// Says that keys pressed now go into the text at this place.
+    pub fn typing_at(&mut self, x: f32, y: f32, width: f32, height: f32) {
+        self.typing = Some([x, y, width, height]);
+    }
+
+    /// The place of the text field that has the keyboard, in pixels of the window.
+    pub fn typing(&self) -> Option<[f32; 4]> {
+        self.typing.map(|place| place.map(|at| at * self.scale))
     }
 
     pub fn has_blur(&self) -> bool {
@@ -2163,6 +2177,17 @@ mod tests {
                 .collect();
             assert!(texels.iter().all(|column| *column == texels[0]), "{scale}");
         }
+    }
+
+    #[test]
+    fn a_text_field_has_the_keyboard_for_the_frame_that_draws_it() {
+        let mut ui = Ui::new();
+        ui.begin(1280, 720, 2.0);
+        assert_eq!(ui.typing(), None);
+        ui.typing_at(4.0, 300.0, 100.0, 12.0);
+        assert_eq!(ui.typing(), Some([8.0, 600.0, 200.0, 24.0]));
+        ui.begin(1280, 720, 2.0);
+        assert_eq!(ui.typing(), None);
     }
 
     #[test]
