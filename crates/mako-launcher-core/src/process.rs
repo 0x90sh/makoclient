@@ -83,7 +83,6 @@ pub struct ClientProcess {
     ended: Option<Session>,
     /// The game was asked to quit by "Stop game" and has not ended yet.
     stopping: bool,
-    notes: Vec<String>,
 }
 
 const EXIT_NOTE: &str = "last-exit";
@@ -185,11 +184,6 @@ impl ClientProcess {
     pub fn with_exit_notes(mut self, dir: Option<PathBuf>) -> Self {
         self.exit_note_dir = dir;
         self
-    }
-
-    /// A line for the start of the next game's log.
-    pub fn note(&mut self, line: String) {
-        self.notes.push(line);
     }
 
     fn note_exit(&self, how: &str) {
@@ -325,17 +319,14 @@ impl ClientProcess {
         if !executable.is_file() {
             bail!("Client executable was not found. Build mako-client beside the launcher first.");
         }
-        let mut sink = ClientLog::create(log, client_log::LIMIT)
+        let sink = ClientLog::create(log, client_log::LIMIT)
             .context("Could not create the client log.")?;
-        for line in self.notes.drain(..) {
-            let _ = sink.write_text(&format!("launcher: {line}\n"));
-        }
         let (reader, writer) = std::io::pipe().context("Could not create the client log.")?;
         let link = Link {
             provider,
             log: Box::new(writer.try_clone()?),
         };
-        let writer_for_launcher = writer.try_clone()?;
+        let mut own = writer.try_clone()?;
         let mut command = Command::new(executable);
         command
             .args(args)
@@ -350,7 +341,6 @@ impl ClientProcess {
         if let Some(launcher) = launcher_exe() {
             command.env(LAUNCHER_EXE_ENV, launcher);
         }
-        let mut own = writer_for_launcher;
         std::thread::spawn(move || client_log::pump(reader, sink));
         #[cfg(windows)]
         {
