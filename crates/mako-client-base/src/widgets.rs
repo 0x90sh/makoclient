@@ -331,6 +331,26 @@ pub fn dim(ui: &mut Ui) {
     gradient(ui, 0xc010_1010, 0xd010_1010);
 }
 
+pub fn field_box(ui: &mut Ui, rect: Rect, focused: bool) {
+    ui.rect(
+        rect.x - 1.0,
+        rect.y - 1.0,
+        rect.w + 2.0,
+        rect.h + 2.0,
+        rgb(0xa0a0a0), // grey whether focused or not, like the real text fields
+        0.0,
+    );
+    ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0), 0.0);
+    if focused {
+        ui.typing_at(rect.x, rect.y, rect.w, rect.h);
+    }
+}
+
+/// Where the text of a field starts and how much room it has.
+pub fn field_text(rect: Rect) -> (f32, f32, f32) {
+    (rect.x + 4.0, rect.y + (rect.h - 8.0) / 2.0, rect.w - 10.0)
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Field {
     edit: TextEdit,
@@ -389,20 +409,8 @@ impl Field {
     }
 
     pub fn draw(&self, ui: &mut Ui, font: &BitmapFont, rect: Rect, focused: bool, blink: bool) {
-        ui.rect(
-            rect.x - 1.0,
-            rect.y - 1.0,
-            rect.w + 2.0,
-            rect.h + 2.0,
-            rgb(0xa0a0a0), // grey whether focused or not, like the real text fields
-            0.0,
-        );
-        ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0), 0.0);
-        if focused {
-            ui.typing_at(rect.x, rect.y, rect.w, rect.h);
-        }
-        let at = (rect.x + 4.0, rect.y + (rect.h - 8.0) / 2.0, rect.w - 10.0);
-        self.draw_line(ui, font, at, TEXT, focused && blink);
+        field_box(ui, rect, focused);
+        self.draw_line(ui, font, field_text(rect), TEXT, focused && blink);
     }
 
     pub fn draw_line(

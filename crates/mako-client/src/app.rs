@@ -75,6 +75,7 @@ use crate::chat::{self, Click, Translations};
 use crate::chat_badge;
 use crate::chat_history::ChatHistory;
 use crate::chat_view::ChatSettings;
+use crate::command_block::{self, CommandBlockEdit};
 use crate::commands::{self, Change};
 pub(crate) use crate::connect_error::{friendly_connect_error, vanilla_disconnect_text};
 use crate::containers::{ContainerUi, PlayerPreview};
@@ -484,6 +485,8 @@ pub struct App {
     local_packs: Vec<ResourcePack>,
     server_pack: Option<ResourcePack>,
     book_use: bool,
+    /// The command block or the minecart with one that was clicked in the last tick.
+    command_use: Option<command_block::Target>,
     pack_prompt: Option<(ResourcePackSend, PackPrompt)>,
     pack_download: Option<PackDownload>,
     pack_requests: VecDeque<ResourcePackSend>,
@@ -2027,6 +2030,7 @@ impl App {
             local_packs: Vec::new(),
             server_pack: None,
             book_use: false,
+            command_use: None,
             pack_prompt: None,
             pack_download: None,
             pack_requests: VecDeque::new(),
@@ -4404,6 +4408,7 @@ impl App {
         let ctrl = self.ctrl;
         let actions = &mut self.click_actions;
         let book_use = &mut self.book_use;
+        let command_use = &mut self.command_use;
         let pick_boxes = &mut self.pick_boxes;
         let self_model = &mut self.self_model;
         let broken = &mut self.broken;
@@ -4783,6 +4788,10 @@ impl App {
                                 if let Some(net) = net {
                                     net.send_interact(id, None)?;
                                 }
+                                if creative && !local {
+                                    *command_use = command_use
+                                        .or_else(|| command_block::in_minecart(world, id));
+                                }
                                 if local
                                     && !spectator
                                     && let Some(survival) = survival
@@ -4802,6 +4811,10 @@ impl App {
                                 if local && !spectator {
                                     *local_use =
                                         Some((block, face, player.sneaking && stack.is_some()));
+                                }
+                                if creative && !local && !(player.sneaking && stack.is_some()) {
+                                    *command_use = command_use
+                                        .or_else(|| command_block::in_block(world, block));
                                 }
                                 if let Some(net) = net {
                                     net.send_use_on_block(block, face, cursor, stack)?;
@@ -4836,6 +4849,13 @@ impl App {
                             }
                             ClickAction::Turn { yaw, pitch } => player.set_rotation(yaw, pitch),
                         }
+                    }
+                    // The screen opens with the click, so the keys are already let go in this tick.
+                    if command_use.is_some() {
+                        *tick_input = mako_physics::Input {
+                            using_item: tick_input.using_item,
+                            ..mako_physics::Input::default()
+                        };
                     }
                     Ok(())
                 }
@@ -4881,6 +4901,12 @@ impl App {
         }
         if std::mem::take(&mut self.book_use) {
             self.open_held_book();
+        }
+        if let Some(target) = self.command_use.take() {
+            let now = Instant::now();
+            if let Some(edit) = CommandBlockEdit::open(target, &self.world, &self.lang, now) {
+                self.open_screen(Screen::CommandBlock(edit));
+            }
         }
         let mut placed_sign = None;
         let mut bed_use = None;
@@ -6223,11 +6249,30 @@ impl App {
         self.open_screen(Screen::Playing);
     }
 
+    fn command_block_button(&mut self, button: command_block::Button) {
+        match button {
+            command_block::Button::TrackOutput => self.hud.toggle_command_output(),
+            command_block::Button::Cancel => self.open_screen(Screen::Playing),
+            command_block::Button::Done => {
+                let Screen::CommandBlock(edit) = &self.hud.screen else {
+                    return;
+                };
+                let Some(packet) = edit.packet() else {
+                    return;
+                };
+                edit.keep_output_choice(&mut self.world);
+                self.send_window_packets(vec![packet]);
+                self.open_screen(Screen::Playing);
+            }
+        }
+    }
+
     fn menu_action(&mut self, action: MenuAction, event_loop: &ActiveEventLoop) {
         match action {
             MenuAction::Resume | MenuAction::CancelLink => self.open_screen(Screen::Playing),
             MenuAction::SignDone => self.close_sign_editor(),
             MenuAction::Book(action) => self.book_action(action),
+            MenuAction::CommandBlock(button) => self.command_block_button(button),
             MenuAction::Options => {
                 self.options_menu.open(true, self.difficulty);
                 if self.survival.is_some() && self.world_save.is_some() {
@@ -11135,6 +11180,7 @@ impl ApplicationHandler for App {
                 | Screen::Dead { .. }
                 | Screen::Sign(_)
                 | Screen::Book(_)
+                | Screen::CommandBlock(_)
                 | Screen::ConfirmDeathQuit
                 | Screen::ConfirmAccountSwitch => {
                     if let Some(gfx) = &mut self.gfx {
@@ -11142,6 +11188,7 @@ impl ApplicationHandler for App {
                         if self.hud.button_hovered(size) {
                             self.sounds.ui_click();
                         }
+                        self.hud.press_text_box(size);
                         if let Some(action) = self.hud.click(size) {
                             self.menu_action(action, event_loop);
                         } else if self.hud.screen == Screen::Achievements {
@@ -11266,6 +11313,30 @@ impl ApplicationHandler for App {
                                 }
                             }
                             KeyCode::Backspace => self.hud.backspace(),
+                            _ => {
+                                if let Some(typed) = &event.text {
+                                    self.hud.type_text(typed);
+                                }
+                            }
+                        }
+                    }
+                    Screen::CommandBlock(_) => {
+                        if !pressed {
+                            return;
+                        }
+                        match code {
+                            KeyCode::Escape => {
+                                self.command_block_button(command_block::Button::Cancel);
+                            }
+                            KeyCode::Enter | KeyCode::NumpadEnter => {
+                                self.command_block_button(command_block::Button::Done);
+                            }
+                            _ if self.hud.edit_chat(
+                                code,
+                                self.ctrl,
+                                self.shift,
+                                &mut self.clipboard,
+                            ) => {}
                             _ => {
                                 if let Some(typed) = &event.text {
                                     self.hud.type_text(typed);
@@ -14510,6 +14581,61 @@ mod tests {
             mako_world::BlockState::new(9, 0),
         );
         assert!((app.view_fov_scale() - 60.0 / 70.0).abs() < 1e-6);
+    }
+
+    /// The player walks towards a command block two blocks away and clicks on it.
+    fn app_with_a_click_on_a_command_block(gamemode: u8) -> App {
+        let mut app = zoom_app();
+        app.world = World::new();
+        app.world
+            .insert_column(ColumnPos { x: 0, z: 0 }, mako_world::Column::empty());
+        for z in 0..8 {
+            app.world.set_block(4, 63, z, BlockState::new(1, 0));
+        }
+        app.world.set_block(4, 65, 6, BlockState::new(137, 0));
+        app.world.tiles.set_data(
+            [4, 65, 6],
+            TileData::Command(mako_world::StoredCommand {
+                command: "say hi".into(),
+                ..Default::default()
+            }),
+        );
+        app.sim.spawn(4.5, 64.0, 4.5, 0.0, 0.0);
+        app.sim.player.on_ground = true;
+        app.gamemode = gamemode;
+        app.input.set(Action::Forward, true);
+        app.use_clicks = 1;
+        app.run_physics(0.05).unwrap();
+        app
+    }
+
+    #[test]
+    fn a_click_on_a_command_block_opens_its_screen_only_in_creative_mode() {
+        for gamemode in [0, 2] {
+            let app = app_with_a_click_on_a_command_block(gamemode);
+            assert_eq!(app.hud.screen, Screen::Playing);
+            assert!(app.sim.player.motion_z > 0.0, "still walking");
+        }
+        let mut app = app_with_a_click_on_a_command_block(1);
+        assert_eq!(app.sim.player.motion_z, 0.0, "the keys are let go at once");
+        let Screen::CommandBlock(edit) = &app.hud.screen else {
+            panic!("no screen: {:?}", app.hud.screen);
+        };
+        assert_eq!(edit.command(), "say hi");
+        app.command_block_button(command_block::Button::TrackOutput);
+        app.command_block_button(command_block::Button::Cancel);
+        assert_eq!(app.hud.screen, Screen::Playing);
+        let tracks = |app: &App| match &app.world.tiles.get([4, 65, 6]).unwrap().data {
+            TileData::Command(stored) => stored.track_output,
+            data => panic!("{data:?}"),
+        };
+        assert!(tracks(&app));
+        app.use_clicks = 1;
+        app.run_physics(0.05).unwrap();
+        app.command_block_button(command_block::Button::TrackOutput);
+        app.command_block_button(command_block::Button::Done);
+        assert_eq!(app.hud.screen, Screen::Playing);
+        assert!(!tracks(&app));
     }
 
     #[test]

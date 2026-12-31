@@ -20,6 +20,7 @@ pub mod chat_view;
 pub mod chunk_borders;
 pub mod chunk_ram;
 pub mod clipboard;
+pub mod command_block;
 pub mod connect_error;
 pub mod crash_log;
 pub mod crosshair;
