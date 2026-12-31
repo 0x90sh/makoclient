@@ -4496,7 +4496,7 @@ impl ModMenu {
             Page::Mod(i) => preview = self.draw_mod(ui, body, i, mods, frame, gui_scale),
             Page::Store => self.draw_store(ui, body, gui_scale),
             Page::Locker => self.draw_locker(ui, body, mods, gui_scale),
-            Page::Peakstone => self.draw_peakstone(ui, body),
+            Page::Peakstone => self.draw_peakstone(ui, body, mods),
             Page::HudEditor => {}
         }
         self.set_clip(ui, None);

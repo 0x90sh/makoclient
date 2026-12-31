@@ -33,8 +33,8 @@ mod waypoints;
 mod zoom;
 
 pub use catalog::{
-    BUILTIN, COUNTER_ITEMS, Category, FREELOOK_MODES, ModInfo, STYLE_KEYS, SettingDef, SettingKind,
-    find,
+    BUILTIN, COUNTER_ITEMS, Category, FREELOOK_MODES, KILL_SOUND_NAMES, ModInfo, STYLE_KEYS,
+    SettingDef, SettingKind, find,
 };
 pub use clicks::ClickRate;
 pub use combo::Combo;
