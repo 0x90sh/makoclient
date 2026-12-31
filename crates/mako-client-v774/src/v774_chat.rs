@@ -406,8 +406,26 @@ fn push_legacy(text: &str, base: &Style, out: &mut Vec<FlatSpan>) {
 
 /// The spans of a line of plain text with colour codes in it, white where none is.
 pub fn coded_spans(text: &str) -> Vec<FlatSpan> {
+    coded_spans_in(text, WHITE, 0)
+}
+
+/// Like `coded_spans`, with `color` and `marks` where no code says otherwise.
+pub fn coded_spans_in(text: &str, color: u32, marks: u8) -> Vec<FlatSpan> {
+    let base = Style {
+        color,
+        marks,
+        ..BASE
+    };
     let mut out = Vec::new();
-    push_legacy(text, &BASE, &mut out);
+    push_legacy(text, &base, &mut out);
+    out
+}
+
+/// A line of the language file with texts of their own looks in its places.
+pub fn fill_line(pattern: &str, args: &[Vec<FlatSpan>], color: u32) -> Vec<FlatSpan> {
+    let base = Style { color, ..BASE };
+    let mut out = Vec::new();
+    with_text_budget(|| format_translation(pattern, args, &base, &mut out));
     out
 }
 

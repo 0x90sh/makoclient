@@ -8213,11 +8213,11 @@ impl Game {
                     .selected
                     .and_then(|index| mako_world_v774::bundle::contents(stack).get(index))
                 {
-                    let mut lines =
-                        crate::v774_tooltip::lines(picked, lookups, items, self.chat.lang());
-                    lines.truncate(1);
                     view.selected_name =
-                        crate::v774_tooltip::spans(lines).pop().unwrap_or_default();
+                        crate::v774_tooltip::lines(picked, lookups, items, self.chat.lang())
+                            .into_iter()
+                            .next()
+                            .unwrap_or_default();
                     // The slot shows the bag open with the picked item in it.
                     let open = lookups
                         .item_name(stack.item_id)
@@ -8703,19 +8703,17 @@ impl Game {
                     self.options.modern.bind(ModernBind::SaveToolbar),
                     self.options.keys.get(Action::Hotbar(row as u8)),
                 ];
-                let line = crate::v774_tooltip::TooltipLine {
-                    text: hotbar_text(
+                let line = crate::v774_tooltip::line(
+                    hotbar_text(
                         self.chat.lang(),
                         "inventory.hotbarInfo",
                         "Save hotbar with %1$s + %2$s",
                         keys,
                     ),
-                    color: 0xffffff,
-                    italic: false,
-                };
+                    0xffffff,
+                );
                 let at = (self.cursor.0 / scale, self.cursor.1 / scale);
-                let spans = crate::v774_tooltip::spans(vec![line]);
-                crate::v774_chat::draw_tooltip(ui, &spans, at);
+                crate::v774_chat::draw_tooltip(ui, &[line], at);
             }
             if self.inventory_open
                 && let Some(creative) = &self.creative
@@ -8749,15 +8747,10 @@ impl Game {
                     for (at, name) in tabs.into_iter().enumerate() {
                         lines.insert(
                             (1 + at).min(lines.len()),
-                            crate::v774_tooltip::TooltipLine {
-                                text: name.to_string(),
-                                color: 0x5555ff,
-                                italic: false,
-                            },
+                            crate::v774_tooltip::line(name.to_string(), 0x5555ff),
                         );
                     }
                     let at = (self.cursor.0 / scale, self.cursor.1 / scale);
-                    let lines = crate::v774_tooltip::spans(lines);
                     match &bundle_view {
                         Some(view) => bundle_tooltip::draw(
                             ui,
@@ -8841,18 +8834,10 @@ impl Game {
                         self.chat.lang(),
                     );
                     if many && let Some(more) = self.chat.lang().get("gui.recipebook.moreRecipes") {
-                        lines.push(crate::v774_tooltip::TooltipLine {
-                            text: more.clone(),
-                            color: 0xffffff,
-                            italic: false,
-                        });
+                        lines.push(crate::v774_tooltip::line(more.clone(), 0xffffff));
                     }
                     if !lines.is_empty() {
-                        crate::v774_chat::draw_tooltip(
-                            ui,
-                            &crate::v774_tooltip::spans(lines),
-                            logical,
-                        );
+                        crate::v774_chat::draw_tooltip(ui, &lines, logical);
                     }
                 }
                 if let Some(stack) = stack {
@@ -8886,7 +8871,6 @@ impl Game {
                     // The real client's item tooltip: pitch 10 and a 2 pixel gap under the name (the
                     // same box as the enchanting offers', measured with a map in run 50504124983).
                     if !lines.is_empty() {
-                        let lines = crate::v774_tooltip::spans(lines);
                         match &bundle_view {
                             Some(view) => bundle_tooltip::draw(
                                 ui,
@@ -8938,12 +8922,12 @@ impl Game {
                         &self.assets.items,
                     )
                     .map(|stack| {
-                        crate::v774_tooltip::spans(crate::v774_tooltip::lines(
+                        crate::v774_tooltip::lines(
                             &stack,
                             &self.world.registries,
                             &self.assets.items,
                             self.chat.lang(),
-                        ))
+                        )
                     });
                     crate::v774_chat::draw_tooltip(
                         ui,
@@ -9011,12 +8995,12 @@ impl Game {
                     &self.assets.items,
                 );
                 if let Some(stack) = stack {
-                    let lines = crate::v774_tooltip::spans(crate::v774_tooltip::lines(
+                    let lines = crate::v774_tooltip::lines(
                         &stack,
                         &self.world.registries,
                         &self.assets.items,
                         self.chat.lang(),
-                    ));
+                    );
                     crate::v774_chat::draw_tooltip(ui, &lines, cursor);
                 }
             }
@@ -10635,7 +10619,7 @@ impl Game {
                     self.chat.lang(),
                 )
                 .iter()
-                .map(|line| line.text.as_str())
+                .map(|line| crate::v774_server_screens::plain_text(line))
                 .collect::<Vec<_>>()
                 .join(" ")
             });
