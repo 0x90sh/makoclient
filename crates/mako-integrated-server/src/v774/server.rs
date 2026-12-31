@@ -62,6 +62,10 @@ const EVICT_TICKS: u64 = 200;
 const EVICT_MARGIN: i32 = 4;
 // New worlds start at sunrise + 1000 ticks, like vanilla's first morning.
 const START_TIME_OF_DAY: i64 = 1000;
+/// How much of a tick the chunks for all guests together may take, give or take one chunk.
+const GUEST_CHUNKS_TIME: Duration = Duration::from_millis(10);
+/// How long the messages are read after every tick, however late the next one is.
+const INBOX_TIME: Duration = Duration::from_millis(10);
 const POSITION_QUANTUM: f64 = 4096.0;
 pub(super) const MAX_QUANTIZED_DELTA: i64 = 32_767;
 
@@ -422,7 +426,10 @@ struct State {
     /// By number, so in the order they came.
     peers: BTreeMap<u64, Peer>,
     save: Option<SaveTarget>,
+    /// What the last save could not write.
     save_error: Option<SaveError>,
+    /// Why the file of a player who left is not up to date. No later save makes up for it.
+    lost_player: Option<SaveError>,
     tick: u64,
     world_age: i64,
     time_of_day: i64,
@@ -1171,11 +1178,11 @@ impl State {
         self.spawn_drops(drops);
     }
 
-    fn record_save_result(&mut self, result: Result<(), SaveError>) {
-        if let Err(error) = result
-            && self.save_error.is_none()
-        {
-            self.save_error = Some(error);
+    /// Saves everything. What fails is tried again by the next save.
+    fn save_all(&mut self) {
+        self.save_error = self.save_world().err();
+        if let Some(error) = &self.save_error {
+            log::error!("the 1.21.11 world is not fully saved: {error}");
         }
     }
 
@@ -1210,7 +1217,7 @@ impl State {
         // Every part is written even when an earlier one fails, so one bad
         // file does not cost the players or the world metadata.
         let mut first_error = None;
-        if dirty && let Err(error) = target.write_chunks() {
+        if let Err(error) = target.save_chunks(dirty) {
             first_error.get_or_insert(error);
         }
         if let Err(error) = target.write_item_entities(&self.items.to_saved(&self.config.items)) {
@@ -1292,10 +1299,11 @@ impl State {
             self.broadcast(&payloads);
         }
         if self.save.is_some() && peer.session.phase() == Phase::Play {
-            let result = self
-                .save_player(&peer.session)
-                .and_then(|()| self.save_world());
-            self.record_save_result(result);
+            if let Err(error) = self.save_player(&peer.session) {
+                log::error!("a player who left is not saved: {error}");
+                self.lost_player.get_or_insert(error);
+            }
+            self.save_all();
         }
     }
 
@@ -1373,7 +1381,7 @@ impl State {
                     .session
                     .environment_tick(&mut self.world, raining, &mut out)
                     .is_err()
-                || (!peer.tx.is_behind()
+                || (!peer.session.is_guest()
                     && peer
                         .session
                         .follow_distances(&mut self.world, &mut out)
@@ -1397,6 +1405,7 @@ impl State {
                 }
             }
         }
+        self.stream_to_guests();
         self.broadcast(&broadcasts);
         for (id, payloads) in others {
             self.broadcast_except(id, &payloads);
@@ -1425,8 +1434,37 @@ impl State {
             self.evict_chunks();
         }
         if self.tick.is_multiple_of(AUTOSAVE_TICKS) && self.save.is_some() {
-            let result = self.save_world();
-            self.record_save_result(result);
+            self.save_all();
+        }
+    }
+
+    /// Sends guests some of the chunks they miss. With every tick another guest is first, so each
+    /// gets some when the time is not enough for all.
+    fn stream_to_guests(&mut self) {
+        let mut guests: Vec<u64> = self
+            .peers
+            .iter()
+            .filter(|(_, peer)| peer.session.is_guest() && !peer.tx.is_behind())
+            .map(|(id, _)| *id)
+            .collect();
+        let first = self.tick as usize % guests.len().max(1);
+        guests.rotate_left(first);
+        let begun = Instant::now();
+        for id in guests {
+            if begun.elapsed() >= GUEST_CHUNKS_TIME {
+                return;
+            }
+            let mut out = Output::default();
+            if let Some(peer) = self.peers.get_mut(&id)
+                && peer
+                    .session
+                    .follow_distances(&mut self.world, &mut out)
+                    .is_ok()
+            {
+                for payload in out.own {
+                    let _ = peer.tx.send(payload);
+                }
+            }
         }
     }
 
@@ -1531,14 +1569,30 @@ impl State {
                     let _ = peer.session.wake(&mut self.world, &mut Output::default());
                 }
                 if self.save.is_some() {
-                    let result = self.save_world();
-                    self.record_save_result(result);
+                    self.save_all();
                 }
                 return false;
             }
         }
         true
     }
+}
+
+/// Reads messages for a while. False when the world closes.
+fn read_inbox(state: &mut State, rx: &Receiver<Inbound>, time: Duration) -> bool {
+    let begun = Instant::now();
+    while begun.elapsed() < time {
+        match rx.try_recv() {
+            Ok(message) => {
+                if !state.handle(message) {
+                    return false;
+                }
+            }
+            Err(TryRecvError::Empty) => return true,
+            Err(TryRecvError::Disconnected) => return false,
+        }
+    }
+    true
 }
 
 fn thread_main(
@@ -1567,6 +1621,7 @@ fn thread_main(
         physics,
         save,
         save_error: None,
+        lost_player: None,
         tick: 0,
         world_age: 0,
         time_of_day: 0,
@@ -1579,6 +1634,8 @@ fn thread_main(
     state.items.set_entity_ids(state.config.entity_ids());
     if let Some(target) = &state.save {
         state.mobs.restore(&target.mobs, &state.config.items);
+        // Whoever joins gets to know only the mobs that are not put aside.
+        state.mobs.park_far(&[], &mut MobOutput::default());
         state.mobs.set_difficulty(
             super::mobs::Difficulty::from_index(i32::from(target.meta.difficulty))
                 .unwrap_or_default(),
@@ -1613,24 +1670,32 @@ fn thread_main(
             } else {
                 next + TICK
             };
+            // While every tick is late, this is the only time when anybody is listened to.
+            if !read_inbox(&mut state, &rx, INBOX_TIME) {
+                return state.lost_player.or(state.save_error);
+            }
             continue;
         }
         match rx.recv_timeout(next.saturating_duration_since(now)) {
             Ok(message) => {
                 if !state.handle(message) {
-                    return state.save_error;
+                    return state.lost_player.or(state.save_error);
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return state.save_error,
+            Err(RecvTimeoutError::Disconnected) => {
+                return state.lost_player.or(state.save_error);
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::save::SavesV774;
     use super::super::session::bed_tests::sleeper;
     use super::*;
+    use crate::save::GameMode;
 
     pub(super) fn state_with(config: ServerConfig, world: ServerWorld) -> State {
         State {
@@ -1642,6 +1707,7 @@ mod tests {
             peers: BTreeMap::new(),
             save: None,
             save_error: None,
+            lost_player: None,
             tick: 0,
             world_age: 0,
             time_of_day: 13_000,
@@ -1754,6 +1820,56 @@ mod tests {
             assert_ne!(taken, empty);
             assert_eq!(state.world.block(bed.x, bed.y, bed.z), empty);
         }
+    }
+
+    /// The disk can be full for a moment. What was built before that needs no other change to get
+    /// into the file.
+    #[test]
+    fn the_next_save_writes_the_chunks_that_a_failed_one_left() {
+        let temp = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(temp.path().join("saves")));
+        let (folder, _) = saves
+            .create("Test", 0, GameMode::Survival, WorldTypeV774::Flat, 0)
+            .unwrap();
+        let (config, world, _, bed) = sleeper();
+        let open = || {
+            let (blocks, items) = (config.blocks.clone(), config.items.clone());
+            saves.open_locked(&folder, blocks, items)
+        };
+        let mut state = state_with(config.clone(), world);
+        state.save = Some(open().unwrap());
+        let file = saves.dir(&folder).unwrap().join("chunks.bin");
+        std::fs::create_dir(&file).unwrap();
+        state.save_all();
+        assert!(state.save_error.is_some());
+        std::fs::remove_dir(&file).unwrap();
+        state.save_all();
+        assert!(state.save_error.is_none(), "{:?}", state.save_error);
+        drop(state);
+        let chunks = open().unwrap().chunks;
+        assert!(chunks.get(bed.x >> 4, bed.z >> 4).is_some());
+    }
+
+    /// The item stays in the world, so the connection would end again at every start.
+    #[test]
+    fn a_packet_that_is_too_large_does_not_end_the_connection() {
+        use std::sync::atomic::AtomicBool;
+        let (to_player, from_server) = crossbeam_channel::unbounded();
+        let (to_server, _inbox) = crossbeam_channel::unbounded();
+        let connection = LocalConnection {
+            peer: 1,
+            to_server,
+            from_server,
+            guest: None,
+        };
+        for size in [3, mako_protocol::frame::MAX_FRAME_LEN + 1, 4] {
+            to_player.send(vec![7; size]).unwrap();
+        }
+        drop(to_player);
+        let (mut wire, on) = (Vec::new(), AtomicBool::new(false));
+        let codec = mako_protocol::frame::FrameCodec::new();
+        super::super::tcp::write_all(&mut wire, codec, &connection, &on, &on);
+        assert_eq!(wire, [3, 7, 7, 7, 4, 7, 7, 7, 7]);
     }
 
     #[test]

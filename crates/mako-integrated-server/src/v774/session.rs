@@ -8,12 +8,13 @@ use mako_physics_v774::{Direction, Spot};
 
 use super::drops;
 use super::game_data::{EntityIds, GameData};
-use super::guests::Guest;
+use super::guests::{Guest, goodbye};
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
 use super::maps::MapStore;
 use super::server::Guests;
 use mako_protocol::Error as ProtocolError;
 use mako_protocol::codec::{read_string, write_string};
+use mako_protocol::frame::MAX_FRAME_LEN;
 use mako_protocol::packet::{
     Handshake, NextState, Packet, Ping, Pong, StatusRequest, StatusResponse, packet_id,
 };
@@ -50,7 +51,7 @@ use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetCursorItem,
 };
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
-use mako_world_v774::inventory::{MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS};
+use mako_world_v774::inventory::{MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS, stack_limit};
 use mako_world_v774::{
     AIR, BlockRegistry, Dimension, InventoryState, ItemRegistry,
     player_inventory_slot_to_menu_index,
@@ -69,7 +70,7 @@ use super::registries;
 use super::save::SaveTarget;
 use super::vitals::{Hazard, Vitals, VitalsChange};
 use super::world::ServerWorld;
-use crate::save::GameMode;
+use crate::save::{GameMode, SaveError};
 
 const MAX_EXPERIENCE: i32 = 100_000_000;
 const BRAND_CHANNEL: &str = "minecraft:brand";
@@ -180,7 +181,8 @@ impl Distances {
     }
 }
 
-/// Chunks up to this far are sent the moment they are wanted, those beyond over the next ticks.
+/// Chunks up to this far are sent the moment they are wanted, those beyond over the next ticks. For
+/// a guest that is only when it comes into the world, not when it walks.
 const AT_ONCE: i32 = 8;
 const GUEST_AT_ONCE: i32 = 1;
 /// How much of a tick the chunks beyond may take, and how many they are at most.
@@ -345,6 +347,36 @@ impl Output {
         self.broadcast.push(packet.encode()?);
         Ok(())
     }
+
+    /// Sends all slots of a window. When their data does not fit into one packet, the stacks with
+    /// the most of it go without.
+    fn send_window(&mut self, mut window: ContainerSetContent) -> Result<(), SessionError> {
+        let mut payload = window.encode()?;
+        if payload.len() > MAX_FRAME_LEN {
+            let carried = std::iter::once(&mut window.carried_item);
+            for stack in window.items.iter_mut().chain(carried) {
+                if data_size(stack).is_none_or(|size| size > MAX_FRAME_LEN / MOST_WINDOW_SLOTS) {
+                    stack.added.clear();
+                    stack.removed.clear();
+                }
+            }
+            payload = window.encode()?;
+        }
+        self.own.push(payload);
+        Ok(())
+    }
+}
+
+/// More than any window has slots, the player's own and the cursor included.
+const MOST_WINDOW_SLOTS: usize = 128;
+/// How much a stack may take that a guest makes in Creative. Everybody gets it in one packet when it
+/// lies on the ground, and a packet to the owner holds 2 MiB. A full book in any script fits.
+const MAX_GUEST_STACK: usize = 512 * 1024;
+
+fn data_size(stack: &Slot) -> Option<usize> {
+    let mut bytes = Vec::new();
+    stack.write(&mut bytes).ok()?;
+    Some(bytes.len())
 }
 
 /// The level and the progress to the next one for a total of experience points: the next level
@@ -1228,13 +1260,13 @@ impl Session {
         }
     }
 
-    fn restore(&mut self, save: &SaveTarget) {
-        let Some(data) = save.load_player(self.file()) else {
+    fn restore(&mut self, save: &SaveTarget) -> Result<(), SaveError> {
+        let Some(data) = save.load_player(self.file())? else {
             self.vitals.dead = self.config.hardcore && save.meta.over;
             if self.vitals.dead {
                 self.vitals.health = 0.0;
             }
-            return;
+            return Ok(());
         };
         self.had_save = true;
         let saved = data.mode.and_then(|id| PlayerMode::from_id(i32::from(id)));
@@ -1267,6 +1299,7 @@ impl Session {
             }
         }
         self.inventory.set_held_slot(data.selected as i32);
+        Ok(())
     }
 
     fn enter_play(
@@ -1281,8 +1314,18 @@ impl Session {
             None => self.radius,
         };
         self.position = world.spawn_point();
-        if let Some(save) = save {
-            self.restore(save);
+        if let Some(save) = save
+            && let Err(error) = self.restore(save)
+        {
+            // With an empty inventory the player would lose the one in the file at the next save.
+            log::error!("{} cannot play: {error}", self.name);
+            let reason = format!("Your items were not loaded: {error}");
+            out.own.extend(goodbye(Phase::Play, &reason));
+            self.phase = Phase::Closed;
+            return Ok(());
+        }
+        if !self.had_save {
+            self.position = self.free_spawn(world);
         }
         self.center = (
             (self.position[0].floor() as i32) >> 4,
@@ -1524,7 +1567,7 @@ impl Session {
     }
 
     fn send_inventory(&mut self, out: &mut Output) -> Result<(), SessionError> {
-        out.send(&ContainerSetContent {
+        out.send_window(ContainerSetContent {
             container_id: 0,
             state_id: self.inventory.player_state_id,
             items: self.inventory.player_slots.clone(),
@@ -1700,11 +1743,30 @@ impl Session {
         out.send(&play_cb::ChunkBatchFinished { size })
     }
 
+    /// Whether all new chunks come over the next ticks while the player walks.
+    fn is_streamed(&self) -> bool {
+        self.guest && self.config.distances.is_some()
+    }
+
+    fn unload_chunks(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        let (cx, cz) = self.center;
+        let r = self.radius;
+        let far = |&(x, z): &(i32, i32)| (x - cx).abs().max((z - cz).abs()) > r;
+        let mut stale: Vec<(i32, i32)> = self.loaded.iter().copied().filter(far).collect();
+        stale.sort_unstable();
+        for (x, z) in stale {
+            self.loaded.remove(&(x, z));
+            out.send(&UnloadChunk { x, z })?;
+        }
+        Ok(())
+    }
+
     fn stream_chunks(
         &mut self,
         world: &mut ServerWorld,
         out: &mut Output,
     ) -> Result<(), SessionError> {
+        self.unload_chunks(out)?;
         let (cx, cz) = self.center;
         let r = self.radius;
         let mut wanted = Vec::new();
@@ -1714,20 +1776,7 @@ impl Session {
             }
         }
         wanted.sort_by_key(|&(x, z)| (x - cx).pow(2) + (z - cz).pow(2));
-        let wanted_set: HashSet<(i32, i32)> = wanted.iter().copied().collect();
-        let mut stale: Vec<(i32, i32)> = self
-            .loaded
-            .iter()
-            .copied()
-            .filter(|c| !wanted_set.contains(c))
-            .collect();
-        stale.sort_unstable();
-        for (x, z) in stale {
-            self.loaded.remove(&(x, z));
-            out.send(&UnloadChunk { x, z })?;
-        }
-        // A guest can be anywhere with every packet, so most of its chunks come tick by tick.
-        let at_once = if self.guest && self.config.distances.is_some() {
+        let at_once = if self.is_streamed() {
             GUEST_AT_ONCE
         } else {
             AT_ONCE
@@ -1828,7 +1877,12 @@ impl Session {
                 chunk_x: center.0,
                 chunk_z: center.1,
             })?;
-            self.stream_chunks(world, out)?;
+            // A guest can be anywhere with every packet, and new chunks take long to make.
+            if self.is_streamed() {
+                self.unload_chunks(out)?;
+            } else {
+                self.stream_chunks(world, out)?;
+            }
         }
         Ok(())
     }
@@ -1940,7 +1994,9 @@ impl Session {
                     .ok()
                     .filter(|&i| i < PLAYER_MENU_SLOTS)
                 {
-                    self.inventory.player_slots[menu] = set.item;
+                    if !self.guest || self.may_make(&set.item) {
+                        self.inventory.player_slots[menu] = set.item;
+                    }
                     self.inventory.bump_state_id();
                     self.send_slot_update(menu, out)?;
                 }
@@ -2067,6 +2123,17 @@ impl Session {
         }
     }
 
+    /// Whether a guest may have this stack out of nothing. An unknown item would end the game of
+    /// everybody who gets to see it.
+    fn may_make(&self, stack: &Slot) -> bool {
+        let items = &self.config.items;
+        let known = u16::try_from(stack.item_id).is_ok_and(|id| items.item(id).is_some());
+        stack.is_empty()
+            || (known
+                && stack.count <= stack_limit(items, stack)
+                && data_size(stack).is_some_and(|size| size <= MAX_GUEST_STACK))
+    }
+
     fn click_container(
         &mut self,
         click: &ContainerClick,
@@ -2180,7 +2247,7 @@ impl Session {
     }
 
     fn send_menu(&mut self, out: &mut Output) -> Result<(), SessionError> {
-        out.send(&ContainerSetContent {
+        out.send_window(ContainerSetContent {
             container_id: self.crafting.container_id(),
             state_id: self.crafting.state_id(&self.inventory),
             items: self.crafting.contents(&self.inventory),
@@ -2307,7 +2374,7 @@ impl Session {
         open.slots.extend_from_slice(
             &self.inventory.player_slots[CHEST_STORAGE_FIRST..CHEST_STORAGE_END],
         );
-        out.send(&ContainerSetContent {
+        out.send_window(ContainerSetContent {
             container_id: open.id,
             state_id: open.state_id,
             items: open.slots.clone(),
@@ -2409,7 +2476,10 @@ impl Session {
         world: &mut ServerWorld,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        if let Some(state) = world.block(pos.x, pos.y, pos.z) {
+        // Asking for any other block would make its chunk.
+        if self.loaded.contains(&(pos.x >> 4, pos.z >> 4))
+            && let Some(state) = world.block(pos.x, pos.y, pos.z)
+        {
             out.send(&play_cb::BlockUpdate {
                 location: pos,
                 block_state: state as i32,
@@ -2425,9 +2495,16 @@ impl Session {
         world: &mut ServerWorld,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        match world.block(pos.x, pos.y, pos.z) {
-            Some(state) if state != AIR && self.within_reach(pos) => {
+        let state = self
+            .within_reach(pos)
+            .then(|| world.block(pos.x, pos.y, pos.z));
+        match state.flatten() {
+            Some(state) if state != AIR => {
+                let other = doubled::other_half(&self.config.blocks, world, pos, state);
                 self.change_block(pos, AIR, world, out)?;
+                if let Some(other) = other {
+                    self.change_block(other, AIR, world, out)?;
+                }
                 out.send_all(&hud_cb::LevelEvent {
                     event: LEVEL_EVENT_BLOCK_BREAK,
                     location: pos,
@@ -2502,6 +2579,9 @@ impl Session {
 
     /// Break progress one tick adds to the block at `pos` for this player.
     fn dig_speed(&self, pos: BlockPos, world: &mut ServerWorld) -> f32 {
+        if !self.within_reach(pos) {
+            return 0.0;
+        }
         let blocks = &self.config.blocks;
         let Some(state) = world.block(pos.x, pos.y, pos.z) else {
             return 0.0;
@@ -2738,6 +2818,12 @@ impl Session {
         world: &mut ServerWorld,
         out: &mut Output,
     ) -> Result<(), SessionError> {
+        if !self.within_reach(action.location) {
+            self.resend_block(action.location, world, out)?;
+            return out.send(&AcknowledgeBlockChange {
+                sequence: action.sequence,
+            });
+        }
         let clicked = world.block(action.location.x, action.location.y, action.location.z);
         // With sneak, the click is one of the item in the hand, if there is one.
         let of_the_item = self.sneaking && self.held_ids() != [0, 0];
@@ -3183,6 +3269,23 @@ mod tests {
 
         let sync = play_cb::SyncPosition::decode(&out.own[position]).unwrap();
         assert_eq!(sync.position, [0.5, -60.0, 0.5]);
+    }
+
+    #[test]
+    fn a_new_player_stands_on_what_was_built_at_the_spawn() {
+        let mut session = Session::new(ServerConfig::default());
+        let mut world = world();
+        let [x, y, z] = world.spawn_point();
+        for up in 0..3 {
+            assert!(world.set_block(0, y as i32 + up, 0, 1));
+        }
+        let out = join(&mut session, &mut world);
+        assert_eq!(session.position(), [x, y + 3.0, z]);
+        let told = out
+            .own
+            .iter()
+            .find_map(|p| play_cb::SyncPosition::decode(p).ok());
+        assert_eq!(told.unwrap().position, session.position());
     }
 
     #[test]
@@ -3883,6 +3986,74 @@ mod tests {
     const SNOW_ITEMS_REPORT: &[u8] = br#"{
         "minecraft:snow": {"components": {"minecraft:item_name": {"translate": "block.minecraft.snow"}}}
     }"#;
+
+    const HALVES_REPORT: &[u8] = br#"{
+        "minecraft:air": {"states": [{"id": 0, "default": true}]},
+        "minecraft:oak_door": {"states": [
+            {"id": 100, "default": true, "properties": {"facing": "north", "half": "lower"}},
+            {"id": 101, "properties": {"facing": "north", "half": "upper"}}
+        ]},
+        "minecraft:sunflower": {"states": [
+            {"id": 110, "properties": {"half": "upper"}},
+            {"id": 111, "default": true, "properties": {"half": "lower"}}
+        ]},
+        "minecraft:red_bed": {"states": [
+            {"id": 120, "default": true, "properties": {"facing": "east", "part": "foot"}},
+            {"id": 121, "properties": {"facing": "east", "part": "head"}},
+            {"id": 122, "properties": {"facing": "west", "part": "head"}}
+        ]},
+        "minecraft:oak_stairs": {"states": [
+            {"id": 130, "default": true, "properties": {"facing": "north", "half": "bottom"}},
+            {"id": 131, "properties": {"facing": "north", "half": "top"}}
+        ]}
+    }"#;
+
+    #[test]
+    fn breaking_one_half_takes_the_other_and_drops_one_item() {
+        let items = br#"{"minecraft:oak_door": {}, "minecraft:sunflower": {},
+            "minecraft:red_bed": {}, "minecraft:oak_stairs": {}}"#;
+        let config = ServerConfig {
+            game_mode: GameMode::Survival,
+            items: Arc::new(ItemRegistry::from_items_report(items).unwrap()),
+            blocks: Arc::new(BlockRegistry::from_blocks_report(HALVES_REPORT).unwrap()),
+            ..Default::default()
+        };
+        let mut session = Session::new(config);
+        let mut world = world();
+        join(&mut session, &mut world);
+        move_to(&mut session, &mut world, 0.5, -60.0, 0.5, 1);
+        let first = pos(2, world.surface_y(), 0);
+        let up = pos(2, first.y + 1, 0);
+        let east = pos(3, first.y, 0);
+        for (cells, both) in [
+            ([(first, 100), (up, 101)], true),
+            ([(first, 111), (up, 110)], true),
+            ([(first, 120), (east, 121)], true),
+            ([(first, 120), (east, 122)], false),
+            ([(first, 100), (up, 100)], false),
+            ([(first, 130), (up, 131)], false),
+        ] {
+            for broken in 0..2 {
+                for (at, state) in cells {
+                    assert!(world.set_block(at.x, at.y, at.z, state));
+                }
+                // A flower breaks at once, the others with the second packet.
+                let mut out = dig(&mut session, &mut world, cells[broken].0, 1);
+                if out.drops.is_empty() {
+                    out = mine(&mut session, &mut world, cells[broken].0, 2);
+                }
+                let what = format!("{cells:?}, {broken}");
+                assert_eq!(out.drops.len(), 1, "{what}");
+                let (other, state) = cells[1 - broken];
+                let left = if both { AIR } else { state };
+                assert_eq!(world.block(other.x, other.y, other.z), Some(left), "{what}");
+                let updates = out.broadcast.iter();
+                let updates = updates.filter(|p| play_cb::BlockUpdate::decode(p).is_ok());
+                assert_eq!(updates.count(), if both { 2 } else { 1 }, "{what}");
+                world.set_block(other.x, other.y, other.z, AIR);
+            }
+        }
+    }
 
     fn with_snow_item() -> (Session, ServerWorld) {
         let items = ItemRegistry::from_items_report(SNOW_ITEMS_REPORT).unwrap();

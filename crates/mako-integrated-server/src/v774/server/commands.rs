@@ -85,6 +85,9 @@ enum Target {
 impl State {
     pub(super) fn set_difficulty(&mut self, difficulty: Difficulty) {
         self.mobs.set_difficulty(difficulty);
+        for peer in self.peers.values_mut() {
+            peer.session.set_difficulty(difficulty.index());
+        }
         if let Ok(payload) = (ChangeDifficulty {
             difficulty: i32::from(difficulty.index()),
             locked: false,
