@@ -1240,10 +1240,11 @@ impl<'a> MenuCopy<'a> {
                     self.move_to(&mut stack, 10..46, true)
                 } else if menu < 10 {
                     self.move_to(&mut stack, 10..46, false)
-                } else if menu < 37 {
-                    self.move_to(&mut stack, 37..46, false)
                 } else {
-                    self.move_to(&mut stack, 10..37, false)
+                    // The grid comes first, then the other part of the player's own slots
+                    // (`1.21.11-own-windows/01_table_shift_in`, `02_table_shift_full`).
+                    self.move_to(&mut stack, 1..10, false)
+                        || self.move_between_rows(menu, &mut stack)
                 }
             }
             Layout::Storage { container, .. } => {
@@ -1396,7 +1397,13 @@ impl<'a> MenuCopy<'a> {
             return;
         }
         let result = self.layout.result() == Some(menu);
-        let amount = if whole_stack { held.count } else { 1 };
+        // What was crafted is never split (`1.21.11-own-windows/04_table_result_keys`).
+        let crafted = result && matches!(self.layout, Layout::Player | Layout::Table);
+        let amount = if whole_stack || crafted {
+            held.count
+        } else {
+            1
+        };
         self.slots[menu] = with_count(&held, held.count - amount);
         if result {
             self.took_result();
