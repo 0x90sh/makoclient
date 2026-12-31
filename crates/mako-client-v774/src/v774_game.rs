@@ -10051,7 +10051,8 @@ impl Game {
             return;
         }
         self.ready_effects();
-        let held = self.creative.is_some().then(|| {
+        // Barriers and light show themselves to who holds them in creative, whatever was opened.
+        let held = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
             self.world
                 .inventory
                 .held_item_name(&self.world.registries)
