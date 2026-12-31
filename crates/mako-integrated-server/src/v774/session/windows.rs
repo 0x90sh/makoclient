@@ -2,17 +2,24 @@
 
 use mako_protocol::v774::containers::PropertySet;
 use mako_protocol::v774::containers::clientbound::DeclareRecipes;
+use mako_protocol::v774::entities::clientbound::CloseContainer;
 use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::ContainerSetData;
 use mako_world_v774::menu_click::{
-    Layout, MODE_PICKUP, MODE_QUICK_CRAFT, MODE_THROW, MenuCopy, OUTSIDE,
+    Layout, MODE_PICKUP, MODE_QUICK_CRAFT, MODE_QUICK_MOVE, MODE_SWAP, MODE_THROW, MenuCopy,
 };
 use mako_world_v774::{MenuKind, RegistryLookups};
 
-use super::{Output, PlayerMode, Session, SessionError};
-use crate::v774::chests::Storage;
+use super::held::BINDING_CURSE;
+use super::{EYE_HEIGHT, Output, PlayerMode, Session, SessionError};
+use crate::v774::chests::{BlockKey, Storage};
+use crate::v774::crafting::RESULT;
 use crate::v774::furnace::{Cooker, STOVE_SLOTS};
+
+/// How far a window's block may be from the eye: the real server closes it between 8.47 and 8.52
+/// blocks (`1.21.11-own-windows/20_table_reach`, `21_chest_reach`).
+const WINDOW_REACH: f64 = 8.5;
 
 const DRAG_START: i8 = 0;
 const DRAG_ADD: i8 = 1;
@@ -71,20 +78,19 @@ impl Session {
         self.chests().wake_stove(storage.first);
     }
 
-    pub(super) fn apply_window_click(
+    /// Plays a click out on the open menu by the rules the client predicts it with, and throws what
+    /// leaves the window. Returns the slots before the click.
+    pub(super) fn play_click(
         &mut self,
         click: &ContainerClick,
-        storage: Storage,
         out: &mut Output,
-    ) -> Result<(), SessionError> {
-        let Some(layout) = Layout::of(&self.inventory) else {
-            return Ok(());
-        };
+    ) -> Option<Vec<Slot>> {
+        let layout = Layout::of(&self.inventory)?;
+        self.inventory.binding_curse = Some(BINDING_CURSE);
         let items = self.config.items.clone();
         let lookups = RegistryLookups::default();
         let mut menu = MenuCopy::of(&self.inventory, layout, &items, &lookups);
         let before = menu.slots.clone();
-        let held = menu.cursor.clone();
         if click.mode == MODE_QUICK_CRAFT {
             let phase = click.button & 3;
             let button = (click.button >> 2) & 3;
@@ -118,27 +124,52 @@ impl Session {
             self.drag = None;
             menu.click(click.slot, click.button, click.mode);
         }
-        let slot = usize::try_from(click.slot).ok();
-        let thrown: Option<Slot> = if click.mode == MODE_THROW {
-            slot.and_then(|slot| {
-                let was = before.get(slot)?;
-                let count = was.count - menu.slots.get(slot)?.count;
-                (count > 0).then(|| Slot {
-                    count,
-                    ..was.clone()
-                })
-            })
-        } else if click.mode == MODE_PICKUP && click.slot == OUTSIDE {
-            let count = held.count - menu.cursor.count.max(0);
-            (count > 0).then_some(Slot { count, ..held })
-        } else {
-            None
-        };
         menu.commit(&mut self.inventory, &before);
-        if let Some(stack) = thrown {
-            self.throw(stack, out);
+        self.throw_all(menu.thrown, out);
+        Some(before)
+    }
+
+    /// A click in the player's own menu or on a crafting table. Returns the menu slots that changed.
+    pub(super) fn play_crafting_click(
+        &mut self,
+        click: &ContainerClick,
+        out: &mut Output,
+    ) -> Vec<usize> {
+        let takes = matches!(
+            click.mode,
+            MODE_PICKUP | MODE_QUICK_MOVE | MODE_SWAP | MODE_THROW
+        );
+        if takes && usize::try_from(click.slot) == Ok(RESULT) {
+            self.drag = None;
+            let changed = self.crafting.take_result(
+                &mut self.inventory,
+                &self.config.recipes,
+                &self.config.items,
+                click.button,
+                click.mode,
+            );
+            let thrown = self.crafting.take_thrown();
+            self.throw_all(thrown, out);
+            return changed;
         }
-        let taken = self.stove_window()
+        let before = self.crafting.contents(&self.inventory);
+        self.crafting.lend(&mut self.inventory);
+        self.play_click(click, out);
+        self.crafting
+            .settle(&mut self.inventory, &self.config.recipes, &before)
+    }
+
+    pub(super) fn apply_window_click(
+        &mut self,
+        click: &ContainerClick,
+        storage: Storage,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        let Some(before) = self.play_click(click, out) else {
+            return Ok(());
+        };
+        let stove = self.stove_window();
+        let taken = stove
             && self
                 .inventory
                 .menu_slot(STOVE_SLOTS - 1)
@@ -152,6 +183,10 @@ impl Session {
             for (key, kept) in storage.keys().zip(open.slots.chunks(rows)) {
                 chests.set(key, kept);
             }
+            // A furnace with nothing to do is forgotten, so what is put in has to start it.
+            if stove {
+                chests.wake_stove(storage.first);
+            }
         }
         if taken {
             let experience = self.chests().take_experience(storage.first);
@@ -162,6 +197,36 @@ impl Session {
             }
         }
         Ok(())
+    }
+
+    /// Closes whatever is open: the cursor stack and the crafting grid go back to the inventory, and
+    /// what does not fit is thrown.
+    pub fn put_away(&mut self, out: &mut Output) {
+        self.close_chest(out);
+        let rest = self.crafting.close(&mut self.inventory, &self.config.items);
+        self.throw_all(rest, out);
+    }
+
+    /// Closes the window of a block the player went away from.
+    pub(super) fn close_far_window(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        let container_id = match (self.chest, self.crafting.table()) {
+            (Some((id, storage)), _) if !storage.keys().any(|key| self.reaches_window(key)) => id,
+            (None, Some(key)) if !self.reaches_window(key) => self.crafting.container_id(),
+            _ => return Ok(()),
+        };
+        self.put_away(out);
+        out.send(&CloseContainer { container_id })?;
+        self.send_inventory(out)
+    }
+
+    pub(super) fn reaches_window(&self, (x, y, z): BlockKey) -> bool {
+        let [px, py, pz] = self.position;
+        let off = |low: i32, eye: f64| {
+            let low = f64::from(low);
+            (low - eye).max(eye - low - 1.0).max(0.0)
+        };
+        let (dx, dy, dz) = (off(x, px), off(y, py + EYE_HEIGHT), off(z, pz));
+        dx * dx + dy * dy + dz * dz < WINDOW_REACH * WINDOW_REACH
     }
 
     pub(crate) fn sync_stove(&mut self, out: &mut Output) -> Result<(), SessionError> {

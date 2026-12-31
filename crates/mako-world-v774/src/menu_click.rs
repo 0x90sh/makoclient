@@ -496,6 +496,8 @@ pub struct MenuCopy<'a> {
     /// The menu's first number: the levels an anvil asks for, the pattern chosen in a loom.
     number: i16,
     bundle_sound: Option<BundleSound>,
+    /// What the click throws on the ground, which only the server puts there.
+    pub thrown: Vec<Slot>,
 }
 
 impl<'a> MenuCopy<'a> {
@@ -558,6 +560,7 @@ impl<'a> MenuCopy<'a> {
                 0
             }),
             bundle_sound: None,
+            thrown: Vec::new(),
         };
         // The real client works out itself what a trade gives.
         menu.update_sell_item();
@@ -884,12 +887,9 @@ impl<'a> MenuCopy<'a> {
             if self.cursor.is_empty() {
                 return;
             }
-            if primary {
-                self.cursor = Slot::empty();
-            } else {
-                self.cursor.count -= 1;
-                empty_when_zero(&mut self.cursor);
-            }
+            let amount = if primary { self.cursor.count } else { 1 };
+            self.thrown.push(with_count(&self.cursor, amount));
+            self.cursor = with_count(&self.cursor, self.cursor.count - amount);
             return;
         }
         let Ok(menu) = usize::try_from(slot) else {
@@ -1240,10 +1240,11 @@ impl<'a> MenuCopy<'a> {
                     self.move_to(&mut stack, 10..46, true)
                 } else if menu < 10 {
                     self.move_to(&mut stack, 10..46, false)
-                } else if menu < 37 {
-                    self.move_to(&mut stack, 37..46, false)
                 } else {
-                    self.move_to(&mut stack, 10..37, false)
+                    // The grid comes first, then the other part of the player's own slots
+                    // (`1.21.11-own-windows/01_table_shift_in`, `02_table_shift_full`).
+                    self.move_to(&mut stack, 1..10, false)
+                        || self.move_between_rows(menu, &mut stack)
                 }
             }
             Layout::Storage { container, .. } => {
@@ -1347,7 +1348,7 @@ impl<'a> MenuCopy<'a> {
                 // The displaced stack goes to the first free inventory slot.
                 let mut rest = source;
                 if !self.add_to_inventory(&mut rest) {
-                    // Dropped into the world.
+                    self.thrown.push(rest);
                 }
             } else {
                 self.slots[menu] = other;
@@ -1396,7 +1397,14 @@ impl<'a> MenuCopy<'a> {
             return;
         }
         let result = self.layout.result() == Some(menu);
-        let amount = if whole_stack { held.count } else { 1 };
+        // What was crafted is never split (`1.21.11-own-windows/04_table_result_keys`).
+        let crafted = result && matches!(self.layout, Layout::Player | Layout::Table);
+        let amount = if whole_stack || crafted {
+            held.count
+        } else {
+            1
+        };
+        self.thrown.push(with_count(&held, amount));
         self.slots[menu] = with_count(&held, held.count - amount);
         if result {
             self.took_result();
@@ -1412,6 +1420,7 @@ impl<'a> MenuCopy<'a> {
                 if result {
                     self.took_result();
                 }
+                self.thrown.push(next.clone());
                 dropped = next;
             }
         }

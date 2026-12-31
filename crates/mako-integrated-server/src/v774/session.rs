@@ -51,7 +51,9 @@ use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetCursorItem,
 };
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
-use mako_world_v774::inventory::{MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS, stack_limit};
+use mako_world_v774::inventory::{
+    CRAFTING_TABLE_SLOTS, MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS, stack_limit,
+};
 use mako_world_v774::{
     AIR, BlockRegistry, Dimension, InventoryState, ItemRegistry,
     player_inventory_slot_to_menu_index,
@@ -971,6 +973,7 @@ impl Session {
         if self.phase == Phase::Play {
             self.check_recipe_unlocks(out)?;
             self.tick_eating(out)?;
+            self.close_far_window(out)?;
         }
         if self.phase != Phase::Play || !self.mode.mortal() {
             return Ok(());
@@ -2150,19 +2153,24 @@ impl Session {
         if click.state_id != self.crafting.state_id(&self.inventory) {
             return self.send_menu(out);
         }
-        let changed = self.crafting.click(
-            &mut self.inventory,
-            &self.config.recipes,
-            &self.config.items,
-            click.slot,
-            click.button,
-            click.mode,
-        );
+        let held = self.inventory.cursor.clone();
+        let mut changed = self.play_crafting_click(click, out);
         let awarded = self.crafting.take_awarded();
-        if changed.is_empty() {
+        // What the client believes to have changed is told too, so that no wrong guess stays.
+        for &(slot, _) in &click.changed_slots {
+            if let Ok(slot) = usize::try_from(slot)
+                && slot < CRAFTING_TABLE_SLOTS
+                && !changed.contains(&slot)
+            {
+                changed.push(slot);
+            }
+        }
+        if changed.is_empty() && self.inventory.cursor == held {
             return Ok(());
         }
-        self.send_menu_changes(changed, out)?;
+        if !changed.is_empty() {
+            self.send_menu_changes(changed, out)?;
+        }
         out.send(&SetCursorItem {
             item: self.inventory.cursor.clone(),
         })?;
@@ -2336,9 +2344,7 @@ impl Session {
         title: &str,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        let rest = self.crafting.close(&mut self.inventory, &self.config.items);
-        self.throw_all(rest, out);
-        self.close_chest(out);
+        self.put_away(out);
         self.last_chest_id = self.last_chest_id % 100 + 1;
         let id = self.last_chest_id;
         self.chest = Some((id, storage));
@@ -2427,10 +2433,9 @@ impl Session {
         self.config.blocks.short_name(state) == Some(CRAFTING_TABLE)
     }
 
-    fn open_crafting_table(&mut self, out: &mut Output) -> Result<(), SessionError> {
-        let rest = self.crafting.close(&mut self.inventory, &self.config.items);
-        self.throw_all(rest, out);
-        let container_id = self.crafting.open_table();
+    fn open_crafting_table(&mut self, pos: BlockPos, out: &mut Output) -> Result<(), SessionError> {
+        self.put_away(out);
+        let container_id = self.crafting.open_table((pos.x, pos.y, pos.z));
         out.send(&OpenScreen {
             container_id,
             kind: MENU_CRAFTING,
@@ -2756,6 +2761,7 @@ impl Session {
         }
         self.xp_total = 0;
         self.send_experience(out)?;
+        self.close_chest(out);
         let mut stacks = self.crafting.close(&mut self.inventory, &self.config.items);
         for slot in &mut self.inventory.player_slots[FIRST_DROPPED_MENU_SLOT..] {
             if !slot.is_empty() {
@@ -2852,8 +2858,7 @@ impl Session {
         if clicked.is_some_and(|state| self.is_crafting_table(state))
             && self.within_reach(action.location)
         {
-            self.close_chest(out);
-            self.open_crafting_table(out)?;
+            self.open_crafting_table(action.location, out)?;
             return out.send(&AcknowledgeBlockChange {
                 sequence: action.sequence,
             });
@@ -3009,6 +3014,7 @@ mod tests {
 
     use crate::v774::crafting::{MODE_PICKUP, MODE_QUICK_MOVE};
     use crate::v774::world::FlatBlocks;
+    use mako_world_v774::menu_click::MODE_THROW;
 
     const UUID: u128 = 0x1111_2222_3333_4444_5555_6666_7777_8888;
 
@@ -5098,11 +5104,11 @@ mod tests {
             &mut world,
             &ContainerClick {
                 state_id: 2,
-                mode: 4,
+                mode: 9,
                 ..click.clone()
             },
         );
-        assert!(out.own.is_empty(), "unsupported click modes are ignored");
+        assert!(out.own.is_empty(), "unknown click modes are ignored");
     }
 
     #[test]
@@ -5630,6 +5636,31 @@ mod tests {
         assert_eq!(update.item, stack(log, 2));
         assert_eq!(session.inventory().player_slots[36], stack(log, 2));
         assert_eq!(session.inventory().cursor, stack(log, 2));
+    }
+
+    #[test]
+    fn the_drop_key_throws_one_item_or_one_whole_craft_and_all_with_control() {
+        let (mut session, mut world) = crafting_session();
+        let log = item(&session, "minecraft:oak_log");
+        let planks = item(&session, "minecraft:oak_planks");
+        session.inventory.player_slots[36] = stack(log, 5);
+        let mut throw = |slot, button| -> Vec<Slot> {
+            let out = menu_click(&mut session, &mut world, slot, button, MODE_THROW);
+            out.drops.into_iter().map(|drop| drop.stack).collect()
+        };
+        assert_eq!(throw(36, 0), [stack(log, 1)]);
+        assert_eq!(throw(36, 1), [stack(log, 4)]);
+        assert_eq!(throw(36, 0), []);
+        session.inventory.player_slots[9] = stack(log, 3);
+        menu_click(&mut session, &mut world, 9, CLICK_LEFT, MODE_PICKUP);
+        menu_click(&mut session, &mut world, 1, CLICK_LEFT, MODE_PICKUP);
+        let mut throw = |button| -> Vec<Slot> {
+            let out = menu_click(&mut session, &mut world, 0, button, MODE_THROW);
+            out.drops.into_iter().map(|drop| drop.stack).collect()
+        };
+        assert_eq!(throw(0), [stack(planks, 4)]);
+        assert_eq!(throw(1), [stack(planks, 4), stack(planks, 4)]);
+        assert_eq!(throw(1), []);
     }
 
     #[test]
