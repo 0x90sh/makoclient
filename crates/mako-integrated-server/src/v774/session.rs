@@ -1373,6 +1373,10 @@ impl Session {
         let have = self.inventory_items();
         for index in book.unlocked_by(&self.unlocked, UnlockEvent::Inventory(&have)) {
             self.unlocked[index] = true;
+        // The client starts on the first slot.
+        out.send(&play_cb::SetHeldSlot {
+            slot: i32::from(self.inventory.held_slot),
+        })?;
         }
         self.inventory_signature = self.signature();
     }
@@ -1689,6 +1693,9 @@ impl Session {
         view.min(i32::from(self.client_view_distance).max(2))
     }
 
+        // The client goes back to the first slot by itself; the real server doesn't tell it to
+        // (`1.21.11-own-worlds/respawn.json`).
+        self.inventory.set_held_slot(0);
     /// Follows the player's distances and sends some of the chunks that are still missing.
     pub fn follow_distances(
         &mut self,
@@ -4466,6 +4473,32 @@ mod tests {
         let ids = ids(&out);
         assert_eq!(ids[0], play_cb::Respawn::ID);
         let respawn = play_cb::Respawn::decode(&out.own[0]).unwrap();
+    /// The real client goes back to the first slot with every new life, also with keepInventory, and
+    /// the real server says nothing about it (Oracle traces run 52883437756). Ours kept the old one,
+    /// so what the player placed or ate from the first slot was not there.
+    #[test]
+    fn a_new_life_starts_on_the_first_slot() {
+        let recorded: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-own-worlds/respawn.json"
+        ))
+        .unwrap();
+        for scene in ["respawn_slot", "respawn_slot_keep"] {
+            let scene = &recorded[scene];
+            assert_eq!(scene["selected"][1][1], 3, "before the death");
+            assert_eq!(scene["selected"][2][1], 0, "after the respawn");
+            assert_eq!(scene["told_by_server"], serde_json::json!([]));
+        }
+
+        let (mut session, mut world, _) = survival();
+        feed(&mut session, &mut world, &play_sb::SetHeldSlot { slot: 3 });
+        fatal_fall(&mut session, &mut world);
+        assert_eq!(session.inventory().held_slot, 3);
+        let respawn = play_sb::ClientCommand { action: 0 };
+        let out = feed(&mut session, &mut world, &respawn);
+        assert_eq!(session.inventory().held_slot, 0);
+        assert!(!ids(&out).contains(&play_cb::SetHeldSlot::ID));
+    }
+
         assert_eq!(respawn.spawn.game_mode, 0);
         assert_eq!(respawn.copy_metadata, 0);
         assert!(ids.contains(&play_cb::PlayerAbilities::ID));

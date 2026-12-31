@@ -63,6 +63,8 @@ enum Seen {
 struct Client {
     connection: LocalConnection,
     entity_id: i32,
+    /// The hotbar slot the server put the player on.
+    held: Option<i32>,
 }
 
 impl Client {
@@ -75,6 +77,7 @@ impl Client {
         let mut client = Self {
             connection,
             entity_id: 0,
+            held: None,
         };
         client.send(&Handshake {
             protocol_version: PROTOCOL,
@@ -108,6 +111,9 @@ impl Client {
             match packet_id(&payload).unwrap() {
                 play_cb::Login::ID => {
                     client.entity_id = play_cb::Login::decode(&payload).unwrap().entity_id;
+                }
+                play_cb::SetHeldSlot::ID => {
+                    client.held = Some(play_cb::SetHeldSlot::decode(&payload).unwrap().slot);
                 }
                 play_cb::SyncPosition::ID => {
                     let sync = play_cb::SyncPosition::decode(&payload).unwrap();
@@ -283,6 +289,22 @@ fn break_target(server: &LocalServer, client: &Client) {
 fn a_broken_block_becomes_an_item_entity_the_player_picks_up() {
     let world = World::new();
     world.give(7, vec![(20, stack("minecraft:stone", 1))]);
+/// The client starts on the first slot, so what it placed from there did not exist.
+#[test]
+fn the_selected_slot_comes_back_with_the_world() {
+    let world = World::new();
+    let server = world.serve();
+    let client = Client::connect(&server, 7);
+    assert_eq!(client.held, Some(0));
+    client.send(&play_sb::SetHeldSlot { slot: 3 });
+    drop(client);
+    server.shutdown().unwrap();
+
+    let server = world.serve();
+    assert_eq!(Client::connect(&server, 7).held, Some(3));
+    server.shutdown().unwrap();
+}
+
     let server = world.serve();
     let client = Client::connect(&server, 7);
     break_target(&server, &client);
