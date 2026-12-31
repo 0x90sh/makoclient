@@ -4,8 +4,11 @@ use mako_protocol::v774::containers::PropertySet;
 use mako_protocol::v774::containers::clientbound::DeclareRecipes;
 use mako_protocol::v774::entities::clientbound::CloseContainer;
 use mako_protocol::v774::entities::serverbound::ContainerClick;
+use mako_protocol::v774::play::serverbound::PlaceRecipe;
+use mako_protocol::v774::recipe_book::clientbound::PlaceGhostRecipe;
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::ContainerSetData;
+use mako_world_v774::inventory::{same_kind, stack_limit};
 use mako_world_v774::menu_click::{
     Layout, MODE_CLONE, MODE_PICKUP, MODE_QUICK_CRAFT, MODE_QUICK_MOVE, MODE_SWAP, MODE_THROW,
     MenuCopy,
@@ -13,11 +16,15 @@ use mako_world_v774::menu_click::{
 use mako_world_v774::{MenuKind, RegistryLookups};
 
 use super::held::BINDING_CURSE;
-use super::{EYE_HEIGHT, Output, PlayerMode, Session, SessionError};
+use super::{
+    CHEST_STORAGE_END, CHEST_STORAGE_FIRST, EYE_HEIGHT, HOTBAR_MENU_FIRST, Output, PlayerMode,
+    Session, SessionError,
+};
 use crate::v774::chests::{BlockKey, Storage};
 use crate::v774::crafting::RESULT;
 use crate::v774::furnace::{Cooker, STOVE_SLOTS};
 
+const STOVE_INPUT: usize = 0;
 /// How far a window's block may be from the eye: the real server closes it between 8.47 and 8.52
 /// blocks (`1.21.11-own-windows/20_table_reach`, `21_chest_reach`).
 const WINDOW_REACH: f64 = 8.5;
@@ -77,6 +84,75 @@ impl Session {
             *inputs = self.config.recipes.cooking_inputs(cooker);
         }
         self.chests().wake_stove(storage.first);
+    }
+
+    pub(super) fn place_in_stove(
+        &mut self,
+        place: &PlaceRecipe,
+        storage: Storage,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        let cooker = match MenuKind::from_id(self.window_kind) {
+            Some(MenuKind::Furnace) => Cooker::Furnace,
+            Some(MenuKind::BlastFurnace) => Cooker::BlastFurnace,
+            Some(MenuKind::Smoker) => Cooker::Smoker,
+            _ => return Ok(()),
+        };
+        let recipes = self.config.recipes.clone();
+        let Some((accepted, display)) = recipes.cooking_placement(cooker, place.recipe) else {
+            return Ok(());
+        };
+        let fits =
+            |stack: &Slot| !stack.is_empty() && accepted.binary_search(&stack.item_id).is_ok();
+        let mut rows = self.chests().slots(storage.first);
+        let input = std::mem::replace(&mut rows[STOVE_INPUT], Slot::empty());
+        let before = if fits(&input) { input.count } else { 0 };
+        let (_, rest) = self.inventory.insert_stack(input, &self.config.items);
+        let returned = rest.is_empty();
+        rows[STOVE_INPUT] = rest;
+        let mut placed = !returned;
+        if returned {
+            let order = (HOTBAR_MENU_FIRST..CHEST_STORAGE_END)
+                .chain(CHEST_STORAGE_FIRST..HOTBAR_MENU_FIRST);
+            let slots = &mut self.inventory.player_slots;
+            if let Some(kind) = order
+                .clone()
+                .find(|&slot| fits(&slots[slot]))
+                .map(|slot| slots[slot].clone())
+            {
+                let wanted = if place.make_all { i32::MAX } else { before + 1 };
+                let mut owed = wanted.min(stack_limit(&self.config.items, &kind));
+                let mut count = 0;
+                for slot in order {
+                    let held = &mut slots[slot];
+                    if held.is_empty() || !same_kind(held, &kind) {
+                        continue;
+                    }
+                    let taken = held.count.min(owed);
+                    held.count -= taken;
+                    owed -= taken;
+                    count += taken;
+                    if held.count <= 0 {
+                        *held = Slot::empty();
+                    }
+                }
+                rows[STOVE_INPUT] = Slot { count, ..kind };
+                placed = true;
+            }
+        }
+        {
+            let mut chests = self.chests();
+            chests.set(storage.first, &rows);
+            chests.wake_stove(storage.first);
+        }
+        self.send_chest(storage, out)?;
+        if !placed {
+            out.send(&PlaceGhostRecipe {
+                container_id: place.container_id,
+                display: display.clone(),
+            })?;
+        }
+        Ok(())
     }
 
     /// Plays a click out on the open menu by the rules the client predicts it with, and throws what
@@ -272,6 +348,8 @@ impl Session {
 mod tests {
     use std::sync::Arc;
 
+    use mako_protocol::packet::Packet;
+
     use mako_world_v774::inventory::{CLICK_LEFT, OpenContainer, PLAYER_MENU_SLOTS};
     use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry};
 
@@ -317,6 +395,15 @@ mod tests {
             session.inventory.open_container,
             Some(OpenContainer { kind: 14, .. })
         ));
+        let key = (1, -60, 1);
+        let lit = session.chests().tick_stove(
+            key,
+            Cooker::Furnace,
+            &session.config.recipes,
+            &session.config.items,
+        );
+        assert!(!lit);
+        assert!(session.chests().stove_keys().is_empty());
         for slot in [3, 4] {
             let open = session.inventory.open_container.as_ref().unwrap();
             let click = ContainerClick {
@@ -330,8 +417,90 @@ mod tests {
             };
             session.click_container(&click, &mut out).unwrap();
         }
-        let kept = session.chests().slots((1, -60, 1));
+        let kept = session.chests().slots(key);
         assert_eq!(kept[0], stack("minecraft:raw_iron"));
         assert_eq!(kept[1], stack("minecraft:coal"));
+        assert_eq!(session.chests().stove_keys(), [key]);
+        let lit = session.chests().tick_stove(
+            key,
+            Cooker::Furnace,
+            &session.config.recipes,
+            &session.config.items,
+        );
+        assert!(lit);
+    }
+
+    #[test]
+    fn a_recipe_book_click_fills_the_furnace_input() {
+        let items = ItemRegistry::from_items_report(
+            br#"{"minecraft:air": {}, "minecraft:iron_ingot": {}, "minecraft:raw_iron": {},
+                "minecraft:stone": {}}"#,
+        )
+        .unwrap();
+        let recipe = r#"{"type":"minecraft:smelting","ingredient":"minecraft:raw_iron","result":{"id":"minecraft:iron_ingot"}}"#;
+        let recipes = RecipeBook::load(&items, &[recipe.as_bytes().to_vec()], &mut |_| None);
+        let stack = |name: &str, count: i32| Slot {
+            count,
+            item_id: i32::from(items.index(name).unwrap()),
+            added: Vec::new(),
+            removed: Vec::new(),
+        };
+        const BLOCKS: &[u8] = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:furnace": {"states": [{"id": 5, "default": true}]}
+        }"#;
+        let mut session = Session::new(ServerConfig {
+            blocks: Arc::new(BlockRegistry::from_blocks_report(BLOCKS).unwrap()),
+            items: Arc::new(items.clone()),
+            recipes: Arc::new(recipes),
+            ..Default::default()
+        });
+        let mut world = ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::default());
+        world.set_block(1, -60, 1, 5);
+        session.inventory.player_slots = vec![Slot::empty(); PLAYER_MENU_SLOTS];
+        session.inventory.player_slots[9] = stack("minecraft:raw_iron", 5);
+        let key = (1, -60, 1);
+        session.chests().set(key, &[stack("minecraft:stone", 2)]);
+        let pos = mako_protocol::v774::play::BlockPos { x: 1, y: -60, z: 1 };
+        let mut out = Output::default();
+        session.use_storage(pos, 5, &mut world, &mut out).unwrap();
+        let storage = session.chest.unwrap().1;
+        let click = |session: &mut Session, make_all: bool| {
+            let mut out = Output::default();
+            let place = PlaceRecipe {
+                container_id: session.chest.unwrap().0,
+                recipe: 0,
+                make_all,
+            };
+            session.place_in_stove(&place, storage, &mut out).unwrap();
+            let ghost = out
+                .own
+                .iter()
+                .any(|p| mako_protocol::packet::packet_id(p).unwrap() == PlaceGhostRecipe::ID);
+            (session.chests().slots(key)[0].clone(), ghost)
+        };
+        assert_eq!(
+            click(&mut session, false),
+            (stack("minecraft:raw_iron", 1), false)
+        );
+        assert_eq!(
+            session.inventory.player_slots[9],
+            stack("minecraft:raw_iron", 4)
+        );
+        assert_eq!(
+            session.inventory.player_slots[HOTBAR_MENU_FIRST],
+            stack("minecraft:stone", 2)
+        );
+        assert_eq!(
+            click(&mut session, false),
+            (stack("minecraft:raw_iron", 2), false)
+        );
+        assert_eq!(
+            click(&mut session, true),
+            (stack("minecraft:raw_iron", 5), false)
+        );
+        session.chests().set(key, &[stack("minecraft:stone", 1)]);
+        session.inventory.player_slots = vec![Slot::empty(); PLAYER_MENU_SLOTS];
+        assert_eq!(click(&mut session, false), (Slot::empty(), true));
     }
 }

@@ -33,6 +33,7 @@ mod input;
 mod locker;
 mod peakstone;
 mod profiles;
+mod scrollbar;
 mod shop;
 pub use profiles::ClipboardRequest;
 mod pack_options;
@@ -721,13 +722,20 @@ fn section_rows(section: Section) -> &'static [Row] {
 fn limited_rows(section: Section) -> &'static [Row] {
     match section {
         Section::General => &[Row::Accent, Row::Blur],
-        Section::Hud => &[
-            Row::Flag(Flag::HatReplacesHelmet),
-            Row::Guides,
-            Row::Snap,
-            Row::ResetLayout,
+        Section::Performance => &[
+            Row::Preset,
+            Row::Slider(Slider::RenderDistance),
+            Row::Slider(Slider::MaxFps),
+            Row::Flag(Flag::Vsync),
+            Row::Flag(Flag::LowLatency),
+            Row::Cycle(Cycle::SmoothLighting),
+            Row::Cycle(Cycle::Clouds),
+            Row::Cycle(Cycle::Particles),
+            Row::Slider(Slider::Mipmap),
+            Row::Flag(Flag::EntityShadows),
         ],
-        _ => &[],
+        Section::Hud | Section::Chat | Section::Privacy => section_rows(section),
+        Section::Import | Section::Developer => &[],
     }
 }
 
@@ -757,6 +765,7 @@ enum Hit {
     Slider(SliderTarget),
     KeyChip(usize, usize),
     Picker,
+    ScrollBar(scrollbar::Scroller),
     EditHud,
     Filter(usize),
     Search,
@@ -1275,6 +1284,8 @@ pub struct ModMenu {
     wheeled: Option<&'static str>,
     picker: Option<Picker>,
     slider: Option<(SliderTarget, Rect)>,
+    bars: Vec<scrollbar::Bar>,
+    bar_drag: Option<scrollbar::BarDrag>,
     capture: Option<(usize, usize, KeyCapture)>,
     nick_edit: Option<Field>,
     profiles: profiles::Profiles,
@@ -2103,6 +2114,8 @@ impl ModMenu {
             wheeled: None,
             picker: None,
             slider: None,
+            bars: Vec::new(),
+            bar_drag: None,
             capture: None,
             nick_edit: None,
             profiles: profiles::Profiles::default(),
@@ -2850,6 +2863,7 @@ impl ModMenu {
         self.stroke = None;
         self.picker = None;
         self.slider = None;
+        self.bar_drag = None;
         self.cancel_capture();
         self.profiles.reset();
         self.list_scroll.reset();
@@ -2865,6 +2879,7 @@ impl ModMenu {
         self.stroke = None;
         self.picker = None;
         self.slider = None;
+        self.bar_drag = None;
         self.cancel_capture();
         self.nick_edit = None;
         self.profiles.reset();
@@ -2896,6 +2911,10 @@ impl ModMenu {
         self.drawer_hover = self.has_sidebar() && self.rail.contains(self.menu_point(view));
         if let Some((from, yaw)) = self.locker_drag {
             self.locker_yaw = yaw - (x - from) / view.menu_scale() * locker::DRAG_DEGREES;
+            return;
+        }
+        if self.bar_drag.is_some() {
+            self.drag_bar(view);
             return;
         }
         self.paint(view, mods);
@@ -3200,6 +3219,13 @@ impl ModMenu {
                 ..Outcome::default()
             };
         }
+        if button == MouseButton::Left
+            && let Some(Hit::ScrollBar(which)) = hit
+        {
+            self.picker = None;
+            self.grab_bar(which, view);
+            return Outcome::default();
+        }
         if editor_first {
             let point = self.gui_point(view);
             if button == MouseButton::Left
@@ -3285,6 +3311,7 @@ impl ModMenu {
         if button == MouseButton::Left {
             self.pressed = None;
             self.locker_drag = None;
+            self.bar_drag = None;
         }
         if self
             .stroke
@@ -3325,6 +3352,11 @@ impl ModMenu {
                 scroll.finish();
             }
         };
+        if self.searching() {
+            wheel(&mut self.list_scroll);
+            self.picker = None;
+            return;
+        }
         match self.page {
             Page::Mods => wheel(&mut self.grid_scroll),
             Page::HudEditor => {
@@ -3363,7 +3395,14 @@ impl ModMenu {
             }
             Page::Mod(_) | Page::Settings => {
                 let over = self.hit_at(self.menu_point(view));
-                let packs = matches!(over, Some(Hit::ShaderList | Hit::ShaderPack(_)));
+                let packs = matches!(
+                    over,
+                    Some(
+                        Hit::ShaderList
+                            | Hit::ShaderPack(_)
+                            | Hit::ScrollBar(scrollbar::Scroller::Packs)
+                    )
+                );
                 if packs && self.shaders.pack_scroll.max() > 0.0 {
                     wheel(&mut self.shaders.pack_scroll);
                 } else {
@@ -3534,6 +3573,7 @@ impl ModMenu {
                 };
             }
             KeyCode::Escape => return self.back(),
+            KeyCode::PageUp | KeyCode::PageDown => self.page_scroll(code == KeyCode::PageDown),
             KeyCode::ArrowRight | KeyCode::Tab => self.focus = step(self.focus, 1),
             KeyCode::ArrowLeft => self.focus = step(self.focus, -1),
             KeyCode::ArrowDown => self.focus = step(self.focus, wide),
@@ -3672,6 +3712,7 @@ impl ModMenu {
             | Hit::Drawer
             | Hit::Help(_)
             | Hit::ShaderList
+            | Hit::ScrollBar(_)
             | Hit::Slider(_) => outcome.click = false,
             Hit::SearchClear => self.clear_search(),
             Hit::SearchResult(target) => self.go_to(target, mods),
@@ -4160,6 +4201,7 @@ impl ModMenu {
         };
         let previous_focus = self.focus_hit();
         self.hits.clear();
+        self.bars.clear();
         self.paint_grid = None;
         ui.set_scale(menu);
         let size = ui.size();
@@ -4991,25 +5033,8 @@ impl ModMenu {
         self.scrollbar(
             ui,
             Rect::new(body.x + body.w - 2.5, grid.y, 2.5, grid.h),
-            self.grid_scroll,
+            scrollbar::Scroller::Grid,
             content,
-        );
-    }
-
-    fn scrollbar(&self, ui: &mut Ui, track: Rect, scroll: SmoothScroll, content: f32) {
-        if scroll.max() <= 0.0 || content <= 0.0 {
-            return;
-        }
-        ui.rect(track.x, track.y, track.w, track.h, self.palette.card, 1.25);
-        let span = (track.h * (content - scroll.max()) / content).max(12.0);
-        let offset = (track.h - span) * (scroll.offset() / scroll.max()).clamp(0.0, 1.0);
-        ui.rect(
-            track.x,
-            track.y + offset,
-            track.w,
-            span,
-            self.palette.accent,
-            1.25,
         );
     }
 
@@ -5583,7 +5608,7 @@ impl ModMenu {
         self.scrollbar(
             ui,
             Rect::new(list.x + list.w - 2.5, list.y, 2.5, list.h),
-            self.list_scroll,
+            scrollbar::Scroller::List,
             content,
         );
         if notice > 0.0 {
@@ -5669,7 +5694,7 @@ impl ModMenu {
         self.scrollbar(
             ui,
             Rect::new(list.x + list.w - 2.5, list.y, 2.5, list.h),
-            self.list_scroll,
+            scrollbar::Scroller::List,
             content,
         );
         if pinned {
@@ -6129,9 +6154,13 @@ impl ModMenu {
         }
     }
 
-    fn mod_items(info: &ModInfo) -> Vec<Item> {
+    /// A limited menu leaves out the settings of 1.8.9 only: 1.21.11 never moves the inventory
+    /// aside for potion effects.
+    fn mod_items(&self, info: &ModInfo) -> Vec<Item> {
         let style = |slot: &usize| STYLE_KEYS.contains(&info.settings[*slot].key);
-        let slots: Vec<usize> = (0..info.settings.len()).collect();
+        let shown =
+            |slot: &usize| self.only.is_none() || info.settings[*slot].key != "center_inventory";
+        let slots: Vec<usize> = (0..info.settings.len()).filter(shown).collect();
         let general: Vec<usize> = slots.iter().copied().filter(|s| !style(s)).collect();
         let styled: Vec<usize> = slots.iter().copied().filter(style).collect();
         let mut items = Vec::new();
@@ -6281,7 +6310,7 @@ impl ModMenu {
         }
         let column = (body.w * 0.58).floor();
         let list = Rect::new(body.x, y, column, body.y + body.h - y);
-        let mut items = Self::mod_items(info);
+        let mut items = self.mod_items(info);
         if !self.shaders.has_options() && !self.shaders.reading_options() {
             items.retain(|&item| item != Item::ShaderOptions);
         }
@@ -6342,7 +6371,7 @@ impl ModMenu {
         self.scrollbar(
             ui,
             Rect::new(list.x + list.w - 2.5, list.y, 2.5, list.h),
-            self.list_scroll,
+            scrollbar::Scroller::List,
             content,
         );
 
@@ -7329,7 +7358,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(sections, ["General", "HUD"]);
+        assert_eq!(
+            sections,
+            ["General", "Performance", "HUD", "Chat", "Privacy"]
+        );
         assert!(has(&menu, Hit::EditorBlur) && !has(&menu, Hit::EditTheme));
         for query in ["guides", "vsync", "keystrokes", "motion blur", "e"] {
             menu.set_search_query(query);
@@ -7345,6 +7377,17 @@ mod tests {
                 }
             }
         }
+        let potions = BUILTIN
+            .iter()
+            .find(|info| info.id == mako_mods::POTION_STATUS)
+            .unwrap();
+        let slot = potions.setting("center_inventory").unwrap().0;
+        assert!(!menu.mod_items(potions).contains(&Item::Setting(slot)));
+        assert!(
+            ModMenu::new()
+                .mod_items(potions)
+                .contains(&Item::Setting(slot))
+        );
         menu.set_search_query("guides");
         assert!(
             menu.search
@@ -8441,6 +8484,80 @@ mod tests {
             (menu.list_scroll.offset() - moved).abs() < 1e-3,
             "touchpad pixels move at once"
         );
+    }
+
+    fn bar_point(menu: &ModMenu, which: scrollbar::Scroller, down: f32) -> (f32, f32) {
+        let rect = menu
+            .hits
+            .iter()
+            .rev()
+            .find(|(_, hit)| *hit == Hit::ScrollBar(which))
+            .map(|(rect, _)| *rect)
+            .unwrap_or_else(|| panic!("{which:?} has no scroll bar on screen"));
+        let s = VIEW.menu_scale();
+        ((rect.x + rect.w / 2.0) * s, (rect.y + rect.h * down) * s)
+    }
+
+    #[test]
+    fn search_results_on_the_mods_page_scroll_with_wheel_keys_and_bar() {
+        let fixture = Fixture::new();
+        let frame = fixture.frame();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Mods);
+        menu.set_search_query("s");
+        draw(&mut menu, &mods, &fixture);
+        let max = menu.list_scroll.max();
+        assert!(max > 0.0, "{max}");
+
+        menu.scroll(lines(-1.0), false, VIEW, &mut mods, &frame);
+        settle(&mut menu);
+        assert_eq!(menu.list_scroll.offset(), LINE_STEP.min(max));
+        assert_eq!(menu.grid_scroll.offset(), 0.0, "the hidden grid stays");
+
+        menu.list_scroll.reset();
+        menu.key(KeyCode::PageDown, None, false, &mut mods);
+        settle(&mut menu);
+        let page = menu.list_scroll.offset();
+        assert!(page > LINE_STEP.min(max), "{page}");
+        menu.key(KeyCode::PageUp, None, false, &mut mods);
+        settle(&mut menu);
+        assert_eq!(menu.list_scroll.offset(), 0.0);
+
+        draw(&mut menu, &mods, &fixture);
+        let (x, y) = bar_point(&menu, scrollbar::Scroller::List, 0.99);
+        menu.cursor(x, y, VIEW, &mut mods, &frame);
+        menu.press(MouseButton::Left, VIEW, &mut mods, &frame);
+        assert_eq!(menu.list_scroll.offset(), menu.list_scroll.max());
+        menu.cursor(x, 0.0, VIEW, &mut mods, &frame);
+        assert_eq!(
+            menu.list_scroll.offset(),
+            0.0,
+            "the thumb follows the mouse"
+        );
+        menu.release(MouseButton::Left, &mut mods);
+        menu.cursor(x, y, VIEW, &mut mods, &frame);
+        assert_eq!(menu.list_scroll.offset(), 0.0, "no drag after release");
+        assert!(menu.searching(), "the bar is not a result");
+    }
+
+    #[test]
+    fn a_scroll_bar_drags_the_grid_without_a_jump_when_the_thumb_is_taken() {
+        let fixture = Fixture::new();
+        let frame = fixture.frame();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Mods);
+        draw(&mut menu, &mods, &fixture);
+        let (x, y) = bar_point(&menu, scrollbar::Scroller::Grid, 0.02);
+        menu.cursor(x, y, VIEW, &mut mods, &frame);
+        menu.press(MouseButton::Left, VIEW, &mut mods, &frame);
+        assert_eq!(menu.grid_scroll.offset(), 0.0);
+        let (_, low) = bar_point(&menu, scrollbar::Scroller::Grid, 0.99);
+        menu.cursor(x, low, VIEW, &mut mods, &frame);
+        assert_eq!(menu.grid_scroll.offset(), menu.grid_scroll.max());
+        menu.release(MouseButton::Left, &mut mods);
+        assert!(menu.page == Page::Mods, "no card was clicked");
     }
 
     #[test]

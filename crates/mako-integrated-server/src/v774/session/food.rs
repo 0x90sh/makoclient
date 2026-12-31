@@ -1,4 +1,4 @@
-//! Eating: the client holds the use key and the server says when the food is gone.
+//! Eating and drinking: the client holds the use key and the server says when the item is gone.
 
 use mako_protocol::v774::entities::clientbound::EntityEvent;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
@@ -20,6 +20,8 @@ const MAX_CONSUME_TICKS: u32 = 1200;
 const BITE_INTERVAL: u32 = 4;
 const EAT_SOUND: &str = "entity.generic.eat";
 const BURP_SOUND: &str = "entity.player.burp";
+const DRINK_SOUND: &str = "entity.generic.drink";
+const CLEARS_EFFECTS: &str = "minecraft:clear_all_effects";
 const EAT_VOLUME: f32 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -28,6 +30,7 @@ struct Meal {
     saturation: f32,
     can_always_eat: bool,
     ticks: u32,
+    drink: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,19 +49,33 @@ impl Session {
     fn meal(&self, item_id: i32) -> Option<Meal> {
         let id = u16::try_from(item_id).ok()?;
         let components = &self.config.items.item(id)?.components;
-        let food = components.get("minecraft:food")?;
-        let seconds = components
-            .get("minecraft:consumable")
+        let consumable = components.get("minecraft:consumable");
+        let seconds = consumable
             .and_then(|consumable| consumable.get("consume_seconds"))
             .and_then(Value::as_f64)
             .unwrap_or(DEFAULT_CONSUME_SECONDS);
+        let ticks = ((seconds * TICKS_PER_SECOND).round() as u32).clamp(1, MAX_CONSUME_TICKS);
+        let Some(food) = components.get("minecraft:food") else {
+            let effects = consumable?.get("on_consume_effects")?.as_array()?;
+            return effects
+                .iter()
+                .any(|effect| effect.get("type").and_then(Value::as_str) == Some(CLEARS_EFFECTS))
+                .then_some(Meal {
+                    nutrition: 0,
+                    saturation: 0.0,
+                    can_always_eat: true,
+                    ticks,
+                    drink: true,
+                });
+        };
         let nutrition = food.get("nutrition").and_then(Value::as_i64)?;
         let saturation = food.get("saturation").and_then(Value::as_f64)?;
         Some(Meal {
             nutrition: i32::try_from(nutrition).ok()?,
             saturation: saturation as f32,
             can_always_eat: food.get("can_always_eat").and_then(Value::as_bool) == Some(true),
-            ticks: ((seconds * TICKS_PER_SECOND).round() as u32).clamp(1, MAX_CONSUME_TICKS),
+            ticks,
+            drink: false,
         })
     }
 
@@ -135,7 +152,12 @@ impl Session {
             self.eating = Some(eating);
             if eating.left.is_multiple_of(BITE_INTERVAL) {
                 let pitch = 0.9 + 0.2 * self.rng.unit() as f32;
-                self.mouth_sound(EAT_SOUND, pitch, false, out);
+                let sound = if eating.meal.drink {
+                    DRINK_SOUND
+                } else {
+                    EAT_SOUND
+                };
+                self.mouth_sound(sound, pitch, false, out);
             }
             return Ok(());
         }
@@ -169,7 +191,12 @@ impl Session {
         self.vitals
             .eat(eating.meal.nutrition, eating.meal.saturation);
         let pitch = 0.9 + 0.1 * self.rng.unit() as f32;
-        self.mouth_sound(BURP_SOUND, pitch, true, out);
+        let sound = if eating.meal.drink {
+            DRINK_SOUND
+        } else {
+            BURP_SOUND
+        };
+        self.mouth_sound(sound, pitch, true, out);
         if !self.mode.mortal() {
             return Ok(());
         }
@@ -219,7 +246,16 @@ mod tests {
             "minecraft:food": {"nutrition": 1, "saturation": 0.6}}},
         "minecraft:mushroom_stew": {"components": {"minecraft:consumable": {},
             "minecraft:food": {"nutrition": 6, "saturation": 7.2},
-            "minecraft:use_remainder": {"id": "minecraft:bowl", "count": 1}}}}"##;
+            "minecraft:use_remainder": {"id": "minecraft:bowl", "count": 1}}},
+        "minecraft:bucket": {},
+        "minecraft:milk_bucket": {"components": {
+            "minecraft:consumable": {"animation": "drink",
+                "on_consume_effects": [{"type": "minecraft:clear_all_effects"}]},
+            "minecraft:use_remainder": {"id": "minecraft:bucket", "count": 1}}},
+        "minecraft:glass_bottle": {},
+        "minecraft:potion": {"components": {
+            "minecraft:consumable": {"animation": "drink"},
+            "minecraft:use_remainder": {"id": "minecraft:glass_bottle", "count": 1}}}}"##;
 
     fn eater(name: &str, count: i32) -> Session {
         let items = ItemRegistry::from_items_report(ITEMS).unwrap();
@@ -277,6 +313,35 @@ mod tests {
         ticks(&mut session, 32);
         assert_eq!(session.hand_item_name(0).as_deref(), Some("minecraft:bowl"));
         assert_eq!(session.vitals.food, 16);
+    }
+
+    #[test]
+    fn milk_is_drunk_on_a_full_stomach_and_leaves_its_bucket() {
+        let mut session = eater("minecraft:milk_bucket", 1);
+        session.vitals.food = MAX_FOOD;
+        session.start_eating(0, &mut Output::default()).unwrap();
+        ticks(&mut session, 31);
+        assert_eq!(
+            session.hand_item_name(0).as_deref(),
+            Some("minecraft:milk_bucket")
+        );
+        ticks(&mut session, 1);
+        assert_eq!(
+            session.hand_item_name(0).as_deref(),
+            Some("minecraft:bucket")
+        );
+        assert_eq!(session.vitals.food, MAX_FOOD);
+    }
+
+    #[test]
+    fn a_potion_is_not_used_up_while_effects_are_missing() {
+        let mut session = eater("minecraft:potion", 1);
+        assert!(!session.start_eating(0, &mut Output::default()).unwrap());
+        ticks(&mut session, 40);
+        assert_eq!(
+            session.hand_item_name(0).as_deref(),
+            Some("minecraft:potion")
+        );
     }
 
     #[test]

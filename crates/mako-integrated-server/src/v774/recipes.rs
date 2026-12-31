@@ -753,6 +753,20 @@ impl RecipeBook {
         })
     }
 
+    pub(super) fn cooking_placement(
+        &self,
+        cooker: Cooker,
+        display_id: i32,
+    ) -> Option<(&[i32], &RecipeDisplay)> {
+        let recipe = self.recipes.get(usize::try_from(display_id).ok()?)?;
+        match &recipe.shape {
+            Shape::Cooking(ingredient) if cooks(cooker, recipe.entry.category) => {
+                Some((&ingredient.0, &recipe.entry.display))
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn cooking_inputs(&self, cooker: Cooker) -> Vec<i32> {
         let mut inputs: Vec<i32> = self
             .recipes

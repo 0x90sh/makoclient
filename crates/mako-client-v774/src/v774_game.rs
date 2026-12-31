@@ -5529,11 +5529,15 @@ impl Game {
 
     /// The block piece a sprinting player kicks up this tick.
     fn sprint_particle(&mut self) {
-        if !self.local.sprinting() || !self.in_world_view() {
+        if !self.local.kicks_up_dust() || !self.in_world_view() {
             return;
         }
         let feet = self.local.position();
-        let Some(texture) = self.sprint_texture(feet) else {
+        let under = match self.local.physics().main_support {
+            Some([x, _, z]) => [f64::from(x), feet[1], f64::from(z)],
+            None => feet,
+        };
+        let Some(texture) = self.sprint_texture(under) else {
             return;
         };
         let motion = self.local.velocity();
@@ -7868,6 +7872,10 @@ impl Game {
             if self.hud_hidden || self.worlds.is_some() {
                 gfx.renderer.entities_mut().clear();
             } else {
+                let hat_rise = self
+                    .net
+                    .as_ref()
+                    .map_or(0.0, |net| self.entities.own_hat_rise(&self.world, net.uuid));
                 let tags = TagScene {
                     world: &self.world,
                     motions: &self.entities.motions,
@@ -7896,6 +7904,7 @@ impl Game {
                             feet: self.local.feet(),
                             height: self.local.height(),
                             sneaking: self.local.crouching(),
+                            hat_rise,
                         }),
                     player_health: mob_or_player_health(&self.mod_hud.mods, "players"),
                     mob_health: mob_or_player_health(&self.mod_hud.mods, "mobs"),
@@ -8691,6 +8700,8 @@ impl Game {
                 let [x, y, z] = self.local.position();
                 let (flat, rise) = self.local.tick_motion();
                 let (attack, use_item) = self.mod_hud.held();
+                let sneak_toggled =
+                    self.controls.sneak_toggled() || self.mod_hud.mods.sneak.is_latched();
                 let mod_input = ModInput {
                     fps: self.debug.frames.fps(),
                     ping,
@@ -8702,9 +8713,9 @@ impl Game {
                         self.controls.sprint_toggled() || self.mod_hud.mods.sprint.is_latched(),
                         self.local.sprinting(),
                         self.local.crouching(),
+                        sneak_toggled,
                     ),
-                    sneak_toggled: self.controls.sneak_toggled()
-                        || self.mod_hud.mods.sneak.is_latched(),
+                    sneak_toggled,
                     flying: self.local.flying(),
                     speed: Some((
                         (flat * TICKS_PER_SECOND) as f32,
@@ -9927,7 +9938,10 @@ impl Game {
                 let mut gfx = self.gfx.take();
                 if let Some(gfx) = &mut gfx {
                     match gfx.renderer.set_block_atlas(&self.assets.atlas) {
-                        Ok(()) => self.install(&mut gfx.renderer),
+                        Ok(()) => {
+                            gfx.renderer.drop_far_palette();
+                            self.install(&mut gfx.renderer);
+                        }
                         Err(error) => log::warn!("the new block atlas was rejected: {error}"),
                     }
                 }
@@ -11098,6 +11112,7 @@ impl Game {
                 self.cursor = (x * scale, y * scale);
                 if let Some(worlds) = &mut self.worlds {
                     worlds.press((x, y), size);
+                    worlds.release();
                 }
             }
             for (code, text, _) in &frame.keys {
@@ -11993,12 +12008,15 @@ impl Game {
             })
             .unwrap_or_default();
         let closed = reply.closed || !menu.is_open();
-        // The one option of the game that its rows change.
-        if let Some(options) = menu.take_options() {
-            self.options.hat_replaces_helmet = options.hat_replaces_helmet;
-            if let Err(error) = self.options.save(crate::wheel::options_path().as_deref()) {
-                log::warn!("cannot save the options: {error}");
-            }
+        let changed = menu.take_options();
+        let save = menu.take_save();
+        if let Some(mut options) = changed {
+            crate::v774_options::mark_custom_preset(&self.options, &mut options);
+            self.options = options;
+            self.apply_options(false);
+        }
+        if save {
+            self.save_options();
         }
         if reply.click {
             self.sounds.play_event(
@@ -12810,6 +12828,11 @@ impl Game {
         if let Some(url) = outcome.ask_url {
             self.server_screens.ask_url(url);
         }
+        if let Some(url) = outcome.open_url
+            && let Err(error) = crate::links::open(&url)
+        {
+            log::warn!("cannot open {}: {error}", mako_auth::redact(&url));
+        }
         if let Some((doubt, command)) = outcome.ask_command {
             self.server_screens.ask_command(doubt, command);
         }
@@ -13137,6 +13160,12 @@ impl Game {
                     let action = self.pause.drag(cursor, size, &mut self.options);
                     self.pause_action(action, event_loop);
                 }
+                if self.worlds.is_some() {
+                    let (size, cursor) = self.gui_geometry();
+                    if let Some(worlds) = &mut self.worlds {
+                        worlds.drag(cursor, size);
+                    }
+                }
                 if self.inventory_open {
                     let (size, cursor) = self.gui_geometry();
                     if let Some(creative) = &mut self.creative {
@@ -13284,6 +13313,10 @@ impl Game {
                             .as_mut()
                             .map_or(WorldAction::None, |worlds| worlds.press(cursor, size));
                         self.world_action(action, event_loop);
+                    } else if button == MouseButton::Left
+                        && let Some(worlds) = &mut self.worlds
+                    {
+                        worlds.release();
                     }
                     return;
                 }

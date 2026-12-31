@@ -241,6 +241,8 @@ pub struct Player {
     pub sprint_window: u8,
     forward_was_down: bool,
     pub crouching: bool,
+    /// Whether this tick throws sprint dust, decided by the flags the last tick left.
+    pub kicks_up_dust: bool,
     /// Spectator mode: always flying, through every block and fluid.
     pub spectator: bool,
     pub swimming: bool,
@@ -357,6 +359,7 @@ impl Player {
             sprint_window: SPRINT_WINDOW,
             forward_was_down: false,
             crouching: false,
+            kicks_up_dust: false,
             swimming: false,
             fall_flying: false,
             has_glider: false,
@@ -634,6 +637,7 @@ impl Player {
         self.swimming = false;
         self.fall_flying = false;
         self.crouching = false;
+        self.kicks_up_dust = false;
         self.pose = Pose::Standing;
         self.scan_mediums(world);
         if kept_dry {
@@ -776,6 +780,8 @@ impl Player {
             self.sprinting && under_water && self.feet_in_water(world)
         };
 
+        self.kicks_up_dust =
+            self.sprinting && !self.crouching && !self.spectator && !self.in_water && !self.in_lava;
         self.crouching = !self.abilities.flying
             && !self.swimming
             && !self.fall_flying

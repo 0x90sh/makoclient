@@ -2154,6 +2154,7 @@ pub fn kicks_up_dust(
 ) -> bool {
     let [x, y, z] = feet.map(|v| v.floor() as i32);
     entity.is_sprinting()
+        && mako_physics_v774::pose::remote_pose(entity) != mako_physics_v774::Pose::Crouching
         && blocks.fluid_state(x, y, z).is_empty()
         && blocks.lava_state(x, y, z).is_empty()
 }
@@ -5879,6 +5880,10 @@ mod tests {
         assert!(!dust(32, 0.5));
         assert!(!dust(8, 1.5), "in water");
         assert!(!dust(8, 2.5), "in lava");
+        entity.metadata.insert(0, EntityDataValue::Byte(8 + 2));
+        let crouched = mako_physics_v774::Pose::Crouching.id();
+        entity.metadata.insert(6, EntityDataValue::Pose(crouched));
+        assert!(!kicks_up_dust(&entity, [0.5, 4.0, 0.5], &blocks));
     }
 
     /// Not a test: prints how long the shadows of 200 mobs take.

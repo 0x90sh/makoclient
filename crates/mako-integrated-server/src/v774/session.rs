@@ -2282,15 +2282,21 @@ impl Session {
         place: &play_sb::PlaceRecipe,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        if self.chest.is_some() || place.container_id != self.crafting.container_id() {
-            return Ok(());
-        }
         if !usize::try_from(place.recipe)
             .ok()
             .and_then(|index| self.unlocked.get(index))
             .copied()
             .unwrap_or(true)
         {
+            return Ok(());
+        }
+        if let Some((id, storage)) = self.chest {
+            if id != place.container_id {
+                return Ok(());
+            }
+            return self.place_in_stove(place, storage, out);
+        }
+        if place.container_id != self.crafting.container_id() {
             return Ok(());
         }
         let Some(outcome) = self.crafting.place_recipe(

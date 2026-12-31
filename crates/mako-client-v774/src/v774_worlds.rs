@@ -168,6 +168,8 @@ pub struct WorldScreen {
     selected: Option<usize>,
     scroll: f32,
     search: String,
+    /// How far below the top of the scroll bar's thumb the mouse holds it.
+    bar_held: Option<f32>,
     /// The search box takes the typing until a world is clicked.
     searching: bool,
     /// The slot of the picture of a world without one of its own in the icon sheet.
@@ -187,6 +189,7 @@ impl WorldScreen {
             selected: None,
             scroll: 0.0,
             search: String::new(),
+            bar_held: None,
             searching: true,
             icon_slot: None,
             page: Page::List,
@@ -388,6 +391,17 @@ impl WorldScreen {
         let search = search_rect(size.0);
         if search.contains(cursor) {
             self.searching = true;
+            return WorldAction::None;
+        }
+        if let Some((track, thumb_y, thumb)) = self.bar(size)
+            && track.contains(cursor)
+        {
+            self.bar_held = Some(if (thumb_y..thumb_y + thumb).contains(&cursor.1) {
+                cursor.1 - thumb_y
+            } else {
+                thumb / 2.0
+            });
+            self.drag(cursor, size);
             return WorldAction::None;
         }
         if cursor.1 < LIST_TOP || cursor.1 >= size.1 - LIST_FOOT {
@@ -649,6 +663,35 @@ impl WorldScreen {
         self.scroll = next.clamp(0.0, self.max_scroll(height));
     }
 
+    /// The scroll bar's track and the top and height of its thumb, when the list scrolls.
+    fn bar(&self, (w, h): (f32, f32)) -> Option<(Rect, f32, f32)> {
+        let max = self.max_scroll(h);
+        if max <= 0.0 {
+            return None;
+        }
+        let track = h - LIST_FOOT - LIST_TOP;
+        let thumb = (track * track / (track + max))
+            .floor()
+            .clamp(32.0, (track - 8.0).max(32.0));
+        let y = LIST_TOP + ((track - thumb) * self.scroll / max).floor();
+        let x = (w / 2.0).floor() + ENTRY_W / 2.0 + 8.0;
+        Some((Rect::new(x, LIST_TOP, 6.0, track), y, thumb))
+    }
+
+    /// The pointer moved with the button down on the scroll bar.
+    pub fn drag(&mut self, cursor: (f32, f32), size: (f32, f32)) {
+        if let Some(held) = self.bar_held
+            && let Some((track, _, thumb)) = self.bar(size)
+        {
+            let share = (cursor.1 - held - track.y) / (track.h - thumb).max(1.0);
+            self.scroll = share.clamp(0.0, 1.0) * self.max_scroll(size.1);
+        }
+    }
+
+    pub fn release(&mut self) {
+        self.bar_held = None;
+    }
+
     /// How long the screen has been up, which turns the panorama behind it.
     pub fn seconds(&self) -> f64 {
         self.opened.elapsed().as_secs_f64()
@@ -904,15 +947,8 @@ impl WorldScreen {
             self.draw_entry(ui, lang, index, entry, rect);
         }
         ui.set_clip(None);
-        let max = self.max_scroll(h);
-        if max > 0.0 {
-            let track = foot - LIST_TOP;
-            let thumb = (track * track / (track + max))
-                .floor()
-                .clamp(32.0, (track - 8.0).max(32.0));
-            let y = LIST_TOP + ((track - thumb) * self.scroll / max).floor();
-            let x = (w / 2.0).floor() + ENTRY_W / 2.0 + 8.0;
-            v774_frames::scroll_bar(ui, Rect::new(x, LIST_TOP, 6.0, track), y, thumb);
+        if let Some((track, y, thumb)) = self.bar((w, h)) {
+            v774_frames::scroll_bar(ui, track, y, thumb);
         }
     }
 
@@ -1493,6 +1529,36 @@ mod tests {
         assert_eq!((meta.hardcore, meta.difficulty), (true, 3));
         assert_eq!(meta.game_mode, GameMode::Survival);
         assert_eq!(Draft::of(meta).mode, Mode::Hardcore);
+    }
+
+    #[test]
+    fn the_searched_world_list_drags_by_its_scroll_bar() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        for i in 0..8 {
+            saves
+                .create(
+                    &format!("World {i}"),
+                    0,
+                    GameMode::Survival,
+                    WorldTypeV774::Flat,
+                    i,
+                )
+                .unwrap();
+        }
+        let mut screen = screen(dir.path());
+        screen.key(KeyCode::KeyW, Some("world"), SIZE.1);
+        let max = screen.max_scroll(SIZE.1);
+        assert!(max > 0.0);
+        let (track, _, _) = screen.bar(SIZE).unwrap();
+        let x = track.x + 1.0;
+        screen.press((x, track.y + 1.0), SIZE);
+        screen.drag((x, track.y + track.h), SIZE);
+        assert_eq!(screen.scroll, max);
+        screen.release();
+        screen.drag((x, track.y), SIZE);
+        assert_eq!(screen.scroll, max, "no drag after release");
+        assert_eq!(screen.selected, None, "no world was clicked");
     }
 
     #[test]

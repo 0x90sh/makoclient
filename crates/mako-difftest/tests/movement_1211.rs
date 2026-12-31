@@ -79,6 +79,7 @@ const SETS: &[&str] = &[
     "1.21.11-rim-gap",
     "1.21.11-rim-push",
     "1.21.11-rim-vanish",
+    "1.21.11-sneak-dust",
 ];
 
 /// Ticks a shield needs to be held before it blocks (`blocks_attacks` block delay 0.25 s).
@@ -135,7 +136,9 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
     };
     Ok(match short {
         "air" => BlockPhysics::AIR,
-        "stone" | "obsidian" | "sand" | "dirt" | "grass_block" => BlockPhysics::SOLID,
+        "stone" | "obsidian" | "sand" | "dirt" | "grass_block" | "white_concrete" => {
+            BlockPhysics::SOLID
+        }
         "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass" | "tube_coral" | "light" => {
             kind(BlockKind::Passable)
         }
@@ -1827,6 +1830,12 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             let mut input = step.input;
             input.using_item = combat.user.is_using();
             let pushing = pushers(&scenario, tick)?;
+            let [x, y, z] = player.position;
+            let [mut x, y, mut z] = [x, y - 0.2, z].map(|v| v.floor() as i32);
+            if let Some([under_x, _, under_z]) = player.main_support {
+                (x, z) = (under_x, under_z);
+            }
+            let on_water = !world.fluid_state(x, y, z).is_empty();
             let out = player.tick_pushed(input, &world, &pushing, &spin_targets);
             if let Some(hand_off) = hand_off.as_mut() {
                 hand_off.after_tick(&world, &out);
@@ -1855,6 +1864,16 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                     "frozen: ours {} vs vanilla {frozen}",
                     player.ticks_frozen
                 ));
+            }
+            if set == "1.21.11-sneak-dust"
+                && let Some(particles) = want.get("particles").and_then(Value::as_array)
+            {
+                let born = particles.iter().any(|p| p["age"].as_i64() == Some(0));
+                // Water has no model, so the block piece of a splash is never made.
+                let ours = player.kicks_up_dust && !on_water;
+                if born != ours {
+                    diffs.push(format!("sprint dust: ours {ours} vs vanilla {born}"));
+                }
             }
             if let Some(first) = diffs.first() {
                 return Ok(vec![format!("{name} tick {tick}: {first}")]);

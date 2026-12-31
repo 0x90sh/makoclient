@@ -919,9 +919,17 @@ fn set_tool(
     }
 }
 
-/// The sprint line of the Toggle Sprint widget.
-pub fn sprint_state(toggled: bool, sprinting: bool, sneaking: bool) -> SprintState {
-    if toggled {
+/// The sprint line of the Toggle Sprint widget. A held sneak shows over the sprint; a latched one has
+/// its own line.
+pub fn sprint_state(
+    toggled: bool,
+    sprinting: bool,
+    sneaking: bool,
+    sneak_toggled: bool,
+) -> SprintState {
+    if sneaking && !sneak_toggled {
+        SprintState::Sneaking
+    } else if toggled {
         SprintState::Toggled
     } else if sprinting {
         SprintState::Sprinting
@@ -1325,10 +1333,26 @@ mod tests {
 
     #[test]
     fn toggled_sprint_shows_before_vanilla_sprint() {
-        assert_eq!(sprint_state(true, true, false), SprintState::Toggled);
-        assert_eq!(sprint_state(false, true, false), SprintState::Sprinting);
-        assert_eq!(sprint_state(false, false, true), SprintState::Sneaking);
-        assert_eq!(sprint_state(false, false, false), SprintState::Idle);
+        assert_eq!(sprint_state(true, true, false, false), SprintState::Toggled);
+        assert_eq!(
+            sprint_state(false, true, false, false),
+            SprintState::Sprinting
+        );
+        assert_eq!(
+            sprint_state(false, false, true, false),
+            SprintState::Sneaking
+        );
+        assert_eq!(sprint_state(false, false, false, false), SprintState::Idle);
+    }
+
+    #[test]
+    fn a_held_sneak_shows_over_a_toggled_sprint() {
+        assert_eq!(sprint_state(true, true, true, false), SprintState::Sneaking);
+        assert_eq!(sprint_state(true, true, true, true), SprintState::Toggled);
+        assert_eq!(
+            sprint_state(false, true, true, false),
+            SprintState::Sneaking
+        );
     }
 
     fn zoom_mods() -> Mods {

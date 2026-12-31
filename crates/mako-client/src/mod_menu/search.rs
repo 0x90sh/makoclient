@@ -440,7 +440,7 @@ impl ModMenu {
             }
         }
         for &(at, info) in &offered {
-            for item in Self::mod_items(info) {
+            for item in self.mod_items(info) {
                 let (label, hint) = match item {
                     Item::Setting(slot) => {
                         let def = &info.settings[slot];
@@ -806,7 +806,7 @@ impl ModMenu {
         self.scrollbar(
             ui,
             Rect::new(list.x + list.w - 2.5, list.y, 2.5, list.h),
-            self.list_scroll,
+            super::scrollbar::Scroller::List,
             content,
         );
     }

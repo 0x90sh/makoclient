@@ -85,6 +85,9 @@ pub trait ModMenuHost {
     /// The options once more if the player changed one of them in the menu.
     fn take_options(&mut self) -> Option<GameOptions>;
 
+    /// A change of the options is complete and should be written to disk.
+    fn take_save(&mut self) -> bool;
+
     /// The server at `address` was joined: switches to the profile picked for it and gives that
     /// profile's name.
     fn server_joined(&mut self, address: &str, mods: &mut Mods) -> Option<String>;

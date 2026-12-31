@@ -1112,6 +1112,8 @@ pub struct ClickOutcome {
     pub send: Option<Send>,
     /// Ask whether to open this address.
     pub ask_url: Option<String>,
+    /// Open this address without asking.
+    pub open_url: Option<String>,
     /// Ask whether to run this command.
     pub ask_command: Option<(Doubt, String)>,
     pub open_file: Option<PathBuf>,
@@ -1866,6 +1868,8 @@ pub struct ChatLook {
     pub keep_drafts: bool,
     /// Only Show Secure Chat: other players' messages without a valid signature stay away.
     pub only_secure: bool,
+    pub links: bool,
+    pub links_prompt: bool,
 }
 
 impl Default for ChatLook {
@@ -1875,6 +1879,8 @@ impl Default for ChatLook {
             suggest: true,
             keep_drafts: false,
             only_secure: false,
+            links: true,
+            links_prompt: true,
             text_alpha: 1.0,
             background_alpha: 0.5,
             backdrop: None,
@@ -1901,6 +1907,8 @@ impl ChatLook {
             suggest: options.modern.on(Setting::AutoSuggestions),
             keep_drafts: options.modern.on(Setting::SaveChatDrafts),
             only_secure: options.modern.on(Setting::OnlyShowSecureChat),
+            links: options.chat_links,
+            links_prompt: options.chat_links_prompt,
             text_alpha: options.chat_opacity * 0.9 + 0.1,
             background_alpha: options.modern.get(Setting::TextBackgroundOpacity),
             backdrop: (!options.modern.on(Setting::BackgroundForChatOnly))
@@ -2766,7 +2774,13 @@ impl ChatOverlay {
         }
         match events.click.as_ref() {
             Some(ClickEvent::OpenUrl(url)) if crate::links::is_allowed(url) => {
-                outcome.ask_url = Some(url.clone());
+                if self.look.links {
+                    if self.look.links_prompt {
+                        outcome.ask_url = Some(url.clone());
+                    } else {
+                        outcome.open_url = Some(url.clone());
+                    }
+                }
             }
             Some(ClickEvent::RunCommand(command)) => {
                 let command = command.strip_prefix('/').unwrap_or(command).to_owned();
@@ -4990,7 +5004,12 @@ mod tests {
 
     /// The outcome of a click on a chat line with this event.
     fn click(event: &Nbt, tree: &[CommandNode]) -> ClickOutcome {
+        click_with(ChatLook::default(), event, tree)
+    }
+
+    fn click_with(look: ChatLook, event: &Nbt, tree: &[CommandNode]) -> ClickOutcome {
         let mut overlay = ChatOverlay::new(lang());
+        overlay.set_look(look);
         overlay.set_chat_session(0, true);
         overlay.set_commands(
             tree.to_vec(),
@@ -5016,6 +5035,27 @@ mod tests {
         assert_eq!(outcome.ask_url.as_deref(), Some(url));
         let file = event_component("x", "open_url", "url", "file:///etc/passwd");
         assert_eq!(click(&file, &[]), ClickOutcome::default());
+    }
+
+    #[test]
+    fn the_web_links_options_stop_the_link_or_skip_the_question() {
+        let url = "https://example.com/a";
+        let event = event_component("link", "open_url", "url", url);
+        let look = |links, prompt| {
+            let mut options = GameOptions::default();
+            options.chat_links = links;
+            options.chat_links_prompt = prompt;
+            ChatLook::from_options(&options)
+        };
+        assert_eq!(
+            click_with(look(false, true), &event, &[]),
+            ClickOutcome::default()
+        );
+        let outcome = click_with(look(true, false), &event, &[]);
+        assert_eq!(
+            (outcome.open_url.as_deref(), outcome.ask_url),
+            (Some(url), None)
+        );
     }
 
     /// Recorded from the real client (`1.21.11-chat-clicks`, oracle run 52118228429).

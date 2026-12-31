@@ -1628,6 +1628,12 @@ impl Renderer {
         &mut self.ui
     }
 
+    /// Frees the far terrain's copy of the block textures, for a game that has no far terrain.
+    /// The next block atlas makes it again.
+    pub fn drop_far_palette(&mut self) {
+        self.lod.set_palette(None);
+    }
+
     pub fn set_block_atlas(&mut self, atlas: &BlockAtlas) -> Result<(), RenderError> {
         check_atlas(atlas)?;
         let limit = self.device.limits().max_texture_dimension_2d;
