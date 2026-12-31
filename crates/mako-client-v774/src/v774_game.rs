@@ -4494,6 +4494,9 @@ impl Game {
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
                 let own = self.net.as_ref().map(|net| net.uuid);
+                if let Some(uuid) = own {
+                    self.local.set_uuid(uuid);
+                }
                 self.chat.set_player(own, self.singleplayer);
                 self.chat.set_levels(login.world_names.clone());
                 self.server_reduces_debug = login.reduced_debug_info;

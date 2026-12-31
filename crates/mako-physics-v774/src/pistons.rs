@@ -220,7 +220,7 @@ pub fn advance_moving_blocks(
     while let Some(block) = world.moving_blocks().get(index).copied() {
         if block.progress() < 1.0
             && let Some(player) = &mut player
-            && !player.spectator
+            && !player.no_clip
         {
             let mut view = WorldCollider::new(world, registry).with_table(table);
             view.pushing = Some(block.way);

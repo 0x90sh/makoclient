@@ -24,7 +24,8 @@ use mako_physics_v774::{
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
-    EntityAttribute, RemoveMobEffect, UpdateAttributes, UpdateMobEffect, VehicleMove,
+    ACTION_UPDATE_GAME_MODE, EntityAttribute, RemoveMobEffect, UpdateAttributes, UpdateMobEffect,
+    VehicleMove,
 };
 use mako_protocol::v774::entities::serverbound::{COMMAND_OPEN_INVENTORY, PlayerCommand};
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind, PlayerAction};
@@ -758,6 +759,8 @@ pub struct LocalPlayer {
     entity_id: i32,
     /// The player's own uuid, which tamed animals name as their owner.
     uuid: u128,
+    /// The player list has this player in spectator mode.
+    listed_spectator: bool,
     player: Player,
     previous: [f64; 3],
     positioned: bool,
@@ -1470,7 +1473,7 @@ impl LocalPlayer {
             self.gather_obstacles(world);
             return;
         }
-        if self.game_mode == GAME_MODE_SPECTATOR || !self.in_world {
+        if self.listed_spectator || !self.in_world {
             return;
         }
         let board = &world.ui.scoreboard;
@@ -2059,6 +2062,7 @@ impl LocalPlayer {
             flying: flying::Flying::default(),
             entity_id: -1,
             uuid: 0,
+            listed_spectator: false,
             player: Player::new(0.0, 0.0, 0.0, 0.0, 0.0),
             previous: [0.0; 3],
             positioned: false,
@@ -2314,7 +2318,10 @@ impl LocalPlayer {
         let spawned = std::mem::take(&mut self.spawned);
         let others = std::mem::take(&mut self.others);
         let sent_slot = self.sent_slot;
+        let (uuid, listed_spectator) = (self.uuid, self.listed_spectator);
         self.join(entity_id, game_mode, hardcore);
+        self.uuid = uuid;
+        self.listed_spectator = listed_spectator;
         // The new player starts on the first slot, and the server is told when it knows another one.
         self.sent_slot = sent_slot;
         self.world_ticks = world_ticks;
@@ -3273,6 +3280,20 @@ impl LocalPlayer {
             }
             PlayEvent::TeleportEntity(packet) if packet.entity_id == self.entity_id => {
                 self.own_teleport.apply(&mut self.player, packet)
+            }
+            PlayEvent::PlayerInfoUpdate(update) => {
+                if update.actions & ACTION_UPDATE_GAME_MODE != 0
+                    && let Some(own) = update.entries.iter().find(|e| e.uuid == self.uuid)
+                {
+                    self.listed_spectator = own.game_mode == Some(PLAYER_SPECTATOR);
+                }
+                return false;
+            }
+            PlayEvent::PlayerInfoRemove(remove) => {
+                if remove.players.contains(&self.uuid) {
+                    self.listed_spectator = false;
+                }
+                return false;
             }
             PlayEvent::GameEvent(event) if event.reason == GAME_EVENT_CHANGE_GAME_MODE => {
                 let mode = event.value as i8;
@@ -5726,6 +5747,7 @@ impl LocalPlayer {
             input
         };
         self.player.spectator = self.game_mode == GAME_MODE_SPECTATOR;
+        self.player.no_clip = self.listed_spectator;
         let tick = self
             .player
             .tick_pushed(input, moving, &[], &self.spin_targets);
