@@ -27,7 +27,7 @@ const HALF_WIDTH: f64 = 0.49;
 const EPSILON: f64 = 1.0e-7;
 const VOID_DEPTH: i32 = 64;
 /// More blocks wait until some of these have landed.
-const MAX_FALLING: usize = 1024;
+pub(super) const MAX_FALLING: usize = 1024;
 const START_DATA_INDEX: u8 = 8;
 const ID_BASE: i32 = 0x3000_0000;
 const UUID_PREFIX: u128 = 0x6d61_6b6f_6661_6c6c << 64;
@@ -153,7 +153,13 @@ impl FallingBlocks {
         self.loose.is_empty() && self.falling.is_empty()
     }
 
-    pub fn tick(&mut self, around: &mut Around<'_>) -> Fallen {
+    /// Whether something is on its way down. The world does not hold it, and no file does.
+    pub fn in_the_air(&self) -> bool {
+        !self.falling.is_empty()
+    }
+
+    /// No more than `most` are in the air at once; the others stay in the world and wait.
+    pub fn tick(&mut self, around: &mut Around<'_>, most: usize) -> Fallen {
         let mut out = Fallen::default();
         let loose = std::mem::take(&mut self.loose);
         for (x, y, z) in around.world.take_changed() {
@@ -162,7 +168,7 @@ impl FallingBlocks {
             self.loose.extend(new.into_iter().flatten());
         }
         for cell in loose {
-            if self.falling.len() >= MAX_FALLING {
+            if self.falling.len() >= most {
                 self.loose.push(cell);
             } else if let Some(state) = around.falls_at(cell) {
                 self.start(cell, state, around, &mut out);
@@ -368,7 +374,7 @@ mod tests {
                 physics: &self.physics,
                 kind: FALLING_BLOCK,
             };
-            self.falling.tick(&mut around)
+            self.falling.tick(&mut around, MAX_FALLING)
         }
 
         /// What a tick showed: blocks that begin to fall, land, or become an item.
