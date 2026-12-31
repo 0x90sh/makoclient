@@ -9184,6 +9184,12 @@ impl Game {
             }
             let stats_phase = self.stats_live.then(|| lap.lap());
             self.view_cam.fov_y = self.camera.fov_y;
+            gfx.renderer
+                .set_eye_in_solid(crate::v774_overlay::eye_in_solid(
+                    &self.world,
+                    &self.assets.models,
+                    self.view_cam.eye(),
+                ));
             mako_client_cosmetics::cosmetics::pump_hd(&mut gfx.renderer);
             let renderer = &gfx.renderer;
             self.entities
