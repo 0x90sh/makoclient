@@ -94,7 +94,7 @@ use crate::v774_containers::{
 use crate::v774_controls::{Controls, Toolbar};
 use crate::v774_corrections::{Correction, Corrections};
 use crate::v774_crafting::{draw_table, menu_slot_under, table_icons, table_open};
-use crate::v774_creative::Creative;
+use crate::v774_creative::{Creative, OpenTab};
 use crate::v774_death::{Death, DeathClick};
 use crate::v774_debug::{self, DebugAction, DebugScreen};
 use crate::v774_debug_options::{DebugOptionsScreen, Entries, Entry as DebugEntry, OptionsAction};
@@ -1298,7 +1298,7 @@ pub struct Game {
     /// The permission level the server sent for the player.
     op_level: i8,
     /// The creative screen's tab, kept between openings (the real client keeps it too).
-    creative_memory: (Option<usize>, bool),
+    creative_memory: OpenTab,
     lids: lids::Lids,
     signs: signs::Signs,
     sign_dirty: Vec<[i32; 3]>,
@@ -1732,7 +1732,7 @@ impl Game {
             last_death: None,
             preview_shown: 0,
             op_level: 0,
-            creative_memory: (Some(0), false),
+            creative_memory: (Some(0), false, false),
             lids: lids::Lids::default(),
             signs: signs::Signs::default(),
             sign_dirty: Vec::new(),
@@ -4626,7 +4626,7 @@ impl Game {
                 self.world.inventory.apply_slot(&slot, &self.assets.items);
                 self.container_changed();
                 // The real creative screen answers a slot from the server with what it has not told it.
-                if self.creative.is_some() {
+                if self.inventory_open && self.creative.is_some() {
                     let writes = self.world.inventory.creative_changes();
                     self.creative_writes(writes);
                 }
@@ -4662,9 +4662,10 @@ impl Game {
                 self.world.inventory.apply_data(&data);
             }
             // The creative window keeps its own stack on the cursor, whatever the server says
-            // (oracle runs 52301449752 and 52313357947).
+            // (oracle runs 52301449752 and 52313357947). Once it is closed the server decides again
+            // (`1.21.11-inventory-mode/09_survival_held_then_close`).
             PlayEvent::SetCursorItem(item) => {
-                if self.creative.is_none() {
+                if !self.inventory_open || self.creative.is_none() {
                     self.world.inventory.apply_cursor(&item);
                 }
             }
@@ -6572,6 +6573,7 @@ impl Game {
         self.stats_begin(now);
         let mut lap = Lap::start(self.stats_live);
         self.drain_network(event_loop);
+        self.follow_game_mode();
         let ticking = &mut self.world.ui.ticking;
         let own_dt = ticking.own(dt);
         let world_dt = ticking.world(own_dt);
@@ -10586,6 +10588,26 @@ impl Game {
         }
     }
 
+    /// While the own inventory is open, its window is always that of the game mode: the other one
+    /// takes its place at once, with the stack on the cursor and without a close packet
+    /// (`1.21.11-inventory-mode`).
+    fn follow_game_mode(&mut self) {
+        let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
+        if !self.inventory_open
+            || self.world.inventory.open_container.is_some()
+            || creative == self.creative.is_some()
+        {
+            return;
+        }
+        match &self.creative {
+            Some(old) => self.creative_memory = old.memory(),
+            None => self.world.inventory.own_window_left(),
+        }
+        self.bundle_close();
+        self.recipe_book.screen_closed();
+        self.open_inventory_screen();
+    }
+
     fn open_inventory_screen(&mut self) {
         self.local.skip_drops();
         self.inventory_open = true;
@@ -14127,6 +14149,74 @@ mod second_game_tests {
         assert_eq!(action, PauseAction::Options { save: true });
         game.leave_title_options();
         assert_eq!(game.take_exit(), Some(Exit::Menu(None)));
+    }
+
+    /// What the packets are is in `creative_clicks_1211` (`1.21.11-inventory-mode`).
+    #[test]
+    fn the_open_inventory_follows_the_game_mode() {
+        let (_root, assets) = assets();
+        let player = Target::parse("127.0.0.1", "Steve").unwrap();
+        let mut game = Game::new(Start::Singleplayer(player), false, assets, None).unwrap();
+        let mode = |game: &mut Game, value: f32| {
+            let event = mako_protocol::v774::play::clientbound::GameEvent { reason: 3, value };
+            game.apply(PlayEvent::GameEvent(event));
+            game.follow_game_mode();
+            game.creative.is_some()
+        };
+        let stack = |item_id: i32, count: i32| Slot {
+            item_id,
+            count,
+            ..Slot::empty()
+        };
+        assert!(!mode(&mut game, 0.0));
+        assert!(!mode(&mut game, 1.0), "nothing opens by itself");
+        assert!(!game.inventory_open && !mode(&mut game, 0.0));
+
+        game.open_inventory_screen();
+        let (planks, held) = (stack(1, 10), stack(2, 32));
+        game.world.inventory.player_slots[0] = stack(3, 1);
+        game.world.inventory.player_slots[1] = planks.clone();
+        game.world.inventory.cursor = held.clone();
+        assert!(mode(&mut game, 1.0));
+        assert!(game.inventory_open);
+        assert_eq!(game.world.inventory.cursor, held);
+        assert!(game.world.inventory.player_slots[0].is_empty());
+        assert_eq!(game.world.inventory.player_slots[1], planks);
+        assert!(game.world.inventory.creative_changes().is_empty());
+        // The test assets have no category.
+        let inventory_tab = (None, false, true);
+        if let Some(creative) = &mut game.creative {
+            creative.remember(inventory_tab);
+        }
+        for other in [0.0, 1.0, 2.0, 1.0, 3.0] {
+            assert_eq!(mode(&mut game, other), other == 1.0);
+            let tab = game.creative.as_ref().map(Creative::memory);
+            assert_eq!(tab, (other == 1.0).then_some(inventory_tab));
+            assert!(game.inventory_open);
+            assert_eq!(game.world.inventory.cursor, held);
+        }
+
+        // Closed in creative with the stack still held: the server puts it away.
+        assert!(mode(&mut game, 1.0));
+        game.close_inventory();
+        let empty = mako_protocol::v774::slot::clientbound::SetCursorItem {
+            item: Slot::empty(),
+        };
+        game.apply(PlayEvent::SetCursorItem(Box::new(empty)));
+        assert!(game.world.inventory.cursor.is_empty());
+
+        // A window of the server stays, whatever the mode.
+        let chest = mako_protocol::v774::entities::clientbound::OpenScreen {
+            container_id: 1,
+            kind: 2,
+            title: Nbt::String("Chest".into()),
+        };
+        game.apply(PlayEvent::OpenScreen(chest));
+        assert!(game.inventory_open);
+        for other in [0.0, 1.0] {
+            assert!(!mode(&mut game, other));
+            assert!(game.world.inventory.open_container.is_some());
+        }
     }
 
     #[test]
