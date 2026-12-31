@@ -1,0 +1,157 @@
+{
+ "name": "076_skin_layers_sl_friends",
+ "record_model": false,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p",
+  "gamemode survival @p",
+  "team remove hid",
+  "team remove mates",
+  "time set 6000"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.0,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear",
+    "team add hid",
+    "team modify hid nametagVisibility never"
+   ]
+  },
+  {
+   "tick": 3,
+   "server_fake_player": {
+    "name": "Frnone",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 4,
+   "server_fake_player": {
+    "name": "Frsome",
+    "tag": "f",
+    "parts": 66
+   }
+  },
+  {
+   "tick": 5,
+   "server_fake_player": {
+    "name": "Frall",
+    "tag": "f",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 6,
+   "server_fake_player": {
+    "name": "Hrnone",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 7,
+   "server_fake_player": {
+    "name": "Hrall",
+    "tag": "f",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp Frnone 3.50 4 5.0 180 0",
+    "tp Frsome 2.00 4 5.0 180 0",
+    "tp Frall 0.50 4 5.0 180 0",
+    "tp Hrnone -1.00 4 5.0 180 0",
+    "tp Hrall -2.50 4 5.0 180 0",
+    "team add mates",
+    "team modify mates nametagVisibility never",
+    "team join mates @p",
+    "team join mates Frnone",
+    "team join mates Frsome",
+    "team join mates Frall",
+    "team join mates Hrnone",
+    "team join mates Hrall",
+    "effect give Frnone minecraft:invisibility infinite 0 true",
+    "effect give Frsome minecraft:invisibility infinite 0 true",
+    "effect give Frall minecraft:invisibility infinite 0 true"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "damage Hrnone 1",
+    "damage Hrall 1"
+   ]
+  },
+  {
+   "tick": 78,
+   "server_fake_player": {
+    "all": true
+   }
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "team leave @p"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "friends"
+  },
+  {
+   "ticks": 13,
+   "keys": "",
+   "screenshot": "hurt"
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  }
+ ]
+}

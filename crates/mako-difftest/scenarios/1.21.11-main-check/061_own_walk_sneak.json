@@ -1,0 +1,89 @@
+{
+ "name": "061_own_walk_sneak",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -30
+   ],
+   "to": [
+    12,
+    3,
+    30
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "f5": 1
+  },
+  {
+   "ticks": 10,
+   "keys": "N",
+   "screenshot": "back_still"
+  },
+  {
+   "ticks": 4,
+   "keys": "WN"
+  },
+  {
+   "ticks": 4,
+   "keys": "WN"
+  },
+  {
+   "ticks": 4,
+   "keys": "WN"
+  },
+  {
+   "ticks": 4,
+   "keys": "WN",
+   "screenshot": "back3"
+  },
+  {
+   "ticks": 12,
+   "keys": "N",
+   "f5": 1
+  },
+  {
+   "ticks": 4,
+   "keys": "WN"
+  },
+  {
+   "ticks": 4,
+   "keys": "WN"
+  },
+  {
+   "ticks": 4,
+   "keys": "WN"
+  },
+  {
+   "ticks": 4,
+   "keys": "WN",
+   "screenshot": "front3"
+  }
+ ],
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "entity_state": true,
+ "camera_pos": true,
+ "cleanup": []
+}
