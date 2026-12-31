@@ -1096,9 +1096,10 @@ impl PackScreen {
         PackAction::None
     }
 
+    /// A pack goes on top of the others, as in 1.8.9: there it wins over them.
     fn enable(&mut self, index: usize) {
         let entry = self.available.remove(index);
-        self.selected.push(entry);
+        self.selected.insert(0, entry);
     }
 
     /// A press on a question's buttons.
@@ -1499,16 +1500,16 @@ mod tests {
         assert_eq!(screen.entries(), ["a.zip"]);
         let left = screen.row_rect(SIZE, 0, 0);
         screen.press((left.x + 5.0, left.y + 5.0), SIZE);
-        assert_eq!(screen.entries(), ["a.zip", "b"]);
+        assert_eq!(screen.entries(), ["b", "a.zip"]);
         assert!(screen.changed());
         // The lower right of the first selected row's icon moves it down.
         let row = screen.row_rect(SIZE, 1, 0);
         screen.press((row.x + 26.0, row.y + 26.0), SIZE);
-        assert_eq!(screen.entries(), ["b", "a.zip"]);
+        assert_eq!(screen.entries(), ["a.zip", "b"]);
         // Clicking the row itself takes the pack out again.
         let row = screen.row_rect(SIZE, 1, 0);
         screen.press((row.x + 5.0, row.y + 20.0), SIZE);
-        assert_eq!(screen.entries(), ["a.zip"]);
+        assert_eq!(screen.entries(), ["b"]);
     }
 
     #[test]

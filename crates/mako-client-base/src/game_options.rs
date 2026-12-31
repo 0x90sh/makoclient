@@ -1365,7 +1365,13 @@ impl GameOptions {
                 self.fullscreen_resolution = (!value.is_empty()).then(|| value.to_string());
             }
             "resourcePacks" => {
-                if let Ok(names) = serde_json::from_str::<Vec<String>>(value) {
+                if let Ok(mut names) = serde_json::from_str::<Vec<String>>(value) {
+                    // The real 1.21.11 client lists its packs from the bottom up and always names
+                    // `vanilla`. Ours go from the top down in both versions.
+                    if names.iter().any(|name| name == "vanilla") {
+                        names.retain(|name| name != "vanilla");
+                        names.reverse();
+                    }
                     self.resource_packs = names;
                 }
             }
@@ -2574,6 +2580,12 @@ mod resource_pack_tests {
         assert_eq!(
             GameOptions::parse(&configured.to_text()).resource_packs,
             configured.resource_packs
+        );
+        let modern = GameOptions::parse(r#"resourcePacks:["vanilla","file/Low","file/High"]"#);
+        assert_eq!(modern.resource_packs, ["file/High", "file/Low"]);
+        assert_eq!(
+            GameOptions::parse(&modern.to_text()).resource_packs,
+            modern.resource_packs
         );
         assert!(
             GameOptions::parse("resourcePacks:no")
