@@ -586,9 +586,8 @@ impl Mount {
             MountKind::Nautilus => self.swim(world, yaw, pitch),
             _ => self.travel(world, [strafe, 0.0, forward]),
         }
-        let down = self.position[1] < start.min_y;
         self.velocity[1] =
-            footing::pushed_by_columns(self.velocity[1], &self.aabb(), &start, down, world);
+            footing::pushed_by_columns(self.velocity[1], &self.aabb(), &start, world);
         self.stuck = footing::grip(&self.aabb(), &start, self.position, false, world);
         self.walk.step(from, self.position);
         // The rest counts down in the tick of the dash too: 54 after it, 0 in the 54th tick

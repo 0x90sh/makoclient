@@ -471,7 +471,7 @@ impl LocalPlayer {
         fits
     }
 
-    fn shrink(&mut self, offhand: bool, by: i32) {
+    pub(super) fn shrink(&mut self, offhand: bool, by: i32) {
         let (stack, held_use) = if offhand {
             (&mut self.offhand, &mut self.offhand_use)
         } else {

@@ -1,8 +1,6 @@
 //! The block a player or a mount rests on, the blocks that hold them and the bubble columns that
 //! push them.
 
-use std::ops::RangeInclusive;
-
 use crate::aabb::Aabb;
 use crate::collision::{BlockKind, CollisionWorld, with_boxes};
 use crate::math::floor_double;
@@ -43,7 +41,7 @@ pub(crate) fn grip(
 /// them: up or down first, then sideways. So the block it is leaving still counts (`exit_web_walk`,
 /// `exit_web_down`), one it falls right through does too (`skip_web`), and one it has just walked
 /// into comes last (`web_to_bush`). Leaning on a side does not count (`web_on_wall_east`).
-fn crossed(now: &Aabb, start: &Aabb, mut touch: impl FnMut(i32, i32, i32)) {
+pub(crate) fn crossed(now: &Aabb, start: &Aabb, mut touch: impl FnMut(i32, i32, i32)) {
     if !now.union(start).is_searchable() {
         return;
     }
@@ -63,26 +61,24 @@ fn crossed(now: &Aabb, start: &Aabb, mut touch: impl FnMut(i32, i32, i32)) {
         return;
     }
     let up = now.min_y >= start.min_y;
-    let level = |ys: &RangeInclusive<i32>, step: i32| {
-        if up {
-            ys.start() + step
-        } else {
-            ys.end() - step
-        }
-    };
     let all = now.union(start);
     let ys = cells(all.min_y, all.max_y);
     for step in 0..=(ys.end() - ys.start()) {
+        let y = if up {
+            ys.start() + step
+        } else {
+            ys.end() - step
+        };
         for z in zs.clone() {
-            xs.clone().for_each(|x| touch(x, level(&ys, step), z));
+            xs.clone().for_each(|x| touch(x, y, z));
         }
     }
-    let ys = cells(now.min_y, now.max_y);
-    for step in 0..=(ys.end() - ys.start()) {
+    // The way sideways goes neither up nor down and starts at the lowest level (`mix_5_34`).
+    for y in cells(now.min_y, now.max_y) {
         for z in cells(all.min_z, all.max_z) {
             for x in cells(all.min_x, all.max_x) {
                 if !xs.contains(&x) || !zs.contains(&z) {
-                    touch(x, level(&ys, step), z);
+                    touch(x, y, z);
                 }
             }
         }
@@ -203,74 +199,59 @@ pub(crate) fn block_under(
 /// touched). A player in four columns moves 1.1 and touches it too (`middle_four`).
 const LONG_MOVE: f64 = 1.0;
 
-/// What every bubble column block that the box overlaps where its move ended makes of the speed `vy`:
-/// up or down, harder where air is above the block. The blocks are taken level by level, in the
-/// direction the body moved up or down, so with two columns the top blocks both come last
-/// (`middle_two_z`: 0.9 and not 0.8). Those on the way count only in a long move.
+/// What the bubble columns make of the speed `vy`: up or down, harder where air is above the block.
+/// A move goes up or down first and then sideways, the longer way first (`mix_5_32` tick 82,
+/// `mix_5_34` tick 146), and the blocks the box overlaps after each part count, in the order of
+/// [`crossed`]. So with two columns the top blocks both come last (`middle_two_z`: 0.9 and not 0.8),
+/// and a column the body leaves sideways still pushes when it also moved up or down
+/// (`bubble_up_jump`, `mix_6_08` tick 86) but not when it did not (tick 93). Those on the way up or
+/// down count only in a long move.
 pub(crate) fn pushed_by_columns(
     vy: f64,
     now: &Aabb,
     start: &Aabb,
-    down: bool,
     world: &impl CollisionWorld,
 ) -> f64 {
-    if !now.union(start).is_searchable() {
-        return vy;
-    }
-    let (min_x, max_x) = (
-        floor_double(now.min_x.min(start.min_x) + 1.0e-5),
-        floor_double(now.max_x.max(start.max_x) - 1.0e-5),
-    );
-    let (end_min_y, end_max_y) = (
-        floor_double(now.min_y + 1.0e-5),
-        floor_double(now.max_y - 1.0e-5),
-    );
-    let long = (now.min_y - start.min_y).abs() >= LONG_MOVE;
-    let (min_y, max_y) = if !long {
-        (end_min_y, end_max_y)
-    } else {
-        (
-            end_min_y.min(floor_double(start.min_y + 1.0e-5)),
-            end_max_y.max(floor_double(start.max_y - 1.0e-5)),
-        )
+    let height = (now.min_y - start.min_y).abs();
+    let covers = |low: f64, high: f64, cell: i32| {
+        (floor_double(low + 1.0e-5)..=floor_double(high - 1.0e-5)).contains(&cell)
     };
-    let on_the_way = |x: i32, z: i32| {
-        let (x, z) = (f64::from(x), f64::from(z));
-        start.min_x + 1.0e-5 < x + 1.0
-            && x < start.max_x - 1.0e-5
-            && start.min_z + 1.0e-5 < z + 1.0
-            && z < start.max_z - 1.0e-5
+    let above =
+        |b: &Aabb, x: i32, z: i32| covers(b.min_x, b.max_x, x) && covers(b.min_z, b.max_z, z);
+    let (dx, dz) = (now.min_x - start.min_x, now.min_z - start.min_z);
+    let corner = |x: i32, z: i32| {
+        let (along_x, along_z) = if dx.abs() < dz.abs() {
+            (start, now)
+        } else {
+            (now, start)
+        };
+        covers(along_x.min_x, along_x.max_x, x) && covers(along_z.min_z, along_z.max_z, z)
     };
-    let (min_z, max_z) = (
-        floor_double(now.min_z.min(start.min_z) + 1.0e-5),
-        floor_double(now.max_z.max(start.max_z) - 1.0e-5),
-    );
+    let turns = dx != 0.0 && dz != 0.0;
     let mut vy = vy;
-    for step in 0..=(max_y - min_y) {
-        let y = if down { max_y - step } else { min_y + step };
-        for z in min_z..=max_z {
-            for x in min_x..=max_x {
-                if !(end_min_y..=end_max_y).contains(&y) && !on_the_way(x, z) {
-                    continue;
-                }
-                let kind = world.block_physics(x, y, z).kind;
-                if !matches!(
-                    kind,
-                    BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-                ) {
-                    continue;
-                }
-                let above = world.block_physics(x, y + 1, z);
-                let air_above = matches!(above.kind, BlockKind::Air | BlockKind::Passable)
-                    && world.fluid_state(x, y + 1, z).is_empty();
-                vy = match (kind, air_above) {
-                    (BlockKind::BubbleColumnUp, true) => (vy + 0.1).min(1.8),
-                    (BlockKind::BubbleColumnUp, false) => (vy + 0.06).min(0.7),
-                    (_, true) => (vy - 0.03).max(-0.9),
-                    (_, false) => (vy - 0.03).max(-0.3),
-                };
-            }
+    crossed(now, start, |x, y, z| {
+        let level = covers(now.min_y, now.max_y, y);
+        let rising = height > 0.0 && above(start, x, z) && (level || height >= LONG_MOVE);
+        let sideways = level && (above(now, x, z) || (turns && corner(x, z)));
+        if !rising && !sideways {
+            return;
         }
-    }
+        let kind = world.block_physics(x, y, z).kind;
+        if !matches!(
+            kind,
+            BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
+        ) {
+            return;
+        }
+        let above = world.block_physics(x, y + 1, z);
+        let air_above = matches!(above.kind, BlockKind::Air | BlockKind::Passable)
+            && world.fluid_state(x, y + 1, z).is_empty();
+        vy = match (kind, air_above) {
+            (BlockKind::BubbleColumnUp, true) => (vy + 0.1).min(1.8),
+            (BlockKind::BubbleColumnUp, false) => (vy + 0.06).min(0.7),
+            (_, true) => (vy - 0.03).max(-0.9),
+            (_, false) => (vy - 0.03).max(-0.3),
+        };
+    });
     vy
 }
