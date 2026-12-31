@@ -565,6 +565,7 @@ impl ModMenu {
                 match *self.rows_of(SECTIONS[section].0).get(slot)? {
                     Row::Flag(flag) => (Hit::Flag(flag), flag.get(&self.game)),
                     Row::Blur => (Hit::EditorBlur, editor.blur),
+                    Row::CopyScreenshots => (Hit::CopyScreenshots, mods.config.copy_screenshots),
                     Row::Guides => (Hit::EditorGuides, editor.guides),
                     Row::Snap => (Hit::EditorSnap, editor.snap),
                     Row::LauncherTheme => {

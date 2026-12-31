@@ -316,7 +316,7 @@ const SECTIONS: [(Section, &str, &str, Glyph); 7] = [
     (
         Section::General,
         "General",
-        "How the Mako menus look",
+        "Menu looks and screenshots",
         Glyph::Sliders,
     ),
     (
@@ -484,6 +484,7 @@ enum Row {
     PanelOpacity,
     ButtonStyle,
     Blur,
+    CopyScreenshots,
     Guides,
     Snap,
     ResetLayout,
@@ -515,6 +516,9 @@ impl Row {
                 "Vanilla draws the title screen buttons like Minecraft. Modern draws rounded dark buttons."
             }
             Self::Blur => "Softens the game behind open menus so the text is easier to read.",
+            Self::CopyScreenshots => {
+                "Puts every new screenshot on the clipboard, ready to paste. Off: click Copy in the chat line."
+            }
             Self::Guides => "Shows lines while you drag a HUD mod, to line it up.",
             Self::Snap => "HUD mods jump to the screen center, the edges and other mods.",
             Self::ResetLayout => "Moves every HUD mod back to where it started.",
@@ -614,6 +618,7 @@ impl Row {
             Self::PanelOpacity => ("Panel opacity", "0 % shows only the picture"),
             Self::ButtonStyle => ("Button style", "Title screen buttons"),
             Self::Blur => ("Blur behind menus", "Blur the game while a menu is open"),
+            Self::CopyScreenshots => ("Copy screenshots", "Every new one goes to the clipboard"),
             Self::Guides => ("Alignment guides", "Lines while you drag a HUD mod"),
             Self::Snap => ("Snap while dragging", "Snap to the screen and other mods"),
             Self::ResetLayout => ("Reset HUD layout", "Every HUD mod back to its place"),
@@ -672,13 +677,14 @@ impl Row {
     }
 }
 
-const GENERAL_ROWS: [Row; 6] = [
+const GENERAL_ROWS: [Row; 7] = [
     Row::Theme,
     Row::Wallpaper,
     Row::Accent,
     Row::PanelOpacity,
     Row::ButtonStyle,
     Row::Blur,
+    Row::CopyScreenshots,
 ];
 const APPEARANCE_ROWS: usize = 5;
 
@@ -735,7 +741,7 @@ fn section_rows(section: Section) -> &'static [Row] {
 /// What a limited menu shows of a section: the options 1.21.11's widgets, menu and editor read.
 fn limited_rows(section: Section) -> &'static [Row] {
     match section {
-        Section::General => &[Row::Accent, Row::Blur],
+        Section::General => &[Row::Accent, Row::Blur, Row::CopyScreenshots],
         Section::Performance => &[
             Row::Preset,
             Row::Slider(Slider::RenderDistance),
@@ -833,6 +839,7 @@ enum Hit {
     ClaimSend,
     Redeem,
     EditorBlur,
+    CopyScreenshots,
     EditorGuides,
     EditorSnap,
     ClearCrosshair,
@@ -902,6 +909,7 @@ fn help_target(hit: Hit) -> Option<Help> {
             Some(Help::Row(Row::Accent))
         }
         Hit::EditorBlur => Some(Help::Row(Row::Blur)),
+        Hit::CopyScreenshots => Some(Help::Row(Row::CopyScreenshots)),
         Hit::EditorGuides => Some(Help::Row(Row::Guides)),
         Hit::EditorSnap => Some(Help::Row(Row::Snap)),
         Hit::ResetLayout => Some(Help::Row(Row::ResetLayout)),
@@ -1007,6 +1015,7 @@ impl Hit {
                 | Self::PerfPreset(_)
                 | Self::EditorMods
                 | Self::EditorBlur
+                | Self::CopyScreenshots
                 | Self::EditorGuides
                 | Self::Theme(_)
                 | Self::EditorSnap
@@ -3947,6 +3956,10 @@ impl ModMenu {
                 mods.config.wallpaper = mode;
                 mods.save();
             }
+            Hit::CopyScreenshots => {
+                mods.config.copy_screenshots = !mods.config.copy_screenshots;
+                mods.save();
+            }
             Hit::LauncherTheme(on) => {
                 mods.config.launcher_theme = on;
                 mods.config.set_theme_file(None);
@@ -6128,6 +6141,11 @@ impl ModMenu {
                     )
                 });
                 self.segmented(ui, seg, &styles);
+            }
+            Row::CopyScreenshots => {
+                let switch = Self::right_control(rect, SWITCH_W, SWITCH_H);
+                let on = mods.config.copy_screenshots;
+                self.toggle(ui, switch, Hit::CopyScreenshots, on);
             }
             Row::Blur | Row::Guides | Row::Snap => {
                 let (hit, on) = match row {
@@ -9329,6 +9347,27 @@ mod tests {
         );
         assert_eq!(menu.take_options().unwrap().far_distance, 64);
         assert!(menu.take_save());
+    }
+
+    #[test]
+    fn the_copy_screenshots_switch_turns_the_setting_on_and_off() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Settings);
+        menu.set_options(&GameOptions::default());
+        draw(&mut menu, &mods, &fixture);
+        click(
+            &mut menu,
+            &mut mods,
+            &fixture,
+            section_hit(Section::General),
+        );
+        for on in [true, false] {
+            assert!(reveal(&mut menu, &mods, &fixture, Hit::CopyScreenshots));
+            click(&mut menu, &mut mods, &fixture, Hit::CopyScreenshots);
+            assert_eq!(mods.config.copy_screenshots, on);
+        }
     }
 
     #[test]

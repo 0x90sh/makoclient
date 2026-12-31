@@ -9878,6 +9878,12 @@ impl App {
                 let pieces = screenshot_actions::line(pattern, &path, upload);
                 self.hud.push_chat_styled(&pieces, 1, now);
                 log::info!("saved screenshot {}", path.display());
+                if self.mods.config.copy_screenshots {
+                    let update = self
+                        .screenshot_actions
+                        .run(screenshot_actions::Action::Copy, &path);
+                    self.apply_screenshot_update(update);
+                }
             }
             Some(Outcome::Failed(error)) => {
                 let text = format!("\u{a7}cFailed to save screenshot: {error}");
