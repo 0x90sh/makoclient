@@ -12,6 +12,7 @@ use crate::border_view;
 use crate::cosmetics::CapeChoice;
 use crate::font::BitmapFont;
 use crate::health_tag;
+use crate::hitbox::{Group, HitboxStyle};
 use crate::hud_mods::HudFrame;
 use crate::mods::Mods;
 use crate::skins::Look;
@@ -63,7 +64,7 @@ pub fn size(id: &str) -> Option<(f32, f32)> {
         mako_mods::LOW_FIRE => (116.0, 46.0),
         mako_mods::LOW_HEALTH => (112.0, 64.0),
         mako_mods::CHUNK_BORDERS => (104.0, 44.0),
-        mako_mods::HITBOX => (96.0, 44.0),
+        mako_mods::HITBOX => (128.0, 46.0),
         mako_mods::FOV_CHANGER => (112.0, 54.0),
         mako_mods::ENVIRONMENT => (116.0, 54.0),
         mako_mods::NAMETAG => (96.0, 64.0),
@@ -581,22 +582,79 @@ fn chunk_borders(p: &mut Painter, mods: &Mods) {
 }
 
 fn hitbox(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::HITBOX;
-    p.round(0.0, 0.0, 96.0, 44.0, rgb(PANEL), 4.0);
+    let style = HitboxStyle::from_config(&mods.config);
+    p.round(0.0, 0.0, 128.0, 46.0, rgb(PANEL), 4.0);
     let boxes = [
-        ("players", 8.0, 6.0, 24.0, 32.0, SKULL, 3),
-        ("mobs", 36.0, 10.0, 24.0, 24.0, PORKCHOP, 0),
-        ("other", 64.0, 14.0, 24.0, 16.0, DIAMOND, 0),
+        (Group::Player, style.show_self, 6.0, 8.0, 32.0, SKULL, 3),
+        (
+            Group::Player,
+            style.shows(Group::Player),
+            36.0,
+            8.0,
+            32.0,
+            SKULL,
+            3,
+        ),
+        (
+            Group::Mob,
+            style.shows(Group::Mob),
+            66.0,
+            16.0,
+            24.0,
+            PORKCHOP,
+            0,
+        ),
+        (
+            Group::Other,
+            style.shows(Group::Other),
+            96.0,
+            24.0,
+            16.0,
+            DIAMOND,
+            0,
+        ),
     ];
-    for (key, x, y, w, h, item, damage) in boxes {
+    for (group, shown, x, y, h, item, damage) in boxes {
+        let (w, shift) = (20.0, 6.0);
+        let front = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)];
+        let back = front.map(|(x, y)| (x + shift, y - shift));
+        let color = packed(style.color(group));
+        let width = style.line_width * 0.5;
+        let far = |p: &mut Painter| {
+            for i in 0..4 {
+                p.line(back[i], back[(i + 1) % 4], width, color);
+                p.line(front[i], back[i], width, color);
+            }
+        };
+        if shown && !style.over_body {
+            far(p);
+        }
         p.icon(
-            x + (w - 16.0) / 2.0,
-            y + (h - 16.0) / 2.0,
-            1.0,
+            x - 1.0,
+            y + h / 2.0 - 12.0,
+            1.5,
             &ItemStack::new(item, 1, damage),
         );
-        let color = packed(mods.config.color(id, key));
-        p.ui.stroke(p.ox + x, p.oy + y, w, h, color, 0.0, 1.0);
+        if !shown {
+            continue;
+        }
+        if style.over_body {
+            far(p);
+        }
+        for i in 0..4 {
+            p.line(front[i], front[(i + 1) % 4], width, color);
+        }
+        if group == Group::Other {
+            continue;
+        }
+        let eye = y + h * 0.2;
+        if style.eye_line {
+            p.line((x, eye), (x + w, eye), width, packed(style.eye_color));
+        }
+        if style.look_line {
+            let from = (x + w / 2.0, eye);
+            p.line(from, (x + w + 8.0, eye), width, packed(style.look_color));
+        }
     }
 }
 

@@ -50,6 +50,7 @@ mod gpu_recovery;
 #[cfg(feature = "dev")]
 mod hand_parity;
 mod headless;
+mod hitbox_blocks;
 mod importer;
 mod input;
 mod lan;

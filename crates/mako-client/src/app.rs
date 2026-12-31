@@ -27,6 +27,7 @@ use mako_protocol::play::{
     ClientPacket, clientbound::ResourcePackSend, serverbound::ResourcePackResult,
 };
 use mako_render::block_models::Baking;
+use mako_render::boxes::LineView;
 use mako_render::crack::Crack;
 use mako_render::first_person::{Bobbing, HandUse, camera_bob, nausea_warp, view_roll};
 use mako_render::mob_model::{holds_items, wears_head_items};
@@ -90,6 +91,7 @@ use crate::gear;
 use crate::hand::{self, Carried, HandState};
 use crate::heads;
 use crate::health_tag;
+use crate::hitbox::{self, Bodies, Bounds, Group, HitboxStyle, Outline};
 use crate::hud::{Hud, HudInfo, MenuAction, Screen, scale_for};
 use crate::hud_mods::{self, DollSpot, HudFrame, SprintState};
 use crate::importer::Importer;
@@ -460,6 +462,7 @@ pub struct App {
     fps_presented: u64,
     chunk_updates: usize,
     hitboxes: bool,
+    hitbox_bodies: Bodies,
     chunk_borders: bool,
     block_info: crate::block_info::BlockInfo,
     f3_held: bool,
@@ -648,6 +651,17 @@ fn vehicle_top(entities: &mako_world::Entities, vehicle: i32) -> Option<[f64; 3]
     let (x, y, z) = entity.smoothed_position();
     let (_, height) = crate::debug_screen::hitbox_size(entity);
     Some([x, y + f64::from(height), z])
+}
+
+const OWN_HITBOX: i32 = i32::MIN;
+
+struct HitboxTarget<'a> {
+    id: i32,
+    entity: &'a mako_world::Entity,
+    feet: DVec3,
+    bounds: Bounds,
+    boxed: bool,
+    body: bool,
 }
 
 pub(crate) fn version(packs: Vec<ResourcePack>) -> mako_assets::Result<VersionJar> {
@@ -2005,6 +2019,7 @@ impl App {
             fps_shown: 0,
             chunk_updates: 0,
             hitboxes: false,
+            hitbox_bodies: Bodies::default(),
             chunk_borders: false,
             block_info: crate::block_info::BlockInfo::default(),
             f3_held: false,
@@ -9340,7 +9355,7 @@ impl App {
         }
     }
 
-    fn push_debug_boxes(&self, boxes: &mut Boxes) {
+    fn push_debug_boxes(&self, boxes: &mut Boxes, camera: &Camera, bodies: &mut Bodies) {
         let origin = boxes.origin();
         // Whole blocks, so this f32 subtraction is exact.
         let shift = origin.as_vec3();
@@ -9364,13 +9379,161 @@ impl App {
                 }
             }
         }
-        if self.hitboxes {
-            let colors = self.mods.hitbox.unwrap_or_default();
-            for (_, entity) in self.world.entities.iter() {
-                let (min, max) = debug_screen::hitbox_bounds(entity, origin);
-                let color = colors.color(&entity.kind);
-                boxes.wire(min, max, rgba(color >> 8, (color & 0xff) as f32 / 255.0));
+        if let Some(style) = self.mods.hitbox {
+            let height = self.gfx.as_ref().map_or(720, |gfx| gfx.renderer.size().1);
+            let view = LineView {
+                eye: (camera.eye() - origin.as_dvec3()).as_vec3(),
+                forward: camera.forward(),
+                per_pixel: 2.0 * (camera.fov_y / 2.0).tan() / height.max(1) as f32,
+            };
+            self.push_styled_hitboxes(boxes, &view, &style, bodies);
+        } else if self.hitboxes {
+            let color = rgba(0xffffff, 1.0);
+            for target in self.hitbox_targets().filter(|target| target.boxed) {
+                let (min, max) = target.bounds;
+                let near = |at: DVec3| (at - origin.as_dvec3()).as_vec3();
+                boxes.wire(near(min), near(max), color);
             }
+        }
+    }
+
+    fn hitbox_targets(&self) -> impl Iterator<Item = HitboxTarget<'_>> {
+        let t = self.animator.partial();
+        let cap = self.entity_distance_squared();
+        let camera = self.camera.position;
+        self.world.entities.iter().filter_map(move |(&id, entity)| {
+            if Some(id) == self.camera_entity || self.projectiles.hidden(id) {
+                return None;
+            }
+            let motion = self.animator.get(id)?;
+            let riding = entity
+                .vehicle
+                .is_some_and(|vehicle| self.world.entities.get(vehicle).is_some());
+            let simulated = if riding {
+                None
+            } else {
+                self.projectiles.sample(id)
+            };
+            let feet = match entity.kind {
+                EntityKind::Painting { .. } => {
+                    let (x, y, z) = entity.pos.to_blocks();
+                    DVec3::new(x, y, z)
+                }
+                _ => simulated.map_or_else(|| motion.exact(t), |s| DVec3::from_array(s.position)),
+            };
+            let player = matches!(entity.kind, EntityKind::Player { .. });
+            let distance = feet.as_vec3().distance_squared(camera);
+            if (!player && cap.is_some_and(|cap| distance >= cap))
+                || entity
+                    .render_range()
+                    .is_some_and(|range| distance >= range * range)
+            {
+                return None;
+            }
+            let (width, height) = debug_screen::hitbox_size(entity);
+            let half = DVec3::new(f64::from(width) / 2.0, 0.0, f64::from(width) / 2.0);
+            Some(HitboxTarget {
+                id,
+                entity,
+                bounds: (feet - half, feet + half + DVec3::Y * f64::from(height)),
+                feet,
+                boxed: !entity.is_invisible(),
+                body: player
+                    || !entity.is_invisible()
+                    || entity.equipment.iter().any(Option::is_some),
+            })
+        })
+    }
+
+    fn own_hitbox(&self) -> Option<Bounds> {
+        let shown = (self.view_perspective().is_third() || self.camera_entity.is_some())
+            && self.sim.is_active()
+            && self.sleeping.is_none()
+            && self.gamemode < 3
+            && !self.particles.own_potion.invisible;
+        shown.then(|| {
+            let feet = self.own_feet();
+            let half = DVec3::new(0.3, 0.0, 0.3);
+            (feet - half, feet + half + DVec3::Y * 1.8)
+        })
+    }
+
+    fn push_styled_hitboxes(
+        &self,
+        boxes: &mut Boxes,
+        view: &LineView,
+        style: &HitboxStyle,
+        bodies: &mut Bodies,
+    ) {
+        let origin = boxes.origin().as_dvec3();
+        let near = |(min, max): Bounds| ((min - origin).as_vec3(), (max - origin).as_vec3());
+        let free = |volume: Bounds| crate::hitbox_blocks::free_of_blocks(&self.world, volume);
+        let own = self.own_hitbox();
+        bodies.clear();
+        if style.over_body {
+            if let Some(bounds) = own {
+                bodies.push(OWN_HITBOX, bounds);
+            }
+            for target in self.hitbox_targets().filter(|target| target.body) {
+                bodies.push(target.id, target.bounds);
+            }
+        }
+        let over = |id: i32, bounds: Bounds| {
+            style
+                .over_body
+                .then(|| bodies.over(id, bounds, free))
+                .flatten()
+                .map(near)
+        };
+        if let Some(bounds) = own.filter(|_| style.show_self) {
+            let player = &self.sim.player;
+            let feet = self.own_feet() - origin;
+            let eye = (feet + DVec3::Y * f64::from(player.eye_height())).as_vec3();
+            let outline = Outline {
+                bounds: Some(near(bounds)),
+                body: over(OWN_HITBOX, bounds),
+                color: style.color(Group::Player),
+                eye: style.eye_line.then_some((eye.y, style.eye_color)),
+                look: style.look_line.then(|| {
+                    let look = hitbox::look_vector(player.yaw, player.pitch);
+                    (eye, look, style.look_color)
+                }),
+            };
+            hitbox::draw(boxes, view, style.line_width, &outline);
+        }
+        let t = self.animator.partial();
+        for target in self.hitbox_targets().filter(|target| target.boxed) {
+            let group = Group::from(&target.entity.kind);
+            if !style.shows(group) {
+                continue;
+            }
+            let eye = match target.entity.kind {
+                EntityKind::Player { .. } if target.entity.is_sneaking() => Some(1.54),
+                EntityKind::Player { .. } => Some(1.62),
+                EntityKind::Mob { .. } => {
+                    Some(f64::from(debug_screen::hitbox_size(target.entity).1) * 0.85)
+                }
+                _ => None,
+            }
+            .map(|height| (target.feet - origin + DVec3::Y * height).as_vec3());
+            let look = eye
+                .filter(|_| style.look_line)
+                .zip(self.animator.get(target.id))
+                .map(|(eye, motion)| {
+                    let sample = motion.sample(t);
+                    let look = hitbox::look_vector(sample.body_yaw + sample.head_yaw, sample.pitch);
+                    (eye, look, style.look_color)
+                });
+            let outline = Outline {
+                bounds: Some(near(target.bounds)),
+                body: over(target.id, target.bounds),
+                color: style.color(group),
+                eye: eye
+                    .filter(|_| style.eye_line)
+                    .map(|eye| (eye.y, style.eye_color)),
+                look,
+            };
+            hitbox::draw(boxes, view, style.line_width, &outline);
         }
     }
 
@@ -10313,7 +10476,9 @@ impl App {
             origin,
         };
         self.collect_entity_buckets(&mut boxes, dt, view.frustum, render_camera.position);
-        self.push_debug_boxes(&mut boxes);
+        let mut bodies = std::mem::take(&mut self.hitbox_bodies);
+        self.push_debug_boxes(&mut boxes, &render_camera, &mut bodies);
+        self.hitbox_bodies = bodies;
         self.animate_table_books();
         let lighting = self
             .gfx
@@ -14301,6 +14466,29 @@ mod tests {
         assert!((hand - expected).length() < 1e-6);
         let raw = app.world.entities.get(5).unwrap().pos.to_blocks();
         assert!((f64::from(hand.x) - raw.0).abs() > 0.01);
+    }
+
+    #[test]
+    fn a_hitbox_is_where_the_model_is_drawn() {
+        let mut app = zoom_app();
+        app.world = demo_world();
+        let from = mako_world::FixedPos {
+            x: 32 * 10,
+            y: 32 * 70,
+            z: 32 * 10,
+        };
+        let to = mako_world::FixedPos { x: 32 * 12, ..from };
+        let other = EntityKind::Player { uuid: 5 };
+        app.world.entities.spawn(5, Entity::new(other, from, 0, 0));
+        app.animator.track(&app.world.entities);
+        app.world.entities.teleport(5, to, 0, 0, true);
+        app.animator.advance(0.075, &app.world.entities);
+        let drawn = app.animator.get(5).unwrap().exact(app.animator.partial());
+        let target = app.hitbox_targets().find(|target| target.id == 5).unwrap();
+        assert_eq!(target.feet, drawn);
+        assert!((target.bounds.0.x + 0.3 - drawn.x).abs() < 1e-6);
+        let server = app.world.entities.get(5).unwrap().pos.to_blocks();
+        assert!((target.feet.x - server.0).abs() > 0.01);
     }
 
     fn waypoint_app(dir: &std::path::Path) -> App {
