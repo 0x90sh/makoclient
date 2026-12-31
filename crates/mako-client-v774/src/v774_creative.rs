@@ -1903,12 +1903,8 @@ impl Creative {
     }
 
     fn draw_tooltip(&self, ui: &mut Ui, mouse: (f32, f32), label: &str) {
-        let line = crate::v774_tooltip::TooltipLine {
-            text: label.to_string(),
-            color: 0xffffff,
-            italic: false,
-        };
-        crate::v774_chat::draw_tooltip(ui, &crate::v774_tooltip::spans(vec![line]), mouse);
+        let line = crate::v774_tooltip::line(label.to_string(), 0xffffff);
+        crate::v774_chat::draw_tooltip(ui, &[line], mouse);
     }
 }
 

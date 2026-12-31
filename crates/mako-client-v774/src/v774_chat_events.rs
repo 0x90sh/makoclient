@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use mako_protocol::v774::nbt::Nbt;
 
-use crate::v774_chat::{FlatSpan, flatten, spend_text, walk_hover};
+use crate::v774_chat::{FlatSpan, MARK_ITALIC, flatten, flatten_marked, spend_text, walk_hover};
 
 const GRAY: u32 = 0xaaaaaa;
 const DARK_PURPLE: u32 = 0xaa00aa;
@@ -189,8 +189,13 @@ fn item_hover(event: &Nbt, lang: &HashMap<String, String>) -> Option<HoverEvent>
     let component = |names: &[&str]| components.and_then(|map| field(map, names));
     let mut lines = Vec::new();
     let named = component(&["minecraft:custom_name", "custom_name"])
-        .or_else(|| component(&["minecraft:item_name", "item_name"]))
-        .map(|name| flatten(name, lang))
+        .map(|name| flatten_marked(name, lang, 0xffffff, MARK_ITALIC))
+        .or_else(|| {
+            Some(flatten(
+                component(&["minecraft:item_name", "item_name"])?,
+                lang,
+            ))
+        })
         .filter(|spans| !spans.is_empty());
     lines.push(named.unwrap_or_else(|| {
         let name = translated(lang, &["item", "block"], id).unwrap_or_else(|| id.to_owned());
@@ -198,7 +203,7 @@ fn item_hover(event: &Nbt, lang: &HashMap<String, String>) -> Option<HoverEvent>
     }));
     if let Some(Nbt::List(lore)) = component(&["minecraft:lore", "lore"]) {
         for line in lore.iter().take(MAX_LORE_LINES) {
-            let mut spans = crate::v774_chat::flatten_in(line, lang, DARK_PURPLE);
+            let mut spans = flatten_marked(line, lang, DARK_PURPLE, MARK_ITALIC);
             if spans.is_empty() {
                 spans.push(plain(String::new(), DARK_PURPLE));
             }
@@ -488,6 +493,7 @@ mod tests {
         let hover = named.hover.as_ref().unwrap();
         assert_eq!(lines_plain(hover), vec!["Rock", "first", "second"]);
         assert_eq!(hover.lines[1][0].color, DARK_PURPLE);
+        assert!(hover.lines.iter().all(|line| line[0].marks == MARK_ITALIC));
     }
 
     #[test]

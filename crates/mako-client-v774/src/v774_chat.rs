@@ -406,8 +406,26 @@ fn push_legacy(text: &str, base: &Style, out: &mut Vec<FlatSpan>) {
 
 /// The spans of a line of plain text with colour codes in it, white where none is.
 pub fn coded_spans(text: &str) -> Vec<FlatSpan> {
+    coded_spans_in(text, WHITE, 0)
+}
+
+/// Like `coded_spans`, with `color` and `marks` where no code says otherwise.
+pub fn coded_spans_in(text: &str, color: u32, marks: u8) -> Vec<FlatSpan> {
+    let base = Style {
+        color,
+        marks,
+        ..BASE
+    };
     let mut out = Vec::new();
-    push_legacy(text, &BASE, &mut out);
+    push_legacy(text, &base, &mut out);
+    out
+}
+
+/// A line of the language file with texts of their own looks in its places.
+pub fn fill_line(pattern: &str, args: &[Vec<FlatSpan>], color: u32) -> Vec<FlatSpan> {
+    let base = Style { color, ..BASE };
+    let mut out = Vec::new();
+    with_text_budget(|| format_translation(pattern, args, &base, &mut out));
     out
 }
 
@@ -717,9 +735,16 @@ fn walk(
         Nbt::Long(number) => push_legacy(&number.to_string(), inherited, out),
         Nbt::Float(number) => push_legacy(&format!("{number:?}"), inherited, out),
         Nbt::Double(number) => push_legacy(&format!("{number:?}"), inherited, out),
+        // The first text of a list is the parent of the others (Minecraft Wiki, "Text component
+        // format").
         Nbt::List(items) => {
-            for item in items {
-                walk(item, inherited, lang, depth + 1, out);
+            let Some((first, rest)) = items.split_first() else {
+                return;
+            };
+            walk(first, inherited, lang, depth + 1, out);
+            let style = style_with_events(first, inherited, lang, depth);
+            for item in rest {
+                walk(item, &style, lang, depth + 1, out);
             }
         }
         // A list of mixed kinds arrives with each plain value wrapped under an empty name.
@@ -727,11 +752,7 @@ fn walk(
             walk(&entries[0].1, inherited, lang, depth + 1, out);
         }
         Nbt::Compound(_) => {
-            let mut style = style_of(tag, inherited);
-            if let Some(events) = parse_events(tag, &inherited.events, lang, depth) {
-                style.events = Some(events);
-            }
-            let style = &style;
+            let style = &style_with_events(tag, inherited, lang, depth);
             if let Some(text) = tag.get("text").and_then(Nbt::as_str) {
                 push_legacy(text, style, out);
             } else if let Some(key) = tag.get("translate").and_then(Nbt::as_str) {
@@ -772,12 +793,31 @@ fn walk(
                     push_legacy(name, style, out);
                 });
             }
-            if let Some(extra) = tag.get("extra") {
-                walk(extra, style, lang, depth + 1, out);
+            match tag.get("extra") {
+                Some(Nbt::List(extra)) => {
+                    for part in extra {
+                        walk(part, style, lang, depth + 1, out);
+                    }
+                }
+                Some(extra) => walk(extra, style, lang, depth + 1, out),
+                None => {}
             }
         }
         _ => {}
     }
+}
+
+fn style_with_events(
+    tag: &Nbt,
+    inherited: &Style,
+    lang: &HashMap<String, String>,
+    depth: usize,
+) -> Style {
+    let mut style = style_of(tag, inherited);
+    if let Some(events) = parse_events(tag, &inherited.events, lang, depth) {
+        style.events = Some(events);
+    }
+    style
 }
 
 /// Hover text: no events of its own, white unless the component says otherwise.
@@ -2504,13 +2544,11 @@ impl ChatOverlay {
             Weight::Regular
         };
         let color = with_alpha(rgb(piece.color), alpha);
-        if ui.has_mc_font()
-            && let Some(dark) = piece.shadow(true)
-        {
-            let dark = with_alpha(dark, alpha);
-            crate::v774_server_hud::draw_span(ui, pen + 1.0, y + 1.0, piece, weight, dark);
+        if !ui.has_mc_font() {
+            return crate::v774_server_hud::draw_span(ui, pen, y, piece, weight, color);
         }
-        crate::v774_server_hud::draw_span(ui, pen, y, piece, weight, color)
+        let shadow = piece.shadow(true).map(|dark| with_alpha(dark, alpha));
+        crate::v774_server_hud::draw_shaded(ui, (pen, y), piece, weight, (color, shadow))
     }
 
     /// The "[+2 pending line(s)]" row under the chat, in chat space.
@@ -2548,7 +2586,8 @@ impl ChatOverlay {
             && let Some(bar_alpha) = bar.alpha(now)
         {
             let total = spans_width(ui, &bar.spans);
-            let mut pen = ((width - total) / 2.0).max(0.0);
+            let half = crate::v774_titles::centred(total, 1.0);
+            let mut pen = ((width / 2.0).floor() - half).max(0.0);
             let y = height - ACTION_BAR_BOTTOM;
             let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
             crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
@@ -2632,7 +2671,10 @@ impl ChatOverlay {
             scaled_rect(ui, scale, right, rgba(0xcccccc, SCROLLBAR_ALPHA));
         }
         let first_vertex = ui.vertex_count();
-        for (row, line) in self.lines.iter().rev().skip(skip).take(limit).enumerate() {
+        // Real frames (oracle `1.21.11-shots-fonts`, `chat_more`): a tall picture of a font lies over the
+        // line above it and under the line below, so the texts are drawn from the top row down.
+        let rows = self.lines.iter().rev().skip(skip).take(limit).enumerate();
+        for (row, line) in rows.rev() {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
             };
@@ -3323,6 +3365,21 @@ mod tests {
         assert_eq!(spans[2].color, 0xff5555);
         let written = compound(vec![("text", text("b")), ("sprite", text("block/stone"))]);
         assert_eq!(flatten(&written, &lang())[0].text, "b");
+    }
+
+    #[test]
+    fn the_first_text_of_a_list_is_the_parent_of_the_others() {
+        let red = compound(vec![("text", text("a")), ("color", text("red"))]);
+        let list = Nbt::List(vec![red, text("b")]);
+        let colors = |tag: &Nbt| {
+            let spans = flatten(tag, &lang());
+            let colors = spans.iter().map(|span| (span.text.clone(), span.color));
+            colors.collect::<Vec<_>>()
+        };
+        assert_eq!(colors(&list), [("ab".to_string(), 0xff5555)]);
+        let extra = compound(vec![("text", text("")), ("extra", list)]);
+        let apart = [("a".to_string(), 0xff5555), ("b".to_string(), 0xffffff)];
+        assert_eq!(colors(&extra), apart);
     }
 
     #[test]

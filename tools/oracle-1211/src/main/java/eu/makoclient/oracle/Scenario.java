@@ -37,7 +37,7 @@ final class Scenario {
 	List<PlaceCase> blockPlaceCases = new ArrayList<>();
 	@SerializedName("entity_use_probe")
 	boolean entityUseProbe;
-	/** Records the tooltip lines of every stack in the open menu at the last tick. */
+	/** Records the tooltip lines of every stack in the open menu at the last tick, plain and with their styles. */
 	boolean tooltips;
 	/** Records, for each slot of the first open container menu, which items it accepts. */
 	@com.google.gson.annotations.SerializedName("slot_rules")

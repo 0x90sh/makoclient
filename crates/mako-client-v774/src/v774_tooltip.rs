@@ -9,43 +9,33 @@ use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::{
     ArmorTrim, AttributeModifierEntry, BannerPatternLayer, CustomModelData, DataComponent,
-    ModifierDisplay, PlayerSkinPatch, PotionContents, ProfileKind, RegistryHolder,
-    ResolvableProfile, Slot, TooltipDisplay,
+    ModifierDisplay, PaintingVariantData, PlayerSkinPatch, PotionContents, ProfileKind,
+    RegistryHolder, ResolvableProfile, Slot, TooltipDisplay,
 };
 use mako_world_v774::{ItemRegistry, RegistryLookups};
 
-use crate::v774_chat::{FlatSpan, MARK_ITALIC, flatten_in};
-use crate::v774_item_name::{defaults, display_name, rarity, registry_name};
+use crate::v774_chat::{
+    FlatSpan, MARK_ITALIC, coded_spans_in, fill_line, flatten_in, flatten_marked,
+};
+use crate::v774_item_name::{bare_name, defaults, display_name, rarity, registry_name};
 
 type Lang = HashMap<String, String>;
 
-/// `lines` shaped for the chat tooltip box: one span per line.
-pub fn spans(lines: Vec<TooltipLine>) -> Vec<Vec<FlatSpan>> {
-    lines
-        .into_iter()
-        .map(|line| {
-            vec![FlatSpan {
-                text: line.text,
-                color: line.color,
-                bold: false,
-                marks: if line.italic { MARK_ITALIC } else { 0 },
-                events: None,
-                look: None,
-            }]
-        })
-        .collect()
+/// One line of a tooltip: every part has looks of its own.
+pub type TooltipLine = Vec<FlatSpan>;
+
+/// A line in one colour, but for the colour codes a language file can have.
+pub fn line(text: String, color: u32) -> TooltipLine {
+    coded_spans_in(&text, color, 0)
+}
+
+fn slanted(text: String, color: u32) -> TooltipLine {
+    coded_spans_in(&text, color, MARK_ITALIC)
 }
 
 const GRAY: u32 = 0xaaaaaa;
 const TOOLTIP_ORDER_TAG: &str = "minecraft:tooltip_order";
 const ENCHANTMENT_REGISTRY: &str = "minecraft:enchantment";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TooltipLine {
-    pub text: String,
-    pub color: u32,
-    pub italic: bool,
-}
 
 fn roman(lang: &Lang, level: i32) -> String {
     lang.get(&format!("enchantment.level.{level}"))
@@ -79,11 +69,7 @@ fn enchantment_lines(
             text.push(' ');
             text.push_str(&roman(lang, level));
         }
-        out.push(TooltipLine {
-            text,
-            color: GRAY,
-            italic: false,
-        });
+        out.push(line(text, GRAY));
     }
 }
 
@@ -435,6 +421,7 @@ pub fn enchant_offer_lines(
 }
 
 const BLUE: u32 = 0x5555ff;
+const YELLOW: u32 = 0xffff55;
 const DARK_PURPLE: u32 = 0xaa00aa;
 
 /// The colour of a trim material's name (Minecraft Wiki, Armor Trim; gold measured on the real
@@ -464,6 +451,8 @@ const COMPONENT_CAN_BREAK: i32 = 15;
 const COMPONENT_ATTRIBUTES: i32 = 16;
 const COMPONENT_ENCHANTMENTS: i32 = 13;
 const COMPONENT_LORE: i32 = 11;
+const COMPONENT_POTION: i32 = 49;
+const COMPONENT_OMINOUS: i32 = 61;
 const COMPONENT_STORED_ENCHANTMENTS: i32 = 41;
 
 const ATTRIBUTE_REGISTRY: &str = "minecraft:attribute";
@@ -723,10 +712,6 @@ fn number(value: f64) -> String {
     if text == "-0" { "0".into() } else { text }
 }
 
-fn plain(spans: Vec<FlatSpan>) -> String {
-    crate::v774_server_screens::plain_text(&spans)
-}
-
 /// A duration the way potion lines show it: `mm:ss`, or `hh:mm:ss` from an hour on.
 fn duration_text(ticks: i64) -> String {
     let seconds = ticks.max(0) / 20;
@@ -761,11 +746,7 @@ fn effect_line(
         text = format!("{text} ({shown})");
     }
     let color = if effect_is_harmful(path) { RED } else { BLUE };
-    out.push(TooltipLine {
-        text,
-        color,
-        italic: false,
-    });
+    out.push(line(text, color));
 }
 
 /// One attribute change as a line: `+3 Armor`, `-4 Attack Damage`, `+40% Speed`, and the
@@ -785,11 +766,7 @@ fn modifier_line(
     };
     if let Some(base) = base {
         let text = format!("{} {name}", number(value + base));
-        return Some(TooltipLine {
-            text: format!(" {text}"),
-            color: DARK_GREEN,
-            italic: false,
-        });
+        return Some(line(format!(" {text}"), DARK_GREEN));
     }
     if path == "knockback_resistance" && !percent {
         value *= 10.0;
@@ -822,15 +799,70 @@ fn modifier_line(
         "gravity" | "scale" | "waypoint_receive_range" | "waypoint_transmit_range" => [GRAY; 2],
         _ => [RED, BLUE],
     }[usize::from(!negative)];
-    Some(TooltipLine {
-        text,
-        color,
-        italic: false,
-    })
+    Some(line(text, color))
 }
 
 fn component(slot: &Slot, id: i32) -> Option<&DataComponent> {
     slot.added.iter().find(|c| c.id() == id)
+}
+
+/// What an item has by itself and its tooltip tells: the song of a disc, the flight of a rocket. The
+/// server only sends what differs.
+fn own_components(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    items: &ItemRegistry,
+) -> Vec<DataComponent> {
+    use mako_protocol::v774::slot::{EitherHolder, Fireworks};
+
+    let Some(defaults) = defaults(slot, lookups, items) else {
+        return Vec::new();
+    };
+    let value = |name: &str| defaults.get(&format!("minecraft:{name}"));
+    let whole = |value: &serde_json::Value| i32::try_from(value.as_i64()?).ok();
+    let entry = |registry: &str, name: &str| {
+        let id = lookups
+            .id(registry, name)
+            .and_then(|id| i32::try_from(id).ok());
+        id.ok_or_else(|| name.to_string())
+    };
+    let parts = [
+        value("instrument").and_then(|name| {
+            let holder = match entry(INSTRUMENT_REGISTRY, name.as_str()?) {
+                Ok(id) => EitherHolder::Holder(RegistryHolder::Registry(id)),
+                Err(name) => EitherHolder::Key(name),
+            };
+            Some(DataComponent::Instrument(Box::new(holder)))
+        }),
+        value("ominous_bottle_amplifier")
+            .and_then(whole)
+            .map(DataComponent::OminousBottleAmplifier),
+        value("jukebox_playable").and_then(|name| {
+            let holder = match entry("minecraft:jukebox_song", name.as_str()?) {
+                Ok(id) => EitherHolder::Holder(RegistryHolder::Registry(id)),
+                Err(name) => EitherHolder::Key(name),
+            };
+            Some(DataComponent::JukeboxPlayable(Box::new(holder)))
+        }),
+        value("fireworks").and_then(|fireworks| {
+            Some(DataComponent::Fireworks(Box::new(Fireworks {
+                flight_duration: whole(fireworks.get("flight_duration")?)?,
+                explosions: Vec::new(),
+            })))
+        }),
+        value("block_state").and_then(|state| {
+            let level = state.get("honey_level")?.as_str()?;
+            let state = vec![("honey_level".to_string(), level.to_string())];
+            Some(DataComponent::BlockState(state))
+        }),
+        value("bees").map(|_| DataComponent::Bees(Vec::new())),
+    ];
+    let sent = |id: i32| component(slot, id).is_some() || slot.removed.contains(&id);
+    parts
+        .into_iter()
+        .flatten()
+        .filter(|part| !sent(part.id()))
+        .collect()
 }
 
 fn hidden(slot: &Slot, id: i32) -> bool {
@@ -861,10 +893,11 @@ fn color_names(colors: &[i32], lang: &Lang) -> String {
         .join(", ")
 }
 
-/// The lines of one firework explosion: the shape, the colours, the fade and the effects.
+/// The lines of one firework explosion: the shape, then the colours, the fade and the effects, each
+/// with its own indent.
 fn explosion_lines(
     explosion: &mako_protocol::v774::slot::FireworkExplosion,
-    indent: &str,
+    [shape_indent, indent]: [&str; 2],
     lang: &Lang,
     out: &mut Vec<TooltipLine>,
 ) {
@@ -875,13 +908,9 @@ fn explosion_lines(
             |shape| tr(lang, &format!("item.minecraft.firework_star.shape.{shape}")),
         );
     let mut push = |text: String, indent: &str| {
-        out.push(TooltipLine {
-            text: format!("{indent}{text}"),
-            color: GRAY,
-            italic: false,
-        });
+        out.push(line(format!("{indent}{text}"), GRAY));
     };
-    push(shape, "");
+    push(shape, shape_indent);
     if !explosion.colors.is_empty() {
         push(color_names(&explosion.colors, lang), indent);
     }
@@ -916,10 +945,6 @@ fn holder_name(
     }
 }
 
-fn item_text(slot: &Slot, lookups: &RegistryLookups, items: &ItemRegistry, lang: &Lang) -> String {
-    plain(display_name(slot, lookups, items, lang))
-}
-
 /// The lines a filled map adds under its name: its id, then "Locked" for a locked map. The
 /// real client shows no zoom line without advanced tooltips (measured with an unlocked map of
 /// scale 2). `locked` is known once the map's data has arrived.
@@ -937,35 +962,25 @@ pub fn map_lines(slot: &Slot, locked: Option<bool>, lang: &Lang, out: &mut Vec<T
         // server never sent).
         out.insert(
             1.min(out.len()),
-            TooltipLine {
-                text: text("filled_map.unknown", "Unknown Map"),
-                color: GRAY,
-                italic: false,
-            },
+            line(text("filled_map.unknown", "Unknown Map"), GRAY),
         );
         return;
     };
     out.insert(
         1.min(out.len()),
-        TooltipLine {
-            text: text("filled_map.id", "Id #%s").replace("%s", &id.to_string()),
-            color: GRAY,
-            italic: false,
-        },
+        line(
+            text("filled_map.id", "Id #%s").replace("%s", &id.to_string()),
+            GRAY,
+        ),
     );
     if locked {
         out.insert(
             2.min(out.len()),
-            TooltipLine {
-                text: text("filled_map.locked", "Locked"),
-                color: GRAY,
-                italic: false,
-            },
+            line(text("filled_map.locked", "Locked"), GRAY),
         );
     }
 }
 
-/// The tooltip of `slot` as plain lines with their base colour; empty for an empty slot.
 /// What advanced tooltips (F3+H) add under an item's lines: its wear and its id.
 pub fn advanced_lines(
     slot: &Slot,
@@ -974,22 +989,15 @@ pub fn advanced_lines(
     lang: &Lang,
     out: &mut Vec<TooltipLine>,
 ) {
-    let mut line = |text: String, color: u32| {
-        out.push(TooltipLine {
-            text,
-            color,
-            italic: false,
-        });
-    };
     let (damage, max) = crate::v774_hud_mods::durability(slot, items);
     if damage > 0 && max > 0 {
         let text = tr(lang, "item.durability")
             .replacen("%s", &(max - damage).max(0).to_string(), 1)
             .replacen("%s", &max.to_string(), 1);
-        line(text, WHITE);
+        out.push(line(text, WHITE));
     }
     if let Some(id) = registry_name(slot, lookups, items) {
-        line(id.to_string(), DARK_GRAY);
+        out.push(line(id.to_string(), DARK_GRAY));
     }
     // The count of a patched stack needs the id of every component's name, which we lack.
     if slot.added.is_empty()
@@ -997,10 +1005,11 @@ pub fn advanced_lines(
         && let Some(defaults) = crate::v774_item_name::defaults(slot, lookups, items)
     {
         let text = tr(lang, "item.components").replacen("%s", &defaults.len().to_string(), 1);
-        line(text, DARK_GRAY);
+        out.push(line(text, DARK_GRAY));
     }
 }
 
+/// The tooltip of `slot`; empty for an empty slot.
 pub fn lines(
     slot: &Slot,
     lookups: &RegistryLookups,
@@ -1021,50 +1030,11 @@ pub fn lines(
         .unwrap_or("")
         .trim_start_matches("minecraft:")
         .to_string();
-    let mut out = Vec::new();
-    let mut name = item_text(slot, lookups, items, lang);
-    let mut has_custom_name = false;
-    for c in &slot.added {
-        match c {
-            DataComponent::CustomName(_) | DataComponent::ItemName(_) => has_custom_name = true,
-            DataComponent::WrittenBookContent(book) if !book.title.raw.is_empty() => {
-                name = book.title.raw.clone();
-            }
-            DataComponent::BaseColor(color) if item == "shield" && !has_custom_name => {
-                if let Some(dye) = usize::try_from(*color).ok().and_then(|i| DYES.get(i)) {
-                    name = tr(lang, &format!("item.minecraft.shield.{dye}"));
-                }
-            }
-            DataComponent::LodestoneTracker(_) if item == "compass" && !has_custom_name => {
-                name = tr(lang, "item.minecraft.lodestone_compass");
-            }
-            DataComponent::Profile(profile) if item == "player_head" && !has_custom_name => {
-                let player = match &profile.profile {
-                    ProfileKind::Partial { name: Some(n), .. }
-                    | ProfileKind::Complete { name: n, .. } => Some(n.clone()),
-                    ProfileKind::Partial { .. } => None,
-                };
-                if let Some(player) = player {
-                    name = tr(lang, "block.minecraft.player_head.named").replace("%s", &player);
-                }
-            }
-            _ => {}
-        }
-    }
-    out.push(TooltipLine {
-        text: name,
-        color: rarity(slot, lookups, items).color(),
-        italic: slot
-            .added
-            .iter()
-            .any(|c| matches!(c, DataComponent::CustomName(_))),
-    });
+    let mut out = vec![display_name(slot, lookups, items, lang)];
     let shown = |id: i32| !hidden(slot, id);
-    let gray = |text: String| TooltipLine {
-        text,
-        color: GRAY,
-        italic: false,
-    };
+    let own = own_components(slot, lookups, items);
+    let parts = || slot.added.iter().chain(&own);
+    let gray = |text: String| line(text, GRAY);
 
     // Potions: the base potion's effects, then the stack's own, then their attribute changes.
     let potion_item = matches!(
@@ -1086,7 +1056,9 @@ pub fn lines(
         })
         .unwrap_or(1.0);
     let mut applied: Vec<(String, i32)> = Vec::new();
-    if let Some(DataComponent::PotionContents(contents)) = component(slot, 49) {
+    if shown(COMPONENT_POTION)
+        && let Some(DataComponent::PotionContents(contents)) = component(slot, COMPONENT_POTION)
+    {
         let mut any = false;
         if let Some(base) = contents
             .potion_id
@@ -1117,10 +1089,13 @@ pub fn lines(
         if !any {
             out.push(gray(tr(lang, "effect.none")));
         }
-    } else if potion_item && !removed_has(slot, 49) {
+    } else if potion_item && shown(COMPONENT_POTION) && !removed_has(slot, COMPONENT_POTION) {
         out.push(gray(tr(lang, "effect.none")));
     }
-    if let Some(DataComponent::OminousBottleAmplifier(level)) = component(slot, 61) {
+    if shown(COMPONENT_OMINOUS)
+        && let Some(DataComponent::OminousBottleAmplifier(level)) =
+            parts().find(|part| part.id() == COMPONENT_OMINOUS)
+    {
         effect_line("bad_omen", 120_000, *level, 1.0, lang, &mut out);
     }
     if !applied.is_empty() {
@@ -1140,11 +1115,7 @@ pub fn lines(
         }
         if !modifiers.is_empty() {
             out.push(gray(String::new()));
-            out.push(TooltipLine {
-                text: tr(lang, "potion.whenDrank"),
-                color: DARK_PURPLE,
-                italic: false,
-            });
+            out.push(line(tr(lang, "potion.whenDrank"), DARK_PURPLE));
             out.extend(modifiers);
         }
     }
@@ -1157,14 +1128,13 @@ pub fn lines(
     {
         out.push(gray(String::new()));
         out.push(gray(tr(lang, "block.minecraft.spawner.desc1")));
-        out.push(TooltipLine {
-            text: format!(" {}", tr(lang, "block.minecraft.spawner.desc2")),
-            color: BLUE,
-            italic: false,
-        });
+        out.push(line(
+            format!(" {}", tr(lang, "block.minecraft.spawner.desc2")),
+            BLUE,
+        ));
     }
 
-    for c in &slot.added {
+    for c in parts().filter(|c| shown(c.id())) {
         match c {
             DataComponent::Fireworks(fireworks) => {
                 out.push(gray(format!(
@@ -1173,17 +1143,16 @@ pub fn lines(
                     fireworks.flight_duration
                 )));
                 for explosion in &fireworks.explosions {
-                    explosion_lines(explosion, "  ", lang, &mut out);
+                    explosion_lines(explosion, ["", "  "], lang, &mut out);
                 }
             }
             DataComponent::FireworkExplosion(explosion) => {
-                explosion_lines(explosion, "", lang, &mut out);
+                explosion_lines(explosion, [""; 2], lang, &mut out);
             }
             DataComponent::WrittenBookContent(book) => {
                 if !book.author.is_empty() {
-                    out.push(gray(
-                        tr(lang, "book.byAuthor").replace("%1$s", &book.author),
-                    ));
+                    let author = gray(book.author.clone());
+                    out.push(fill_line(&tr(lang, "book.byAuthor"), &[author], GRAY));
                 }
                 let generation = book.generation.clamp(0, 3);
                 out.push(gray(tr(lang, &format!("book.generation.{generation}"))));
@@ -1194,32 +1163,23 @@ pub fn lines(
                 for stack in contents.iter().filter(|stack| !stack.is_empty()) {
                     if shown_count < 5 {
                         shown_count += 1;
-                        out.push(TooltipLine {
-                            text: tr(lang, "container.shulkerBox.itemCount")
-                                .replacen("%s", &item_text(stack, lookups, items, lang), 1)
-                                .replacen("%s", &stack.count.to_string(), 1),
-                            color: WHITE,
-                            italic: false,
-                        });
+                        let name = bare_name(stack, lookups, items, lang);
+                        let count = line(stack.count.to_string(), WHITE);
+                        let pattern = tr(lang, "container.shulkerBox.itemCount");
+                        out.push(fill_line(&pattern, &[name, count], WHITE));
                     } else {
                         more += 1;
                     }
                 }
                 if more > 0 {
-                    out.push(TooltipLine {
-                        text: tr(lang, "container.shulkerBox.more")
-                            .replace("%s", &more.to_string()),
-                        color: WHITE,
-                        italic: true,
-                    });
+                    out.push(slanted(
+                        tr(lang, "container.shulkerBox.more").replace("%s", &more.to_string()),
+                        WHITE,
+                    ));
                 }
             }
-            DataComponent::DyedColor(_) if shown(42) => out.push(TooltipLine {
-                text: tr(lang, "item.dyed"),
-                color: GRAY,
-                italic: true,
-            }),
-            DataComponent::Trim(trim) if shown(54) => {
+            DataComponent::DyedColor(_) => out.push(slanted(tr(lang, "item.dyed"), GRAY)),
+            DataComponent::Trim(trim) => {
                 out.push(gray(tr(lang, "item.minecraft.smithing_template.upgrade")));
                 // Both lines take the colour of the trim material.
                 let material = holder_name(&trim.material, TRIM_MATERIAL_REGISTRY, lookups);
@@ -1228,30 +1188,39 @@ pub fn lines(
                     .map_or(GRAY, |name| trim_material_color(split_name(name).1));
                 if let Some(pattern) = holder_name(&trim.pattern, TRIM_PATTERN_REGISTRY, lookups) {
                     let (ns, path) = split_name(&pattern);
-                    out.push(TooltipLine {
-                        text: format!(" {}", tr(lang, &format!("trim_pattern.{ns}.{path}"))),
+                    out.push(line(
+                        format!(" {}", tr(lang, &format!("trim_pattern.{ns}.{path}"))),
                         color,
-                        italic: false,
-                    });
+                    ));
                 }
                 if let Some(material) = material {
                     let (ns, path) = split_name(&material);
-                    out.push(TooltipLine {
-                        text: format!(" {}", tr(lang, &format!("trim_material.{ns}.{path}"))),
+                    out.push(line(
+                        format!(" {}", tr(lang, &format!("trim_material.{ns}.{path}"))),
                         color,
-                        italic: false,
-                    });
+                    ));
                 }
             }
             DataComponent::ChargedProjectiles(list) => {
-                if let Some(stack) = list.iter().find(|stack| !stack.is_empty()) {
-                    out.push(gray(format!(
-                        "{} [{}]",
-                        tr(lang, "item.minecraft.crossbow.projectile"),
-                        item_text(stack, lookups, items, lang)
-                    )));
-                    // A loaded firework rocket lists its flight and stars, indented (real client).
-                    for c in &stack.added {
+                // One line for equal ones in a row, each with its own flight and stars.
+                for equal in list.chunk_by(|a, b| a == b) {
+                    let stack = &equal[0];
+                    if stack.is_empty() {
+                        continue;
+                    }
+                    let color = rarity(stack, lookups, items).color();
+                    let name = display_name(stack, lookups, items, lang);
+                    let name = fill_line("[%s]", &[name], color);
+                    out.push(if equal.len() > 1 {
+                        let count = line(equal.len().to_string(), WHITE);
+                        let pattern = tr(lang, "item.minecraft.crossbow.projectile.multiple");
+                        fill_line(&pattern, &[count, name], WHITE)
+                    } else {
+                        let pattern = tr(lang, "item.minecraft.crossbow.projectile.single");
+                        fill_line(&pattern, &[name], WHITE)
+                    });
+                    let own = own_components(stack, lookups, items);
+                    for c in stack.added.iter().chain(&own) {
                         if let DataComponent::Fireworks(fireworks) = c {
                             out.push(gray(format!(
                                 "  {} {}",
@@ -1259,7 +1228,7 @@ pub fn lines(
                                 fireworks.flight_duration
                             )));
                             for explosion in &fireworks.explosions {
-                                explosion_lines(explosion, "    ", lang, &mut out);
+                                explosion_lines(explosion, ["  ", "    "], lang, &mut out);
                             }
                         }
                     }
@@ -1271,7 +1240,10 @@ pub fn lines(
                         lookups.name(INSTRUMENT_REGISTRY, *id).map(str::to_string)
                     }
                     EitherHolder::Key(key) => Some(key.clone()),
-                    EitherHolder::Holder(RegistryHolder::Direct(_)) => None,
+                    EitherHolder::Holder(RegistryHolder::Direct(data)) => {
+                        out.push(flatten_in(&data.description, lang, GRAY));
+                        None
+                    }
                 };
                 if let Some(key) = key {
                     let (ns, path) = split_name(&key);
@@ -1279,29 +1251,27 @@ pub fn lines(
                 }
             }
             DataComponent::JukeboxPlayable(song) => {
-                let text = match &**song {
+                let named = |name: &str| {
+                    let (ns, path) = split_name(name);
+                    gray(tr(lang, &format!("jukebox_song.{ns}.{path}")))
+                };
+                let title = match &**song {
                     // A client that knows the server's data pack gets no entry data: the title
                     // is then the language entry named after the song.
                     EitherHolder::Holder(RegistryHolder::Registry(id)) => lookups
                         .jukebox_song(*id)
-                        .map(|song| plain(flatten_in(&song.description, lang, GRAY)))
-                        .filter(|text| !text.is_empty())
-                        .or_else(|| {
-                            let name = lookups.name("minecraft:jukebox_song", *id)?;
-                            let (ns, path) = split_name(name);
-                            Some(tr(lang, &format!("jukebox_song.{ns}.{path}")))
-                        }),
+                        .map(|song| flatten_in(&song.description, lang, GRAY))
+                        .filter(|title| !title.is_empty())
+                        .or_else(|| Some(named(lookups.name("minecraft:jukebox_song", *id)?))),
                     EitherHolder::Holder(RegistryHolder::Direct(data)) => {
-                        Some(plain(flatten_in(&data.description, lang, GRAY)))
+                        Some(flatten_in(&data.description, lang, GRAY))
                     }
-                    EitherHolder::Key(key) => {
-                        let (ns, path) = split_name(key);
-                        Some(tr(lang, &format!("jukebox_song.{ns}.{path}")))
-                    }
+                    EitherHolder::Key(key) => Some(named(key)),
                 };
-                if let Some(text) = text {
-                    out.push(gray(text));
-                }
+                out.extend(title);
+            }
+            DataComponent::PaintingVariant(variant) => {
+                painting_lines(variant, lookups, lang, &mut out)
             }
             DataComponent::Profile(profile) if item == "player_head" => {
                 if matches!(profile.profile, ProfileKind::Partial { .. }) {
@@ -1359,24 +1329,17 @@ pub fn lines(
             }
         }
     }
-    if let Some(DataComponent::Lore(list)) = component(slot, COMPONENT_LORE) {
-        for line in list {
-            out.push(TooltipLine {
-                text: plain(flatten_in(line, lang, DARK_PURPLE)),
-                color: DARK_PURPLE,
-                italic: true,
-            });
-        }
+    if shown(COMPONENT_LORE)
+        && let Some(DataComponent::Lore(list)) = component(slot, COMPONENT_LORE)
+    {
+        let looks = |text: &Nbt| flatten_marked(text, lang, DARK_PURPLE, MARK_ITALIC);
+        out.extend(list.iter().map(looks));
     }
     if shown(COMPONENT_ATTRIBUTES) {
         attribute_lines(slot, lookups, items, lang, &mut out);
     }
     if shown(COMPONENT_UNBREAKABLE) && component(slot, COMPONENT_UNBREAKABLE).is_some() {
-        out.push(TooltipLine {
-            text: tr(lang, "item.unbreakable"),
-            color: BLUE,
-            italic: false,
-        });
+        out.push(line(tr(lang, "item.unbreakable"), BLUE));
     }
     for (id, header_key) in [
         (COMPONENT_CAN_BREAK, "item.canBreak"),
@@ -1389,37 +1352,62 @@ pub fn lines(
             _ => continue,
         };
         out.push(gray(String::new()));
-        out.push(TooltipLine {
-            text: tr(lang, header_key),
-            color: GRAY,
-            italic: false,
-        });
+        out.push(line(tr(lang, header_key), GRAY));
         for predicate in list {
             match &predicate.blocks {
                 Some(mako_protocol::v774::slot::HolderSet::Ids(ids)) => {
                     for id in ids {
                         if let Some(block) = lookups.block_name(*id) {
                             let (ns, path) = split_name(block);
-                            out.push(TooltipLine {
-                                text: tr(lang, &format!("block.{ns}.{path}")),
-                                color: DARK_GRAY,
-                                italic: false,
-                            });
+                            out.push(line(tr(lang, &format!("block.{ns}.{path}")), DARK_GRAY));
                         }
                     }
                 }
                 Some(mako_protocol::v774::slot::HolderSet::Tag(tag)) => {
-                    out.push(TooltipLine {
-                        text: format!("#{tag}"),
-                        color: DARK_GRAY,
-                        italic: false,
-                    });
+                    out.push(line(format!("#{tag}"), DARK_GRAY));
                 }
                 None => {}
             }
         }
     }
     out
+}
+
+/// What a painting shows: its title, its author and its size in blocks.
+fn painting_lines(
+    variant: &RegistryHolder<PaintingVariantData>,
+    lookups: &RegistryLookups,
+    lang: &Lang,
+    out: &mut Vec<TooltipLine>,
+) {
+    let styled = |text: &Option<Nbt>| Some(flatten_in(text.as_ref()?, lang, WHITE));
+    let (texts, width, height) = match variant {
+        RegistryHolder::Direct(data) => {
+            let texts = [&data.title, &data.author].map(styled);
+            (texts, data.width, data.height)
+        }
+        RegistryHolder::Registry(id) => {
+            let Some(painting) = lookups.painting(*id) else {
+                return;
+            };
+            let texts = match &painting.texts {
+                Some(texts) => texts.each_ref().map(styled),
+                None => {
+                    let (ns, path) = split_name(&painting.asset);
+                    [("title", YELLOW), ("author", GRAY)].map(|(part, color)| {
+                        Some(line(
+                            tr(lang, &format!("painting.{ns}.{path}.{part}")),
+                            color,
+                        ))
+                    })
+                }
+            };
+            (texts, painting.width, painting.height)
+        }
+    };
+    out.extend(texts.into_iter().flatten());
+    let sides = [width, height].map(|side| line(side.to_string(), WHITE));
+    out.push(fill_line(&tr(lang, "painting.dimensions"), &sides, WHITE));
 }
 
 fn removed_has(slot: &Slot, id: i32) -> bool {
@@ -1455,25 +1443,23 @@ fn tropical_fish_lines(slot: &Slot, lang: &Lang, out: &mut Vec<TooltipLine>) {
             .iter()
             .position(|known| *known == (pattern, *base, *over))
     {
-        out.push(TooltipLine {
-            text: tr(
+        out.push(slanted(
+            tr(
                 lang,
                 &format!("entity.minecraft.tropical_fish.predefined.{index}"),
             ),
-            color: GRAY,
-            italic: true,
-        });
+            GRAY,
+        ));
         return;
     }
     if let Some(pattern) = pattern_name {
-        out.push(TooltipLine {
-            text: tr(
+        out.push(slanted(
+            tr(
                 lang,
                 &format!("entity.minecraft.tropical_fish.type.{pattern}"),
             ),
-            color: GRAY,
-            italic: true,
-        });
+            GRAY,
+        ));
     }
     if let (Some(base), Some(over)) = (base.and_then(dye), pattern_color.and_then(dye)) {
         let text = if base == over {
@@ -1481,11 +1467,7 @@ fn tropical_fish_lines(slot: &Slot, lang: &Lang, out: &mut Vec<TooltipLine>) {
         } else {
             format!("{base}, {over}")
         };
-        out.push(TooltipLine {
-            text,
-            color: GRAY,
-            italic: true,
-        });
+        out.push(slanted(text, GRAY));
     }
 }
 
@@ -1527,6 +1509,10 @@ fn attribute_lines(
             else {
                 continue;
             };
+            // What keeps a player under a mob's or player's head off the locator bar.
+            if entry["display"]["type"] == "hidden" {
+                continue;
+            }
             let operation = match entry["operation"].as_str() {
                 Some("add_multiplied_base") => 1,
                 Some("add_multiplied_total") => 2,
@@ -1578,16 +1564,11 @@ fn attribute_lines(
         if lines.is_empty() {
             continue;
         }
-        out.push(TooltipLine {
-            text: String::new(),
-            color: GRAY,
-            italic: false,
-        });
-        out.push(TooltipLine {
-            text: tr(lang, &format!("item.modifiers.{group_name}")),
-            color: GRAY,
-            italic: false,
-        });
+        out.push(line(String::new(), GRAY));
+        out.push(line(
+            tr(lang, &format!("item.modifiers.{group_name}")),
+            GRAY,
+        ));
         out.extend(lines);
     }
 }
@@ -1611,6 +1592,8 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+    use crate::v774_chat::{MARK_OBFUSCATED, MARK_STRIKE, MARK_UNDERLINE};
+    use crate::v774_server_screens::plain_text;
 
     fn crate_file(parts: &[&str]) -> Vec<u8> {
         let mut path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mako-difftest/traces");
@@ -1633,7 +1616,10 @@ mod tests {
             "Creeper-shaped",
         ),
         ("book.byAuthor", "by %1$s"),
+        ("book.generation.0", "Original"),
         ("book.generation.1", "Copy of original"),
+        ("book.generation.2", "Copy of a copy"),
+        ("book.generation.3", "Tattered"),
         ("container.shulkerBox.itemCount", "%s x%s"),
         ("container.shulkerBox.more", "and %s more..."),
         ("item.modifiers.chest", "When on Chest:"),
@@ -1647,7 +1633,14 @@ mod tests {
         ("attribute.name.movement_speed", "Speed"),
         ("item.dyed", "Dyed"),
         ("item.minecraft.smithing_template.upgrade", "Upgrade: "),
-        ("item.minecraft.crossbow.projectile", "Projectile:"),
+        (
+            "item.minecraft.crossbow.projectile.single",
+            "Projectile: %s",
+        ),
+        (
+            "item.minecraft.crossbow.projectile.multiple",
+            "Projectile: %s x %s",
+        ),
         ("container.beehive.bees", "Bees: %s / %s"),
         ("container.beehive.honey", "Honey: %s / %s"),
         ("item.canBreak", "Can break:"),
@@ -1663,6 +1656,7 @@ mod tests {
         ("trim_material.minecraft.gold", "Gold Material"),
         ("instrument.minecraft.ponder_goat_horn", "Ponder"),
         ("jukebox_song.minecraft.13", "C418 - 13"),
+        ("jukebox_song.minecraft.cat", "C418 - cat"),
         ("block.minecraft.player_head.named", "%s's Head"),
         ("component.profile.dynamic", "Dynamic"),
         ("entity.minecraft.tropical_fish.type.kob", "Kob"),
@@ -1685,6 +1679,9 @@ mod tests {
         ("item.minecraft.lodestone_compass", "Lodestone Compass"),
         ("block.minecraft.dirt", "Dirt"),
         ("effect.none", "No Effects"),
+        ("painting.dimensions", "%sx%s"),
+        ("painting.minecraft.kebab.title", "Kebab med tre pepperoni"),
+        ("painting.minecraft.kebab.author", "Kristoffer Zetterstrand"),
         ("potion.potency.0", ""),
     ];
 
@@ -1734,17 +1731,13 @@ mod tests {
             ..Slot::default()
         };
         let lang = Lang::new();
-        let mut out = vec![TooltipLine {
-            text: "Map".into(),
-            color: 0xffffff,
-            italic: false,
-        }];
+        let mut out = vec![line("Map".into(), 0xffffff)];
         map_lines(&slot, Some(true), &lang, &mut out);
-        let texts: Vec<&str> = out.iter().map(|l| l.text.as_str()).collect();
+        let texts: Vec<String> = out.iter().map(|line| plain_text(line)).collect();
         assert_eq!(texts, ["Map", "Id #100", "Locked"]);
         let mut unknown = vec![out[0].clone()];
         map_lines(&slot, None, &lang, &mut unknown);
-        assert_eq!(unknown[1].text, "Unknown Map");
+        assert_eq!(plain_text(&unknown[1]), "Unknown Map");
         let mut bare = vec![out[0].clone()];
         map_lines(&Slot::default(), None, &lang, &mut bare);
         assert_eq!(bare.len(), 1);
@@ -1761,10 +1754,9 @@ mod tests {
         check_trace(&["1.21.11-tooltips2", "tooltips_misc.json"], 20, 60);
     }
 
-    /// Checks the stacks of one trace against the lines the real client listed for them.
     /// The stacks of the player's inventory at the end of a trace, and the lines the real client
-    /// showed for each.
-    fn recorded(trace_file: &[&str]) -> (Vec<Slot>, Vec<Value>) {
+    /// showed for each: as `tooltips` or as `tooltip_styles`.
+    fn recorded(trace_file: &[&str], kind: &str) -> (Vec<Slot>, Vec<Value>) {
         let trace: Value = serde_json::from_slice(&crate_file(trace_file)).unwrap();
         let ticks = trace["ticks"].as_array().unwrap();
         let mut slots = vec![Slot::default(); 46];
@@ -1787,9 +1779,116 @@ mod tests {
         let tooltips = ticks
             .iter()
             .rev()
-            .find_map(|tick| tick["ui"]["tooltips"].as_array())
+            .find_map(|tick| tick["ui"][kind].as_array())
             .expect("tooltips in the trace");
         (slots, tooltips.clone())
+    }
+
+    /// Text of one look in a line.
+    #[derive(Debug, Clone, PartialEq)]
+    struct Part {
+        text: String,
+        color: u32,
+        bold: bool,
+        marks: u8,
+        font: Option<String>,
+        shadow: Option<u32>,
+    }
+
+    /// Puts neighbours of one look together: the real client cuts its lines in other places. Nobody
+    /// sees the colour of a space without a line under or through it.
+    fn joined(parts: impl Iterator<Item = Part>) -> Vec<Part> {
+        let mut out: Vec<Part> = Vec::new();
+        for part in parts {
+            for c in part.text.chars() {
+                let mut letter = Part {
+                    text: c.to_string(),
+                    ..part.clone()
+                };
+                if c == ' ' && part.marks & (MARK_UNDERLINE | MARK_STRIKE) == 0 {
+                    letter.color = out.last().map_or(0, |last| last.color);
+                }
+                let text = std::mem::take(&mut letter.text);
+                if let Some(last) = out.last_mut() {
+                    letter.text.clone_from(&last.text);
+                    if letter == *last {
+                        last.text.push_str(&text);
+                        continue;
+                    }
+                }
+                letter.text = text;
+                out.push(letter);
+            }
+        }
+        out
+    }
+
+    fn parts_of(line: &[FlatSpan]) -> Vec<Part> {
+        joined(line.iter().map(|span| {
+            let font = span.font().filter(|_| !span.is_object());
+            Part {
+                text: span.text.clone(),
+                color: span.color,
+                bold: span.bold,
+                marks: span.marks,
+                font: font.map(str::to_string),
+                shadow: span.look.as_ref().and_then(|look| look.shadow),
+            }
+        }))
+    }
+
+    /// The same of a line in `tooltip_styles`, whose texts still have their colour codes.
+    fn recorded_parts(line: &Value) -> Vec<Part> {
+        let parts = line.as_array().unwrap().iter().flat_map(|part| {
+            let on = |key: &str| part[key] == true;
+            let marks = [
+                ("italic", MARK_ITALIC),
+                ("underlined", MARK_UNDERLINE),
+                ("strikethrough", MARK_STRIKE),
+                ("obfuscated", MARK_OBFUSCATED),
+            ];
+            let marks = marks.iter().filter(|(key, _)| on(key));
+            let marks = marks.fold(0, |all, (_, mark)| all | mark);
+            let color = part["color"].as_u64().unwrap_or(0xffffff) as u32;
+            // A sprite or a head has a font of another kind.
+            let font = part["font"].as_str();
+            let font = font.and_then(|font| font.strip_prefix("Resource[id="));
+            let font = font.map(|font| font.trim_end_matches(']').to_string());
+            let text = part["text"].as_str().unwrap();
+            coded_spans_in(text, color, marks)
+                .into_iter()
+                .map(move |span| Part {
+                    text: span.text,
+                    color: span.color,
+                    bold: span.bold || on("bold"),
+                    marks: span.marks,
+                    font: font.clone(),
+                    shadow: part["shadow_color"].as_i64().map(|color| color as u32),
+                })
+        });
+        joined(parts)
+    }
+
+    /// Names, lore and what a stack holds, with looks of their own (runs 52957716008 and
+    /// 52958719700).
+    #[test]
+    fn every_letter_looks_as_in_the_real_clients_tooltips() {
+        let (lookups, items, lang) = game();
+        for (file, stacks) in [("names.json", 36), ("lore.json", 30), ("more.json", 22)] {
+            let file = ["1.21.11-shots-tooltip-styles", file];
+            let (slots, tooltips) = recorded(&file, "tooltip_styles");
+            let shown = |(_, real): &(&Slot, &Value)| real.is_array();
+            let both: Vec<_> = slots.iter().zip(&tooltips).filter(shown).collect();
+            assert_eq!(both.len(), stacks);
+            for (slot, real) in both {
+                let mut ours = lines(slot, &lookups, &items, &lang);
+                map_lines(slot, None, &lang, &mut ours);
+                let ours: Vec<Vec<Part>> = ours.iter().map(|line| parts_of(line)).collect();
+                let real = real.as_array().unwrap().iter();
+                let real: Vec<Vec<Part>> = real.map(recorded_parts).collect();
+                assert_eq!(ours, real, "{slot:?}");
+            }
+        }
     }
 
     /// Eight enchantments change attributes, by the game's data files.
@@ -1942,7 +2041,7 @@ mod tests {
             lang.insert(format!("item.modifiers.{slot}"), shown.into());
         }
         let file = &["1.21.11-tooltips5", "enchantment_attributes.json"];
-        let (slots, tooltips) = recorded(file);
+        let (slots, tooltips) = recorded(file, "tooltips");
         let mut checked = 0;
         for (slot, real) in slots.iter().zip(&tooltips) {
             let Some(real) = real.as_array() else {
@@ -1952,7 +2051,7 @@ mod tests {
             if !hidden(slot, COMPONENT_ATTRIBUTES) {
                 attribute_lines(slot, &lookups, &items, &lang, &mut ours);
             }
-            let ours: Vec<&str> = ours.iter().map(|line| line.text.as_str()).collect();
+            let ours: Vec<String> = ours.iter().map(|line| plain_text(line)).collect();
             let real = real.iter().filter_map(Value::as_str);
             let real: Vec<&str> = real.skip_while(|line| !line.is_empty()).collect();
             assert_eq!(ours, real, "{slot:?}");
@@ -1961,7 +2060,9 @@ mod tests {
         assert_eq!(checked, 31);
     }
 
-    fn check_trace(trace_file: &[&str], min_stacks: usize, min_extra: usize) {
+    /// The registries, items and texts of the game the traces were recorded with, as far as their
+    /// stacks need them.
+    fn game() -> (RegistryLookups, ItemRegistry, Lang) {
         let list: Value =
             serde_json::from_slice(&crate_file(&["1.21.11-inventory", "items.json"])).unwrap();
         let mut listing = Vec::new();
@@ -1969,8 +2070,10 @@ mod tests {
         for entry in list.as_array().unwrap() {
             let name = entry["name"].as_str().unwrap().to_string();
             let path = name.trim_start_matches("minecraft:");
-            lang.insert(format!("item.minecraft.{path}"), title(path));
-            lang.insert(format!("block.minecraft.{path}"), title(path));
+            let disc = path.starts_with("music_disc_");
+            let shown = title(if disc { "music_disc" } else { path });
+            lang.insert(format!("item.minecraft.{path}"), shown.clone());
+            lang.insert(format!("block.minecraft.{path}"), shown);
             // The default attribute modifiers of the stacks the trace holds, from the game's
             // own items report.
             let mut components = serde_json::Map::new();
@@ -1990,6 +2093,15 @@ mod tests {
                     ]),
                 );
             }
+            if path == "player_head" {
+                components.insert(
+                    "minecraft:attribute_modifiers".into(),
+                    serde_json::json!([{"type": "minecraft:waypoint_transmit_range",
+                        "amount": -1.0, "display": {"type": "hidden"},
+                        "id": "minecraft:waypoint_transmit_range_hide",
+                        "operation": "add_multiplied_total", "slot": "head"}]),
+                );
+            }
             if path == "diamond_sword" {
                 components.insert(
                     "minecraft:attribute_modifiers".into(),
@@ -2002,6 +2114,26 @@ mod tests {
                          "slot": "mainhand"}
                     ]),
                 );
+            }
+            let own = match path {
+                "firework_rocket" => Some(("fireworks", serde_json::json!({"flight_duration": 1}))),
+                "goat_horn" => Some(("instrument", "minecraft:ponder_goat_horn".into())),
+                "music_disc_cat" => Some(("jukebox_playable", "minecraft:cat".into())),
+                "bee_nest" => Some(("bees", serde_json::json!([]))),
+                _ => None,
+            };
+            if let Some((component, value)) = own {
+                components.insert(format!("minecraft:{component}"), value);
+            }
+            let rarity = match path {
+                "player_head" | "goat_horn" | "music_disc_cat" | "ominous_bottle" => {
+                    Some("uncommon")
+                }
+                "enchanted_golden_apple" | "enchanted_book" => Some("rare"),
+                _ => None,
+            };
+            if let Some(rarity) = rarity {
+                components.insert("minecraft:rarity".into(), rarity.into());
             }
             listing.push((
                 name,
@@ -2067,6 +2199,10 @@ mod tests {
         }
         for (key, text) in [
             ("item.minecraft.potion.effect.empty", "Uncraftable Potion"),
+            (
+                "item.minecraft.potion.effect.swiftness",
+                "Potion of Swiftness",
+            ),
             ("effect.minecraft.unluck", "Bad Luck"),
             ("effect.minecraft.dolphins_grace", "Dolphin's Grace"),
             (
@@ -2084,6 +2220,7 @@ mod tests {
         for (key, text) in TOOLTIP_LANG {
             lang.insert((*key).into(), (*text).into());
         }
+        crate::v774_chat::name_keys(&Default::default(), &lang);
         // The traces do not carry the tags packet, so the tag holds the one order they show.
         let sharpness = names
             .iter()
@@ -2130,8 +2267,13 @@ mod tests {
         for (registry, names) in &statics {
             lookups.set_names(registry, names);
         }
+        (lookups, items, lang)
+    }
 
-        let (slots, tooltips) = recorded(trace_file);
+    /// Checks the stacks of one trace against the lines the real client listed for them.
+    fn check_trace(trace_file: &[&str], min_stacks: usize, min_extra: usize) {
+        let (lookups, items, lang) = game();
+        let (slots, tooltips) = recorded(trace_file, "tooltips");
 
         let (mut checked, mut with_extra, mut name_misses) = (0, 0, 0);
         for (index, real) in tooltips.iter().enumerate() {
@@ -2141,25 +2283,19 @@ mod tests {
             let real: Vec<&str> = real.iter().filter_map(Value::as_str).collect();
             let slot = &slots[index];
             let ours = lines(slot, &lookups, &items, &lang);
-            println!(
-                "SLOT {index}\n  real {real:?}\n  ours {:?}",
-                ours.iter().map(|l| l.text.clone()).collect::<Vec<_>>()
-            );
+            let ours: Vec<String> = ours.iter().map(|line| plain_text(line)).collect();
+            println!("SLOT {index}\n  real {real:?}\n  ours {ours:?}");
             assert!(!ours.is_empty(), "slot {index} has no lines");
             // The probe's custom names carry literal quotes, one potion shows its
             // translation key and the item names come from a generated language table, so the
             // first line only has to match for plain stacks; every other line must be equal.
             let quirk = real[0].starts_with('"') || real[0].starts_with("item.");
-            if !quirk && ours[0].text != real[0] {
-                println!(
-                    "name differs, slot {index}: {:?} vs {:?}",
-                    ours[0].text, real[0]
-                );
+            if !quirk && ours[0] != real[0] {
+                println!("name differs, slot {index}: {:?} vs {:?}", ours[0], real[0]);
                 name_misses += 1;
             }
-            let ours_rest: Vec<&str> = ours.iter().skip(1).map(|l| l.text.as_str()).collect();
-            assert_eq!(ours_rest, real[1..].to_vec(), "slot {index}: {}", real[0]);
-            with_extra += ours_rest.len();
+            assert_eq!(ours[1..], real[1..], "slot {index}: {}", real[0]);
+            with_extra += ours.len() - 1;
             checked += 1;
         }
         assert_eq!(name_misses, 0, "names differ");
@@ -2331,8 +2467,8 @@ mod tests {
         )
         .unwrap();
         let text: Vec<String> = lines(&stack, &lookups, &items, &lang)
-            .into_iter()
-            .map(|line| line.text)
+            .iter()
+            .map(|line| plain_text(line))
             .collect();
         assert_eq!(text[..3], ["Diamond Sword", "Sharpness V", "Lore line"]);
         assert!(hover_stack("minecraft:made_up", 1, None, &lookups, &items).is_none());
