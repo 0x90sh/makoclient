@@ -191,6 +191,7 @@ public final class Oracle {
 	private DisplayInput displayInput;
 	/** What a scene with `rejoin` saw after its last tick, null until it leaves the world. */
 	private List<Map<String, Object>> rejoin;
+	private Screen rejoinScreen;
 	private float pitch;
 	private List<Map<String, Object>> packets = new ArrayList<>();
 	private boolean capturing;
@@ -482,6 +483,7 @@ public final class Oracle {
 				break;
 			case REJOIN:
 				noteRejoin(mc);
+				confirmRejoin(mc);
 				if (++waited > MAX_WAIT_TICKS) {
 					fail(mc, "the player did not join again");
 				} else if (mc.player != null && mc.screen == null && ++settled >= REJOIN_TICKS) {
@@ -867,6 +869,26 @@ public final class Oracle {
 		} catch (Exception e) {
 			throw new IllegalStateException("cannot leave the world", e);
 		}
+	}
+
+	/** The game may ask before it opens a world with settings of its own; the player says yes. */
+	private void confirmRejoin(Minecraft mc) {
+		Screen screen = mc.screen;
+		if (screen == null || screen == rejoinScreen) {
+			return;
+		}
+		rejoinScreen = screen;
+		for (String text : List.of("I know what I'm doing", "Proceed")) {
+			if (PackSession.hasButton(screen, text)) {
+				try {
+					PackSession.pressText(screen, text);
+				} catch (Exception e) {
+					throw new IllegalStateException("cannot open the world again", e);
+				}
+				return;
+			}
+		}
+		log("no question on " + screen.getClass().getName() + " [" + screen.getTitle().getString() + "]");
 	}
 
 	private void noteRejoin(Minecraft mc) {
