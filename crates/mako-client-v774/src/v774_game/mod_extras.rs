@@ -29,7 +29,7 @@ const FREELOOK_SNAP: usize = 2;
 pub(super) struct ModExtras {
     waypoints: mako_mods::WaypointStore,
     waypoints_file: Option<PathBuf>,
-    place: Place,
+    pub(super) place: Place,
     pub(super) menu: Option<WaypointMenu>,
     clipboard: SystemClipboard,
     pack_sky_read: bool,
