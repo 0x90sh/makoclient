@@ -509,6 +509,25 @@ impl ModernOptions {
         self.values[setting.index()] = setting.kind().clamp(value);
     }
 
+    pub fn apply_volumes(&self, volumes: &mako_audio::Volumes) {
+        for (setting, category) in VOLUMES {
+            if let Some(category) = category {
+                volumes.set(category, self.get(setting));
+            }
+        }
+    }
+
+    /// Takes the mixer's volumes; true when one of them was new.
+    pub fn capture_volumes(&mut self, volumes: &mako_audio::Volumes) -> bool {
+        let before = self.values;
+        for (setting, category) in VOLUMES {
+            if let Some(category) = category {
+                self.set(setting, volumes.get(category));
+            }
+        }
+        before != self.values
+    }
+
     pub fn on(&self, setting: Setting) -> bool {
         self.get(setting) >= 0.5
     }
