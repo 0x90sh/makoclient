@@ -3,9 +3,12 @@
 use std::cell::Cell;
 use std::mem::{offset_of, size_of};
 use std::ptr::{null, null_mut};
+use std::sync::OnceLock;
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
+use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::System::Kernel::PROCESSOR_NUMBER;
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
 use windows_sys::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
@@ -20,9 +23,9 @@ use windows_sys::Win32::System::SystemServices::{
 };
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessorNumberEx, GetCurrentThread, GetProcessAffinityMask,
-    GetProcessDefaultCpuSets, SetThreadPriority, SetThreadSelectedCpuSets,
-    THREAD_PRIORITY_BELOW_NORMAL,
+    SetThreadPriority, SetThreadSelectedCpuSets, THREAD_PRIORITY_BELOW_NORMAL,
 };
+use windows_sys::core::BOOL;
 
 use crate::cache_groups::Cache;
 use crate::cores::HardwareThread;
@@ -154,13 +157,36 @@ pub fn lower_current_thread() -> std::io::Result<()> {
     }
 }
 
+type GetProcessDefaultCpuSets = unsafe extern "system" fn(HANDLE, *mut u32, u32, *mut u32) -> BOOL;
+
+/// Asked for while the game runs, because Wine and Proton do not have it: linked in, the first call
+/// would end the game there.
+fn default_cpu_sets() -> Option<GetProcessDefaultCpuSets> {
+    static FOUND: OnceLock<Option<GetProcessDefaultCpuSets>> = OnceLock::new();
+    *FOUND.get_or_init(|| {
+        let library = c"kernel32.dll".as_ptr().cast();
+        let name = c"GetProcessDefaultCpuSets".as_ptr().cast();
+        // SAFETY: both names end with a zero, and kernel32 stays loaded as long as the process runs.
+        let found = unsafe { GetProcAddress(GetModuleHandleA(library), name) }?;
+        // SAFETY: the function has had these parameters since Windows 10 brought it.
+        Some(unsafe {
+            std::mem::transmute::<unsafe extern "system" fn() -> isize, GetProcessDefaultCpuSets>(
+                found,
+            )
+        })
+    })
+}
+
 /// Whether nobody has limited this process to some of the processors, with an affinity mask or with
-/// CPU sets, which is what Process Lasso uses.
+/// CPU sets, which is what Process Lasso uses. Where the system cannot say, threads stay as they are.
 pub fn may_place() -> bool {
+    let Some(default_cpu_sets) = default_cpu_sets() else {
+        return false;
+    };
     let mut sets = 0;
     // SAFETY: the pseudo handle from GetCurrentProcess is always valid, and with no buffer the call
     // only writes the number of sets into `sets`.
-    unsafe { GetProcessDefaultCpuSets(GetCurrentProcess(), null_mut(), 0, &mut sets) };
+    unsafe { default_cpu_sets(GetCurrentProcess(), null_mut(), 0, &mut sets) };
     sets == 0 && affinity_limit().is_none()
 }
 
@@ -335,5 +361,23 @@ mod tests {
         let total = total_memory().unwrap_or(0);
         assert!(used > 0);
         assert!(total > used);
+    }
+
+    /// Run under Wine too, this ends the process if the function is linked in.
+    #[test]
+    fn threads_are_placed_only_where_windows_knows_the_sets_of_a_process() {
+        let known = default_cpu_sets().is_some();
+        assert_eq!(known, !is_wine());
+        assert!(known || !may_place());
+        keep_frame_thread_in(&[0]);
+    }
+
+    fn is_wine() -> bool {
+        // SAFETY: both names end with a zero, and ntdll is loaded in every process.
+        let version = unsafe {
+            let library = GetModuleHandleA(c"ntdll.dll".as_ptr().cast());
+            GetProcAddress(library, c"wine_get_version".as_ptr().cast())
+        };
+        version.is_some()
     }
 }
