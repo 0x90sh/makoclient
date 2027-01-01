@@ -51,7 +51,7 @@ use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetCursorItem,
 };
-use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
+use mako_protocol::v774::slot::serverbound::{SelectBundleItem, SetCreativeModeSlot};
 use mako_world_v774::inventory::{
     CRAFTING_TABLE_SLOTS, MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS, stack_limit,
 };
@@ -103,6 +103,7 @@ const ACTION_RELEASE_USE_ITEM: i32 = 5;
 /// Player Abilities (minecraft.wiki/w/Java_Edition_protocol).
 const ABILITY_FLYING: i8 = 0x02;
 mod books;
+mod bundles;
 #[cfg(test)]
 mod command_block_tests;
 mod command_blocks;
@@ -506,6 +507,7 @@ pub struct Session {
     frozen: i32,
     digging: Option<(BlockPos, u64)>,
     eating: Option<food::Eating>,
+    emptying: Option<bundles::Emptying>,
     rng: Rng,
 }
 
@@ -767,6 +769,7 @@ impl Session {
             frozen: 0,
             digging: None,
             eating: None,
+            emptying: None,
             window_kind: 0,
             drag: None,
             rng: Rng::new(0),
@@ -1008,6 +1011,7 @@ impl Session {
         if self.phase == Phase::Play {
             self.check_recipe_unlocks(out)?;
             self.tick_eating(out)?;
+            self.tick_emptying(out)?;
             self.close_far_window(out)?;
         }
         if self.phase != Phase::Play || !self.mode.mortal() {
@@ -2057,6 +2061,7 @@ impl Session {
                 let held = play_sb::SetHeldSlot::decode(payload)?;
                 if i32::from(held.slot) != i32::from(self.inventory.held_slot) {
                     self.stop_eating_in(MAIN_HAND, out)?;
+                    self.stop_emptying_in(MAIN_HAND, out)?;
                 }
                 self.inventory.set_held_slot(i32::from(held.slot));
                 Ok(())
@@ -2066,6 +2071,10 @@ impl Session {
                 if !self.vitals.dead {
                     self.click_container(&click, out)?;
                 }
+                Ok(())
+            }
+            SelectBundleItem::ID => {
+                self.select_in_bundle(&SelectBundleItem::decode(payload)?);
                 Ok(())
             }
             play_sb::PlaceRecipe::ID => {
@@ -2108,7 +2117,10 @@ impl Session {
                 if self.vitals.dead {
                     return Ok(());
                 }
-                if self.start_eating(used.hand, out)? || self.open_book(used.hand, out)? {
+                if self.start_eating(used.hand, out)?
+                    || self.open_book(used.hand, out)?
+                    || self.use_bundle(used.hand, out)?
+                {
                     return Ok(());
                 }
                 self.put_on_held(&used, out)
@@ -2341,6 +2353,7 @@ impl Session {
         if close.container_id != self.crafting.container_id() {
             return Ok(());
         }
+        self.inventory.bundle_selected = None;
         let rest = self.crafting.close(&mut self.inventory, &self.config.items);
         self.throw_all(rest, out);
         self.send_inventory(out)
@@ -2483,6 +2496,7 @@ impl Session {
 
     /// Leaves the chest menu; the carried stack goes back to the inventory.
     fn close_chest(&mut self, out: &mut Output) {
+        self.inventory.bundle_selected = None;
         if self.chest.take().is_none() {
             return;
         }
@@ -2640,7 +2654,10 @@ impl Session {
                 }
                 out.send(&ack)
             }
-            (_, ACTION_RELEASE_USE_ITEM) => self.stop_eating(out),
+            (_, ACTION_RELEASE_USE_ITEM) => {
+                self.stop_eating(out)?;
+                self.stop_emptying(out)
+            }
             (_, ACTION_DROP_STACK) => self.drop_held(true, out),
             (_, ACTION_DROP_ITEM) => self.drop_held(false, out),
             (_, ACTION_SWAP_HANDS) => self.swap_hands(out),

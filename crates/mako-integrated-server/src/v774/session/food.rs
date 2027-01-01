@@ -11,8 +11,8 @@ use crate::v774::mobs::named_sound_payload;
 use crate::v774::vitals::MAX_FOOD;
 
 const DATA_LIVING_FLAGS: u8 = 8;
-const FLAG_HAND_ACTIVE: i8 = 0x01;
-const FLAG_OFF_HAND: i8 = 0x02;
+pub(super) const FLAG_HAND_ACTIVE: i8 = 0x01;
+pub(super) const FLAG_OFF_HAND: i8 = 0x02;
 const EVENT_FINISHED_USING: i8 = 9;
 const DEFAULT_CONSUME_SECONDS: f64 = 1.6;
 const TICKS_PER_SECOND: f64 = 20.0;
@@ -109,7 +109,7 @@ impl Session {
         Ok(true)
     }
 
-    fn send_using(&mut self, flags: i8, out: &mut Output) -> Result<(), SessionError> {
+    pub(super) fn send_using(&mut self, flags: i8, out: &mut Output) -> Result<(), SessionError> {
         out.send_all(&SetEntityData {
             entity_id: self.entity_id,
             entries: vec![EntityDataEntry {

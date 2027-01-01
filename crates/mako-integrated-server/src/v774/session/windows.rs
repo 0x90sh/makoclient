@@ -206,6 +206,7 @@ impl Session {
             }
         }
         menu.commit(&mut self.inventory, &before);
+        self.inventory.bundle_selected = None;
         self.throw_all(menu.thrown, out);
         Some(before)
     }
