@@ -1,4 +1,4 @@
-{"version": "1.21.11", "run": 53172681441, "scenes": [
+{"version": "1.21.11", "runs": [53172681441, 53176365498], "scenes": [
 {"name": "jump", "steps": [
  ["stats", {}],
  ["move", [0.5, -59.58, 0.5], false],
@@ -229,6 +229,17 @@
  ["stats", {"minecraft:mined:minecraft:dirt": 1}],
  ["is", [3, -60, 0], "air", true]
 ]},
+{"name": "mined_for_nothing", "steps": [
+ ["cmd", "give @s minecraft:wooden_sword 1"],
+ ["cmd", "setblock 3 -60 0 minecraft:stone"],
+ ["tick", 2],
+ ["stats", {}],
+ ["action", 0, [3, -60, 0]],
+ ["tick", 155],
+ ["action", 2, [3, -60, 0]],
+ ["stats", {"minecraft:used:minecraft:wooden_sword": 1}],
+ ["is", [3, -60, 0], "air", true]
+]},
 {"name": "mined_creative", "steps": [
  ["cmd", "gamemode creative @s"],
  ["cmd", "setblock 3 -60 0 minecraft:dirt"],
@@ -366,6 +377,18 @@
  ["input", 0],
  ["stats", {}],
  ["have", "stone", 3]
+]},
+{"name": "used_sneaking", "steps": [
+ ["cmd", "give @s minecraft:stone 3"],
+ ["cmd", "setblock 2 -60 0 minecraft:chest"],
+ ["tick", 2],
+ ["input", 32],
+ ["stats", {}],
+ ["use_on", [2, -60, 0], 1],
+ ["stats", {"minecraft:used:minecraft:stone": 1}],
+ ["input", 0],
+ ["is", [2, -59, 0], "stone", true],
+ ["have", "stone", 2]
 ]},
 {"name": "used_lever", "steps": [
  ["cmd", "give @s minecraft:stone 3"],
