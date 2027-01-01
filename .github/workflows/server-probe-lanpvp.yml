@@ -1,0 +1,50 @@
+name: Ask the real server about players together
+
+on:
+  push:
+    branches: ['rec/w1-lanpvp']
+    paths:
+      - 'tools/server-probe/**'
+      - '.github/workflows/server-probe-lanpvp.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-probe-lanpvp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: ${{ matrix.parts }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        parts: [charge, blows, sweep, reach death, waypoints, noises cracks, chest sleep shut]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Ask
+        env:
+          PARTS: ${{ matrix.parts }}
+        run: |
+          set -euo pipefail
+          python3 -c 'import cryptography' || sudo apt-get install -y python3-cryptography
+          read -r -a parts <<< "$PARTS"
+          python3 -u tools/server-probe/lanpvp.py --work "$RUNNER_TEMP/probe" --out answers --parts "${parts[@]}"
+      - id: name
+        if: always()
+        env:
+          PARTS: ${{ matrix.parts }}
+        run: echo "name=${PARTS// /-}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: lanpvp-${{ steps.name.outputs.name }}
+          path: answers/
+          retention-days: 7
