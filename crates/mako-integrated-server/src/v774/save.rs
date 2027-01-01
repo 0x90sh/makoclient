@@ -932,12 +932,12 @@ impl SavesV774 {
             && generators::unfinished().is_some_and(|found| found.number == meta.generator);
         if unfinished && !self.unfinished {
             log::warn!(
-                "{} has terrain that is still being built, {VANILLA_SWITCH}=1 opens it",
-                dir.display()
+                "{}: terrain {} is still being built, this version of Mako opens it only with \
+                 {VANILLA_SWITCH}=1",
+                dir.display(),
+                meta.generator
             );
-            return Err(SaveError::UnfinishedTerrain {
-                found: meta.generator,
-            });
+            return Err(SaveError::UnfinishedTerrain);
         }
         Ok(meta)
     }

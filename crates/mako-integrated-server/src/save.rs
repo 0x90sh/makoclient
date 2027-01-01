@@ -54,11 +54,8 @@ pub enum SaveError {
     Unknown { what: &'static str, found: u32 },
     #[error("needs a newer Mako (terrain {found})")]
     NewerTerrain { found: u32 },
-    #[error(
-        "made with terrain that is still being built; this version of Mako can't open it \
-         (terrain {found})"
-    )]
-    UnfinishedTerrain { found: u32 },
+    #[error("terrain still being built, can't be opened")]
+    UnfinishedTerrain,
     #[error("the world name is not valid")]
     InvalidName,
     #[error("the world folder is not valid")]
