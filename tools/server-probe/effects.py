@@ -83,9 +83,13 @@ def hurt(amount, kind="generic"):
 HEAL = give("instant_health", 1, 10)
 
 
-def build(effects, food):
+def build(effects, food, potions):
     for name in effects:
         scene(f"each_{name}", 130, {0: give(name, 3), 70: give(name, 5, 1), 90: f"effect clear {ME} {name}"})
+    for name in potions:
+        scene(f"contents_{name}", 20, {
+            0: "execute at " + ME + " run summon area_effect_cloud ~ ~ ~ {Radius:3f,Duration:12,WaitTime:0,"
+            f"potion_duration_scale:1f,potion_contents:{{potion:{name}}}}}"})  # fmt: skip
     # Stacking: speed II for 5 seconds is there, then another speed comes.
     have = give("speed", 5, 1)
     for label, new in {
@@ -354,6 +358,7 @@ class Player(guest.Guest):
         self.falling = None
         self.mobs = {}
         self.stop = False
+        self.entity = None
         self.playing = threading.Event()
         name = NAMES[who]
         self.send(0x00, guest.varint(guest.PROTOCOL) + guest.string("localhost") + struct.pack(">H", PORT) + guest.varint(2))
@@ -392,7 +397,10 @@ class Player(guest.Guest):
             self.falling = None
             self.send(0x00, guest.varint(number))
             self.send(0x1E, struct.pack(">dddffb", *self.at, 0.0, 0.0, 1))
+            self.record(["p", self.who, packet, body.hex()])
+            return
         elif packet == 0x30:
+            self.entity = struct.unpack(">i", body[:4])[0]
             self.send(0x2B)
             self.playing.set()
         elif packet == 0x50:
@@ -582,7 +590,7 @@ class World:
         for entries in logs:
             start = next((i for i, entry in enumerate(entries) if entry[0] == "t"), len(entries))
             del entries[:start]
-        ids = [getattr(player, "entity", None) for player in self.players]
+        ids = [player.entity for player in self.players]
         return {**played, "fine": fine, "ids": ids, "log": logs[0], "seen": logs[1]}
 
 
@@ -613,7 +621,7 @@ def main():
     )
     food = [name for name in food if name != "totem_of_undying"]
     print("items with effects:", food, flush=True)
-    build(sorted(ids["mob_effect"], key=ids["mob_effect"].get), food)
+    build(sorted(ids["mob_effect"], key=ids["mob_effect"].get), food, sorted(ids["potion"]))
     if args.only:
         SCENES[:] = [s for s in SCENES if any(s["name"].startswith(prefix) for prefix in args.only)]
     with open(os.path.join(args.out, "ids.json"), "w") as f:
@@ -630,7 +638,7 @@ def main():
                 if not result["fine"]:
                     bad.append(played["name"])
                 print(f"{number + 1}/{len(SCENES)} {played['name']}: {len(result['log'])}", flush=True)
-                if len(bad) > 5:
+                if len(bad) > 2:
                     break
         with open(os.path.join(args.out, "files.json"), "w") as f:
             json.dump(world.files, f, default=repr)
