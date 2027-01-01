@@ -28,6 +28,8 @@ mod lightning;
 mod loot;
 mod shade;
 mod spawn_lists;
+#[cfg(test)]
+mod spawning_recorded;
 
 pub use husbandry::{Husbandry, ItemUse};
 pub(crate) use lightning::DAMAGE_LIGHTNING;
