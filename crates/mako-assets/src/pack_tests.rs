@@ -422,7 +422,7 @@ fn item_models_of_a_newer_pack_draw_its_pictures() {
     let gui = jar.gui_atlas().unwrap();
     let models = jar.item_models(&gui.icons, &gui.image.rgba, gui.image.width);
     for (name, texture, size) in [
-        ("apple", "item/apple", 64.0),
+        ("apple", "item/apple", 128.0),
         ("stick", "shop:item/stick", 16.0),
     ] {
         let [x, y, side] = gui.icons[texture];
