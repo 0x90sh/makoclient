@@ -40,7 +40,9 @@ impl Session {
         world: &mut ServerWorld,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        self.settle_dust(beside(placed, Direction::Down), world, out)?;
+        if !mako_physics_v774::rv::on(29) {
+            self.settle_dust(beside(placed, Direction::Down), world, out)?;
+        }
         for (facing, side) in WALLS {
             let at = beside(placed, side);
             self.settle_bell(at, facing, side, state, world, out)?;
@@ -68,13 +70,15 @@ impl Session {
         let at = [pos.x, pos.y, pos.z];
         let alone = wire_is_alone(&blocks, |x, y, z| world.block(x, y, z), at);
         let power = if alone
-            && !signal(
-                &mut Without {
-                    world: &mut *world,
-                    at: pos,
-                },
-                pos,
-            ) {
+            && !mako_physics_v774::rv::on(11)
+            && (mako_physics_v774::rv::on(10)
+                || !signal(
+                    &mut Without {
+                        world: &mut *world,
+                        at: pos,
+                    },
+                    pos,
+                )) {
             "0"
         } else {
             blocks.property(state, "power").unwrap_or("0")
@@ -101,8 +105,8 @@ impl Session {
         };
         let between = blocks.short_name(state) == Some("bell")
             && blocks.property(state, "attachment") == Some("single_wall")
-            && blocks.property(state, "facing") == Some(facing)
-            && is_sturdy(&blocks, placed, side);
+            && (blocks.property(state, "facing") == Some(facing) || mako_physics_v774::rv::on(13))
+            && (is_sturdy(&blocks, placed, side) || mako_physics_v774::rv::on(12));
         match blocks.with_property(state, "attachment", "double_wall") {
             Some(hung) if between => self.change_block(pos, hung, world, out),
             _ => Ok(()),

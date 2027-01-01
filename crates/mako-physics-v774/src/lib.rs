@@ -30,6 +30,7 @@ pub mod pose;
 mod pour;
 pub mod projectile;
 pub mod raycast;
+pub mod rv;
 pub mod shot;
 mod still_water;
 mod support;

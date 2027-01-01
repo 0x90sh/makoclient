@@ -2617,7 +2617,11 @@ impl Session {
         let ack = AcknowledgeBlockChange {
             sequence: action.sequence,
         };
-        if action.status == ACTION_START_DESTROY && self.mode.mortal() && self.within_reach(pos) {
+        if action.status == ACTION_START_DESTROY
+            && (self.mode.mortal() || mako_physics_v774::rv::on(7))
+            && (self.mode != PlayerMode::Adventure || !mako_physics_v774::rv::on(8))
+            && (self.within_reach(pos) || mako_physics_v774::rv::on(9))
+        {
             self.strike_note_block(pos, world, out)?;
         }
         match (self.mode, action.status) {
@@ -2928,9 +2932,10 @@ impl Session {
     ) -> Result<(), SessionError> {
         let clicked = world.block(action.location.x, action.location.y, action.location.z);
         // With sneak, the click is one of the item in the hand, if there is one.
-        let of_the_item = self.sneaking && self.held_ids() != [0, 0];
+        let of_the_item =
+            self.sneaking && (mako_physics_v774::rv::on(22) || self.held_ids() != [0, 0]);
         // For the other hand a block answers only when it needs the item.
-        let answers = action.hand == MAIN_HAND && !of_the_item;
+        let answers = (action.hand == MAIN_HAND || mako_physics_v774::rv::on(16)) && !of_the_item;
         let storage = clicked.filter(|&state| {
             let name = self.config.blocks.short_name(state);
             name.is_some_and(stores_items)
@@ -2951,7 +2956,7 @@ impl Session {
         {
             return Ok(());
         }
-        if answers
+        if (answers || (mako_physics_v774::rv::on(24) && action.hand == MAIN_HAND))
             && clicked.is_some_and(|state| self.is_crafting_table(state))
             && self.within_reach(action.location)
         {
@@ -2980,7 +2985,10 @@ impl Session {
         let bed = clicked
             .and_then(|state| self.config.blocks.short_name(state))
             .is_some_and(|name| name.ends_with("_bed"));
-        if bed && answers && self.within_reach(action.location) {
+        if bed
+            && (answers || (mako_physics_v774::rv::on(23) && action.hand == MAIN_HAND))
+            && self.within_reach(action.location)
+        {
             out.bed = Some(action.location);
             return Ok(());
         }
@@ -3099,7 +3107,11 @@ impl Session {
         if !self.mode.mortal() || self.config.item_blocks.is_empty() {
             return Ok(());
         }
-        let menu = self.hand_menu_slot(hand);
+        let menu = self.hand_menu_slot(if mako_physics_v774::rv::on(17) {
+            MAIN_HAND
+        } else {
+            hand
+        });
         let slot = &mut self.inventory.player_slots[menu];
         if slot.is_empty() {
             return Ok(());
@@ -3108,6 +3120,11 @@ impl Session {
         if slot.count <= 0 {
             *slot = Slot::empty();
         }
+        let menu = if mako_physics_v774::rv::on(18) {
+            HOTBAR_MENU_FIRST
+        } else {
+            menu
+        };
         self.send_slot_updates(&[menu], out)
     }
 }

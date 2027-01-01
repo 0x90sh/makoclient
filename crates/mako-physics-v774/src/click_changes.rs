@@ -278,6 +278,9 @@ impl<'a, F: FnMut([i32; 3]) -> Option<BlockState>> Clicked<'a, F> {
         const SIDES: [&str; 4] = ["north", "east", "south", "west"];
         // Arms that go up count as well (`1.21.11-block-answers`).
         let arms = SIDES.iter().filter(|side| !self.is(side, "none")).count();
+        if crate::rv::on(25) && SIDES.iter().any(|side| self.is(side, "up")) {
+            return None;
+        }
         let to = match arms {
             4 => "none",
             0 => "side",

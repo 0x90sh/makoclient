@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde_json::json;
 
 mod game_blocks;
-mod own_clicks;
+pub mod own_clicks;
 use own_clicks::{OwnWorld, Result, Thrown, differences, report};
 
 const CLICKS: &str = include_str!("../traces/1.21.11-block-answers/clicks.jsonl");
@@ -24,7 +24,7 @@ fn blocks_answer_a_click_as_on_a_real_server() -> Result {
 }
 
 #[test]
-fn no_stone_goes_onto_a_block_that_takes_the_click() -> Result {
+pub fn no_stone_goes_onto_a_block_that_takes_the_click() -> Result {
     let mut own = OwnWorld::new()?;
     let mut wrong = Vec::new();
     let mut clicks = 0;
@@ -44,7 +44,7 @@ fn no_stone_goes_onto_a_block_that_takes_the_click() -> Result {
 /// What is picked: 200 clicks on a bush of age 2, 300 of age 3, 200 on glow berries and 120 with
 /// shears on a full hive.
 #[test]
-fn berries_and_combs_drop_as_on_a_real_server() -> Result {
+pub fn berries_and_combs_drop_as_on_a_real_server() -> Result {
     let mut own = OwnWorld::new()?;
     for (block, item, thrown, stacks, counts) in [
         ("sweet_berry_bush[age=2]", None, "sweet_berries", 1, 1..=2),

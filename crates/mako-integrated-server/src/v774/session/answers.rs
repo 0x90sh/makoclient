@@ -60,7 +60,7 @@ impl Session {
         let item = self.hand_item_name(MAIN_HAND);
         match name {
             "repeater" | "comparator" | "redstone_wire" | "daylight_detector"
-                if self.mode == PlayerMode::Adventure =>
+                if self.mode == PlayerMode::Adventure && !mako_physics_v774::rv::on(1) =>
             {
                 Ok(false)
             }
@@ -85,8 +85,13 @@ impl Session {
                         COMPARE_PITCH
                     };
                     let event = "block.comparator.click";
-                    out.others
-                        .extend(self.block_sound(event, pos, COMPARATOR_VOLUME, pitch));
+                    let sound = self.block_sound(event, pos, COMPARATOR_VOLUME, pitch);
+                    let to = if mako_physics_v774::rv::on(28) {
+                        &mut out.broadcast
+                    } else {
+                        &mut out.others
+                    };
+                    to.extend(sound);
                 }
                 Ok(true)
             }
@@ -100,7 +105,8 @@ impl Session {
             }
             "note_block" => {
                 let on_top = action.direction == Direction::Up.id();
-                if on_top && item.as_deref().is_some_and(is_head) {
+                if (on_top || mako_physics_v774::rv::on(2)) && item.as_deref().is_some_and(is_head)
+                {
                     return Ok(false);
                 }
                 let note = self.note_of(state).unwrap_or(0);
@@ -124,7 +130,10 @@ impl Session {
                     self.pick("sweet_berry_bush", pos, out);
                     for more in 1..=stacks {
                         // The last stack has one or two, the one before it one.
-                        let count = 1 + i32::from(more == stacks && self.rng.unit() < 0.5);
+                        let count = 1 + i32::from(
+                            (more == stacks || mako_physics_v774::rv::on(27))
+                                && self.rng.unit() < 0.5,
+                        );
                         self.drop_named("minecraft:sweet_berries", count, pos, out);
                     }
                 }
@@ -157,18 +166,23 @@ impl Session {
             // `answer` has said what these do.
             "bell" | "note_block" | "redstone_wire" => return false,
             // The client's table was made by a hungry player.
-            "cake" | "candle_cake" => return self.is_hungry() || self.adds_candle(state, item),
+            "cake" | "candle_cake" => {
+                return mako_physics_v774::rv::on(20)
+                    || self.is_hungry()
+                    || self.adds_candle(state, item);
+            }
             name if name.ends_with("_candle_cake") => return self.is_hungry(),
             _ => {}
         }
-        let reacts =
-            click(blocks, state, Some("stick")).is_some() && faces_front(blocks, state, face);
+        let reacts = click(blocks, state, Some("stick")).is_some()
+            && (mako_physics_v774::rv::on(14) || faces_front(blocks, state, face));
         let own_kind = item.is_some_and(|item| {
             blocks
                 .default_state(placed_block_name(item))
                 .is_some_and(|placed| blocks.block_name(placed) == blocks.block_name(state))
         });
-        (reacts || !(own_kind || front_only(blocks, state))) && click(blocks, state, item).is_some()
+        (reacts || !((own_kind && !mako_physics_v774::rv::on(15)) || front_only(blocks, state)))
+            && click(blocks, state, item).is_some()
     }
 
     fn adds_candle(&self, cake: BlockState, item: Option<&str>) -> bool {
@@ -223,7 +237,7 @@ impl Session {
             (format!("block.note_block.imitate.{mob}"), 1.0)
         } else {
             let above = world.block(pos.x, pos.y + 1, pos.z);
-            if !above.is_some_and(|above| blocks.is_air(above)) {
+            if !mako_physics_v774::rv::on(26) && !above.is_some_and(|above| blocks.is_air(above)) {
                 return Ok(());
             }
             let pitch = 2f64.powf(f64::from(note - 12) / 12.0) as f32;
@@ -254,7 +268,11 @@ impl Session {
             location,
             b0,
             b1,
-            block_id: self.config.blocks.block_protocol_id(state).unwrap_or(0),
+            block_id: if mako_physics_v774::rv::on(6) {
+                0
+            } else {
+                self.config.blocks.block_protocol_id(state).unwrap_or(0)
+            },
         })
     }
 
@@ -273,10 +291,14 @@ impl Session {
         let faces_z = matches!(blocks.property(state, "facing"), Some("north" | "south"));
         let rings = match blocks.property(state, "attachment") {
             Some("floor") => along_z == faces_z,
+            Some("double_wall") if mako_physics_v774::rv::on(4) => along_z == faces_z,
             Some("single_wall" | "double_wall") => along_z != faces_z,
             _ => true,
         };
-        if !rings || action.cursor[1] >= BELL_TOP {
+        if !rings
+            || (action.cursor[1] >= BELL_TOP && !mako_physics_v774::rv::on(3))
+            || action.cursor[1] > BELL_TOP
+        {
             return Ok(false);
         }
         let pos = action.location;
@@ -315,7 +337,10 @@ impl Session {
             Some("minecraft:glass_bottle") => false,
             _ => return Ok(false),
         };
-        if blocks.property(state, "honey_level") != Some("5") {
+        if blocks.property(state, "honey_level") != Some("5")
+            && !(mako_physics_v774::rv::on(30)
+                && blocks.property(state, "honey_level") == Some("4"))
+        {
             return Ok(false);
         }
         let Some(empty) = blocks.with_property(state, "honey_level", "0") else {
@@ -334,7 +359,14 @@ impl Session {
         if shears {
             out.broadcast.extend(sound);
             self.drop_named("minecraft:honeycomb", HONEYCOMBS, pos, out);
-            self.wear_tool(action.hand, out)?;
+            self.wear_tool(
+                if mako_physics_v774::rv::on(21) {
+                    MAIN_HAND
+                } else {
+                    action.hand
+                },
+                out,
+            )?;
         } else {
             out.others.extend(sound);
             self.fill_with_honey(action.hand, out)?;
@@ -356,9 +388,12 @@ impl Session {
             bottles.count -= 1;
             let (more, rest) = self.inventory.insert_stack(honey, &self.config.items);
             changed.extend(more);
-            if !rest.is_empty() {
+            if !rest.is_empty() && !mako_physics_v774::rv::on(19) {
                 self.throw(rest, out);
             }
+        }
+        if mako_physics_v774::rv::on(5) {
+            return Ok(());
         }
         self.send_slot_updates(&changed, out)
     }
