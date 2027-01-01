@@ -281,14 +281,14 @@ impl OwnWorld {
         Ok(())
     }
 
-    /// Both hands hold these stacks and nothing else is carried.
-    fn hold(&mut self, main: Option<&str>, off: Option<&str>) -> Result {
+    /// Both hands hold these stacks. The other slots have room or, for a `full` pack, none.
+    fn hold(&mut self, main: Option<&str>, off: Option<&str>, full: bool) -> Result {
         self.change_mode(PlayerMode::Creative)?;
         for menu in FIRST_CARRIED..=OFF_HAND {
             let stack = match menu {
                 MAIN_HAND => main,
                 OFF_HAND => off,
-                _ => None,
+                _ => full.then_some("dirt 64"),
             };
             let item = stack.map_or(Ok(Slot::empty()), |text| self.stack(text))?;
             if self.session.inventory().player_slots[menu] != item {
@@ -313,7 +313,11 @@ impl OwnWorld {
         for (&at, &state) in &before {
             self.set(at, state);
         }
-        self.hold(case["item"].as_str(), case["off"].as_str())?;
+        self.hold(
+            case["item"].as_str(),
+            case["off"].as_str(),
+            case["pack"] == "full",
+        )?;
         let mode = case["mode"].as_str().unwrap_or("survival");
         self.change_mode(PlayerMode::from_name(mode).ok_or("mode")?)?;
         let sneaks = case["sneak"] == true;
@@ -566,12 +570,11 @@ pub fn differences(own: &mut OwnWorld, text: &str) -> Result<(usize, Vec<String>
                 .ok_or("pair")?;
             let mut case = record["case"].clone();
             case["blocks"] = json!({ "0 0 0": from });
-            let changes = if to.is_empty() {
-                json!({})
-            } else {
-                json!({ "0 0 0": to })
-            };
-            cases.push((case, changes));
+            let mut changes = record["changes"].as_object().cloned().unwrap_or_default();
+            if !to.is_empty() {
+                changes.insert("0 0 0".into(), to.into());
+            }
+            cases.push((case, Value::Object(changes)));
         }
         if cases.is_empty() {
             cases.push((record["case"].clone(), record["changes"].clone()));
