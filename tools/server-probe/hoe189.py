@@ -1363,7 +1363,7 @@ def part_fortune(server, out, samples=2000):
     lock = threading.Lock()
     jobs = [(n, m, tool, level) for n, m, tool in FORTUNE + [(n, m, 279) for n, m in CROPS] for level in range(4)]
     jobs += [(127, m, 279, level) for m in (0, 8) for level in range(4)]
-        jobs.reverse()
+    jobs.reverse()
 
     def work(number):
         d = Digger(server, number)
