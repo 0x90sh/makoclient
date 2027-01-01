@@ -73,7 +73,7 @@ use super::placement;
 use super::recipes::{RecipeBook, UnlockEvent};
 use super::registries;
 use super::save::SaveTarget;
-use super::vitals::{Hazard, Vitals, VitalsChange};
+use super::vitals::{Hazard, Shield, Vitals, VitalsChange};
 use super::world::ServerWorld;
 use crate::save::{GameMode, SaveError};
 
@@ -509,6 +509,8 @@ pub struct Session {
     digging: Option<(BlockPos, u64)>,
     eating: Option<food::Eating>,
     effects: Active,
+    /// What the effects did for the body when the tick began.
+    shield_of_tick: Shield,
     rng: Rng,
 }
 
@@ -636,6 +638,9 @@ impl Session {
         let around =
             super::environment::surroundings(world, &self.config.blocks, self.position, raining);
         let (points, toughness) = self.armour();
+        // What is drunk works from the next tick on, and what ends in this one still works: the scenes
+        // `water_*` of `1.21.11-own-effects`.
+        let shield = std::mem::replace(&mut self.vitals.shield, self.shield_of_tick);
         let tick = self.vitals.environment(around, |hazard, amount| {
             if hazard.armoured() {
                 super::mobs::armour_reduction(amount, points, toughness)
@@ -643,6 +648,7 @@ impl Session {
                 amount
             }
         });
+        self.vitals.shield = shield;
         if tick.air_changed {
             self.send_data(DATA_AIR, EntityDataValue::Int(self.vitals.air), out)?;
         }
@@ -771,6 +777,7 @@ impl Session {
             digging: None,
             eating: None,
             effects: Active::default(),
+            shield_of_tick: Shield::default(),
             window_kind: 0,
             drag: None,
             rng: Rng::new(0),
@@ -914,17 +921,31 @@ impl Session {
         knockback: Option<[f64; 3]>,
         out: &mut Output,
     ) -> Result<(), SessionError> {
+        self.take_blow(amount, true, event, knockback, out)
+    }
+
+    fn take_blow(
+        &mut self,
+        amount: f32,
+        exhausts: bool,
+        event: Option<hud_cb::DamageEvent>,
+        knockback: Option<[f64; 3]>,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
         if !self.vulnerable() {
             return Ok(());
         }
-        let change = self.vitals.damage(amount);
+        let cause = event.map_or(super::mobs::DAMAGE_GENERIC, |e| e.source_type_id);
+        let change = self.vitals.damage(cause, amount);
         if !change.damaged {
             return Ok(());
         }
-        self.vitals.hurt_exhausts();
+        if exhausts && change.vitals_changed {
+            self.vitals.hurt_exhausts();
+        }
         out.woken |= self.sleep.is_some();
-        let cause = event.map_or(super::mobs::DAMAGE_GENERIC, |e| e.source_type_id);
-        if let Some(event) = event {
+        // Nobody hears of a bigger blow within the cooldown (scene `damage_resisted_cooldown`).
+        if let Some(event) = event.filter(|_| change.fresh) {
             out.send_all(&event)?;
         }
         if let Some(velocity) = knockback {
@@ -1009,16 +1030,19 @@ impl Session {
 
     pub fn tick(&mut self, out: &mut Output) -> Result<(), SessionError> {
         self.ticks += 1;
-        if self.phase == Phase::Play {
-            self.check_recipe_unlocks(out)?;
-            self.tick_effects(out)?;
-            self.tick_eating(out)?;
-            self.close_far_window(out)?;
-        }
-        if self.phase != Phase::Play || !self.mode.mortal() {
+        if self.phase != Phase::Play {
             return Ok(());
         }
-        let change = self.vitals.tick(self.difficulty);
+        self.check_recipe_unlocks(out)?;
+        let healed = self.tick_effects(out)?;
+        self.tick_eating(out)?;
+        self.close_far_window(out)?;
+        let mut change = if self.mode.mortal() {
+            self.vitals.tick(self.difficulty)
+        } else {
+            VitalsChange::NONE
+        };
+        change.vitals_changed |= healed;
         if change.damaged {
             self.send_hurt(Hazard::Starve, change, 0.0, out)
         } else if change.vitals_changed {
@@ -1678,7 +1702,9 @@ impl Session {
                 status: EVENT_DROWN,
             })?;
         }
-        self.send_health(out)?;
+        if change.vitals_changed {
+            self.send_health(out)?;
+        }
         if change.died {
             self.send_death(hazard.damage_type(), fall, out)?;
             self.drop_inventory(out)?;

@@ -2,18 +2,24 @@
 //! with the world. How they stack is in `effects/mod.rs`.
 
 use mako_protocol::v774::entities::clientbound::{RemoveMobEffect, UpdateMobEffect};
+use mako_protocol::v774::hud::clientbound::DamageEvent;
 use mako_protocol::v774::metadata::{Particle, ParticleData};
 
 use super::{Output, SOUND_CATEGORY_PLAYERS, Session, SessionError};
 use crate::v774::effects::{Active, Effect, Given, Kind, Look, Passed, absorption};
 use crate::v774::mobs::named_sound_payload;
 use crate::v774::save::{PlayerDataV774, SavedEffectV774};
+use crate::v774::vitals::{Breath, HURT_MOTION, Shield};
 
 /// In Update Mob Effect: the player did not have this kind before.
 const FLAG_NEW: u8 = 0x08;
 const ENTITY_EFFECT: i32 = 21;
 const OPAQUE: u32 = 0xff;
 const AMBIENT_ALPHA: u32 = 0x26;
+const DAMAGE_INDIRECT_MAGIC: i32 = 23;
+const DAMAGE_MAGIC: i32 = 27;
+const DAMAGE_WITHER: i32 = 48;
+const HUNGER_EXHAUSTION: f32 = 0.005;
 
 impl Session {
     pub(super) fn give_effect(
@@ -22,13 +28,11 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         let (kind, amplifier) = (effect.kind, effect.amplifier);
-        if kind.at_once() {
-            return Ok(());
-        }
         let given = self.effects.give(effect);
         if kind == Kind::Absorption && given != Given::Nothing {
             self.vitals.absorption = self.vitals.absorption.max(absorption(amplifier));
         }
+        self.effects_changed();
         match given {
             Given::New => self.tell_effect(kind, FLAG_NEW, out)?,
             Given::Changed => self.tell_effect(kind, 0, out)?,
@@ -43,6 +47,19 @@ impl Session {
             out.broadcast.extend(payload);
         }
         Ok(())
+    }
+
+    /// Gives what was in a drink. True when the health or the food changed.
+    pub(super) fn drink_effect(
+        &mut self,
+        effect: Effect,
+        out: &mut Output,
+    ) -> Result<bool, SessionError> {
+        if effect.kind.at_once() {
+            return self.act(effect.kind, effect.amplifier, DAMAGE_INDIRECT_MAGIC, out);
+        }
+        self.give_effect(effect, out)?;
+        Ok(false)
     }
 
     fn tell_effect(&self, kind: Kind, flag: u8, out: &mut Output) -> Result<(), SessionError> {
@@ -77,32 +94,109 @@ impl Session {
         while let Some(kind) = self.effects.pop() {
             self.tell_ended(kind, out)?;
         }
-        self.cut_absorption();
+        self.effects_changed();
         Ok(())
     }
 
-    fn cut_absorption(&mut self) {
+    /// Brings up to date what follows from the list.
+    fn effects_changed(&mut self) {
         let most = self.effects.max_absorption();
         self.vitals.absorption = self.vitals.absorption.min(most);
+        let resistance = self.effects.get(Kind::Resistance);
+        let has = |kind: Kind| self.effects.has(kind);
+        self.vitals.shield = Shield {
+            resistance: resistance.map_or(0, |effect| i32::from(effect.amplifier) + 1),
+            fireproof: has(Kind::FireResistance),
+            breath: if has(Kind::WaterBreathing) || has(Kind::ConduitPower) {
+                Breath::Fills
+            } else if has(Kind::BreathOfTheNautilus) {
+                Breath::Holds
+            } else {
+                Breath::Runs
+            },
+        };
     }
 
-    /// The time goes by in every game mode, and for the dead too.
-    pub(super) fn tick_effects(&mut self, out: &mut Output) -> Result<(), SessionError> {
+    /// What an effect does in one tick, or a drink at once. True when the health or the food went up.
+    fn act(
+        &mut self,
+        kind: Kind,
+        amplifier: u8,
+        magic: i32,
+        out: &mut Output,
+    ) -> Result<bool, SessionError> {
+        if self.vitals.dead {
+            return Ok(false);
+        }
+        let levels = i32::from(amplifier) + 1;
+        // Twice as much with each level. So many that nobody survives them are not told apart.
+        let doubled = |points: f32| points * 2.0f32.powi(i32::from(amplifier).min(30));
+        match kind {
+            Kind::Regeneration => return Ok(self.vitals.heal(1.0)),
+            Kind::InstantHealth => return Ok(self.vitals.heal(doubled(4.0))),
+            Kind::Saturation => {
+                let before = (self.vitals.food, self.vitals.saturation);
+                self.vitals.eat(levels, 2.0 * levels as f32);
+                return Ok(before != (self.vitals.food, self.vitals.saturation));
+            }
+            Kind::Hunger if self.mode.mortal() => {
+                self.vitals
+                    .add_exhaustion(HUNGER_EXHAUSTION * levels as f32);
+            }
+            Kind::Poison if self.vitals.health > 1.0 => self.ail(1.0, DAMAGE_MAGIC, out)?,
+            Kind::Wither => self.ail(1.0, DAMAGE_WITHER, out)?,
+            Kind::InstantDamage => self.ail(doubled(6.0), magic, out)?,
+            _ => {}
+        }
+        Ok(false)
+    }
+
+    /// An effect hurts. The recorded ones cost no exhaustion.
+    fn ail(&mut self, amount: f32, kind: i32, out: &mut Output) -> Result<(), SessionError> {
+        let drinker = (kind == DAMAGE_INDIRECT_MAGIC).then_some(self.entity_id);
+        let event = DamageEvent {
+            entity_id: self.entity_id,
+            source_type_id: kind,
+            source_cause_id: drinker,
+            source_direct_id: drinker,
+            source_position: None,
+        };
+        self.take_blow(amount, false, Some(event), Some(HURT_MOTION), out)
+    }
+
+    /// The time goes by in every game mode, and for the dead too, but to them the effects do
+    /// nothing. True when the player has to hear of its health.
+    pub(super) fn tick_effects(&mut self, out: &mut Output) -> Result<bool, SessionError> {
+        self.shield_of_tick = self.vitals.shield;
+        self.effects.grow_older();
         if self.effects.iter().any(|effect| effect.kind.ends_falls()) {
             self.vitals.reset_fall();
         }
-        for at in (0..self.effects.len()).rev() {
+        if self.vitals.absorption <= 0.0 && !self.vitals.dead && self.effects.take(Kind::Absorption)
+        {
+            self.tell_ended(Kind::Absorption, out)?;
+        }
+        let mut healed = false;
+        let mut at = 0;
+        while at < self.effects.len() {
+            if let Some((kind, amplifier)) = self.effects.acting(at) {
+                healed |= self.act(kind, amplifier, DAMAGE_MAGIC, out)?;
+            }
             let Some((kind, passed)) = self.effects.pass(at) else {
-                continue;
+                break;
             };
             match passed {
-                Passed::GoesOn => continue,
+                Passed::GoesOn => {}
                 Passed::Uncovered => self.tell_effect(kind, 0, out)?,
                 Passed::Ended => self.tell_ended(kind, out)?,
             }
-            self.cut_absorption();
+            if passed != Passed::GoesOn {
+                self.effects_changed();
+            }
+            // The next one has moved into the place of one that ended.
+            at += usize::from(passed != Passed::Ended);
         }
-        Ok(())
+        Ok(healed)
     }
 
     pub(super) fn effect_particles(&self) -> Vec<Particle> {
@@ -141,7 +235,7 @@ impl Session {
     pub(super) fn restore_effects(&mut self, data: &PlayerDataV774) {
         self.effects = Active::from_saved(&data.effects);
         self.vitals.absorption = data.absorption;
-        self.cut_absorption();
+        self.effects_changed();
     }
 }
 
@@ -152,9 +246,11 @@ mod tests {
     use mako_protocol::v774::hud::clientbound::Sound;
     use mako_protocol::v774::metadata::EntityDataValue;
     use mako_protocol::v774::metadata::clientbound::SetEntityData;
+    use mako_protocol::v774::play::clientbound::SetHealth;
 
-    use super::super::{PlayerMode, ServerConfig};
+    use super::super::{Phase, PlayerMode, ServerConfig};
     use super::*;
+    use crate::v774::effects::FOREVER;
 
     fn told<P: Packet>(payloads: &[Vec<u8>]) -> Vec<P> {
         let of_kind = |payload: &&Vec<u8>| packet_id(payload).ok() == Some(P::ID);
@@ -242,5 +338,107 @@ mod tests {
         assert_eq!((effects.len(), absorption), (2, 4.0));
         session.vitals.dead = true;
         assert_eq!(session.saved_effects(), (Vec::new(), 0.0));
+    }
+
+    /// As if it had joined.
+    fn playing(mode: PlayerMode) -> Session {
+        let mut session = Session::new(ServerConfig::default());
+        session.phase = Phase::Play;
+        session.mode = mode;
+        session
+    }
+
+    fn give(session: &mut Session, kind: Kind, amplifier: u8, left: i32) {
+        let effect = Effect::new(kind, amplifier, left);
+        let out = &mut Output::default();
+        session.give_effect(effect, out).unwrap();
+    }
+
+    /// Scene `eat_potion_poison_healing`: one drink with all three.
+    #[test]
+    fn a_drink_does_all_it_can_at_once() {
+        let mut session = playing(PlayerMode::Survival);
+        (session.vitals.health, session.vitals.food) = (8.0, 13);
+        session.vitals.saturation = 0.0;
+        let mut out = Output::default();
+        for (kind, healed) in [
+            (Kind::InstantHealth, true),
+            (Kind::Saturation, true),
+            (Kind::InstantDamage, false),
+        ] {
+            let effect = Effect::new(kind, 0, 1);
+            assert_eq!(session.drink_effect(effect, &mut out).unwrap(), healed);
+        }
+        let vitals = session.vitals;
+        assert_eq!(
+            (vitals.health, vitals.food, vitals.saturation),
+            (6.0, 14, 2.0)
+        );
+        assert!(told::<UpdateMobEffect>(&out.own).is_empty());
+        let blows = told::<DamageEvent>(&out.broadcast);
+        let drinker = Some(session.entity_id);
+        assert_eq!(blows.len(), 1);
+        assert_eq!(
+            (blows[0].source_cause_id, blows[0].source_direct_id),
+            (drinker, drinker)
+        );
+    }
+
+    /// Scene `mode_creative`.
+    #[test]
+    fn in_creative_effects_heal_but_do_not_hurt() {
+        let mut session = playing(PlayerMode::Creative);
+        session.vitals.health = 10.0;
+        give(&mut session, Kind::Poison, 0, 60);
+        give(&mut session, Kind::Hunger, 4, 60);
+        give(&mut session, Kind::Regeneration, 1, 80);
+        let mut out = Output::default();
+        for _ in 0..80 {
+            session.tick(&mut out).unwrap();
+        }
+        assert_eq!(
+            (session.vitals.health, session.vitals.exhaustion),
+            (13.0, 0.0)
+        );
+        assert!(told::<DamageEvent>(&out.broadcast).is_empty());
+        let healths = told::<SetHealth>(&out.own);
+        let healths: Vec<f32> = healths.iter().map(|told| told.health).collect();
+        assert_eq!(healths, [11.0, 12.0, 13.0]);
+        assert_eq!(session.effects.len(), 0);
+    }
+
+    /// Scene `dead_waits` of run 53172094533.
+    #[test]
+    fn the_dead_feel_nothing_while_the_time_goes_by() {
+        let mut session = playing(PlayerMode::Survival);
+        give(&mut session, Kind::Poison, 0, 1200);
+        give(&mut session, Kind::Regeneration, 5, 1200);
+        session.vitals.health = 0.0;
+        session.vitals.dead = true;
+        let mut out = Output::default();
+        for _ in 0..60 {
+            session.tick(&mut out).unwrap();
+        }
+        assert!(out.own.is_empty() && out.broadcast.is_empty());
+        assert_eq!(session.effects.get(Kind::Poison).unwrap().left, 1140);
+    }
+
+    #[test]
+    fn the_strongest_effects_break_nothing() {
+        for id in 0..40 {
+            let kind = Kind::from_id(id).unwrap();
+            let mut session = playing(PlayerMode::Survival);
+            give(&mut session, kind, 255, 20);
+            for _ in 0..30 {
+                session.tick(&mut Output::default()).unwrap();
+            }
+            let vitals = session.vitals;
+            assert!(vitals.health.is_finite() && vitals.exhaustion < 16.0);
+            assert_eq!((session.effects.len(), vitals.absorption), (0, 0.0));
+            let drunk = Effect::new(kind, 255, FOREVER);
+            let out = &mut Output::default();
+            session.drink_effect(drunk, out).unwrap();
+            session.tick(out).unwrap();
+        }
     }
 }
