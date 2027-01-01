@@ -38,8 +38,6 @@ pub struct PortalStart {
     pub place: PortalPlace,
     pub air_pocket: bool,
     pub piece: Piece,
-    /// Middle of the box, where the biome counts.
-    pub center: [i32; 3],
 }
 
 /// What a column of the terrain holds before anything is built.
@@ -140,6 +138,5 @@ pub fn portal_start(
         place,
         air_pocket,
         piece,
-        center: [middle[0], y, middle[1]],
     })
 }

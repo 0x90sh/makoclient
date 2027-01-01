@@ -8,6 +8,13 @@
 //! - temples need dry corners: `isViableStructureTerrain` has the sizes; the height was measured in
 //!   run 53170116238: 8 temples the real game leaves out have a corner whose top block is below sea
 //!   level, 8 it places have none;
+//! - the biome of a ruined portal counts at its template position: 361 of 361 portals of the same
+//!   run, 346 at the chunk's middle, 351 at the box's middle;
+//! - the biome of an ocean ruin counts at the water surface: 519 of 519, one less on the floor;
+//! - the biome column of a mineshaft is the middle of the chunk's north edge: 1912 of 1912, one
+//!   less in the chunk's middle. The game checks it at the final height of the first room, which
+//!   only the finished shaft gives; here it is the surface, so some shafts above a deep dark are
+//!   too many;
 //! - the first jigsaw piece lies one block below the drawn or projected height, and its start
 //!   jigsaw goes on that height: 584 starts of the same run;
 //! - the biome preference of rings: `locateBiome` (quart cells, radius 112 blocks, reservoir
@@ -86,13 +93,15 @@ impl Ground for Terrain<'_> {
         self.finder.height(x, z, surface, self.worker)
     }
 
+    /// Without aquifers we can't know which caves are flooded; most are dry, so only water that
+    /// is open to the sky counts.
     fn filled(&mut self, [x, y, z]: [i32; 3], water_counts: bool) -> bool {
-        self.finder.load_column(x, z, self.worker);
+        let floor = self.finder.height(x, z, Surface::OceanFloor, self.worker);
         let solid = usize::try_from(y - self.finder.shape.min_y)
             .ok()
             .and_then(|i| self.worker.column.get(i))
             .is_some_and(|d| *d > 0.0);
-        solid || (water_counts && y < self.finder.shape.sea_level)
+        solid || (water_counts && y >= floor && y < self.finder.shape.sea_level)
     }
 }
 
@@ -306,7 +315,7 @@ impl StartFinder {
                 None => return false,
             },
             "minecraft:ruined_portal" => match self.portal_start(structure, cx, cz, worker) {
-                Some(start) => start.center.into(),
+                Some(start) => start.piece.position.into(),
                 None => return false,
             },
             "minecraft:desert_pyramid" => {
@@ -321,14 +330,16 @@ impl StartFinder {
                 }
                 (x, self.height(x, z, Surface::World, worker), z)
             }
+            "minecraft:mineshaft" => {
+                let (x, z) = (x, cz * 16);
+                (x, self.height(x, z, Surface::World, worker), z)
+            }
             "minecraft:woodland_mansion" => match self.mansion_center(cx, cz, worker) {
                 Some(point) => point,
                 None => return false,
             },
             "minecraft:ocean_monument" => return self.monument_allows(structure, x, z, worker),
-            "minecraft:ocean_ruin" | "minecraft:buried_treasure" => {
-                (x, self.height(x, z, Surface::OceanFloor, worker), z)
-            }
+            "minecraft:buried_treasure" => (x, self.height(x, z, Surface::OceanFloor, worker), z),
             "minecraft:shipwreck" => {
                 let beached = structure.json.get("is_beached") == Some(&Value::Bool(true));
                 let surface = if beached {
