@@ -1120,6 +1120,16 @@ def player(probe):
         time.sleep(3)
         act(f"execute in {OVER} run tp Anna {spots[17][0] + 4} 70 {spots[17][2] + 4}")
         time.sleep(3)
+        mark("out of it for a moment")
+        # 2 s in the portal, out for some ticks, in again until she travels; then back to the Overworld.
+        for i, out in ((18, 0.06), (19, 0.16), (20, 0.26), (21, 0.41), (22, 0.66), (23, 1.0)):
+            into("Anna", i)
+            time.sleep(2)
+            x, y, z = spots[i]
+            act(f"execute in {OVER} run tp Anna {x + 1.0} {y} {z - 3.0}")
+            time.sleep(out)
+            act(f"execute in {OVER} run tp Anna {x + 1.0} {y} {z + 0.5}")
+            time.sleep(5)
         mark("end")
         notes = probe.storage("log").get("l", [])
         for entry in notes:

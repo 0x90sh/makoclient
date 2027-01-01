@@ -1,0 +1,111 @@
+{
+ "name": "portal_walk",
+ "all_packets": true,
+ "play_packets": true,
+ "received_wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    4
+   ],
+   "to": [
+    2,
+    7,
+    4
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    0,
+    4,
+    4
+   ],
+   "to": [
+    1,
+    6,
+    4
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "execute in minecraft:the_nether run forceload add -32 -32 32 32"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute in minecraft:the_nether run fill -8 3 -8 8 3 8 minecraft:stone",
+    "execute in minecraft:the_nether run fill -8 4 -8 8 12 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "setblock 0 4 4 minecraft:fire"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "say lit"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 45,
+   "keys": ""
+  },
+  {
+   "ticks": 17,
+   "keys": "W"
+  },
+  {
+   "ticks": 130,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 60,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "S"
+  },
+  {
+   "ticks": 130,
+   "keys": ""
+  }
+ ]
+}
