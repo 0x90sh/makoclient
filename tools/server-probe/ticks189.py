@@ -995,6 +995,15 @@ def hands(lab):
     click("walk over redstone ore", 4, lambda n: [[((0, 0, 0), (73, 0))]], step, 8)
     lab.run("gamemode 1 probe")
     click("summon a pig on redstone ore", 4, lambda n: [[((0, 0, 0), (73, 0))]], lambda at, n: lab.type(f"summon Pig {at[0] + 0.5} {at[1] + 1.2} {at[2] + 0.5}"), 20)
+    held = [
+        [[((0, 0, 0), STONE)], [((0, 1, 0), (50, 5)), ((1, 0, 0), (50, 2))]],
+        [[((0, -1, 0), STONE)], [((0, 0, 0), (64, 0)), ((0, 1, 0), (64, 8))]],
+        [[((0, 0, 0), STONE)], [((0, 1, 0), (64, 0)), ((0, 2, 0), (64, 8))]],
+        [[((0, -1, 0), (2, 0))], [((0, 0, 0), (175, 0)), ((0, 1, 0), (175, 8))]],
+        [[((0, 0, 0), (2, 0))], [((0, 1, 0), (175, 4)), ((0, 2, 0), (175, 8))]],
+        [[((0, -1, 0), STONE), ((0, -1, 1), STONE)], [((0, 0, 0), (26, 0)), ((0, 0, 1), (26, 8))]],
+    ]
+    click("creative breaks a holder or one half", 6, lambda n: held[n], lambda at, n: bot.hit(at), 8)
     beds = [STONE, AIR, WATER, (20, 0), (78, 3), (37, 0), (85, 0), (10, 0)]
     ice = lambda n: [[((0, -2, 0), STONE), ((0, -1, 0), beds[n % 8])], [((0, 0, 0), (79, 0))]]
     click("creative breaks ice", 8, ice, lambda at, n: bot.hit(at))
