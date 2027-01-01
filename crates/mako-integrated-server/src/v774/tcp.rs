@@ -162,6 +162,7 @@ impl TcpHost {
         self.server.as_deref()
     }
 
+    /// Closes the world. See [`LocalServer::shutdown`] for what an error means.
     pub fn stop(mut self) -> Result<(), ServerError> {
         self.shutdown_inner()
     }
@@ -171,8 +172,9 @@ impl TcpHost {
         if let Some(thread) = self.thread.take() {
             thread.join().map_err(|_| ServerError::Join)?;
         }
-        self.server.take();
-        Ok(())
+        // Nobody else has it any more, now that no player can come in.
+        let server = self.server.take().and_then(Arc::into_inner);
+        server.map_or(Ok(()), LocalServer::shutdown)
     }
 }
 

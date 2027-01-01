@@ -709,7 +709,7 @@ impl<'a> Cursor<'a> {
 
 #[derive(Debug)]
 pub struct SaveLock {
-    _file: fs::File,
+    file: fs::File,
 }
 
 /// Holds an operating-system lock on `session.lock` while a world is open.
@@ -731,7 +731,25 @@ impl SaveLock {
         }
         file.set_len(0).map_err(SaveError::io("lock file"))?;
         write!(file, "{}", now_ms()).map_err(SaveError::io("lock file"))?;
-        Ok(Self { _file: file })
+        Ok(Self { file })
+    }
+
+    /// Whether this lock is the one of the folder as it is now. A drive that was pulled out takes
+    /// its locks along.
+    pub(crate) fn still_holds(&self, dir: &Path) -> bool {
+        let held = self.file.metadata();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let there = fs::metadata(dir.join(LOCK_FILE));
+            held.is_ok_and(|held| {
+                there.is_ok_and(|there| (held.dev(), held.ino()) == (there.dev(), there.ino()))
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            held.is_ok() && dir.join(LOCK_FILE).exists()
+        }
     }
 }
 

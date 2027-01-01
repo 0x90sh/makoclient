@@ -153,6 +153,11 @@ impl WorldScreen {
     }
 
     #[cfg(test)]
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_deref()
+    }
+
+    #[cfg(test)]
     pub fn button_rect(&self, size: (f32, f32), label: &str) -> Rect {
         self.items(size)
             .into_iter()

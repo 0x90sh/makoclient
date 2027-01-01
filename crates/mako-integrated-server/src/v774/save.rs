@@ -11,11 +11,12 @@ use serde::{Deserialize, Serialize};
 use mako_protocol::v774::chunk::SECTION_BLOCKS;
 use mako_world_v774::{BlockRegistry, BlockState, ItemRegistry, Section};
 
+use crate::failed_saves::TOO_LARGE;
 use crate::overworld::GENERATOR_VERSION;
 pub use crate::save::SaveLock;
-use crate::save::write_atomic;
 use crate::save::{GameMode, PlayerState, SaveError, clean_name, folder_name, valid_folder};
 
+use super::server::unsaved::{Unsaved, WorldFile};
 use super::terrain_vanilla::VanillaFiles;
 use super::world::first_use_order;
 
@@ -141,6 +142,16 @@ impl WorldMetaV774 {
             over: false,
             player: None,
         })
+    }
+
+    /// Notes the time of a save. No two saves of a world in a row have the same one.
+    pub(super) fn play(&mut self, now: i64) {
+        let just_now = (0..1000).contains(&self.last_played.saturating_sub(now));
+        self.last_played = if just_now {
+            self.last_played.saturating_add(1)
+        } else {
+            now
+        };
     }
 
     fn use_vanilla_generator(&mut self) {
@@ -500,7 +511,7 @@ impl ChunkStoreV774 {
         // The size in front of the packed data has 32 bits.
         let check_size = |bytes: usize| match u32::try_from(bytes) {
             Ok(_) => Ok(()),
-            Err(_) => Err(SaveError::damaged("chunk file", "it would be too large")),
+            Err(_) => Err(SaveError::damaged("chunk file", TOO_LARGE)),
         };
         let sections: usize = self.chunks.values().map(|c| c.sections.len()).sum();
         check_size(sections * 2 * SECTION_BLOCKS)?;
@@ -758,8 +769,7 @@ pub struct SaveTarget {
     pub blocks: Arc<BlockRegistry>,
     pub items: Arc<ItemRegistry>,
     pub vanilla: Option<VanillaFiles>,
-    /// `chunks` has changes that are not in the file yet.
-    chunks_unsaved: bool,
+    pub(super) unsaved: Unsaved,
     _lock: SaveLock,
 }
 
@@ -821,42 +831,21 @@ impl SaveTarget {
     /// `None` for a player without a file, or with a damaged one, which is kept aside. After an
     /// error the player must not play: the next save would replace a file that may be fine.
     pub fn load_player(&self, uuid: u128) -> Result<Option<PlayerDataV774>, SaveError> {
-        keep_damaged_aside(&player_path(&self.dir, uuid), read_player(&self.dir, uuid))
+        let path = player_path(&self.dir, uuid);
+        // Who left while the file could not be written comes back as they were.
+        if let Some(bytes) = self.unsaved.bytes(&path) {
+            return parse_player(bytes).map(Some);
+        }
+        keep_damaged_aside(&path, read_player(&self.dir, uuid))
     }
 
     pub fn write_player(&self, uuid: u128, data: &PlayerDataV774) -> Result<(), SaveError> {
         write_player(&self.dir, uuid, data)
     }
 
-    pub fn write_meta_now(&mut self, now: i64) -> Result<(), SaveError> {
-        self.meta.last_played = now;
-        write_meta(&self.dir, &self.meta)
-    }
-
-    pub fn write_chunks(&self) -> Result<(), SaveError> {
-        write_chunks(&self.dir, &self.chunks, &self.blocks)
-    }
-
-    /// Writes the chunks if they `changed` now or before a save that failed.
-    pub fn save_chunks(&mut self, changed: bool) -> Result<(), SaveError> {
-        self.chunks_unsaved |= changed;
-        if self.chunks_unsaved {
-            self.write_chunks()?;
-            self.chunks_unsaved = false;
-        }
-        Ok(())
-    }
-
-    pub fn write_item_entities(&self, items: &[SavedItemEntityV774]) -> Result<(), SaveError> {
-        write_item_entities(&self.dir, items)
-    }
-
-    pub fn write_mobs(&self, mobs: &SavedMobsV774) -> Result<(), SaveError> {
-        write_mobs(&self.dir, mobs)
-    }
-
-    pub fn write_containers(&self, containers: &[SavedContainerV774]) -> Result<(), SaveError> {
-        write_containers(&self.dir, containers)
+    /// What the closed world still needs to be saved: the files, its lock, its folder and its data.
+    pub(super) fn into_unsaved(self) -> (Unsaved, SaveLock, PathBuf, WorldMetaV774) {
+        (self.unsaved, self._lock, self.dir, self.meta)
     }
 }
 
@@ -1032,6 +1021,7 @@ impl SavesV774 {
         let item_entities = keep_damaged_aside(&dir.join(ENTITY_FILE), read_item_entities(&dir))?;
         let mobs = keep_damaged_aside(&dir.join(MOB_FILE), read_mobs(&dir))?;
         let containers = keep_damaged_aside(&dir.join(CONTAINER_FILE), read_containers(&dir))?;
+        let unsaved = Unsaved::of_world(meta.last_played);
         Ok(SaveTarget {
             dir,
             meta,
@@ -1042,7 +1032,7 @@ impl SavesV774 {
             blocks,
             items,
             vanilla: None,
-            chunks_unsaved: false,
+            unsaved,
             _lock: lock,
         })
     }
@@ -1093,9 +1083,18 @@ pub fn read_meta(dir: &Path) -> Result<WorldMetaV774, SaveError> {
 }
 
 pub fn write_meta(dir: &Path, meta: &WorldMetaV774) -> Result<(), SaveError> {
-    let text = serde_json::to_vec_pretty(meta)
-        .map_err(|_| SaveError::damaged("world file", "it cannot be written"))?;
-    write_atomic(&dir.join(META_FILE), &text, "world file")
+    meta_file(dir, meta).write()
+}
+
+pub(super) fn meta_file(dir: &Path, meta: &WorldMetaV774) -> WorldFile {
+    const WHAT: &str = "world file";
+    let text = serde_json::to_vec_pretty(meta);
+    WorldFile::new(dir.join(META_FILE), WHAT, text.map_err(unwritable(WHAT)))
+        .played(meta.last_played)
+}
+
+fn unwritable(what: &'static str) -> impl FnOnce(serde_json::Error) -> SaveError {
+    move |_| SaveError::damaged(what, "it cannot be written")
 }
 
 fn player_path(dir: &Path, uuid: u128) -> PathBuf {
@@ -1116,12 +1115,17 @@ pub fn read_player(dir: &Path, uuid: u128) -> Result<Option<PlayerDataV774>, Sav
     if bytes.len() as u64 > MAX_PLAYER_BYTES {
         return Err(SaveError::damaged(WHAT, "it is too large"));
     }
+    parse_player(&bytes).map(Some)
+}
+
+fn parse_player(bytes: &[u8]) -> Result<PlayerDataV774, SaveError> {
+    const WHAT: &str = "player file";
     #[derive(Deserialize)]
     struct Header {
         format: u32,
     }
-    let header: Header = serde_json::from_slice(&bytes)
-        .map_err(|_| SaveError::damaged(WHAT, "it cannot be read"))?;
+    let header: Header =
+        serde_json::from_slice(bytes).map_err(|_| SaveError::damaged(WHAT, "it cannot be read"))?;
     if header.format > PLAYER_FORMAT {
         return Err(SaveError::Newer {
             what: WHAT,
@@ -1134,23 +1138,25 @@ pub fn read_player(dir: &Path, uuid: u128) -> Result<Option<PlayerDataV774>, Sav
             found: header.format,
         });
     }
-    let mut data: PlayerDataV774 = serde_json::from_slice(&bytes)
-        .map_err(|_| SaveError::damaged(WHAT, "it cannot be read"))?;
+    let mut data: PlayerDataV774 =
+        serde_json::from_slice(bytes).map_err(|_| SaveError::damaged(WHAT, "it cannot be read"))?;
     data.validate()?;
     data.inventory.retain(|slot| {
         (0..MAX_INVENTORY_SLOTS as i64).contains(&slot.slot)
             && slot.stack.is_valid()
             && slot.stack.patch.version == PLAYER_FORMAT
     });
-    Ok(Some(data))
+    Ok(data)
 }
 
 pub fn write_player(dir: &Path, uuid: u128, data: &PlayerDataV774) -> Result<(), SaveError> {
-    let players = dir.join(PLAYER_DIR);
-    fs::create_dir_all(&players).map_err(SaveError::io("player folder"))?;
-    let bytes = serde_json::to_vec(data)
-        .map_err(|_| SaveError::damaged("player file", "it cannot be written"))?;
-    write_atomic(&player_path(dir, uuid), &bytes, "player file")
+    player_file(dir, uuid, data).write()
+}
+
+pub(super) fn player_file(dir: &Path, uuid: u128, data: &PlayerDataV774) -> WorldFile {
+    const WHAT: &str = "player file";
+    let bytes = serde_json::to_vec(data).map_err(unwritable(WHAT));
+    WorldFile::new(player_path(dir, uuid), WHAT, bytes).in_folder("player folder")
 }
 
 pub fn read_item_entities(dir: &Path) -> Result<Vec<SavedItemEntityV774>, SaveError> {
@@ -1196,21 +1202,20 @@ pub fn read_item_entities(dir: &Path) -> Result<Vec<SavedItemEntityV774>, SaveEr
 }
 
 pub fn write_item_entities(dir: &Path, items: &[SavedItemEntityV774]) -> Result<(), SaveError> {
+    item_entity_file(dir, items).write()
+}
+
+pub(super) fn item_entity_file(dir: &Path, items: &[SavedItemEntityV774]) -> WorldFile {
+    const WHAT: &str = "entity file";
     let path = dir.join(ENTITY_FILE);
     if items.is_empty() {
-        return match fs::remove_file(&path) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(SaveError::io("entity file")(error))
-            }
-            _ => Ok(()),
-        };
+        return WorldFile::empty(path, WHAT);
     }
     let bytes = serde_json::to_vec(&EntityFileV774 {
         format: ENTITY_FORMAT,
         items: items.to_vec(),
-    })
-    .map_err(|_| SaveError::damaged("entity file", "it cannot be written"))?;
-    write_atomic(&path, &bytes, "entity file")
+    });
+    WorldFile::new(path, WHAT, bytes.map_err(unwritable(WHAT)))
 }
 
 /// Another format can look different altogether, so its number is read before the rest.
@@ -1256,21 +1261,20 @@ pub fn read_mobs(dir: &Path) -> Result<SavedMobsV774, SaveError> {
 }
 
 pub fn write_mobs(dir: &Path, mobs: &SavedMobsV774) -> Result<(), SaveError> {
+    mob_file(dir, mobs).write()
+}
+
+pub(super) fn mob_file(dir: &Path, mobs: &SavedMobsV774) -> WorldFile {
+    const WHAT: &str = "mob file";
     let path = dir.join(MOB_FILE);
     if mobs.mobs.is_empty() && mobs.populated.is_empty() {
-        return match fs::remove_file(&path) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(SaveError::io("mob file")(error))
-            }
-            _ => Ok(()),
-        };
+        return WorldFile::empty(path, WHAT);
     }
     let bytes = serde_json::to_vec(&MobFileV774 {
         format: MOB_FORMAT,
         data: mobs.clone(),
-    })
-    .map_err(|_| SaveError::damaged("mob file", "it cannot be written"))?;
-    write_atomic(&path, &bytes, "mob file")
+    });
+    WorldFile::new(path, WHAT, bytes.map_err(unwritable(WHAT)))
 }
 
 pub fn read_containers(dir: &Path) -> Result<Vec<SavedContainerV774>, SaveError> {
@@ -1299,28 +1303,24 @@ pub fn read_containers(dir: &Path) -> Result<Vec<SavedContainerV774>, SaveError>
 }
 
 pub fn write_containers(dir: &Path, containers: &[SavedContainerV774]) -> Result<(), SaveError> {
+    container_file(dir, containers).write()
+}
+
+pub(super) fn container_file(dir: &Path, containers: &[SavedContainerV774]) -> WorldFile {
+    const WHAT: &str = "container file";
     let path = dir.join(CONTAINER_FILE);
     if containers.is_empty() {
-        return match fs::remove_file(&path) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(SaveError::io("container file")(error))
-            }
-            _ => Ok(()),
-        };
+        return WorldFile::empty(path, WHAT);
+    }
+    // It would be taken for damaged at the next start, and all chests would be empty.
+    if containers.len() > MAX_SAVED_CONTAINERS {
+        return WorldFile::new(path, WHAT, Err(SaveError::damaged(WHAT, TOO_LARGE)));
     }
     let bytes = serde_json::to_vec(&ContainerFileV774 {
         format: CONTAINER_FORMAT,
         containers: containers.to_vec(),
-    })
-    .map_err(|_| SaveError::damaged("container file", "it cannot be written"))?;
-    // It would be taken for damaged at the next start, and all chests would be empty.
-    if containers.len() > MAX_SAVED_CONTAINERS || bytes.len() as u64 > MAX_CONTAINER_BYTES {
-        return Err(SaveError::damaged(
-            "container file",
-            "it would be too large",
-        ));
-    }
-    write_atomic(&path, &bytes, "container file")
+    });
+    WorldFile::new(path, WHAT, bytes.map_err(unwritable(WHAT))).at_most(MAX_CONTAINER_BYTES)
 }
 
 pub fn read_chunks(dir: &Path, registry: &BlockRegistry) -> Result<ChunkStoreV774, SaveError> {
@@ -1337,16 +1337,20 @@ pub fn write_chunks(
     store: &ChunkStoreV774,
     registry: &BlockRegistry,
 ) -> Result<(), SaveError> {
+    chunk_file(dir, store, registry).write()
+}
+
+pub(super) fn chunk_file(
+    dir: &Path,
+    store: &ChunkStoreV774,
+    registry: &BlockRegistry,
+) -> WorldFile {
+    const WHAT: &str = "chunk file";
     let path = dir.join(CHUNK_FILE);
     if store.is_empty() {
-        return match fs::remove_file(&path) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(SaveError::io("chunk file")(error))
-            }
-            _ => Ok(()),
-        };
+        return WorldFile::empty(path, WHAT);
     }
-    write_atomic(&path, &store.encode(registry)?, "chunk file")
+    WorldFile::new(path, WHAT, store.encode(registry))
 }
 
 #[cfg(test)]

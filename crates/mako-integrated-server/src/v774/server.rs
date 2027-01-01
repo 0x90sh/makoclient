@@ -33,6 +33,9 @@ mod looks_tests;
 mod pause_tests;
 mod players;
 mod stoves;
+pub(super) mod unsaved;
+#[cfg(test)]
+mod unsaved_tests;
 #[cfg(test)]
 mod window_tests;
 
@@ -49,13 +52,17 @@ use super::mobs::named_sound_payload;
 use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
 use super::registries::item_blocks;
 use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774, VANILLA_GENERATOR};
-use super::save::{SavedChunkV774, WorldTypeV774, write_player};
+use super::save::{
+    SavedChunkV774, WorldTypeV774, chunk_file, container_file, item_entity_file, meta_file,
+    mob_file, player_file,
+};
 use super::session::{Output, Phase, PlayerMode, ServerConfig, Session, SleepConditions};
 use super::terrain::TerrainBlocks;
 use super::vitals::fall_reset_states;
 use super::weather::Weather;
 use super::world::{FlatBlocks, ServerWorld};
 use crate::error::ServerError;
+use crate::failed_saves::forget_ended;
 use crate::overworld::GENERATOR_VERSION;
 use crate::save::{PlayerState, SaveError, now_ms};
 
@@ -232,7 +239,13 @@ impl Entry {
 
 pub struct LocalServer {
     entry: Entry,
-    thread: Option<JoinHandle<Option<SaveError>>>,
+    running: Option<Running>,
+}
+
+struct Running {
+    /// Goes on after the answer while the last save fails.
+    thread: JoinHandle<()>,
+    saved: Receiver<Option<SaveError>>,
 }
 
 impl LocalServer {
@@ -300,6 +313,7 @@ impl LocalServer {
         }
         world.set_registry(target.blocks.clone());
         world.load_block_data(target.dir());
+        forget_ended(target.dir());
         Self::spawn_inner(config, world, Some(target))
     }
 
@@ -313,16 +327,20 @@ impl LocalServer {
             world.set_registry(config.blocks.clone());
         }
         let (inbox, rx) = crossbeam_channel::unbounded();
+        let (answer, saved) = crossbeam_channel::bounded(1);
         let thread = std::thread::Builder::new()
             .name("mako-integrated-server-v774".into())
-            .spawn(move || thread_main(rx, config, world, save))
+            .spawn(move || {
+                let (save, error) = thread_main(rx, config, world, save);
+                unsaved::close(save, error, &answer);
+            })
             .map_err(ServerError::Spawn)?;
         Ok(Self {
             entry: Entry {
                 inbox,
                 next_peer: Arc::new(AtomicU64::new(1)),
             },
-            thread: Some(thread),
+            running: Some(Running { thread, saved }),
         })
     }
 
@@ -351,30 +369,31 @@ impl LocalServer {
             .map_err(|_| ServerError::Timeout)
     }
 
+    /// Saves the world and closes it. After an error the world stays locked and is tried again
+    /// until it is saved, which [`crate::unsaved_worlds`] tells.
     pub fn shutdown(mut self) -> Result<(), ServerError> {
         self.entry
             .inbox
             .send(Inbound::Shutdown)
             .map_err(|_| ServerError::Disconnected)?;
-        if let Some(thread) = self.thread.take() {
-            match thread.join() {
-                Ok(Some(error)) => return Err(ServerError::Save(error)),
-                Ok(None) => {}
-                Err(_) => return Err(ServerError::Join),
-            }
+        self.wait()
+    }
+
+    fn wait(&mut self) -> Result<(), ServerError> {
+        let Some(Running { thread, saved }) = self.running.take() else {
+            return Ok(());
+        };
+        match saved.recv() {
+            Ok(Some(error)) => Err(ServerError::Save(error)),
+            Ok(None) | Err(_) => thread.join().map_err(|_| ServerError::Join),
         }
-        Ok(())
     }
 }
 
 impl Drop for LocalServer {
     fn drop(&mut self) {
         let _ = self.entry.inbox.send(Inbound::Shutdown);
-        if let Some(thread) = self.thread.take()
-            && let Ok(Some(error)) = thread.join()
-        {
-            log::error!("the 1.21.11 world was not fully saved: {error}");
-        }
+        let _ = self.wait();
     }
 }
 
@@ -396,6 +415,8 @@ struct Peer {
     lines_told: i32,
     /// Falls by one with every tick (`chat.rs`).
     haste: u32,
+    /// The last line about saving said that it fails.
+    told_unsaved: bool,
 }
 
 impl Peer {
@@ -446,10 +467,8 @@ struct State {
     /// By number, so in the order they came.
     peers: BTreeMap<u64, Peer>,
     save: Option<SaveTarget>,
-    /// What the last save could not write.
+    /// Why the last save could not write everything.
     save_error: Option<SaveError>,
-    /// Why the file of a player who left is not up to date. No later save makes up for it.
-    lost_player: Option<SaveError>,
     tick: u64,
     /// Counts the ticks as well, and goes on while the world stands still.
     beats: u64,
@@ -1236,7 +1255,7 @@ impl State {
         self.spawn_drops(drops);
     }
 
-    /// Saves everything. What fails is tried again by the next save.
+    /// Saves everything. What fails is kept and tried again (`unsaved.rs`).
     fn save_all(&mut self) {
         // The files know no falling blocks, so these come down before. The ones that still wait to
         // fall are part of the world.
@@ -1245,27 +1264,11 @@ impl State {
             drops.extend(self.fall(0));
         }
         self.spawn_drops(drops);
-        self.save_error = self.save_world().err();
-        if let Some(error) = &self.save_error {
-            log::error!("the 1.21.11 world is not fully saved: {error}");
-        }
+        self.save_error = self.save_world();
     }
 
-    fn save_player(&self, session: &Session) -> Result<(), SaveError> {
-        let Some(target) = &self.save else {
-            return Ok(());
-        };
-        if session.phase() != Phase::Play {
-            return Ok(());
-        }
-        let data = player_data(target, session);
-        write_player(target.dir(), session.file(), &data)
-    }
-
-    fn save_world(&mut self) -> Result<(), SaveError> {
-        let Some(target) = &mut self.save else {
-            return Ok(());
-        };
+    fn save_world(&mut self) -> Option<SaveError> {
+        let target = self.save.as_mut()?;
         let mut dirty = false;
         for (cx, cz) in self.world.take_unsaved() {
             let Some(diff) = self.world.chunk_diff(cx, cz) else {
@@ -1281,27 +1284,24 @@ impl State {
         }
         // Every part is written even when an earlier one fails, so one bad
         // file does not cost the players or the world metadata.
-        let mut first_error = None;
-        if let Err(error) = target.save_chunks(dirty) {
-            first_error.get_or_insert(error);
+        let dir = target.dir().to_path_buf();
+        if dirty {
+            let file = chunk_file(&dir, &target.chunks, &target.blocks);
+            target.unsaved.write(file);
         }
-        if let Err(error) = target.write_item_entities(&self.items.to_saved(&self.config.items)) {
-            first_error.get_or_insert(error);
-        }
-        if let Err(error) = target.write_mobs(&self.mobs.to_saved(&self.config.items)) {
-            first_error.get_or_insert(error);
-        }
+        let items = self.items.to_saved(&self.config.items);
+        target.unsaved.write(item_entity_file(&dir, &items));
+        let mobs = self.mobs.to_saved(&self.config.items);
+        target.unsaved.write(mob_file(&dir, &mobs));
         let containers = self
             .config
             .chests
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .to_saved(&self.config.items);
-        if let Err(error) = target.write_containers(&containers) {
-            first_error.get_or_insert(error);
-        }
-        if let Err(error) = self.world.save_block_data(target.dir()) {
-            first_error.get_or_insert(error);
+        target.unsaved.write(container_file(&dir, &containers));
+        if let Some(file) = self.world.take_block_data_file(&dir) {
+            target.unsaved.write(file);
         }
         let maps = self
             .config
@@ -1309,25 +1309,23 @@ impl State {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        if let Err(error) = maps.save(target.dir()) {
-            log::error!("cannot save the map ids: {error}");
+        if let Some(file) = maps.file(&dir) {
+            target.unsaved.write(file);
         }
         target.meta.over |= self.config.hardcore && self.peers.values().any(Peer::lost);
         target.meta.time_of_day = self.time_of_day;
         target.meta.weather = self.weather.saved;
         target.meta.difficulty = self.mobs.difficulty().index();
-        if let Err(error) = target.write_meta_now(now_ms()) {
-            first_error.get_or_insert(error);
-        }
+        target.meta.play(now_ms());
+        target.unsaved.write(meta_file(&dir, &target.meta));
         for peer in self.peers.values() {
             if peer.session.phase() == Phase::Play {
                 let data = player_data(target, &peer.session);
-                if let Err(error) = write_player(target.dir(), peer.session.file(), &data) {
-                    first_error.get_or_insert(error);
-                }
+                let file = player_file(&dir, peer.session.file(), &data);
+                target.unsaved.write(file);
             }
         }
-        first_error.map_or(Ok(()), Err)
+        target.unsaved.finish()
     }
 
     fn leave(&mut self, id: u64) {
@@ -1365,11 +1363,12 @@ impl State {
             payloads.extend(players::line("multiplayer.player.left", &peer.session));
             self.broadcast(&payloads);
         }
-        if self.save.is_some() && peer.session.phase() == Phase::Play {
-            if let Err(error) = self.save_player(&peer.session) {
-                log::error!("a player who left is not saved: {error}");
-                self.lost_player.get_or_insert(error);
-            }
+        if peer.session.phase() == Phase::Play
+            && let Some(target) = &mut self.save
+        {
+            let data = player_data(target, &peer.session);
+            let file = player_file(target.dir(), peer.session.file(), &data);
+            target.unsaved.write(file);
             self.save_all();
         }
     }
@@ -1386,6 +1385,7 @@ impl State {
     /// Takes the place of a tick while the world stands still: nothing in it goes on, but the
     /// connections live, chunks still come and somebody can join. False when the world goes on.
     fn rest(&mut self) -> bool {
+        self.look_after_the_save();
         let paused = self.is_paused();
         let before = self.config.pause.set_standing(paused);
         if !paused {
@@ -1643,6 +1643,7 @@ impl State {
                         last_attack: 0,
                         lines_told: 0,
                         haste: 0,
+                        told_unsaved: false,
                     },
                 );
             }
@@ -1711,7 +1712,7 @@ fn thread_main(
     mut config: ServerConfig,
     world: ServerWorld,
     save: Option<SaveTarget>,
-) -> Option<SaveError> {
+) -> (Option<SaveTarget>, Option<SaveError>) {
     let items = save.as_ref().map_or_else(ItemEntities::new, |target| {
         ItemEntities::restore(&target.item_entities, &config.items)
     });
@@ -1732,7 +1733,6 @@ fn thread_main(
         physics,
         save,
         save_error: None,
-        lost_player: None,
         tick: 0,
         beats: 0,
         world_age: 0,
@@ -1777,19 +1777,19 @@ fn thread_main(
             };
             // While every tick is late, this is the only time when anybody is listened to.
             if !read_inbox(&mut state, &rx, INBOX_TIME) {
-                return state.lost_player.or(state.save_error);
+                return (state.save, state.save_error);
             }
             continue;
         }
         match rx.recv_timeout(next.saturating_duration_since(now)) {
             Ok(message) => {
                 if !state.handle(message) {
-                    return state.lost_player.or(state.save_error);
+                    return (state.save, state.save_error);
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
-                return state.lost_player.or(state.save_error);
+                return (state.save, state.save_error);
             }
         }
     }
@@ -1812,7 +1812,6 @@ mod tests {
             peers: BTreeMap::new(),
             save: None,
             save_error: None,
-            lost_player: None,
             tick: 0,
             beats: 0,
             world_age: 0,
@@ -1945,6 +1944,7 @@ mod tests {
                 last_attack: 0,
                 lines_told: 0,
                 haste: 0,
+                told_unsaved: false,
             };
             state.peers.insert(1, peer);
             state.handle(message);

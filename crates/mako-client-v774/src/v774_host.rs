@@ -4,12 +4,14 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use mako_assets::MinecraftDir;
 use mako_auth::Endpoints;
+use mako_integrated_server::ServerError;
 use mako_integrated_server::v774::{
     Distances, FlatBlocks, Guests, HostConfig, LanDoor, LocalServer, OpenWorld, Pause, PlayerMode,
     RecipeBook, SavesV774, ServerConfig, SpawnLists, TcpHost, VanillaFiles, item_blocks,
 };
 use mako_protocol::v774::address::offline_uuid;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
+use winit::window::Window;
 
 const VERSION_ID: &str = "1.21.11";
 const ITEM_TAG_DIR: &str = "data/minecraft/tags/item/";
@@ -43,6 +45,17 @@ impl Hosted {
     /// What the world lets its owner do.
     pub fn owner(&self) -> Guests {
         self.owner
+    }
+
+    /// Closes the world. False when it is not saved (yet): `unsaved_worlds` tells how that goes on.
+    pub fn close(self) -> bool {
+        let Self { door, host, .. } = self;
+        drop(door);
+        let closed = host.stop();
+        if let Err(error) = &closed {
+            log::error!("the world did not close as it should: {error}");
+        }
+        !matches!(closed, Err(ServerError::Save(_)))
     }
 
     /// Lets others from the network in on `port`, where the list of LAN worlds shows this one as
@@ -80,6 +93,20 @@ impl Hosted {
         self.pause.want(wanted);
         wanted && self.pause.stands()
     }
+}
+
+/// The end of the process waits for worlds that are not saved yet, at most 10 seconds. The player has
+/// answered by then or was not to be asked, so the window does not stay and hang.
+pub fn wait_for_saves(window: Option<&Window>) {
+    if !mako_integrated_server::saves_go_on() {
+        return;
+    }
+    if let Some(window) = window {
+        window.set_visible(false);
+        // Another video mode of the monitor would stay with the hidden window.
+        window.set_fullscreen(None);
+    }
+    mako_integrated_server::wait_for_unsaved(mako_integrated_server::WAIT_AT_END);
 }
 
 fn read_registries() -> Option<(BlockRegistry, Option<ItemRegistry>)> {

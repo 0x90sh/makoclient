@@ -8,7 +8,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::save::{SaveError, write_atomic};
+use super::server::unsaved::WorldFile;
+use crate::save::SaveError;
 
 const MAP_FILE: &str = "maps.json";
 const MAX_MAPS: usize = 4096;
@@ -79,13 +80,15 @@ impl MapStore {
             && self.scales.values().all(|s| (0..=MAX_SCALE).contains(s))
     }
 
-    pub fn save(&self, dir: &Path) -> Result<(), SaveError> {
+    /// The file, once there is a map in it.
+    pub(super) fn file(&self, dir: &Path) -> Option<WorldFile> {
+        const WHAT: &str = "map file";
         if self.next_id == 0 {
-            return Ok(());
+            return None;
         }
-        let bytes = serde_json::to_vec(self)
-            .map_err(|_| SaveError::damaged("map file", "it cannot be written"))?;
-        write_atomic(&dir.join(MAP_FILE), &bytes, "map file")
+        let bytes =
+            serde_json::to_vec(self).map_err(|_| SaveError::damaged(WHAT, "it cannot be written"));
+        Some(WorldFile::new(dir.join(MAP_FILE), WHAT, bytes))
     }
 }
 
@@ -101,7 +104,7 @@ mod tests {
         assert_eq!(store.zoom_out(100), 0);
         assert_eq!(store.zoom_out(0), 1);
         assert_eq!((store.scale(0), store.scale(1)), (Some(1), Some(2)));
-        store.save(&dir).unwrap();
+        store.file(&dir).unwrap().write().unwrap();
         assert_eq!(MapStore::load(&dir), store);
         fs::write(dir.join(MAP_FILE), b"{\"next_id\":-1,\"scales\":{}}").unwrap();
         assert_eq!(MapStore::load(&dir), MapStore::default());

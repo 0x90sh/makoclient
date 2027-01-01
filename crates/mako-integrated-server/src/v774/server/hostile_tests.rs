@@ -681,7 +681,7 @@ fn with_account(name: &str, uuid: u128) -> Known {
     Known::new(name.into(), Some(account))
 }
 
-fn stones(server: &Server, id: u64) -> i32 {
+pub(super) fn stones(server: &Server, id: u64) -> i32 {
     let slots = &server.session(id).inventory().player_slots;
     slots.iter().map(|stack| stack.count).sum()
 }
@@ -1372,7 +1372,7 @@ fn a_world_with_hostile_guests_is_saved_and_opens_again() {
         "{:?}",
         server.state.save_error
     );
-    assert!(server.state.lost_player.is_none());
+    assert!(server.state.save.as_ref().unwrap().unsaved.is_empty());
     drop(server);
     assert!(open().is_ok());
 }

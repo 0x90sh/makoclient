@@ -14,7 +14,9 @@ use super::block_data::{BlockDataStore, COMMAND_BLOCK, kind_of};
 use super::block_entities::BlockEntities;
 use super::chests::BlockKey;
 use super::registries::BIOME_NAMES;
+use super::server::unsaved::WorldFile;
 use super::terrain_vanilla::VanillaFiles;
+#[cfg(test)]
 use crate::save::SaveError;
 
 const DIRECT_BITS: u8 = 15;
@@ -966,11 +968,18 @@ impl ServerWorld {
         self.block_data = saved;
     }
 
-    pub fn save_block_data(&mut self, dir: &Path) -> Result<(), SaveError> {
+    /// The file with the data of blocks, if it is not up to date. Whoever takes it writes it.
+    pub(super) fn take_block_data_file(&mut self, dir: &Path) -> Option<WorldFile> {
         if self.foreign_block_data {
-            return Ok(());
+            return None;
         }
-        self.block_data.save(dir)
+        self.block_data.take_file(dir)
+    }
+
+    #[cfg(test)]
+    pub fn save_block_data(&mut self, dir: &Path) -> Result<(), SaveError> {
+        self.take_block_data_file(dir)
+            .map_or(Ok(()), |file| file.write())
     }
 
     pub fn sky_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
