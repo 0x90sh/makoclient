@@ -125,6 +125,10 @@ def cases(world, samples, out):
         sit(bot, *AT)
         for _ in range(samples):
             first, second, name = maker.pair()
+            if name is None:
+                # The anvil keeps the last name it was sent, also for other items.
+                bot.close()
+                bot.open(*AT)
             bot.run(f"setblock {AT[0]} {AT[1]} {AT[2]} anvil", "xp set @s 100000 levels", f"item replace entity @s hotbar.0 with {first}",
                     f"item replace entity @s hotbar.1 with {second}", "item replace entity @s hotbar.2 with air")
             bot.click(0, 0, 2)
@@ -236,7 +240,11 @@ def rules(world, samples, out):
     result["empty"] = bot.settle(3, 1)
 
     def attempt(what, first, second="air", names=(), levels=30, points=5, mode="survival", take=(2, 2, 2), late=()):
+        # The anvil keeps the last name it was sent, also for other items, so each case gets a new window.
+        if bot.window:
+            bot.close()
         bot.run(f"setblock {x} {y} {z} anvil", f"gamemode {mode}", f"xp set @s {levels} levels", f"xp set @s {points} points")
+        bot.open(x, y, z)
         bot.run(f"item replace entity @s hotbar.0 with {first}", f"item replace entity @s hotbar.1 with {second}")
         bot.click(0, 0, 2)
         bot.click(1, 1, 2)
@@ -261,7 +269,7 @@ def rules(world, samples, out):
         bot.run("clear @s", "item replace entity @s player.cursor with air")
         bot.click(0, 0, 2)
         bot.click(1, 1, 2)
-        bot.run("clear @s")
+        bot.run("clear @s", "kill @e[type=item]")
 
     plain = attempt
 
