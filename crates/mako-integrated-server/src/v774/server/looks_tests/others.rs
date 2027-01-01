@@ -381,7 +381,7 @@ fn a_placed_block_is_heard_by_the_others_alone() {
     let centre = [at.x, at.y, at.z].map(|cell| f64::from(cell) + 0.5);
     let place = ("block.stone.place".to_owned(), centre, 1.0, 0.8);
     assert_eq!(noticed(&field.bob, at, digger).sounds, [place]);
-    assert_eq!(noticed(&field.alice, at, digger).sounds, []);
+    assert!(noticed(&field.alice, at, digger).sounds.is_empty());
 
     field.dig(START_DIG);
     field.server.state.tick();
@@ -417,10 +417,13 @@ fn steps_are_heard_by_the_others_near() {
                 assert!((place[2] - z).abs() <= 0.126, "{place:?} and {z}");
                 steps.push(tick);
             }
-            assert_eq!(noticed(&field.alice, at, digger).sounds, []);
+            assert!(noticed(&field.alice, at, digger).sounds.is_empty());
             let away = f64::from(FIELD_Z) + 2.5 + 40.0 - f64::from(FIELD_Z) - 0.5 - along;
             assert!(away > EARSHOT);
-            assert_eq!(noticed(&field.carol, at, digger).sounds, [], "{away} away");
+            assert!(
+                noticed(&field.carol, at, digger).sounds.is_empty(),
+                "{away} away"
+            );
         }
         if sneaks {
             assert!(steps.is_empty(), "{steps:?}");
@@ -462,7 +465,10 @@ fn the_others_hear_a_hard_landing() {
             field.go(f64::from(left) * 0.5, 0.0, left == 0);
             field.server.state.tick();
             heard.extend(noticed(&field.bob, at, digger).sounds);
-            assert_eq!(noticed(&field.alice, at, digger).sounds, [], "{height}");
+            assert!(
+                noticed(&field.alice, at, digger).sounds.is_empty(),
+                "{height}"
+            );
         }
         let heard: Vec<(String, f32, f32)> = heard
             .into_iter()

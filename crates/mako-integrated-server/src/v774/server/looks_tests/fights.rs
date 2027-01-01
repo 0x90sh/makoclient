@@ -174,6 +174,9 @@ impl Ring {
             let worn = worn(name);
             let worn = (HAND - 31..).zip(worn.iter().filter_map(Value::as_str));
             for (slot, item) in worn.chain(hand.map(|item| (HAND, item))) {
+                if item.is_empty() {
+                    continue;
+                }
                 let mut stack = Slot::empty();
                 (stack.item_id, stack.count) = (number(item), 1);
                 let set = SetCreativeModeSlot { slot, item: stack };
@@ -241,7 +244,7 @@ fn check(case: &Value) {
                 payload.extend(bytes(&packet[1]));
                 ring.server.give(who as u64 + 1, payload);
             }
-            let is_blow = step[2][0][0] == 0x19;
+            let is_blow = step[3] == true;
             let Some(real) = blows.next_if(|_| is_blow) else {
                 continue;
             };
@@ -289,7 +292,7 @@ fn check(case: &Value) {
                     let push = victim["push"].as_array().unwrap().iter();
                     let push = push.map(|push| Said("push".into(), numbers(push)));
                     let told: Vec<Said> = tilt.chain(push).collect();
-                    real_heard.splice(own + 1..own + 1, told);
+                    drop(real_heard.splice(own + 1..own + 1, told));
                 }
                 assert_eq!(
                     ours[at], real_heard,
