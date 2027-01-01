@@ -19,7 +19,7 @@ pub const LAVA: u8 = 3;
 
 /// Block state as the oracle writes it: `minecraft:name` or `minecraft:name[key=value,...]`
 /// with the properties sorted by key.
-fn state_string(v: Option<&Value>) -> String {
+pub(super) fn state_string(v: Option<&Value>) -> String {
     let Some(v) = v else {
         return "minecraft:air".into();
     };

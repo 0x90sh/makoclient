@@ -11,7 +11,7 @@ Outputs per seed and stage, in OUT:
   <seed>-<stage>.biomes.gz  header line (JSON) + 24 * 64 biome palette indices per chunk (CI only)
 
 Stage B0 keeps the vanilla multi-noise biome source (every other stage pins one biome) and writes
-only the biomes. --reports DIR also runs the server jar's data generator (`--reports`), which
+only the biomes. Stage T0 is S0 with the vanilla surface rule and biome source. --reports DIR also runs the server jar's data generator (`--reports`), which
 writes reports/biome_parameters/minecraft/overworld.json there; that file is never committed.
 
 The SP_* stages are probes of the surface rules (surface_probes.py). With --places, the chunks
@@ -56,9 +56,9 @@ MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 MIN_SECTION = -4
 SECTIONS = 24
 # S0: terrain shape only. P_*: probes on top of S0 that isolate one part of the density.
-STAGES = ("B0", "S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "P_SC2", "P_3DLOW", "FULL", *surface_probes.PROBES)
+STAGES = ("B0", "S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "P_SC2", "P_3DLOW", "T0", "FULL", *surface_probes.PROBES)
 # Stages with the vanilla biomes. Every other stage has the one biome of its probe.
-VANILLA_BIOMES = ("B0", "FULL")
+VANILLA_BIOMES = ("B0", "T0", "FULL")
 # The cave branch is a range_choice on sloped_cheese (overworld/ or overworld_amplified/, ...).
 SLOPED_SUFFIX = "/sloped_cheese"
 # World preset -> noise settings file it uses.
@@ -167,15 +167,16 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
         settings = json.loads(jar.read(settings_file))
         settings["aquifers_enabled"] = False
         settings["ore_veins_enabled"] = False
-        settings["surface_rule"] = {
-            "type": "minecraft:block",
-            "result_state": dict(settings["default_block"]),
-        }
+        if stage != "T0":
+            settings["surface_rule"] = {
+                "type": "minecraft:block",
+                "result_state": dict(settings["default_block"]),
+            }
         df = "data/minecraft/worldgen/density_function/"
         biome_source = {"type": "minecraft:fixed", "biome": "minecraft:plains"}
         if stage in surface_probes.PROBES:
             biome_source = surface_probes.apply(stage, settings, files)
-        elif stage != "S0":
+        elif stage not in ("S0", "T0"):
             router = settings["noise_router"]
             router["final_density"] = strip_caves(
                 router["final_density"],
@@ -245,7 +246,7 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
                 biome["features"] = []
                 files[name] = biome
     targets = [(pack, files)]
-    if export:
+    if export and stage != "T0":
         targets.append((export, shape_files))
     for root, chosen in targets:
         for name, value in chosen.items():

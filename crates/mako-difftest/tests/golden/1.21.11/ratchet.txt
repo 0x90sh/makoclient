@@ -2,3 +2,4 @@
 # B0: identical biome cells. Block stages: chunks without a wrong block.
 S0 100
 B0 99.95
+T0 92.4

@@ -15,6 +15,7 @@ pub mod density;
 pub mod md5;
 pub mod noise;
 pub mod rng;
+pub mod surface;
 pub mod zoom;
 
 pub use biome::BiomeTable;
@@ -23,4 +24,5 @@ pub use climate::{BiomeEval, BiomeSource};
 pub use data::WorldgenData;
 pub use density::{BlendedSeed, Options};
 pub use rng::seed_from_text;
+pub use surface::{Surface, SurfaceEval, Tuning};
 pub use zoom::{zoom, zoom_seed};

@@ -345,7 +345,7 @@ fn terrain_shape_matches_vanilla() {
     let mut failures = Vec::new();
 
     if let Ok(dir) = std::env::var("MAKO_WORLDGEN_GOLDEN") {
-        let blocks = |world: &str| !world.contains("-B0");
+        let blocks = |world: &str| !world.contains("-B0") && !world.contains("-T0");
         let files = listed_worlds(&dir, "blocks", blocks, &mut failures);
         if files.is_empty() && failures.is_empty() {
             // A biome-only run (stage B0); `biomes_match_vanilla` compares it.

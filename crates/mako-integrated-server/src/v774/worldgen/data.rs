@@ -15,10 +15,11 @@ pub struct WorldgenData {
     pub noise_settings: HashMap<String, Value>,
     pub density_functions: HashMap<String, Value>,
     pub noises: HashMap<String, Value>,
+    pub biomes: HashMap<String, Value>,
 }
 
 impl WorldgenData {
-    /// Reads `data/minecraft/worldgen/{noise_settings,density_function,noise}/**.json` from a client
+    /// Reads `data/minecraft/worldgen/{noise_settings,density_function,noise,biome}/**.json` from a client
     /// or server jar. A server "bundler" jar is opened through the jar it carries inside.
     pub fn from_jar(path: &Path) -> Result<Self, String> {
         let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -101,6 +102,7 @@ impl WorldgenData {
             "noise_settings" => &mut self.noise_settings,
             "density_function" => &mut self.density_functions,
             "noise" => &mut self.noises,
+            "biome" => &mut self.biomes,
             _ => return Ok(()),
         };
         let id = format!("minecraft:{}", file.trim_end_matches(".json"));

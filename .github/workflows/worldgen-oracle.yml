@@ -28,7 +28,7 @@ on:
         description: Seeds (space separated; text seeds use the Java string hash)
         default: 0 1 -1 mako 7489375462958107353
       stages:
-        description: Stage data packs (space separated; B0 biomes, S0, P_NOCAVE, P_NO3D, P_3D, P_3DRAW, SP_* surface probes, FULL)
+        description: Stage data packs (space separated; B0 biomes, S0, P_NOCAVE, P_NO3D, P_3D, P_3DRAW, T0, SP_* surface probes, FULL)
         default: B0 S0
       runs:
         description: JSON list of {preset, center, radius}; "places" (biome names) instead of the center, and own "stages" and "seeds" if wanted
