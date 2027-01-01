@@ -1891,7 +1891,8 @@ impl Session {
     /// Whether the player's body touches water there.
     fn in_water(&self, world: &mut ServerWorld, at: [f64; 3]) -> bool {
         let height = self.size().height.into();
-        super::environment::touches_water(world, &self.config.blocks, at, height)
+        self.has_land(at)
+            && super::environment::touches_water(world, &self.config.blocks, at, height)
     }
 
     /// The fall damage scale of the block the player lands on (the one under the feet).
