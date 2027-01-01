@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{Direction, Spot};
 
-use super::drops;
 use super::game_data::{EntityIds, GameData};
 use super::guests::{Guest, goodbye};
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
@@ -66,6 +65,7 @@ use super::chests::{ChestStore, Storage, menu_of, stores_items};
 use super::crafting::Crafting;
 use super::doubled;
 use super::item_data;
+use super::loot_tables::{Breaking, LootTables, Tool};
 use super::mob_sounds::{GENERIC_BURN as SOUND_BURN, GENERIC_EXTINGUISH as SOUND_EXTINGUISH};
 use super::mobs::SpawnLists;
 use super::placement;
@@ -130,6 +130,9 @@ const FIRST_DROPPED_MENU_SLOT: usize = 5;
 const CHEST_STORAGE_FIRST: usize = 9;
 const CHEST_STORAGE_END: usize = 45;
 const MAX_EDIT_DISTANCE_SQ: f64 = 8.0 * 8.0;
+/// The enchantments that change what a block drops, by their numbers in the real client's list.
+const DROP_ENCHANTMENTS: [(i32, &str); 2] =
+    [(34, "minecraft:silk_touch"), (13, "minecraft:fortune")];
 const COMMAND_STOP_SLEEPING: i32 = 0;
 const COMMAND_START_GLIDING: i32 = 6;
 const DATA_AIR: u8 = 1;
@@ -250,6 +253,8 @@ pub struct ServerConfig {
     pub recipes: Arc<RecipeBook>,
     /// What may appear in each biome.
     pub spawns: Arc<SpawnLists>,
+    /// What the blocks drop.
+    pub loot: Arc<LootTables>,
     /// What the real client has to be told of the game's own data. Without it only our own client
     /// can join.
     pub data: Option<Arc<GameData>>,
@@ -280,6 +285,7 @@ impl Default for ServerConfig {
             blocks: Arc::new(BlockRegistry::empty()),
             recipes: Arc::new(RecipeBook::empty()),
             spawns: Arc::default(),
+            loot: Arc::default(),
             data: None,
             chests: Arc::new(Mutex::new(ChestStore::new())),
             maps: Arc::default(),
@@ -2571,7 +2577,10 @@ impl Session {
             .then(|| world.block(pos.x, pos.y, pos.z));
         match state.flatten() {
             Some(state) if state != AIR => {
+                // What the block gives depends on the tool as it was before it wore.
+                let tool = self.inventory.held_item().clone();
                 let other = doubled::other_half(&self.config.blocks, world, pos, state);
+                let around = [-1, 1].map(|up| world.block(pos.x, pos.y + up, pos.z));
                 self.change_block(pos, AIR, world, out)?;
                 if let Some(other) = other {
                     self.change_block(other, AIR, world, out)?;
@@ -2589,8 +2598,8 @@ impl Session {
                 }
                 if self.mode.mortal() {
                     self.vitals.broke_block();
-                    if self.harvests(state) {
-                        self.drop_block_items(state, pos, out);
+                    if self.harvests(state, &tool) {
+                        self.drop_block_items(state, around, Some(&tool), pos, out);
                     }
                 }
             }
@@ -2691,9 +2700,9 @@ impl Session {
         dig::destroy_progress(tool, &block, None, &state)
     }
 
-    /// Whether breaking `state` with the held item yields drops: blocks that
+    /// Whether breaking `state` with `held` yields drops: blocks that
     /// need a tool (stone, ores) drop nothing when dug by hand.
-    fn harvests(&self, state: u32) -> bool {
+    fn harvests(&self, state: u32, held: &Slot) -> bool {
         let Some(name) = self.config.blocks.block_name(state) else {
             return true;
         };
@@ -2701,7 +2710,6 @@ impl Session {
         if !block.hardness.requires_tool {
             return true;
         }
-        let held = self.inventory.held_item();
         let tool = (!held.is_empty())
             .then(|| u16::try_from(held.item_id).ok())
             .flatten()
@@ -2710,38 +2718,49 @@ impl Session {
         dig::tool_is_correct(tool, &block, None)
     }
 
-    /// A broken block's items pop out of its centre with a little random
-    /// speed and a short pickup delay.
-    fn drop_block_items(&mut self, state: u32, pos: BlockPos, out: &mut Output) {
-        let Some(short) = self.config.blocks.short_name(state) else {
-            return;
-        };
-        let Some((name, count)) = drops::harvest_drop(short) else {
-            return;
-        };
-        let Some(item) = self.config.items.index(&name) else {
-            return;
-        };
-        let position = [
-            f64::from(pos.x) + 0.5 + self.rng.spread(0.25),
-            f64::from(pos.y) + 0.5 - ITEM_HALF_HEIGHT + self.rng.spread(0.25),
-            f64::from(pos.z) + 0.5 + self.rng.spread(0.25),
-        ];
-        let velocity = [self.rng.spread(0.1), 0.2, self.rng.spread(0.1)];
-        out.drops.push(ItemDrop {
-            stack: Slot {
-                count,
-                item_id: i32::from(item),
-                added: Vec::new(),
-                removed: Vec::new(),
-            },
-            position,
-            velocity,
-            pickup_delay: BLOCK_PICKUP_DELAY,
+    /// What a block leaves that the player dug with the stack `dug`, or that nobody broke.
+    /// `around` is the block below and the one above it.
+    fn drop_block_items(
+        &mut self,
+        state: u32,
+        around: [Option<u32>; 2],
+        dug: Option<&Slot>,
+        pos: BlockPos,
+        out: &mut Output,
+    ) {
+        let item = dug
+            .filter(|dug| !dug.is_empty())
+            .and_then(|dug| u16::try_from(dug.item_id).ok())
+            .and_then(|id| self.config.items.name(id));
+        let levels = dug.and_then(Slot::enchantments).unwrap_or_default();
+        let enchantments = DROP_ENCHANTMENTS.map(|(id, name)| {
+            let level = levels.iter().find(|(given, _)| *given == id);
+            (name, level.map_or(0, |(_, level)| *level))
         });
+        let [below, above] = around;
+        let breaking = Breaking {
+            state,
+            below,
+            above,
+            tool: Tool {
+                item: item.unwrap_or_default(),
+                enchantments: &enchantments,
+            },
+            by_entity: dug.is_some(),
+            blast: None,
+        };
+        let config = &self.config;
+        let unit = &mut || self.rng.unit();
+        let stacks = config
+            .loot
+            .roll(&breaking, &config.blocks, &config.items, unit);
+        for stack in stacks {
+            self.drop_at(stack, pos, out);
+        }
     }
 
-    /// A stack popping out of the block at `pos`, like a broken chest's.
+    /// A stack popping out of the centre of the block at `pos` with a little random speed and a
+    /// short pickup delay.
     fn drop_at(&mut self, stack: Slot, pos: BlockPos, out: &mut Output) {
         let position = [
             f64::from(pos.x) + 0.5 + self.rng.spread(0.25),

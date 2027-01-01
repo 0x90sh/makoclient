@@ -218,7 +218,7 @@ impl Session {
         for stack in held {
             self.drop_at(stack, pos, out);
         }
-        self.drop_block_items(state, pos, out);
+        self.drop_block_items(state, [None; 2], None, pos, out);
         Ok(())
     }
 
