@@ -1,3 +1,4 @@
+import { TitleDrag } from "title_drag.slint";
 import { MakoMark } from "mark.slint";
 import { Theme, ThemeParts, ThemeArt, UiSound, Tip } from "theme.slint";
 import { PartsSection, HudSection } from "studio_parts.slint";
@@ -594,6 +595,8 @@ component FrameDialog inherits Rectangle {
     TouchArea {
         scroll-event(event) => { accept }
     }
+
+    TitleDrag { }
 
     panel := Rectangle {
         property <length> view-width: min(root.width - 6 * Theme.rem, 44 * Theme.rem,

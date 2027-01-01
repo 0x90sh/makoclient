@@ -1,3 +1,4 @@
+import { TitleDrag } from "../title_drag.slint";
 import { Theme, ThemeArt, ThemeParticles, ParticleShape } from "../theme.slint";
 import { ParticleLayer } from "../particles.slint";
 import { BackgroundPicture } from "../background.slint";
@@ -517,6 +518,8 @@ component VersionDialog inherits Rectangle {
     TouchArea {
         clicked => { root.close(); }
     }
+
+    TitleDrag { }
 
     FocusTrap {
         escape => {
