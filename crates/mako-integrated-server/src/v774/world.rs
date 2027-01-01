@@ -180,13 +180,17 @@ impl FlatWorld {
             return false;
         };
         let local_y = (y - self.dimension.min_y) as usize & 15;
-        self.lit.forget((x >> 4, z >> 4));
         self.unsaved.insert((x >> 4, z >> 4));
         self.edited.insert((x >> 4, z >> 4));
         let column = self.column_mut(x >> 4, z >> 4);
         match column.get_mut(index) {
             Some(section) => {
-                section.set((x & 15) as usize, local_y, (z & 15) as usize, state);
+                let cell = [(x & 15) as usize, local_y, (z & 15) as usize];
+                let before = section.get(cell[0], cell[1], cell[2]);
+                section.set(cell[0], cell[1], cell[2], state);
+                if !same_light(self.opacity.as_ref(), before, state) {
+                    self.lit.forget((x >> 4, z >> 4));
+                }
                 true
             }
             None => false,
@@ -497,6 +501,17 @@ pub(super) fn opacity_of(
         None if extra.contains(&state) => 1,
         None => 15,
     }
+}
+
+/// Whether the sky light around a block is surely the same with the other one in its place.
+pub(super) fn same_light(table: Option<&LightOpacity>, one: BlockState, other: BlockState) -> bool {
+    let of = |state: BlockState| table.and_then(|table| table.get(state as usize));
+    let (Some(opacity), Some(other_opacity)) = (of(one), of(other)) else {
+        return false;
+    };
+    let shapes = LightTable::get();
+    opacity == other_opacity
+        && (opacity & SHAPED == 0 || shapes.profile(one) == shapes.profile(other))
 }
 
 /// Sky light of chunks already asked about, so that a block change is all that costs another run.
@@ -1208,7 +1223,58 @@ fn encode_column(
 
 #[cfg(test)]
 mod tests {
+    use super::super::growth::plots::{blocks, state};
     use super::*;
+
+    /// A chunk keeps its light through some changes. It has to be the one that a world works out
+    /// that was never asked before.
+    #[test]
+    fn the_light_after_a_change_is_that_of_a_fresh_look() {
+        const AT: [i32; 3] = [5, -50, 5];
+        let under_a_roof = || {
+            let ground = FlatBlocks::from_registry(blocks());
+            let mut world = FlatWorld::classic(ground);
+            world.set_light_opacity(light_opacity(blocks()));
+            for (x, z) in (2..9).flat_map(|x| (2..9).map(move |z| (x, z))) {
+                if (x, z) != (AT[0], AT[2]) {
+                    world.set_block(x, AT[1], z, state("stone"));
+                }
+            }
+            world
+        };
+        let light = |world: &mut FlatWorld| -> Vec<u8> {
+            (0..1024)
+                .map(|i| world.sky_light(i & 15, AT[1] - (i >> 8), i >> 4 & 15))
+                .collect()
+        };
+        let [x, y, z] = AT;
+        let mut kept = 0;
+        for (before, after) in [
+            ("wheat[age=3]", "wheat[age=4]"),
+            ("air", "sugar_cane"),
+            ("farmland[moisture=7]", "farmland[moisture=6]"),
+            ("farmland[moisture=0]", "dirt"),
+            ("grass_block", "dirt"),
+            ("air", "stone"),
+            ("stone", "glass"),
+            ("air", "water"),
+            ("oak_leaves", "air"),
+            ("stone_slab[type=bottom]", "stone_slab[type=top]"),
+            ("oak_stairs[facing=north]", "oak_stairs[facing=south]"),
+            ("air", "stone_slab[type=top]"),
+        ] {
+            let mut world = under_a_roof();
+            world.set_block(x, y, z, state(before));
+            light(&mut world);
+            world.set_block(x, y, z, state(after));
+            kept += usize::from(!world.lit.0.is_empty());
+            let mut fresh = under_a_roof();
+            fresh.set_block(x, y, z, state(after));
+            assert_eq!(light(&mut world), light(&mut fresh), "{before} to {after}");
+        }
+        // Wheat, cane, the moisture, and grass that turns to dirt.
+        assert_eq!(kept, 4);
+    }
     use mako_world_v774::World;
 
     fn flat() -> FlatWorld {

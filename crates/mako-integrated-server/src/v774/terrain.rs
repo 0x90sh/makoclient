@@ -10,6 +10,7 @@ use super::terrain_v2::V2;
 use super::terrain_vanilla::{Vanilla, VanillaFiles};
 use super::world::{
     LightOpacity, LitChunks, chunk_sky_light, encode_chunk_biomes, encode_chunk_cells, opacity_of,
+    same_light,
 };
 
 pub const SEA_LEVEL: i32 = 62;
@@ -801,8 +802,12 @@ impl TerrainWorld {
         let column = self.column_mut(key.0, key.1);
         match column.get_mut(index) {
             Some(section) => {
-                section.set((x & 15) as usize, local_y, (z & 15) as usize, state);
-                self.lit.forget(key);
+                let cell = [(x & 15) as usize, local_y, (z & 15) as usize];
+                let before = section.get(cell[0], cell[1], cell[2]);
+                section.set(cell[0], cell[1], cell[2], state);
+                if !same_light(self.opacity.as_ref(), before, state) {
+                    self.lit.forget(key);
+                }
                 self.dirty.insert(key);
                 self.unsaved.insert(key);
                 true
