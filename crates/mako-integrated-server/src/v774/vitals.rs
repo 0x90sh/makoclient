@@ -23,8 +23,8 @@ const SAFE_FALL_DISTANCE: f32 = 3.0;
 /// over the last one (the recordings: fire and lava hurt every ten ticks).
 const HURT_COOLDOWN: i32 = 10;
 pub const MAX_AIR: i32 = 300;
-const DROWN_AIR: i32 = -20;
-const AIR_REFILL: i32 = 4;
+pub(super) const DROWN_AIR: i32 = -20;
+pub(super) const AIR_REFILL: i32 = 4;
 /// Ticks of contact with a fire block before the player is set on fire, and how long the fire
 /// then lasts (`1.21.11-survival-loop` and `-survival-fire`).
 const FIRE_CONTACT_TICKS: i32 = 20;

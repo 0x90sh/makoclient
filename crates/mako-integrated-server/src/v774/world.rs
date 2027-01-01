@@ -822,7 +822,7 @@ impl ServerWorld {
         }
     }
 
-    fn column(&mut self, cx: i32, cz: i32) -> &[Section] {
+    pub(super) fn column(&mut self, cx: i32, cz: i32) -> &[Section] {
         match &mut self.ground {
             Ground::Flat(world) => world.column(cx, cz),
             Ground::Generated(world) => world.column(cx, cz),

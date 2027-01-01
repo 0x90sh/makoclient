@@ -23,6 +23,7 @@ fn pit(what: &str, [x, _, z]: [f64; 3]) -> Yard {
     };
     let lid = "stone_slab[type=top,waterlogged=true]";
     let mut yard = Yard::new([x, 0.0, z], &["air", block, ground_of(what), lid]);
+    yard.rooted = true;
     let (x, z) = (x.floor() as i32, z.floor() as i32);
     let mut square = |low: i32, high: i32, name: &str| {
         yard.fill([x - 1, low, z - 1], [x + 1, high, z + 1], name);
@@ -238,7 +239,8 @@ fn an_animal_that_dies_in_fire_drops_cooked_meat() {
         let mut yard = pit("fire", [0.5, 0.0, 0.5]);
         let id = yard.spawn(kind, [0.5, -3.0, 0.5]);
         let mut dropped = Vec::new();
-        for _ in 0..100 {
+        // Ten hits, ten ticks apart, and the twenty ticks that a dead body lies there.
+        for _ in 0..120 {
             let out = yard.tick();
             dropped.extend(
                 out.drops

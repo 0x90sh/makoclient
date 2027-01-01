@@ -22,6 +22,8 @@ pub(super) struct Yard {
     physics: BlockPhysicsTable,
     pub(super) mobs: Mobs,
     pub(super) players: Vec<PlayerRef>,
+    /// Nobody walks, as in the recordings of mobs without speed.
+    pub(super) rooted: bool,
     ground: i32,
 }
 
@@ -106,6 +108,7 @@ impl Yard {
             blocks,
             mobs,
             players: Vec::new(),
+            rooted: false,
         };
         let [x, _, z] = middle.map(|v| v.floor() as i32);
         yard.fill(
@@ -184,6 +187,9 @@ impl Yard {
     }
 
     pub(super) fn tick(&mut self) -> MobOutput {
+        if self.rooted {
+            self.mobs.rest();
+        }
         let mut out = MobOutput::default();
         let mut ctx = World {
             world: &mut self.world,

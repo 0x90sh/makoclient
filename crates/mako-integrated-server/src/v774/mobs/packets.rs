@@ -9,6 +9,7 @@ use mako_protocol::v774::entities::clientbound::{
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 
+use super::hazards::FROZEN;
 use super::{Mob, MobKind, UUID_PREFIX};
 use crate::v774::game_data::EntityIds;
 use crate::v774::server::{MAX_QUANTIZED_DELTA, angle_byte, quantized};
@@ -100,6 +101,9 @@ impl Mob {
                 index: LIVING_FLAGS_INDEX,
                 value: EntityDataValue::Byte(self.living_flags()),
             });
+        }
+        if self.cold == FROZEN {
+            entries.push(self.cold_entry());
         }
         entries.push(self.health_entry());
         self.farm_entries(&mut entries);

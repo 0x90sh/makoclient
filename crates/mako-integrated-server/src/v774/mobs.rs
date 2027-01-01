@@ -17,6 +17,7 @@ mod difficulty;
 mod explosion;
 mod gear;
 mod goals;
+mod hazards;
 mod husbandry;
 mod jockey;
 mod kinds;
@@ -48,6 +49,7 @@ use super::item_data::Budget;
 use super::items::{ItemDrop, Rng};
 use super::save::{MAX_SAVED_MOBS, SavedMobV774, SavedMobsV774};
 use super::server::angle_byte;
+use super::vitals::MAX_AIR;
 use super::world::ServerWorld;
 use arrows::Arrow;
 use gear::Gear;
@@ -66,9 +68,17 @@ const EVENT_DEATH: i8 = 3;
 const EVENT_POOF: i8 = 60;
 /// `damage_type` ids in the registry order of 1.21.11 (alphabetical; `explosion` 9, `generic`
 /// 18 and `trident` 45 were read from real packets, the others sit between them).
+pub const DAMAGE_CACTUS: i32 = 2;
+pub const DAMAGE_CAMPFIRE: i32 = 3;
 pub const DAMAGE_CRAMMING: i32 = 4;
+pub const DAMAGE_DROWN: i32 = 6;
 pub const DAMAGE_EXPLOSION: i32 = 9;
+pub const DAMAGE_FREEZE: i32 = 17;
 pub const DAMAGE_GENERIC: i32 = 18;
+pub const DAMAGE_HOT_FLOOR: i32 = 20;
+pub const DAMAGE_IN_FIRE: i32 = 21;
+pub const DAMAGE_IN_WALL: i32 = 22;
+pub const DAMAGE_LAVA: i32 = 24;
 pub const DAMAGE_MOB_ATTACK: i32 = 28;
 pub const DAMAGE_MOB_PROJECTILE: i32 = 30;
 pub const DAMAGE_ON_FIRE: i32 = 31;
@@ -148,6 +158,9 @@ pub struct Mob {
     /// Zero while alive; counts up to `DEATH_TICKS` once dead.
     pub death_time: u32,
     pub burning: u32,
+    /// Ticks it can still hold its breath, and how far powder snow has frozen it.
+    air: i32,
+    cold: u32,
     goal: Goal,
     look_ticks: u32,
     look_target: Option<[f64; 3]>,
@@ -237,6 +250,8 @@ impl Mob {
             last_damage: 0.0,
             death_time: 0,
             burning: 0,
+            air: MAX_AIR,
+            cold: 0,
             goal: Goal::Idle { ticks: wait },
             look_ticks: 0,
             look_target: None,

@@ -48,6 +48,15 @@ const ITEMS: &[u8] = br#"{
     "minecraft:dirt": {}, "minecraft:wheat": {}, "minecraft:bucket": {}, "minecraft:egg": {}
 }"#;
 
+impl Mobs {
+    /// Keeps everybody from walking, like the recorded mobs that had no speed.
+    pub(in crate::v774) fn rest(&mut self) {
+        for mob in &mut self.list {
+            mob.goal = Goal::Idle { ticks: 20 };
+        }
+    }
+}
+
 pub(super) struct Fixture {
     pub(super) world: ServerWorld,
     blocks: BlockRegistry,

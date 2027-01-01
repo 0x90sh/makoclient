@@ -47,7 +47,7 @@ impl Mobs {
         !Self::sky_exposed(ctx, x.floor() as i32, y.floor() as i32, z.floor() as i32)
     }
 
-    /// One tick in the sun, in the rain or in water.
+    /// One tick in the sun, in the rain or in water. True when it is wet.
     pub(super) fn burn(
         &mut self,
         mob: &mut Mob,
@@ -55,7 +55,7 @@ impl Mobs {
         sunny: bool,
         in_water: bool,
         out: &mut MobOutput,
-    ) {
+    ) -> bool {
         let [x, y, z] = mob.position;
         let (column, head) = ([x.floor() as i32, z.floor() as i32], y + mob.size().1);
         let open = (sunny || self.sky != Sky::Clear)
@@ -77,6 +77,7 @@ impl Mobs {
                 mob.burning = mob.burning.max(FLAME);
             }
         }
+        wet
     }
 
     /// The way of a burning skeleton to the shade. In the recording nobody gave up a hunt for it, and nobody

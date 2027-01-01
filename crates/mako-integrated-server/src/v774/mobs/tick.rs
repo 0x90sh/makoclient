@@ -9,8 +9,8 @@ use super::spawning::{
     DESPAWN_CHANCE, DESPAWN_FAR, DESPAWN_NEAR, IDLE_BEFORE_DESPAWN, SPAWN_EVERY,
 };
 use super::{
-    DAMAGE_FALL, DAMAGE_ON_FIRE, Difficulty, EVENT_POOF, Gear, Intent, Mob, MobKind, MobOutput,
-    Mobs, PendingLoot, PlayerRef, SYNC_INTERVAL, VOID_DEPTH, World, shade,
+    DAMAGE_FALL, Difficulty, EVENT_POOF, Gear, Intent, Mob, MobKind, MobOutput, Mobs, PendingLoot,
+    PlayerRef, SYNC_INTERVAL, VOID_DEPTH, World, shade,
 };
 use crate::v774::items::Rng;
 
@@ -147,7 +147,6 @@ impl Mobs {
         }
         self.take_seat(mob);
         mob.age += 1;
-        mob.hurt_time = mob.hurt_time.saturating_sub(1);
         if mob.is_dead() {
             mob.death_time += 1;
             if mob.jockey.steed.is_none() {
@@ -173,17 +172,12 @@ impl Mobs {
         let x = mob.position[0].floor() as i32;
         let z = mob.position[2].floor() as i32;
         let in_water = water_at(ctx.world, ctx.blocks, x, mob.position[1].floor() as i32, z);
-        self.burn(mob, ctx, sunny, in_water, out);
-        if mob.burning > 0 {
-            let hurts = mob.burning.is_multiple_of(20);
-            mob.burning -= 1;
-            if hurts {
-                self.damage_mob(mob, 1.0, DAMAGE_ON_FIRE, None, None, out);
-                if mob.is_dead() {
-                    return false;
-                }
-            }
+        let wet = self.burn(mob, ctx, sunny, in_water, out);
+        self.smother(mob, ctx, out);
+        if mob.is_dead() {
+            return false;
         }
+        mob.hurt_time = mob.hurt_time.saturating_sub(1);
         let mut intent = self.think(mob, ctx, players, sunny, out);
         if let Some(name) = mob.farm_tick(ctx, out) {
             self.pending_loot.push(PendingLoot {
@@ -246,6 +240,10 @@ impl Mobs {
             if mob.is_dead() {
                 return false;
             }
+        }
+        self.scorch(mob, ctx, wet, out);
+        if mob.is_dead() {
+            return false;
         }
         self.tick_creeper(mob, ctx, players, out);
         mob.discard
