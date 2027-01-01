@@ -7,6 +7,7 @@ use mako_protocol::v774::slot::Slot;
 use serde_json::Value;
 
 use super::{MAIN_HAND, Output, PlayerMode, SOUND_CATEGORY_PLAYERS, Session, SessionError};
+use crate::v774::effects::effects_of;
 use crate::v774::mobs::named_sound_payload;
 use crate::v774::vitals::MAX_FOOD;
 
@@ -22,7 +23,16 @@ const EAT_SOUND: &str = "entity.generic.eat";
 const BURP_SOUND: &str = "entity.player.burp";
 const DRINK_SOUND: &str = "entity.generic.drink";
 const CLEARS_EFFECTS: &str = "minecraft:clear_all_effects";
+const POTION: &str = "minecraft:potion";
 const EAT_VOLUME: f32 = 0.5;
+
+/// What the last sip does beside feeding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum After {
+    Nothing,
+    ClearsEffects,
+    Potion,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Meal {
@@ -31,6 +41,7 @@ struct Meal {
     can_always_eat: bool,
     ticks: u32,
     drink: bool,
+    after: After,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,17 +67,25 @@ impl Session {
             .unwrap_or(DEFAULT_CONSUME_SECONDS);
         let ticks = ((seconds * TICKS_PER_SECOND).round() as u32).clamp(1, MAX_CONSUME_TICKS);
         let Some(food) = components.get("minecraft:food") else {
-            let effects = consumable?.get("on_consume_effects")?.as_array()?;
-            return effects
-                .iter()
-                .any(|effect| effect.get("type").and_then(Value::as_str) == Some(CLEARS_EFFECTS))
-                .then_some(Meal {
-                    nutrition: 0,
-                    saturation: 0.0,
-                    can_always_eat: true,
-                    ticks,
-                    drink: true,
-                });
+            let effects = consumable?.get("on_consume_effects");
+            let mut effects = effects.and_then(Value::as_array).into_iter().flatten();
+            let clears = effects
+                .any(|effect| effect.get("type").and_then(Value::as_str) == Some(CLEARS_EFFECTS));
+            let after = if clears {
+                After::ClearsEffects
+            } else if self.config.items.name(id) == Some(POTION) {
+                After::Potion
+            } else {
+                return None;
+            };
+            return Some(Meal {
+                nutrition: 0,
+                saturation: 0.0,
+                can_always_eat: true,
+                ticks,
+                drink: true,
+                after,
+            });
         };
         let nutrition = food.get("nutrition").and_then(Value::as_i64)?;
         let saturation = food.get("saturation").and_then(Value::as_f64)?;
@@ -76,6 +95,7 @@ impl Session {
             can_always_eat: food.get("can_always_eat").and_then(Value::as_bool) == Some(true),
             ticks,
             drink: false,
+            after: After::Nothing,
         })
     }
 
@@ -197,9 +217,34 @@ impl Session {
             BURP_SOUND
         };
         self.mouth_sound(sound, pitch, true, out);
+        let effects = match eating.meal.after {
+            After::Potion => {
+                effects_of(&self.inventory.player_slots[self.hand_menu_slot(eating.hand)])
+            }
+            After::ClearsEffects => {
+                self.clear_effects(out)?;
+                Vec::new()
+            }
+            After::Nothing => Vec::new(),
+        };
+        // Used up before the effects come: who dies of them must not leave the full bottle behind.
+        let changed = if self.mode.mortal() {
+            self.use_up(eating, out)
+        } else {
+            Vec::new()
+        };
+        for effect in effects {
+            self.give_effect(effect, out)?;
+        }
         if !self.mode.mortal() {
             return Ok(());
         }
+        self.send_slot_updates(&changed, out)?;
+        self.send_health(out)
+    }
+
+    /// Takes one of the stack and puts back what is left of it. Returns the slots that changed.
+    fn use_up(&mut self, eating: Eating, out: &mut Output) -> Vec<usize> {
         let remainder = u16::try_from(eating.item_id)
             .ok()
             .and_then(|id| self.config.items.use_remainder(id))
@@ -222,8 +267,7 @@ impl Session {
                 self.throw(rest, out);
             }
         }
-        self.send_slot_updates(&changed, out)?;
-        self.send_health(out)
+        changed
     }
 }
 

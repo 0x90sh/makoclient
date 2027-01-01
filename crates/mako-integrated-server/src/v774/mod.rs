@@ -7,6 +7,7 @@ mod commands;
 mod crafting;
 mod doubled;
 mod drops;
+mod effects;
 mod environment;
 mod falling;
 mod furnace;

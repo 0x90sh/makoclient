@@ -65,6 +65,7 @@ use thiserror::Error;
 use super::chests::{ChestStore, Storage, menu_of, stores_items};
 use super::crafting::Crafting;
 use super::doubled;
+use super::effects::Active;
 use super::item_data;
 use super::mob_sounds::{GENERIC_BURN as SOUND_BURN, GENERIC_EXTINGUISH as SOUND_EXTINGUISH};
 use super::mobs::SpawnLists;
@@ -106,6 +107,7 @@ mod books;
 #[cfg(test)]
 mod command_block_tests;
 mod command_blocks;
+mod effects;
 mod food;
 mod held;
 #[cfg(test)]
@@ -506,6 +508,7 @@ pub struct Session {
     frozen: i32,
     digging: Option<(BlockPos, u64)>,
     eating: Option<food::Eating>,
+    effects: Active,
     rng: Rng,
 }
 
@@ -767,6 +770,7 @@ impl Session {
             frozen: 0,
             digging: None,
             eating: None,
+            effects: Active::default(),
             window_kind: 0,
             drag: None,
             rng: Rng::new(0),
@@ -1007,6 +1011,7 @@ impl Session {
         self.ticks += 1;
         if self.phase == Phase::Play {
             self.check_recipe_unlocks(out)?;
+            self.tick_effects(out)?;
             self.tick_eating(out)?;
             self.close_far_window(out)?;
         }
@@ -1685,6 +1690,7 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         self.vitals.respawn();
+        self.effects.reset();
         if self.config.hardcore {
             self.previous_mode = Some(self.mode);
             self.mode = PlayerMode::Spectator;
