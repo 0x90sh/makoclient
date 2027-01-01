@@ -7326,12 +7326,28 @@ impl Shots {
     }
 
     fn generated_chunks(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
-        use mako_integrated_server::v774::{TerrainWorld, light_opacity};
+        use mako_integrated_server::v774::{ServerWorld, light_opacity};
         let Some((seed, radius)) = self.generated else {
             return;
         };
-        let mut world = TerrainWorld::current(Dimension::OVERWORLD, ctx.blocks, seed);
+        let mut world = ServerWorld::generated_current(Dimension::OVERWORLD, ctx.blocks, seed);
         world.set_light_opacity(light_opacity(ctx.blocks));
+        let state = |name: &str| ctx.blocks.default_state(name).unwrap_or(1);
+        for x in -6..=6i32 {
+            for z in -6..=6i32 {
+                for y in 18..=24 {
+                    let inside = x.abs() < 6 && z.abs() < 6 && (20..24).contains(&y);
+                    let pool = y == 19 && (1..=3).contains(&x) && (1..=3).contains(&z);
+                    let name = match (x, y, z) {
+                        (-4, 20, 4) | (4, 20, -2) | (-4, 20, -1) => "minecraft:torch",
+                        _ if pool => "minecraft:lava",
+                        _ if inside => "minecraft:air",
+                        _ => "minecraft:stone_bricks",
+                    };
+                    world.set_block(x, y, z, state(name));
+                }
+            }
+        }
         let centre = [0, 2].map(|axis| (self.start.position[axis].floor() as i32) >> 4);
         out.push(PlayEvent::ChunkCenter {
             x: centre[0],
