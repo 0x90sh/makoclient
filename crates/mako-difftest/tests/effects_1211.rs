@@ -38,6 +38,7 @@ const UUID: u128 = 7;
 /// The player of the real server had lived for this many ticks when a scene began.
 const AGE: i32 = 100;
 const INVISIBLE_OR_GLOWING: i64 = 0x60;
+const NAUTILUS: [&str; 1] = ["water_breath_of_the_nautilus"];
 
 const BLOCKS: &[u8] = br#"{
     "minecraft:air": {"states": [{"id": 0, "default": true}]},
@@ -47,6 +48,7 @@ const BLOCKS: &[u8] = br#"{
     "minecraft:bedrock": {"states": [{"id": 85, "default": true}]},
     "minecraft:water": {"states": [{"id": 86, "default": true, "properties": {"level": "0"}}]}
 }"#;
+const WATER: u32 = 86;
 
 /// Drunk within a tick, and nothing is left of it.
 const ITEMS: &[u8] = br#"{
@@ -668,6 +670,148 @@ fn slow_falling_and_levitation_end_a_fall() {
     }
 }
 
+#[test]
+fn regeneration_poison_and_wither_keep_their_time() {
+    let strong = ["regeneration", "poison", "wither"]
+        .into_iter()
+        .flat_map(|name| (0..6).map(move |level| format!("tick_{name}_{level}")));
+    for name in strong {
+        health_alike(&name);
+    }
+    for name in [
+        "tick_regeneration_for_7",
+        "tick_regeneration_for_8",
+        "tick_regeneration_for_infinite",
+        "tick_regeneration_again",
+        "tick_poison_for_7",
+        "tick_poison_for_8",
+        "tick_poison_for_infinite",
+        "tick_poison_again",
+        "tick_wither_for_7",
+        "tick_wither_for_8",
+        "tick_wither_for_infinite",
+        "tick_wither_again",
+        "infinite_later",
+        "infinite_strong",
+        "infinite_wither",
+    ] {
+        health_alike(name);
+    }
+}
+
+#[test]
+fn poison_leaves_a_bit_of_life_and_wither_does_not() {
+    for name in [
+        "tick_poison_low",
+        "tick_regeneration_poison",
+        "tick_poison_wither",
+        "tick_poison_after_hit",
+        "tick_wither_kills",
+    ] {
+        health_alike(name);
+    }
+}
+
+#[test]
+fn resistance_takes_its_share_and_fire_does_nothing_to_the_fireproof() {
+    for name in [
+        "damage_resistance_0",
+        "damage_resistance_3",
+        "damage_resistance_4",
+        "damage_resistance_9",
+        "damage_fire_resistance",
+    ] {
+        let given = scene(name)["steps"][0].clone();
+        // Only what hurts: the real player was healed in between by an effect that works at once.
+        for (at, kind) in [
+            (10, "generic"),
+            (35, "mob_attack"),
+            (60, "in_fire"),
+            (85, "on_fire"),
+            (110, "lava"),
+            (185, "magic"),
+            (235, "starve"),
+            (410, "out_of_world"),
+        ] {
+            let state = |tick: i32| {
+                let states = scene(name)["state"].as_array().unwrap().iter();
+                let last = states.rev().find(|state| int(&state[0]) <= tick);
+                last.unwrap()[1].as_f64().unwrap()
+            };
+            let lost = state(at) - state(at + 1);
+            let steps = json!([given, [10, "hurt", 7.0, kind]]);
+            let one: &'static Value =
+                Box::leak(Box::new(json!({"length": 12, "setup": [], "steps": steps})));
+            let heard = Player::new(hungry()).play(one);
+            let ours = 20.0 - f64::from(heard.vitals[&10].health);
+            assert!(
+                (ours - lost).abs() < 1.0e-4,
+                "{name}, {kind}: {ours}, not {lost}"
+            );
+            let told = heard.told.iter().any(|(_, what)| what[0] == "damage");
+            let fireproof = name == "damage_fire_resistance" && lost == 0.0;
+            assert_eq!(told, !fireproof, "{name}, {kind}");
+        }
+    }
+    health_alike("damage_resisted_cooldown");
+    health_alike("resisted_poison");
+    health_alike("full_resistance_dies");
+}
+
+#[test]
+fn hunger_makes_hungry() {
+    for level in [0, 1, 255] {
+        let name = format!("tick_hunger_{level}");
+        let scene = scene(&name);
+        let heard = Player::new(None).play(scene);
+        for state in scene["state"].as_array().unwrap() {
+            let ours = &heard.vitals[&(int(&state[0]) - 1)];
+            let ours = [ours.food as f32, ours.saturation, ours.exhaustion];
+            let real = [2, 3, 4].map(|field| state[field].as_f64().unwrap() as f32);
+            assert_eq!(ours, real, "{name}, tick {}", state[0]);
+        }
+    }
+}
+
+#[test]
+fn golden_hearts_go_first_and_end_with_the_effect() {
+    for name in named("absorption_") {
+        if name == "absorption_health_regeneration" {
+            continue;
+        }
+        health_alike(name);
+        let real = recorded(scene(name));
+        let ours = Player::new(hungry()).play(scene(name)).told;
+        let hearts = |told: &[(i32, Value)]| field(told, "absorption", json!(0.0));
+        assert_eq!(hearts(&ours), hearts(&real), "{name}");
+        assert_eq!(effects_told(&ours), effects_told(&real), "{name}");
+    }
+}
+
+/// Scenes `eat_potion_healing_hurt` and `eat_potion_strong_harming`.
+#[test]
+fn what_works_at_once_is_drunk_without_a_word() {
+    for (effect, strength, before, after, damage) in [
+        ("instant_health", 0, 8.0, 12.0, None),
+        ("instant_damage", 1, 20.0, 8.0, Some(23)),
+    ] {
+        let mut player = Player::new(Some(SavedVitalsV774 {
+            health: before,
+            ..hungry().unwrap()
+        }));
+        let given = potion_effect(json!([0, effect, strength, 1, 6]).as_array().unwrap());
+        player.take("potion", vec![custom(vec![given])]);
+        player.use_item();
+        player.tick(0, Output::default(), false);
+        assert_eq!(player.session.vitals().health, after, "{effect}");
+        let told = &player.heard.told;
+        assert!(told.iter().all(|(_, what)| what[0] != "effect"), "{effect}");
+        let blow = told.iter().find(|(_, what)| what[0] == "damage");
+        let blow = blow.and_then(|(_, what)| what[1].as_i64());
+        assert_eq!(blow, damage, "{effect}");
+    }
+}
+
 /// Scenes `death` and `dead_waits` of the recordings.
 #[test]
 fn a_new_life_begins_without_effects() {
@@ -704,4 +848,57 @@ fn a_new_life_begins_without_effects() {
     player.tick(30, Output::default(), false);
     // With the 8 of an effect the player did not have.
     assert!(player.heard.told.contains(&(30, first)));
+}
+
+#[test]
+fn a_blow_that_reaches_the_health_makes_hungry() {
+    health_alike("partly_absorbed");
+    let scene = scene("partly_absorbed");
+    let heard = Player::new(hungry()).play(scene);
+    // Our own blows cost this already (`Vitals::hurt_exhausts`); what the golden hearts take must not.
+    let end = heard.vitals[&50].exhaustion;
+    assert!((end - 0.2).abs() < 1.0e-5, "{end}");
+    let mut player = Player::new(hungry());
+    let hearts = potion_effect(json!([0, "absorption", 3, 600, 6]).as_array().unwrap());
+    player.take("potion", vec![custom(vec![hearts])]);
+    player.use_item();
+    player.tick(0, Output::default(), false);
+    let mut out = Output::default();
+    player
+        .session
+        .take_damage(5.0, None, None, &mut out)
+        .unwrap();
+    let vitals = player.session.vitals();
+    assert_eq!((vitals.health, vitals.exhaustion), (20.0, 0.0));
+}
+
+#[test]
+fn effects_let_a_player_breathe_under_water() {
+    for name in ["water_water_breathing", "water_conduit_power"]
+        .into_iter()
+        .chain(NAUTILUS)
+    {
+        let scene = scene(name);
+        let mut player = Player::new(None);
+        let [x, y, z] = player.session.position().map(|v| v.floor() as i32);
+        for up in 0..4 {
+            assert!(player.world.set_block(x, y + up, z, WATER));
+        }
+        let heard = player.play(scene);
+        let states = scene["state"].as_array().unwrap();
+        // The real player got under water at another time, so only how the air changes is compared.
+        let air = |tick: i32| {
+            let last = states.iter().rev().find(|state| int(&state[0]) <= tick);
+            last.unwrap()[6].as_f64().unwrap() as i32
+        };
+        let ours = |tick: i32| heard.vitals[&(tick - 1)].air;
+        for tick in 2..130 {
+            let (real, real_before) = (air(tick), air(tick - 1));
+            if real_before > 295 || ours(tick - 1) > 295 {
+                continue;
+            }
+            let change = ours(tick) - ours(tick - 1);
+            assert_eq!(change, real - real_before, "{name}, tick {tick}");
+        }
+    }
 }
