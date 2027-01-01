@@ -246,7 +246,7 @@ impl Field {
         let action = PlayerAction {
             status,
             location,
-            direction: 1,
+            face: 1,
             sequence: 1,
         };
         self.server.send(ALICE, &action);
