@@ -8656,12 +8656,13 @@ impl Game {
                 let in_world = self.local.is_positioned();
                 let panorama =
                     (!in_world && self.assets.panorama.is_some()).then(|| worlds.seconds());
-                worlds.draw(
+                let toast_time = self.options.modern.get(Setting::NotificationTime);
+                worlds.draw_frame(
                     ui,
                     cursor,
-                    self.chat.lang(),
-                    &self.assets.containers,
+                    (self.chat.lang(), &self.assets.containers),
                     in_world || panorama.is_some(),
+                    (&mut self.advancements.toasts, toast_now, toast_time),
                 );
                 gfx.renderer.set_plain_panorama(panorama);
                 gfx.renderer.set_starfield_backdrop(false);
@@ -15063,6 +15064,32 @@ mod second_game_tests {
         assert!(game.singleplayer, "a world of the player's own comes next");
         assert!(game.waiting.is_none() && !game.loading.is_open());
         assert!(game.failure.is_none());
+    }
+
+    /// `c1_backup` and `d1_backup` (runs 53165702962 and 53168001826): the toast names the
+    /// world's folder, not the file, and has the looks and the time of the download toast.
+    #[test]
+    fn the_toast_of_a_backup_names_the_worlds_folder() {
+        use mako_integrated_server::GameMode;
+        use mako_integrated_server::v774::{SavesV774, WorldTypeV774};
+
+        let (_root, assets) = assets();
+        let player = Target::parse("127.0.0.1", "Steve").unwrap();
+        let mut game = Game::new(Start::Singleplayer(player), false, assets, None).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves")));
+        let (folder, _) = saves
+            .create("My World", 1, GameMode::Creative, WorldTypeV774::Flat, 1)
+            .unwrap();
+        game.back_up_world(&saves.dir(&folder).unwrap());
+        assert_eq!(
+            game.advancements.toasts.texts(),
+            [("Backed up: My World".to_owned(), "size: 1 MB".to_owned())]
+        );
+        let (t0, toasts) = (Instant::now(), &mut game.advancements.toasts);
+        toasts.update(t0, 1.0);
+        assert!(!toasts.update(t0 + Duration::from_millis(5500), 1.0).leaves);
+        assert!(toasts.update(t0 + Duration::from_millis(5650), 1.0).leaves);
     }
 
     /// Set in a process of its own: the settings folder comes from the environment, and safe mode

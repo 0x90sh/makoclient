@@ -137,6 +137,21 @@ impl Toasts {
         self.shown.clear();
     }
 
+    /// The title and the message of every system toast.
+    #[cfg(test)]
+    pub fn texts(&self) -> Vec<(String, String)> {
+        let kinds = self.shown.iter().map(|shown| &shown.kind);
+        kinds
+            .chain(&self.waiting)
+            .filter_map(|kind| match kind {
+                Kind::Notice { title, message, .. } | Kind::Failure { title, message } => {
+                    Some((title.clone(), message.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     fn queue(&mut self, kind: Kind) {
         if self.waiting.len() >= MAX_WAITING {
             self.waiting.pop_front();
