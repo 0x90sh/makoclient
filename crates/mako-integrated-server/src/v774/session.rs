@@ -53,7 +53,7 @@ use mako_protocol::v774::slot::clientbound::{
 };
 use mako_protocol::v774::slot::serverbound::{SelectBundleItem, SetCreativeModeSlot};
 use mako_world_v774::inventory::{
-    CRAFTING_TABLE_SLOTS, MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS, stack_limit,
+    CRAFTING_TABLE_SLOTS, MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS,
 };
 use mako_world_v774::menu_click::MODE_CLONE;
 use mako_world_v774::{
@@ -109,6 +109,7 @@ mod command_block_tests;
 mod command_blocks;
 mod food;
 mod held;
+mod made;
 #[cfg(test)]
 mod sign_tests;
 mod signs;
@@ -2190,17 +2191,6 @@ impl Session {
             }
             _ => Ok(()),
         }
-    }
-
-    /// Whether a guest may have this stack out of nothing. An unknown item would end the game of
-    /// everybody who gets to see it.
-    fn may_make(&self, stack: &Slot) -> bool {
-        let items = &self.config.items;
-        let known = u16::try_from(stack.item_id).is_ok_and(|id| items.item(id).is_some());
-        stack.is_empty()
-            || (known
-                && stack.count <= stack_limit(items, stack)
-                && data_size(stack).is_some_and(|size| size <= MAX_GUEST_STACK))
     }
 
     fn click_container(
