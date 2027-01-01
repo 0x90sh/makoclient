@@ -1,0 +1,35 @@
+{
+ "name": "due_order",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-10, 3, -6], "to": [18, 9, 24], "state": "minecraft:air"},
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"},
+  {"from": [-10, 3, 2], "to": [18, 3, 24], "state": "minecraft:stone"},
+  {"from": [-3, 4, 8], "to": [-3, 4, 8], "state": "minecraft:redstone_lamp"},
+  {"from": [-3, 4, 7], "to": [-3, 4, 7], "state": "minecraft:redstone_block"},
+  {"from": [5, 4, 8], "to": [5, 4, 8], "state": "minecraft:repeater[facing=north,delay=2]"},
+  {"from": [-7, 4, 8], "to": [-7, 4, 8], "state": "minecraft:repeater[facing=north,delay=1]"},
+  {"from": [12, 4, 8], "to": [12, 4, 8], "state": "minecraft:oak_leaves[distance=7,persistent=false]"}
+ ],
+ "block_log": {
+  "box": [-8, 3, 4, 18, 8, 20],
+  "ticks": 30,
+  "at": [
+   {"tick": 8, "commands": ["setblock -3 4 7 air", "setblock 5 4 7 redstone_block"]},
+   {"tick": 10, "commands": ["setblock 17 6 5 sand", "setblock -3 6 5 sand", "setblock 5 6 17 sand", "setblock 5 6 5 sand", "setblock -3 6 17 sand", "setblock -7 4 7 redstone_block"]},
+   {"tick": 11, "commands": ["setblock 12 4 7 oak_log"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 35, "keys": ""}
+ ]
+}

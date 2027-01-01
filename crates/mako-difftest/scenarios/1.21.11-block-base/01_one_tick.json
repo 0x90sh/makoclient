@@ -1,0 +1,42 @@
+{
+ "name": "one_tick",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-10, 3, -6], "to": [18, 9, 24], "state": "minecraft:air"},
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"},
+  {"from": [-10, 3, 2], "to": [14, 3, 12], "state": "minecraft:stone"},
+  {"from": [-5, 3, 10], "to": [-3, 3, 10], "state": "minecraft:grass_block"},
+  {"from": [5, 6, 5], "to": [5, 6, 5], "state": "minecraft:stone"},
+  {"from": [5, 7, 5], "to": [5, 7, 5], "state": "minecraft:sand"},
+  {"from": [-2, 4, 5], "to": [-2, 4, 5], "state": "minecraft:piston[facing=south]"},
+  {"from": [-2, 4, 6], "to": [-2, 4, 6], "state": "minecraft:stone"},
+  {"from": [8, 4, 5], "to": [8, 4, 5], "state": "minecraft:repeater[facing=north,delay=1]"},
+  {"from": [8, 4, 6], "to": [8, 4, 6], "state": "minecraft:note_block"},
+  {"from": [1, 4, 8], "to": [3, 4, 10], "state": "minecraft:stone"},
+  {"from": [2, 4, 9], "to": [2, 4, 9], "state": "minecraft:air"}
+ ],
+ "block_log": {
+  "box": [-6, 3, 3, 10, 8, 11],
+  "ticks": 30,
+  "at": [
+   {"tick": 4, "commands": ["gamerule random_tick_speed 3000"]},
+   {"tick": 6, "commands": ["setblock 5 6 5 air"]},
+   {"tick": 15, "commands": ["setblock 2 4 9 water"]},
+   {"tick": 17, "commands": ["setblock -2 4 4 redstone_block"]},
+   {"tick": 18, "commands": ["setblock 5 6 9 sand", "setblock 8 4 4 redstone_block"]},
+   {"tick": 28, "commands": ["gamerule random_tick_speed 0"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 35, "keys": ""}
+ ]
+}
