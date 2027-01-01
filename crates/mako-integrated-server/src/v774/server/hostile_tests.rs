@@ -106,7 +106,7 @@ pub(super) struct Guest {
 
 impl Guest {
     /// Takes all packets, as its connection does.
-    fn read(&self) {
+    pub(super) fn read(&self) {
         for payload in self.rx.try_iter() {
             line::taken(&self.unread, &payload);
         }

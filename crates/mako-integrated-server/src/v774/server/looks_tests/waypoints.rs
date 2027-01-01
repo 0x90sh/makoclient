@@ -133,6 +133,8 @@ impl Three {
                     break;
                 }
                 three.server.state.tick();
+                three.alice.read();
+                three.carol.read();
             }
             assert!(!waits(&three), "the world does not load");
         }

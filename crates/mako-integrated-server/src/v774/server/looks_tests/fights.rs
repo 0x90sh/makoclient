@@ -202,7 +202,11 @@ impl Ring {
         for _ in 0..REST {
             ring.server.state.tick();
         }
-        ring.heard();
+        // What came before the world has packets of other kinds under the same numbers.
+        ring.server.owner.try_iter().for_each(drop);
+        for guest in &ring.guests {
+            guest.read();
+        }
         ring
     }
 

@@ -13,7 +13,7 @@ use crate::v774::server::hostile_tests::{command, use_on};
 
 const CHESTS: &str =
     include_str!("../../../../../mako-difftest/traces/1.21.11-lan-others/chests.json");
-const WATCHER: u64 = 3;
+const WATCHER: u64 = 5;
 /// The third place of the hotbar, in the player's own window.
 const IRON_AT: i16 = 39;
 /// Where the test world has its blocks (`hostile_tests`): x and z.
@@ -280,8 +280,11 @@ fn noticed(guest: &Guest, at: BlockPos, digger: i32) -> Noticed {
         } else if let Ok(sound) = Sound::decode(&payload) {
             let name = match sound.sound {
                 SoundHolder::Registry(id) => {
-                    let known = SOUNDS.iter().find(|(known, _)| *known == id);
-                    known.map_or_else(|| id.to_string(), |(_, name)| (*name).to_owned())
+                    // An animal can have something to say as well.
+                    let Some((_, name)) = SOUNDS.iter().find(|(known, _)| *known == id) else {
+                        continue;
+                    };
+                    (*name).to_owned()
                 }
                 SoundHolder::Direct(direct) => {
                     direct.name.trim_start_matches("minecraft:").to_owned()
