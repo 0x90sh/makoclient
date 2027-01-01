@@ -2,7 +2,6 @@
 //! may be followed by, is the game's own command report; every answer is recorded
 //! (`1.21.11-own-commands`, run 52155847355; `/fill` in `1.21.11-own-worlds`, run 52883437756).
 
-use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::CommandProperties;
 
 use super::super::State;
@@ -10,8 +9,7 @@ use super::block::TypedBlock;
 use super::node::{Node, argument, leaves, message, parser, players, word};
 use super::place::Place;
 use super::who::Who;
-use super::words::{Parsed, Words, full, unknown_word, wrong};
-use crate::v774::mobs::MobKind;
+use super::words::{Parsed, Words, unknown_word, wrong};
 
 /// What `/setblock` does with the block that is there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,10 +45,8 @@ pub struct Fill {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    Kill(Who),
     SetBlock(Place, TypedBlock, Instead),
     Fill(Fill),
-    Summon(MobKind, Option<Place>),
     Say(String),
     Me(String),
     /// `/msg`, `/tell` and `/w`.
@@ -76,7 +72,6 @@ pub fn parse(typed: &str, state: &State, full_rights: bool) -> Parsed<Command> {
         }
         _ if !full_rights => return Err(wrong("command.unknown.command", Vec::new(), 0)),
         "say" => return Ok(Command::Say(words.rest()?.into())),
-        "kill" => Command::Kill(words.who_or_self()?),
         "setblock" => {
             let place = words.place(true)?;
             let block = words.block(&state.config.blocks)?;
@@ -89,23 +84,6 @@ pub fn parse(typed: &str, state: &State, full_rights: bool) -> Parsed<Command> {
             Command::SetBlock(place, block, instead)
         }
         "fill" => Command::Fill(fill(&mut words, state)?),
-        "summon" => {
-            let (_, word) = words.need()?;
-            let name = full(word);
-            let kind = MobKind::ALL.into_iter().find(|kind| kind.name() == name);
-            let Some(kind) = kind else {
-                let with = vec![
-                    Nbt::String(name),
-                    Nbt::String("minecraft:entity_type".into()),
-                ];
-                return Err(wrong("argument.resource.not_found", with, words.end));
-            };
-            let place = match words.peek() {
-                Some(_) => Some(words.place(false)?),
-                None => None,
-            };
-            Command::Summon(kind, place)
-        }
         _ => return Err(wrong("command.unknown.command", Vec::new(), 0)),
     };
     words.finish()?;
@@ -154,8 +132,6 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
     if !full_rights {
         return list;
     }
-    let entities =
-        |runs, children| argument("targets", parser::ENTITY, P::Entity(0), runs, children);
     let corner = |name, children| argument(name, parser::BLOCK_POS, P::None, false, vec![children]);
     let fill = || {
         let ways = ["destroy", "hollow", "outline", "strict"];
@@ -172,7 +148,6 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
         vec![corner("from", corner("to", block))]
     };
     list.extend([
-        word("kill", true, vec![entities(true, Vec::new())]),
         word(
             "setblock",
             false,
@@ -191,17 +166,6 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
             )],
         ),
         word("fill", false, fill()),
-        word(
-            "summon",
-            false,
-            vec![argument(
-                "entity",
-                parser::RESOURCE,
-                P::Registry("minecraft:entity_type".into()),
-                true,
-                vec![argument("pos", parser::VEC3, P::None, true, Vec::new())],
-            )],
-        ),
         word("say", false, vec![message("message")]),
     ]);
     list
