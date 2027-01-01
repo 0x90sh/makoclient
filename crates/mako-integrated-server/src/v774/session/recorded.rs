@@ -7,6 +7,7 @@ use crate::v774::vitals::Vitals;
 
 /// The menu slot of the boots; the other pieces are above them.
 const BOOTS: usize = 8;
+const FIRST_HOTBAR: usize = 36;
 
 impl Session {
     pub(in crate::v774) fn start_recorded(
@@ -37,6 +38,12 @@ impl Session {
             added: Vec::new(),
             removed: Vec::new(),
         };
+    }
+
+    pub(in crate::v774) fn carry_recorded(&mut self, item: &str, count: i32) {
+        let id = self.config.items.index(item).unwrap();
+        let slot = &mut self.inventory.player_slots[FIRST_HOTBAR];
+        (slot.item_id, slot.count) = (i32::from(id), count);
     }
 
     /// What `/damage` does.
