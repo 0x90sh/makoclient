@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
+use mako_world_v774::light::LightTable;
 use mako_world_v774::{AIR, BlockRegistry, BlockState};
 use serde_json::Value;
 
@@ -150,14 +151,90 @@ impl Plot {
 pub(super) struct Map {
     height: i32,
     states: Vec<BlockState>,
+    light: Vec<u8>,
+    pub rain: bool,
 }
 
 impl Map {
     pub(super) fn new(height: i32) -> Self {
+        let cells = (WIDTH * WIDTH * height) as usize;
         Self {
             height,
-            states: vec![AIR; (WIDTH * WIDTH * height) as usize],
+            states: vec![AIR; cells],
+            light: vec![0; cells],
+            rain: false,
         }
+    }
+
+    pub(super) fn light_everywhere(&mut self, level: u8) {
+        self.light.fill(level);
+    }
+
+    pub(super) fn set_light(&mut self, at: Cell, level: u8) {
+        if let Some(index) = self.index(at) {
+            self.light[index] = level;
+        }
+    }
+
+    /// Works out the light of the lamps. What grows here later takes none away.
+    fn light_up(&mut self) {
+        let table = LightTable::get();
+        let mut lit = Vec::new();
+        for (index, &state) in self.states.iter().enumerate() {
+            let level = table.profile(state).emission;
+            if level > 0 {
+                let index = index as i32;
+                let (x, z) = (index % WIDTH - MARGIN, index / WIDTH % WIDTH - MARGIN);
+                let y = index / (WIDTH * WIDTH);
+                lit.push((Cell { x, y, z }, level));
+            }
+        }
+        for &(at, level) in &lit {
+            self.set_light(at, level);
+        }
+        while let Some((at, level)) = lit.pop() {
+            let from = self.block(at).unwrap();
+            for (dir, [x, y, z]) in [
+                [0, -1, 0],
+                [0, 1, 0],
+                [0, 0, -1],
+                [0, 0, 1],
+                [-1, 0, 0],
+                [1, 0, 0],
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let to = at.by(x, y, z);
+                let Some(index) = self.index(to) else {
+                    continue;
+                };
+                let taken = table.profile(self.states[index]).dampening.max(1);
+                let reaches = level.saturating_sub(taken);
+                if reaches > self.light[index] && !table.seals(from, self.states[index], dir) {
+                    self.light[index] = reaches;
+                    lit.push((to, reaches));
+                }
+            }
+        }
+    }
+
+    /// A random tick in which the block gets these numbers and has to ask for all of them.
+    #[track_caller]
+    pub(super) fn tick(&mut self, at: Cell, numbers: &[f64]) {
+        assert_eq!(self.tick_at_most(at, numbers), numbers.len(), "numbers");
+    }
+
+    /// The same, for a block that may ask for fewer. How many it were.
+    #[track_caller]
+    pub(super) fn tick_at_most(&mut self, at: Cell, numbers: &[f64]) -> usize {
+        let mut asked = 0;
+        let state = self.block(at).unwrap();
+        random_tick(rules(), self, at, state, &mut || {
+            asked += 1;
+            numbers[asked - 1]
+        });
+        asked
     }
 
     fn index(&self, at: Cell) -> Option<usize> {
@@ -173,6 +250,14 @@ impl Ground for Map {
         Some(self.index(at).map_or(AIR, |index| self.states[index]))
     }
 
+    fn light(&mut self, at: Cell) -> u8 {
+        self.index(at).map_or(0, |index| self.light[index])
+    }
+
+    fn rain_on(&mut self, _: Cell) -> bool {
+        self.rain
+    }
+
     fn set(&mut self, at: Cell, state: BlockState) {
         if let Some(index) = self.index(at) {
             self.states[index] = state;
@@ -180,9 +265,13 @@ impl Ground for Map {
     }
 }
 
+fn rules() -> &'static GrowthBlocks {
+    static RULES: OnceLock<GrowthBlocks> = OnceLock::new();
+    RULES.get_or_init(|| GrowthBlocks::new(blocks(), None))
+}
+
 /// Lets the plots of a group grow that `wanted` names, and compares what came out.
 pub(super) fn compare(group: &str, wanted: impl Fn(&str) -> bool) {
-    let rules = GrowthBlocks::new(blocks());
     let mut rng = Rng::new(774);
     let mut wrong = Vec::new();
     let mut played = 0;
@@ -190,11 +279,12 @@ pub(super) fn compare(group: &str, wanted: impl Fn(&str) -> bool) {
         let height = plot.tiles() * plot.height + 1;
         let mut map = Map::new(height);
         plot.each_block(0, |at, state| map.set(at, state));
+        map.light_up();
         for _ in 0..(plot.picks * 256.0 * f64::from(height)) as u64 {
             let [x, y, z] = [16, height, 16].map(|size| (rng.unit() * f64::from(size)) as i32);
             let at = Cell { x, y, z };
             if let Some(state) = map.block(at) {
-                random_tick(&rules, &mut map, at, state);
+                random_tick(rules(), &mut map, at, state, &mut || rng.unit());
             }
         }
         wrong.extend(plot.compare(0, |at| map.block(at).unwrap()).err());

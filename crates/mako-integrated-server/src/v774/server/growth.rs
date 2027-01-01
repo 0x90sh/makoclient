@@ -17,6 +17,7 @@ impl State {
         self.growth
             .surround(playing.map(|peer| peer.session.position()));
         let (speed, radius) = (self.config.random_tick_speed, self.config.simulation());
+        self.growth.raining = self.weather.raining();
         self.growth.tick(&mut self.world, speed, radius);
         if self.growth.changed.is_empty() {
             return;

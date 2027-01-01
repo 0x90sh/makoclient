@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use mako_world_v774::{AIR, BlockState};
+use mako_world_v774::{AIR, BlockState, RegistryLookups};
 
 use super::super::items::Rng;
 use super::super::session::ServerConfig;
@@ -23,12 +23,15 @@ pub struct Growth {
     centres: Vec<(i32, i32)>,
     /// Where to begin: after the section in which the time of the last tick was over.
     begin: usize,
+    pub raining: bool,
     /// The cells that changed in the last tick, some of them more than once.
     pub changed: Vec<Cell>,
 }
 
 struct Loaded<'a> {
     world: &'a mut ServerWorld,
+    blocks: &'a GrowthBlocks,
+    raining: bool,
     changed: &'a mut Vec<Cell>,
 }
 
@@ -42,6 +45,20 @@ impl Ground for Loaded<'_> {
             let [x, y, z] = [at.x, at.y - low, at.z].map(|v| (v & 15) as usize);
             section.get(x, y, z)
         }))
+    }
+
+    /// Only the sky's so far: the server does not know the light of its lamps yet.
+    fn light(&mut self, at: Cell) -> u8 {
+        self.world.sky_light(at.x, at.y, at.z)
+    }
+
+    fn rain_on(&mut self, Cell { x, y, z }: Cell) -> bool {
+        let blocks = self.blocks;
+        self.raining
+            && self.world.rains_at(x, z)
+            && !self
+                .world
+                .any_from(x, y, z, &|state| blocks.of(state).stops_rain)
     }
 
     /// Every block that grows or withers goes through here. None of them holds anything and none is
@@ -58,11 +75,21 @@ impl Ground for Loaded<'_> {
 
 impl Growth {
     pub fn new(config: &ServerConfig, seed: u64) -> Self {
+        let tags = config.data.as_ref().map(|data| {
+            let mut lookups = RegistryLookups::default();
+            for sets in &data.tags {
+                for set in &sets.tags {
+                    lookups.set_tag(&sets.registry, &set.name, &set.entries);
+                }
+            }
+            lookups
+        });
         Self {
-            blocks: GrowthBlocks::new(&config.blocks),
+            blocks: GrowthBlocks::new(&config.blocks, tags.as_ref()),
             rng: Rng::new(seed),
             centres: Vec::new(),
             begin: 0,
+            raining: false,
             changed: Vec::new(),
         }
     }
@@ -136,6 +163,8 @@ impl Growth {
         let low = world.dimension().min_y + section as i32 * 16;
         let mut ground = Loaded {
             world,
+            blocks: &self.blocks,
+            raining: self.raining,
             changed: &mut self.changed,
         };
         for pick in 1..=speed {
@@ -148,7 +177,8 @@ impl Growth {
             if let Some(state) = ground.block(at)
                 && self.blocks.reacts(state)
             {
-                random_tick(&self.blocks, &mut ground, at, state);
+                let rng = &mut self.rng;
+                random_tick(&self.blocks, &mut ground, at, state, &mut || rng.unit());
             }
             if pick.is_multiple_of(PICKS_PER_LOOK_AT_THE_CLOCK) && begun.elapsed() > TIME {
                 return false;
@@ -236,6 +266,29 @@ mod tests {
         assert!(ticks((0, 0)) > 0 && ticks((1, 0)) > 0);
         assert_eq!(ticks((2, 2)), 0);
         assert_eq!(world.loaded_chunks(), 3);
+    }
+
+    #[test]
+    fn rain_wets_only_what_lies_under_the_open_sky() {
+        let mut world = field([].into_iter());
+        let y = world.surface_y();
+        for x in [2, 8] {
+            world.set_block(x, y - 1, 5, state("farmland[moisture=0]"));
+            world.set_block(x, y, 5, state("wheat[age=7]"));
+        }
+        world.set_block(8, y + 3, 5, state("glass"));
+        let mut growth = growth(8);
+        growth.surround([[0.0; 3]].into_iter());
+        for (raining, moisture) in [(false, 0), (true, 7)] {
+            growth.raining = raining;
+            (0..10).for_each(|_| growth.tick(&mut world, 10_000, 0));
+            let wet = state(&format!("farmland[moisture={moisture}]"));
+            assert_eq!(world.block(2, y - 1, 5), Some(wet));
+            assert_eq!(
+                world.block(8, y - 1, 5),
+                Some(state("farmland[moisture=0]"))
+            );
+        }
     }
 
     #[test]

@@ -44,16 +44,9 @@ pub(super) fn cane(
 #[cfg(test)]
 mod tests {
     use super::super::plots::{Map, compare, state};
-    use super::super::random_tick;
     use super::*;
 
     const ROOT: Cell = Cell { x: 1, y: 1, z: 1 };
-
-    fn tick(map: &mut Map, at: Cell) {
-        let blocks = GrowthBlocks::new(super::super::plots::blocks());
-        let state = map.block(at).unwrap();
-        random_tick(&blocks, map, at, state);
-    }
 
     #[test]
     fn cane_grows_as_in_the_real_game() {
@@ -69,7 +62,7 @@ mod tests {
         for (top, higher) in [(ROOT, true), (ROOT.up(1), true), (ROOT.up(2), false)] {
             for age in 0..16 {
                 assert_eq!(map.block(top), Some(cane(if higher { age } else { 0 })));
-                tick(&mut map, top);
+                map.tick(top, &[]);
             }
             assert_eq!(map.block(top), Some(cane(0)));
             let above = if higher { cane(0) } else { 0 };
@@ -78,7 +71,7 @@ mod tests {
         // Only the top one grows, and only into air.
         map.set(ROOT.up(2), state("stone"));
         for y in 0..2 {
-            tick(&mut map, ROOT.up(y));
+            map.tick(ROOT.up(y), &[]);
             assert_eq!(map.block(ROOT.up(y)), Some(cane(0)));
         }
     }
