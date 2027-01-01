@@ -39,7 +39,7 @@ use crate::font::{BitmapFont, Format};
 use crate::heads;
 use crate::health_tag;
 use crate::hud_mods::element_rect;
-use crate::scoreboard_ui::{columns, ping_color, ping_icon, ping_text};
+use crate::scoreboard_ui::{columns, draw_badge_coloured, ping_color, ping_icon, ping_text};
 use crate::text::{colored_glyphs, span_lines};
 use crate::tnt_timer;
 use crate::ui_style::{BoardStyle, BossStyle, TabStyle};
@@ -677,6 +677,7 @@ struct TabEntry {
     /// in the world with the cape layer shown (see `flipped`).
     flip_name: bool,
     flipped: bool,
+    badge: Badge,
     name: Vec<FlatSpan>,
     spectator: bool,
     ping: i32,
@@ -692,6 +693,7 @@ struct TabKey {
     board: u64,
     banners: u64,
     heads: u64,
+    badges: (u64, bool),
     faces: bool,
     width: u32,
     scale: u32,
@@ -707,6 +709,9 @@ pub struct TabSource<'a> {
     /// encrypts. One that does not has narrower cells (854 x 480, `tab_list`: 104 pixels of the GUI
     /// against 113).
     pub faces: bool,
+    /// The Mako badge beside a name, and a key that changes whenever an answer of it does.
+    pub badge: &'a dyn Fn(u128) -> Badge,
+    pub badges: (u64, bool),
 }
 
 #[derive(Debug, Default)]
@@ -778,6 +783,7 @@ impl TabList {
             board: world.ui.scoreboard.generation(),
             banners: world.ui.tab_generation,
             heads: source.heads.generation,
+            badges: source.badges,
             faces: source.faces,
             width: w.to_bits(),
             scale: ui.scale().to_bits(),
@@ -836,7 +842,9 @@ impl TabList {
                     span.marks |= MARK_ITALIC;
                 }
             }
-            self.max_name = self.max_name.max(spans_width(ui, &name));
+            let badge = (source.badge)(info.uuid);
+            let room = if badge.is_some() { BADGE_ADVANCE } else { 0.0 };
+            self.max_name = self.max_name.max(spans_width(ui, &name) + room);
             let entry = objective.and_then(|o| o.scores.get(&info.name));
             let score_text = match objective {
                 Some(o) if o.render_type != RENDER_HEARTS => {
@@ -858,6 +866,7 @@ impl TabList {
                 uuid: info.uuid,
                 flip_name: matches!(info.name.as_str(), "Dinnerbone" | "Grumm"),
                 flipped: false,
+                badge,
                 name,
                 spectator,
                 ping: info.latency,
@@ -995,7 +1004,14 @@ impl TabList {
                 }
             }
             let tx = x + self.name_left();
-            draw_spans(ui, (tx, cy), &entry.name, alpha, true);
+            let name_x = if entry.badge.is_some() {
+                let owner = entry.badge == Badge::Owner;
+                draw_badge_coloured(ui, (tx, cy), 1.0, alpha, owner);
+                tx + BADGE_ADVANCE
+            } else {
+                tx
+            };
+            draw_spans(ui, (name_x, cy), &entry.name, alpha, true);
             if let Some(hearts) = self.hearts
                 && !entry.spectator
             {
@@ -3001,6 +3017,8 @@ mod tests {
             lang: &lang(),
             heads: &heads,
             faces: true,
+            badge: &|_| Badge::None,
+            badges: (0, true),
         };
         let style = crate::ui_style::UiStyle::default().tab;
         tab.sync(&mut ui, &source, style, &mut |_, _| requested += 1);
@@ -3025,6 +3043,36 @@ mod tests {
         assert_eq!(tab.key, key);
         tab.draw(&mut ui, style);
         assert!(TabList::shows(&world, true));
+    }
+
+    #[test]
+    fn mako_players_get_a_badge_and_a_wider_name_column() {
+        let world = world();
+        let heads = TabHeads::default();
+        let mut tab = TabList::default();
+        let mut ui = Ui::new();
+        ui.begin(854, 480, 2.0);
+        let lang = lang();
+        let plain = TabSource {
+            world: &world,
+            lang: &lang,
+            heads: &heads,
+            faces: true,
+            badge: &|_| Badge::None,
+            badges: (0, true),
+        };
+        let style = crate::ui_style::UiStyle::default().tab;
+        tab.sync(&mut ui, &plain, style, &mut |_, _| {});
+        let width = tab.max_name;
+        let badged = TabSource {
+            badge: &|_| Badge::Mako,
+            badges: (1, true),
+            ..plain
+        };
+        tab.sync(&mut ui, &badged, style, &mut |_, _| {});
+        assert!(tab.entries.iter().all(|entry| entry.badge == Badge::Mako));
+        assert!((tab.max_name - width - BADGE_ADVANCE).abs() < 1e-3);
+        tab.draw(&mut ui, style);
     }
 
     /// `1.21.11-shots-fonts`, frames `chat_styles` and `window_shadow`: a container's title has no
