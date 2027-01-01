@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use super::blocks::{BlockSet, Fluid, State};
 use super::level::Pos;
-use super::number::{field, float};
+use super::number::float;
 use super::{Builder, Context, Feature};
 
 /// How a spread step moves, by the number drawn for it.

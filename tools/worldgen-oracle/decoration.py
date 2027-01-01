@@ -361,7 +361,8 @@ def dripstone_probes():
         out.append((usual, [height("uniform", low + high - 1, low + high - 1)] + mid))
     low, high = ROOMS[9]
     for name in ("glass", "dirt", "dripstone_block", "granite", "deepslate", "sand", "calcite", "gravel"):
-        block = {"type": "minecraft:simple_block", "config": {"to_place": simple(f"minecraft:{name}")}}
+        props = {"axis": "y"} if name == "deepslate" else {}
+        block = {"type": "minecraft:simple_block", "config": {"to_place": simple(f"minecraft:{name}", **props)}}
         out.append((block, [mod("count", count=70), SQUARE, height("uniform", low - 3, low - 1)]))
     out.append((usual, [mod("count", count=8), SQUARE, height("uniform", low, low)]))
     low, high = ROOMS[10]
