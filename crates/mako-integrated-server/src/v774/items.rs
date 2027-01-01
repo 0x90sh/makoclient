@@ -603,6 +603,9 @@ impl ItemEntities {
 }
 
 #[cfg(test)]
+mod ground_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use mako_protocol::packet::packet_id;
