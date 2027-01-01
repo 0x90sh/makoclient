@@ -412,6 +412,13 @@ pub struct SavedCrafterV774 {
     pub off: Vec<i64>,
 }
 
+/// The work of a brewing stand and what is left of its fuel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedBrewV774 {
+    pub left: i32,
+    pub fuel: i32,
+}
+
 /// The stored items of one container block.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedContainerV774 {
@@ -422,6 +429,9 @@ pub struct SavedContainerV774 {
     /// An older Mako leaves it out when it saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crafter: Option<SavedCrafterV774>,
+    /// An older Mako leaves it out when it saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brewing: Option<SavedBrewV774>,
 }
 
 impl SavedContainerV774 {
@@ -2095,6 +2105,7 @@ mod tests {
                 experience_hundredths: 70,
             }),
             crafter: None,
+            brewing: None,
         };
         let mut bad = chest.clone();
         bad.items[0].stack.count = 500;

@@ -71,3 +71,4 @@ oak_sign rotation=0|8 waterlogged=false|true
 command_block conditional=false|true facing=north|up
 dispenser facing=north|up triggered=false|true
 crafter crafting=false|true orientation=north_up|up_north triggered=false|true
+brewing_stand has_bottle_0=false|true has_bottle_1=false|true has_bottle_2=false|true

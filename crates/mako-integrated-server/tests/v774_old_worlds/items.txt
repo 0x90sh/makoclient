@@ -18,3 +18,4 @@ bread
 iron_chestplate
 iron_leggings
 iron_boots
+glass_bottle

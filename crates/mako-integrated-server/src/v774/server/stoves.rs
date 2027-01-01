@@ -1,9 +1,16 @@
 use mako_protocol::packet::Packet;
+use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::play::BlockPos;
 
 use super::State;
+use crate::v774::brewing::STAND;
 use crate::v774::furnace::Cooker;
-use crate::v774::session::{Output, Phase};
+use crate::v774::items::Rng;
+use crate::v774::session::{Output, Phase, popped_out};
+
+/// The sound of bottles that are done.
+const LEVEL_EVENT_BREWED: i32 = 1035;
+const HAS_BOTTLE: [&str; 3] = ["has_bottle_0", "has_bottle_1", "has_bottle_2"];
 
 impl State {
     pub(super) fn tick_stoves(&mut self) {
@@ -20,12 +27,16 @@ impl State {
     }
 
     fn work_stoves(&mut self) {
-        let keys = self
-            .config
-            .chests
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .stove_keys();
+        let keys = {
+            let chests = self
+                .config
+                .chests
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut keys = chests.stove_keys();
+            keys.extend(chests.awake_stands());
+            keys
+        };
         if keys.is_empty() {
             return;
         }
@@ -47,6 +58,10 @@ impl State {
             let Some(state) = self.world.block(x, y, z) else {
                 continue;
             };
+            if self.config.blocks.short_name(state) == Some(STAND) {
+                self.work_stand(BlockPos { x, y, z }, state);
+                continue;
+            }
             let Some(cooker) = self.config.blocks.short_name(state).and_then(Cooker::of) else {
                 continue;
             };
@@ -66,6 +81,39 @@ impl State {
                     self.broadcast(&[light]);
                 }
             }
+        }
+    }
+
+    fn work_stand(&mut self, pos: BlockPos, state: u32) {
+        let brewed = self
+            .config
+            .chests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .tick_stand((pos.x, pos.y, pos.z), &self.config.items);
+        let blocks = &self.config.blocks;
+        let hung = brewed.bottles.map(|has| if has { "true" } else { "false" });
+        let wanted: [(&str, &str); 3] = std::array::from_fn(|slot| (HAS_BOTTLE[slot], hung[slot]));
+        let differs = wanted
+            .iter()
+            .any(|&(key, has)| blocks.property(state, key) != Some(has));
+        if differs && let Some(changed) = blocks.with_properties(state, &wanted) {
+            drop(self.set_block(pos, changed));
+        }
+        if let Some(bottle) = brewed.left_over {
+            let mut rng = Rng::new(self.tick);
+            self.spawn_drops(vec![popped_out(bottle, pos, &mut rng)]);
+        }
+        let event = LevelEvent {
+            event: LEVEL_EVENT_BREWED,
+            location: pos,
+            data: 0,
+            global: false,
+        };
+        if brewed.done
+            && let Ok(payload) = event.encode()
+        {
+            self.broadcast(&[payload]);
         }
     }
 }

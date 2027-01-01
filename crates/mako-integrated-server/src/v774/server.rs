@@ -37,6 +37,7 @@ mod stoves;
 mod window_tests;
 
 use self::line::{Entrance, Outlet, Queue};
+use super::brewing::STAND;
 use super::chests::ChestStore;
 use super::doubled;
 use super::falling::{Around, FallingBlocks, MAX_FALLING};
@@ -1161,10 +1162,18 @@ impl State {
         }
         let kind =
             |state: Option<u32>| state.and_then(|state| self.config.blocks.short_name(state));
-        if kind(before) == kind(Some(state)) {
-            return Vec::new();
+        let (before, now) = (kind(before), kind(Some(state)));
+        let (same, stand) = (before == now, now == Some(STAND));
+        let held = if same { Vec::new() } else { self.empty(pos) };
+        if stand {
+            // Its bottles are shown by the block, whoever set it anew.
+            self.config
+                .chests
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .wake_stand((pos.x, pos.y, pos.z));
         }
-        self.empty(pos)
+        held
     }
 
     fn release_buttons(&mut self, all: bool) {

@@ -406,6 +406,20 @@ const MOST_WINDOW_SLOTS: usize = 128;
 /// lies on the ground, and a packet to the owner holds 2 MiB. A full book in any script fits.
 const MAX_GUEST_STACK: usize = 512 * 1024;
 
+/// A stack popping out of the block at `pos`.
+pub(super) fn popped_out(stack: Slot, pos: BlockPos, rng: &mut Rng) -> ItemDrop {
+    ItemDrop {
+        stack,
+        position: [
+            f64::from(pos.x) + 0.5 + rng.spread(0.25),
+            f64::from(pos.y) + 0.5 - ITEM_HALF_HEIGHT + rng.spread(0.25),
+            f64::from(pos.z) + 0.5 + rng.spread(0.25),
+        ],
+        velocity: [rng.spread(0.1), 0.2, rng.spread(0.1)],
+        pickup_delay: BLOCK_PICKUP_DELAY,
+    }
+}
+
 fn data_size(stack: &Slot) -> Option<usize> {
     let mut bytes = Vec::new();
     stack.write(&mut bytes).ok()?;
@@ -2750,18 +2764,7 @@ impl Session {
 
     /// A stack popping out of the block at `pos`, like a broken chest's.
     fn drop_at(&mut self, stack: Slot, pos: BlockPos, out: &mut Output) {
-        let position = [
-            f64::from(pos.x) + 0.5 + self.rng.spread(0.25),
-            f64::from(pos.y) + 0.5 - ITEM_HALF_HEIGHT + self.rng.spread(0.25),
-            f64::from(pos.z) + 0.5 + self.rng.spread(0.25),
-        ];
-        let velocity = [self.rng.spread(0.1), 0.2, self.rng.spread(0.1)];
-        out.drops.push(ItemDrop {
-            stack,
-            position,
-            velocity,
-            pickup_delay: BLOCK_PICKUP_DELAY,
-        });
+        out.drops.push(popped_out(stack, pos, &mut self.rng));
     }
 
     /// Puts a stack into the world in front of the player, thrown along the

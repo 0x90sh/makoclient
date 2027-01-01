@@ -1,0 +1,27 @@
+{
+ "source": "GitHub run 53168512327 of 0x90sh/makoclient, scene mixes of tools/server-probe/stations.py: every potion with every ingredient, in all three kinds of bottles",
+ "potions": ["water", "mundane", "thick", "awkward", "night_vision", "long_night_vision", "invisibility", "long_invisibility", "leaping", "long_leaping", "strong_leaping", "fire_resistance", "long_fire_resistance", "swiftness", "long_swiftness", "strong_swiftness", "slowness", "long_slowness", "strong_slowness", "turtle_master", "long_turtle_master", "strong_turtle_master", "water_breathing", "long_water_breathing", "healing", "strong_healing", "harming", "strong_harming", "poison", "long_poison", "strong_poison", "regeneration", "long_regeneration", "strong_regeneration", "strength", "long_strength", "strong_strength", "weakness", "long_weakness", "luck", "slow_falling", "long_slow_falling", "wind_charged", "weaving", "oozing", "infested"],
+ "ingredients": ["blaze_powder", "breeze_rod", "cobweb", "dragon_breath", "fermented_spider_eye", "ghast_tear", "glistering_melon_slice", "glowstone_dust", "golden_carrot", "gunpowder", "magma_cream", "nether_wart", "phantom_membrane", "pufferfish", "rabbit_foot", "redstone", "slime_block", "spider_eye", "stone", "sugar", "turtle_helmet"],
+ "mixes": {
+  "blaze_powder": {"water": "mundane", "awkward": "strength"},
+  "breeze_rod": {"water": "mundane", "awkward": "wind_charged"},
+  "cobweb": {"water": "mundane", "awkward": "weaving"},
+  "fermented_spider_eye": {"water": "weakness", "night_vision": "invisibility", "long_night_vision": "long_invisibility", "leaping": "slowness", "long_leaping": "long_slowness", "swiftness": "slowness", "long_swiftness": "long_slowness", "healing": "harming", "strong_healing": "strong_harming", "poison": "harming", "long_poison": "harming", "strong_poison": "strong_harming"},
+  "ghast_tear": {"water": "mundane", "awkward": "regeneration"},
+  "glistering_melon_slice": {"water": "mundane", "awkward": "healing"},
+  "glowstone_dust": {"water": "thick", "leaping": "strong_leaping", "swiftness": "strong_swiftness", "slowness": "strong_slowness", "turtle_master": "strong_turtle_master", "healing": "strong_healing", "harming": "strong_harming", "poison": "strong_poison", "regeneration": "strong_regeneration", "strength": "strong_strength"},
+  "golden_carrot": {"awkward": "night_vision"},
+  "magma_cream": {"water": "mundane", "awkward": "fire_resistance"},
+  "nether_wart": {"water": "awkward"},
+  "phantom_membrane": {"awkward": "slow_falling"},
+  "pufferfish": {"awkward": "water_breathing"},
+  "rabbit_foot": {"water": "mundane", "awkward": "leaping"},
+  "redstone": {"water": "mundane", "night_vision": "long_night_vision", "invisibility": "long_invisibility", "leaping": "long_leaping", "fire_resistance": "long_fire_resistance", "swiftness": "long_swiftness", "slowness": "long_slowness", "turtle_master": "long_turtle_master", "water_breathing": "long_water_breathing", "poison": "long_poison", "regeneration": "long_regeneration", "strength": "long_strength", "weakness": "long_weakness", "slow_falling": "long_slow_falling"},
+  "slime_block": {"water": "mundane", "awkward": "oozing"},
+  "spider_eye": {"water": "mundane", "awkward": "poison"},
+  "stone": {"water": "mundane", "awkward": "infested"},
+  "sugar": {"water": "mundane", "awkward": "swiftness"},
+  "turtle_helmet": {"awkward": "turtle_master"}
+ },
+ "kinds": {"gunpowder": {"potion": "splash_potion"}, "dragon_breath": {"splash_potion": "lingering_potion"}}
+}

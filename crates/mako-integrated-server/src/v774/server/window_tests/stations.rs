@@ -2,6 +2,7 @@
 //! what the real client sent in recordings of `mako-difftest`, the other tests repeat what
 //! `tools/server-probe/stations.py` asked the real server.
 
+mod brewing;
 mod containers;
 mod replay;
 mod shared;
@@ -317,6 +318,12 @@ impl Seat {
             numbers: BTreeMap::new(),
             told: Vec::new(),
         };
+        // Sheep eat grass, and monsters come at night.
+        let ids = seat.server.state.config.entity_ids();
+        let mobs = &mut seat.server.state.mobs;
+        *mobs = Mobs::new(0);
+        mobs.set_entity_ids(ids);
+        mobs.set_spawning(false);
         seat.order(&format!("tp @s 0.5 {} 0.5", seat.server.y));
         seat.order("clear @s");
         seat

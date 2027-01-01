@@ -8,7 +8,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
 use mako_integrated_server::GameMode;
 use mako_integrated_server::v774::{
-    ItemPatch, LocalServer, PlayerDataV774, SavedContainerV774, SavedCrafterV774,
+    ItemPatch, LocalServer, PlayerDataV774, SavedBrewV774, SavedContainerV774, SavedCrafterV774,
     SavedItemEntityV774, SavedItemV774, SavedMobV774, SavedMobsV774, SavedSlotV774, SavedStoveV774,
     SavedVitalsV774, SavesV774, WorldTypeV774, read_meta, read_player, write_containers,
     write_item_entities, write_meta, write_mobs, write_player,
@@ -35,8 +35,8 @@ const SIGN: Pos = [1, GROUND, -2];
 const COMMAND: Pos = [-2, GROUND, -2];
 
 /// A chest with something in every corner of the format, a furnace at work, a crafter with slots turned
-/// off, a sign, mobs.
-const HOUSE: [(Pos, &str); 17] = [
+/// off, a brewing stand with fuel, a sign, mobs.
+const HOUSE: [(Pos, &str); 18] = [
     ([3, GROUND, 2], "chest[facing=north,type=single]"),
     ([0, GROUND, 3], "chest[facing=north,type=right]"),
     ([-1, GROUND, 3], "chest[facing=north,type=left]"),
@@ -63,8 +63,12 @@ const HOUSE: [(Pos, &str); 17] = [
         [2, GROUND, 3],
         "crafter[crafting=false,orientation=north_up,triggered=false]",
     ),
+    (
+        [4, GROUND, 0],
+        "brewing_stand[has_bottle_0=false,has_bottle_1=true,has_bottle_2=false]",
+    ),
 ];
-const HOUSE_WINDOWS: [Pos; 7] = [
+const HOUSE_WINDOWS: [Pos; 8] = [
     [3, GROUND, 2],
     [0, GROUND, 3],
     [-1, GROUND, 3],
@@ -72,6 +76,7 @@ const HOUSE_WINDOWS: [Pos; 7] = [
     [3, GROUND, -2],
     [1, GROUND, 3],
     [2, GROUND, 3],
+    [4, GROUND, 0],
 ];
 
 fn stack(item: &str, count: i64) -> SavedItemV774 {
@@ -143,6 +148,11 @@ fn containers() -> Vec<SavedContainerV774> {
         SavedContainerV774 {
             crafter: Some(SavedCrafterV774 { off: vec![4, 8] }),
             ..container([2, GROUND, 3], vec![(0, stack("oak_planks", 5))])
+        },
+        SavedContainerV774 {
+            // Nothing in it brews, so the fuel stays as it is.
+            brewing: Some(SavedBrewV774 { left: 0, fuel: 17 }),
+            ..container([4, GROUND, 0], vec![(1, stack("glass_bottle", 1))])
         },
     ]
 }

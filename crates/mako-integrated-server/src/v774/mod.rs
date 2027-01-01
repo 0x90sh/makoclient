@@ -2,6 +2,7 @@ mod announce;
 mod around;
 mod block_data;
 mod block_entities;
+mod brewing;
 mod chests;
 mod commands;
 mod crafter;
@@ -52,11 +53,11 @@ pub use recipes::{Crafted, RecipeBook, UnlockEvent};
 pub use registries::{BIOME_NAMES, OVERWORLD, item_blocks, overworld_dimension_type};
 pub use save::{
     ChunkStoreV774, FORMAT_VERSION as SAVE_FORMAT_VERSION, ItemPatch, PlayerDataV774, SaveLock,
-    SaveTarget, SavedChunkV774, SavedContainerV774, SavedCrafterV774, SavedItemEntityV774,
-    SavedItemV774, SavedMobV774, SavedMobsV774, SavedSlotV774, SavedStoveV774, SavedVitalsV774,
-    SavesV774, WorldEntryV774, WorldMetaV774, WorldTypeV774, read_chunks, read_containers,
-    read_item_entities, read_meta, read_mobs, read_player, write_chunks, write_containers,
-    write_item_entities, write_meta, write_mobs, write_player,
+    SaveTarget, SavedBrewV774, SavedChunkV774, SavedContainerV774, SavedCrafterV774,
+    SavedItemEntityV774, SavedItemV774, SavedMobV774, SavedMobsV774, SavedSlotV774, SavedStoveV774,
+    SavedVitalsV774, SavesV774, WorldEntryV774, WorldMetaV774, WorldTypeV774, read_chunks,
+    read_containers, read_item_entities, read_meta, read_mobs, read_player, write_chunks,
+    write_containers, write_item_entities, write_meta, write_mobs, write_player,
 };
 pub use server::{Guests, LocalConnection, LocalServer, last_tick, tick_millis};
 pub use session::{
