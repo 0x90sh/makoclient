@@ -29,11 +29,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: pip install --quiet numpy
+      - run: python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install --quiet numpy
       - name: Measure
         env:
           JOB: ${{ matrix.job }}
-        run: python3 -I tools/worldgen-oracle/aquifers/probe.py --work "$RUNNER_TEMP/wg" --out out --job "$JOB"
+        run: $RUNNER_TEMP/py/bin/python -I tools/worldgen-oracle/aquifers/probe.py --work "$RUNNER_TEMP/wg" --out out --job "$JOB"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
