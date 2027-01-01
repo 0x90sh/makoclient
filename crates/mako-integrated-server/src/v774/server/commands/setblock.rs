@@ -9,7 +9,7 @@ use super::block::TypedBlock;
 use super::node::{Node, argument, leaves, parser, word};
 use super::place::Place;
 use super::words::{Parsed, Words, unknown_word};
-use super::{Answer, Entry, Ready, Source, one, refuse};
+use super::{Answer, Entry, Ready, Source, change, refuse};
 use crate::v774::commands::tr;
 use crate::v774::session::{Output, SessionError};
 
@@ -88,6 +88,6 @@ impl State {
         }
         self.set_block(pos, block.state);
         let with = at.map(Nbt::Int).to_vec();
-        one(tr("commands.setblock.success", with))
+        change(tr("commands.setblock.success", with))
     }
 }

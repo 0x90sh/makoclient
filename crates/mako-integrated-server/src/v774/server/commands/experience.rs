@@ -7,7 +7,7 @@ use super::super::State;
 use super::node::{Node, ONE, PLAYERS, argument, least, leaves, parser, players, word};
 use super::who::{Target, Who, find};
 use super::words::{Parsed, Words, unknown_word};
-use super::{Answer, Entry, Ready, Source, one, refuse};
+use super::{Answer, Entry, Ready, Source, change, one, refuse};
 use crate::v774::commands::tr;
 use crate::v774::session::{Output, SessionError};
 
@@ -101,7 +101,7 @@ impl State {
         })?;
         let unit = if levels { "levels" } else { "points" };
         let key = format!("commands.experience.add.{unit}.success");
-        one(self.about(&key, vec![Nbt::Int(amount)], &found))
+        change(self.about(&key, vec![Nbt::Int(amount)], &found))
     }
 
     fn set_experience(
@@ -126,7 +126,7 @@ impl State {
         }
         let unit = if levels { "levels" } else { "points" };
         let key = format!("commands.experience.set.{unit}.success");
-        one(self.about(&key, vec![Nbt::Int(amount)], &found))
+        change(self.about(&key, vec![Nbt::Int(amount)], &found))
     }
 
     fn query_experience(

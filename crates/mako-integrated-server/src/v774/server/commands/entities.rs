@@ -8,7 +8,7 @@ use super::node::{Node, argument, parser, word};
 use super::place::Place;
 use super::who::{Target, Who, find};
 use super::words::{Parsed, Words, full, wrong};
-use super::{Answer, Entry, Ready, Source, one, refuse};
+use super::{Answer, Entry, Ready, Source, change, refuse};
 use crate::v774::commands::tr;
 use crate::v774::mobs::{Difficulty, MobKind};
 use crate::v774::session::{Output, SessionError};
@@ -84,7 +84,7 @@ impl State {
         let (mob, payloads) = self.mobs.spawn(kind, place, 0.0);
         self.broadcast(&payloads);
         let with = vec![self.name_of(Target::Mob(mob))];
-        one(tr("commands.summon.success", with))
+        change(tr("commands.summon.success", with))
     }
 
     fn kill(
@@ -105,6 +105,6 @@ impl State {
                 self.apply_mob_output(ended);
             }
         }
-        one(line)
+        change(line)
     }
 }

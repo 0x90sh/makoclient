@@ -8,7 +8,7 @@ use super::node::{Node, ONE, argument, parser, word};
 use super::place::{Coordinate, Place};
 use super::who::{Target, Who, find};
 use super::words::{Parsed, Words};
-use super::{Answer, Entry, Ready, Source, one, refuse};
+use super::{Answer, Entry, Ready, Source, change, refuse};
 use crate::v774::commands::tr;
 use crate::v774::session::{Output, SessionError};
 
@@ -94,11 +94,11 @@ impl State {
             let mut with = vec![self.name_of(target)];
             with.extend(shown);
             let key = "commands.teleport.success.location.single";
-            return one(tr(key, with));
+            return change(tr(key, with));
         }
         let mut with = vec![Nbt::Int(moved.len() as i32)];
         with.extend(shown);
-        one(tr("commands.teleport.success.location.multiple", with))
+        change(tr("commands.teleport.success.location.multiple", with))
     }
 
     fn teleport_to(
@@ -127,10 +127,10 @@ impl State {
         let goal = self.name_of(goal);
         if let [target] = moved[..] {
             let with = vec![self.name_of(target), goal];
-            return one(tr("commands.teleport.success.entity.single", with));
+            return change(tr("commands.teleport.success.entity.single", with));
         }
         let with = vec![Nbt::Int(moved.len() as i32), goal];
-        one(tr("commands.teleport.success.entity.multiple", with))
+        change(tr("commands.teleport.success.entity.multiple", with))
     }
 
     /// Moves everybody found; the mobs go there too.

@@ -9,7 +9,7 @@ use super::item::{in_brackets, item};
 use super::node::{Node, argument, count, parser, players, word};
 use super::who::{Target, Who, find};
 use super::words::{Parsed, Words};
-use super::{Answer, Entry, Ready, Source, one, refuse};
+use super::{Answer, Entry, Ready, Source, change, refuse};
 use crate::v774::commands::text;
 use crate::v774::session::{Output, SessionError};
 
@@ -118,7 +118,7 @@ impl State {
             Ok(true)
         })?;
         let with = vec![Nbt::Int(count), shown];
-        one(self.about("commands.give.success", with, &found))
+        change(self.about("commands.give.success", with, &found))
     }
 
     fn clear(
@@ -160,6 +160,6 @@ impl State {
         } else {
             "commands.clear.success"
         };
-        one(self.about(key, vec![Nbt::Int(taken)], &found))
+        change(self.about(key, vec![Nbt::Int(taken)], &found))
     }
 }
