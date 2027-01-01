@@ -145,9 +145,9 @@ class Console:
 
     def count_of(self, selector):
         for line in self.ask(f"execute if entity {selector}"):
-            found = re.search(r"count: (\d+)", line)
-            if found:
-                return int(found.group(1))
+            found = re.search(r"count: (\d+)", line, re.IGNORECASE)
+            if found or "passed" in line:
+                return int(found.group(1)) if found else 1
         return 0
 
     def is_block(self, place, block):
@@ -527,7 +527,8 @@ def dying(s):
         x = spot(s)
         s.clean()
         reset(s, player)
-        s.run(f"tp Dora {x}.5 -60 0.5", "give Dora stone 64", "give Dora diamond 3", "item replace entity Dora armor.head with iron_helmet",
+        s.run(f"tp Dora {x}.5 -60 0.5", "give Dora stone 64", "give Dora diamond 3",
+              "item replace entity Dora armor.head with iron_helmet",
               "item replace entity Dora weapon.offhand with shield", "experience set Dora 12 levels", "experience set Dora 5 points")
         s.run(*(f"gamerule {command}" for command in commands))
         time.sleep(0.5)
@@ -603,7 +604,8 @@ def hurting(s):
     s.run("gamerule spawn_mobs false", "gamerule natural_health_regeneration false", "time set 6000")
     x = spot(s)
     reset(s, player)
-    s.run(f"tp Hugo {x}.5 -60 0.5", "attribute Hugo max_health base set 1000")
+    s.run(f"tp Hugo {x}.5 -60 0.5", "attribute Hugo max_health base set 1000", "effect give Hugo instant_health 1 20")
+    time.sleep(1)
     found = {}
     for rule in (None, "fall_damage", "fire_damage", "freeze_damage", "drowning_damage"):
         if rule:
@@ -613,7 +615,7 @@ def hurting(s):
         for kind in DAMAGE:
             for who, name in (("Hugo", "player_unhurt"), ("@e[tag=pig,limit=1]", "pig_unhurt")):
                 time.sleep(0.02)
-                s.sprint(25)
+                s.sprint(12)
                 said = s.ask(f"damage {who} 1 minecraft:{kind}")
                 if not any("Applied" in line for line in said):
                     entry[name].append(kind)
@@ -624,6 +626,7 @@ def hurting(s):
             s.ask(f"gamerule {rule} true")
     result["damage_types"] = found
     s.ask("attribute Hugo max_health base set 20")
+    reset(s, player)
 
     def suffer(rule, value, put, seconds, act=None):
         x = spot(s)
@@ -678,11 +681,15 @@ def hurting(s):
                 time.sleep(1)
                 steps.append([s.value(f"data get entity Hugo {what}") for what in ("Health", "foodLevel", "foodSaturationLevel", "foodExhaustionLevel")])
             healed[f"{difficulty} {value}"] = steps
-    s.run("difficulty peaceful", "gamerule natural_health_regeneration false", "effect give Hugo hunger 5 200")
-    time.sleep(6)
-    healed["peaceful false, hungry"] = [s.value("data get entity Hugo foodLevel")]
-    time.sleep(3)
-    healed["peaceful false, hungry"].append(s.value("data get entity Hugo foodLevel"))
+    for value in ("true", "false"):
+        s.run("difficulty normal", f"gamerule natural_health_regeneration {value}", "effect give Hugo hunger 5 200")
+        time.sleep(6)
+        s.ask("difficulty peaceful")
+        steps = []
+        for _ in range(4):
+            steps.append([s.value(f"data get entity Hugo {what}") for what in ("foodLevel", "foodSaturationLevel")])
+            time.sleep(1)
+        healed[f"hungry, then peaceful {value}"] = steps
     s.run("difficulty normal", "gamerule natural_health_regeneration true")
     result["healing"] = healed
     player.leave()
@@ -713,7 +720,7 @@ def dropping(s):
                 s.clean()
                 reset(s, player)
                 s.ask(f"gamerule {rule} {value}")
-                s.ask(f"tp Digger {x + 6}.5 -60 6.5")
+                s.ask(f"tp Digger {x + 20}.5 -60 20.5")
                 for line in steps:
                     s.ask(line.format(x=x, y=x + 1))
                     time.sleep(0.15)
@@ -732,6 +739,8 @@ def dropping(s):
     case("sand falls on a torch", every, ["setblock {x} -60 0 torch", "summon falling_block {x}.5 -56 0.5 {{BlockState:{{Name:\"sand\"}},Time:1}}"], 1.5)
     case("cow by kill", every, ["summon cow {x}.5 -60 0.5", "kill @e[type=cow]"])
     case("cow by a player", every, ["summon cow {x}.5 -60 0.5", "damage @e[type=cow,limit=1] 100 player_attack by Digger"], 2)
+    for block, rule in (("coal_ore", "block_drops"), ("spawner", "block_drops")):
+        case(f"{block} broken by a command", {rule: both}, [f"setblock {{x}} -60 0 {block}", "setblock {x} -60 0 air destroy"])
     case("zombie with a helmet", every, ["summon zombie {x}.5 -60 0.5 {{NoAI:1b,equipment:{{head:{{id:\"diamond_helmet\"}}}},drop_chances:{{head:2.0f}}}}",
                                          "damage @e[type=zombie,limit=1] 100 player_attack by Digger"], 2)
     for thing in ("oak_boat", "minecart", "chest_minecart", "armor_stand", "item_frame", "painting", "oak_chest_boat"):
@@ -754,6 +763,15 @@ def dropping(s):
 
     case("digs coal ore", {"block_drops": both, "entity_drops": ("false",)}, [], 0.3, digs("coal_ore", "iron_pickaxe"))
     case("digs a full chest", {"block_drops": both}, [], 0.3, digs("chest{Items:[{Slot:0b,id:\"diamond\",count:5}]}", "iron_axe"))
+
+    for value in both:
+        x = spot(s)
+        s.clean()
+        s.run(f"gamerule block_drops {value}", f"tp Digger {x + 30}.5 -60 30.5", f"setblock {x + 1} -59 0 chest{{Items:[{{Slot:0b,id:\"diamond\",count:5}}]}}",
+              f"summon creeper {x}.5 -59 0.5 {{ignited:1b,Fuse:1s,NoGravity:1b}}")
+        time.sleep(1)
+        found[f"creeper beside a full chest, block_drops {value}"] = lying(s)
+        s.ask("gamerule block_drops true")
 
     # Blasts: 4 x 4 x 2 blocks of dirt round the middle, and whether they are still there.
     def blast(name, rules, summon, rounds=12):
