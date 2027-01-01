@@ -1000,7 +1000,7 @@ fn clicks_in_every_window_match_the_real_client() -> Result {
 /// What the anvil, the grindstone, the loom and the others give, and taking it.
 #[test]
 fn results_of_every_window_match_the_real_client() -> Result {
-    replay_set("1.21.11-menu-results", 43, &[])
+    replay_set("1.21.11-menu-results", 46, &[])
 }
 
 /// Where a stack can be worn is what its own `equippable` component says, else that of its item:
