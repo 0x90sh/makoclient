@@ -1,12 +1,13 @@
-//! The status effects of a player: who hears of them and how their time goes by. How they stack is in
-//! `effects/mod.rs`.
+//! The status effects of a player: who hears of them, how their time goes by and how they come back
+//! with the world. How they stack is in `effects/mod.rs`.
 
 use mako_protocol::v774::entities::clientbound::{RemoveMobEffect, UpdateMobEffect};
 use mako_protocol::v774::metadata::{Particle, ParticleData};
 
 use super::{Output, SOUND_CATEGORY_PLAYERS, Session, SessionError};
-use crate::v774::effects::{Effect, Given, Kind, Look, Passed, absorption};
+use crate::v774::effects::{Active, Effect, Given, Kind, Look, Passed, absorption};
 use crate::v774::mobs::named_sound_payload;
+use crate::v774::save::{PlayerDataV774, SavedEffectV774};
 
 /// In Update Mob Effect: the player did not have this kind before.
 const FLAG_NEW: u8 = 0x08;
@@ -62,6 +63,14 @@ impl Session {
             entity_id: self.entity_id,
             effect_id: kind.id(),
         })
+    }
+
+    /// For a player that has just come into the world.
+    pub(super) fn send_effects(&self, out: &mut Output) -> Result<(), SessionError> {
+        for effect in self.effects.iter() {
+            self.tell_effect(effect.kind, 0, out)?;
+        }
+        Ok(())
     }
 
     pub(super) fn clear_effects(&mut self, out: &mut Output) -> Result<(), SessionError> {
@@ -120,6 +129,20 @@ impl Session {
         })
         .collect()
     }
+
+    /// Effects and golden hearts for the player file. The next life begins without them.
+    pub fn saved_effects(&self) -> (Vec<SavedEffectV774>, f32) {
+        if self.vitals.dead {
+            return Default::default();
+        }
+        (self.effects.to_saved(), self.vitals.absorption)
+    }
+
+    pub(super) fn restore_effects(&mut self, data: &PlayerDataV774) {
+        self.effects = Active::from_saved(&data.effects);
+        self.vitals.absorption = data.absorption;
+        self.cut_absorption();
+    }
 }
 
 #[cfg(test)]
@@ -172,5 +195,19 @@ mod tests {
         assert!(seen(&session));
         session.mode = PlayerMode::Spectator;
         assert!(!seen(&session));
+    }
+
+    #[test]
+    fn the_dead_take_no_effects_into_the_file() {
+        let mut session = Session::new(ServerConfig::default());
+        let mut out = Output::default();
+        for kind in [Kind::Absorption, Kind::Luck] {
+            let effect = Effect::new(kind, 0, 200);
+            session.give_effect(effect, &mut out).unwrap();
+        }
+        let (effects, absorption) = session.saved_effects();
+        assert_eq!((effects.len(), absorption), (2, 4.0));
+        session.vitals.dead = true;
+        assert_eq!(session.saved_effects(), (Vec::new(), 0.0));
     }
 }

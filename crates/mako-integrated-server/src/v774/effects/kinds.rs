@@ -81,6 +81,15 @@ impl Kind {
         Some(*kind)
     }
 
+    pub fn name(self) -> &'static str {
+        KINDS[self as usize].1
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        let (kind, ..) = KINDS.iter().find(|(_, known, _)| *known == name)?;
+        Some(*kind)
+    }
+
     pub fn look(self) -> Look {
         KINDS[self as usize].2
     }

@@ -412,6 +412,7 @@ fn player_data(target: &SaveTarget, session: &Session) -> PlayerDataV774 {
     data.spectator = session.is_spectator();
     data.mode = Some(session.mode().id());
     data.vitals = Some(vitals.to_saved());
+    (data.effects, data.absorption) = session.saved_effects();
     data.score = session.score();
     data.bed = session.bed_spawn();
     let position = session.position();

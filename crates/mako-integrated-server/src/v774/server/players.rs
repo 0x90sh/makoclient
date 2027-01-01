@@ -184,6 +184,7 @@ impl State {
         about.extend(line("multiplayer.player.joined", &joiner.session));
         about.extend(info(WHOLE_ENTRY, vec![entry(&joiner.session)]));
         about.extend(joiner.appear(player));
+        joiner.session.effects_untold();
         joiner.announced = true;
         self.broadcast_except(id, &about);
 

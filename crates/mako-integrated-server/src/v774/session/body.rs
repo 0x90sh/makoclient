@@ -218,6 +218,26 @@ impl Session {
         self.body.told = self.shown();
     }
 
+    /// Who joins has heard only of the effects, not what they look like.
+    pub fn effects_untold(&mut self) {
+        if self.effects.len() > 0 {
+            let flags = self.body.told.flags & !(INVISIBLE | GLOWING);
+            let Shown {
+                effects,
+                ambient,
+                absorption,
+                ..
+            } = Shown::NOTHING;
+            self.body.told = Shown {
+                flags,
+                effects,
+                ambient,
+                absorption,
+                ..self.body.told
+            };
+        }
+    }
+
     /// Tells everybody, the player too, what changed about the body.
     pub fn tell_body(&mut self, out: &mut Output) -> Result<(), SessionError> {
         let now = self.shown();
