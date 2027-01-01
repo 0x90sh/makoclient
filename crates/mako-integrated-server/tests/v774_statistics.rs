@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use mako_integrated_server::v774::{
     BUILT_IN, DATA_DIR, EntityIds, FlatBlocks, GameData, ItemPatch, LocalConnection, LocalServer,
-    MobKind, PlayerDataV774, RecipeBook, SavedItemV774, SavedSlotV774, SavesV774, ServerConfig,
-    WorldTypeV774, read_player, write_player,
+    MobKind, Pause, PlayerDataV774, RecipeBook, SavedItemV774, SavedSlotV774, SavesV774,
+    ServerConfig, WorldTypeV774, read_player, write_player,
 };
 use mako_integrated_server::{GameMode, now_ms};
 use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
@@ -257,6 +257,7 @@ struct Player {
     state_id: i32,
     sequence: i32,
     answer: Option<Counts>,
+    answers: usize,
     /// The age of the world, once a second.
     age: Option<i64>,
     said: Vec<Nbt>,
@@ -274,6 +275,7 @@ impl Player {
             state_id: 0,
             sequence: 0,
             answer: None,
+            answers: 0,
             age: None,
             said: Vec::new(),
             counted: Counts::new(),
@@ -376,6 +378,7 @@ impl Player {
             Statistics::ID => {
                 let answer = Statistics::decode(payload).unwrap();
                 self.answer = Some(self.read_answer(&answer));
+                self.answers += 1;
             }
             _ => {}
         }
@@ -660,6 +663,10 @@ impl World {
     }
 
     fn open(&self) -> LocalServer {
+        self.open_with(Arc::default())
+    }
+
+    fn open_with(&self, pause: Arc<Pause>) -> LocalServer {
         let (blocks, items) = (GAME.blocks.clone(), GAME.items.clone());
         let saves = SavesV774::new(Some(self.dir.path().to_path_buf()));
         let target = saves
@@ -669,6 +676,7 @@ impl World {
             recipes: GAME.recipes.clone(),
             data: Some(GAME.data.clone()),
             one_player: true,
+            pause,
             ..ServerConfig::default()
         };
         LocalServer::spawn_saved(config, FlatBlocks::from_registry(&blocks), target).unwrap()
@@ -807,6 +815,15 @@ fn an_answer_holds_what_changed_since_the_last_one() {
     jump(&mut player);
     let third = player.answer().unwrap();
     assert_eq!(third.get(&general("jump")), Some(&2), "{third:?}");
+    // Every request gets its answer, also when there is nothing to tell.
+    player.answers = 0;
+    for _ in 0..6 {
+        player.send(&play_sb::ClientCommand {
+            action: ASK_STATISTICS,
+        });
+    }
+    player.tick(5);
+    assert_eq!(player.answers, 6);
     server.shutdown().unwrap();
 }
 
@@ -838,6 +855,27 @@ fn the_clocks_count_every_tick_in_every_mode() {
         assert!(close(sneaked, 61), "{mode}: sneaked for {sneaked}");
         sneaked_before += sneaked;
     }
+    server.shutdown().unwrap();
+}
+
+/// The pause menu holds every clock but one (the real client, run 53174429120): the time played
+/// stayed at 3.35 s while the time with the world open went from 4.0 s to 0.61 min.
+#[test]
+fn only_the_time_with_the_world_open_goes_on_in_the_pause() {
+    let world = World::new();
+    let pause = Arc::new(Pause::default());
+    let server = world.open_with(pause.clone());
+    let mut player = Player::join(&server);
+    player.tick(5);
+    pause.want(true);
+    player.tick(5);
+    assert!(pause.stands());
+    let before = player.answer().expect("an answer in the pause");
+    player.tick(60);
+    let after = player.answer().unwrap();
+    let open = general("total_world_time");
+    assert_eq!(after.keys().collect::<Vec<_>>(), [&open], "{after:?}");
+    assert!(close(after[&open] - before[&open], 60), "{after:?}");
     server.shutdown().unwrap();
 }
 
