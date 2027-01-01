@@ -3024,7 +3024,11 @@ impl App {
             self.opening = Some(opening);
             return;
         };
-        let (window, held) = opening.into_window();
+        let gpu_start::Opened {
+            window,
+            held,
+            notice,
+        } = opening.into_window();
         let window_id = window.id();
         event_loop.set_control_flow(ControlFlow::Poll);
         match opened
@@ -3033,6 +3037,9 @@ impl App {
         {
             Ok(gfx) => {
                 self.gfx = Some(gfx);
+                if let Some(notice) = notice {
+                    self.menu.show_notice(notice);
+                }
                 self.last_frame = Instant::now();
                 self.last_logic = self.last_frame;
                 self.fps_since = self.last_frame;

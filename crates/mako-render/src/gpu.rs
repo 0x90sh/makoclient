@@ -4705,25 +4705,6 @@ mod tests {
     }
 
     #[test]
-    fn directx_12_is_not_tried_again_after_finding_no_adapter() {
-        use wgpu::Backends;
-
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: Backends::empty(),
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let missing = pollster::block_on(instance.request_adapter(&Default::default()))
-            .map(drop)
-            .map_err(RenderError::Adapter)
-            .expect_err("an instance without backends has no adapter");
-        assert!(!EarlyGpu::worth_retrying(Backends::DX12, Some(&missing)));
-        assert!(EarlyGpu::worth_retrying(Backends::all(), Some(&missing)));
-        let surface = RenderError::UnsupportedSurface;
-        assert!(EarlyGpu::worth_retrying(Backends::DX12, Some(&surface)));
-        assert!(EarlyGpu::worth_retrying(Backends::DX12, None));
-    }
-
-    #[test]
     fn a_saved_backend_is_tried_first_and_the_defaults_stay_as_fallback() {
         use wgpu::Backends;
         let windows = || preferred_backends(None, true);

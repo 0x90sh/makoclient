@@ -3280,7 +3280,7 @@ impl Game {
             self.opening = Some(opening);
             return;
         };
-        let (window, held) = opening.into_window();
+        let gpu_start::Opened { window, held, .. } = opening.into_window();
         let window_id = window.id();
         event_loop.set_control_flow(ControlFlow::Poll);
         match opened

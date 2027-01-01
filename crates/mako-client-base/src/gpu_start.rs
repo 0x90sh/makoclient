@@ -652,6 +652,31 @@ pub fn clean_exit() {
     }
 }
 
+/// What the title screen says when the graphics API the player chose is not the one that opened.
+fn skipped_choice(
+    chosen: Option<Backends>,
+    used: wgpu::Backend,
+) -> Option<&'static [&'static str]> {
+    macro_rules! notice {
+        ($api:literal) => {
+            &[
+                "Graphics API not used",
+                concat!($api, " did not start here,"),
+                "so Mako uses another one.",
+                "Set Graphics API to Automatic",
+                "in the launcher.",
+            ]
+        };
+    }
+    let chosen = chosen.filter(|chosen| !chosen.contains(Backends::from(used)))?;
+    Some(match Attempt::new(chosen).key() {
+        "dx12" => notice!("DirectX 12"),
+        "vulkan" => notice!("Vulkan"),
+        "gl" => notice!("OpenGL"),
+        _ => return None,
+    })
+}
+
 /// A window whose graphics are opening.
 pub struct WindowOpening {
     window: Arc<Window>,
@@ -661,6 +686,7 @@ pub struct WindowOpening {
     low_latency: bool,
     shown: Option<Attempt>,
     held: Vec<WindowEvent>,
+    notice: Option<&'static [&'static str]>,
 }
 
 impl WindowOpening {
@@ -679,6 +705,7 @@ impl WindowOpening {
             low_latency,
             shown: None,
             held: Vec::new(),
+            notice: None,
         }
     }
 
@@ -722,6 +749,11 @@ impl WindowOpening {
                     );
                 }
                 self.window.set_title(&self.title);
+                let chosen = self.start.0.chosen.map(|chosen| chosen.backends);
+                self.notice = skipped_choice(chosen, gpu.adapter_info().backend);
+                if let Some(notice) = self.notice {
+                    log::warn!("{}", notice.join(" "));
+                }
                 let journal = &mut self.start.0.journal;
                 let journal = std::mem::replace(journal, Journal::open(None, ""));
                 *UNPROVEN.lock().unwrap_or_else(PoisonError::into_inner) = Some(journal);
@@ -774,9 +806,22 @@ impl WindowOpening {
         self.start.0.quit(Instant::now());
     }
 
-    pub fn into_window(self) -> (Arc<Window>, Vec<WindowEvent>) {
-        (self.window, self.held)
+    pub fn into_window(self) -> Opened {
+        Opened {
+            window: self.window,
+            held: self.held,
+            notice: self.notice,
+        }
     }
+}
+
+/// What is left of a [`WindowOpening`] once it answered.
+pub struct Opened {
+    pub window: Arc<Window>,
+    /// The events of the window that came before there was a game to take them.
+    pub held: Vec<WindowEvent>,
+    /// Something to tell the player on the title screen.
+    pub notice: Option<&'static [&'static str]>,
 }
 
 #[cfg(test)]
@@ -956,7 +1001,7 @@ mod tests {
             }
         };
         let mut start = fallback(&auto(), None, false, System::Windows, Some(dir.path()));
-        run(&mut start, hangs);
+        assert!(run(&mut start, hangs).1.is_ok());
         start.journal.worked();
 
         let chosen = [Backends::DX12, Backends::all()];
@@ -985,6 +1030,54 @@ mod tests {
         let mut start = fallback(&auto(), None, false, System::Windows, None);
         start.head_start(|_| Some(Driver::Fails));
         assert_eq!(run(&mut start, |_| Driver::Works).0, [DX12]);
+    }
+
+    #[test]
+    fn a_head_start_that_found_no_adapter_is_not_asked_again() {
+        struct NoAdapter;
+        impl Open for NoAdapter {
+            type Context = ();
+            type Gpu = ();
+
+            fn poll(&mut self, (): &()) -> Option<Result<(), RenderError>> {
+                let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+                    backends: Backends::empty(),
+                    ..wgpu::InstanceDescriptor::new_without_display_handle()
+                });
+                let missing = pollster::block_on(instance.request_adapter(&Default::default()))
+                    .map(drop)
+                    .map_err(RenderError::Adapter);
+                Some(missing)
+            }
+        }
+        let mut start: Fallback<NoAdapter> = Fallback::new(
+            &auto(),
+            None,
+            false,
+            System::Windows,
+            Journal::open(None, "1"),
+        );
+        start.head_start(|_| Some(NoAdapter));
+        let mut asked = Vec::new();
+        let step = start.poll(Instant::now(), LIMIT, &(), &mut |attempt, _| {
+            asked.push(attempt);
+            Some(NoAdapter)
+        });
+        assert!(matches!(step, Step::Failed(_)));
+        assert_eq!(asked, [Attempt::new(Backends::all())]);
+    }
+
+    #[test]
+    fn the_player_is_told_when_their_choice_did_not_open() {
+        use wgpu::Backend;
+
+        let notice = skipped_choice(Some(Backends::VULKAN), Backend::Dx12);
+        assert!(notice.is_some_and(|lines| lines[1].starts_with("Vulkan")));
+        assert_eq!(
+            skipped_choice(Some(Backends::VULKAN), Backend::Vulkan),
+            None
+        );
+        assert_eq!(skipped_choice(None, Backend::Dx12), None);
     }
 
     #[test]
