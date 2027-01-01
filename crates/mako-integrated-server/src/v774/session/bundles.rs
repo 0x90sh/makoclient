@@ -6,16 +6,19 @@ use mako_world_v774::bundle;
 use mako_world_v774::inventory::PLAYER_MENU_SLOTS;
 
 use super::food::{FLAG_HAND_ACTIVE, FLAG_OFF_HAND};
-use super::{MAIN_HAND, Output, SOUND_CATEGORY_PLAYERS, Session, SessionError};
+use super::{EYE_HEIGHT, MAIN_HAND, Output, SOUND_CATEGORY_PLAYERS, Session, SessionError};
 use crate::v774::mobs::sound_payload;
 
 /// `bundle_hold`: the first stack comes at once, the second 12 ticks later, then one every 2 ticks.
 const FIRST_WAIT: u32 = 12;
 const WAIT: u32 = 2;
+/// `bundle_sneak`: the player's own eye height there, and the stacks come 0.3 under it.
+const SNEAKING_EYE_HEIGHT: f64 = 1.27;
 const DROP_CONTENTS: i32 = 235;
 const DROP_VOLUME: f32 = 0.8;
 /// The number in Select Bundle Item that takes a choice back.
 const NOTHING: i32 = -1;
+const EMPTY_HAND: i32 = 0;
 
 /// A bundle whose use key is held, also when it is empty.
 #[derive(Debug, Clone, Copy)]
@@ -85,26 +88,35 @@ impl Session {
             item_id,
             wait,
         } = *emptying;
-        if self.vitals.dead || self.is_spectator() || self.item_in(hand) != item_id {
+        let held = self.item_in(hand);
+        let other = held != item_id && held != EMPTY_HAND;
+        if self.vitals.dead || self.is_spectator() || other {
             return self.stop_emptying(out);
         }
-        if wait > 0 {
-            return Ok(());
-        }
         if let Some(emptying) = &mut self.emptying {
-            emptying.wait = WAIT;
+            // An empty hand stays in use, and whatever comes into it next ends that.
+            emptying.item_id = held;
+            if wait == 0 {
+                emptying.wait = WAIT;
+            }
+        }
+        if wait > 0 || held == EMPTY_HAND {
+            return Ok(());
         }
         self.throw_from_bundle(self.hand_menu_slot(hand), out)
     }
 
     /// Throws the stack that was put in last.
     fn throw_from_bundle(&mut self, menu: usize, out: &mut Output) -> Result<(), SessionError> {
-        let held = &mut self.inventory.player_slots[menu];
-        let Some(stack) = bundle::contents(held).first().cloned() else {
+        let Some(stack) = bundle::take_first(&mut self.inventory.player_slots[menu]) else {
             return Ok(());
         };
-        bundle::throw_first(held);
-        self.throw(stack, out);
+        let eye_height = if self.sneaking {
+            SNEAKING_EYE_HEIGHT
+        } else {
+            EYE_HEIGHT
+        };
+        self.throw_from(eye_height, stack, out);
         let middle = self.position.map(|at| at.floor() + 0.5);
         let pitch = 0.8 + 0.4 * self.rng.unit() as f32;
         out.broadcast.extend(sound_payload(

@@ -2767,6 +2767,10 @@ impl Session {
     /// Puts a stack into the world in front of the player, thrown along the
     /// look direction.
     pub(super) fn throw(&mut self, stack: Slot, out: &mut Output) {
+        self.throw_from(EYE_HEIGHT, stack, out);
+    }
+
+    fn throw_from(&mut self, eye_height: f64, stack: Slot, out: &mut Output) {
         let (yaw, pitch) = (self.yaw.to_radians(), self.pitch.to_radians());
         let (sin_yaw, cos_yaw) = (f64::from(yaw.sin()), f64::from(yaw.cos()));
         let (sin_pitch, cos_pitch) = (f64::from(pitch.sin()), f64::from(pitch.cos()));
@@ -2779,7 +2783,7 @@ impl Session {
             stack,
             position: [
                 self.position[0],
-                self.position[1] + EYE_HEIGHT - THROW_DROP,
+                self.position[1] + eye_height - THROW_DROP,
                 self.position[2],
             ],
             velocity,

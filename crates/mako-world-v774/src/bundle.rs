@@ -51,14 +51,19 @@ fn set_contents(stack: &mut Slot, held: Vec<Slot>) {
 }
 
 /// Takes the first stack out of a bundle that is used from the hand.
+pub fn take_first(stack: &mut Slot) -> Option<Slot> {
+    let held = stack.added.iter_mut().find_map(|c| match c {
+        DataComponent::BundleContents(held) if !held.is_empty() => Some(held),
+        _ => None,
+    })?;
+    let first = held.remove(0);
+    let rest = std::mem::take(held);
+    set_contents(stack, rest);
+    Some(first)
+}
+
 pub fn throw_first(stack: &mut Slot) -> bool {
-    let mut held = contents(stack).to_vec();
-    if held.is_empty() {
-        return false;
-    }
-    held.remove(0);
-    set_contents(stack, held);
-    true
+    take_first(stack).is_some()
 }
 
 /// The weight of one item of `stack`.

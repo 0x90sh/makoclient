@@ -98,6 +98,7 @@ impl Session {
         {
             return Ok(true);
         }
+        self.emptying = None;
         self.eating = Some(Eating {
             hand,
             item_id,
