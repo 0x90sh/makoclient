@@ -1,5 +1,6 @@
 //! What the host says to everybody: how many of them sleep, against what bots heard on the real
-//! 1.21.11 server (`tools/server-probe/lanpvp.py`, part `sleep`).
+//! 1.21.11 server (`tools/server-probe/lanpvp.py`, part `sleep`), and that the world closes (part
+//! `shut`).
 
 use mako_protocol::v774::play::clientbound::SystemChat;
 
@@ -172,5 +173,21 @@ fn everybody_hears_how_many_sleep_as_on_the_real_server() {
                 assert_eq!(*ours, heard, "{who}, {name}");
             }
         }
+    }
+}
+
+/// What the real 1.21.11 server sends as the last packet to everybody when it closes.
+#[test]
+fn guests_are_told_that_the_world_closes() {
+    let mut night = Night::new(2);
+    night.server.state.handle(Inbound::Shutdown);
+    for guest in night.guests.iter().flatten() {
+        let last = guest.rx.try_iter().last().expect("a closing world says so");
+        let goodbye = play_cb::Disconnect::decode(&last).expect("the last packet is the goodbye");
+        let key = Nbt::String("multiplayer.disconnect.server_shutdown".into());
+        assert_eq!(
+            goodbye.reason,
+            Nbt::Compound(vec![("translate".into(), key)])
+        );
     }
 }
