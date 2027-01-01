@@ -6,8 +6,8 @@ use mako_protocol::v774::play::clientbound as play_cb;
 
 use super::{EVENT_DEATH, Output, Session, SessionError};
 use crate::v774::mobs::{
-    DAMAGE_EXPLOSION, DAMAGE_GENERIC_KILL, DAMAGE_LIGHTNING, DAMAGE_MOB_ATTACK,
-    DAMAGE_MOB_PROJECTILE,
+    DAMAGE_EXPLOSION, DAMAGE_FALLING_ANVIL, DAMAGE_FALLING_STALACTITE, DAMAGE_GENERIC_KILL,
+    DAMAGE_LIGHTNING, DAMAGE_MOB_ATTACK, DAMAGE_MOB_PROJECTILE,
 };
 use crate::v774::vitals::is_climbable;
 use crate::v774::world::ServerWorld;
@@ -28,6 +28,8 @@ fn by_type(damage_type: i32) -> &'static str {
         6 => "death.attack.drown",
         DAMAGE_EXPLOSION => "death.attack.explosion",
         10 => SHORT_FALL,
+        DAMAGE_FALLING_ANVIL => "death.attack.anvil",
+        DAMAGE_FALLING_STALACTITE => "death.attack.fallingStalactite",
         17 => "death.attack.freeze",
         DAMAGE_GENERIC_KILL => "death.attack.genericKill",
         20 => "death.attack.hotFloor",

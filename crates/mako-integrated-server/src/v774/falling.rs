@@ -1,14 +1,16 @@
 //! Sand, gravel and the like that lose the block below them: they fall, and land as a block or,
 //! where none fits, as an item (`1.21.11-own-worlds`, `06_falling`).
 //!
-//! Only a changed block and the one above it are looked at, so blocks nobody touches cost nothing.
-//! An anvil falls as well, but hurts nobody and takes no damage.
+//! Only a changed block and its neighbours above and below are looked at, so blocks nobody touches
+//! cost nothing. An anvil hurts who stands where it lands, and so does the tip of a stalactite, which
+//! falls when the block above it goes (`1.21.11-hazards/falling.json`). An anvil takes no damage.
 
 use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::{Aabb, BlockPhysicsTable, is_wet};
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::{RemoveEntities, SpawnEntity};
+use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::play::BlockPos;
@@ -18,6 +20,7 @@ use mako_world_v774::{AIR, BlockRegistry, BlockState, ItemRegistry};
 
 use super::doubled;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop};
+use super::mobs::{DAMAGE_FALLING_ANVIL, DAMAGE_FALLING_STALACTITE};
 use super::world::ServerWorld;
 
 /// The motion of a falling block (minecraft.wiki/w/Entity, "Motion").
@@ -25,6 +28,7 @@ const GRAVITY: f64 = 0.04;
 const DRAG: f64 = 0.98;
 /// Half of its box, which is a little narrower than a block.
 const HALF_WIDTH: f64 = 0.49;
+const BODY_HALF_WIDTH: f64 = 0.3;
 const EPSILON: f64 = 1.0e-7;
 const VOID_DEPTH: i32 = 64;
 /// More blocks wait until some of these have landed.
@@ -32,6 +36,14 @@ pub(super) const MAX_FALLING: usize = 1024;
 const START_DATA_INDEX: u8 = 8;
 const ID_BASE: i32 = 0x3000_0000;
 const UUID_PREFIX: u128 = 0x6d61_6b6f_6661_6c6c << 64;
+
+/// What a falling thing takes for every block after the first one, and at most.
+const ANVIL_DAMAGE: f64 = 2.0;
+const STALACTITE_DAMAGE: f64 = 6.0;
+const MOST_DAMAGE: f64 = 40.0;
+/// The level events of a landed anvil and a broken stalactite.
+const ANVIL_LANDS: i32 = 1031;
+const STALACTITE_BREAKS: i32 = 1045;
 
 type Cell = (i32, i32, i32);
 
@@ -41,6 +53,30 @@ struct FallingBlock {
     column: (i32, i32),
     y: f64,
     speed: f64,
+    /// How far it has come down, each step rounded to single precision. Only so the 21 whole
+    /// distances that were recorded for anvils give the real damage.
+    fallen: f64,
+}
+
+/// Something heavy that landed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Crush {
+    pub entity_id: i32,
+    /// The middle of its lower side.
+    pub at: [f64; 3],
+    pub damage: f32,
+    pub damage_type: i32,
+}
+
+impl Crush {
+    /// Whether the thing touches a body of this height.
+    pub fn touches(&self, [x, y, z]: [f64; 3], height: f64) -> bool {
+        let reach = HALF_WIDTH + BODY_HALF_WIDTH;
+        (x - self.at[0]).abs() < reach
+            && (z - self.at[2]).abs() < reach
+            && y < self.at[1] + 2.0 * HALF_WIDTH
+            && y + height > self.at[1]
+    }
 }
 
 /// What a tick did, for the players.
@@ -48,6 +84,7 @@ struct FallingBlock {
 pub struct Fallen {
     pub payloads: Vec<Vec<u8>>,
     pub drops: Vec<ItemDrop>,
+    pub crushes: Vec<Crush>,
 }
 
 /// The parts of the server a falling block has to do with.
@@ -69,13 +106,30 @@ pub struct FallingBlocks {
 }
 
 fn falls(name: &str) -> bool {
-    matches!(
-        name,
-        "sand" | "red_sand" | "gravel" | "anvil" | "chipped_anvil" | "damaged_anvil" | "dragon_egg"
-    ) || name.ends_with("_concrete_powder")
+    matches!(name, "sand" | "red_sand" | "gravel" | "dragon_egg")
+        || is_anvil(name)
+        || name.ends_with("_concrete_powder")
+}
+
+fn is_anvil(name: &str) -> bool {
+    matches!(name, "anvil" | "chipped_anvil" | "damaged_anvil")
 }
 
 impl Around<'_> {
+    fn is_stalactite(&self, state: BlockState) -> bool {
+        self.blocks.short_name(state) == Some("pointed_dripstone")
+            && self.blocks.property(state, "vertical_direction") == Some("down")
+    }
+
+    /// A piece of a stalactite with nothing left to hang on.
+    fn hangs_loose(&mut self, (x, y, z): Cell) -> Option<BlockState> {
+        let state = self.world.block(x, y, z)?;
+        if !self.is_stalactite(state) {
+            return None;
+        }
+        self.is_free((x, y + 1, z)).then_some(state)
+    }
+
     fn falls_at(&mut self, (x, y, z): Cell) -> Option<BlockState> {
         let state = self.world.block(x, y, z).filter(|state| *state != AIR)?;
         let below = self.world.block(x, y - 1, z);
@@ -182,11 +236,21 @@ impl FallingBlocks {
             let cells = [(x, y, z), (x, y + 1, z)];
             let new = cells.map(|cell| around.falls_at(cell).map(|_| cell));
             self.loose.extend(new.into_iter().flatten());
+            // All of a stalactite comes down at once, each piece on its own.
+            let mut piece = (x, y - 1, z);
+            if around.hangs_loose(piece).is_some() {
+                while let Some(state) = around.world.block(x, piece.1, z)
+                    && around.is_stalactite(state)
+                {
+                    self.loose.push(piece);
+                    piece.1 -= 1;
+                }
+            }
         }
         for cell in loose {
             if self.falling.len() >= most {
                 self.loose.push(cell);
-            } else if let Some(state) = around.falls_at(cell) {
+            } else if let Some(state) = around.falls_at(cell).or_else(|| around.hangs_loose(cell)) {
                 self.start(cell, state, around, &mut out);
             }
         }
@@ -207,7 +271,10 @@ impl FallingBlocks {
 
     fn start(&mut self, cell: Cell, state: BlockState, around: &mut Around<'_>, out: &mut Fallen) {
         let (x, y, z) = cell;
-        around.put(cell, AIR, out);
+        let water = (around.is_stalactite(state) && is_wet(around.blocks, state))
+            .then(|| around.blocks.default_state("minecraft:water"))
+            .flatten();
+        around.put(cell, water.unwrap_or(AIR), out);
         self.next_id += 1;
         let id = ID_BASE + self.next_id;
         let spawn = SpawnEntity {
@@ -237,6 +304,7 @@ impl FallingBlocks {
             column: (x, z),
             y: f64::from(y),
             speed: 0.0,
+            fallen: 0.0,
         });
     }
 }
@@ -249,6 +317,8 @@ impl FallingBlock {
         let from = self.y;
         let floor = around.floor(self.column, from, from - self.speed);
         self.y = floor.unwrap_or(from - self.speed);
+        let way = floor.map_or(self.speed, |floor| from - floor);
+        self.fallen += f64::from(way as f32);
         self.speed *= DRAG;
         for y in (self.y.floor() as i32..=from.floor() as i32).rev() {
             let cell = (x, y, z);
@@ -266,13 +336,43 @@ impl FallingBlock {
             return self.y > f64::from(around.world.dimension().min_y - VOID_DEPTH);
         }
         let cell = (x, self.y.floor() as i32, z);
-        if around.is_free(cell) {
+        self.hits(cell, around, out);
+        if !around.is_stalactite(self.state) && around.is_free(cell) {
             let concrete = around.set_concrete(self.state, cell, true);
             around.land(cell, concrete.unwrap_or(self.state), out);
         } else {
             self.break_up(around, out);
         }
         false
+    }
+
+    /// Lands heavily, if it is something heavy.
+    fn hits(&self, (x, y, z): Cell, around: &Around<'_>, out: &mut Fallen) {
+        let tip = || around.blocks.property(self.state, "thickness") == Some("tip");
+        let (event, per_block, damage_type) = match around.blocks.short_name(self.state) {
+            Some(name) if is_anvil(name) => (ANVIL_LANDS, ANVIL_DAMAGE, DAMAGE_FALLING_ANVIL),
+            Some("pointed_dripstone") => {
+                let damage = if tip() { STALACTITE_DAMAGE } else { 0.0 };
+                (STALACTITE_BREAKS, damage, DAMAGE_FALLING_STALACTITE)
+            }
+            _ => return,
+        };
+        let event = LevelEvent {
+            event,
+            location: BlockPos { x, y, z },
+            data: 0,
+            global: false,
+        };
+        out.payloads.extend(event.encode().ok());
+        let damage = (per_block * (self.fallen - 1.0).ceil()).min(MOST_DAMAGE) as f32;
+        if damage > 0.0 {
+            out.crushes.push(Crush {
+                entity_id: self.id,
+                at: [f64::from(x) + 0.5, self.y, f64::from(z) + 0.5],
+                damage,
+                damage_type,
+            });
+        }
     }
 
     /// Becomes an item where it is.
@@ -316,6 +416,7 @@ mod tests {
         "minecraft:sand": {"states": [{"id": 118, "default": true}]},
         "minecraft:gravel": {"states": [{"id": 124, "default": true}]},
         "minecraft:bedrock": {"states": [{"id": 85, "default": true}]},
+        "minecraft:anvil": {"states": [{"id": 90, "default": true}]},
         "minecraft:water": {"states": [{"id": 86, "default": true, "properties": {"level": "0"}}]},
         "minecraft:torch": {"states": [{"id": 2, "default": true}]},
         "minecraft:short_grass": {"states": [{"id": 3, "default": true}]},
@@ -494,6 +595,27 @@ mod tests {
                 assert_eq!(left, Some(wanted), "{block}");
             }
         }
+    }
+
+    /// What an anvil took after 1 to 21 blocks in the real game (Oracle traces runs 53171237045,
+    /// 53178633340 and 53182082653).
+    #[test]
+    fn an_anvil_takes_what_the_real_one_took_after_every_distance() {
+        const REAL: [f32; 21] = [
+            0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 16.0, 16.0, 18.0, 22.0, 24.0, 26.0, 28.0, 30.0,
+            30.0, 34.0, 36.0, 38.0, 40.0, 40.0,
+        ];
+        let taken: Vec<f32> = (1..=21)
+            .map(|height| {
+                let mut fixture = Fixture::new();
+                fixture.set([0, 4 + height, 0], "minecraft:anvil");
+                let mut crushes = (0..80).flat_map(|_| fixture.tick().crushes);
+                let damage = crushes.next().map_or(0.0, |crush| crush.damage);
+                assert_eq!(crushes.next(), None);
+                damage
+            })
+            .collect();
+        assert_eq!(taken, REAL);
     }
 
     #[test]

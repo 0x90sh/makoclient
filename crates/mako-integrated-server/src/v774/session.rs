@@ -107,6 +107,7 @@ mod books;
 #[cfg(test)]
 mod command_block_tests;
 mod command_blocks;
+mod crushed;
 mod deaths;
 mod food;
 mod held;

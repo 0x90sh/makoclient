@@ -35,12 +35,24 @@ impl Session {
         damage_type: i32,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        let cost = hit_cost(amount);
         for menu in WORN {
-            let wears = self.takes_wear(menu, damage_type) && self.wear(menu, cost, out)?;
-            if wears && !self.worn_out.contains(&menu) {
-                self.worn_out.push(menu);
-            }
+            self.wear_piece(menu, amount, damage_type, out)?;
+        }
+        Ok(())
+    }
+
+    /// The same for one of the slots.
+    pub(crate) fn wear_piece(
+        &mut self,
+        menu: usize,
+        amount: f32,
+        damage_type: i32,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        let cost = hit_cost(amount);
+        let wears = self.takes_wear(menu, damage_type) && self.wear(menu, cost, out)?;
+        if wears && !self.worn_out.contains(&menu) {
+            self.worn_out.push(menu);
         }
         Ok(())
     }
