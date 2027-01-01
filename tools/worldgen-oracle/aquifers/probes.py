@@ -127,6 +127,61 @@ def first():
     }
 
 
+def plus(c, f):
+    return {"type": "minecraft:add", "argument1": c, "argument2": f}
+
+
+LOW = (-64, 448)
+
+
+def read():
+    """Each entry as a smooth noise, one at a time: where is it read, and at which value does a centre change?"""
+    big = square(0, 0, 12)
+    dims = {}
+
+    def add(name, sea=2031, noises=None, **router):
+        found, entries = {}, {}
+        for k, v in router.items():
+            if isinstance(v, tuple):
+                c, factor, octave, *rest = v
+                f, n = noise(f"{name}_{k}", factor, octave, *rest)
+                found.update(n)
+                v = plus(c, f) if c else f
+            entries[k] = v
+        entries.setdefault("preliminary", 2000.0)
+        dims[name] = flat(big, sea=sea, y=LOW, noises=found, **entries)
+
+    add("rf1", floodedness=(0.6, 1.0, -5))
+    add("rf2", floodedness=(0.6, 0.6, -7))
+    add("rs1", floodedness=0.6, spread=(0, 1.5, -5))
+    add("rs2", floodedness=0.6, spread=(0, 4.0, -6))
+    add("rs3", floodedness=0.6, spread=(0, 1.0, -8))
+    add("rl1", floodedness=0.6, lava=(0, 1.2, -6))
+    add("rl2", floodedness=0.6, spread=(0, 1.5, -5), lava=(0, 1.0, -5))
+    add("rl3", sea=63, floodedness=(0.6, 1.0, -5), spread=(0, 1.5, -5), lava=(0, 1.0, -7))
+    add("cf1", floodedness=(0, 1.6, -5), preliminary=300.0)
+    add("cf2", floodedness=(0, 1.6, -5), preliminary=100.0, sea=63)
+    add("cf3", floodedness=(0, 1.6, -5), preliminary=200.0, sea=-20)
+    add("ps1", floodedness=-10.0, preliminary=(150.0, 100.0, -6, 1.0, 0.0))
+    add("ps2", floodedness=-10.0, preliminary=(150.0, 60.0, -4, 1.0, 0.0))
+    add("ps3", floodedness=0.1, preliminary=(150.0, 100.0, -6, 1.0, 0.0), sea=120)
+    add("cl1", floodedness=10.0, erosion=(0, 1.3, -6), depth=(0.5, 1.5, -5))
+    add("cl2", floodedness=10.0, continents=(0, 1.5, -5), ridges=(0, 1.5, -5), temperature=(0, 1.5, -5), vegetation=(0, 1.5, -5))
+    add("se1", floodedness=(0.6, 1.0, -5), sea=-10)
+    add("se2", floodedness=(0.6, 1.0, -5), sea=-60)
+    return {"w1": {"seed": SEED, "dims": dims, "batch": 4, "freeze": False}}
+
+
+def steps():
+    """Spread and lava as constants."""
+    dims = {}
+    for i in range(26):
+        v = round(-1.25 + 0.1 * i, 2)
+        dims[f"spread_{i}"] = flat(square(0, 0, 4), sea=2031, y=LOW, floodedness=0.6, spread=v, preliminary=2000.0)
+        dims[f"lava_{i}"] = flat(square(0, 0, 4), sea=2031, y=LOW, floodedness=0.6, lava=v, preliminary=2000.0)
+    return {"w1": {"seed": SEED, "dims": dims, "batch": 13, "freeze": False}}
+
+
 def part(*prefixes):
     """The worlds of `first`, with only the dimensions whose name starts with one of the prefixes."""
 
@@ -149,4 +204,4 @@ def r1_modern():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 4}, "check": {"seed": -987654321012345, "dims": check, "batch": 4}}
 
 
-JOBS = {"r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
+JOBS = {"read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}

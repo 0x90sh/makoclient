@@ -258,7 +258,7 @@ def run_world(jars, work, out, name, world):
                     server.send(f"execute in {NS}:{dim} run forceload remove all")
     finally:
         server.stop()
-        shutil.copy(os.path.join(root, "server.log"), os.path.join(out, f"{name}.server.log"))
+        shutil.copy(os.path.join(root, "server.log"), os.path.join(out, f"{name}-{next(iter(world['dims']))}.server.log"))
     shutil.rmtree(root, ignore_errors=True)
 
 
@@ -271,7 +271,10 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     jars = oracle.fetch_jars("1.21.11", args.work)
     for name, world in probes.JOBS[args.job]().items():
-        run_world(jars, args.work, args.out, name, world)
+        # A fresh server for each group of dimensions: one server never gives all memory back.
+        dims, size = list(world["dims"].items()), world.get("batch", 8)
+        for i in range(0, len(dims), size):
+            run_world(jars, args.work, args.out, name, dict(world, dims=dict(dims[i : i + size])))
 
 
 if __name__ == "__main__":

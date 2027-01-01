@@ -154,3 +154,26 @@ Search as planned (146 names, 0 to 2 forks, 54 places, draws 0 to 5, three uses,
 **One fit:** name "minecraft:aquifer" (a word of the settings key aquifers_enabled), one fork, position = index of the box
 (floor of x/16, y/12, z/16); draw 0 below 10 is x, draw 1 below 9 is y, draw 2 below 10 is z, as whole numbers. 0 of 1,122 wrong.
 Not seen yet: boxes below y 0 and other seeds (they follow with the next probes).
+
+## 2027-01-01 21:45 A2, a first coarse table (run 53191187000, job flood, density -1000, barrier 0, sea level 63, min_y -2032)
+
+`floodtab.txt`: state of every centre by its height and the floodedness, with the preliminary surface at 0.
+E = no fluid seen, S = fluid up to sea level, L = a level of its own. With the surface at 2000 (deep): 0.35 and lower gives
+E, 0.45 to 0.75 gives L at -20, 20, 60, 100, ... (every 40), 0.85 and higher gives S. With the surface at 0 the two borders move down
+with the height of the centre, and from -4 up (0 and higher seen) all centres are S, whatever the value.
+In each case every block under -54 is lava.
+
+Questions for the next run (jobs read and steps), before it:
+- **Where is an entry read, and where are the borders?** Floodedness, spread and lava each as one smooth noise of ours
+  (rf, rs, rl). Supposed reading points: for x and z the centre, its box corner, or the centre divided by n (floor) for n
+  in 1..128, used as it is or times n, with a shift of 0 or n/2; the same for y with its own n. A point fits only if the states
+  then follow the value without one exception (the highest value of one state lies under the lowest of the next).
+- **A3:** the level against the spread: constants (job steps, 26 values) and noise. Kinds of rule: straight line, rounded down
+  to a step (1 to 16), with a limit.
+- **A4:** lava: constants, 26 values, and noise. Kinds: value over or under a border, absolute value over a border, with a
+  limit on the level or on the height.
+- **A2 near the surface:** surface constant at 300, 200, 100 (cf). Kinds: borders constant, a straight line in the depth of
+  the centre, a line with ends.
+- **A8:** surface as a noise of x and z, with floodedness -10 (only the surface can make fluid) (ps).
+- **A9:** erosion and depth as noises, and the other four climate entries together (cl), with floodedness 10.
+- Sea level under the lava level and just over it (se).
