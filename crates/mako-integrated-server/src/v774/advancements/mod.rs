@@ -1,14 +1,19 @@
 //! Advancements of an own world: the definitions of the player's own jar
 //! (`data/minecraft/advancement`), what a player has reached, and what the client is told of it.
-//! Recipe unlocks are in `recipes.rs`.
+//! Recipe unlocks are in `recipes.rs`. The rules were measured on the real 1.21.11 server with
+//! `tools/server-probe/advance.py`, runs 53168052459 and 53169524065.
 
-use std::collections::BTreeMap;
+mod chat;
+mod place;
+mod player;
+mod read;
+
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use mako_protocol::v774::nbt::Nbt;
-use mako_protocol::v774::screens::clientbound::UpdateAdvancements;
-use mako_protocol::v774::slot::Slot;
-use mako_world_v774::ItemRegistry;
+use mako_protocol::v774::screens::clientbound::{Advancement, FLAG_HIDDEN};
+
+pub use player::{Earned, Progress};
 
 /// When each criterion was met, in milliseconds since 1970, by advancement and criterion. Only what
 /// was met is in here.
@@ -16,65 +21,63 @@ pub type SavedAdvancements = BTreeMap<String, BTreeMap<String, i64>>;
 
 /// All advancements of a world.
 #[derive(Debug, Default)]
-pub struct Advancements {}
+pub struct Advancements {
+    entries: Vec<Entry>,
+    by_name: HashMap<String, usize>,
+    /// Every entry after its parent, brothers in the order of the files.
+    order: Vec<usize>,
+    having_items: Vec<HavingItems>,
+}
+
+#[derive(Debug)]
+struct Entry {
+    /// As the client gets it.
+    wire: Advancement,
+    parent: Option<usize>,
+    criteria: Vec<String>,
+    /// The requirements with the numbers of the criteria.
+    groups: Vec<Vec<usize>>,
+    experience: i32,
+    announced: bool,
+}
+
+/// A criterion for having items. With one condition the changed stack has to meet it, with several
+/// each has to be met by some stack, and without any every change counts.
+#[derive(Debug)]
+struct HavingItems {
+    entry: usize,
+    criterion: usize,
+    /// The items each condition takes, sorted.
+    conditions: Vec<Arc<[i32]>>,
+}
+
+impl Entry {
+    fn is_drawn(&self) -> bool {
+        self.wire.display.is_some()
+    }
+
+    fn is_hidden(&self) -> bool {
+        let display = self.wire.display.as_ref();
+        display.is_some_and(|display| display.flags & FLAG_HIDDEN != 0)
+    }
+}
 
 impl Advancements {
-    /// Reads `(name, file)` pairs, such as `minecraft:story/root`. The client sees children of the
-    /// same parent from top to bottom in the order of `files`.
-    pub fn read(
-        _files: &[(String, Vec<u8>)],
-        _items: &ItemRegistry,
-        _read_tag: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-    ) -> Self {
-        Self::default()
+    fn entry(&self, id: &str) -> Option<&Entry> {
+        self.entries.get(*self.by_name.get(id)?)
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 
     /// Where the client draws an advancement; `None` without a display.
-    pub fn place(&self, _id: &str) -> Option<[f32; 2]> {
-        None
-    }
-
-    /// The chat line when `player` finishes `id`; `None` when it has none.
-    pub fn announcement(&self, _id: &str, _player: Nbt) -> Option<Nbt> {
-        None
-    }
-}
-
-/// An advancement that was finished just now.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Earned {
-    pub id: String,
-    pub experience: i32,
-}
-
-/// What one player has reached.
-#[derive(Debug)]
-pub struct Progress {}
-
-impl Progress {
-    pub fn new(_all: Arc<Advancements>, _saved: SavedAdvancements) -> Self {
-        Self {}
-    }
-
-    /// Slot `changed` of the player's own menu (46 slots) is different now.
-    pub fn inventory_changed(&mut self, _menu: &[Slot], _changed: usize, _now: i64) -> Vec<Earned> {
-        Vec::new()
-    }
-
-    /// Meets one criterion, or all of them without a name.
-    pub fn grant(&mut self, _id: &str, _criterion: Option<&str>, _now: i64) -> Option<Earned> {
-        None
-    }
-
-    /// Takes one criterion away, or all of them without a name.
-    pub fn revoke(&mut self, _id: &str, _criterion: Option<&str>) {}
-
-    /// What the client has to hear since the last call; the first one starts it anew.
-    pub fn update(&mut self) -> Option<UpdateAdvancements> {
-        None
-    }
-
-    pub fn saved(&self) -> SavedAdvancements {
-        SavedAdvancements::new()
+    pub fn place(&self, id: &str) -> Option<[f32; 2]> {
+        let display = self.entry(id)?.wire.display.as_ref()?;
+        Some([display.x, display.y])
     }
 }
