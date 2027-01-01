@@ -280,6 +280,9 @@ pub struct SurfaceEval {
     biome: BiomeEval,
     quarts: Vec<u16>,
     own: Vec<u16>,
+    /// Chunks around this one that were needed whole, and their biomes one after the other.
+    neighbours: Vec<(i32, i32)>,
+    neighbour_cells: Vec<u16>,
     levels: HashMap<(i32, i32), i32>,
     band_shift: Option<i32>,
 }
@@ -406,6 +409,8 @@ impl Surface {
             biome: self.biomes.new_eval(),
             quarts: Vec::new(),
             own: Vec::new(),
+            neighbours: Vec::new(),
+            neighbour_cells: Vec::new(),
             levels: HashMap::new(),
             band_shift: None,
         }
@@ -420,6 +425,8 @@ impl Surface {
         e.quarts.clear();
         e.quarts
             .resize(6 * 6 * self.biomes.sections() * 4, UNKNOWN_BIOME);
+        e.neighbours.clear();
+        e.neighbour_cells.clear();
         e.levels.clear();
 
         let mut tops = [0i32; 256];
@@ -591,9 +598,33 @@ impl Surface {
         }
         let i = (((lx + 1) * 6 + lz + 1) as usize) * cells_y as usize + ly;
         if e.quarts[i] == UNKNOWN_BIOME {
-            e.quarts[i] = self.biomes.biome(&mut e.biome, qx, qy, qz);
+            e.quarts[i] = self
+                .biomes
+                .settled_biome(&mut e.biome, qx, qy, qz)
+                .unwrap_or_else(|| self.neighbour_biome(e, qx, ly, qz));
         }
         usize::from(e.quarts[i])
+    }
+
+    /// A cell of a chunk beside this one, taken from that chunk's own biomes. Where two biomes are
+    /// equally close, a lookup of the single cell can give the other one.
+    fn neighbour_biome(&self, e: &mut SurfaceEval, qx: i32, ly: usize, qz: i32) -> u16 {
+        let chunk = (qx >> 2, qz >> 2);
+        let size = self.biomes.sections() * 64;
+        let known = e.neighbours.iter().position(|c| *c == chunk);
+        let start = known.unwrap_or(e.neighbours.len()) * size;
+        if known.is_none() {
+            e.neighbours.push(chunk);
+            e.neighbour_cells.resize(start + size, 0);
+            self.biomes.fill_chunk(
+                &mut e.biome,
+                chunk.0,
+                chunk.1,
+                &mut e.neighbour_cells[start..],
+            );
+        }
+        let cell = (ly >> 2) * 64 + ((ly & 3) << 4) + ((qz & 3) << 2) as usize + (qx & 3) as usize;
+        e.neighbour_cells[start + cell]
     }
 
     fn run(&self, rule: &Rule, e: &mut SurfaceEval, column: &Column, block: &Block) -> Option<u16> {

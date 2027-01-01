@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use mako_integrated_server::v774::worldgen::{
-    BiomeTable, Options, ShapeGenerator, Surface, WorldgenData, seed_from_text,
+    BiomeSource, BiomeTable, Options, ShapeGenerator, Surface, WorldgenData, seed_from_text, zoom,
+    zoom_seed,
 };
 
 struct Golden {
@@ -60,6 +61,10 @@ fn read_golden(path: &Path) -> Golden {
 #[derive(Default)]
 struct Stats {
     wrong: u64,
+    /// Wrong blocks that vanilla's icebergs made (not built yet).
+    ice: u64,
+    /// Wrong blocks whose biome cell has two biomes at exactly the same distance.
+    ties: u64,
     blocks: u64,
     shape_time: Duration,
     surface_time: Duration,
@@ -70,7 +75,14 @@ struct Stats {
     first: Vec<String>,
 }
 
-fn compare(shape: &ShapeGenerator, surface: &Surface, golden: &Golden) -> Stats {
+fn compare(
+    shape: &ShapeGenerator,
+    surface: &Surface,
+    biomes: &BiomeSource,
+    golden: &Golden,
+    zoom_seed: i64,
+) -> Stats {
+    let mut be = biomes.new_eval();
     let column = shape.column_len();
     let mut e = shape.new_eval();
     let mut se = surface.new_eval();
@@ -98,6 +110,14 @@ fn compare(shape: &ShapeGenerator, surface: &Surface, golden: &Golden) -> Stats 
             stats.surface_right += u64::from(!plain && want == got);
             if want != got {
                 wrong += 1;
+                let y = shape.min_y + (k / 256) as i32;
+                let (x, z) = (cx * 16 + (k % 16) as i32, cz * 16 + (k / 16 % 16) as i32);
+                if iceberg(want) {
+                    stats.ice += 1;
+                } else {
+                    let (qx, qy, qz) = zoom(zoom_seed, x, y, z);
+                    stats.ties += u64::from(biomes.settled_biome(&mut be, qx, qy, qz).is_none());
+                }
                 *stats.kinds.entry((want.clone(), got.clone())).or_default() += 1;
                 if stats.first.len() < 20 {
                     stats.first.push(format!(
@@ -131,10 +151,25 @@ fn pinned_biome(pack: &Path, preset: &str) -> Option<BiomeTable> {
     BiomeTable::from_report(&report.to_string()).ok()
 }
 
-fn ratchet() -> f64 {
+fn iceberg(state: &str) -> bool {
+    [
+        "minecraft:packed_ice",
+        "minecraft:ice",
+        "minecraft:snow_block",
+    ]
+    .contains(&state)
+}
+
+fn ratchet(stage: &str) -> f64 {
     include_str!("golden/1.21.11/ratchet.txt")
         .lines()
-        .find_map(|l| l.strip_prefix("T0 ")?.trim().parse().ok())
+        .find_map(|l| {
+            l.strip_prefix(stage)?
+                .strip_prefix(' ')?
+                .trim()
+                .parse()
+                .ok()
+        })
         .unwrap_or(100.0)
 }
 
@@ -167,6 +202,7 @@ fn surface_matches_vanilla() {
     let table = BiomeTable::from_report(&text).expect("biome parameter report");
     let mut report = String::new();
     let mut worst = 100.0f64;
+    let mut worst_without_ice = 100.0f64;
     let mut wrong_probes = Vec::new();
     for file in files {
         let golden = read_golden(&file);
@@ -188,8 +224,9 @@ fn surface_matches_vanilla() {
         }
         let shape =
             ShapeGenerator::new(&data, &settings, seed, Options::default()).expect("generator");
+        let biomes = BiomeSource::new(&data, &settings, seed, table.clone()).expect("biome source");
         let surface = Surface::new(&data, &settings, seed, table).expect("surface");
-        let st = compare(&shape, &surface, &golden);
+        let st = compare(&shape, &surface, &biomes, &golden, zoom_seed(seed));
         let name = file
             .file_name()
             .map(|n| n.to_string_lossy().replace(".blocks.gz", ""))
@@ -197,6 +234,8 @@ fn surface_matches_vanilla() {
         let share = |right: u64, all: u64| right as f64 * 100.0 / all.max(1) as f64;
         if !probe {
             worst = worst.min(share(st.surface_right, st.surface));
+            worst_without_ice =
+                worst_without_ice.min(share(st.blocks - (st.wrong - st.ice), st.blocks));
         } else if st.wrong > 0 {
             wrong_probes.push(name.clone());
         }
@@ -204,8 +243,11 @@ fn surface_matches_vanilla() {
             |time: Duration| time.as_secs_f64() * 1000.0 / golden.chunks.len().max(1) as f64;
         let _ = writeln!(
             report,
-            "surface {name}: {} wrong of {} blocks ({:.4} % right); surface blocks right {} of {} ({:.4} %); exact chunks {} of {}; per chunk {:.2} ms terrain, {:.2} ms surface",
+            "surface {name}: {} wrong ({} iceberg, {} at a biome tie, {} other) of {} blocks ({:.4} % right); surface blocks right {} of {} ({:.4} %); exact chunks {} of {}; per chunk {:.2} ms terrain, {:.2} ms surface",
             st.wrong,
+            st.ice,
+            st.ties,
+            st.wrong - st.ice - st.ties,
             st.blocks,
             share(st.blocks - st.wrong, st.blocks),
             st.surface_right,
@@ -231,7 +273,12 @@ fn surface_matches_vanilla() {
         let _ = std::fs::write(path, &report);
     }
     assert!(wrong_probes.is_empty(), "wrong blocks in {wrong_probes:?}");
-    let floor = ratchet();
+    let floor = ratchet("T0_NO_ICEBERGS");
+    assert!(
+        worst_without_ice >= floor,
+        "blocks without icebergs {worst_without_ice:.4} % fell below the ratchet {floor:.4} %"
+    );
+    let floor = ratchet("T0");
     assert!(
         worst >= floor,
         "surface blocks {worst:.4} % fell below the ratchet {floor:.4} %"

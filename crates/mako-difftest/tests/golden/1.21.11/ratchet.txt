@@ -1,4 +1,5 @@
 # stage  minimum match over all golden seeds (may only go up)
 S0 100
 B0 99.95
-T0 92.4
+T0 98.7
+T0_NO_ICEBERGS 99.99

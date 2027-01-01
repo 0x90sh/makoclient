@@ -236,6 +236,27 @@ impl BiomeTable {
         self.biome[self.search_entry(p, last) as usize]
     }
 
+    /// The biome at `p`, or `None` if another biome is exactly as close, so that the cells looked
+    /// up before this one decide.
+    pub fn search_settled(&self, p: &ClimatePoint) -> Option<u16> {
+        let entry = self.search_entry(p, &mut None) as usize;
+        let biome = self.biome[entry];
+        let best = self.distance(p, entry);
+        (!self.reaches_other(p, self.root as usize, best, biome)).then_some(biome)
+    }
+
+    fn reaches_other(&self, p: &ClimatePoint, node: usize, best: u64, biome: u16) -> bool {
+        if self.distance(p, node) > best {
+            return false;
+        }
+        if self.count[node] == 0 {
+            return self.biome[node] != biome;
+        }
+        let first = self.first[node] as usize;
+        (first..first + usize::from(self.count[node]))
+            .any(|child| self.reaches_other(p, child, best, biome))
+    }
+
     /// Slow reference: every entry, the closest first in search order. For tests.
     pub fn search_brute(&self, p: &ClimatePoint) -> u16 {
         let mut best = (u64::MAX, 0usize);
@@ -274,6 +295,19 @@ impl BiomeTable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settled_means_no_other_biome_is_as_close() {
+        let table = grid();
+        for t in (-10_000..=10_000).step_by(1250) {
+            for h in (-10_000..=10_000).step_by(1250) {
+                let p = [t, h, 0, 0, 0, 0, 0];
+                let settled = table.search_settled(&p);
+                assert_eq!(settled.is_none(), table.is_tie(&p), "{p:?}");
+                assert!(settled.is_none_or(|b| b == table.search_brute(&p)), "{p:?}");
+            }
+        }
+    }
 
     /// A small hand-made list (not game data): a 4 x 4 grid in temperature and humidity with
     /// shared edges, so points on an edge are ties.
