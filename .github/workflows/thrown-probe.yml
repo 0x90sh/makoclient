@@ -1,0 +1,37 @@
+name: Thrown probe
+on:
+  push:
+    branches: ['rec/w1-thrown']
+    paths: ['tools/server-probe/thrown.py', '.github/workflows/thrown-probe.yml']
+permissions:
+  contents: read
+concurrency:
+  group: thrown-probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    name: probe (${{ matrix.sections }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        sections:
+          - stuck places
+          - more
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: python3 -I tools/server-probe/thrown.py --work "$RUNNER_TEMP/p" --out probe --sections ${{ matrix.sections }}
+      - if: always()
+        id: n
+        run: echo "n=$(echo '${{ matrix.sections }}' | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: thrown-${{ steps.n.outputs.n }}
+          path: probe/
+          retention-days: 7
