@@ -503,8 +503,13 @@ pub(super) fn opacity_of(
     }
 }
 
+pub(super) static FORGET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Whether the sky light around a block is surely the same with the other one in its place.
 pub(super) fn same_light(table: Option<&LightOpacity>, one: BlockState, other: BlockState) -> bool {
+    if FORGET.load(std::sync::atomic::Ordering::Relaxed) {
+        return false;
+    }
     let of = |state: BlockState| table.and_then(|table| table.get(state as usize));
     let (Some(opacity), Some(other_opacity)) = (of(one), of(other)) else {
         return false;

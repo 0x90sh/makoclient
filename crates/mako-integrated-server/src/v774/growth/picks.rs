@@ -358,3 +358,79 @@ mod tests {
         assert_eq!(still, []);
     }
 }
+
+#[cfg(test)]
+mod cost {
+    use super::super::plots::{blocks, state};
+    use super::*;
+    use mako_world_v774::Dimension;
+    fn fresh() -> Growth {
+        let config = ServerConfig {
+            blocks: std::sync::Arc::new(blocks().clone()),
+            ..ServerConfig::default()
+        };
+        Growth::new(&config, &BlockPhysicsTable::new(blocks()), 5)
+    }
+    fn measure(what: &str, world: &mut ServerWorld, speed: u32, radius: i32, ticks: u32) {
+        let mut growth = fresh();
+        growth.surround([[0.0; 3]].into_iter());
+        let mut times = Vec::new();
+        let mut changed = 0;
+        for _ in 0..ticks {
+            let begun = Instant::now();
+            growth.tick(world, speed, radius);
+            times.push(begun.elapsed());
+            changed += growth.changed.len();
+            world.take_changed();
+        }
+        let mean = times.iter().sum::<Duration>() / ticks;
+        times.sort();
+        println!(
+            "{what} speed {speed} radius {radius}: mean {mean:?}, median {:?}, 99 % {:?}, worst {:?}, {changed} changes in {ticks} ticks",
+            times[times.len() / 2],
+            times[times.len() * 99 / 100],
+            times[times.len() - 1]
+        );
+    }
+    #[test]
+    fn cost() {
+        for forget in [true, false, true, false] {
+            crate::v774::world::FORGET.store(forget, std::sync::atomic::Ordering::Relaxed);
+            for speed in [3, 100] {
+                let ground = crate::v774::world::FlatBlocks::from_registry(blocks());
+                let mut world = ServerWorld::flat(Dimension::OVERWORLD, ground);
+                world.set_light_opacity(crate::v774::world::light_opacity(blocks()));
+                let y = world.surface_y();
+                let (wet, wheat) = (state("farmland[moisture=7]"), state("wheat"));
+                for (x, z) in (-48i32..48).flat_map(|x| (-48i32..48).map(move |z| (x, z))) {
+                    if x.rem_euclid(9) == 4 && z.rem_euclid(9) == 4 {
+                        world.set_block(x, y - 1, z, state("water"));
+                    } else {
+                        world.set_block(x, y - 1, z, wet);
+                        world.set_block(x, y, z, wheat);
+                    }
+                }
+                for (x, z) in (-10i32..=10).flat_map(|x| (-10..=10).map(move |z| (x, z))) {
+                    world.block(x * 16, 0, z * 16);
+                }
+                measure(
+                    &format!("field, forgets all {forget}"),
+                    &mut world,
+                    speed,
+                    10,
+                    if speed == 3 { 1000 } else { 100 },
+                );
+            }
+        }
+        for radius in [10, 32] {
+            let mut world = ServerWorld::generated_current(Dimension::OVERWORLD, blocks(), 5);
+            world.set_light_opacity(crate::v774::world::light_opacity(blocks()));
+            for (x, z) in (-radius..=radius).flat_map(|x| (-radius..=radius).map(move |z| (x, z))) {
+                world.block(x * 16, 0, z * 16);
+            }
+            measure("land, first", &mut world, 3, radius, 1000);
+            measure("land, later", &mut world, 3, radius, 1000);
+        }
+        panic!("shows the numbers");
+    }
+}
