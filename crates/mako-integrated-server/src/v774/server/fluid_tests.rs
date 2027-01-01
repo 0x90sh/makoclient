@@ -28,7 +28,7 @@ fn water_runs_over_an_edge_and_falls() {
 }
 
 #[test]
-fn water_looks_for_an_edge_four_steps_away() {
+fn how_far_water_looks_for_an_edge() {
     same(FLUIDS, "water_look");
 }
 
@@ -63,7 +63,7 @@ fn lava_runs_over_an_edge_and_falls() {
 }
 
 #[test]
-fn lava_looks_for_an_edge_two_steps_away() {
+fn how_far_lava_looks_for_an_edge() {
     same(FLUIDS, "lava_look");
 }
 
@@ -93,7 +93,7 @@ fn water_and_lava_make_stone() {
 }
 
 #[test]
-fn water_comes_before_blue_ice_by_its_side() {
+fn water_and_blue_ice_beside_the_same_lava() {
     same(FLUIDS, "meet_more");
 }
 
