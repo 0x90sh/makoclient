@@ -24,6 +24,7 @@ use crate::chat_view::{draw_tooltip, draw_tooltip_above};
 use crate::coin_toast;
 use crate::coins;
 use crate::favicon;
+use crate::fitted::Fitted;
 use crate::font::{BitmapFont, LINE, SPRITE_SIZE, sprite_index};
 use crate::hud::icon;
 use crate::lan::{self, Discovery};
@@ -1265,7 +1266,7 @@ impl Menu {
         }
     }
 
-    pub fn show_world_error(&mut self, message: String) {
+    pub fn show_world_error(&mut self, message: Fitted) {
         if self.worlds.is_none() {
             self.open_worlds();
         }

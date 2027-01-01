@@ -3248,8 +3248,8 @@ impl App {
         log::warn!("cannot open the world {folder}: {error}");
         match saves.damage(folder, error) {
             Some(damage) if damage.has_a_way_out() => self.menu.ask_about_damage(folder, damage),
-            Some(damage) => self.menu.show_world_error(damage.no_way_out()),
-            None => self.menu.show_world_error(message),
+            Some(damage) => self.menu.show_world_error(damage.no_way_out().into()),
+            None => self.menu.show_world_error(message.into()),
         }
     }
 

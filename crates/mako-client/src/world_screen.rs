@@ -24,6 +24,8 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 const QUESTION_DELAY: Duration = Duration::from_millis(500);
 const ICON: f32 = 32.0;
 const TEXT_X: f32 = 35.0;
+const TITLE_Y: f32 = 20.0;
+const HEADER_LINE: f32 = 11.0;
 const ROW_LINE: f32 = 11.0;
 const QUESTION_BUTTONS: f32 = 96.0;
 const MAX_PRESET_CHARS: usize = 1024;
@@ -104,7 +106,7 @@ pub struct WorldScreen {
     mode: Mode,
     cursor: (f32, f32),
     last_click: Option<(usize, Instant)>,
-    message: Option<String>,
+    message: Option<Fitted>,
     started_at: Instant,
     icons: HashMap<String, u16>,
     uploads: Vec<(u16, Image)>,
@@ -160,7 +162,7 @@ impl WorldScreen {
         self.cursor = (x, y);
     }
 
-    pub fn show_error(&mut self, message: String) {
+    pub fn show_error(&mut self, message: Fitted) {
         self.refresh();
         self.mode = Mode::List;
         self.message = Some(message);
@@ -914,7 +916,7 @@ impl WorldScreen {
     }
 
     fn fail(&mut self, error: &SaveError) {
-        self.message = Some(error.to_string());
+        self.message = Some(error.to_string().into());
     }
 
     pub fn draw(&mut self, ui: &mut Ui, font: &BitmapFont, now: Instant) {
@@ -968,10 +970,18 @@ impl WorldScreen {
                     );
                 }
                 list.draw_front(ui, self.scroll);
-                font.draw_centered(ui, w / 2.0, 20.0, "Select World", rgb(WHITE));
-                if let Some(message) = &self.message {
-                    let shown = fit(ui, font, &capital(message), w - 20.0);
-                    font.draw_centered(ui, w / 2.0, 22.0, &shown, rgb(RED));
+                match &self.message {
+                    Some(message) => {
+                        let lines = header_lines(ui, font, message, w);
+                        let first = TITLE_Y - HEADER_LINE * (lines.len() - 1) as f32;
+                        for (at, line) in lines.iter().enumerate() {
+                            let y = first + HEADER_LINE * at as f32;
+                            font.draw_centered(ui, w / 2.0, y, line, rgb(RED));
+                        }
+                    }
+                    None => {
+                        font.draw_centered(ui, w / 2.0, TITLE_Y, "Select World", rgb(WHITE));
+                    }
                 }
             }
             Mode::Create {
@@ -1018,7 +1028,7 @@ impl WorldScreen {
                     font.draw(ui, x, 149.0, second, rgb(GRAY));
                 }
                 if let Some(message) = &self.message {
-                    let shown = fit(ui, font, &capital(message), w - 20.0);
+                    let shown = fit(ui, font, &capital(&message.text()), w - 20.0);
                     font.draw_centered(ui, w / 2.0, h - 42.0, &shown, rgb(RED));
                 }
             }
@@ -1044,7 +1054,7 @@ impl WorldScreen {
                     rgb(DARK_GRAY),
                 );
                 if let Some(message) = &self.message {
-                    let shown = fit(ui, font, &capital(message), w - 20.0);
+                    let shown = fit(ui, font, &capital(&message.text()), w - 20.0);
                     font.draw_centered(ui, w / 2.0, 176.0, &shown, rgb(RED));
                 }
             }
@@ -1165,6 +1175,15 @@ fn draw_entry(ui: &mut Ui, font: &BitmapFont, entry: &WorldEntry, icon: Option<u
             font.draw(ui, x, rect.y + 23.0, &line, rgb(GRAY));
         }
     }
+}
+
+/// What stands in the place of the title of the list, in as many lines as there is room for.
+fn header_lines(ui: &mut Ui, font: &BitmapFont, message: &Fitted, w: f32) -> Vec<String> {
+    let mut lines = message.lines(2, w - 20.0, |text| font.rendered_width(ui, text));
+    if let Some(first) = lines.first_mut() {
+        *first = capital(first);
+    }
+    lines
 }
 
 fn capital(text: &str) -> String {
@@ -1927,6 +1946,67 @@ mod tests {
                 assert!(title.ends_with("' is damaged"), "{title}");
             }
             assert!(font.rendered_width(&mut ui, &title) <= 300.0, "{title}");
+        }
+    }
+
+    #[test]
+    fn a_message_over_the_list_keeps_its_last_sentence_in_the_smallest_window() {
+        let Some(font) = game_font() else { return };
+        let mut ui = Ui::new();
+        ui.begin(640, 480, 2.0);
+        let width = ui.size().0;
+        let mut shown = |message: &Fitted| {
+            let lines = header_lines(&mut ui, &font, message, width);
+            assert!(lines.len() <= 2, "{lines:?}");
+            for line in &lines {
+                assert!(font.rendered_width(&mut ui, line) <= width - 20.0, "{line}");
+            }
+            lines.join(" ")
+        };
+
+        let reasons = [
+            "the player position is not valid",
+            "it is not a world chunk file",
+            "there is extra data at the end",
+            "the sections are out of order",
+        ];
+        for reason in reasons {
+            let text = format!("The chunk file is damaged: {reason}. There is no older copy.");
+            assert_eq!(shown(&text.as_str().into()), text);
+        }
+
+        let long = "W".repeat(MAX_NAME_CHARS);
+        let system = "Der Prozess kann nicht auf die Datei zugreifen, da sie von einem anderen \
+                      Prozess verwendet wird. (os error 32)";
+        for name in ["Hills of Home", &long] {
+            let named = || Fitted::from("'").may_cut(name);
+            assert!(shown(&named().keep("' is saved now.")).ends_with("' is saved now."));
+            for (start, end) in [
+                ("' could not be saved: ", ". Mako keeps trying."),
+                ("' is not saved: ", ". Close again to quit anyway."),
+            ] {
+                for file in ["world file", "chunk file", "tile file", "player file"] {
+                    for reason in [
+                        "the disk is full".to_string(),
+                        format!(
+                            "another program uses the {file}, or the folder is write-protected"
+                        ),
+                        format!("the {file} would be too large"),
+                    ] {
+                        let words = format!("{start}{reason}{end}");
+                        let text = shown(&named().keep(&words));
+                        assert!(text.ends_with(&words), "{text}");
+                        assert!(text.starts_with(&format!("'{}", &name[..1])), "{text}");
+                    }
+                    let access = format!("{start}cannot access the {file} (");
+                    let message = named()
+                        .keep(&access)
+                        .may_cut(system)
+                        .keep(&format!("){end}"));
+                    let text = shown(&message);
+                    assert!(text.contains(&access) && text.ends_with(end), "{text}");
+                }
+            }
         }
     }
 
