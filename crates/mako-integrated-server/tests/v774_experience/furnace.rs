@@ -98,6 +98,30 @@ fn a_furnace_broken_in_creative_leaves_its_experience_too() {
     assert_eq!(broken(GameMode::Creative, 10).0, [7, 3]);
 }
 
+/// Not recorded for commands. The real furnace leaves it by hand, in Creative and after a blast.
+#[test]
+fn a_furnace_that_a_command_destroys_leaves_its_experience_too() {
+    for command in [
+        "setblock 3 -60 2 stone destroy",
+        "fill 3 -60 2 3 -60 2 stone destroy",
+    ] {
+        let world = with_furnace(GameMode::Survival, 10);
+        let server = world.serve();
+        let player = Client::join(&server);
+        player.command(command);
+        let heard = player.take_all();
+        server.shutdown().unwrap();
+        assert_eq!(
+            (values(&heard), points(&heard)),
+            (vec![7, 3], Some(10)),
+            "{command}"
+        );
+        for (place, ..) in orbs(&heard) {
+            assert_eq!(place, [3.5, -59.5, 2.5]);
+        }
+    }
+}
+
 /// The real server pays for the whole work at once, whatever part is taken and however (seven ways
 /// of a click), and as orbs at the player's feet.
 #[test]

@@ -20,6 +20,8 @@ fn cells() -> impl Iterator<Item = [i32; 3]> {
 struct Row {
     block: String,
     tool: String,
+    /// By `/setblock ... destroy`, not with the tool.
+    command: bool,
     least: f64,
     most: f64,
     mean: f64,
@@ -33,7 +35,8 @@ fn rows() -> Vec<Row> {
         let text = |key: &str| row[key].as_str().unwrap().to_string();
         let (block, tool) = (text("block"), text("tool"));
         let known = BLOCKS.contains(&block.as_str()) || block.starts_with("creaking_heart");
-        if text("how") != "player" || !known || !TOOLS.contains(&tool.as_str()) {
+        let command = text("how") == "setblock destroy";
+        if !(command || text("how") == "player") || !known || !TOOLS.contains(&tool.as_str()) {
             return None;
         }
         let sums = row["sums"].as_object().unwrap().iter();
@@ -50,6 +53,7 @@ fn rows() -> Vec<Row> {
         Some(Row {
             block,
             tool,
+            command,
             least: sums.iter().map(|(p, _)| *p).fold(f64::MAX, f64::min),
             most: sums.iter().map(|(p, _)| *p).fold(0.0, f64::max),
             mean,
@@ -89,7 +93,12 @@ fn broken(row: &Row) -> Option<String> {
     }
     std::thread::sleep(Duration::from_millis(300));
     for cell in &cells {
-        player.dig(*cell);
+        if row.command {
+            let [x, y, z] = cell;
+            player.command(&format!("setblock {x} {y} {z} air destroy"));
+        } else {
+            player.dig(*cell);
+        }
     }
     let heard = player.take_all();
     for [x, y, z] in &cells {
@@ -104,8 +113,8 @@ fn broken(row: &Row) -> Option<String> {
         && (found - row.mean * count).abs() <= off;
     (!fits).then(|| {
         format!(
-            "{count} {} with {}: {found} points, the real server gives {:.2} each ({} to {})",
-            row.block, row.tool, row.mean, row.least, row.most
+            "{count} {} with {} (by a command: {}): {found} points, the real server gives {:.2} each ({} to {})",
+            row.block, row.tool, row.command, row.mean, row.least, row.most
         )
     })
 }

@@ -38,10 +38,11 @@ mod window_tests;
 use self::line::{Entrance, Outlet, Queue};
 use super::chests::ChestStore;
 use super::doubled;
+use super::experience::whole_points;
 use super::falling::{Around, FallingBlocks, MAX_FALLING};
 use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
 use super::item_data::{Budget, to_saved};
-use super::items::{ItemDrop, ItemEntities};
+use super::items::{ItemDrop, ItemEntities, Rng};
 use super::maps::MapStore;
 use super::mob_sounds::SOUND_CATEGORY_BLOCKS;
 use super::mobs::named_sound_payload;
@@ -710,15 +711,32 @@ impl State {
     }
 
     fn drop_death_experience(&mut self) {
-        let mut orbs = Vec::new();
-        for peer in self.peers.values_mut() {
-            if let Some((position, points)) = peer.session.take_death_experience() {
-                orbs.extend(self.mobs.spawn_orb(position, points));
-            }
+        let sessions = self.peers.values_mut().map(|peer| &mut peer.session);
+        let left = sessions.filter_map(Session::take_death_experience);
+        let left = left.collect();
+        self.drop_experience(left);
+    }
+
+    fn drop_experience(&mut self, left: Vec<([f64; 3], i32)>) {
+        for (position, points) in left {
+            let payloads = self.mobs.drop_experience(position, points);
+            self.broadcast(&payloads);
         }
-        if !orbs.is_empty() {
-            self.broadcast(&orbs);
-        }
+    }
+
+    /// What was smelted in a furnace that somebody else than a player breaks.
+    fn drop_smelted(&mut self, pos: BlockPos) {
+        let key = (pos.x, pos.y, pos.z);
+        let chests = self.config.chests.lock();
+        let smelted = chests
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take_experience(key);
+        let at = [pos.x, pos.y, pos.z];
+        let mix = |seed: u64, v: &i32| seed.rotate_left(21) ^ *v as u64;
+        let mut rng = Rng::new(at.iter().fold(self.tick, mix));
+        let points = whole_points(smelted, &mut rng);
+        let middle = at.map(|v| f64::from(v) + 0.5);
+        self.drop_experience(vec![(middle, points)]);
     }
 
     /// The mobs' tick: spawning, movement, fights. Applies what comes out of it.
@@ -769,6 +787,7 @@ impl State {
                 y: cell[1],
                 z: cell[2],
             };
+            self.drop_smelted(pos);
             let held = self.set_block(pos, state).into_iter();
             let drops = held.map(|stack| ItemDrop {
                 stack,
@@ -1121,6 +1140,7 @@ impl State {
                 self.broadcast(&out.broadcast);
                 self.broadcast_except(id, &out.others);
                 self.spawn_drops(std::mem::take(&mut out.drops));
+                self.drop_experience(std::mem::take(&mut out.orbs));
                 if let Some(peer) = self.peers.get(&id) {
                     for payload in out.own {
                         if peer.tx.send(payload).is_err() {
@@ -1350,10 +1370,7 @@ impl State {
         }
         peer.session.put_away(&mut out);
         self.spawn_drops(out.drops);
-        if let Some((position, points)) = peer.session.take_death_experience() {
-            let orb = self.mobs.spawn_orb(position, points);
-            self.broadcast(&orb);
-        }
+        self.drop_experience(peer.session.take_death_experience().into_iter().collect());
         if peer.announced {
             let mut payloads = Vec::new();
             if let Ok(payload) = (ent_cb::RemoveEntities {
@@ -1875,6 +1892,32 @@ mod tests {
         });
         assert!(state.config.chests.lock().unwrap().is_empty());
         assert_eq!(state.items.len(), 1);
+    }
+
+    #[test]
+    fn a_blast_throws_out_the_experience_of_a_furnace() {
+        use super::super::save::{SavedContainerV774, SavedStoveV774};
+        let (config, world, _, at) = sleeper();
+        let mut state = state_with(config, world);
+        let furnace = SavedStoveV774 {
+            lit_left: 0,
+            lit_total: 0,
+            cook: 0,
+            cook_total: 0,
+            experience_hundredths: 1000,
+        };
+        let container = SavedContainerV774 {
+            position: [at.x, at.y, at.z],
+            items: Vec::new(),
+            furnace: Some(furnace),
+        };
+        *state.config.chests.lock().unwrap() =
+            ChestStore::restore(&[container], &state.config.items);
+        state.apply_mob_output(MobOutput {
+            blocks: vec![([at.x, at.y, at.z], 0)],
+            ..MobOutput::default()
+        });
+        assert_eq!(state.mobs.orb_count(), 2, "7 and 3 points");
     }
 
     #[test]

@@ -157,7 +157,10 @@ fn every_kind_is_known_by_its_name() {
 /// What all orbs are worth. The real server makes several orbs of most amounts
 /// (`1.21.11-experience/blocks.json`, run 53168766877), so the tests count points.
 fn points(mobs: &Mobs) -> i32 {
-    mobs.orbs.iter().map(|orb| orb.value).sum()
+    mobs.orbs
+        .iter()
+        .map(|orb| orb.value * orb.count as i32)
+        .sum()
 }
 
 fn attacker(since: u64) -> Attacker {

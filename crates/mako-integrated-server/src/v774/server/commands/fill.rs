@@ -162,6 +162,7 @@ impl State {
                     }
                     let pos = BlockPos { x, y, z };
                     if fill.instead == Instead::Destroy {
+                        self.drop_smelted(pos);
                         let held = self.empty(pos);
                         if let Some(peer) = self.peers.get_mut(&source.player) {
                             peer.session.break_open(before, held, pos, out)?;

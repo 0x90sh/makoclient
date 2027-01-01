@@ -394,8 +394,15 @@ impl SavedMobV774 {
 pub struct SavedOrbV774 {
     pub position: [f64; 3],
     pub velocity: [f64; 3],
+    /// What each of its `count` pieces is worth.
     pub value: i32,
+    #[serde(default = "one")]
+    pub count: u32,
     pub age: u32,
+}
+
+const fn one() -> u32 {
+    1
 }
 
 impl SavedOrbV774 {
@@ -405,6 +412,7 @@ impl SavedOrbV774 {
         within(&self.position, 3.0e7)
             && within(&self.velocity, 100.0)
             && (1..=i32::from(i16::MAX)).contains(&self.value)
+            && self.count > 0
             && self.age < mobs::ORB_LIFETIME
     }
 }

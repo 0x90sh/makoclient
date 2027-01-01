@@ -5,7 +5,6 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::ItemRegistry;
 
 use super::super::items::{ItemDrop, Rng};
-use super::orbs::{MAX_ORBS, Orb};
 use super::{Mob, MobKind, MobOutput, Mobs, PendingLoot, gear, jockey};
 
 /// Looting's number in the real client's list of enchantments.
@@ -119,18 +118,8 @@ impl Mobs {
             let dropped = dropped.into_iter().map(|piece| (piece, at));
             self.pending_gear.extend(dropped);
         }
-        let orb = Orb {
-            id: self.allocate(),
-            position: [mob.position[0], mob.position[1] + 0.25, mob.position[2]],
-            velocity: [rng.spread(0.05), 0.1, rng.spread(0.05)],
-            value,
-            age: 0,
-            sent: [mob.position[0], mob.position[1] + 0.25, mob.position[2]],
-        };
-        if self.orbs.len() < MAX_ORBS {
-            out.broadcast.extend(orb.spawn_payloads(&self.entity_ids));
-            self.orbs.push(orb);
-        }
+        out.broadcast
+            .extend(self.drop_experience(mob.position, value));
     }
 
     pub(super) fn flush_loot(&mut self, items: &ItemRegistry, out: &mut MobOutput) {

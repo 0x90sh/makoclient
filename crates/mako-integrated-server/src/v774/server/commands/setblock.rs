@@ -81,9 +81,12 @@ impl State {
             return Ok(Err(refuse("commands.setblock.failed", Vec::new())));
         }
         if instead == Instead::Destroy {
+            self.drop_smelted(pos);
             let held = self.empty(pos);
             if let Some(peer) = self.peers.get_mut(&source.player) {
                 peer.session.break_open(before, held, pos, out)?;
+                let points = peer.session.block_experience(before, None);
+                out.drop_experience(pos, points);
             }
         }
         self.set_block(pos, block.state);

@@ -166,14 +166,15 @@ fn mobs() -> SavedMobsV774 {
         gear: None,
     };
     let (ground, far) = (f64::from(GROUND), 200.5);
-    let orb = |value, age| SavedOrbV774 {
+    let orb = |value, count, age| SavedOrbV774 {
         position: [far, ground, -far],
         velocity: [0.0; 3],
         value,
+        count,
         age,
     };
     SavedMobsV774 {
-        orbs: vec![orb(37, 100), orb(7, 2000)],
+        orbs: vec![orb(37, 1, 100), orb(7, 3, 2000)],
         mobs: vec![
             SavedMobV774 {
                 growth: 12_000,
