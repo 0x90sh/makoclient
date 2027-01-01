@@ -177,3 +177,19 @@ Questions for the next run (jobs read and steps), before it:
 - **A8:** surface as a noise of x and z, with floodedness -10 (only the surface can make fluid) (ps).
 - **A9:** erosion and depth as noises, and the other four climate entries together (cl), with floodedness 10.
 - Sea level under the lava level and just over it (se).
+
+## 2027-01-01 21:48 A2, where floodedness is read (run 53191187000, c_flood_0, 1, 2, 7; about 2,930 centres each, y 1300..1700)
+
+Search over 638 x 638 reading points (see the plan; n 2 to 128). **One point has no exception in all four worlds: the centre
+itself (x, y, z).** The next best (x, z right, y off by one) has 131 to 149 wrong centres. The border sea level / less lies
+between 0.00055 and 0.00092 in units of 1000, so near 0.8 (fixed better in the next run).
+
+## 2027-01-01 22:00 A2, A3, A4, A8, A9: tables (run 53197146344, jobs read and steps), before any fit
+
+`states_run53197146344.npz`: for every dimension one row for each centre: x, y, z, highest fluid block, lowest air block, number of
+marker, lava and air blocks nearest to it. `spreadtab.txt`: the levels seen for each constant spread; `lavatab.txt` the fluids.
+Seen without a fit: for spread 0.05 to 0.25 the levels are 20 + 40 k, and from 0.35, 0.65, 0.95, 1.25 (and below 0 from -0.05, -0.35,
+-0.65, -0.95, -1.25) they are 3 higher (lower) each time. Lava at -0.35 and lower and at 0.35 and higher, for centres with the
+level -20, not with 20 and higher.
+Three or four centres in each world are "not flat": a few blocks nearest to them show another centre's level. To look at:
+perhaps the server does not look at all boxes around a block.
