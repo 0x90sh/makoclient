@@ -752,10 +752,11 @@ def joining(world):
     world.put(HOME)
     setup = [orb(4.5, 200, 4.5, v) for _ in range(60) for v in (1, 3, 7)]
     result.append(record(world, "60 each of values 1, 3 and 7 at one place", setup, 130))
-    world.put(HOME)
-    setup = [orb(4.5, 204, 4.5, more=",NoGravity:1b,Age:500s") for _ in range(40)]
-    setup += [orb(1.5, 204, 4.5, 3, (0.1, 0, 0), f",NoGravity:1b,Age:{i * 3}s") for i in range(40)]
-    result.append(record(world, "40 that lie there for 500 ticks, and 40 younger ones that come near", setup, 80))
+    for away in (3.0, 2.2):
+        world.put(HOME)
+        setup = [orb(4.5, 204, 4.5, more=",NoGravity:1b,Age:500s") for _ in range(40)]
+        setup += [orb(4.5 - away, 204, 4.5, 3, (0.1, 0, 0), f",NoGravity:1b,Age:{i * 3}s") for i in range(40)]
+        result.append(record(world, f"40 that lie there for 500 ticks, and 40 younger ones that come from {away}", setup, 80))
     return result
 
 
