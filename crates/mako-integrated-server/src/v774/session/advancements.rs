@@ -49,6 +49,7 @@ impl Session {
             counted.clone_from(slot);
             earned.extend(progress.inventory_changed(menu, at, now_ms()));
         }
+        let mut points = 0i32;
         for reached in earned {
             if let Some(content) = all.announcement(&reached.id, self.chat_name()) {
                 let line = SystemChat {
@@ -59,12 +60,20 @@ impl Session {
                 out.send(&line)?;
                 out.send_others(&line)?;
             }
-            if reached.experience > 0 {
-                self.add_experience(reached.experience, out)?;
-            }
+            points = points.saturating_add(reached.experience.max(0));
         }
-        let update = self.reached.progress.as_mut().and_then(Progress::update);
-        update.map_or(Ok(()), |update| out.send(&update))
+        // The real server tells the score, then the update, then the experience bar (run 53168052459).
+        let mut gained = Output::default();
+        if points > 0 {
+            self.add_experience(points, &mut gained)?;
+        }
+        out.own.extend(gained.broadcast.iter().cloned());
+        out.others.extend(gained.broadcast);
+        if let Some(update) = self.reached.progress.as_mut().and_then(Progress::update) {
+            out.send(&update)?;
+        }
+        out.own.extend(gained.own);
+        Ok(())
     }
 
     /// The player looks at a tab. The server answers when another one is chosen by that.

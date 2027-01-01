@@ -14,7 +14,6 @@ use std::sync::Arc;
 
 use mako_protocol::v774::screens::clientbound::{Advancement, FLAG_HIDDEN};
 
-pub(super) use limits::keep_within_limits;
 pub use player::{Earned, Progress};
 
 /// When each criterion was met, in milliseconds since 1970, by advancement and criterion. Only what

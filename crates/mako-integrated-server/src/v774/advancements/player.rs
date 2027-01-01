@@ -7,6 +7,7 @@ use mako_protocol::v774::screens::clientbound::{
 };
 use mako_protocol::v774::slot::Slot;
 
+use super::limits::Room;
 use super::{Advancements, Entry, SavedAdvancements};
 
 /// The slots of the player's menu that count: armour, inventory, hotbar and off hand, but not the
@@ -25,7 +26,8 @@ pub struct Earned {
 pub struct Progress {
     all: Arc<Advancements>,
     entries: Vec<State>,
-    /// What the save says of advancements and criteria that no file has today.
+    /// What the save says of advancements and criteria that no file has today, as far as there is room
+    /// for it beside all others.
     unknown: SavedAdvancements,
     started: bool,
     news: bool,
@@ -68,10 +70,27 @@ impl Progress {
                 changed: false,
             }
         });
+        let entries = entries.collect();
+        let mut room = Room::new();
+        for entry in &all.entries {
+            for name in &entry.criteria {
+                room.add(&entry.wire.id, name, i64::MIN);
+            }
+        }
+        let mut rest = room.rest();
+        for (id, criteria) in &unknown {
+            for (name, met) in criteria {
+                rest.add(id, name, *met);
+            }
+        }
+        let left_out = room.left_out + rest.left_out;
+        if left_out > 0 {
+            log::warn!("{left_out} criteria of advancements have no room in the player file");
+        }
         Self {
-            entries: entries.collect(),
+            entries,
             all,
-            unknown,
+            unknown: rest.saved,
             started: false,
             news: false,
         }
@@ -233,15 +252,19 @@ impl Progress {
     }
 
     pub fn saved(&self) -> SavedAdvancements {
-        let mut saved = self.unknown.clone();
+        let mut room = Room::new();
         for (entry, state) in self.all.entries.iter().zip(&self.entries) {
             for (name, met) in entry.criteria.iter().zip(&state.met) {
                 if let Some(met) = met {
-                    let criteria = saved.entry(entry.wire.id.clone()).or_default();
-                    criteria.insert(name.clone(), *met);
+                    room.add(&entry.wire.id, name, *met);
                 }
             }
         }
-        saved
+        for (id, criteria) in &self.unknown {
+            for (name, met) in criteria {
+                room.add(id, name, *met);
+            }
+        }
+        room.saved
     }
 }

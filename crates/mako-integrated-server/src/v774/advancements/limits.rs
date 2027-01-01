@@ -1,33 +1,57 @@
-//! What the player file may hold. All 125 advancements of the game take about 20 KiB there.
+//! How much of the player file the advancements may take. It may have 1 MiB, or it does not open any
+//! more, and the data of the items takes up to 768 KiB of that.
+
+use serde::Serialize;
 
 use super::SavedAdvancements;
 
-const MAX_ENTRIES: usize = 4096;
-const MAX_CRITERIA: usize = 4096;
-const MAX_NAME_CHARS: usize = 256;
+/// All 125 advancements of the game take about 20 KiB.
+const MAX_BYTES: usize = 128 * 1024;
 
-/// Leaves out what is too much or has too long a name. The rest of the player file is fine.
-pub fn keep_within_limits(saved: &mut SavedAdvancements) {
-    let fits = |name: &str| name.chars().count() <= MAX_NAME_CHARS;
-    let mut left_out = 0;
-    saved.retain(|id, criteria| {
-        let before = criteria.len();
-        criteria.retain(|name, _| fits(name));
-        while criteria.len() > MAX_CRITERIA {
-            criteria.pop_last();
+/// Takes criteria as long as there is room for them in the file.
+#[derive(Debug)]
+pub(super) struct Room {
+    left: usize,
+    pub saved: SavedAdvancements,
+    pub left_out: usize,
+}
+
+impl Room {
+    pub fn new() -> Self {
+        Self::of(MAX_BYTES)
+    }
+
+    /// As much room as there is left here.
+    pub fn rest(&self) -> Self {
+        Self::of(self.left)
+    }
+
+    fn of(left: usize) -> Self {
+        Self {
+            left,
+            saved: SavedAdvancements::new(),
+            left_out: 0,
         }
-        left_out += before - criteria.len();
-        let keep = fits(id);
-        left_out += usize::from(!keep);
-        keep
-    });
-    while saved.len() > MAX_ENTRIES {
-        saved.pop_last();
-        left_out += 1;
     }
-    if left_out > 0 {
-        log::warn!("the player file has too much about advancements: {left_out} are left out");
+
+    pub fn add(&mut self, id: &str, criterion: &str, met: i64) {
+        let mut takes = written(criterion) + written(met) + ":,".len();
+        if !self.saved.contains_key(id) {
+            takes += written(id) + ":{},".len();
+        }
+        let Some(left) = self.left.checked_sub(takes) else {
+            self.left_out += 1;
+            return;
+        };
+        self.left = left;
+        let criteria = self.saved.entry(id.to_owned()).or_default();
+        criteria.insert(criterion.to_owned(), met);
     }
+}
+
+/// The bytes of a value in the file.
+fn written(value: impl Serialize) -> usize {
+    serde_json::to_vec(&value).map_or(MAX_BYTES, |bytes| bytes.len())
 }
 
 #[cfg(test)]
@@ -36,33 +60,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_player_file_with_too_much_still_opens() {
-        let entry = |id: String, criteria: usize| {
-            let criteria = (0..criteria).map(|number| (format!("{number:05}"), 1));
-            (id, criteria.collect())
-        };
-        let mut saved = SavedAdvancements::from([
-            entry("a".repeat(MAX_NAME_CHARS), 1),
-            entry("a".repeat(MAX_NAME_CHARS + 1), 1),
-            entry("a:many".into(), MAX_CRITERIA + 1),
-        ]);
-        let long = ("c".repeat(MAX_NAME_CHARS + 1), 1);
-        saved.insert("a:long".into(), [long, ("c".into(), 1)].into());
-        saved.extend((0..MAX_ENTRIES).map(|number| entry(format!("b:{number:05}"), 1)));
-
-        let dir = tempfile::tempdir().unwrap();
-        let mut data = PlayerDataV774::new();
-        data.advancements = Some(saved);
-        data.experience = 5;
-        write_player(dir.path(), 1, &data).unwrap();
-        let data = read_player(dir.path(), 1).unwrap().unwrap();
-        assert_eq!(data.experience, 5);
-        let saved = data.advancements.unwrap();
-        assert_eq!(saved.len(), MAX_ENTRIES);
-        assert!(saved.contains_key(&"a".repeat(MAX_NAME_CHARS)));
-        assert!(!saved.contains_key(&"a".repeat(MAX_NAME_CHARS + 1)));
-        assert_eq!(saved["a:many"].len(), MAX_CRITERIA);
-        assert_eq!(saved["a:long"], [("c".to_owned(), 1)].into());
+    fn the_room_is_counted_as_it_is_written() {
+        let mut room = Room::new();
+        let strange = ["\u{1}", "\"", "\u{1f600}", "plain"];
+        for number in 0..20_000 {
+            let name = strange[number % 4].repeat(number % 9);
+            room.add(&format!("{name}{}", number / 3), &name, i64::MIN);
+        }
+        let bytes = written(&room.saved);
+        assert!(room.left_out > 0);
+        assert!((MAX_BYTES - 1024..=MAX_BYTES).contains(&bytes), "{bytes}");
     }
 
     /// What an older Mako does with our field, and we with one of a newer Mako.

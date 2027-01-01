@@ -1,16 +1,25 @@
 //! Advancements in a world with several players.
 
+use mako_protocol::v774::metadata::EntityDataValue;
+use mako_protocol::v774::metadata::clientbound::SetEntityData;
+use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound::{SetExperience, SystemChat};
 use mako_protocol::v774::screens::clientbound::{SelectAdvancementsTab, UpdateAdvancements};
 use mako_protocol::v774::screens::serverbound::AdvancementTab;
+use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use serde_json::json;
 
-use super::super::advancements::Advancements;
+use super::super::advancements::{Advancements, SavedAdvancements};
 use super::super::guests::Guest as Known;
+use super::super::save::{SavesV774, WorldTypeV774, read_player};
 use super::hostile_tests::{OWNER, Server, command, config};
 use super::*;
+use crate::save::GameMode;
 
 const GUEST: u64 = 2;
+/// The score among the entity data of a player.
+const SCORE: u8 = 18;
 
 fn with_advancements() -> ServerConfig {
     let config = config();
@@ -58,6 +67,14 @@ fn heard(packets: &Receiver<Vec<u8>>) -> Vec<String> {
             let added: Vec<&str> = added.collect();
             Some(format!("{} {}", update.reset, added.join(" ")))
         }
+        SetEntityData::ID => {
+            let data = SetEntityData::decode(&payload).unwrap();
+            let score = data
+                .entries
+                .into_iter()
+                .find(|entry| entry.index == SCORE)?;
+            (score.value != EntityDataValue::Int(0)).then(|| format!("{:?}", score.value))
+        }
         SetExperience::ID => {
             let total = SetExperience::decode(&payload).unwrap().total;
             (total > 0).then(|| format!("{total} points"))
@@ -88,8 +105,9 @@ fn everybody_hears_of_it_and_only_the_player_gets_it() {
 
     server.send(OWNER, &command("give Guest minecraft:stick"));
     server.state.tick();
-    assert_eq!(heard(&server.owner), [TASK]);
-    assert_eq!(heard(&guest.rx), [TASK, "12 points", "false "]);
+    assert_eq!(heard(&server.owner), [TASK, "Int(12)"]);
+    let real_order = [TASK, "Int(12)", "false ", "12 points"];
+    assert_eq!(heard(&guest.rx), real_order);
 
     server.send(OWNER, &command("give Owner minecraft:stone"));
     server.state.tick();
@@ -124,4 +142,69 @@ fn without_files_nothing_is_sent() {
     server.send(OWNER, &command("give Owner minecraft:stone"));
     server.state.tick();
     assert!(heard(&server.owner).is_empty());
+}
+
+/// A player file over 1 MiB would not open any more.
+#[test]
+fn strange_entries_and_a_full_inventory_fit_into_the_player_file() {
+    let root = tempfile::tempdir().unwrap();
+    let saves = SavesV774::new(Some(root.path().to_owned()));
+    let kind = WorldTypeV774::Flat;
+    let (folder, _) = saves
+        .create("Full", 1, GameMode::Survival, kind, 1)
+        .unwrap();
+    let config = with_advancements();
+    let (blocks, items) = (config.blocks.clone(), config.items.clone());
+    let stone = i32::from(items.index("minecraft:stone").unwrap());
+    let target = saves.open_locked(&folder, blocks, items).unwrap();
+    let dir = target.dir().to_owned();
+    let mut server = Server::new(config);
+    server.state.save = Some(target);
+    let join = |server: &mut Server| {
+        let known = Known::new("Guest".into(), None);
+        server.guest_known(known, GUEST, PlayerMode::Creative, true)
+    };
+    let guest = join(&mut server);
+    let file = server.session(GUEST).file();
+    server.state.leave(GUEST);
+    drop(guest);
+
+    let mut data = read_player(&dir, file).unwrap().unwrap();
+    let strange = (0..9_000).map(|number| {
+        let id = format!("a:{number:05}{}", "x".repeat(60));
+        (id, [("c".to_owned(), 1_798_821_956_448)].into())
+    });
+    let mut strange: SavedAdvancements = strange.collect();
+    strange.insert("a:root".into(), [("c".to_owned(), 5)].into());
+    data.advancements = Some(strange);
+    write_player(&dir, file, &data).unwrap();
+    assert!(
+        read_player(&dir, file).unwrap().is_some(),
+        "it is no larger"
+    );
+
+    let _guest = join(&mut server);
+    const SLOTS: std::ops::Range<i16> = 9..46;
+    for slot in SLOTS {
+        let name = Nbt::String("n".repeat(15_500));
+        let item = Slot {
+            count: 1,
+            item_id: stone,
+            added: vec![DataComponent::CustomName(name)],
+            removed: Vec::new(),
+        };
+        server.send(GUEST, &SetCreativeModeSlot { slot, item });
+    }
+    server.state.tick();
+    server.state.leave(GUEST);
+    let data = read_player(&dir, file).unwrap().unwrap();
+    assert_eq!(data.inventory.len(), SLOTS.len());
+    let whole = |slot: &SavedSlotV774| slot.stack.patch.data.is_some();
+    assert!(
+        data.inventory.iter().all(whole),
+        "with everything they have"
+    );
+    let saved = data.advancements.unwrap();
+    assert_eq!(saved["a:root"]["c"], 5, "what the files know stays");
+    assert!((1_000..2_000).contains(&saved.len()), "{}", saved.len());
 }

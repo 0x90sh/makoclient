@@ -16,7 +16,7 @@ pub use crate::save::SaveLock;
 use crate::save::write_atomic;
 use crate::save::{GameMode, PlayerState, SaveError, clean_name, folder_name, valid_folder};
 
-use super::advancements::{SavedAdvancements, keep_within_limits};
+use super::advancements::SavedAdvancements;
 use super::terrain_vanilla::VanillaFiles;
 use super::world::first_use_order;
 
@@ -1147,9 +1147,6 @@ pub fn read_player(dir: &Path, uuid: u128) -> Result<Option<PlayerDataV774>, Sav
             && slot.stack.is_valid()
             && slot.stack.patch.version == PLAYER_FORMAT
     });
-    if let Some(saved) = &mut data.advancements {
-        keep_within_limits(saved);
-    }
     Ok(Some(data))
 }
 
