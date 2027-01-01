@@ -444,7 +444,12 @@ pub fn start(handle: &Handle, start: process::Start) -> Result<(Snapshot, bool)>
     let (accounts, own_dir, version_id) = lock(handle)?.begin_start()?;
     let checked_version = version_id.clone();
     let (session, files) = {
+        let asked = Instant::now();
         let session = accounts.launch_session();
+        crate::startup::note(&format!(
+            "sign-in for Play took {} ms",
+            asked.elapsed().as_millis()
+        ));
         let files = resolve_game_files(&own_dir, &checked_version);
         (session, files)
     };
