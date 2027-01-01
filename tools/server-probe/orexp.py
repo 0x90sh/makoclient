@@ -185,6 +185,9 @@ class Bot:
 
     def respawn(self):
         self.send(0x0B, lan.varint(0))
+        time.sleep(1)
+        self.send(0x2B)
+        time.sleep(4)
 
 
 FUNCTIONS = {
@@ -651,7 +654,7 @@ def windows(world):
 
 def smelting(world):
     """What a furnace keeps while it works and when a hopper empties it."""
-    full = '{Items:[{Slot:0b,id:"minecraft:barrier",count:5},{Slot:1b,id:"minecraft:coal",count:2}]}'
+    full = '{Items:[{Slot:0b,id:"minecraft:barrier",count:5},{Slot:1b,id:"minecraft:coal",count:2}],cooking_total_time:20s}'
     world.put(HOME)
     world.ask("setblock 4 200 4 hopper", f"setblock 4 201 4 furnace{full}", f"setblock 8 200 4 furnace{full}")
     world.wait(140)
@@ -660,11 +663,48 @@ def smelting(world):
     return said
 
 
+def paying(world):
+    """The output of a furnace is taken while the world runs: where the orbs come from and when they are taken."""
+    world.put(FLOOR)
+    world.ask("clear Bot", f"setblock 4 200 4 {furnace({'one': 300}, count=10)} strict", "tick unfreeze")
+    world.ask("data remove storage mako:rec ticks", "data modify storage mako:now on set value 1b")
+    world.bot.log, world.bot.logging = [], True
+    world.bot.use((4, 200, 4))
+    time.sleep(0.5)
+    world.bot.click(2, 0, 0)
+    world.wait(60)
+    world.ask("data modify storage mako:now on set value 0b", "setblock 4 200 4 air strict", "clear Bot")
+    world.bot.logging = False
+    ticks = world.storage()["rec"]["ticks"]
+    for tick in ticks:
+        tick["orbs"] = [{k: o[k] for k in KEPT if k in o} for o in tick["orbs"]]
+    return {"ticks": clean(ticks), "packets": world.bot.log}
+
+
+def hard(world):
+    """Blocks that even this player does not break at once."""
+    world.ask("effect give Bot haste infinite 255 true")
+    time.sleep(1)
+    result = {}
+    for block in ("trial_spawner", "vault", "ancient_debris", "obsidian", "ender_chest"):
+        for tool in (PICKAXE, "air"):
+            world.hold(tool)
+            world.ask("function mako:clear", f'function mako:place {{block:"{block}"}}')
+            world.bot.dig(POINTS)
+            world.ask("function mako:collect")
+            found = world.bulk()[-1]
+            result[f"{block} {tool}"] = {"orbs": len(found["orbs"]), "left": len(found["left"]), "asked": len(POINTS)}
+    world.ask("effect clear Bot")
+    print(result, flush=True)
+    return result
+
+
 def deaths(world):
     """What a dead player leaves, and where."""
     result = []
-    cases = ((0, 0), (0, 5), (1, 0), (1, 8), (2, 0), (5, 3), (7, 0), (14, 0), (15, 0), (16, 0), (30, 20), (100, 0))
+    cases = ((0, 5), (1, 0), (1, 8), (2, 0), (5, 3), (7, 0), (14, 0), (15, 0), (30, 20), (100, 0))
     world.ask("tick freeze")
+    time.sleep(4)
     for levels, points in cases:
         world.put(FLOOR)
         world.ask(f"experience set Bot {levels} levels", f"experience set Bot {points} points")
@@ -672,7 +712,6 @@ def deaths(world):
         world.ask("kill Bot", "function mako:collect")
         found = world.bulk()[-1]["orbs"]
         world.bot.respawn()
-        time.sleep(1)
         after = world.ask("data get entity Bot XpTotal")
         result.append({"levels": levels, "points": points, "before": before, "after": after, "orbs": clean(found)})
         print(levels, points, split_text(found), before, after, flush=True)
@@ -704,42 +743,82 @@ def orb(x, y, z, value=3, motion=(0, 0, 0), more=""):
     return f"summon experience_orb {x} {y} {z} {{Value:{value}s,Motion:[{speed}]{more}}}"
 
 
-GAPS = (0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0)
-
-
 def joining(world):
     """Orbs that lie together, far from the player."""
-    scenes, groups = [], []
+    result = []
     world.put(HOME)
     setup = [orb(4.5, 200, 4.5, 3, more=f",Age:{i * 7}s") for i in range(200)]
-    scenes.append(record(world, "200 of value 3 at one place, each 7 ticks older", setup, 130))
+    result.append(record(world, "200 of value 3 at one place, each 7 ticks older", setup, 130))
     world.put(HOME)
     setup = [orb(4.5, 200, 4.5, v) for _ in range(60) for v in (1, 3, 7)]
-    scenes.append(record(world, "60 each of values 1, 3 and 7 at one place", setup, 130))
-    bases = [[-20.0 + 8 * (n % 6), 204.0, -18.0 + 12 * (n // 6)] for n in range(len(GAPS))]
+    result.append(record(world, "60 each of values 1, 3 and 7 at one place", setup, 130))
+    world.put(HOME)
+    setup = [orb(4.5, 204, 4.5, more=",NoGravity:1b,Age:500s") for _ in range(40)]
+    setup += [orb(1.5, 204, 4.5, 3, (0.1, 0, 0), f",NoGravity:1b,Age:{i * 3}s") for i in range(40)]
+    result.append(record(world, "40 that lie there for 500 ticks, and 40 younger ones that come near", setup, 80))
+    return result
+
+
+GAPS = (0.2, 0.3, 0.4, 0.45, 0.5, 0.55, 0.6, 0.7, 0.75, 0.8, 0.9, 0.95, 1.0, 1.05, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5)
+
+
+def gaps(world):
+    """From how far away two orbs join. Orbs only join when their ids are the same modulo 40, so 40 and 40 are needed."""
+    result = []
+    bases = [(-20.0 + 8 * (n % 6), 204.0, -18.0 + 10 * (n // 6)) for n in range(len(GAPS))]
     for axis in (0, 1, 2):
         world.put(HOME)
         setup = []
         for base, gap in zip(bases, GAPS):
             other = list(base)
             other[axis] += gap
-            for _ in range(60):
-                setup += [orb(*base, more=",NoGravity:1b"), orb(*other, more=",NoGravity:1b")]
+            setup += [orb(*base, more=",NoGravity:1b")] * 40 + [orb(*other, more=",NoGravity:1b")] * 40
         world.ask("tick freeze", *setup, "tick unfreeze")
-        found = []
-        for _ in range(8):
-            world.wait(30)
-            world.ask("function mako:collect_all")
-            orbs = world.bulk()[-1]["orbs"]
-            here = []
-            for base in bases:
-                mine = [o for o in orbs if abs(o["Pos"][0] - base[0]) < 3.5 and abs(o["Pos"][2] - base[2]) < 5.5]
-                first = [o for o in mine if abs(o["Pos"][axis] - base[axis]) < 0.01]
-                here.append([len(first), len(mine) - len(first), sum(o["Count"] for o in mine)])
-            found.append(here)
-        groups.append({"axis": axis, "gaps": GAPS, "every 30 ticks: orbs at the first place, at the second, pieces": found})
-        print(groups[-1], flush=True)
-    return {"scenes": scenes, "gaps": groups}
+        world.wait(50)
+        world.ask("function mako:collect_all")
+        orbs = world.bulk()[-1]["orbs"]
+        for base, gap in zip(bases, GAPS):
+            mine = [o for o in orbs if abs(o["Pos"][0] - base[0]) < 3.5 and abs(o["Pos"][2] - base[2]) < 4.5]
+            first = sum(abs(o["Pos"][axis] - base[axis]) < 0.01 for o in mine)
+            result.append({"axis": axis, "gap": gap, "first place": first, "second place": len(mine) - first})
+            print(result[-1], flush=True)
+    return result
+
+
+def adding(world):
+    """A new amount where orbs lie already, in a world that stands still: when does it join one of them?"""
+    world.hold(PICKAXE)
+    world.ask("function mako:clear")
+    world.bot.log, world.bot.logging = [], True
+    for _ in range(250):
+        world.ask(f"setblock {at(POINTS[0])} {furnace({'one': 3})} strict")
+        world.bot.dig(POINTS[:1])
+        world.ask("function mako:collect_all")
+    world.bot.logging = False
+    ids = {entry[2]: entry[1] for entry in world.bot.log if entry[0] == "spawn"}
+    steps = []
+    for found in world.bulk():
+        uuids = ["".join(f"{part & 0xFFFFFFFF:08x}" for part in o["UUID"]) for o in found["orbs"]]
+        steps.append({ids.get(uuid, uuid): o["Count"] for uuid, o in zip(uuids, found["orbs"])})
+    distances = []
+    asked = [(axis, sign * gap) for axis in (0, 1, 2) for sign in (1, -1) for gap in GAPS]
+    for turn in range(2):
+        spots = SPARSE[turn * len(asked) :][: len(asked)]
+        world.ask("function mako:clear")
+        lines = []
+        for (axis, gap), point in zip(asked, spots):
+            place = [c + 0.5 for c in point]
+            place[axis] += gap
+            lines += [orb(*place)] * 40 + [f"setblock {at(point)} {furnace({'one': 3})} strict"]
+        world.ask(*lines)
+        world.bot.dig(spots)
+        world.ask("function mako:collect_all")
+        orbs = world.bulk()[-1]["orbs"]
+        for (axis, gap), point in zip(asked, spots):
+            mine = [o for o in orbs if all(abs(o["Pos"][i] - point[i] - 0.5) < 3.5 for i in range(3))]
+            distances.append({"axis": axis, "gap": gap, "joined": max(o["Count"] for o in mine) == 2, "orbs": len(mine)})
+    print([(d["axis"], d["gap"]) for d in distances if d["joined"]], flush=True)
+    return {"one place": steps, "distances": distances}
 
 
 def flying(world):
@@ -786,6 +865,18 @@ def taking(world):
         for i in range(150)
     ]
     result.append(record(world, "one after the other from all sides", [], 40, then))
+    world.put(FLOOR)
+    world.ask("gamemode creative Bot")
+    result.append(record(world, "a player in Creative", [orb(3.5, 200, 0.5, 100)], 40))
+    world.ask("gamemode survival Bot")
+    second = Bot("Second")
+    world.ask(f"tp Second {FLOOR}")
+    time.sleep(4)
+    world.put(FLOOR)
+    setup = [orb(0.5, 200, 0.5, 100 + i) for i in range(16)]
+    result.append(record(world, "16 different ones at the feet of two players", setup, 50))
+    second.alive = False
+    second.guest.sock.close()
     return result
 
 
@@ -866,8 +957,8 @@ def saving(world):
     return {"before": before, "file": files, "after": after, "after 20 ticks": clean(world.bulk()[-1]["orbs"])}
 
 
-FROZEN = (scan, amounts, splits, parts, breaking, windows)
-PARTS = (*FROZEN, smelting, deaths, joining, flying, taking, ages, mobs, saving)
+FROZEN = (scan, amounts, splits, parts, breaking, adding, hard, windows)
+PARTS = (*FROZEN, smelting, paying, deaths, joining, gaps, flying, taking, ages, mobs, saving)
 
 
 def main():
