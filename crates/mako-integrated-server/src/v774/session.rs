@@ -338,6 +338,8 @@ mod body;
 mod mode;
 mod orders;
 mod ping;
+#[cfg(test)]
+mod recorded;
 
 pub use body::Looks;
 pub use mode::PlayerMode;

@@ -24,6 +24,8 @@ use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 mod chat_tests;
 mod farm;
 #[cfg(test)]
+mod hazard_tests;
+#[cfg(test)]
 mod hostile_tests;
 mod lids;
 mod line;

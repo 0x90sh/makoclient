@@ -1,0 +1,51 @@
+//! Puts a player into the state a recorded scene begins with (`server/hazard_tests.rs`).
+
+use mako_protocol::v774::slot::Slot;
+
+use super::{Output, Session};
+use crate::v774::vitals::Vitals;
+
+/// The menu slot of the boots; the other pieces are above them.
+const BOOTS: usize = 8;
+
+impl Session {
+    pub(in crate::v774) fn start_recorded(
+        &mut self,
+        at: [f64; 3],
+        on_ground: bool,
+        set: impl FnOnce(&mut Vitals),
+    ) {
+        self.position = at;
+        self.last_move = Some(at);
+        self.on_ground = on_ground;
+        self.vitals = Vitals::new();
+        set(&mut self.vitals);
+    }
+
+    /// The keys that were down already.
+    pub(in crate::v774) fn hold_recorded(&mut self, sneaks: bool, sprints: bool) {
+        self.sneaking = sneaks;
+        self.sprinting = sprints;
+    }
+
+    /// `piece` counts from the feet.
+    pub(in crate::v774) fn wear_recorded(&mut self, piece: usize, item: &str) {
+        let id = self.config.items.index(item).unwrap();
+        self.inventory.player_slots[BOOTS - piece] = Slot {
+            count: 1,
+            item_id: i32::from(id),
+            added: Vec::new(),
+            removed: Vec::new(),
+        };
+    }
+
+    /// What `/damage` does.
+    pub(in crate::v774) fn wound_recorded(&mut self, amount: f32) {
+        self.take_damage(amount, None, None, &mut Output::default())
+            .unwrap();
+    }
+
+    pub(in crate::v774) fn recorded_vitals(&mut self) -> &mut Vitals {
+        &mut self.vitals
+    }
+}
