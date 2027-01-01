@@ -351,6 +351,14 @@ def check2():
     return out
 
 
+def order():
+    """Steep surfaces around the lava level: which of two columns is asked first?"""
+    dims, add = builder(square(0, 0, 14))
+    for octave in (-4, -3, -2):
+        add(f"or{-octave}", sea=-20, y=(-128, 256), floodedness=-10.0, preliminary=(-25.0, 70.0, octave, 1.0, 0.0))
+    return {"w1": {"seed": SEED, "dims": dims, "batch": 3, "freeze": False}}
+
+
 def check3():
     """The four settings of check2 and one more, on seeds that no search has used."""
     worlds = check2()
@@ -444,4 +452,4 @@ def r1_modern():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 4}, "check": {"seed": -987654321012345, "dims": check, "batch": 4}}
 
 
-JOBS = {"check3": check3, "exact2": exact2, "exact": exact, "check2": check2, "lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
+JOBS = {"order": order, "check3": check3, "exact2": exact2, "exact": exact, "check2": check2, "lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}

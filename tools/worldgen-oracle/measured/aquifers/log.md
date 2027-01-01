@@ -402,3 +402,10 @@ With it all twelve worlds of check2 and the three older seeds have 0 wrong. Thes
 - `regress.py` with the complete rules: see `regress.txt`.
 Job check3 (run 53205183099; seeds 5577006791947779410, -8674665223082153551, 31; settings a to f, e with sea level -54 and surface -70 +- 60, f with sea level 230 and
 surface 220 +- 120) is opened now; the rules are not changed any more before it.
+
+## 2027-01-01 23:05 Check on unseen seeds (run 53205183099, `check3.txt`)
+
+Seeds 5577006791947779410, -8674665223082153551, 31, six settings each, 256 chunks each: **0 wrong blocks in all 18 worlds** (453 million blocks, no stone).
+Setting e proves nothing over y -54: it has no fluid there at all. Settings a, b, c, d and f do (marker and lava over -54 in most of them).
+The order of (-16, 0) and (16, 0) is still not decided: no centre in six worlds of setting c can tell (`order4.py`). Job order: the same with
+a surface that changes faster (octaves -4, -3, -2).
