@@ -36,7 +36,7 @@ def nearest4(C,B,x0,y0,z0,nx,ny,nz):
                 for q in range(4): I[yi,zi,xi,q]=i4[q]; D[yi,zi,xi,q]=d4[q]
     return I,D
 def volume(path,lo=None,hi=None):
-    z=load(path); pal=[str(s).split(':')[1].split('[')[0] for s in z['palette']]; ch=z['chunks']; y0=int(z['min_y']); b=z['blocks']
+    z=load(path); pal=[str(s).split(':')[1].replace('[level=0]','').replace('lava[','air[').split('[')[0] for s in z['palette']]; ch=z['chunks']; y0=int(z['min_y']); b=z['blocks']
     lo=y0 if lo is None else lo; hi=y0+b.shape[1] if hi is None else hi; b=b[:,lo-y0:hi-y0]
     code={'air':0,'glass':1,'water':1,'lava':2,'stone':3}; lut=np.array([code[p] for p in pal],np.uint8); cx,cz=ch[:,0].min(),ch[:,1].min()
     v=np.full((hi-lo,(np.ptp(ch[:,1])+1)*16,(np.ptp(ch[:,0])+1)*16),9,np.uint8)

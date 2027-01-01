@@ -465,3 +465,9 @@ Then, before any formula, one variable at a time with the others held:
  (f) distance: with pair of levels and y held, strength against d1, d2: which single number u(d1, d2) orders it without exception? Kinds:
      D2 - D1, D2 / D1, and (D2 - D1) / D1, sqrt D2 - sqrt D1, sqrt D1 / sqrt D2, D1 alone, D2 alone, D1 + D2 (D = distance squared).
  (g) height: with u held: strength against y and the two levels; kinds as in the brief (steps, straight pieces, low polynomials, products).
+
+## 2027-01-02 00:01 A5, table `bar1.npz` (run 53209988495), before any formula
+
+(a) Yes: every block has one border. In six scenes of 40 worlds (31.5 million blocks each time) no stone came back at a lower density, and every block that
+is not stone is what the rules of A4 say. At density -3000 nothing is stone. Blocks that are ever stone: se 354,853, sehigh 846,437, ll 669,054,
+ll0 366,052, ls 354,904, lava 575,752. Columns: x, y, z, number of worlds with stone, four squared distances, four levels (-9999 empty), four fluids.
