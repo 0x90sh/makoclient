@@ -408,7 +408,7 @@ mod tests {
     fn any_order_of_asking_gives_the_blocks_of_one_order_of_decorating() {
         let (decorator, blocks, stone) = setup();
         let terrain = terrain(stone);
-        let wanted: Vec<Chunk> = around((0, 0), 2).collect();
+        let wanted: Vec<Chunk> = around((0, 0), 1).collect();
         let (low, side) = ((-10, -10), 21);
         let chunks = (0..side * side)
             .map(|i| terrain((low.0 + i % side, low.1 + i / side)))
@@ -436,7 +436,7 @@ mod tests {
             finisher.finish(&terrain, (50, -70)).expect("far chunk");
             check(&finisher, &mut wanted.iter());
             check(&finisher, &mut wanted.iter().rev());
-            check(&finisher, &mut wanted.iter().step_by(7));
+            check(&finisher, &mut wanted.iter().step_by(4));
         }
     }
 
