@@ -1,0 +1,1401 @@
+# 1.21.11 server, /loot mine: every block that exists
+# blocks	states	situations	tools	samples	outcomes
+acacia_button bamboo_button birch_button cherry_button crimson_button dark_oak_button grindstone jungle_button lever mangrove_button oak_button pale_oak_button polished_blackstone_button spruce_button stone_button warped_button	-;face=ceiling,facing=east	alone	all	2	itself
+acacia_button bamboo_button birch_button cherry_button crimson_button dark_oak_button grindstone jungle_button lever mangrove_button oak_button pale_oak_button polished_blackstone_button spruce_button stone_button warped_button	-	no entity	all	2	itself
+acacia_door bamboo_door birch_door cherry_door copper_door crimson_door dark_oak_door exposed_copper_door iron_door jungle_door mangrove_door oak_door oxidized_copper_door pale_oak_door spruce_door warped_door waxed_copper_door waxed_exposed_copper_door waxed_oxidized_copper_door waxed_weathered_copper_door weathered_copper_door	half=upper	alone,whole,no entity	all	2	-
+acacia_door bamboo_door birch_door cherry_door copper_door crimson_door dark_oak_door exposed_copper_door iron_door jungle_door mangrove_door oak_door oxidized_copper_door pale_oak_door spruce_door warped_door waxed_copper_door waxed_exposed_copper_door waxed_oxidized_copper_door waxed_weathered_copper_door weathered_copper_door	-;facing=east,hinge=right	alone	all	2	itself
+acacia_door bamboo_door birch_door cherry_door copper_door crimson_door dark_oak_door exposed_copper_door iron_door jungle_door mangrove_door oak_door oxidized_copper_door pale_oak_door spruce_door warped_door waxed_copper_door waxed_exposed_copper_door waxed_oxidized_copper_door waxed_weathered_copper_door weathered_copper_door	-	whole,no entity	all	2	itself
+acacia_fence acacia_planks acacia_pressure_plate allium amethyst_block ancient_debris andesite azalea azure_bluet bamboo_fence bamboo_mosaic bamboo_planks bamboo_pressure_plate beacon birch_fence birch_planks birch_pressure_plate black_carpet black_concrete black_concrete_powder black_terracotta black_wool blackstone blue_carpet blue_concrete blue_concrete_powder blue_orchid blue_terracotta blue_wool brewing_stand bricks brown_carpet brown_concrete brown_concrete_powder brown_mushroom brown_terracotta brown_wool cactus_flower calcite cartography_table cauldron cherry_fence cherry_planks cherry_pressure_plate chiseled_copper chiseled_deepslate chiseled_nether_bricks chiseled_polished_blackstone chiseled_quartz_block chiseled_red_sandstone chiseled_resin_bricks chiseled_sandstone chiseled_stone_bricks chiseled_tuff chiseled_tuff_bricks closed_eyeblossom coal_block coarse_dirt cobbled_deepslate cobblestone copper_bars copper_block copper_bulb copper_grate copper_lantern copper_torch cornflower cracked_deepslate_bricks cracked_deepslate_tiles cracked_nether_bricks cracked_polished_blackstone_bricks cracked_stone_bricks crafting_table crimson_fence crimson_fungus crimson_planks crimson_pressure_plate crimson_roots crying_obsidian cut_copper cut_red_sandstone cut_sandstone cyan_carpet cyan_concrete cyan_concrete_powder cyan_terracotta cyan_wool dandelion dark_oak_fence dark_oak_planks dark_oak_pressure_plate dark_prismarine dead_brain_coral_block dead_bubble_coral_block dead_fire_coral_block dead_horn_coral_block dead_tube_coral_block deepslate_bricks deepslate_tiles diamond_block diorite dirt dragon_egg dried_kelp_block dripstone_block emerald_block enchanting_table end_stone end_stone_bricks exposed_chiseled_copper exposed_copper exposed_copper_bars exposed_copper_bulb exposed_copper_grate exposed_copper_lantern exposed_cut_copper firefly_bush fletching_table flower_pot flowering_azalea gold_block granite gray_carpet gray_concrete gray_concrete_powder gray_terracotta gray_wool green_carpet green_concrete green_concrete_powder green_terracotta green_wool heavy_core honey_block honeycomb_block iron_bars iron_block jukebox jungle_fence jungle_planks jungle_pressure_plate lantern lapis_block light_blue_carpet light_blue_concrete light_blue_concrete_powder light_blue_terracotta light_blue_wool light_gray_carpet light_gray_concrete light_gray_concrete_powder light_gray_terracotta light_gray_wool lily_of_the_valley lily_pad lime_carpet lime_concrete lime_concrete_powder lime_terracotta lime_wool lodestone magenta_carpet magenta_concrete magenta_concrete_powder magenta_terracotta magenta_wool magma_block mangrove_fence mangrove_planks mangrove_pressure_plate mangrove_roots moss_block moss_carpet mossy_cobblestone mossy_stone_bricks mud mud_bricks nether_brick_fence nether_bricks nether_wart_block netherite_block netherrack oak_fence oak_planks oak_pressure_plate obsidian open_eyeblossom orange_carpet orange_concrete orange_concrete_powder orange_terracotta orange_tulip orange_wool oxeye_daisy oxidized_chiseled_copper oxidized_copper oxidized_copper_bars oxidized_copper_bulb oxidized_copper_grate oxidized_copper_lantern oxidized_cut_copper packed_mud pale_moss_block pale_oak_fence pale_oak_planks pale_oak_pressure_plate pink_carpet pink_concrete pink_concrete_powder pink_terracotta pink_tulip pink_wool polished_andesite polished_blackstone polished_blackstone_bricks polished_blackstone_pressure_plate polished_deepslate polished_diorite polished_granite polished_tuff poppy prismarine prismarine_bricks pumpkin purple_carpet purple_concrete purple_concrete_powder purple_terracotta purple_wool purpur_block quartz_block quartz_bricks raw_copper_block raw_gold_block raw_iron_block red_carpet red_concrete red_concrete_powder red_mushroom red_nether_bricks red_sand red_sandstone red_terracotta red_tulip red_wool redstone_block redstone_lamp resin_block resin_bricks rooted_dirt sand sandstone scaffolding shroomlight slime_block smithing_table smooth_basalt smooth_quartz smooth_red_sandstone smooth_sandstone smooth_stone soul_lantern soul_sand soul_soil soul_torch sponge spore_blossom spruce_fence spruce_planks spruce_pressure_plate stone_bricks stone_pressure_plate terracotta tinted_glass torch torchflower tuff tuff_bricks warped_fence warped_fungus warped_planks warped_pressure_plate warped_roots warped_wart_block waxed_chiseled_copper waxed_copper_bars waxed_copper_block waxed_copper_bulb waxed_copper_grate waxed_copper_lantern waxed_cut_copper waxed_exposed_chiseled_copper waxed_exposed_copper waxed_exposed_copper_bars waxed_exposed_copper_bulb waxed_exposed_copper_grate waxed_exposed_copper_lantern waxed_exposed_cut_copper waxed_oxidized_chiseled_copper waxed_oxidized_copper waxed_oxidized_copper_bars waxed_oxidized_copper_bulb waxed_oxidized_copper_grate waxed_oxidized_copper_lantern waxed_oxidized_cut_copper waxed_weathered_chiseled_copper waxed_weathered_copper waxed_weathered_copper_bars waxed_weathered_copper_bulb waxed_weathered_copper_grate waxed_weathered_copper_lantern waxed_weathered_cut_copper weathered_chiseled_copper weathered_copper weathered_copper_bars weathered_copper_bulb weathered_copper_grate weathered_copper_lantern weathered_cut_copper wet_sponge white_carpet white_concrete white_concrete_powder white_terracotta white_tulip white_wool wither_rose yellow_carpet yellow_concrete yellow_concrete_powder yellow_terracotta yellow_wool	-	alone,no entity	all	2	itself
+acacia_fence_gate acacia_trapdoor anvil bamboo_fence_gate bamboo_trapdoor birch_fence_gate birch_trapdoor black_glazed_terracotta blast_furnace blue_glazed_terracotta brown_glazed_terracotta carved_pumpkin cherry_fence_gate cherry_trapdoor chipped_anvil copper_trapdoor crimson_fence_gate crimson_trapdoor cyan_glazed_terracotta damaged_anvil dark_oak_fence_gate dark_oak_trapdoor exposed_copper_trapdoor furnace gray_glazed_terracotta green_glazed_terracotta iron_trapdoor jack_o_lantern jungle_fence_gate jungle_trapdoor ladder lectern light_blue_glazed_terracotta light_gray_glazed_terracotta lime_glazed_terracotta loom magenta_glazed_terracotta mangrove_fence_gate mangrove_trapdoor oak_fence_gate oak_trapdoor orange_glazed_terracotta oxidized_copper_trapdoor pale_oak_fence_gate pale_oak_trapdoor pink_glazed_terracotta purple_glazed_terracotta red_glazed_terracotta smoker spruce_fence_gate spruce_trapdoor stonecutter tripwire_hook warped_fence_gate warped_trapdoor waxed_copper_trapdoor waxed_exposed_copper_trapdoor waxed_oxidized_copper_trapdoor waxed_weathered_copper_trapdoor weathered_copper_trapdoor white_glazed_terracotta yellow_glazed_terracotta	-;facing=east	alone	all	2	itself
+acacia_fence_gate acacia_trapdoor anvil bamboo_fence_gate bamboo_trapdoor birch_fence_gate birch_trapdoor black_glazed_terracotta blast_furnace blue_glazed_terracotta brown_glazed_terracotta carved_pumpkin cherry_fence_gate cherry_trapdoor chipped_anvil copper_trapdoor crimson_fence_gate crimson_trapdoor cyan_glazed_terracotta damaged_anvil dark_oak_fence_gate dark_oak_trapdoor exposed_copper_trapdoor furnace gray_glazed_terracotta green_glazed_terracotta iron_trapdoor jack_o_lantern jungle_fence_gate jungle_trapdoor ladder lectern light_blue_glazed_terracotta light_gray_glazed_terracotta lime_glazed_terracotta loom magenta_glazed_terracotta mangrove_fence_gate mangrove_trapdoor oak_fence_gate oak_trapdoor orange_glazed_terracotta oxidized_copper_trapdoor pale_oak_fence_gate pale_oak_trapdoor pink_glazed_terracotta purple_glazed_terracotta red_glazed_terracotta smoker spruce_fence_gate spruce_trapdoor stonecutter tripwire_hook warped_fence_gate warped_trapdoor waxed_copper_trapdoor waxed_exposed_copper_trapdoor waxed_oxidized_copper_trapdoor waxed_weathered_copper_trapdoor weathered_copper_trapdoor white_glazed_terracotta yellow_glazed_terracotta	-	no entity	all	2	itself
+acacia_hanging_sign acacia_sign bamboo_hanging_sign bamboo_sign birch_hanging_sign birch_sign black_banner blue_banner brown_banner cherry_hanging_sign cherry_sign creeper_head crimson_hanging_sign crimson_sign cyan_banner dark_oak_hanging_sign dark_oak_sign dragon_head gray_banner green_banner jungle_hanging_sign jungle_sign light_blue_banner light_gray_banner lime_banner magenta_banner mangrove_hanging_sign mangrove_sign oak_hanging_sign oak_sign orange_banner pale_oak_hanging_sign pale_oak_sign piglin_head pink_banner purple_banner skeleton_skull spruce_hanging_sign spruce_sign warped_hanging_sign warped_sign white_banner wither_skeleton_skull yellow_banner zombie_head	-;rotation=15	alone	all	2	itself
+acacia_hanging_sign acacia_sign bamboo_hanging_sign bamboo_sign birch_hanging_sign birch_sign black_banner blue_banner brown_banner cherry_hanging_sign cherry_sign creeper_head crimson_hanging_sign crimson_sign cyan_banner dark_oak_hanging_sign dark_oak_sign dragon_head gray_banner green_banner jungle_hanging_sign jungle_sign light_blue_banner light_gray_banner lime_banner magenta_banner mangrove_hanging_sign mangrove_sign oak_hanging_sign oak_sign orange_banner pale_oak_hanging_sign pale_oak_sign piglin_head pink_banner purple_banner skeleton_skull spruce_hanging_sign spruce_sign warped_hanging_sign warped_sign white_banner wither_skeleton_skull yellow_banner zombie_head	-	no entity	all	2	itself
+acacia_leaves	-	alone	hand	4000	-*3716|acacia_sapling 1*214|acacia_sapling 1+stick 1*2|acacia_sapling 1+stick 2*2|stick 1*29|stick 2*37
+acacia_leaves	-	alone	shears,silk	4000	itself
+acacia_leaves	-	alone	pickaxe	4000	-*3724|acacia_sapling 1*203|acacia_sapling 1+stick 1*1|acacia_sapling 1+stick 2*1|stick 1*30|stick 2*41
+acacia_leaves	-	alone	fortune1	4000	-*3671|acacia_sapling 1*237|acacia_sapling 1+stick 1*1|acacia_sapling 1+stick 2*1|stick 1*46|stick 2*44
+acacia_leaves	-	alone	fortune2	4000	-*3595|acacia_sapling 1*307|acacia_sapling 1+stick 1*6|acacia_sapling 1+stick 2*3|stick 1*47|stick 2*42
+acacia_leaves	-	alone	fortune3	4000	-*3457|acacia_sapling 1*390|acacia_sapling 1+stick 1*6|acacia_sapling 1+stick 2*12|stick 1*74|stick 2*61
+acacia_leaves	-	alone	fortune6	4000	-*3222|acacia_sapling 1*369|acacia_sapling 1+stick 1*18|acacia_sapling 1+stick 2*22|stick 1*174|stick 2*195
+acacia_leaves	-	no entity	all	4000	-*3714|acacia_sapling 1*202|acacia_sapling 1+stick 1*1|acacia_sapling 1+stick 2*4|stick 1*37|stick 2*42
+acacia_log acacia_wood bamboo_block basalt birch_log birch_wood bone_block cherry_log cherry_wood copper_chain crimson_hyphae crimson_stem dark_oak_log dark_oak_wood exposed_copper_chain hay_block iron_chain jungle_log jungle_wood mangrove_log mangrove_wood muddy_mangrove_roots oak_log oak_wood ochre_froglight oxidized_copper_chain pale_oak_log pale_oak_wood pearlescent_froglight polished_basalt purpur_pillar quartz_pillar spruce_log spruce_wood stripped_acacia_log stripped_acacia_wood stripped_bamboo_block stripped_birch_log stripped_birch_wood stripped_cherry_log stripped_cherry_wood stripped_crimson_hyphae stripped_crimson_stem stripped_dark_oak_log stripped_dark_oak_wood stripped_jungle_log stripped_jungle_wood stripped_mangrove_log stripped_mangrove_wood stripped_oak_log stripped_oak_wood stripped_pale_oak_log stripped_pale_oak_wood stripped_spruce_log stripped_spruce_wood stripped_warped_hyphae stripped_warped_stem verdant_froglight warped_hyphae warped_stem waxed_copper_chain waxed_exposed_copper_chain waxed_oxidized_copper_chain waxed_weathered_copper_chain weathered_copper_chain	-;axis=z	alone	all	2	itself
+acacia_log acacia_wood bamboo_block basalt birch_log birch_wood bone_block cherry_log cherry_wood copper_chain crimson_hyphae crimson_stem dark_oak_log dark_oak_wood exposed_copper_chain hay_block iron_chain jungle_log jungle_wood mangrove_log mangrove_wood muddy_mangrove_roots oak_log oak_wood ochre_froglight oxidized_copper_chain pale_oak_log pale_oak_wood pearlescent_froglight polished_basalt purpur_pillar quartz_pillar spruce_log spruce_wood stripped_acacia_log stripped_acacia_wood stripped_bamboo_block stripped_birch_log stripped_birch_wood stripped_cherry_log stripped_cherry_wood stripped_crimson_hyphae stripped_crimson_stem stripped_dark_oak_log stripped_dark_oak_wood stripped_jungle_log stripped_jungle_wood stripped_mangrove_log stripped_mangrove_wood stripped_oak_log stripped_oak_wood stripped_pale_oak_log stripped_pale_oak_wood stripped_spruce_log stripped_spruce_wood stripped_warped_hyphae stripped_warped_stem verdant_froglight warped_hyphae warped_stem waxed_copper_chain waxed_exposed_copper_chain waxed_oxidized_copper_chain waxed_weathered_copper_chain weathered_copper_chain	-	no entity	all	2	itself
+acacia_sapling birch_sapling cherry_sapling dark_oak_sapling jungle_sapling oak_sapling pale_oak_sapling spruce_sapling	-;stage=1	alone	all	2	itself
+acacia_sapling birch_sapling cherry_sapling dark_oak_sapling jungle_sapling oak_sapling pale_oak_sapling spruce_sapling	-	no entity	all	2	itself
+acacia_shelf bamboo_shelf birch_shelf cherry_shelf crimson_shelf dark_oak_shelf jungle_shelf mangrove_shelf oak_shelf pale_oak_shelf spruce_shelf warped_shelf	-;facing=east,side_chain=left	alone	all	2	itself
+acacia_shelf bamboo_shelf birch_shelf cherry_shelf crimson_shelf dark_oak_shelf jungle_shelf mangrove_shelf oak_shelf pale_oak_shelf spruce_shelf warped_shelf	-	no entity	all	2	itself
+acacia_slab	type=top;-	alone,no entity	all	2	itself
+acacia_slab	type=double	alone,no entity	all	2	acacia_slab 2
+acacia_stairs andesite_stairs bamboo_mosaic_stairs bamboo_stairs birch_stairs blackstone_stairs brick_stairs cherry_stairs cobbled_deepslate_stairs cobblestone_stairs crimson_stairs cut_copper_stairs dark_oak_stairs dark_prismarine_stairs deepslate_brick_stairs deepslate_tile_stairs diorite_stairs end_stone_brick_stairs exposed_cut_copper_stairs granite_stairs jungle_stairs mangrove_stairs mossy_cobblestone_stairs mossy_stone_brick_stairs mud_brick_stairs nether_brick_stairs oak_stairs oxidized_cut_copper_stairs pale_oak_stairs polished_andesite_stairs polished_blackstone_brick_stairs polished_blackstone_stairs polished_deepslate_stairs polished_diorite_stairs polished_granite_stairs polished_tuff_stairs prismarine_brick_stairs prismarine_stairs purpur_stairs quartz_stairs red_nether_brick_stairs red_sandstone_stairs resin_brick_stairs sandstone_stairs smooth_quartz_stairs smooth_red_sandstone_stairs smooth_sandstone_stairs spruce_stairs stone_brick_stairs stone_stairs tuff_brick_stairs tuff_stairs warped_stairs waxed_cut_copper_stairs waxed_exposed_cut_copper_stairs waxed_oxidized_cut_copper_stairs waxed_weathered_cut_copper_stairs weathered_cut_copper_stairs	-;facing=east,shape=outer_right	alone	all	2	itself
+acacia_stairs andesite_stairs bamboo_mosaic_stairs bamboo_stairs birch_stairs blackstone_stairs brick_stairs cherry_stairs cobbled_deepslate_stairs cobblestone_stairs crimson_stairs cut_copper_stairs dark_oak_stairs dark_prismarine_stairs deepslate_brick_stairs deepslate_tile_stairs diorite_stairs end_stone_brick_stairs exposed_cut_copper_stairs granite_stairs jungle_stairs mangrove_stairs mossy_cobblestone_stairs mossy_stone_brick_stairs mud_brick_stairs nether_brick_stairs oak_stairs oxidized_cut_copper_stairs pale_oak_stairs polished_andesite_stairs polished_blackstone_brick_stairs polished_blackstone_stairs polished_deepslate_stairs polished_diorite_stairs polished_granite_stairs polished_tuff_stairs prismarine_brick_stairs prismarine_stairs purpur_stairs quartz_stairs red_nether_brick_stairs red_sandstone_stairs resin_brick_stairs sandstone_stairs smooth_quartz_stairs smooth_red_sandstone_stairs smooth_sandstone_stairs spruce_stairs stone_brick_stairs stone_stairs tuff_brick_stairs tuff_stairs warped_stairs waxed_cut_copper_stairs waxed_exposed_cut_copper_stairs waxed_oxidized_cut_copper_stairs waxed_weathered_cut_copper_stairs weathered_cut_copper_stairs	-	no entity	all	2	itself
+acacia_wall_hanging_sign	-;facing=east	alone	all	2	acacia_hanging_sign 1
+acacia_wall_hanging_sign	-	no entity	all	2	acacia_hanging_sign 1
+acacia_wall_sign	-;facing=east	alone	all	2	acacia_sign 1
+acacia_wall_sign	-	no entity	all	2	acacia_sign 1
+activator_rail detector_rail powered_rail	-;shape=ascending_south	alone	all	2	itself
+activator_rail detector_rail powered_rail	-	no entity	all	2	itself
+air barrier bedrock budding_amethyst end_gateway end_portal frogspawn light powder_snow reinforced_deepslate soul_fire spawner structure_void test_instance_block	-	alone,no entity	all	2	-
+amethyst_cluster	-	alone	hand,shears	4000	amethyst_shard 2
+amethyst_cluster	-	alone	pickaxe	4000	amethyst_shard 4
+amethyst_cluster	-	alone	silk	4000	itself
+amethyst_cluster	-	alone	fortune1	4000	amethyst_shard 4*2616|amethyst_shard 8*1384
+amethyst_cluster	-	alone	fortune2	4000	amethyst_shard 12*995|amethyst_shard 4*1934|amethyst_shard 8*1071
+amethyst_cluster	-	alone	fortune3	4000	amethyst_shard 12*835|amethyst_shard 16*816|amethyst_shard 4*1563|amethyst_shard 8*786
+amethyst_cluster	-	alone	fortune6	4000	amethyst_shard 12*517|amethyst_shard 16*513|amethyst_shard 20*510|amethyst_shard 24*517|amethyst_shard 28*467|amethyst_shard 4*1005|amethyst_shard 8*471
+amethyst_cluster	-	no entity	all	4000	amethyst_shard 2
+andesite_slab	type=top;-	alone,no entity	all	2	itself
+andesite_slab	type=double	alone,no entity	all	2	andesite_slab 2
+andesite_wall blackstone_wall brick_wall cobbled_deepslate_wall cobblestone_wall deepslate_brick_wall deepslate_tile_wall diorite_wall end_stone_brick_wall granite_wall mossy_cobblestone_wall mossy_stone_brick_wall mud_brick_wall nether_brick_wall polished_blackstone_brick_wall polished_blackstone_wall polished_deepslate_wall polished_tuff_wall prismarine_wall red_nether_brick_wall red_sandstone_wall resin_brick_wall sandstone_wall stone_brick_wall tuff_brick_wall tuff_wall	-;east=tall,north=tall,south=tall,up=false,west=tall	alone	all	2	itself
+andesite_wall blackstone_wall brick_wall cobbled_deepslate_wall cobblestone_wall deepslate_brick_wall deepslate_tile_wall diorite_wall end_stone_brick_wall granite_wall mossy_cobblestone_wall mossy_stone_brick_wall mud_brick_wall nether_brick_wall polished_blackstone_brick_wall polished_blackstone_wall polished_deepslate_wall polished_tuff_wall prismarine_wall red_nether_brick_wall red_sandstone_wall resin_brick_wall sandstone_wall stone_brick_wall tuff_brick_wall tuff_wall	-	no entity	all	2	itself
+attached_melon_stem	-	alone	hand	4000	-*413|melon_seeds 1*1359|melon_seeds 2*1628|melon_seeds 3*600
+attached_melon_stem	-	alone	shears	4000	-*382|melon_seeds 1*1429|melon_seeds 2*1586|melon_seeds 3*603
+attached_melon_stem	-	alone	pickaxe	4000	-*393|melon_seeds 1*1411|melon_seeds 2*1618|melon_seeds 3*578
+attached_melon_stem	-	alone	silk	4000	-*434|melon_seeds 1*1371|melon_seeds 2*1539|melon_seeds 3*656
+attached_melon_stem	-	alone	fortune1	4000	-*432|melon_seeds 1*1406|melon_seeds 2*1583|melon_seeds 3*579
+attached_melon_stem	-	alone	fortune2	4000	-*423|melon_seeds 1*1356|melon_seeds 2*1616|melon_seeds 3*605
+attached_melon_stem	-	alone	fortune3	4000	-*446|melon_seeds 1*1411|melon_seeds 2*1570|melon_seeds 3*573
+attached_melon_stem	-	alone	fortune6	4000	-*408|melon_seeds 1*1349|melon_seeds 2*1587|melon_seeds 3*656
+attached_melon_stem	-	no entity	all	4000	-*426|melon_seeds 1*1352|melon_seeds 2*1625|melon_seeds 3*597
+attached_pumpkin_stem	-	alone	hand	4000	-*410|pumpkin_seeds 1*1357|pumpkin_seeds 2*1648|pumpkin_seeds 3*585
+attached_pumpkin_stem	-	alone	shears	4000	-*416|pumpkin_seeds 1*1381|pumpkin_seeds 2*1611|pumpkin_seeds 3*592
+attached_pumpkin_stem	-	alone	pickaxe	4000	-*384|pumpkin_seeds 1*1389|pumpkin_seeds 2*1622|pumpkin_seeds 3*605
+attached_pumpkin_stem	-	alone	silk	4000	-*411|pumpkin_seeds 1*1427|pumpkin_seeds 2*1532|pumpkin_seeds 3*630
+attached_pumpkin_stem	-	alone	fortune1	4000	-*401|pumpkin_seeds 1*1413|pumpkin_seeds 2*1584|pumpkin_seeds 3*602
+attached_pumpkin_stem	-	alone	fortune2	4000	-*401|pumpkin_seeds 1*1411|pumpkin_seeds 2*1611|pumpkin_seeds 3*577
+attached_pumpkin_stem	-	alone	fortune3	4000	-*413|pumpkin_seeds 1*1353|pumpkin_seeds 2*1616|pumpkin_seeds 3*618
+attached_pumpkin_stem	-	alone	fortune6	4000	-*409|pumpkin_seeds 1*1424|pumpkin_seeds 2*1557|pumpkin_seeds 3*610
+attached_pumpkin_stem	-	no entity	all	4000	-*428|pumpkin_seeds 1*1358|pumpkin_seeds 2*1584|pumpkin_seeds 3*630
+azalea_leaves	-	alone	hand	4000	-*3743|azalea 1*192|azalea 1+stick 1*1|stick 1*37|stick 2*27
+azalea_leaves	-	alone	shears,silk	4000	itself
+azalea_leaves	-	alone	pickaxe	4000	-*3725|azalea 1*206|azalea 1+stick 2*5|stick 1*29|stick 2*35
+azalea_leaves	-	alone	fortune1	4000	-*3678|azalea 1*237|azalea 1+stick 1*3|azalea 1+stick 2*3|stick 1*33|stick 2*46
+azalea_leaves	-	alone	fortune2	4000	-*3608|azalea 1*298|azalea 1+stick 1*3|azalea 1+stick 2*4|stick 1*45|stick 2*42
+azalea_leaves	-	alone	fortune3	4000	-*3438|azalea 1*441|azalea 1+stick 1*8|azalea 1+stick 2*6|stick 1*55|stick 2*52
+azalea_leaves	-	alone	fortune6	4000	-*3239|azalea 1*366|azalea 1+stick 1*19|azalea 1+stick 2*22|stick 1*184|stick 2*170
+azalea_leaves	-	no entity	all	4000	-*3718|azalea 1*220|azalea 1+stick 1*3|azalea 1+stick 2*2|stick 1*26|stick 2*31
+bamboo	-;age=1,leaves=large,stage=1	alone	all	2	itself
+bamboo	-	no entity	all	2	itself
+bamboo_mosaic_slab	type=top;-	alone,no entity	all	2	itself
+bamboo_mosaic_slab	type=double	alone,no entity	all	2	bamboo_mosaic_slab 2
+bamboo_sapling	-	alone,no entity	all	2	bamboo 1
+bamboo_slab	type=top;-	alone,no entity	all	2	itself
+bamboo_slab	type=double	alone,no entity	all	2	bamboo_slab 2
+bamboo_wall_hanging_sign	-;facing=east	alone	all	2	bamboo_hanging_sign 1
+bamboo_wall_hanging_sign	-	no entity	all	2	bamboo_hanging_sign 1
+bamboo_wall_sign	-;facing=east	alone	all	2	bamboo_sign 1
+bamboo_wall_sign	-	no entity	all	2	bamboo_sign 1
+barrel	-;facing=down	alone	all	2	itself
+barrel	-	no entity	all	2	itself
+barrel	-	data	all	2	barrel{custom_name="Mine"} 1
+bee_nest	-;honey_level=1;honey_level=2;honey_level=3;honey_level=4;honey_level=5;facing=east	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+bee_nest	-;facing=east	alone	silk	2	itself
+bee_nest	-;honey_level=1;honey_level=2;honey_level=3;honey_level=4;honey_level=5	no entity	all	2	-
+bee_nest	honey_level=1	alone	silk	2	bee_nest{block_state={honey_level:"1"}} 1
+bee_nest	honey_level=2	alone	silk	2	bee_nest{block_state={honey_level:"2"}} 1
+bee_nest	honey_level=3	alone	silk	2	bee_nest{block_state={honey_level:"3"}} 1
+bee_nest	honey_level=4	alone	silk	2	bee_nest{block_state={honey_level:"4"}} 1
+bee_nest	honey_level=5	alone	silk	2	bee_nest{block_state={honey_level:"5"}} 1
+beehive	-;facing=east	alone	all	2	itself
+beehive	-;honey_level=1;honey_level=2;honey_level=3;honey_level=4;honey_level=5	no entity	all	2	itself
+beehive	honey_level=1;honey_level=2;honey_level=3;honey_level=4;honey_level=5	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	itself
+beehive	honey_level=1	alone	silk	2	beehive{block_state={honey_level:"1"}} 1
+beehive	honey_level=2	alone	silk	2	beehive{block_state={honey_level:"2"}} 1
+beehive	honey_level=3	alone	silk	2	beehive{block_state={honey_level:"3"}} 1
+beehive	honey_level=4	alone	silk	2	beehive{block_state={honey_level:"4"}} 1
+beehive	honey_level=5	alone	silk	2	beehive{block_state={honey_level:"5"}} 1
+beehive	-	data	hand	2	itself
+beehive	-	data	silk	2	beehive{bees=[{entity_data:{id:"minecraft:bee"},min_ticks_in_hive:600,ticks_in_hive:0}]} 1
+beetroots	-;age=1;age=2	alone,no entity	all	4000	beetroot_seeds 1
+beetroots	age=3	alone	hand	4000	beetroot 1+beetroot_seeds 1*303|beetroot 1+beetroot_seeds 2*1290|beetroot 1+beetroot_seeds 3*1667|beetroot 1+beetroot_seeds 4*740
+beetroots	age=3	alone	shears	4000	beetroot 1+beetroot_seeds 1*329|beetroot 1+beetroot_seeds 2*1289|beetroot 1+beetroot_seeds 3*1635|beetroot 1+beetroot_seeds 4*747
+beetroots	age=3	alone	pickaxe	4000	beetroot 1+beetroot_seeds 1*328|beetroot 1+beetroot_seeds 2*1280|beetroot 1+beetroot_seeds 3*1644|beetroot 1+beetroot_seeds 4*748
+beetroots	age=3	alone	silk	4000	beetroot 1+beetroot_seeds 1*343|beetroot 1+beetroot_seeds 2*1256|beetroot 1+beetroot_seeds 3*1664|beetroot 1+beetroot_seeds 4*737
+beetroots	age=3	alone	fortune1	4000	beetroot 1+beetroot_seeds 1*140|beetroot 1+beetroot_seeds 2*695|beetroot 1+beetroot_seeds 3*1442|beetroot 1+beetroot_seeds 4*1315|beetroot 1+beetroot_seeds 5*408
+beetroots	age=3	alone	fortune2	4000	beetroot 1+beetroot_seeds 1*56|beetroot 1+beetroot_seeds 2*392|beetroot 1+beetroot_seeds 3*997|beetroot 1+beetroot_seeds 4*1368|beetroot 1+beetroot_seeds 5*944|beetroot 1+beetroot_seeds 6*243
+beetroots	age=3	alone	fortune3	4000	beetroot 1+beetroot_seeds 1*26|beetroot 1+beetroot_seeds 2*197|beetroot 1+beetroot_seeds 3*678|beetroot 1+beetroot_seeds 4*1186|beetroot 1+beetroot_seeds 5*1198|beetroot 1+beetroot_seeds 6*559|beetroot 1+beetroot_seeds 7*156
+beetroots	age=3	alone	fortune6	4000	beetroot 1+beetroot_seeds 1*2|beetroot 1+beetroot_seeds 10*22|beetroot 1+beetroot_seeds 2*28|beetroot 1+beetroot_seeds 3*143|beetroot 1+beetroot_seeds 4*377|beetroot 1+beetroot_seeds 5*763|beetroot 1+beetroot_seeds 6*1019|beetroot 1+beetroot_seeds 7*934|beetroot 1+beetroot_seeds 8*525|beetroot 1+beetroot_seeds 9*187
+beetroots	age=3	no entity	all	4000	beetroot 1+beetroot_seeds 1*330|beetroot 1+beetroot_seeds 2*1275|beetroot 1+beetroot_seeds 3*1668|beetroot 1+beetroot_seeds 4*727
+bell	-;attachment=double_wall,facing=east	alone	all	2	itself
+bell	-	no entity	all	2	itself
+big_dripleaf	-;facing=east,tilt=full	alone	all	2	itself
+big_dripleaf	-	no entity	all	2	itself
+big_dripleaf_stem	-;facing=east	alone	all	2	big_dripleaf 1
+big_dripleaf_stem	-	no entity	all	2	big_dripleaf 1
+birch_leaves	-	alone	hand	4000	-*3745|birch_sapling 1*198|birch_sapling 1+stick 1*2|birch_sapling 1+stick 2*2|stick 1*35|stick 2*18
+birch_leaves	-	alone	shears,silk	4000	itself
+birch_leaves	-	alone	pickaxe	4000	-*3748|birch_sapling 1*167|birch_sapling 1+stick 1*1|birch_sapling 1+stick 2*1|stick 1*38|stick 2*45
+birch_leaves	-	alone	fortune1	4000	-*3664|birch_sapling 1*255|birch_sapling 1+stick 1*4|birch_sapling 1+stick 2*3|stick 1*40|stick 2*34
+birch_leaves	-	alone	fortune2	4000	-*3612|birch_sapling 1*303|birch_sapling 1+stick 1*3|birch_sapling 1+stick 2*4|stick 1*38|stick 2*40
+birch_leaves	-	alone	fortune3	4000	-*3496|birch_sapling 1*376|birch_sapling 1+stick 1*10|birch_sapling 1+stick 2*11|stick 1*50|stick 2*57
+birch_leaves	-	alone	fortune6	4000	-*3219|birch_sapling 1*386|birch_sapling 1+stick 1*22|birch_sapling 1+stick 2*24|stick 1*158|stick 2*191
+birch_leaves	-	no entity	all	4000	-*3722|birch_sapling 1*186|birch_sapling 1+stick 2*1|stick 1*47|stick 2*44
+birch_slab	type=top;-	alone,no entity	all	2	itself
+birch_slab	type=double	alone,no entity	all	2	birch_slab 2
+birch_wall_hanging_sign	-;facing=east	alone	all	2	birch_hanging_sign 1
+birch_wall_hanging_sign	-	no entity	all	2	birch_hanging_sign 1
+birch_wall_sign	-;facing=east	alone	all	2	birch_sign 1
+birch_wall_sign	-	no entity	all	2	birch_sign 1
+black_bed blue_bed brown_bed cyan_bed gray_bed green_bed light_blue_bed light_gray_bed lime_bed magenta_bed orange_bed pink_bed purple_bed red_bed white_bed yellow_bed	part=head	alone,whole,no entity	all	2	itself
+black_bed blue_bed brown_bed cyan_bed gray_bed green_bed light_blue_bed light_gray_bed lime_bed magenta_bed orange_bed pink_bed purple_bed red_bed white_bed yellow_bed	-;facing=east	alone	all	2	-
+black_bed blue_bed brown_bed cyan_bed gray_bed green_bed light_blue_bed light_gray_bed lime_bed magenta_bed orange_bed pink_bed purple_bed red_bed white_bed yellow_bed	-	whole,no entity	all	2	-
+black_candle	-	alone,no entity	all	2	itself
+black_candle	candles=2	alone,no entity	all	2	black_candle 2
+black_candle	candles=3	alone,no entity	all	2	black_candle 3
+black_candle	candles=4	alone,no entity	all	2	black_candle 4
+black_candle_cake	-	alone,no entity	all	2	black_candle 1
+black_shulker_box blue_shulker_box brown_shulker_box cyan_shulker_box dispenser dropper end_rod exposed_lightning_rod gray_shulker_box green_shulker_box light_blue_shulker_box light_gray_shulker_box lightning_rod lime_shulker_box magenta_shulker_box observer orange_shulker_box oxidized_lightning_rod pink_shulker_box piston purple_shulker_box shulker_box sticky_piston waxed_exposed_lightning_rod waxed_lightning_rod waxed_oxidized_lightning_rod waxed_weathered_lightning_rod weathered_lightning_rod white_shulker_box yellow_shulker_box	-;facing=down	alone	all	2	itself
+black_shulker_box blue_shulker_box brown_shulker_box cyan_shulker_box dispenser dropper end_rod exposed_lightning_rod gray_shulker_box green_shulker_box light_blue_shulker_box light_gray_shulker_box lightning_rod lime_shulker_box magenta_shulker_box observer orange_shulker_box oxidized_lightning_rod pink_shulker_box piston purple_shulker_box shulker_box sticky_piston waxed_exposed_lightning_rod waxed_lightning_rod waxed_oxidized_lightning_rod waxed_weathered_lightning_rod weathered_lightning_rod white_shulker_box yellow_shulker_box	-	no entity	all	2	itself
+black_stained_glass blue_ice blue_stained_glass brown_stained_glass cyan_stained_glass glass gray_stained_glass green_stained_glass ice light_blue_stained_glass light_gray_stained_glass lime_stained_glass magenta_stained_glass orange_stained_glass packed_ice pink_stained_glass purple_stained_glass red_stained_glass sculk white_stained_glass yellow_stained_glass	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+black_stained_glass blue_ice blue_stained_glass brown_stained_glass cyan_stained_glass glass gray_stained_glass green_stained_glass ice light_blue_stained_glass light_gray_stained_glass lime_stained_glass magenta_stained_glass orange_stained_glass packed_ice pink_stained_glass purple_stained_glass red_stained_glass sculk white_stained_glass yellow_stained_glass	-	alone	silk	2	itself
+black_stained_glass blue_ice blue_stained_glass brown_stained_glass cyan_stained_glass glass gray_stained_glass green_stained_glass ice light_blue_stained_glass light_gray_stained_glass lime_stained_glass magenta_stained_glass orange_stained_glass packed_ice pink_stained_glass purple_stained_glass red_stained_glass sculk white_stained_glass yellow_stained_glass	-	no entity	all	2	-
+black_stained_glass_pane blue_stained_glass_pane brown_stained_glass_pane cyan_stained_glass_pane glass_pane gray_stained_glass_pane green_stained_glass_pane light_blue_stained_glass_pane light_gray_stained_glass_pane lime_stained_glass_pane magenta_stained_glass_pane orange_stained_glass_pane pink_stained_glass_pane purple_stained_glass_pane red_stained_glass_pane sculk_catalyst sculk_shrieker white_stained_glass_pane yellow_stained_glass_pane	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3,hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+black_stained_glass_pane blue_stained_glass_pane brown_stained_glass_pane cyan_stained_glass_pane glass_pane gray_stained_glass_pane green_stained_glass_pane light_blue_stained_glass_pane light_gray_stained_glass_pane lime_stained_glass_pane magenta_stained_glass_pane orange_stained_glass_pane pink_stained_glass_pane purple_stained_glass_pane red_stained_glass_pane sculk_catalyst sculk_shrieker white_stained_glass_pane yellow_stained_glass_pane	-	alone	silk,silk	2	itself
+black_stained_glass_pane blue_stained_glass_pane brown_stained_glass_pane cyan_stained_glass_pane glass_pane gray_stained_glass_pane green_stained_glass_pane light_blue_stained_glass_pane light_gray_stained_glass_pane lime_stained_glass_pane magenta_stained_glass_pane orange_stained_glass_pane pink_stained_glass_pane purple_stained_glass_pane red_stained_glass_pane sculk_catalyst sculk_shrieker white_stained_glass_pane yellow_stained_glass_pane	-	no entity	all	2	-
+black_wall_banner	-;facing=east	alone	all	2	black_banner 1
+black_wall_banner	-	no entity	all	2	black_banner 1
+blackstone_slab	type=top;-	alone,no entity	all	2	itself
+blackstone_slab	type=double	alone,no entity	all	2	blackstone_slab 2
+blue_candle	-	alone,no entity	all	2	itself
+blue_candle	candles=2	alone,no entity	all	2	blue_candle 2
+blue_candle	candles=3	alone,no entity	all	2	blue_candle 3
+blue_candle	candles=4	alone,no entity	all	2	blue_candle 4
+blue_candle_cake	-	alone,no entity	all	2	blue_candle 1
+blue_wall_banner	-;facing=east	alone	all	2	blue_banner 1
+blue_wall_banner	-	no entity	all	2	blue_banner 1
+bookshelf	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	book 3
+bookshelf	-	alone	silk	2	itself
+bookshelf	-	no entity	all	2	book 3
+brain_coral brain_coral_fan bubble_coral bubble_coral_fan dead_brain_coral dead_brain_coral_fan dead_bubble_coral dead_bubble_coral_fan dead_fire_coral dead_fire_coral_fan dead_horn_coral dead_horn_coral_fan dead_tube_coral dead_tube_coral_fan fire_coral fire_coral_fan horn_coral horn_coral_fan tube_coral tube_coral_fan	-;waterlogged=false	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+brain_coral brain_coral_fan bubble_coral bubble_coral_fan dead_brain_coral dead_brain_coral_fan dead_bubble_coral dead_bubble_coral_fan dead_fire_coral dead_fire_coral_fan dead_horn_coral dead_horn_coral_fan dead_tube_coral dead_tube_coral_fan fire_coral fire_coral_fan horn_coral horn_coral_fan tube_coral tube_coral_fan	-;waterlogged=false	alone	silk	2	itself
+brain_coral brain_coral_fan bubble_coral bubble_coral_fan dead_brain_coral dead_brain_coral_fan dead_bubble_coral dead_bubble_coral_fan dead_fire_coral dead_fire_coral_fan dead_horn_coral dead_horn_coral_fan dead_tube_coral dead_tube_coral_fan fire_coral fire_coral_fan horn_coral horn_coral_fan tube_coral tube_coral_fan	-	no entity	all	2	-
+brain_coral_block	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	dead_brain_coral_block 1
+brain_coral_block	-	alone	silk	2	itself
+brain_coral_block	-	no entity	all	2	dead_brain_coral_block 1
+brain_coral_wall_fan	-;facing=east,waterlogged=false	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+brain_coral_wall_fan	-;facing=east,waterlogged=false	alone	silk	2	brain_coral_fan 1
+brain_coral_wall_fan	-	no entity	all	2	-
+brick_slab	type=top;-	alone,no entity	all	2	itself
+brick_slab	type=double	alone,no entity	all	2	brick_slab 2
+brown_candle	-	alone,no entity	all	2	itself
+brown_candle	candles=2	alone,no entity	all	2	brown_candle 2
+brown_candle	candles=3	alone,no entity	all	2	brown_candle 3
+brown_candle	candles=4	alone,no entity	all	2	brown_candle 4
+brown_candle_cake	-	alone,no entity	all	2	brown_candle 1
+brown_mushroom_block	-	alone	hand	4000	-*3104|brown_mushroom 1*475|brown_mushroom 2*421
+brown_mushroom_block	-	alone	shears	4000	-*3087|brown_mushroom 1*425|brown_mushroom 2*488
+brown_mushroom_block	-	alone	pickaxe	4000	-*3047|brown_mushroom 1*504|brown_mushroom 2*449
+brown_mushroom_block	-	alone	silk	4000	itself
+brown_mushroom_block	-	alone	fortune1	4000	-*3104|brown_mushroom 1*440|brown_mushroom 2*456
+brown_mushroom_block	-	alone	fortune2	4000	-*3074|brown_mushroom 1*453|brown_mushroom 2*473
+brown_mushroom_block	-	alone	fortune3	4000	-*3124|brown_mushroom 1*418|brown_mushroom 2*458
+brown_mushroom_block	-	alone	fortune6	4000	-*3133|brown_mushroom 1*432|brown_mushroom 2*435
+brown_mushroom_block	-	no entity	all	4000	-*3149|brown_mushroom 1*396|brown_mushroom 2*455
+brown_wall_banner	-;facing=east	alone	all	2	brown_banner 1
+brown_wall_banner	-	no entity	all	2	brown_banner 1
+bubble_column	-;drag=false	alone	all	2	-
+bubble_column	-	no entity	all	2	-
+bubble_coral_block	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	dead_bubble_coral_block 1
+bubble_coral_block	-	alone	silk	2	itself
+bubble_coral_block	-	no entity	all	2	dead_bubble_coral_block 1
+bubble_coral_wall_fan	-;facing=east,waterlogged=false	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+bubble_coral_wall_fan	-;facing=east,waterlogged=false	alone	silk	2	bubble_coral_fan 1
+bubble_coral_wall_fan	-	no entity	all	2	-
+bush short_dry_grass tall_dry_grass	-	alone	hand,pickaxe,fortune1,fortune2,fortune3	2	-
+bush short_dry_grass tall_dry_grass	-	alone	shears,silk	2	itself
+bush short_dry_grass tall_dry_grass	-	no entity	all	2	-
+cactus sugar_cane	-;age=15	alone	all	2	itself
+cactus sugar_cane	-	no entity	all	2	itself
+cake	-;bites=6	alone	all	2	-
+cake	-	no entity	all	2	-
+calibrated_sculk_sensor	-;facing=east,power=15,sculk_sensor_phase=cooldown	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+calibrated_sculk_sensor	-;facing=east,power=15,sculk_sensor_phase=cooldown	alone	silk	2	itself
+calibrated_sculk_sensor	-	no entity	all	2	-
+campfire	-;facing=east,lit=false	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	charcoal 2
+campfire	-;facing=east,lit=false	alone	silk	2	itself
+campfire	-	no entity	all	2	charcoal 2
+candle	-	alone,no entity	all	2	itself
+candle	candles=2	alone,no entity	all	2	candle 2
+candle	candles=3	alone,no entity	all	2	candle 3
+candle	candles=4	alone,no entity	all	2	candle 4
+candle_cake	-	alone,no entity	all	2	candle 1
+carrots	-;age=1;age=2;age=3;age=4;age=5;age=6	alone,no entity	all	4000	carrot 1
+carrots	age=7	alone	hand	4000	carrot 1+carrot 1*296|carrot 1+carrot 2*1223|carrot 1+carrot 3*1729|carrot 1+carrot 4*752
+carrots	age=7	alone	shears	4000	carrot 1+carrot 1*278|carrot 1+carrot 2*1267|carrot 1+carrot 3*1675|carrot 1+carrot 4*780
+carrots	age=7	alone	pickaxe	4000	carrot 1+carrot 1*308|carrot 1+carrot 2*1251|carrot 1+carrot 3*1643|carrot 1+carrot 4*798
+carrots	age=7	alone	silk	4000	carrot 1+carrot 1*307|carrot 1+carrot 2*1264|carrot 1+carrot 3*1663|carrot 1+carrot 4*766
+carrots	age=7	alone	fortune1	4000	carrot 1+carrot 1*152|carrot 1+carrot 2*713|carrot 1+carrot 3*1416|carrot 1+carrot 4*1297|carrot 1+carrot 5*422
+carrots	age=7	alone	fortune2	4000	carrot 1+carrot 1*59|carrot 1+carrot 2*396|carrot 1+carrot 3*1007|carrot 1+carrot 4*1367|carrot 1+carrot 5*935|carrot 1+carrot 6*236
+carrots	age=7	alone	fortune3	4000	carrot 1+carrot 1*21|carrot 1+carrot 2*170|carrot 1+carrot 3*683|carrot 1+carrot 4*1148|carrot 1+carrot 5*1232|carrot 1+carrot 6*616|carrot 1+carrot 7*130
+carrots	age=7	alone	fortune6	4000	carrot 1+carrot 1*3|carrot 1+carrot 10*28|carrot 1+carrot 2*26|carrot 1+carrot 3*129|carrot 1+carrot 4*383|carrot 1+carrot 5*790|carrot 1+carrot 6*1000|carrot 1+carrot 7*917|carrot 1+carrot 8*562|carrot 1+carrot 9*162
+carrots	age=7	no entity	all	4000	carrot 1+carrot 1*278|carrot 1+carrot 2*1269|carrot 1+carrot 3*1749|carrot 1+carrot 4*704
+cave_vines	berries=true	alone,no entity	all	2	glow_berries 1
+cave_vines	-;age=25	alone	all	2	-
+cave_vines	-	no entity	all	2	-
+cave_vines_plant	berries=true	alone,no entity	all	2	glow_berries 1
+cave_vines_plant	-	alone,no entity	all	2	-
+chain_command_block command_block repeating_command_block	-;facing=down	alone	all	2	-
+chain_command_block command_block repeating_command_block	-	no entity	all	2	-
+cherry_leaves	-	alone	hand	4000	-*3715|cherry_sapling 1*193|cherry_sapling 1+stick 1*3|cherry_sapling 1+stick 2*1|stick 1*40|stick 2*48
+cherry_leaves	-	alone	shears,silk	4000	itself
+cherry_leaves	-	alone	pickaxe	4000	-*3731|cherry_sapling 1*190|cherry_sapling 1+stick 1*3|cherry_sapling 1+stick 2*3|stick 1*38|stick 2*35
+cherry_leaves	-	alone	fortune1	4000	-*3680|cherry_sapling 1*238|cherry_sapling 1+stick 1*1|cherry_sapling 1+stick 2*1|stick 1*43|stick 2*37
+cherry_leaves	-	alone	fortune2	4000	-*3596|cherry_sapling 1*306|cherry_sapling 1+stick 1*5|cherry_sapling 1+stick 2*5|stick 1*45|stick 2*43
+cherry_leaves	-	alone	fortune3	4000	-*3467|cherry_sapling 1*392|cherry_sapling 1+stick 1*8|cherry_sapling 1+stick 2*10|stick 1*65|stick 2*58
+cherry_leaves	-	alone	fortune6	4000	-*3258|cherry_sapling 1*338|cherry_sapling 1+stick 1*13|cherry_sapling 1+stick 2*22|stick 1*190|stick 2*179
+cherry_leaves	-	no entity	all	4000	-*3701|cherry_sapling 1*214|cherry_sapling 1+stick 1*2|cherry_sapling 1+stick 2*4|stick 1*42|stick 2*37
+cherry_slab	type=top;-	alone,no entity	all	2	itself
+cherry_slab	type=double	alone,no entity	all	2	cherry_slab 2
+cherry_wall_hanging_sign	-;facing=east	alone	all	2	cherry_hanging_sign 1
+cherry_wall_hanging_sign	-	no entity	all	2	cherry_hanging_sign 1
+cherry_wall_sign	-;facing=east	alone	all	2	cherry_sign 1
+cherry_wall_sign	-	no entity	all	2	cherry_sign 1
+chest copper_chest exposed_copper_chest oxidized_copper_chest trapped_chest waxed_copper_chest waxed_exposed_copper_chest waxed_oxidized_copper_chest waxed_weathered_copper_chest weathered_copper_chest	-;facing=east,type=right	alone	all	2	itself
+chest copper_chest exposed_copper_chest oxidized_copper_chest trapped_chest waxed_copper_chest waxed_exposed_copper_chest waxed_oxidized_copper_chest waxed_weathered_copper_chest weathered_copper_chest	-	no entity	all	2	itself
+chiseled_bookshelf	-;facing=east	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+chiseled_bookshelf	-;facing=east	alone	silk	2	itself
+chiseled_bookshelf	-	no entity	all	2	-
+chorus_flower	-;age=5	alone	all	2	itself
+chorus_flower	-	no entity	all	2	-
+chorus_plant	-	alone	hand	4000	-*1971|chorus_fruit 1*2029
+chorus_plant	-	alone	shears,fortune6	4000	-*1989|chorus_fruit 1*2011
+chorus_plant	-	alone	pickaxe	4000	-*2013|chorus_fruit 1*1987
+chorus_plant	-	alone	silk	4000	-*1980|chorus_fruit 1*2020
+chorus_plant	-	alone	fortune1	4000	-*1956|chorus_fruit 1*2044
+chorus_plant	-	alone	fortune2	4000	-*1992|chorus_fruit 1*2008
+chorus_plant	-	alone	fortune3	4000	-*1986|chorus_fruit 1*2014
+chorus_plant	-	no entity	all	4000	-*1990|chorus_fruit 1*2010
+clay	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	clay_ball 4
+clay	-	alone	silk	2	itself
+clay	-	no entity	all	2	clay_ball 4
+coal_ore	-	alone	hand,shears,pickaxe	4000	coal 1
+coal_ore	-	alone	silk	4000	itself
+coal_ore	-	alone	fortune1	4000	coal 1*2625|coal 2*1375
+coal_ore	-	alone	fortune2	4000	coal 1*1967|coal 2*1034|coal 3*999
+coal_ore	-	alone	fortune3	4000	coal 1*1607|coal 2*781|coal 3*803|coal 4*809
+coal_ore	-	alone	fortune6	4000	coal 1*975|coal 2*479|coal 3*510|coal 4*506|coal 5*514|coal 6*505|coal 7*511
+coal_ore	-	no entity	all	4000	coal 1
+cobbled_deepslate_slab	type=top;-	alone,no entity	all	2	itself
+cobbled_deepslate_slab	type=double	alone,no entity	all	2	cobbled_deepslate_slab 2
+cobblestone_slab	type=top;-	alone,no entity	all	2	itself
+cobblestone_slab	type=double	alone,no entity	all	2	cobblestone_slab 2
+cobweb	-	alone	hand,pickaxe,fortune1,fortune2,fortune3	2	string 1
+cobweb	-	alone	shears,silk	2	itself
+cobweb	-	no entity	all	2	string 1
+cocoa	-;age=1;facing=east	alone	all	2	cocoa_beans 1
+cocoa	-;age=1	no entity	all	2	cocoa_beans 1
+cocoa	age=2	alone,no entity	all	2	cocoa_beans 3
+comparator	-;facing=east,mode=subtract	alone	all	2	itself
+comparator	-	no entity	all	2	itself
+composter	-;level=1;level=2;level=3;level=4;level=5;level=6;level=7	alone,no entity	all	2	itself
+composter	level=8	alone,no entity	all	2	composter 1+bone_meal 1
+conduit	-;waterlogged=false	alone	all	2	itself
+conduit	-	no entity	all	2	itself
+copper_golem_statue	-;facing=east	alone	all	2	itself
+copper_golem_statue	-	no entity	all	2	itself
+copper_golem_statue	copper_golem_pose=sitting	alone,no entity	all	2	copper_golem_statue{block_state={copper_golem_pose:"sitting"}} 1
+copper_golem_statue	copper_golem_pose=running	alone,no entity	all	2	copper_golem_statue{block_state={copper_golem_pose:"running"}} 1
+copper_golem_statue	copper_golem_pose=star	alone,no entity	all	2	copper_golem_statue{block_state={copper_golem_pose:"star"}} 1
+copper_ore	-	alone	hand	4000	raw_copper 2*1045|raw_copper 3*991|raw_copper 4*995|raw_copper 5*969
+copper_ore	-	alone	shears	4000	raw_copper 2*1024|raw_copper 3*1015|raw_copper 4*986|raw_copper 5*975
+copper_ore	-	alone	pickaxe	4000	raw_copper 2*978|raw_copper 3*973|raw_copper 4*1007|raw_copper 5*1042
+copper_ore	-	alone	silk	4000	itself
+copper_ore	-	alone	fortune1	4000	raw_copper 10*338|raw_copper 2*644|raw_copper 3*704|raw_copper 4*1003|raw_copper 5*653|raw_copper 6*338|raw_copper 8*320
+copper_ore	-	alone	fortune2	4000	raw_copper 10*243|raw_copper 12*265|raw_copper 15*269|raw_copper 2*499|raw_copper 3*537|raw_copper 4*724|raw_copper 5*449|raw_copper 6*523|raw_copper 8*247|raw_copper 9*244
+copper_ore	-	alone	fortune3	4000	raw_copper 10*216|raw_copper 12*404|raw_copper 15*191|raw_copper 16*203|raw_copper 2*378|raw_copper 20*195|raw_copper 3*395|raw_copper 4*612|raw_copper 5*417|raw_copper 6*372|raw_copper 8*398|raw_copper 9*219
+copper_ore	-	alone	fortune6	4000	raw_copper 10*248|raw_copper 12*371|raw_copper 14*113|raw_copper 15*290|raw_copper 16*128|raw_copper 18*117|raw_copper 2*248|raw_copper 20*261|raw_copper 21*140|raw_copper 24*128|raw_copper 25*141|raw_copper 28*121|raw_copper 3*249|raw_copper 30*122|raw_copper 35*144|raw_copper 4*350|raw_copper 5*241|raw_copper 6*228|raw_copper 8*246|raw_copper 9*114
+copper_ore	-	no entity	all	4000	raw_copper 2*1011|raw_copper 3*990|raw_copper 4*992|raw_copper 5*1007
+copper_wall_torch	-;facing=east	alone	all	2	copper_torch 1
+copper_wall_torch	-	no entity	all	2	copper_torch 1
+crafter	-;orientation=south_up	alone	all	2	itself
+crafter	-	no entity	all	2	itself
+creaking_heart	-	alone	hand	4000	resin_clump 1*1350|resin_clump 2*1340|resin_clump 3*1310
+creaking_heart	-	alone	shears	4000	resin_clump 1*1330|resin_clump 2*1344|resin_clump 3*1326
+creaking_heart	-	alone	pickaxe	4000	resin_clump 1*1293|resin_clump 2*1323|resin_clump 3*1384
+creaking_heart	-	alone	silk	4000	itself
+creaking_heart	-	alone	fortune1	4000	resin_clump 1*708|resin_clump 2*1326|resin_clump 3*1291|resin_clump 4*675
+creaking_heart	-	alone	fortune2	4000	resin_clump 1*456|resin_clump 2*879|resin_clump 3*1329|resin_clump 4*919|resin_clump 5*417
+creaking_heart	-	alone	fortune3	4000	resin_clump 1*330|resin_clump 2*683|resin_clump 3*997|resin_clump 4*991|resin_clump 5*672|resin_clump 6*327
+creaking_heart	-	alone	fortune6	4000	resin_clump 1*187|resin_clump 2*371|resin_clump 3*586|resin_clump 4*606|resin_clump 5*563|resin_clump 6*576|resin_clump 7*556|resin_clump 8*387|resin_clump 9*168
+creaking_heart	-	no entity	all	4000	resin_clump 1*1325|resin_clump 2*1346|resin_clump 3*1329
+creeper_wall_head	-;facing=east	alone	all	2	creeper_head 1
+creeper_wall_head	-	no entity	all	2	creeper_head 1
+crimson_nylium warped_nylium	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	netherrack 1
+crimson_nylium warped_nylium	-	alone	silk	2	itself
+crimson_nylium warped_nylium	-	no entity	all	2	netherrack 1
+crimson_slab	type=top;-	alone,no entity	all	2	itself
+crimson_slab	type=double	alone,no entity	all	2	crimson_slab 2
+crimson_wall_hanging_sign	-;facing=east	alone	all	2	crimson_hanging_sign 1
+crimson_wall_hanging_sign	-	no entity	all	2	crimson_hanging_sign 1
+crimson_wall_sign	-;facing=east	alone	all	2	crimson_sign 1
+crimson_wall_sign	-	no entity	all	2	crimson_sign 1
+cut_copper_slab	type=top;-	alone,no entity	all	2	itself
+cut_copper_slab	type=double	alone,no entity	all	2	cut_copper_slab 2
+cut_red_sandstone_slab	type=top;-	alone,no entity	all	2	itself
+cut_red_sandstone_slab	type=double	alone,no entity	all	2	cut_red_sandstone_slab 2
+cut_sandstone_slab	type=top;-	alone,no entity	all	2	itself
+cut_sandstone_slab	type=double	alone,no entity	all	2	cut_sandstone_slab 2
+cyan_candle	-	alone,no entity	all	2	itself
+cyan_candle	candles=2	alone,no entity	all	2	cyan_candle 2
+cyan_candle	candles=3	alone,no entity	all	2	cyan_candle 3
+cyan_candle	candles=4	alone,no entity	all	2	cyan_candle 4
+cyan_candle_cake	-	alone,no entity	all	2	cyan_candle 1
+cyan_wall_banner	-;facing=east	alone	all	2	cyan_banner 1
+cyan_wall_banner	-	no entity	all	2	cyan_banner 1
+dark_oak_leaves	-	alone	hand	4000	-*3712|apple 1*15|dark_oak_sapling 1*198|dark_oak_sapling 1+apple 1*1|dark_oak_sapling 1+stick 1*3|stick 1*41|stick 2*30
+dark_oak_leaves	-	alone	shears,silk	4000	itself
+dark_oak_leaves	-	alone	pickaxe	4000	-*3711|apple 1*20|dark_oak_sapling 1*192|dark_oak_sapling 1+stick 1*4|dark_oak_sapling 1+stick 2*3|dark_oak_sapling 1+stick 2+apple 1*1|stick 1*25|stick 2*43|stick 2+apple 1*1
+dark_oak_leaves	-	alone	fortune1	4000	-*3671|apple 1*30|dark_oak_sapling 1*215|dark_oak_sapling 1+apple 1*3|dark_oak_sapling 1+stick 1*3|dark_oak_sapling 1+stick 2*1|stick 1*41|stick 2*36
+dark_oak_leaves	-	alone	fortune2	4000	-*3538|apple 1*27|dark_oak_sapling 1*319|dark_oak_sapling 1+apple 1*2|dark_oak_sapling 1+stick 1*4|dark_oak_sapling 1+stick 2*7|stick 1*54|stick 2*49
+dark_oak_leaves	-	alone	fortune3	4000	-*3480|apple 1*33|dark_oak_sapling 1*367|dark_oak_sapling 1+apple 1*3|dark_oak_sapling 1+stick 1*7|dark_oak_sapling 1+stick 2*5|stick 1*50|stick 1+apple 1*1|stick 2*54
+dark_oak_leaves	-	alone	fortune6	4000	-*3151|apple 1*72|dark_oak_sapling 1*351|dark_oak_sapling 1+apple 1*10|dark_oak_sapling 1+stick 1*21|dark_oak_sapling 1+stick 1+apple 1*1|dark_oak_sapling 1+stick 2*26|dark_oak_sapling 1+stick 2+apple 1*1|stick 1*171|stick 1+apple 1*7|stick 2*182|stick 2+apple 1*7
+dark_oak_leaves	-	no entity	all	4000	-*3683|apple 1*17|dark_oak_sapling 1*210|dark_oak_sapling 1+apple 1*4|dark_oak_sapling 1+stick 1*1|dark_oak_sapling 1+stick 2*8|stick 1*29|stick 2*48
+dark_oak_slab	type=top;-	alone,no entity	all	2	itself
+dark_oak_slab	type=double	alone,no entity	all	2	dark_oak_slab 2
+dark_oak_wall_hanging_sign	-;facing=east	alone	all	2	dark_oak_hanging_sign 1
+dark_oak_wall_hanging_sign	-	no entity	all	2	dark_oak_hanging_sign 1
+dark_oak_wall_sign	-;facing=east	alone	all	2	dark_oak_sign 1
+dark_oak_wall_sign	-	no entity	all	2	dark_oak_sign 1
+dark_prismarine_slab	type=top;-	alone,no entity	all	2	itself
+dark_prismarine_slab	type=double	alone,no entity	all	2	dark_prismarine_slab 2
+daylight_detector heavy_weighted_pressure_plate light_weighted_pressure_plate target	-;power=15	alone	all	2	itself
+daylight_detector heavy_weighted_pressure_plate light_weighted_pressure_plate target	-	no entity	all	2	itself
+dead_brain_coral_wall_fan	-;facing=east,waterlogged=false	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+dead_brain_coral_wall_fan	-;facing=east,waterlogged=false	alone	silk	2	dead_brain_coral_fan 1
+dead_brain_coral_wall_fan	-	no entity	all	2	-
+dead_bubble_coral_wall_fan	-;facing=east,waterlogged=false	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+dead_bubble_coral_wall_fan	-;facing=east,waterlogged=false	alone	silk	2	dead_bubble_coral_fan 1
+dead_bubble_coral_wall_fan	-	no entity	all	2	-
+dead_bush	-	alone	hand	4000	-*1340|stick 1*1309|stick 2*1351
+dead_bush	-	alone	shears	4000	itself
+dead_bush	-	alone	pickaxe	4000	-*1343|stick 1*1306|stick 2*1351
+dead_bush	-	alone	silk	4000	-*1290|stick 1*1363|stick 2*1347
+dead_bush	-	alone	fortune1	4000	-*1331|stick 1*1328|stick 2*1341
+dead_bush	-	alone	fortune2	4000	-*1355|stick 1*1331|stick 2*1314
+dead_bush	-	alone	fortune3	4000	-*1333|stick 1*1361|stick 2*1306
+dead_bush	-	alone	fortune6	4000	-*1285|stick 1*1318|stick 2*1397
+dead_bush	-	no entity	all	4000	-*1278|stick 1*1377|stick 2*1345
+dead_fire_coral_wall_fan	-;facing=east,waterlogged=false	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+dead_fire_coral_wall_fan	-;facing=east,waterlogged=false	alone	silk	2	dead_fire_coral_fan 1
+dead_fire_coral_wall_fan	-	no entity	all	2	-
+dead_horn_coral_wall_fan	-;facing=east,waterlogged=false	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+dead_horn_coral_wall_fan	-;facing=east,waterlogged=false	alone	silk	2	dead_horn_coral_fan 1
+dead_horn_coral_wall_fan	-	no entity	all	2	-
+dead_tube_coral_wall_fan	-;facing=east,waterlogged=false	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+dead_tube_coral_wall_fan	-;facing=east,waterlogged=false	alone	silk	2	dead_tube_coral_fan 1
+dead_tube_coral_wall_fan	-	no entity	all	2	-
+decorated_pot	cracked=true	alone,no entity	all	2	brick 1+brick 1+brick 1+brick 1
+decorated_pot	-;facing=east	alone	all	2	itself
+decorated_pot	-	no entity	all	2	itself
+decorated_pot	-	data	all	2	decorated_pot{pot_decorations=["minecraft:brick","minecraft:archer_pottery_sherd","minecraft:brick","minecraft:brick"]} 1
+decorated_pot	cracked=true	data	all	2	brick 1+archer_pottery_sherd 1+brick 1+brick 1
+deepslate	-;axis=z	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	cobbled_deepslate 1
+deepslate	-;axis=z	alone	silk	2	itself
+deepslate	-	no entity	all	2	cobbled_deepslate 1
+deepslate_brick_slab	type=top;-	alone,no entity	all	2	itself
+deepslate_brick_slab	type=double	alone,no entity	all	2	deepslate_brick_slab 2
+deepslate_coal_ore	-	alone	hand,shears,pickaxe	4000	coal 1
+deepslate_coal_ore	-	alone	silk	4000	itself
+deepslate_coal_ore	-	alone	fortune1	4000	coal 1*2634|coal 2*1366
+deepslate_coal_ore	-	alone	fortune2	4000	coal 1*2074|coal 2*926|coal 3*1000
+deepslate_coal_ore	-	alone	fortune3	4000	coal 1*1561|coal 2*808|coal 3*801|coal 4*830
+deepslate_coal_ore	-	alone	fortune6	4000	coal 1*974|coal 2*497|coal 3*517|coal 4*536|coal 5*496|coal 6*501|coal 7*479
+deepslate_coal_ore	-	no entity	all	4000	coal 1
+deepslate_copper_ore	-	alone	hand	4000	raw_copper 2*991|raw_copper 3*1010|raw_copper 4*952|raw_copper 5*1047
+deepslate_copper_ore	-	alone	shears	4000	raw_copper 2*1010|raw_copper 3*1036|raw_copper 4*972|raw_copper 5*982
+deepslate_copper_ore	-	alone	pickaxe	4000	raw_copper 2*1051|raw_copper 3*949|raw_copper 4*999|raw_copper 5*1001
+deepslate_copper_ore	-	alone	silk	4000	itself
+deepslate_copper_ore	-	alone	fortune1	4000	raw_copper 10*324|raw_copper 2*660|raw_copper 3*702|raw_copper 4*1013|raw_copper 5*654|raw_copper 6*322|raw_copper 8*325
+deepslate_copper_ore	-	alone	fortune2	4000	raw_copper 10*262|raw_copper 12*249|raw_copper 15*243|raw_copper 2*529|raw_copper 3*505|raw_copper 4*751|raw_copper 5*493|raw_copper 6*491|raw_copper 8*238|raw_copper 9*239
+deepslate_copper_ore	-	alone	fortune3	4000	raw_copper 10*201|raw_copper 12*422|raw_copper 15*219|raw_copper 16*190|raw_copper 2*399|raw_copper 20*187|raw_copper 3*404|raw_copper 4*578|raw_copper 5*392|raw_copper 6*436|raw_copper 8*379|raw_copper 9*193
+deepslate_copper_ore	-	alone	fortune6	4000	raw_copper 10*247|raw_copper 12*406|raw_copper 14*124|raw_copper 15*246|raw_copper 16*145|raw_copper 18*113|raw_copper 2*220|raw_copper 20*274|raw_copper 21*120|raw_copper 24*115|raw_copper 25*115|raw_copper 28*136|raw_copper 3*257|raw_copper 30*118|raw_copper 35*120|raw_copper 4*372|raw_copper 5*262|raw_copper 6*247|raw_copper 8*247|raw_copper 9*116
+deepslate_copper_ore	-	no entity	all	4000	raw_copper 2*954|raw_copper 3*1043|raw_copper 4*1011|raw_copper 5*992
+deepslate_diamond_ore	-	alone	hand,shears,pickaxe	4000	diamond 1
+deepslate_diamond_ore	-	alone	silk	4000	itself
+deepslate_diamond_ore	-	alone	fortune1	4000	diamond 1*2660|diamond 2*1340
+deepslate_diamond_ore	-	alone	fortune2	4000	diamond 1*2041|diamond 2*995|diamond 3*964
+deepslate_diamond_ore	-	alone	fortune3	4000	diamond 1*1583|diamond 2*763|diamond 3*800|diamond 4*854
+deepslate_diamond_ore	-	alone	fortune6	4000	diamond 1*1042|diamond 2*496|diamond 3*497|diamond 4*474|diamond 5*493|diamond 6*492|diamond 7*506
+deepslate_diamond_ore	-	no entity	all	4000	diamond 1
+deepslate_emerald_ore	-	alone	hand,shears,pickaxe	4000	emerald 1
+deepslate_emerald_ore	-	alone	silk	4000	itself
+deepslate_emerald_ore	-	alone	fortune1	4000	emerald 1*2694|emerald 2*1306
+deepslate_emerald_ore	-	alone	fortune2	4000	emerald 1*1952|emerald 2*1015|emerald 3*1033
+deepslate_emerald_ore	-	alone	fortune3	4000	emerald 1*1540|emerald 2*866|emerald 3*790|emerald 4*804
+deepslate_emerald_ore	-	alone	fortune6	4000	emerald 1*1014|emerald 2*512|emerald 3*505|emerald 4*489|emerald 5*508|emerald 6*489|emerald 7*483
+deepslate_emerald_ore	-	no entity	all	4000	emerald 1
+deepslate_gold_ore	-	alone	hand,shears,pickaxe	4000	raw_gold 1
+deepslate_gold_ore	-	alone	silk	4000	itself
+deepslate_gold_ore	-	alone	fortune1	4000	raw_gold 1*2641|raw_gold 2*1359
+deepslate_gold_ore	-	alone	fortune2	4000	raw_gold 1*1938|raw_gold 2*1004|raw_gold 3*1058
+deepslate_gold_ore	-	alone	fortune3	4000	raw_gold 1*1609|raw_gold 2*803|raw_gold 3*805|raw_gold 4*783
+deepslate_gold_ore	-	alone	fortune6	4000	raw_gold 1*998|raw_gold 2*494|raw_gold 3*452|raw_gold 4*533|raw_gold 5*518|raw_gold 6*493|raw_gold 7*512
+deepslate_gold_ore	-	no entity	all	4000	raw_gold 1
+deepslate_iron_ore	-	alone	hand,shears,pickaxe	4000	raw_iron 1
+deepslate_iron_ore	-	alone	silk	4000	itself
+deepslate_iron_ore	-	alone	fortune1	4000	raw_iron 1*2682|raw_iron 2*1318
+deepslate_iron_ore	-	alone	fortune2	4000	raw_iron 1*1979|raw_iron 2*1037|raw_iron 3*984
+deepslate_iron_ore	-	alone	fortune3	4000	raw_iron 1*1603|raw_iron 2*801|raw_iron 3*801|raw_iron 4*795
+deepslate_iron_ore	-	alone	fortune6	4000	raw_iron 1*985|raw_iron 2*514|raw_iron 3*462|raw_iron 4*472|raw_iron 5*528|raw_iron 6*505|raw_iron 7*534
+deepslate_iron_ore	-	no entity	all	4000	raw_iron 1
+deepslate_lapis_ore	-	alone	hand	4000	lapis_lazuli 4*680|lapis_lazuli 5*673|lapis_lazuli 6*651|lapis_lazuli 7*677|lapis_lazuli 8*655|lapis_lazuli 9*664
+deepslate_lapis_ore	-	alone	shears	4000	lapis_lazuli 4*672|lapis_lazuli 5*647|lapis_lazuli 6*726|lapis_lazuli 7*647|lapis_lazuli 8*673|lapis_lazuli 9*635
+deepslate_lapis_ore	-	alone	pickaxe	4000	lapis_lazuli 4*668|lapis_lazuli 5*649|lapis_lazuli 6*695|lapis_lazuli 7*674|lapis_lazuli 8*633|lapis_lazuli 9*681
+deepslate_lapis_ore	-	alone	silk	4000	itself
+deepslate_lapis_ore	-	alone	fortune1	4000	lapis_lazuli 10*238|lapis_lazuli 12*240|lapis_lazuli 14*236|lapis_lazuli 16*245|lapis_lazuli 18*189|lapis_lazuli 4*441|lapis_lazuli 5*433|lapis_lazuli 6*465|lapis_lazuli 7*399|lapis_lazuli 8*660|lapis_lazuli 9*454
+deepslate_lapis_ore	-	alone	fortune2	4000	lapis_lazuli 10*138|lapis_lazuli 12*326|lapis_lazuli 14*185|lapis_lazuli 15*172|lapis_lazuli 16*162|lapis_lazuli 18*345|lapis_lazuli 21*167|lapis_lazuli 24*173|lapis_lazuli 27*168|lapis_lazuli 4*335|lapis_lazuli 5*362|lapis_lazuli 6*315|lapis_lazuli 7*327|lapis_lazuli 8*477|lapis_lazuli 9*348
+deepslate_lapis_ore	-	alone	fortune3	4000	lapis_lazuli 10*141|lapis_lazuli 12*252|lapis_lazuli 14*130|lapis_lazuli 15*123|lapis_lazuli 16*280|lapis_lazuli 18*290|lapis_lazuli 20*122|lapis_lazuli 21*138|lapis_lazuli 24*285|lapis_lazuli 27*146|lapis_lazuli 28*125|lapis_lazuli 32*124|lapis_lazuli 36*145|lapis_lazuli 4*269|lapis_lazuli 5*251|lapis_lazuli 6*266|lapis_lazuli 7*245|lapis_lazuli 8*386|lapis_lazuli 9*282
+deepslate_lapis_ore	-	alone	fortune6	4000	lapis_lazuli 10*81|lapis_lazuli 12*164|lapis_lazuli 14*84|lapis_lazuli 15*87|lapis_lazuli 16*166|lapis_lazuli 18*167|lapis_lazuli 20*171|lapis_lazuli 21*85|lapis_lazuli 24*269|lapis_lazuli 25*77|lapis_lazuli 27*67|lapis_lazuli 28*173|lapis_lazuli 30*173|lapis_lazuli 32*94|lapis_lazuli 35*157|lapis_lazuli 36*166|lapis_lazuli 4*188|lapis_lazuli 40*76|lapis_lazuli 42*138|lapis_lazuli 45*71|lapis_lazuli 48*87|lapis_lazuli 49*69|lapis_lazuli 5*183|lapis_lazuli 54*93|lapis_lazuli 56*84|lapis_lazuli 6*158|lapis_lazuli 63*91|lapis_lazuli 7*166|lapis_lazuli 8*266|lapis_lazuli 9*149
+deepslate_lapis_ore	-	no entity	all	4000	lapis_lazuli 4*679|lapis_lazuli 5*644|lapis_lazuli 6*651|lapis_lazuli 7*663|lapis_lazuli 8*677|lapis_lazuli 9*686
+deepslate_redstone_ore	-	alone	hand	4000	redstone 4*2007|redstone 5*1993
+deepslate_redstone_ore	-	alone	shears	4000	redstone 4*1965|redstone 5*2035
+deepslate_redstone_ore	-	alone	pickaxe	4000	redstone 4*1986|redstone 5*2014
+deepslate_redstone_ore	-	alone	silk	4000	itself
+deepslate_redstone_ore	-	alone	fortune1	4000	redstone 4*1018|redstone 5*1973|redstone 6*1009
+deepslate_redstone_ore	-	alone	fortune2	4000	redstone 4*712|redstone 5*1362|redstone 6*1292|redstone 7*634
+deepslate_redstone_ore	-	alone	fortune3	4000	redstone 4*528|redstone 5*1021|redstone 6*968|redstone 7*990|redstone 8*493
+deepslate_redstone_ore	-	alone	fortune6	4000	redstone 10*588|redstone 11*280|redstone 4*301|redstone 5*554|redstone 6*589|redstone 7*575|redstone 8*549|redstone 9*564
+deepslate_redstone_ore	-	no entity	all	4000	redstone 4*2009|redstone 5*1991
+deepslate_tile_slab	type=top;-	alone,no entity	all	2	itself
+deepslate_tile_slab	type=double	alone,no entity	all	2	deepslate_tile_slab 2
+diamond_ore	-	alone	hand,shears,pickaxe	4000	diamond 1
+diamond_ore	-	alone	silk	4000	itself
+diamond_ore	-	alone	fortune1	4000	diamond 1*2662|diamond 2*1338
+diamond_ore	-	alone	fortune2	4000	diamond 1*1991|diamond 2*992|diamond 3*1017
+diamond_ore	-	alone	fortune3	4000	diamond 1*1475|diamond 2*847|diamond 3*803|diamond 4*875
+diamond_ore	-	alone	fortune6	4000	diamond 1*991|diamond 2*505|diamond 3*485|diamond 4*531|diamond 5*524|diamond 6*485|diamond 7*479
+diamond_ore	-	no entity	all	4000	diamond 1
+diorite_slab	type=top;-	alone,no entity	all	2	itself
+diorite_slab	type=double	alone,no entity	all	2	diorite_slab 2
+dirt_path	-	alone,no entity	all	2	dirt 1
+dragon_wall_head	-;facing=east	alone	all	2	dragon_head 1
+dragon_wall_head	-	no entity	all	2	dragon_head 1
+dried_ghast	-;facing=east,hydration=3	alone	all	2	itself
+dried_ghast	-	no entity	all	2	itself
+emerald_ore	-	alone	hand,shears,pickaxe	4000	emerald 1
+emerald_ore	-	alone	silk	4000	itself
+emerald_ore	-	alone	fortune1	4000	emerald 1*2698|emerald 2*1302
+emerald_ore	-	alone	fortune2	4000	emerald 1*1968|emerald 2*1009|emerald 3*1023
+emerald_ore	-	alone	fortune3	4000	emerald 1*1556|emerald 2*837|emerald 3*805|emerald 4*802
+emerald_ore	-	alone	fortune6	4000	emerald 1*971|emerald 2*561|emerald 3*502|emerald 4*473|emerald 5*476|emerald 6*511|emerald 7*506
+emerald_ore	-	no entity	all	4000	emerald 1
+end_portal_frame	-;facing=east	alone	all	2	-
+end_portal_frame	-	no entity	all	2	-
+end_stone_brick_slab	type=top;-	alone,no entity	all	2	itself
+end_stone_brick_slab	type=double	alone,no entity	all	2	end_stone_brick_slab 2
+ender_chest	-;facing=east	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	obsidian 8
+ender_chest	-;facing=east	alone	silk	2	itself
+ender_chest	-	no entity	all	2	obsidian 8
+exposed_copper_golem_statue	-;facing=east	alone	all	2	itself
+exposed_copper_golem_statue	-	no entity	all	2	itself
+exposed_copper_golem_statue	copper_golem_pose=sitting	alone,no entity	all	2	exposed_copper_golem_statue{block_state={copper_golem_pose:"sitting"}} 1
+exposed_copper_golem_statue	copper_golem_pose=running	alone,no entity	all	2	exposed_copper_golem_statue{block_state={copper_golem_pose:"running"}} 1
+exposed_copper_golem_statue	copper_golem_pose=star	alone,no entity	all	2	exposed_copper_golem_statue{block_state={copper_golem_pose:"star"}} 1
+exposed_cut_copper_slab	type=top;-	alone,no entity	all	2	itself
+exposed_cut_copper_slab	type=double	alone,no entity	all	2	exposed_cut_copper_slab 2
+farmland	-;moisture=7	alone	all	2	dirt 1
+farmland	-	no entity	all	2	dirt 1
+fern	-	alone	hand	4000	-*3445|wheat_seeds 1*555
+fern	-	alone	shears	4000	itself
+fern	-	alone	pickaxe	4000	-*3468|wheat_seeds 1*532
+fern	-	alone	silk	4000	-*3510|wheat_seeds 1*490
+fern	-	alone	fortune1	4000	-*3501|wheat_seeds 1*179|wheat_seeds 2*155|wheat_seeds 3*165
+fern	-	alone	fortune2	4000	-*3520|wheat_seeds 1*94|wheat_seeds 2*98|wheat_seeds 3*86|wheat_seeds 4*113|wheat_seeds 5*89
+fern	-	alone	fortune3	4000	-*3513|wheat_seeds 1*70|wheat_seeds 2*69|wheat_seeds 3*61|wheat_seeds 4*81|wheat_seeds 5*74|wheat_seeds 6*64|wheat_seeds 7*68
+fern	-	alone	fortune6	4000	-*3508|wheat_seeds 1*35|wheat_seeds 10*32|wheat_seeds 11*46|wheat_seeds 12*46|wheat_seeds 13*46|wheat_seeds 2*39|wheat_seeds 3*39|wheat_seeds 4*29|wheat_seeds 5*49|wheat_seeds 6*28|wheat_seeds 7*37|wheat_seeds 8*35|wheat_seeds 9*31
+fern	-	no entity	all	4000	-*3483|wheat_seeds 1*517
+fire	-;age=15	alone	all	2	-
+fire	-	no entity	all	2	-
+fire_coral_block	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	dead_fire_coral_block 1
+fire_coral_block	-	alone	silk	2	itself
+fire_coral_block	-	no entity	all	2	dead_fire_coral_block 1
+fire_coral_wall_fan	-;facing=east,waterlogged=false	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+fire_coral_wall_fan	-;facing=east,waterlogged=false	alone	silk	2	fire_coral_fan 1
+fire_coral_wall_fan	-	no entity	all	2	-
+flowering_azalea_leaves	-	alone	hand	4000	-*3730|flowering_azalea 1*178|flowering_azalea 1+stick 2*2|stick 1*51|stick 2*39
+flowering_azalea_leaves	-	alone	shears,silk	4000	itself
+flowering_azalea_leaves	-	alone	pickaxe	4000	-*3734|flowering_azalea 1*185|flowering_azalea 1+stick 1*5|flowering_azalea 1+stick 2*5|stick 1*29|stick 2*42
+flowering_azalea_leaves	-	alone	fortune1	4000	-*3697|flowering_azalea 1*224|flowering_azalea 1+stick 1*3|flowering_azalea 1+stick 2*4|stick 1*40|stick 2*32
+flowering_azalea_leaves	-	alone	fortune2	4000	-*3568|flowering_azalea 1*323|flowering_azalea 1+stick 1*3|flowering_azalea 1+stick 2*3|stick 1*56|stick 2*47
+flowering_azalea_leaves	-	alone	fortune3	4000	-*3508|flowering_azalea 1*358|flowering_azalea 1+stick 1*6|flowering_azalea 1+stick 2*8|stick 1*56|stick 2*64
+flowering_azalea_leaves	-	alone	fortune6	4000	-*3209|flowering_azalea 1*371|flowering_azalea 1+stick 1*16|flowering_azalea 1+stick 2*27|stick 1*193|stick 2*184
+flowering_azalea_leaves	-	no entity	all	4000	-*3752|flowering_azalea 1*173|flowering_azalea 1+stick 2*3|stick 1*38|stick 2*34
+frosted_ice	-;age=3	alone	all	2	-
+frosted_ice	-	no entity	all	2	-
+gilded_blackstone	-	alone	hand	4000	gilded_blackstone 1*3610|gold_nugget 2*109|gold_nugget 3*91|gold_nugget 4*99|gold_nugget 5*91
+gilded_blackstone	-	alone	shears	4000	gilded_blackstone 1*3612|gold_nugget 2*113|gold_nugget 3*82|gold_nugget 4*95|gold_nugget 5*98
+gilded_blackstone	-	alone	pickaxe	4000	gilded_blackstone 1*3591|gold_nugget 2*97|gold_nugget 3*100|gold_nugget 4*118|gold_nugget 5*94
+gilded_blackstone	-	alone	silk	4000	itself
+gilded_blackstone	-	alone	fortune1	4000	gilded_blackstone 1*3438|gold_nugget 2*143|gold_nugget 3*136|gold_nugget 4*138|gold_nugget 5*145
+gilded_blackstone	-	alone	fortune2	4000	gilded_blackstone 1*3031|gold_nugget 2*249|gold_nugget 3*246|gold_nugget 4*239|gold_nugget 5*235
+gilded_blackstone	-	alone	fortune3	4000	gold_nugget 2*1035|gold_nugget 3*954|gold_nugget 4*993|gold_nugget 5*1018
+gilded_blackstone	-	alone	fortune6	4000	gold_nugget 2*962|gold_nugget 3*976|gold_nugget 4*1015|gold_nugget 5*1047
+gilded_blackstone	-	no entity	all	4000	gilded_blackstone 1*3552|gold_nugget 2*119|gold_nugget 3*125|gold_nugget 4*94|gold_nugget 5*110
+glow_lichen	down=true,east=true,north=true,south=true,up=true,west=true;down=true,east=true,north=true,south=true,up=true;down=true,east=true,north=true,south=true,west=true;down=true,east=true,north=true,south=true;down=true,east=true,north=true,up=true,west=true;down=true,east=true,north=true,up=true;down=true,east=true,north=true,west=true;down=true,east=true,north=true;down=true,east=true,south=true,up=true,west=true;down=true,east=true,south=true,up=true;down=true,east=true,south=true,west=true;down=true,east=true,south=true;down=true,east=true,up=true,west=true;down=true,east=true,up=true;down=true,east=true,west=true;down=true,east=true;down=true,north=true,south=true,up=true,west=true;down=true,north=true,south=true,up=true;down=true,north=true,south=true,west=true;down=true,north=true,south=true;down=true,north=true,up=true,west=true;down=true,north=true,up=true;down=true,north=true,west=true;down=true,north=true;down=true,south=true,up=true,west=true;down=true,south=true,up=true;down=true,south=true,west=true;down=true,south=true;down=true,up=true,west=true;down=true,up=true;down=true,west=true;down=true;east=true,north=true,south=true,up=true,west=true;east=true,north=true,south=true,up=true;east=true,north=true,south=true,west=true;east=true,north=true,south=true;east=true,north=true,up=true,west=true;east=true,north=true,up=true;east=true,north=true,west=true;east=true,north=true;east=true,south=true,up=true,west=true;east=true,south=true,up=true;east=true,south=true,west=true;east=true,south=true;east=true,up=true,west=true;east=true,up=true;east=true,west=true;east=true;north=true,south=true,up=true,west=true;north=true,south=true,up=true;north=true,south=true,west=true;north=true,south=true;north=true,up=true,west=true;north=true,up=true;north=true,west=true;north=true;south=true,up=true,west=true;south=true,up=true;south=true,west=true;south=true;up=true,west=true;up=true;west=true	alone	hand,pickaxe,silk,fortune1,fortune2,fortune3	2	-
+glow_lichen	down=true,east=true,north=true,south=true,up=true,west=true	alone	shears	2	glow_lichen 6
+glow_lichen	down=true,east=true,north=true,south=true,up=true,west=true;down=true,east=true,north=true,south=true,up=true;down=true,east=true,north=true,south=true,west=true;down=true,east=true,north=true,south=true;down=true,east=true,north=true,up=true,west=true;down=true,east=true,north=true,up=true;down=true,east=true,north=true,west=true;down=true,east=true,north=true;down=true,east=true,south=true,up=true,west=true;down=true,east=true,south=true,up=true;down=true,east=true,south=true,west=true;down=true,east=true,south=true;down=true,east=true,up=true,west=true;down=true,east=true,up=true;down=true,east=true,west=true;down=true,east=true;down=true,north=true,south=true,up=true,west=true;down=true,north=true,south=true,up=true;down=true,north=true,south=true,west=true;down=true,north=true,south=true;down=true,north=true,up=true,west=true;down=true,north=true,up=true;down=true,north=true,west=true;down=true,north=true;down=true,south=true,up=true,west=true;down=true,south=true,up=true;down=true,south=true,west=true;down=true,south=true;down=true,up=true,west=true;down=true,up=true;down=true,west=true;down=true;east=true,north=true,south=true,up=true,west=true;east=true,north=true,south=true,up=true;east=true,north=true,south=true,west=true;east=true,north=true,south=true;east=true,north=true,up=true,west=true;east=true,north=true,up=true;east=true,north=true,west=true;east=true,north=true;east=true,south=true,up=true,west=true;east=true,south=true,up=true;east=true,south=true,west=true;east=true,south=true;east=true,up=true,west=true;east=true,up=true;east=true,west=true;east=true;north=true,south=true,up=true,west=true;north=true,south=true,up=true;north=true,south=true,west=true;north=true,south=true;north=true,up=true,west=true;north=true,up=true;north=true,west=true;north=true;south=true,up=true,west=true;south=true,up=true;south=true,west=true;south=true;up=true,west=true;up=true;west=true;-	no entity	all	2	-
+glow_lichen	down=true,east=true,north=true,south=true,up=true;down=true,east=true,north=true,south=true,west=true;down=true,east=true,north=true,up=true,west=true;down=true,east=true,south=true,up=true,west=true;down=true,north=true,south=true,up=true,west=true;east=true,north=true,south=true,up=true,west=true	alone	shears	2	glow_lichen 5
+glow_lichen	down=true,east=true,north=true,south=true;down=true,east=true,north=true,up=true;down=true,east=true,north=true,west=true;down=true,east=true,south=true,up=true;down=true,east=true,south=true,west=true;down=true,east=true,up=true,west=true;down=true,north=true,south=true,up=true;down=true,north=true,south=true,west=true;down=true,north=true,up=true,west=true;down=true,south=true,up=true,west=true;east=true,north=true,south=true,up=true;east=true,north=true,south=true,west=true;east=true,north=true,up=true,west=true;east=true,south=true,up=true,west=true;north=true,south=true,up=true,west=true	alone	shears	2	glow_lichen 4
+glow_lichen	down=true,east=true,north=true;down=true,east=true,south=true;down=true,east=true,up=true;down=true,east=true,west=true;down=true,north=true,south=true;down=true,north=true,up=true;down=true,north=true,west=true;down=true,south=true,up=true;down=true,south=true,west=true;down=true,up=true,west=true;east=true,north=true,south=true;east=true,north=true,up=true;east=true,north=true,west=true;east=true,south=true,up=true;east=true,south=true,west=true;east=true,up=true,west=true;north=true,south=true,up=true;north=true,south=true,west=true;north=true,up=true,west=true;south=true,up=true,west=true	alone	shears	2	glow_lichen 3
+glow_lichen	down=true,east=true;down=true,north=true;down=true,south=true;down=true,up=true;down=true,west=true;east=true,north=true;east=true,south=true;east=true,up=true;east=true,west=true;north=true,south=true;north=true,up=true;north=true,west=true;south=true,up=true;south=true,west=true;up=true,west=true	alone	shears	2	glow_lichen 2
+glow_lichen	down=true;east=true;north=true;south=true;up=true;west=true	alone	shears	2	itself
+glow_lichen	-	alone	all	2	-
+glowstone	-	alone	hand	4000	glowstone_dust 2*1327|glowstone_dust 3*1321|glowstone_dust 4*1352
+glowstone	-	alone	shears	4000	glowstone_dust 2*1306|glowstone_dust 3*1376|glowstone_dust 4*1318
+glowstone	-	alone	pickaxe	4000	glowstone_dust 2*1311|glowstone_dust 3*1327|glowstone_dust 4*1362
+glowstone	-	alone	silk	4000	itself
+glowstone	-	alone	fortune1	4000	glowstone_dust 2*663|glowstone_dust 3*1349|glowstone_dust 4*1988
+glowstone	-	alone	fortune2	4000	glowstone_dust 2*462|glowstone_dust 3*873|glowstone_dust 4*2665
+glowstone	-	alone	fortune3	4000	glowstone_dust 2*339|glowstone_dust 3*670|glowstone_dust 4*2991
+glowstone	-	alone	fortune6	4000	glowstone_dust 2*202|glowstone_dust 3*380|glowstone_dust 4*3418
+glowstone	-	no entity	all	4000	glowstone_dust 2*1316|glowstone_dust 3*1280|glowstone_dust 4*1404
+gold_ore	-	alone	hand,shears,pickaxe	4000	raw_gold 1
+gold_ore	-	alone	silk	4000	itself
+gold_ore	-	alone	fortune1	4000	raw_gold 1*2646|raw_gold 2*1354
+gold_ore	-	alone	fortune2	4000	raw_gold 1*2039|raw_gold 2*995|raw_gold 3*966
+gold_ore	-	alone	fortune3	4000	raw_gold 1*1609|raw_gold 2*759|raw_gold 3*819|raw_gold 4*813
+gold_ore	-	alone	fortune6	4000	raw_gold 1*969|raw_gold 2*522|raw_gold 3*518|raw_gold 4*530|raw_gold 5*472|raw_gold 6*489|raw_gold 7*500
+gold_ore	-	no entity	all	4000	raw_gold 1
+granite_slab	type=top;-	alone,no entity	all	2	itself
+granite_slab	type=double	alone,no entity	all	2	granite_slab 2
+grass_block mycelium podzol	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3,hand,shears,pickaxe,fortune1,fortune2,fortune3	2	dirt 1
+grass_block mycelium podzol	-	alone	silk,silk	2	itself
+grass_block mycelium podzol	-	no entity	all	2	dirt 1
+gravel	-	alone	hand	4000	flint 1*412|gravel 1*3588
+gravel	-	alone	shears	4000	flint 1*384|gravel 1*3616
+gravel	-	alone	pickaxe	4000	flint 1*394|gravel 1*3606
+gravel	-	alone	silk	4000	itself
+gravel	-	alone	fortune1	4000	flint 1*563|gravel 1*3437
+gravel	-	alone	fortune2	4000	flint 1*956|gravel 1*3044
+gravel	-	alone	fortune3,fortune6	4000	flint 1
+gravel	-	no entity	all	4000	flint 1*382|gravel 1*3618
+gray_candle	-	alone,no entity	all	2	itself
+gray_candle	candles=2	alone,no entity	all	2	gray_candle 2
+gray_candle	candles=3	alone,no entity	all	2	gray_candle 3
+gray_candle	candles=4	alone,no entity	all	2	gray_candle 4
+gray_candle_cake	-	alone,no entity	all	2	gray_candle 1
+gray_wall_banner	-;facing=east	alone	all	2	gray_banner 1
+gray_wall_banner	-	no entity	all	2	gray_banner 1
+green_candle	-	alone,no entity	all	2	itself
+green_candle	candles=2	alone,no entity	all	2	green_candle 2
+green_candle	candles=3	alone,no entity	all	2	green_candle 3
+green_candle	candles=4	alone,no entity	all	2	green_candle 4
+green_candle_cake	-	alone,no entity	all	2	green_candle 1
+green_wall_banner	-;facing=east	alone	all	2	green_banner 1
+green_wall_banner	-	no entity	all	2	green_banner 1
+hanging_roots vine	-	alone	hand,pickaxe,silk,fortune1,fortune2,fortune3,hand,pickaxe,silk,fortune1,fortune2,fortune3	2	-
+hanging_roots vine	-	alone	shears,shears	2	itself
+hanging_roots vine	-	no entity	all	2	-
+hopper	-;enabled=false,facing=east	alone	all	2	itself
+hopper	-	no entity	all	2	itself
+horn_coral_block	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	dead_horn_coral_block 1
+horn_coral_block	-	alone	silk	2	itself
+horn_coral_block	-	no entity	all	2	dead_horn_coral_block 1
+horn_coral_wall_fan	-;facing=east,waterlogged=false	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+horn_coral_wall_fan	-;facing=east,waterlogged=false	alone	silk	2	horn_coral_fan 1
+horn_coral_wall_fan	-	no entity	all	2	-
+infested_chiseled_stone_bricks	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+infested_chiseled_stone_bricks	-	alone	silk	2	chiseled_stone_bricks 1
+infested_chiseled_stone_bricks	-	no entity	all	2	-
+infested_cobblestone	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+infested_cobblestone	-	alone	silk	2	cobblestone 1
+infested_cobblestone	-	no entity	all	2	-
+infested_cracked_stone_bricks	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+infested_cracked_stone_bricks	-	alone	silk	2	cracked_stone_bricks 1
+infested_cracked_stone_bricks	-	no entity	all	2	-
+infested_deepslate	-;axis=z	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+infested_deepslate	-;axis=z	alone	silk	2	deepslate 1
+infested_deepslate	-	no entity	all	2	-
+infested_mossy_stone_bricks	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+infested_mossy_stone_bricks	-	alone	silk	2	mossy_stone_bricks 1
+infested_mossy_stone_bricks	-	no entity	all	2	-
+infested_stone	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+infested_stone	-	alone	silk	2	stone 1
+infested_stone	-	no entity	all	2	-
+infested_stone_bricks	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+infested_stone_bricks	-	alone	silk	2	stone_bricks 1
+infested_stone_bricks	-	no entity	all	2	-
+iron_ore	-	alone	hand,shears,pickaxe	4000	raw_iron 1
+iron_ore	-	alone	silk	4000	itself
+iron_ore	-	alone	fortune1	4000	raw_iron 1*2627|raw_iron 2*1373
+iron_ore	-	alone	fortune2	4000	raw_iron 1*2025|raw_iron 2*991|raw_iron 3*984
+iron_ore	-	alone	fortune3	4000	raw_iron 1*1571|raw_iron 2*813|raw_iron 3*803|raw_iron 4*813
+iron_ore	-	alone	fortune6	4000	raw_iron 1*958|raw_iron 2*459|raw_iron 3*528|raw_iron 4*473|raw_iron 5*550|raw_iron 6*508|raw_iron 7*524
+iron_ore	-	no entity	all	4000	raw_iron 1
+jigsaw	-;orientation=south_up	alone	all	2	-
+jigsaw	-	no entity	all	2	-
+jungle_leaves	-	alone	hand	4000	-*3814|jungle_sapling 1*109|jungle_sapling 1+stick 1*1|stick 1*40|stick 2*36
+jungle_leaves	-	alone	shears,silk	4000	itself
+jungle_leaves	-	alone	pickaxe	4000	-*3821|jungle_sapling 1*91|jungle_sapling 1+stick 1*1|jungle_sapling 1+stick 2*3|stick 1*50|stick 2*34
+jungle_leaves	-	alone	fortune1	4000	-*3798|jungle_sapling 1*117|jungle_sapling 1+stick 1*1|jungle_sapling 1+stick 2*1|stick 1*35|stick 2*48
+jungle_leaves	-	alone	fortune2	4000	-*3792|jungle_sapling 1*111|jungle_sapling 1+stick 1*1|stick 1*44|stick 2*52
+jungle_leaves	-	alone	fortune3	4000	-*3696|jungle_sapling 1*171|jungle_sapling 1+stick 1*3|jungle_sapling 1+stick 2*7|stick 1*67|stick 2*56
+jungle_leaves	-	alone	fortune6	4000	-*3217|jungle_sapling 1*379|jungle_sapling 1+stick 1*21|jungle_sapling 1+stick 2*27|stick 1*168|stick 2*188
+jungle_leaves	-	no entity	all	4000	-*3829|jungle_sapling 1*98|jungle_sapling 1+stick 1*2|stick 1*30|stick 2*41
+jungle_slab	type=top;-	alone,no entity	all	2	itself
+jungle_slab	type=double	alone,no entity	all	2	jungle_slab 2
+jungle_wall_hanging_sign	-;facing=east	alone	all	2	jungle_hanging_sign 1
+jungle_wall_hanging_sign	-	no entity	all	2	jungle_hanging_sign 1
+jungle_wall_sign	-;facing=east	alone	all	2	jungle_sign 1
+jungle_wall_sign	-	no entity	all	2	jungle_sign 1
+kelp	-;age=25	alone	all	2	itself
+kelp	-	no entity	all	2	itself
+kelp_plant	-	alone,no entity	all	2	kelp 1
+lapis_ore	-	alone	hand	4000	lapis_lazuli 4*678|lapis_lazuli 5*664|lapis_lazuli 6*667|lapis_lazuli 7*641|lapis_lazuli 8*667|lapis_lazuli 9*683
+lapis_ore	-	alone	shears	4000	lapis_lazuli 4*669|lapis_lazuli 5*685|lapis_lazuli 6*666|lapis_lazuli 7*651|lapis_lazuli 8*673|lapis_lazuli 9*656
+lapis_ore	-	alone	pickaxe	4000	lapis_lazuli 4*656|lapis_lazuli 5*690|lapis_lazuli 6*660|lapis_lazuli 7*687|lapis_lazuli 8*659|lapis_lazuli 9*648
+lapis_ore	-	alone	silk	4000	itself
+lapis_ore	-	alone	fortune1	4000	lapis_lazuli 10*228|lapis_lazuli 12*218|lapis_lazuli 14*201|lapis_lazuli 16*229|lapis_lazuli 18*242|lapis_lazuli 4*400|lapis_lazuli 5*509|lapis_lazuli 6*419|lapis_lazuli 7*442|lapis_lazuli 8*690|lapis_lazuli 9*422
+lapis_ore	-	alone	fortune2	4000	lapis_lazuli 10*172|lapis_lazuli 12*322|lapis_lazuli 14*194|lapis_lazuli 15*164|lapis_lazuli 16*160|lapis_lazuli 18*289|lapis_lazuli 21*177|lapis_lazuli 24*147|lapis_lazuli 27*193|lapis_lazuli 4*353|lapis_lazuli 5*355|lapis_lazuli 6*304|lapis_lazuli 7*342|lapis_lazuli 8*506|lapis_lazuli 9*322
+lapis_ore	-	alone	fortune3	4000	lapis_lazuli 10*123|lapis_lazuli 12*256|lapis_lazuli 14*130|lapis_lazuli 15*145|lapis_lazuli 16*279|lapis_lazuli 18*242|lapis_lazuli 20*116|lapis_lazuli 21*138|lapis_lazuli 24*269|lapis_lazuli 27*122|lapis_lazuli 28*113|lapis_lazuli 32*109|lapis_lazuli 36*131|lapis_lazuli 4*261|lapis_lazuli 5*284|lapis_lazuli 6*300|lapis_lazuli 7*267|lapis_lazuli 8*438|lapis_lazuli 9*277
+lapis_ore	-	alone	fortune6	4000	lapis_lazuli 10*96|lapis_lazuli 12*166|lapis_lazuli 14*74|lapis_lazuli 15*73|lapis_lazuli 16*172|lapis_lazuli 18*149|lapis_lazuli 20*168|lapis_lazuli 21*88|lapis_lazuli 24*246|lapis_lazuli 25*64|lapis_lazuli 27*75|lapis_lazuli 28*174|lapis_lazuli 30*189|lapis_lazuli 32*97|lapis_lazuli 35*177|lapis_lazuli 36*153|lapis_lazuli 4*151|lapis_lazuli 40*66|lapis_lazuli 42*169|lapis_lazuli 45*103|lapis_lazuli 48*87|lapis_lazuli 49*79|lapis_lazuli 5*158|lapis_lazuli 54*106|lapis_lazuli 56*99|lapis_lazuli 6*180|lapis_lazuli 63*83|lapis_lazuli 7*161|lapis_lazuli 8*230|lapis_lazuli 9*167
+lapis_ore	-	no entity	all	4000	lapis_lazuli 4*657|lapis_lazuli 5*682|lapis_lazuli 6*656|lapis_lazuli 7*690|lapis_lazuli 8*676|lapis_lazuli 9*639
+large_amethyst_bud medium_amethyst_bud small_amethyst_bud	-;facing=down	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+large_amethyst_bud medium_amethyst_bud small_amethyst_bud	-;facing=down	alone	silk	2	itself
+large_amethyst_bud medium_amethyst_bud small_amethyst_bud	-	no entity	all	2	-
+large_fern	half=upper;-	alone,no entity	all	4000	-
+large_fern	half=upper	whole	hand	4000	-*3506|wheat_seeds 1*494
+large_fern	half=upper;-	whole	shears	4000	fern 2
+large_fern	half=upper	whole	pickaxe,fortune1	4000	-*3500|wheat_seeds 1*500
+large_fern	half=upper	whole	silk	4000	-*3490|wheat_seeds 1*510
+large_fern	half=upper	whole	fortune2	4000	-*3475|wheat_seeds 1*525
+large_fern	half=upper	whole	fortune3	4000	-*3499|wheat_seeds 1*501
+large_fern	half=upper	whole	fortune6	4000	-*3459|wheat_seeds 1*541
+large_fern	-	whole	hand	4000	-*3497|wheat_seeds 1*503
+large_fern	-	whole	pickaxe	4000	-*3492|wheat_seeds 1*508
+large_fern	-	whole	silk	4000	-*3536|wheat_seeds 1*464
+large_fern	-	whole	fortune1	4000	-*3526|wheat_seeds 1*474
+large_fern	-	whole	fortune2	4000	-*3463|wheat_seeds 1*537
+large_fern	-	whole	fortune3	4000	-*3533|wheat_seeds 1*467
+large_fern	-	whole	fortune6	4000	-*3511|wheat_seeds 1*489
+lava water	-;level=15	alone	all	2	-
+lava water	-	no entity	all	2	-
+lava_cauldron	-	alone,no entity	all	2	cauldron 1
+leaf_litter	-;facing=east	alone	all	2	itself
+leaf_litter	-	no entity	all	2	itself
+leaf_litter	segment_amount=2	alone,no entity	all	2	leaf_litter 2
+leaf_litter	segment_amount=3	alone,no entity	all	2	leaf_litter 3
+leaf_litter	segment_amount=4	alone,no entity	all	2	leaf_litter 4
+light_blue_candle	-	alone,no entity	all	2	itself
+light_blue_candle	candles=2	alone,no entity	all	2	light_blue_candle 2
+light_blue_candle	candles=3	alone,no entity	all	2	light_blue_candle 3
+light_blue_candle	candles=4	alone,no entity	all	2	light_blue_candle 4
+light_blue_candle_cake	-	alone,no entity	all	2	light_blue_candle 1
+light_blue_wall_banner	-;facing=east	alone	all	2	light_blue_banner 1
+light_blue_wall_banner	-	no entity	all	2	light_blue_banner 1
+light_gray_candle	-	alone,no entity	all	2	itself
+light_gray_candle	candles=2	alone,no entity	all	2	light_gray_candle 2
+light_gray_candle	candles=3	alone,no entity	all	2	light_gray_candle 3
+light_gray_candle	candles=4	alone,no entity	all	2	light_gray_candle 4
+light_gray_candle_cake	-	alone,no entity	all	2	light_gray_candle 1
+light_gray_wall_banner	-;facing=east	alone	all	2	light_gray_banner 1
+light_gray_wall_banner	-	no entity	all	2	light_gray_banner 1
+lilac peony pitcher_plant rose_bush sunflower	half=upper	alone,whole,no entity	all	2	-
+lilac peony pitcher_plant rose_bush sunflower	-	alone,whole,no entity	all	2	itself
+lime_candle	-	alone,no entity	all	2	itself
+lime_candle	candles=2	alone,no entity	all	2	lime_candle 2
+lime_candle	candles=3	alone,no entity	all	2	lime_candle 3
+lime_candle	candles=4	alone,no entity	all	2	lime_candle 4
+lime_candle_cake	-	alone,no entity	all	2	lime_candle 1
+lime_wall_banner	-;facing=east	alone	all	2	lime_banner 1
+lime_wall_banner	-	no entity	all	2	lime_banner 1
+magenta_candle	-	alone,no entity	all	2	itself
+magenta_candle	candles=2	alone,no entity	all	2	magenta_candle 2
+magenta_candle	candles=3	alone,no entity	all	2	magenta_candle 3
+magenta_candle	candles=4	alone,no entity	all	2	magenta_candle 4
+magenta_candle_cake	-	alone,no entity	all	2	magenta_candle 1
+magenta_wall_banner	-;facing=east	alone	all	2	magenta_banner 1
+magenta_wall_banner	-	no entity	all	2	magenta_banner 1
+mangrove_leaves	-	alone	hand	4000	-*3906|stick 1*50|stick 2*44
+mangrove_leaves	-	alone	shears,silk	4000	itself
+mangrove_leaves	-	alone	pickaxe	4000	-*3933|stick 1*28|stick 2*39
+mangrove_leaves	-	alone	fortune1	4000	-*3911|stick 1*51|stick 2*38
+mangrove_leaves	-	alone	fortune2	4000	-*3899|stick 1*41|stick 2*60
+mangrove_leaves	-	alone	fortune3	4000	-*3872|stick 1*67|stick 2*61
+mangrove_leaves	-	alone	fortune6	4000	-*3641|stick 1*173|stick 2*186
+mangrove_leaves	-	no entity	all	4000	-*3920|stick 1*45|stick 2*35
+mangrove_propagule	-;age=1;age=2;age=3;stage=1	alone	all	2	-
+mangrove_propagule	-;age=1;age=2;age=3	no entity	all	2	-
+mangrove_propagule	age=4	alone,no entity	all	2	itself
+mangrove_slab	type=top;-	alone,no entity	all	2	itself
+mangrove_slab	type=double	alone,no entity	all	2	mangrove_slab 2
+mangrove_wall_hanging_sign	-;facing=east	alone	all	2	mangrove_hanging_sign 1
+mangrove_wall_hanging_sign	-	no entity	all	2	mangrove_hanging_sign 1
+mangrove_wall_sign	-;facing=east	alone	all	2	mangrove_sign 1
+mangrove_wall_sign	-	no entity	all	2	mangrove_sign 1
+melon	-	alone	hand	4000	melon_slice 3*800|melon_slice 4*817|melon_slice 5*827|melon_slice 6*799|melon_slice 7*757
+melon	-	alone	shears	4000	melon_slice 3*778|melon_slice 4*811|melon_slice 5*815|melon_slice 6*764|melon_slice 7*832
+melon	-	alone	pickaxe	4000	melon_slice 3*780|melon_slice 4*765|melon_slice 5*840|melon_slice 6*780|melon_slice 7*835
+melon	-	alone	silk	4000	itself
+melon	-	alone	fortune1	4000	melon_slice 3*421|melon_slice 4*776|melon_slice 5*796|melon_slice 6*829|melon_slice 7*816|melon_slice 8*362
+melon	-	alone	fortune2	4000	melon_slice 3*276|melon_slice 4*504|melon_slice 5*798|melon_slice 6*806|melon_slice 7*814|melon_slice 8*539|melon_slice 9*263
+melon	-	alone	fortune3	4000	melon_slice 3*220|melon_slice 4*388|melon_slice 5*645|melon_slice 6*809|melon_slice 7*799|melon_slice 8*560|melon_slice 9*579
+melon	-	alone	fortune6	4000	melon_slice 3*126|melon_slice 4*219|melon_slice 5*323|melon_slice 6*461|melon_slice 7*585|melon_slice 8*609|melon_slice 9*1677
+melon	-	no entity	all	4000	melon_slice 3*807|melon_slice 4*805|melon_slice 5*786|melon_slice 6*753|melon_slice 7*849
+melon_stem	-	alone	hand	4000	-*3188|melon_seeds 1*754|melon_seeds 2*57|melon_seeds 3*1
+melon_stem	-	alone	shears	4000	-*3247|melon_seeds 1*722|melon_seeds 2*30|melon_seeds 3*1
+melon_stem	-	alone	pickaxe	4000	-*3271|melon_seeds 1*676|melon_seeds 2*53
+melon_stem	-	alone	silk	4000	-*3285|melon_seeds 1*669|melon_seeds 2*43|melon_seeds 3*3
+melon_stem	-	alone	fortune1	4000	-*3225|melon_seeds 1*724|melon_seeds 2*51
+melon_stem	-	alone	fortune2	4000	-*3223|melon_seeds 1*737|melon_seeds 2*40
+melon_stem	-	alone	fortune3	4000	-*3286|melon_seeds 1*654|melon_seeds 2*59|melon_seeds 3*1
+melon_stem	-	alone	fortune6	4000	-*3256|melon_seeds 1*690|melon_seeds 2*54
+melon_stem	-	no entity	all	4000	-*3250|melon_seeds 1*705|melon_seeds 2*45
+melon_stem	age=1	alone	hand	4000	-*2596|melon_seeds 1*1206|melon_seeds 2*191|melon_seeds 3*7
+melon_stem	age=1	alone	shears	4000	-*2588|melon_seeds 1*1236|melon_seeds 2*171|melon_seeds 3*5
+melon_stem	age=1	alone	pickaxe	4000	-*2617|melon_seeds 1*1192|melon_seeds 2*183|melon_seeds 3*8
+melon_stem	age=1	alone	silk	4000	-*2599|melon_seeds 1*1214|melon_seeds 2*173|melon_seeds 3*14
+melon_stem	age=1	alone	fortune1	4000	-*2677|melon_seeds 1*1130|melon_seeds 2*187|melon_seeds 3*6
+melon_stem	age=1	alone	fortune2	4000	-*2610|melon_seeds 1*1202|melon_seeds 2*177|melon_seeds 3*11
+melon_stem	age=1	alone	fortune3	4000	-*2581|melon_seeds 1*1235|melon_seeds 2*177|melon_seeds 3*7
+melon_stem	age=1	alone	fortune6	4000	-*2614|melon_seeds 1*1175|melon_seeds 2*201|melon_seeds 3*10
+melon_stem	age=1	no entity	all	4000	-*2560|melon_seeds 1*1243|melon_seeds 2*191|melon_seeds 3*6
+melon_stem	age=2	alone	hand	4000	-*2065|melon_seeds 1*1564|melon_seeds 2*350|melon_seeds 3*21
+melon_stem	age=2	alone	shears	4000	-*2082|melon_seeds 1*1524|melon_seeds 2*361|melon_seeds 3*33
+melon_stem	age=2	alone	pickaxe	4000	-*2118|melon_seeds 1*1485|melon_seeds 2*375|melon_seeds 3*22
+melon_stem	age=2	alone	silk	4000	-*2089|melon_seeds 1*1488|melon_seeds 2*394|melon_seeds 3*29
+melon_stem	age=2	alone	fortune1	4000	-*2040|melon_seeds 1*1586|melon_seeds 2*347|melon_seeds 3*27
+melon_stem	age=2	alone	fortune2	4000	-*2023|melon_seeds 1*1562|melon_seeds 2*382|melon_seeds 3*33
+melon_stem	age=2	alone	fortune3	4000	-*2042|melon_seeds 1*1534|melon_seeds 2*392|melon_seeds 3*32
+melon_stem	age=2	alone	fortune6	4000	-*2021|melon_seeds 1*1557|melon_seeds 2*393|melon_seeds 3*29
+melon_stem	age=2	no entity	all	4000	-*2028|melon_seeds 1*1581|melon_seeds 2*362|melon_seeds 3*29
+melon_stem	age=3	alone	hand	4000	-*1577|melon_seeds 1*1761|melon_seeds 2*583|melon_seeds 3*79
+melon_stem	age=3	alone	shears	4000	-*1600|melon_seeds 1*1717|melon_seeds 2*606|melon_seeds 3*77
+melon_stem	age=3	alone	pickaxe	4000	-*1535|melon_seeds 1*1746|melon_seeds 2*634|melon_seeds 3*85
+melon_stem	age=3	alone	silk	4000	-*1601|melon_seeds 1*1712|melon_seeds 2*626|melon_seeds 3*61
+melon_stem	age=3	alone	fortune1	4000	-*1500|melon_seeds 1*1773|melon_seeds 2*622|melon_seeds 3*105
+melon_stem	age=3	alone	fortune2	4000	-*1564|melon_seeds 1*1749|melon_seeds 2*604|melon_seeds 3*83
+melon_stem	age=3	alone	fortune3	4000	-*1523|melon_seeds 1*1781|melon_seeds 2*608|melon_seeds 3*88
+melon_stem	age=3	alone	fortune6	4000	-*1629|melon_seeds 1*1655|melon_seeds 2*637|melon_seeds 3*79
+melon_stem	age=3	no entity	all	4000	-*1503|melon_seeds 1*1777|melon_seeds 2*636|melon_seeds 3*84
+melon_stem	age=4	alone	hand	4000	-*1229|melon_seeds 1*1765|melon_seeds 2*854|melon_seeds 3*152
+melon_stem	age=4	alone	shears	4000	-*1165|melon_seeds 1*1773|melon_seeds 2*907|melon_seeds 3*155
+melon_stem	age=4	alone	pickaxe	4000	-*1182|melon_seeds 1*1812|melon_seeds 2*873|melon_seeds 3*133
+melon_stem	age=4	alone	silk	4000	-*1215|melon_seeds 1*1756|melon_seeds 2*884|melon_seeds 3*145
+melon_stem	age=4	alone	fortune1	4000	-*1139|melon_seeds 1*1794|melon_seeds 2*921|melon_seeds 3*146
+melon_stem	age=4	alone	fortune2	4000	-*1215|melon_seeds 1*1797|melon_seeds 2*834|melon_seeds 3*154
+melon_stem	age=4	alone	fortune3	4000	-*1149|melon_seeds 1*1784|melon_seeds 2*926|melon_seeds 3*141
+melon_stem	age=4	alone	fortune6	4000	-*1189|melon_seeds 1*1753|melon_seeds 2*927|melon_seeds 3*131
+melon_stem	age=4	no entity	all	4000	-*1194|melon_seeds 1*1782|melon_seeds 2*884|melon_seeds 3*140
+melon_stem	age=5	alone	hand	4000	-*837|melon_seeds 1*1738|melon_seeds 2*1182|melon_seeds 3*243
+melon_stem	age=5	alone	shears	4000	-*888|melon_seeds 1*1727|melon_seeds 2*1160|melon_seeds 3*225
+melon_stem	age=5	alone	pickaxe	4000	-*905|melon_seeds 1*1733|melon_seeds 2*1109|melon_seeds 3*253
+melon_stem	age=5	alone	silk	4000	-*876|melon_seeds 1*1744|melon_seeds 2*1120|melon_seeds 3*260
+melon_stem	age=5	alone	fortune1	4000	-*829|melon_seeds 1*1718|melon_seeds 2*1163|melon_seeds 3*290
+melon_stem	age=5	alone	fortune2	4000	-*865|melon_seeds 1*1727|melon_seeds 2*1146|melon_seeds 3*262
+melon_stem	age=5	alone	fortune3	4000	-*830|melon_seeds 1*1707|melon_seeds 2*1207|melon_seeds 3*256
+melon_stem	age=5	alone	fortune6	4000	-*873|melon_seeds 1*1708|melon_seeds 2*1164|melon_seeds 3*255
+melon_stem	age=5	no entity	all	4000	-*864|melon_seeds 1*1737|melon_seeds 2*1147|melon_seeds 3*252
+melon_stem	age=6	alone	hand	4000	-*607|melon_seeds 1*1598|melon_seeds 2*1398|melon_seeds 3*397
+melon_stem	age=6	alone	shears	4000	-*627|melon_seeds 1*1588|melon_seeds 2*1393|melon_seeds 3*392
+melon_stem	age=6	alone	pickaxe	4000	-*641|melon_seeds 1*1615|melon_seeds 2*1308|melon_seeds 3*436
+melon_stem	age=6	alone	silk	4000	-*623|melon_seeds 1*1591|melon_seeds 2*1398|melon_seeds 3*388
+melon_stem	age=6	alone	fortune1	4000	-*614|melon_seeds 1*1594|melon_seeds 2*1368|melon_seeds 3*424
+melon_stem	age=6	alone	fortune2	4000	-*644|melon_seeds 1*1528|melon_seeds 2*1386|melon_seeds 3*442
+melon_stem	age=6	alone	fortune3	4000	-*650|melon_seeds 1*1563|melon_seeds 2*1412|melon_seeds 3*375
+melon_stem	age=6	alone	fortune6	4000	-*572|melon_seeds 1*1626|melon_seeds 2*1416|melon_seeds 3*386
+melon_stem	age=6	no entity	all	4000	-*608|melon_seeds 1*1668|melon_seeds 2*1348|melon_seeds 3*376
+melon_stem	age=7	alone	hand	4000	-*400|melon_seeds 1*1346|melon_seeds 2*1616|melon_seeds 3*638
+melon_stem	age=7	alone	shears	4000	-*415|melon_seeds 1*1417|melon_seeds 2*1584|melon_seeds 3*584
+melon_stem	age=7	alone	pickaxe	4000	-*434|melon_seeds 1*1369|melon_seeds 2*1631|melon_seeds 3*566
+melon_stem	age=7	alone	silk	4000	-*395|melon_seeds 1*1394|melon_seeds 2*1583|melon_seeds 3*628
+melon_stem	age=7	alone	fortune1	4000	-*425|melon_seeds 1*1401|melon_seeds 2*1554|melon_seeds 3*620
+melon_stem	age=7	alone	fortune2	4000	-*409|melon_seeds 1*1413|melon_seeds 2*1573|melon_seeds 3*605
+melon_stem	age=7	alone	fortune3	4000	-*380|melon_seeds 1*1381|melon_seeds 2*1601|melon_seeds 3*638
+melon_stem	age=7	alone	fortune6	4000	-*403|melon_seeds 1*1407|melon_seeds 2*1619|melon_seeds 3*571
+melon_stem	age=7	no entity	all	4000	-*386|melon_seeds 1*1400|melon_seeds 2*1600|melon_seeds 3*614
+mossy_cobblestone_slab	type=top;-	alone,no entity	all	2	itself
+mossy_cobblestone_slab	type=double	alone,no entity	all	2	mossy_cobblestone_slab 2
+mossy_stone_brick_slab	type=top;-	alone,no entity	all	2	itself
+mossy_stone_brick_slab	type=double	alone,no entity	all	2	mossy_stone_brick_slab 2
+moving_piston piston_head	-;facing=down,type=sticky	alone	all	2	-
+moving_piston piston_head	-	no entity	all	2	-
+mud_brick_slab	type=top;-	alone,no entity	all	2	itself
+mud_brick_slab	type=double	alone,no entity	all	2	mud_brick_slab 2
+mushroom_stem	-;down=false,east=false,north=false,south=false,up=false,west=false	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+mushroom_stem	-;down=false,east=false,north=false,south=false,up=false,west=false	alone	silk	2	itself
+mushroom_stem	-	no entity	all	2	-
+nether_brick_slab	type=top;-	alone,no entity	all	2	itself
+nether_brick_slab	type=double	alone,no entity	all	2	nether_brick_slab 2
+nether_gold_ore	-	alone	hand	4000	gold_nugget 2*777|gold_nugget 3*847|gold_nugget 4*763|gold_nugget 5*771|gold_nugget 6*842
+nether_gold_ore	-	alone	shears	4000	gold_nugget 2*743|gold_nugget 3*840|gold_nugget 4*814|gold_nugget 5*795|gold_nugget 6*808
+nether_gold_ore	-	alone	pickaxe	4000	gold_nugget 2*824|gold_nugget 3*772|gold_nugget 4*801|gold_nugget 5*815|gold_nugget 6*788
+nether_gold_ore	-	alone	silk	4000	itself
+nether_gold_ore	-	alone	fortune1	4000	gold_nugget 10*264|gold_nugget 12*268|gold_nugget 2*565|gold_nugget 3*542|gold_nugget 4*800|gold_nugget 5*499|gold_nugget 6*800|gold_nugget 8*262
+nether_gold_ore	-	alone	fortune2	4000	gold_nugget 10*194|gold_nugget 12*402|gold_nugget 15*205|gold_nugget 18*225|gold_nugget 2*380|gold_nugget 3*401|gold_nugget 4*591|gold_nugget 5*430|gold_nugget 6*790|gold_nugget 8*199|gold_nugget 9*183
+nether_gold_ore	-	alone	fortune3	4000	gold_nugget 10*162|gold_nugget 12*463|gold_nugget 15*157|gold_nugget 16*161|gold_nugget 18*180|gold_nugget 2*302|gold_nugget 20*162|gold_nugget 24*179|gold_nugget 3*329|gold_nugget 4*456|gold_nugget 5*314|gold_nugget 6*656|gold_nugget 8*320|gold_nugget 9*159
+nether_gold_ore	-	alone	fortune6	4000	gold_nugget 10*203|gold_nugget 12*398|gold_nugget 14*77|gold_nugget 15*182|gold_nugget 16*94|gold_nugget 18*214|gold_nugget 2*166|gold_nugget 20*201|gold_nugget 21*105|gold_nugget 24*187|gold_nugget 25*93|gold_nugget 28*98|gold_nugget 3*201|gold_nugget 30*224|gold_nugget 35*122|gold_nugget 36*94|gold_nugget 4*316|gold_nugget 42*99|gold_nugget 5*194|gold_nugget 6*437|gold_nugget 8*193|gold_nugget 9*102
+nether_gold_ore	-	no entity	all	4000	gold_nugget 2*819|gold_nugget 3*775|gold_nugget 4*782|gold_nugget 5*837|gold_nugget 6*787
+nether_portal	-;axis=z	alone	all	2	-
+nether_portal	-	no entity	all	2	-
+nether_quartz_ore	-	alone	hand,shears,pickaxe	4000	quartz 1
+nether_quartz_ore	-	alone	silk	4000	itself
+nether_quartz_ore	-	alone	fortune1	4000	quartz 1*2683|quartz 2*1317
+nether_quartz_ore	-	alone	fortune2	4000	quartz 1*2010|quartz 2*1004|quartz 3*986
+nether_quartz_ore	-	alone	fortune3	4000	quartz 1*1591|quartz 2*777|quartz 3*812|quartz 4*820
+nether_quartz_ore	-	alone	fortune6	4000	quartz 1*963|quartz 2*489|quartz 3*509|quartz 4*521|quartz 5*531|quartz 6*506|quartz 7*481
+nether_quartz_ore	-	no entity	all	4000	quartz 1
+nether_sprouts seagrass	-	alone	hand,pickaxe,silk,fortune1,fortune2,fortune3	2	-
+nether_sprouts seagrass	-	alone	shears	2	itself
+nether_sprouts seagrass	-	no entity	all	2	-
+nether_wart	-;age=1;age=2	alone,no entity	all	4000	itself
+nether_wart	age=3	alone	hand	4000	nether_wart 2*1373|nether_wart 3*1336|nether_wart 4*1291
+nether_wart	age=3	alone	shears	4000	nether_wart 2*1312|nether_wart 3*1322|nether_wart 4*1366
+nether_wart	age=3	alone	pickaxe	4000	nether_wart 2*1331|nether_wart 3*1359|nether_wart 4*1310
+nether_wart	age=3	alone	silk	4000	nether_wart 2*1285|nether_wart 3*1392|nether_wart 4*1323
+nether_wart	age=3	alone	fortune1	4000	nether_wart 2*632|nether_wart 3*1363|nether_wart 4*1355|nether_wart 5*650
+nether_wart	age=3	alone	fortune2	4000	nether_wart 2*452|nether_wart 3*900|nether_wart 4*1340|nether_wart 5*849|nether_wart 6*459
+nether_wart	age=3	alone	fortune3	4000	nether_wart 2*342|nether_wart 3*688|nether_wart 4*1002|nether_wart 5*1000|nether_wart 6*643|nether_wart 7*325
+nether_wart	age=3	alone	fortune6	4000	nether_wart 10*187|nether_wart 2*195|nether_wart 3*363|nether_wart 4*550|nether_wart 5*591|nether_wart 6*560|nether_wart 7*579|nether_wart 8*558|nether_wart 9*417
+nether_wart	age=3	no entity	all	4000	nether_wart 2*1310|nether_wart 3*1374|nether_wart 4*1316
+note_block	-;instrument=custom_head,note=24	alone	all	2	itself
+note_block	-	no entity	all	2	itself
+oak_leaves	-	alone	hand	4000	-*3692|apple 1*19|oak_sapling 1*210|oak_sapling 1+apple 1*1|oak_sapling 1+stick 1*3|oak_sapling 1+stick 2*1|stick 1*36|stick 1+apple 1*1|stick 2*37
+oak_leaves	-	alone	shears,silk	4000	itself
+oak_leaves	-	alone	pickaxe	4000	-*3707|apple 1*16|oak_sapling 1*190|oak_sapling 1+stick 1*1|stick 1*33|stick 2*53
+oak_leaves	-	alone	fortune1	4000	-*3647|apple 1*25|oak_sapling 1*245|oak_sapling 1+apple 1*1|oak_sapling 1+stick 1*1|oak_sapling 1+stick 2*1|stick 1*39|stick 2*41
+oak_leaves	-	alone	fortune2	4000	-*3561|apple 1*24|oak_sapling 1*311|oak_sapling 1+apple 1*3|oak_sapling 1+stick 1*3|oak_sapling 1+stick 2*10|stick 1*39|stick 2*49
+oak_leaves	-	alone	fortune3	4000	-*3456|apple 1*32|oak_sapling 1*375|oak_sapling 1+stick 1*3|oak_sapling 1+stick 1+apple 1*1|oak_sapling 1+stick 2*11|stick 1*58|stick 2*63|stick 2+apple 1*1
+oak_leaves	-	alone	fortune6	4000	-*3195|apple 1*79|oak_sapling 1*331|oak_sapling 1+apple 1*6|oak_sapling 1+stick 1*22|oak_sapling 1+stick 2*24|stick 1*164|stick 1+apple 1*6|stick 2*170|stick 2+apple 1*3
+oak_leaves	-	no entity	all	4000	-*3722|apple 1*16|oak_sapling 1*186|oak_sapling 1+apple 1*1|oak_sapling 1+stick 1*2|oak_sapling 1+stick 2*2|stick 1*32|stick 2*39
+oak_slab	type=top;-	alone,no entity	all	2	itself
+oak_slab	type=double	alone,no entity	all	2	oak_slab 2
+oak_wall_hanging_sign	-;facing=east	alone	all	2	oak_hanging_sign 1
+oak_wall_hanging_sign	-	no entity	all	2	oak_hanging_sign 1
+oak_wall_sign	-;facing=east	alone	all	2	oak_sign 1
+oak_wall_sign	-	no entity	all	2	oak_sign 1
+orange_candle	-	alone,no entity	all	2	itself
+orange_candle	candles=2	alone,no entity	all	2	orange_candle 2
+orange_candle	candles=3	alone,no entity	all	2	orange_candle 3
+orange_candle	candles=4	alone,no entity	all	2	orange_candle 4
+orange_candle_cake	-	alone,no entity	all	2	orange_candle 1
+orange_wall_banner	-;facing=east	alone	all	2	orange_banner 1
+orange_wall_banner	-	no entity	all	2	orange_banner 1
+oxidized_copper_golem_statue	-;facing=east	alone	all	2	itself
+oxidized_copper_golem_statue	-	no entity	all	2	itself
+oxidized_copper_golem_statue	copper_golem_pose=sitting	alone,no entity	all	2	oxidized_copper_golem_statue{block_state={copper_golem_pose:"sitting"}} 1
+oxidized_copper_golem_statue	copper_golem_pose=running	alone,no entity	all	2	oxidized_copper_golem_statue{block_state={copper_golem_pose:"running"}} 1
+oxidized_copper_golem_statue	copper_golem_pose=star	alone,no entity	all	2	oxidized_copper_golem_statue{block_state={copper_golem_pose:"star"}} 1
+oxidized_cut_copper_slab	type=top;-	alone,no entity	all	2	itself
+oxidized_cut_copper_slab	type=double	alone,no entity	all	2	oxidized_cut_copper_slab 2
+pale_hanging_moss	-;tip=false	alone	hand,pickaxe,fortune1,fortune2,fortune3	2	-
+pale_hanging_moss	-;tip=false	alone	shears,silk	2	itself
+pale_hanging_moss	-	no entity	all	2	-
+pale_moss_carpet	-;east=tall,north=tall,south=tall,west=tall	alone	all	2	itself
+pale_moss_carpet	-	no entity	all	2	itself
+pale_moss_carpet	bottom=false	alone,no entity	all	2	-
+pale_oak_leaves	-	alone	hand	4000	-*3735|pale_oak_sapling 1*185|pale_oak_sapling 1+stick 2*3|stick 1*37|stick 2*40
+pale_oak_leaves	-	alone	shears,silk	4000	itself
+pale_oak_leaves	-	alone	pickaxe	4000	-*3711|pale_oak_sapling 1*209|pale_oak_sapling 1+stick 1*4|pale_oak_sapling 1+stick 2*1|stick 1*39|stick 2*36
+pale_oak_leaves	-	alone	fortune1	4000	-*3634|pale_oak_sapling 1*269|pale_oak_sapling 1+stick 1*4|pale_oak_sapling 1+stick 2*3|stick 1*45|stick 2*45
+pale_oak_leaves	-	alone	fortune2	4000	-*3585|pale_oak_sapling 1*331|pale_oak_sapling 1+stick 1*3|pale_oak_sapling 1+stick 2*2|stick 1*42|stick 2*37
+pale_oak_leaves	-	alone	fortune3	4000	-*3479|pale_oak_sapling 1*387|pale_oak_sapling 1+stick 1*5|pale_oak_sapling 1+stick 2*9|stick 1*64|stick 2*56
+pale_oak_leaves	-	alone	fortune6	4000	-*3246|pale_oak_sapling 1*344|pale_oak_sapling 1+stick 1*15|pale_oak_sapling 1+stick 2*22|stick 1*209|stick 2*164
+pale_oak_leaves	-	no entity	all	4000	-*3753|pale_oak_sapling 1*169|pale_oak_sapling 1+stick 1*2|pale_oak_sapling 1+stick 2*1|stick 1*43|stick 2*32
+pale_oak_slab	type=top;-	alone,no entity	all	2	itself
+pale_oak_slab	type=double	alone,no entity	all	2	pale_oak_slab 2
+pale_oak_wall_hanging_sign	-;facing=east	alone	all	2	pale_oak_hanging_sign 1
+pale_oak_wall_hanging_sign	-	no entity	all	2	pale_oak_hanging_sign 1
+pale_oak_wall_sign	-;facing=east	alone	all	2	pale_oak_sign 1
+pale_oak_wall_sign	-	no entity	all	2	pale_oak_sign 1
+petrified_oak_slab	type=top;-	alone,no entity	all	2	itself
+petrified_oak_slab	type=double	alone,no entity	all	2	petrified_oak_slab 2
+piglin_wall_head	-;facing=east	alone	all	2	piglin_head 1
+piglin_wall_head	-	no entity	all	2	piglin_head 1
+pink_candle	-	alone,no entity	all	2	itself
+pink_candle	candles=2	alone,no entity	all	2	pink_candle 2
+pink_candle	candles=3	alone,no entity	all	2	pink_candle 3
+pink_candle	candles=4	alone,no entity	all	2	pink_candle 4
+pink_candle_cake	-	alone,no entity	all	2	pink_candle 1
+pink_petals	-;facing=east	alone	all	2	itself
+pink_petals	-	no entity	all	2	itself
+pink_petals	flower_amount=2	alone,no entity	all	2	pink_petals 2
+pink_petals	flower_amount=3	alone,no entity	all	2	pink_petals 3
+pink_petals	flower_amount=4	alone,no entity	all	2	pink_petals 4
+pink_wall_banner	-;facing=east	alone	all	2	pink_banner 1
+pink_wall_banner	-	no entity	all	2	pink_banner 1
+pitcher_crop	half=upper;age=1,half=upper;age=2,half=upper;age=3,half=upper;age=4,half=upper	alone,whole,no entity	all	2	-
+pitcher_crop	-;age=1;age=2;age=3	alone,whole,no entity	all	2	pitcher_pod 1
+pitcher_crop	age=4	alone,whole,no entity	all	2	pitcher_plant 1
+player_head	-;rotation=15	alone	all	2	itself
+player_head	-	no entity	all	2	itself
+player_head	-	data	all	2	player_head{note_block_sound="minecraft:block.bell.use"}{profile={name:"Somebody"}} 1
+player_wall_head	-;facing=east	alone	all	2	player_head 1
+player_wall_head	-	no entity	all	2	player_head 1
+player_wall_head	-	data	all	2	player_head{note_block_sound="minecraft:block.bell.use"}{profile={name:"Somebody"}} 1
+pointed_dripstone	-;thickness=base,vertical_direction=down	alone	all	2	itself
+pointed_dripstone	-	no entity	all	2	itself
+polished_andesite_slab	type=top;-	alone,no entity	all	2	itself
+polished_andesite_slab	type=double	alone,no entity	all	2	polished_andesite_slab 2
+polished_blackstone_brick_slab	type=top;-	alone,no entity	all	2	itself
+polished_blackstone_brick_slab	type=double	alone,no entity	all	2	polished_blackstone_brick_slab 2
+polished_blackstone_slab	type=top;-	alone,no entity	all	2	itself
+polished_blackstone_slab	type=double	alone,no entity	all	2	polished_blackstone_slab 2
+polished_deepslate_slab	type=top;-	alone,no entity	all	2	itself
+polished_deepslate_slab	type=double	alone,no entity	all	2	polished_deepslate_slab 2
+polished_diorite_slab	type=top;-	alone,no entity	all	2	itself
+polished_diorite_slab	type=double	alone,no entity	all	2	polished_diorite_slab 2
+polished_granite_slab	type=top;-	alone,no entity	all	2	itself
+polished_granite_slab	type=double	alone,no entity	all	2	polished_granite_slab 2
+polished_tuff_slab	type=top;-	alone,no entity	all	2	itself
+polished_tuff_slab	type=double	alone,no entity	all	2	polished_tuff_slab 2
+potatoes	-;age=1;age=2;age=3;age=4;age=5;age=6	alone,no entity	all	4000	potato 1
+potatoes	age=7	alone	hand	4000	potato 1+potato 1*330|potato 1+potato 1+poisonous_potato 1*8|potato 1+potato 2*1256|potato 1+potato 2+poisonous_potato 1*19|potato 1+potato 3*1603|potato 1+potato 3+poisonous_potato 1*35|potato 1+potato 4*735|potato 1+potato 4+poisonous_potato 1*14
+potatoes	age=7	alone	shears	4000	potato 1+potato 1*293|potato 1+potato 1+poisonous_potato 1*3|potato 1+potato 2*1246|potato 1+potato 2+poisonous_potato 1*24|potato 1+potato 3*1690|potato 1+potato 3+poisonous_potato 1*32|potato 1+potato 4*700|potato 1+potato 4+poisonous_potato 1*12
+potatoes	age=7	alone	pickaxe	4000	potato 1+potato 1*312|potato 1+potato 1+poisonous_potato 1*7|potato 1+potato 2*1238|potato 1+potato 2+poisonous_potato 1*23|potato 1+potato 3*1611|potato 1+potato 3+poisonous_potato 1*34|potato 1+potato 4*769|potato 1+potato 4+poisonous_potato 1*6
+potatoes	age=7	alone	silk	4000	potato 1+potato 1*327|potato 1+potato 1+poisonous_potato 1*4|potato 1+potato 2*1242|potato 1+potato 2+poisonous_potato 1*31|potato 1+potato 3*1607|potato 1+potato 3+poisonous_potato 1*27|potato 1+potato 4*746|potato 1+potato 4+poisonous_potato 1*16
+potatoes	age=7	alone	fortune1	4000	potato 1+potato 1*132|potato 1+potato 1+poisonous_potato 1*5|potato 1+potato 2*720|potato 1+potato 2+poisonous_potato 1*15|potato 1+potato 3*1395|potato 1+potato 3+poisonous_potato 1*23|potato 1+potato 4*1257|potato 1+potato 4+poisonous_potato 1*28|potato 1+potato 5*416|potato 1+potato 5+poisonous_potato 1*9
+potatoes	age=7	alone	fortune2	4000	potato 1+potato 1*55|potato 1+potato 1+poisonous_potato 1*3|potato 1+potato 2*393|potato 1+potato 2+poisonous_potato 1*5|potato 1+potato 3*1011|potato 1+potato 3+poisonous_potato 1*16|potato 1+potato 4*1382|potato 1+potato 4+poisonous_potato 1*29|potato 1+potato 5*856|potato 1+potato 5+poisonous_potato 1*21|potato 1+potato 6*225|potato 1+potato 6+poisonous_potato 1*4
+potatoes	age=7	alone	fortune3	4000	potato 1+potato 1*24|potato 1+potato 2*196|potato 1+potato 2+poisonous_potato 1*3|potato 1+potato 3*665|potato 1+potato 3+poisonous_potato 1*13|potato 1+potato 4*1117|potato 1+potato 4+poisonous_potato 1*12|potato 1+potato 5*1184|potato 1+potato 5+poisonous_potato 1*22|potato 1+potato 6*633|potato 1+potato 6+poisonous_potato 1*10|potato 1+potato 7*117|potato 1+potato 7+poisonous_potato 1*4
+potatoes	age=7	alone	fortune6	4000	potato 1+potato 1*2|potato 1+potato 10*25|potato 1+potato 2*18|potato 1+potato 3*114|potato 1+potato 3+poisonous_potato 1*1|potato 1+potato 4*389|potato 1+potato 4+poisonous_potato 1*8|potato 1+potato 5*795|potato 1+potato 5+poisonous_potato 1*16|potato 1+potato 6*983|potato 1+potato 6+poisonous_potato 1*25|potato 1+potato 7*917|potato 1+potato 7+poisonous_potato 1*20|potato 1+potato 8*506|potato 1+potato 8+poisonous_potato 1*8|potato 1+potato 9*168|potato 1+potato 9+poisonous_potato 1*5
+potatoes	age=7	no entity	all	4000	potato 1+potato 1*317|potato 1+potato 1+poisonous_potato 1*4|potato 1+potato 2*1251|potato 1+potato 2+poisonous_potato 1*26|potato 1+potato 3*1611|potato 1+potato 3+poisonous_potato 1*31|potato 1+potato 4*746|potato 1+potato 4+poisonous_potato 1*14
+potted_acacia_sapling	-	alone,no entity	all	2	flower_pot 1+acacia_sapling 1
+potted_allium	-	alone,no entity	all	2	flower_pot 1+allium 1
+potted_azalea_bush	-	alone,no entity	all	2	flower_pot 1+azalea 1
+potted_azure_bluet	-	alone,no entity	all	2	flower_pot 1+azure_bluet 1
+potted_bamboo	-	alone,no entity	all	2	flower_pot 1+bamboo 1
+potted_birch_sapling	-	alone,no entity	all	2	flower_pot 1+birch_sapling 1
+potted_blue_orchid	-	alone,no entity	all	2	flower_pot 1+blue_orchid 1
+potted_brown_mushroom	-	alone,no entity	all	2	flower_pot 1+brown_mushroom 1
+potted_cactus	-	alone,no entity	all	2	flower_pot 1+cactus 1
+potted_cherry_sapling	-	alone,no entity	all	2	flower_pot 1+cherry_sapling 1
+potted_closed_eyeblossom	-	alone,no entity	all	2	flower_pot 1+closed_eyeblossom 1
+potted_cornflower	-	alone,no entity	all	2	flower_pot 1+cornflower 1
+potted_crimson_fungus	-	alone,no entity	all	2	flower_pot 1+crimson_fungus 1
+potted_crimson_roots	-	alone,no entity	all	2	flower_pot 1+crimson_roots 1
+potted_dandelion	-	alone,no entity	all	2	flower_pot 1+dandelion 1
+potted_dark_oak_sapling	-	alone,no entity	all	2	flower_pot 1+dark_oak_sapling 1
+potted_dead_bush	-	alone,no entity	all	2	flower_pot 1+dead_bush 1
+potted_fern	-	alone,no entity	all	2	flower_pot 1+fern 1
+potted_flowering_azalea_bush	-	alone,no entity	all	2	flower_pot 1+flowering_azalea 1
+potted_jungle_sapling	-	alone,no entity	all	2	flower_pot 1+jungle_sapling 1
+potted_lily_of_the_valley	-	alone,no entity	all	2	flower_pot 1+lily_of_the_valley 1
+potted_mangrove_propagule	-	alone,no entity	all	2	flower_pot 1+mangrove_propagule 1
+potted_oak_sapling	-	alone,no entity	all	2	flower_pot 1+oak_sapling 1
+potted_open_eyeblossom	-	alone,no entity	all	2	flower_pot 1+open_eyeblossom 1
+potted_orange_tulip	-	alone,no entity	all	2	flower_pot 1+orange_tulip 1
+potted_oxeye_daisy	-	alone,no entity	all	2	flower_pot 1+oxeye_daisy 1
+potted_pale_oak_sapling	-	alone,no entity	all	2	flower_pot 1+pale_oak_sapling 1
+potted_pink_tulip	-	alone,no entity	all	2	flower_pot 1+pink_tulip 1
+potted_poppy	-	alone,no entity	all	2	flower_pot 1+poppy 1
+potted_red_mushroom	-	alone,no entity	all	2	flower_pot 1+red_mushroom 1
+potted_red_tulip	-	alone,no entity	all	2	flower_pot 1+red_tulip 1
+potted_spruce_sapling	-	alone,no entity	all	2	flower_pot 1+spruce_sapling 1
+potted_torchflower	-	alone,no entity	all	2	flower_pot 1+torchflower 1
+potted_warped_fungus	-	alone,no entity	all	2	flower_pot 1+warped_fungus 1
+potted_warped_roots	-	alone,no entity	all	2	flower_pot 1+warped_roots 1
+potted_white_tulip	-	alone,no entity	all	2	flower_pot 1+white_tulip 1
+potted_wither_rose	-	alone,no entity	all	2	flower_pot 1+wither_rose 1
+powder_snow_cauldron water_cauldron	-;level=3	alone	all	2	cauldron 1
+powder_snow_cauldron water_cauldron	-	no entity	all	2	cauldron 1
+prismarine_brick_slab	type=top;-	alone,no entity	all	2	itself
+prismarine_brick_slab	type=double	alone,no entity	all	2	prismarine_brick_slab 2
+prismarine_slab	type=top;-	alone,no entity	all	2	itself
+prismarine_slab	type=double	alone,no entity	all	2	prismarine_slab 2
+pumpkin_stem	-	alone	hand	4000	-*3266|pumpkin_seeds 1*680|pumpkin_seeds 2*51|pumpkin_seeds 3*3
+pumpkin_stem	-	alone	shears	4000	-*3228|pumpkin_seeds 1*711|pumpkin_seeds 2*59|pumpkin_seeds 3*2
+pumpkin_stem	-	alone	pickaxe	4000	-*3231|pumpkin_seeds 1*708|pumpkin_seeds 2*61
+pumpkin_stem	-	alone	silk	4000	-*3259|pumpkin_seeds 1*684|pumpkin_seeds 2*57
+pumpkin_stem	-	alone	fortune1	4000	-*3281|pumpkin_seeds 1*655|pumpkin_seeds 2*64
+pumpkin_stem	-	alone	fortune2	4000	-*3233|pumpkin_seeds 1*713|pumpkin_seeds 2*53|pumpkin_seeds 3*1
+pumpkin_stem	-	alone	fortune3	4000	-*3226|pumpkin_seeds 1*720|pumpkin_seeds 2*53|pumpkin_seeds 3*1
+pumpkin_stem	-	alone	fortune6	4000	-*3283|pumpkin_seeds 1*674|pumpkin_seeds 2*43
+pumpkin_stem	-	no entity	all	4000	-*3247|pumpkin_seeds 1*709|pumpkin_seeds 2*43|pumpkin_seeds 3*1
+pumpkin_stem	age=1	alone	hand	4000	-*2624|pumpkin_seeds 1*1198|pumpkin_seeds 2*168|pumpkin_seeds 3*10
+pumpkin_stem	age=1	alone	shears	4000	-*2608|pumpkin_seeds 1*1210|pumpkin_seeds 2*172|pumpkin_seeds 3*10
+pumpkin_stem	age=1	alone	pickaxe	4000	-*2608|pumpkin_seeds 1*1166|pumpkin_seeds 2*219|pumpkin_seeds 3*7
+pumpkin_stem	age=1	alone	silk	4000	-*2584|pumpkin_seeds 1*1219|pumpkin_seeds 2*190|pumpkin_seeds 3*7
+pumpkin_stem	age=1	alone	fortune1	4000	-*2598|pumpkin_seeds 1*1188|pumpkin_seeds 2*206|pumpkin_seeds 3*8
+pumpkin_stem	age=1	alone	fortune2	4000	-*2604|pumpkin_seeds 1*1224|pumpkin_seeds 2*165|pumpkin_seeds 3*7
+pumpkin_stem	age=1	alone	fortune3	4000	-*2574|pumpkin_seeds 1*1230|pumpkin_seeds 2*185|pumpkin_seeds 3*11
+pumpkin_stem	age=1	alone	fortune6	4000	-*2558|pumpkin_seeds 1*1242|pumpkin_seeds 2*193|pumpkin_seeds 3*7
+pumpkin_stem	age=1	no entity	all	4000	-*2641|pumpkin_seeds 1*1165|pumpkin_seeds 2*182|pumpkin_seeds 3*12
+pumpkin_stem	age=2	alone	hand	4000	-*2043|pumpkin_seeds 1*1555|pumpkin_seeds 2*365|pumpkin_seeds 3*37
+pumpkin_stem	age=2	alone	shears	4000	-*2070|pumpkin_seeds 1*1530|pumpkin_seeds 2*358|pumpkin_seeds 3*42
+pumpkin_stem	age=2	alone	pickaxe	4000	-*2124|pumpkin_seeds 1*1475|pumpkin_seeds 2*368|pumpkin_seeds 3*33
+pumpkin_stem	age=2	alone	silk	4000	-*2033|pumpkin_seeds 1*1524|pumpkin_seeds 2*419|pumpkin_seeds 3*24
+pumpkin_stem	age=2	alone	fortune1	4000	-*2026|pumpkin_seeds 1*1554|pumpkin_seeds 2*383|pumpkin_seeds 3*37
+pumpkin_stem	age=2	alone	fortune2	4000	-*2095|pumpkin_seeds 1*1505|pumpkin_seeds 2*367|pumpkin_seeds 3*33
+pumpkin_stem	age=2	alone	fortune3	4000	-*2038|pumpkin_seeds 1*1534|pumpkin_seeds 2*393|pumpkin_seeds 3*35
+pumpkin_stem	age=2	alone	fortune6	4000	-*2054|pumpkin_seeds 1*1544|pumpkin_seeds 2*370|pumpkin_seeds 3*32
+pumpkin_stem	age=2	no entity	all	4000	-*2022|pumpkin_seeds 1*1575|pumpkin_seeds 2*378|pumpkin_seeds 3*25
+pumpkin_stem	age=3	alone	hand	4000	-*1596|pumpkin_seeds 1*1740|pumpkin_seeds 2*589|pumpkin_seeds 3*75
+pumpkin_stem	age=3	alone	shears	4000	-*1531|pumpkin_seeds 1*1763|pumpkin_seeds 2*634|pumpkin_seeds 3*72
+pumpkin_stem	age=3	alone	pickaxe	4000	-*1623|pumpkin_seeds 1*1701|pumpkin_seeds 2*584|pumpkin_seeds 3*92
+pumpkin_stem	age=3	alone	silk	4000	-*1619|pumpkin_seeds 1*1682|pumpkin_seeds 2*615|pumpkin_seeds 3*84
+pumpkin_stem	age=3	alone	fortune1	4000	-*1519|pumpkin_seeds 1*1739|pumpkin_seeds 2*655|pumpkin_seeds 3*87
+pumpkin_stem	age=3	alone	fortune2	4000	-*1572|pumpkin_seeds 1*1726|pumpkin_seeds 2*629|pumpkin_seeds 3*73
+pumpkin_stem	age=3	alone	fortune3	4000	-*1561|pumpkin_seeds 1*1738|pumpkin_seeds 2*630|pumpkin_seeds 3*71
+pumpkin_stem	age=3	alone	fortune6	4000	-*1555|pumpkin_seeds 1*1742|pumpkin_seeds 2*618|pumpkin_seeds 3*85
+pumpkin_stem	age=3	no entity	all	4000	-*1544|pumpkin_seeds 1*1753|pumpkin_seeds 2*629|pumpkin_seeds 3*74
+pumpkin_stem	age=4	alone	hand	4000	-*1190|pumpkin_seeds 1*1779|pumpkin_seeds 2*880|pumpkin_seeds 3*151
+pumpkin_stem	age=4	alone	shears	4000	-*1154|pumpkin_seeds 1*1856|pumpkin_seeds 2*846|pumpkin_seeds 3*144
+pumpkin_stem	age=4	alone	pickaxe	4000	-*1147|pumpkin_seeds 1*1784|pumpkin_seeds 2*906|pumpkin_seeds 3*163
+pumpkin_stem	age=4	alone	silk	4000	-*1175|pumpkin_seeds 1*1769|pumpkin_seeds 2*906|pumpkin_seeds 3*150
+pumpkin_stem	age=4	alone	fortune1	4000	-*1166|pumpkin_seeds 1*1771|pumpkin_seeds 2*913|pumpkin_seeds 3*150
+pumpkin_stem	age=4	alone	fortune2	4000	-*1179|pumpkin_seeds 1*1775|pumpkin_seeds 2*893|pumpkin_seeds 3*153
+pumpkin_stem	age=4	alone	fortune3	4000	-*1173|pumpkin_seeds 1*1775|pumpkin_seeds 2*903|pumpkin_seeds 3*149
+pumpkin_stem	age=4	alone	fortune6	4000	-*1147|pumpkin_seeds 1*1837|pumpkin_seeds 2*870|pumpkin_seeds 3*146
+pumpkin_stem	age=4	no entity	all	4000	-*1197|pumpkin_seeds 1*1787|pumpkin_seeds 2*877|pumpkin_seeds 3*139
+pumpkin_stem	age=5	alone	hand	4000	-*905|pumpkin_seeds 1*1674|pumpkin_seeds 2*1131|pumpkin_seeds 3*290
+pumpkin_stem	age=5	alone	shears	4000	-*911|pumpkin_seeds 1*1750|pumpkin_seeds 2*1079|pumpkin_seeds 3*260
+pumpkin_stem	age=5	alone	pickaxe	4000	-*820|pumpkin_seeds 1*1799|pumpkin_seeds 2*1119|pumpkin_seeds 3*262
+pumpkin_stem	age=5	alone	silk	4000	-*849|pumpkin_seeds 1*1781|pumpkin_seeds 2*1130|pumpkin_seeds 3*240
+pumpkin_stem	age=5	alone	fortune1	4000	-*881|pumpkin_seeds 1*1730|pumpkin_seeds 2*1102|pumpkin_seeds 3*287
+pumpkin_stem	age=5	alone	fortune2	4000	-*857|pumpkin_seeds 1*1704|pumpkin_seeds 2*1191|pumpkin_seeds 3*248
+pumpkin_stem	age=5	alone	fortune3	4000	-*878|pumpkin_seeds 1*1752|pumpkin_seeds 2*1131|pumpkin_seeds 3*239
+pumpkin_stem	age=5	alone	fortune6	4000	-*854|pumpkin_seeds 1*1783|pumpkin_seeds 2*1134|pumpkin_seeds 3*229
+pumpkin_stem	age=5	no entity	all	4000	-*833|pumpkin_seeds 1*1753|pumpkin_seeds 2*1146|pumpkin_seeds 3*268
+pumpkin_stem	age=6	alone	hand	4000	-*555|pumpkin_seeds 1*1594|pumpkin_seeds 2*1444|pumpkin_seeds 3*407
+pumpkin_stem	age=6	alone	shears	4000	-*579|pumpkin_seeds 1*1616|pumpkin_seeds 2*1399|pumpkin_seeds 3*406
+pumpkin_stem	age=6	alone	pickaxe	4000	-*601|pumpkin_seeds 1*1561|pumpkin_seeds 2*1429|pumpkin_seeds 3*409
+pumpkin_stem	age=6	alone	silk	4000	-*562|pumpkin_seeds 1*1656|pumpkin_seeds 2*1331|pumpkin_seeds 3*451
+pumpkin_stem	age=6	alone	fortune1	4000	-*611|pumpkin_seeds 1*1595|pumpkin_seeds 2*1414|pumpkin_seeds 3*380
+pumpkin_stem	age=6	alone	fortune2	4000	-*619|pumpkin_seeds 1*1612|pumpkin_seeds 2*1382|pumpkin_seeds 3*387
+pumpkin_stem	age=6	alone	fortune3	4000	-*602|pumpkin_seeds 1*1599|pumpkin_seeds 2*1402|pumpkin_seeds 3*397
+pumpkin_stem	age=6	alone	fortune6	4000	-*559|pumpkin_seeds 1*1584|pumpkin_seeds 2*1402|pumpkin_seeds 3*455
+pumpkin_stem	age=6	no entity	all	4000	-*614|pumpkin_seeds 1*1608|pumpkin_seeds 2*1384|pumpkin_seeds 3*394
+pumpkin_stem	age=7	alone	hand	4000	-*422|pumpkin_seeds 1*1440|pumpkin_seeds 2*1512|pumpkin_seeds 3*626
+pumpkin_stem	age=7	alone	shears	4000	-*392|pumpkin_seeds 1*1355|pumpkin_seeds 2*1611|pumpkin_seeds 3*642
+pumpkin_stem	age=7	alone	pickaxe	4000	-*388|pumpkin_seeds 1*1337|pumpkin_seeds 2*1670|pumpkin_seeds 3*605
+pumpkin_stem	age=7	alone	silk	4000	-*376|pumpkin_seeds 1*1363|pumpkin_seeds 2*1617|pumpkin_seeds 3*644
+pumpkin_stem	age=7	alone	fortune1	4000	-*417|pumpkin_seeds 1*1393|pumpkin_seeds 2*1588|pumpkin_seeds 3*602
+pumpkin_stem	age=7	alone	fortune2	4000	-*415|pumpkin_seeds 1*1381|pumpkin_seeds 2*1587|pumpkin_seeds 3*617
+pumpkin_stem	age=7	alone	fortune3	4000	-*404|pumpkin_seeds 1*1376|pumpkin_seeds 2*1614|pumpkin_seeds 3*606
+pumpkin_stem	age=7	alone	fortune6	4000	-*404|pumpkin_seeds 1*1455|pumpkin_seeds 2*1578|pumpkin_seeds 3*563
+pumpkin_stem	age=7	no entity	all	4000	-*431|pumpkin_seeds 1*1371|pumpkin_seeds 2*1608|pumpkin_seeds 3*590
+purple_candle	-	alone,no entity	all	2	itself
+purple_candle	candles=2	alone,no entity	all	2	purple_candle 2
+purple_candle	candles=3	alone,no entity	all	2	purple_candle 3
+purple_candle	candles=4	alone,no entity	all	2	purple_candle 4
+purple_candle_cake	-	alone,no entity	all	2	purple_candle 1
+purple_wall_banner	-;facing=east	alone	all	2	purple_banner 1
+purple_wall_banner	-	no entity	all	2	purple_banner 1
+purpur_slab	type=top;-	alone,no entity	all	2	itself
+purpur_slab	type=double	alone,no entity	all	2	purpur_slab 2
+quartz_slab	type=top;-	alone,no entity	all	2	itself
+quartz_slab	type=double	alone,no entity	all	2	quartz_slab 2
+rail	-;shape=north_east	alone	all	2	itself
+rail	-	no entity	all	2	itself
+red_banner	-;rotation=15	alone	all	2	itself
+red_banner	-	no entity	all	2	itself
+red_banner	-	data	all	2	red_banner{banner_patterns=[{color:"blue",pattern:"minecraft:cross"}]}{custom_name="Mine"} 1
+red_candle	-	alone,no entity	all	2	itself
+red_candle	candles=2	alone,no entity	all	2	red_candle 2
+red_candle	candles=3	alone,no entity	all	2	red_candle 3
+red_candle	candles=4	alone,no entity	all	2	red_candle 4
+red_candle_cake	-	alone,no entity	all	2	red_candle 1
+red_mushroom_block	-	alone	hand	4000	-*3145|red_mushroom 1*434|red_mushroom 2*421
+red_mushroom_block	-	alone	shears	4000	-*3158|red_mushroom 1*402|red_mushroom 2*440
+red_mushroom_block	-	alone	pickaxe	4000	-*3074|red_mushroom 1*459|red_mushroom 2*467
+red_mushroom_block	-	alone	silk	4000	itself
+red_mushroom_block	-	alone	fortune1	4000	-*3147|red_mushroom 1*439|red_mushroom 2*414
+red_mushroom_block	-	alone	fortune2	4000	-*3087|red_mushroom 1*447|red_mushroom 2*466
+red_mushroom_block	-	alone	fortune3	4000	-*3081|red_mushroom 1*457|red_mushroom 2*462
+red_mushroom_block	-	alone	fortune6	4000	-*3134|red_mushroom 1*441|red_mushroom 2*425
+red_mushroom_block	-	no entity	all	4000	-*3072|red_mushroom 1*459|red_mushroom 2*469
+red_nether_brick_slab	type=top;-	alone,no entity	all	2	itself
+red_nether_brick_slab	type=double	alone,no entity	all	2	red_nether_brick_slab 2
+red_sandstone_slab	type=top;-	alone,no entity	all	2	itself
+red_sandstone_slab	type=double	alone,no entity	all	2	red_sandstone_slab 2
+red_shulker_box	-;facing=down	alone	all	2	itself
+red_shulker_box	-	no entity	all	2	itself
+red_shulker_box	-	data	all	2	red_shulker_box{container=[{item:{count:3,id:"minecraft:stone"},slot:0}]}{custom_name="Mine"} 1
+red_wall_banner	-;facing=east	alone	all	2	red_banner 1
+red_wall_banner	-	no entity	all	2	red_banner 1
+red_wall_banner	-	data	all	2	red_banner{banner_patterns=[{color:"blue",pattern:"minecraft:cross"}]}{custom_name="Mine"} 1
+redstone_ore	-	alone	hand	4000	redstone 4*1923|redstone 5*2077
+redstone_ore	-	alone	shears	4000	redstone 4*1963|redstone 5*2037
+redstone_ore	-	alone	pickaxe	4000	redstone 4*2029|redstone 5*1971
+redstone_ore	-	alone	silk	4000	itself
+redstone_ore	-	alone	fortune1	4000	redstone 4*998|redstone 5*2009|redstone 6*993
+redstone_ore	-	alone	fortune2	4000	redstone 4*677|redstone 5*1332|redstone 6*1333|redstone 7*658
+redstone_ore	-	alone	fortune3	4000	redstone 4*497|redstone 5*931|redstone 6*1034|redstone 7*1028|redstone 8*510
+redstone_ore	-	alone	fortune6	4000	redstone 10*572|redstone 11*311|redstone 4*244|redstone 5*550|redstone 6*588|redstone 7*547|redstone 8*604|redstone 9*584
+redstone_ore	-	no entity	all	4000	redstone 4*1971|redstone 5*2029
+redstone_torch	-;lit=false	alone	all	2	itself
+redstone_torch	-	no entity	all	2	itself
+redstone_wall_torch	-;facing=east,lit=false	alone	all	2	redstone_torch 1
+redstone_wall_torch	-	no entity	all	2	redstone_torch 1
+redstone_wire	-;power=15	alone	all	2	redstone 1
+redstone_wire	-	no entity	all	2	redstone 1
+repeater	-;delay=4,facing=east	alone	all	2	itself
+repeater	-	no entity	all	2	itself
+resin_brick_slab	type=top;-	alone,no entity	all	2	itself
+resin_brick_slab	type=double	alone,no entity	all	2	resin_brick_slab 2
+resin_clump	down=true,east=true,north=true,south=true,up=true,west=true	alone,no entity	all	2	resin_clump 6
+resin_clump	down=true,east=true,north=true,south=true,up=true;down=true,east=true,north=true,south=true,west=true;down=true,east=true,north=true,up=true,west=true;down=true,east=true,south=true,up=true,west=true;down=true,north=true,south=true,up=true,west=true;east=true,north=true,south=true,up=true,west=true	alone,no entity	all	2	resin_clump 5
+resin_clump	down=true,east=true,north=true,south=true;down=true,east=true,north=true,up=true;down=true,east=true,north=true,west=true;down=true,east=true,south=true,up=true;down=true,east=true,south=true,west=true;down=true,east=true,up=true,west=true;down=true,north=true,south=true,up=true;down=true,north=true,south=true,west=true;down=true,north=true,up=true,west=true;down=true,south=true,up=true,west=true;east=true,north=true,south=true,up=true;east=true,north=true,south=true,west=true;east=true,north=true,up=true,west=true;east=true,south=true,up=true,west=true;north=true,south=true,up=true,west=true	alone,no entity	all	2	resin_clump 4
+resin_clump	down=true,east=true,north=true;down=true,east=true,south=true;down=true,east=true,up=true;down=true,east=true,west=true;down=true,north=true,south=true;down=true,north=true,up=true;down=true,north=true,west=true;down=true,south=true,up=true;down=true,south=true,west=true;down=true,up=true,west=true;east=true,north=true,south=true;east=true,north=true,up=true;east=true,north=true,west=true;east=true,south=true,up=true;east=true,south=true,west=true;east=true,up=true,west=true;north=true,south=true,up=true;north=true,south=true,west=true;north=true,up=true,west=true;south=true,up=true,west=true	alone,no entity	all	2	resin_clump 3
+resin_clump	down=true,east=true;down=true,north=true;down=true,south=true;down=true,up=true;down=true,west=true;east=true,north=true;east=true,south=true;east=true,up=true;east=true,west=true;north=true,south=true;north=true,up=true;north=true,west=true;south=true,up=true;south=true,west=true;up=true,west=true	alone,no entity	all	2	resin_clump 2
+resin_clump	down=true;east=true;north=true;south=true;up=true;west=true	alone,no entity	all	2	itself
+resin_clump	-	alone,no entity	all	2	-
+respawn_anchor	-;charges=4	alone	all	2	itself
+respawn_anchor	-	no entity	all	2	itself
+sandstone_slab	type=top;-	alone,no entity	all	2	itself
+sandstone_slab	type=double	alone,no entity	all	2	sandstone_slab 2
+sculk_sensor	-;power=15,sculk_sensor_phase=cooldown	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+sculk_sensor	-;power=15,sculk_sensor_phase=cooldown	alone	silk	2	itself
+sculk_sensor	-	no entity	all	2	-
+sculk_vein	down=true,east=true,north=true,south=true,up=true,west=true;down=true,east=true,north=true,south=true,up=true;down=true,east=true,north=true,south=true,west=true;down=true,east=true,north=true,south=true;down=true,east=true,north=true,up=true,west=true;down=true,east=true,north=true,up=true;down=true,east=true,north=true,west=true;down=true,east=true,north=true;down=true,east=true,south=true,up=true,west=true;down=true,east=true,south=true,up=true;down=true,east=true,south=true,west=true;down=true,east=true,south=true;down=true,east=true,up=true,west=true;down=true,east=true,up=true;down=true,east=true,west=true;down=true,east=true;down=true,north=true,south=true,up=true,west=true;down=true,north=true,south=true,up=true;down=true,north=true,south=true,west=true;down=true,north=true,south=true;down=true,north=true,up=true,west=true;down=true,north=true,up=true;down=true,north=true,west=true;down=true,north=true;down=true,south=true,up=true,west=true;down=true,south=true,up=true;down=true,south=true,west=true;down=true,south=true;down=true,up=true,west=true;down=true,up=true;down=true,west=true;down=true;east=true,north=true,south=true,up=true,west=true;east=true,north=true,south=true,up=true;east=true,north=true,south=true,west=true;east=true,north=true,south=true;east=true,north=true,up=true,west=true;east=true,north=true,up=true;east=true,north=true,west=true;east=true,north=true;east=true,south=true,up=true,west=true;east=true,south=true,up=true;east=true,south=true,west=true;east=true,south=true;east=true,up=true,west=true;east=true,up=true;east=true,west=true;east=true;north=true,south=true,up=true,west=true;north=true,south=true,up=true;north=true,south=true,west=true;north=true,south=true;north=true,up=true,west=true;north=true,up=true;north=true,west=true;north=true;south=true,up=true,west=true;south=true,up=true;south=true,west=true;south=true;up=true,west=true;up=true;west=true	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+sculk_vein	down=true,east=true,north=true,south=true,up=true,west=true	alone	silk	2	sculk_vein 6
+sculk_vein	down=true,east=true,north=true,south=true,up=true,west=true;down=true,east=true,north=true,south=true,up=true;down=true,east=true,north=true,south=true,west=true;down=true,east=true,north=true,south=true;down=true,east=true,north=true,up=true,west=true;down=true,east=true,north=true,up=true;down=true,east=true,north=true,west=true;down=true,east=true,north=true;down=true,east=true,south=true,up=true,west=true;down=true,east=true,south=true,up=true;down=true,east=true,south=true,west=true;down=true,east=true,south=true;down=true,east=true,up=true,west=true;down=true,east=true,up=true;down=true,east=true,west=true;down=true,east=true;down=true,north=true,south=true,up=true,west=true;down=true,north=true,south=true,up=true;down=true,north=true,south=true,west=true;down=true,north=true,south=true;down=true,north=true,up=true,west=true;down=true,north=true,up=true;down=true,north=true,west=true;down=true,north=true;down=true,south=true,up=true,west=true;down=true,south=true,up=true;down=true,south=true,west=true;down=true,south=true;down=true,up=true,west=true;down=true,up=true;down=true,west=true;down=true;east=true,north=true,south=true,up=true,west=true;east=true,north=true,south=true,up=true;east=true,north=true,south=true,west=true;east=true,north=true,south=true;east=true,north=true,up=true,west=true;east=true,north=true,up=true;east=true,north=true,west=true;east=true,north=true;east=true,south=true,up=true,west=true;east=true,south=true,up=true;east=true,south=true,west=true;east=true,south=true;east=true,up=true,west=true;east=true,up=true;east=true,west=true;east=true;north=true,south=true,up=true,west=true;north=true,south=true,up=true;north=true,south=true,west=true;north=true,south=true;north=true,up=true,west=true;north=true,up=true;north=true,west=true;north=true;south=true,up=true,west=true;south=true,up=true;south=true,west=true;south=true;up=true,west=true;up=true;west=true;-	no entity	all	2	-
+sculk_vein	down=true,east=true,north=true,south=true,up=true;down=true,east=true,north=true,south=true,west=true;down=true,east=true,north=true,up=true,west=true;down=true,east=true,south=true,up=true,west=true;down=true,north=true,south=true,up=true,west=true;east=true,north=true,south=true,up=true,west=true	alone	silk	2	sculk_vein 5
+sculk_vein	down=true,east=true,north=true,south=true;down=true,east=true,north=true,up=true;down=true,east=true,north=true,west=true;down=true,east=true,south=true,up=true;down=true,east=true,south=true,west=true;down=true,east=true,up=true,west=true;down=true,north=true,south=true,up=true;down=true,north=true,south=true,west=true;down=true,north=true,up=true,west=true;down=true,south=true,up=true,west=true;east=true,north=true,south=true,up=true;east=true,north=true,south=true,west=true;east=true,north=true,up=true,west=true;east=true,south=true,up=true,west=true;north=true,south=true,up=true,west=true	alone	silk	2	sculk_vein 4
+sculk_vein	down=true,east=true,north=true;down=true,east=true,south=true;down=true,east=true,up=true;down=true,east=true,west=true;down=true,north=true,south=true;down=true,north=true,up=true;down=true,north=true,west=true;down=true,south=true,up=true;down=true,south=true,west=true;down=true,up=true,west=true;east=true,north=true,south=true;east=true,north=true,up=true;east=true,north=true,west=true;east=true,south=true,up=true;east=true,south=true,west=true;east=true,up=true,west=true;north=true,south=true,up=true;north=true,south=true,west=true;north=true,up=true,west=true;south=true,up=true,west=true	alone	silk	2	sculk_vein 3
+sculk_vein	down=true,east=true;down=true,north=true;down=true,south=true;down=true,up=true;down=true,west=true;east=true,north=true;east=true,south=true;east=true,up=true;east=true,west=true;north=true,south=true;north=true,up=true;north=true,west=true;south=true,up=true;south=true,west=true;up=true,west=true	alone	silk	2	sculk_vein 2
+sculk_vein	down=true;east=true;north=true;south=true;up=true;west=true	alone	silk	2	itself
+sculk_vein	-	alone	all	2	-
+sea_lantern	-	alone	hand	4000	prismarine_crystals 2*2009|prismarine_crystals 3*1991
+sea_lantern	-	alone	shears	4000	prismarine_crystals 2*1979|prismarine_crystals 3*2021
+sea_lantern	-	alone	pickaxe	4000	prismarine_crystals 2*2030|prismarine_crystals 3*1970
+sea_lantern	-	alone	silk	4000	itself
+sea_lantern	-	alone	fortune1	4000	prismarine_crystals 2*986|prismarine_crystals 3*2056|prismarine_crystals 4*958
+sea_lantern	-	alone	fortune2	4000	prismarine_crystals 2*720|prismarine_crystals 3*1304|prismarine_crystals 4*1315|prismarine_crystals 5*661
+sea_lantern	-	alone	fortune3	4000	prismarine_crystals 2*488|prismarine_crystals 3*1024|prismarine_crystals 4*1014|prismarine_crystals 5*1474
+sea_lantern	-	alone	fortune6	4000	prismarine_crystals 2*272|prismarine_crystals 3*552|prismarine_crystals 4*605|prismarine_crystals 5*2571
+sea_lantern	-	no entity	all	4000	prismarine_crystals 2*2035|prismarine_crystals 3*1965
+sea_pickle	-;waterlogged=false	alone	all	2	itself
+sea_pickle	-	no entity	all	2	itself
+sea_pickle	pickles=2	alone,no entity	all	2	sea_pickle 2
+sea_pickle	pickles=3	alone,no entity	all	2	sea_pickle 3
+sea_pickle	pickles=4	alone,no entity	all	2	sea_pickle 4
+short_grass	-	alone	hand	4000	-*3517|wheat_seeds 1*483
+short_grass	-	alone	shears	4000	itself
+short_grass	-	alone	pickaxe	4000	-*3537|wheat_seeds 1*463
+short_grass	-	alone	silk	4000	-*3465|wheat_seeds 1*535
+short_grass	-	alone	fortune1	4000	-*3501|wheat_seeds 1*160|wheat_seeds 2*165|wheat_seeds 3*174
+short_grass	-	alone	fortune2	4000	-*3504|wheat_seeds 1*110|wheat_seeds 2*98|wheat_seeds 3*92|wheat_seeds 4*93|wheat_seeds 5*103
+short_grass	-	alone	fortune3	4000	-*3528|wheat_seeds 1*56|wheat_seeds 2*77|wheat_seeds 3*59|wheat_seeds 4*64|wheat_seeds 5*75|wheat_seeds 6*61|wheat_seeds 7*80
+short_grass	-	alone	fortune6	4000	-*3504|wheat_seeds 1*40|wheat_seeds 10*34|wheat_seeds 11*38|wheat_seeds 12*36|wheat_seeds 13*28|wheat_seeds 2*30|wheat_seeds 3*41|wheat_seeds 4*36|wheat_seeds 5*43|wheat_seeds 6*46|wheat_seeds 7*38|wheat_seeds 8*37|wheat_seeds 9*49
+short_grass	-	no entity	all	4000	-*3487|wheat_seeds 1*513
+skeleton_wall_skull	-;facing=east	alone	all	2	skeleton_skull 1
+skeleton_wall_skull	-	no entity	all	2	skeleton_skull 1
+small_dripleaf	-;facing=east	alone	hand,pickaxe,silk,fortune1,fortune2,fortune3	2	-
+small_dripleaf	-	whole	hand,pickaxe,silk,fortune1,fortune2,fortune3	2	-
+small_dripleaf	-;facing=east	alone	shears	2	itself
+small_dripleaf	-	whole	shears	2	itself
+small_dripleaf	-	no entity	all	2	-
+smooth_quartz_slab	type=top;-	alone,no entity	all	2	itself
+smooth_quartz_slab	type=double	alone,no entity	all	2	smooth_quartz_slab 2
+smooth_red_sandstone_slab	type=top;-	alone,no entity	all	2	itself
+smooth_red_sandstone_slab	type=double	alone,no entity	all	2	smooth_red_sandstone_slab 2
+smooth_sandstone_slab	type=top;-	alone,no entity	all	2	itself
+smooth_sandstone_slab	type=double	alone,no entity	all	2	smooth_sandstone_slab 2
+smooth_stone_slab	type=top;-	alone,no entity	all	2	itself
+smooth_stone_slab	type=double	alone,no entity	all	2	smooth_stone_slab 2
+sniffer_egg	-;hatch=2	alone	all	2	itself
+sniffer_egg	-	no entity	all	2	itself
+snow	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	snowball 1
+snow	-	alone	silk	2	itself
+snow	-;layers=2;layers=3;layers=4;layers=5;layers=6;layers=7;layers=8	no entity	all	2	-
+snow	layers=2	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	snowball 2
+snow	layers=2	alone	silk	2	snow 2
+snow	layers=3	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	snowball 3
+snow	layers=3	alone	silk	2	snow 3
+snow	layers=4	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	snowball 4
+snow	layers=4	alone	silk	2	snow 4
+snow	layers=5	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	snowball 5
+snow	layers=5	alone	silk	2	snow 5
+snow	layers=6	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	snowball 6
+snow	layers=6	alone	silk	2	snow 6
+snow	layers=7	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	snowball 7
+snow	layers=7	alone	silk	2	snow 7
+snow	layers=8	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	snowball 8
+snow	layers=8	alone	silk	2	snow_block 1
+snow_block	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	snowball 4
+snow_block	-	alone	silk	2	itself
+snow_block	-	no entity	all	2	snowball 4
+soul_campfire	-;facing=east,lit=false	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	soul_soil 1
+soul_campfire	-;facing=east,lit=false	alone	silk	2	itself
+soul_campfire	-	no entity	all	2	soul_soil 1
+soul_wall_torch	-;facing=east	alone	all	2	soul_torch 1
+soul_wall_torch	-	no entity	all	2	soul_torch 1
+spruce_leaves	-	alone	hand	4000	-*3701|spruce_sapling 1*215|spruce_sapling 1+stick 1*5|spruce_sapling 1+stick 2*2|stick 1*38|stick 2*39
+spruce_leaves	-	alone	shears,silk	4000	itself
+spruce_leaves	-	alone	pickaxe	4000	-*3691|spruce_sapling 1*219|spruce_sapling 1+stick 1*2|stick 1*43|stick 2*45
+spruce_leaves	-	alone	fortune1	4000	-*3617|spruce_sapling 1*294|spruce_sapling 1+stick 1*4|spruce_sapling 1+stick 2*2|stick 1*37|stick 2*46
+spruce_leaves	-	alone	fortune2	4000	-*3581|spruce_sapling 1*334|spruce_sapling 1+stick 1*3|spruce_sapling 1+stick 2*2|stick 1*39|stick 2*41
+spruce_leaves	-	alone	fortune3	4000	-*3457|spruce_sapling 1*408|spruce_sapling 1+stick 1*4|spruce_sapling 1+stick 2*6|stick 1*62|stick 2*63
+spruce_leaves	-	alone	fortune6	4000	-*3219|spruce_sapling 1*363|spruce_sapling 1+stick 1*27|spruce_sapling 1+stick 2*22|stick 1*198|stick 2*171
+spruce_leaves	-	no entity	all	4000	-*3722|spruce_sapling 1*198|spruce_sapling 1+stick 1*1|spruce_sapling 1+stick 2*1|stick 1*41|stick 2*37
+spruce_slab	type=top;-	alone,no entity	all	2	itself
+spruce_slab	type=double	alone,no entity	all	2	spruce_slab 2
+spruce_wall_hanging_sign	-;facing=east	alone	all	2	spruce_hanging_sign 1
+spruce_wall_hanging_sign	-	no entity	all	2	spruce_hanging_sign 1
+spruce_wall_sign	-;facing=east	alone	all	2	spruce_sign 1
+spruce_wall_sign	-	no entity	all	2	spruce_sign 1
+stone	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	cobblestone 1
+stone	-	alone	silk	2	itself
+stone	-	no entity	all	2	cobblestone 1
+stone_brick_slab	type=top;-	alone,no entity	all	2	itself
+stone_brick_slab	type=double	alone,no entity	all	2	stone_brick_slab 2
+stone_slab	type=top;-	alone,no entity	all	2	itself
+stone_slab	type=double	alone,no entity	all	2	stone_slab 2
+structure_block	-;mode=data	alone	all	2	-
+structure_block	-	no entity	all	2	-
+suspicious_gravel suspicious_sand	-;dusted=3	alone	all	2	-
+suspicious_gravel suspicious_sand	-	no entity	all	2	-
+sweet_berry_bush	-;age=1	alone,no entity	all	4000	-
+sweet_berry_bush	age=2	alone	hand	4000	sweet_berries 1*2054|sweet_berries 2*1946
+sweet_berry_bush	age=2	alone	shears	4000	sweet_berries 1*1975|sweet_berries 2*2025
+sweet_berry_bush	age=2	alone	pickaxe	4000	sweet_berries 1*1973|sweet_berries 2*2027
+sweet_berry_bush	age=2	alone	silk	4000	sweet_berries 1*2029|sweet_berries 2*1971
+sweet_berry_bush	age=2	alone	fortune1	4000	sweet_berries 1*1006|sweet_berries 2*2003|sweet_berries 3*991
+sweet_berry_bush	age=2	alone	fortune2	4000	sweet_berries 1*655|sweet_berries 2*1379|sweet_berries 3*1299|sweet_berries 4*667
+sweet_berry_bush	age=2	alone	fortune3	4000	sweet_berries 1*517|sweet_berries 2*1000|sweet_berries 3*988|sweet_berries 4*990|sweet_berries 5*505
+sweet_berry_bush	age=2	alone	fortune6	4000	sweet_berries 1*254|sweet_berries 2*593|sweet_berries 3*613|sweet_berries 4*511|sweet_berries 5*565|sweet_berries 6*571|sweet_berries 7*587|sweet_berries 8*306
+sweet_berry_bush	age=2	no entity	all	4000	sweet_berries 1*2002|sweet_berries 2*1998
+sweet_berry_bush	age=3	alone	hand	4000	sweet_berries 2*1984|sweet_berries 3*2016
+sweet_berry_bush	age=3	alone	shears	4000	sweet_berries 2*2044|sweet_berries 3*1956
+sweet_berry_bush	age=3	alone	pickaxe	4000	sweet_berries 2*2065|sweet_berries 3*1935
+sweet_berry_bush	age=3	alone	silk	4000	sweet_berries 2*1988|sweet_berries 3*2012
+sweet_berry_bush	age=3	alone	fortune1	4000	sweet_berries 2*1006|sweet_berries 3*1976|sweet_berries 4*1018
+sweet_berry_bush	age=3	alone	fortune2	4000	sweet_berries 2*664|sweet_berries 3*1367|sweet_berries 4*1338|sweet_berries 5*631
+sweet_berry_bush	age=3	alone	fortune3	4000	sweet_berries 2*502|sweet_berries 3*1022|sweet_berries 4*1014|sweet_berries 5*966|sweet_berries 6*496
+sweet_berry_bush	age=3	alone	fortune6	4000	sweet_berries 2*275|sweet_berries 3*579|sweet_berries 4*574|sweet_berries 5*611|sweet_berries 6*538|sweet_berries 7*568|sweet_berries 8*544|sweet_berries 9*311
+sweet_berry_bush	age=3	no entity	all	4000	sweet_berries 2*2068|sweet_berries 3*1932
+tall_grass	half=upper;-	alone,no entity	all	4000	-
+tall_grass	half=upper	whole	hand	4000	-*3471|wheat_seeds 1*529
+tall_grass	half=upper;-	whole	shears	4000	short_grass 2
+tall_grass	half=upper	whole	pickaxe	4000	-*3512|wheat_seeds 1*488
+tall_grass	half=upper	whole	silk	4000	-*3517|wheat_seeds 1*483
+tall_grass	half=upper	whole	fortune1	4000	-*3523|wheat_seeds 1*477
+tall_grass	half=upper	whole	fortune2	4000	-*3515|wheat_seeds 1*485
+tall_grass	half=upper	whole	fortune3	4000	-*3489|wheat_seeds 1*511
+tall_grass	half=upper	whole	fortune6	4000	-*3496|wheat_seeds 1*504
+tall_grass	-	whole	hand	4000	-*3522|wheat_seeds 1*478
+tall_grass	-	whole	pickaxe	4000	-*3471|wheat_seeds 1*529
+tall_grass	-	whole	silk	4000	-*3481|wheat_seeds 1*519
+tall_grass	-	whole	fortune1	4000	-*3506|wheat_seeds 1*494
+tall_grass	-	whole	fortune2	4000	-*3537|wheat_seeds 1*463
+tall_grass	-	whole	fortune3	4000	-*3533|wheat_seeds 1*467
+tall_grass	-	whole	fortune6	4000	-*3529|wheat_seeds 1*471
+tall_seagrass	-	alone	hand,pickaxe,silk,fortune1,fortune2,fortune3,hand,pickaxe,silk,fortune1,fortune2,fortune3	2	-
+tall_seagrass	-	whole	hand,pickaxe,silk,fortune1,fortune2,fortune3	2	-
+tall_seagrass	-	alone	shears,shears	2	seagrass 2
+tall_seagrass	-	whole	shears	2	seagrass 2
+tall_seagrass	-	no entity	all	2	-
+test_block	-;mode=accept	alone	all	2	-
+test_block	-	no entity	all	2	-
+tnt	unstable=true	alone,no entity	all	2	-
+tnt	-	alone,no entity	all	2	itself
+torchflower_crop	-;age=1	alone	all	2	torchflower_seeds 1
+torchflower_crop	-	no entity	all	2	torchflower_seeds 1
+trial_spawner	-;trial_spawner_state=cooldown	alone	all	2	-
+trial_spawner	-	no entity	all	2	-
+tripwire	-	alone,no entity	all	2	string 1
+tube_coral_block	-	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	dead_tube_coral_block 1
+tube_coral_block	-	alone	silk	2	itself
+tube_coral_block	-	no entity	all	2	dead_tube_coral_block 1
+tube_coral_wall_fan	-;facing=east,waterlogged=false	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+tube_coral_wall_fan	-;facing=east,waterlogged=false	alone	silk	2	tube_coral_fan 1
+tube_coral_wall_fan	-	no entity	all	2	-
+tuff_brick_slab	type=top;-	alone,no entity	all	2	itself
+tuff_brick_slab	type=double	alone,no entity	all	2	tuff_brick_slab 2
+tuff_slab	type=top;-	alone,no entity	all	2	itself
+tuff_slab	type=double	alone,no entity	all	2	tuff_slab 2
+turtle_egg	-;eggs=4,hatch=2	alone	hand,shears,pickaxe,fortune1,fortune2,fortune3	2	-
+turtle_egg	-;eggs=4,hatch=2	alone	silk	2	itself
+turtle_egg	-	no entity	all	2	-
+twisting_vines	-	alone	hand	4000	-*2715|twisting_vines 1*1285
+twisting_vines	-	alone	shears,silk,fortune3,fortune6	4000	itself
+twisting_vines	-	alone	pickaxe	4000	-*2660|twisting_vines 1*1340
+twisting_vines	-	alone	fortune1	4000	-*1813|twisting_vines 1*2187
+twisting_vines	-	alone	fortune2	4000	-*954|twisting_vines 1*3046
+twisting_vines	-	no entity	all	4000	-*2696|twisting_vines 1*1304
+twisting_vines_plant	-	alone	hand	4000	-*2686|twisting_vines 1*1314
+twisting_vines_plant	-	alone	shears,silk,fortune3,fortune6	4000	twisting_vines 1
+twisting_vines_plant	-	alone	pickaxe	4000	-*2662|twisting_vines 1*1338
+twisting_vines_plant	-	alone	fortune1	4000	-*1810|twisting_vines 1*2190
+twisting_vines_plant	-	alone	fortune2	4000	-*936|twisting_vines 1*3064
+twisting_vines_plant	-	no entity	all	4000	-*2742|twisting_vines 1*1258
+vault	-;facing=east,vault_state=ejecting	alone	all	2	-
+vault	-	no entity	all	2	-
+wall_torch	-;facing=east	alone	all	2	torch 1
+wall_torch	-	no entity	all	2	torch 1
+warped_slab	type=top;-	alone,no entity	all	2	itself
+warped_slab	type=double	alone,no entity	all	2	warped_slab 2
+warped_wall_hanging_sign	-;facing=east	alone	all	2	warped_hanging_sign 1
+warped_wall_hanging_sign	-	no entity	all	2	warped_hanging_sign 1
+warped_wall_sign	-;facing=east	alone	all	2	warped_sign 1
+warped_wall_sign	-	no entity	all	2	warped_sign 1
+waxed_copper_golem_statue	-;facing=east	alone	all	2	itself
+waxed_copper_golem_statue	-	no entity	all	2	itself
+waxed_copper_golem_statue	copper_golem_pose=sitting	alone,no entity	all	2	waxed_copper_golem_statue{block_state={copper_golem_pose:"sitting"}} 1
+waxed_copper_golem_statue	copper_golem_pose=running	alone,no entity	all	2	waxed_copper_golem_statue{block_state={copper_golem_pose:"running"}} 1
+waxed_copper_golem_statue	copper_golem_pose=star	alone,no entity	all	2	waxed_copper_golem_statue{block_state={copper_golem_pose:"star"}} 1
+waxed_cut_copper_slab	type=top;-	alone,no entity	all	2	itself
+waxed_cut_copper_slab	type=double	alone,no entity	all	2	waxed_cut_copper_slab 2
+waxed_exposed_copper_golem_statue	-;facing=east	alone	all	2	itself
+waxed_exposed_copper_golem_statue	-	no entity	all	2	itself
+waxed_exposed_copper_golem_statue	copper_golem_pose=sitting	alone,no entity	all	2	waxed_exposed_copper_golem_statue{block_state={copper_golem_pose:"sitting"}} 1
+waxed_exposed_copper_golem_statue	copper_golem_pose=running	alone,no entity	all	2	waxed_exposed_copper_golem_statue{block_state={copper_golem_pose:"running"}} 1
+waxed_exposed_copper_golem_statue	copper_golem_pose=star	alone,no entity	all	2	waxed_exposed_copper_golem_statue{block_state={copper_golem_pose:"star"}} 1
+waxed_exposed_cut_copper_slab	type=top;-	alone,no entity	all	2	itself
+waxed_exposed_cut_copper_slab	type=double	alone,no entity	all	2	waxed_exposed_cut_copper_slab 2
+waxed_oxidized_copper_golem_statue	-;facing=east	alone	all	2	itself
+waxed_oxidized_copper_golem_statue	-	no entity	all	2	itself
+waxed_oxidized_copper_golem_statue	copper_golem_pose=sitting	alone,no entity	all	2	waxed_oxidized_copper_golem_statue{block_state={copper_golem_pose:"sitting"}} 1
+waxed_oxidized_copper_golem_statue	copper_golem_pose=running	alone,no entity	all	2	waxed_oxidized_copper_golem_statue{block_state={copper_golem_pose:"running"}} 1
+waxed_oxidized_copper_golem_statue	copper_golem_pose=star	alone,no entity	all	2	waxed_oxidized_copper_golem_statue{block_state={copper_golem_pose:"star"}} 1
+waxed_oxidized_cut_copper_slab	type=top;-	alone,no entity	all	2	itself
+waxed_oxidized_cut_copper_slab	type=double	alone,no entity	all	2	waxed_oxidized_cut_copper_slab 2
+waxed_weathered_copper_golem_statue	-;facing=east	alone	all	2	itself
+waxed_weathered_copper_golem_statue	-	no entity	all	2	itself
+waxed_weathered_copper_golem_statue	copper_golem_pose=sitting	alone,no entity	all	2	waxed_weathered_copper_golem_statue{block_state={copper_golem_pose:"sitting"}} 1
+waxed_weathered_copper_golem_statue	copper_golem_pose=running	alone,no entity	all	2	waxed_weathered_copper_golem_statue{block_state={copper_golem_pose:"running"}} 1
+waxed_weathered_copper_golem_statue	copper_golem_pose=star	alone,no entity	all	2	waxed_weathered_copper_golem_statue{block_state={copper_golem_pose:"star"}} 1
+waxed_weathered_cut_copper_slab	type=top;-	alone,no entity	all	2	itself
+waxed_weathered_cut_copper_slab	type=double	alone,no entity	all	2	waxed_weathered_cut_copper_slab 2
+weathered_copper_golem_statue	-;facing=east	alone	all	2	itself
+weathered_copper_golem_statue	-	no entity	all	2	itself
+weathered_copper_golem_statue	copper_golem_pose=sitting	alone,no entity	all	2	weathered_copper_golem_statue{block_state={copper_golem_pose:"sitting"}} 1
+weathered_copper_golem_statue	copper_golem_pose=running	alone,no entity	all	2	weathered_copper_golem_statue{block_state={copper_golem_pose:"running"}} 1
+weathered_copper_golem_statue	copper_golem_pose=star	alone,no entity	all	2	weathered_copper_golem_statue{block_state={copper_golem_pose:"star"}} 1
+weathered_cut_copper_slab	type=top;-	alone,no entity	all	2	itself
+weathered_cut_copper_slab	type=double	alone,no entity	all	2	weathered_cut_copper_slab 2
+weeping_vines	-	alone	hand	4000	-*2666|weeping_vines 1*1334
+weeping_vines	-	alone	shears,silk,fortune3,fortune6	4000	itself
+weeping_vines	-	alone	pickaxe	4000	-*2718|weeping_vines 1*1282
+weeping_vines	-	alone	fortune1	4000	-*1852|weeping_vines 1*2148
+weeping_vines	-	alone	fortune2	4000	-*892|weeping_vines 1*3108
+weeping_vines	-	no entity	all	4000	-*2715|weeping_vines 1*1285
+weeping_vines_plant	-	alone	hand	4000	-*2702|weeping_vines 1*1298
+weeping_vines_plant	-	alone	shears,silk,fortune3,fortune6	4000	weeping_vines 1
+weeping_vines_plant	-	alone	pickaxe	4000	-*2711|weeping_vines 1*1289
+weeping_vines_plant	-	alone	fortune1	4000	-*1770|weeping_vines 1*2230
+weeping_vines_plant	-	alone	fortune2	4000	-*910|weeping_vines 1*3090
+weeping_vines_plant	-	no entity	all	4000	-*2737|weeping_vines 1*1263
+wheat	-;age=1;age=2;age=3;age=4;age=5;age=6	alone,no entity	all	4000	wheat_seeds 1
+wheat	age=7	alone	hand	4000	wheat 1+wheat_seeds 1*297|wheat 1+wheat_seeds 2*1231|wheat 1+wheat_seeds 3*1711|wheat 1+wheat_seeds 4*761
+wheat	age=7	alone	shears	4000	wheat 1+wheat_seeds 1*319|wheat 1+wheat_seeds 2*1245|wheat 1+wheat_seeds 3*1687|wheat 1+wheat_seeds 4*749
+wheat	age=7	alone	pickaxe	4000	wheat 1+wheat_seeds 1*299|wheat 1+wheat_seeds 2*1267|wheat 1+wheat_seeds 3*1691|wheat 1+wheat_seeds 4*743
+wheat	age=7	alone	silk	4000	wheat 1+wheat_seeds 1*330|wheat 1+wheat_seeds 2*1236|wheat 1+wheat_seeds 3*1655|wheat 1+wheat_seeds 4*779
+wheat	age=7	alone	fortune1	4000	wheat 1+wheat_seeds 1*128|wheat 1+wheat_seeds 2*711|wheat 1+wheat_seeds 3*1432|wheat 1+wheat_seeds 4*1309|wheat 1+wheat_seeds 5*420
+wheat	age=7	alone	fortune2	4000	wheat 1+wheat_seeds 1*68|wheat 1+wheat_seeds 2*383|wheat 1+wheat_seeds 3*1035|wheat 1+wheat_seeds 4*1374|wheat 1+wheat_seeds 5*907|wheat 1+wheat_seeds 6*233
+wheat	age=7	alone	fortune3	4000	wheat 1+wheat_seeds 1*10|wheat 1+wheat_seeds 2*202|wheat 1+wheat_seeds 3*704|wheat 1+wheat_seeds 4*1135|wheat 1+wheat_seeds 5*1177|wheat 1+wheat_seeds 6*628|wheat 1+wheat_seeds 7*144
+wheat	age=7	alone	fortune6	4000	wheat 1+wheat_seeds 1*2|wheat 1+wheat_seeds 10*20|wheat 1+wheat_seeds 2*22|wheat 1+wheat_seeds 3*135|wheat 1+wheat_seeds 4*381|wheat 1+wheat_seeds 5*798|wheat 1+wheat_seeds 6*1015|wheat 1+wheat_seeds 7*971|wheat 1+wheat_seeds 8*495|wheat 1+wheat_seeds 9*161
+wheat	age=7	no entity	all	4000	wheat 1+wheat_seeds 1*288|wheat 1+wheat_seeds 2*1297|wheat 1+wheat_seeds 3*1729|wheat 1+wheat_seeds 4*686
+white_candle	-	alone,no entity	all	2	itself
+white_candle	candles=2	alone,no entity	all	2	white_candle 2
+white_candle	candles=3	alone,no entity	all	2	white_candle 3
+white_candle	candles=4	alone,no entity	all	2	white_candle 4
+white_candle_cake	-	alone,no entity	all	2	white_candle 1
+white_wall_banner	-;facing=east	alone	all	2	white_banner 1
+white_wall_banner	-	no entity	all	2	white_banner 1
+wildflowers	-;facing=east	alone	all	2	itself
+wildflowers	-	no entity	all	2	itself
+wildflowers	flower_amount=2	alone,no entity	all	2	wildflowers 2
+wildflowers	flower_amount=3	alone,no entity	all	2	wildflowers 3
+wildflowers	flower_amount=4	alone,no entity	all	2	wildflowers 4
+wither_skeleton_wall_skull	-;facing=east	alone	all	2	wither_skeleton_skull 1
+wither_skeleton_wall_skull	-	no entity	all	2	wither_skeleton_skull 1
+yellow_candle	-	alone,no entity	all	2	itself
+yellow_candle	candles=2	alone,no entity	all	2	yellow_candle 2
+yellow_candle	candles=3	alone,no entity	all	2	yellow_candle 3
+yellow_candle	candles=4	alone,no entity	all	2	yellow_candle 4
+yellow_candle_cake	-	alone,no entity	all	2	yellow_candle 1
+yellow_wall_banner	-;facing=east	alone	all	2	yellow_banner 1
+yellow_wall_banner	-	no entity	all	2	yellow_banner 1
+zombie_wall_head	-;facing=east	alone	all	2	zombie_head 1
+zombie_wall_head	-	no entity	all	2	zombie_head 1

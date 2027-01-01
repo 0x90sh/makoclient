@@ -1,0 +1,67 @@
+# 1.21.11 server: one block beside each explosion
+# block	explosion	samples	outcomes
+oak_planks	creeper	1024	-*686|oak_planks 1*338
+glowstone	creeper	1024	-*301|glowstone_dust 1*449|glowstone_dust 2*228|glowstone_dust 3*42|glowstone_dust 4*4
+oak_slab[type=double]	creeper	1024	-*443|oak_slab 1*470|oak_slab 2*111
+amethyst_cluster	creeper	1024	-*475|amethyst_shard 1*464|amethyst_shard 2*85
+bookshelf	creeper	1024	-*277|book 1*457|book 2*245|book 3*45
+snow[layers=4]	creeper	1024	snowball 4*1024
+chorus_flower	creeper	1024	-*690|chorus_flower 1*334
+short_grass	creeper	1024	-*984|wheat_seeds 1*40
+red_shulker_box	creeper	1024	red_shulker_box 1*1024
+wheat[age=7]	creeper	1024	-*256|wheat 1*115|wheat 1+wheat_seeds 1*139|wheat 1+wheat_seeds 2*59|wheat 1+wheat_seeds 3*8|wheat 1+wheat_seeds 4*1|wheat_seeds 1*286|wheat_seeds 2*129|wheat_seeds 3*29|wheat_seeds 4*2
+oak_leaves	creeper	1024	-*987|apple 1*2|oak_sapling 1*25|stick 1*9|stick 2*1
+stone	creeper	1024	-*696|cobblestone 1*328
+ladder	creeper	1024	-*677|ladder 1*347
+oak_planks	charged creeper	1024	-*856|oak_planks 1*168
+glowstone	charged creeper	1024	-*616|glowstone_dust 1*345|glowstone_dust 2*60|glowstone_dust 3*3
+oak_slab[type=double]	charged creeper	1024	-*733|oak_slab 1*264|oak_slab 2*27
+amethyst_cluster	charged creeper	1024	-*714|amethyst_shard 1*291|amethyst_shard 2*19
+bookshelf	charged creeper	1024	-*589|book 1*361|book 2*70|book 3*4
+snow[layers=4]	charged creeper	1024	snowball 4*1024
+chorus_flower	charged creeper	1024	-*860|chorus_flower 1*164
+short_grass	charged creeper	1024	-*1006|wheat_seeds 1*18
+red_shulker_box	charged creeper	1024	red_shulker_box 1*1024
+wheat[age=7]	charged creeper	1024	-*545|wheat 1*82|wheat 1+wheat_seeds 1*54|wheat 1+wheat_seeds 2*4|wheat_seeds 1*290|wheat_seeds 2*48|wheat_seeds 3*1
+oak_leaves	charged creeper	1024	-*1013|oak_sapling 1*9|stick 1*2
+stone	charged creeper	1024	-*848|cobblestone 1*176
+ladder	charged creeper	1024	-*859|ladder 1*165
+oak_planks	tnt	1024	oak_planks 1*1024
+glowstone	tnt	1024	glowstone_dust 2*339|glowstone_dust 3*337|glowstone_dust 4*348
+oak_slab[type=double]	tnt	1024	oak_slab 2*1024
+amethyst_cluster	tnt	1024	amethyst_shard 2*1024
+bookshelf	tnt	1024	book 3*1024
+snow[layers=4]	tnt	1024	snowball 4*1024
+chorus_flower	tnt	1024	chorus_flower 1*1024
+short_grass	tnt	1024	-*904|wheat_seeds 1*120
+red_shulker_box	tnt	1024	red_shulker_box 1*1024
+wheat[age=7]	tnt	1024	wheat 1+wheat_seeds 1*100|wheat 1+wheat_seeds 2*308|wheat 1+wheat_seeds 3*413|wheat 1+wheat_seeds 4*203
+oak_leaves	tnt	1024	-*950|apple 1*5|oak_sapling 1*54|oak_sapling 1+stick 2*1|stick 1*5|stick 2*9
+stone	tnt	1024	cobblestone 1*1024
+ladder	tnt	1024	ladder 1*1024
+oak_planks	tnt with decay	1024	-*786|oak_planks 1*238
+glowstone	tnt with decay	1024	-*422|glowstone_dust 1*426|glowstone_dust 2*149|glowstone_dust 3*25|glowstone_dust 4*2
+oak_slab[type=double]	tnt with decay	1024	-*587|oak_slab 1*382|oak_slab 2*55
+amethyst_cluster	tnt with decay	1024	-*563|amethyst_shard 1*399|amethyst_shard 2*62
+bookshelf	tnt with decay	1024	-*412|book 1*448|book 2*146|book 3*18
+snow[layers=4]	tnt with decay	1024	snowball 4*1024
+chorus_flower	tnt with decay	1024	-*778|chorus_flower 1*245|chorus_fruit 1*1
+short_grass	tnt with decay	1024	-*991|wheat_seeds 1*33
+red_shulker_box	tnt with decay	1024	red_shulker_box 1*1024
+wheat[age=7]	tnt with decay	1024	-*359|wheat 1*140|wheat 1+wheat_seeds 1*83|wheat 1+wheat_seeds 2*28|wheat 1+wheat_seeds 3*2|wheat_seeds 1*300|wheat_seeds 2*100|wheat_seeds 3*12
+oak_leaves	tnt with decay	1024	-*999|apple 1*2|oak_sapling 1*17|stick 1*5|stick 2*1
+stone	tnt with decay	1024	-*744|cobblestone 1*280
+ladder	tnt with decay	1024	-*769|ladder 1*255
+oak_planks	creeper without decay	1024	oak_planks 1*1024
+glowstone	creeper without decay	1024	glowstone_dust 2*354|glowstone_dust 3*298|glowstone_dust 4*372
+oak_slab[type=double]	creeper without decay	1024	oak_slab 2*1024
+amethyst_cluster	creeper without decay	1024	amethyst_shard 2*1024
+bookshelf	creeper without decay	1024	book 3*1024
+snow[layers=4]	creeper without decay	1024	snowball 4*1024
+chorus_flower	creeper without decay	1024	chorus_flower 1*1023|chorus_flower 1+chorus_fruit 1*1
+short_grass	creeper without decay	1024	-*892|wheat_seeds 1*132
+red_shulker_box	creeper without decay	1024	red_shulker_box 1*1024
+wheat[age=7]	creeper without decay	1024	wheat 1+wheat_seeds 1*81|wheat 1+wheat_seeds 2*333|wheat 1+wheat_seeds 3*408|wheat 1+wheat_seeds 4*202
+oak_leaves	creeper without decay	1024	-*957|apple 1*6|oak_sapling 1*45|stick 1*7|stick 2*9
+stone	creeper without decay	1024	cobblestone 1*1024
+ladder	creeper without decay	1024	ladder 1*1024

@@ -1,0 +1,35 @@
+# 1.21.11 server: the block below is taken away by a command
+# below	block	above	samples	outcomes
+stone	torch	-	1024	torch 1*1024
+dirt	short_grass	-	1024	-*887|wheat_seeds 1*137
+farmland	wheat[age=7]	-	1024	wheat 1+wheat_seeds 1*92|wheat 1+wheat_seeds 2*330|wheat 1+wheat_seeds 3*431|wheat 1+wheat_seeds 4*171
+dirt	tall_grass[half=lower]	tall_grass[half=upper]	1024	-*877|wheat_seeds 1*147
+dirt	sunflower[half=lower]	sunflower[half=upper]	1024	sunflower 1*1024
+stone	oak_door[half=lower]	oak_door[half=upper]	1024	oak_door 1*1024
+stone	snow[layers=4]	-	1024	-*1024
+sand	cactus	cactus	1024	cactus 2*1024
+dirt	sugar_cane	sugar_cane	1024	sugar_cane 2*1024
+end_stone	chorus_flower	-	1024	-*1024
+end_stone	chorus_plant[down=true]	chorus_flower	1024	-*509|chorus_fruit 1*515
+stone	red_carpet	-	1024	red_carpet 1*1024
+stone	redstone_wire	-	1024	redstone 1*1024
+stone	scaffolding[distance=0,bottom=false]	scaffolding[distance=0,bottom=false]	1024	scaffolding 2*1024
+dirt	dead_bush	-	1024	-*360|stick 1*333|stick 2*331
+dirt	pink_petals[flower_amount=4]	-	1024	pink_petals 4*1024
+dirt	poppy	-	1024	poppy 1*1024
+soul_sand	nether_wart[age=3]	-	1024	nether_wart 2*359|nether_wart 3*334|nether_wart 4*331
+dirt	sweet_berry_bush[age=3]	-	1024	sweet_berries 2*494|sweet_berries 3*530
+stone	stone_pressure_plate	-	1024	stone_pressure_plate 1*1024
+stone	rail	-	1024	rail 1*1024
+# the block itself is destroyed by a command
+destroy	stone	-	1024	cobblestone 1*1024
+destroy	oak_slab[type=double]	-	1024	oak_slab 2*1024
+destroy	snow[layers=4]	-	1024	-*1024
+destroy	chorus_flower	-	1024	-*1024
+destroy	short_grass	-	1024	-*895|wheat_seeds 1*129
+destroy	oak_door[half=lower]	-	1024	oak_door 1*1024
+destroy	oak_door[half=upper]	-	1024	-*1024
+destroy	glass	-	1024	-*1024
+destroy	gravel	-	1024	flint 1*98|gravel 1*926
+destroy	barrel	-	1024	barrel 1*1024
+destroy	bedrock	-	1024	-*1024

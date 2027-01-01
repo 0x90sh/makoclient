@@ -1,0 +1,118 @@
+# 1.21.11 server, /loot mine: the tables of own-tables.json in place of those of the blocks
+# blocks	states	situations	tools	samples	outcomes
+white_wool	-	uniform count	hand	4000	stick 1*1314|stick 2*1379|stick 3*1307
+white_wool	-	uniform count	shears	4000	stick 1*1358|stick 2*1322|stick 3*1320
+white_wool	-	uniform count	pickaxe	4000	stick 1*1256|stick 2*1338|stick 3*1406
+white_wool	-	uniform count	silk	4000	stick 1*1331|stick 2*1398|stick 3*1271
+white_wool	-	uniform count	fortune1	4000	stick 1*1294|stick 2*1357|stick 3*1349
+white_wool	-	uniform count	fortune2	4000	stick 1*1286|stick 2*1337|stick 3*1377
+white_wool	-	uniform count	fortune3	4000	stick 1*1339|stick 2*1339|stick 3*1322
+white_wool	-	uniform count	fortune6	4000	stick 1*1337|stick 2*1297|stick 3*1366
+orange_wool	-	uniform count below zero	hand	4000	-*2658|stick 1*668|stick 2*674
+orange_wool	-	uniform count below zero	shears	4000	-*2670|stick 1*643|stick 2*687
+orange_wool	-	uniform count below zero	pickaxe	4000	-*2607|stick 1*706|stick 2*687
+orange_wool	-	uniform count below zero	silk	4000	-*2680|stick 1*679|stick 2*641
+orange_wool	-	uniform count below zero	fortune1	4000	-*2569|stick 1*719|stick 2*712
+orange_wool	-	uniform count below zero	fortune2	4000	-*2651|stick 1*686|stick 2*663
+orange_wool	-	uniform count below zero	fortune3	4000	-*2693|stick 1*638|stick 2*669
+orange_wool	-	uniform count below zero	fortune6	4000	-*2684|stick 1*648|stick 2*668
+magenta_wool	-	uniform count with a lower limit	hand	4000	-*2622|stick 1*698|stick 2*680
+magenta_wool	-	uniform count with a lower limit	shears	4000	-*2645|stick 1*663|stick 2*692
+magenta_wool	-	uniform count with a lower limit	pickaxe	4000	-*2639|stick 1*675|stick 2*686
+magenta_wool	-	uniform count with a lower limit	silk	4000	-*2719|stick 1*650|stick 2*631
+magenta_wool	-	uniform count with a lower limit	fortune1	4000	-*2677|stick 1*693|stick 2*630
+magenta_wool	-	uniform count with a lower limit	fortune2	4000	-*2693|stick 1*661|stick 2*646
+magenta_wool	-	uniform count with a lower limit	fortune3	4000	-*2645|stick 1*679|stick 2*676
+magenta_wool	-	uniform count with a lower limit	fortune6	4000	-*2743|stick 1*607|stick 2*650
+light_blue_wool	-	bonus on a count below zero	hand	4000	-*2983|stick 1*1017
+light_blue_wool	-	bonus on a count below zero	shears,silk	4000	-*3009|stick 1*991
+light_blue_wool	-	bonus on a count below zero	pickaxe	4000	-*3036|stick 1*964
+light_blue_wool	-	bonus on a count below zero	fortune1	4000	-*1488|stick 1*2052|stick 2*460
+light_blue_wool	-	bonus on a count below zero	fortune2	4000	-*967|stick 1*1348|stick 2*1341|stick 3*344
+light_blue_wool	-	bonus on a count below zero	fortune3	4000	-*770|stick 1*980|stick 2*997|stick 3*981|stick 4*272
+light_blue_wool	-	bonus on a count below zero	fortune6	4000	-*442|stick 1*583|stick 2*589|stick 3*566|stick 4*547|stick 5*600|stick 6*540|stick 7*133
+yellow_wool	-	ore bonus on a count of zero or one	hand	4000	-*1982|stick 1*2018
+yellow_wool	-	ore bonus on a count of zero or one	shears	4000	-*2023|stick 1*1977
+yellow_wool	-	ore bonus on a count of zero or one	pickaxe	4000	-*2030|stick 1*1970
+yellow_wool	-	ore bonus on a count of zero or one	silk	4000	-*2048|stick 1*1952
+yellow_wool	-	ore bonus on a count of zero or one	fortune1	4000	-*1999|stick 1*1337|stick 2*664
+yellow_wool	-	ore bonus on a count of zero or one	fortune2	4000	-*2018|stick 1*1002|stick 2*467|stick 3*513
+yellow_wool	-	ore bonus on a count of zero or one	fortune3	4000	-*1979|stick 1*857|stick 2*400|stick 3*379|stick 4*385
+yellow_wool	-	ore bonus on a count of zero or one	fortune6	4000	-*1964|stick 1*489|stick 2*261|stick 3*253|stick 4*253|stick 5*255|stick 6*259|stick 7*266
+lime_wool	-	binomial count	hand	4000	-*227|stick 1*1059|stick 2*1524|stick 3*946|stick 4*244
+lime_wool	-	binomial count	shears	4000	-*237|stick 1*1003|stick 2*1507|stick 3*1011|stick 4*242
+lime_wool	-	binomial count	pickaxe	4000	-*261|stick 1*1009|stick 2*1517|stick 3*958|stick 4*255
+lime_wool	-	binomial count	silk	4000	-*253|stick 1*1018|stick 2*1507|stick 3*989|stick 4*233
+lime_wool	-	binomial count	fortune1	4000	-*236|stick 1*1039|stick 2*1527|stick 3*971|stick 4*227
+lime_wool	-	binomial count	fortune2	4000	-*263|stick 1*1028|stick 2*1483|stick 3*977|stick 4*249
+lime_wool	-	binomial count	fortune3	4000	-*260|stick 1*998|stick 2*1470|stick 3*1024|stick 4*248
+lime_wool	-	binomial count	fortune6	4000	-*241|stick 1*1023|stick 2*1488|stick 3*988|stick 4*260
+pink_wool	-	ore bonus	hand,shears,pickaxe,silk	4000	stick 2
+pink_wool	-	ore bonus	fortune1	4000	stick 2*2620|stick 4*1380
+pink_wool	-	ore bonus	fortune2	4000	stick 2*1949|stick 4*1054|stick 6*997
+pink_wool	-	ore bonus	fortune3	4000	stick 2*1600|stick 4*767|stick 6*845|stick 8*788
+pink_wool	-	ore bonus	fortune6	4000	stick 10*508|stick 12*491|stick 14*482|stick 2*1033|stick 4*494|stick 6*504|stick 8*488
+gray_wool	-	uniform bonus	hand,shears,pickaxe,silk	4000	stick 2
+gray_wool	-	uniform bonus	fortune1	4000	stick 2*1325|stick 3*1331|stick 4*1344
+gray_wool	-	uniform bonus	fortune2	4000	stick 2*829|stick 3*807|stick 4*822|stick 5*731|stick 6*811
+gray_wool	-	uniform bonus	fortune3	4000	stick 2*581|stick 3*563|stick 4*566|stick 5*576|stick 6*556|stick 7*570|stick 8*588
+gray_wool	-	uniform bonus	fortune6	4000	stick 10*300|stick 11*299|stick 12*322|stick 13*322|stick 14*335|stick 2*268|stick 3*315|stick 4*312|stick 5*316|stick 6*309|stick 7*313|stick 8*286|stick 9*303
+light_gray_wool	-	binomial bonus	hand	4000	stick 1*977|stick 2*2021|stick 3*1002
+light_gray_wool	-	binomial bonus	shears	4000	stick 1*1007|stick 2*1948|stick 3*1045
+light_gray_wool	-	binomial bonus	pickaxe	4000	stick 1*1043|stick 2*1973|stick 3*984
+light_gray_wool	-	binomial bonus	silk	4000	stick 1*1002|stick 2*2009|stick 3*989
+light_gray_wool	-	binomial bonus	fortune1	4000	stick 1*484|stick 2*1547|stick 3*1468|stick 4*501
+light_gray_wool	-	binomial bonus	fortune2	4000	stick 1*249|stick 2*1044|stick 3*1497|stick 4*945|stick 5*265
+light_gray_wool	-	binomial bonus	fortune3	4000	stick 1*141|stick 2*640|stick 3*1251|stick 4*1236|stick 5*617|stick 6*115
+light_gray_wool	-	binomial bonus	fortune6	4000	stick 1*20|stick 2*131|stick 3*412|stick 4*899|stick 5*1107|stick 6*848|stick 7*426|stick 8*129|stick 9*28
+cyan_wool	-	chance by level	hand,shears,pickaxe,silk	4000	-
+cyan_wool	-	chance by level	fortune1	4000	-*2997|stick 1*1003
+cyan_wool	-	chance by level	fortune2	4000	-*2001|stick 1*1999
+cyan_wool	-	chance by level	fortune3	4000	-*1979|stick 1*2021
+cyan_wool	-	chance by level	fortune6	4000	-*2023|stick 1*1977
+purple_wool	-	random chance	hand	4000	-*2824|stick 1*1176
+purple_wool	-	random chance	shears	4000	-*2789|stick 1*1211
+purple_wool	-	random chance	pickaxe	4000	-*2805|stick 1*1195
+purple_wool	-	random chance	silk	4000	-*2798|stick 1*1202
+purple_wool	-	random chance	fortune1	4000	-*2775|stick 1*1225
+purple_wool	-	random chance	fortune2	4000	-*2795|stick 1*1205
+purple_wool	-	random chance	fortune3	4000	-*2771|stick 1*1229
+purple_wool	-	random chance	fortune6	4000	-*2804|stick 1*1196
+blue_wool	-	alternatives	hand,pickaxe,fortune1,fortune2,fortune3,fortune6	4000	string 1
+blue_wool	-	alternatives	shears	4000	bone 1*1973|flint 1*2027
+blue_wool	-	alternatives	silk	4000	stick 1
+brown_wool	-	alternatives without a last	hand,pickaxe,fortune1,fortune2,fortune3,fortune6	4000	-
+brown_wool	-	alternatives without a last	shears	4000	flint 1
+brown_wool	-	alternatives without a last	silk	4000	stick 1
+green_wool	-	any of and inverted	hand,pickaxe,fortune1,fortune2,fortune3,fortune6	4000	stick 1
+green_wool	-	any of and inverted	shears,silk	4000	bone 1
+red_wool	-	two conditions	hand	4000	-*3015|stick 1*985
+red_wool	-	two conditions	shears	4000	-*3000|stick 1*1000
+red_wool	-	two conditions	pickaxe	4000	-*2947|stick 1*1053
+red_wool	-	two conditions	silk	4000	-*2974|stick 1*1026
+red_wool	-	two conditions	fortune1	4000	-*2990|stick 1*1010
+red_wool	-	two conditions	fortune2	4000	-*2991|stick 1*1009
+red_wool	-	two conditions	fortune3	4000	-*3021|stick 1*979
+red_wool	-	two conditions	fortune6	4000	-*3016|stick 1*984
+black_wool	-	counts set and added	hand,pickaxe,fortune1,fortune2,fortune3,fortune6	4000	stick 8
+black_wool	-	counts set and added	shears	4000	stick 5
+black_wool	-	counts set and added	silk	4000	stick 7
+white_concrete	-	where functions stand	all	4000	stick 6+bone 2
+orange_concrete	-	all limits	all	4000	stick 3+bone 6+flint 2
+magenta_concrete	-	more than a stack	all	4000	stick 64+stick 64+stick 22+ender_pearl 16+ender_pearl 4+oak_boat 1+oak_boat 1
+light_blue_concrete	-	the same item twice	all	4000	stick 1+stick 2
+yellow_concrete	-	no explosion	all	4000	stick 5
+lime_concrete	-	somebody there	all	4000	stick 1
+birch_slab	type=double	block state	all	4000	stick 1+flint 1
+birch_slab	type=top	block state	all	4000	flint 1
+birch_slab	type=top,waterlogged=true	block state	all	4000	bone 1
+birch_slab	waterlogged=true	block state	all	4000	-
+pink_concrete	-	state of another block	all	4000	bone 1
+gray_concrete	-	place above and below	all	4000	stick 1+flint 1
+light_gray_concrete	-	tool by tag and list	hand	4000	flint 1
+light_gray_concrete	-	tool by tag and list	shears	4000	bone 1+flint 1
+light_gray_concrete	-	tool by tag and list	pickaxe,silk,fortune1,fortune2,fortune3,fortune6	4000	stick 1+flint 1
+cyan_concrete	-	fortune at least two	hand,shears,pickaxe,silk,fortune1	4000	-
+cyan_concrete	-	fortune at least two	fortune2,fortune3,fortune6	4000	stick 1
+birch_stairs	half=top	state copied	all	4000	birch_stairs{block_state={half:"top"}} 1
+purple_concrete	-	no pools	all	4000	-

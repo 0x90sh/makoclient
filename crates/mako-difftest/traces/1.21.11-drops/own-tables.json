@@ -1,0 +1,147 @@
+{
+  "uniform count": {
+    "block": "white_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:set_count", "count": {"type": "minecraft:uniform", "min": 1.0, "max": 3.0}, "add": false}]}]}]}
+  },
+  "uniform count below zero": {
+    "block": "orange_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:set_count", "count": {"type": "minecraft:uniform", "min": -3.0, "max": 2.0}, "add": false}]}]}]}
+  },
+  "uniform count with a lower limit": {
+    "block": "magenta_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:set_count", "count": {"type": "minecraft:uniform", "min": -3.0, "max": 2.0}, "add": false}, {"function": "minecraft:limit_count", "limit": {"min": 0.0}}]}]}]}
+  },
+  "bonus on a count below zero": {
+    "block": "light_blue_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:set_count", "count": {"type": "minecraft:uniform", "min": -2.0, "max": 1.0}, "add": false}, {"function": "minecraft:apply_bonus", "enchantment": "minecraft:fortune", "formula": "minecraft:uniform_bonus_count", "parameters": {"bonusMultiplier": 1}}]}]}]}
+  },
+  "ore bonus on a count of zero or one": {
+    "block": "yellow_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:set_count", "count": {"type": "minecraft:uniform", "min": 0.0, "max": 1.0}, "add": false}, {"function": "minecraft:apply_bonus", "enchantment": "minecraft:fortune", "formula": "minecraft:ore_drops"}]}]}]}
+  },
+  "binomial count": {
+    "block": "lime_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:set_count", "count": {"type": "minecraft:binomial", "n": 4.0, "p": 0.5}, "add": false}]}]}]}
+  },
+  "ore bonus": {
+    "block": "pink_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:set_count", "count": 2.0, "add": false}, {"function": "minecraft:apply_bonus", "enchantment": "minecraft:fortune", "formula": "minecraft:ore_drops"}]}]}]}
+  },
+  "uniform bonus": {
+    "block": "gray_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:set_count", "count": 2.0, "add": false}, {"function": "minecraft:apply_bonus", "enchantment": "minecraft:fortune", "formula": "minecraft:uniform_bonus_count", "parameters": {"bonusMultiplier": 2}}]}]}]}
+  },
+  "binomial bonus": {
+    "block": "light_gray_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:apply_bonus", "enchantment": "minecraft:fortune", "formula": "minecraft:binomial_with_bonus_count", "parameters": {"extra": 2, "probability": 0.5}}]}]}]}
+  },
+  "chance by level": {
+    "block": "cyan_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "conditions": [{"condition": "minecraft:table_bonus", "enchantment": "minecraft:fortune", "chances": [0.0, 0.25, 0.5]}]}]}]}
+  },
+  "random chance": {
+    "block": "purple_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "conditions": [{"condition": "minecraft:random_chance", "chance": 0.3}]}]}]}
+  },
+  "alternatives": {
+    "block": "blue_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:alternatives", "children": [{"type": "minecraft:item", "name": "minecraft:stick", "conditions": [{"condition": "minecraft:match_tool", "predicate": {"predicates": {"minecraft:enchantments": [{"enchantments": "minecraft:silk_touch", "levels": {"min": 1}}]}}}]}, {"type": "minecraft:alternatives", "children": [{"type": "minecraft:item", "name": "minecraft:flint", "conditions": [{"condition": "minecraft:random_chance", "chance": 0.5}]}, {"type": "minecraft:item", "name": "minecraft:bone"}], "conditions": [{"condition": "minecraft:match_tool", "predicate": {"items": "minecraft:shears"}}]}, {"type": "minecraft:item", "name": "minecraft:string"}]}]}]}
+  },
+  "alternatives without a last": {
+    "block": "brown_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:alternatives", "children": [{"type": "minecraft:item", "name": "minecraft:stick", "conditions": [{"condition": "minecraft:match_tool", "predicate": {"predicates": {"minecraft:enchantments": [{"enchantments": "minecraft:silk_touch", "levels": {"min": 1}}]}}}]}, {"type": "minecraft:item", "name": "minecraft:flint", "conditions": [{"condition": "minecraft:match_tool", "predicate": {"items": "minecraft:shears"}}]}]}]}]}
+  },
+  "any of and inverted": {
+    "block": "green_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick"}], "conditions": [{"condition": "minecraft:inverted", "term": {"condition": "minecraft:any_of", "terms": [{"condition": "minecraft:match_tool", "predicate": {"predicates": {"minecraft:enchantments": [{"enchantments": "minecraft:silk_touch", "levels": {"min": 1}}]}}}, {"condition": "minecraft:match_tool", "predicate": {"items": "minecraft:shears"}}]}}]}, {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:bone"}], "conditions": [{"condition": "minecraft:any_of", "terms": [{"condition": "minecraft:match_tool", "predicate": {"predicates": {"minecraft:enchantments": [{"enchantments": "minecraft:silk_touch", "levels": {"min": 1}}]}}}, {"condition": "minecraft:match_tool", "predicate": {"items": "minecraft:shears"}}]}]}]}
+  },
+  "two conditions": {
+    "block": "red_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "conditions": [{"condition": "minecraft:random_chance", "chance": 0.5}, {"condition": "minecraft:random_chance", "chance": 0.5}]}]}]}
+  },
+  "counts set and added": {
+    "block": "black_wool",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:set_count", "count": 5.0, "add": false}, {"function": "minecraft:set_count", "count": 2.0, "add": false, "conditions": [{"condition": "minecraft:match_tool", "predicate": {"items": "minecraft:shears"}}]}, {"function": "minecraft:set_count", "count": 3.0, "add": true}, {"function": "minecraft:set_count", "count": -1.0, "add": true, "conditions": [{"condition": "minecraft:match_tool", "predicate": {"predicates": {"minecraft:enchantments": [{"enchantments": "minecraft:silk_touch", "levels": {"min": 1}}]}}}]}]}]}]}
+  },
+  "where functions stand": {
+    "block": "white_concrete",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:set_count", "count": 4.0, "add": false}]}], "functions": [{"function": "minecraft:set_count", "count": 3.0, "add": true}]}, {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:bone", "functions": [{"function": "minecraft:set_count", "count": 1.0, "add": false}]}]}], "functions": [{"function": "minecraft:limit_count", "limit": {"max": 5.0}}, {"function": "minecraft:set_count", "count": 1.0, "add": true}]}
+  },
+  "all limits": {
+    "block": "orange_concrete",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:set_count", "count": 5.0, "add": false}, {"function": "minecraft:limit_count", "limit": 3}]}]}, {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:bone", "functions": [{"function": "minecraft:set_count", "count": 5.0, "add": false}, {"function": "minecraft:limit_count", "limit": {"min": 6.0, "max": 8.0}}]}]}, {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:flint", "functions": [{"function": "minecraft:set_count", "count": 5.0, "add": false}, {"function": "minecraft:limit_count", "limit": {"max": 2.0}}]}]}]}
+  },
+  "more than a stack": {
+    "block": "magenta_concrete",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:set_count", "count": 150.0, "add": false}]}]}, {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:ender_pearl", "functions": [{"function": "minecraft:set_count", "count": 20.0, "add": false}]}]}, {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:oak_boat", "functions": [{"function": "minecraft:set_count", "count": 2.0, "add": false}]}]}]}
+  },
+  "the same item twice": {
+    "block": "light_blue_concrete",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick"}]}, {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:set_count", "count": 2.0, "add": false}]}]}]}
+  },
+  "no explosion": {
+    "block": "yellow_concrete",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "functions": [{"function": "minecraft:set_count", "count": 5.0, "add": false}, {"function": "minecraft:explosion_decay"}]}], "conditions": [{"condition": "minecraft:survives_explosion"}]}], "functions": [{"function": "minecraft:explosion_decay"}]}
+  },
+  "somebody there": {
+    "block": "lime_concrete",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "conditions": [{"condition": "minecraft:entity_properties", "entity": "this", "predicate": {}}]}]}]}
+  },
+  "block state": {
+    "block": "birch_slab",
+    "states": ["type=double,waterlogged=false", "type=top,waterlogged=false", "type=top,waterlogged=true", "type=bottom,waterlogged=true"],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "conditions": [{"condition": "minecraft:block_state_property", "block": "minecraft:birch_slab", "properties": {"type": "double"}}]}]}, {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:bone", "conditions": [{"condition": "minecraft:block_state_property", "block": "minecraft:birch_slab", "properties": {"type": "top", "waterlogged": "true"}}]}]}, {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:flint", "conditions": [{"condition": "minecraft:block_state_property", "block": "minecraft:birch_slab", "properties": {"waterlogged": "false"}}]}]}]}
+  },
+  "state of another block": {
+    "block": "pink_concrete",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "conditions": [{"condition": "minecraft:block_state_property", "block": "minecraft:birch_slab", "properties": {"type": "bottom"}}]}]}, {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:bone"}]}]}
+  },
+  "place above and below": {
+    "block": "gray_concrete",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "conditions": [{"condition": "minecraft:location_check", "offsetY": 1, "predicate": {"block": {"blocks": "minecraft:air"}}}]}]}, {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:bone", "conditions": [{"condition": "minecraft:location_check", "offsetY": -1, "predicate": {"block": {"blocks": "minecraft:stone"}}}]}]}, {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:flint", "conditions": [{"condition": "minecraft:location_check", "predicate": {"block": {"blocks": "minecraft:gray_concrete"}}}]}]}]}
+  },
+  "tool by tag and list": {
+    "block": "light_gray_concrete",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "conditions": [{"condition": "minecraft:match_tool", "predicate": {"items": "#minecraft:cluster_max_harvestables"}}]}]}, {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:bone", "conditions": [{"condition": "minecraft:match_tool", "predicate": {"items": ["minecraft:shears", "minecraft:stick"]}}]}]}, {"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:flint", "conditions": [{"condition": "minecraft:match_tool", "predicate": {}}]}]}]}
+  },
+  "fortune at least two": {
+    "block": "cyan_concrete",
+    "states": [""],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "conditions": [{"condition": "minecraft:match_tool", "predicate": {"predicates": {"minecraft:enchantments": [{"enchantments": "minecraft:fortune", "levels": {"min": 2}}]}}}]}]}]}
+  },
+  "state copied": {
+    "block": "birch_stairs",
+    "states": ["facing=north,half=top,shape=straight,waterlogged=false"],
+    "table": {"type": "minecraft:block", "pools": [{"rolls": 1.0, "bonus_rolls": 0.0, "entries": [{"type": "minecraft:item", "name": "minecraft:birch_stairs", "functions": [{"function": "minecraft:copy_state", "block": "minecraft:birch_stairs", "properties": ["half"]}]}]}]}
+  },
+  "no pools": {
+    "block": "purple_concrete",
+    "states": [""],
+    "table": {"type": "minecraft:block"}
+  }
+}

@@ -1,0 +1,33 @@
+# 1.21.11 client and its own server, Oracle run 53174649817 (scenarios/1.21.11-drops): a player breaks
+# the block at height 5, in survival if the name does not say otherwise. Every item that lay there,
+# with the height of its cell; the bed lay in the cell of its head both times.
+# scene	items
+bed_foot	white_bed 1@5
+bed_head	white_bed 1@5
+chorus_flower	chorus_flower 1@5
+crafter_golden_pickaxe	crafter 1@5
+crafter_hand	crafter 1@5
+crafter_stone_pickaxe	crafter 1@5
+crafter_wooden_pickaxe	crafter 1@5
+door_lower_axe	oak_door 1@5
+door_lower_creative	-
+door_lower_hand	oak_door 1@5
+door_upper_axe	oak_door 1@4
+door_upper_creative	-
+iron_door_lower_hand	iron_door 1@5
+iron_door_upper_hand	iron_door 1@4
+pot_hand	decorated_pot 1@5
+pot_pickaxe	brick 1@5+brick 1@5+brick 1@5+brick 1@5
+potted_poppy	flower_pot 1@5+poppy 1@5
+shulker_full	red_shulker_box 1@5
+slab_double	oak_slab 2@5
+small_dripleaf_lower_shears	small_dripleaf 1@5
+small_dripleaf_upper_shears	small_dripleaf 1@5
+snow_hand	-
+snow_shovel	snowball 8@5
+stone_silk	stone 1@5
+sunflower_lower	sunflower 1@5
+sunflower_upper	sunflower 1@4
+tall_grass_lower_shears	short_grass 2@5
+tall_grass_upper_shears	short_grass 2@5
+torch_on_stone	torch 1@6+cobblestone 1@5
