@@ -512,6 +512,19 @@ impl Player {
                 });
                 self.tick(1);
             }
+            "turn" => {
+                self.position = [0, 1, 2].map(|axis| step[1][axis].as_f64().unwrap());
+                let [x, y, z] = self.position;
+                self.send(&play_sb::MovePlayerPosRot {
+                    x,
+                    y,
+                    z,
+                    yaw: float(2),
+                    pitch: 0.0,
+                    flags: u8::from(flag(3)),
+                });
+                self.tick(1);
+            }
             "look" => {
                 self.send(&play_sb::MovePlayerRot {
                     yaw: float(1),
