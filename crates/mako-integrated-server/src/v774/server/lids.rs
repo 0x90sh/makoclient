@@ -7,7 +7,7 @@ use mako_protocol::v774::hud::clientbound::BlockEvent;
 use mako_protocol::v774::play::BlockPos;
 
 use super::State;
-use crate::v774::chests::{Storage, has_lid};
+use crate::v774::chests::{ENDER_CHEST, Storage, has_lid};
 use crate::v774::items::Rng;
 use crate::v774::mob_sounds as snd;
 use crate::v774::mobs::sound_payload;
@@ -26,6 +26,7 @@ pub type Lids = BTreeMap<Storage, usize>;
 fn sounds(block: &str) -> (i32, i32) {
     match block {
         "barrel" => (snd::BARREL_OPEN, snd::BARREL_CLOSE),
+        ENDER_CHEST => (snd::ENDER_CHEST_OPEN, snd::ENDER_CHEST_CLOSE),
         _ if block.contains("weathered") => (
             snd::WEATHERED_COPPER_CHEST_OPEN,
             snd::WEATHERED_COPPER_CHEST_CLOSE,

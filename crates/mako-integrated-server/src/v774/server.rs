@@ -22,6 +22,8 @@ use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
 #[cfg(test)]
 mod chat_tests;
+#[cfg(test)]
+mod ender_tests;
 mod farm;
 #[cfg(test)]
 mod hostile_tests;
@@ -49,7 +51,7 @@ use super::mobs::named_sound_payload;
 use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
 use super::registries::item_blocks;
 use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774, VANILLA_GENERATOR};
-use super::save::{SavedChunkV774, WorldTypeV774, write_player};
+use super::save::{SavedChunkV774, WorldTypeV774, write_ender_chest, write_player};
 use super::session::{Output, Phase, PlayerMode, ServerConfig, Session, SleepConditions};
 use super::terrain::TerrainBlocks;
 use super::vitals::fall_reset_states;
@@ -1258,8 +1260,10 @@ impl State {
         if session.phase() != Phase::Play {
             return Ok(());
         }
+        let ender = session.saved_ender_chest(&target.items);
+        let ender = write_ender_chest(target.dir(), session.file(), &ender);
         let data = player_data(target, session);
-        write_player(target.dir(), session.file(), &data)
+        write_player(target.dir(), session.file(), &data).and(ender)
     }
 
     fn save_world(&mut self) -> Result<(), SaveError> {
@@ -1321,6 +1325,11 @@ impl State {
         }
         for peer in self.peers.values() {
             if peer.session.phase() == Phase::Play {
+                // First: what has just been put in would be lost if only the player were saved.
+                let ender = peer.session.saved_ender_chest(&target.items);
+                if let Err(error) = write_ender_chest(target.dir(), peer.session.file(), &ender) {
+                    first_error.get_or_insert(error);
+                }
                 let data = player_data(target, &peer.session);
                 if let Err(error) = write_player(target.dir(), peer.session.file(), &data) {
                     first_error.get_or_insert(error);

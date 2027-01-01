@@ -32,6 +32,10 @@ pub const ENTITY_FORMAT: u32 = 1;
 const META_FILE: &str = "world.json";
 const CHUNK_FILE: &str = "chunks.bin";
 const PLAYER_DIR: &str = "players";
+const ENDER_DIR: &str = "ender";
+pub const ENDER_FORMAT: u32 = 1;
+/// 5 MiB for what the items hold (`item_data.rs`), and room for the rest of 27 items.
+const MAX_ENDER_BYTES: u64 = 8 * 1024 * 1024;
 const ENTITY_FILE: &str = "entities.json";
 const CONTAINER_FILE: &str = "containers.json";
 const MOB_FILE: &str = "mobs.json";
@@ -427,6 +431,13 @@ impl SavedContainerV774 {
 struct ContainerFileV774 {
     format: u32,
     containers: Vec<SavedContainerV774>,
+}
+
+/// What one player has in the ender chests of the world.
+#[derive(Serialize, Deserialize)]
+struct EnderFileV774 {
+    format: u32,
+    items: Vec<SavedSlotV774>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -828,6 +839,14 @@ impl SaveTarget {
         write_player(&self.dir, uuid, data)
     }
 
+    /// As `load_player`, for what the player has in the ender chests.
+    pub fn load_ender_chest(&self, uuid: u128) -> Result<Vec<SavedSlotV774>, SaveError> {
+        keep_damaged_aside(
+            &ender_path(&self.dir, uuid),
+            read_ender_chest(&self.dir, uuid),
+        )
+    }
+
     pub fn write_meta_now(&mut self, now: i64) -> Result<(), SaveError> {
         self.meta.last_played = now;
         write_meta(&self.dir, &self.meta)
@@ -1153,6 +1172,60 @@ pub fn write_player(dir: &Path, uuid: u128, data: &PlayerDataV774) -> Result<(),
     write_atomic(&player_path(dir, uuid), &bytes, "player file")
 }
 
+fn ender_path(dir: &Path, uuid: u128) -> PathBuf {
+    dir.join(ENDER_DIR).join(format!("{uuid:032x}.json"))
+}
+
+/// Nothing for a player who has no such file, as in worlds from before there was one.
+pub fn read_ender_chest(dir: &Path, uuid: u128) -> Result<Vec<SavedSlotV774>, SaveError> {
+    const WHAT: &str = "ender chest file";
+    let file = match fs::File::open(ender_path(dir, uuid)) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(SaveError::io(WHAT)(error)),
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_ENDER_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(SaveError::io(WHAT))?;
+    if bytes.len() as u64 > MAX_ENDER_BYTES {
+        return Err(SaveError::damaged(WHAT, "it is too large"));
+    }
+    check_format(&bytes, ENDER_FORMAT, WHAT)?;
+    let file: EnderFileV774 = serde_json::from_slice(&bytes)
+        .map_err(|_| SaveError::damaged(WHAT, "it cannot be read"))?;
+    if file.items.len() > MAX_INVENTORY_SLOTS {
+        return Err(SaveError::damaged(WHAT, "too many items"));
+    }
+    let mut items = file.items;
+    items.retain(|slot| slot.stack.is_valid());
+    Ok(items)
+}
+
+pub fn write_ender_chest(dir: &Path, uuid: u128, items: &[SavedSlotV774]) -> Result<(), SaveError> {
+    const WHAT: &str = "ender chest file";
+    let path = ender_path(dir, uuid);
+    if items.is_empty() {
+        return match fs::remove_file(&path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                Err(SaveError::io(WHAT)(error))
+            }
+            _ => Ok(()),
+        };
+    }
+    fs::create_dir_all(dir.join(ENDER_DIR)).map_err(SaveError::io("ender chest folder"))?;
+    let bytes = serde_json::to_vec(&EnderFileV774 {
+        format: ENDER_FORMAT,
+        items: items.to_vec(),
+    })
+    .map_err(|_| SaveError::damaged(WHAT, "it cannot be written"))?;
+    // It would be taken for damaged at the next start, and the chest would be empty.
+    if items.len() > MAX_INVENTORY_SLOTS || bytes.len() as u64 > MAX_ENDER_BYTES {
+        return Err(SaveError::damaged(WHAT, "it would be too large"));
+    }
+    write_atomic(&path, &bytes, WHAT)
+}
+
 pub fn read_item_entities(dir: &Path) -> Result<Vec<SavedItemEntityV774>, SaveError> {
     const WHAT: &str = "entity file";
     let file = match fs::File::open(dir.join(ENTITY_FILE)) {
@@ -1405,6 +1478,58 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
         (dir, saves)
+    }
+
+    #[test]
+    fn ender_chests_are_kept_per_player_and_a_damaged_file_is_put_aside() {
+        let (_temp, saves) = saves();
+        let (folder, _) = saves
+            .create("Ender", 1, GameMode::Creative, WorldTypeV774::Flat, 5)
+            .unwrap();
+        let items = ItemRegistry::empty();
+        let target = saves
+            .open_locked(&folder, Arc::new(registry()), Arc::new(items))
+            .unwrap();
+        let held = vec![SavedSlotV774 {
+            slot: 26,
+            stack: SavedItemV774 {
+                item: "minecraft:stone".into(),
+                count: 64,
+                patch: ItemPatch {
+                    data: Some("AAAA".into()),
+                    ..ItemPatch::default()
+                },
+            },
+        }];
+        assert_eq!(target.load_ender_chest(1).unwrap(), []);
+        write_ender_chest(target.dir(), 1, &[]).unwrap();
+        assert!(!target.dir().join(ENDER_DIR).exists());
+        write_ender_chest(target.dir(), 1, &held).unwrap();
+        assert_eq!(target.load_ender_chest(1).unwrap(), held);
+        assert_eq!(target.load_ender_chest(2).unwrap(), []);
+
+        // What the reader would refuse is not written over what is there.
+        let mut large = held.clone();
+        large[0].stack.patch.data = Some("A".repeat(MAX_ENDER_BYTES as usize));
+        assert!(write_ender_chest(target.dir(), 1, &large).is_err());
+        assert!(write_ender_chest(target.dir(), 1, &vec![held[0].clone(); 65]).is_err());
+        assert_eq!(target.load_ender_chest(1).unwrap(), held);
+
+        // A newer file stays where it is, and nobody plays over it.
+        let path = ender_path(target.dir(), 1);
+        fs::write(&path, br#"{"format": 2}"#).unwrap();
+        assert!(matches!(
+            target.load_ender_chest(1),
+            Err(SaveError::Newer { found: 2, .. })
+        ));
+        assert!(path.is_file());
+        fs::write(&path, b"{").unwrap();
+        assert_eq!(target.load_ender_chest(1).unwrap(), []);
+        assert!(!path.exists() && path.with_extension("json.damaged").is_file());
+
+        write_ender_chest(target.dir(), 1, &held).unwrap();
+        write_ender_chest(target.dir(), 1, &[]).unwrap();
+        assert!(!path.exists());
     }
 
     #[test]

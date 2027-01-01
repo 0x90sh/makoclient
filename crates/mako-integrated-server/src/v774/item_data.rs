@@ -36,6 +36,11 @@ impl Budget {
         Self::of(5 * 1024 * 1024)
     }
 
+    /// For the ender chest of a player; the file may have 8 MiB.
+    pub fn ender_chest() -> Self {
+        Self::of(5 * 1024 * 1024)
+    }
+
     /// For the containers of a world; the file may have 128 MiB.
     pub fn containers() -> Self {
         Self::of(48 * 1024 * 1024)

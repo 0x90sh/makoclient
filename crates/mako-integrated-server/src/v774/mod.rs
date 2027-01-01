@@ -52,9 +52,9 @@ pub use save::{
     ChunkStoreV774, FORMAT_VERSION as SAVE_FORMAT_VERSION, ItemPatch, PlayerDataV774, SaveLock,
     SaveTarget, SavedChunkV774, SavedContainerV774, SavedItemEntityV774, SavedItemV774,
     SavedMobV774, SavedMobsV774, SavedSlotV774, SavedStoveV774, SavedVitalsV774, SavesV774,
-    WorldEntryV774, WorldMetaV774, WorldTypeV774, read_chunks, read_containers, read_item_entities,
-    read_meta, read_mobs, read_player, write_chunks, write_containers, write_item_entities,
-    write_meta, write_mobs, write_player,
+    WorldEntryV774, WorldMetaV774, WorldTypeV774, read_chunks, read_containers, read_ender_chest,
+    read_item_entities, read_meta, read_mobs, read_player, write_chunks, write_containers,
+    write_ender_chest, write_item_entities, write_meta, write_mobs, write_player,
 };
 pub use server::{Guests, LocalConnection, LocalServer, last_tick, tick_millis};
 pub use session::{

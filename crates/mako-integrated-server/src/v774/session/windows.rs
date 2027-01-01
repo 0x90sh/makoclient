@@ -260,6 +260,10 @@ impl Session {
         if let Some(open) = &self.inventory.open_container
             && rows > 0
         {
+            if self.ender.shown {
+                self.ender.slots = open.slots[..rows].to_vec();
+                return Ok(());
+            }
             let mut chests = self.chests();
             for (key, kept) in storage.keys().zip(open.slots.chunks(rows)) {
                 chests.set(key, kept);
