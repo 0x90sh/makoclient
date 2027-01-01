@@ -11250,6 +11250,12 @@ impl Game {
         self.say_copy_failure();
         if self.worlds.is_some() {
             let scale = self.shot_scale();
+            let (size, _) = self.gui_geometry();
+            if let Some(worlds) = &mut self.worlds
+                && let Some(notches) = frame.wheel
+            {
+                worlds.scroll(notches as f32, size.1);
+            }
             for &(x, y) in &frame.clicks {
                 let (size, _) = self.gui_geometry();
                 self.cursor = (x * scale, y * scale);
