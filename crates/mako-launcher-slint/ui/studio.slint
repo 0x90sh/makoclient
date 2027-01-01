@@ -1075,9 +1075,9 @@ export component ThemeStudio inherits Rectangle {
                                 Rectangle { horizontal-stretch: 1; }
                             }
                             if SettingsState.editor-gradient-on: Field {
-                                label: "Colours";
+                                label: "From";
                                 PathField {
-                                    width: 5 * Theme.rem;
+                                    width: 6.5 * Theme.rem;
                                     text <=> SettingsState.editor-gradient-from;
                                     hint: "#203a5c";
                                     label: "Gradient start colour";
@@ -1086,8 +1086,12 @@ export component ThemeStudio inherits Rectangle {
                                             SettingsState.editor-gradient-angle);
                                     }
                                 }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            if SettingsState.editor-gradient-on: Field {
+                                label: "To";
                                 PathField {
-                                    width: 5 * Theme.rem;
+                                    width: 6.5 * Theme.rem;
                                     text <=> SettingsState.editor-gradient-to;
                                     hint: "#07090d";
                                     label: "Gradient end colour";
