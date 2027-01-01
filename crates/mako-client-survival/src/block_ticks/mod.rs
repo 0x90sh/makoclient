@@ -36,6 +36,10 @@ pub struct Output {
     pub dirty: Vec<SectionPos>,
     pub broken: Vec<(Pos, BlockState)>,
     pub sounds: Vec<Sound>,
+    /// TNT that was lit. Its block is already gone.
+    pub lit_tnt: Vec<Pos>,
+    /// Command blocks whose command is due.
+    pub commands: Vec<Pos>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -216,6 +220,11 @@ impl BlockTicks {
 
     fn put(&mut self, world: &mut World, at: Pos, state: BlockState) -> bool {
         world.set_block_lit(at[0], at[1], at[2], state, &mut self.out.dirty)
+    }
+
+    fn light_tnt(&mut self, world: &mut World, at: Pos) {
+        self.put(world, at, BlockState::AIR);
+        self.out.lit_tnt.push(at);
     }
 
     fn replace(&mut self, world: &mut World, at: Pos, old: BlockState, state: BlockState) -> bool {

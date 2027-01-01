@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, RandomState};
+use std::io::Read;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -10,7 +12,7 @@ use std::time::{Duration, Instant};
 use mako_assets::{Image, MinecraftDir};
 use mako_auth::channel::{AccountInfo, AddProgress, MAX_LISTED_ACCOUNTS};
 use mako_integrated_server::Saves;
-use mako_mods::ButtonStyle;
+use mako_mods::{ButtonStyle, MAX_SERVERS, MAX_SERVERS_FILE_BYTES};
 use mako_protocol::ProtocolVersion;
 use mako_render::{McFont, Renderer, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
@@ -38,7 +40,6 @@ use crate::world_screen::{Outcome, WorldScreen};
 use mako_inventory::text_edit::Clipboard;
 
 const PING_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_SERVERS: usize = 64;
 const MAX_NAME: usize = 32;
 const MAX_ADDRESS: usize = 128;
 const ROW_H: f32 = 36.0;
@@ -51,6 +52,23 @@ const DEFAULT_ICON: &str = "";
 /// Server pictures decoded in one frame, so a long list opens without a stutter.
 const ICONS_PER_FRAME: usize = 4;
 const UNKNOWN_SERVER: &str = "assets/minecraft/textures/misc/unknown_server.png";
+const ARROW_SHEET: &str = "assets/minecraft/textures/gui/server_selection.png";
+const ARROW_SPRITES: &str = "assets/minecraft/textures/gui/sprites/server_list";
+/// In the order of `IconPart`, each plain and then highlighted.
+const ARROW_NAMES: [&str; 6] = [
+    "join",
+    "join_highlighted",
+    "move_up",
+    "move_up_highlighted",
+    "move_down",
+    "move_down_highlighted",
+];
+/// Where each of `ARROW_NAMES` lies in the 1.8.9 sheet, in cells of an eighth of its side.
+const ARROW_CELLS: [(u32, u32); 6] = [(0, 0), (0, 1), (3, 0), (3, 1), (2, 0), (2, 1)];
+const ICON_SHADE: u32 = 0x909090;
+const ICON_SHADE_ALPHA: f32 = 160.0 / 255.0;
+/// Keeps the pixel centres of a server picture off the texel edges, where they would round unevenly.
+const ICON_NUDGE: f32 = 0.125;
 const GRAY: u32 = 0xa0a0a0;
 const DARK_GRAY: u32 = 0x808080;
 const RED: u32 = 0xff5555;
@@ -74,12 +92,16 @@ const ACCOUNT_ROWS_Y: f32 = 48.0;
 const ACCOUNT_ROW_STEP: f32 = BUTTON_H + 4.0;
 const ACCOUNT_FOOTER: f32 = 28.0;
 const ACCOUNT_STATUS_LINES: usize = 3;
+/// So many lines of a kick reason fit between the title and the buttons before either moves.
+const REASON_LINES: usize = 5;
+/// What stays free above the title and below the buttons of a long reason.
+const REASON_MARGIN: f32 = 8.0;
 const ACCOUNT_REMOVE_W: f32 = BUTTON_H;
 const ACCOUNT_HEAD: f32 = 16.0;
 const CROSS: i32 = 7;
 const YES_NO_W: f32 = 150.0;
 const YELLOW: u32 = 0xffff55;
-const COIN_TOAST_FOR: Duration = Duration::from_secs(5);
+const CHIP_GAP: f32 = 4.0;
 const PROFILE_GAP: f32 = 6.0;
 const MAIN_RADIUS: f32 = 5.0;
 const BAR_MARGIN: f32 = 12.0;
@@ -91,7 +113,7 @@ const TIP_SIZE: f32 = 6.0;
 const DANGER: u32 = 0xe5484d;
 const BAR: [(&str, Action); 4] = [
     ("Mods", Action::Mods),
-    ("Locker", Action::Locker),
+    ("Cosmetics", Action::Locker),
     ("Options", Action::Options),
     ("Quit Game", Action::Quit),
 ];
@@ -180,19 +202,27 @@ pub fn load_servers(path: Option<&Path>) -> Vec<ServerEntry> {
     let Some(path) = path else {
         return Vec::new();
     };
-    match std::fs::read_to_string(path) {
-        Ok(text) => match serde_json::from_str::<Vec<ServerEntry>>(&text) {
-            Ok(mut list) => {
-                list.truncate(MAX_SERVERS);
-                list
-            }
-            Err(error) => {
-                log::warn!("ignoring broken server list {}: {error}", path.display());
-                Vec::new()
-            }
-        },
-        Err(_) => Vec::new(),
+    let error = match read_servers(path) {
+        Ok(list) => return list,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(error) => error,
+    };
+    log::warn!("ignoring broken server list {}: {error}", path.display());
+    if let Err(error) = std::fs::copy(path, path.with_extension("json.bak")) {
+        log::warn!("cannot keep a copy of {}: {error}", path.display());
     }
+    Vec::new()
+}
+
+fn read_servers(path: &Path) -> std::io::Result<Vec<ServerEntry>> {
+    let mut text = String::new();
+    std::fs::File::open(path)?
+        .take(MAX_SERVERS_FILE_BYTES + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_SERVERS_FILE_BYTES {
+        return Err(std::io::Error::other("the file is too large"));
+    }
+    serde_json::from_str(&text).map_err(std::io::Error::other)
 }
 
 pub fn save_servers(path: Option<&Path>, servers: &[ServerEntry]) {
@@ -239,6 +269,8 @@ struct Slot {
 pub enum DisconnectKind {
     Lost,
     Failed,
+    /// Only 1.21.11 has transfers.
+    Transfer,
 }
 
 impl DisconnectKind {
@@ -246,6 +278,10 @@ impl DisconnectKind {
         let (key, fallback) = match self {
             Self::Lost => ("disconnect.lost", "Connection Lost"),
             Self::Failed => ("connect.failed", "Failed to connect to the server"),
+            Self::Transfer => (
+                "connect.failed.transfer",
+                "Connection failed while transferring to the server",
+            ),
         };
         lang.get(key).unwrap_or(fallback).to_string()
     }
@@ -342,6 +378,39 @@ struct TitleInks {
     footer: crate::launcher_look::Ink,
 }
 
+/// What the title screen tells the player under the account chip.
+enum NoticeCard {
+    Coins(coins::Earned),
+    Item(crate::unlocks::News),
+}
+
+impl NoticeCard {
+    fn next() -> Option<Self> {
+        let item = || crate::unlocks::take_news().map(Self::Item);
+        coins::take_toast().map(Self::Coins).or_else(item)
+    }
+
+    fn draw(&self, ui: &mut Ui, top: f32, age: std::time::Duration) {
+        let news = match self {
+            Self::Coins(earned) => return coin_toast::draw(ui, top, earned, age),
+            Self::Item(news) => news,
+        };
+        let title = format!("{} unlocked", news.name);
+        let texts = (&*title, "Open Cosmetics to wear it.");
+        let (w, h) = if news.cape.is_some() {
+            (10.5, 17.0)
+        } else {
+            (0.0, 0.0)
+        };
+        coin_toast::draw_notice(ui, top, texts, (w, h), age, |ui, (x, y)| {
+            if let Some(cape) = news.cape {
+                let center = (x + w / 2.0, y + h / 2.0);
+                crate::mod_menu::cape_art(ui, cape, center, h, 1.0);
+            }
+        });
+    }
+}
+
 pub struct Menu {
     pub page: Page,
     worlds: Option<WorldScreen>,
@@ -357,6 +426,8 @@ pub struct Menu {
     path: Option<PathBuf>,
     username: String,
     profile: Profile,
+    /// How wide the name in the account chip is; guessed until it was drawn once.
+    username_w: f32,
     account_faces: Vec<(Option<u16>, SkinModel)>,
     cursor: (f32, f32),
     last_click: Option<(usize, Instant)>,
@@ -375,16 +446,18 @@ pub struct Menu {
     bar_drag: Option<(f32, f32)>,
     icons: Icons,
     icons_dirty: bool,
+    icons_rows: Range<usize>,
     /// The slot of the connected server's picture, kept because the HUD asks for it every frame.
     connected_icon: Option<Option<u16>>,
     default_icon: Option<u16>,
     import_offer: Option<String>,
-    coin_toast: Option<(String, Instant)>,
+    notice_card: Option<(NoticeCard, Instant)>,
     notice: Option<&'static [&'static str]>,
     accounts_available: bool,
     button_style: ButtonStyle,
     /// The launcher's theme, when it shows (`launcher_look.rs`), with the text colours worked out for one size.
     look: Option<Arc<crate::launcher_look::Shown>>,
+    logo_accent: u32,
     look_generation: u64,
     look_inks: Option<((f32, f32), u64, TitleInks)>,
     /// The game version servers are pinged for and joined with.
@@ -394,6 +467,8 @@ pub struct Menu {
     versions_open: bool,
     /// How wide the longest version is in the switcher.
     version_text_w: f32,
+    /// How many lines the disconnect page wraps its reason to, which moves its buttons.
+    reason_lines: usize,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -403,6 +478,18 @@ struct Drag {
     grab: (f32, f32),
     target: usize,
     active: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IconPart {
+    Join,
+    Up,
+    Down,
+}
+
+enum Arrows {
+    Reading(Receiver<Vec<Image>>),
+    Read(Vec<Image>),
 }
 
 #[derive(Default)]
@@ -419,6 +506,8 @@ struct Icons {
     /// How many more pictures may be decoded in this pass, and whether one had to wait for the next pass.
     budget: usize,
     waiting: bool,
+    arrows: Option<(ProtocolVersion, Arrows)>,
+    arrow_slots: Vec<u16>,
 }
 
 impl Icons {
@@ -437,9 +526,67 @@ impl Icons {
         self.slots.get(&hash).copied().flatten()
     }
 
-    fn begin_pass(&mut self, budget: usize) {
+    fn arrows_are_for(&self, version: ProtocolVersion) -> bool {
+        self.arrows.as_ref().is_some_and(|(of, _)| *of == version)
+    }
+
+    fn preload_arrows(&mut self, version: ProtocolVersion) {
+        if self.arrows_are_for(version) {
+            return;
+        }
+        let (sender, receiver) = channel();
+        let spawned = std::thread::Builder::new()
+            .name("mako-server-arrows".into())
+            .spawn(move || {
+                let _ = sender.send(load_arrows(version));
+            });
+        if spawned.is_ok() {
+            self.arrow_slots.clear();
+            self.arrows = Some((version, Arrows::Reading(receiver)));
+        }
+    }
+
+    /// Gives the arrows their slots; true while they are still being read.
+    fn add_arrows(&mut self, version: ProtocolVersion) -> bool {
+        if !self.arrows_are_for(version) {
+            self.arrow_slots.clear();
+            self.arrows = Some((version, Arrows::Read(load_arrows(version))));
+        }
+        let Some((_, arrows)) = &mut self.arrows else {
+            return false;
+        };
+        if let Arrows::Reading(receiver) = arrows {
+            match receiver.try_recv() {
+                Ok(images) => *arrows = Arrows::Read(images),
+                Err(TryRecvError::Empty) => return true,
+                Err(TryRecvError::Disconnected) => *arrows = Arrows::Read(Vec::new()),
+            }
+        }
+        if let Arrows::Read(images) = arrows
+            && self.arrow_slots.is_empty()
+            && usize::from(self.next) + images.len()
+                <= usize::from(crate::importer::PEAKSTONE_ICON_BASE)
+        {
+            for image in images {
+                self.pending.push((self.next, image.clone()));
+                self.arrow_slots.push(self.next);
+                self.next += 1;
+            }
+        }
+        false
+    }
+
+    fn arrow(&self, part: IconPart, highlighted: bool) -> Option<u16> {
+        let index = part as usize * 2 + usize::from(highlighted);
+        self.arrow_slots.get(index).copied()
+    }
+
+    fn begin_pass(&mut self, budget: usize, needed: usize) {
         // A pass that continues the last one keeps the slots it already filled.
-        if !std::mem::take(&mut self.waiting) && self.full() {
+        let end = usize::from(self.next) + needed;
+        if !std::mem::take(&mut self.waiting)
+            && end >= usize::from(crate::importer::PEAKSTONE_ICON_BASE)
+        {
             self.clear();
         }
         self.budget = budget;
@@ -528,8 +675,61 @@ impl Icons {
     fn clear(&mut self) {
         self.slots.clear();
         self.pending.clear();
+        self.arrow_slots.clear();
         self.next = 0;
     }
+}
+
+fn load_arrows(version: ProtocolVersion) -> Vec<Image> {
+    let load = || -> mako_assets::Result<Vec<Image>> {
+        let mut jar = MinecraftDir::locate()?.version(version.game_version())?;
+        if version == ProtocolVersion::V1_8_9 {
+            let sheet = mako_assets::decode_png(&jar.read(ARROW_SHEET)?)?;
+            return Ok(arrow_cells(&sheet));
+        }
+        ARROW_NAMES
+            .iter()
+            .map(|name| {
+                let bytes = jar.read(&format!("{ARROW_SPRITES}/{name}.png"))?;
+                mako_assets::decode_png(&bytes).map(|image| favicon::resize(&image))
+            })
+            .collect()
+    };
+    load().unwrap_or_else(|error| {
+        log::warn!("cannot load the server list arrows: {error}");
+        Vec::new()
+    })
+}
+
+fn arrow_cells(sheet: &Image) -> Vec<Image> {
+    let side = sheet.width / 8;
+    if side == 0 || sheet.height < sheet.width {
+        return Vec::new();
+    }
+    ARROW_CELLS
+        .iter()
+        .map(|&(column, row)| {
+            let mut rgba = Vec::with_capacity((side * side * 4) as usize);
+            for y in row * side..(row + 1) * side {
+                let from = ((y * sheet.width + column * side) * 4) as usize;
+                rgba.extend_from_slice(&sheet.rgba[from..from + (side * 4) as usize]);
+            }
+            favicon::resize(&Image {
+                width: side,
+                height: side,
+                rgba,
+            })
+        })
+        .collect()
+}
+
+/// A 64 or 128 texel picture over `rect` on whole pixels, so that it keeps every texel it can.
+fn draw_picture(ui: &mut Ui, rect: Rect, slot: u16) {
+    let scale = ui.scale();
+    let snap = |v: f32| (v * scale).round() / scale;
+    ui.set_icon_nudge(ICON_NUDGE);
+    ui.icon(snap(rect.x), snap(rect.y), rect.w, rect.h, slot, rgb(WHITE));
+    ui.set_icon_nudge(0.0);
 }
 
 fn load_default_icon() -> Option<Image> {
@@ -710,6 +910,7 @@ impl Menu {
             path,
             username: username.to_string(),
             profile: Profile::default(),
+            username_w: profile_chip::guess(username),
             account_faces: Vec::new(),
             cursor: (-1.0, -1.0),
             last_click: None,
@@ -723,6 +924,7 @@ impl Menu {
             versions: Vec::new(),
             versions_open: false,
             version_text_w: 0.0,
+            reason_lines: 0,
             lang: Arc::new(Translations::default()),
             lan: None,
             lan_tried: false,
@@ -732,14 +934,16 @@ impl Menu {
             bar_drag: None,
             icons: Icons::default(),
             icons_dirty: true,
+            icons_rows: 0..0,
             connected_icon: None,
             default_icon: None,
             import_offer: None,
-            coin_toast: None,
+            notice_card: None,
             notice: None,
             accounts_available: false,
             button_style: ButtonStyle::default(),
             look: None,
+            logo_accent: mako_mods::BRAND_BLUE,
             look_generation: 0,
             look_inks: None,
         }
@@ -873,6 +1077,7 @@ impl Menu {
     pub fn set_version(&mut self, version: ProtocolVersion) {
         self.version = version;
         self.versions_open = false;
+        self.mark_icons_dirty();
     }
 
     pub fn set_versions(&mut self, versions: Vec<Choice>) {
@@ -888,11 +1093,11 @@ impl Menu {
     fn version_chip(&self, w: f32) -> Rect {
         let top = self.profile_top();
         let right = if self.accounts_available {
-            profile_chip::rect(w, top, &self.username).x
+            profile_chip::rect(w, top, self.username_w).x - CHIP_GAP
         } else {
-            w
+            w - profile_chip::MARGIN
         };
-        version_chip::rect(right - PROFILE_GAP, top, self.version_text_w)
+        version_chip::rect(right, top, self.version_text_w)
     }
 
     /// What a click can reach: only the switcher while its list is open.
@@ -930,6 +1135,10 @@ impl Menu {
         } else {
             style
         };
+    }
+
+    pub fn set_logo_accent(&mut self, accent: u32) {
+        self.logo_accent = accent;
     }
 
     /// Shows the launcher's theme on the title screen (`None`: the game's own look). `generation` changes with
@@ -1217,14 +1426,21 @@ impl Menu {
 
     fn refresh_icons(&mut self) {
         self.connected_icon = None;
-        self.icons.begin_pass(ICONS_PER_FRAME);
-        for (slot, entry) in self.pings.iter_mut().zip(&self.servers) {
-            slot.icon = self
-                .icons
-                .resolve(entry.icon.as_deref().unwrap_or(DEFAULT_ICON));
+        let shown = self.visible_rows(self.last_size);
+        self.icons_rows = shown.clone();
+        self.icons
+            .begin_pass(ICONS_PER_FRAME, shown.len() + 1 + ARROW_NAMES.len());
+        let dragged = self.drag.map(|drag| drag.row);
+        for (row, (slot, entry)) in self.pings.iter_mut().zip(&self.servers).enumerate() {
+            slot.icon = if shown.contains(&row) || dragged == Some(row) {
+                self.icons
+                    .resolve(entry.icon.as_deref().unwrap_or(DEFAULT_ICON))
+            } else {
+                None
+            };
         }
         self.default_icon = self.icons.resolve(DEFAULT_ICON);
-        for slot in &self.pings {
+        for slot in self.pings.iter().skip(shown.start).take(shown.len()) {
             if let Ping::Online { sprites, .. } = &slot.ping {
                 for sprite in sprites {
                     if let Some(image) = &sprite.image {
@@ -1233,7 +1449,8 @@ impl Menu {
                 }
             }
         }
-        self.icons_dirty = self.icons.waiting;
+        let reading = self.icons.add_arrows(self.version);
+        self.icons_dirty = self.icons.waiting || reading;
     }
 
     fn lan_games(&self) -> &[lan::Game] {
@@ -1271,6 +1488,13 @@ impl Menu {
             bar_x: (size.0 / 2.0).floor() + 154.0,
             lead: 0.0,
         }
+    }
+
+    fn visible_rows(&self, size: (f32, f32)) -> Range<usize> {
+        let list = self.list(size);
+        let first = ((list.clamp(self.scroll) / ROW_H) as usize).saturating_sub(1);
+        let count = ((list.bottom - list.top).max(0.0) / ROW_H) as usize + 3;
+        first..first + count
     }
 
     fn rows_area(&self, size: (f32, f32)) -> Rect {
@@ -1320,6 +1544,7 @@ impl Menu {
         let slot = self.pings.remove(from);
         self.servers.insert(to, entry);
         self.pings.insert(to, slot);
+        self.mark_icons_dirty();
         self.last_click = None;
         self.page = Page::Servers { selected: Some(to) };
         self.show_slot(to, self.last_size);
@@ -1423,7 +1648,7 @@ impl Menu {
                 }
                 if self.accounts_available {
                     items.push(Item {
-                        rect: profile_chip::rect(w, self.profile_top(), &self.username),
+                        rect: profile_chip::rect(w, self.profile_top(), self.username_w),
                         label: Cow::Owned(format!("Account: {}", self.username)),
                         enabled: true,
                         id: Action::Accounts,
@@ -1734,7 +1959,7 @@ impl Menu {
                 Action::CancelConnect,
             )],
             Page::Disconnected { .. } => {
-                let back = h / 2.0 + 30.0;
+                let (_, _, back) = self.reason_layout(h);
                 let mut buttons = Vec::new();
                 if self.reconnect_shown() {
                     buttons.push(item(
@@ -1763,6 +1988,20 @@ impl Menu {
         }
     }
 
+    /// The y of the disconnect page's title, how many lines of its reason show and the y of "Back".
+    /// A long reason pushes the title up and the buttons down as far as the screen allows.
+    fn reason_layout(&self, h: f32) -> (f32, usize, f32) {
+        let lift = if self.reconnect_shown() { 24.0 } else { 0.0 };
+        let (title, back) = (h / 2.0 - 40.0 - lift, h / 2.0 + 30.0);
+        let above = (title - REASON_MARGIN).max(0.0);
+        let below = (h - REASON_MARGIN - BUTTON_H - back).max(0.0);
+        let more = self.reason_lines.saturating_sub(REASON_LINES) as f32 * LINE;
+        let down = (more / 2.0).ceil().max(more - above).min(below);
+        let up = (more - down).min(above);
+        let shown = REASON_LINES + ((up + down) / LINE) as usize;
+        (title - up, shown, back + down)
+    }
+
     fn account_status_y(h: f32) -> f32 {
         h - ACCOUNT_FOOTER - ACCOUNT_STATUS_LINES as f32 * LINE - 6.0
     }
@@ -1776,6 +2015,7 @@ impl Menu {
 
     pub fn set_username(&mut self, name: &str) {
         self.username = name.to_string();
+        self.username_w = profile_chip::guess(name);
     }
 
     pub fn set_face(&mut self, face: Option<u16>, model: SkinModel) {
@@ -1918,6 +2158,7 @@ impl Menu {
         self.bar_drag = None;
         self.scroll = 0.0;
         self.icons.preload_picture();
+        self.icons.preload_arrows(self.version);
         self.refresh(lang);
     }
 
@@ -2103,6 +2344,7 @@ impl Menu {
                 if index < self.servers.len() {
                     self.servers.remove(index);
                     self.pings.remove(index);
+                    self.mark_icons_dirty();
                     self.save();
                 }
                 self.open_servers(lang);
@@ -2199,13 +2441,18 @@ impl Menu {
         }
         let area = self.rows_area(size);
         if slot < self.servers.len() {
-            let icon = Self::icon_rect(area, slot);
-            if icon.contains(cursor) {
-                let up = cursor.1 < icon.y + ICON / 2.0;
-                if (up && slot > 0) || (!up && slot + 1 < self.servers.len()) {
-                    self.move_by(slot, if up { -1 } else { 1 });
+            match self.icon_part(slot, Self::icon_rect(area, slot)) {
+                Some(IconPart::Join) => {
+                    self.page = Page::Servers {
+                        selected: Some(slot),
+                    };
+                    return self.act(Action::Join, lang);
+                }
+                Some(part) => {
+                    self.move_by(slot, if part == IconPart::Up { -1 } else { 1 });
                     return None;
                 }
+                None => {}
             }
             let row = Self::row_rect(area, slot);
             self.drag = Some(Drag {
@@ -2413,13 +2660,17 @@ impl Menu {
         self.sync_slots();
         if matches!(self.page, Page::Servers { .. }) {
             self.clamp_scroll(ui.size());
+            if self.visible_rows(ui.size()) != self.icons_rows {
+                self.icons_dirty = true;
+            }
         }
         if self.icons_dirty && matches!(self.page, Page::Servers { .. }) {
             self.refresh_icons();
         }
         let size = ui.size();
         let (w, h) = size;
-        let palette = Palette::new(accent);
+        let mut palette = Palette::new(accent);
+        palette.brand = crate::brand::Colors::themed(self.logo_accent);
         let title = self.page == Page::Title;
         if !title {
             self.versions_open = false;
@@ -2427,8 +2678,11 @@ impl Menu {
             self.version_text_w = self
                 .versions
                 .iter()
-                .map(|choice| font.width(choice.version.game_version()))
+                .map(|choice| profile_chip::text_width(ui, choice.version.game_version()))
                 .fold(0.0, f32::max);
+        }
+        if title && self.accounts_available {
+            self.username_w = profile_chip::text_width(ui, &self.username);
         }
         // The renderer draws the panorama behind the UI on these pages.
         let panorama = self.panorama && matches!(self.page, Page::Title | Page::Servers { .. });
@@ -2451,15 +2705,15 @@ impl Menu {
         }
         let elapsed = now.saturating_duration_since(self.started_at).as_millis();
         let blink = (elapsed / 300).is_multiple_of(2);
-        if title && let Some(text) = coins::take_toast() {
-            self.coin_toast = Some((text, now));
-        }
         if self
-            .coin_toast
+            .notice_card
             .as_ref()
-            .is_some_and(|(_, at)| now.saturating_duration_since(*at) >= COIN_TOAST_FOR)
+            .is_some_and(|(_, at)| now.saturating_duration_since(*at) >= coin_toast::SHOWN_FOR)
         {
-            self.coin_toast = None;
+            self.notice_card = None;
+        }
+        if title && self.notice_card.is_none() {
+            self.notice_card = NoticeCard::next().map(|card| (card, now));
         }
         let wide = matches!(self.page, Page::Servers { .. })
             .then(|| self.wide_font())
@@ -2471,13 +2725,10 @@ impl Menu {
         match &self.page {
             Page::Title => {
                 let layout = self.title_layout(size);
-                if let Some((toast, _)) = &self.coin_toast {
-                    let rect = coin_toast::rect(
-                        w - coin_toast::MARGIN,
-                        self.profile_top() + profile_chip::HEIGHT + 4.0,
-                        font.width(toast),
-                    );
-                    coin_toast::draw(ui, font, rect, toast);
+                if let Some((card, at)) = &self.notice_card {
+                    let top = self.profile_top() + profile_chip::HEIGHT + CHIP_GAP;
+                    let age = now.saturating_duration_since(*at);
+                    card.draw(ui, top, age);
                 }
                 let alpha = self.wallpaper.map_or(0.0, |(_, alpha)| alpha);
                 if let Some(pool) = look.as_ref().and_then(|look| look.particles.as_deref()) {
@@ -2861,28 +3112,19 @@ impl Menu {
             Page::Disconnected { kind, reason } => {
                 background(ui);
                 dim(ui);
-                let lift = if self.reconnect_shown() { 24.0 } else { 0.0 };
-                font.draw_centered(
-                    ui,
-                    w / 2.0,
-                    h / 2.0 - 40.0 - lift,
-                    &kind.title(lang),
-                    rgb(GRAY),
-                );
-                let mut y = h / 2.0 - 20.0 - lift;
-                if reason.contains('\u{a7}') {
-                    // A server reason with colour codes, such as "§cBanned".
-                    let spans = chat::legacy(reason, rgb(WHITE));
-                    for line in wrap_spans(font, &spans, w - 40.0).iter().take(5) {
-                        let width = spans_width(font, line);
-                        draw_spans(font, ui, ((w - width) / 2.0, y), line, 1.0, true);
-                        y += LINE;
-                    }
-                } else {
-                    for line in wrap(ui, font, reason, w - 40.0).into_iter().take(5) {
-                        font.draw_centered(ui, w / 2.0, y, &line, rgb(WHITE));
-                        y += LINE;
-                    }
+                let mut lines = wrap_spans(font, &reason_spans(reason, lang), w - 40.0);
+                self.reason_lines = lines.len();
+                let (title, shown, _) = self.reason_layout(h);
+                font.draw_centered(ui, w / 2.0, title, &kind.title(lang), rgb(GRAY));
+                if lines.len() > shown {
+                    lines.truncate(shown - 1);
+                    lines.push(chat::legacy("...", rgb(WHITE)));
+                }
+                let mut y = title + 20.0;
+                for line in &lines {
+                    let x = ((w - spans_width(font, line)) / 2.0).round();
+                    draw_spans(font, ui, (x, y), line, 1.0, true);
+                    y += LINE;
                 }
             }
         }
@@ -2905,9 +3147,9 @@ impl Menu {
         for item in self.items(size) {
             let hover = item.rect.contains(cursor);
             if title && item.id == Action::Accounts {
-                profile_chip::draw(ui, font, item.rect, &self.profile, cursor);
+                profile_chip::draw(ui, item.rect, &self.profile, cursor);
             } else if title && item.id == Action::Versions {
-                version_chip::draw(ui, font, item.rect, self.version, hover);
+                version_chip::draw(ui, item.rect, self.version, hover);
             } else if title
                 && vanilla
                 && let Some(glyph) = bar_glyph(item.id)
@@ -2961,7 +3203,7 @@ impl Menu {
         }
         if self.versions_open {
             let list = version_chip::list(self.version_chip(w), self.versions.len());
-            version_chip::draw_list(ui, font, list, &self.versions, self.version, self.cursor);
+            version_chip::draw_list(ui, list, &self.versions, self.version, self.cursor);
         }
     }
 
@@ -3043,43 +3285,57 @@ impl Menu {
     }
 
     fn draw_icon(&self, ui: &mut Ui, icon: Option<u16>, row: Rect) {
-        let (x, y) = (row.x + ICON_X, row.y);
+        let rect = Rect::new(row.x + ICON_X, row.y, ICON, ICON);
         match icon {
-            Some(slot) => ui.icon(x, y, ICON, ICON, slot, rgb(WHITE)),
-            None => ui.rect(x, y, ICON, ICON, rgb(0x202020), 0.0),
+            Some(slot) => draw_picture(ui, rect, slot),
+            None => ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0x202020), 0.0),
         }
     }
 
+    /// The part of a saved server's picture under the cursor that does something when clicked.
+    fn icon_part(&self, slot: usize, icon: Rect) -> Option<IconPart> {
+        if slot >= self.servers.len() || !icon.contains(self.cursor) {
+            return None;
+        }
+        if self.cursor.0 >= icon.x + icon.w / 2.0 {
+            return Some(IconPart::Join);
+        }
+        let part = if self.cursor.1 < icon.y + icon.h / 2.0 {
+            IconPart::Up
+        } else {
+            IconPart::Down
+        };
+        self.can_use(slot, part).then_some(part)
+    }
+
+    fn can_use(&self, slot: usize, part: IconPart) -> bool {
+        match part {
+            IconPart::Join => true,
+            IconPart::Up => slot > 0,
+            IconPart::Down => slot + 1 < self.servers.len(),
+        }
+    }
+
+    fn row_hovered(&self, slot: usize, row: Rect) -> bool {
+        !self.drag.is_some_and(|drag| drag.active)
+            && row.contains(self.cursor)
+            && self.slot_at(self.last_size) == Some(slot)
+    }
+
     fn draw_arrows(&self, ui: &mut Ui, slot: usize, row: Rect) {
-        if self.drag.is_some_and(|drag| drag.active) {
+        if !self.row_hovered(slot, row) {
             return;
         }
         let icon = Rect::new(row.x + ICON_X, row.y, ICON, ICON);
-        if !icon.contains(self.cursor) {
-            return;
-        }
-        let cx = icon.x + ICON / 2.0;
-        if slot > 0 {
-            ui.rect(
-                icon.x,
-                icon.y,
-                ICON,
-                ICON / 2.0,
-                mako_render::rgba(0, 0.55),
-                0.0,
-            );
-            arrow(ui, cx, icon.y + 5.0, true);
-        }
-        if slot + 1 < self.servers.len() {
-            ui.rect(
-                icon.x,
-                icon.y + ICON / 2.0,
-                ICON,
-                ICON / 2.0,
-                mako_render::rgba(0, 0.55),
-                0.0,
-            );
-            arrow(ui, cx, icon.y + ICON / 2.0 + 5.0, false);
+        let shade = rgba(ICON_SHADE, ICON_SHADE_ALPHA);
+        ui.rect(icon.x, icon.y, icon.w, icon.h, shade, 0.0);
+        let over = self.icon_part(slot, icon);
+        for part in [IconPart::Join, IconPart::Up, IconPart::Down] {
+            if self.can_use(slot, part)
+                && let Some(picture) = self.icons.arrow(part, over == Some(part))
+            {
+                draw_picture(ui, icon, picture);
+            }
         }
     }
 
@@ -3455,16 +3711,16 @@ fn motd_lines(font: &BitmapFont, motd: &[Span], width: f32) -> Vec<Vec<Span>> {
     lines
 }
 
-fn arrow(ui: &mut Ui, cx: f32, top: f32, up: bool) {
-    for step in 0..5 {
-        let width = 1.0 + step as f32 * 2.0;
-        let y = if up {
-            top + step as f32
-        } else {
-            top + 4.0 - step as f32
-        };
-        ui.rect(cx - width / 2.0, y, width, 1.0, rgb(WHITE), 0.0);
+/// What the server or the client gave as the reason: a text component as JSON, or text with or
+/// without colour codes.
+fn reason_spans(reason: &str, lang: &Translations) -> Vec<Span> {
+    let mut spans = chat::parse(reason, lang);
+    for span in &mut spans {
+        // Of the control characters only the line break counts; the others have no picture.
+        span.text = span.text.replace('\t', " ");
+        span.text.retain(|c| c == '\n' || !c.is_control());
     }
+    spans
 }
 
 fn wrap(ui: &mut Ui, font: &BitmapFont, text: &str, max: f32) -> Vec<String> {
@@ -3622,6 +3878,78 @@ mod tests {
         assert_eq!(m.act(Action::Reconnect, &lang), None);
     }
 
+    /// Draws the page and gives what it wraps the reason to, and where its parts are.
+    fn kicked(
+        reason: &str,
+        size: (u32, u32),
+    ) -> (Menu, Vec<(String, mako_render::Color)>, Vec<f32>) {
+        let lang = Arc::new(Translations::default());
+        let mut m = lost_from_server(0);
+        m.page = Page::Disconnected {
+            kind: DisconnectKind::Lost,
+            reason: reason.into(),
+        };
+        let font = BitmapFont::from_atlas(&[]);
+        let mut ui = Ui::new();
+        ui.begin(size.0, size.1, 1.0);
+        let accent = mako_mods::DEFAULT_ACCENT;
+        m.draw(&mut ui, &font, Instant::now(), accent, &lang);
+        let lines = wrap_spans(&font, &reason_spans(reason, &lang), size.0 as f32 - 40.0)
+            .into_iter()
+            .map(|line| (chat::plain(&line), line.first().map_or(rgb(0), |s| s.color)))
+            .collect();
+        let buttons = m.items(ui.size()).iter().map(|i| i.rect.y).collect();
+        (m, lines, buttons)
+    }
+
+    #[test]
+    fn a_kick_reason_keeps_its_colours_and_line_breaks() {
+        let [red, own, white] = [0xff5555, 0x12ab34, 0xffffff].map(rgb);
+        let modern =
+            r##"[{"text":"Banned\n\n","color":"red"},{"text":"by a mod","color":"#12ab34"}]"##;
+        let (_, lines, _) = kicked(modern, (427, 240));
+        let want = [("Banned", red), ("", rgb(0)), ("by a mod", own)];
+        assert_eq!(lines, want.map(|(text, color)| (text.to_owned(), color)));
+
+        // 1.8.9: colour codes inside a component, and in bare text.
+        for reason in [
+            "{\"text\":\"§cBanned\\n§fby a mod\"}",
+            "§cBanned\r\n§fby a mod",
+        ] {
+            let (_, lines, _) = kicked(reason, (427, 240));
+            let want = [("Banned", red), ("by a mod", white)];
+            assert_eq!(lines, want.map(|(text, color)| (text.to_owned(), color)));
+        }
+    }
+
+    #[test]
+    fn a_long_kick_reason_makes_room_for_itself() {
+        let reason = |lines: usize| vec!["x"; lines].join("\n");
+        let (h, reconnect_and_back) = (240.0, [126.0, 150.0]);
+        for lines in [1, 5] {
+            let (m, _, buttons) = kicked(&reason(lines), (427, 240));
+            assert_eq!(m.reason_layout(h), (56.0, 5, 150.0));
+            assert_eq!(buttons, reconnect_and_back);
+        }
+        for lines in 6..=17 {
+            let (m, wrapped, buttons) = kicked(&reason(lines), (427, 240));
+            assert_eq!(wrapped.len(), lines);
+            let (title, shown, back) = m.reason_layout(h);
+            assert!(shown >= lines, "{lines} lines, {shown} shown");
+            assert!(title >= REASON_MARGIN && back + BUTTON_H <= h - REASON_MARGIN);
+            assert!(title + 20.0 + lines as f32 * LINE <= buttons[0]);
+            assert_eq!(buttons, [back - BUTTON_H - 4.0, back]);
+        }
+        // More than the screen holds: the page stays on it.
+        let (m, _, buttons) = kicked(&reason(60), (427, 240));
+        let (title, shown, back) = m.reason_layout(h);
+        assert_eq!((title, shown, back), (8.0, 17, 212.0));
+        assert!(title + 20.0 + shown as f32 * LINE <= buttons[0]);
+        // A bigger window shows it all.
+        let (m, _, _) = kicked(&reason(60), (1280, 720));
+        assert!(m.reason_layout(720.0).1 >= 60);
+    }
+
     #[test]
     fn reconnect_is_hidden_without_a_server_and_when_the_server_disabled_it() {
         let size = (427.0, 240.0);
@@ -3654,6 +3982,48 @@ mod tests {
         assert!(load_servers(Some(&path)).is_empty());
         assert!(load_servers(None).is_empty());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_long_server_list_is_kept_whole_and_can_grow() {
+        let dir = std::env::temp_dir().join(format!("mako-menu-many-{}", std::process::id()));
+        let path = dir.join("servers.json");
+        let names: Vec<String> = (0..200).map(|i| format!("S{i}")).collect();
+        let list: Vec<ServerEntry> = names
+            .iter()
+            .map(|name| entry(name, "a.example:25565"))
+            .collect();
+        save_servers(Some(&path), &list);
+        assert_eq!(load_servers(Some(&path)), list);
+        std::fs::write(&path, "not json").unwrap();
+        assert!(load_servers(Some(&path)).is_empty());
+        let kept = std::fs::read_to_string(dir.join("servers.json.bak")).unwrap();
+        assert_eq!(kept, "not json");
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        assert!(enabled(&list_menu(&refs), (427.0, 240.0), Action::Add));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rows_far_down_a_long_list_still_get_pictures() {
+        let size = (427.0, 240.0);
+        let names: Vec<String> = (0..200).map(|i| format!("S{i}")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut m = list_menu(&refs);
+        m.last_size = size;
+        for (i, server) in m.servers.iter_mut().enumerate() {
+            let mut image = solid_icon();
+            image.rgba[0] = i as u8;
+            server.icon = Some(favicon::data_url(&image).unwrap());
+        }
+        for row in [0, 100, 199, 0] {
+            m.show_slot(row, size);
+            m.icons_dirty = true;
+            while m.icons_dirty {
+                m.refresh_icons();
+            }
+            assert!(m.pings[row].icon.is_some(), "row {row}");
+        }
     }
 
     #[test]
@@ -4051,6 +4421,8 @@ mod tests {
                 mako_mods::DEFAULT_ACCENT,
                 &Arc::new(Translations::default()),
             );
+            let has_field = matches!(m.page, Page::Edit { .. } | Page::Direct { .. });
+            assert_eq!(ui.typing().is_some(), has_field);
         }
         assert!(wrap(&mut ui, &font, "a b c", 1000.0).len() == 1);
     }
@@ -4211,7 +4583,7 @@ mod tests {
                         "Store",
                         "Themes",
                         "Mods",
-                        "Locker",
+                        "Cosmetics",
                         "Options",
                         "Quit Game"
                     ]
@@ -4250,7 +4622,7 @@ mod tests {
             ("Store", MenuEvent::Store),
             ("Themes", MenuEvent::Themes),
             ("Mods", MenuEvent::Mods),
-            ("Locker", MenuEvent::Locker),
+            ("Cosmetics", MenuEvent::Locker),
             ("Options", MenuEvent::Options),
             ("Quit Game", MenuEvent::Quit),
         ] {
@@ -4578,24 +4950,83 @@ mod tests {
         let mut m = list_menu(&["A", "B", "C"]);
         let area = Menu::list_area(size);
         let icon = Menu::icon_rect(area, 1);
-        m.set_cursor(icon.x + 16.0, icon.y + 4.0);
-        m.click(size, &lang);
+        m.set_cursor(icon.x + 8.0, icon.y + 8.0);
+        assert_eq!(m.click(size, &lang), None);
         assert_eq!(names(&m), ["B", "A", "C"]);
         assert_eq!(m.page, Page::Servers { selected: Some(0) });
         let icon = Menu::icon_rect(area, 0);
-        m.set_cursor(icon.x + 16.0, icon.y + 28.0);
-        m.click(size, &lang);
+        m.set_cursor(icon.x + 8.0, icon.y + 24.0);
+        assert_eq!(m.click(size, &lang), None);
         assert_eq!(names(&m), ["A", "B", "C"]);
         let icon = Menu::icon_rect(area, 0);
-        m.set_cursor(icon.x + 16.0, icon.y + 4.0);
-        m.click(size, &lang);
+        m.set_cursor(icon.x + 8.0, icon.y + 8.0);
+        assert_eq!(m.click(size, &lang), None);
         assert_eq!(names(&m), ["A", "B", "C"]);
         assert_eq!(m.page, Page::Servers { selected: Some(0) });
         let icon = Menu::icon_rect(area, 2);
-        m.set_cursor(icon.x + 16.0, icon.y + 28.0);
-        m.click(size, &lang);
+        m.set_cursor(icon.x + 8.0, icon.y + 24.0);
+        assert_eq!(m.click(size, &lang), None);
         assert_eq!(names(&m), ["A", "B", "C"]);
         assert_eq!(m.page, Page::Servers { selected: Some(2) });
+    }
+
+    #[test]
+    fn clicking_the_join_arrow_connects_at_once() {
+        let size = (427.0, 240.0);
+        let lang = Arc::new(Translations::default());
+        let mut m = list_menu(&["A", "B"]);
+        let icon = Menu::icon_rect(Menu::list_area(size), 1);
+        m.set_cursor(icon.x + 24.0, icon.y + 16.0);
+        let Some(MenuEvent::Connect(target)) = m.click(size, &lang) else {
+            panic!("the join arrow did not connect");
+        };
+        assert_eq!(target.host, "127.0.0.1");
+        assert!(matches!(m.page, Page::Connecting { .. }));
+        assert_eq!(names(&m), ["A", "B"]);
+    }
+
+    #[test]
+    fn each_part_of_a_hovered_icon_has_its_own_arrow() {
+        let size = (427.0, 240.0);
+        let mut m = list_menu(&["A", "B", "C"]);
+        m.last_size = size;
+        let area = Menu::list_area(size);
+        let row = Menu::row_rect(area, 1);
+        let icon = Menu::icon_rect(area, 1);
+        for ((x, y), part) in [
+            ((24.0, 4.0), IconPart::Join),
+            ((24.0, 28.0), IconPart::Join),
+            ((8.0, 8.0), IconPart::Up),
+            ((8.0, 24.0), IconPart::Down),
+        ] {
+            m.set_cursor(icon.x + x, icon.y + y);
+            assert_eq!(m.icon_part(1, icon), Some(part), "{x} {y}");
+        }
+        m.set_cursor(row.x + 100.0, row.y + 10.0);
+        assert!(m.row_hovered(1, row));
+        assert!(!m.row_hovered(0, Menu::row_rect(area, 0)));
+        assert_eq!(m.icon_part(1, icon), None);
+        m.set_cursor(-1.0, -1.0);
+        assert!(!m.row_hovered(1, row));
+    }
+
+    #[test]
+    fn the_1_8_9_arrow_sheet_is_cut_into_the_six_pictures() {
+        let mut sheet = Image {
+            width: 256,
+            height: 256,
+            rgba: vec![0; 256 * 256 * 4],
+        };
+        for (index, (column, row)) in ARROW_CELLS.into_iter().enumerate() {
+            let at = ((row * 32 * 256 + column * 32) * 4) as usize;
+            sheet.rgba[at] = index as u8 + 1;
+        }
+        let cells = arrow_cells(&sheet);
+        assert_eq!(cells.len(), ARROW_NAMES.len());
+        for (index, cell) in cells.iter().enumerate() {
+            assert_eq!((cell.width, cell.height), (favicon::SIZE, favicon::SIZE));
+            assert_eq!(cell.rgba[0], index as u8 + 1);
+        }
     }
 
     #[test]

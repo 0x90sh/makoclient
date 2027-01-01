@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -14,6 +14,7 @@ use crate::book::{Book, BookAction};
 use crate::border_view;
 use crate::chat::{Click, Span, Styled, Translations};
 use crate::chat_view::{ChatSettings, ChatView};
+use crate::command_block::{self, CommandBlockEdit};
 use crate::crosshair::{Crosshair, CrosshairContext};
 use crate::debug_screen::{DebugInfo, DebugLines};
 use crate::font::{BitmapFont, LINE};
@@ -48,6 +49,7 @@ pub enum Screen {
     ConfirmAccountSwitch,
     Sign(SignEdit),
     Book(Book),
+    CommandBlock(CommandBlockEdit),
 }
 
 impl Screen {
@@ -96,6 +98,7 @@ pub enum MenuAction {
     SwitchAccount,
     SignDone,
     Book(BookAction),
+    CommandBlock(command_block::Button),
 }
 
 const PROFILE_TOP: f32 = 6.0;
@@ -251,6 +254,8 @@ pub struct Hud {
     pub local: bool,
     pub account_switch: bool,
     pub profile: Profile,
+    /// How wide the name in the account chip is, once it was drawn.
+    profile_w: Cell<Option<f32>>,
     pub stats: Stats,
     pub achievements: Map,
     pub server_ui: ServerUi,
@@ -340,6 +345,7 @@ impl Hud {
             local: false,
             account_switch: false,
             profile: Profile::default(),
+            profile_w: Cell::new(None),
             stats: Stats::default(),
             achievements: Map::default(),
             server_ui: ServerUi::default(),
@@ -477,6 +483,7 @@ impl Hud {
             Screen::Chat(line) => line.type_text(text),
             Screen::Sign(edit) => edit.type_text(&self.font, text),
             Screen::Book(book) => book.type_text(&self.font, text),
+            Screen::CommandBlock(edit) => edit.type_text(&self.font, text),
             _ => {}
         }
     }
@@ -490,6 +497,7 @@ impl Hud {
     ) -> bool {
         match &mut self.screen {
             Screen::Chat(line) => line.press(code, ctrl, shift, clipboard),
+            Screen::CommandBlock(edit) => edit.press_key(&self.font, code, ctrl, shift, clipboard),
             _ => false,
         }
     }
@@ -514,6 +522,19 @@ impl Hud {
         match &mut self.screen {
             Screen::Book(book) => book.enter(&self.font),
             _ => None,
+        }
+    }
+
+    /// A click into one of the text boxes, or beside them, before its button does something.
+    pub fn press_text_box(&mut self, size: (f32, f32)) {
+        if let Screen::CommandBlock(edit) = &mut self.screen {
+            edit.press_mouse(&self.font, size, self.cursor, Instant::now());
+        }
+    }
+
+    pub fn toggle_command_output(&mut self) {
+        if let Screen::CommandBlock(edit) = &mut self.screen {
+            edit.toggle_output();
         }
     }
 
@@ -613,6 +634,9 @@ impl Hud {
                 .find(|(rect, _, _)| rect.contains(self.cursor))
                 .map(|(_, _, action)| action),
             Screen::Book(book) => book.click(size, self.cursor).map(MenuAction::Book),
+            Screen::CommandBlock(edit) => edit
+                .button_at(size, self.cursor)
+                .map(MenuAction::CommandBlock),
             Screen::Sign(_) => SignEdit::done_button(size)
                 .contains(self.cursor)
                 .then_some(MenuAction::SignDone),
@@ -621,8 +645,11 @@ impl Hud {
     }
 
     fn profile_rect(&self, size: (f32, f32)) -> Option<Rect> {
-        (self.account_switch && !self.profile.name.is_empty())
-            .then(|| profile_chip::rect(size.0, PROFILE_TOP, &self.profile.name))
+        (self.account_switch && !self.profile.name.is_empty()).then(|| {
+            let guess = || profile_chip::guess(&self.profile.name);
+            let text_w = self.profile_w.get().unwrap_or_else(guess);
+            profile_chip::rect(size.0, PROFILE_TOP, text_w)
+        })
     }
 
     fn pause_buttons(&self) -> impl Iterator<Item = &'static Button> {
@@ -841,6 +868,9 @@ impl Hud {
             Screen::ConfirmAccountSwitch => self.confirm_account_switch(ui, size),
             Screen::Sign(edit) => self.sign_screen(ui, size, edit, now),
             Screen::Book(book) => book.draw(ui, &self.font, &self.lang, size, self.cursor, now),
+            Screen::CommandBlock(edit) => {
+                edit.draw(ui, &self.font, &self.lang, size, self.cursor, now)
+            }
             _ => {}
         }
         self.stats
@@ -1191,6 +1221,7 @@ impl Hud {
         self.chat.draw(ui, &self.font, open, now);
         if let Screen::Chat(line) = &self.screen {
             ui.rect(2.0, h - 14.0, w - 4.0, 12.0, rgba(0, 0.5), 0.0);
+            ui.typing_at(2.0, h - 14.0, w - 4.0, 12.0);
             let blink = (now.elapsed().as_millis() / 300).is_multiple_of(2);
             line.draw_line(ui, &self.font, (4.0, h - 12.0, w - 12.0), 0xe0e0e0, blink);
         }
@@ -1269,8 +1300,10 @@ impl Hud {
                 self.cursor,
             );
         }
+        let text_w = profile_chip::text_width(ui, &self.profile.name);
+        self.profile_w.set(Some(text_w));
         if let Some(rect) = self.profile_rect(size) {
-            profile_chip::draw(ui, &self.font, rect, &self.profile, self.cursor);
+            profile_chip::draw(ui, rect, &self.profile, self.cursor);
         }
     }
 }
@@ -1436,7 +1469,7 @@ mod tests {
         hud.screen = Screen::Paused;
         hud.profile
             .set("Mako", None, mako_world::SkinModel::Classic);
-        let chip = profile_chip::rect(size.0, PROFILE_TOP, "Mako");
+        let chip = profile_chip::rect(size.0, PROFILE_TOP, profile_chip::guess("Mako"));
         hud.set_cursor(chip.x + 1.0, chip.y + 1.0);
         assert_eq!(hud.click(size), None);
         hud.account_switch = true;

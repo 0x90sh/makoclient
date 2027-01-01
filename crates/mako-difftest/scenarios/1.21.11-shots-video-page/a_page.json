@@ -1,0 +1,351 @@
+{
+ "name": "a_page",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "options_file": true,
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "options"
+   }
+  },
+  {
+   "tick": 24,
+   "ui": {
+    "mouse": "press",
+    "button": 0,
+    "centered": true,
+    "x": -80,
+    "y": 121
+   }
+  },
+  {
+   "tick": 25,
+   "ui": {
+    "mouse": "release",
+    "button": 0,
+    "centered": true,
+    "x": -80,
+    "y": 121
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 8
+   }
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "scroll": -15,
+    "centered": true,
+    "x": 0,
+    "y": 120
+   }
+  },
+  {
+   "tick": 56,
+   "ui": {
+    "mouse": "press",
+    "button": 0,
+    "centered": true,
+    "x": -80,
+    "y": 53
+   }
+  },
+  {
+   "tick": 57,
+   "ui": {
+    "mouse": "release",
+    "button": 0,
+    "centered": true,
+    "x": -80,
+    "y": 53
+   }
+  },
+  {
+   "tick": 58,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 8
+   }
+  },
+  {
+   "tick": 64,
+   "ui": {
+    "mouse": "press",
+    "button": 0,
+    "centered": true,
+    "x": -80,
+    "y": 53
+   }
+  },
+  {
+   "tick": 65,
+   "ui": {
+    "mouse": "release",
+    "button": 0,
+    "centered": true,
+    "x": -80,
+    "y": 53
+   }
+  },
+  {
+   "tick": 66,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 8
+   }
+  },
+  {
+   "tick": 72,
+   "ui": {
+    "mouse": "press",
+    "button": 0,
+    "centered": true,
+    "x": -80,
+    "y": 53
+   }
+  },
+  {
+   "tick": 73,
+   "ui": {
+    "mouse": "release",
+    "button": 0,
+    "centered": true,
+    "x": -80,
+    "y": 53
+   }
+  },
+  {
+   "tick": 74,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 8
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -80,
+    "y": 53
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 8
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "scroll": -60,
+    "centered": true,
+    "x": 0,
+    "y": 120
+   }
+  },
+  {
+   "tick": 106,
+   "ui": {
+    "mouse": "press",
+    "button": 0,
+    "centered": true,
+    "x": 80,
+    "y": 60
+   }
+  },
+  {
+   "tick": 107,
+   "ui": {
+    "mouse": "release",
+    "button": 0,
+    "centered": true,
+    "x": 80,
+    "y": 60
+   }
+  },
+  {
+   "tick": 108,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 8
+   }
+  },
+  {
+   "tick": 114,
+   "ui": {
+    "mouse": "press",
+    "button": 0,
+    "centered": true,
+    "x": 80,
+    "y": 60
+   }
+  },
+  {
+   "tick": 115,
+   "ui": {
+    "mouse": "release",
+    "button": 0,
+    "centered": true,
+    "x": 80,
+    "y": 60
+   }
+  },
+  {
+   "tick": 116,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": 0,
+    "y": 8
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 18,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "top"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "middle"
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "builder_1"
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "builder_2"
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "builder_3"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "builder_tip"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "end"
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "transparency_on"
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "transparency_off"
+  }
+ ]
+}

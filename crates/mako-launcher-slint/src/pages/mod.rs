@@ -28,8 +28,11 @@ const ALL: [(&str, Page); 5] = [
     (settings::NAME, Page::Settings),
 ];
 
+pub use play::closed_during_play;
+pub use play::return_from_browser;
 pub use play::show as show_window;
 pub use play::show_env_badge;
+pub use play::warm_sign_in;
 pub use settings::Studio;
 
 /// Connects the pages that talk to the launcher state. Call once, on the main thread, before the event loop starts.
@@ -104,6 +107,15 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
             log::fixture(app);
             Ok(())
         }
+        // One moment of the start animation, `intro-600` for example.
+        Page::Play if state.starts_with("intro-") => {
+            play::fixture(app, "signed-in")?;
+            let moment = state.trim_start_matches("intro-").parse()?;
+            let intro = app.global::<crate::ui::Intro>();
+            intro.set_held(moment);
+            intro.set_playing(true);
+            Ok(())
+        }
         Page::Play if state == "no-notes" => {
             crate::release_notes::fixture_empty(app);
             play::fixture(app, "signed-in")
@@ -155,8 +167,9 @@ pub fn fixture(app: &AppWindow, page: Page, state: &str) -> anyhow::Result<()> {
     }
 }
 
-/// A light theme with its own accent, for `--state light` and `changelog-light`: text and cards must stay readable.
-fn light_fixture(app: &AppWindow) {
+/// A light theme with its own accent, for `--light`, `--state light` and `changelog-light`: text and cards must stay
+/// readable.
+pub fn light_fixture(app: &AppWindow) {
     use mako_mods::{LauncherPalette, LauncherTheme};
     let theme = LauncherTheme {
         palette: LauncherPalette {

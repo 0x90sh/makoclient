@@ -188,6 +188,34 @@ pub fn left_alone(
     Horizontal::ALL.into_iter().filter_map(alone).collect()
 }
 
+/// Where the other half of a door, a bed or a tall plant is, if it is there. One item is both.
+pub(super) fn other_half(
+    registry: &BlockRegistry,
+    world: &mut dyn PlacementWorld,
+    pos: BlockPos,
+    state: BlockState,
+) -> Option<BlockPos> {
+    let ahead = || facing(registry, state);
+    let above = |up: i32| BlockPos {
+        y: pos.y + up,
+        ..pos
+    };
+    // The halves of stairs and trapdoors are called top and bottom.
+    let half = registry.property(state, "half");
+    let (part, other, there) = match half.or_else(|| registry.property(state, "part"))? {
+        "lower" => ("half", "upper", above(1)),
+        "upper" => ("half", "lower", above(-1)),
+        "foot" => ("part", "head", at(pos, ahead()?)),
+        "head" => ("part", "foot", at(pos, ahead()?.opposite())),
+        _ => return None,
+    };
+    let found = world.block(there.x, there.y, there.z)?;
+    let fits = registry.short_name(found) == registry.short_name(state)
+        && registry.property(found, part) == Some(other)
+        && registry.property(found, "facing") == registry.property(state, "facing");
+    fits.then_some(there)
+}
+
 /// Whether a chest below this block stays shut: full blocks do that, but not all of them
 /// (`1.21.11-double-chests`, `covered`; `1.21.11-double-chests-more`, `tops_1` and `tops_2`).
 pub fn keeps_shut(registry: &BlockRegistry, above: BlockState) -> bool {

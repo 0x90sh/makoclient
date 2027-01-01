@@ -209,6 +209,7 @@ fn baby_data_survives_a_save_and_bad_values_are_clamped() {
     assert_eq!(saved.mobs[0].growing, -777);
     let mut fresh = Mobs::seeded(Rng::new(7));
     fresh.restore(&saved);
+    fresh.unpark((0, 0), MAX_MOBS);
     assert_eq!(fresh.list[0].growing, -777);
 
     let hostile = SavedMob {
@@ -226,8 +227,9 @@ fn baby_data_survives_a_save_and_bad_values_are_clamped() {
     let mut other = Mobs::seeded(Rng::new(8));
     other.restore(&SavedMobs {
         mobs: vec![hostile, wild],
-        populated: Vec::new(),
+        ..SavedMobs::default()
     });
+    other.unpark((0, 0), MAX_MOBS);
     let zombie = other
         .list
         .iter()

@@ -1,3 +1,4 @@
+import { MakoMark } from "../mark.slint";
 import { Theme } from "../theme.slint";
 import { DialogButton } from "import.slint";
 import { Pressable, FocusTrap } from "../pressable.slint";
@@ -21,8 +22,11 @@ export global QuickSetupState {
     in property <float> percent;
     in property <[ApiRow]> apis;
     in property <string> choice;
+    in property <string> details;
     in property <bool> applied;
     in property <string> error;
+    in property <string> report;
+    in-out property <bool> copied;
 
     /// For Settings -> Play: the last result ("Vulkan · 1,234 FPS"), whether the Optimize button works and
     /// why not, and the "Not working?" link.
@@ -108,6 +112,14 @@ export component QuickSetupDialog inherits Rectangle {
     property <length> half: (min(32 * Theme.rem, root.width - 48px) - 3.75 * Theme.rem) / 2;
     background: Theme.a(Theme.bg, 153);
 
+    report-clip := TextInput {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        read-only: true;
+        text: QuickSetupState.report;
+    }
+
     TouchArea {
         clicked => {
             if QuickSetupState.stage == 0 {
@@ -154,10 +166,8 @@ export component QuickSetupDialog inherits Rectangle {
                 spacing: 1.25 * Theme.rem;
 
                 // Left out in a short window, so the dialog fits under the title bar without scrolling.
-                if root.height >= 900px: Image {
+                if root.height >= 900px: MakoMark {
                     height: 4.5 * Theme.rem;
-                    source: @image-url("../../../../launcher/assets/mark.svg");
-                    image-fit: contain;
                 }
 
                 Text {
@@ -179,7 +189,7 @@ export component QuickSetupDialog inherits Rectangle {
                     }
                     if QuickSetupState.battery: Text {
                         text: "On battery. Plug in first, or results will be low.";
-                        color: Theme.bad-soft;
+                        color: Theme.bad-text;
                         font-size: 0.875 * Theme.rem;
                         wrap: word-wrap;
                     }
@@ -187,19 +197,19 @@ export component QuickSetupDialog inherits Rectangle {
                         spacing: 0.5 * Theme.rem;
                         ModeRow {
                             title: "Max performance";
-                            hint: "The highest FPS. Picks the fastest graphics API and light video settings that stay playable.";
+                            hint: "The highest FPS. Simple graphics that still play well.";
                             selected: QuickSetupState.mode == 0;
                             clicked => { QuickSetupState.mode = 0; }
                         }
                         ModeRow {
                             title: "Balanced";
-                            hint: "The best-looking settings that stay smooth on your monitor.";
+                            hint: "The best-looking graphics that stay smooth on your screen.";
                             selected: QuickSetupState.mode == 1;
                             clicked => { QuickSetupState.mode = 1; }
                         }
                         ModeRow {
                             title: "Power saver";
-                            hint: "Caps FPS at your monitor refresh rate and uses light settings. Less heat and battery use.";
+                            hint: "The simplest graphics, for weak PCs and laptops. No FPS limit.";
                             selected: QuickSetupState.mode == 2;
                             clicked => { QuickSetupState.mode = 2; }
                         }
@@ -285,6 +295,12 @@ export component QuickSetupDialog inherits Rectangle {
                         font-size: 0.9375 * Theme.rem;
                         wrap: word-wrap;
                     }
+                    if QuickSetupState.details != "": Text {
+                        text: QuickSetupState.details;
+                        color: Theme.muted;
+                        font-size: 0.75 * Theme.rem;
+                        wrap: word-wrap;
+                    }
                     Text {
                         text: "Measured full screen in a heavy forest world. Other programs and a hot laptop lower the FPS.";
                         color: Theme.muted;
@@ -306,13 +322,25 @@ export component QuickSetupDialog inherits Rectangle {
                             clicked => { QuickSetupState.close(); }
                         }
                     }
+                    HorizontalLayout {
+                        alignment: center;
+                        DialogButton {
+                            width: root.half;
+                            label: QuickSetupState.copied ? "Copied" : "Copy report";
+                            clicked => {
+                                report-clip.select-all();
+                                report-clip.copy();
+                                QuickSetupState.copied = true;
+                            }
+                        }
+                    }
                 }
 
                 if QuickSetupState.stage == 3: VerticalLayout {
                     spacing: 1.25 * Theme.rem;
                     Text {
                         text: QuickSetupState.error;
-                        color: Theme.bad-soft;
+                        color: Theme.bad-text;
                         font-size: 0.9375 * Theme.rem;
                         wrap: word-wrap;
                     }
@@ -329,6 +357,18 @@ export component QuickSetupDialog inherits Rectangle {
                             label: "Try again";
                             accent: true;
                             clicked => { QuickSetupState.start(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        DialogButton {
+                            width: root.half;
+                            label: QuickSetupState.copied ? "Copied" : "Copy report";
+                            clicked => {
+                                report-clip.select-all();
+                                report-clip.copy();
+                                QuickSetupState.copied = true;
+                            }
                         }
                     }
                 }

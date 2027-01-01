@@ -49,7 +49,7 @@ pub use sizes::{EntitySize, mob_size, object_size};
 pub use smoothing::Smoothed;
 use states::States;
 pub use states::{BlockIter, Blocks};
-pub use tiles::{ChestSound, Lid, Tile, TileData, TileKind, Tiles};
+pub use tiles::{ChestSound, Lid, StoredCommand, Tile, TileData, TileKind, Tiles};
 
 pub const SECTION_SIZE: usize = 16;
 pub const SECTION_VOLUME: usize = SECTION_SIZE * SECTION_SIZE * SECTION_SIZE;
@@ -141,6 +141,20 @@ impl Section {
             block_light: LightData::Uniform(0),
             sky_light: LightData::Uniform(0),
         }
+    }
+
+    /// The same blocks without the light. The blocks are shared until one of the two changes them.
+    pub fn blocks_only(&self) -> Self {
+        Self {
+            states: self.states.clone(),
+            non_air: self.non_air,
+            block_light: LightData::Uniform(0),
+            sky_light: LightData::Uniform(0),
+        }
+    }
+
+    pub fn same_blocks(&self, other: &Self) -> bool {
+        self.non_air == other.non_air && self.states.same(&other.states)
     }
 
     pub fn block_light(&self) -> &LightData {

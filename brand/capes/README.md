@@ -3,15 +3,20 @@
 | Cape | Intended recipient | In-game texture (64 × 32) | HD artwork |
 | --- | --- | --- | --- |
 | Mako Beta (bug reporter) | Players who report a bug (claim code) | [Beta](../../crates/mako-client/assets/capes/mako-beta.png) | [Waves, 600 × 960](bug-reporter/cape-waves.png), [animated](bug-reporter/cape-waves.gif) |
-| Contributor | People with at least 100 commits merged into makoclient/makoclient (claim code) | [Contributor](../../crates/mako-client/assets/capes/contributor.png) | [600 × 960](contributor/cape.png), [animated](contributor/cape.gif) |
 | Pizza Orbit | M00nNeo only, who chose the design (claim code) | [Pizza Orbit](../../crates/mako-client/assets/capes/pizza-orbit.png) | [600 × 960](pizza-orbit/cape.png), [animated](pizza-orbit/cape.gif) |
 | Ember Crown | One friend of the founder (private: not in the Store or the Locker until claimed; claim code only) | [Ember Crown](../../crates/mako-client/assets/capes/ember-crown.png) | [Source, 512 × 256 (the texture at 8×)](ember-crown/source-512x256.png) |
 
-The client draws the back of a cape on a 10 × 16 pixel face. Own capes can also ship an HD animated front face: `tools/cape-frames.py` turns the animated preview into the frame grid the client uses (`crates/mako-client/assets/capes/*-hd.png`). The client has three HD slots and gives them to the HD capes on screen, so any number of capes can have HD art.
+The Contributor cape is not in this folder. The server delivers it, and we give it by hand to people who contribute.
+
+The client draws the back of a cape on a 10 × 16 pixel face. Own capes can also ship an HD animated front face: `tools/cape-frames.py` turns the animated preview into the frame grid the client uses (`crates/mako-client/assets/capes/*-hd.png`). A cape with HD art is never drawn with its small picture: until the HD art is ready, a tile is empty and a player wears no cape.
+
+- Lists (Locker and Store) show a still first frame. There is room for 48 faces on screen at once (6.6 MiB of GPU memory).
+- Players and previews show the animation. There is room for 13 different HD capes in view at once, in the band of the entity sheet that both versions read, so this takes no extra GPU memory. A 14th is not drawn until a place is free.
+- The frames of the animated capes are kept in memory up to 48 MiB; a cape that would go past that shows its first frame only.
 
 ## Adding a cape without a client update
 
-The capes above are built into the client. New capes are published to the cape catalog on `https://updates.makoclient.com/cosmetics/catalog.json`; the game loads it at every start and caches it for offline starts. A catalog cape with the item id of a built-in cape replaces the built-in art.
+The capes above are built into the client. New capes are published to the cape catalog on `https://api.makoclient.com/cosmetics/catalog.json`; the game loads it at every start and caches it for offline starts. A catalog cape with the item id of a built-in cape replaces the built-in art.
 
 1. Make a folder with three files:
    - `cape.json`:

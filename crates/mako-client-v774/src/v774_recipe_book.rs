@@ -30,9 +30,11 @@ use winit::keyboard::KeyCode;
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item, item_label};
 use crate::v774_crafting::table_slot_rect;
 use crate::v774_edit::{Field, Mods};
+use crate::v774_frames;
 use crate::v774_hud::{
     IconResolver, SlotIcon, inventory_origin, inventory_slot_rect, item_icon, layout_width,
 };
+use crate::widgets::Rect;
 
 const BOOK_WIDTH: f32 = 147.0;
 const BOOK_HEIGHT: f32 = 166.0;
@@ -77,7 +79,6 @@ const TEXT_SIZE: f32 = 10.0;
 const WHITE: u32 = 0xffffff;
 pub(crate) const HINT: u32 = 0xa8a8a8;
 pub(crate) const HINT_SHADOW: u32 = 0x2a2a2a;
-const SEARCH_BORDER: u32 = 0xa0a0a0;
 const MAX_SEARCH_CHARS: usize = 50;
 const GRID_PLAYER: usize = 2;
 const GRID_TABLE: usize = 3;
@@ -421,28 +422,6 @@ fn overlay_cell(x: f32, y: f32, columns: usize, index: usize) -> (f32, f32) {
     )
 }
 
-/// Draws a nine-slice sprite: corners and edges `border` pixels wide, the middle stretched.
-fn nine_slice(ui: &mut Ui, src: [f32; 4], (x, y, w, h): (f32, f32, f32, f32), border: f32) {
-    let [u, v, sw, sh] = src;
-    let b = border;
-    let (mw, mh) = (w - 2.0 * b, h - 2.0 * b);
-    let (smw, smh) = (sw - 2.0 * b, sh - 2.0 * b);
-    let parts = [
-        (x, y, b, b, u, v, b, b),
-        (x + b, y, mw, b, u + b, v, smw, b),
-        (x + w - b, y, b, b, u + sw - b, v, b, b),
-        (x, y + b, b, mh, u, v + b, b, smh),
-        (x + b, y + b, mw, mh, u + b, v + b, smw, smh),
-        (x + w - b, y + b, b, mh, u + sw - b, v + b, b, smh),
-        (x, y + h - b, b, b, u, v + sh - b, b, b),
-        (x + b, y + h - b, mw, b, u + b, v + sh - b, smw, b),
-        (x + w - b, y + h - b, b, b, u + sw - b, v + sh - b, b, b),
-    ];
-    for (dx, dy, dw, dh, su, sv, sw2, sh2) in parts {
-        ui.sprite(dx, dy, dw, dh, [su, sv, sw2, sh2], rgb(WHITE));
-    }
-}
-
 /// The ingredient each cell of the overlay's 3 x 3 picture shows, top left first.
 fn overlay_cells(display: &RecipeDisplay, lookups: &RegistryLookups) -> [Option<i32>; 9] {
     let mut cells = [None; 9];
@@ -707,6 +686,7 @@ impl RecipeBookUi {
         self.select(screen);
         self.focused = self.open;
         self.ghost = None;
+        self.overlay = None;
         self.time = 0.0;
         self.clock = None;
         self.button_focused = false;
@@ -720,6 +700,7 @@ impl RecipeBookUi {
         let old = self.screen.book();
         self.books[old] = (self.open, self.filtering);
         self.screen = screen;
+        self.overlay = None;
         let (open, filtering) = self.books[screen.book()];
         self.open = open;
         self.filtering = filtering;
@@ -817,6 +798,8 @@ impl RecipeBookUi {
     /// recipes in that order); collections are built from them.
     fn entries_changed(&mut self) {
         self.entries.sort_by_key(|entry| entry.display_id);
+        // The overlay holds places in the list, which now belong to other recipes or to none.
+        self.overlay = None;
         self.craftable.clear();
         self.craftable.resize(self.entries.len(), false);
         self.evaluated = None;
@@ -955,6 +938,7 @@ impl RecipeBookUi {
     /// The screen with the book closed.
     pub fn screen_closed(&mut self) {
         self.ghost = None;
+        self.overlay = None;
         self.button_focused = false;
     }
 
@@ -1456,7 +1440,7 @@ impl RecipeBookUi {
         let size = ui.size();
         let ((x, y, w, h), columns) = Self::overlay_plate(overlay, size);
         match textures.sprite(Sprite::OverlayPlate) {
-            Some(src) => nine_slice(ui, src, (x, y, w, h), 4.0),
+            Some(src) => ui.sprite(x, y, w, h, src, rgb(WHITE)),
             None => ui.rect(x, y, w, h, rgb(0xc6c6c6), 0.0),
         }
         let furnace = !matches!(screen, Screen::Inventory | Screen::Table);
@@ -1696,16 +1680,8 @@ impl RecipeBookUi {
 
     fn draw_search(&self, ui: &mut Ui, book: (f32, f32)) {
         let (x, y) = (book.0 + SEARCH_X, book.1 + SEARCH_Y);
-        let border = if self.typing() { WHITE } else { SEARCH_BORDER };
-        ui.rect(x, y, SEARCH_WIDTH, SEARCH_HEIGHT, rgb(border), 0.0);
-        ui.rect(
-            x + 1.0,
-            y + 1.0,
-            SEARCH_WIDTH - 2.0,
-            SEARCH_HEIGHT - 2.0,
-            rgb(0x000000),
-            0.0,
-        );
+        let field = Rect::new(x, y, SEARCH_WIDTH, SEARCH_HEIGHT);
+        v774_frames::field(ui, field, self.typing());
         if self.search.text().is_empty() {
             let top = y + 3.0;
             for (offset, color) in [(1.0, HINT_SHADOW), (0.0, HINT)] {
@@ -2093,6 +2069,7 @@ mod tests {
             state_id: 0,
             slots,
             properties: Default::default(),
+            mount: None,
         });
         prepare(&mut book, &inventory);
         assert!(book.craftable[0]);
@@ -2464,6 +2441,48 @@ mod tests {
             Press::Handled
         );
         assert!(book.typing());
+    }
+
+    #[test]
+    fn the_overlay_goes_with_its_recipes_and_its_screen() {
+        let inventory = InventoryState::default();
+        let open_overlay = || {
+            let mut book = book_with(vec![
+                grouped(7, entry(10, CATEGORY_CRAFTING_BUILDING, 10, &[])),
+                grouped(7, entry(20, CATEGORY_CRAFTING_BUILDING, 11, &[])),
+            ]);
+            prepare(&mut book, &inventory);
+            let cell = book_point(GRID_X + 3.0, GRID_Y + 3.0);
+            assert_eq!(book.press_right(cell, SIZE, Screen::Table), Press::Handled);
+            prepare(&mut book, &inventory);
+            assert!(book.overlay.is_some());
+            book
+        };
+        let mut book = open_overlay();
+        book.remove(&[10, 20]);
+        prepare(&mut book, &inventory);
+        let mut ui = Ui::new();
+        ui.begin(1280, 720, 2.0);
+        book.draw_overlay(
+            &mut ui,
+            &ContainerTextures::empty(),
+            Screen::Table,
+            (0.0, 0.0),
+        );
+        assert!(book.overlay.is_none());
+
+        // A new recipe moves the others to other places in the list.
+        let mut book = open_overlay();
+        let unlocked = RecipeBookAdd {
+            entries: vec![entry(5, CATEGORY_CRAFTING_MISC, 12, &[])],
+            replace: false,
+        };
+        book.add(&unlocked, &RegistryLookups::empty());
+        assert!(book.overlay.is_none());
+
+        let mut book = open_overlay();
+        book.screen_opened(Screen::Table);
+        assert!(book.overlay.is_none());
     }
 
     /// The real smelting recipes (the oracle's packet): each book lists its own categories.

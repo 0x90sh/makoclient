@@ -1,0 +1,121 @@
+{
+ "name": "device_button",
+ "options_file": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "options"
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 80,
+    "y": 97
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 196
+   }
+  },
+  {
+   "tick": 72,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 196
+   }
+  },
+  {
+   "tick": 92,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 196
+   }
+  },
+  {
+   "tick": 112,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 196
+   }
+  },
+  {
+   "tick": 132,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 196
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 46,
+   "keys": "",
+   "screenshot": "open"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "click1"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "click2"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "click3"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "click4"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "click5"
+  }
+ ],
+ "cleanup": []
+}

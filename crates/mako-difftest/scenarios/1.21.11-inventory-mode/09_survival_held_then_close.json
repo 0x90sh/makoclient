@@ -1,0 +1,105 @@
+{
+ "name": "09_survival_held_then_close",
+ "wire": true,
+ "play_packets": true,
+ "all_packets": true,
+ "creative": false,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:cobblestone",
+   "count": 32
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:oak_planks",
+   "count": 10
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:bread",
+   "count": 16
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:torch",
+   "count": 30
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 6,
+   "ui": {
+    "mouse": "press",
+    "button": 0,
+    "slot": 9
+   }
+  },
+  {
+   "tick": 7,
+   "ui": {
+    "mouse": "release",
+    "button": 0,
+    "slot": 9
+   }
+  },
+  {
+   "tick": 12,
+   "gamemode": "creative"
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "close": "escape"
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 34,
+   "ui": {
+    "close": "escape"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 44,
+   "keys": ""
+  }
+ ]
+}

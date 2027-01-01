@@ -3,11 +3,13 @@
 //! loaded from the player's jar on demand into the shared rows of the entity sheet (`sheet_pool`).
 
 use glam::{Mat4, Vec3};
+use mako_protocol::v774::metadata::EntityDataValue;
+use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_render::v774::farm_animals;
 use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
 use mako_render::v774::{
-    DragonPose, EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, PandaLook, drop_lower_lip,
-    is_dragon, keep_dragon_eyes, pose_dragon, state_model,
+    AxolotlLook, DragonPose, EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, PandaLook,
+    drop_lower_lip, is_dragon, keep_dragon_eyes, pose_dragon, state_model,
 };
 use mako_world_v774::Entity;
 use mako_world_v774::World;
@@ -34,6 +36,29 @@ pub fn model_of(name: &str) -> Option<&'static PModel> {
 struct Rowing {
     time: [f32; 2],
     age: f32,
+    /// The whole ticks of its age when the server last said how long it rocks after a blow.
+    told: f32,
+}
+
+/// The ticks a boat or a minecart still rocks after a blow, the way of it and the damage, in the
+/// entity data.
+const META_ROCKS: u8 = 8;
+const META_ROCKS_TO: u8 = 9;
+const META_ROCK_DAMAGE: u8 = 10;
+
+/// How far a blow has rocked a vehicle `past` ticks after the server said so. Both numbers go down
+/// by one a tick until the server says others.
+fn rock_of(entity: &Entity, past: f32) -> f32 {
+    let number = |index: u8| match entity.metadata.get(&index) {
+        Some(EntityDataValue::Int(value)) => *value,
+        _ => 0,
+    };
+    let damage = match entity.metadata.get(&META_ROCK_DAMAGE) {
+        Some(EntityDataValue::Float(value)) if value.is_finite() => *value,
+        _ => return 0.0,
+    };
+    let left = number(META_ROCKS) as f32 - past;
+    mako_render::v774::vehicles::rock_angle(left, damage - past, number(META_ROCKS_TO))
 }
 
 /// The rowing time gained a tick while a paddle is in the water.
@@ -90,13 +115,24 @@ impl Passive {
         &mut self.textures
     }
 
-    /// Lists who rides what; call once per frame (the list is reused).
-    pub fn collect_riders(&mut self, world: &World) {
+    /// Lists who rides what; call once per frame (the list is reused). `aboard` ride the own player,
+    /// who is not among the entities.
+    pub fn collect_riders(&mut self, world: &World, own: i32, aboard: &[i32]) {
         self.riders.clear();
+        self.riders.extend(aboard.iter().map(|rider| (*rider, own)));
         for entity in world.entities.iter() {
             for &rider in &entity.passengers {
                 self.riders.entry(rider).or_insert(entity.id);
             }
+        }
+    }
+
+    /// The server sent data of an entity that is `age` ticks old.
+    pub fn data_changed(&mut self, data: &SetEntityData, age: impl FnOnce() -> f32) {
+        if data.entries.iter().any(|entry| entry.index == META_ROCKS)
+            && let Some(vehicle) = self.rowing.get_mut(&data.entity_id)
+        {
+            vehicle.told = age().floor();
         }
     }
 
@@ -302,10 +338,6 @@ pub fn look_of(name: &str, world: &World, entity: &Entity, world_age: i64) -> Lo
         "llama" | "trader_llama" => {
             look.variant = int(20).unwrap_or(0).clamp(0, 3) as u8;
         }
-        "camel" | "camel_husk" => {
-            // Negative last pose change tick: the camel sits (measured with `LastPoseTick`).
-            look.sitting = matches!(meta(19), Some(V::Long(t)) if *t < 0);
-        }
         // The pumpkin bit is set by default (measured: the default byte is 0x10).
         "snow_golem" => {
             look.flag = meta(16).is_none_or(|v| matches!(v, V::Byte(b) if b & 0x10 != 0))
@@ -506,6 +538,12 @@ impl EntitiesV774Client {
         self.passive.drain_uploads()
     }
 
+    /// The game time that animals are drawn at, for those that tell when they began something.
+    pub fn set_game_time_of_animals(&mut self, ticks: f64) {
+        self.motions.set_game_time(ticks);
+        self.leashes.game_time = ticks;
+    }
+
     /// Draws one passive mob; false when its textures are not loaded yet.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_passive(
@@ -531,7 +569,7 @@ impl EntitiesV774Client {
         (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
         look.flap = mood.flap;
         (look.arms, look.tilt, look.roll) = (mood.arms, mood.tilt, mood.roll);
-        look.idle = mood.idle;
+        (look.idle, look.dash, look.tired) = (mood.idle, mood.dash, mood.tired);
         (look.rears, look.grazes, look.wags) = (mood.rears, mood.grazes, mood.wags);
         look.chews = mood.chews;
         let panda = mood.panda;
@@ -544,10 +582,19 @@ impl EntitiesV774Client {
             eats: panda.eats,
             sulks: panda.sulks,
         };
+        look.axolotl = AxolotlLook {
+            dead: mood.axolotl.dead,
+            water: mood.axolotl.water,
+            ground: mood.axolotl.ground,
+            moving: mood.axolotl.moving,
+        };
         look.holds = mood.holds;
         if name == "minecraft:copper_golem" {
             let item = entity.equipment.get(&super::dropped::MAIN_HAND);
             look.holds = f32::from(u8::from(item.is_some_and(|stack| !stack.is_empty())));
+        }
+        if matches!(name, "minecraft:camel" | "minecraft:camel_husk") {
+            (look.sitting, look.since_change) = self.motions.camel_rest(entity);
         }
         look.lid = mood.lid;
         look.paddle = self.pictures as f32 * 0.937;
@@ -581,6 +628,9 @@ impl EntitiesV774Client {
             } else {
                 0.0
             },
+            fall: motion
+                .dying
+                .and_then(|ticks| mako_render::v774::death_fall(name, ticks)),
             limb_swing: motion.steps(baby),
             limb_amount: motion.limb_amount,
             age: motion.age,
@@ -601,12 +651,13 @@ impl EntitiesV774Client {
             let flag = |index: u8| {
                 matches!(
                     entity.metadata.get(&index),
-                    Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
-                        true
-                    ))
+                    Some(EntityDataValue::Boolean(true))
                 )
             };
-            let rowing = self.passive.rowing.entry(entity.id).or_default();
+            let rowing = self.passive.rowing.entry(entity.id).or_insert(Rowing {
+                told: motion.age.floor(),
+                ..Rowing::default()
+            });
             let ticks = (motion.age - rowing.age).clamp(0.0, 4.0);
             rowing.age = motion.age;
             for (time, paddled) in rowing.time.iter_mut().zip([flag(11), flag(12)]) {
@@ -628,6 +679,8 @@ impl EntitiesV774Client {
                     motion.pitch
                 },
                 rowing: rowing.time,
+                // An id is given away again, to one that is younger.
+                rock: rock_of(entity, (motion.age - rowing.told).max(0.0)),
                 offset: super::vehicles::display_offset(name, entity),
             }
         });
@@ -770,7 +823,11 @@ impl EntitiesV774Client {
                 self.dropped
                     .draw_primed(None, grown, [brightness; 3], white, mesh);
             } else {
-                self.dropped.draw_content(content, matrix, brightness, mesh);
+                let skull = matches!(content, super::vehicles::Content::State(state)
+                    if self.draw_skull_state(state, matrix, entity.uuid, brightness, mesh));
+                if !skull {
+                    self.dropped.draw_content(content, matrix, brightness, mesh);
+                }
             }
         }
         // A leaning cart would show its flat shadow in mid-air.
@@ -873,6 +930,53 @@ mod tests {
         }
         assert!(!angry("minecraft:bee", 18, EntityDataValue::Long(-1), 0));
         assert!(!angry("minecraft:bee", 17, EntityDataValue::Byte(2), 0));
+    }
+
+    /// The server says how long a boat rocks and the client counts on from there
+    /// (`1.21.11-vehicle-blows`, oracle run 52878000948).
+    #[test]
+    fn a_boat_rocks_from_the_tick_of_the_blow() {
+        use mako_protocol::v774::entities::{LpVec3, clientbound::SpawnEntity};
+        use mako_protocol::v774::metadata::EntityDataEntry;
+        let mut store = mako_world_v774::EntityStore::new();
+        store.spawn(&SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        assert_eq!(rock_of(store.get(1).unwrap(), 0.0), 0.0);
+        let data = |entries: &[(u8, EntityDataValue)]| SetEntityData {
+            entity_id: 1,
+            entries: entries
+                .iter()
+                .cloned()
+                .map(|(index, value)| EntityDataEntry { index, value })
+                .collect(),
+        };
+        let blow = data(&[
+            (META_ROCKS, EntityDataValue::Int(10)),
+            (META_ROCKS_TO, EntityDataValue::Int(-1)),
+            (META_ROCK_DAMAGE, EntityDataValue::Float(10.0)),
+        ]);
+        store.apply_metadata(&blow);
+        let boat = store.get(1).unwrap();
+        assert!((rock_of(boat, 1.68) + 6.184).abs() < 0.01);
+        assert_eq!(rock_of(boat, 10.0), 0.0);
+
+        let mut passive = Passive::default();
+        passive.data_changed(&blow, || panic!("nobody has seen this boat"));
+        passive.rowing.insert(1, Rowing::default());
+        passive.data_changed(&blow, || 20.4);
+        assert_eq!(passive.rowing[&1].told, 20.0);
+        let paddles = data(&[(11, EntityDataValue::Boolean(true))]);
+        passive.data_changed(&paddles, || 25.0);
+        assert_eq!(passive.rowing[&1].told, 20.0);
     }
 
     /// Every texture that a mob or vehicle can show, with its size.

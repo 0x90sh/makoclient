@@ -22,6 +22,9 @@ const STILL_FLAP: f32 = 0.5;
 /// Wing beats a tick.
 const SITTING_BEAT: f32 = 0.1;
 const FLYING_BEAT: f32 = 0.2;
+/// How far into a beat the wings are heard: all 3112 flaps of Oracle run 52332745507 came in the
+/// tick that passed a point between 0.70146 and 0.70152.
+const STROKE: f32 = 0.7015;
 
 /// Whether the dragon sits on the portal or hovers in one place: its head hangs down.
 pub fn dragon_sits(entity: &Entity) -> bool {
@@ -41,6 +44,7 @@ pub struct Flight {
     started: bool,
     flap: f32,
     prev_flap: f32,
+    strokes: u32,
 }
 
 /// A dragon's flight as of a frame.
@@ -52,6 +56,18 @@ pub struct FlightPose {
     pub trail: [[f32; 2]; FLIGHT_TRAIL],
 }
 
+/// The ids of the parts the real client hits follow the dragon's own: head, neck, body, three of
+/// the tail and the two wings.
+pub const DRAGON_PARTS: usize = 8;
+
+/// One box of the dragon: the middle of its floor, its width and its height.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DragonPart {
+    pub feet: [f64; 3],
+    pub width: f32,
+    pub height: f32,
+}
+
 impl Default for Flight {
     fn default() -> Self {
         Self {
@@ -60,6 +76,7 @@ impl Default for Flight {
             started: false,
             flap: 0.0,
             prev_flap: 0.0,
+            strokes: 0,
         }
     }
 }
@@ -92,6 +109,67 @@ impl Flight {
             let [x, y, z] = entity.velocity;
             FLYING_BEAT / (10.0 * x.hypot(z) as f32 + 1.0) * (y as f32).exp2()
         };
+        if (self.flap - STROKE).floor() > (self.prev_flap - STROKE).floor() {
+            self.strokes = self.strokes.wrapping_add(1);
+        }
+    }
+
+    /// How often the wings have been heard so far.
+    pub fn strokes(&self) -> u32 {
+        self.strokes
+    }
+
+    /// The boxes of a dragon at `at`, turned to `yaw` degrees, as of the last tick. Fitted to the
+    /// boxes of the real client (`traces/1.21.11-dragon-parts`, oracle run 52326756015).
+    ///
+    /// A dragon that has not flown yet has none, and one without AI never flies: the real client
+    /// keeps all eight of that one at 0, 0, 0 of the world (`04_noai`). None either while a height
+    /// or a yaw from the server is no number to reckon with.
+    pub fn parts(&self, at: [f64; 3], yaw: f32, sits: bool) -> Option<[DragonPart; DRAGON_PARTS]> {
+        if !self.started {
+            return None;
+        }
+        let ago = |ticks: usize| self.kept[(self.last + KEPT - ticks) % KEPT];
+        let [newest, early, late] = [ago(0), ago(5), ago(10)];
+        let pitch = f64::from((early.1 - late.1) as f32 * 10.0).to_radians();
+        let (rise, level) = pitch.sin_cos();
+        let ahead = |degrees: f32| {
+            let (sin, cos) = f64::from(degrees).to_radians().sin_cos();
+            [sin, -cos]
+        };
+        let forward = ahead(yaw);
+        let part = |x: f64, y: f64, z: f64, width: f32, height: f32| DragonPart {
+            feet: [at[0] + x, at[1] + y, at[2] + z],
+            width,
+            height,
+        };
+        let neck_height = if sits { -1.0 } else { early.1 - newest.1 };
+        let before_body = |reach: f64, width: f32| {
+            let [x, z] = forward.map(|axis| axis * reach * level);
+            part(x, neck_height + rise * reach, z, width, width)
+        };
+        let tail = |index: usize| {
+            let length = 2.0 * (index + 1) as f64;
+            let then = ago(12 + 2 * index);
+            let turned = ahead(yaw + wrap_degrees(then.0 - early.0));
+            let [x, z] =
+                std::array::from_fn(|axis| -(1.5 * forward[axis] + length * turned[axis]) * level);
+            let y = 1.5 + then.1 - early.1 - (length + 1.5) * rise;
+            part(x, y, z, 2.0, 2.0)
+        };
+        let [side_x, side_z] = [-forward[1] * 4.5, forward[0] * 4.5];
+        let parts = [
+            before_body(6.5, 1.0),
+            before_body(5.5, 3.0),
+            part(forward[0] * 0.5, 0.0, forward[1] * 0.5, 5.0, 3.0),
+            tail(0),
+            tail(1),
+            tail(2),
+            part(side_x, 2.0, side_z, 4.0, 2.0),
+            part(-side_x, 2.0, -side_z, 4.0, 2.0),
+        ];
+        let sound = parts.iter().flat_map(|part| part.feet).all(f64::is_finite);
+        sound.then_some(parts)
     }
 
     /// The flight `t` of the way from the last tick to the next.

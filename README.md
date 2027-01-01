@@ -5,7 +5,7 @@
 <h1 align="center">Mako Client</h1>
 
 <p align="center">
-  A free, open-source PvP client for Minecraft: Java Edition 1.8.9, written in Rust from scratch.<br>
+  A free, open-source PvP client for Minecraft: Java Edition 1.8.9 and 1.21.11, written in Rust from scratch.<br>
   <a href="https://makoclient.com">Website</a> ·
   <a href="https://github.com/makoclient/makoclient/releases">Download</a> ·
   <a href="https://discord.gg/nRaSdfs26F">Discord</a> ·
@@ -30,7 +30,7 @@ It is a beta. Expect bugs, and please [report them](https://github.com/makoclien
 
 - **Plays like vanilla 1.8.9.** Movement and combat are checked tick for tick against more than 1,400 scenes recorded with the real 1.8.9 client (`crates/mako-difftest`), and a Grim anticheat suite runs on every change that touches movement or combat.
 - **Fast.** No JVM: on our test laptop Mako reaches the main menu in about half a second and uses about half the memory of a Java client. Side-by-side launch recordings are on [the website](https://makoclient.com/#speed).
-- **63 built-in mods**: keystrokes, CPS, FPS, armour and potion status, toggle sprint, freelook, zoom, a crosshair editor, themes and more. Every feature can be turned off by servers.
+- **66 built-in mods**: keystrokes, CPS, FPS, armour and potion status, toggle sprint, freelook, zoom, a crosshair editor, themes and more. Every feature can be turned off by servers.
 - **Fair.** No reach, aim assist, autoclicker, X-ray or ESP, and no ads or third-party trackers.
 - **Mods from others** through [Peakstone](https://peakstone.app): Rust mods compiled to WebAssembly that run in a sandbox with declared permissions.
 
@@ -53,7 +53,8 @@ macOS 11 and newer (Apple silicon and Intel) is new and has not been tested on a
 | Path | What |
 | --- | --- |
 | `crates/mako-client` | The game client |
-| `crates/mako-launcher`, `launcher/` | The launcher (Tauri 2: Rust backend, HTML/JS front end) |
+| `crates/mako-launcher-slint`, `mako-launcher-core` | The launcher (Rust, [Slint](https://slint.dev)) and its backend |
+| `crates/mako-launcher`, `launcher/` | The old launcher (Tauri 2), released until 0.1.35 |
 | `crates/mako-protocol`, `mako-physics`, `mako-world`, `mako-render`, ... | Protocol 47, vanilla physics, world, renderer and the other engine parts |
 | `crates/mako-integrated-server` | The singleplayer world inside the client |
 | `crates/mako-difftest` | Differential tests against the real 1.8.9 client |

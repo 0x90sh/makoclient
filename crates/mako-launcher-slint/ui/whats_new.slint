@@ -1,0 +1,110 @@
+import { Theme } from "theme.slint";
+import { ChangelogState, KindTag } from "changelog.slint";
+import { Button } from "list.slint";
+import { StudioPart, PickZone } from "pick.slint";
+import { SafeZone } from "snap.slint";
+import { Intro } from "intro.slint";
+
+/// "What's new" under the Play hero: the version on the left, and one line for each of a few short highlights.
+export component WhatsNew inherits Rectangle {
+    property <length> pad: 1.5 * Theme.rem;
+    property <length> row-height: 2.75 * Theme.rem;
+    property <length> side-width: 15 * Theme.rem;
+    property <length> tag-width: 5.25 * Theme.rem;
+    property <length> list-width: self.width - 2 * self.pad - self.side-width;
+    property <length> title-width: max(12 * Theme.rem, min(17 * Theme.rem, self.list-width * 0.32));
+    height: 2 * Theme.rem + max(3, ChangelogState.highlights.length) * self.row-height;
+    background: Theme.surface;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: Theme.edge;
+    accessible-role: groupbox;
+    accessible-label: "What's new in " + ChangelogState.version;
+
+    PickZone {
+        part: StudioPart.panels;
+        level: 2;
+    }
+    SafeZone {
+        slot: 4;
+    }
+
+    VerticalLayout {
+        x: root.pad;
+        width: root.side-width - root.pad;
+        padding-top: 1.375 * Theme.rem;
+        padding-bottom: 1.375 * Theme.rem;
+        alignment: space-between;
+
+        VerticalLayout {
+            spacing: 0.125 * Theme.rem;
+
+            Text {
+                text: "What’s new";
+                color: Theme.text;
+                font-family: Theme.brand-font;
+                font-size: 1.375 * Theme.rem;
+                font-weight: Theme.semibold;
+            }
+            Text {
+                text: ChangelogState.version + (ChangelogState.released != "" ? ", " + ChangelogState.released : "");
+                color: Theme.muted;
+                font-size: 0.875 * Theme.rem;
+                overflow: elide;
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+
+            Button {
+                height: 2.375 * Theme.rem;
+                label: "Full changelog";
+                clicked => { ChangelogState.choose(ChangelogState.current); ChangelogState.open = true; }
+            }
+        }
+    }
+
+    for item[index] in ChangelogState.highlights: Rectangle {
+        x: root.pad + root.side-width + 1.75 * Theme.rem * (1 - Intro.out(1300 + 70 * min(index, 2), 1640 + 70 * min(index, 2)));
+        y: Theme.rem + index * root.row-height;
+        opacity: Intro.part(1300 + 70 * min(index, 2), 1500 + 70 * min(index, 2));
+        width: root.list-width;
+        height: root.row-height;
+
+        if index > 0: Rectangle {
+            y: 0;
+            height: 1px;
+            background: Theme.a(Theme.text, 20);
+        }
+
+        KindTag {
+            x: 0;
+            y: (parent.height - self.height) / 2;
+            label: item.kind;
+            quiet: item.preview;
+        }
+
+        Text {
+            x: root.tag-width;
+            width: (item.detail == "" ? parent.width : root.tag-width + root.title-width) - self.x - Theme.rem;
+            height: parent.height;
+            text: item.title;
+            color: Theme.text;
+            font-size: Theme.rem;
+            font-weight: Theme.semibold;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+
+        if item.detail != "": Text {
+            x: root.tag-width + root.title-width;
+            width: parent.width - self.x;
+            height: parent.height;
+            text: item.detail;
+            color: Theme.soft;
+            font-size: 0.9375 * Theme.rem;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+}

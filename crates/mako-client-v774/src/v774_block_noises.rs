@@ -11,7 +11,7 @@ use mako_world_v774::BlockRegistry;
 use crate::v774_effects::Effects;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Place {
+pub(crate) enum Place {
     Middle,
     Bottom,
     /// The block's own whole coordinates.
@@ -22,12 +22,12 @@ enum Place {
 /// it.
 #[derive(Debug, PartialEq)]
 pub struct Kind {
-    event: &'static str,
-    chance: f64,
-    volume: [f32; 2],
-    pitch: [f32; 2],
-    place: Place,
-    category: Category,
+    pub(crate) event: &'static str,
+    pub(crate) chance: f64,
+    pub(crate) volume: [f32; 2],
+    pub(crate) pitch: [f32; 2],
+    pub(crate) place: Place,
+    pub(crate) category: Category,
 }
 
 /// A sound to start this tick.
@@ -84,7 +84,7 @@ const NETHER_PORTAL: Kind = Kind {
     pitch: [0.8, 0.4],
     ..FIRE
 };
-const WET_GHAST: Kind = Kind {
+pub(crate) const WET_GHAST: Kind = Kind {
     event: "block.dried_ghast.ambient_water",
     chance: 1.0 / 40.0,
     place: Place::Middle,
@@ -129,6 +129,25 @@ pub const CANDLE: Kind = Kind {
     ..FIRE
 };
 const WICK_OFFSET: f64 = 0.5;
+/// Every tick, not only when the sampler picks it: 843 times in 43,167 ticks of a spawner.
+const TRIAL_SPAWNER: Kind = Kind {
+    event: "block.trial_spawner.ambient",
+    chance: 0.02,
+    volume: [0.75, 0.25],
+    pitch: [0.5, 1.0],
+    place: Place::Middle,
+    category: Category::Block,
+};
+const OMINOUS_TRIAL_SPAWNER: Kind = Kind {
+    event: "block.trial_spawner.ambient_ominous",
+    ..TRIAL_SPAWNER
+};
+
+/// A vault that shows an item, every tick: 101 times in 4,586 ticks.
+pub const VAULT: Kind = Kind {
+    event: "block.vault.ambient",
+    ..TRIAL_SPAWNER
+};
 
 /// The noise a pick of this block state makes, apart from lava and candles.
 pub fn of_state(registry: &BlockRegistry, id: u32) -> Option<&'static Kind> {
@@ -153,23 +172,44 @@ pub fn of_state(registry: &BlockRegistry, id: u32) -> Option<&'static Kind> {
     })
 }
 
+/// The noise of a trial spawner that waits for players or fights them.
+pub fn of_spawner(registry: &BlockRegistry, id: u32) -> Option<&'static Kind> {
+    if !matches!(
+        registry.property(id, "trial_spawner_state"),
+        Some("waiting_for_players" | "active")
+    ) {
+        return None;
+    }
+    Some(if registry.property(id, "ominous") == Some("true") {
+        &OMINOUS_TRIAL_SPAWNER
+    } else {
+        &TRIAL_SPAWNER
+    })
+}
+
 impl Kind {
     /// One pick of the block at `at`.
     pub fn pick(&self, effects: &mut Effects, at: [i32; 3], noises: &mut Vec<Noise>) {
+        self.pick_at(effects, self.place_in(at), noises);
+    }
+
+    pub(crate) fn place_in(&self, at: [i32; 3]) -> [f64; 3] {
         let lift = match self.place {
             Place::Middle => [0.5; 3],
             Place::Bottom => [0.5, 0.0, 0.5],
             Place::Corner => [0.0; 3],
         };
-        let place = std::array::from_fn(|i| f64::from(at[i]) + lift[i]);
-        self.pick_at(effects, place, noises);
+        std::array::from_fn(|i| f64::from(at[i]) + lift[i])
     }
 
     /// One pick, sounding at a place of its own.
     pub fn pick_at(&self, effects: &mut Effects, at: [f64; 3], noises: &mut Vec<Noise>) {
-        if !effects.roll(self.chance) {
-            return;
+        if effects.roll(self.chance) {
+            self.sound(effects, at, noises);
         }
+    }
+
+    pub(crate) fn sound(&self, effects: &mut Effects, at: [f64; 3], noises: &mut Vec<Noise>) {
         let mut spread = |[least, width]: [f32; 2]| {
             if width == 0.0 {
                 least
@@ -262,6 +302,7 @@ mod tests {
             (&LAVA, 35, 7_208),
             (&WET_GHAST, 157, 6_879),
             (&CANDLE, 9_212, 55_080),
+            (&TRIAL_SPAWNER, 843, 43_167),
         ] {
             let real = f64::from(heard) / f64::from(of);
             let ours = picks(kind, 200_000).len() as f64 / 200_000.0;

@@ -5,11 +5,12 @@ use std::ops::Range;
 use std::sync::LazyLock;
 
 use bytemuck::{Pod, Zeroable};
-use glam::Vec3;
+use glam::{Vec3, Vec4};
 
+use crate::entities::GLOW_FLOOR;
 use crate::player_model::{FACE_POINTS, entity_lights};
 
-use super::entities::{EntityVertex, SHEET_HEIGHT, SHEET_SIZE, behind, gui_shade, lamps, winding};
+use super::entities::{EntityVertex, SHEET_HEIGHT, SHEET_SIZE, behind, gui_shade, lamps};
 use super::mob_models::MobQuad;
 
 /// A box the vertex shader `vs_box` turns into the 24 vertices of its faces.
@@ -84,6 +85,33 @@ pub(super) enum Shading {
     Gui { brightness: f32 },
     /// Not at all: they glow.
     Glowing,
+    /// Like the lamps, but never far below `glow`, the brightness of a hat that shines by itself.
+    Radiant { glow: f32, lamps: Lamps },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Lamps {
+    World { nether: bool },
+    Gui,
+}
+
+impl Shading {
+    /// The light on a face that looks this way.
+    #[inline]
+    pub(super) fn of(self, normal: Vec3) -> f32 {
+        match self {
+            Self::Lit { brightness, nether } => lamps(normal, nether) * brightness,
+            Self::Gui { brightness } => gui_shade(normal) * brightness,
+            Self::Glowing => 1.0,
+            Self::Radiant { glow, lamps: by } => {
+                let shade = match by {
+                    Lamps::World { nether } => lamps(normal, nether),
+                    Lamps::Gui => gui_shade(normal),
+                };
+                glow * (GLOW_FLOOR + (1.0 - GLOW_FLOOR) * shade)
+            }
+        }
+    }
 }
 
 /// The corners of six quads that are the faces of one box in the order of [`FACE_POINTS`].
@@ -112,30 +140,25 @@ fn cut(quad: &MobQuad, cell: Cell) -> Option<[u16; 4]> {
     }
     let [x, y] = cell.origin;
     let [width, height] = cell.size;
-    let places = [
-        x + left * width,
-        y + top * height,
-        x + right * width,
-        y + bottom * height,
-    ]
-    .map(|texel| texel * TEXEL_PARTS);
-    let parts = places.map(|place| (place + 0.5) as u16);
-    parts
-        .iter()
-        .zip(places)
-        .all(|(&part, place)| (f32::from(part) - place).abs() < PART_TOLERANCE)
+    let sides = Vec4::new(left, top, right, bottom) * Vec4::new(width, height, width, height);
+    let places = (Vec4::new(x, y, x, y) + sides) * TEXEL_PARTS;
+    let parts = places.to_array().map(|place| (place + 0.5) as u16);
+    (Vec4::from_array(parts.map(f32::from)) - places)
+        .abs()
+        .cmplt(Vec4::splat(PART_TOLERANCE))
+        .all()
         .then_some(parts)
+}
+
+fn inside_out(quad: &MobQuad) -> bool {
+    let [a, b, c, _] = quad.corners;
+    (c - a).cross(b - a).dot(quad.normal) < 0.0
 }
 
 fn shades(quads: &[MobQuad; FACES], shading: Shading) -> [f32; FACES] {
     let (brightness, nether) = match shading {
         Shading::Lit { brightness, nether } => (brightness, nether),
-        Shading::Gui { brightness } => {
-            return quads
-                .each_ref()
-                .map(|quad| gui_shade(quad.normal) * brightness);
-        }
-        Shading::Glowing => return [1.0; FACES],
+        _ => return quads.each_ref().map(|quad| shading.of(quad.normal)),
     };
     let lights = |normal: Vec3| {
         if nether {
@@ -172,7 +195,7 @@ impl BoxRecord {
         hurt: [u8; 4],
     ) -> Option<Self> {
         let corners = box_corners(quads)?.map(|corner| corner.to_array());
-        if quads.iter().step_by(2).any(|quad| winding(quad) < 0.0) {
+        if quads.iter().step_by(2).any(inside_out) {
             return None;
         }
         let mut cuts = [[0; 4]; FACES];
@@ -220,6 +243,66 @@ impl BoxRecord {
                 behind: behind(shade, self.shades[face ^ 1]),
             }
         })
+    }
+}
+
+/// The vertex this far of the way from `a` to `b`.
+fn between(a: &EntityVertex, b: &EntityVertex, part: f32) -> EntityVertex {
+    let mix = |a: f32, b: f32| a + (b - a) * part;
+    EntityVertex {
+        pos: std::array::from_fn(|i| mix(a.pos[i], b.pos[i])),
+        uv: std::array::from_fn(|i| mix(a.uv[i], b.uv[i])),
+        color: std::array::from_fn(|i| mix(a.color[i], b.color[i])),
+        hurt: a.hurt,
+        behind: a.behind,
+    }
+}
+
+/// Adds what of `quad` lies inside `rect` (left, top, right, bottom), as quads: each side of `rect`
+/// cuts at most one corner off, so there are at most eight.
+fn crop_quad(
+    quad: [EntityVertex; 4],
+    [left, top, right, bottom]: [f32; 4],
+    out: &mut Vec<EntityVertex>,
+) {
+    let mut shape = [quad[0]; 8];
+    shape[..4].copy_from_slice(&quad);
+    let mut len = 4;
+    for (axis, limit, side) in [
+        (0, left, 1.0),
+        (1, top, 1.0),
+        (0, right, -1.0),
+        (1, bottom, -1.0),
+    ] {
+        let within = |vertex: &EntityVertex| (vertex.pos[axis] - limit) * side;
+        let before = shape;
+        let corners = &before[..len];
+        len = 0;
+        let mut add = |vertex| {
+            if let Some(corner) = shape.get_mut(len) {
+                *corner = vertex;
+                len += 1;
+            }
+        };
+        for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+            let (from, to) = (within(a), within(b));
+            if from >= 0.0 {
+                add(*a);
+            }
+            if (from >= 0.0) != (to >= 0.0) {
+                let mut cut = between(a, b, from / (from - to));
+                cut.pos[axis] = limit;
+                add(cut);
+            }
+        }
+    }
+    for i in (1..len.saturating_sub(1)).step_by(2) {
+        out.extend([
+            shape[0],
+            shape[i],
+            shape[i + 1],
+            shape[(i + 2).min(len - 1)],
+        ]);
     }
 }
 
@@ -381,6 +464,15 @@ impl BoxedQuads {
         })
     }
 
+    /// Keeps only what lies inside `rect` (left, top, right, bottom), in the same order.
+    pub(super) fn crop(&mut self, rect: [f32; 4]) {
+        let all = self.flattened();
+        self.clear();
+        for &quad in all.as_chunks::<4>().0 {
+            crop_quad(quad, rect, &mut self.vertices);
+        }
+    }
+
     /// Every quad as vertices, in drawing order.
     pub(super) fn flattened(&self) -> Vec<EntityVertex> {
         self.vertices_after(0).collect()
@@ -393,6 +485,7 @@ mod tests {
 
     use super::*;
     use crate::mob_parts::c;
+    use crate::v774::entities::winding;
     use crate::v774::mob_models::push_cube;
 
     const CELL: Cell = Cell {
@@ -413,6 +506,76 @@ mod tests {
         quads
     }
 
+    /// The area on the screen and the same weighted by a coordinate of the texture.
+    fn area(vertices: &[EntityVertex]) -> [f32; 2] {
+        let mut sums = [0.0; 2];
+        for quad in vertices.as_chunks::<4>().0 {
+            for [a, b, c] in [[0, 1, 2], [0, 2, 3]].map(|corners| corners.map(|i| quad[i])) {
+                let [p, q] = [b, c].map(|v| [v.pos[0] - a.pos[0], v.pos[1] - a.pos[1]]);
+                let half = (p[0] * q[1] - p[1] * q[0]) / 2.0;
+                sums[0] += half;
+                sums[1] += half * (a.uv[0] + b.uv[0] + c.uv[0]) / 3.0;
+            }
+        }
+        sums
+    }
+
+    #[test]
+    fn a_window_cuts_its_mob_off_at_the_frame() {
+        let corner = |x: f32, y: f32| EntityVertex {
+            pos: [x, y, 2.0 * x],
+            uv: [x, y],
+            color: [1.0; 4],
+            hurt: [0; 4],
+            behind: 0.5,
+        };
+        let square = [(0.0, 0.0), (8.0, 0.0), (8.0, 8.0), (0.0, 8.0)].map(|(x, y)| corner(x, y));
+        let tilted =
+            [(4.0, -2.0), (10.0, 4.0), (4.0, 10.0), (-2.0, 4.0)].map(|(x, y)| corner(x, y));
+        let cropped = |quad, rect| {
+            let mut out = Vec::new();
+            crop_quad(quad, rect, &mut out);
+            out
+        };
+        let whole = cropped(square, [-1.0, -1.0, 9.0, 9.0]);
+        assert_eq!(whole.len(), 4);
+        assert!(whole.iter().zip(&square).all(|(a, b)| a.pos == b.pos));
+        assert!(cropped(square, [9.0, 0.0, 12.0, 8.0]).is_empty());
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        let part = cropped(square, [2.0, 1.0, 5.0, 20.0]);
+        let [covers, shows] = area(&part);
+        assert!(near(covers, 21.0) && near(shows, 21.0 * 3.5));
+        // A square on its corner loses all four: a shape with eight.
+        let eight = cropped(tilted, [0.0, 0.0, 8.0, 8.0]);
+        assert_eq!(eight.len(), 12);
+        assert!(near(area(&eight)[0], 72.0 - 4.0 * 4.0));
+        for EntityVertex {
+            pos, uv, behind, ..
+        } in part.iter().chain(&eight)
+        {
+            assert_eq!(*behind, 0.5);
+            assert!(near(uv[0], pos[0]) && near(uv[1], pos[1]) && near(pos[2], 2.0 * pos[0]));
+        }
+    }
+
+    #[test]
+    fn a_box_is_cut_like_its_faces() {
+        let mut quads = BoxedQuads::default();
+        for faces in cube(20).as_chunks::<FACES>().0 {
+            quads.push_record(record(faces).unwrap());
+        }
+        let before = area(&quads.flattened());
+        let all = quads.flattened();
+        quads.crop([-100.0, -100.0, 100.0, 100.0]);
+        assert_eq!(area(&quads.flattened()), before);
+        assert_eq!(quads.flattened().len(), all.len());
+        quads.crop([3.0, -100.0, 5.0, 100.0]);
+        assert!(!quads.is_empty() && quads.quad_count() < all.len() / 4);
+        for vertex in quads.flattened() {
+            assert!((3.0..=5.0).contains(&vertex.pos[0]));
+        }
+    }
+
     fn record(faces: &[MobQuad; FACES]) -> Option<BoxRecord> {
         BoxRecord::new(
             faces,
@@ -431,6 +594,33 @@ mod tests {
             quads = rest;
         }
         assert!(quads.is_empty());
+    }
+
+    #[test]
+    fn inside_out_agrees_with_the_winding() {
+        let mirrored = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+        for turn in 0..64 {
+            let angle = turn as f32 * 0.37;
+            let m = Mat4::from_translation(Vec3::new(31.5, -64.0, angle))
+                * Mat4::from_rotation_y(angle)
+                * Mat4::from_rotation_z(angle * 3.0);
+            for m in [m, m * mirrored] {
+                for size in [
+                    [4.0, 6.0, 2.0],
+                    [0.0, 6.0, 2.0],
+                    [4.0, 0.0, 2.0],
+                    [4.0, 6.0, 0.0],
+                ] {
+                    let mut quads = Vec::new();
+                    let cube = c([4.0, 8.0], [-1.0, 2.0, -3.0], size);
+                    let uv = [1.0 / 64.0, 1.0 / 32.0];
+                    push_cube(&mut quads, m, &cube, uv, "part", false, false);
+                    for quad in &quads {
+                        assert_eq!(inside_out(quad), winding(quad) < 0.0, "{size:?} {turn}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

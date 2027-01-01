@@ -400,6 +400,7 @@ mod tests {
             image,
             tiles,
             mips: None,
+            gutter: 0,
         };
         let tile = crop(&atlas, "enchanting_table_top").unwrap();
         assert_eq!((tile.width, tile.height, tile.rgba[0]), (16, 16, 99));

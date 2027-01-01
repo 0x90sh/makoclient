@@ -408,7 +408,7 @@ pub fn bake(
     variant: &Variant,
 ) -> Option<BakedModel> {
     let mut cache = ModelJsonCache::default();
-    bake_cached(read, variant, &mut cache)
+    bake_with(read, variant, &mut cache, false, false)
 }
 
 pub fn bake_cached(
@@ -416,7 +416,7 @@ pub fn bake_cached(
     variant: &Variant,
     cache: &mut ModelJsonCache,
 ) -> Option<BakedModel> {
-    bake_with(read, variant, cache, false)
+    bake_with(read, variant, cache, false, true)
 }
 
 /// `bare_names`: a face may name a texture variable without its `#`, as the heavy core's model of
@@ -426,6 +426,7 @@ fn bake_with(
     variant: &Variant,
     cache: &mut ModelJsonCache,
     bare_names: bool,
+    folders: bool,
 ) -> Option<BakedModel> {
     let mut chain: Vec<Arc<Value>> = Vec::new();
     let mut path = normalize_model_path(&variant.model, true)?;
@@ -480,10 +481,10 @@ fn bake_with(
     let mut quads = Vec::new();
     let mut boxes = Vec::new();
     for element in elements {
-        bake_element(element, &lookup, variant, &mut quads);
+        bake_element(element, &lookup, variant, folders, &mut quads);
         boxes.extend(element_box(element, variant));
     }
-    let particle = lookup("#particle").map(|path| texture_name(&path));
+    let particle = lookup("#particle").map(|path| texture_name(&path, folders));
     Some(BakedModel {
         quads,
         boxes,
@@ -511,7 +512,7 @@ pub fn bake_variants_cached(
     let mut particle = None;
     let mut any = false;
     for variant in variants {
-        let Some(baked) = bake_with(read, variant, cache, true) else {
+        let Some(baked) = bake_with(read, variant, cache, true, false) else {
             continue;
         };
         any = true;
@@ -530,8 +531,11 @@ pub fn bake_variants_cached(
     })
 }
 
-fn texture_name(path: &str) -> String {
+fn texture_name(path: &str, folders: bool) -> String {
     let path = path.strip_prefix("minecraft:").unwrap_or(path);
+    if folders && path.starts_with("block/") {
+        return path.to_string();
+    }
     path.rsplit_once('/')
         .map_or(path, |(_, name)| name)
         .to_string()
@@ -639,31 +643,27 @@ pub fn turn_element_point(element: &Value, point: [f32; 3]) -> [f32; 3] {
 }
 
 fn rotate_element_point(rot: &ElementRotation, point: [f32; 3]) -> [f32; 3] {
+    let turned = |p: [f32; 3]| match rot.angles {
+        RotationAngles::Single { axis, angle } => rotate_about(axis, angle, p),
+        RotationAngles::Euler(angles) => {
+            (0..3).fold(p, |p, axis| rotate_about(axis, angles[axis], p))
+        }
+    };
     let mut rel = [
         point[0] - rot.origin[0],
         point[1] - rot.origin[1],
         point[2] - rot.origin[2],
     ];
-    match rot.angles {
-        RotationAngles::Single { axis, angle } => {
-            rel = rotate_about(axis, angle, rel);
-            if rot.rescale {
-                let scale = 1.0 / angle.to_radians().cos().abs().max(0.01);
-                for (i, value) in rel.iter_mut().enumerate() {
-                    if i != axis {
-                        *value *= scale;
-                    }
-                }
-            }
-        }
-        RotationAngles::Euler(angles) => {
-            for (axis, &angle) in angles.iter().enumerate() {
-                if angle != 0.0 {
-                    rel = rotate_about(axis, angle, rel);
-                }
-            }
+    if rot.rescale {
+        for (axis, value) in rel.iter_mut().enumerate() {
+            let mut unit = [0.0; 3];
+            unit[axis] = 1.0;
+            *value /= turned(unit)
+                .iter()
+                .fold(0.0, |most: f32, v| most.max(v.abs()));
         }
     }
+    let rel = turned(rel);
     [
         rel[0] + rot.origin[0],
         rel[1] + rot.origin[1],
@@ -702,6 +702,7 @@ fn bake_element(
     element: &Value,
     lookup: &dyn Fn(&str) -> Option<String>,
     variant: &Variant,
+    folders: bool,
     out: &mut Vec<BakedQuad>,
 ) {
     let (Some(from), Some(to)) = (vec3(element.get("from")), vec3(element.get("to"))) else {
@@ -818,7 +819,7 @@ fn bake_element(
         out.push(BakedQuad {
             positions: corners,
             uvs,
-            texture: texture_name(&texture),
+            texture: texture_name(&texture, folders),
             tint_index: face
                 .get("tintindex")
                 .and_then(Value::as_i64)

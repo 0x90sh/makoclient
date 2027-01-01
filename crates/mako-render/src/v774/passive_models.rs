@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 use glam::{Mat4, Vec3};
 
 use super::animal_poses::{self, Act, Rig};
+use super::axolotl::AxolotlLook;
 use super::by_name::ByName;
 use super::ghast_nautilus::NautilusPart;
 use super::mob_models::{Baby, MobPose, MobQuad, baby_matrices, joint_matrix, push_cube};
@@ -199,6 +200,7 @@ pub struct Look {
     pub tilt: f32,
     pub roll: f32,
     pub panda: PandaLook,
+    pub axolotl: AxolotlLook,
     /// How far a stuck fox has paddled, in radians.
     pub paddle: f32,
     /// How far a fox has crept down (0 to 3 pixels) and tilts its head (0 to 1).
@@ -209,8 +211,13 @@ pub struct Look {
     pub ram: f32,
     /// How far a rabbit's hop has gone, 0 to 1.
     pub hop: f32,
+    /// The game ticks since a camel began to sit down or get up. Below 0 it has yet to begin.
+    pub since_change: f32,
     /// The seconds since a camel began to sway, 4 when it has ended.
     pub idle: f32,
+    /// The seconds since a camel began to dash, and how far its head hangs down after that, 0 to 1.
+    pub dash: Option<f32>,
+    pub tired: f32,
     /// How far a parrot has its wings up, 0 to 2.
     pub flap: f32,
     /// How far a cat has lain down, its body and its tail, and lifted its head, 0 to 1.
@@ -262,6 +269,7 @@ impl Default for Look {
             tilt: 0.0,
             roll: 0.0,
             panda: PandaLook::default(),
+            axolotl: AxolotlLook::default(),
             body_colour: 0,
             pattern_colour: 0,
             body_item: 0,
@@ -271,6 +279,7 @@ impl Default for Look {
             body_rgb: 0xa0_65_40,
             puff: 0,
             sitting: false,
+            since_change: f32::INFINITY,
             sleeping: false,
             hanging: false,
             swims: false,
@@ -284,6 +293,8 @@ impl Default for Look {
             ram: 0.0,
             hop: 0.0,
             idle: 0.0,
+            dash: None,
+            tired: 0.0,
             flap: 0.0,
             lie: 0.0,
             lie_tail: 0.0,
@@ -502,7 +513,7 @@ impl PModel {
         };
         let scale = own * pose.scale;
         // Named Dinnerbone or Grumm: the body turns over about the height of the mob.
-        let flip = if pose.upside_down > 0.0 {
+        let flip = if pose.upside_down > 0.0 && pose.fall.is_none() {
             Mat4::from_translation(Vec3::new(0.0, pose.upside_down, 0.0))
                 * Mat4::from_rotation_z(std::f32::consts::PI)
         } else {
@@ -510,6 +521,7 @@ impl PModel {
         };
         let root = Mat4::from_translation(pose.position)
             * Mat4::from_rotation_y((180.0 - pose.body_yaw).to_radians())
+            * Mat4::from_rotation_z(pose.fall.unwrap_or(0.0))
             * lean
             * flip
             * Mat4::from_scale(Vec3::new(-scale, -scale, scale))

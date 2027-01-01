@@ -343,6 +343,22 @@ cases! {
         Expect::Error
     };
 
+    /// naga panics at the array that comes after a type of more than 2 GB.
+    extra_array_of_arrays_over_the_size_limit => |packs| {
+        final_main(packs, 120, "float a[600000000][2];", "");
+        Expect::Error
+    };
+
+    extra_array_after_one_over_the_size_limit => |packs| {
+        final_main(packs, 120, "const int N = 600000000;\nfloat a[N];\nfloat b[2];", "");
+        Expect::Error
+    };
+
+    extra_array_of_structs_over_the_size_limit => |packs| {
+        final_main(packs, 120, "struct S { float a[200000000]; };\nS s[2];\nfloat b[2];", "");
+        Expect::Error
+    };
+
     extra_many_unknown_biomes => |packs| {
         let names: Vec<String> = (0..200_000).map(|n| format!("BIOME_N{n}")).collect();
         let sum = names.join("+");

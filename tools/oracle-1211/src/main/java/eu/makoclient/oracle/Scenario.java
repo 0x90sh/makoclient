@@ -20,6 +20,9 @@ final class Scenario {
 	/** Asks the client what a right click does on every block with every item (BlockUseProbe). */
 	@SerializedName("block_use_probe")
 	boolean blockUseProbe;
+	/** Asks the client which face the crosshair is on, with rays into every block state (BlockPickProbe). */
+	@SerializedName("block_pick_probe")
+	boolean blockPickProbe;
 	/** Asks the client what it predicts for every block item it places (BlockPlaceProbe). */
 	@SerializedName("block_place_probe")
 	boolean blockPlaceProbe;
@@ -34,7 +37,7 @@ final class Scenario {
 	List<PlaceCase> blockPlaceCases = new ArrayList<>();
 	@SerializedName("entity_use_probe")
 	boolean entityUseProbe;
-	/** Records the tooltip lines of every stack in the open menu at the last tick. */
+	/** Records the tooltip lines of every stack in the open menu at the last tick, plain and with their styles. */
 	boolean tooltips;
 	/** Records, for each slot of the first open container menu, which items it accepts. */
 	@com.google.gson.annotations.SerializedName("slot_rules")
@@ -48,6 +51,17 @@ final class Scenario {
 	/** Leaves a chat screen open that something else than a step opened. */
 	@SerializedName("keep_chat")
 	boolean keepChat;
+	/** Only the display's own keyboard and mouse play the run (ui hold_keys, hold_buttons); steps[].keys press nothing. */
+	@SerializedName("display_input")
+	boolean displayInput;
+	/**
+	 * After the last tick, with the game menu open and display_input on: the player leaves the world by the menu's
+	 * button and opens it again. The trace gets a `rejoin` with one state per tick. A load_options event after the
+	 * last step runs when that is over.
+	 */
+	boolean rejoin;
+	/** The player dies and comes back without a `respawn` event: by a key, or because the server skips the screen. */
+	boolean dies;
 	/** Writes `entity-range-<name>.json`: from which distance on the client stops drawing each entity type. */
 	@SerializedName("entity_range")
 	boolean entityRange;
@@ -73,12 +87,14 @@ final class Scenario {
 	/** Writes every packet the client received and sent since the last scenario, with its payload. */
 	@SerializedName("received_wire")
 	boolean receivedWire;
-	/** Records what the open chat offers for the typed line and the lines above its box, when they change. */
+	/** Records what the open chat (or command block screen) offers for the typed line and the lines above its box, when they change. */
 	@SerializedName("chat_line")
 	boolean chatLine;
 	/** How many of the offered texts chat_line writes. */
 	@SerializedName("chat_line_max")
 	int chatLineMax = 40;
+	/** Records the buttons and text boxes of the open screen when they change: place, label, state and text. */
+	boolean widgets;
 	/** Keeps the toasts the real client shows (the shot runs clear them every tick otherwise). */
 	boolean toasts;
 
@@ -239,6 +255,20 @@ final class Scenario {
 	int selected;
 	int food = 20;
 	int[][] probe = new int[0][];
+	/**
+	 * A box (x0, y0, z0, x1, y1, z1) whose cells are recorded: every state the client changed since the last
+	 * tick (`cells`), and what every moving piston block in it holds (`moving`: its cell, the moved state, how far
+	 * it is at partial tick 0 and 1, the way it goes, whether it extends, whether it is the piston itself and
+	 * the boxes a player bumps into).
+	 */
+	@SerializedName("piston_box")
+	int[] pistonBox;
+	/** Asks the client what a piston does with every state of every block (PistonProbe). */
+	@SerializedName("piston_probe")
+	boolean pistonProbe;
+	/** Writes every state of these blocks with its number to `blocks.json`. */
+	@SerializedName("block_report")
+	String[] blockReport = new String[0];
 	List<Stack> hotbar = new ArrayList<>();
 	/** Maps the server creates before the scenario: known colours under a fixed map id. */
 	List<MapSpec> maps = new ArrayList<>();
@@ -272,6 +302,10 @@ final class Scenario {
 		float yaw;
 		float pitch = 20.0F;
 		String face = "up";
+		boolean sneak;
+		/** The player's food level (0 to 20), and how high in the cell the click goes. */
+		int food = 20;
+		double height = 0.5;
 		/** Whole states by their place from the target cell, up to two blocks away: "0 -1 0". */
 		Map<String, String> blocks = new LinkedHashMap<>();
 	}
@@ -438,6 +472,9 @@ final class Scenario {
 		 */
 		@SerializedName("server_block_event")
 		BlockEventSpec serverBlockEvent;
+		/** The client handles a Block Event packet the server never sent, so no block updates follow. */
+		@SerializedName("client_block_event")
+		BlockEventSpec clientBlockEvent;
 		/** The integrated server adds (or removes) a second connected player. */
 		@SerializedName("server_fake_player")
 		FakePlayerSpec serverFakePlayer;
@@ -463,6 +500,12 @@ final class Scenario {
 		Swing mobUse;
 		@SerializedName("server_close")
 		boolean serverClose;
+		/** The server sends a Close Container with this window number, whatever is open. */
+		@SerializedName("send_close")
+		Integer sendClose;
+		/** The server sends Game Event 3 with this game mode and nothing else. */
+		@SerializedName("send_mode")
+		Integer sendMode;
 		/** A command the integrated server runs with full permission, for example a give with components. */
 		String command;
 		/** Lines the client reads as its options.txt, as at a start. */
@@ -476,18 +519,27 @@ final class Scenario {
 		/** Set Block Destroy Stage packet bodies (hex), handled the same way: another player's crack. */
 		@SerializedName("client_crack")
 		List<String> clientCrack = new ArrayList<>();
+		/** The client handles an Update Time packet whose world age is its own and this many ticks. */
+		@SerializedName("client_clock")
+		Integer clientClock;
 		/**
 		 * Level Particles packet bodies (hex), handled the same way. {player} and {tag} stand for the VarInt id of
 		 * the player and of the entity with that tag.
 		 */
 		@SerializedName("client_particles")
 		List<String> clientParticles = new ArrayList<>();
+		/** Set Entity Data packet bodies (hex), handled the same way; the server knows nothing of them. {tag} as above. */
+		@SerializedName("client_entity_data")
+		List<String> clientEntityData = new ArrayList<>();
 		/** Set Experience packet bodies (hex), handled the same way. */
 		@SerializedName("client_experience")
 		List<String> clientExperience = new ArrayList<>();
 		/** Update Attributes packet bodies (hex), for what no server command sends. {player} stands for the player's id. */
 		@SerializedName("client_attributes")
 		List<String> clientAttributes = new ArrayList<>();
+		/** Set Passengers packet bodies (hex), for riders no server command seats, as on a player. {player} and {tag} as above. */
+		@SerializedName("client_passengers")
+		List<String> clientPassengers = new ArrayList<>();
 		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
 		boolean respawn;
 		/** The integrated server awards the player statistics, as mining, crafting or killing would. */
@@ -624,6 +676,11 @@ final class Scenario {
 		/** X key names from hold_keys let go of. */
 		@SerializedName("release_keys")
 		List<String> releaseKeys = new ArrayList<>();
+		/** Mouse buttons of the display (1 left, 3 right) held down and let go of. */
+		@SerializedName("hold_buttons")
+		List<String> holdButtons = new ArrayList<>();
+		@SerializedName("release_buttons")
+		List<String> releaseButtons = new ArrayList<>();
 		/** Wheel notches through the real mouse handler, positive is away from the user. */
 		Double wheel;
 		/** Sideways wheel notches through the real mouse handler. */
@@ -768,6 +825,9 @@ final class Scenario {
 		if (name == null || start == null || steps.isEmpty()) {
 			throw new IllegalStateException(file + ": name, start and steps are required");
 		}
+		if (rejoin && !displayInput) {
+			throw new IllegalStateException(file + ": rejoin needs display_input");
+		}
 		for (Box box : blocks) {
 			if (box.from == null || box.to == null || box.from.length != 3 || box.to.length != 3) {
 				throw new IllegalStateException(file + ": block boxes need from and to [x, y, z]");
@@ -811,7 +871,7 @@ final class Scenario {
 			}
 		}
 		for (Event event : events) {
-			if (event.tick < 0 || event.tick >= totalTicks()) {
+			if (event.tick < 0 || event.tick >= totalTicks() && !(rejoin && !event.loadOptions.isEmpty())) {
 				throw new IllegalStateException(file + ": event tick is outside the scenario");
 			}
 			if (event.heldSlot != null && (event.heldSlot < 0 || event.heldSlot > 8)) {

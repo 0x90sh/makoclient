@@ -4,26 +4,45 @@ export const MODES = [
   {
     id: "max",
     label: "Max performance",
-    hint: "The highest FPS. Picks the fastest graphics API and the lightest video settings.",
+    hint: "The highest FPS. Simple graphics that still play well.",
   },
   {
     id: "balanced",
     label: "Balanced",
-    hint: "The best-looking settings that stay smooth on your monitor.",
+    hint: "The best-looking graphics that stay smooth on your screen.",
   },
   {
     id: "power_saver",
     label: "Power saver",
-    hint: "Caps FPS at your monitor refresh rate and uses light settings. Less heat and battery use.",
+    hint: "The simplest graphics, for weak PCs and laptops. No FPS limit.",
   },
 ];
 
 export const DEFAULT_MODE = "max";
 
+// Quick setup measures this version; its video settings do nothing in another one.
+export const QUICK_SETUP_VERSION = "1.8.9";
 export const QUICK_SETUP_WAIT = "Sign in and let the game files download first.";
+export const QUICK_SETUP_OTHER_VERSION = "Only for Minecraft 1.8.9. Choose it on Play.";
 
-export function canOfferQuickSetup({ clientAvailable, signedIn, devBuild, filesPresent }) {
-  return Boolean(clientAvailable && (signedIn || devBuild) && filesPresent);
+export function canOfferQuickSetup({
+  clientAvailable,
+  signedIn,
+  devBuild,
+  filesPresent,
+  gameVersion,
+}) {
+  return Boolean(
+    clientAvailable &&
+      (signedIn || devBuild) &&
+      filesPresent &&
+      gameVersion === QUICK_SETUP_VERSION,
+  );
+}
+
+export function quickSetupHint(ready, gameVersion) {
+  if (gameVersion !== QUICK_SETUP_VERSION) return QUICK_SETUP_OTHER_VERSION;
+  return ready ? "" : QUICK_SETUP_WAIT;
 }
 
 export function modeLabel(id) {
@@ -47,18 +66,50 @@ export function describeVideo(video) {
   return parts.filter(Boolean).join(", ");
 }
 
-export function describeCap(cap) {
-  if (cap?.kind === "limit") return `Frame rate capped at ${cap.fps} FPS.`;
-  if (cap?.kind === "uncapped") return "No frame rate limit, VSync off.";
-  return "";
+function looks(video) {
+  if (!video.fancy) return "simple graphics for more speed";
+  if (video.render_distance >= 16) return "the best-looking graphics";
+  if (video.render_distance >= 12) return "normal graphics";
+  return "slightly simpler graphics";
+}
+
+export function fpsText(run) {
+  const fps = `${Math.round(run.fps).toLocaleString("en-US")} FPS`;
+  return run.held ? `${fps} (screen limit)` : fps;
 }
 
 export function resultLine(report) {
   const choice = report.choice;
-  if (!choice) return "No graphics API worked on this PC. Nothing was changed.";
+  if (!choice) return "The test did not work on this PC. Nothing was changed.";
   if (!report.applied)
     return "The settings could not be saved. Nothing was changed.";
+  const line = `Done. Your game now uses ${looks(choice.video)}, with no FPS limit.`;
+  const run = (report.runs ?? []).find(
+    (run) =>
+      run.api === choice.api &&
+      run.video.render_distance === choice.video.render_distance &&
+      run.video.fancy === choice.video.fancy &&
+      run.video.smooth_lighting === choice.video.smooth_lighting,
+  );
+  if (run?.held)
+    return `${line} Your screen held the test back, so the real speed is unknown.`;
+  if (run?.outcome === "ok")
+    return `${line} It reached about ${Math.round(run.fps).toLocaleString("en-US")} FPS in the test.`;
+  return line;
+}
+
+export function resultDetails(report) {
+  const choice = report.choice;
+  if (!choice || !report.applied) return "";
   const api = API_NAMES[choice.api] ?? choice.api;
-  const settings = `${modeLabel(report.mode)}: ${api}, ${describeVideo(choice.video)}.`;
-  return [settings, describeCap(choice.cap)].filter(Boolean).join(" ");
+  return `${modeLabel(report.mode)} · ${api} · ${describeVideo(choice.video)} · no FPS limit, VSync off`;
+}
+
+export function errorReport(message) {
+  const text = String(message)
+    .split("\n")
+    .map((line) => line.replace(/\S*[\\/].*$/, "<path>"))
+    .join(" ")
+    .slice(0, 300);
+  return `Mako optimize report\nError: ${text}`;
 }

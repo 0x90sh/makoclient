@@ -2,8 +2,9 @@
 //! links, books and advancements. Ids and layouts follow minecraft-data
 //! `pc/1.21.11` (the protocol wiki's tables for protocol 774).
 //!
-//! Every list and string a server sends is capped here, so no packet from a
-//! hostile server can make us reserve memory or hand a screen a huge text.
+//! Every string a server sends is capped here, and every list by a number or by
+//! the bytes left in the packet, so no packet from a hostile server can make us
+//! reserve memory or hand a screen a huge text.
 
 use super::configuration::whole_body;
 use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
@@ -13,8 +14,8 @@ use super::slot::Slot;
 use super::wire::{read_byte_array, read_string, read_var_int};
 use super::{read_count, write_count};
 use crate::codec::{
-    MAX_STRING_CHARS, read_bool, read_f32, read_i32, read_i64, write_bool, write_byte_array,
-    write_f32, write_i32, write_i64, write_string, write_var_int,
+    MAX_STRING_CHARS, read_bool, read_f32, read_i32, read_i64, read_u8, write_bool,
+    write_byte_array, write_f32, write_i32, write_i64, write_string, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;
@@ -24,11 +25,9 @@ pub const MAX_SIGN_LINE_CHARS: usize = 384;
 pub const MAX_BOOK_PAGES: usize = 100;
 pub const MAX_BOOK_PAGE_CHARS: usize = 1024;
 pub const MAX_BOOK_TITLE_CHARS: usize = 128;
-/// Caps on what one Update Advancements packet may carry.
-pub const MAX_ADVANCEMENTS: usize = 4096;
-pub const MAX_CRITERIA: usize = 1024;
-pub const MAX_REQUIREMENT_GROUPS: usize = 256;
 pub const MAX_SERVER_LINKS: usize = 256;
+/// What the box of a command block takes (`16_long` in `scenarios/1.21.11-screens-command-block`).
+pub const MAX_COMMAND_BLOCK_CHARS: usize = 32_500;
 const MAX_ID_CHARS: usize = 512;
 pub const MAX_URL_CHARS: usize = 4096;
 const MAX_CLICK_PAYLOAD: usize = 1 << 20;
@@ -292,14 +291,6 @@ pub mod clientbound {
         pub show: bool,
     }
 
-    fn capped_count(s: &mut &[u8], min: usize, max: usize) -> Result<usize> {
-        let n = read_count(s, min)?;
-        if n > max {
-            return Err(Error::TooManyEntries { len: n, max });
-        }
-        Ok(n)
-    }
-
     impl Packet for UpdateAdvancements {
         const ID: i32 = 0x80;
 
@@ -356,7 +347,7 @@ pub mod clientbound {
 
         slice_body!(|s| {
             let reset = read_bool(s)?;
-            let n = capped_count(s, 4, MAX_ADVANCEMENTS)?;
+            let n = read_count(s, 5)?;
             let mut added = Vec::with_capacity(n.min(64));
             for _ in 0..n {
                 let id = read_id(s)?;
@@ -389,10 +380,10 @@ pub mod clientbound {
                 } else {
                     None
                 };
-                let groups = capped_count(s, 1, MAX_REQUIREMENT_GROUPS)?;
+                let groups = read_count(s, 1)?;
                 let mut requirements = Vec::with_capacity(groups.min(16));
                 for _ in 0..groups {
-                    let m = capped_count(s, 1, MAX_CRITERIA)?;
+                    let m = read_count(s, 1)?;
                     let mut group = Vec::with_capacity(m.min(16));
                     for _ in 0..m {
                         group.push(read_id(s)?);
@@ -407,16 +398,16 @@ pub mod clientbound {
                     sends_telemetry: read_bool(s)?,
                 });
             }
-            let n = capped_count(s, 1, MAX_ADVANCEMENTS)?;
+            let n = read_count(s, 1)?;
             let mut removed = Vec::with_capacity(n.min(64));
             for _ in 0..n {
                 removed.push(read_id(s)?);
             }
-            let n = capped_count(s, 2, MAX_ADVANCEMENTS)?;
+            let n = read_count(s, 2)?;
             let mut progress = Vec::with_capacity(n.min(64));
             for _ in 0..n {
                 let id = read_id(s)?;
-                let m = capped_count(s, 2, MAX_CRITERIA)?;
+                let m = read_count(s, 2)?;
                 let mut criteria = Vec::with_capacity(m.min(16));
                 for _ in 0..m {
                     let criterion = read_id(s)?;
@@ -475,6 +466,96 @@ pub mod serverbound {
                 *line = read_string(s, MAX_SIGN_LINE_CHARS)?;
             }
             Ok(Self { pos, front, lines })
+        });
+    }
+
+    /// The three blocks a command block can be, as its packet counts them.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum CommandBlockMode {
+        Chain,
+        Repeat,
+        Impulse,
+    }
+
+    /// Program Command Block: what the player set in a command block's screen.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ProgramCommandBlock {
+        pub pos: BlockPos,
+        pub command: String,
+        pub mode: CommandBlockMode,
+        pub track_output: bool,
+        pub conditional: bool,
+        /// It runs without redstone.
+        pub always_active: bool,
+    }
+
+    impl Packet for ProgramCommandBlock {
+        const ID: i32 = 0x35;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_i64(out, self.pos.to_packed());
+            write_string(out, &self.command, MAX_STRING_CHARS)?;
+            write_var_int(
+                out,
+                match self.mode {
+                    CommandBlockMode::Chain => 0,
+                    CommandBlockMode::Repeat => 1,
+                    CommandBlockMode::Impulse => 2,
+                },
+            );
+            out.push(
+                u8::from(self.track_output)
+                    | u8::from(self.conditional) << 1
+                    | u8::from(self.always_active) << 2,
+            );
+            Ok(())
+        }
+
+        slice_body!(|s| {
+            let pos = BlockPos::from_packed(read_i64(s)?);
+            let command = read_string(s, MAX_STRING_CHARS)?;
+            let mode = match read_var_int(s)? {
+                0 => CommandBlockMode::Chain,
+                1 => CommandBlockMode::Repeat,
+                2 => CommandBlockMode::Impulse,
+                _ => return Err(Error::InvalidNbt("unknown command block mode")),
+            };
+            let flags = read_u8(s)?;
+            Ok(Self {
+                pos,
+                command,
+                mode,
+                track_output: flags & 1 != 0,
+                conditional: flags & 2 != 0,
+                always_active: flags & 4 != 0,
+            })
+        });
+    }
+
+    /// Program Command Block Minecart: the same screen for a minecart with a command block.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ProgramCommandBlockMinecart {
+        pub entity: i32,
+        pub command: String,
+        pub track_output: bool,
+    }
+
+    impl Packet for ProgramCommandBlockMinecart {
+        const ID: i32 = 0x36;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_var_int(out, self.entity);
+            write_string(out, &self.command, MAX_STRING_CHARS)?;
+            write_bool(out, self.track_output);
+            Ok(())
+        }
+
+        slice_body!(|s| {
+            Ok(Self {
+                entity: read_var_int(s)?,
+                command: read_string(s, MAX_STRING_CHARS)?,
+                track_output: read_bool(s)?,
+            })
         });
     }
 
@@ -635,6 +716,62 @@ mod tests {
         wire.extend_from_slice(&[1, 2, b'a', b'b', 0, 1, b'c', 0]);
         assert_eq!(p.encode().unwrap(), wire);
         assert_eq!(UpdateSign::decode(&wire).unwrap(), p);
+    }
+
+    /// The bytes after the packet id are the real client's (`14_buttons`, `18_states` and
+    /// `17_minecart` in `scenarios/1.21.11-screens-command-block`, run 52960607910).
+    #[test]
+    fn program_command_block_matches_the_real_clients_bytes() {
+        let at = [0, 0, 0, 0, 0, 0, 0x20, 0x05];
+        for (body, command, mode, [track_output, conditional, always_active]) in [
+            (
+                &b"\x06say hi\x02\x01"[..],
+                "say hi",
+                CommandBlockMode::Impulse,
+                [true, false, false],
+            ),
+            (
+                b"\x06say hi\x01\x06",
+                "say hi",
+                CommandBlockMode::Repeat,
+                [false, true, true],
+            ),
+            (
+                b"\x01a\x00\x07",
+                "a",
+                CommandBlockMode::Chain,
+                [true, true, true],
+            ),
+            (
+                b"\x00\x02\x01",
+                "",
+                CommandBlockMode::Impulse,
+                [true, false, false],
+            ),
+        ] {
+            let wire = [&[0x35], &at[..], body].concat();
+            let packet = ProgramCommandBlock {
+                pos: BlockPos { x: 0, y: 5, z: 2 },
+                command: command.into(),
+                mode,
+                track_output,
+                conditional,
+                always_active,
+            };
+            assert_eq!(packet.encode().unwrap(), wire);
+            assert_eq!(ProgramCommandBlock::decode(&wire).unwrap(), packet);
+        }
+        let unknown = [&[0x35], &at[..], b"\x00\x03\x01"].concat();
+        assert!(ProgramCommandBlock::decode(&unknown).is_err());
+
+        let packet = ProgramCommandBlockMinecart {
+            entity: 3,
+            command: "say cart".into(),
+            track_output: true,
+        };
+        let wire = b"\x36\x03\x08say cart\x01";
+        assert_eq!(packet.encode().unwrap(), wire);
+        assert_eq!(ProgramCommandBlockMinecart::decode(wire).unwrap(), packet);
     }
 
     #[test]
@@ -804,5 +941,44 @@ mod tests {
         write_var_int(&mut wire, i32::MAX);
         assert!(UpdateAdvancements::decode(&wire).is_err());
         assert!(UpdateAdvancements::decode(&[0x80, 1]).is_err());
+        let mut groups = vec![0x80, 1, 1, 1, 1, b'a', 0, 0];
+        write_var_int(&mut groups, 1000);
+        groups.resize(groups.len() + 999, 0);
+        assert!(matches!(
+            UpdateAdvancements::decode(&groups),
+            Err(Error::TooManyEntries {
+                len: 1000,
+                max: 999
+            })
+        ));
+    }
+
+    /// A data pack's goal for every item of the game: each criterion is a group of its own.
+    #[test]
+    fn an_advancement_with_over_a_thousand_criteria_is_read() {
+        let names = || (0..1300).map(|at| format!("item_{at}"));
+        let p = UpdateAdvancements {
+            reset: true,
+            added: vec![Advancement {
+                id: "pack:every_item".into(),
+                parent: None,
+                display: None,
+                requirements: names().map(|name| vec![name]).collect(),
+                sends_telemetry: false,
+            }],
+            removed: Vec::new(),
+            progress: vec![AdvancementProgress {
+                id: "pack:every_item".into(),
+                criteria: names()
+                    .map(|criterion| CriterionProgress {
+                        criterion,
+                        obtained: Some(1),
+                    })
+                    .collect(),
+            }],
+            show: false,
+        };
+        let wire = p.encode().unwrap();
+        assert_eq!(UpdateAdvancements::decode(&wire).unwrap(), p);
     }
 }

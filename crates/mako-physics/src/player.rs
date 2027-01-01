@@ -180,7 +180,11 @@ pub struct Player<R: Ruleset = V189> {
     pub food_level: i32,
     pub effects: Effects,
     pub abilities: Abilities,
+    /// The spectator game mode: flight that the ground does not end.
     pub spectator: bool,
+    /// The player list has this player as a spectator: through blocks. The real client takes this
+    /// from the list, not from the game mode (`spectator_unlisted`).
+    pub no_clip: bool,
     pub sensitivity: f32,
     pub movement_speed: Attribute,
     pub horse_jump: crate::ride::HorseJump,
@@ -345,6 +349,7 @@ impl<R: Ruleset> Player<R> {
             effects: Effects::default(),
             abilities: Abilities::default(),
             spectator: false,
+            no_clip: false,
             sensitivity: 0.5,
             movement_speed: Attribute::movement_speed(),
             in_web: false,
@@ -566,7 +571,7 @@ impl<R: Ruleset> Player<R> {
     pub fn tick(&mut self, world: &World, input: &Input) -> TickOutput {
         self.horse_jump.dismount();
         self.effects = Effects::of(&world.effects);
-        if self.spectator {
+        if self.no_clip {
             self.on_ground = false;
         }
         self.head_yaw = self.yaw;
@@ -693,7 +698,7 @@ impl<R: Ruleset> Player<R> {
             self.sprint_toggle_timer = 0;
         }
 
-        if R::VERSION == crate::Version::V1_8_9 && !self.spectator {
+        if R::VERSION == crate::Version::V1_8_9 && !self.no_clip {
             self.push_out_of_blocks(world);
         }
 
@@ -864,7 +869,7 @@ impl<R: Ruleset> Player<R> {
     }
 
     pub fn is_on_ladder(&self, world: &World) -> bool {
-        if self.spectator {
+        if self.no_clip {
             return false;
         }
         let id = world
@@ -1007,7 +1012,7 @@ impl<R: Ruleset> Player<R> {
     }
 
     fn move_entity(&mut self, world: &World, mut vx: f64, mut vy: f64, mut vz: f64) {
-        if self.spectator {
+        if self.no_clip {
             self.bb = self.bb.offset(vx, vy, vz);
             self.x = (self.bb.min_x + self.bb.max_x) / 2.0;
             self.y = self.bb.min_y;

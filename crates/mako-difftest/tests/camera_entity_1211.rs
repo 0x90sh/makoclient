@@ -19,10 +19,12 @@ use mako_physics_v774::{Input, InteractionPacket, MovePacket, WorldCollider};
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::clientbound::{
-    MoveEntityRot, RemoveEntities, SetPassengers, SpawnEntity,
+    ACTION_UPDATE_GAME_MODE, MoveEntityRot, PlayerInfoEntry, PlayerInfoUpdate, RemoveEntities,
+    SetPassengers, SpawnEntity,
 };
 use mako_protocol::v774::hud::clientbound::SetCamera;
 use mako_protocol::v774::play::clientbound::{PlayerAbilities, SyncPosition};
+use mako_protocol::v774::session::PlayEvent;
 use mako_world_v774::{
     AIR, BiomeSection, BlockRegistry, Column, Dimension, LightSection, Motions, RegistryLookups,
     Section, World,
@@ -125,6 +127,18 @@ fn wire(packet: &Outgoing) -> Result<(i64, String)> {
     }
 }
 
+/// The player's own tab list entry, which the scene does not hold.
+fn tab_list(local: &mut LocalPlayer, mode: i32) {
+    let update = PlayerInfoUpdate {
+        actions: ACTION_UPDATE_GAME_MODE,
+        entries: vec![PlayerInfoEntry {
+            game_mode: Some(mode),
+            ..PlayerInfoEntry::default()
+        }],
+    };
+    local.apply_event(&PlayEvent::PlayerInfoUpdate(update), &mut Vec::new());
+}
+
 /// The entity types the scenes use, by number.
 fn entity_names() -> Vec<String> {
     let mut names: Vec<String> = (0..ENTITY_TYPES).map(|id| format!("mako:{id}")).collect();
@@ -218,7 +232,9 @@ fn replay(scene: &Value, events: &Value, track: &Value) -> Result<(usize, usize)
         keys_at.insert(int(&entry["tick"])?, entry);
     }
     let mut local = LocalPlayer::new();
-    local.join(OWN_ID, int(&scene["game_mode"]).unwrap_or(0) as i8, false);
+    let mode = int(&scene["game_mode"]).unwrap_or(0) as i8;
+    local.join(OWN_ID, mode, false);
+    tab_list(&mut local, mode.into());
     local.begin_loading();
     local.set_entity_names(entity_names());
     let mut watched: Option<Watched> = None;

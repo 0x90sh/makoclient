@@ -1,7 +1,7 @@
 use mako_world::item_data::PLAYER_SKULL;
 use mako_world::model_state;
 use mako_world::tiles::MAX_PATTERNS;
-use mako_world::{TileData, TileKind};
+use mako_world::{StoredCommand, TileData, TileKind};
 
 use crate::nbt::Nbt;
 
@@ -54,6 +54,11 @@ pub fn from_nbt(kind: TileKind, nbt: &Nbt) -> TileData {
                 model_state::pot_contents(item, nbt.int("Data").unwrap_or(0))
             }),
         },
+        TileKind::CommandBlock => TileData::Command(StoredCommand {
+            command: nbt.str("Command").unwrap_or_default().to_owned(),
+            output: nbt.str("LastOutput").unwrap_or_default().to_owned(),
+            track_output: nbt.int("TrackOutput").is_none_or(|track| track != 0),
+        }),
         _ => TileData::None,
     }
 }
@@ -189,6 +194,30 @@ mod tests {
                 patterns: Vec::new()
             }
         );
+    }
+
+    #[test]
+    fn command_block_reads_its_command_output_and_tracking() {
+        let full = compound(vec![
+            ("Command", Nbt::String("say hi".into())),
+            ("LastOutput", Nbt::String("\"hi\"".into())),
+            ("TrackOutput", Nbt::Byte(0)),
+        ]);
+        let expected = StoredCommand {
+            command: "say hi".into(),
+            output: "\"hi\"".into(),
+            track_output: false,
+        };
+        let read = |nbt: &Nbt| from_nbt(TileKind::CommandBlock, nbt);
+        assert_eq!(read(&full), TileData::Command(expected));
+        let wrong = compound(vec![
+            ("Command", Nbt::Int(3)),
+            ("LastOutput", Nbt::List(vec![])),
+            ("TrackOutput", Nbt::String("no".into())),
+        ]);
+        for nbt in [compound(vec![]), wrong] {
+            assert_eq!(read(&nbt), TileData::Command(StoredCommand::default()));
+        }
     }
 
     #[test]

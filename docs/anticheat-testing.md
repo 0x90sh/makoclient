@@ -52,6 +52,12 @@ Do not start the Dev client with `--help`: it ignores the flag and opens a windo
 | jump-spam | forward + jump | |
 | swing | swings the arm every 10 ticks | a target for real combat checks |
 
+## Sonar (anti-bot)
+
+`tools/sonar-test.sh` starts Velocity with the official Sonar release on `127.0.0.1` (every check on, offline mode), joins it with the headless client several times per version and fails unless Sonar logs each join as verified. It downloads both jars into `.local/sonar-server/` (git-ignored, SHA-256 checked); no jar is in the repository. Run it by hand, not in CI. 1.21.11 needs `MAKO_MINECRAFT_DIR` with `versions/1.21.11/reports`; `MAKO_CLIENT_BIN` uses an existing build.
+
+The public release is not what every network runs. Some run a newer or changed Sonar that also pushes a resource pack and asks for cookies; a pass here does not prove a pass there.
+
 ## Results
 
 Run on 2026-11-17: Paper 1.8.8 build 445, GrimAC 2.3.74, Dev client, 20 seconds per scenario, one player named Bot.
@@ -86,6 +92,8 @@ The bot only sends movement input and arm swings. These are missing, in order of
 Run: `toolsnticheat-test.ps1` builds the world from `tools/anticheat/world.route`, then runs every scenario in `tools/anticheat/scenarios/`. `--bot-route <file>` runs one route. Route format: one line per segment, `<ticks> <tokens>`; tokens: forward back left right jump sneak sprint lhold rhold lclick[=N] rclick[=N] yaw=F pitch=F turn=F aim=player slot=N, and for 1.21.11 `tps` and `ping` (the debug charts of F3+2 and F3+3 are open), late (the view turns after the tick), sens=F (0 to 1) and poem=N (how many ticks an end poem stays open). `chat <text>` sends chat or a command. `repeat N` ... `end` loops. `# target: <name>` starts a second client (Target) from `tools/anticheat/targets/<name>.route`.
 
 One full run on 2026-11-17 (Paper 1.8.8, GrimAC 2.3.74): 0 flags in all 23 route scenarios. An earlier hit-stand run had 2 Reach flags (3.0217 and 3.0052 blocks). It did not repeat after the bot picked targets before entity smoothing, like app.rs. Needs repeat runs.
+
+Words for windows in a route, 1.21.11 only, on the first tick of their line and in their order: `inventory` (the inventory key: opens the own inventory or closes the window), `close`, `over=P`, `down=P`, `up=P`, `click=P` (down and up) and `key=1..9`, `key=offhand`, `key=drop` over the place the pointer was left at. With a button held a stack spreads over the slots the pointer moves on; `over=P` where the pointer already is moves it within that slot. `P` is a slot number of the window, `panel` (bare panel), `beside` (outside the window) or `X,Y` in GUI pixels from the panel's corner. `button=0..4` (left, right, middle, the two side buttons) and `shift` count for the whole line. While a window is open the movement keys and the mouse do nothing, as in the game, and a word without an open window ends the route with an error. The log has a line for every click, `window clicks: N`, and `window answers: N corrected, N repeated` for the slots the server sent after a click.
 
 Not done: repeat runs for Reach, GitHub issues, .sh scripts untested on Linux.
 
@@ -267,6 +275,59 @@ GrimAC 2.3.74 flags `Simulation` for a few ticks when a player mounts something 
 | Camel walking off (`ride-camel`, run 51047891094, flagged once in 7 runs) | the mount slides on, about 0.54 of the speed left each tick (0.204671, 0.110340, 0.058835) | in `camel_pushed` the client receives a motion of 0.4 one tick before the ride, has no sideways motion on the first ridden tick, finishes the interpolation it had started and stands still |
 
 So `ride-boat` waits 80 ticks before the mount, and the animals are summoned with a movement speed of 0 that is set to the normal value (from the recordings) five ticks after the mount. A flag on these routes after that is a real finding.
+
+**Checked again on 2026-12-30 with GrimAC 2.3.75, after `ride-mount-walking` was flagged.** Looking into it showed a fault of Mako: 17 of 51 new recordings of the real client (`1.21.11-ride-late`: horses, camels and boats that land, are pushed, turn or are lifted as the player sits down) moved differently in ours. All 51 replay exactly now. What is left is Grim, which flags the real client as well. Horses on one server, no key held (runs 52796146335 and 52796151349 in 0x90sh/makoclient, 90 rides of each kind for each client):
+
+| The horse, before the player sits down | Real client flagged | Mako, game window |
+| --- | --- | --- |
+| could not move until the same tick | 0 of 90 | 0 of 90 |
+| can walk for about 0.25 seconds | 2 of 90 | 5 of 90 |
+| gets its own will 2 ticks before | 8 of 90 | 2 of 90 |
+
+So the horses of `ride-mount-walking` get their speed five ticks after the mount too.
+
+**A drifting nautilus, 2026-12-31.** `ride-nautilus` was flagged once (run 52977570355, 0.027402): a nautilus drifts up through the water also with a speed of 0, and in that run the player sat down one step before the end of its walk. 28 recordings of the real client (`1.21.11-ride-late-nautilus`: drifting, pushed, moved and swimming as the player sits down) move as ours do, tick for tick, also in that case (`nautilus_drifts_12` glides on for three ticks like the bot). In one, ours sent -225 for the direction where the real client sends 135 (the same direction), which is fixed. Whether Grim flags the real client there was not run. The nautilus of the route now has `NoAI` until five ticks after the mount.
+
+### A mount that dies under its rider (1.21.11, 2026-12-28)
+
+GrimAC 2.3.74 flags `Simulation` when a saddled pig is killed under a rider who holds a carrot on a stick, and the rider falls the quarter of a block to the ground. The real 1.21.11 client gets the same flag with the same value every time (run 52386822693 in 0x90sh/makoclient, 20 rides of each kind for each client, ours in two builds, with animals that cannot walk):
+
+| How the ride ends | Real client | Mako, headless bot | Mako, game window |
+| --- | --- | --- | --- |
+| Pig killed, carrot in the hand | 20 of 20, always .004600 | 20 of 20, always .004600 | 20 of 20, always .004600 |
+| Pig killed, empty hand | 2 of 20, .004218 | 2 of 20 | 2 and 5 of 20 |
+| Horse killed, empty hand | 2 of 20 | 0 of 20 | 5 and 7 of 20 |
+| `/ride ... dismount` from the pig | 0 of 20 | 0 of 20 | 0 of 20 |
+
+So `ride-mount-walking` lets the player get off before the mount is killed. Not looked into: whether the horse's flags come more often in our window than in the real client by chance.
+
+### Joining in a low tunnel (1.21.11, 2026-12-30)
+
+`creative-flight` was flagged with `Simulation` eight times, .099623 falling to .004018 (run 52722785956), before its first route tick. The route before it, `crawl`, leaves the Bot in a tunnel one block high, 1 block east of a chunk border. The Bot moved as soon as its own chunk was in. The chunk behind the border was still missing, so its walls and roof were air, and the Bot was pushed out of the blocks toward it: 0.1 blocks, then 0.091, 0.0828 and so on.
+
+The Bot did the same before. GrimAC 2.3.74 did not see it (run 52560074931, the same eight steps, clean), 2.3.75 does. Every run downloads the newest release, so a route can be flagged without a change of ours.
+
+The real client waits for the chunks around it and is not pushed in there. At the mouth of the tunnel, where the next block really is open, it is pushed, and GrimAC 2.3.75 flags it with the same eight values (run 52744569105 in 0x90sh/makoclient, 6 joins at each place for each client; our game window in run 52746967546):
+
+| Pushed and flagged | Deep in the tunnel (x 208.98) | At its mouth (x 203.3) |
+| --- | --- | --- |
+| Bot that waits for its own chunk only | 6 of 6 | 6 of 6 |
+| Bot that waits for the chunks around it | 0 of 6 | 6 of 6 |
+| Mako, game window | 0 of 6 | 6 of 6 |
+| Real client | 0 of 6 | 6 of 6 |
+
+So the Bot waits like the real client now. `loading_1211` replays the 12 joins of the real client bit by bit. A flag at the mouth of a tunnel is Grim, and no route joins there.
+
+### Two bubble columns at once (1.21.11, 2026-12-30)
+
+`ride-horse-slow-blocks` was flagged in one run (`Simulation`, 50 times from .046000 down, 52819687193 in 0x90sh/makoclient). The horse that the player had left bumped into them, and they drifted into the edge of the rising column, where they stood in two of its blocks at once. This was a fault of Mako. On one Grim server with GrimAC 2.3.75 (runs 52829439815 and 52829446684):
+
+| The player rises | Real client flagged | Mako before, game window |
+| --- | --- | --- |
+| in one column, in the middle or at its edge | 0 of 72 | 0 of 72 |
+| in two columns, in the middle or at their edge | 0 of 72 | 72 of 72 |
+
+The columns push level by level, so all top blocks push last: the real client rises 0.9 a tick between two columns, ours rose 0.8. A move of a block or more also counts the blocks on its way, for a player as for a mount. The recordings are in `1.21.11-bubble-edge` and `1.21.11-bubble-fall`, and the route `bubble-column-two` stands in two and four columns.
 
 ### Flags in the scheduled run (2026-12-27)
 

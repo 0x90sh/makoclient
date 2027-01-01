@@ -6,15 +6,21 @@ mod spawn;
 mod species;
 #[cfg(test)]
 mod testing;
+mod tnt;
 mod walk;
 
-use mako_integrated_server::{SavedMob, SavedMobs, knockback_189};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use mako_integrated_server::{SavedMob, SavedMobs, SavedRegion, knockback_189};
 use mako_physics::{Aabb, EntityHit, HitBox, Player, Projectile, floor_double};
 use mako_sysmem::helpers::Helpers;
 use mako_world::{
-    Entity, EntityKind, FLAG_BURNING, FixedPos, ItemStack, MetaValue, SLOT_HELD, World, Worn,
+    ColumnPos, Entity, EntityKind, FLAG_BURNING, FixedPos, ItemStack, MetaValue, SLOT_HELD, World,
+    Worn,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::cmp::Reverse;
+use std::collections::hash_map::Entry;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 pub use combat::{attack_wear, is_critical, player_damage};
@@ -34,7 +40,10 @@ use crate::survival::{Damage, Rng, Survival};
 
 const FIRST_ID: i32 = 0x5000_0000;
 const MAX_MOBS: usize = 1200;
+/// Animals that wait for room leave this much to the monsters of the night.
+const FILL_TO: usize = MAX_MOBS - 100;
 const MAX_PARKED: usize = 4000;
+const KEEP_PARKED: usize = 3000;
 const PARK_EVERY: u64 = 20;
 const MAX_ARROWS: usize = 48;
 const BABY_AGE: i32 = -24_000;
@@ -46,8 +55,9 @@ const SWIM_LIFT: f64 = 0.04;
 const SWIM_LOOKAHEAD: f64 = 5.0;
 const HORSE_VARIANTS: u32 = 7;
 const RABBIT_VARIANTS: u32 = 6;
-const MAX_SAVED: usize = 1000;
 const MAX_POPULATED: usize = 20_000;
+const MAX_REGIONS: usize = 2048;
+const REGION_BYTES: usize = 32 * 32 / 8;
 const MAX_COORD: f64 = 3.0e7;
 const FIXED_SCALE: f64 = 32.0;
 const OBJECT_ARROW: u8 = 60;
@@ -238,9 +248,19 @@ struct Arrow {
     stuck: u32,
 }
 
+/// One explosion, for its particles.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Blast {
+    pub at: [f64; 3],
+    pub power: f32,
+    pub cells: Vec<[i32; 3]>,
+}
+
 pub struct Mobs {
     list: Vec<Mob>,
     arrows: Vec<Arrow>,
+    primed: Vec<tnt::Primed>,
+    blasts: Vec<Blast>,
     populated: FxHashSet<(i32, i32)>,
     parked: FxHashMap<(i32, i32), Vec<Mob>>,
     parked_total: usize,
@@ -449,6 +469,15 @@ fn facing(dx: f64, dz: f64) -> f32 {
     (dz.atan2(dx).to_degrees() - 90.0) as f32
 }
 
+fn chunk_of(pos: [f64; 3]) -> (i32, i32) {
+    (floor_double(pos[0]) >> 4, floor_double(pos[2]) >> 4)
+}
+
+fn away(a: (i32, i32), b: (i32, i32)) -> u64 {
+    let square = |a: i32, b: i32| u64::from(a.abs_diff(b)).pow(2);
+    square(a.0, b.0).saturating_add(square(a.1, b.1))
+}
+
 fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
@@ -459,6 +488,8 @@ impl Mobs {
         Self {
             list: Vec::new(),
             arrows: Vec::new(),
+            primed: Vec::new(),
+            blasts: Vec::new(),
             populated: FxHashSet::default(),
             parked: FxHashMap::default(),
             parked_total: 0,
@@ -511,10 +542,21 @@ impl Mobs {
         self.out.sounds.drain(..)
     }
 
+    pub fn drain_blasts(&mut self) -> impl Iterator<Item = Blast> + '_ {
+        self.blasts.drain(..)
+    }
+
     pub fn add(&mut self, species: Species, pos: [f64; 3]) -> Option<i32> {
         if self.list.len() >= MAX_MOBS {
             return None;
         }
+        let mob = self.make(species, pos);
+        let id = mob.id;
+        self.list.push(mob);
+        Some(id)
+    }
+
+    fn make(&mut self, species: Species, pos: [f64; 3]) -> Mob {
         let id = FIRST_ID + self.next;
         self.next += 1;
         let yaw = (self.rng.unit() * 360.0) as f32 - 180.0;
@@ -526,8 +568,7 @@ impl Mobs {
             Species::Rabbit => self.rng.below(RABBIT_VARIANTS) as u8,
             _ => 0,
         };
-        self.list.push(mob);
-        Some(id)
+        mob
     }
 
     pub fn spawn_egg(&mut self, species: Species, pos: [f64; 3], baby: bool) -> Option<i32> {
@@ -561,16 +602,7 @@ impl Mobs {
     }
 
     pub fn populate(&mut self, world: &World, chunk: (i32, i32)) {
-        if let Some(waiting) = self.parked.remove(&chunk) {
-            self.parked_total -= waiting.len();
-            for mut mob in waiting {
-                if self.list.len() >= MAX_MOBS {
-                    break;
-                }
-                mob.synced = None;
-                self.list.push(mob);
-            }
-        }
+        self.unpark(chunk, MAX_MOBS);
         if !self.spawning || !self.populated.insert(chunk) {
             return;
         }
@@ -578,6 +610,62 @@ impl Mobs {
         for pack in chunk_packs(world, &mut rng, chunk, &mut self.scratch) {
             for spot in pack.spots {
                 self.add(pack.species, spot);
+            }
+        }
+    }
+
+    fn unpark(&mut self, chunk: (i32, i32), most: usize) {
+        let Entry::Occupied(mut waiting) = self.parked.entry(chunk) else {
+            return;
+        };
+        let room = most.saturating_sub(self.list.len());
+        let coming = waiting.get().len().min(room);
+        for mut mob in waiting.get_mut().drain(..coming) {
+            mob.synced = None;
+            self.list.push(mob);
+        }
+        self.parked_total -= coming;
+        if waiting.get().is_empty() {
+            waiting.remove();
+        }
+    }
+
+    /// Animals that found no room when their chunk came in follow later, the nearest first.
+    fn fill_room(&mut self, world: &World, near: [f64; 3]) {
+        if self.parked.is_empty() || self.list.len() >= FILL_TO {
+            return;
+        }
+        let here = chunk_of(near);
+        let mut waiting: Vec<(i32, i32)> = self
+            .parked
+            .keys()
+            .copied()
+            .filter(|&(x, z)| world.column(ColumnPos { x, z }).is_some())
+            .collect();
+        waiting.sort_unstable_by_key(|&chunk| (away(chunk, here), chunk));
+        for chunk in waiting {
+            self.unpark(chunk, FILL_TO);
+        }
+    }
+
+    pub fn crowded(&self) -> bool {
+        self.parked_total > MAX_PARKED
+    }
+
+    /// Keeps the number of waiting animals bounded. Chunks that nobody changed go first, the
+    /// farthest before the others. They count as new land again, so the player finds other animals
+    /// there instead of none.
+    pub fn make_room(&mut self, near: [f64; 3], changed: impl Fn(i32, i32) -> bool) {
+        let here = chunk_of(near);
+        let mut chunks: Vec<(i32, i32)> = self.parked.keys().copied().collect();
+        chunks.sort_by_cached_key(|&(x, z)| (changed(x, z), Reverse(away((x, z), here)), (x, z)));
+        for chunk in chunks {
+            if self.parked_total <= KEEP_PARKED {
+                return;
+            }
+            if let Some(mobs) = self.parked.remove(&chunk) {
+                self.parked_total -= mobs.len();
+                self.populated.remove(&chunk);
             }
         }
     }
@@ -593,17 +681,18 @@ impl Mobs {
         self.list = stay;
         for mut mob in away {
             world.entities.remove(mob.id);
-            if mob.species.is_hostile() || !mob.alive() || self.parked_total >= MAX_PARKED {
+            if mob.species.is_hostile() || !mob.alive() {
                 continue;
             }
             mob.synced = None;
-            let chunk = (
-                floor_double(mob.body.pos[0]) >> 4,
-                floor_double(mob.body.pos[2]) >> 4,
-            );
-            self.parked.entry(chunk).or_default().push(mob);
-            self.parked_total += 1;
+            self.park(mob);
         }
+    }
+
+    fn park(&mut self, mob: Mob) {
+        let chunk = chunk_of(mob.body.pos);
+        self.parked.entry(chunk).or_default().push(mob);
+        self.parked_total += 1;
     }
 
     fn brain(&mut self) -> Brain<'_> {
@@ -633,6 +722,7 @@ impl Mobs {
         };
         if self.ticks.is_multiple_of(PARK_EVERY) {
             self.park_unloaded(world);
+            self.fill_room(world, target.pos);
         }
         self.out.actions.clear();
         let darkness = sky_darkness(time);
@@ -656,6 +746,7 @@ impl Mobs {
         self.settle_deaths(world, survival);
         self.fly_arrows(world, player, survival, &target);
         self.run_actions(world, player, survival, changed);
+        self.burn_fuses(world, player, survival, changed);
         self.sync(world);
     }
 
@@ -1392,8 +1483,20 @@ impl Mobs {
             mob.gone = true;
         }
         world.entities.remove(id);
-        let cells = blast_cells(world, at, CREEPER_POWER, &mut self.rng);
-        if let Some(hit) = impact(world, at, CREEPER_POWER, &player.bb)
+        self.blast(world, player, survival, at, CREEPER_POWER, changed);
+    }
+
+    fn blast(
+        &mut self,
+        world: &mut World,
+        player: &mut Player,
+        survival: &mut Survival,
+        at: [f64; 3],
+        power: f32,
+        changed: &mut Vec<[i32; 3]>,
+    ) {
+        let cells = blast_cells(world, at, power, &mut self.rng);
+        if let Some(hit) = impact(world, at, power, &player.bb)
             && survival.hurt_player(world, Damage::Explosion, hit.damage)
         {
             player.motion_x += hit.push[0];
@@ -1402,7 +1505,7 @@ impl Mobs {
         }
         let mut list = std::mem::take(&mut self.list);
         for mob in &mut list {
-            if mob.id == id || !mob.alive() {
+            if mob.gone || !mob.alive() {
                 continue;
             }
             let (width, height) = mob.species.size();
@@ -1413,7 +1516,7 @@ impl Mobs {
                     height,
                 },
             );
-            if let Some(hit) = impact(world, at, CREEPER_POWER, &body) {
+            if let Some(hit) = impact(world, at, power, &body) {
                 for axis in 0..3 {
                     mob.body.vel[axis] += hit.push[axis];
                 }
@@ -1421,7 +1524,17 @@ impl Mobs {
             }
         }
         self.list = list;
-        survival.blast_blocks(world, &cells, CREEPER_POWER as u32, changed);
+        self.push_primed(world, at, power);
+        self.chain_tnt(world, &cells, changed);
+        survival.blast_blocks(world, &cells, power as u32, changed);
+        let pitch = (1.0 + (self.rng.unit() - self.rng.unit()) * 0.2) * 0.7;
+        self.out.sounds.push(MobSound {
+            event: "random.explode",
+            at,
+            volume: 4.0,
+            pitch: pitch as f32,
+        });
+        self.blasts.push(Blast { at, power, cells });
     }
 
     fn sync(&mut self, world: &mut World) {
@@ -1500,25 +1613,68 @@ impl Mobs {
                 )
             })
             .collect();
+        // The nearest first: versions up to 0.1.35 read no more than 1000.
         mobs.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut populated: Vec<[i32; 2]> = self.populated.iter().map(|&(x, z)| [x, z]).collect();
-        populated.sort_unstable();
-        populated.truncate(MAX_POPULATED);
+        let (populated, populated_far) = self.saved_chunks(chunk_of(near));
         SavedMobs {
-            mobs: mobs
-                .into_iter()
-                .take(MAX_SAVED)
-                .map(|(_, mob)| mob)
-                .collect(),
+            mobs: mobs.into_iter().map(|(_, mob)| mob).collect(),
             populated,
+            populated_far,
         }
     }
 
+    /// The nearest chunks as a list, which every version reads, the others as one bit each.
+    fn saved_chunks(&self, here: (i32, i32)) -> (Vec<[i32; 2]>, Vec<SavedRegion>) {
+        let mut near: Vec<[i32; 2]> = self.populated.iter().map(|&(x, z)| [x, z]).collect();
+        let mut regions: FxHashMap<(i32, i32), [u8; REGION_BYTES]> = FxHashMap::default();
+        if near.len() > MAX_POPULATED {
+            near.select_nth_unstable_by_key(MAX_POPULATED, |&[x, z]| (away((x, z), here), x, z));
+            for [x, z] in near.drain(MAX_POPULATED..) {
+                let bit = ((z & 31) << 5 | (x & 31)) as usize;
+                let bits = regions.entry((x >> 5, z >> 5)).or_insert([0; REGION_BYTES]);
+                bits[bit / 8] |= 1 << (bit % 8);
+            }
+        }
+        near.sort_unstable();
+        let mut regions: Vec<_> = regions.into_iter().collect();
+        let here = (here.0 >> 5, here.1 >> 5);
+        regions.sort_unstable_by_key(|&(region, _)| (away(region, here), region));
+        regions.truncate(MAX_REGIONS);
+        let far = regions
+            .into_iter()
+            .map(|((x, z), bits)| SavedRegion {
+                x,
+                z,
+                chunks: STANDARD.encode(bits),
+            })
+            .collect();
+        (near, far)
+    }
+
+    fn restore_region(&mut self, region: &SavedRegion) {
+        let Some(bits) = STANDARD
+            .decode(&region.chunks)
+            .ok()
+            .filter(|bits| bits.len() == REGION_BYTES)
+        else {
+            return;
+        };
+        for bit in (0..32 * 32).filter(|bit| bits[bit / 8] & 1 << (bit % 8) != 0) {
+            let (x, z) = ((bit & 31) as i32, (bit >> 5) as i32);
+            self.populated
+                .insert((region.x << 5 | x, region.z << 5 | z));
+        }
+    }
+
+    /// The mobs wait for their chunks, `populate` lets them in.
     pub fn restore(&mut self, saved: &SavedMobs) {
         for &[x, z] in saved.populated.iter().take(MAX_POPULATED) {
             self.populated.insert((x, z));
         }
-        for mob in saved.mobs.iter().take(MAX_SAVED) {
+        for region in saved.populated_far.iter().take(MAX_REGIONS) {
+            self.restore_region(region);
+        }
+        for mob in &saved.mobs {
             let Some(species) = u8::try_from(mob.kind)
                 .ok()
                 .and_then(Species::from_entity_kind)
@@ -1532,26 +1688,23 @@ impl Mobs {
             if !pos_ok || !mob.health.is_finite() || mob.health <= 0.0 || !mob.yaw.is_finite() {
                 continue;
             }
-            let Some(id) = self.add(species, mob.position) else {
-                break;
+            let mut restored = self.make(species, mob.position);
+            restored.health = (mob.health as f32).min(species.max_health());
+            restored.yaw = wrap(mob.yaw as f32);
+            restored.colour = match species {
+                Species::Sheep => mob.colour.clamp(0, 15) as u8,
+                Species::Horse => mob.colour.clamp(0, i64::from(HORSE_VARIANTS) - 1) as u8,
+                Species::Rabbit => mob.colour.clamp(0, i64::from(RABBIT_VARIANTS) - 1) as u8,
+                _ => 0,
             };
-            if let Some(restored) = self.list.iter_mut().find(|m| m.id == id) {
-                restored.health = (mob.health as f32).min(species.max_health());
-                restored.yaw = wrap(mob.yaw as f32);
-                restored.colour = match species {
-                    Species::Sheep => mob.colour.clamp(0, 15) as u8,
-                    Species::Horse => mob.colour.clamp(0, i64::from(HORSE_VARIANTS) - 1) as u8,
-                    Species::Rabbit => mob.colour.clamp(0, i64::from(RABBIT_VARIANTS) - 1) as u8,
-                    _ => 0,
-                };
-                restored.growing = if species.is_ageable() {
-                    mob.growing.clamp(-MAX_GROWING, 0) as i32
-                } else {
-                    0
-                };
-                restored.burning = mob.burning.clamp(0, i64::from(LAVA_TICKS)) as i32;
-                restored.age = mob.age.clamp(0, i64::from(u32::MAX / 2)) as u32;
-            }
+            restored.growing = if species.is_ageable() {
+                mob.growing.clamp(-MAX_GROWING, 0) as i32
+            } else {
+                0
+            };
+            restored.burning = mob.burning.clamp(0, i64::from(LAVA_TICKS)) as i32;
+            restored.age = mob.age.clamp(0, i64::from(u32::MAX / 2)) as u32;
+            self.park(restored);
         }
     }
 }

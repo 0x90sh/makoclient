@@ -1,0 +1,33 @@
+{
+ "name": "21_chest_reach",
+ "wire": true,
+ "received_wire": true,
+ "all_packets": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 35.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 24], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["clear @a", "setblock 0 4 2 minecraft:chest[facing=north]", "item replace block 0 4 2 container.0 with minecraft:diamond 5", "item replace block 0 4 2 container.13 with minecraft:apple 2"]},
+  {"tick": 30, "ui": {"mouse": "press", "slot": 0, "button": 0}},
+  {"tick": 31, "ui": {"mouse": "release", "slot": 0, "button": 0}},
+  {"tick": 40, "server_position": {"x": 0.5, "y": 4.0, "z": 7.0, "yaw": 0.0, "pitch": 35.0}},
+  {"tick": 46, "server_position": {"x": 0.5, "y": 4.0, "z": 8.0, "yaw": 0.0, "pitch": 35.0}},
+  {"tick": 52, "server_position": {"x": 0.5, "y": 4.0, "z": 10.0, "yaw": 0.0, "pitch": 35.0}},
+  {"tick": 58, "server_position": {"x": 0.5, "y": 4.0, "z": 10.5, "yaw": 0.0, "pitch": 35.0}},
+  {"tick": 64, "server_position": {"x": 0.5, "y": 4.0, "z": 10.9, "yaw": 0.0, "pitch": 35.0}},
+  {"tick": 70, "server_position": {"x": 0.5, "y": 4.0, "z": 11.1, "yaw": 0.0, "pitch": 35.0}},
+  {"tick": 76, "server_position": {"x": 0.5, "y": 4.0, "z": 11.3, "yaw": 0.0, "pitch": 35.0}},
+  {"tick": 82, "server_position": {"x": 0.5, "y": 4.0, "z": 11.45, "yaw": 0.0, "pitch": 35.0}},
+  {"tick": 88, "server_position": {"x": 0.5, "y": 4.0, "z": 11.5, "yaw": 0.0, "pitch": 35.0}},
+  {"tick": 94, "server_position": {"x": 0.5, "y": 4.0, "z": 11.6, "yaw": 0.0, "pitch": 35.0}},
+  {"tick": 100, "server_position": {"x": 0.5, "y": 4.0, "z": 12.0, "yaw": 0.0, "pitch": 35.0}},
+  {"tick": 106, "server_position": {"x": 0.5, "y": 4.0, "z": 13.0, "yaw": 0.0, "pitch": 35.0}}
+ ],
+ "steps": [
+  {"ticks": 16, "keys": ""},
+  {"ticks": 2, "keys": "V"},
+  {"ticks": 118, "keys": ""}
+ ],
+ "cleanup": ["clear @a", "setblock 0 4 2 air", "kill @e[type=!player]"]
+}

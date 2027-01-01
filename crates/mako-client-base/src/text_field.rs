@@ -17,6 +17,17 @@ pub struct FieldView {
 }
 
 impl FieldView {
+    pub fn at(scroll: usize) -> Self {
+        Self {
+            scroll,
+            edges: Vec::new(),
+        }
+    }
+
+    pub fn scroll(&self) -> usize {
+        self.scroll
+    }
+
     pub fn cursor_at(&self, relative_x: f32) -> usize {
         let steps = self
             .edges
@@ -29,6 +40,33 @@ impl FieldView {
     pub fn reset(&mut self) {
         self.scroll = 0;
         self.edges.clear();
+    }
+
+    /// Shows the part of the text that has the cursor in it. The view moves only when the cursor
+    /// would leave it. Texts can be 32767 letters long, so this looks at each letter only once.
+    pub fn follow(&mut self, font: &BitmapFont, edit: &TextEdit, width: f32) {
+        let chars = edit.chars();
+        let cursor = edit.cursor().min(chars.len());
+        let mut first = cursor;
+        let mut taken = 0.0;
+        while first > self.scroll {
+            taken += font.char_advance(chars[first - 1]);
+            if taken > width {
+                break;
+            }
+            first -= 1;
+        }
+        self.scroll = first;
+        self.edges.clear();
+        self.edges.push(0.0);
+        let mut edge = 0.0;
+        for &c in &chars[first..] {
+            edge += font.char_advance(c);
+            if edge > width {
+                break;
+            }
+            self.edges.push(edge);
+        }
     }
 }
 
@@ -62,20 +100,11 @@ pub fn draw(
     show_cursor: bool,
     max_units: usize,
 ) {
+    view.follow(font, edit, width);
     let count = edit.len();
     let cursor = edit.cursor().min(count);
-    let mut scroll = view.scroll.min(count).min(cursor);
-    while scroll < cursor && font.width(&edit.slice(scroll, cursor)) > width {
-        scroll += 1;
-    }
-    let mut end = scroll;
-    while end < count && font.width(&edit.slice(scroll, end + 1)) <= width {
-        end += 1;
-    }
-    view.scroll = scroll;
-    view.edges.clear();
-    view.edges
-        .extend((scroll..=end).map(|at| font.width(&edit.slice(scroll, at))));
+    let scroll = view.scroll;
+    let end = scroll + view.edges.len() - 1;
     let shown = edit.slice(scroll, end);
     font.draw(ui, x, y, &shown, rgb(color));
     if let Some((from, to)) = edit.selection() {
@@ -104,5 +133,49 @@ pub fn draw(
         } else {
             font.draw(ui, cursor_x, y, "_", rgb(color));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn edit(text: &str) -> TextEdit {
+        let mut edit = TextEdit::new(32767);
+        edit.set_as_given(text.chars());
+        edit
+    }
+
+    /// How far the text reaches from one letter to another.
+    fn width(font: &BitmapFont, edit: &TextEdit, from: usize, to: usize) -> f32 {
+        font.width(&edit.slice(from, to))
+    }
+
+    #[test]
+    fn the_view_moves_only_as_far_as_the_cursor_needs() {
+        let font = BitmapFont::from_atlas(&[]);
+        let mut edit = edit("one two three four five");
+        let mut view = FieldView::default();
+        for cursor in [0, 9, 23, 20, 15, 3, 23, 0] {
+            edit.place_cursor(cursor, false);
+            let before = view.scroll();
+            view.follow(&font, &edit, 40.0);
+            let first = (before.min(cursor)..=cursor)
+                .find(|&first| width(&font, &edit, first, cursor) <= 40.0);
+            assert_eq!(Some(view.scroll()), first, "cursor {cursor}");
+            let end = view.scroll() + view.edges.len() - 1;
+            assert!(width(&font, &edit, view.scroll(), end) <= 40.0);
+            assert!(end == edit.len() || width(&font, &edit, view.scroll(), end + 1) > 40.0);
+        }
+    }
+
+    #[test]
+    fn a_view_beyond_a_shorter_text_comes_back() {
+        let font = BitmapFont::from_atlas(&[]);
+        let mut view = FieldView::at(500);
+        view.follow(&font, &edit("abc"), 40.0);
+        assert_eq!((view.scroll(), view.edges.len()), (3, 1));
+        view.follow(&font, &edit(""), 40.0);
+        assert_eq!((view.scroll(), view.cursor_at(12.0)), (0, 0));
     }
 }

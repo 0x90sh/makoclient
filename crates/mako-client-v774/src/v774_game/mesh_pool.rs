@@ -15,7 +15,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use mako_render::mesh_queue::{UPLOAD_BYTES_PER_FRAME, mesh_worker_count};
-use mako_render::v774::biome_tint::BIOME_REGISTRY_NAME;
 use mako_render::v774::{MesherV774, ModelSetV774};
 use mako_render::vertex::PackedVertex;
 use mako_render::{SectionMesh, TerrainSettings};
@@ -75,7 +74,7 @@ pub struct Scene<'a> {
 
 enum Job {
     Mesh(Box<MeshJob>),
-    /// A mesh that was uploaded or came too late: a large buffer to free.
+    /// A mesh that came too late: a large buffer to free.
     Free(Box<SectionMesh>),
 }
 
@@ -88,7 +87,7 @@ struct MeshJob {
     has_sky_light: bool,
     columns: Vec<((i32, i32), Arc<Column>)>,
     lidless: Vec<[i32; 3]>,
-    biomes: Arc<[String]>,
+    biomes: Arc<RegistryLookups>,
     registry: Arc<BlockRegistry>,
     models: Arc<ModelSetV774>,
     settings: TerrainSettings,
@@ -134,13 +133,16 @@ pub struct MeshPool {
     parked: FxHashMap<(i32, i32), Parked>,
     /// Columns that waited long enough.
     overdue: FxHashSet<(i32, i32)>,
+    /// Columns that were meshed without all their neighbours: their corners have the wrong light
+    /// and biome colours until they are built again.
+    incomplete: FxHashSet<(i32, i32)>,
     /// A column was loaded since the parked ones were last looked at.
     arrivals: bool,
     ready: VecDeque<Outcome>,
     arrived: Vec<Outcome>,
     /// The columns copied for this frame's jobs.
     copies: FxHashMap<(i32, i32), Copied>,
-    biomes: Arc<[String]>,
+    biomes: Arc<RegistryLookups>,
     has_sky_light: bool,
 }
 
@@ -168,25 +170,19 @@ impl MeshPool {
             flights: FxHashMap::default(),
             parked: FxHashMap::default(),
             overdue: FxHashSet::default(),
+            incomplete: FxHashSet::default(),
             arrivals: false,
             ready: VecDeque::new(),
             arrived: Vec::new(),
             copies: FxHashMap::default(),
-            biomes: Arc::from([]),
+            biomes: Arc::default(),
             has_sky_light: true,
         })
     }
 
-    /// The biome names of the server's registries, for the biome colours.
+    /// The biomes of the server's registries, for their colours.
     pub fn set_biomes(&mut self, registries: &RegistryLookups) {
-        self.biomes = (0..registries.entries(BIOME_REGISTRY_NAME))
-            .map(|id| {
-                registries
-                    .name(BIOME_REGISTRY_NAME, id as i32)
-                    .unwrap_or_default()
-                    .to_string()
-            })
-            .collect();
+        self.biomes = Arc::new(registries.only_biomes());
     }
 
     pub fn set_has_sky_light(&mut self, has_sky_light: bool) {
@@ -225,6 +221,7 @@ impl MeshPool {
     pub fn remove_column(&mut self, x: i32, z: i32, ys: Range<i32>) {
         self.parked.remove(&(x, z));
         self.overdue.remove(&(x, z));
+        self.incomplete.remove(&(x, z));
         if self.flights.is_empty() {
             return;
         }
@@ -238,6 +235,7 @@ impl MeshPool {
         self.flights.clear();
         self.parked.clear();
         self.overdue.clear();
+        self.incomplete.clear();
         while let Some(outcome) = self.ready.pop_front() {
             self.free(outcome.mesh);
         }
@@ -250,9 +248,9 @@ impl MeshPool {
         dirty: &mut DirtyQueue,
         scene: &Scene<'_>,
         budget: Budget,
-        apply: &mut dyn FnMut(SectionPos, &SectionMesh),
+        apply: &mut dyn FnMut(SectionPos, SectionMesh),
     ) {
-        if dirty.is_empty() && self.is_idle() {
+        if !self.arrivals && dirty.is_empty() && self.is_idle() {
             return;
         }
         let now = Instant::now();
@@ -278,6 +276,17 @@ impl MeshPool {
             }
             false
         });
+        if arrivals {
+            let bottom = world.dimension.min_section_y();
+            let ys = bottom..bottom + world.dimension.sections() as i32;
+            self.incomplete.retain(|&(x, z)| {
+                let complete = neighbours_loaded(world, x, z);
+                if complete {
+                    dirty.insert_column(x, z, ys.clone());
+                }
+                !complete
+            });
+        }
     }
 
     fn park(&mut self, (x, z): (i32, i32), ys: Vec<i32>) {
@@ -316,7 +325,7 @@ impl MeshPool {
         dirty: &mut DirtyQueue,
         budget: Budget,
         begun: Instant,
-        apply: &mut dyn FnMut(SectionPos, &SectionMesh),
+        apply: &mut dyn FnMut(SectionPos, SectionMesh),
     ) {
         let mut bytes = 0;
         while let Some(Outcome { pos, ticket, mesh }) = self.ready.pop_front() {
@@ -327,9 +336,10 @@ impl MeshPool {
                     dirty.insert(pos);
                 }
                 bytes += mesh.vertices.len() * size_of::<PackedVertex>();
-                apply(pos, &mesh);
+                apply(pos, mesh);
+            } else {
+                self.free(mesh);
             }
-            self.free(mesh);
             if bytes >= budget.bytes || begun.elapsed() >= budget.upload {
                 break;
             }
@@ -348,7 +358,7 @@ impl MeshPool {
         dirty: &mut DirtyQueue,
         scene: &Scene<'_>,
         budget: Duration,
-        apply: &mut dyn FnMut(SectionPos, &SectionMesh),
+        apply: &mut dyn FnMut(SectionPos, SectionMesh),
     ) {
         let begun = Instant::now();
         let cap = mesh_worker_count() * JOBS_PER_WORKER;
@@ -359,9 +369,13 @@ impl MeshPool {
             let Some(((x, z), ys)) = dirty.pop_column() else {
                 break;
             };
-            if !self.overdue.remove(&(x, z)) && !neighbours_loaded(scene.world, x, z) {
-                self.park((x, z), ys);
-                continue;
+            let late = self.overdue.remove(&(x, z));
+            if !neighbours_loaded(scene.world, x, z) {
+                if !late {
+                    self.park((x, z), ys);
+                    continue;
+                }
+                self.incomplete.insert((x, z));
             }
             let sections = self.board(scene, (x, z), ys, apply);
             let Some(job) = self.job(scene, (x, z), sections) else {
@@ -388,7 +402,7 @@ impl MeshPool {
         scene: &Scene<'_>,
         (x, z): (i32, i32),
         ys: Vec<i32>,
-        apply: &mut dyn FnMut(SectionPos, &SectionMesh),
+        apply: &mut dyn FnMut(SectionPos, SectionMesh),
     ) -> Vec<(i32, u64)> {
         let column = scene.world.column(x, z);
         let bottom = scene.world.dimension.min_section_y();
@@ -405,7 +419,7 @@ impl MeshPool {
             };
             if empty {
                 self.flights.remove(&pos);
-                apply(pos, &SectionMesh::default());
+                apply(pos, SectionMesh::default());
                 continue;
             }
             match self.flights.entry(pos) {
@@ -448,7 +462,7 @@ impl MeshPool {
         let lidless = scene
             .lids
             .positions()
-            .chain(scene.signs.hidden())
+            .chain(scene.signs.hidden(x, z))
             .filter(|at| (at[0] >> 4, at[2] >> 4) == (x, z) && world.is_lidless(*at))
             .collect();
         Some(MeshJob {
@@ -568,7 +582,7 @@ fn work(queue: &Mutex<Receiver<Job>>, shared: &Shared) {
 struct Bench {
     mesher: MesherV774,
     world: World,
-    biomes: Option<Arc<[String]>>,
+    biomes: Option<Arc<RegistryLookups>>,
 }
 
 impl Bench {
@@ -590,9 +604,7 @@ impl Bench {
             .as_ref()
             .is_some_and(|biomes| Arc::ptr_eq(biomes, &job.biomes));
         if !known {
-            self.world
-                .registries
-                .set_names(BIOME_REGISTRY_NAME, &job.biomes);
+            self.world.registries = RegistryLookups::clone(&job.biomes);
             self.biomes = Some(Arc::clone(&job.biomes));
         }
         self.world.reset(job.dimension);
@@ -750,7 +762,7 @@ mod tests {
             let mut built = Vec::new();
             loop {
                 pool.pump(dirty, &self.scene(), Budget::LOADING, &mut |pos, mesh| {
-                    built.push((pos, mesh.clone()));
+                    built.push((pos, mesh));
                 });
                 if dirty.is_empty() && pool.is_idle() {
                     return built;
@@ -860,5 +872,50 @@ mod tests {
         pool.column_loaded();
         pool.pump(&mut dirty, &stage.scene(), Budget::LOADING, &mut |_, _| {});
         assert!(pool.parked.is_empty() && pool.has_section(at(-3)));
+    }
+
+    #[test]
+    fn a_column_that_did_not_wait_is_built_again_with_its_last_neighbour() {
+        let mut stage = Stage::new(1);
+        let whole = Stage::new(1).world;
+        let corners = [(-1, -1), (1, -1), (-1, 1), (1, 1)];
+        for (x, z) in corners {
+            stage.world.unload(x, z);
+        }
+        let mut pool = MeshPool::start().unwrap();
+        let mut dirty = DirtyQueue::default();
+        dirty.insert_column(0, 0, stage.ys());
+        pool.pump(&mut dirty, &stage.scene(), Budget::LOADING, &mut |_, _| {});
+        for parked in pool.parked.values_mut() {
+            parked.since = parked.since.checked_sub(PARK_TIMEOUT).unwrap();
+        }
+        let early = stage.finish(&mut pool, &mut dirty);
+        assert_eq!(early.len(), stage.ys().len());
+        let mut mesher = MesherV774::new();
+        let mut right = |pos| {
+            let mut mesh = mesher.mesh_section(&whole, &stage.registry, &stage.models, pos);
+            mesh.digest = mesh.contents();
+            mesh
+        };
+        let of = |built: &[(SectionPos, SectionMesh)], y| {
+            let found = built.iter().find(|(pos, _)| *pos == at(y));
+            found.map(|(_, mesh)| mesh.clone()).unwrap()
+        };
+        assert!(of(&early, -4) != right(at(-4)));
+        for (i, (x, z)) in corners.into_iter().enumerate() {
+            let column = whole.column(x, z).unwrap().clone();
+            stage.world.insert_column(x, z, column);
+            pool.column_loaded();
+            let built = stage.finish(&mut pool, &mut dirty);
+            if i < 3 {
+                assert!(built.is_empty());
+            } else {
+                assert_eq!(built.len(), stage.ys().len());
+                assert!(of(&built, -4) == right(at(-4)));
+            }
+        }
+        // Once is enough.
+        pool.column_loaded();
+        assert!(stage.finish(&mut pool, &mut dirty).is_empty());
     }
 }

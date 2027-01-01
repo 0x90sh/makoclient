@@ -21,6 +21,54 @@ pub const PHASES: [&str; 13] = [
 
 pub const LOOP_GAP: usize = 11;
 
+pub const RECORD_PHASES: [&str; 4] = ["network", "build: entities", "build: labels", "events"];
+pub const NETWORK: usize = PHASES.len();
+pub const ENTITIES: usize = NETWORK + 1;
+pub const LABELS: usize = ENTITIES + 1;
+pub const EVENTS: usize = LABELS + 1;
+pub const RECORD_STAGES: usize = PHASES.len() + RECORD_PHASES.len();
+
+const SLOW_INPUT_MS: f32 = 1.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlowInput {
+    pub event: &'static str,
+    pub screen: &'static str,
+    pub ms: f32,
+}
+
+impl SlowInput {
+    pub fn slower(kept: Option<Self>, next: Self) -> Option<Self> {
+        let beats = next.ms >= SLOW_INPUT_MS && kept.is_none_or(|kept| next.ms > kept.ms);
+        if beats { Some(next) } else { kept }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct StageRecord(Option<[Duration; RECORD_STAGES]>);
+
+impl StageRecord {
+    pub fn set_on(&mut self, on: bool) {
+        if on != self.on() {
+            self.0 = on.then(Default::default);
+        }
+    }
+
+    pub fn on(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub fn add(&mut self, stage: usize, spent: Duration) {
+        if let Some(slot) = self.0.as_mut().and_then(|stages| stages.get_mut(stage)) {
+            *slot += spent;
+        }
+    }
+
+    pub fn take(&mut self) -> Option<[Duration; RECORD_STAGES]> {
+        self.0.as_mut().map(std::mem::take)
+    }
+}
+
 /// Times the stages of one frame. Without a start it never reads the clock,
 /// so a game that is not measured pays nothing for it.
 pub struct Lap(Option<Instant>);
@@ -707,6 +755,25 @@ pub fn tick_heavy(world: &mut World, tick: u64, dirty: &mut Vec<SectionPos>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stages_are_kept_only_while_the_recording_is_on() {
+        let millisecond = Duration::from_millis(1);
+        let mut record = StageRecord::default();
+        record.add(NETWORK, millisecond);
+        assert_eq!(record.take(), None);
+        record.set_on(true);
+        record.add(NETWORK, millisecond);
+        record.add(NETWORK, millisecond);
+        record.add(RECORD_STAGES, millisecond);
+        record.set_on(true);
+        let taken = record.take().expect("on");
+        assert_eq!(taken[NETWORK], millisecond * 2);
+        assert_eq!(taken.iter().sum::<Duration>(), millisecond * 2);
+        assert_eq!(record.take(), Some(Default::default()));
+        record.set_on(false);
+        assert!(!record.on());
+    }
 
     fn stats(vars: &[(&str, &str)]) -> Option<FrameStats> {
         FrameStats::from_vars(|key| {

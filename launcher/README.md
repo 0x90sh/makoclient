@@ -25,7 +25,7 @@ For a browser-only visual preview: `node tools/serve.mjs launcher 4322`. Launch 
 
 ## This build
 
-- Play: the PLAY button opens the game main menu; Singleplayer and the version picker sit under it. Only Minecraft 1.8.9 is available; Minecraft 1.21.11 is listed as "Coming soon" and cannot be picked. Saved servers can be added, edited, removed and joined from the Servers page; they are the game's own server list.
+- Play: the PLAY button opens the game main menu; Singleplayer and the version picker sit under it. Minecraft 1.8.9 is available, and 1.21.11 as soon as our server opens it. The server also has the pictures of the version picker; a closed version is listed as "Coming soon" and cannot be picked. Saved servers can be added, edited, removed and joined from the Servers page; they are the game's own server list.
 - Mods: the Peakstone catalog (search, install, update, remove) and your own `.mpk` files. Every build reads the staging catalog until peakstone.app serves the API.
 - Packs: resource packs for 1.8.9 from Modrinth (search, sort, install, remove). The launcher's Rust side makes every request; see `docs/launcher.md`.
 - Settings: toggles and update channels save on change. The Dev player name saves on Enter or when the field loses focus. The checker-texture switch exists only in the Dev build; normal builds ignore a saved `checker` value and never pass `--checker`.

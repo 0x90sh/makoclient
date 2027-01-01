@@ -6,6 +6,7 @@ use mako_audio::{Category, Volumes};
 use serde::{Deserialize, Serialize};
 
 use crate::cosmetics::CapeChoice;
+use crate::v774_settings::{ModernOptions, VOLUMES};
 
 const MAX_SETTINGS_BYTES: u64 = 1 << 20;
 
@@ -19,6 +20,9 @@ pub struct Settings {
     pub hat: Option<String>,
     #[serde(default)]
     pub screenshot_publish: bool,
+    /// Whether `sound` was brought into the volumes of options.txt, which both versions read.
+    #[serde(default)]
+    pub sound_shared: bool,
     #[serde(flatten)]
     pub other: BTreeMap<String, serde_json::Value>,
 }
@@ -28,6 +32,7 @@ impl Settings {
         let Some(path) = path else {
             return Self::default();
         };
+        mako_mods::settle(path);
         let text = match std::fs::metadata(path) {
             Ok(meta) if meta.len() <= MAX_SETTINGS_BYTES => std::fs::read_to_string(path),
             Ok(_) => {
@@ -55,6 +60,7 @@ impl Settings {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
+        mako_mods::settle(path);
         let temp = path.with_extension("json.tmp");
         let mut file = std::fs::File::create(&temp)?;
         file.write_all(serde_json::to_string_pretty(self)?.as_bytes())?;
@@ -62,12 +68,31 @@ impl Settings {
         std::fs::rename(temp, path)
     }
 
-    pub fn apply_sound(&self, volumes: &Volumes) {
-        for category in Category::ALL {
-            if let Some(&volume) = self.sound.get(category.name()) {
-                volumes.set(category, volume);
+    pub fn save_later(&self, path: Option<&Path>) {
+        let Some(path) = path else {
+            return;
+        };
+        match serde_json::to_vec_pretty(self) {
+            Ok(bytes) => mako_mods::save_behind(path, bytes),
+            Err(error) => log::warn!("cannot save settings: {error}"),
+        }
+    }
+
+    /// Once: each volume becomes the quieter of the two that the versions kept apart, so that
+    /// nothing the player turned down comes back. True when `options` changed.
+    pub fn share_sound(&mut self, options: &mut ModernOptions) -> bool {
+        if std::mem::replace(&mut self.sound_shared, true) {
+            return false;
+        }
+        let before = options.clone();
+        for (setting, category) in VOLUMES {
+            if let Some(category) = category
+                && let Some(&volume) = self.sound.get(category.name())
+            {
+                options.set(setting, options.get(setting).min(volume));
             }
         }
+        *options != before
     }
 
     pub fn capture_sound(&mut self, volumes: &Volumes) {
@@ -89,6 +114,31 @@ mod tests {
         dir
     }
 
+    fn shared(mut settings: Settings) -> Volumes {
+        let mut options = ModernOptions::default();
+        settings.share_sound(&mut options);
+        let volumes = Volumes::default();
+        options.apply_volumes(&volumes);
+        volumes
+    }
+
+    #[test]
+    fn the_first_share_keeps_the_quieter_volume_and_happens_once() {
+        use crate::v774_settings::Setting;
+
+        let mut settings = Settings::default();
+        settings.sound.insert("master".into(), 1.0);
+        settings.sound.insert("music".into(), 0.0);
+        let mut options = ModernOptions::default();
+        options.set(Setting::VolumeMaster, 0.5);
+        assert!(settings.share_sound(&mut options));
+        assert_eq!(options.get(Setting::VolumeMaster), 0.5);
+        assert_eq!(options.get(Setting::VolumeMusic), 0.0);
+        options.set(Setting::VolumeMusic, 0.75);
+        assert!(!settings.share_sound(&mut options));
+        assert_eq!(options.get(Setting::VolumeMusic), 0.75);
+    }
+
     #[test]
     fn volumes_round_trip_through_the_file() {
         let dir = scratch("roundtrip");
@@ -101,8 +151,7 @@ mod tests {
         settings.save(Some(&path)).unwrap();
 
         let loaded = Settings::load(Some(&path));
-        let restored = Volumes::default();
-        loaded.apply_sound(&restored);
+        let restored = shared(loaded);
         assert_eq!(restored.get(Category::Music), 0.25);
         assert_eq!(restored.get(Category::Block), 0.0);
         assert_eq!(restored.get(Category::Master), 1.0);
@@ -121,7 +170,8 @@ mod tests {
         settings.save(Some(&path)).unwrap();
         assert_eq!(Settings::load(Some(&path)).cape, CapeChoice::MAKO_BETA);
         std::fs::write(&path, r#"{"cape":"contributor"}"#).unwrap();
-        assert_eq!(Settings::load(Some(&path)).cape, CapeChoice::CONTRIBUTOR);
+        let old_name = Settings::load(Some(&path)).cape;
+        assert_eq!(old_name.item().as_deref(), Some("mako_contributor"));
         std::fs::write(&path, r#"{"cape":"later_cape"}"#).unwrap();
         let later = Settings::load(Some(&path)).cape;
         assert_eq!(later.item().as_deref(), Some("later_cape"));
@@ -169,11 +219,10 @@ mod tests {
         std::fs::write(&path, r#"{"sound":{"music":"loud"}}"#).unwrap();
         assert_eq!(Settings::load(Some(&path)), Settings::default());
         assert_eq!(Settings::load(None), Settings::default());
-        let volumes = Volumes::default();
         let mut hostile = Settings::default();
         hostile.sound.insert("music".into(), f32::MAX);
         hostile.sound.insert("block".into(), -4.0);
-        hostile.apply_sound(&volumes);
+        let volumes = shared(hostile);
         assert_eq!(volumes.get(Category::Music), 1.0);
         assert_eq!(volumes.get(Category::Block), 0.0);
         let _ = std::fs::remove_dir_all(dir);

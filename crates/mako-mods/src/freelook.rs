@@ -22,6 +22,15 @@ impl FreeLook {
         self.view
     }
 
+    pub fn add_degrees(&mut self, yaw_delta: f32, pitch_delta: f32) -> bool {
+        let Some((yaw, pitch)) = &mut self.view else {
+            return false;
+        };
+        *yaw += yaw_delta;
+        *pitch = (*pitch + pitch_delta).clamp(-90.0, 90.0);
+        true
+    }
+
     pub fn turn(&mut self, delta_x: f64, delta_y: f64, sensitivity: f32) -> bool {
         let Some((yaw, pitch)) = &mut self.view else {
             return false;

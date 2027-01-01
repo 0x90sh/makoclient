@@ -1,3 +1,6 @@
+use std::sync::Arc;
+
+use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::hud::clientbound::{
     BossBarAction, BossEvent, ChangeDifficulty, ClearTitles, InitializeBorder, ObjectiveAction,
@@ -7,7 +10,7 @@ use mako_protocol::v774::hud::clientbound::{
     TeamAction, TeamParameters, TickingState as TickingStatePacket, TickingStep,
 };
 use mako_protocol::v774::nbt::Nbt;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 pub const DISPLAY_SLOT_LIST: i32 = 0;
 pub const DISPLAY_SLOT_SIDEBAR: i32 = 1;
@@ -93,7 +96,11 @@ pub struct Scoreboard {
     objectives: FxHashMap<String, Objective>,
     display_slots: FxHashMap<i32, String>,
     teams: FxHashMap<String, Team>,
+    /// The name of the one team each member is in. Name tags ask for it in every frame, and teams can
+    /// have thousands of members.
+    team_by_member: FxHashMap<String, Arc<str>>,
     generation: u64,
+    tag_generation: u64,
 }
 
 impl Scoreboard {
@@ -103,12 +110,30 @@ impl Scoreboard {
         self.generation
     }
 
+    /// Changes with every packet that may change a name tag: those of teams and of what stands
+    /// below the names, but not the scores of a sidebar, which many servers send all the time.
+    pub fn tag_generation(&self) -> u64 {
+        self.tag_generation
+    }
+
     fn touch(&mut self) {
         self.generation = self.generation.wrapping_add(1);
     }
 
-    pub fn apply_objective(&mut self, p: &SetObjective) {
+    fn touch_tags(&mut self) {
+        self.tag_generation = self.tag_generation.wrapping_add(1);
+    }
+
+    fn touch_scores_of(&mut self, objective: &str) {
         self.touch();
+        let below = self.display_slots.get(&DISPLAY_SLOT_BELOW_NAME);
+        if below.is_some_and(|name| name == objective) {
+            self.touch_tags();
+        }
+    }
+
+    pub fn apply_objective(&mut self, p: &SetObjective) {
+        self.touch_scores_of(&p.name);
         match &p.action {
             ObjectiveAction::Create {
                 display_name,
@@ -146,6 +171,9 @@ impl Scoreboard {
 
     pub fn apply_display(&mut self, p: &SetDisplayObjective) {
         self.touch();
+        if p.slot == DISPLAY_SLOT_BELOW_NAME {
+            self.touch_tags();
+        }
         if p.objective.is_empty() {
             self.display_slots.remove(&p.slot);
         } else {
@@ -154,7 +182,7 @@ impl Scoreboard {
     }
 
     pub fn apply_score(&mut self, p: &SetScore) -> bool {
-        self.touch();
+        self.touch_scores_of(&p.objective);
         let Some(obj) = self.objectives.get_mut(&p.objective) else {
             return false;
         };
@@ -170,14 +198,16 @@ impl Scoreboard {
     }
 
     pub fn reset_score(&mut self, p: &ResetScore) {
-        self.touch();
         match &p.objective {
             Some(name) => {
+                self.touch_scores_of(name);
                 if let Some(obj) = self.objectives.get_mut(name) {
                     obj.scores.remove(&p.owner);
                 }
             }
             None => {
+                self.touch();
+                self.touch_tags();
                 for obj in self.objectives.values_mut() {
                     obj.scores.remove(&p.owner);
                 }
@@ -187,26 +217,20 @@ impl Scoreboard {
 
     pub fn apply_team(&mut self, p: &SetPlayerTeam) {
         self.touch();
+        self.touch_tags();
         match &p.action {
             TeamAction::Create {
                 parameters,
                 players,
             } => {
-                self.remove_members_everywhere(players);
-                let mut members = Vec::new();
-                for player in players {
-                    if !members.contains(player) {
-                        members.push(player.clone());
-                    }
-                }
+                self.remove_team(&p.name);
+                let members = self.join(&p.name, players);
                 self.teams.insert(
                     p.name.clone(),
                     Team::from_parameters(p.name.clone(), parameters, members),
                 );
             }
-            TeamAction::Remove => {
-                self.teams.remove(&p.name);
-            }
+            TeamAction::Remove => self.remove_team(&p.name),
             TeamAction::Update(parameters) => {
                 if let Some(team) = self.teams.get_mut(&p.name) {
                     team.apply_parameters(parameters);
@@ -216,35 +240,60 @@ impl Scoreboard {
                 if !self.teams.contains_key(&p.name) {
                     return;
                 }
-                self.remove_members_except(&p.name, players);
+                let joined = self.join(&p.name, players);
                 if let Some(team) = self.teams.get_mut(&p.name) {
-                    for player in players {
-                        if !team.members.contains(player) {
-                            team.members.push(player.clone());
-                        }
-                    }
+                    team.members.extend(joined);
                 }
             }
             TeamAction::RemovePlayers(players) => {
-                if let Some(team) = self.teams.get_mut(&p.name) {
-                    team.members.retain(|m| !players.contains(m));
+                let Some(team) = self.teams.get_mut(&p.name) else {
+                    return;
+                };
+                let index = &mut self.team_by_member;
+                let before = index.len();
+                for player in players {
+                    if index.get(player).is_some_and(|name| **name == *p.name) {
+                        index.remove(player);
+                    }
+                }
+                if index.len() < before {
+                    team.members.retain(|member| index.contains_key(member));
                 }
             }
         }
     }
 
-    fn remove_members_everywhere(&mut self, players: &[String]) {
-        for team in self.teams.values_mut() {
-            team.members.retain(|m| !players.contains(m));
+    fn remove_team(&mut self, name: &str) {
+        for member in self.teams.remove(name).into_iter().flat_map(|t| t.members) {
+            self.team_by_member.remove(&member);
         }
     }
 
-    fn remove_members_except(&mut self, keep_team: &str, players: &[String]) {
-        for (name, team) in &mut self.teams {
-            if name != keep_team {
-                team.members.retain(|m| !players.contains(m));
+    /// Takes `players` out of their other teams and returns those who were not in the team `name` yet.
+    fn join(&mut self, name: &str, players: &[String]) -> Vec<String> {
+        let name: Arc<str> = name.into();
+        let mut joined = Vec::new();
+        let mut left = FxHashSet::default();
+        for player in players {
+            match self.team_by_member.get_mut(player) {
+                Some(old) if *old == name => continue,
+                Some(old) => {
+                    left.insert(std::mem::replace(old, name.clone()));
+                }
+                None => {
+                    self.team_by_member.insert(player.clone(), name.clone());
+                }
+            }
+            joined.push(player.clone());
+        }
+        let index = &self.team_by_member;
+        for old in left {
+            if let Some(team) = self.teams.get_mut(&*old) {
+                team.members
+                    .retain(|member| index.get(member).is_some_and(|name| *name == old));
             }
         }
+        joined
     }
 
     pub fn objective(&self, name: &str) -> Option<&Objective> {
@@ -278,16 +327,16 @@ impl Scoreboard {
     }
 
     pub fn team_of(&self, member: &str) -> Option<&Team> {
-        self.teams
-            .values()
-            .find(|team| team.members.iter().any(|m| m == member))
+        self.teams.get(&**self.team_by_member.get(member)?)
     }
 
     pub fn clear(&mut self) {
         self.touch();
+        self.touch_tags();
         self.objectives.clear();
         self.display_slots.clear();
         self.teams.clear();
+        self.team_by_member.clear();
     }
 }
 
@@ -327,26 +376,40 @@ impl TitleState {
     }
 }
 
+/// How the world border moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BorderMove {
+    Stands,
+    Shrinks,
+    Grows,
+}
+
+/// The world border as the client shows it. It moves by ticks, not by the clock, and the time in
+/// the packets is in ticks (`1.21.11-border`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WorldBorder {
-    pub center_x: f64,
-    pub center_z: f64,
-    pub old_diameter: f64,
-    pub new_diameter: f64,
-    pub lerp_time_ms: i64,
+    pub center: [f64; 2],
+    /// The diameter the move began with.
+    from: f64,
+    /// The diameter it ends with, or has when it stands.
+    target: f64,
+    /// The ticks the move takes; none when it stands.
+    duration: i64,
+    elapsed: i64,
     pub portal_teleport_boundary: i32,
     pub warning_blocks: i32,
+    /// In the unit of the packet.
     pub warning_time: i32,
 }
 
 impl Default for WorldBorder {
     fn default() -> Self {
         Self {
-            center_x: 0.0,
-            center_z: 0.0,
-            old_diameter: DEFAULT_BORDER_DIAMETER,
-            new_diameter: DEFAULT_BORDER_DIAMETER,
-            lerp_time_ms: 0,
+            center: [0.0, 0.0],
+            from: DEFAULT_BORDER_DIAMETER,
+            target: DEFAULT_BORDER_DIAMETER,
+            duration: 0,
+            elapsed: 0,
             portal_teleport_boundary: DEFAULT_BORDER_PORTAL,
             warning_blocks: 5,
             warning_time: 15,
@@ -355,32 +418,38 @@ impl Default for WorldBorder {
 }
 
 impl WorldBorder {
+    /// Takes a packet about the border. `false` for any other one.
+    pub fn apply(&mut self, event: &PlayEvent) -> bool {
+        match event {
+            PlayEvent::InitializeBorder(p) => self.apply_initialize(p),
+            PlayEvent::BorderCenter(p) => self.apply_center(p),
+            PlayEvent::BorderLerpSize(p) => self.apply_lerp_size(p),
+            PlayEvent::BorderSize(p) => self.apply_size(p),
+            PlayEvent::BorderWarningDelay(p) => self.apply_warning_delay(p),
+            PlayEvent::BorderWarningDistance(p) => self.apply_warning_distance(p),
+            _ => return false,
+        }
+        true
+    }
+
     pub fn apply_initialize(&mut self, p: &InitializeBorder) {
-        self.center_x = p.center_x;
-        self.center_z = p.center_z;
-        self.old_diameter = p.old_diameter;
-        self.new_diameter = p.new_diameter;
-        self.lerp_time_ms = p.lerp_time;
+        self.center = [p.center_x, p.center_z];
+        self.resize(p.old_diameter, p.new_diameter, p.lerp_time);
         self.portal_teleport_boundary = p.portal_teleport_boundary;
         self.warning_blocks = p.warning_blocks;
         self.warning_time = p.warning_time;
     }
 
     pub fn apply_center(&mut self, p: &SetBorderCenter) {
-        self.center_x = p.x;
-        self.center_z = p.z;
+        self.center = [p.x, p.z];
     }
 
     pub fn apply_lerp_size(&mut self, p: &SetBorderLerpSize) {
-        self.old_diameter = p.old_diameter;
-        self.new_diameter = p.new_diameter;
-        self.lerp_time_ms = p.lerp_time;
+        self.resize(p.old_diameter, p.new_diameter, p.lerp_time);
     }
 
     pub fn apply_size(&mut self, p: &SetBorderSize) {
-        self.old_diameter = p.diameter;
-        self.new_diameter = p.diameter;
-        self.lerp_time_ms = 0;
+        self.resize(p.diameter, p.diameter, 0);
     }
 
     pub fn apply_warning_delay(&mut self, p: &SetBorderWarningDelay) {
@@ -389,6 +458,102 @@ impl WorldBorder {
 
     pub fn apply_warning_distance(&mut self, p: &SetBorderWarningDistance) {
         self.warning_blocks = p.warning_blocks;
+    }
+
+    fn resize(&mut self, from: f64, target: f64, ticks: i64) {
+        let moves = ticks > 0 && from != target;
+        self.from = if moves { from } else { target };
+        self.target = target;
+        self.duration = if moves { ticks } else { 0 };
+        self.elapsed = 0;
+    }
+
+    /// One tick of the client.
+    pub fn tick(&mut self) {
+        if self.duration == 0 {
+            return;
+        }
+        self.elapsed += 1;
+        if self.elapsed >= self.duration {
+            self.resize(self.target, self.target, 0);
+        }
+    }
+
+    fn size_after(&self, ticks: i64) -> f64 {
+        if self.duration == 0 {
+            return self.target;
+        }
+        let progress = ticks.max(0) as f64 / self.duration as f64;
+        self.from + progress * (self.target - self.from)
+    }
+
+    /// The diameter: 0 is the one of the tick before, 1 the one of this tick.
+    pub fn size(&self, partial: f32) -> f64 {
+        let (before, now) = (
+            self.size_after(self.elapsed - 1),
+            self.size_after(self.elapsed),
+        );
+        before + f64::from(partial) * (now - before)
+    }
+
+    /// The smallest x and z and the largest x and z inside, never beyond the limit of the server
+    /// (`border_limit` in `1.21.11-network`).
+    pub fn edges(&self, partial: f32) -> [f64; 4] {
+        let half = self.size(partial) / 2.0;
+        let limit = f64::from(self.portal_teleport_boundary);
+        let [x, z] = self.center;
+        [x - half, z - half, x + half, z + half].map(|edge| edge.max(-limit).min(limit))
+    }
+
+    pub fn moves(&self) -> BorderMove {
+        match self.duration {
+            0 => BorderMove::Stands,
+            _ if self.target < self.from => BorderMove::Shrinks,
+            _ => BorderMove::Grows,
+        }
+    }
+
+    /// How much the diameter changes in a tick, never negative.
+    pub fn speed(&self) -> f64 {
+        match self.duration {
+            0 => 0.0,
+            ticks => (self.target - self.from).abs() / ticks as f64,
+        }
+    }
+
+    pub fn target(&self) -> f64 {
+        self.target
+    }
+
+    /// The ticks until it stands.
+    pub fn ticks_left(&self) -> i64 {
+        self.duration - self.elapsed
+    }
+
+    /// How red the edge of the screen gets for a player at a place: nothing from the warning
+    /// distance on, 1 at the border and outside. A moving border also warns that many ticks ahead,
+    /// but not of more than it still has to go (`1.21.11-shots-border2`, `-border4`, `-border8`).
+    /// Outside it is 1 even without any warning distance, and on the edge then 0 (`-border10`).
+    pub fn warning(&self, at: [f64; 2]) -> f32 {
+        let ahead =
+            (self.speed() * f64::from(self.warning_time)).min((self.target - self.size(1.0)).abs());
+        let within = ahead.max(f64::from(self.warning_blocks));
+        let distance = self.distance_to(at, 1.0);
+        if distance < within {
+            if distance > 0.0 {
+                (1.0 - distance / within) as f32
+            } else {
+                1.0
+            }
+        } else {
+            0.0
+        }
+    }
+
+    /// How far the nearest edge is from a place, negative outside.
+    pub fn distance_to(&self, [x, z]: [f64; 2], partial: f32) -> f64 {
+        let [min_x, min_z, max_x, max_z] = self.edges(partial);
+        (x - min_x).min(max_x - x).min(z - min_z).min(max_z - z)
     }
 }
 
@@ -866,10 +1031,11 @@ mod tests {
             .apply_warning_delay(&SetBorderWarningDelay { warning_time: 5 });
         ui.border
             .apply_warning_distance(&SetBorderWarningDistance { warning_blocks: 3 });
-        assert_eq!(ui.border.new_diameter, 100.0);
+        assert_eq!(ui.border.target(), 100.0);
+        assert_eq!(ui.border.moves(), BorderMove::Shrinks);
         ui.border.apply_size(&SetBorderSize { diameter: 64.0 });
-        assert_eq!(ui.border.old_diameter, 64.0);
-        assert_eq!(ui.border.lerp_time_ms, 0);
+        assert_eq!(ui.border.size(0.0), 64.0);
+        assert_eq!(ui.border.moves(), BorderMove::Stands);
 
         ui.apply_difficulty(&ChangeDifficulty {
             difficulty: 3,
@@ -899,6 +1065,131 @@ mod tests {
         assert_eq!(ui.server_icon.as_deref(), Some(&[1, 2, 3][..]));
     }
 
+    #[test]
+    fn the_border_warns_as_the_real_client_does() {
+        let border = |warning_blocks, warning_time, from: f64, target: f64, lerp_time, ticks| {
+            let mut border = WorldBorder::default();
+            border.apply_initialize(&InitializeBorder {
+                center_x: -459.5,
+                center_z: 0.5,
+                old_diameter: from,
+                new_diameter: target,
+                lerp_time,
+                portal_teleport_boundary: DEFAULT_BORDER_PORTAL,
+                warning_blocks,
+                warning_time,
+            });
+            for _ in 0..ticks {
+                border.tick();
+            }
+            border
+        };
+        // By distance at the east side, the strength measured in the pictures (oracle runs
+        // 52210231271 and 52213571330).
+        for (blocks, size, x, recorded) in [
+            (10, 1000.0, 31.5, 0.094),
+            (10, 1000.0, 32.5, 0.191),
+            (10, 1000.0, 35.5, 0.490),
+            (10, 1000.0, 37.5, 0.689),
+            (10, 1000.0, 39.5, 0.887),
+            (10, 1000.0, 41.0, 1.0),
+            (10, 1000.0, 30.5, 0.0),
+            (10, 991.0, 30.5, 0.447),
+            (50, 991.0, 30.5, 0.886),
+            (6, 991.0, 30.5, 0.081),
+            (5, 991.0, 30.5, 0.0),
+        ] {
+            let ours = border(blocks, 0, size, size, 0, 0).warning([x, 0.5]);
+            assert!(
+                (ours - recorded).abs() < 0.015,
+                "{blocks} {size} {x}: {ours}"
+            );
+        }
+        // At the other sides (oracle run 52302224061).
+        for (center, size, at, recorded) in [
+            ([496.5, 0.5], 1000.0, [0.1, 0.5], 0.639),
+            ([496.5, 0.5], 1000.0, [0.9, 0.5], 0.557),
+            ([496.5, 0.5], 1000.0, [-0.9, 0.5], 0.735),
+            ([0.5, 496.5], 1000.0, [0.5, 0.1], 0.639),
+            ([0.5, 496.5], 1000.0, [0.5, -0.9], 0.737),
+            ([0.5, -495.5], 1000.0, [0.5, 0.1], 0.555),
+            ([0.5, -495.5], 1000.0, [0.5, -0.9], 0.457),
+            ([496.5, 0.5], 1001.0, [0.9, 0.5], 0.509),
+        ] {
+            let mut side = border(10, 0, size, size, 0, 0);
+            side.center = center;
+            let ours = side.warning(at);
+            assert!((ours - recorded).abs() < 0.01, "{center:?} {at:?}: {ours}");
+        }
+        // Without a warning distance (oracle run 52339208630): the west side 5 and 0.5 blocks away,
+        // right on it, and 0.5, 5 and 50 blocks outside; then with a warning time or a move.
+        for (center, target, takes, time, recorded) in [
+            (495.5, 1000.0, 0, 0, 0.0),
+            (500.0, 1000.0, 0, 0, 0.0),
+            (500.5, 1000.0, 0, 0, 0.0),
+            (501.0, 1000.0, 0, 0, 1.0),
+            (505.5, 1000.0, 0, 0, 1.0),
+            (550.5, 1000.0, 0, 0, 1.0),
+            (505.5, 1000.0, 0, 15, 1.0),
+            (505.5, 900.0, 8000, 0, 1.0),
+            (505.5, 1100.0, 8000, 0, 1.0),
+            (505.5, 900.0, 8000, 15, 1.0),
+            (495.5, 900.0, 8000, 15, 0.0),
+        ] {
+            let mut edge = border(0, time, 1000.0, target, takes, 4);
+            edge.center = [center, 0.5];
+            let ours = edge.warning([0.5, 0.5]);
+            assert_eq!(ours, recorded, "{center} {target} {time}");
+        }
+        // Whatever a server sends, the strength is a number.
+        let odd = [0.0, -1.0, 1e300, f64::INFINITY, f64::NEG_INFINITY, f64::NAN];
+        for (from, target) in odd.into_iter().flat_map(|a| odd.map(|b| (a, b))) {
+            for (blocks, time, takes) in [(0, 0, 0), (-5, -5, 100), (i32::MAX, i32::MAX, 1)] {
+                for x in [0.5, 1e9, f64::NAN] {
+                    let ours = border(blocks, time, from, target, takes, 1).warning([x, 0.5]);
+                    assert!(
+                        (0.0..=1.0).contains(&ours),
+                        "{from} {target} {blocks}: {ours}"
+                    );
+                }
+            }
+        }
+        // By time (oracle run 52215304613): size, target, ticks of the move, warning time.
+        for (from, target, takes, time, ticks, recorded) in [
+            (1020.0, 220.0, 8000, 1000, 2, 0.801),
+            (986.0, 186.0, 8000, 1000, 2, 0.969),
+            (986.0, 186.0, 800, 15, 2, 0.867),
+            (1020.0, 220.0, 8000, 1_000_000, 2, 0.973),
+            (1020.0, 1820.0, 8000, 1_000_000, 2, 0.973),
+            (1020.0, 1820.0, 8000, 15, 2, 0.0),
+            (1020.0, 220.0, 800, 15, 2, 0.0),
+        ] {
+            let ours = border(0, time, from, target, takes, ticks).warning([30.5, 0.5]);
+            assert!(
+                (ours - recorded).abs() < 0.01,
+                "{from} {target} {time}: {ours}"
+            );
+        }
+        // Towards the end of a move (oracle run 52302224061).
+        for (from, target, ticks, recorded) in [
+            (1040.0, 940.0, 100, 0.431),
+            (1040.0, 940.0, 200, 0.395),
+            (1040.0, 940.0, 300, 0.293),
+            (1040.0, 940.0, 360, 0.0),
+            (940.0, 1040.0, 20, 0.921),
+            (940.0, 1040.0, 100, 0.768),
+            (940.0, 1040.0, 300, 0.0),
+        ] {
+            let mut moving = border(0, 1_000_000, from, target, 400, ticks);
+            moving.center[0] = -464.5;
+            let ours = moving.warning([0.5, 0.5]);
+            assert!(
+                (ours - recorded).abs() < 0.01,
+                "{from} {target} {ticks}: {ours}"
+            );
+        }
+    }
+
     fn objective(sb: &mut Scoreboard, name: &str) {
         sb.apply_objective(&SetObjective {
             name: name.into(),
@@ -926,6 +1217,75 @@ mod tests {
                 players: players.iter().map(|p| (*p).to_string()).collect(),
             },
         });
+    }
+
+    fn change(sb: &mut Scoreboard, name: &str, action: TeamAction) {
+        sb.apply_team(&SetPlayerTeam {
+            name: name.into(),
+            action,
+        });
+    }
+
+    #[test]
+    fn everybody_is_in_the_last_team_that_took_them() {
+        let players = |names: &[&str]| names.iter().map(|name| (*name).to_string()).collect();
+        let mut sb = Scoreboard::default();
+        team(&mut sb, "red", 12, &["a", "b", "c", "a"]);
+        team(&mut sb, "blue", 9, &["c", "d"]);
+        assert_eq!(sb.team("red").unwrap().members, ["a", "b"]);
+        let of = |sb: &Scoreboard, name: &str| sb.team_of(name).map(|team| team.name.clone());
+        assert_eq!(of(&sb, "c").as_deref(), Some("blue"));
+        // Those who are there already keep their place, and a name that comes twice counts once.
+        change(
+            &mut sb,
+            "red",
+            TeamAction::AddPlayers(players(&["d", "b", "e", "e"])),
+        );
+        assert_eq!(sb.team("red").unwrap().members, ["a", "b", "d", "e"]);
+        assert_eq!(sb.team("blue").unwrap().members, ["c"]);
+        // A team takes out only its own members.
+        change(
+            &mut sb,
+            "blue",
+            TeamAction::RemovePlayers(players(&["a", "c", "nobody"])),
+        );
+        assert!(sb.team("blue").unwrap().members.is_empty());
+        assert_eq!(of(&sb, "a").as_deref(), Some("red"));
+        assert_eq!(of(&sb, "c"), None);
+        change(&mut sb, "gone", TeamAction::AddPlayers(players(&["a"])));
+        assert_eq!(of(&sb, "a").as_deref(), Some("red"));
+        // Made again it has only the members of the new packet.
+        team(&mut sb, "red", 12, &["b", "f"]);
+        assert_eq!(sb.team("red").unwrap().members, ["b", "f"]);
+        assert_eq!(of(&sb, "a"), None);
+        change(&mut sb, "red", TeamAction::Remove);
+        assert_eq!(of(&sb, "b"), None);
+        sb.clear();
+        team(&mut sb, "green", 10, &["b"]);
+        assert_eq!(of(&sb, "b").as_deref(), Some("green"));
+    }
+
+    /// Servers keep everybody who ever joined in one team, and the packets are applied between two frames.
+    #[test]
+    fn a_team_of_a_hundred_thousand_does_not_hold_up_the_game() {
+        let names: Vec<String> = (0..100_000).map(|i| format!("player_{i}")).collect();
+        let all: Vec<&str> = names.iter().map(String::as_str).collect();
+        let started = std::time::Instant::now();
+        let mut sb = Scoreboard::default();
+        team(&mut sb, "all", 0, &all);
+        team(&mut sb, "all", 0, &all);
+        change(&mut sb, "all", TeamAction::AddPlayers(names.clone()));
+        assert_eq!(sb.team("all").unwrap().members, names);
+        team(&mut sb, "new", 0, &all[..50_000]);
+        assert_eq!(sb.team("all").unwrap().members, names[50_000..]);
+        change(
+            &mut sb,
+            "all",
+            TeamAction::RemovePlayers(names[50_000..99_999].to_vec()),
+        );
+        assert_eq!(sb.team("all").unwrap().members, names[99_999..]);
+        // Name by name this is billions of comparisons, minutes even in a release build.
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
     }
 
     #[test]
@@ -968,6 +1328,109 @@ mod tests {
             ),
             (8, 9, 10)
         );
+    }
+
+    /// `border_limit` in `1.21.11-network`, run 52556170442.
+    #[test]
+    fn the_border_never_lies_beyond_the_limit_the_server_sends() {
+        let edges = |center_x, diameter, limit| {
+            let mut border = WorldBorder::default();
+            border.apply_initialize(&InitializeBorder {
+                center_x,
+                center_z: 0.0,
+                old_diameter: diameter,
+                new_diameter: diameter,
+                lerp_time: 0,
+                portal_teleport_boundary: limit,
+                warning_blocks: 5,
+                warning_time: 15,
+            });
+            border.edges(1.0)
+        };
+        let wide = 59_999_968.0;
+        assert_eq!(edges(0.0, wide, 100), [-100.0, -100.0, 100.0, 100.0]);
+        assert_eq!(edges(50.0, 120.0, 100), [-10.0, -60.0, 100.0, 60.0]);
+        assert_eq!(edges(0.0, wide, 1000), [-1000.0, -1000.0, 1000.0, 1000.0]);
+        // Not recorded: it only must not crash.
+        edges(0.0, wide, i32::MIN);
+    }
+
+    /// `shrink_seconds` in `1.21.11-border`: from 16 to 6 in 100 ticks.
+    #[test]
+    fn the_border_moves_by_ticks_like_the_real_one() {
+        let mut border = WorldBorder::default();
+        border.apply_center(&SetBorderCenter { x: 0.5, z: 0.5 });
+        border.apply_lerp_size(&SetBorderLerpSize {
+            old_diameter: 16.0,
+            new_diameter: 6.0,
+            lerp_time: 100,
+        });
+        assert_eq!(border.size(1.0), 16.0);
+        border.tick();
+        assert_eq!([border.size(1.0), border.edges(0.0)[3]], [15.9, 8.5]);
+        assert_eq!(border.edges(0.25)[3], 8.4875);
+        assert_eq!((border.ticks_left(), border.speed()), (99, 0.1));
+        for _ in 0..55 {
+            border.tick();
+        }
+        assert_eq!(border.size(1.0), 10.399_999_999_999_999);
+        assert_eq!(border.moves(), BorderMove::Shrinks);
+        for _ in 0..44 {
+            border.tick();
+        }
+        assert_eq!(border.moves(), BorderMove::Stands);
+        assert_eq!(border.edges(0.0), [-2.5, -2.5, 3.5, 3.5]);
+        assert_eq!(border.distance_to([0.5, 6.5], 1.0), -3.0);
+    }
+
+    #[test]
+    fn only_what_a_name_tag_shows_moves_its_generation() {
+        let mut sb = Scoreboard::default();
+        let mut seen = sb.tag_generation();
+        let mut moved = |sb: &Scoreboard| {
+            let changed = sb.tag_generation() != seen;
+            seen = sb.tag_generation();
+            changed
+        };
+        let score = |objective: &str| SetScore {
+            owner: "Steve".into(),
+            objective: objective.into(),
+            score: 1,
+            display: None,
+            number_format: None,
+        };
+        let show = |slot, objective: &str| SetDisplayObjective {
+            slot,
+            objective: objective.into(),
+        };
+        let reset = |objective: Option<&str>| ResetScore {
+            owner: "Steve".into(),
+            objective: objective.map(Into::into),
+        };
+        objective(&mut sb, "coins");
+        objective(&mut sb, "hearts");
+        sb.apply_display(&show(DISPLAY_SLOT_SIDEBAR, "coins"));
+        sb.apply_score(&score("coins"));
+        sb.apply_score(&score("hearts"));
+        sb.reset_score(&reset(Some("coins")));
+        assert!(!moved(&sb));
+
+        sb.apply_display(&show(DISPLAY_SLOT_BELOW_NAME, "hearts"));
+        assert!(moved(&sb));
+        sb.apply_score(&score("hearts"));
+        assert!(moved(&sb));
+        sb.apply_score(&score("coins"));
+        assert!(!moved(&sb));
+        sb.reset_score(&reset(Some("hearts")));
+        assert!(moved(&sb));
+        sb.reset_score(&reset(None));
+        assert!(moved(&sb));
+        objective(&mut sb, "hearts");
+        assert!(moved(&sb));
+        team(&mut sb, "red", 12, &["Steve"]);
+        assert!(moved(&sb));
+        sb.clear();
+        assert!(moved(&sb));
     }
 
     #[test]

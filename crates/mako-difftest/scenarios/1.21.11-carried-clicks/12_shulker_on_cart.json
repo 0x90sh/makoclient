@@ -1,0 +1,178 @@
+{
+ "name": "shulker_on_cart",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "settle": 20,
+ "record_targets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "summon minecraft:minecart -2.0 4.5 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v0\"],Rotation:[0f,0f]}",
+    "summon minecraft:shulker -2.0 4.5 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p0,limit=1] mount @e[tag=v0,limit=1]"
+   ]
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~0.25 ~ ~"
+   ]
+  },
+  {
+   "tick": 9,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~0.25 ~ ~"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~0.25 ~ ~"
+   ]
+  },
+  {
+   "tick": 11,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~0.25 ~ ~"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~0.25 ~ ~"
+   ]
+  },
+  {
+   "tick": 13,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~0.25 ~ ~"
+   ]
+  },
+  {
+   "tick": 14,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~0.25 ~ ~"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~0.25 ~ ~"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~0.25 ~ ~"
+   ]
+  },
+  {
+   "tick": 17,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~0.25 ~ ~"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~2.5 ~ ~"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "fill -8 4 -8 8 12 40 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "C"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "C",
+   "yaw": 45.0
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "C",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "C",
+   "yaw": -45.0
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ]
+}

@@ -56,7 +56,7 @@ pub struct Interactor {
     destroy_delay: u8,
     selected_slot: i16,
     cooldown: AttackCooldown,
-    /// Attacks and misses so far; the first-person hand restarts its charge on each.
+    /// Attacks, misses and given up digs so far; the first-person hand restarts its charge on each.
     attacks: u32,
 }
 
@@ -86,6 +86,23 @@ impl Interactor {
         }
     }
 
+    /// What a new player after a Respawn takes over: a dig goes on, and so do the sequence numbers.
+    /// The charge starts over (`109_attack_key_through_death` in `1.21.11-held-keys`).
+    pub fn after_respawn(self) -> Self {
+        let mut next = Self {
+            digging: self.digging,
+            attacks: self.attacks,
+            ..Self::with_sequence(self.sequence)
+        };
+        next.reset_attack();
+        next
+    }
+
+    /// Another dimension counts from the start (`05_attack_button` in `1.21.11-held-keys-dimension`).
+    pub fn restart_sequence(&mut self) {
+        self.sequence = 0;
+    }
+
     /// Advances the attack charge by one tick. Called once per player tick.
     pub fn tick_attack(&mut self) {
         self.cooldown.tick();
@@ -97,13 +114,20 @@ impl Interactor {
         self.cooldown.reset();
     }
 
+    /// Restarts the attack charge and lowers the hand: an attack does it, a miss, and a dig that
+    /// is given up (`1.21.11-held-keys`).
+    pub fn restart_charge(&mut self) {
+        self.cooldown.reset();
+        self.attacks = self.attacks.wrapping_add(1);
+    }
+
     /// Sets the attack speed the charge uses from the next tick on. Vanilla applies the
     /// held item's attack speed one tick after a slot change.
     pub fn set_attack_speed(&mut self, attack_speed: f64) {
         self.cooldown.attack_speed = attack_speed;
     }
 
-    /// How many attacks and misses the attack key has made.
+    /// How often [`Self::restart_charge`] ran.
     pub fn attacks(&self) -> u32 {
         self.attacks
     }
@@ -230,8 +254,7 @@ impl Interactor {
         out: &mut Vec<InteractionPacket>,
     ) {
         if let Some(entity) = entity {
-            self.cooldown.reset();
-            self.attacks = self.attacks.wrapping_add(1);
+            self.restart_charge();
             out.push(InteractionPacket::Attack(Interact {
                 target: entity.id,
                 kind: InteractKind::Attack,
@@ -242,8 +265,7 @@ impl Interactor {
         }
         match hit {
             None => {
-                self.cooldown.reset();
-                self.attacks = self.attacks.wrapping_add(1);
+                self.restart_charge();
                 out.push(self.swing());
             }
             Some(hit) => {
@@ -271,8 +293,7 @@ impl Interactor {
 
     /// A click with a spear: the stab and a swing.
     pub fn stab(&mut self) -> [InteractionPacket; 2] {
-        self.cooldown.reset();
-        self.attacks = self.attacks.wrapping_add(1);
+        self.restart_charge();
         let stab = InteractionPacket::Action(PlayerAction {
             status: ACTION_STAB,
             location: BlockPos { x: 0, y: 0, z: 0 },
@@ -413,11 +434,6 @@ impl Interactor {
     pub fn is_target(&self, hit: &BlockHit) -> bool {
         !self.other_tool
             && self.digging.map_or(self.broke, |dig| Some(dig.pos)) == Some(block_pos(hit))
-    }
-
-    /// Forgets the block being dug without a packet.
-    pub fn clear_digging(&mut self) {
-        self.digging = None;
     }
 
     pub fn press_use(

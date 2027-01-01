@@ -7,6 +7,8 @@
 
 use mako_protocol::v774::slot::{DataComponent, Slot};
 
+use crate::hand::{SwapStyle, ease};
+
 /// How far a lagging view angle moves towards the view angle each tick.
 const SWAY_FOLLOW: f32 = 0.5;
 /// The most a hand height changes in one tick.
@@ -40,11 +42,11 @@ impl Side {
     /// One tick towards `target` (the height the held item allows). `shrink`
     /// lets a smaller stack of the same item replace the visible one without
     /// a dip: the real client shortens the very stack it is holding.
-    fn follow(&mut self, held: &Slot, target: f32, shrink: bool) {
+    fn follow(&mut self, held: &Slot, target: f32, shrink: bool, step: f32) {
         self.last = self.now;
         let exact = same_for_hand(&self.visible, held) || (shrink && self.shrunk_to(held));
         let target = if exact { target } else { 0.0 };
-        self.now += (target - self.now).clamp(-HEIGHT_STEP, HEIGHT_STEP);
+        self.now += (target - self.now).clamp(-step, step);
         self.settle(held, exact);
     }
 
@@ -67,9 +69,9 @@ impl Side {
                 .eq(self.visible.added.iter().filter(kept))
     }
 
-    fn lower(&mut self, held: &Slot) {
+    fn lower(&mut self, held: &Slot, step: f32) {
         self.last = self.now;
-        self.now = (self.now - HEIGHT_STEP).clamp(0.0, 1.0);
+        self.now = (self.now - step).clamp(0.0, 1.0);
         self.settle(held, false);
     }
 
@@ -99,8 +101,9 @@ pub struct HandTick<'a> {
     pub attacks: u32,
     /// The selected hotbar slot.
     pub selected: i16,
-    /// The main hand does not dip while its attack recovers: a spear (`first_netherite`).
-    pub stays_up: bool,
+    /// The main hand holds a spear, which a stab does not lower (`first_netherite`). When it is taken
+    /// into the hand it comes up as slowly as any weapon (`1.21.11-spear-hand`).
+    pub stabs: bool,
 }
 
 /// The hand for one frame.
@@ -131,6 +134,8 @@ pub struct HandMotion {
     /// The boat keys of the tick before: the real client sets its busy flag
     /// after the hand has moved (`boat_paddle` trace).
     busy_before: bool,
+    /// The Smooth Item Swap mod.
+    swap: Option<SwapStyle>,
 }
 
 impl HandMotion {
@@ -144,7 +149,9 @@ impl HandMotion {
         // An attack restarts the charge before this tick's step (`sword_charge`).
         if tick.attacks != self.attacks {
             self.attacks = tick.attacks;
-            self.since = 0;
+            if !tick.stabs {
+                self.since = 0;
+            }
         }
         self.since = self.since.saturating_add(1);
         self.shrink = self.shrink.saturating_sub(1);
@@ -161,9 +168,10 @@ impl HandMotion {
         };
         let changed = item != std::mem::replace(&mut self.type_item, item);
         let busy = std::mem::replace(&mut self.busy_before, tick.hands_busy);
+        let step = HEIGHT_STEP * self.swap.map_or(1.0, |swap| swap.speed);
         if busy {
-            self.main.lower(tick.main);
-            self.off.lower(tick.off);
+            self.main.lower(tick.main, step);
+            self.off.lower(tick.off, step);
             if changed {
                 self.since = 0;
             }
@@ -176,16 +184,28 @@ impl HandMotion {
         };
         let ratio = (self.since as f32 / (20.0 / speed)).clamp(0.0, 1.0);
         let shrink = self.shrink > 0;
-        let height = if tick.stays_up {
-            1.0
-        } else {
-            ratio * ratio * ratio
-        };
-        self.main.follow(tick.main, height, shrink);
-        self.off.follow(tick.off, 1.0, shrink);
+        self.main
+            .follow(tick.main, ratio * ratio * ratio, shrink, step);
+        self.off.follow(tick.off, 1.0, shrink, step);
         if changed {
             self.since = 0;
         }
+    }
+
+    /// After a Respawn, and as long as the loading screen is up, the player's charge does not grow
+    /// and nothing counts as held, while the hands themselves go on from where they were
+    /// (`01_toggled_sneak` and `06_shield_key` in `1.21.11-held-keys-dimension`).
+    pub fn new_player(&mut self) {
+        self.since = 0;
+        self.type_item = 0;
+    }
+
+    pub fn set_swap(&mut self, swap: Option<SwapStyle>) {
+        self.swap = swap;
+    }
+
+    fn drawn(&self, lowered: f32) -> f32 {
+        self.swap.map_or(lowered, |swap| ease(lowered) * swap.depth)
     }
 
     /// A used item raises again from the bottom.
@@ -199,9 +219,41 @@ impl HandMotion {
         side.now = 0.0;
     }
 
+    /// The last one of a stack was put into the world: the hand is empty at once and does not rise again
+    /// (`hand_fill_snow`).
+    pub fn emptied(&mut self, offhand: bool) {
+        let side = if offhand {
+            &mut self.off
+        } else {
+            &mut self.main
+        };
+        side.visible = Slot::empty();
+    }
+
+    /// The held stack changed without a new one from the server: the hand shows it without a dip
+    /// (`bundle_hold`).
+    pub fn changed(&mut self, offhand: bool, before: &Slot, now: &Slot) {
+        let side = if offhand {
+            &mut self.off
+        } else {
+            &mut self.main
+        };
+        if side.visible == *before {
+            side.visible.clone_from(now);
+        }
+    }
+
     /// A use click may be about to shorten the held stack.
     pub fn allow_shrink(&mut self) {
         self.shrink = SHRINK_TICKS;
+    }
+
+    /// After this click only the server shortens the stack, so the hand goes down with its answer: an empty
+    /// map, an eye that goes into a frame, a stack that is put on a mob (`1.21.11-use-map-eye`,
+    /// `1.21.11-wear-use`), and a bundle in use, which loses what it holds and never itself
+    /// (`bundle_taken` and `bundle_switch`).
+    pub fn left_to_server(&mut self) {
+        self.shrink = 0;
     }
 
     /// The main hand for a frame; `partial` is the share of the tick that
@@ -212,7 +264,7 @@ impl HandMotion {
             [pitch - lagging(0), yaw - lagging(1)]
         });
         HandFrame {
-            lowered: self.main.lowered(partial),
+            lowered: self.drawn(self.main.lowered(partial)),
             sway,
             visible: &self.main.visible,
         }
@@ -221,7 +273,7 @@ impl HandMotion {
     /// The off hand for a frame: how far it is lowered and the item that is drawn.
     pub fn off_frame(&self, partial: f32) -> HandFrame<'_> {
         HandFrame {
-            lowered: self.off.lowered(partial),
+            lowered: self.drawn(self.off.lowered(partial)),
             sway: [0.0; 2],
             visible: &self.off.visible,
         }
@@ -267,7 +319,7 @@ mod tests {
             hands_busy: busy,
             attacks: 0,
             selected: 0,
-            stays_up: false,
+            stabs: false,
         });
     }
 
@@ -414,7 +466,7 @@ mod tests {
             hands_busy: false,
             attacks: 0,
             selected: 0,
-            stays_up: false,
+            stabs: false,
         });
         let frame = m.main_frame(1.0, 90.0, 0.0);
         assert!((frame.sway[1] - 45.0).abs() < 1e-4);

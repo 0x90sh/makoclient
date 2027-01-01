@@ -9,14 +9,15 @@
 //! inventory slots, the jar's item registry (`max_damage`) and the stack's
 //! `damage` and `max_damage` components.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use mako_assets::{GuiAtlas, Image, ItemModels};
-use mako_physics_v774::InteractionPacket;
+use mako_physics_v774::{Input, InteractionPacket};
 use mako_protocol::play::ClientPacket;
 use mako_protocol::v774::play::serverbound::PluginMessage;
 use mako_protocol::v774::slot::{DataComponent, Slot};
-use mako_render::Ui;
+use mako_render::{McFont, Ui};
 use mako_world::Inventory;
 use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups};
 
@@ -27,6 +28,7 @@ use crate::hud_mods::{
     modern_counter_item,
 };
 use crate::items::ItemIcons;
+use crate::keybinds::Action;
 use crate::mods::Mods;
 use crate::titles::ActionLine;
 use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src};
@@ -34,7 +36,7 @@ use crate::v774_player::ActiveEffect;
 use crate::widgets::Rect;
 
 /// The widgets that work from 1.21.11 data.
-pub const SUPPORTED: [&str; 29] = [
+pub const SUPPORTED: [&str; 30] = [
     mako_mods::KEYSTROKES,
     mako_mods::CPS,
     mako_mods::FPS,
@@ -58,6 +60,7 @@ pub const SUPPORTED: [&str; 29] = [
     mako_mods::DAY_COUNTER,
     mako_mods::STOPWATCH,
     mako_mods::COMBO,
+    mako_mods::TRADE_INDICATOR,
     mako_mods::COOLDOWNS,
     mako_mods::PACK_DISPLAY,
     mako_mods::SATURATION,
@@ -199,6 +202,8 @@ pub struct ModInput<'a> {
     /// Blocks per second: horizontal, vertical.
     pub speed: Option<(f32, f32)>,
     pub saturation: Option<f32>,
+    /// Health points more than the player hit last.
+    pub trade: Option<i32>,
     /// The day of the world's clock.
     pub day: Option<u64>,
     /// The server's resource pack is on.
@@ -245,7 +250,6 @@ impl ModHud {
         Self {
             mods,
             seen: None,
-            // Unloaded: text falls back to the UI font the 1.21.11 HUD uses.
             font: BitmapFont::from_atlas(&[]),
             items: empty_items(),
             inventory: Inventory::default(),
@@ -262,12 +266,11 @@ impl ModHud {
         }
     }
 
-    /// The enabled local resource packs, lowest priority first (the options' order).
-    pub fn set_packs<'a>(&mut self, entries: impl DoubleEndedIterator<Item = &'a str>) {
+    /// The enabled local resource packs, highest priority first (the options' order).
+    pub fn set_packs<'a>(&mut self, entries: impl Iterator<Item = &'a str>) {
         self.packs.clear();
         self.packs.extend(
             entries
-                .rev()
                 .filter_map(crate::v774_packs::entry_name)
                 .map(str::to_string),
         );
@@ -284,8 +287,12 @@ impl ModHud {
         now: Instant,
     ) {
         match packet {
-            InteractionPacket::Attack(attack) if is_player(attack.target) => {
-                self.mods.combo.attack(attack.target, now);
+            InteractionPacket::Attack(attack) => {
+                let player = is_player(attack.target);
+                if player {
+                    self.mods.combo.attack(attack.target, now);
+                }
+                self.mods.kills.attack(attack.target, player, now);
             }
             InteractionPacket::UseItem(used) => {
                 if let Some(item) = held(used.hand).and_then(cooldown_item) {
@@ -299,11 +306,12 @@ impl ModHud {
     /// The server says an entity was hurt: a hit of ours counts, one of the player's own
     /// ends the combo.
     pub fn hurt(&mut self, entity: i32, own: i32, now: Instant) {
-        self.mods.combo.hurt(entity, Some(own), now);
+        self.mods.hurt(entity, Some(own), now);
     }
 
     pub fn respawned(&mut self) {
         self.mods.cooldowns.reset();
+        self.mods.trade.reset();
     }
 
     /// The stopwatch key (start, stop, reset). Whether `code` was its key.
@@ -354,6 +362,17 @@ impl ModHud {
     pub fn release(&mut self) {
         self.attack_held = false;
         self.use_held = false;
+        self.mods.sneak.release();
+    }
+
+    pub fn set_font(&mut self, font: Option<Arc<McFont>>) {
+        if let Some(font) = font {
+            self.font = BitmapFont::from_atlas(&[]).with_wide(font);
+        }
+    }
+
+    pub fn font(&self) -> &BitmapFont {
+        &self.font
     }
 
     pub fn held(&self) -> (bool, bool) {
@@ -498,7 +517,11 @@ impl ModHud {
 
     /// Keeps what the menu's input handling needs from the frame being drawn.
     pub fn remember(&mut self, input: &ModInput<'_>) {
-        let server = input.server.map(str::to_string);
+        let mut server = self.seen.take().and_then(|(_, server)| server);
+        match input.server {
+            Some(name) => name.clone_into(server.get_or_insert_default()),
+            None => server = None,
+        }
         let kept = ModInput {
             server: None,
             action_bar: None,
@@ -593,6 +616,7 @@ impl ModHud {
             day: input.day,
             stopwatch: self.mods.stopwatch.elapsed(now),
             combo,
+            trade: input.trade,
             ender_pearl,
             golden_apple,
             server: input.server,
@@ -899,9 +923,17 @@ fn set_tool(
     }
 }
 
-/// The sprint line of the Toggle Sprint widget.
-pub fn sprint_state(toggled: bool, sprinting: bool, sneaking: bool) -> SprintState {
-    if toggled {
+/// The sprint line of the Toggle Sprint widget. A held sneak shows over the sprint; a latched one has
+/// its own line.
+pub fn sprint_state(
+    toggled: bool,
+    sprinting: bool,
+    sneaking: bool,
+    sneak_toggled: bool,
+) -> SprintState {
+    if sneaking && !sneak_toggled {
+        SprintState::Sneaking
+    } else if toggled {
         SprintState::Toggled
     } else if sprinting {
         SprintState::Sprinting
@@ -909,6 +941,27 @@ pub fn sprint_state(toggled: bool, sprinting: bool, sneaking: bool) -> SprintSta
         SprintState::Sneaking
     } else {
         SprintState::Idle
+    }
+}
+
+/// The Toggle Sprint and Toggle Sneak mods: the latched key counts as held, as with the game's
+/// own toggle options. Flying ends the sneak latch.
+pub fn toggled_input(mods: &mut Mods, input: &mut Input, flying: bool) {
+    input.sprint = mods.sprint.key_down(input.sprint);
+    if mods.sneak.is_enabled() {
+        if flying {
+            mods.sneak.release();
+        }
+        input.shift = mods.sneak.key_down(input.shift, flying);
+    }
+}
+
+pub fn toggle_pressed(mods: &mut Mods, actions: &[Action], flying: bool) {
+    if actions.contains(&Action::Sprint) {
+        mods.sprint.press();
+    }
+    if actions.contains(&Action::Sneak) && !flying {
+        mods.sneak.press();
     }
 }
 
@@ -938,6 +991,56 @@ mod tests {
     use super::*;
 
     const PLAYER_MENU_SLOTS_TEST: usize = 46;
+
+    #[test]
+    fn text_widgets_are_placed_with_the_font_that_draws_them() {
+        let json = r#"{"providers":[{"type":"space","advances":{
+            "0":12,"1":12,"6":12,"7":12,"F":12,"P":12,"S":12}}]}"#;
+        let mut read = |_: &str| Some(json.as_bytes().to_vec());
+        let wide = Arc::new(McFont::load(&mut read).expect("a space font loads"));
+        let now = Instant::now();
+        let mut hud = ModHud::new(Mods::new(mako_mods::ModConfig::default(), None), now);
+        hud.set_font(Some(wide));
+        let input = ModInput {
+            fps: 1670,
+            ping: None,
+            server: None,
+            keys: Keys::default(),
+            position: None,
+            yaw: 0.0,
+            sprint: SprintState::default(),
+            sneak_toggled: false,
+            flying: false,
+            speed: None,
+            saturation: None,
+            trade: None,
+            day: None,
+            server_pack: false,
+            action_bar: None,
+        };
+        let (width, _) = hud
+            .with_frame(&input, now, |mods, frame| {
+                hud_mods::element_size(mako_mods::FPS, &mods.config, frame)
+            })
+            .expect("the FPS widget has a size");
+        let (number, label) = (4.0 * 12.0, 3.0 * 12.0);
+        assert!(width >= number + 3.0 + label, "{width}");
+    }
+
+    #[test]
+    fn toggle_sprint_and_sneak_latch_the_keys() {
+        let mut mods = Mods::new(mako_mods::ModConfig::default(), None);
+        mods.config.set_enabled(mako_mods::TOGGLE_SPRINT, true);
+        mods.config.set_enabled(mako_mods::TOGGLE_SNEAK, true);
+        mods.sync();
+        toggle_pressed(&mut mods, &[Action::Sprint, Action::Sneak], false);
+        let mut input = Input::default();
+        toggled_input(&mut mods, &mut input, false);
+        assert!(input.sprint && input.shift);
+        let mut flying = Input::default();
+        toggled_input(&mut mods, &mut flying, true);
+        assert!(flying.sprint && !flying.shift);
+    }
 
     #[test]
     fn every_hud_widget_of_1_8_9_is_on_1_21_11() {
@@ -1113,7 +1216,7 @@ mod tests {
     #[test]
     fn packs_are_listed_highest_priority_first() {
         let mut hud = ModHud::new(Mods::paused(), Instant::now());
-        hud.set_packs(["vanilla", "file/low.zip", "file/high.zip"].into_iter());
+        hud.set_packs(["high.zip", "file/low.zip"].into_iter());
         assert_eq!(hud.packs, ["high.zip", "low.zip"]);
     }
 
@@ -1234,10 +1337,26 @@ mod tests {
 
     #[test]
     fn toggled_sprint_shows_before_vanilla_sprint() {
-        assert_eq!(sprint_state(true, true, false), SprintState::Toggled);
-        assert_eq!(sprint_state(false, true, false), SprintState::Sprinting);
-        assert_eq!(sprint_state(false, false, true), SprintState::Sneaking);
-        assert_eq!(sprint_state(false, false, false), SprintState::Idle);
+        assert_eq!(sprint_state(true, true, false, false), SprintState::Toggled);
+        assert_eq!(
+            sprint_state(false, true, false, false),
+            SprintState::Sprinting
+        );
+        assert_eq!(
+            sprint_state(false, false, true, false),
+            SprintState::Sneaking
+        );
+        assert_eq!(sprint_state(false, false, false, false), SprintState::Idle);
+    }
+
+    #[test]
+    fn a_held_sneak_shows_over_a_toggled_sprint() {
+        assert_eq!(sprint_state(true, true, true, false), SprintState::Sneaking);
+        assert_eq!(sprint_state(true, true, true, true), SprintState::Toggled);
+        assert_eq!(
+            sprint_state(false, true, true, false),
+            SprintState::Sneaking
+        );
     }
 
     fn zoom_mods() -> Mods {

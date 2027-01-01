@@ -14,6 +14,7 @@ use mako_world_v774::World;
 use mako_world_v774::environment::{Mood, PlaceAmbience};
 use rustc_hash::FxHashMap;
 
+use crate::v774_block_noises::Noise;
 use crate::v774_sounds::Sounds;
 
 /// Ticks a loop needs from silence to full volume, and how many of them leaving takes back at once.
@@ -24,6 +25,8 @@ pub const PLACE_FALL: i32 = 1;
 const MAX_DIVES: usize = 4;
 const MAX_ADDITIONS: usize = 8;
 const MAX_PLACES: usize = 6;
+/// Sounds that go along with the player; the ones above this stay where they began.
+const MAX_ALONG: usize = 4;
 /// Minecarts that are heard rolling at once, and how far away one is still followed. It is silent
 /// from 16 blocks on.
 const MAX_CARTS: usize = 8;
@@ -206,6 +209,7 @@ pub struct LoopSounds {
     ride: Option<Ride>,
     places: Vec<PlaceLoop>,
     gloom: Gloom,
+    along: Vec<(LiveSound, LiveState)>,
 }
 
 impl LoopSounds {
@@ -214,7 +218,25 @@ impl LoopSounds {
         *self = Self::default();
     }
 
+    /// Plays `noise` at the player's feet from now on, wherever they go.
+    pub fn go_along(&mut self, noise: &Noise, feet: [f64; 3], sounds: &Sounds) {
+        if self.along.len() >= MAX_ALONG {
+            sounds.play_noise(&Noise {
+                at: feet,
+                ..noise.clone()
+            });
+            return;
+        }
+        let start = state(noise.volume, noise.pitch, feet);
+        let sound = sounds.follow(noise.event, noise.category, Some(feet), false, start);
+        self.along.push((sound, start));
+    }
+
     pub fn tick(&mut self, around: &Around<'_>, sounds: &mut Sounds) {
+        self.along.retain(|(sound, _)| !sound.ended());
+        for (sound, start) in &self.along {
+            sound.set(state(start.volume, start.pitch, around.feet));
+        }
         self.dive(around, sounds);
         self.bubble(around, sounds);
         if around.portal {

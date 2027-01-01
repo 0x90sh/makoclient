@@ -1,15 +1,16 @@
 use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::clientbound::{
-    ContainerSetContent, ContainerSetData, ContainerSetSlot, Cooldown, SetCursorItem,
+    ContainerSetContent, ContainerSetData, ContainerSetSlot, Cooldown, SetCursorItem, SetEquipment,
     SetPlayerInventory,
 };
-use mako_protocol::v774::slot::{DataComponent, MAX_CONTAINER_SLOTS, Slot};
+use mako_protocol::v774::slot::{DataComponent, HolderSet, MAX_CONTAINER_SLOTS, Slot};
 use rustc_hash::FxHashMap;
 
 use crate::bundle::BundleSound;
-use crate::menus::MenuKind;
-use crate::registry::{ItemRegistry, RegistryLookups};
+use crate::menu_results::AnvilName;
+use crate::menus::{MOUNT_WEARS, MenuKind};
+use crate::registry::{ItemEntry, ItemRegistry, RegistryLookups};
 
 pub const PLAYER_MENU_SLOTS: usize = 46;
 /// The menu type of a crafting table in the `minecraft:menu` registry.
@@ -19,8 +20,13 @@ pub const CRAFTING_TABLE_SLOTS: usize = 46;
 /// Menu slots before the player's storage in a crafting table menu.
 pub const CRAFTING_TABLE_CRAFT_SLOTS: usize = 10;
 
+/// Numbers for what the player wears on body and saddle, after the slots of the own menu.
+pub const BODY_SLOT: usize = PLAYER_MENU_SLOTS;
+pub const SADDLE_SLOT: usize = BODY_SLOT + 1;
+
 const HOTBAR_START: usize = 36;
 const OFFHAND_SLOT: usize = 45;
+const CRAFT_RESULT_SLOT: usize = 0;
 const MENU_FIRST_STORAGE: i16 = 5;
 const MENU_MAIN_FIRST: usize = 9;
 const CLICK_OUTSIDE: i16 = -999;
@@ -63,6 +69,12 @@ pub fn max_stack_size(items: &ItemRegistry, item_id: i32) -> i32 {
 /// The most of `stack` that lie together: what its own `max_stack_size` says, else its item.
 /// Without the component it is 1 (Minecraft Wiki, "Data component format").
 pub fn stack_limit(items: &ItemRegistry, stack: &Slot) -> i32 {
+    let item = u16::try_from(stack.item_id).ok();
+    stack_limit_of(item.and_then(|id| items.item(id)), stack)
+}
+
+/// [`stack_limit`] for a stack of `item`.
+pub fn stack_limit_of(item: Option<&ItemEntry>, stack: &Slot) -> i32 {
     if stack.removed.contains(&MAX_STACK_SIZE_ID) {
         return 1;
     }
@@ -70,7 +82,43 @@ pub fn stack_limit(items: &ItemRegistry, stack: &Slot) -> i32 {
         DataComponent::MaxStackSize(most) => Some((*most).clamp(1, LARGEST_STACK)),
         _ => None,
     });
-    own.unwrap_or_else(|| max_stack_size(items, stack.item_id))
+    own.unwrap_or_else(|| item.map_or(DEFAULT_MAX_STACK, |item| item.max_stack_size))
+}
+
+/// Puts what a player gets from a click or a use into the 27 `storage` and 9 hotbar slots of `rows`:
+/// onto matching stacks, first that of the hotbar slot `held`, then the off hand's, then into the
+/// first empty slots, hotbar first. What does not fit stays in `stack`.
+pub fn stow(rows: &mut [Slot], offhand: &mut Slot, held: usize, max: i32, stack: &mut Slot) {
+    const HOTBAR: usize = 27;
+    let join = |there: &mut Slot, stack: &mut Slot| {
+        if !there.is_empty() && there.count < max && same_kind(there, stack) {
+            let amount = (max - there.count).min(stack.count);
+            there.count += amount;
+            stack.count -= amount;
+        }
+    };
+    if let Some(selected) = rows.get_mut(HOTBAR + held) {
+        join(selected, stack);
+    }
+    join(offhand, stack);
+    let order = (HOTBAR..rows.len()).chain(0..HOTBAR.min(rows.len()));
+    for at in order.clone() {
+        join(&mut rows[at], stack);
+    }
+    for at in order {
+        if stack.count <= 0 {
+            break;
+        }
+        if rows[at].is_empty() {
+            let amount = stack.count.min(max);
+            rows[at] = Slot {
+                count: amount,
+                ..stack.clone()
+            };
+            stack.count -= amount;
+        }
+    }
+    empty_when_zero(stack);
 }
 
 fn player_fill_order() -> impl Iterator<Item = usize> {
@@ -156,21 +204,51 @@ pub struct OpenContainer {
     pub state_id: i32,
     pub slots: Vec<Slot>,
     pub properties: FxHashMap<i16, i16>,
+    /// The window of a mount and the mob's id; `kind` is -1 then.
+    pub mount: Option<(MenuKind, i32)>,
+}
+
+impl OpenContainer {
+    /// What kind of window this is, `None` for one the client does not know.
+    pub fn menu_kind(&self) -> Option<MenuKind> {
+        match self.mount {
+            Some((kind, _)) => Some(kind),
+            None => MenuKind::from_id(self.kind),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct InventoryState {
     pub player_slots: Vec<Slot>,
+    /// What the player wears on body and saddle ([`BODY_SLOT`] and [`SADDLE_SLOT`]): only a use from
+    /// the hand puts something there, and no window shows it (`1.21.11-wear-use/u29_body`).
+    body_and_saddle: [Slot; 2],
     pub player_state_id: i32,
+    /// On the cursor in the open window.
     pub cursor: Slot,
-    /// The integrated server's. The client's selected slot is its player's, and this stays 0 there.
+    /// What the player's own menu holds on its cursor while a window of the server is open. It is
+    /// there again after that window (`1.21.11-close-held/24_opened_over_held`).
+    own_cursor: Slot,
+    /// The integrated server's. The client's selected slot is its player's; this one is only right
+    /// there while a menu is clicked.
     pub held_slot: u8,
     pub open_container: Option<OpenContainer>,
     pub cooldowns: FxHashMap<String, i32>,
-    /// Item ids the furnace smelts (the server's `furnace_input` property set), sorted.
-    pub furnace_inputs: Vec<i32>,
+    /// Item ids the furnace, blast furnace and smoker smelt (the server's `furnace_input`,
+    /// `blast_furnace_input` and `smoker_input` property sets), sorted.
+    pub cooking_inputs: [Vec<i32>; 3],
+    /// Item ids the stonecutter cuts, sorted.
+    pub stonecutter_inputs: Vec<i32>,
     /// The number of the Curse of Binding, which keeps armour on.
     pub binding_curse: Option<i32>,
+    /// What the player pays an anvil with.
+    pub creative: bool,
+    pub xp_level: i32,
+    /// What stands in the name field of the open anvil.
+    pub anvil_name: AnvilName,
+    /// The server changed what the open menu makes its result of, and did not send the result yet.
+    pub result_open: bool,
     /// The trades of the open villager or trader screen and the one selected.
     pub trades: Vec<mako_protocol::v774::slot::clientbound::TradeOffer>,
     pub selected_trade: Option<usize>,
@@ -188,13 +266,20 @@ impl Default for InventoryState {
     fn default() -> Self {
         Self {
             player_slots: vec![Slot::empty(); PLAYER_MENU_SLOTS],
+            body_and_saddle: Default::default(),
             player_state_id: 0,
             cursor: Slot::empty(),
+            own_cursor: Slot::empty(),
             held_slot: 0,
             open_container: None,
             cooldowns: FxHashMap::default(),
-            furnace_inputs: Vec::new(),
+            cooking_inputs: Default::default(),
+            stonecutter_inputs: Vec::new(),
             binding_curse: None,
+            creative: false,
+            xp_level: 0,
+            anvil_name: AnvilName::Keep,
+            result_open: false,
             trades: Vec::new(),
             selected_trade: None,
             bundle_selected: None,
@@ -224,6 +309,12 @@ impl InventoryState {
         out
     }
 
+    /// The survival window gives way to the creative one. The crafting grid keeps its stacks, but the
+    /// result goes until the server sends it again (`1.21.11-inventory-mode`, `10_` and `11_`).
+    pub fn own_window_left(&mut self) {
+        self.player_slots[CRAFT_RESULT_SLOT] = Slot::empty();
+    }
+
     /// The hotbar was sent to the server whole, so the creative screen has nothing new about it.
     pub fn hotbar_told(&mut self) {
         let hotbar = 36..45;
@@ -233,23 +324,72 @@ impl InventoryState {
     /// A new player entity (join, respawn): nothing on the cursor, nothing told.
     pub fn new_player(&mut self) {
         self.cursor = Slot::empty();
+        self.own_cursor = Slot::empty();
         self.creative_sent.fill(Slot::empty());
+        self.body_and_saddle = Default::default();
+    }
+
+    /// The stack in a slot of the own menu, [`BODY_SLOT`] or [`SADDLE_SLOT`].
+    pub fn own_slot(&self, at: usize) -> Option<&Slot> {
+        let hidden = || self.body_and_saddle.get(at.checked_sub(BODY_SLOT)?);
+        self.player_slots.get(at).or_else(hidden)
+    }
+
+    pub fn own_slot_mut(&mut self, at: usize) -> Option<&mut Slot> {
+        match at.checked_sub(BODY_SLOT) {
+            Some(hidden) => self.body_and_saddle.get_mut(hidden),
+            None => self.player_slots.get_mut(at),
+        }
     }
 
     /// Keeps the item sets the menus' shift-click rules use from a recipe update.
     pub fn set_property_sets(&mut self, sets: &[mako_protocol::v774::containers::PropertySet]) {
-        if let Some(set) = sets
-            .iter()
-            .find(|set| set.name == "minecraft:furnace_input")
-        {
-            self.furnace_inputs = set.items.clone();
-            self.furnace_inputs.sort_unstable();
+        const NAMES: [&str; 3] = [
+            "minecraft:furnace_input",
+            "minecraft:blast_furnace_input",
+            "minecraft:smoker_input",
+        ];
+        for (inputs, name) in self.cooking_inputs.iter_mut().zip(NAMES) {
+            if let Some(set) = sets.iter().find(|set| set.name == name) {
+                inputs.clone_from(&set.items);
+                inputs.sort_unstable();
+            }
+        }
+    }
+
+    /// Keeps what the stonecutter cuts from a recipe update.
+    pub fn set_stonecutter_inputs(
+        &mut self,
+        recipes: &[mako_protocol::v774::containers::StonecutterRecipe],
+        lookups: &RegistryLookups,
+    ) {
+        self.stonecutter_inputs.clear();
+        for recipe in recipes {
+            match &recipe.input {
+                HolderSet::Ids(ids) => self.stonecutter_inputs.extend_from_slice(ids),
+                HolderSet::Tag(tag) => self
+                    .stonecutter_inputs
+                    .extend(lookups.item_tag(tag).unwrap_or(&[])),
+            }
+        }
+        self.stonecutter_inputs.sort_unstable();
+        self.stonecutter_inputs.dedup();
+    }
+
+    /// A new window starts with nothing on the cursor; the own menu keeps what it held.
+    fn begin_window(&mut self) {
+        self.trades.clear();
+        self.selected_trade = None;
+        self.anvil_name = AnvilName::Keep;
+        self.result_open = false;
+        let held = std::mem::take(&mut self.cursor);
+        if self.open_container.is_none() {
+            self.own_cursor = held;
         }
     }
 
     pub fn open_screen(&mut self, p: &OpenScreen) {
-        self.trades.clear();
-        self.selected_trade = None;
+        self.begin_window();
         self.open_container = Some(OpenContainer {
             id: p.container_id,
             kind: p.kind,
@@ -257,7 +397,39 @@ impl InventoryState {
             state_id: 0,
             slots: Vec::new(),
             properties: FxHashMap::default(),
+            mount: None,
         });
+    }
+
+    /// Opens the window of a mount with this id for the entity `mob`, which shows `title`.
+    pub fn open_mount(&mut self, id: i32, kind: MenuKind, mob: i32, title: Nbt) {
+        self.begin_window();
+        self.open_container = Some(OpenContainer {
+            id,
+            kind: kind.id(),
+            title,
+            state_id: 0,
+            slots: Vec::new(),
+            properties: FxHashMap::default(),
+            mount: Some((kind, mob)),
+        });
+    }
+
+    /// The first two slots of a mount's window are what the mob wears, so Set Equipment changes them too
+    /// (`1.21.11-wear-mounts`).
+    pub fn apply_mount_equipment(&mut self, p: &SetEquipment) {
+        let Some(open) = &mut self.open_container else {
+            return;
+        };
+        if open.mount.is_none_or(|(_, mob)| mob != p.entity_id) {
+            return;
+        }
+        for (shown, on) in open.slots.iter_mut().zip(MOUNT_WEARS) {
+            let worn = p.slots.iter().find(|(at, _)| *at == on.equipment_slot());
+            if let Some((_, stack)) = worn {
+                shown.clone_from(stack);
+            }
+        }
     }
 
     /// The trade list the server sent for the open screen.
@@ -277,6 +449,9 @@ impl InventoryState {
             && (p.container_id == 0 || open.id == p.container_id)
         {
             self.open_container = None;
+            // What the window held on the cursor goes with it: the server puts the stack into the
+            // inventory and says nothing about the cursor (`22_close_held_chest`).
+            self.cursor = std::mem::take(&mut self.own_cursor);
             self.trades.clear();
             self.selected_trade = None;
             return true;
@@ -290,10 +465,17 @@ impl InventoryState {
         let Some(open) = &mut self.open_container else {
             return;
         };
-        if MenuKind::from_id(open.kind).is_some_and(|kind| kind.cuts_stacks(index))
-            && let Some(stack) = open.slots.get_mut(index)
-        {
-            stack.count = stack.count.min(stack_limit(items, stack));
+        let Some(kind) = open.menu_kind().filter(|kind| kind.cuts_stacks(index)) else {
+            return;
+        };
+        if let Some(stack) = open.slots.get_mut(index) {
+            // The beacon shows one of what pays for it (`1.21.11-menu-clicks`, `08_beacon`).
+            let most = if kind == MenuKind::Beacon {
+                1
+            } else {
+                stack_limit(items, stack)
+            };
+            stack.count = stack.count.min(most);
         }
     }
 
@@ -307,7 +489,11 @@ impl InventoryState {
             for dst in self.player_slots.iter_mut().skip(p.items.len()) {
                 *dst = Slot::empty();
             }
-            self.cursor = p.carried_item.clone();
+            if self.open_container.is_some() {
+                self.own_cursor = p.carried_item.clone();
+            } else {
+                self.cursor = p.carried_item.clone();
+            }
             return true;
         }
         if let Some(open) = &mut self.open_container
@@ -319,6 +505,8 @@ impl InventoryState {
             for index in 0..p.items.len() {
                 self.cut(index, items);
             }
+            self.result_open = false;
+            self.empty_map_result();
             if let Some(storage) = self.open_storage() {
                 for index in storage {
                     self.mirror_player_slot(index);
@@ -371,15 +559,36 @@ impl InventoryState {
             open.slots[idx] = p.item.clone();
             self.cut(idx, items);
             self.mirror_player_slot(idx);
+            let kind = self.open_kind();
+            if kind.and_then(MenuKind::result_slot) == Some(idx) {
+                self.result_open = false;
+            } else if kind.is_some_and(|kind| idx < kind.container_slots()) {
+                self.result_open = true;
+            }
+            self.empty_map_result();
             return true;
         }
         false
     }
 
+    /// The cartography table shows nothing without a map and something to do with it, whatever the
+    /// server sent.
+    fn empty_map_result(&mut self) {
+        if self.open_kind() != Some(MenuKind::CartographyTable) {
+            return;
+        }
+        if let Some(open) = &mut self.open_container
+            && open.slots.iter().take(2).any(Slot::is_empty)
+            && let Some(result) = open.slots.get_mut(2)
+        {
+            *result = Slot::empty();
+        }
+    }
+
     /// The menu slots of the open container that show the player's storage.
     fn open_storage(&self) -> Option<std::ops::Range<usize>> {
         let open = self.open_container.as_ref()?;
-        MenuKind::from_id(open.kind)?.player_storage()
+        open.menu_kind()?.player_storage()
     }
 
     /// Every container menu shares the player's storage slots: menu slot
@@ -585,14 +794,14 @@ impl InventoryState {
 
     /// The kind of the open container menu, if the registry id is known.
     pub fn open_kind(&self) -> Option<MenuKind> {
-        MenuKind::from_id(self.open_container.as_ref()?.kind)
+        self.open_container.as_ref()?.menu_kind()
     }
 
     /// The stack in `menu` slot of the open container. The player's storage
     /// is read from the inventory, so it is current before the menu content arrives.
     pub fn menu_slot(&self, menu: usize) -> Option<&Slot> {
         let open = self.open_container.as_ref()?;
-        let kind = MenuKind::from_id(open.kind)?;
+        let kind = open.menu_kind()?;
         if menu >= kind.total_slots() {
             return None;
         }
@@ -608,7 +817,7 @@ impl InventoryState {
         let Some(open) = self.open_container.as_mut() else {
             return;
         };
-        let Some(kind) = MenuKind::from_id(open.kind) else {
+        let Some(kind) = open.menu_kind() else {
             return;
         };
         if open.slots.len() < kind.total_slots() {
@@ -1255,6 +1464,36 @@ mod tests {
         assert_eq!(world.inventory.cooldown("minecraft:ender_pearl"), 1);
         world.inventory.tick_cooldowns();
         assert_eq!(world.inventory.cooldown("minecraft:ender_pearl"), 0);
+    }
+
+    /// What the real client's next click carries after a window closes (`1.21.11-close-held`,
+    /// oracle run 52341096392): nothing of the window (`22_close_held_chest`), and what the own
+    /// inventory held before the server opened a window over it (`24_opened_over_held`).
+    #[test]
+    fn every_window_has_a_cursor_of_its_own() {
+        let mut inventory = InventoryState::default();
+        let open = |inventory: &mut InventoryState, id: i32| {
+            inventory.open_screen(&OpenScreen {
+                container_id: id,
+                kind: 2,
+                title: Nbt::String("Chest".into()),
+            });
+        };
+        open(&mut inventory, 1);
+        inventory.cursor = item(12, 5);
+        assert!(!inventory.close_container(&CloseContainer { container_id: 9 }));
+        assert_eq!(inventory.cursor, item(12, 5));
+        assert!(inventory.close_container(&CloseContainer { container_id: 1 }));
+        assert!(inventory.cursor.is_empty());
+
+        inventory.cursor = item(10, 9);
+        open(&mut inventory, 2);
+        assert!(inventory.cursor.is_empty());
+        inventory.cursor = item(12, 5);
+        assert!(inventory.close_container(&CloseContainer { container_id: 2 }));
+        assert_eq!(inventory.cursor, item(10, 9));
+        inventory.new_player();
+        assert!(inventory.cursor.is_empty());
     }
 
     #[test]

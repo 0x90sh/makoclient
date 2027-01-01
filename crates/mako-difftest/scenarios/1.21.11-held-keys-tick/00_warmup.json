@@ -1,0 +1,1 @@
+{"name":"warmup","start":{"x":0.5,"y":4.0,"z":0.5,"yaw":0.0,"pitch":0.0},"blocks":[{"from":[-12,2,-6],"to":[12,3,90],"state":"minecraft:stone"}],"steps":[{"ticks":20,"keys":""}]}

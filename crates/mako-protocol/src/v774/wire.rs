@@ -82,6 +82,16 @@ pub(super) fn read_byte_array(r: &mut &[u8], max_len: usize) -> Result<Vec<u8>> 
     Ok(take(r, len)?.to_vec())
 }
 
+/// An identifier. Without a namespace it is one of `minecraft` (Minecraft Wiki, "Identifier").
+/// ViaVersion leaves the namespace out, for example `sprinting` on a server of 1.20.4.
+pub(super) fn read_identifier(r: &mut &[u8], max_chars: usize) -> Result<String> {
+    let id = read_string(r, max_chars)?;
+    Ok(match id.contains(':') {
+        true => id,
+        false => format!("minecraft:{id}"),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

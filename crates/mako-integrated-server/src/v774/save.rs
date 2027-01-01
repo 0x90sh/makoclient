@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,8 +12,9 @@ use mako_protocol::v774::chunk::SECTION_BLOCKS;
 use mako_world_v774::{BlockRegistry, BlockState, ItemRegistry, Section};
 
 use crate::overworld::GENERATOR_VERSION;
+pub use crate::save::SaveLock;
+use crate::save::write_atomic;
 use crate::save::{GameMode, PlayerState, SaveError, clean_name, folder_name, valid_folder};
-use crate::save::{now_ms, write_atomic};
 
 use super::terrain_vanilla::VanillaFiles;
 use super::world::first_use_order;
@@ -31,21 +32,24 @@ pub const ENTITY_FORMAT: u32 = 1;
 const META_FILE: &str = "world.json";
 const CHUNK_FILE: &str = "chunks.bin";
 const PLAYER_DIR: &str = "players";
-const LOCK_FILE: &str = "session.lock";
 const ENTITY_FILE: &str = "entities.json";
 const CONTAINER_FILE: &str = "containers.json";
 const MOB_FILE: &str = "mobs.json";
 pub const MOB_FORMAT: u32 = 1;
-const MAX_SAVED_MOBS: usize = 4096;
+pub(super) const MAX_SAVED_MOBS: usize = 16_384;
 const MAX_SAVED_POPULATED: usize = 262_144;
 pub const CONTAINER_FORMAT: u32 = 1;
 const MAX_SAVED_CONTAINERS: usize = 65_536;
 const MAX_ENTITY_BYTES: u64 = 8 * 1024 * 1024;
+/// 48 MiB for what the items hold (`item_data.rs`) and room for some 30,000 full chests.
+const MAX_CONTAINER_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_SAVED_ITEM_ENTITIES: usize = 4096;
 const MAGIC: &[u8; 4] = b"M774";
 const MAX_META_BYTES: u64 = 64 * 1024;
 const MAX_PLAYER_BYTES: u64 = 1024 * 1024;
 const MAX_CHUNK_COUNT: usize = 70_000;
+/// What a chunk takes at least, as only those with a section are saved.
+const MIN_CHUNK_BYTES: usize = 9 + 5 + 2 * SECTION_BLOCKS;
 const MAX_SECTIONS_PER_CHUNK: usize = 32;
 const MAX_PALETTE: usize = SECTION_BLOCKS;
 const MAX_STATE_NAME_CHARS: usize = 256;
@@ -392,11 +396,23 @@ struct MobFileV774 {
     data: SavedMobsV774,
 }
 
-/// The stored items of one chest or barrel.
+/// The state of the fire and the work of a furnace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedStoveV774 {
+    pub lit_left: i32,
+    pub lit_total: i32,
+    pub cook: i32,
+    pub cook_total: i32,
+    pub experience_hundredths: i64,
+}
+
+/// The stored items of one container block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedContainerV774 {
     pub position: [i32; 3],
     pub items: Vec<SavedSlotV774>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub furnace: Option<SavedStoveV774>,
 }
 
 impl SavedContainerV774 {
@@ -479,8 +495,15 @@ impl ChunkStoreV774 {
         self.chunks.is_empty()
     }
 
+    /// The chunk file. `decode` reads whatever comes out of here.
     pub fn encode(&self, registry: &BlockRegistry) -> Result<Vec<u8>, SaveError> {
+        // The size in front of the packed data has 32 bits.
+        let check_size = |bytes: usize| match u32::try_from(bytes) {
+            Ok(_) => Ok(()),
+            Err(_) => Err(SaveError::damaged("chunk file", "it would be too large")),
+        };
         let sections: usize = self.chunks.values().map(|c| c.sections.len()).sum();
+        check_size(sections * 2 * SECTION_BLOCKS)?;
         let mut raw =
             Vec::with_capacity(4 + self.chunks.len() * 9 + sections * (2 * SECTION_BLOCKS + 256));
         let mut names = HashMap::new();
@@ -493,6 +516,7 @@ impl ChunkStoreV774 {
                 write_section(&mut raw, *y, section, registry, &mut names)?;
             }
         }
+        check_size(raw.len())?;
         let mut out = Vec::with_capacity(raw.len() / 4 + 8);
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&(FORMAT_VERSION as u16).to_le_bytes());
@@ -539,7 +563,7 @@ impl ChunkStoreV774 {
         const WHAT: &str = "chunk file";
         let mut cursor = Cursor { bytes: raw, at: 0 };
         let count = cursor.u32()? as usize;
-        if count > MAX_CHUNK_COUNT {
+        if count > most_chunks(raw.len()) {
             return Err(SaveError::damaged(WHAT, "too many chunks"));
         }
         let mut store = Self::default();
@@ -573,6 +597,12 @@ impl ChunkStoreV774 {
         }
         Ok(store)
     }
+}
+
+/// How many chunks a file of this size, unpacked, may have. More than `MAX_CHUNK_COUNT` are fine when
+/// there is as much data as they need: then their number costs no memory that the data did not.
+fn most_chunks(bytes: usize) -> usize {
+    MAX_CHUNK_COUNT.max(bytes / MIN_CHUNK_BYTES)
 }
 
 /// The section's states in the order its cells first use them, and each cell's place in that list.
@@ -712,34 +742,6 @@ impl<'a> Cursor<'a> {
 }
 
 #[derive(Debug)]
-pub struct SaveLock {
-    _file: fs::File,
-}
-
-/// Holds an operating-system lock on `session.lock` while a world is open.
-/// The lock goes away with the process, so a crash or a killed game never
-/// leaves the world locked; the file itself stays, like vanilla's.
-impl SaveLock {
-    pub fn acquire(dir: &Path) -> Result<Self, SaveError> {
-        let path = dir.join(LOCK_FILE);
-        let mut file = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path)
-            .map_err(SaveError::io("lock file"))?;
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(fs::TryLockError::WouldBlock) => return Err(SaveError::Locked),
-            Err(fs::TryLockError::Error(error)) => return Err(SaveError::io("lock file")(error)),
-        }
-        file.set_len(0).map_err(SaveError::io("lock file"))?;
-        write!(file, "{}", now_ms()).map_err(SaveError::io("lock file"))?;
-        Ok(Self { _file: file })
-    }
-}
-
-#[derive(Debug)]
 pub struct WorldEntryV774 {
     pub folder: String,
     pub meta: Result<WorldMetaV774, String>,
@@ -756,6 +758,8 @@ pub struct SaveTarget {
     pub blocks: Arc<BlockRegistry>,
     pub items: Arc<ItemRegistry>,
     pub vanilla: Option<VanillaFiles>,
+    /// `chunks` has changes that are not in the file yet.
+    chunks_unsaved: bool,
     _lock: SaveLock,
 }
 
@@ -770,9 +774,11 @@ impl SaveTarget {
         if player_path(&self.dir, owner).exists() {
             return;
         }
-        if let Some(data) = self.load_player(0)
-            && let Err(error) = self.write_player(owner, &data)
-        {
+        let handed = self.load_player(0).and_then(|data| match data {
+            Some(data) => self.write_player(owner, &data),
+            None => Ok(()),
+        });
+        if let Err(error) = handed {
             log::error!("cannot hand the old player file over: {error}");
         }
     }
@@ -782,7 +788,7 @@ impl SaveTarget {
     /// A world from before this was kept goes on with the only file it has.
     pub fn choose_player(&mut self, uuid: u128) -> u128 {
         let parse = |name: &str| u128::from_str_radix(name, 16).ok();
-        if let Some(player) = self.meta.player.as_deref().and_then(parse) {
+        if let Some(player) = self.owner() {
             return player;
         }
         let player = if player_path(&self.dir, uuid).is_file() {
@@ -803,25 +809,19 @@ impl SaveTarget {
         player
     }
 
-    /// A damaged player file is moved aside as `<uuid>.json.damaged` before the
-    /// player starts fresh, so the next save does not overwrite what is left.
-    pub fn load_player(&self, uuid: u128) -> Option<PlayerDataV774> {
-        match read_player(&self.dir, uuid) {
-            Ok(data) => data,
-            Err(error) => {
-                let path = player_path(&self.dir, uuid);
-                let aside = path.with_extension("json.damaged");
-                log::error!(
-                    "player file {} is damaged ({error}); keeping it as {}",
-                    path.display(),
-                    aside.display()
-                );
-                if let Err(error) = fs::rename(&path, &aside) {
-                    log::error!("cannot move the damaged player file aside: {error}");
-                }
-                None
-            }
-        }
+    /// The player file of the one whose world this is, once `choose_player` found it.
+    pub fn owner(&self) -> Option<u128> {
+        u128::from_str_radix(self.meta.player.as_deref()?, 16).ok()
+    }
+
+    pub fn has_player(&self, uuid: u128) -> bool {
+        player_path(&self.dir, uuid).is_file()
+    }
+
+    /// `None` for a player without a file, or with a damaged one, which is kept aside. After an
+    /// error the player must not play: the next save would replace a file that may be fine.
+    pub fn load_player(&self, uuid: u128) -> Result<Option<PlayerDataV774>, SaveError> {
+        keep_damaged_aside(&player_path(&self.dir, uuid), read_player(&self.dir, uuid))
     }
 
     pub fn write_player(&self, uuid: u128, data: &PlayerDataV774) -> Result<(), SaveError> {
@@ -837,6 +837,16 @@ impl SaveTarget {
         write_chunks(&self.dir, &self.chunks, &self.blocks)
     }
 
+    /// Writes the chunks if they `changed` now or before a save that failed.
+    pub fn save_chunks(&mut self, changed: bool) -> Result<(), SaveError> {
+        self.chunks_unsaved |= changed;
+        if self.chunks_unsaved {
+            self.write_chunks()?;
+            self.chunks_unsaved = false;
+        }
+        Ok(())
+    }
+
     pub fn write_item_entities(&self, items: &[SavedItemEntityV774]) -> Result<(), SaveError> {
         write_item_entities(&self.dir, items)
     }
@@ -850,60 +860,21 @@ impl SaveTarget {
     }
 }
 
-/// A damaged container file is kept as `containers.json.damaged` and the
-/// world opens with empty chests.
-fn load_containers(dir: &Path) -> Vec<SavedContainerV774> {
-    read_containers(dir).unwrap_or_else(|error| {
-        let path = dir.join(CONTAINER_FILE);
-        let aside = path.with_extension("json.damaged");
-        log::error!(
-            "container file {} is damaged ({error}); keeping it as {}",
-            path.display(),
-            aside.display()
-        );
-        if let Err(error) = fs::rename(&path, &aside) {
-            log::error!("cannot move the damaged container file aside: {error}");
-        }
-        Vec::new()
-    })
-}
-
-/// A damaged mob file is kept as `mobs.json.damaged` and the world opens
-/// without its mobs.
-fn load_mobs(dir: &Path) -> SavedMobsV774 {
-    read_mobs(dir).unwrap_or_else(|error| {
-        let path = dir.join(MOB_FILE);
-        let aside = path.with_extension("json.damaged");
-        log::error!(
-            "mob file {} is damaged ({error}); keeping it as {}",
-            path.display(),
-            aside.display()
-        );
-        if let Err(error) = fs::rename(&path, &aside) {
-            log::error!("cannot move the damaged mob file aside: {error}");
-        }
-        SavedMobsV774::default()
-    })
-}
-
-/// A damaged entity file is kept as `entities.json.damaged` and the world
-/// opens without its dropped items.
-fn load_item_entities(dir: &Path) -> Vec<SavedItemEntityV774> {
-    match read_item_entities(dir) {
-        Ok(items) => items,
-        Err(error) => {
-            let path = dir.join(ENTITY_FILE);
+/// What `path` holds. A damaged file is kept as `<name>.json.damaged` and the world goes on without
+/// it. After any other error the file may be fine, and the next save would replace it.
+fn keep_damaged_aside<T: Default>(path: &Path, read: Result<T, SaveError>) -> Result<T, SaveError> {
+    match read {
+        Err(error @ SaveError::Damaged { what, .. }) => {
             let aside = path.with_extension("json.damaged");
             log::error!(
-                "entity file {} is damaged ({error}); keeping it as {}",
+                "{} is damaged ({error}); keeping it as {}",
                 path.display(),
                 aside.display()
             );
-            if let Err(error) = fs::rename(&path, &aside) {
-                log::error!("cannot move the damaged entity file aside: {error}");
-            }
-            Vec::new()
+            fs::rename(path, &aside).map_err(SaveError::io(what))?;
+            Ok(T::default())
         }
+        other => other,
     }
 }
 
@@ -1054,12 +1025,13 @@ impl SavesV774 {
         items: Arc<ItemRegistry>,
     ) -> Result<SaveTarget, SaveError> {
         let dir = self.dir(folder)?;
+        // Before anything is read: another game may still be writing.
+        let lock = SaveLock::acquire(&dir)?;
         let meta = read_meta(&dir)?;
         let chunks = read_chunks(&dir, &blocks)?;
-        let lock = SaveLock::acquire(&dir)?;
-        let item_entities = load_item_entities(&dir);
-        let mobs = load_mobs(&dir);
-        let containers = load_containers(&dir);
+        let item_entities = keep_damaged_aside(&dir.join(ENTITY_FILE), read_item_entities(&dir))?;
+        let mobs = keep_damaged_aside(&dir.join(MOB_FILE), read_mobs(&dir))?;
+        let containers = keep_damaged_aside(&dir.join(CONTAINER_FILE), read_containers(&dir))?;
         Ok(SaveTarget {
             dir,
             meta,
@@ -1070,6 +1042,7 @@ impl SavesV774 {
             blocks,
             items,
             vanilla: None,
+            chunks_unsaved: false,
             _lock: lock,
         })
     }
@@ -1240,6 +1213,21 @@ pub fn write_item_entities(dir: &Path, items: &[SavedItemEntityV774]) -> Result<
     write_atomic(&path, &bytes, "entity file")
 }
 
+/// Another format can look different altogether, so its number is read before the rest.
+fn check_format(bytes: &[u8], known: u32, what: &'static str) -> Result<(), SaveError> {
+    #[derive(Deserialize)]
+    struct Header {
+        format: u32,
+    }
+    let Header { format: found } =
+        serde_json::from_slice(bytes).map_err(|_| SaveError::damaged(what, "it cannot be read"))?;
+    match found {
+        _ if found > known => Err(SaveError::Newer { what, found }),
+        _ if found != known => Err(SaveError::Unknown { what, found }),
+        _ => Ok(()),
+    }
+}
+
 pub fn read_mobs(dir: &Path) -> Result<SavedMobsV774, SaveError> {
     const WHAT: &str = "mob file";
     let file = match fs::File::open(dir.join(MOB_FILE)) {
@@ -1256,20 +1244,9 @@ pub fn read_mobs(dir: &Path) -> Result<SavedMobsV774, SaveError> {
     if bytes.len() as u64 > MAX_ENTITY_BYTES {
         return Err(SaveError::damaged(WHAT, "it is too large"));
     }
+    check_format(&bytes, MOB_FORMAT, WHAT)?;
     let file: MobFileV774 = serde_json::from_slice(&bytes)
         .map_err(|_| SaveError::damaged(WHAT, "it cannot be read"))?;
-    if file.format > MOB_FORMAT {
-        return Err(SaveError::Newer {
-            what: WHAT,
-            found: file.format,
-        });
-    }
-    if file.format != MOB_FORMAT {
-        return Err(SaveError::Unknown {
-            what: WHAT,
-            found: file.format,
-        });
-    }
     let mut data = file.data;
     if data.mobs.len() > MAX_SAVED_MOBS || data.populated.len() > MAX_SAVED_POPULATED {
         return Err(SaveError::damaged(WHAT, "too many entries"));
@@ -1304,26 +1281,15 @@ pub fn read_containers(dir: &Path) -> Result<Vec<SavedContainerV774>, SaveError>
         Err(error) => return Err(SaveError::io(WHAT)(error)),
     };
     let mut bytes = Vec::new();
-    file.take(MAX_ENTITY_BYTES + 1)
+    file.take(MAX_CONTAINER_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(SaveError::io(WHAT))?;
-    if bytes.len() as u64 > MAX_ENTITY_BYTES {
+    if bytes.len() as u64 > MAX_CONTAINER_BYTES {
         return Err(SaveError::damaged(WHAT, "it is too large"));
     }
+    check_format(&bytes, CONTAINER_FORMAT, WHAT)?;
     let file: ContainerFileV774 = serde_json::from_slice(&bytes)
         .map_err(|_| SaveError::damaged(WHAT, "it cannot be read"))?;
-    if file.format > CONTAINER_FORMAT {
-        return Err(SaveError::Newer {
-            what: WHAT,
-            found: file.format,
-        });
-    }
-    if file.format != CONTAINER_FORMAT {
-        return Err(SaveError::Unknown {
-            what: WHAT,
-            found: file.format,
-        });
-    }
     if file.containers.len() > MAX_SAVED_CONTAINERS {
         return Err(SaveError::damaged(WHAT, "too many containers"));
     }
@@ -1347,6 +1313,13 @@ pub fn write_containers(dir: &Path, containers: &[SavedContainerV774]) -> Result
         containers: containers.to_vec(),
     })
     .map_err(|_| SaveError::damaged("container file", "it cannot be written"))?;
+    // It would be taken for damaged at the next start, and all chests would be empty.
+    if containers.len() > MAX_SAVED_CONTAINERS || bytes.len() as u64 > MAX_CONTAINER_BYTES {
+        return Err(SaveError::damaged(
+            "container file",
+            "it would be too large",
+        ));
+    }
     write_atomic(&path, &bytes, "container file")
 }
 
@@ -1493,6 +1466,25 @@ mod tests {
             flipped[position] ^= 0x5a;
             let _ = ChunkStoreV774::decode(&flipped, &registry);
         }
+    }
+
+    /// A world grows with everything that is built in it, and must open however large it is.
+    #[test]
+    fn a_file_may_have_as_many_chunks_as_it_has_data_for() {
+        let registry = registry();
+        let mut store = ChunkStoreV774::default();
+        let sections = vec![(0, section(0))];
+        store.insert(0, 0, SavedChunkV774 { sections });
+        let bytes = store.encode(&registry).expect("encode");
+        let unpacked = u32::from_le_bytes([bytes[6], bytes[7], bytes[8], bytes[9]]) as usize;
+        for count in [70_000, 91_860, 500_000] {
+            assert!(most_chunks(4 + count * (unpacked - 4)) >= count);
+        }
+        let empty = 70_001u32.to_le_bytes();
+        assert!(matches!(
+            ChunkStoreV774::parse(&empty, &registry),
+            Err(SaveError::Damaged { reason, .. }) if reason == "too many chunks"
+        ));
     }
 
     #[test]
@@ -1745,6 +1737,17 @@ mod tests {
             ),
             Err(SaveError::Locked)
         ));
+        // What the other game is still writing is not read before the lock is free.
+        fs::write(dir.join(CHUNK_FILE), b"half").expect("write");
+        assert!(matches!(
+            saves.open_locked(
+                &folder,
+                Arc::new(registry()),
+                Arc::new(ItemRegistry::empty())
+            ),
+            Err(SaveError::Locked)
+        ));
+        fs::remove_file(dir.join(CHUNK_FILE)).expect("remove");
         drop(lock);
         let target = saves
             .open_locked(
@@ -1768,7 +1771,7 @@ mod tests {
             .create("Crashed", 1, GameMode::Survival, WorldTypeV774::Flat, 100)
             .expect("create");
         let dir = saves.dir(&folder).expect("dir");
-        fs::write(dir.join(LOCK_FILE), "1796890499091").expect("stale lock");
+        fs::write(dir.join(crate::save::LOCK_FILE), "1796890499091").expect("stale lock");
         assert!(SaveLock::acquire(&dir).is_ok());
     }
 
@@ -1830,25 +1833,61 @@ mod tests {
                 Arc::new(ItemRegistry::empty()),
             )
             .expect("open");
-        assert!(target.load_player(9).is_none());
+        assert!(target.load_player(9).unwrap().is_none());
         let named = 0xe6fe_4328_f877_35aa_9a44_1529_4b77_b1e6;
         target.hand_over_nameless_player(named);
-        assert!(target.load_player(named).is_none());
+        assert!(target.load_player(named).unwrap().is_none());
         let mut old = PlayerDataV774::new();
         old.selected = 3;
         write_player(target.dir(), 0, &old).expect("write");
-        assert!(target.load_player(named).is_none(), "a guest");
+        assert!(target.load_player(named).unwrap().is_none(), "a guest");
         target.hand_over_nameless_player(named);
-        assert_eq!(target.load_player(named), Some(old));
+        assert_eq!(target.load_player(named).unwrap(), Some(old));
         let newer = PlayerDataV774::new();
         write_player(target.dir(), named, &newer).expect("write");
         target.hand_over_nameless_player(named);
-        assert_eq!(target.load_player(named), Some(newer));
+        assert_eq!(target.load_player(named).unwrap(), Some(newer));
         assert!(!file.exists());
         assert_eq!(
             std::fs::read(file.with_extension("json.damaged")).expect("kept"),
             b"not json"
         );
+    }
+
+    /// Another program can hold a file for a moment, and a newer version can have written it.
+    #[test]
+    fn files_that_cannot_be_read_now_stay_where_they_are() {
+        let (_guard, saves) = saves();
+        let (folder, _) = saves
+            .create("Busy", 1, GameMode::Survival, WorldTypeV774::Flat, 100)
+            .expect("create");
+        let dir = saves.dir(&folder).expect("dir");
+        let open = || {
+            let items = Arc::new(ItemRegistry::empty());
+            saves.open_locked(&folder, Arc::new(registry()), items)
+        };
+        let newer: &[u8] = br#"{"format": 2, "packed": "eJwDAAAAAAE"}"#;
+        for name in [CONTAINER_FILE, MOB_FILE, ENTITY_FILE] {
+            let file = dir.join(name);
+            fs::write(&file, newer).expect("write");
+            let refused = open();
+            assert!(
+                matches!(refused, Err(SaveError::Newer { found: 2, .. })),
+                "{name}"
+            );
+            assert_eq!(fs::read(&file).expect("kept"), newer);
+            fs::remove_file(&file).expect("remove");
+            // A folder opens or reads like a file that somebody else holds.
+            fs::create_dir(&file).expect("folder");
+            assert!(matches!(open(), Err(SaveError::Io { .. })), "{name}");
+            assert!(file.is_dir());
+            fs::remove_dir(&file).expect("remove");
+        }
+        let player = player_path(&dir, 9);
+        fs::create_dir_all(&player).expect("folder");
+        let target = open().expect("open");
+        assert!(matches!(target.load_player(9), Err(SaveError::Io { .. })));
+        assert!(player.is_dir());
     }
 
     #[test]
@@ -2039,6 +2078,13 @@ mod tests {
                     patch: ItemPatch::default(),
                 },
             }],
+            furnace: Some(SavedStoveV774 {
+                lit_left: 30,
+                lit_total: 1600,
+                cook: 7,
+                cook_total: 200,
+                experience_hundredths: 70,
+            }),
         };
         let mut bad = chest.clone();
         bad.items[0].stack.count = 500;
@@ -2054,7 +2100,8 @@ mod tests {
             Err(SaveError::Newer { .. })
         ));
         fs::write(dir.join(CONTAINER_FILE), b"{ not json").unwrap();
-        assert!(load_containers(&dir).is_empty());
+        let kept = keep_damaged_aside(&dir.join(CONTAINER_FILE), read_containers(&dir));
+        assert!(kept.unwrap().is_empty());
         assert!(dir.join("containers.json.damaged").exists());
         write_containers(&dir, &[]).unwrap();
         assert!(!dir.join(CONTAINER_FILE).exists());

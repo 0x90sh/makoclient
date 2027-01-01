@@ -1,7 +1,9 @@
 //! Tells the loops of `v774_loop_sounds` what goes on around the player.
 
 use super::*;
+use crate::v774_event_sounds::of_event;
 use crate::v774_loop_sounds::{Around, column_at};
+use crate::v774_mob_sounds::{GUARDIAN_ATTACK, Scene, Seat};
 
 impl Game {
     /// The biome the eyes are in.
@@ -17,6 +19,7 @@ impl Game {
         let portal = self.local.take_portal_began();
         if !self.local.is_positioned() || self.worlds.is_some() {
             self.loops.clear();
+            self.mob_sounds.clear();
             return;
         }
         let registries = &self.world.registries;
@@ -43,6 +46,43 @@ impl Game {
             vehicle: self.local.vehicle_id(),
             ambience,
         };
+        let eye = around.eye;
         self.loops.tick(&around, &mut self.sounds);
+        let scene = Scene {
+            world: &self.world,
+            motions: &self.entities.motions,
+            registry: &self.assets.registry,
+            world_age: self.game_ticks as i64,
+            ear: eye,
+            seat: self.local.vehicle_id().map(|vehicle| Seat {
+                vehicle,
+                steered: self.local.steered_motion(),
+            }),
+        };
+        self.mob_sounds.tick(&scene, &mut self.sounds);
+        let burst = self
+            .air_bar
+            .tick(self.local.air_supply(), self.local.eyes_in_water());
+        if let Some((volume, pitch)) = burst {
+            self.sounds
+                .play_player("ui.hud.bubble_pop", feet, volume, pitch);
+        }
+    }
+
+    pub(super) fn sound_of_event(&mut self, entity: i32, status: i8) {
+        let Some(at) = self.sound_position(entity) else {
+            return;
+        };
+        let kind = self.world.entities.get(entity).map(|entity| entity.kind);
+        let name = kind
+            .and_then(|kind| self.world.registries.entity_type_name(kind))
+            .map(|name| name.trim_start_matches("minecraft:"));
+        if status == GUARDIAN_ATTACK && name.is_some_and(|name| name.ends_with("guardian")) {
+            self.mob_sounds.attack(entity, at, &self.sounds);
+        }
+        let roll = self.sounds.roll();
+        if let Some(noise) = of_event(name, status, at, roll) {
+            self.sounds.play_noise(&noise);
+        }
     }
 }

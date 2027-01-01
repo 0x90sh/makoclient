@@ -21,6 +21,7 @@ impl Renderer {
     /// Every field is named, so that a new one does not compile until somebody has decided here
     /// whether it may outlive the game.
     pub fn leave_game(&mut self) {
+        self.set_interface_pictures(&[]);
         let Self {
             world,
             ui,
@@ -31,6 +32,7 @@ impl Renderer {
             hand_v774,
             gui_v774,
             gui_v774_at,
+            gui_v774_window,
             gui_entities,
             hand_entities,
             outline_target,
@@ -45,6 +47,7 @@ impl Renderer {
             starfield_backdrop,
             end_sky,
             flash_now,
+            border_now,
             view_bob,
             view_roll,
             view_warp,
@@ -59,11 +62,13 @@ impl Renderer {
             particle_batch,
             crack_list,
             face_crack_list,
+            behind_glass,
             sky_state: _,
             weather: _,
             surface: _,
             starfield: _,
             end_flash: _,
+            border: _,
             glow_outline: _,
             still,
             device: _,
@@ -153,6 +158,7 @@ impl Renderer {
         hand_v774.clear();
         gui_v774.clear();
         *gui_v774_at = None;
+        *gui_v774_window = None;
         gui_entities.clear();
         hand_entities.clear();
         outline_target.clear();
@@ -167,6 +173,7 @@ impl Renderer {
         *starfield_backdrop = false;
         *end_sky = false;
         *flash_now = None;
+        *border_now = None;
         *view_bob = Bobbing::default();
         *view_roll = 0.0;
         *view_warp = Mat4::IDENTITY;
@@ -181,6 +188,7 @@ impl Renderer {
         particle_batch.clear();
         crack_list.clear();
         face_crack_list.clear();
+        *behind_glass = None;
         self.set_custom_sky(None);
         self.set_outline_style(OutlineStyle::default());
         self.set_camera_overlay_texture(None);
@@ -189,6 +197,14 @@ impl Renderer {
         self.set_modern_crumbs(false);
         self.set_weather(WeatherView::default());
         self.set_sky_state(SkyState::default());
+    }
+
+    pub fn free_classic_tiles(&mut self) {
+        self.tiles.free();
+    }
+
+    pub fn free_modern_sheets(&mut self) {
+        self.entities_v774_renderer.free_sheets();
     }
 }
 
@@ -223,6 +239,38 @@ mod tests {
         .unwrap()
     }
 
+    #[test]
+    fn each_version_frees_the_sheets_only_it_draws() {
+        let mut r = renderer();
+        let sheet = Image {
+            width: mako_assets::TILE_SHEET_WIDTH,
+            height: mako_assets::TILE_SHEET_HEIGHT,
+            rgba: vec![
+                255;
+                (mako_assets::TILE_SHEET_WIDTH * mako_assets::TILE_SHEET_HEIGHT * 4) as usize
+            ],
+        };
+        let cell = vec![255; 128 * 128 * 4];
+        for _ in 0..2 {
+            assert!(r.set_tile_sheet(&sheet));
+            assert!(r.tiles.holds_sheet());
+            r.leave_game();
+            r.free_classic_tiles();
+            assert!(!r.tiles.holds_sheet());
+
+            assert!(r.write_entity_v774_texture(0, [128, 128], &cell));
+            assert!(r.write_map_v774(0, &cell));
+            r.set_modern_crumbs(true);
+            assert!(r.entities_v774_renderer.holds_sheets());
+            r.leave_game();
+            r.free_modern_sheets();
+            assert!(!r.entities_v774_renderer.holds_sheets());
+            let camera = crate::Camera::new(glam::Vec3::ZERO, 0.0, 0.0);
+            assert!(r.capture(&camera).is_ok());
+            assert!(!r.entities_v774_renderer.holds_sheets());
+        }
+    }
+
     /// All that a game can leave behind, by name.
     fn state(r: &Renderer) -> Vec<(&'static str, String)> {
         let world = &r.world;
@@ -243,11 +291,12 @@ mod tests {
             (
                 "End",
                 format!(
-                    "{} {} {} {}",
+                    "{} {} {} {} {}",
                     r.starfield_ticks,
                     r.starfield_backdrop,
                     r.end_sky,
-                    r.flash_now.is_some()
+                    r.flash_now.is_some(),
+                    r.border_now.is_some()
                 ),
             ),
             (
@@ -282,11 +331,12 @@ mod tests {
             (
                 "models",
                 format!(
-                    "{} {} {} {:?}",
+                    "{} {} {} {:?} {:?}",
                     r.entities_v774.is_empty(),
                     r.hand_v774.is_empty(),
                     r.gui_v774.is_empty(),
-                    r.gui_v774_at
+                    r.gui_v774_at,
+                    r.gui_v774_window
                 ),
             ),
             ("outline", format!("{:?}", r.outline_target)),
@@ -362,6 +412,12 @@ mod tests {
         r.set_starfield_backdrop(true);
         r.set_end_sky(true);
         r.set_end_flash(Some((crate::v774::end_flash::EndFlash::at(100.0), 1.0)));
+        r.set_border(Some(crate::v774::border::BorderView {
+            edges: [-5.0, -5.0, 5.0, 5.0],
+            color: crate::v774::border::STANDS,
+            reach: 192.0,
+            seconds: 0.0,
+        }));
         r.set_screen_overlay(OverlayView {
             freeze: Some(1.0),
             nausea: Some(1.0),
@@ -396,6 +452,7 @@ mod tests {
             mesh.push(&[quad], false, 0, [64, 64], 1.0, false);
         }
         r.set_gui_v774_at(Some((1.0, 2.0)));
+        r.set_gui_v774_window(Some([1, 2, 3, 4]));
         let untouched: Vec<_> = state(&r)
             .into_iter()
             .zip(&new)

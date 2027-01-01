@@ -23,24 +23,26 @@ mod particle_pool;
 mod paths;
 pub mod picture_contrast;
 pub mod picture_meta;
+mod save_behind;
 pub mod shaders;
 mod sneak;
 mod sprint;
 mod stopwatch;
 mod theme;
+mod trade;
 mod waypoints;
 mod zoom;
 
 pub use catalog::{
-    BUILTIN, COUNTER_ITEMS, Category, FREELOOK_MODES, ModInfo, STYLE_KEYS, SettingDef, SettingKind,
-    find,
+    BUILTIN, COUNTER_ITEMS, Category, FREELOOK_MODES, KILL_SOUND_NAMES, ModInfo, STYLE_KEYS,
+    SettingDef, SettingKind, find,
 };
 pub use clicks::ClickRate;
 pub use combo::Combo;
 pub use config::{
     ButtonStyle, ConfigError, DEFAULT_ACCENT, GuiHeight, MAX_CONFIG_BYTES, MenuTheme, ModConfig,
-    PEAKSTONE_PREFIX, Placement, SettingValue, WALLPAPERS, Wallpaper, format_color, parse_color,
-    valid_pack_name,
+    PEAKSTONE_PREFIX, Placement, SettingValue, WALLPAPERS, Wallpaper, format_color,
+    is_sound_file_name, parse_color, valid_pack_name,
 };
 pub use control::{ControlError, ServerPolicy};
 pub use cooldown::{Cooldown, Cooldowns, ENDER_PEARL, GOLDEN_APPLE, length as cooldown_length};
@@ -48,11 +50,14 @@ pub use crosshair::{CROSSHAIR_GRID, CrosshairPixels};
 pub use features::{OTHER_FEATURES, ServerFeature, control_ids, server_features};
 pub use fly_boost::multiplier as fly_boost_multiplier;
 pub use freelook::FreeLook;
-pub use game_theme::GameTheme;
+pub use game_theme::{BRAND_BLUE, BRAND_LIGHT_BLUE, GameTheme, logo_colors};
 pub use glint::{GlintStyle, VANILLA_TINT, is_shiny_potion, tint as glint_tint};
-pub use hit_particles::HitParticles;
+pub use hit_particles::{HitParticles, OWN_HIT_TICKS, OwnHits};
 pub use keys::{Capture, KeyBind, KeyCapture};
-pub use kill_sounds::{KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, kill_sound_event};
+pub use kill_sounds::{
+    KILL_SOUND_EVENTS, KILL_WINDOW, KillTracker, OWN_KILL_SOUND, kill_sound_event,
+    modern_kill_sound_event,
+};
 pub use launcher_theme::{
     ArtSide, AssetKind, BackgroundFit, BackgroundKind, FIGURE_OVERHANG, FONT_FAMILIES, HudColors,
     LauncherArt, LauncherBackground, LauncherButton, LauncherEffects, LauncherFigure,
@@ -70,6 +75,10 @@ pub use nick::{
 pub use old_animations::{OldAnimations, block_hit_swing, use_swing_active};
 pub use particle_pool::{DEFAULT_DENSITY, DEFAULT_SPEED, Drift, ParticlePool};
 pub use paths::{config_dir, config_dir_from, player_file};
+
+pub const MAX_SERVERS: usize = 4096;
+pub const MAX_SERVERS_FILE_BYTES: u64 = MAX_SERVERS as u64 * (80 << 10);
+pub use save_behind::{save_behind, settle, settle_all};
 pub use shaders::ShaderSettings;
 pub use sneak::SneakToggle;
 pub use sprint::SprintToggle;
@@ -78,10 +87,11 @@ pub use theme::{
     MAX_CODE_CHARS, MAX_FILE_BYTES, MAX_THEME_BYTES, THEME_CODE_PREFIX, THEME_FILE_EXTENSION,
     THEME_VERSION, Theme, ThemeBundle, ThemeError,
 };
+pub use trade::{Points, Trade, trade_difference};
 pub use waypoints::{
     MAX_PER_WORLD, MAX_WAYPOINT_NAME, WAYPOINT_COLORS, Waypoint, WaypointError, WaypointStore,
-    clean_name as clean_waypoint_name, server_key as waypoint_server_key,
-    world_key as waypoint_world_key,
+    clean_name as clean_waypoint_name, dimension_key as waypoint_dimension_key,
+    server_key as waypoint_server_key, world_key as waypoint_world_key,
 };
 pub use zoom::Zoom;
 
@@ -104,6 +114,7 @@ pub const DAY_COUNTER: &str = "day_counter";
 pub const STOPWATCH: &str = "stopwatch";
 pub const RECONNECT: &str = "reconnect";
 pub const COMBO: &str = "combo_counter";
+pub const TRADE_INDICATOR: &str = "trade_indicator";
 pub const CLOCK: &str = "clock";
 pub const SERVER_ADDRESS: &str = "server_address";
 pub const MEMORY: &str = "memory";
@@ -134,6 +145,7 @@ pub const ITEMS_2D: &str = "items_2d";
 pub const ITEM_PHYSICS: &str = "item_physics";
 pub const KILL_SOUNDS: &str = "kill_sounds";
 pub const SCROLL_TOOLTIPS: &str = "scroll_tooltips";
+pub const WAVY_CAPE: &str = "wavy_cape";
 pub const ENVIRONMENT: &str = "environment";
 pub const CUSTOM_SKY: &str = "custom_sky";
 pub const SPEEDOMETER: &str = "speedometer";

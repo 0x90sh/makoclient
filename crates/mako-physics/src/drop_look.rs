@@ -6,6 +6,7 @@ const COPY_SEED: i64 = 187;
 const MAX_COPIES: usize = 5;
 const SCATTER: f32 = 0.15;
 const FLAT_STEP: f32 = 0.046875 * 0.5;
+const FLAT_SCATTER: f32 = SCATTER * 0.5;
 
 pub fn hover_start(id: i32) -> f32 {
     let hash = (id as u32).wrapping_mul(2_654_435_761) >> 8;
@@ -53,6 +54,33 @@ pub fn copy_offsets(copies: usize, flat: bool) -> [[f32; 3]; MAX_COPIES] {
             for axis in offset.iter_mut() {
                 *axis = (random.next_float() * 2.0 - 1.0) * SCATTER;
             }
+        }
+    }
+    offsets
+}
+
+/// The copies of a 1.21.11 stack: seeded by the item's id. A flat model is layered `flat_step` apart
+/// about the middle and scattered half as far, and only sideways.
+pub fn stack_offsets(
+    copies: usize,
+    item_id: i32,
+    flat_step: Option<f32>,
+) -> [[f32; 3]; MAX_COPIES] {
+    let copies = copies.clamp(1, MAX_COPIES);
+    let mut offsets = [[0.0; 3]; MAX_COPIES];
+    let mut random = JavaRandom::new(i64::from(item_id));
+    let (axes, scatter) = match flat_step {
+        Some(_) => (2, FLAT_SCATTER),
+        None => (3, SCATTER),
+    };
+    for (index, offset) in offsets.iter_mut().enumerate().take(copies) {
+        if index > 0 {
+            for axis in offset.iter_mut().take(axes) {
+                *axis = (random.next_float() * 2.0 - 1.0) * scatter;
+            }
+        }
+        if let Some(step) = flat_step {
+            offset[2] = step * (index as f32 - (copies - 1) as f32 / 2.0);
         }
     }
     offsets

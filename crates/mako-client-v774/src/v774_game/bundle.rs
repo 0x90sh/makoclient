@@ -26,7 +26,7 @@ impl Game {
         }
         let layout = self.recipe_book.layout(size.0);
         let table = table_open(&self.world.inventory);
-        let slot = Self::menu_slot_under(cursor, size, layout, table);
+        let slot = menu_slot_under(cursor, size, layout, table);
         (slot >= 0).then_some(slot)
     }
 

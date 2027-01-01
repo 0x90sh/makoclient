@@ -413,6 +413,7 @@ impl BookScreen {
                 bold: false,
                 marks: 0,
                 events: None,
+                look: None,
             }]
         } else {
             self.written.get(self.page).cloned().unwrap_or_default()
@@ -501,6 +502,7 @@ impl BookScreen {
             let shown = self.title.clone();
             let width = ui.text_width(&shown, TEXT_SIZE, Weight::Regular);
             let x = (mid - width / 2.0).floor();
+            ui.typing_at(left + TEXT_X, 50.0, WRAP, LINE);
             ui.text(x, 50.0, &shown, TEXT_SIZE, Weight::Regular, rgb(BLACK));
             if blink(now.saturating_duration_since(self.opened).as_millis()) {
                 ui.text(x + width, 50.0, "_", TEXT_SIZE, Weight::Regular, rgb(BLACK));
@@ -572,7 +574,9 @@ impl BookScreen {
             draw_spans(ui, (x, y), line, 1.0, false);
             let mut pen = x;
             for span in line {
-                let width = ui.text_width(&span.text, TEXT_SIZE, Weight::Regular);
+                let width = ui.in_font(span.font(), |ui| {
+                    ui.text_width(&span.text, TEXT_SIZE, Weight::Regular)
+                });
                 if let Some(events) = &span.events
                     && events.click.is_some()
                 {
@@ -581,6 +585,10 @@ impl BookScreen {
                 }
                 pen += width;
             }
+        }
+        if self.editing {
+            let y = TOP + TEXT_Y + self.caret_row() as f32 * LINE;
+            ui.typing_at(left + self.text_x(), y, WRAP, LINE);
         }
         if self.editing && blink(now.saturating_duration_since(self.opened).as_millis()) {
             let row = self.caret_row();

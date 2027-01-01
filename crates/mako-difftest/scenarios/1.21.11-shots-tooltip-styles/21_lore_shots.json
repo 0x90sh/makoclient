@@ -1,0 +1,444 @@
+{
+ "name": "lore_shots",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "command": "give @a minecraft:stone[lore=[\"Plain\"]]"
+  },
+  {
+   "tick": 4,
+   "command": "give @a minecraft:stone[lore=[{text:\"Grey\",color:\"gray\"}]]"
+  },
+  {
+   "tick": 6,
+   "command": "give @a minecraft:stone[lore=[{text:\"Upright\",italic:false}]]"
+  },
+  {
+   "tick": 8,
+   "command": "give @a minecraft:stone[lore=[{text:\"Both\",color:\"yellow\",italic:false}]]"
+  },
+  {
+   "tick": 10,
+   "command": "give @a minecraft:stone[lore=[[\"\",{text:\"One \",color:\"red\"},{text:\"two\",bold:true,italic:false},\" three\"]]]"
+  },
+  {
+   "tick": 12,
+   "command": "give @a minecraft:stone[lore=[\"\",{text:\"\",italic:false},\"after\"]]"
+  },
+  {
+   "tick": 14,
+   "command": "give @a minecraft:stone[lore=[{text:\"a\\nb\"}]]"
+  },
+  {
+   "tick": 16,
+   "command": "give @a minecraft:stone[lore=[{text:\"\",italic:false,color:\"white\",extra:[{text:\"\ue002\"},{text:\"AB\",font:\"mako:hud\"},{sprite:\"block/stone\"},{player:{texture:\"entity/player/slim/alex\"}}]}]]"
+  },
+  {
+   "tick": 18,
+   "command": "give @a minecraft:stone[lore=[[{text:\"Shade\",shadow_color:-65536},{text:\"No\",shadow_color:0}]]]"
+  },
+  {
+   "tick": 20,
+   "command": "give @a minecraft:stone[lore=[\"\u00a7cOld \u00a7rcodes\"]]"
+  },
+  {
+   "tick": 22,
+   "command": "give @a minecraft:shulker_box[container=[{slot:0,item:{id:\"stone\",count:3,components:{custom_name:{text:\"Red\",color:\"red\"}}}},{slot:1,item:{id:\"stone\",count:2,components:{custom_name:\"Plain\"}}},{slot:2,item:{id:\"enchanted_golden_apple\",count:1}},{slot:3,item:{id:\"stone\",count:1,components:{item_name:{text:\"Item\",color:\"aqua\"}}}},{slot:4,item:{id:\"stone\",count:1,components:{custom_name:[\"\",{text:\"One \",color:\"red\"},{text:\"two\",bold:true,italic:false}]}}},{slot:5,item:{id:\"stone\",count:1}},{slot:6,item:{id:\"stone\",count:1}}]]"
+  },
+  {
+   "tick": 24,
+   "command": "give @a minecraft:crossbow[charged_projectiles=[{id:\"arrow\",components:{custom_name:{text:\"Bolt\",color:\"red\"}}}]]"
+  },
+  {
+   "tick": 26,
+   "command": "give @a minecraft:crossbow[charged_projectiles=[{id:\"firework_rocket\",components:{custom_name:{text:\"Boom\",color:\"gold\",italic:false},fireworks:{flight_duration:1}}}]]"
+  },
+  {
+   "tick": 28,
+   "command": "give @a minecraft:iron_chestplate[trim={material:\"minecraft:gold\",pattern:\"minecraft:coast\"},lore=[{text:\"Trimmed\",color:\"gray\",italic:false}],dyed_color=255]"
+  },
+  {
+   "tick": 30,
+   "command": "give @a minecraft:potion[potion_contents={potion:\"minecraft:swiftness\"},custom_name={text:\"Fast\",color:\"light_purple\"},lore=[\"Go\"]]"
+  },
+  {
+   "tick": 32,
+   "command": "give @a minecraft:diamond_sword[enchantments={sharpness:5,mending:1},custom_name=[{text:\"Ice \",color:\"aqua\",bold:true,italic:false},{text:\"Blade\",color:\"white\"}],lore=[{text:\"Season 3\",color:\"dark_gray\",italic:false},\"\",[{text:\"Damage: \",color:\"gray\",italic:false},{text:\"+7\",color:\"red\"}]],unbreakable={}]"
+  },
+  {
+   "tick": 34,
+   "command": "give @a minecraft:bundle[bundle_contents=[{id:\"stone\",count:2,components:{custom_name:{text:\"Red\",color:\"red\"}}}],custom_name={text:\"Bag\",color:\"gold\",italic:false},lore=[{text:\"Lore\",color:\"gray\"}]]"
+  },
+  {
+   "tick": 36,
+   "command": "give @a minecraft:stick[item_name={text:\"Wand\",color:\"dark_purple\",bold:true},rarity=\"rare\",lore=[{text:\"Zap\",color:\"blue\"}],enchantment_glint_override=true]"
+  },
+  {
+   "tick": 200,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 210,
+   "ui": {
+    "mouse": "move",
+    "x": 16,
+    "y": 150
+   }
+  },
+  {
+   "tick": 222,
+   "ui": {
+    "mouse": "move",
+    "x": 34,
+    "y": 150
+   }
+  },
+  {
+   "tick": 234,
+   "ui": {
+    "mouse": "move",
+    "x": 52,
+    "y": 150
+   }
+  },
+  {
+   "tick": 246,
+   "ui": {
+    "mouse": "move",
+    "x": 70,
+    "y": 150
+   }
+  },
+  {
+   "tick": 258,
+   "ui": {
+    "mouse": "move",
+    "x": 88,
+    "y": 150
+   }
+  },
+  {
+   "tick": 270,
+   "ui": {
+    "mouse": "move",
+    "x": 106,
+    "y": 150
+   }
+  },
+  {
+   "tick": 282,
+   "ui": {
+    "mouse": "move",
+    "x": 124,
+    "y": 150
+   }
+  },
+  {
+   "tick": 294,
+   "ui": {
+    "mouse": "move",
+    "x": 142,
+    "y": 150
+   }
+  },
+  {
+   "tick": 306,
+   "ui": {
+    "mouse": "move",
+    "x": 160,
+    "y": 150
+   }
+  },
+  {
+   "tick": 318,
+   "ui": {
+    "mouse": "move",
+    "x": 16,
+    "y": 92
+   }
+  },
+  {
+   "tick": 330,
+   "ui": {
+    "mouse": "move",
+    "x": 34,
+    "y": 92
+   }
+  },
+  {
+   "tick": 342,
+   "ui": {
+    "mouse": "move",
+    "x": 52,
+    "y": 92
+   }
+  },
+  {
+   "tick": 354,
+   "ui": {
+    "mouse": "move",
+    "x": 70,
+    "y": 92
+   }
+  },
+  {
+   "tick": 366,
+   "ui": {
+    "mouse": "move",
+    "x": 88,
+    "y": 92
+   }
+  },
+  {
+   "tick": 378,
+   "ui": {
+    "mouse": "move",
+    "x": 106,
+    "y": 92
+   }
+  },
+  {
+   "tick": 390,
+   "ui": {
+    "mouse": "move",
+    "x": 124,
+    "y": 92
+   }
+  },
+  {
+   "tick": 402,
+   "ui": {
+    "mouse": "move",
+    "x": 142,
+    "y": 92
+   }
+  },
+  {
+   "tick": 414,
+   "ui": {
+    "mouse": "move",
+    "x": 160,
+    "y": 92
+   }
+  },
+  {
+   "tick": 426,
+   "ui": {
+    "mouse": "move",
+    "x": 142,
+    "y": 92
+   }
+  },
+  {
+   "tick": 430,
+   "ui": {
+    "x": 142,
+    "y": 92,
+    "scroll": -1
+   }
+  },
+  {
+   "tick": 38,
+   "harness_slots": [
+    {
+     "slot": 9,
+     "wire": "00ed010009010101000b0108000fc2a7634f6c6420c2a772636f646573"
+    },
+    {
+     "slot": 10,
+     "wire": "00ee01000a01c5040100490703010100060a080005636f6c6f720003726564080004746578740003526564000201010006080005506c61696e01db07000001010100090a080005636f6c6f720004617175610800047465787400044974656d0001010100060a09000565787472610a00000002080005636f6c6f7200037265640800047465787400044f6e65200008000474657874000374776f010004626f6c64010100066974616c69630000080004746578740000000101000001010000"
+    },
+    {
+     "slot": 11,
+     "wire": "00ef01000b01bb0a01002f0101ff060100060a080005636f6c6f720003726564080004746578740004426f6c7400"
+    },
+    {
+     "slot": 12,
+     "wire": "00f001000c01bb0a01002f0101da090100060a080005636f6c6f720004676f6c64080004746578740004426f6f6d0100066974616c69630000"
+    },
+    {
+     "slot": 13,
+     "wire": "00f101000d01c70703003605020b010a080005636f6c6f720004677261790800047465787400075472696d6d65640100066974616c696300002a000000ff"
+    },
+    {
+     "slot": 14,
+     "wire": "00f201000e01e108030031010d000000060a080005636f6c6f72000c6c696768745f707572706c6508000474657874000446617374000b01080002476f"
+    },
+    {
+     "slot": 15,
+     "wire": "00f301000f01a80704000d0221051701060a080005636f6c6f7200046171756109000565787472610a00000001080005636f6c6f7200057768697465080004746578740005426c6164650008000474657874000449636520010004626f6c64010100066974616c696300000b030a080005636f6c6f7200096461726b5f67726179080004746578740008536561736f6e20330100066974616c696300000800000a080005636f6c6f7200046772617909000565787472610a00000001080005636f6c6f7200037265640800047465787400022b370008000474657874000844616d6167653a200100066974616c6963000004"
+    },
+    {
+     "slot": 16,
+     "wire": "00f4010010018c080300300102010100060a080005636f6c6f72000372656408000474657874000352656400060a080005636f6c6f720004676f6c640800047465787400034261670100066974616c696300000b010a080005636f6c6f720004677261790800047465787400044c6f726500"
+    },
+    {
+     "slot": 17,
+     "wire": "00f501001101b2070400090a080005636f6c6f72000b6461726b5f707572706c6508000474657874000457616e64010004626f6c6401000c020b010a080005636f6c6f720004626c75650800047465787400035a6170001501"
+    },
+    {
+     "slot": 36,
+     "wire": "00e4010024010101000b01080005506c61696e"
+    },
+    {
+     "slot": 37,
+     "wire": "00e5010025010101000b010a080005636f6c6f720004677261790800047465787400044772657900"
+    },
+    {
+     "slot": 38,
+     "wire": "00e6010026010101000b010a080004746578740007557072696768740100066974616c69630000"
+    },
+    {
+     "slot": 39,
+     "wire": "00e7010027010101000b010a080005636f6c6f72000679656c6c6f77080004746578740004426f74680100066974616c69630000"
+    },
+    {
+     "slot": 40,
+     "wire": "00e8010028010101000b010a09000565787472610a00000003080005636f6c6f7200037265640800047465787400044f6e65200008000474657874000374776f010004626f6c64010100066974616c6963000008000000062074687265650008000474657874000000"
+    },
+    {
+     "slot": 41,
+     "wire": "00e9010029010101000b030800000a0800047465787400000100066974616c696300000800056166746572"
+    },
+    {
+     "slot": 42,
+     "wire": "00ea01002a010101000b01080003610a62"
+    },
+    {
+     "slot": 43,
+     "wire": "00eb01002b010101000b010a080005636f6c6f720005776869746509000565787472610a000000040800000003ee8082000800047465787400024142080004666f6e7400086d616b6f3a6875640008000673707269746500156d696e6563726166743a626c6f636b2f73746f6e65000a0006706c617965720800077465787475726500216d696e6563726166743a656e746974792f706c617965722f736c696d2f616c657800000800047465787400000100066974616c69630000"
+    },
+    {
+     "slot": 44,
+     "wire": "00ec01002c010101000b010a03000c736861646f775f636f6c6f72ffff000009000565787472610a0000000103000c736861646f775f636f6c6f72000000000800047465787400024e6f00080004746578740005536861646500"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 210,
+   "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s00"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s01"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s02"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s03"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s04"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s05"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s06"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s07"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s08"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s09"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s10"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s11"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s12"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s13"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s14"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s15"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s16"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "s17"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "pick"
+  }
+ ]
+}

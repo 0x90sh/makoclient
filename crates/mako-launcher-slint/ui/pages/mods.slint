@@ -1,5 +1,5 @@
 import { Theme, ThemeArt, Shade } from "../theme.slint";
-import { Button, Dropdown, ListItem, ListNote, ListRow, PageToast, SearchBox } from "../list.slint";
+import { Button, Dropdown, ListItem, ListNote, ListRow, SearchBox } from "../list.slint";
 
 /// What the Mods page shows and asks for. Rust sets the properties (`src/pages/mods.rs`) and handles the callbacks.
 export global ModsState {
@@ -7,7 +7,6 @@ export global ModsState {
     in property <string> count-text;
     in property <string> note: "Loading mods...";
     in property <bool> busy;
-    in property <string> toast;
     in property <[string]> category-options: ["All categories"];
     in-out property <int> category-index;
     in property <bool> category-visible;
@@ -73,7 +72,8 @@ export component ModsPage inherits Rectangle {
                     x: 5.75 * Theme.rem;
                     y: 1.75 * Theme.rem;
                     text: "Peakstone";
-                    color: Theme.text;
+                    // The picture is dark in every theme.
+                    color: Theme.dark-text ? ThemeArt.light-ink.text : Theme.text;
                     font-family: Theme.brand-font;
                     font-size: 1.75 * Theme.rem;
                     font-weight: Theme.semibold;
@@ -83,7 +83,7 @@ export component ModsPage inherits Rectangle {
                     x: 5.75 * Theme.rem;
                     y: 4 * Theme.rem;
                     text: "The mod marketplace for Mako Client.";
-                    color: Theme.soft;
+                    color: Theme.dark-text ? ThemeArt.light-ink.soft : Theme.soft;
                     font-size: 0.9375 * Theme.rem;
                 }
                 Button {
@@ -204,10 +204,5 @@ export component ModsPage inherits Rectangle {
                 }
             }
         }
-    }
-
-    if ModsState.toast != "": PageToast {
-        x: (root.width - self.width) / 2;
-        text: ModsState.toast;
     }
 }

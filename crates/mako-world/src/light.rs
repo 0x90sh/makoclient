@@ -137,6 +137,7 @@ impl LightTables {
 const PARTIAL_OPAQUE: [u16; 17] = [
     44, 53, 60, 67, 108, 109, 114, 126, 128, 134, 135, 136, 156, 163, 164, 180, 182,
 ];
+const DOUBLE_SLABS: [u16; 3] = [43, 125, 181];
 const EMITTERS: [(u16, u8); 19] = [
     (10, 15),
     (11, 15),
@@ -376,6 +377,22 @@ impl World {
                 0,
             ),
         }
+    }
+
+    /// The light an entity with its eyes in this cell is drawn in. No light gets into the cell of a slab or of
+    /// stairs, so the real client takes the brightest of the cells beside and above it (`1.8.9-entity-light`, oracle
+    /// run 52963233050). Without that a player whose head is under such a block is black.
+    pub fn drawn_light(&self, x: i32, y: i32, z: i32) -> (u8, u8) {
+        let id = self.block(x, y, z).id();
+        if !PARTIAL_OPAQUE.contains(&id) && !DOUBLE_SLABS.contains(&id) {
+            return self.entity_light(x, y, z);
+        }
+        [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1)]
+            .into_iter()
+            .map(|(dx, dy, dz)| self.entity_light(x + dx, y + dy, z + dz))
+            .fold((0, 0), |(sky, block), around| {
+                (sky.max(around.0), block.max(around.1))
+            })
     }
 
     pub fn set_block_lit(
@@ -687,6 +704,7 @@ impl<'a> Relight<'a> {
                 section.block_light.compact();
                 section.sky_light.compact();
             }
+            self.world.tiles.light_changed(pos, i32::from(sy));
         }
         self.queues.raise.clear();
         self.queues.raise.shrink_to(KEPT_QUEUE);
@@ -1102,6 +1120,33 @@ mod tests {
         assert_eq!(world.block_light_at(3, 62, 3), 0);
         assert_eq!(world.block_light_at(4, 62, 3), 0);
         assert_eq!(world.block_light_at(3, 62, 8), 0);
+    }
+
+    #[test]
+    fn light_that_reaches_a_chest_has_its_mesh_built_again() {
+        const CHEST: BlockState = BlockState::new(54, 2);
+        let mut world = flat_world(1, 60);
+        lit(&mut world, 3, 61, 3, CHEST);
+        let mut before = world.tiles.version();
+        let mut changed = |world: &World| {
+            let now = world.tiles.version();
+            std::mem::replace(&mut before, now) != now
+        };
+        // Beside it, gone again, and from the next column.
+        lit(&mut world, 4, 61, 3, TORCH);
+        assert_eq!(world.block_light_at(3, 61, 3), 13);
+        assert!(changed(&world));
+        lit(&mut world, 4, 61, 3, BlockState::AIR);
+        assert_eq!(world.block_light_at(3, 61, 3), 0);
+        assert!(changed(&world));
+        lit(&mut world, -1, 61, 3, TORCH);
+        assert_eq!(world.block_light_at(3, 61, 3), 10);
+        assert!(changed(&world));
+        // Light that does not come near it, and a block that changes no light.
+        lit(&mut world, 3, 90, 3, TORCH);
+        lit(&mut world, -14, 61, -14, TORCH);
+        lit(&mut world, 3, 40, 3, BlockState::new(3, 0));
+        assert!(!changed(&world));
     }
 
     #[test]

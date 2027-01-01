@@ -4,19 +4,31 @@ import test from "node:test";
 import {
   DEFAULT_MODE,
   MODES,
+  QUICK_SETUP_OTHER_VERSION,
   QUICK_SETUP_WAIT,
   canOfferQuickSetup,
-  describeCap,
+  errorReport,
   modeLabel,
+  quickSetupHint,
+  resultDetails,
   resultLine,
   validMode,
 } from "../quick-setup-ui.js";
 
 const video = { render_distance: 6, fancy: false, smooth_lighting: 0 };
-const report = (mode, cap, overrides = {}) => ({
+const run = (overrides = {}) => ({
+  api: "vulkan",
+  video,
+  outcome: "ok",
+  fps: 1500.4,
+  held: false,
+  ...overrides,
+});
+const report = (mode, overrides = {}) => ({
   mode,
   applied: true,
-  choice: { api: "vulkan", video, cap },
+  choice: { api: "vulkan", video },
+  runs: [run()],
   ...overrides,
 });
 
@@ -39,27 +51,31 @@ test("unknown saved modes fall back to the default", () => {
   assert.equal(modeLabel("nope"), "Max performance");
 });
 
-test("the result line names the mode and the frame rate cap", () => {
+test("the result is in plain words with the settings on a details line", () => {
   assert.equal(
-    resultLine(report("max", { kind: "uncapped" })),
-    "Max performance: Vulkan, render distance 6, Fast, smooth lighting off. No frame rate limit, VSync off.",
+    resultLine(report("max")),
+    "Done. Your game now uses simple graphics for more speed, with no FPS limit. It reached about 1,500 FPS in the test.",
   );
   assert.equal(
-    resultLine(report("power_saver", { kind: "limit", fps: 60 })),
-    "Power saver: Vulkan, render distance 6, Fast, smooth lighting off. Frame rate capped at 60 FPS.",
+    resultLine(report("power_saver", { runs: [run({ fps: 60, held: true })] })),
+    "Done. Your game now uses simple graphics for more speed, with no FPS limit. Your screen held the test back, so the real speed is unknown.",
   );
   assert.equal(
-    resultLine(report("balanced", { kind: "keep" })),
-    "Balanced: Vulkan, render distance 6, Fast, smooth lighting off.",
+    resultDetails(report("balanced")),
+    "Balanced · Vulkan · render distance 6, Fast, smooth lighting off · no FPS limit, VSync off",
   );
-  assert.equal(describeCap(undefined), "");
 });
 
 test("the result line explains failures without a mode", () => {
-  assert.match(resultLine(report("max", null, { choice: null })), /Nothing was changed/);
-  assert.match(
-    resultLine(report("max", { kind: "keep" }, { applied: false })),
-    /could not be saved/,
+  assert.match(resultLine(report("max", { choice: null })), /Nothing was changed/);
+  assert.match(resultLine(report("max", { applied: false })), /could not be saved/);
+  assert.equal(resultDetails(report("max", { applied: false })), "");
+});
+
+test("an error report carries no paths", () => {
+  assert.equal(
+    errorReport("cannot open C:\\Users\\Jan Novak\\a.json: denied"),
+    "Mako optimize report\nError: cannot open <path>",
   );
 });
 
@@ -74,7 +90,13 @@ test("the dialog has the three modes and no target FPS picker", () => {
 });
 
 test("quick setup is offered only when signed in and the game files are present", () => {
-  const ready = { clientAvailable: true, signedIn: true, devBuild: false, filesPresent: true };
+  const ready = {
+    clientAvailable: true,
+    signedIn: true,
+    devBuild: false,
+    filesPresent: true,
+    gameVersion: "1.8.9",
+  };
   assert.equal(canOfferQuickSetup(ready), true);
   assert.equal(canOfferQuickSetup({ ...ready, signedIn: false }), false);
   assert.equal(canOfferQuickSetup({ ...ready, signedIn: false, devBuild: true }), true);
@@ -82,6 +104,21 @@ test("quick setup is offered only when signed in and the game files are present"
   assert.equal(canOfferQuickSetup({ ...ready, filesPresent: undefined }), false);
   assert.equal(canOfferQuickSetup({ ...ready, clientAvailable: false }), false);
   assert.match(QUICK_SETUP_WAIT, /Sign in/);
+});
+
+test("quick setup measures 1.8.9 and is not offered for another version", () => {
+  const modern = {
+    clientAvailable: true,
+    signedIn: true,
+    devBuild: false,
+    filesPresent: true,
+    gameVersion: "1.21.11",
+  };
+  assert.equal(canOfferQuickSetup(modern), false);
+  assert.equal(canOfferQuickSetup({ ...modern, gameVersion: undefined }), false);
+  assert.equal(quickSetupHint(false, "1.21.11"), QUICK_SETUP_OTHER_VERSION);
+  assert.equal(quickSetupHint(false, "1.8.9"), QUICK_SETUP_WAIT);
+  assert.equal(quickSetupHint(true, "1.8.9"), "");
 });
 
 test("the first-run offer waits for the same condition", () => {

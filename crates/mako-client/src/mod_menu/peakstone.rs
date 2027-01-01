@@ -10,6 +10,7 @@ use super::{
     centered_text, fit, glyph_icon, outline, search,
 };
 use crate::catalog_icons::CatalogIcons;
+use crate::mods::Mods;
 use crate::peakstone_mods::{GAME_VERSION, Status, button_label};
 use crate::widgets::Rect;
 
@@ -245,7 +246,7 @@ impl ModMenu {
         rows
     }
 
-    pub(super) fn draw_peakstone(&mut self, ui: &mut Ui, body: Rect) {
+    pub(super) fn draw_peakstone(&mut self, ui: &mut Ui, body: Rect, mods: &Mods) {
         ui.text(
             body.x + 8.0,
             body.y - 2.0,
@@ -294,7 +295,11 @@ impl ModMenu {
             top += ui.line_height(5.2) + 3.0;
         }
         if self.searching() {
-            self.draw_results(ui, Rect::new(body.x, top, body.w, body.y + body.h - top));
+            self.draw_results(
+                ui,
+                Rect::new(body.x, top, body.w, body.y + body.h - top),
+                mods,
+            );
             return;
         }
         let list = Rect::new(body.x, top, body.w - 8.0, body.y + body.h - top);
@@ -390,7 +395,7 @@ impl ModMenu {
         self.scrollbar(
             ui,
             Rect::new(body.x + body.w - 2.5, list.y, 2.5, list.h),
-            self.list_scroll,
+            super::scrollbar::Scroller::List,
             content,
         );
     }

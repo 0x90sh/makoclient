@@ -8,6 +8,7 @@ use mako_physics::{
 };
 use mako_world::World;
 
+use crate::mods::KillSound;
 use crate::net::NetSound;
 use crate::world_sounds;
 
@@ -73,6 +74,10 @@ impl Sounds {
         }
     }
 
+    pub fn end_engine(&mut self) {
+        self.audio = Audio::silent(self.audio.volumes().clone());
+    }
+
     pub fn volumes(&self) -> &Arc<Volumes> {
         self.audio.volumes()
     }
@@ -90,6 +95,10 @@ impl Sounds {
         self.audio.set_music(context);
     }
 
+    pub fn forget(&self) {
+        self.audio.forget_sounds();
+    }
+
     pub fn reset(&mut self) {
         self.walker.reset();
         self.stop_records();
@@ -101,6 +110,13 @@ impl Sounds {
 
     pub fn local(&self, name: &str, volume: f32) {
         self.audio.play(name, None, volume, 1.0);
+    }
+
+    pub fn kill(&self, sound: &KillSound, volume: f32) {
+        match sound {
+            KillSound::Event(event) => self.local(event, volume),
+            KillSound::File(file) => self.audio.play_file(file.clone(), volume),
+        }
     }
 
     pub fn ui_click(&self) {

@@ -21,6 +21,7 @@ use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
+use mako_protocol::v774::play::clientbound::SectionBlocksUpdate;
 use mako_protocol::v774::play::serverbound as play_sb;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
 use serde_json::Value;
@@ -172,11 +173,11 @@ fn plain(nbt: &Nbt) -> String {
     }
 }
 
-fn recorded(scene: &str) -> Vec<(String, Vec<String>)> {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../mako-difftest/traces/1.21.11-own-commands/answers.json"
-    );
+const ANSWERS: &str = "1.21.11-own-commands/answers.json";
+
+fn recorded(file: &str, scene: &str) -> Vec<(String, Vec<String>)> {
+    let traces = concat!(env!("CARGO_MANIFEST_DIR"), "/../mako-difftest/traces");
+    let path = std::path::Path::new(traces).join(file);
     let all: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let rows = all[scene].as_array().unwrap().iter().map(|row| {
         let lines = row["answers"].as_array().unwrap().iter().map(|wire| {
@@ -199,19 +200,19 @@ fn compared(typed: &str) -> bool {
     let name = typed.split(' ').next().unwrap();
     !matches!(
         name,
-        "fill" | "enchant" | "effect" | "gamerule" | "spawnpoint" | "setworldspawn" | "list" // The recorded player had fallen back to the ground before `tp ~ ~1 ~`; this one floats.
+        "enchant" | "effect" | "gamerule" | "spawnpoint" | "setworldspawn" | "list" // The recorded player had fallen back to the ground before `tp ~ ~1 ~`; this one floats.
     ) && !["time add", "time query", "say", "me ", "tp ~"]
         .iter()
         .any(|start| typed.starts_with(start))
 }
 
-fn replay(scene: &str) -> usize {
+fn replay(file: &str, scene: &str) -> usize {
     let temp = tempfile::tempdir().unwrap();
     let server = serve(temp.path(), GameMode::Survival, Some(true));
     let client = Client::join(&server);
     let mut count = 0;
     let mut wrong = Vec::new();
-    for (typed, real) in recorded(scene) {
+    for (typed, real) in recorded(file, scene) {
         if !compared(&typed) {
             // `list` marks the end of every answer, so it cannot stand alone.
             if typed != "list" {
@@ -237,8 +238,8 @@ fn replay(scene: &str) -> usize {
 
 #[test]
 fn commands_answer_like_the_real_server() {
-    let counts = ["mode", "time", "items", "world"].map(replay);
-    assert_eq!(counts, [11, 13, 15, 14]);
+    let counts = ["mode", "time", "items", "world"].map(|scene| replay(ANSWERS, scene));
+    assert_eq!(counts, [11, 13, 15, 16]);
     // Run 52177251734 (`1.21.11-setblock-contents`).
     let scenes = [
         ("limits", 4),
@@ -254,8 +255,34 @@ fn commands_answer_like_the_real_server() {
         ("setblock_air_destroy", 2),
     ];
     for (scene, count) in scenes {
-        assert_eq!(replay(scene), count, "{scene}");
+        assert_eq!(replay(ANSWERS, scene), count, "{scene}");
     }
+}
+
+#[test]
+fn fill_answers_like_the_real_server() {
+    assert_eq!(replay("1.21.11-own-worlds/fill.json", "fill"), 21);
+}
+
+#[test]
+fn a_fill_reaches_the_client_section_by_section() {
+    let temp = tempfile::tempdir().unwrap();
+    let server = serve(temp.path(), GameMode::Creative, None);
+    let client = Client::join(&server);
+    // Across the corner of eight sections, with one block inside the walls.
+    client.run("fill -1 -1 -1 1 1 1 stone");
+    let came = client.run("fill -1 -1 -1 1 1 1 dirt replace stone hollow");
+    let sections: Vec<SectionBlocksUpdate> = came
+        .iter()
+        .filter(|p| packet_id(p).unwrap() == SectionBlocksUpdate::ID)
+        .map(|p| SectionBlocksUpdate::decode(p).unwrap())
+        .collect();
+    assert_eq!(sections.len(), 8);
+    let blocks = sections.iter().map(|section| section.records.len());
+    assert_eq!(blocks.sum::<usize>(), 27);
+    let state = |at: i32| server.block(at, at, at).unwrap().unwrap();
+    assert_eq!([-1, 0, 1].map(state), [3, 0, 3]);
+    server.shutdown().unwrap();
 }
 
 #[test]
@@ -351,6 +378,7 @@ fn with_chest<T>(play: impl FnOnce(&LocalServer, &Client) -> T) -> (usize, T) {
     let chest = SavedContainerV774 {
         position: [3, -60, 3],
         items: vec![stones],
+        furnace: None,
     };
     write_containers(&dir, &[chest]).unwrap();
     let server = start();
@@ -461,5 +489,19 @@ fn a_replaced_chest_leaves_nothing_for_the_next_one() {
     ] {
         let (chests, came) = chest_after(&format!("setblock 3 -60 3 {typed}"));
         assert_eq!((chests, spawns(&came)), (left, dropped), "{typed}");
+    }
+}
+
+#[test]
+fn a_fill_takes_what_a_chest_holds_like_setblock() {
+    for (how, left, dropped) in [
+        ("stone", 0, 0),
+        ("stone keep", 1, 0),
+        ("air destroy", 0, 2),
+        ("stone replace chest[facing=east]", 1, 0),
+        ("stone replace chest[facing=north]", 0, 0),
+    ] {
+        let (chests, came) = chest_after(&format!("fill 3 -60 3 4 -59 4 {how}"));
+        assert_eq!((chests, spawns(&came)), (left, dropped), "{how}");
     }
 }

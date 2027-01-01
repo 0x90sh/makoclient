@@ -1,0 +1,179 @@
+{
+ "name": "items",
+ "wire": true,
+ "tooltips": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "command": "give @a minecraft:stone[enchantments={\"minecraft:vanishing_curse\":1}]"
+  },
+  {
+   "tick": 4,
+   "command": "give @a minecraft:stone[enchantments={\"minecraft:binding_curse\":1}]"
+  },
+  {
+   "tick": 6,
+   "command": "give @a minecraft:stone[enchantments={\"minecraft:vanishing_curse\":1,\"minecraft:binding_curse\":1}]"
+  },
+  {
+   "tick": 8,
+   "command": "give @a minecraft:stone[enchantments={\"minecraft:sharpness\":5,\"minecraft:vanishing_curse\":1}]"
+  },
+  {
+   "tick": 10,
+   "command": "give @a minecraft:stone[enchantments={\"minecraft:binding_curse\":1,\"minecraft:protection\":4,\"minecraft:mending\":1}]"
+  },
+  {
+   "tick": 12,
+   "command": "give @a minecraft:stone[enchantments={\"minecraft:vanishing_curse\":2}]"
+  },
+  {
+   "tick": 14,
+   "command": "give @a minecraft:stone[enchantments={\"minecraft:binding_curse\":255}]"
+  },
+  {
+   "tick": 16,
+   "command": "give @a minecraft:stone[enchantments={\"minecraft:mending\":2}]"
+  },
+  {
+   "tick": 18,
+   "command": "give @a minecraft:stone[enchantments={\"minecraft:sharpness\":1}]"
+  },
+  {
+   "tick": 20,
+   "command": "give @a minecraft:stone[enchantments={\"minecraft:sharpness\":6}]"
+  },
+  {
+   "tick": 22,
+   "command": "give @a minecraft:stone[enchantments={\"minecraft:sharpness\":11}]"
+  },
+  {
+   "tick": 24,
+   "command": "give @a minecraft:stone[enchantments={\"minecraft:unbreaking\":3}]"
+  },
+  {
+   "tick": 26,
+   "command": "give @a minecraft:stone[enchantments={\"server:plain\":1}]"
+  },
+  {
+   "tick": 28,
+   "command": "give @a minecraft:stone[enchantments={\"server:plain\":3}]"
+  },
+  {
+   "tick": 30,
+   "command": "give @a minecraft:stone[enchantments={\"server:plain\":4}]"
+  },
+  {
+   "tick": 32,
+   "command": "give @a minecraft:stone[enchantments={\"server:single\":1}]"
+  },
+  {
+   "tick": 34,
+   "command": "give @a minecraft:stone[enchantments={\"server:single\":2}]"
+  },
+  {
+   "tick": 36,
+   "command": "give @a minecraft:stone[enchantments={\"server:gold\":1}]"
+  },
+  {
+   "tick": 38,
+   "command": "give @a minecraft:stone[enchantments={\"server:styled\":2}]"
+  },
+  {
+   "tick": 40,
+   "command": "give @a minecraft:stone[enchantments={\"server:upright\":2}]"
+  },
+  {
+   "tick": 42,
+   "command": "give @a minecraft:stone[enchantments={\"server:parts\":2}]"
+  },
+  {
+   "tick": 44,
+   "command": "give @a minecraft:stone[enchantments={\"server:list\":2}]"
+  },
+  {
+   "tick": 46,
+   "command": "give @a minecraft:stone[enchantments={\"server:translated\":1}]"
+  },
+  {
+   "tick": 48,
+   "command": "give @a minecraft:stone[enchantments={\"server:translated_blue\":1}]"
+  },
+  {
+   "tick": 50,
+   "command": "give @a minecraft:stone[enchantments={\"server:fallback\":1}]"
+  },
+  {
+   "tick": 52,
+   "command": "give @a minecraft:stone[enchantments={\"server:no_key\":1}]"
+  },
+  {
+   "tick": 54,
+   "command": "give @a minecraft:stone[enchantments={\"server:codes\":2}]"
+  },
+  {
+   "tick": 56,
+   "command": "give @a minecraft:stone[enchantments={\"server:empty\":2}]"
+  },
+  {
+   "tick": 58,
+   "command": "give @a minecraft:stone[enchantments={\"server:font\":2}]"
+  },
+  {
+   "tick": 60,
+   "command": "give @a minecraft:stone[enchantments={\"server:shadow\":2}]"
+  },
+  {
+   "tick": 62,
+   "command": "give @a minecraft:stone[enchantments={\"server:sprite\":2}]"
+  },
+  {
+   "tick": 64,
+   "command": "give @a minecraft:stone[enchantments={\"server:curse_plain\":1}]"
+  },
+  {
+   "tick": 66,
+   "command": "give @a minecraft:stone[enchantments={\"server:curse_plain\":2}]"
+  },
+  {
+   "tick": 68,
+   "command": "give @a minecraft:stone[enchantments={\"server:curse_text\":1}]"
+  },
+  {
+   "tick": 70,
+   "command": "give @a minecraft:stone[enchantments={\"server:curse_gold\":1}]"
+  },
+  {
+   "tick": 72,
+   "command": "give @a minecraft:stone[enchantments={\"server:curse_bold\":1}]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 82,
+   "keys": ""
+  }
+ ]
+}

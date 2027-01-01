@@ -23,9 +23,9 @@
   --text: #eef4fa;
   --soft: #b8c4d6;
   --muted: #7b889c;
-  --accent: #0772fe;
+  --accent: #0a74d2;
   --accent-hover: #1f84ff;
-  --accent-bright: #5aa2ff;
+  --accent-bright: #55a8ec;
   --good: #45d483;
   --bad: #ff6b78;
   --surface: #0e1116;
@@ -2727,6 +2727,13 @@ dialog::backdrop {
 }
 .quick-setup .dialog-actions {
   justify-content: center;
+}
+.quick-setup-details {
+  color: var(--soft);
+  font-size: 0.75rem;
+}
+.quick-setup .dialog-actions + .dialog-actions {
+  margin-top: 0.75rem;
 }
 .quick-setup-warning {
   margin: 0.75rem 0;

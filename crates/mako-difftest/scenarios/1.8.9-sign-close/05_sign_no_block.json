@@ -1,0 +1,1 @@
+{"name": "sign_no_block","start": {"x": 0.5,"y": 4,"z": 0.5,"yaw": 0,"pitch": 28.36905},"settle": 10,"screen_wire": true,"hotbar": [],"blocks": [{"from": [-4,3,-4],"to": [4,3,5],"id": 1,"meta": 0}],"events": [{"tick": 6,"open_sign": [0,4,3]},{"tick": 16,"server_close": true}],"steps": [{"ticks": 34,"keys": ""}]}

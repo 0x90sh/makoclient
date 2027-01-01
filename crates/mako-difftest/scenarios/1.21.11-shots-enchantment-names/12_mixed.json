@@ -1,0 +1,87 @@
+{
+ "name": "mixed",
+ "wire": true,
+ "tooltips": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "command": "give @a minecraft:stone[enchantments={\"server:curse_parts\":2}]"
+  },
+  {
+   "tick": 4,
+   "command": "give @a minecraft:enchanted_book[stored_enchantments={\"server:curse_parts\":2}]"
+  },
+  {
+   "tick": 6,
+   "command": "give @a minecraft:stone[enchantments={\"server:curse_codes\":2}]"
+  },
+  {
+   "tick": 8,
+   "command": "give @a minecraft:enchanted_book[stored_enchantments={\"server:curse_codes\":2}]"
+  },
+  {
+   "tick": 10,
+   "command": "give @a minecraft:stone[enchantments={\"server:curse_gold\":3}]"
+  },
+  {
+   "tick": 12,
+   "command": "give @a minecraft:enchanted_book[stored_enchantments={\"server:curse_gold\":3}]"
+  },
+  {
+   "tick": 14,
+   "command": "give @a minecraft:stone[enchantments={\"server:curse_bold\":2}]"
+  },
+  {
+   "tick": 16,
+   "command": "give @a minecraft:enchanted_book[stored_enchantments={\"server:curse_bold\":2}]"
+  },
+  {
+   "tick": 18,
+   "command": "give @a minecraft:stone[enchantments={\"server:gold\":3,\"minecraft:sharpness\":5,\"server:curse_plain\":1,\"minecraft:vanishing_curse\":1,\"server:plain\":2,\"minecraft:mending\":1}]"
+  },
+  {
+   "tick": 20,
+   "command": "give @a minecraft:enchanted_book[stored_enchantments={\"server:gold\":3,\"minecraft:sharpness\":5,\"server:curse_plain\":1,\"minecraft:vanishing_curse\":1,\"server:plain\":2,\"minecraft:mending\":1}]"
+  },
+  {
+   "tick": 22,
+   "command": "give @a minecraft:diamond_sword[enchantments={\"server:gold\":1},stored_enchantments={\"server:curse_gold\":1}]"
+  },
+  {
+   "tick": 24,
+   "command": "give @a minecraft:enchanted_book[stored_enchantments={\"server:gold\":3,\"minecraft:sharpness\":5,\"server:curse_plain\":1,\"minecraft:vanishing_curse\":1,\"server:plain\":2,\"minecraft:mending\":1},lore=[\"Page\"]]"
+  },
+  {
+   "tick": 26,
+   "command": "give @a minecraft:stone[enchantments={\"server:gold\":3,\"minecraft:sharpness\":5,\"server:curse_plain\":1,\"minecraft:vanishing_curse\":1,\"server:plain\":2,\"minecraft:mending\":1},tooltip_display={hidden_components:[\"minecraft:enchantments\"]}]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 36,
+   "keys": ""
+  }
+ ]
+}

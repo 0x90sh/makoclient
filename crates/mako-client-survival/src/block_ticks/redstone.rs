@@ -38,6 +38,10 @@ const LAMP_OFF: u16 = 123;
 const LAMP_ON: u16 = 124;
 const GLOWSTONE: u16 = 89;
 const HOPPER: u16 = 154;
+const TNT: u16 = 46;
+const COMMAND_BLOCK: u16 = 137;
+/// Set while a command block has power, so that it runs once for each time the power comes.
+const TRIGGERED: u8 = 1;
 pub(super) const PISTON: u16 = 33;
 pub(super) const STICKY_PISTON: u16 = 29;
 pub(super) const PISTON_HEAD: u16 = 34;
@@ -93,6 +97,8 @@ pub(super) fn is_redstone(id: u16) -> bool {
             | PISTON
             | STICKY_PISTON
             | PISTON_HEAD
+            | TNT
+            | COMMAND_BLOCK
     ) || is_door(id)
         || is_trapdoor(id)
         || is_gate(id)
@@ -114,6 +120,7 @@ pub(super) fn ticks(id: u16) -> bool {
             | LIGHT_PLATE
             | HEAVY_PLATE
             | LAMP_ON
+            | COMMAND_BLOCK
     )
 }
 
@@ -573,6 +580,21 @@ impl BlockTicks {
                     self.schedule(at, 2);
                 }
             }
+            TNT => {
+                if self.redstone.powered(world, at) {
+                    self.light_tnt(world, at);
+                    self.redstone_around(at);
+                }
+            }
+            COMMAND_BLOCK => {
+                let powered = self.redstone.powered(world, at);
+                if powered != (meta & TRIGGERED != 0) {
+                    self.put(world, at, BlockState::new(id, meta ^ TRIGGERED));
+                    if powered {
+                        self.schedule(at, 1);
+                    }
+                }
+            }
             LAMP_OFF => {
                 if self.redstone.powered(world, at) {
                     self.put(world, at, BlockState::new(LAMP_ON, 0));
@@ -739,6 +761,7 @@ impl BlockTicks {
                     self.redstone_around(at);
                 }
             }
+            COMMAND_BLOCK => self.out.commands.push(at),
             LAMP_ON => {
                 if !self.redstone.powered(world, at) {
                     self.put(world, at, BlockState::new(LAMP_OFF, 0));
@@ -1234,6 +1257,43 @@ mod tests {
     }
 
     #[test]
+    fn a_command_block_runs_once_each_time_the_power_comes() {
+        let (mut world, mut ticks) = setup();
+        let at = [1, Y, 0];
+        set(&mut world, at, b(COMMAND_BLOCK, 0));
+        run(&mut ticks, &mut world, 3);
+        assert!(ticks.out.commands.is_empty());
+        set(&mut world, [0, Y, 0], b(LEVER, 5 | 8));
+        run(&mut ticks, &mut world, 1);
+        assert_eq!(get(&world, at), b(COMMAND_BLOCK, TRIGGERED));
+        assert!(ticks.out.commands.is_empty(), "a tick after the power");
+        run(&mut ticks, &mut world, 20);
+        assert_eq!(ticks.out.commands, [at]);
+        set(&mut world, [0, Y, 0], b(LEVER, 5));
+        run(&mut ticks, &mut world, 5);
+        assert_eq!(get(&world, at), b(COMMAND_BLOCK, 0));
+        assert_eq!(ticks.out.commands, [at]);
+        set(&mut world, [0, Y, 0], b(LEVER, 5 | 8));
+        run(&mut ticks, &mut world, 5);
+        assert_eq!(ticks.out.commands, [at, at]);
+    }
+
+    #[test]
+    fn a_pulse_of_one_tick_is_enough_for_a_command_block() {
+        // `36_lan_pulse`: power in the ticks 2 and 4, none in 3, and the command ran twice.
+        let (mut world, mut ticks) = setup();
+        set(&mut world, [1, Y, 0], b(COMMAND_BLOCK, 0));
+        run(&mut ticks, &mut world, 2);
+        let mut ran = Vec::new();
+        for lever in [5 | 8, 5, 5 | 8, 5, 5] {
+            set(&mut world, [0, Y, 0], b(LEVER, lever));
+            run(&mut ticks, &mut world, 1);
+            ran.push(ticks.out.commands.drain(..).count());
+        }
+        assert_eq!(ran, [0, 1, 0, 1, 0]);
+    }
+
+    #[test]
     fn a_lever_flips_on_use_and_clicks() {
         let (mut world, mut ticks) = setup();
         set(&mut world, [0, Y, 0], b(LEVER, 5));
@@ -1354,5 +1414,19 @@ mod tests {
             assert!(get(&world, [2, y, 0]).is_air());
         }
         assert!(ticks.out.sounds.iter().any(|s| s.name == "tile.piston.in"));
+    }
+
+    #[test]
+    fn redstone_lights_tnt() {
+        let mut world = flat_world(60, 1);
+        let mut ticks = ticks(&mut world);
+        world.set_block(3, 61, 3, BlockState::new(TNT, 0));
+        run(&mut ticks, &mut world, 5);
+        assert_eq!(world.block(3, 61, 3).id(), TNT);
+        assert!(ticks.output().lit_tnt.is_empty());
+        world.set_block(4, 61, 3, BlockState::new(REDSTONE_BLOCK, 0));
+        run(&mut ticks, &mut world, 2);
+        assert!(world.block(3, 61, 3).is_air());
+        assert_eq!(ticks.output().lit_tnt, [[3, 61, 3]]);
     }
 }

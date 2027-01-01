@@ -4,15 +4,21 @@ mod appearance;
 mod contrast;
 mod file_pick;
 mod focus;
+mod front;
+#[cfg(test)]
+mod intro_tests;
 mod launcher;
 #[cfg(target_os = "macos")]
 mod macos;
+mod messages;
 mod pages;
 mod picture_clean;
+mod placement;
 mod release_notes;
 mod rows;
 mod screenshot;
 mod snap;
+mod startup;
 mod studio_compare;
 mod studio_window;
 mod theme_art;
@@ -22,6 +28,8 @@ mod theme_parts;
 mod ui_sound;
 mod updates;
 mod window_drag;
+#[cfg(test)]
+mod window_tests;
 
 use anyhow::{Context, Result, bail};
 use mako_launcher_core::single_instance::{self, Message, Outcome};
@@ -47,6 +55,10 @@ struct ScreenshotArgs {
     height: u32,
     /// The display scale (`--scale 1.5`), as a desktop set to 150 %.
     scale: f32,
+    /// The light theme on any page (`--light`).
+    light: bool,
+    /// What the game is doing while another page shows (`--game crashed`), one of the Play page's states.
+    game: Option<String>,
     /// A picture shown as a theme's background (`--background sky.png`).
     background: Option<String>,
     /// Keys pressed before the picture is taken (`--tab N`, `--keys tab,down,return`).
@@ -64,44 +76,68 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
-    // The Finder of some macOS versions adds its own `-psn_…` argument.
-    let list: Vec<String> = std::env::args()
+    let list: Vec<String> = args
+        .iter()
         .skip(1)
-        .filter(|arg| !(cfg!(target_os = "macos") && arg.starts_with("-psn_")))
+        .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
     if let Some(theme) = studio_window::parse(&list)? {
         if !studio_window::AVAILABLE {
             bail!("the Theme Studio is not available in this build");
         }
-        #[cfg(target_os = "macos")]
-        macos::select_backend()?;
+        select_backend()?;
         return studio_window::run(theme);
     }
-    match parse_args(list.into_iter())? {
-        Some(args) => screenshot::run(&args),
-        None => run_window(),
+    if list.iter().any(|arg| arg == "--screenshot")
+        && let Some(args) = parse_args(list.into_iter())?
+    {
+        return screenshot::run(&args);
+    }
+    // Arguments we don't know must not stop the start: a player's own shortcut can have some, the installer passes on
+    // those of the launcher it replaced, and the Finder of some macOS versions adds `-psn_…`.
+    run_window().inspect_err(show_start_error)
+}
+
+/// A Windows program has no console, so a launcher that cannot start would just not appear.
+fn show_start_error(error: &anyhow::Error) {
+    if cfg!(all(windows, not(debug_assertions))) {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Mako Launcher")
+            .set_description(format!(
+                "Mako Launcher could not start.\n\n{error:#}\n\nInstalling it again from makoclient.com/download keeps your accounts and settings."
+            ))
+            .show();
     }
 }
 
-fn run_window() -> Result<()> {
+/// Call before the first window.
+fn select_backend() -> Result<()> {
     #[cfg(target_os = "macos")]
-    macos::select_backend()?;
+    return macos::select_backend();
+    #[cfg(not(target_os = "macos"))]
+    placement::select_backend()
+}
+
+fn run_window() -> Result<()> {
+    startup::begin();
+    select_backend()?;
     let app = new_app()?;
     // A second launcher asks the first one to show its window, also when it is hidden for the game.
     let shower = app.as_weak();
     let primary = match single_instance::acquire(move |Message::Show| {
-        let _ = shower.upgrade_in_event_loop(|app| {
-            pages::show_window(&app);
-            #[cfg(target_os = "macos")]
-            macos::activate(&app);
-        });
-    })
-    .context("check for a running launcher")?
-    {
-        Outcome::First(primary) => primary,
-        Outcome::Second => return Ok(()),
+        let _ = shower.upgrade_in_event_loop(|app| pages::show_window(&app));
+    }) {
+        Ok(Outcome::First(primary)) => Some(primary),
+        Ok(Outcome::Second) => return Ok(()),
+        // Two open launchers are better than none.
+        Err(error) => {
+            eprintln!("Could not check for a running launcher: {error}");
+            None
+        }
     };
     let folders = launcher::Folders::for_user()?;
+    startup::open_log(&folders.logs);
     let boot = updates::boot(&folders.config)?;
     match boot.start {
         updates::Start::Run => {}
@@ -111,6 +147,7 @@ fn run_window() -> Result<()> {
             return updates::restart();
         }
     }
+    let updated = boot.updated_to.is_some();
     let launcher: launcher::Handle = Arc::new(Mutex::new(launcher::Launcher::open(boot)?));
     // A launcher whose preferences cannot be read yet still opens, with the default look.
     let preferences = launcher::lock(&launcher)
@@ -123,6 +160,7 @@ fn run_window() -> Result<()> {
     updates::attach(&app, launcher.clone());
     #[cfg(target_os = "macos")]
     macos::attach(&app, launcher.clone());
+    let window = app.as_weak();
     // The window closes for good only when no game runs: the game's account requests go through this process.
     app.window().on_close_requested(move || {
         let running = launcher::lock(&launcher).is_ok_and(|mut launcher| launcher.running());
@@ -131,12 +169,26 @@ fn run_window() -> Result<()> {
             pages::awake::set_hidden(true);
             #[cfg(target_os = "macos")]
             macos::hide_app();
+            pages::closed_during_play(window.clone(), launcher.clone());
         } else {
             let _ = slint::quit_event_loop();
         }
         slint::CloseRequestResponse::HideWindow
     });
+    // The start animation (`ui/intro.slint`), once per start and only for people who want things to move.
+    if !preferences.light_launcher && mako_sysmem::motion::animations_wanted() {
+        app.global::<ui::Intro>().set_playing(true);
+        startup::note("start animation on");
+    }
+    placement::attach(&app);
+    startup::watch(&app);
     app.show().context("show the launcher window")?;
+    startup::note("window shown");
+    startup::settle();
+    // The installer has started this launcher, not the player, so Windows would leave it behind other windows.
+    if updated {
+        front::raise(&app);
+    }
     slint::run_event_loop_until_quit().context("run the launcher window")?;
     drop(primary);
     // An installed update starts the new launcher now that this one no longer holds the single-instance name.
@@ -163,6 +215,8 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
     let mut state = None;
     let mut size = (1180, 780);
     let mut scale = 1.0;
+    let mut light = false;
+    let mut game = None;
     let mut background = None;
     let mut keys = Vec::new();
     let mut pointer = Vec::new();
@@ -182,6 +236,8 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
             "--state" => state = Some(value()?),
             "--size" => size = parse_size(&value()?)?,
             "--scale" => scale = parse_scale(&value()?)?,
+            "--light" => light = true,
+            "--game" => game = Some(value()?),
             "--background" => background = Some(value()?),
             "--tab" => {
                 let count: usize = value()?.parse().context("--tab needs a count")?;
@@ -199,7 +255,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
                 for step in value()?.split(',') {
                     pointer.push(screenshot::Pointer::from_name(step).with_context(|| {
                         format!(
-                            "pointer step {step} is not move, click, press or release with :X:Y"
+                            "pointer step {step} is not move, click, press or release with :X:Y, or wait:MS"
                         )
                     })?);
                 }
@@ -214,6 +270,8 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Screensho
         width: size.0,
         height: size.1,
         scale,
+        light,
+        game,
         background,
         keys,
         pointer,
@@ -268,6 +326,9 @@ mod tests {
             "1280x800",
             "--scale",
             "1.5",
+            "--light",
+            "--game",
+            "crashed",
             "--tab",
             "2",
             "--keys",
@@ -283,6 +344,8 @@ mod tests {
         assert_eq!(parsed.state.as_deref(), Some("running"));
         assert_eq!((parsed.width, parsed.height), (1280, 800));
         assert!((parsed.scale - 1.5).abs() < f32::EPSILON);
+        assert!(parsed.light);
+        assert_eq!(parsed.game.as_deref(), Some("crashed"));
         use screenshot::Press;
         assert_eq!(
             parsed.keys,
@@ -316,5 +379,6 @@ mod tests {
         assert!(args(&["--keys", "tab,jump"]).is_err());
         assert!(args(&["--pointer", "jump:1:2"]).is_err());
         assert!(args(&["--pointer", "move:1"]).is_err());
+        assert!(args(&["--pointer", "wait:20000"]).is_err());
     }
 }

@@ -1,5 +1,6 @@
 import { decorate } from "./icons.js";
 import { filesView, rate } from "./files-ui.js";
+import { lineLabel, versionLine, versionLines as linesOf } from "./versions-ui.js";
 import { startInfoTips } from "./info-tips.js";
 import { lastResultText, resolveSection, useSegmented } from "./settings-ui.js";
 import {
@@ -47,8 +48,11 @@ import {
 } from "./import-ui.js";
 import {
   API_NAMES,
-  QUICK_SETUP_WAIT,
   canOfferQuickSetup,
+  errorReport,
+  fpsText,
+  quickSetupHint,
+  resultDetails,
   resultLine,
   validMode,
 } from "./quick-setup-ui.js";
@@ -125,7 +129,7 @@ const previewCatalogue = {
     name: `Minecraft ${id}`,
     summary: { "1.8.9": "Legacy PvP", "1.21.11": "Modern SMP" }[id] ?? "",
     // `?dev` mirrors a Dev build, where 1.21.11 is playable too.
-    available: id === "1.8.9" || (id === "1.21.11" && previewOptions.has("dev")),
+    available: id === "1.8.9" || id === "1.21.11",
   })),
   graphics_apis: ["dx12", "vulkan"],
 };
@@ -371,7 +375,7 @@ const MISSING_FILES_EXIT_CODE = 78;
 
 function exitMessage(session) {
   if (session.failed && session.exit_code === MISSING_FILES_EXIT_CODE)
-    return "The Minecraft 1.8.9 files are missing. Press Play to download them.";
+    return "The Minecraft files are missing. Press Play to download them.";
   if (session.failed)
     return session.exit_code !== null
       ? `Game exited with code ${session.exit_code}. Open Client Log for details.`
@@ -775,6 +779,7 @@ $("#game-version").addEventListener("click", () => {
   showVersionLine(null);
   versionDialog.showModal();
   $("#version-list [aria-current=true]")?.focus();
+  refreshVersions();
 });
 $("#close-versions").addEventListener("click", () => versionDialog.close());
 $("#version-back").addEventListener("click", () => {
@@ -793,59 +798,46 @@ function artFor(line) {
   return VERSION_ART[line] ?? ["dusk", "120,70"];
 }
 
-// Patch-note art from Mojang's launcher feed, fetched by the launcher at run time (version_art.rs). Only the version
-// picker shows it; until it arrives, or when it cannot be had, the picker keeps Mako's own art.
-const versionArtCache = new Map();
+// The pictures from our server by line (version_offers.rs). Only the version picker shows them; without one it keeps
+// Mako's own art.
+let versionPictures = {};
 
-function versionArt(line) {
-  if (preview) return Promise.resolve(null);
-  if (!versionArtCache.has(line)) {
-    versionArtCache.set(
-      line,
-      invoke("version_art", { line }).catch(() => null),
-    );
-  }
-  return versionArtCache.get(line);
+async function refreshVersions() {
+  if (preview) return;
+  const pictures = await invoke("version_pictures").catch(() => ({}));
+  await refresh();
+  if (JSON.stringify(pictures) === JSON.stringify(versionPictures)) return;
+  versionPictures = pictures;
+  redrawVersions();
+}
+
+// The answer of the server can arrive while the picker is open.
+function redrawVersions() {
+  const focused = document.activeElement?.closest("#version-list")
+    ? document.activeElement.dataset.line
+    : null;
+  renderVersions();
+  if (focused) $(`#version-list [data-line="${focused}"]`)?.focus();
+  if (versionDialog.open && !$("#version-detail").hidden)
+    showVersionLine($("#version-exact").dataset.line);
 }
 
 function showVersionArt(element, line) {
-  element.classList.remove("photo");
-  element.style.removeProperty("--photo");
-  [element.dataset.art, element.dataset.focus] = artFor(line);
-  element.dataset.artLine = line;
-  versionArt(line).then((url) => {
-    if (!url || element.dataset.artLine !== line) return;
+  const url = versionPictures[line];
+  element.classList.toggle("photo", Boolean(url));
+  if (url) {
     delete element.dataset.art;
-    element.classList.add("photo");
     element.style.removeProperty("background-size");
     element.style.removeProperty("background-position");
     element.style.setProperty("--photo", `url("${url}")`);
-  });
-}
-
-function versionLine(id) {
-  const [major, minor] = id.split(".");
-  return major === "1" ? `1.${minor}` : major;
-}
-
-function lineName(line, versions) {
-  return versions.length === 1 ? versions[0].id : `${line}.x`;
+  } else {
+    element.style.removeProperty("--photo");
+    [element.dataset.art, element.dataset.focus] = artFor(line);
+  }
 }
 
 function versionLines() {
-  const lines = new Map();
-  for (const version of state.catalogue.versions) {
-    const line = versionLine(version.id);
-    if (!lines.has(line)) lines.set(line, []);
-    lines.get(line).push(version);
-  }
-  // Oldest family on the left: 1.8, then 1.21.x, then 26.x.
-  const key = (line) => line.split(".").map(Number);
-  const older = ([a], [b]) => {
-    const [x, y] = [key(a), key(b)];
-    return x[0] - y[0] || (x[1] ?? 0) - (y[1] ?? 0);
-  };
-  return new Map([...lines].sort(older));
+  return linesOf(state.catalogue.versions, state.closed_versions);
 }
 
 function span(className, textContent = "") {
@@ -866,11 +858,10 @@ function versionCard(line, versions, selected) {
   card.setAttribute("aria-current", String(versionLine(selected) === line));
   const picture = span("version-art");
   showVersionArt(picture, line);
-  const summary =
-    versions.length === 1 ? versions[0].summary : `${versions.length} versions`;
+  const { name, summary } = lineLabel(line, versions);
   const info = span("version-info");
   info.append(
-    span("option-name", `Mako ${lineName(line, versions)}`),
+    span("option-name", `Mako ${name}`),
     span("option-summary", summary),
   );
   card.append(picture, info);
@@ -900,7 +891,7 @@ function showVersionLine(line) {
   const exact = $("#version-exact");
   const versions = versionLines().get(line) ?? [];
   $("#version-title").textContent = line
-    ? `Mako ${lineName(line, versions)}`
+    ? `Mako ${lineLabel(line, versions).name}`
     : "Choose a version";
   $("#version-back").hidden = !line;
   $("#version-list").hidden = Boolean(line);
@@ -1581,13 +1572,22 @@ $("#server-remove-confirm").addEventListener("click", async () => {
   }
 });
 
+const PING_WORKERS = 4;
+let pinging = "";
+
 async function pingServers() {
   const shown =
     document.body.dataset.page === "servers"
       ? savedServers
       : quickServers(savedServers);
-  await Promise.all(
-    shown.map(async ({ address }) => {
+  const queue = shown.map(({ address }) => address);
+  const run = queue.join("\n");
+  if (run === pinging) return;
+  pinging = run;
+  let answered = 0;
+  const worker = async () => {
+    while (queue.length && pinging === run) {
+      const address = queue.shift();
       try {
         serverReach.set(
           address,
@@ -1598,8 +1598,11 @@ async function pingServers() {
       } catch {
         serverReach.set(address, null);
       }
-    }),
-  );
+      if (++answered % PING_WORKERS === 0) renderServers();
+    }
+  };
+  await Promise.all(Array.from({ length: PING_WORKERS }, worker));
+  if (pinging === run) pinging = "";
   renderServers();
 }
 
@@ -1754,20 +1757,23 @@ function crashStatus(message) {
   $("#crash-status").textContent = message;
 }
 
+async function writeClipboard(text) {
+  try {
+    if (navigator.clipboard?.writeText)
+      await navigator.clipboard.writeText(text);
+    else copyText(text);
+  } catch {
+    copyText(text);
+  }
+}
+
 $("#crash-copy").addEventListener("click", async () => {
   if (!crashView) return;
   try {
-    if (navigator.clipboard?.writeText)
-      await navigator.clipboard.writeText(crashView.text);
-    else copyText(crashView.text);
+    await writeClipboard(crashView.text);
     crashStatus("Crash report copied.");
-  } catch {
-    try {
-      copyText(crashView.text);
-      crashStatus("Crash report copied.");
-    } catch (error) {
-      crashStatus(errorText(error));
-    }
+  } catch (error) {
+    crashStatus(errorText(error));
   }
 });
 $("#crash-open").addEventListener("click", async () => {
@@ -2296,9 +2302,9 @@ function syncSendNothing() {
   const off = !changes(SEND_NOTHING);
   const button = $("#send-nothing");
   button.disabled = off;
-  button.textContent = off ? "All off" : "Turn all off";
+  button.textContent = off ? "Reports off" : "Turn off all reports";
   $("#send-nothing-summary").textContent = off
-    ? "Nothing is sent: crash reports, the player count and usage statistics are off"
+    ? "Crash reports, the player count and usage statistics are off"
     : "Turn off crash reports, the player count and usage statistics in one click";
 }
 $("#send-nothing").addEventListener("click", () =>
@@ -2376,6 +2382,7 @@ function quickSetupReady() {
     signedIn: signedIn(),
     devBuild: account().dev_build,
     filesPresent: gameFiles().present,
+    gameVersion: gameVersion(),
   });
 }
 
@@ -2415,7 +2422,7 @@ function renderQuickSetup() {
   const ready = quickSetupReady();
   $("#open-quick-setup").disabled =
     quickSetupRunning() || state?.session.running || !ready;
-  $("#open-quick-setup").title = ready ? "" : QUICK_SETUP_WAIT;
+  $("#open-quick-setup").title = quickSetupHint(ready, gameVersion());
   $("#quick-setup-battery").hidden = !info.on_battery;
   if (!quickDialog.open) return;
   if (progress.state === "running") {
@@ -2428,7 +2435,10 @@ function renderQuickSetup() {
     renderQuickResult(progress);
     setQuickStage("done");
   } else if (progress.state === "failed" && quickStage === "running") {
-    showQuickError(`Quick setup failed. ${progress.message}`);
+    showQuickError(
+      `Quick setup failed. ${progress.message}`,
+      progress.copy_text,
+    );
   } else if (progress.state === "cancelled" && quickStage === "running") {
     setQuickStage("intro");
   }
@@ -2450,7 +2460,7 @@ function renderQuickResult(report) {
     const value = document.createElement("span");
     value.textContent =
       run.outcome === "ok"
-        ? `${Math.round(run.fps)} FPS`
+        ? fpsText(run)
         : { crashed: "Crashed", timeout: "Did not start", failed: "Not working" }[
             run.outcome
           ];
@@ -2460,6 +2470,8 @@ function renderQuickResult(report) {
     list.append(item);
   }
   $("#quick-setup-choice").textContent = resultLine(report);
+  $("#quick-setup-details").textContent = resultDetails(report);
+  setQuickReport(report.copy_text);
   $("#quick-setup-undo").hidden = !report.applied;
 }
 
@@ -2471,7 +2483,16 @@ function openQuickSetup() {
   quickDialog.showModal();
 }
 
-function showQuickError(message) {
+let quickReport = "";
+
+function setQuickReport(text) {
+  quickReport = text;
+  for (const button of quickDialog.querySelectorAll("[data-quick-copy]"))
+    button.textContent = "Copy report";
+}
+
+function showQuickError(message, report = errorReport(message)) {
+  setQuickReport(report);
   $("#quick-setup-error").textContent = message;
   setQuickStage("error");
   if (!quickDialog.open) quickDialog.showModal();
@@ -2528,6 +2549,15 @@ $("#quick-setup-cancel").addEventListener("click", () =>
   quickAction("cancel_quick_setup"),
 );
 $("#quick-setup-done").addEventListener("click", () => quickDialog.close());
+for (const button of quickDialog.querySelectorAll("[data-quick-copy]"))
+  button.addEventListener("click", async () => {
+    try {
+      await writeClipboard(quickReport);
+      button.textContent = "Copied";
+    } catch (error) {
+      button.textContent = errorText(error);
+    }
+  });
 $("#quick-setup-undo").addEventListener("click", async () => {
   if (!(await quickAction("undo_quick_setup"))) return;
   quickDialog.close();
@@ -2565,6 +2595,10 @@ async function refresh() {
     state.client_available = fresh.client_available;
     if (eventsBefore === updateEvents) state.update = fresh.update;
     state.account = fresh.account;
+    if (String(fresh.closed_versions) !== String(state.closed_versions)) {
+      state.closed_versions = fresh.closed_versions;
+      redrawVersions();
+    }
     const wasRunning = quickSetupRunning();
     state.quick_setup = fresh.quick_setup;
     const downloading = filesRunning();
@@ -2659,6 +2693,7 @@ function previewState() {
       auto_update: previewOptions.get("autoupdate") !== "off",
     },
     catalogue: previewCatalogue,
+    closed_versions: previewOptions.has("closed") ? ["1.21.11"] : [],
     client_available: true,
     session: {
       running: session === "running",
@@ -3281,6 +3316,7 @@ try {
   fillSettings();
   renderQuickSetup();
   startImport();
+  refreshVersions();
   if (analyticsUnanswered(state.preferences)) consent.showModal();
   else continueFirstRun();
   if (state.updated_to)

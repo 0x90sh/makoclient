@@ -12,7 +12,7 @@ use mako_render::{
     ARMOUR_SLOTS, CAPE_SEGMENTS, Camera, Cape, CapeSwing, CartTilt, CloudSettings, Dimension,
     FrameContent, HandArm, HeadItem, LabelStyle, Lighting, MAP_PIXELS, MapCard, MobInstance,
     MobKind, MobLook, PlayerInstance, PlayerPose, Renderer, SkyState, StandInstance, WeatherState,
-    mesh_sections,
+    mesh_sections, wavy_cape,
 };
 
 use crate::app::{
@@ -615,6 +615,7 @@ fn servers_scene(
             menu.drag_move(size);
         }
         "servers-hover" => menu.set_cursor(left + 18.0, 86.0),
+        "servers-join" => menu.set_cursor(left + 27.0, 88.0),
         _ => {}
     }
 }
@@ -1071,6 +1072,46 @@ fn store_creators_catalog() {
     });
 }
 
+/// How far the player of a `-way` scene is with the cape of the first players.
+fn show_way(scene: &str) {
+    let step = |kind: &str, text: &str, have, need, soon| mako_auth::UnlockStep {
+        kind: kind.into(),
+        text: text.into(),
+        note: String::new(),
+        have,
+        need,
+        soon,
+    };
+    let friends = mako_auth::UnlockStep {
+        note: "Each friend counts once and has to be new to Mako.".into(),
+        ..step(
+            "invites_linked",
+            "Friends who joined our Discord and linked it in Mako",
+            if scene == "store-way-first" { 0 } else { 7 },
+            10,
+            if scene == "store-way-first" { 0 } else { 2 },
+        )
+    };
+    let steps = match scene {
+        "store-way-secret" => Vec::new(),
+        "store-way-steps" => vec![
+            step("play_days", "Days played with Mako", 9, 14, 0),
+            step("playtime_minutes", "Time played with Mako", 500, 900, 0),
+            step("discord_linked", "Link your Discord", 1, 1, 0),
+        ],
+        _ => vec![friends],
+    };
+    crate::unlocks::set(mako_auth::Unlocks {
+        discord: scene != "store-way-first",
+        unlocks: vec![mako_auth::Unlock {
+            item: "mako_beta".into(),
+            secret: steps.is_empty(),
+            steps,
+            ..mako_auth::Unlock::default()
+        }],
+    });
+}
+
 /// A signed-in player with some coins, so the Store shows its real states without a server.
 fn store_wallet(scene: &str) {
     if scene == "store-signed-out" {
@@ -1120,7 +1161,7 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         None => (name, false),
     };
     let page = match name {
-        "mods-hud" | "inventory-hud" | "mods-glass" => None,
+        "mods-hud" | "inventory-hud" | "mods-glass" | "trade-indicator" => None,
         "peakstone-catalog" | "peakstone-empty" | "peakstone-loading" => Some(ModPage::Peakstone),
         "mods-hub" | "mods-menu" | "mods-menu-icons" | "mods-mixed" | "mods-hover"
         | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-slide-0" | "mods-slide-50"
@@ -1179,6 +1220,19 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
             store_wallet(name);
             store_creators_catalog();
             Some(ModPage::Store)
+        }
+        "store-way" | "store-way-first" | "store-way-steps" | "store-way-secret"
+        | "store-way-home" | "locker-way" => {
+            use crate::cosmetics::{CapeChoice, Owned, set, set_owned};
+            set_owned(Owned::from_items(["pizza_orbit"]));
+            set(CapeChoice::from_item("pizza_orbit").unwrap_or_default());
+            store_wallet(name);
+            show_way(name);
+            Some(if name == "locker-way" {
+                ModPage::Locker
+            } else {
+                ModPage::Store
+            })
         }
         "store-owned" | "store-side" => {
             use crate::cosmetics::{CapeChoice, Claim, Owned, set, set_claim, set_owned};
@@ -1255,6 +1309,11 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
             )
         } else if name.starts_with("hud-editor-doll") {
             info.id == mako_mods::PAPER_DOLL
+        } else if name == "trade-indicator" {
+            matches!(
+                info.id,
+                mako_mods::TRADE_INDICATOR | mako_mods::INVENTORY_HUD
+            )
         } else {
             info.hud.is_some()
                 && name != "hud-editor-empty"
@@ -1355,9 +1414,14 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         let mut menu = ModMenu::new();
         if name == "themes-title" {
             menu.open_themes();
-        } else if matches!(name, "locker" | "locker-hats" | "locker-halo") {
+        } else if matches!(
+            name,
+            "locker" | "locker-hats" | "locker-halo" | "locker-way"
+        ) {
             menu.open_locker();
-            if name != "locker" {
+            if name == "locker-way" {
+                menu.pick_cape("mako_beta");
+            } else if name != "locker" {
                 menu.set_locker_tab(1);
             }
         } else {
@@ -1745,7 +1809,7 @@ fn load_custom(renderer: &mut Renderer, scene: &Scene) -> Result<(Option<u16>, O
     if let Some(path) = scene.skin {
         let bytes =
             std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-        let image = mako_assets::player_skin(&bytes)?;
+        let image = mako_assets::player_skin_189(&bytes)?;
         slots.0 = renderer
             .set_skin_slot(SKIN_SLOT, &image)
             .then_some(SKIN_SLOT);
@@ -2232,7 +2296,7 @@ fn push_players(renderer: &mut Renderer, scene: &Scene, textured: bool) -> Resul
 
 const CAPE_SCENE_LIFT: f32 = 30.0;
 
-fn cape_scene(renderer: &mut Renderer, textured: bool) -> Result<()> {
+fn cape_scene(renderer: &mut Renderer, textured: bool, wavy: bool) -> Result<()> {
     let cape = crate::cosmetics::CapeChoice::from_item("mako_beta")
         .unwrap_or_default()
         .texture()
@@ -2273,6 +2337,9 @@ fn cape_scene(renderer: &mut Renderer, textured: bool) -> Result<()> {
         );
         if let Some(cape) = &mut player.cape {
             cape.shape = cloth.sample(1.0, ticks as f32);
+            if wavy {
+                cape.shape = wavy_cape(&cape.shape, ticks as f32, cloth.speed(1.0));
+            }
         }
         mesh.player(&player);
     }
@@ -3570,7 +3637,7 @@ fn own_nametag_scene(renderer: &mut Renderer, font: &BitmapFont, textured: bool)
     ]));
     let mut tags = crate::server_ui::NameTags::default();
     tags.sync(&world, "Mako", None, font);
-    let Some(tag) = tags.get(0) else {
+    let Some(tag) = tags.get(&world, font, 0) else {
         return;
     };
     let feet = Vec3::new(SPAWN.0 as f32, SPAWN.1 as f32, SPAWN.2 as f32 + 4.0);
@@ -4376,9 +4443,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         }
         hud.border_warning = 0.8;
     }
-    if scene.name == Some("players-cape") {
+    if let Some(name @ ("players-cape" | "players-cape-wavy")) = scene.name {
         camera.position.y += CAPE_SCENE_LIFT;
-        cape_scene(&mut renderer, textured)?;
+        cape_scene(&mut renderer, textured, name.ends_with("wavy"))?;
     }
     if scene.name == Some("players-armour") {
         armour_scene(&mut renderer, &icons, textured);
@@ -4495,6 +4562,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         day: Some(12),
         stopwatch: Duration::from_millis(83_450),
         combo: 12,
+        trade: Some(4),
         ender_pearl: None,
         golden_apple: None,
         server: Some("play.example.net:25565"),
@@ -4560,6 +4628,8 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 | "title-safe-mode"
                 | "title-software-renderer"
                 | "title-versions"
+                | "title-coins"
+                | "title-unlocked"
         )
     ) || (scene.name == Some("title-panorama") && !panorama_ready)
     {
@@ -4609,11 +4679,14 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                     menu.open_style_picker(index, "text_color", mods);
                 }
             }
-            Some("mods-profiles") => menu.show_profile_code_copied(mods),
+            Some("mods-profiles") => menu.show_profile_shared(mods),
             Some(later) if later.starts_with("mods-menu-icons-") => {
                 if let Some(page) = later.rsplit('-').next().and_then(|n| n.parse().ok()) {
                     menu.scroll_mods_page(page);
                 }
+            }
+            Some("store-way" | "store-way-first" | "store-way-steps" | "store-way-secret") => {
+                menu.open_store_view(crate::mod_menu::StoreView::Detail(0));
             }
             Some("store-side") => menu.open_store_view(crate::mod_menu::StoreView::Detail(0)),
             Some("store-coins") => menu.scroll_store_to_end(),
@@ -4764,6 +4837,28 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             Instant::now(),
         ));
     }
+    if scene.name == Some("command-block") {
+        use crate::command_block::{CommandBlockEdit, Target};
+        let (at, stored) = (
+            [0, 64, 0],
+            mako_world::StoredCommand {
+                command: "time query daytime".into(),
+                output: r#"{"text":"[12:00:00] ","extra":["The time is 5"]}"#.into(),
+                track_output: true,
+            },
+        );
+        let mut world = World::new();
+        world.insert_column(ColumnPos { x: 0, z: 0 }, Column::empty());
+        world.set_block(at[0], at[1], at[2], BlockState::new(137, 0));
+        world
+            .tiles
+            .set_data(at, mako_world::TileData::Command(stored));
+        let edit = CommandBlockEdit::open(Target::Block(at), &world, &lang, Instant::now());
+        hud.screen = edit.map_or(
+            crate::hud::Screen::Playing,
+            crate::hud::Screen::CommandBlock,
+        );
+    }
     // `MAKO_SCENE_CLEAN=1` leaves the vanilla HUD out, for clean landscape shots in videos.
     let clean = std::env::var_os("MAKO_SCENE_CLEAN").is_some();
     if sky.is_none()
@@ -4877,9 +4972,12 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         | "title-safe-mode"
         | "title-software-renderer"
         | "title-versions"
+        | "title-coins"
+        | "title-unlocked"
         | "servers"
         | "servers-drag"
         | "servers-hover"
+        | "servers-join"
         | "servers-long"
         | "servers-compare"
         | "servers-compare-lan"
@@ -4926,6 +5024,16 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                     }
                 }
             }
+        }
+        if name == "title-coins" {
+            title.set_accounts_available(true);
+            title.set_face(None, SkinModel::Classic);
+            crate::coins::push_toast(crate::coins::Earned::daily(25, 1));
+        }
+        if name == "title-unlocked" {
+            title.set_accounts_available(true);
+            title.set_face(None, SkinModel::Classic);
+            crate::unlocks::push_news("mako_beta".into());
         }
         if name == "title-import" {
             title.set_import_offer(Some(
@@ -4980,16 +5088,21 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             .and_then(|v| v.parse::<f32>().ok())
             .filter(|v| v.is_finite() && (0.0..86_400.0).contains(v))
             .unwrap_or(0.0);
-        title.draw(
-            ui,
-            &font,
-            std::time::Instant::now() + std::time::Duration::from_secs_f32(clock),
-            snapshot_look
-                .as_ref()
-                .and_then(|look| look.accent)
-                .unwrap_or(mako_mods::DEFAULT_ACCENT),
-            &Arc::new(Translations::default()),
-        );
+        let accent = snapshot_look
+            .as_ref()
+            .and_then(|look| look.accent)
+            .unwrap_or(mako_mods::DEFAULT_ACCENT);
+        let opened = std::time::Instant::now();
+        let lang = Arc::new(Translations::default());
+        let notice = matches!(name, "title-coins" | "title-unlocked");
+        if notice {
+            // The notice starts with the first picture and has faded in one second later.
+            title.draw(ui, &font, opened, accent, &lang);
+            ui.discard();
+        }
+        let shown = f32::from(u8::from(notice));
+        let now = opened + std::time::Duration::from_secs_f32(clock.max(shown));
+        title.draw(ui, &font, now, accent, &lang);
         title.pump_icons(&renderer);
     }
     renderer.set_sky_preview(sky_preview);
@@ -5022,13 +5135,16 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     }
     if let Some(preview) = locker_preview {
         crate::model_cosmetics::wear(renderer.gui_entities_mut(), preview_hat.as_deref(), 0);
-        let worn = crate::cosmetics::hd_slot(preview.cape()).or_else(|| {
-            let (_, png) = preview.cape().texture()?;
-            let image = mako_assets::player_cape(&png).ok()?;
-            renderer
-                .set_skin_slot(PREVIEW_CAPE_SLOT, &image)
-                .then_some(PREVIEW_CAPE_SLOT)
-        });
+        let worn = match crate::cosmetics::hd_worn(preview.cape()) {
+            crate::cosmetics::Hd::Ready(index) => Some(mako_render::hd_cape_slot(index)),
+            crate::cosmetics::Hd::Pending => None,
+            crate::cosmetics::Hd::None => preview.cape().texture().and_then(|(_, png)| {
+                let image = mako_assets::player_cape(&png).ok()?;
+                renderer
+                    .set_skin_slot(PREVIEW_CAPE_SLOT, &image)
+                    .then_some(PREVIEW_CAPE_SLOT)
+            }),
+        };
         preview.draw(
             renderer.gui_entities_mut(),
             &crate::skins::Look {

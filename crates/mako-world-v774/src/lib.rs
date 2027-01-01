@@ -1,7 +1,11 @@
+pub mod axolotl;
 pub mod block_sounds;
 mod block_sounds_data;
 pub mod bundle;
+pub mod component_form;
 pub mod component_hash;
+pub mod component_read;
+pub mod data_text;
 pub mod display;
 pub mod entities;
 pub mod environment;
@@ -15,11 +19,13 @@ mod light_section;
 pub mod machine_rules;
 pub mod menu_click;
 pub mod menu_pointer;
+pub mod menu_results;
 pub mod menus;
 pub mod merchant_ui;
 pub mod moods;
 pub mod motion;
 pub mod panda;
+pub mod pistons;
 pub mod position;
 pub mod registry;
 mod rider;
@@ -29,6 +35,7 @@ pub mod sizes;
 mod squid;
 pub mod tool;
 pub mod ui_state;
+pub mod worn;
 
 use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::chunk::{
@@ -55,22 +62,23 @@ pub use light_section::{LightLayers, LightSection};
 pub use menus::{MenuKind, PLAYER_STORAGE_SLOTS};
 pub use motion::{
     AVATAR_HEAD_LIMIT, EntityPose, HEAD_LIMIT, Motion, MotionEvent, MotionRules, Motions,
-    RawMotion, RiderTurn, Seat, SwingState, TICK_SECONDS, motion_rules, motion_rules_aged,
-    motion_rules_for, vehicle_seat, wrap_degrees,
+    Placement, RawMotion, RiderTurn, Seat, SwingState, TICK_SECONDS, motion_rules,
+    motion_rules_aged, motion_rules_for, vehicle_seat, wrap_degrees,
 };
 pub use registry::{
     BlockEntry, BlockRegistry, BlockRenderClass, BlockStateInfo, EntityTypeEntry,
     EntityTypeRegistry, ItemEntry, ItemRegistry, JukeboxSong, RegistryError, RegistryLookups,
     ReportNames, SoundEventRegistry, placed_block_name,
 };
-pub use rider::rider_body_yaw;
+pub use rider::{Walk, rider_body_yaw};
 pub use section::{PackedCells, Section};
 pub use tool::{BlockSet, Tool, ToolRule};
 pub use ui_state::{
-    BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR,
+    BorderMove, BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR,
     DISPLAY_SLOT_TEAM_FIRST, Objective, ScoreEntry, Scoreboard, Team, TickingState, TitleState,
     UiState, WorldBorder,
 };
+pub use worn::{Worn, WornOn};
 
 pub type BlockState = u32;
 pub type BiomeId = u32;
@@ -388,6 +396,11 @@ pub struct World {
     light_tracking: bool,
     /// Changed blocks `relight` has not looked at yet.
     light_changes: Vec<[i32; 3]>,
+    /// The blocks pistons have under way. An entry goes with the `moving_piston` in its cell.
+    moving: Vec<pistons::MovingBlock>,
+    /// The age of the world as the real client counts it: one more with every tick of its own, and
+    /// what the server says with every Update Time.
+    pub age: i64,
 }
 
 impl World {
@@ -405,6 +418,8 @@ impl World {
             has_sky_light: true,
             light_tracking: false,
             light_changes: Vec::new(),
+            moving: Vec::new(),
+            age: 0,
         }
     }
 
@@ -484,7 +499,7 @@ impl World {
     /// Where an entity that does not move by itself is for the client: the server only names the
     /// block a frame, painting or knot hangs in.
     pub fn place_of(&self, entity: &entities::Entity) -> [f64; 3] {
-        self.entity_name(entity.id)
+        self.entity_kind_name(entity.kind)
             .and_then(|kind| hanging::Hanging::of(kind, &self.registries, entity))
             .map_or(entity.position, |hanging| hanging.place)
     }
@@ -529,6 +544,7 @@ impl World {
         self.columns.clear();
         self.lidless.clear();
         self.light_changes.clear();
+        self.moving.clear();
         self.entities.clear();
         self.inventory.open_container = None;
     }
@@ -554,6 +570,7 @@ impl World {
             return false;
         }
         let (x, z, mut column) = (chunk.x, chunk.z, chunk.column);
+        self.drop_moving(x, z);
         let Column {
             sections,
             block_entities,
@@ -608,7 +625,14 @@ impl World {
     }
 
     pub fn unload(&mut self, x: i32, z: i32) -> bool {
+        self.drop_moving(x, z);
         self.columns.remove(&(x, z)).is_some()
+    }
+
+    /// The blocks under way in a column go with its blocks.
+    fn drop_moving(&mut self, x: i32, z: i32) {
+        self.moving
+            .retain(|block| (block.at[0] >> 4, block.at[2] >> 4) != (x, z));
     }
 
     pub fn column(&self, x: i32, z: i32) -> Option<&Column> {
@@ -655,6 +679,9 @@ impl World {
         let old = s.get(lx, local_y, lz);
         s.set(lx, local_y, lz, state);
         Self::track(&self.tracked, column, (lx as u8, y, lz as u8), old, state);
+        if old != state {
+            self.moving.retain(|block| block.at != [x, y, z]);
+        }
         if self.light_tracking && light::matters(old, state) {
             self.light_changes.push([x, y, z]);
         }
@@ -833,6 +860,9 @@ impl World {
                 break;
             };
             Self::track(&self.tracked, column, (x, at[1], z), old, change.state);
+            if old != change.state {
+                self.moving.retain(|block| block.at != at);
+            }
             if self.light_tracking && light::matters(old, change.state) {
                 self.light_changes.push(at);
             }
@@ -920,13 +950,17 @@ mod tests {
     }
 
     fn flat_chunk(x: i32, z: i32) -> ChunkData {
+        flat_chunk_of(x, z, Dimension::OVERWORLD.sections())
+    }
+
+    fn flat_chunk_of(x: i32, z: i32, sections: usize) -> ChunkData {
         let mut bytes = vec![0x2c];
         write_i32(&mut bytes, x);
         write_i32(&mut bytes, z);
         write_var_int(&mut bytes, 0);
         let mut data = Vec::new();
         flat_bottom(&mut data);
-        for _ in 1..Dimension::OVERWORLD.sections() {
+        for _ in 1..sections {
             single(&mut data, 0, 0);
         }
         write_var_int(&mut bytes, data.len() as i32);
@@ -1162,13 +1196,16 @@ mod tests {
     }
 
     #[test]
-    fn a_chunk_with_the_wrong_height_is_refused() {
-        let mut world = World::new(Dimension::NETHER);
+    fn a_chunk_that_is_too_low_is_refused_and_the_top_of_a_too_high_one_ignored() {
+        let mut world = World::new(Dimension::OVERWORLD);
         assert!(matches!(
-            world.load_chunk(&flat_chunk(0, 0)),
+            world.load_chunk(&flat_chunk_of(0, 0, Dimension::NETHER.sections())),
             Err(WorldError::Sections(_))
         ));
         assert!(world.is_empty());
+        let mut world = World::new(Dimension::NETHER);
+        world.load_chunk(&flat_chunk(0, 0)).unwrap();
+        assert!(!world.is_empty());
         assert_eq!(
             Dimension::from_min_y_height(-64, 384),
             Some(Dimension::OVERWORLD)

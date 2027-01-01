@@ -86,7 +86,7 @@ fn add_source(
     }
 }
 
-fn with_namespace(id: &str) -> String {
+pub(crate) fn with_namespace(id: &str) -> String {
     if id.contains(':') {
         id.to_string()
     } else {
@@ -94,7 +94,7 @@ fn with_namespace(id: &str) -> String {
     }
 }
 
-fn texture_path(id: &str) -> String {
+pub(crate) fn texture_path(id: &str) -> String {
     let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
     format!("assets/{namespace}/textures/{path}.png")
 }

@@ -8,6 +8,7 @@ use crate::codec::{
     write_u16,
 };
 use crate::error::{Error, Result};
+use crate::frame::MAX_FRAME_LEN;
 
 pub const MAX_NBT_DEPTH: usize = 512;
 pub const MAX_ENCHANTMENTS: usize = 64;
@@ -35,6 +36,8 @@ const TAG_INT_ARRAY: u8 = 11;
 const HASH_MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
 const HASH_CHUNK: usize = 256;
 const NAME_HEAD: usize = 9;
+/// The longest tag that is kept for an item an entity holds, wears or shows: a server can send
+/// thousands of those.
 pub const MAX_RAW_TAG: usize = 16384;
 
 fn mix(hash: u64, value: u64) -> u64 {
@@ -317,13 +320,14 @@ fn read_item_tag<R: Read>(
 struct Capture<'a, R> {
     inner: &'a mut R,
     raw: Vec<u8>,
+    max: usize,
     overflow: bool,
 }
 
 impl<R: Read> Read for Capture<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let n = self.inner.read(buf)?;
-        if self.raw.len() + n > MAX_RAW_TAG {
+        if self.raw.len() + n > self.max {
             self.overflow = true;
         } else {
             self.raw.extend_from_slice(&buf[..n]);
@@ -333,6 +337,16 @@ impl<R: Read> Read for Capture<'_, R> {
 }
 
 pub fn read_slot<R: Read>(r: &mut R) -> Result<Option<ItemStack>> {
+    read_slot_keeping(r, MAX_RAW_TAG)
+}
+
+/// An item in a window or in the inventory. The player can edit it or send it back, so a tag that
+/// is long, such as a book with many pages, is kept as well.
+pub fn read_window_slot<R: Read>(r: &mut R) -> Result<Option<ItemStack>> {
+    read_slot_keeping(r, MAX_FRAME_LEN)
+}
+
+fn read_slot_keeping<R: Read>(r: &mut R, max: usize) -> Result<Option<ItemStack>> {
     let item = read_i16(r)?;
     if item < 0 {
         return Ok(None);
@@ -348,6 +362,7 @@ pub fn read_slot<R: Read>(r: &mut R) -> Result<Option<ItemStack>> {
         let mut capture = Capture {
             inner: r,
             raw: vec![root],
+            max,
             overflow: false,
         };
         let hash = read_item_tag(&mut capture, root, &mut enchantments, &mut dye)?;
@@ -738,5 +753,19 @@ mod tests {
         write_slot(&mut bytes, Some(&stack(&many)));
         let item = read_slot(&mut bytes.as_slice()).unwrap().unwrap();
         assert_eq!(item.enchantments.len(), MAX_ENCHANTMENTS);
+    }
+
+    #[test]
+    fn a_long_tag_is_kept_in_a_window_and_not_on_an_entity() {
+        for len in [20_000, 30_000] {
+            let bytes = with_root(&[string_tag("text", &"x".repeat(len)), vec![TAG_END]].concat());
+            let item = read_window_slot(&mut bytes.as_slice()).unwrap();
+            let mut again = Vec::new();
+            write_slot(&mut again, item.as_ref());
+            assert_eq!(again, bytes);
+            let worn = read_slot(&mut bytes.as_slice()).unwrap().unwrap();
+            assert!(worn.raw_tag.is_none());
+            assert_eq!(worn.tag_hash, item.unwrap().tag_hash);
+        }
     }
 }

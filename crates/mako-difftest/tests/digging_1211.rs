@@ -10,7 +10,8 @@ use mako_physics_v774::{
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::clientbound::{
-    AttributeModifier, EntityAttribute, UpdateAttributes, UpdateMobEffect,
+    ACTION_UPDATE_GAME_MODE, AttributeModifier, EntityAttribute, PlayerInfoEntry, PlayerInfoUpdate,
+    UpdateAttributes, UpdateMobEffect,
 };
 use mako_protocol::v774::entities::serverbound::PlayerAction;
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
@@ -491,6 +492,18 @@ fn apply_initial_attributes(
     Ok(())
 }
 
+/// The player's own tab list entry, which the scene does not hold.
+fn tab_list(local: &mut LocalPlayer, mode: i32) {
+    let update = PlayerInfoUpdate {
+        actions: ACTION_UPDATE_GAME_MODE,
+        entries: vec![PlayerInfoEntry {
+            game_mode: Some(mode),
+            ..PlayerInfoEntry::default()
+        }],
+    };
+    local.apply_event(&PlayEvent::PlayerInfoUpdate(update), &mut Vec::new());
+}
+
 fn apply_scenario_events(
     local: &mut LocalPlayer,
     world: &mut OracleWorld,
@@ -518,6 +531,7 @@ fn apply_scenario_events(
                 out,
             );
             local.apply_abilities(abilities, 0.05, 0.1);
+            tab_list(local, mode_id);
         }
         if let Some(block) = event.get("server_block")
             && !block["silent"].as_bool().unwrap_or(false)
