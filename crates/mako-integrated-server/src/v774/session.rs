@@ -1794,8 +1794,7 @@ impl Session {
         })
     }
 
-    /// Whether the player has been sent the land there. Without it a client does not move, and a guest
-    /// that says it does must not have new land made with every packet.
+    /// Whether the player has been sent the land there. Of a step only such land is looked at.
     fn has_land(&self, at: [f64; 3]) -> bool {
         let [x, z] = [at[0], at[2]].map(|v| v.floor() as i32 >> 4);
         self.loaded.contains(&(x, z))
