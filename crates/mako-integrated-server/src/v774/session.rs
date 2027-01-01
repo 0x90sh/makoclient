@@ -559,6 +559,9 @@ impl Session {
         if tick.extinguished {
             self.play_sound(SOUND_EXTINGUISH, 0.7, 1.6, out);
         }
+        if tick.melts_snow {
+            self.melt_snow(world, out)?;
+        }
         for hit in tick.hits.into_iter().flatten() {
             if hit.hazard.armoured() {
                 self.wear_armour(hit.counted, hit.hazard.damage_type(), out)?;
@@ -989,7 +992,7 @@ impl Session {
         if self.phase != Phase::Play || self.vitals.dead {
             return Ok(());
         }
-        let frozen = if !self.wears_leather() && self.touches_powder_snow(world) {
+        let frozen = if !self.wears_leather() && !self.powder_snow(world).is_empty() {
             (self.frozen + 1).min(FREEZE_TICKS)
         } else {
             (self.frozen - 2).max(0)
@@ -1038,24 +1041,28 @@ impl Session {
         })
     }
 
-    /// Whether the body (0.6 wide, as tall as its pose) is inside a powder snow block.
-    fn touches_powder_snow(&self, world: &mut ServerWorld) -> bool {
-        const EPS: f64 = 1.0e-5;
-        let [x, y, z] = self.position;
-        let span = |low: f64, high: f64| (low + EPS).floor() as i32..=(high - EPS).floor() as i32;
-        for by in span(y, y + f64::from(self.size().height)) {
-            for bz in span(z - 0.3, z + 0.3) {
-                for bx in span(x - 0.3, x + 0.3) {
-                    let name = world
-                        .block(bx, by, bz)
-                        .and_then(|state| self.config.blocks.block_name(state));
-                    if name == Some("minecraft:powder_snow") {
-                        return true;
-                    }
-                }
-            }
+    fn powder_snow(&self, world: &mut ServerWorld) -> Vec<[i32; 3]> {
+        let height = self.size().height.into();
+        super::environment::powder_snow(world, &self.config.blocks, self.position, height)
+    }
+
+    /// All the powder snow a burning player is in goes, with the crumbs of a broken block and without
+    /// an item (`1.21.11-hazards/snow.json`).
+    fn melt_snow(&mut self, world: &mut ServerWorld, out: &mut Output) -> Result<(), SessionError> {
+        for [x, y, z] in self.powder_snow(world) {
+            let location = BlockPos { x, y, z };
+            let Some(state) = world.block(x, y, z) else {
+                continue;
+            };
+            self.change_block(location, AIR, world, out)?;
+            out.send_all(&hud_cb::LevelEvent {
+                event: LEVEL_EVENT_BLOCK_BREAK,
+                location,
+                data: state as i32,
+                global: false,
+            })?;
         }
-        false
+        Ok(())
     }
 
     pub fn handle(

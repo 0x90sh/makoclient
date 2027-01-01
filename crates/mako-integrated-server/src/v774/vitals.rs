@@ -201,6 +201,7 @@ pub struct Surroundings {
     pub in_bush: bool,
     pub on_cactus: bool,
     pub in_wall: bool,
+    pub in_powder_snow: bool,
     pub below_world: bool,
 }
 
@@ -221,8 +222,10 @@ impl Surroundings {
 pub struct EnvironmentTick {
     pub hits: [Option<Hit>; MOST_HITS],
     pub air_changed: bool,
-    /// Water or rain put a burning player out.
+    /// Water, rain or powder snow put a burning player out.
     pub extinguished: bool,
+    /// It was the snow, which is gone by that.
+    pub melts_snow: bool,
 }
 
 /// A hit that landed.
@@ -512,6 +515,7 @@ impl Vitals {
             hits: [None; MOST_HITS],
             air_changed: false,
             extinguished: false,
+            melts_snow: false,
         };
         if self.dead {
             return out;
@@ -578,7 +582,9 @@ impl Vitals {
         if around.on_cactus {
             hit(self, Hazard::Cactus, 1.0);
         }
-        if (around.in_water || around.rained_on) && !around.in_lava && !around.in_fire {
+        out.melts_snow = around.in_powder_snow && self.fire > 0 && !self.dead;
+        let wet = around.in_water || around.rained_on;
+        if out.melts_snow || (wet && !around.in_lava && !around.in_fire) {
             out.extinguished = self.fire > 0;
             self.fire = self.fire.min(-FIRE_CONTACT_TICKS);
         }

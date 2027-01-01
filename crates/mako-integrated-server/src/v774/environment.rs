@@ -193,6 +193,7 @@ pub fn surroundings(
                 around.in_soul_fire = true;
             }
             Some("cactus") => around.on_cactus = true,
+            Some("powder_snow") => around.in_powder_snow = true,
             _ => {}
         }
         if fluid_height(world, blocks, cell, "lava")
@@ -236,6 +237,22 @@ fn body_cells([x, y, z]: [f64; 3], height: f64) -> impl Iterator<Item = [i32; 3]
             z + HALF_WIDTH - SKIN,
         ],
     )
+}
+
+/// The powder snow a body of this height is in.
+pub fn powder_snow(
+    world: &mut ServerWorld,
+    blocks: &BlockRegistry,
+    position: [f64; 3],
+    height: f64,
+) -> Vec<[i32; 3]> {
+    let mut is_snow = |[x, y, z]: &[i32; 3]| {
+        let state = world.block(*x, *y, *z);
+        state.and_then(|state| blocks.short_name(state)) == Some("powder_snow")
+    };
+    body_cells(position, height)
+        .filter(|cell| is_snow(cell))
+        .collect()
 }
 
 /// What ended a fall within a step.
