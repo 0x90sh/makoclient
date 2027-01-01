@@ -69,6 +69,7 @@ use super::doubled;
 use super::item_data;
 use super::mob_sounds::{GENERIC_BURN as SOUND_BURN, GENERIC_EXTINGUISH as SOUND_EXTINGUISH};
 use super::mobs::SpawnLists;
+use super::placed_data::{handed_back, placed_state};
 use super::placement;
 use super::recipes::{RecipeBook, UnlockEvent};
 use super::registries;
@@ -2403,12 +2404,16 @@ impl Session {
                 second,
             },
         };
-        if self.is_locked(storage.first) {
+        if storage.keys().any(|key| self.is_locked(key)) {
             self.locked_sound(pos, out);
             return Ok(());
         }
         let kind = menu_of(name, storage.second.is_some());
-        let title = self.chests().name(storage.first).cloned();
+        // Of a double chest the right half names it first (scenes `54_double_*`).
+        let title = {
+            let chests = self.chests();
+            storage.keys().find_map(|key| chests.name(key).cloned())
+        };
         let title = title.unwrap_or_else(|| {
             let key = Nbt::String(storage.title(name).into());
             Nbt::Compound(vec![("translate".into(), key)])
@@ -2596,11 +2601,11 @@ impl Session {
                     global: false,
                 })?;
                 out.broken = Some(pos);
-                self.drop_stored(state, pos, out);
+                let placed = self.drop_stored(state, pos, out);
                 if self.mode.mortal() {
                     self.vitals.broke_block();
                     if self.harvests(state) {
-                        self.drop_block_items(state, pos, out);
+                        self.drop_block_items(state, placed, pos, out);
                     }
                 }
             }
@@ -2722,7 +2727,14 @@ impl Session {
 
     /// A broken block's items pop out of its centre with a little random
     /// speed and a short pickup delay.
-    fn drop_block_items(&mut self, state: u32, pos: BlockPos, out: &mut Output) {
+    /// `placed` is the item the block was placed from, if that was more than its kind.
+    fn drop_block_items(
+        &mut self,
+        state: u32,
+        placed: Option<Slot>,
+        pos: BlockPos,
+        out: &mut Output,
+    ) {
         let Some(short) = self.config.blocks.short_name(state) else {
             return;
         };
@@ -2746,7 +2758,9 @@ impl Session {
             stack: Slot {
                 count,
                 item_id: i32::from(item),
-                added: Vec::new(),
+                added: placed.map_or_else(Vec::new, |placed| {
+                    handed_back(&self.config.blocks, state, placed)
+                }),
                 removed: Vec::new(),
             },
             position,
@@ -3025,8 +3039,8 @@ impl Session {
             }
             .holds(state)
         });
-        let kept = state.and_then(|state| self.item_to_place(state, action.hand, target));
-        if let Some(plan) = placement
+        let kept = state.and_then(|state| self.item_to_place(state, action.hand, target, world));
+        if let Some(mut plan) = placement
             && let Some(kept) = kept
             && can_survive
             && self.within_reach(target)
@@ -3035,6 +3049,10 @@ impl Session {
                 .iter()
                 .all(|&(at, state)| !self.would_enclose_player(at, state))
         {
+            if let [(_, state)] = plan.cells.as_mut_slice() {
+                let item = &self.inventory.player_slots[self.hand_menu_slot(action.hand)];
+                *state = placed_state(&self.config.blocks, *state, item);
+            }
             for &(at, state) in &plan.cells {
                 self.change_block(at, state, world, out)?;
                 if self
@@ -3047,8 +3065,7 @@ impl Session {
                 }
             }
             if !kept.is_empty() {
-                let key = (target.x, target.y, target.z);
-                self.chests().place(key, &kept);
+                self.keep_item(target, &kept, world, out)?;
             }
             self.consume_held(out)?;
         } else {

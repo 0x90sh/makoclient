@@ -8,7 +8,7 @@ use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::AIR;
 
-use super::super::chests::BlockKey;
+use super::super::chests::{BlockKey, Taken};
 use super::super::commands::{compound, string, who_it_is};
 use super::super::mobs::DAMAGE_GENERIC_KILL;
 use super::{LEVEL_EVENT_BLOCK_BREAK, Output, PlayerMode, Session, SessionError, experience_level};
@@ -202,7 +202,7 @@ impl Session {
     pub fn break_open(
         &mut self,
         state: u32,
-        held: Vec<Slot>,
+        taken: Taken,
         pos: BlockPos,
         out: &mut Output,
     ) -> Result<(), SessionError> {
@@ -215,10 +215,10 @@ impl Session {
             data: state as i32,
             global: false,
         })?;
-        for stack in held {
+        for stack in taken.held {
             self.drop_at(stack, pos, out);
         }
-        self.drop_block_items(state, pos, out);
+        self.drop_block_items(state, taken.placed, pos, out);
         Ok(())
     }
 

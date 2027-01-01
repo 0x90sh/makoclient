@@ -20,6 +20,7 @@ mod maps;
 mod mob_path;
 mod mob_sounds;
 mod mobs;
+mod placed_data;
 mod placement;
 mod powered;
 mod recipes;

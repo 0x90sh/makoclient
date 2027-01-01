@@ -1,6 +1,7 @@
-//! What a block knows beyond its state: the text of a sign or the command of a command block. It
-//! belongs to the block and goes when another block takes its place. It is saved in a file of its
-//! own beside the chunks: worlds from before have none, and an older Mako leaves it alone.
+//! What a block knows beyond its state: the text of a sign, the command of a command block, the
+//! design of a banner, the owner of a head, the sherds of a pot. It belongs to the block and goes
+//! when another block takes its place. It is saved in a file of its own beside the chunks: worlds
+//! from before have none, and an older Mako leaves it alone.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -32,6 +33,10 @@ const MAX_FILE_BYTES: u64 = (MAX_TOTAL_BYTES + 10 + MAX_ENTRIES * (18 + MAX_NAME
 
 /// The block entity type of all three command blocks.
 pub const COMMAND_BLOCK: i32 = 23;
+/// Of every banner, every head and the decorated pot (`1.21.11-own-block-items`).
+pub const BANNER: i32 = 20;
+pub const HEAD: i32 = 16;
+pub const DECORATED_POT: i32 = 42;
 
 /// The block entity type of a block, as the real server numbers them (`1.21.11-own-signs`).
 pub fn kind_of(block: &str) -> Option<i32> {
@@ -41,6 +46,12 @@ pub fn kind_of(block: &str) -> Option<i32> {
         Some(7)
     } else if is_command_block(block) {
         Some(COMMAND_BLOCK)
+    } else if block.ends_with("_banner") {
+        Some(BANNER)
+    } else if block != "piston_head" && (block.ends_with("_head") || block.ends_with("_skull")) {
+        Some(HEAD)
+    } else if block == "decorated_pot" {
+        Some(DECORATED_POT)
     } else {
         None
     }
