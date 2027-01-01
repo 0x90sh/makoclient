@@ -284,15 +284,15 @@ runs at `@7`. Names have no `minecraft:`.
 | Line | Meaning |
 | --- | --- |
 | `tick`, `block_entities`, `entity pig`, `command ...` | the part of the tick, only when something in the box follows |
-| `set x y z old new flags` | a block changes; `refused` at the end: the server did not do it |
+| `set x y z old new flags` | a block changes; `flags` is the third argument of `Level.setBlock`; `refused` at the end: the server did not do it |
 | `same x y z state flags` | a block is set to what it is, and something follows |
-| `chunk x y z old new flags` | a change that did not go through `Level.setBlock` |
+| `chunk x y z old new number` | a change that did not go through `Level.setBlock`; the number is the third argument of `LevelChunk.setBlockState` |
 | `ask x y z block delay priority`, `ask_fluid ...` | a scheduled tick is asked for; `waits` at the end: one was already waiting for this block, and that one stays |
 | `run x y z block`, `run_fluid ...` | a scheduled tick runs |
 | `random x y z block`, `random_fluid ...` | a random tick runs |
 | `ask_event x y z block a b` | a block event is asked for (pistons, note blocks) |
 | `event x y z block a b` | a block event runs; `refused` at the end: the game answered no |
-| `update x y z from` | the block there hears that a block `from` beside it changed |
+| `update x y z from` | the block there is told of a change; `from` is the block named in the call, not always one right beside it (dust) |
 | `shape x y z side [state]` | the block there looks at its neighbour on that side, and wants to become `state` |
 | `spawn x y z entity [item count]` | an entity comes into the world, for example a drop |
 | `level_event x y z type data` | a level event, for example 2001, a block that breaks |

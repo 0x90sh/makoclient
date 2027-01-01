@@ -35,30 +35,30 @@ public abstract class BlockLogStateMixin {
 	}
 
 	@Inject(method = "handleNeighborChanged", at = @At("HEAD"))
-	private void makoBlockLogUpdateStarts(Level level, BlockPos pos, Block from, Orientation way, boolean moved, CallbackInfo ci) {
+	private void makoBlockLogUpdateStarts(Level level, BlockPos pos, Block block, Orientation orientation, boolean fifth, CallbackInfo ci) {
 		if (BlockLog.on(level)) {
-			BlockLog.updateStarts(pos, from);
+			BlockLog.updateStarts(pos, block);
 		}
 	}
 
 	@Inject(method = "handleNeighborChanged", at = @At("RETURN"))
-	private void makoBlockLogUpdateEnds(Level level, BlockPos pos, Block from, Orientation way, boolean moved, CallbackInfo ci) {
+	private void makoBlockLogUpdateEnds(Level level, BlockPos pos, Block block, Orientation orientation, boolean fifth, CallbackInfo ci) {
 		if (BlockLog.on(level)) {
 			BlockLog.close("");
 		}
 	}
 
 	@Inject(method = "updateShape", at = @At("HEAD"))
-	private void makoBlockLogShapeStarts(LevelReader level, ScheduledTickAccess ticks, BlockPos pos, Direction side,
-			BlockPos beside, BlockState neighbour, RandomSource random, CallbackInfoReturnable<BlockState> cir) {
+	private void makoBlockLogShapeStarts(LevelReader level, ScheduledTickAccess access, BlockPos pos, Direction direction,
+			BlockPos fifth, BlockState sixth, RandomSource random, CallbackInfoReturnable<BlockState> cir) {
 		if (BlockLog.on(level)) {
-			BlockLog.shapeStarts(pos, side);
+			BlockLog.shapeStarts(pos, direction);
 		}
 	}
 
 	@Inject(method = "updateShape", at = @At("RETURN"))
-	private void makoBlockLogShapeEnds(LevelReader level, ScheduledTickAccess ticks, BlockPos pos, Direction side,
-			BlockPos beside, BlockState neighbour, RandomSource random, CallbackInfoReturnable<BlockState> cir) {
+	private void makoBlockLogShapeEnds(LevelReader level, ScheduledTickAccess access, BlockPos pos, Direction direction,
+			BlockPos fifth, BlockState sixth, RandomSource random, CallbackInfoReturnable<BlockState> cir) {
 		if (BlockLog.on(level)) {
 			BlockLog.shapeEnds((BlockState) (Object) this, cir.getReturnValue());
 		}

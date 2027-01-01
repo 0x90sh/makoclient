@@ -17,9 +17,9 @@ public abstract class BlockLogChunkMixin {
 	public abstract Level getLevel();
 
 	@Inject(method = "setBlockState", at = @At("HEAD"))
-	private void makoBlockLogChunkSet(BlockPos pos, BlockState state, int flags, CallbackInfoReturnable<BlockState> cir) {
+	private void makoBlockLogChunkSet(BlockPos pos, BlockState state, int third, CallbackInfoReturnable<BlockState> cir) {
 		if (BlockLog.on(getLevel())) {
-			BlockLog.chunkSet(pos, state, flags);
+			BlockLog.chunkSet(pos, state, third);
 		}
 	}
 }

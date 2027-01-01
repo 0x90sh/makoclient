@@ -63,7 +63,7 @@ pub enum What {
         event: BlockEvent,
         refused: bool,
     },
-    /// A neighbour update: `from` is the block that says it changed.
+    /// A neighbour update: `from` is the block named in it.
     Update {
         pos: Pos,
         from: String,
@@ -91,13 +91,14 @@ pub struct Set {
     pub pos: Pos,
     pub old: String,
     pub new: String,
+    /// The third argument of the call, also when it went straight to the chunk.
     pub flags: u32,
     pub refused: bool,
     /// The change went straight to the chunk.
     pub chunk: bool,
 }
 
-/// What a scheduled or random tick is for. Blocks and fluids have a queue each.
+/// What a scheduled or random tick is for. The server is asked for those of blocks and of fluids separately.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Timer {
     pub fluid: bool,

@@ -78,8 +78,9 @@ fn no_change_is_missing() -> Result {
     Ok(())
 }
 
-/// The ticks that are due are taken from the queue together before the first of them runs. So a block that is
-/// asked for once more in that tick, before its turn, runs now and waits again.
+/// While the due ticks of a tick run, a block that is due but has not had its turn does not count as waiting:
+/// asked for again, it runs now and once more after the delay (`water_flat`, tick 15, lines 55, 80 and 117 of
+/// `log`, counted from 0).
 #[test]
 fn scheduled_ticks_run_when_they_were_asked_for() -> Result {
     for (name, _) in scenes()? {

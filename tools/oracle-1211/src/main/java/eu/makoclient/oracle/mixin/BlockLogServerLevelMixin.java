@@ -17,14 +17,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ServerLevel.class)
 public abstract class BlockLogServerLevelMixin {
 	@Inject(method = "tick", at = @At("HEAD"))
-	private void makoBlockLogTickStarts(BooleanSupplier time, CallbackInfo ci) {
+	private void makoBlockLogTickStarts(BooleanSupplier supplier, CallbackInfo ci) {
 		if (BlockLog.on(this)) {
 			BlockLog.tickStarts();
 		}
 	}
 
 	@Inject(method = "tick", at = @At("RETURN"))
-	private void makoBlockLogTickEnds(BooleanSupplier time, CallbackInfo ci) {
+	private void makoBlockLogTickEnds(BooleanSupplier supplier, CallbackInfo ci) {
 		if (BlockLog.on(this)) {
 			BlockLog.tickEnds();
 		}
@@ -101,7 +101,7 @@ public abstract class BlockLogServerLevelMixin {
 	}
 
 	@Inject(method = "levelEvent", at = @At("HEAD"))
-	private void makoBlockLogLevelEvent(Entity by, int type, BlockPos pos, int data, CallbackInfo ci) {
+	private void makoBlockLogLevelEvent(Entity entity, int type, BlockPos pos, int data, CallbackInfo ci) {
 		if (BlockLog.on(this)) {
 			BlockLog.levelEvent(type, pos, data);
 		}

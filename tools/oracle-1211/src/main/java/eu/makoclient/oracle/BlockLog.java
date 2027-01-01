@@ -302,14 +302,14 @@ public final class BlockLog {
 	}
 
 	/** The chunk takes a block: nothing new inside `setStarts`, else a change that went past it. */
-	public static void chunkSet(BlockPos pos, BlockState to, int flags) {
+	public static void chunkSet(BlockPos pos, BlockState to, int third) {
 		Frame frame = frames.isEmpty() ? null : frames.get(frames.size() - 1);
 		if (frame != null && frame.setTo == to && pos.equals(frame.setAt)) {
 			return;
 		}
 		BlockState from = level.getBlockState(pos);
 		if (from != to && inside(pos)) {
-			write("chunk " + at(pos) + " " + name(from) + " " + name(to) + " " + flags);
+			write("chunk " + at(pos) + " " + name(from) + " " + name(to) + " " + third);
 			keep(pos, to);
 		}
 	}
