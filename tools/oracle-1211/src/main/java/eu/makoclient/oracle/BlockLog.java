@@ -300,8 +300,7 @@ public final class BlockLog {
 	}
 
 	public static void asked(LevelTicks<?> ticks, ScheduledTick<?> asked) {
-		if (level == null || ticks != level.getBlockTicks() && ticks != level.getFluidTicks() || !on(level)
-				|| !inside(asked.pos())) {
+		if (!on(level) || ticks != level.getBlockTicks() && ticks != level.getFluidTicks() || !inside(asked.pos())) {
 			return;
 		}
 		boolean waits = asked.type() instanceof Fluid fluid ? level.getFluidTicks().hasScheduledTick(asked.pos(), fluid)

@@ -18,7 +18,7 @@
  "block_log": {
   "box": [-3, 3, 3, 3, 5, 9],
   "ticks": 40,
-  "random_tick_speed": 300
+  "random_tick_speed": 3000
  },
  "steps": [
   {"ticks": 45, "keys": ""}
