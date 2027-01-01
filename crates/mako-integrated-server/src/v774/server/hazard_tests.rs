@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 use super::hostile_tests::{OWNER, Server, config};
 use super::*;
 
+mod ceilings;
+
 const NOON: i64 = 6000;
 /// The real client and server tick side by side, so a step can arrive some ticks later or earlier.
 /// The hits of a scene are ten ticks apart.
