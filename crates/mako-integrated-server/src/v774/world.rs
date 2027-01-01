@@ -942,6 +942,15 @@ impl ServerWorld {
         self.block_data.set(key, block, data).then_some(kind)
     }
 
+    /// The block at `key` broke, also when the same one comes back at once. Its type to tell the
+    /// players that it has no data any more, if they knew of some.
+    pub fn forget_block_data(&mut self, key: BlockKey) -> Option<i32> {
+        let state = self.block(key.0, key.1, key.2);
+        let had = self.block_data.remove(key);
+        let block = self.registry.as_ref()?.short_name(state?)?;
+        kind_of(block).filter(|&kind| had && kind != COMMAND_BLOCK)
+    }
+
     /// Takes over the saved data of the blocks that are still there.
     pub fn load_block_data(&mut self, dir: &Path) {
         let mut saved = match BlockDataStore::load(dir) {

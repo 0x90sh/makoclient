@@ -14,6 +14,7 @@ use mako_protocol::v774::entities::clientbound as ent_cb;
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
 use mako_protocol::v774::hud::clientbound::{DamageEvent, TakeItemEntity};
 use mako_protocol::v774::login::ProfileProperty;
+use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate};
 use mako_protocol::v774::slot::Slot;
@@ -1237,6 +1238,16 @@ impl State {
     /// that is the box itself.
     fn empty(&mut self, pos: BlockPos, before: Option<u32>) -> Taken {
         self.close_windows(pos);
+        if let Some(kind) = self.world.forget_block_data((pos.x, pos.y, pos.z))
+            && let Ok(payload) = (play_cb::BlockEntityData {
+                location: pos,
+                kind,
+                data: Some(Nbt::Compound(Vec::new())),
+            })
+            .encode()
+        {
+            self.broadcast(&[payload]);
+        }
         let block = before.and_then(|state| self.config.blocks.short_name(state));
         self.config
             .chests
@@ -1909,7 +1920,6 @@ mod tests {
     fn a_blown_up_chest_keeps_its_name() {
         use super::super::item_data::from_saved;
         use super::hostile_tests::{Server, config};
-        use mako_protocol::v774::nbt::Nbt;
         use mako_protocol::v774::slot::DataComponent;
         let mut server = Server::new(config());
         let [x, y, z] = [2, server.y, 2];

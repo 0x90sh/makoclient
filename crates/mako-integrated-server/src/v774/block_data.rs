@@ -146,12 +146,15 @@ impl BlockDataStore {
         }
     }
 
-    fn remove(&mut self, key: BlockKey) {
+    /// Whether the block at `key` had data.
+    pub fn remove(&mut self, key: BlockKey) -> bool {
         let at = chunk_of(key);
         let Some(chunk) = self.chunks.get_mut(&at) else {
-            return;
+            return false;
         };
-        if let Some(entry) = chunk.blocks.remove(&key) {
+        let entry = chunk.blocks.remove(&key);
+        let had = entry.is_some();
+        if let Some(entry) = entry {
             chunk.bytes -= entry.bytes;
             self.entries -= 1;
             self.bytes -= entry.bytes;
@@ -160,6 +163,7 @@ impl BlockDataStore {
         if chunk.blocks.is_empty() {
             self.chunks.remove(&at);
         }
+        had
     }
 
     pub fn has_chunk(&self, chunk: (i32, i32)) -> bool {

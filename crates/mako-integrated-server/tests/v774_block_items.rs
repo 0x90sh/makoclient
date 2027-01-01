@@ -13,7 +13,7 @@ use own_player::{AT, HOTBAR, Place, Player, all, ground, packet, recorded, sorte
 use serde_json::Value;
 
 const ANSWERS: &str = "1.21.11-own-block-items/answers.json";
-const STATES: [&str; 36] = [
+const STATES: [&str; 40] = [
     "chest[facing=north,type=single,waterlogged=false]",
     "chest[facing=north,type=left,waterlogged=false]",
     "chest[facing=north,type=right,waterlogged=false]",
@@ -38,6 +38,10 @@ const STATES: [&str; 36] = [
     "player_head[powered=false,rotation=8]",
     "skeleton_skull[powered=false,rotation=0]",
     "skeleton_skull[powered=false,rotation=8]",
+    "red_bed[facing=south,occupied=false,part=foot]",
+    "red_bed[facing=south,occupied=false,part=head]",
+    "campfire[facing=north,lit=true,signal_fire=false,waterlogged=false]",
+    "campfire[facing=south,lit=true,signal_fire=false,waterlogged=false]",
     "white_wall_banner[facing=north]",
     "player_wall_head[facing=north,powered=false]",
     "zombie_head[powered=false,rotation=0]",
@@ -104,9 +108,6 @@ fn placed(player: &Player, trip: &Value) -> Vec<Vec<u8>> {
 #[test]
 fn a_block_hands_back_what_its_loot_table_names() {
     let answers = recorded(ANSWERS);
-    let place = Place::new(&STATES);
-    let server = place.open();
-    let player = Player::join(&server, 1);
     let mut wrong = Vec::new();
     let mut compared = 0;
     for (name, trip) in answers.as_object().unwrap() {
@@ -118,6 +119,10 @@ fn a_block_hands_back_what_its_loot_table_names() {
         {
             continue;
         }
+        // What lies there from the last one would be told of again.
+        let place = Place::new(&STATES);
+        let server = place.open();
+        let player = Player::join(&server, 1);
         placed(&player, trip);
         let real = dropped(trip);
         let ours = ground(&player.run("setblock 0 -60 2 air destroy"));
@@ -126,11 +131,148 @@ fn a_block_hands_back_what_its_loot_table_names() {
             wrong.push(format!("{name}: {ours:?} instead of {real:?}"));
         }
         compared += 1;
+        drop(player);
+        server.shutdown().unwrap();
     }
     assert!(compared >= 18, "{compared}");
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Scenes `52_bee_nest_silk` and `52_beehive_silk`: what a hive gives back when it drops with its
+/// bees. Ours always does, because they cannot fly yet.
+#[test]
+fn a_hive_gives_its_bees_back() {
+    let answers = recorded(ANSWERS);
+    for name in ["bee_nest", "beehive"] {
+        let trip = &answers[format!("52_{name}_silk")];
+        let place = Place::new(&STATES);
+        let server = place.open();
+        let player = Player::join(&server, 1);
+        placed(&player, trip);
+        player.run("gamemode survival");
+        let ours = ground(&player.dig_out(AT));
+        let ours: Vec<Slot> = ours.iter().map(ageless).collect();
+        assert_eq!(ours, dropped(trip), "{name}");
+        player.run("gamemode creative");
+        // One with only a name becomes a hive like any other.
+        player.put(
+            HOTBAR,
+            &Slot {
+                added: vec![DataComponent::CustomName(Nbt::String("Mine".into()))],
+                ..place.item(name, 1)
+            },
+        );
+        player.place();
+        let ours = ground(&player.run("setblock 0 -60 2 air destroy"));
+        assert!(ours.contains(&place.item(name, 1)), "{name}: {ours:?}");
+        drop(player);
+        server.shutdown().unwrap();
+    }
+}
+
+/// Scene `51_campfire`: what lay on it is gone.
+#[test]
+fn nothing_falls_out_of_a_campfire() {
+    let answers = recorded(ANSWERS);
+    let place = Place::new(&STATES);
+    let server = place.open();
+    let player = Player::join(&server, 1);
+    let trip = &answers["51_campfire"];
+    let item = stack(trip["item"].as_str().unwrap());
+    let held = item.added.iter().find_map(|component| match component {
+        DataComponent::Container(held) => Some(held[0].item_id),
+        _ => None,
+    });
+    let held = held.expect("there is something on it");
+    placed(&player, trip);
+    let ours = ground(&player.run("setblock 0 -60 2 air destroy"));
+    assert_eq!(ours.len(), 1);
+    assert!(ours.iter().all(|stack| stack.item_id != held));
     drop(player);
     server.shutdown().unwrap();
+}
+
+/// The same block put there again by `destroy` is a new one: it knows nothing of the one before.
+#[test]
+fn a_block_that_is_replaced_by_its_like_starts_anew() {
+    let answers = recorded(ANSWERS);
+    let trip = &answers["51_banner"];
+    let place = Place::new(&STATES);
+    let again = "setblock 0 -60 2 white_banner[rotation=8] destroy";
+    let fill = "fill 0 -60 2 0 -60 2 white_banner[rotation=8] destroy";
+    for typed in [again, fill] {
+        let server = place.open();
+        let player = Player::join(&server, 1);
+        placed(&player, trip);
+        let came = player.run(typed);
+        assert_eq!(ground(&came).len(), 1, "{typed}");
+        let told = all::<BlockEntityData>(&came)
+            .pop()
+            .expect("everybody is told");
+        assert_eq!(told.data, Some(Nbt::Compound(Vec::new())));
+        drop(player);
+        server.shutdown().unwrap();
+        assert!(!place.dir().join("block_data.bin").exists(), "{typed}");
+        assert!(!place.dir().join("containers.json").exists(), "{typed}");
+    }
+}
+
+#[test]
+fn a_named_bed_leaves_nothing_behind() {
+    use mako_protocol::v774::play::BlockPos;
+    let place = Place::new(&STATES);
+    let head = BlockPos { z: 3, ..AT };
+    for broken in [AT, head] {
+        let server = place.open();
+        let player = Player::join(&server, 1);
+        let named = Slot {
+            added: vec![DataComponent::CustomName(Nbt::String("Mine".into()))],
+            ..place.item("red_bed", 1)
+        };
+        player.put(HOTBAR, &named);
+        player.place();
+        assert_eq!(place.block_name(&server, head), "red_bed");
+        player.break_block(broken);
+        assert_eq!(place.block_name(&server, AT), "air");
+        drop(player);
+        server.shutdown().unwrap();
+        assert!(!place.dir().join("containers.json").exists());
+    }
+}
+
+/// Ours: nobody recorded a lock on one half only. Either of them keeps a double chest shut.
+#[test]
+fn a_lock_on_either_half_shuts_a_double_chest() {
+    let lock = Nbt::Compound(vec![(
+        "items".into(),
+        Nbt::String("minecraft:stick".into()),
+    )]);
+    for locked in [0, -1] {
+        let place = Place::new(&STATES);
+        let server = place.open();
+        let player = Player::join(&server, 1);
+        for x in [0, -1] {
+            let lock = (x == locked).then(|| DataComponent::Lock(lock.clone()));
+            let item = Slot {
+                added: lock.into_iter().collect(),
+                ..place.item("chest", 1)
+            };
+            player.put(HOTBAR, &item);
+            let floor = mako_protocol::v774::play::BlockPos {
+                x,
+                ..own_player::FLOOR
+            };
+            player.use_on(0, floor, 1);
+        }
+        for (held, opens) in [("apple", 0), ("stick", 1)] {
+            player.put(HOTBAR, &place.item(held, 1));
+            let came = player.click_block(AT);
+            assert_eq!(all::<OpenScreen>(&came).len(), opens, "{locked} {held}");
+        }
+        player.close();
+        drop(player);
+        server.shutdown().unwrap();
+    }
 }
 
 /// Scenes `57_wall_*` (run 53171417460): the block on a wall is another one, the item is the same.
@@ -166,9 +308,6 @@ fn what_hangs_on_a_wall_hands_back_the_same() {
 #[test]
 fn creative_hands_back_only_what_holds_something_alive_or_loose() {
     let answers = recorded(ANSWERS);
-    let place = Place::new(&STATES);
-    let server = place.open();
-    let player = Player::join(&server, 1);
     for name in [
         "53_banner_creative",
         "53_bee_nest_creative",
@@ -179,13 +318,16 @@ fn creative_hands_back_only_what_holds_something_alive_or_loose() {
         "53_player_head_creative",
     ] {
         let trip = &answers[name];
+        let place = Place::new(&STATES);
+        let server = place.open();
+        let player = Player::join(&server, 1);
         placed(&player, trip);
         let ours = ground(&player.break_block(AT));
         let ours = by_item(ours.iter().map(ageless).collect());
         assert_eq!(ours, dropped(trip), "{name}");
+        drop(player);
+        server.shutdown().unwrap();
     }
-    drop(player);
-    server.shutdown().unwrap();
 }
 
 #[test]

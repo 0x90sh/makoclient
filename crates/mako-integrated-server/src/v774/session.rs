@@ -2593,6 +2593,9 @@ impl Session {
                 self.change_block(pos, AIR, world, out)?;
                 if let Some(other) = other {
                     self.change_block(other, AIR, world, out)?;
+                    // A bed has its data where its foot is, and hands nothing back.
+                    let key = (other.x, other.y, other.z);
+                    self.chests().take(key, "", true, &self.config.items);
                 }
                 out.send_all(&hud_cb::LevelEvent {
                     event: LEVEL_EVENT_BLOCK_BREAK,

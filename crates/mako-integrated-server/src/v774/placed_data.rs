@@ -102,11 +102,12 @@ pub fn handed_back(registry: &BlockRegistry, state: u32, mut placed: Slot) -> Ve
         | DataComponent::Rarity(_) => kind == Some(BANNER),
         DataComponent::Profile(_) | DataComponent::NoteBlockSound(_) => player,
         DataComponent::PotDecorations(_) => kind == Some(DECORATED_POT),
-        DataComponent::Bees(_) => is_hive(block),
+        DataComponent::Bees(bees) => is_hive(block) && !bees.is_empty(),
         _ => false,
     });
     let property = if is_hive(block) {
-        Some("honey_level")
+        // Without bees it is an item like any other hive.
+        (!placed.added.is_empty()).then_some("honey_level")
     } else {
         is_statue(block).then_some("copper_golem_pose")
     };
@@ -237,4 +238,42 @@ fn profile(owner: &ResolvableProfile) -> Nbt {
             .map(|skin| ("texture".into(), text(skin))),
     );
     Nbt::Compound(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use mako_protocol::v774::slot::TooltipDisplay;
+
+    use super::*;
+
+    /// A banner hands back more than the recorded one had (the game's loot table `white_banner`).
+    #[test]
+    fn a_banner_keeps_how_its_item_looks_and_nothing_else() {
+        let registry = BlockRegistry::from_blocks_report(
+            br#"{"minecraft:white_banner": {"states": [{"id": 0, "default": true}]},
+                "minecraft:chest": {"states": [{"id": 1, "default": true}]}}"#,
+        )
+        .unwrap();
+        let text = |text: &str| Nbt::String(text.into());
+        let kept = [
+            DataComponent::CustomName(text("Mine")),
+            DataComponent::ItemName(text("Flag")),
+            DataComponent::Rarity(2),
+            DataComponent::TooltipDisplay(TooltipDisplay {
+                hide_tooltip: false,
+                hidden_components: vec![70],
+            }),
+        ];
+        let mut added = vec![DataComponent::Lore(vec![text("Line")])];
+        added.extend(kept.iter().rev().cloned());
+        added.push(DataComponent::RepairCost(3));
+        let placed = Slot {
+            count: 1,
+            item_id: 1,
+            added,
+            removed: vec![5],
+        };
+        assert_eq!(handed_back(&registry, 0, placed.clone()), kept);
+        assert_eq!(handed_back(&registry, 1, placed), kept[..1]);
+    }
 }
