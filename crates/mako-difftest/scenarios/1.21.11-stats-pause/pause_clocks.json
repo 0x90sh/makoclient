@@ -1,0 +1,128 @@
+{
+ "name": "pause_clocks",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "pause"
+   }
+  },
+  {
+   "tick": 8,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 52,
+    "y": 102
+   }
+  },
+  {
+   "tick": 640,
+   "ui": {
+    "press": [
+     256
+    ],
+    "lift": [
+     256
+    ]
+   }
+  },
+  {
+   "tick": 650,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 52,
+    "y": 102
+   }
+  },
+  {
+   "tick": 690,
+   "ui": {
+    "press": [
+     256
+    ],
+    "lift": [
+     256
+    ]
+   }
+  },
+  {
+   "tick": 700,
+   "ui": {
+    "press": [
+     256
+    ],
+    "lift": [
+     256
+    ]
+   }
+  },
+  {
+   "tick": 900,
+   "ui": {
+    "open": "pause"
+   }
+  },
+  {
+   "tick": 904,
+   "ui": {
+    "centered": true,
+    "mouse": "press",
+    "x": 52,
+    "y": 102
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "first"
+  },
+  {
+   "ticks": 640,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "paused_30_s"
+  },
+  {
+   "ticks": 250,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "played_10_s"
+  }
+ ]
+}

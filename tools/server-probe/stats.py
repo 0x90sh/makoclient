@@ -61,6 +61,8 @@ class Player:
         self.window = self.state_id = 0
         self.entities = {}
         self.answer = None
+        self.answers = []
+        self.asking = False
         self.unasked = 0
         self.chat = []
         self.entity = None
@@ -119,9 +121,9 @@ class Player:
         elif packet_id == 0x11:
             self.window = 0
         elif packet_id == 0x03:
-            if self.answer is None:
-                self.unasked += 1
+            self.unasked += not self.asking
             self.answer = self.read_stats(body)
+            self.answers.append(len(self.answer))
         elif packet_id == 0x77:
             self.chat.append(guests.nbt(body, 1, body[0])[0])
         elif packet_id == 0x66:
@@ -153,7 +155,7 @@ class Player:
 
     def ask(self):
         self.pump(0)
-        self.answer = None
+        self.answer, self.asking = None, True
         self.chat.clear()
         self.guest.send(0x06, string("time query gametime"))
         self.guest.send(0x0B, varint(1))
@@ -161,10 +163,17 @@ class Player:
         while self.answer is None and time.monotonic() < end:
             self.pump(0.02)
         self.pump(0.1)
+        self.asking = False
         if self.answer is None:
             return None, None
         age = [part for line in self.chat if isinstance(line, dict) for part in line.get("with", [])]
         return self.answer, age[0] if age else None
+
+    def said(self, key):
+        for line in self.chat:
+            if isinstance(line, dict) and line.get("translate") == key:
+                return line.get("with", [])
+        return None
 
     def step(self, word, *rest):
         """Does one step and hands back what belongs into the recording."""
@@ -252,11 +261,40 @@ class Player:
             if answer is None:
                 return ["stats", None, {}]
             changed = {k: v - self.counted.get(k, 0) for k, v in answer.items() if v != self.counted.get(k, 0)}
-            clocks = {k: changed.pop(k) for k in CLOCKS if k in changed}
+            clocks = {k.rsplit(":", 1)[1]: changed.pop(k) for k in CLOCKS if k in changed}
+            clocks["now"] = {k.rsplit(":", 1)[1]: answer[k] for k in CLOCKS if k in answer}
             clocks.update(age=age, told=len(answer), unasked=self.unasked)
             self.unasked = 0
             self.counted.update(answer)
             return ["stats", dict(sorted(changed.items())), clocks]
+        elif word == "ask_twice":  # how many statistics each of two answers in a row has
+            self.pump(0)
+            self.answers.clear()
+            self.asking = True
+            send(0x0B, varint(1))
+            send(0x0B, varint(1))
+            self.pump(1)
+            self.asking = False
+            return [word, list(self.answers)]
+        elif word == "is":  # [x, y, z], block: whether it is there
+            self.chat.clear()
+            send(0x06, string("execute if block {} {} {} minecraft:{}".format(*rest[0], rest[1])))
+            self.tick(4)
+            return [word, *rest[:2], self.said("commands.execute.conditional.pass") is not None]
+        elif word == "have":  # how many of an item the player has
+            self.chat.clear()
+            send(0x06, string(f"clear @s minecraft:{rest[0]} 0"))
+            self.tick(4)
+            for key in ("commands.clear.test.single", "commands.clear.test.multiple"):
+                if said := self.said(key):
+                    return [word, rest[0], said[0]]
+            return [word, rest[0], 0]
+        elif word == "vehicle":  # [x, y, z]
+            send(0x21, struct.pack(">3d2fb", *rest[0], 0.0, 0.0, 1))
+            self.tick()
+        elif word == "recipe":  # Place Recipe of the book: number, all
+            send(0x26, varint(self.window) + varint(rest[0]) + bytes([int(rest[1])]))
+            self.tick(3)
         else:
             raise SystemExit(f"unknown step {word}")
         return [word, *rest]
@@ -298,13 +336,41 @@ AHEAD, FAR = [1, -60, 0], [3, -60, 0]
 MENU_TABLE = [["use_on", AHEAD, 4]]
 
 
-def window(state, item=None):
-    return put(AHEAD, state) + [["use_on", AHEAD, 4]] + S + [["close"]] + S
+def window(state):
+    return put(AHEAD, state) + S + [["use_on", AHEAD, 4]] + S + [["close"]] + S
+
+
+def air(start=(HERE_X, -50.0, HERE_Z)):
+    return [["cmd", "tp @s {} {} {}".format(*start)], ["tick", 3]]
+
+
+def fall(height, before=()):
+    steps, y = list(before) + [["cmd", f"tp @s 0.5 {FLOOR + height} 0.5"], ["tick", 2]] + S, FLOOR + height
+    while y - 0.45 > FLOOR:
+        y -= 0.45
+        steps.append(["move", [0.5, round(y, 4), 0.5], False])
+    return steps + [["move", [0.5, FLOOR, 0.5], True], ["tick", 2]] + S
+
+
+def used_up(item):
+    """An item used on the grass, then into the sky."""
+    return [["cmd", "clear @s"], ["cmd", f"give @s minecraft:{item} 3"]] + S + [["use_on", [2, GRASS, 0], 1]] + S + [
+        ["have", item], ["use", 0.0, -60.0], ["tick", 3]] + S + [
+        ["action", 5, [0, 0, 0]], ["have", item], ["console", "kill @e[type=!minecraft:player]"],
+        ["cmd", "fill 1 -60 -1 3 -58 1 minecraft:air"], ["cmd", "setblock 2 -61 0 minecraft:grass_block"]]
+
+
+def broken(state):
+    return [["cmd", "setblock 3 -60 0 minecraft:" + state], ["tick", 1]] + S + [["action", 0, FAR]] + S + [["is", FAR, "air"]]
+
+
+def mined_with(item):
+    return [["cmd", "clear @s"], ["cmd", f"give @s minecraft:{item} 1"]] + broken("dandelion") + broken("dirt")
 
 
 SCENES = {
     # What the answer is.
-    "request": S + S + [["tick", 1]] + S + leap(JUMP) + S + S,
+    "request": S + S + [["tick", 1]] + S + leap(JUMP) + S + S + [["ask_twice"]] + S,
     # Which clocks run, and how fast.
     "clocks": S + [["tick", 200]] + S + [["input", 0x20], ["tick", 100], ["input", 0]] + S
     + [["cmd", "gamemode creative @s"]] + S + [["input", 0x20], ["tick", 60], ["input", 0]] + S
@@ -357,7 +423,7 @@ SCENES = {
     "teleport": S + [["cmd", "tp @s 5.5 -60 0.5"], ["tick", 3]] + S,
     "too_far": S + [["move", [30.5, -60.0, 0.5], True], ["tick", 3]] + S,
     # Blocks that go.
-    "mined": put(FAR, "dirt") + S + dig(FAR, 16) + S + put(FAR, "stone") + S + dig(FAR, 152) + S,
+    "mined": put(FAR, "dirt") + S + dig(FAR, 16) + S + put(FAR, "stone") + S + dig(FAR, 155) + S + [["is", FAR, "air"]],
     "mined_plant": put(FAR, "dandelion") + S + [["action", 0, FAR]] + S,
     "mined_early": put(FAR, "stone") + S + [["action", 0, FAR], ["tick", 5], ["action", 1, FAR]] + S
     + [["action", 0, FAR], ["tick", 5], ["action", 2, FAR], ["tick", 3]] + S + [["action", 1, FAR]],
@@ -413,21 +479,26 @@ SCENES = {
     "used_book": give("writable_book", 1) + S + [["use", 0.0, 0.0]] + S,
     "used_last_one": give("stone", 1) + S + [["use_on", [2, GRASS, 0], 1]] + S,
     # Items that are made.
-    "crafted": give("oak_log", 8) + S + [["click", 36, 0, 0], ["click", 1, 1, 0]] + S + [["click", 0, 0, 0]] + S
-    + [["click", -999, 0, 0], ["tick", 3]] + S,
+    "crafted": give("oak_log", 8) + S + [["click", 36, 0, 0], ["click", 1, 1, 0], ["click", 36, 0, 0]] + S
+    + [["click", 0, 0, 0]] + S + [["click", 9, 0, 0]] + S,
     "crafted_all": give("oak_log", 8) + S + [["click", 36, 0, 0], ["click", 1, 0, 0], ["click", 0, 0, 1]] + S,
-    "crafted_key": give("oak_log", 8) + S + [["click", 36, 0, 0], ["click", 1, 0, 0], ["click", 0, 5, 2]] + S,
+    "crafted_key": give("oak_log", 8) + S + [["click", 36, 0, 0], ["click", 1, 0, 0], ["click", 0, 5, 2]] + S
+    + [["click", 0, 5, 2]] + S + [["have", "oak_planks"]],
     "crafted_throw": give("oak_log", 8) + S + [["click", 36, 0, 0], ["click", 1, 0, 0], ["click", 0, 0, 4]] + S
-    + [["click", 0, 1, 4]] + S,
+    + [["click", 0, 0, 4]] + S + [["click", 0, 1, 4]] + S,
     "crafted_twice": give("oak_log", 8) + S + [["click", 36, 0, 0], ["click", 1, 0, 0], ["click", 0, 0, 0], ["click", 0, 0, 0]]
     + S + [["click", 0, 1, 0]] + S,
     "crafted_table": give("oak_planks", 8) + put(AHEAD, "crafting_table") + S + MENU_TABLE + S
-    + [["click", 37, 0, 0], ["click", 1, 1, 0], ["click", 4, 1, 0]] + S + [["click", 0, 0, 1]] + S + [["close"]] + S,
+    + [["click", 37, 0, 0], ["click", 1, 1, 0], ["click", 4, 1, 0], ["click", 37, 0, 0]] + S + [["click", 0, 0, 1]] + S
+    + [["close"]] + S,
     "crafted_creative": [["cmd", "gamemode creative @s"]] + give("oak_log", 8) + S
-    + [["click", 36, 0, 0], ["click", 1, 1, 0], ["click", 0, 0, 0]] + S
+    + [["click", 36, 0, 0], ["click", 1, 1, 0], ["click", 36, 0, 0], ["click", 0, 0, 0]] + S
     + [["creative", 40, "minecraft:stone", 5]] + S,
     "crafted_full": [["cmd", f"give @s minecraft:stone {64 * 35}"]] + give("oak_log", 3) + S
-    + [["click", 44, 0, 0], ["click", 1, 0, 0], ["click", 0, 0, 1]] + S,
+    + [["click", 35, 0, 0], ["click", 1, 0, 0], ["click", 0, 0, 1]] + S + [["have", "oak_planks"]],
+    "crafted_little_room": [["cmd", f"give @s minecraft:stone {64 * 34}"]] + give("oak_planks", 62) + give("oak_log", 3) + S
+    + [["click", 35, 0, 0], ["click", 1, 0, 0], ["cmd", "give @s minecraft:dirt 64"], ["click", 0, 0, 1]] + S
+    + [["have", "oak_planks"], ["have", "oak_log"]],
     "smelted": [["console", "setblock 1 -60 0 minecraft:furnace{Items:[{Slot:2b,id:\"minecraft:iron_ingot\",count:3}]}"]] + S
     + [["use_on", AHEAD, 4]] + S + [["click", 2, 1, 0]] + S + [["click", 2, 0, 1]] + S,
     "stonecutter": give("stone", 4) + put(AHEAD, "stonecutter") + S + [["use_on", AHEAD, 4]] + S
@@ -440,17 +511,20 @@ SCENES = {
     "dropped_slot": give("stone", 8) + S + [["click", 36, 0, 4]] + S + [["click", 36, 1, 4]] + S,
     "dropped_close": give("stone", 8) + S + [["click", 36, 0, 0], ["close"]] + S
     + [["click", 36, 0, 0], ["click", 1, 1, 0], ["close"]] + S,
+    "dropped_close_full": give("dirt", 8) + [["click", 36, 0, 0], ["cmd", f"give @s minecraft:stone {64 * 36}"]] + S
+    + [["close"]] + S,
     "dropped_creative": [["cmd", "gamemode creative @s"]] + give("stone", 8) + S + [["action", 4, [0, 0, 0]]] + S
     + [["creative", -1, "minecraft:dirt", 5]] + S,
     "dropped_different": [["cmd", "give @s minecraft:stone 1"], ["cmd", "give @s minecraft:stone 1"]] + S
     + [["action", 4, [0, 0, 0]], ["hold", 1], ["action", 4, [0, 0, 0]], ["hold", 0]] + S,
     "picked_up": put(AHEAD, "dirt") + S + dig(AHEAD, 16) + [["tick", 30]] + S,
     "picked_up_many": S + [["console", "summon minecraft:item 0.5 -60 0.5 {Item:{id:\"minecraft:stone\",count:7}}"], ["tick", 30]] + S,
-    "picked_up_some": [["cmd", f"give @s minecraft:stone {64 * 36 - 3}"]] + S
-    + [["console", "summon minecraft:item 0.5 -60 0.5 {Item:{id:\"minecraft:stone\",count:7}}"], ["tick", 30]] + S,
+    "picked_up_some": [["cmd", f"give @s minecraft:stone {64 * 35 + 61}"], ["have", "stone"]] + S
+    + [["console", "summon minecraft:item 0.5 -60 0.5 {Item:{id:\"minecraft:stone\",count:7}}"], ["tick", 30]] + S
+    + [["have", "stone"], ["cmd", "clear @s minecraft:stone 64"], ["tick", 5]] + S + [["have", "stone"]],
     "picked_up_creative": [["cmd", "gamemode creative @s"]] + S
     + [["console", "summon minecraft:item 0.5 -60 0.5 {Item:{id:\"minecraft:stone\",count:7}}"], ["tick", 30]] + S,
-    "picked_up_arrow": S + [["console", "summon minecraft:arrow 0.5 -59.9 0.5 {pickup:1b,inGround:1b}"], ["tick", 30]] + S,
+    "picked_up_arrow": S + [["console", "summon minecraft:arrow 0.5 -59.9 0.5 {pickup:1b}"], ["tick", 40]] + S + [["have", "arrow"]],
     "given": S + give("stone", 7) + S,
     # The end.
     "death_kill": give("stone", 7) + S + [["cmd", "kill @s"], ["tick", 5]] + S + [["tick", 40]] + S + [["respawn"]] + S
@@ -502,23 +576,98 @@ SCENES = {
     "enchant": give("iron_sword", 1) + give("lapis_lazuli", 9) + [["cmd", "xp add @s 30 levels"]] + put(AHEAD, "enchanting_table")
     + S + [["use_on", AHEAD, 4], ["click", 29, 0, 0], ["click", 0, 0, 0], ["click", 30, 0, 0], ["click", 1, 0, 0], ["button", 0]] + S
     + [["close"]] + S,
-    "breed": give("wheat", 4) + [["console", "summon minecraft:cow 2.5 -60 0.5 {NoAI:1b}"], ["interact", "minecraft:cow"]] + S,
+    "breed": give("wheat", 4) + S + [["console", "summon minecraft:cow 2.5 -60 0.5"], ["interact", "minecraft:cow"]] + S
+    + [["console", "summon minecraft:cow 2.5 -60 1.5"], ["interact", "minecraft:cow"], ["tick", 120]] + S,
     "saddle": [["console", "summon minecraft:pig 2.5 -60 0.5 {NoAI:1b,equipment:{saddle:{id:\"minecraft:saddle\"}}}"]] + S
     + [["interact", "minecraft:pig"], ["tick", 5]] + S + [["console", "ride Counter dismount"]],
+    "fight_hand": [["console", "summon minecraft:cow 2.5 -60 0.5 {NoAI:1b,Silent:1b}"], ["tick", 30]] + S
+    + [["attack", "minecraft:cow"]] + S + [["tick", 20], ["attack", "minecraft:cow"]] + S,
+    "hurt_little": S + [["console", "damage Counter 0.04 minecraft:generic"]] + S + [["tick", 20],
+    ["console", "damage Counter 0.05 minecraft:generic"]] + S + [["tick", 20], ["console", "damage Counter 0.25 minecraft:generic"]] + S,
+    "hurt_creative": [["cmd", "gamemode creative @s"]] + S + [["console", "damage Counter 3 minecraft:generic"]] + S,
+    # Where the limits of the ways are.
+    "air_limit": air() + S + walk(10, 0.24, ground=False, start=(0.5, -50.0, 0.5)) + S
+    + walk(10, 0.25, ground=False, start=(2.9, -50.0, 0.5)) + S + air() + walk(10, 0.254, ground=False, start=(0.5, -50.0, 0.5)) + S
+    + air() + walk(10, 0.256, ground=False, start=(0.5, -50.0, 0.5)) + S + air()
+    + walk(10, 0.264, ground=False, start=(0.5, -50.0, 0.5)) + S + air()
+    + walk(10, 0.18, 0, 0.18, ground=False, start=(0.5, -50.0, 0.5)) + S,
+    "air_up": air() + S + walk(10, 0.3, 0.4, ground=False, start=(0.5, -50.0, 0.5)) + S
+    + walk(10, 0.0, 0.4, ground=False, start=(3.5, -46.0, 0.5)) + S,
+    "fly_from_ground": [["cmd", "gamemode creative @s"], ["ground", 1]] + S + [["fly", 1]] + S + walk(1, 0.3, ground=False) + S
+    + walk(5, 0.3, ground=False, start=(0.8, FLOOR, 0.5)) + S + [["fly", 0]],
+    "walk_slope": S + walk(10, 0.1, 0.05, ground=True) + S,
+    "swim_slope": [["cmd", "fill -2 -61 -2 8 -50 2 minecraft:water"], ["tick", 3]] + S
+    + walk(10, 0.3, 0.4, ground=False) + S + [["command", 1], ["tick", 3]]
+    + walk(10, 0.3, 0.2, ground=False, start=(3.5, -56.0, 0.5)) + S + [["command", 2]],
+    "swim_floor": [["cmd", "fill -2 -61 -2 8 -57 2 minecraft:water"], ["tick", 3]] + S + walk(10, 0.1) + S,
+    "glide": [["console", "item replace entity Counter armor.chest with minecraft:elytra"]] + air((0.5, -20.0, 0.5))
+    + [["move", [0.5, -20.3, 0.5], False], ["command", 6]] + S + walk(20, 0.3, -0.4, ground=False, start=(0.5, -20.3, 0.5)) + S,
+    "fall_1": fall(1.0), "fall_1_5": fall(1.5), "fall_1_9": fall(1.9), "fall_1_99": fall(1.99), "fall_2_01": fall(2.01),
+    "fall_2_5": fall(2.504), "fall_creative": fall(5.0, [["cmd", "gamemode creative @s"]]),
+    "fall_water": fall(5.0, [["cmd", "fill -2 -61 -2 2 -59 2 minecraft:water"]]),
+    "fall_hay": fall(5.0, put([0, GRASS, 0], "hay_block")),
+    "boat": [["console", "summon minecraft:oak_boat 0.5 -60 1.5"], ["tick", 3]] + S + [["interact", "minecraft:oak_boat"], ["tick", 5]] + S
+    + [["vehicle", [0.5 + 0.2 * n, -60.0, 1.5]] for n in range(1, 11)] + S + [["console", "ride Counter dismount"], ["tick", 3]] + S,
+    "horse": [["console", "summon minecraft:horse 0.5 -60 2.0 {Tame:1b,NoAI:0b,equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}"], ["tick", 3]]
+    + S + [["interact", "minecraft:horse"], ["tick", 5]] + S
+    + [["vehicle", [0.5 + 0.2 * n, -60.0, 2.0]] for n in range(1, 11)] + S + [["console", "ride Counter dismount"], ["tick", 3]] + S,
+    "minecart": [["cmd", "fill 0 -61 2 12 -61 2 minecraft:redstone_block"], ["cmd", "fill 0 -60 2 12 -60 2 minecraft:powered_rail[shape=east_west,powered=true]"],
+                 ["console", "summon minecraft:minecart 0.5 -60 2.5"], ["tick", 3]] + S + [["interact", "minecraft:minecart"],
+                 ["console", "data merge entity @e[type=minecraft:minecart,limit=1] {Motion:[0.3d,0d,0d]}"], ["tick", 15]] + S
+    + [["console", "ride Counter dismount"], ["tick", 3]] + S,
+    # Which items count as used when they break a block, and which blocks count as mined. Every block breaks at once.
+    "mined_with": [["console", "attribute Counter minecraft:block_break_speed base set 1024"]] + [
+        step for item in ("stick", "stone", "shears", "bow", "flint_and_steel", "trident", "fishing_rod", "brush", "mace", "iron_axe",
+                          "iron_hoe", "iron_sword", "iron_spear", "shield", "apple") for step in mined_with(item)],
+    "mined_blocks": [step for state in ("stone", "coal_ore", "obsidian", "glass", "oak_leaves", "ice", "snow", "short_grass",
+                     "tall_grass[half=lower]", "cobweb", "fire", "tnt", "chest", "ender_chest", "spawner", "water", "bedrock",
+                     "oak_sapling", "red_bed[part=foot,facing=east]", "cake", "infested_stone", "redstone_wire", "budding_amethyst")
+                     for step in broken(state)] + [["console", "attribute Counter minecraft:block_break_speed base set 1"]],
+    # Items on the grass and in the air.
+    "used_table": [step for item in (
+        "stone", "oak_slab", "lily_pad", "oak_sapling", "painting", "item_frame", "armor_stand", "lead", "name_tag", "saddle",
+        "minecart", "end_crystal", "ender_eye", "experience_bottle", "wind_charge", "egg", "splash_potion", "trident", "crossbow",
+        "goat_horn", "spyglass", "bundle", "brush", "milk_bucket", "mushroom_stew", "golden_apple", "bread", "glass_bottle",
+        "firework_rocket", "fire_charge", "honeycomb", "glow_ink_sac", "red_dye", "compass", "written_book", "book", "knowledge_book",
+        "music_disc_13", "candle", "string", "redstone", "carrot", "cocoa_beans", "chest", "oak_boat", "elytra", "shield",
+        "leather_boots", "white_wool", "debug_stick", "lava_bucket", "powder_snow_bucket", "cod_bucket", "red_bundle",
+    ) for step in used_up(item)],
+    "used_at_window": give("stone", 3) + put(AHEAD, "chest") + S + [["use_on", AHEAD, 4]] + S + [["close"], ["input", 0x20],
+    ["use_on", AHEAD, 4], ["input", 0]] + S,
+    "used_lever": give("stone", 3) + put(AHEAD, "lever[face=floor]") + S + [["use_on", AHEAD, 4]] + S,
+    "used_over_grass": give("stone", 3) + put([2, -60, 0], "short_grass") + S + [["use_on", [2, -60, 0], 1]] + S,
+    "used_slab_twice": give("oak_slab", 3) + S + [["use_on", [2, GRASS, 0], 1], ["use_on", [2, -60, 0], 1]] + S,
+    "used_lectern": give("written_book", 1) + put(AHEAD, "lectern") + S + [["use_on", AHEAD, 4]] + S + [["use_on", AHEAD, 4]] + S
+    + [["close"]] + S,
+    "used_bell": put(AHEAD, "bell[attachment=floor,facing=west]") + S + [["use_on", AHEAD, 4]] + S,
+    "cleaned": [["cmd", "setblock 1 -60 0 minecraft:water_cauldron[level=3]"],
+                ["console", "give Counter minecraft:leather_boots[dyed_color=255]"]] + S + [["use_on", AHEAD, 4]] + S
+    + [["cmd", "clear @s"]] + give("red_shulker_box") + [["use_on", AHEAD, 4]] + S,
+    "target": give("bow") + give("arrow", 5) + put([1, -59, 0], "target") + S
+    + [["look", -90.0, 0.0], ["use", -90.0, 0.0], ["tick", 25], ["action", 5, [0, 0, 0]], ["tick", 10]] + S,
+    "villager": [["console", "summon minecraft:villager 2.5 -60 0.5 {NoAI:1b,VillagerData:{profession:\"minecraft:farmer\",level:1,type:\"minecraft:plains\"},Offers:{Recipes:[{buy:{id:\"minecraft:wheat\",count:1},sell:{id:\"minecraft:emerald\",count:1},maxUses:9}]}}"]]
+    + give("wheat", 5) + S + [["interact", "minecraft:villager"]] + S + [["click", 30, 0, 0], ["click", 0, 0, 0], ["click", 2, 0, 0]] + S
+    + [["close"]] + S,
+    "sleep_not": put([2, -60, 0], "red_bed[facing=east,part=foot]") + put([3, -60, 0], "red_bed[facing=east,part=head]")
+    + [["cmd", "time set day"]] + S + [["use_on", [2, -60, 0], 1], ["tick", 5]] + S,
     "command_says": S + [["cmd", "time query gametime"]] + S,
     "leave": S + [["rejoin"]] + S + [["rejoin"]] + S,
 }
 
 CLEAN = [
+    ["close"],
     ["cmd", "gamemode survival @s"],
     ["console", "effect clear Counter"],
     ["console", "kill @e[type=!minecraft:player]"],
     ["cmd", "clear @s"],
     ["cmd", "fill -4 -60 -4 12 -48 4 minecraft:air"],
     ["cmd", "fill -4 -61 -4 12 -61 4 minecraft:grass_block"],
+    ["cmd", "time set 1000"],
     ["cmd", "tp @s 0.5 -60 0.5"],
     ["console", "effect give Counter minecraft:instant_health 1 5 true"],
+    ["console", "effect give Counter minecraft:saturation 1 20 true"],
     ["console", "kill @e[type=minecraft:item]"],
+    ["ground", 1],
     ["tick", 5],
 ]
 
