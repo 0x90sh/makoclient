@@ -727,6 +727,20 @@ fn recorded(scene: &str) -> Vec<Value> {
     scene["steps"].as_array().unwrap().clone()
 }
 
+/// A `/setblock` that names a block state, which our command does not understand.
+fn set_state(server: &LocalServer, command: &str) {
+    let words: Vec<&str> = command.split(' ').collect();
+    let (name, properties) = words[4].trim_end_matches(']').split_once('[').unwrap();
+    let mut state = GAME.blocks.default_state(name).unwrap();
+    for property in properties.split(',') {
+        let (key, value) = property.split_once('=').unwrap();
+        state = GAME.blocks.with_property(state, key, value).unwrap();
+    }
+    let [x, y, z] = [1, 2, 3].map(|axis| words[axis].parse().unwrap());
+    server.set_block(BlockPos { x, y, z }, state).unwrap();
+    assert_eq!(server.block(x, y, z).unwrap(), Some(state), "{command}");
+}
+
 /// Plays a scene in a new world. What differs from the recording comes back, a line for each.
 fn play(scene: &str) -> Vec<String> {
     let world = World::new();
@@ -776,6 +790,10 @@ fn play(scene: &str) -> Vec<String> {
                 player.step(&json!(["close"]));
                 let has = player.count(step[1].as_str().unwrap());
                 assert_eq!(Some(has), step[2].as_i64(), "{scene}: {step}");
+            }
+            "cmd" if step[1].as_str().unwrap().contains('[') => {
+                set_state(&server, step[1].as_str().unwrap());
+                player.tick(2);
             }
             _ => player.step(&step),
         }
