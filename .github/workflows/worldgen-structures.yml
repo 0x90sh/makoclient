@@ -7,12 +7,7 @@ name: Worldgen structures
 on:
   # Manual runs need this file on main; until then, pushes to these branches run it.
   push:
-    branches: ['feat/*worldgen-structures']
-    paths:
-      - 'crates/mako-integrated-server/src/v774/worldgen/**'
-      - 'crates/mako-difftest/tests/structure*_1211.rs'
-      - 'tools/worldgen-oracle/**'
-      - '.github/workflows/worldgen-structures.yml'
+    branches: ['rec/w1-structs*']
   workflow_dispatch:
     inputs:
       runs:
@@ -96,4 +91,10 @@ jobs:
           MAKO_WORLDGEN_JAR: ${{ runner.temp }}/wg/client-1.21.11.jar
           MAKO_STRUCTURES_GOLDEN: ${{ github.workspace }}/golden
           MAKO_WORLDGEN_BIOME_PARAMS: ${{ runner.temp }}/wg/generated/reports/biome_parameters/minecraft/overworld.json
-        run: cargo test --release -p mako-difftest --no-fail-fast --test structures_1211 --test structure_blocks_1211 -- --nocapture
+        run: |
+          cargo test --release -p mako-difftest --no-fail-fast --test structures_1211 --test structure_blocks_1211 -- --nocapture || bad=1
+          if [ -e crates/mako-difftest/tests/structures_dump.rs ]; then cargo test --release -p mako-difftest --test structures_dump -- --nocapture; fi
+          exit ${bad:-0}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: dump, path: /tmp/dump, if-no-files-found: ignore}
