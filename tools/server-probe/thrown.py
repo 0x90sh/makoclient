@@ -1062,7 +1062,7 @@ def packets(world, bot):
 
 def more(world, bot):
     """What the first questions left open."""
-    out = {"ages": [], "critical": [], "infinity": [], "sounds": {}, "skeleton": []}
+    out = {"ages": [], "critical": []}
     settle(world, bot, (0.5, GROUND, -20.5))
     y = GROUND + 20
     for kind in ("arrow", "snowball"):
@@ -1098,8 +1098,29 @@ def more(world, bot):
             got += [1000 - h for h in world.data("@e[tag=t]", "Health")]
         out["critical"].append({"speed": speed, "value": damage, "lost": got})
     world.clear()
+    return out
+
+
+def rest(world, bot):
+    """When a thing may hit its thrower, endermites, sounds, Infinity, Multishot, chorus fruit and skeletons."""
+    out = {"own": [], "infinity": [], "sounds": {}, "skeleton": []}
     uuid = world.data("Bot", "UUID")[0]
+    world("attribute Bot max_health base set 1000")
+    world("effect give Bot instant_health 1 10 true")
+    for kind in ("arrow", "snowball"):
+        for speed in (0.5, 1.0):
+            for number in range(0, 60):
+                away = 0.2 + 0.05 * number
+                settle(world, bot, (0.5, GROUND + 30, 0.5))
+                world("summon {} 0.5 {} {} {{NoGravity:1b,Tags:[\"p\"],Motion:[0d,0d,{}d],Owner:[I;{},{},{},{}]}}".format(
+                    kind, GROUND + 31, 0.5 - 0.3 - away, speed, *uuid
+                ))
+                world.step(int((away + 1.5) / speed) + 2)
+                out["own"].append([kind, speed, round(away, 3), world.count("@e[tag=p]") == 0])
+                world.clear()
+    world("attribute Bot max_health base set 20")
     world("gamemode survival Bot")
+    time.sleep(1.5)
     settle(world, bot)
     for item, slots in (
         ("bow[enchantments={infinity:1}]", {"container.9": "arrow"}),
@@ -1205,24 +1226,6 @@ def more(world, bot):
             break
     world("tick freeze")
     world.clear()
-    return out
-
-
-def rest(world, bot):
-    """When a thing may hit its thrower, and endermites."""
-    out = {"own": []}
-    uuid = world.data("Bot", "UUID")[0]
-    for kind in ("arrow", "snowball"):
-        for speed in (0.5, 1.0):
-            for number in range(0, 60):
-                away = 0.2 + 0.05 * number
-                settle(world, bot, (0.5, GROUND + 30, 0.5))
-                world("summon {} 0.5 {} {} {{NoGravity:1b,Tags:[\"p\"],Motion:[0d,0d,{}d],Owner:[I;{},{},{},{}]}}".format(
-                    kind, GROUND + 31, 0.5 - 0.3 - away, speed, *uuid
-                ))
-                world.step(int((away + 1.5) / speed) + 2)
-                out["own"].append([kind, speed, round(away, 3), world.count("@e[tag=p]") == 0])
-                world.clear()
     world("gamerule spawn_mobs true")
     world("gamemode creative Bot")
     world("difficulty normal")
