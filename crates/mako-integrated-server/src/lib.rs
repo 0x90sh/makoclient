@@ -4,6 +4,7 @@ mod blocks;
 mod chunk;
 mod combat;
 mod error;
+mod failed_saves;
 mod flat;
 mod kits;
 mod legacy_terrain;
@@ -20,6 +21,9 @@ pub use blocks::{AIR, STONE, WOOL, encode_state, state_id, state_meta};
 pub use chunk::{ArenaGrid, BlockPos, BlockSink, BlockView, ChunkColumn, restore_cow};
 pub use combat::{ModernHit, attack_scale, knockback_121, knockback_189};
 pub use error::ServerError;
+pub use failed_saves::{
+    FIRST_RETRY, NEXT_RETRY, SAVED_AGAIN, failed_line, next_pause, save_reason,
+};
 pub use flat::{CLASSIC_FLAT, FLAT_PRESETS, FlatTerrain};
 pub use kits::kit_hotbar;
 pub use legacy_terrain::tree_shape;

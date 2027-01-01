@@ -10,7 +10,8 @@ use std::path::Path;
 use mako_protocol::v774::nbt::{Nbt, read_network_nbt, write_network_nbt};
 
 use super::chests::BlockKey;
-use crate::save::{SaveError, write_atomic};
+use super::server::unsaved::WorldFile;
+use crate::save::SaveError;
 
 const FILE: &str = "block_data.bin";
 const WHAT: &str = "block data file";
@@ -268,20 +269,22 @@ impl BlockDataStore {
         }
     }
 
-    pub fn save(&mut self, dir: &Path) -> Result<(), SaveError> {
-        if !self.unsaved {
-            return Ok(());
+    /// The file, if something changed since it was asked for last. Whoever takes it writes it.
+    pub(super) fn take_file(&mut self, dir: &Path) -> Option<WorldFile> {
+        if !std::mem::take(&mut self.unsaved) {
+            return None;
         }
         let path = dir.join(FILE);
-        if self.entries > 0 {
-            write_atomic(&path, &self.encode(), WHAT)?;
-        } else if let Err(error) = fs::remove_file(&path)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            return Err(SaveError::io(WHAT)(error));
-        }
-        self.unsaved = false;
-        Ok(())
+        Some(if self.entries > 0 {
+            WorldFile::new(path, WHAT, Ok(self.encode()))
+        } else {
+            WorldFile::empty(path, WHAT)
+        })
+    }
+
+    #[cfg(test)]
+    pub fn save(&mut self, dir: &Path) -> Result<(), SaveError> {
+        self.take_file(dir).map_or(Ok(()), |file| file.write())
     }
 }
 
