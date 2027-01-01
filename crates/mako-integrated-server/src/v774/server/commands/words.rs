@@ -162,7 +162,17 @@ impl<'a> Words<'a> {
         })
     }
 
+    pub(super) fn truth(&mut self) -> Parsed<bool> {
+        let (at, word) = self.need()?;
+        word.parse()
+            .map_err(|_| wrong("parsing.bool.invalid", vec![Nbt::String(word.into())], at))
+    }
+
     pub(super) fn whole(&mut self, low: i32) -> Parsed<i32> {
+        self.whole_within(low, i32::MAX)
+    }
+
+    pub(super) fn whole_within(&mut self, low: i32, high: i32) -> Parsed<i32> {
         let (at, word) = self.need()?;
         let digits = word.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '.');
         if !digits {
@@ -174,6 +184,10 @@ impl<'a> Words<'a> {
         if value < low {
             let with = vec![Nbt::Int(low), Nbt::Int(value)];
             return Err(wrong("argument.integer.low", with, at));
+        }
+        if value > high {
+            let with = vec![Nbt::Int(high), Nbt::Int(value)];
+            return Err(wrong("argument.integer.big", with, at));
         }
         Ok(value)
     }

@@ -18,6 +18,7 @@ mod items;
 mod mode;
 mod node;
 mod place;
+mod rules;
 mod setblock;
 mod talk;
 mod teleport;
@@ -29,6 +30,7 @@ use self::node::Node;
 use self::words::{Parsed, Refusal, Words, refusal_lines, wrong};
 use super::State;
 use crate::v774::commands::tr;
+use crate::v774::rules::Rule;
 use crate::v774::session::{Output, SessionError};
 
 const GROUPS: &[&[Entry]] = &[
@@ -38,6 +40,7 @@ const GROUPS: &[&[Entry]] = &[
     info::ENTRIES,
     items::ENTRIES,
     mode::ENTRIES,
+    rules::ENTRIES,
     setblock::ENTRIES,
     talk::ENTRIES,
     teleport::ENTRIES,
@@ -113,7 +116,11 @@ impl State {
             Ok(run) => run(self, &Source { player: id }, out)?,
             Err(refusal) => Err(refusal),
         };
-        let lines = answer.unwrap_or_else(|refusal| refusal_lines(typed, &refusal));
+        let lines = match answer {
+            Ok(_) if !self.config.rules.truth(Rule::SendCommandFeedback) => return Ok(()),
+            Ok(lines) => lines,
+            Err(refusal) => refusal_lines(typed, &refusal),
+        };
         for content in lines {
             out.send(&play_cb::SystemChat {
                 content,

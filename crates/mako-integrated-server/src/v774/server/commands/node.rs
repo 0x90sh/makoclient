@@ -36,6 +36,7 @@ pub(super) fn argument(
 
 /// The parser numbers of the game's registry `command_argument_type`.
 pub(super) mod parser {
+    pub(in super::super) const BOOL: i32 = 0;
     pub(in super::super) const INTEGER: i32 = 3;
     pub(in super::super) const ENTITY: i32 = 6;
     pub(in super::super) const BLOCK_POS: i32 = 8;

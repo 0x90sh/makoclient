@@ -20,13 +20,6 @@ const WITH_COMMANDS: &str =
 const WITHOUT_COMMANDS: &str =
     include_str!("../../../../mako-difftest/traces/1.21.11-lan-chat/no_commands.json");
 
-/// The recorder's world keeps the answers to commands quiet; ours has no such rule.
-const QUIET_THERE: [&str; 3] = [
-    "commands.list.players",
-    "commands.gamemode.success.other",
-    "commands.kill.success.single",
-];
-
 #[derive(Debug, Clone, PartialEq)]
 enum Heard {
     Player(Box<PlayerChat>),
@@ -80,9 +73,8 @@ fn heard(payload: &[u8]) -> Option<Heard> {
         SystemChat::ID => {
             let content = SystemChat::decode(payload).unwrap().content;
             let key = content.get("translate").and_then(Nbt::as_str);
-            let left_out =
-                |key: &str| QUIET_THERE.contains(&key) || key.starts_with("multiplayer.player.");
-            (!key.is_some_and(left_out)).then(|| Heard::System(sorted(&content)))
+            let who_came = |key: &str| key.starts_with("multiplayer.player.");
+            (!key.is_some_and(who_came)).then(|| Heard::System(sorted(&content)))
         }
         _ => None,
     }
@@ -140,6 +132,9 @@ fn world(owner: &str, uuid: u128) -> Server {
     server
         .state
         .set_difficulty(super::super::mobs::Difficulty::Peaceful);
+    // As the recorder's world is.
+    let command = "gamerule send_command_feedback false".into();
+    server.send(OWNER, &ChatCommand { command });
     server.owner.try_iter().for_each(drop);
     server
 }

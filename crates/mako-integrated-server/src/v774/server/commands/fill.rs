@@ -16,10 +16,8 @@ use super::setblock::Instead;
 use super::words::{Parsed, Words, unknown_word};
 use super::{Answer, Entry, Ready, Source, done, refuse};
 use crate::v774::commands::tr;
+use crate::v774::rules::Rule;
 use crate::v774::session::{Output, Phase, SessionError};
-
-/// What the game rule for it is in a new world.
-const MOST_BLOCKS: i64 = 32_768;
 
 pub(super) const ENTRIES: &[Entry] = &[Entry {
     names: &["fill"],
@@ -125,8 +123,9 @@ impl State {
         let high: [i32; 3] = std::array::from_fn(|axis| one[axis].max(other[axis]));
         let size = |axis: usize| i64::from(high[axis] - low[axis]) + 1;
         let volume = size(0) * size(1) * size(2);
-        if volume > MOST_BLOCKS {
-            let numbers = [MOST_BLOCKS, volume].map(|n| i32::try_from(n).unwrap_or(i32::MAX));
+        let most = i64::from(self.config.rules.number(Rule::MaxBlockModifications));
+        if volume > most {
+            let numbers = [most, volume].map(|n| i32::try_from(n).unwrap_or(i32::MAX));
             let with = numbers.map(Nbt::Int).to_vec();
             return Ok(Err(refuse("commands.fill.toobig", with)));
         }
