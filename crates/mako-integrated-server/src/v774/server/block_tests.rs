@@ -25,8 +25,6 @@ mod game_blocks;
 use block_log::BlockLog;
 
 const ITEMS: [&str; 6] = ["stone", "dirt", "sand", "gravel", "torch", "oak_door"];
-/// A line of a log as it is compared, or nothing when it is not.
-pub(super) type Line = fn(&str) -> Option<String>;
 /// The ticks that pass before the log begins, so that nothing waits any more.
 const SETTLE: u32 = 20;
 
@@ -91,6 +89,7 @@ pub(super) fn config() -> ServerConfig {
     ServerConfig {
         game_mode: GameMode::Creative,
         commands: true,
+        one_player: true,
         item_blocks: item_blocks(&items, &blocks),
         items: Arc::new(items),
         blocks: Arc::new(blocks),
@@ -212,11 +211,16 @@ impl Stage {
 
     /// Where our log leaves the recorded one, with the lines before it.
     pub(super) fn check(self, hands: &[(u32, Hand)]) {
-        self.check_as(hands, |line| Some(line.into()));
+        self.check_lines(hands, |_| true);
+    }
+
+    /// The same, but only with the lines that `counts` takes.
+    pub(super) fn check_lines(self, hands: &[(u32, Hand)], counts: fn(&str) -> bool) {
+        self.check_as(hands, |line| counts(line).then(|| line.into()));
     }
 
     /// The same for the lines that `line` picks, in its words: what chance decides is left out.
-    pub(super) fn check_as(mut self, hands: &[(u32, Hand)], line: Line) {
+    pub(super) fn check_as(mut self, hands: &[(u32, Hand)], line: impl Fn(&str) -> Option<String>) {
         let ours = self.play(hands);
         let ours: Vec<String> = ours.iter().filter_map(|text| line(text)).collect();
         self.lines = self.lines.iter().filter_map(|text| line(text)).collect();
