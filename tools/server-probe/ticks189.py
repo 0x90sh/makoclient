@@ -379,8 +379,7 @@ def buckets(lab):
 
 
 def supports(lab):
-    lab.run("gamerule randomTickSpeed 0", "gamerule doDaylightCycle false", "gamerule doMobSpawning false", "time set 6000", "weather clear 999999", "tp probe 0.5 40 0.5")
-    lab.wait(60)
+    lab.run("gamerule randomTickSpeed 0", "gamerule doDaylightCycle false", "gamerule doMobSpawning false", "time set 6000", "weather clear 999999")
     lab.write("supports-scenes.json", play(lab, support_scenes()))
     lab.write("supports-side.json", which_side(lab))
     lab.write("supports-drops.json", drops(lab))
@@ -435,8 +434,8 @@ def far_events(lab, begin, zero):
 
 def saved(lab):
     out = {}
-    lab.run("gamerule randomTickSpeed 0", "gamerule doDaylightCycle false", "gamerule doMobSpawning false", "time set 6000", "weather clear 999999", f"tp probe {FAR + 0.5} 20 {FAR + 0.5}")
-    lab.wait(100)
+    lab.run("gamerule randomTickSpeed 0", "gamerule doDaylightCycle false", "gamerule doMobSpawning false", "time set 6000", "weather clear 999999")
+    lab.go(FAR + 0.5, 20, FAR + 0.5)
     ring, weak, still = far_build()
     lab.run(*[put(near(at), b) for at, b in ring + weak + still], settle=10)
     # One pulse into the ring: it runs round for ever.

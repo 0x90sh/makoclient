@@ -340,7 +340,12 @@ class Lab:
             shutil.rmtree(os.path.join(self.root, world), ignore_errors=True)
         self.jar = server_jar(work)
         self.preset, self.bot, self.marks = preset, None, 0
+        for name in ("banned-players", "banned-ips", "ops", "whitelist", "usercache"):
+            with open(os.path.join(self.root, name + ".json"), "w") as f:
+                f.write("[]")
         self.start()
+        self.go(0.5, 40, 0.5)
+        self.run("setworldspawn 0 4 0")
 
     def start(self):
         with open(os.path.join(self.root, "eula.txt"), "w") as f:
@@ -366,7 +371,7 @@ class Lab:
 
     def _read(self, proc, lines):
         for line in proc.stdout:
-            if "commands.time.query" not in line and "The time is" not in line:
+            if "The time is" not in line and "\tat " not in line:
                 self.log.write(line)
             lines.put(line)
 
@@ -390,6 +395,16 @@ class Lab:
     def join(self):
         self.bot = Bot()
         self.type("op probe", "gamemode 1 probe")
+
+    def go(self, x, y, z):
+        """Takes the player there and waits for the chunks around."""
+        self.type(f"tp probe {x} {y} {z}")
+        here, end = (int(x // 16), int(z // 16)), time.time() + 60
+        near = [(here[0] + dx, here[1] + dz) for dx in range(-7, 8) for dz in range(-7, 8)]
+        while not all(c in self.bot.columns for c in near):
+            time.sleep(0.05)
+            if time.time() > end:
+                raise SystemExit("the chunks never came")
 
     def run(self, *commands, settle=2, timeout=300):
         """Types the commands and returns when they ran and `settle` more ticks passed."""
