@@ -18,7 +18,6 @@ class Tile:
     def __init__(self, height, fill=AIR):
         self.h = height
         self.cells = [[[fill] * 16 for _ in range(16)] for _ in range(height)]
-        self.late = []     # (x, y, z, state): placed last, in this order, with updates
 
     def layer(self, y, state):
         self.box(0, y, 0, 15, y, 15, state)

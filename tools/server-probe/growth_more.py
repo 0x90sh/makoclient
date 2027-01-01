@@ -1,7 +1,8 @@
 """More questions about growth, asked like growth.py does: light, rain, water, covers, leaves, room for trees,
 falling on farmland and bone meal (out of dispensers, so no player is needed).
 
-Usage: growth_more.py <work folder> <out folder> <set>"""
+Usage: growth_more.py <work folder> <out folder> <set>   (the sets stand at the end of the file; `sky` needs the
+hour or weather behind it, as `sky-night`). Writes the same files as growth.py."""
 import sys, time
 from growth import AIR_OR, AROUND, DIAG, DRY, LAMP, ORTH, PLOTS, ROWS, SAPLINGS, WATER, WET, field, soil, spread
 from lab import AIR, Y0, Lab, Tile
@@ -670,10 +671,110 @@ def crowd(lab):
         lab.add(f'face with {others}', t, 16, others=others)
     run(lab, 512, (4, 4))
 
+def limits(lab):
+    """From which size on a falling mob tramples: one scale for each kind, halved again and again. A fall of
+    2.5 blocks tramples whenever the mob is big enough, so every step is all or nothing."""
+    kinds = ('zombie', 'enderman', 'cow', 'pig', 'spider', 'turtle')
+    spots = [(x, z) for x in (3, 7, 11) for z in (3, 7, 11)]
+    lab.server.send('time set midnight')
+    t = Tile(8).layer(0, 'stone').walls().box(1, 1, 1, 14, 1, 14, DRY)
+    place = {k: lab.add(k, t, 1, stack=6) for k in kinds}
+    low, high, steps = {k: 0.3 for k in kinds}, {k: 3.0 for k in kinds}, {k: [] for k in kinds}
+
+    def drop(kind, scale, more='', layers=range(6), height=2.5):
+        x = place[kind]['cx'] * 16
+        for n in layers:
+            for dx, dz in spots:
+                lab.server.send(f'summon {kind} {x + dx + 0.5} {Y0 + 8 * n + 1.9375 + height} {dz + 0.5} '
+                                f'{{Silent:1b,attributes:[{{id:"minecraft:scale",base:{scale}d}}]{more}}}')
+
+    def trampled(kind):
+        """How many cells are dirt; they are farmland again afterwards."""
+        x, n = place[kind]['cx'] * 16, 0
+        for layer in range(6):
+            y = Y0 + 8 * layer + 1
+            for line in lab.ask(f'fill {x + 1} {y} 1 {x + 14} {y} 14 {DRY} replace dirt'):
+                n += next((int(w) for w in line.split() if w.isdigit()), 0) if 'illed' in line else 0
+        return n
+
+    for turn in range(18):
+        middle = {k: (low[k] * high[k]) ** 0.5 if turn < 4 else (low[k] + high[k]) / 2 for k in kinds}
+        for k in kinds:
+            drop(k, middle[k])
+        lab.sync()
+        lab.step(25)
+        lab.server.send('kill @e')
+        for k in kinds:
+            n = trampled(k)
+            steps[k].append((middle[k], n))
+            if n * 2 > len(spots) * 6:
+                high[k] = middle[k]
+            else:
+                low[k] = middle[k]
+        lab.step(25)
+    # The size the game gives a mob of that scale: the edge where its box stops touching a selector's.
+    sizes = {}
+    for k in kinds:
+        x = place[k]['cx'] * 16 + 7.5
+        lab.server.send(f'summon {k} {x} {Y0 + 2} 7.5 {{NoAI:1b,NoGravity:1b,attributes:[{{id:"minecraft:scale",base:{high[k]}d}}]}}')
+        lab.sync()
+        lab.step(3)
+        def reach(box):
+            a, b = 0.0, 4.0
+            for _ in range(16):
+                m = (a + b) / 2
+                if any('passed' in l for l in lab.ask(f'execute if entity @e[type={k},{box(m)},dx=0,dy=0,dz=0]')):
+                    a = m
+                else:
+                    b = m
+            return a
+        sizes[k] = {'height': reach(lambda m: f'x={x},y={Y0 + 2 + m},z=7.5'), 'half width': reach(lambda m: f'x={x + m},y={Y0 + 2},z=7.5')}
+        lab.server.send('kill @e')
+        lab.step(2)
+    lab.meta['limits'] = {k: {'never': low[k], 'always': high[k], 'size at always': sizes[k], 'steps': steps[k]} for k in kinds}
+    lab.write()
+    print(lab.meta['limits'], flush=True)
+
+
+def details(lab):
+    """Vines: which side comes first, whether others stop a second side, and what stands in the way above."""
+    def add(name, build, chunks=8):
+        t = Tile(9).layer(0, 'stone')
+        for px in (0, 8):
+            for pz in (0, 8):
+                build(lambda dx, dy, dz, s: t.put(px + 3 + dx, 4 + dy, pz + 3 + dz, s))
+        lab.add(name, t, chunks)
+    def both(p, sides, hold):
+        for side in (-1, 1):
+            for along in hold(side):
+                p(*((along, 0, side) if sides == 'ns' else (side, 0, along)), 'stone')
+        p(0, 0, 0, 'vine[north=true,south=true]' if sides == 'ns' else 'vine[east=true,west=true]')
+    for sides in ('ns', 'ew'):
+        add(f'{sides} both walls', lambda p, sides=sides: both(p, sides, lambda side: (-1, 0, 1)))
+        add(f'{sides} both corners', lambda p, sides=sides: both(p, sides, lambda side: (0,)))
+        add(f'{sides} wall at -1 and corner at 1', lambda p, sides=sides: both(p, sides, lambda side: (-1, 0, 1) if side < 0 else (0,)))
+    for others in (0, 4):
+        def corner(p, others=others):
+            p(-1, 0, 0, 'stone')
+            p(0, 0, 1, 'stone')
+            p(0, 0, 0, 'vine[west=true]')
+            for i in range(others):
+                p(3, 0, -2 + i, 'vine[up=true]')
+                p(3, 1, -2 + i, 'stone')
+        add(f'second side with {others}', corner)
+    for above in ('air', 'vine[west=true]', 'short_grass', 'oak_slab[type=top]', WATER):
+        def wall(p, above=above):
+            for dy in (-1, 0, 1):
+                p(-1, dy, 0, 'stone')
+            p(0, 0, 0, 'vine[west=true]')
+            p(0, 1, 0, above)
+        add(f'above {above}', wall, 12)
+    run(lab, 512, (4, 4))
+
 if __name__ == '__main__':
     work, out, which = sys.argv[1], sys.argv[2], sys.argv[3]
     lab = Lab(which, work, out)
     {'rate2': rate, 'soils': soils, 'sky': sky, 'water': water, 'leaves': leaves, 'grass': grass, 'room': room,
      'trample': trample, 'climb': climb, 'meal': meal, 'vines': vines, 'chorus': chorus, 'update': update, 'dark': dark,
-     'last': last, 'crowd': crowd}[which.split('-')[0]](lab)
+     'last': last, 'crowd': crowd, 'limits': limits, 'details': details}[which.split('-')[0]](lab)
     lab.close()
