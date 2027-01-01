@@ -1,0 +1,91 @@
+{
+ "name": "bread_sky",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -80.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    4,
+    -8
+   ],
+   "to": [
+    8,
+    12,
+    40
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -8,
+    2,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode survival @p",
+    "effect give @p minecraft:hunger 2 255 true"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "gamemode survival @p",
+    "item replace entity @p weapon.mainhand with minecraft:bread 1"
+   ]
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "difficulty normal",
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "fill -8 4 -8 8 12 40 minecraft:air",
+  "fill -8 2 -8 8 3 40 minecraft:stone",
+  "clear @p"
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "W"
+  },
+  {
+   "ticks": 40,
+   "keys": "WU"
+  },
+  {
+   "ticks": 10,
+   "keys": "W"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}
