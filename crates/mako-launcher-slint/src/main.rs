@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod appearance;
+mod builtin_themes;
 mod contrast;
 mod file_pick;
 mod focus;

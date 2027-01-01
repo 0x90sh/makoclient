@@ -193,11 +193,14 @@ pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
         loaded.look.apply(&app);
         crate::theme_art::apply(&app, loaded);
     }
-    // `MAKO_CONFIG_DIR`: the colours "Match game theme" takes from the game settings there.
-    if let Some(theme) =
+    // `MAKO_CONFIG_DIR`: what "Match game theme" shows for the game settings there.
+    if let Some(game) =
         std::env::var_os("MAKO_CONFIG_DIR").and_then(|dir| mako_mods::GameTheme::read(dir.as_ref()))
     {
-        crate::appearance::Look::from_theme(&theme.launcher()).apply(&app);
+        let cache = crate::theme_art::PictureCache::default();
+        let loaded = crate::appearance::compose(None, None, Some(game), &cache);
+        loaded.look.apply(&app);
+        crate::theme_art::apply(&app, loaded);
     }
     window.dispatch_event(WindowEvent::ScaleFactorChanged {
         scale_factor: scale,

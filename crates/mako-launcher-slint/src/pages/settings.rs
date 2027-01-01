@@ -1573,7 +1573,7 @@ fn apply(app: &AppWindow, model: &Model, with_name: bool) {
         model.theme_cards.iter().map(card).collect::<Vec<_>>(),
     )));
     state.set_theme_index(index(model.theme_index));
-    state.set_theme_editable(model.theme_index > 0);
+    state.set_theme_editable(model.theme_editable);
     state.set_theme_detail(model.theme_detail.as_str().into());
     state.set_light_launcher(model.light_launcher);
     state.set_match_game_theme(model.match_game_theme);
@@ -1716,7 +1716,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         ),
     };
     state.set_section(section);
-    let themes = [
+    let own = [
         ThemeEntry {
             id: "sakura-garden.makotheme".into(),
             name: "Sakura Garden".into(),
@@ -1742,6 +1742,8 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             },
         },
     ];
+    let mut themes: Vec<_> = crate::appearance::builtin_entries().collect();
+    themes.extend(own);
     // Three servers with the game's default name, as a player who never renamed them has.
     let same_name: Vec<Saved> = ["mc.example.net", "play.example.org", "192.168.1.20:25570"]
         .into_iter()

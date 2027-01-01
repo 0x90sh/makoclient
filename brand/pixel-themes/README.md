@@ -1,6 +1,6 @@
 # Pixel themes
 
-The four Mako themes in one pixel-art style, each with a matching cape. The pictures are the theme pictures of the game and the website since 0.2.1 (copies of `wallpapers/` are in `docs/images/wallpapers` and `web/assets/wallpapers`). The `.makotheme` files are not shipped. The capes are not published yet.
+The four Mako themes in one pixel-art style, each with a matching cape. The pictures are the theme pictures of the game and the website since 0.2.1 (copies of `wallpapers/` are in `docs/images/wallpapers` and `web/assets/wallpapers`). The `.makotheme` files are built into the launcher as its Mako, Sakura, Autumn and Winter themes. The capes are not published yet.
 
 ![The four themes with their capes](overview.webp)
 
@@ -49,4 +49,4 @@ tools\publish-cosmetics.ps1 brand\pixel-themes\capes\autumn_river
 tools\publish-cosmetics.ps1 brand\pixel-themes\capes\winter_cabin
 ```
 
-Each `cape.json` has `source: private`: only players who own the cape see it. How players get these capes is not decided.
+Each `cape.json` has `source: private`: only players who own the cape see it. The capes are earned as a reward, not free; the condition is not decided.

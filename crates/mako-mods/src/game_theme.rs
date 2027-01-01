@@ -106,14 +106,19 @@ impl GameTheme {
     /// The launcher look for the menu preset. A custom accent colour replaces the preset's.
     pub fn launcher(&self) -> LauncherTheme {
         let mut palette = preset_palette(self.menu_theme);
+        self.tint(&mut palette);
+        LauncherTheme {
+            palette,
+            ..LauncherTheme::default()
+        }
+    }
+
+    /// Puts a custom accent colour over a palette.
+    pub fn tint(&self, palette: &mut LauncherPalette) {
         if self.accent != DEFAULT_ACCENT {
             palette.accent = Some(self.accent);
             palette.accent_hover = None;
             palette.accent_bright = None;
-        }
-        LauncherTheme {
-            palette,
-            ..LauncherTheme::default()
         }
     }
 }
