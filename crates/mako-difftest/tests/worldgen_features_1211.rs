@@ -217,10 +217,48 @@ struct Before {
     then: Chunk,
     votes: u32,
     against: u32,
+    touched_by_others: bool,
+}
+
+/// For every block of the golden chunks, which of the nine chunks around it change it when they
+/// are decorated alone.
+fn writers(world: &World, index: &HashMap<Chunk, usize>, decorated: &[Chunk]) -> Vec<Vec<u16>> {
+    let column = world.bounds.1 as usize * 256;
+    let mut found = vec![vec![0u16; column]; index.len()];
+    for &(cx, cz) in decorated {
+        let alone = world.decorate_part((cx - 1, cz - 1), (3, 3), &[(cx, cz)]);
+        for z in cz - 1..=cz + 1 {
+            for x in cx - 1..=cx + 1 {
+                let Some(&i) = index.get(&(x, z)) else {
+                    continue;
+                };
+                let bit = writer_bit((x, z), (cx, cz));
+                let after = alone.chunk(x, z).expect("chunk");
+                for ((cell, after), before) in
+                    found[i].iter_mut().zip(after).zip(&world.base((x, z)).0)
+                {
+                    if after != before {
+                        *cell |= bit;
+                    }
+                }
+            }
+        }
+    }
+    found
+}
+
+fn writer_bit(at: Chunk, writer: Chunk) -> u16 {
+    let (dx, dz) = (writer.0 - at.0 + 1, writer.1 - at.1 + 1);
+    if (0..3).contains(&dx) && (0..3).contains(&dz) {
+        1 << (dz * 3 + dx)
+    } else {
+        0
+    }
 }
 
 /// Which of two chunks the real server decorated first, for every pair that can touch the same
-/// blocks: both orders are played on the bare terrain and compared with its blocks.
+/// blocks: both orders are played on the bare terrain and compared with its blocks. Blocks that
+/// a third chunk changes as well count only when there are no others.
 fn who_came_first(world: &World, golden: &Golden) -> Vec<Before> {
     let index: HashMap<Chunk, usize> = golden
         .chunks
@@ -236,6 +274,7 @@ fn who_came_first(world: &World, golden: &Golden) -> Vec<Before> {
     let column = world.bounds.1 as usize * 256;
     let decorated = ChunkOrder(4).chunks(world.low, world.side);
     let inside: HashSet<Chunk> = decorated.iter().copied().collect();
+    let writers = writers(world, &index, &decorated);
     let mut pairs = Vec::new();
     for &a in &decorated {
         for dz in 0..=2 {
@@ -257,7 +296,7 @@ fn who_came_first(world: &World, golden: &Golden) -> Vec<Before> {
                     let side = (a.0.max(b.0) + 2 - low.0, a.1.max(b.1) + 2 - low.1);
                     let ab = world.decorate_part(low, side, &[a, b]);
                     let ba = world.decorate_part(low, side, &[b, a]);
-                    let mut votes = [0u32; 2];
+                    let mut votes = [[0u32; 2]; 2];
                     for z in low.1..low.1 + side.1 {
                         for x in low.0..low.0 + side.0 {
                             let Some(&i) = index.get(&(x, z)) else {
@@ -266,15 +305,19 @@ fn who_came_first(world: &World, golden: &Golden) -> Vec<Before> {
                             let theirs = &golden.blocks[i * column..(i + 1) * column];
                             let (ab, ba) = (ab.chunk(x, z), ba.chunk(x, z));
                             let (ab, ba) = (ab.expect("chunk"), ba.expect("chunk"));
+                            let own = writer_bit((x, z), a) | writer_bit((x, z), b);
                             for k in 0..column {
                                 if ab[k] != ba[k] {
                                     let want = wanted[usize::from(theirs[k])];
+                                    let votes = &mut votes[usize::from(writers[i][k] & !own != 0)];
                                     votes[0] += u32::from(want == Some(ab[k]));
                                     votes[1] += u32::from(want == Some(ba[k]));
                                 }
                             }
                         }
                     }
+                    let touched_by_others = votes[0][0] == votes[0][1];
+                    let votes = votes[usize::from(touched_by_others)];
                     let (first, then, votes, against) = if votes[0] >= votes[1] {
                         (a, b, votes[0], votes[1])
                     } else {
@@ -286,6 +329,7 @@ fn who_came_first(world: &World, golden: &Golden) -> Vec<Before> {
                             then,
                             votes,
                             against,
+                            touched_by_others,
                         });
                     }
                 }
@@ -293,7 +337,15 @@ fn who_came_first(world: &World, golden: &Golden) -> Vec<Before> {
         }
     });
     let mut found = found.into_inner().expect("pairs");
-    found.sort_by_key(|p| (p.against, std::cmp::Reverse(p.votes), p.first, p.then));
+    found.sort_by_key(|p| {
+        (
+            p.touched_by_others,
+            p.against,
+            std::cmp::Reverse(p.votes),
+            p.first,
+            p.then,
+        )
+    });
     found
 }
 
@@ -315,13 +367,18 @@ fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
     let pairs = who_came_first(world, golden);
     let mut after: HashMap<Chunk, Vec<Chunk>> = HashMap::new();
     let mut waits: HashMap<Chunk, usize> = HashMap::new();
-    let (mut split, mut circular) = (0, Vec::new());
+    let (mut split, mut circular) = (Vec::new(), Vec::new());
     for pair in &pairs {
-        split += usize::from(pair.against > 0);
-        if reaches(&after, pair.then, pair.first) {
-            circular.push(format!(
+        if pair.against > 0 && !pair.touched_by_others {
+            split.push(format!(
                 "{:?} before {:?} ({} to {})",
                 pair.first, pair.then, pair.votes, pair.against
+            ));
+        }
+        if reaches(&after, pair.then, pair.first) {
+            circular.push(format!(
+                "{:?} before {:?} ({} to {}, others {})",
+                pair.first, pair.then, pair.votes, pair.against, pair.touched_by_others
             ));
             continue;
         }
@@ -329,8 +386,9 @@ fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
         *waits.entry(pair.then).or_default() += 1;
     }
     println!(
-        "    order recovered from {} chunk pairs, {split} with votes for both, {} that would close a circle {circular:?}",
+        "    order recovered from {} chunk pairs, {} of them only from blocks of three chunks, with votes for both {split:?}, {} that would close a circle {circular:?}",
         pairs.len(),
+        pairs.iter().filter(|p| p.touched_by_others).count(),
         circular.len(),
     );
     let all = ChunkOrder(4).chunks(world.low, world.side);
