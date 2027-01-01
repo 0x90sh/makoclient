@@ -1,13 +1,12 @@
-//! Runs what a player typed. The answers are the ones of the real server
-//! (`1.21.11-own-commands`).
+//! What a player can type after the slash in an own world: one file for each group of commands.
+//! Which words there are, and what they may be followed by, is the game's own command report; every
+//! answer is recorded (`1.21.11-own-commands`, run 52155847355).
 
 use mako_protocol::v774::nbt::Nbt;
-use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::{
     COMMAND_NODE_ARGUMENT, COMMAND_NODE_LITERAL, COMMAND_NODE_ROOT, CommandNode, CommandProperties,
 };
-use mako_world_v774::AIR;
 
 mod block;
 mod entities;
@@ -18,8 +17,8 @@ mod item;
 mod items;
 mod mode;
 mod node;
-mod parse;
 mod place;
+mod setblock;
 mod talk;
 mod teleport;
 mod time;
@@ -27,20 +26,19 @@ mod who;
 mod words;
 
 use self::node::Node;
-use self::parse::{Command, Instead, parse, words};
-use self::words::{Parsed, Refusal, Words, refusal_lines};
+use self::words::{Parsed, Refusal, Words, refusal_lines, wrong};
 use super::State;
 use crate::v774::commands::tr;
 use crate::v774::session::{Output, SessionError};
 
-type Answer = Result<Vec<Nbt>, Refusal>;
-
 const GROUPS: &[&[Entry]] = &[
     entities::ENTRIES,
     experience::ENTRIES,
+    fill::ENTRIES,
     info::ENTRIES,
     items::ENTRIES,
     mode::ENTRIES,
+    setblock::ENTRIES,
     talk::ENTRIES,
     teleport::ENTRIES,
     time::ENTRIES,
@@ -58,6 +56,8 @@ struct Entry {
 
 /// An understood command, which can run more than once.
 type Ready = Box<dyn Fn(&mut State, &Source, &mut Output) -> Result<Answer, SessionError> + Send>;
+
+type Answer = Result<Vec<Nbt>, Refusal>;
 
 /// Who runs a command.
 struct Source {
@@ -131,55 +131,12 @@ impl State {
             .is_some_and(|peer| peer.session.may_command());
         let mut words = Words::new(typed, allowed);
         let (_, name) = words.take().unwrap_or((0, ""));
-        let Some(entry) = entries(allowed).find(|entry| entry.names.contains(&name)) else {
-            let command = parse(typed, self, allowed)?;
-            return Ok(Box::new(move |state, source, out| {
-                state.execute(source, command.clone(), out)
-            }));
-        };
+        let entry = entries(allowed)
+            .find(|entry| entry.names.contains(&name))
+            .ok_or_else(|| wrong("command.unknown.command", Vec::new(), 0))?;
         let ready = (entry.read)(&mut words, self)?;
         words.finish()?;
         Ok(ready)
-    }
-
-    fn execute(
-        &mut self,
-        source: &Source,
-        command: Command,
-        out: &mut Output,
-    ) -> Result<Answer, SessionError> {
-        match command {
-            Command::SetBlock(place, block, instead) => {
-                let at = self.resolve(source, place).map(|v| v.floor() as i32);
-                let pos = BlockPos {
-                    x: at[0],
-                    y: at[1],
-                    z: at[2],
-                };
-                let Some(before) = self.world.block(pos.x, pos.y, pos.z) else {
-                    return Ok(Err(refuse("argument.pos.outofworld", Vec::new())));
-                };
-                // `destroy` breaks even the very same block and puts it there again.
-                let changes = match instead {
-                    Instead::Replace => block.state != before,
-                    Instead::Destroy => true,
-                    Instead::Keep => block.state != before && before == AIR,
-                };
-                if !changes {
-                    return Ok(Err(refuse("commands.setblock.failed", Vec::new())));
-                }
-                if instead == Instead::Destroy {
-                    let held = self.empty(pos);
-                    if let Some(peer) = self.peers.get_mut(&source.player) {
-                        peer.session.break_open(before, held, pos, out)?;
-                    }
-                }
-                self.set_block(pos, block.state);
-                let with = at.map(Nbt::Int).to_vec();
-                one(tr("commands.setblock.success", with))
-            }
-            Command::Fill(fill) => self.fill(source, &fill, out),
-        }
     }
 }
 
@@ -213,7 +170,6 @@ pub(in crate::v774) fn tree(full_rights: bool) -> play_cb::Commands {
     let mut nodes = Vec::new();
     let children = entries(full_rights)
         .flat_map(|entry| entry.names.iter().map(|name| (entry.tree)(name)))
-        .chain(words(full_rights))
         .map(|node| add(&mut nodes, node))
         .collect();
     nodes.push(CommandNode {
