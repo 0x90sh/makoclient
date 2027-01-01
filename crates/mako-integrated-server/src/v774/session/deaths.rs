@@ -38,6 +38,7 @@ fn by_type(damage_type: i32) -> &'static str {
         DAMAGE_MOB_PROJECTILE => "death.attack.arrow",
         31 => "death.attack.onFire",
         32 => "death.attack.outOfWorld",
+        39 => "death.attack.stalagmite",
         40 => "death.attack.starve",
         42 => "death.attack.sweetBerryBush",
         _ => "death.attack.generic",

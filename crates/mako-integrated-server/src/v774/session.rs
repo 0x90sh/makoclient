@@ -72,7 +72,7 @@ use super::placement;
 use super::recipes::{RecipeBook, UnlockEvent};
 use super::registries;
 use super::save::SaveTarget;
-use super::vitals::{Hazard, Travel, Vitals, VitalsChange};
+use super::vitals::{Hazard, Landing, Travel, Vitals, VitalsChange};
 use super::world::ServerWorld;
 use crate::save::{GameMode, SaveError};
 
@@ -1808,15 +1808,24 @@ impl Session {
         super::environment::touches_water(world, &self.config.blocks, at, height)
     }
 
-    /// The fall damage scale of the block the player lands on (the one under the feet).
-    fn landing_scale(&self, world: &mut ServerWorld, position: [f64; 3]) -> f32 {
+    /// What the player lands on: the block under the feet.
+    fn landing(&self, world: &mut ServerWorld, position: [f64; 3]) -> Landing {
         let x = position[0].floor() as i32;
         let y = (position[1] - 0.2).floor() as i32;
         let z = position[2].floor() as i32;
-        world
-            .block(x, y, z)
-            .and_then(|state| self.config.blocks.block_name(state))
-            .map_or(1.0, super::vitals::fall_damage_scale)
+        let blocks = &self.config.blocks;
+        let Some(state) = world.block(x, y, z) else {
+            return Landing::On(1.0);
+        };
+        let has = |name, value| blocks.property(state, name) == Some(value);
+        if blocks.short_name(state) == Some("pointed_dripstone")
+            && has("thickness", "tip")
+            && has("vertical_direction", "up")
+        {
+            return Landing::OnTip;
+        }
+        let name = blocks.block_name(state);
+        Landing::On(name.map_or(1.0, super::vitals::fall_damage_scale))
     }
 
     fn moved(
@@ -1856,11 +1865,11 @@ impl Session {
                     self.vitals.reset_fall();
                 }
                 let in_water = caught == Some(Caught::ByWater);
-                let scale = self.landing_scale(world, position);
+                let landing = self.landing(world, position);
                 let fall = self.vitals.fall_distance + (from[1] - position[1]).max(0.0);
                 let change = self
                     .vitals
-                    .on_move_scaled(from, position, on_ground, in_water, scale);
+                    .land(from, position, on_ground, in_water, landing);
                 let travel = if self.in_water(world, position) {
                     Some(Travel::InWater)
                 } else {
@@ -1871,8 +1880,12 @@ impl Session {
                 }
                 self.climbs(world, from, position);
                 if change.damaged {
-                    let name = self.name_of_fall(world, fall);
-                    self.send_hurt(Hazard::Fall, change, Some(name), out)?;
+                    if landing == Landing::OnTip {
+                        self.send_hurt(Hazard::Stalagmite, change, None, out)?;
+                    } else {
+                        let name = self.name_of_fall(world, fall);
+                        self.send_hurt(Hazard::Fall, change, Some(name), out)?;
+                    }
                 }
                 if on_ground {
                     self.body.climbed = None;

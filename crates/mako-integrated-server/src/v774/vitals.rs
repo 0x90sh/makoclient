@@ -80,6 +80,27 @@ pub fn fall_damage_scale(name: &str) -> f32 {
     }
 }
 
+/// How a fall ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Landing {
+    /// On a block that lets this much through (see [`fall_damage_scale`]).
+    On(f32),
+    /// On the tip of a stalagmite.
+    OnTip,
+}
+
+impl Landing {
+    fn damage(self, distance: f64) -> f32 {
+        let damage = match self {
+            Self::On(scale) => (distance - f64::from(SAFE_FALL_DISTANCE)) * f64::from(scale),
+            // Fitted to 13 falls from 0.3 to 8.3 blocks: two points a block, and the first one at
+            // exactly one block (`1.21.11-hazards/stalagmites.json`).
+            Self::OnTip => 2.0 * distance - 1.0,
+        };
+        damage.floor().max(0.0) as f32
+    }
+}
+
 /// Whether the block with this name (no properties) ends a fall when the feet are in it.
 pub fn resets_fall(name: &str) -> bool {
     name == "minecraft:water" || is_climbable(name) || is_soft(name)
@@ -108,6 +129,7 @@ pub enum Hazard {
     HotFloor,
     Campfire,
     BerryBush,
+    Stalagmite,
 }
 
 impl Hazard {
@@ -124,6 +146,7 @@ impl Hazard {
             Self::Lava => 24,
             Self::OnFire => 31,
             Self::Void => 32,
+            Self::Stalagmite => 39,
             Self::Starve => 40,
             Self::BerryBush => 42,
         }
@@ -600,6 +623,17 @@ impl Vitals {
         resets_fall: bool,
         scale: f32,
     ) -> VitalsChange {
+        self.land(from, to, on_ground, resets_fall, Landing::On(scale))
+    }
+
+    pub fn land(
+        &mut self,
+        from: [f64; 3],
+        to: [f64; 3],
+        on_ground: bool,
+        resets_fall: bool,
+        landing: Landing,
+    ) -> VitalsChange {
         let mut change = VitalsChange::NONE;
         if self.dead {
             return change;
@@ -613,9 +647,7 @@ impl Vitals {
             }
         }
         if on_ground && self.fall_distance > 0.0 {
-            let damage = ((self.fall_distance - f64::from(SAFE_FALL_DISTANCE)) * f64::from(scale))
-                .floor()
-                .max(0.0) as f32;
+            let damage = landing.damage(self.fall_distance);
             self.fall_distance = 0.0;
             if damage > 0.0 {
                 change |= self.damage(damage);
