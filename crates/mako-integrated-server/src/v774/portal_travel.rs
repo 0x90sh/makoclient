@@ -27,6 +27,13 @@ pub enum Ground {
     Other,
 }
 
+impl Ground {
+    /// By the block's name without its namespace, and whether a block that is placed takes its place.
+    pub fn of(_block: &str, _replaceable: bool) -> Self {
+        Self::Other
+    }
+}
+
 /// Where a portal of 2 x 3 is built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Site {

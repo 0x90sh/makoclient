@@ -4,7 +4,7 @@
 //! the other side, and wrote down where each came out and what was built; `nether-reduce.py` made these
 //! records of it (`traces/1.21.11-nether-portals`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
 use std::fs;
 use std::path::Path;
@@ -29,6 +29,13 @@ fn record(name: &str) -> Result<Vec<Value>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("traces/1.21.11-nether-portals")
         .join(name);
+    Ok(serde_json::from_str(&fs::read_to_string(path)?)?)
+}
+
+/// What each block is for the search: `firm`, `open` or `other`.
+fn kinds() -> Result<BTreeMap<String, String>> {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-nether-portals/blocks.json");
     Ok(serde_json::from_str(&fs::read_to_string(path)?)?)
 }
 
@@ -134,9 +141,7 @@ fn the_portal_the_real_server_takes_is_taken() -> Result {
 /// random heaps of blocks.
 #[test]
 fn a_new_portal_is_built_where_the_real_server_builds_it() -> Result {
-    let kinds: HashMap<String, String> = serde_json::from_str(&fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-nether-portals/blocks.json"),
-    )?)?;
+    let kinds = kinds()?;
     let cases = record("sites.json")?;
     let mut wrong = Vec::new();
     for case in &cases {
@@ -167,6 +172,34 @@ fn a_new_portal_is_built_where_the_real_server_builds_it() -> Result {
         }
     }
     none_wrong(&wrong, cases.len());
+    Ok(())
+}
+
+/// Every block in its first state under a portal, and the likely ones in the place of the air.
+#[test]
+fn a_portal_stands_on_the_blocks_the_real_one_stands_on() -> Result {
+    // The game's tag `replaceable` names these five as well, but they hold water or lava.
+    const FLUIDS: [&str; 5] = [
+        "water",
+        "lava",
+        "bubble_column",
+        "seagrass",
+        "tall_seagrass",
+    ];
+    let kinds = kinds()?;
+    let mut wrong = Vec::new();
+    for (name, kind) in &kinds {
+        let (wanted, replaceable) = match kind.as_str() {
+            "firm" => (Ground::Firm, false),
+            "open" => (Ground::Open, true),
+            _ => (Ground::Other, FLUIDS.contains(&name.as_str())),
+        };
+        let ground = Ground::of(name, replaceable);
+        if ground != wanted {
+            wrong.push(format!("{name} is {ground:?}, not {wanted:?}"));
+        }
+    }
+    none_wrong(&wrong, kinds.len());
     Ok(())
 }
 

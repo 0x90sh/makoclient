@@ -917,6 +917,8 @@ def more_create_cases(probe):
     with zipfile.ZipFile(probe.jars[1]) as jar:
         folder = "assets/minecraft/blockstates/"
         names = sorted(name[len(folder) : -5] for name in jar.namelist() if name.startswith(folder) and name.endswith(".json"))
+        # Two that are no blocks: a function that names one is not loaded at all.
+        names = [name for name in names if not name.endswith("item_frame")]
         tagged = json.loads(jar.read("data/minecraft/tags/block/replaceable.json"))["values"]
     for name in names:
         out.append(("n", (0, 0), 64, "x", [(-1, 60, -1, 2, 60, 1, name)], "ground " + name))

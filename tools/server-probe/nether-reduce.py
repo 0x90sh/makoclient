@@ -209,7 +209,7 @@ def blocks(cases):
     for case in cases:
         kind, _, name = case["name"].partition(" ")
         portal = {at: s for at, s in case["changed"].items() if base(s) == "nether_portal"}
-        if kind not in ("ground", "cover") or not portal:
+        if kind not in ("ground", "cover") or not portal or name.endswith("item_frame"):
             continue
         # Scenes of the first run have no name of a block: it is the last box.
         name = name or base(case["boxes"][-1][6])
