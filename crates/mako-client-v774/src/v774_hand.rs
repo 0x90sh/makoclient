@@ -14,7 +14,9 @@ use mako_render::v774::held_trident_quads;
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world::SkinModel;
 
+use crate::v774_game::entities::item_cells::Item;
 use crate::v774_game::entities::worn_head::{HeadKind, WornHeads};
+use crate::v774_game::sheet_pool::{SheetPool, Upload};
 use crate::v774_item_use::{loaded_crossbow_model, on_last_point};
 
 /// How long a blow takes, in ticks, unless the item says another time.
@@ -91,6 +93,9 @@ const SHIELD: &str = "minecraft:shield";
 const SHIELD_RAISED: &str = "minecraft:shield_blocking";
 /// How many baked items the hands keep.
 const MAX_BAKED: usize = 128;
+/// The longest side a texture keeps in the first person; a finer one is drawn at a half, a third
+/// and so on of its size.
+pub const HAND_FINEST: u32 = 256;
 /// The models of a loaded crossbow, which the client names instead of the item.
 const LOADED: [&str; 2] = ["minecraft:crossbow_arrow", "minecraft:crossbow_firework"];
 
@@ -391,11 +396,19 @@ pub struct HandScene<'a> {
     pub using: Option<(bool, HandUse)>,
 }
 
-/// A texture the renderer has to write into the entity sheet.
-pub struct HandUpload {
-    pub slot: u16,
-    pub size: [u32; 2],
-    pub rgba: Vec<u8>,
+/// Where the textures of the item in one hand are pinned on the sheet.
+struct Placed {
+    name: String,
+    times: u32,
+    keys: Vec<String>,
+    origins: Vec<[u32; 2]>,
+}
+
+impl Placed {
+    fn holds(&self, name: &str, pool: &SheetPool) -> bool {
+        let mut places = self.keys.iter().zip(&self.origins);
+        self.name == name && places.all(|(key, &at)| pool.pinned_at(key) == Some(at))
+    }
 }
 
 /// The display of a left-hand item: the same numbers mirrored (the left hand's own entry in the
@@ -409,18 +422,86 @@ fn left_display(displays: &Displays) -> ItemDisplay {
 
 /// The model of `name`, loaded with `bake` the first time.
 fn baked_once<'a>(
-    baked: &'a mut HashMap<String, Option<HeldSprite>>,
+    baked: &'a mut HashMap<String, Option<Item>>,
     name: &str,
     bake: &mut impl FnMut(&str) -> Option<HeldSprite>,
-) -> Option<&'a HeldSprite> {
+) -> Option<&'a mut Item> {
     if !baked.contains_key(name) {
         // A server can give a shield any patterns, each a picture of its own.
         if baked.len() >= MAX_BAKED {
             baked.clear();
         }
-        baked.insert(name.to_string(), bake(name));
+        baked.insert(name.to_string(), bake(name).map(Item::new));
     }
-    baked.get(name)?.as_ref()
+    baked.get_mut(name)?.as_mut()
+}
+
+/// Gives back the places of one hand's textures, unless the other hand shows the same item.
+fn unpin(placed: &mut [Option<Placed>; 2], hand: usize, pool: &mut SheetPool) {
+    let Some(old) = placed[hand].take() else {
+        return;
+    };
+    let other = placed[1 - hand].as_ref();
+    if other.is_none_or(|other| other.name != old.name) {
+        old.keys.iter().for_each(|key| pool.remove(key));
+    }
+}
+
+/// Puts the textures of `name` on the sheet, as fine as there is room for, and points its
+/// model at them. False when there is no room at all.
+fn place(
+    placed_hands: &mut [Option<Placed>; 2],
+    baked: &mut HashMap<String, Option<Item>>,
+    hand: usize,
+    name: &str,
+    pool: &mut SheetPool,
+    uploads: &mut Vec<Upload>,
+) -> bool {
+    let held = placed_hands[hand].as_ref();
+    if !held.is_some_and(|placed| placed.holds(name, pool)) {
+        unpin(placed_hands, hand, pool);
+        let Some(item) = baked.get(name).and_then(Option::as_ref) else {
+            return false;
+        };
+        let mut times = 1;
+        let placed = loop {
+            let mut placed = Placed {
+                name: name.to_string(),
+                times,
+                keys: Vec::new(),
+                origins: Vec::new(),
+            };
+            let mut fresh = Vec::new();
+            let all = item.rooms(times).enumerate().all(|(part, room)| {
+                let key = format!("hand\n{name}\n{part}");
+                let Some((at, new)) = pool.pin(&key, room) else {
+                    return false;
+                };
+                placed.keys.push(key);
+                placed.origins.push(at);
+                fresh.push(new);
+                true
+            });
+            if all {
+                let pictures = placed.origins.iter().copied().zip(item.pictures(times));
+                let new = pictures.zip(fresh).filter(|(_, new)| *new);
+                uploads.extend(new.map(|(upload, _)| upload));
+                break placed;
+            }
+            placed.keys.iter().for_each(|key| pool.remove(key));
+            if !item.is_finer(times) {
+                return false;
+            }
+            times *= 2;
+        };
+        placed_hands[hand] = Some(placed);
+    }
+    let item = baked.get_mut(name).and_then(Option::as_mut);
+    let (Some(item), Some(placed)) = (item, placed_hands[hand].as_ref()) else {
+        return false;
+    };
+    item.lay(placed.times, pool.first(), &placed.origins);
+    true
 }
 
 fn bare_arm(
@@ -444,8 +525,8 @@ pub struct Hand {
     swing: Swing,
     /// How far into its tick this frame is.
     partial: f32,
-    baked: HashMap<String, Option<HeldSprite>>,
-    uploaded: [Option<String>; 2],
+    baked: HashMap<String, Option<Item>>,
+    placed: [Option<Placed>; 2],
     /// The name of a raised shield with patterns.
     raised: String,
     heads: WornHeads,
@@ -473,9 +554,10 @@ impl Hand {
     }
 
     /// Forgets the baked held items, so a resource reload bakes them again.
-    pub fn forget_items(&mut self) {
+    pub(crate) fn forget_items(&mut self, pool: &mut SheetPool) {
         self.baked.clear();
-        self.uploaded = [None, None];
+        unpin(&mut self.placed, 0, pool);
+        unpin(&mut self.placed, 1, pool);
     }
 
     /// The head that an item in a hand is drawn as. Its look says so and not its name: a stick can
@@ -486,22 +568,22 @@ impl Hand {
         mut bake: impl FnMut(&str) -> Option<HeldSprite>,
     ) -> Option<HeadKind> {
         let (name, _) = split_colour(hand_model(look));
-        let sprite = baked_once(&mut self.baked, name, &mut bake)?;
-        HeadKind::of_special(&sprite.special.as_ref()?.kind)
+        let item = baked_once(&mut self.baked, name, &mut bake)?;
+        HeadKind::of_special(&item.sprite.special.as_ref()?.kind)
     }
 
     /// Fills `mesh` with the arms that hold a map and returns the matrix of the map's own
-    /// space (128 pixels, y up, z toward the viewer) and the off hand's atlas upload. With
+    /// space (128 pixels, y up, z toward the viewer) and the off hand's textures to write. With
     /// `two_handed` (nothing in the off hand) both arms hold the map; otherwise the right arm
     /// is bare under a smaller map and the off hand's item is drawn as usual.
-    pub fn fill_map(
+    pub(crate) fn fill_map(
         &mut self,
         scene: &HandScene<'_>,
         two_handed: bool,
-        off_slot: u16,
+        pool: &mut SheetPool,
         mut bake: impl FnMut(&str) -> Option<HeldSprite>,
         mesh: &mut EntityMeshV774,
-    ) -> (Mat4, Option<HandUpload>) {
+    ) -> (Mat4, Vec<Upload>) {
         mesh.clear();
         mesh.set_light_tint(Some(scene.tint));
         self.quads.clear();
@@ -517,13 +599,14 @@ impl Hand {
         let light = pose.light(scene.yaw);
         let (slot, model) = scene.skin;
         if !two_handed {
-            let upload = self.fill_side(scene, true, off_slot, &mut bake, mesh);
+            let mut uploads = Vec::new();
+            self.fill_side(scene, true, pool, &mut uploads, &mut bake, mesh);
             self.quads.clear();
             if !scene.invisible {
                 bare_arm(&pose, model, scene.sleeves, light, &mut self.quads);
                 mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
             }
-            return (pose.map_one_handed(), upload);
+            return (pose.map_one_handed(), uploads);
         }
         let arms = pose.map_arms();
         for ((matrix, part), sleeve) in [
@@ -545,29 +628,29 @@ impl Hand {
             );
         }
         mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
-        (pose.map(), None)
+        (pose.map(), Vec::new())
     }
 
-    /// Fills `mesh` with both hands and returns the held item atlases that have to be
-    /// (re)written. `bake` loads an item the first time it is held. The main hand's atlas goes
-    /// to `held_slots[0]`, the off hand's to `held_slots[1]`.
-    pub fn fill(
+    /// Fills `mesh` with both hands and returns the item textures that have to be written to
+    /// the sheet, where `pool` holds their places. `bake` loads an item the first time it is
+    /// held.
+    pub(crate) fn fill(
         &mut self,
         scene: &HandScene<'_>,
-        held_slots: [u16; 2],
+        pool: &mut SheetPool,
         mut bake: impl FnMut(&str) -> Option<HeldSprite>,
         mesh: &mut EntityMeshV774,
-    ) -> [Option<HandUpload>; 2] {
+    ) -> Vec<Upload> {
         mesh.clear();
         mesh.set_light_tint(Some(scene.tint));
-        let mut uploads = [None, None];
+        let mut uploads = Vec::new();
         let only = only_hand(scene);
         // The off hand first: it is drawn behind the main hand.
         for hand in [1usize, 0] {
             if only.is_some_and(|off_hand| off_hand != (hand == 1)) {
                 continue;
             }
-            uploads[hand] = self.fill_side(scene, hand == 1, held_slots[hand], &mut bake, mesh);
+            self.fill_side(scene, hand == 1, pool, &mut uploads, &mut bake, mesh);
         }
         uploads
     }
@@ -576,10 +659,11 @@ impl Hand {
         &mut self,
         scene: &HandScene<'_>,
         off_hand: bool,
-        held_slot: u16,
+        pool: &mut SheetPool,
+        uploads: &mut Vec<Upload>,
         bake: &mut impl FnMut(&str) -> Option<HeldSprite>,
         mesh: &mut EntityMeshV774,
-    ) -> Option<HandUpload> {
+    ) {
         let hand = usize::from(off_hand);
         let side = if off_hand { scene.off } else { scene.main };
         let using = side_using(scene, off_hand).or_else(|| self.swing.stab(off_hand, self.partial));
@@ -614,19 +698,20 @@ impl Hand {
             Some((name, colour)) => (Some(name), colour),
             None => (None, None),
         };
-        let sprite = match item {
-            Some(name) => baked_once(&mut self.baked, name, bake),
-            None => None,
-        };
-        let Some(sprite) = sprite else {
+        let item = item.filter(|name| baked_once(&mut self.baked, name, bake).is_some());
+        let item =
+            item.filter(|name| place(&mut self.placed, &mut self.baked, hand, name, pool, uploads));
+        let held_item = item.and_then(|name| self.baked.get(name)?.as_ref());
+        let Some(held_item) = held_item else {
             // A bare main hand shows the arm; a bare off hand shows nothing.
             if !off_hand && !scene.invisible {
                 let (slot, model) = scene.skin;
                 bare_arm(&pose, model, scene.sleeves, light, &mut self.quads);
                 mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
             }
-            return None;
+            return;
         };
+        let sprite = &held_item.sprite;
         let held = pose.item_modern();
         let placed = |displays: &Displays| -> Mat4 {
             let display = if left {
@@ -639,14 +724,20 @@ impl Hand {
         let matrix = placed(&sprite.displays());
         let special = sprite.special.as_ref();
         if let Some(kind) = special.and_then(|s| HeadKind::of_special(&s.kind)) {
-            let (slot, tex) = side.skull?;
+            let Some((slot, tex)) = side.skull else {
+                return;
+            };
             self.heads
                 .hand_quads(kind, matrix, light, tex, &mut self.quads);
             mesh.push(&self.quads, false, slot, tex, scene.brightness, false);
-            return None;
+            return;
         }
         if sprite.special.as_ref().is_some_and(|s| s.kind == "trident") {
             held_trident_quads(matrix, light, HELD_ATLAS as f32, &mut self.quads);
+            let from = held_item.origin().map(|c| c / HELD_ATLAS as f32);
+            for uv in self.quads.iter_mut().flat_map(|quad| &mut quad.uvs) {
+                *uv = [uv[0] + from[0], uv[1] + from[1]];
+            }
         } else {
             // Every model of a composite has its own place in the hand.
             for (displays, quads) in sprite.parts() {
@@ -668,7 +759,7 @@ impl Hand {
             &self.quads,
             sprite,
             colour,
-            held_slot,
+            pool.first(),
             scene.brightness,
             mesh,
         );
@@ -679,22 +770,12 @@ impl Hand {
                 crate::v774_game::entities::glint_slot(),
             );
         }
-        let name = item?;
-        if self.uploaded[hand].as_deref() == Some(name) {
-            return None;
-        }
-        self.uploaded[hand] = Some(name.to_string());
-        Some(HandUpload {
-            slot: held_slot,
-            size: [sprite.atlas.width, sprite.atlas.height],
-            rgba: sprite.atlas.rgba.clone(),
-        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use mako_assets::{HeldModel, HeldQuad, Image, ItemDisplay};
+    use mako_assets::{HeldModel, HeldQuad, HeldTexture, Image, ItemDisplay};
 
     use super::*;
 
@@ -730,6 +811,37 @@ mod tests {
                 rgba: vec![255; (HELD_ATLAS * HELD_ATLAS * 4) as usize],
             },
         }
+    }
+
+    fn pool() -> SheetPool {
+        SheetPool::new(0, 64)
+    }
+
+    /// A stick whose texture has `side` texels, each column with a value of its own.
+    fn fine(side: u32) -> HeldSprite {
+        let mut sprite = sprite();
+        let width = 6 * (side + 2);
+        let mut rgba = vec![0; (width * width * 4) as usize];
+        for y in 0..side {
+            for x in 0..side {
+                let at = (((y + 1) * width + x + 1) * 4) as usize;
+                rgba[at..at + 4].copy_from_slice(&[(x % 251) as u8, 0, 0, 255]);
+            }
+        }
+        sprite.atlas = Image {
+            width,
+            height: width,
+            rgba,
+        };
+        sprite.textures = [HeldTexture {
+            name: "item/stick".to_string(),
+            at: [1.0; 2],
+            span: side as f32,
+        }]
+        .into();
+        let far = side as f32 + 1.0;
+        sprite.model.quads[0].uv = [[1.0, 1.0], [far, 1.0], [far, far], [1.0, far]];
+        sprite
     }
 
     fn scene(item: Option<&str>) -> HandScene<'_> {
@@ -830,11 +942,11 @@ mod tests {
         let mut mesh = EntityMeshV774::default();
         let upload = hand.fill(
             &scene(None),
-            [60, 61],
+            &mut pool(),
             |_| panic!("nothing to bake"),
             &mut mesh,
         );
-        assert!(upload.iter().all(Option::is_none));
+        assert!(upload.is_empty());
         assert_eq!(mesh.quad_count(), 12);
     }
 
@@ -853,9 +965,9 @@ mod tests {
                 ..scene(item)
             };
             if item.is_some() {
-                Hand::default().fill_map(&scene, true, 2, |_| None, &mut mesh);
+                Hand::default().fill_map(&scene, true, &mut pool(), |_| None, &mut mesh);
             } else {
-                Hand::default().fill(&scene, [1, 2], |_| None, &mut mesh);
+                Hand::default().fill(&scene, &mut pool(), |_| None, &mut mesh);
             }
             assert_eq!(mesh.quad_count(), sides, "{item:?} {sleeves:?}");
         }
@@ -870,33 +982,54 @@ mod tests {
             invisible: true,
             ..scene(None)
         };
-        Hand::default().fill(&hidden, [1, 2], |_| None, &mut mesh);
+        Hand::default().fill(&hidden, &mut pool(), |_| None, &mut mesh);
         assert_eq!(mesh.quad_count(), 0);
     }
 
     #[test]
-    fn a_held_item_replaces_the_arm_and_uploads_its_atlas_once() {
+    fn a_held_item_replaces_the_arm_and_uploads_its_texture_once() {
         let mut hand = Hand::default();
         let mut mesh = EntityMeshV774::default();
-        let [upload, off] = hand.fill(
-            &scene(Some("minecraft:stick")),
-            [60, 61],
-            |_| Some(sprite()),
-            &mut mesh,
-        );
-        let upload = upload.expect("first upload");
-        assert!(off.is_none());
-        assert_eq!(upload.slot, 60);
-        assert_eq!(upload.size, [HELD_ATLAS; 2]);
+        let mut pool = pool();
+        let stick = scene(Some("minecraft:stick"));
+        let uploads = hand.fill(&stick, &mut pool, |_| Some(sprite()), &mut mesh);
+        assert_eq!(uploads.len(), 1);
         assert_eq!(mesh.quad_count(), 1);
-        let again = hand.fill(
-            &scene(Some("minecraft:stick")),
-            [60, 61],
-            |_| panic!("cached"),
-            &mut mesh,
-        );
-        assert!(again.iter().all(Option::is_none));
+        let again = hand.fill(&stick, &mut pool, |_| panic!("cached"), &mut mesh);
+        assert!(again.is_empty());
         assert_eq!(mesh.quad_count(), 1);
+    }
+
+    /// A pack's finer texture reaches the sheet with all of its texels, up to [`HAND_FINEST`].
+    #[test]
+    fn a_fine_item_texture_is_written_in_its_own_size_in_both_hands() {
+        for side in [16, 32, 64, 128, 256] {
+            let mut hand = Hand::default();
+            let mut mesh = EntityMeshV774::default();
+            let mut scene = scene(Some("minecraft:stick"));
+            scene.off.name = Some("minecraft:apple");
+            let uploads = hand.fill(&scene, &mut pool(), |_| Some(fine(side)), &mut mesh);
+            let sizes: Vec<_> = uploads.iter().map(|(_, i)| [i.width, i.height]).collect();
+            assert_eq!(sizes, [[side + 2; 2]; 2], "{side}");
+            let (_, image) = &uploads[0];
+            let texel = (((side + 2) + side) * 4) as usize;
+            assert_eq!(image.rgba[texel], ((side - 1) % 251) as u8, "{side}");
+        }
+    }
+
+    #[test]
+    fn a_hand_gives_its_places_back_when_it_takes_another_item() {
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        let mut pool = pool();
+        let mut bake = |_: &str| Some(fine(64));
+        for name in ["minecraft:stick", "minecraft:apple"] {
+            hand.fill(&scene(Some(name)), &mut pool, &mut bake, &mut mesh);
+        }
+        assert_eq!(pool.pinned_at("hand\nminecraft:stick\n0"), None);
+        assert!(pool.pinned_at("hand\nminecraft:apple\n0").is_some());
+        hand.forget_items(&mut pool);
+        assert_eq!(pool.pinned_at("hand\nminecraft:apple\n0"), None);
     }
 
     #[test]
@@ -905,7 +1038,7 @@ mod tests {
         let mut mesh = EntityMeshV774::default();
         hand.fill(
             &scene(Some("minecraft:chest")),
-            [60, 61],
+            &mut pool(),
             |_| None,
             &mut mesh,
         );
@@ -917,6 +1050,7 @@ mod tests {
         let mut hand = Hand::default();
         let mut mesh = EntityMeshV774::default();
         let mut bakes = 0;
+        let mut pool = pool();
         for item in [
             "minecraft:stick",
             "minecraft:bow",
@@ -925,7 +1059,7 @@ mod tests {
         ] {
             hand.fill(
                 &scene(Some(item)),
-                [60, 61],
+                &mut pool,
                 |_| {
                     bakes += 1;
                     Some(sprite())
@@ -941,14 +1075,16 @@ mod tests {
         let mut hand = Hand::default();
         let mut mesh = EntityMeshV774::default();
         let (mut bakes, mut uploads) = (0, 0);
+        let mut pool = pool();
         for colour in 0..100 {
             let name = format!("minecraft:potion|tint:{colour:06x}");
             let bake = |_: &str| {
                 bakes += 1;
                 Some(sprite())
             };
-            let [upload, _] = hand.fill(&scene(Some(&name)), [60, 61], bake, &mut mesh);
-            uploads += usize::from(upload.is_some());
+            uploads += hand
+                .fill(&scene(Some(&name)), &mut pool, bake, &mut mesh)
+                .len();
             assert_eq!(mesh.quad_count(), 1);
         }
         assert_eq!((bakes, uploads, hand.baked.len()), (1, 1, 1));
@@ -1024,21 +1160,22 @@ mod tests {
     fn a_skin_change_neither_bakes_nor_uploads_the_held_item() {
         let mut hand = Hand::default();
         let mut mesh = EntityMeshV774::default();
+        let mut pool = pool();
         hand.fill(
             &scene(Some("minecraft:stick")),
-            [60, 61],
+            &mut pool,
             |_| Some(sprite()),
             &mut mesh,
         );
         let mut other = scene(Some("minecraft:stick"));
         other.skin = (9, SkinModel::Slim);
-        let again = hand.fill(&other, [60, 61], |_| panic!("cached"), &mut mesh);
-        assert!(again.iter().all(Option::is_none));
+        let again = hand.fill(&other, &mut pool, |_| panic!("cached"), &mut mesh);
+        assert!(again.is_empty());
         // Without an item the new skin slot is used and nothing is baked.
         let mut bare = scene(None);
         bare.skin = (9, SkinModel::Slim);
-        let none = hand.fill(&bare, [60, 61], |_| panic!("nothing"), &mut mesh);
-        assert!(none.iter().all(Option::is_none));
+        let none = hand.fill(&bare, &mut pool, |_| panic!("nothing"), &mut mesh);
+        assert!(none.is_empty());
         assert_eq!(mesh.quad_count(), 12);
     }
 
@@ -1077,8 +1214,8 @@ mod tests {
         );
         assert_eq!(hand.head("minecraft:stick", |_| Some(sprite())), None);
         let mut mesh = EntityMeshV774::default();
-        let uploads = hand.fill(&scene, [60, 61], bake, &mut mesh);
-        assert!(uploads.iter().all(Option::is_none));
+        let uploads = hand.fill(&scene, &mut pool(), bake, &mut mesh);
+        assert!(uploads.is_empty());
         // A player's head has its hat around it.
         assert_eq!(mesh.quad_count(), 12 + 6);
     }
@@ -1100,7 +1237,7 @@ mod tests {
                 scene.left_handed = left_handed;
                 let mut hand = Hand::default();
                 let mut mesh = EntityMeshV774::default();
-                hand.fill(&scene, [60, 61], |_| Some(slab.clone()), &mut mesh);
+                hand.fill(&scene, &mut pool(), |_| Some(slab.clone()), &mut mesh);
                 assert_eq!(hand.quads.len(), 1);
                 let [corner, right, _, down] = hand.quads[0].corners;
                 assert!((right - corner).cross(down - corner).dot(corner) > 0.0);
@@ -1112,7 +1249,7 @@ mod tests {
     }
 
     #[test]
-    fn the_off_hand_draws_its_item_in_its_own_slot_and_nothing_when_empty() {
+    fn the_off_hand_draws_its_item_in_its_own_place_and_nothing_when_empty() {
         let mut hand = Hand::default();
         let mut mesh = EntityMeshV774::default();
         let mut scene = scene(Some("minecraft:stick"));
@@ -1122,12 +1259,13 @@ mod tests {
             glint: false,
             skull: None,
         };
-        let [main, off] = hand.fill(&scene, [60, 61], |_| Some(sprite()), &mut mesh);
-        assert_eq!(main.map(|u| u.slot), Some(60));
-        assert_eq!(off.map(|u| u.slot), Some(61));
+        let mut pool = pool();
+        let uploads = hand.fill(&scene, &mut pool, |_| Some(sprite()), &mut mesh);
+        assert_eq!(uploads.len(), 2);
+        assert_ne!(uploads[0].0, uploads[1].0);
         assert_eq!(mesh.quad_count(), 2);
         scene.off = HandItem::default();
-        hand.fill(&scene, [60, 61], |_| Some(sprite()), &mut mesh);
+        hand.fill(&scene, &mut pool, |_| Some(sprite()), &mut mesh);
         assert_eq!(mesh.quad_count(), 1);
     }
 
@@ -1138,7 +1276,7 @@ mod tests {
             let mut mesh = EntityMeshV774::default();
             let mut scene = scene(None);
             scene.left_handed = left_handed;
-            hand.fill(&scene, [60, 61], |_| None, &mut mesh);
+            hand.fill(&scene, &mut pool(), |_| None, &mut mesh);
             let corners: Vec<f32> = hand
                 .quads
                 .iter()
@@ -1156,9 +1294,10 @@ mod tests {
         let mut mesh = EntityMeshV774::default();
         let mut scene = scene(Some("minecraft:shield"));
         let mut names = Vec::new();
+        let mut pool = pool();
         hand.fill(
             &scene,
-            [60, 61],
+            &mut pool,
             |name| {
                 names.push(name.to_string());
                 Some(sprite())
@@ -1168,7 +1307,7 @@ mod tests {
         scene.using = Some((false, HandUse::Block));
         hand.fill(
             &scene,
-            [60, 61],
+            &mut pool,
             |name| {
                 names.push(name.to_string());
                 Some(sprite())

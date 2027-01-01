@@ -204,7 +204,6 @@ impl Item {
         start: u16,
         uploads: &mut Vec<([u32; 2], Image)>,
     ) -> bool {
-        let sizes: Vec<[u32; 2]> = self.sizes(times).collect();
         let mut blocks = Vec::with_capacity(self.parts.len());
         for size in self.sizes_in_tiles(times) {
             let Some(block) = tiles.take(size) else {
@@ -214,15 +213,49 @@ impl Item {
             blocks.push(block);
         }
         self.hide(tiles);
+        let origins: Vec<[u32; 2]> = blocks.iter().map(|block| block.origin(start)).collect();
+        for (part, block) in self.parts.iter_mut().zip(blocks) {
+            part.block = Some(block);
+        }
+        uploads.extend(origins.iter().copied().zip(self.pictures(times)));
+        self.lay(times, start, &origins);
+        true
+    }
+
+    /// The room each of its textures takes on the sheet at `times`, its frame included.
+    pub fn rooms(&self, times: u32) -> impl Iterator<Item = [u32; 2]> + '_ {
+        let frame = 2 * self.frame();
+        self.sizes(times)
+            .map(move |size| size.map(|side| side + frame))
+    }
+
+    /// What goes into those rooms.
+    pub fn pictures(&self, times: u32) -> impl Iterator<Item = Image> + '_ {
+        let sizes = self.parts.iter().zip(self.sizes(times));
+        sizes.map(|(part, size)| {
+            let image = fitted(&part.image, size);
+            if self.frame() > 0 {
+                framed(&image)
+            } else {
+                image
+            }
+        })
+    }
+
+    /// Points the model at its textures in the rooms that start at `origins`, as pixels from the
+    /// cell `start`.
+    pub fn lay(&mut self, times: u32, start: u16, origins: &[[u32; 2]]) {
         let frame = self.frame();
         let first = cell_origin(start).map(|c| c as f32);
-        for ((part, block), size) in self.parts.iter_mut().zip(blocks).zip(&sizes) {
-            let origin = block.origin(start);
-            part.block = Some(block);
-            part.at = [0, 1].map(|i| (origin[i] + frame) as f32 - first[i]);
-            let image = fitted(&part.image, *size);
-            uploads.push((origin, if frame > 0 { framed(&image) } else { image }));
+        let place_of = |origin: [u32; 2]| [0, 1].map(|i| (origin[i] + frame) as f32 - first[i]);
+        let mut parts = self.parts.iter().zip(origins);
+        if self.shown && self.times == times && parts.all(|(part, &at)| part.at == place_of(at)) {
+            return;
         }
+        for (part, &origin) in self.parts.iter_mut().zip(origins) {
+            part.at = place_of(origin);
+        }
+        let sizes: Vec<[u32; 2]> = self.sizes(times).collect();
         for (quad, (part, home)) in self.sprite.model.quads.iter_mut().zip(&self.home) {
             if let (Some(part), Some(size)) = (self.parts.get(*part), sizes.get(*part)) {
                 let times = part.image.width as f32 / size[0] as f32;
@@ -242,7 +275,6 @@ impl Item {
         }
         self.times = times;
         self.shown = true;
-        true
     }
 
     pub fn hide(&mut self, tiles: &mut Tiles) {
