@@ -684,6 +684,28 @@ def pour(probe):
 
 
 @part
+def rest(probe):
+    """What needs more than one click: a hungry player, a full chest, another time of the day."""
+    hunger = ["effect give Alice hunger 2 255 true", "tick sprint 60"]
+    for item in (*FISH, "cod", "bread"):
+        for pitch in (-80.0, PITCH):
+            probe.click({"blocks": {"0 0 0": "stone"}, "item": item, "how": "item", "pitch": pitch, "before": hunger, "ticks": 60, "keep": True, "items": True, "ask": ["data get entity Alice foodLevel", "data get entity Alice SelectedItem"]})
+    full = '{Items:[{Slot:3b,id:"minecraft:dirt",count:5}]}'
+    for block, item in (("copper_chest", "honeycomb 3"), ("waxed_copper_chest", AXE), ("exposed_copper_chest", AXE)):
+        probe.click({"blocks": {"0 0 0": block + full}, "item": item, "sneak": True, "keep": True, "ask": [f"data get block {X} {Y} {Z}"]})
+    for time_of_day in range(0, 24000, 1000):
+        for inverted in ("false", "true"):
+            probe.click({"blocks": {"0 0 0": f"daylight_detector[inverted={inverted}]"}, "item": None, "before": [f"time set {time_of_day}"], "keep": True, "time": time_of_day})
+    probe.console("time set noon")
+    for note in range(25):
+        probe.click({"blocks": {"0 0 0": f"note_block[note={note}]"}, "item": None, "keep": True})
+    for count in (1, 2, 3):
+        for block, item in (("beehive[honey_level=5]", "glass_bottle"), ("water", "glass_bottle"), ("water", "bucket")):
+            for first in ("glass_bottle 5", "honey_bottle 3", "water_bucket", "stone 64"):
+                probe.click({"blocks": {"0 0 0": block}, "item": f"{item} {count}", "how": "on" if block != "water" else "item", "before": [f"item replace entity Alice container.9 with {first}", "item replace entity Alice container.1 with stone 1"], "keep": True})
+
+
+@part
 def nether(probe):
     """Water in the Nether."""
     probe.world = "minecraft:the_nether"
