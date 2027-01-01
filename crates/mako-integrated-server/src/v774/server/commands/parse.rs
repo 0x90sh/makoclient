@@ -7,10 +7,7 @@ use mako_protocol::v774::play::CommandProperties;
 
 use super::super::State;
 use super::block::TypedBlock;
-use super::item::item;
-use super::node::{
-    Node, ONE, PLAYERS, argument, count, least, leaves, message, parser, players, word,
-};
+use super::node::{Node, ONE, PLAYERS, argument, least, leaves, message, parser, players, word};
 use super::place::{Coordinate, Place};
 use super::who::Who;
 use super::words::{Parsed, Words, full, unknown_word, wrong};
@@ -50,8 +47,6 @@ pub struct Fill {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    Give(Who, String, i32),
-    Clear(Who, Option<String>, Option<i32>),
     AddExperience {
         who: Who,
         amount: i32,
@@ -99,34 +94,6 @@ pub fn parse(typed: &str, state: &State, full_rights: bool) -> Parsed<Command> {
         }
         _ if !full_rights => return Err(wrong("command.unknown.command", Vec::new(), 0)),
         "say" => return Ok(Command::Say(words.rest()?.into())),
-        "give" => {
-            let who = words.players()?;
-            let item = item(&mut words, state)?;
-            let count = match words.peek() {
-                Some(_) => words.whole(1)?,
-                None => 1,
-            };
-            Command::Give(who, item, count)
-        }
-        "clear" => {
-            let who = match words.peek() {
-                Some(_) => words.players()?,
-                None => Who::Own,
-            };
-            let item = match words.peek() {
-                Some("*") => {
-                    words.take();
-                    None
-                }
-                Some(_) => Some(item(&mut words, state)?),
-                None => None,
-            };
-            let most = match words.peek() {
-                Some(_) => Some(words.whole(0)?),
-                None => None,
-            };
-            Command::Clear(who, item, most)
-        }
         "xp" | "experience" => experience(&mut words)?,
         "tp" | "teleport" => teleport(&mut words)?,
         "kill" => Command::Kill(words.who_or_self()?),
@@ -330,34 +297,6 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
         vec![corner("from", corner("to", block))]
     };
     list.extend([
-        word(
-            "give",
-            false,
-            vec![players(
-                false,
-                vec![argument(
-                    "item",
-                    parser::ITEM_STACK,
-                    P::None,
-                    true,
-                    vec![count("count", 1)],
-                )],
-            )],
-        ),
-        word(
-            "clear",
-            true,
-            vec![players(
-                true,
-                vec![argument(
-                    "item",
-                    parser::ITEM_PREDICATE,
-                    P::None,
-                    true,
-                    vec![count("maxCount", 0)],
-                )],
-            )],
-        ),
         word("xp", false, xp()),
         word("experience", false, xp()),
         word("tp", false, tp()),
