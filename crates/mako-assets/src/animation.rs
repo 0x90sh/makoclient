@@ -363,6 +363,7 @@ mod tests {
                 },
             )]),
             mips: None,
+            gutter: 0,
         }
     }
 

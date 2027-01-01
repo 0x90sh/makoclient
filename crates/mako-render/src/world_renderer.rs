@@ -585,7 +585,7 @@ pub struct WorldRenderer {
     queue: GatedQueue,
     pipelines: Deferred<[wgpu::RenderPipeline; 4]>,
     /// The same passes for a 1.21.11 atlas, built when one is set.
-    pipelines_v774: Option<Deferred<[wgpu::RenderPipeline; 4]>>,
+    pipelines_v774: Option<[Deferred<[wgpu::RenderPipeline; 4]>; 2]>,
     translucent_depth: std::sync::OnceLock<wgpu::RenderPipeline>,
     /// The same for the terrain of 1.21.11 (`v774::BehindGlass`).
     glass_depth: std::sync::OnceLock<wgpu::RenderPipeline>,
@@ -602,6 +602,8 @@ pub struct WorldRenderer {
     atlas_tiles: HashMap<String, UvRect>,
     /// How many smaller copies a 1.21.11 atlas brought; `None` with an atlas of 1.8.9.
     atlas_copies: Option<u8>,
+    atlas_guttered: bool,
+    ringed_tile: Vec<u8>,
     tile_override: Option<Vec<[f32; 4]>>,
     terrain: TerrainSettings,
     texture_filter: TextureFilter,
@@ -844,6 +846,18 @@ fn shader_tiles(
 fn own_copies(atlas: &BlockAtlas) -> Option<u8> {
     let copies = atlas.mips.as_ref()?.len();
     Some(copies.min(usize::from(ATLAS_LEVELS)) as u8)
+}
+
+/// `rgba`, a square of `size`, with its outer texels repeated once around it.
+fn ring(out: &mut Vec<u8>, size: usize, rgba: &[u8]) {
+    out.clear();
+    for row in 0..size + 2 {
+        let from = row.saturating_sub(1).min(size - 1) * size * 4;
+        let line = &rgba[from..from + size * 4];
+        out.extend_from_slice(&line[..4]);
+        out.extend_from_slice(line);
+        out.extend_from_slice(&line[line.len() - 4..]);
+    }
 }
 
 /// Goes through the gated queue, so the tiles share the frame's other uploads.
@@ -1194,21 +1208,32 @@ fn v774_pipelines(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     color_format: wgpu::TextureFormat,
-) -> Deferred<[wgpu::RenderPipeline; 4]> {
-    terrain_pipelines(
-        device,
-        layout,
-        color_format,
-        crate::v774::TERRAIN_SHADER.into(),
+) -> [Deferred<[wgpu::RenderPipeline; 4]>; 2] {
+    [
         [
             "vs_v774",
             "fs_v774_opaque",
             "fs_v774_cutout",
             "fs_v774_translucent",
         ],
-        Some(wgpu::Face::Back),
-        true,
-    )
+        [
+            "vs_v774",
+            "fs_v774_opaque_framed",
+            "fs_v774_cutout_framed",
+            "fs_v774_translucent_framed",
+        ],
+    ]
+    .map(|names| {
+        terrain_pipelines(
+            device,
+            layout,
+            color_format,
+            crate::v774::TERRAIN_SHADER.into(),
+            names,
+            Some(wgpu::Face::Back),
+            true,
+        )
+    })
 }
 
 impl WorldRenderer {
@@ -1404,6 +1429,8 @@ impl WorldRenderer {
             section_ids: instance_ids(device, FIRST_SECTION_SLOTS),
             atlas_tiles: atlas.tiles.clone(),
             atlas_copies,
+            atlas_guttered: atlas.gutter > 0,
+            ringed_tile: Vec::new(),
             tile_override: None,
             terrain,
             texture_filter: TextureFilter::default(),
@@ -1849,22 +1876,20 @@ impl WorldRenderer {
         let levels = texture.mip_level_count();
         let mips = &mut self.tile_mips;
         let looks = &mut self.looks;
+        let mut ringed = self.atlas_guttered.then_some(&mut self.ringed_tile);
+        let mut write = |level: u32, x: u32, y: u32, size: u32, rgba: &[u8]| match &mut ringed {
+            Some(ringed) => {
+                ring(ringed, size as usize, rgba);
+                write_tile(queue, texture, level, x - 1, y - 1, size + 2, ringed);
+            }
+            None => write_tile(queue, texture, level, x, y, size, rgba),
+        };
         animator.advance(seconds, all, |update| {
             *looks += 1;
-            write_tile(
-                queue,
-                texture,
-                0,
-                update.x,
-                update.y,
-                update.size,
-                update.rgba,
-            );
+            write(0, update.x, update.y, update.size, update.rgba);
             if !update.mips.is_empty() {
                 for (level, rgba) in (1..levels).zip(update.mips) {
-                    write_tile(
-                        queue,
-                        texture,
+                    write(
                         level,
                         update.x >> level,
                         update.y >> level,
@@ -1875,15 +1900,7 @@ impl WorldRenderer {
                 return;
             }
             mips.for_each_level(update.rgba, update.size, levels, |level, size, rgba| {
-                write_tile(
-                    queue,
-                    texture,
-                    level,
-                    update.x >> level,
-                    update.y >> level,
-                    size,
-                    rgba,
-                );
+                write(level, update.x >> level, update.y >> level, size, rgba);
             });
         });
     }
@@ -2164,6 +2181,7 @@ impl WorldRenderer {
     pub(crate) fn set_atlas(&mut self, atlas: &BlockAtlas) {
         self.atlas_tiles.clone_from(&atlas.tiles);
         self.atlas_copies = own_copies(atlas);
+        self.atlas_guttered = atlas.gutter > 0;
         self.companion_source = companion_source(atlas);
         self.atlas_texture = atlas_texture(&self.device, &self.queue, atlas);
         if atlas.mips.is_some() && self.pipelines_v774.is_none() {
@@ -2384,6 +2402,8 @@ impl WorldRenderer {
             section_ids: _,
             atlas_tiles: _,
             atlas_copies: _,
+            atlas_guttered: _,
+            ringed_tile: _,
             terrain: _,
             texture_filter: _,
             pages: _,
@@ -2749,9 +2769,15 @@ impl WorldRenderer {
         let one_sided = kind == CUTOUT && self.two_sided_sections == 0;
         let kind = if one_sided { CUTOUT_ONE_SIDED } else { kind };
         match &self.pipelines_v774 {
-            Some(pipelines) if self.atlas_copies.is_some() => &pipelines[kind],
+            Some(pipelines) if self.atlas_copies.is_some() => {
+                &pipelines[usize::from(self.reads_once())][kind]
+            }
             _ => &self.pipelines[kind],
         }
+    }
+
+    fn reads_once(&self) -> bool {
+        self.atlas_guttered && !matches!(self.texture_filter, TextureFilter::Anisotropic(_))
     }
 
     fn open_pages(&self) -> usize {
@@ -3740,8 +3766,27 @@ mod tests {
         let last = |copies, levels| table(copies, levels)[MAX_TILES - 1];
         assert_eq!(last(Some(2), 4), [width.ilog2() as f32, 2.0, 4.0, 0.0]);
         assert_eq!(last(Some(2), 1)[1], 1.0);
+        assert!(!r.reads_once());
+        r.set_atlas(&BlockAtlas { gutter: 16, ..new });
+        assert!(r.reads_once());
+        r.set_texture_filter(TextureFilter::Anisotropic(1));
+        assert!(!r.reads_once());
         r.set_atlas(&old);
         assert!(!r.see_through_hides());
+    }
+
+    #[test]
+    fn a_ring_repeats_the_outer_texels() {
+        let rgba: Vec<u8> = (1..=4).flat_map(|i| [i; 4]).collect();
+        let mut out = vec![9; 128];
+        ring(&mut out, 2, &rgba);
+        let texels: Vec<u8> = out
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|texel| texel[0])
+            .collect();
+        assert_eq!(texels, [1, 1, 2, 2, 1, 1, 2, 2, 3, 3, 4, 4, 3, 3, 4, 4]);
     }
 
     #[test]

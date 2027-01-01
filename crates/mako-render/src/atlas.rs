@@ -152,6 +152,7 @@ pub fn checker_atlas() -> BlockAtlas {
         },
         tiles,
         mips: None,
+        gutter: 0,
     }
 }
 

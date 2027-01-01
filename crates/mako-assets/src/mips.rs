@@ -322,6 +322,16 @@ pub(crate) fn finish_atlas(atlas: &mut BlockAtlas, rules: &HashMap<String, MipRu
             put(mip, [x >> level, y >> level, side >> level], copy);
         }
     }
+    let gutter = atlas.gutter as usize;
+    if gutter > 0 {
+        for &[x, y, side] in &places {
+            repeat_edges(&mut atlas.image, [x, y, side], gutter);
+            for (level, mip) in (1..).zip(&mut mips) {
+                let at = [x >> level, y >> level, side >> level];
+                repeat_edges(mip, at, gutter >> level);
+            }
+        }
+    }
     atlas.mips = Some(mips);
 }
 
@@ -330,6 +340,21 @@ fn put(image: &mut Image, [x, y, side]: [usize; 3], rgba: &[u8]) {
     for (row, line) in rgba.chunks_exact(side.max(1) * 4).enumerate() {
         let to = ((y + row) * width + x) * 4;
         image.rgba[to..to + line.len()].copy_from_slice(line);
+    }
+}
+
+fn repeat_edges(image: &mut Image, [x, y, side]: [usize; 3], by: usize) {
+    if side == 0 {
+        return;
+    }
+    let width = image.width as usize;
+    for row in y - by..y + side + by {
+        for column in x - by..x + side + by {
+            let from = row.clamp(y, y + side - 1) * width + column.clamp(x, x + side - 1);
+            image
+                .rgba
+                .copy_within(from * 4..from * 4 + 4, (row * width + column) * 4);
+        }
     }
 }
 
@@ -529,6 +554,37 @@ mod tests {
             }
         }
         mips.len()
+    }
+
+    #[test]
+    fn every_copy_repeats_the_outer_texels_around_each_tile() {
+        let tile = |first: u8| Image {
+            width: 16,
+            height: 16,
+            rgba: (0..=255u8).flat_map(|i| [i, first, i % 16, 255]).collect(),
+        };
+        let tiles = vec![("a".to_string(), tile(10)), ("b".to_string(), tile(200))];
+        let mut atlas = crate::atlas::pack_atlas_unscaled(tiles).unwrap();
+        finish_atlas(&mut atlas, &HashMap::new());
+        let mips = atlas.mips.as_ref().unwrap();
+        assert_eq!(mips.len(), 4);
+        for name in ["a", "b"] {
+            let (x, y, side) = crate::animation::tile_origin(&atlas, name).unwrap();
+            for (level, image) in std::iter::once(&atlas.image).chain(mips).enumerate() {
+                let [x, y, side] = [x, y, side].map(|v| (v >> level) as usize);
+                let gutter = atlas.gutter as usize >> level;
+                let texel = |column: usize, row: usize| {
+                    &image.rgba[(row * image.width as usize + column) * 4..][..4]
+                };
+                for row in y - gutter..y + side + gutter {
+                    for column in x - gutter..x + side + gutter {
+                        let nearest =
+                            texel(column.clamp(x, x + side - 1), row.clamp(y, y + side - 1));
+                        assert_eq!(texel(column, row), nearest, "{name} copy {level}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
