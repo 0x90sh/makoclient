@@ -2529,7 +2529,6 @@ impl Session {
                 location: pos,
                 block_state: state as i32,
             })?;
-            out.send_all(&world.light_update(pos.x >> 4, pos.z >> 4))?;
             for (at, single) in doubled::left_alone(&self.config.blocks, world, pos) {
                 world.set_block(at.x, at.y, at.z, single);
                 out.send_all(&play_cb::BlockUpdate {
