@@ -110,6 +110,32 @@ mod food;
 mod held;
 mod made;
 #[cfg(test)]
+mod made_air;
+#[cfg(test)]
+mod made_beyond;
+#[cfg(test)]
+mod made_chargedlevels;
+#[cfg(test)]
+mod made_cost;
+#[cfg(test)]
+mod made_entries1700;
+#[cfg(test)]
+mod made_entries200000;
+#[cfg(test)]
+mod made_firsttwo;
+#[cfg(test)]
+mod made_levels17;
+#[cfg(test)]
+mod made_levels32;
+#[cfg(test)]
+mod made_noweight;
+#[cfg(test)]
+mod made_onlynan;
+#[cfg(test)]
+mod made_remainder;
+#[cfg(test)]
+mod made_uncounted;
+#[cfg(test)]
 mod sign_tests;
 mod signs;
 mod use_blocks;

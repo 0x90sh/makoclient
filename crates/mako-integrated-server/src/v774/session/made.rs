@@ -6,7 +6,7 @@ use mako_world_v774::{ItemRegistry, bundle, stack_limit};
 use super::{MAX_GUEST_STACK, Session, data_size};
 
 /// A box with a bundle that is full of sixteen bundles, one in another.
-const MOST_LEVELS: usize = 18;
+pub(super) const MOST_LEVELS: usize = 18;
 /// Twice what a box of 27 bundles with 64 stacks each needs, and more.
 const MOST_ENTRIES: usize = 4096;
 /// No block has more places for items.
@@ -20,14 +20,14 @@ impl Session {
     }
 }
 
-struct Check<'a> {
+pub(super) struct Check<'a> {
     items: &'a ItemRegistry,
     /// How many more entries are looked at.
     left: usize,
 }
 
 impl<'a> Check<'a> {
-    fn new(items: &'a ItemRegistry) -> Self {
+    pub(super) fn new(items: &'a ItemRegistry) -> Self {
         Self {
             items,
             left: MOST_ENTRIES,
@@ -40,7 +40,7 @@ impl<'a> Check<'a> {
         left.is_some()
     }
 
-    fn passes(&mut self, stack: &Slot, levels: usize) -> bool {
+    pub(super) fn passes(&mut self, stack: &Slot, levels: usize) -> bool {
         let Some(levels) = levels.checked_sub(1) else {
             return false;
         };
