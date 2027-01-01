@@ -1852,9 +1852,6 @@ impl App {
         let measured = frame_stats.is_some() || measured_run(&options);
         let first_start = first_start.filter(|_| !measured && !crate::safe_mode::active());
         let perf_env = crate::perfrec::env_enabled();
-        mako_render::request_gpu_timing(
-            frame_stats.is_some() || game_options.perf_record || perf_env,
-        );
         crate::model_cosmetics::set_hats_replace_helmets(game_options.hat_replaces_helmet);
         let (assets, hd_capes) = {
             let names = game_options.resource_packs.clone();
@@ -10118,6 +10115,7 @@ impl App {
             options.fullscreen_mode,
             options.fps_limit(),
         );
+        let meshes = game.take_meshes();
         let Some(renderer) = game.renderer_mut() else {
             return;
         };
@@ -10135,14 +10133,15 @@ impl App {
             fps_limit: fps_limit.unwrap_or(0),
             entities: view.entities,
             players: 0,
-            chunks_loaded: 0,
-            mesh_pending: 0,
+            chunks_loaded: view.chunks_loaded,
+            mesh_pending: view.mesh_pending,
             post: renderer.post_parts(),
         };
         renderer.drain_gpu_frames(|frame| perf.gpu(frame));
         perf.set_gpu_frame(renderer.gpu_frame());
-        if perf.end(Instant::now(), context, 0, None) {
-            perf.set_slow(0, renderer.world().stats().draw_calls);
+        let draw_calls = renderer.world().stats().draw_calls;
+        if perf.end(Instant::now(), context, meshes, Some(game.packets_mut())) {
+            perf.set_slow(game.player_count(), draw_calls);
         }
     }
 
@@ -10186,7 +10185,6 @@ impl App {
                 renderer.adapter_info(),
                 renderer.present_mode(),
                 renderer.gpu_timing_mode(),
-                mako_render::gpu_timing_requested(),
             );
             self.perf = crate::perfrec::dir()
                 .and_then(|dir| crate::perfrec::Recorder::start(dir, now, gpu));
@@ -11446,7 +11444,10 @@ impl App {
                 post: gfx.renderer.post_parts(),
             };
             let meshes = u32::try_from(self.chunk_updates).unwrap_or(u32::MAX);
-            let packets = self.net.as_mut().map(|net| net.packets_mut());
+            let packets = self
+                .net
+                .as_mut()
+                .map(|net| net.packets_mut() as &mut dyn crate::framestats::CountedPackets);
             if let Some(p) = &mut self.perf {
                 p.stage(10, t_phase.elapsed());
                 gfx.renderer.drain_gpu_frames(|frame| p.gpu(frame));

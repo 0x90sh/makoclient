@@ -737,24 +737,6 @@ fn multi_draw_supported(adapter: &wgpu::Adapter) -> bool {
             .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE)
 }
 
-static GPU_TIMING_REQUESTED: AtomicBool = AtomicBool::new(false);
-
-pub fn request_gpu_timing(requested: bool) {
-    GPU_TIMING_REQUESTED.store(requested, Ordering::Relaxed);
-}
-
-pub fn gpu_timing_requested() -> bool {
-    GPU_TIMING_REQUESTED.load(Ordering::Relaxed)
-}
-
-fn timing_features() -> wgpu::Features {
-    if gpu_timing_requested() {
-        TimingMode::features()
-    } else {
-        wgpu::Features::empty()
-    }
-}
-
 /// The default limits stop a surface at 8192 pixels, less than a scaled Retina desktop or three
 /// 4K screens side by side can be.
 fn device_limits(offered: &wgpu::Limits) -> wgpu::Limits {
@@ -787,7 +769,7 @@ async fn open_device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Que
         | wgpu::Features::RG11B10UFLOAT_RENDERABLE
         | wgpu::Features::FLOAT32_FILTERABLE
         | wgpu::Features::FLOAT32_BLENDABLE
-        | timing_features())
+        | TimingMode::features())
         & adapter.features();
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {

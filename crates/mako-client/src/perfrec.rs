@@ -1,18 +1,17 @@
-use std::fmt::{self, Write as _};
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{BufWriter, Write as _};
-use std::mem::{Discriminant, discriminant};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use mako_protocol::client::ServerEvent;
 use mako_render::{GpuFrame, PASSES, SECTIONS, TimingMode};
 use rustc_hash::FxHashMap;
 
+pub use crate::framestats::PacketCounter;
 use crate::framestats::{
-    EVENTS, LOOP_GAP, NETWORK, PHASES, RECORD_PHASES, RECORD_STAGES, SlowInput,
+    CountedPackets, EVENTS, LOOP_GAP, NETWORK, PHASES, RECORD_PHASES, RECORD_STAGES, SlowInput,
 };
 
 pub const STAGES: usize = RECORD_STAGES;
@@ -295,9 +294,8 @@ impl GpuInfo {
         info: &wgpu::AdapterInfo,
         present_mode: wgpu::PresentMode,
         mode: TimingMode,
-        requested: bool,
     ) -> Self {
-        let timed = requested && mode != TimingMode::Unsupported;
+        let timed = mode != TimingMode::Unsupported;
         Self {
             adapter: info.name.clone(),
             backend: format!("{:?}", info.backend),
@@ -306,11 +304,7 @@ impl GpuInfo {
                 .trim()
                 .to_owned(),
             present_mode: format!("{present_mode:?}"),
-            timing: if requested {
-                mode.name()
-            } else {
-                "off until restart"
-            },
+            timing: mode.name(),
             timed,
         }
     }
@@ -582,97 +576,6 @@ impl Minute {
     }
 }
 
-#[derive(Default)]
-struct NameWriter {
-    name: String,
-}
-
-impl fmt::Write for NameWriter {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
-        for c in text.chars() {
-            if !(c.is_ascii_alphanumeric() || c == '_') || self.name.len() >= 48 {
-                return Err(fmt::Error);
-            }
-            self.name.push(c);
-        }
-        Ok(())
-    }
-}
-
-pub struct PacketCounter {
-    enabled: bool,
-    arrived: bool,
-    index: FxHashMap<Discriminant<ServerEvent>, usize>,
-    names: Vec<String>,
-    counts: Vec<u32>,
-}
-
-impl Default for PacketCounter {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            arrived: false,
-            index: FxHashMap::with_capacity_and_hasher(PACKET_TYPES, Default::default()),
-            names: Vec::with_capacity(PACKET_TYPES),
-            counts: Vec::with_capacity(PACKET_TYPES),
-        }
-    }
-}
-
-impl PacketCounter {
-    pub fn set_enabled(&mut self, enabled: bool) {
-        self.enabled = enabled;
-    }
-
-    /// Whether a packet came in since the last call, recorder on or off.
-    pub fn take_arrived(&mut self) -> bool {
-        std::mem::take(&mut self.arrived)
-    }
-
-    pub fn count(&mut self, event: &ServerEvent) {
-        self.arrived = true;
-        if !self.enabled {
-            return;
-        }
-        let key = discriminant(event);
-        let slot = match self.index.get(&key) {
-            Some(&slot) => slot,
-            None => self.add(key, event),
-        };
-        if let Some(count) = self.counts.get_mut(slot) {
-            *count = count.saturating_add(1);
-        }
-    }
-
-    fn add(&mut self, key: Discriminant<ServerEvent>, event: &ServerEvent) -> usize {
-        let mut writer = NameWriter::default();
-        let _ = write!(writer, "{event:?}");
-        let slot = self.names.len();
-        self.names.push(writer.name);
-        self.counts.push(0);
-        self.index.insert(key, slot);
-        slot
-    }
-
-    fn drain_into(&mut self, totals: &mut FxHashMap<String, u32>) -> u32 {
-        let mut all = 0u32;
-        for (name, count) in self.names.iter().zip(self.counts.iter_mut()) {
-            if *count == 0 {
-                continue;
-            }
-            all = all.saturating_add(*count);
-            match totals.get_mut(name.as_str()) {
-                Some(total) => *total = total.saturating_add(*count),
-                None => {
-                    totals.insert(name.clone(), *count);
-                }
-            }
-            *count = 0;
-        }
-        all
-    }
-}
-
 fn top_packets(totals: &FxHashMap<String, u32>) -> Vec<(String, u32)> {
     let mut rows: Vec<(String, u32)> = totals
         .iter()
@@ -863,7 +766,7 @@ impl Recorder {
         now: Instant,
         context: Context,
         meshes: u32,
-        packets: Option<&mut PacketCounter>,
+        packets: Option<&mut dyn CountedPackets>,
     ) -> bool {
         self.last_end = Some(now);
         self.context = Context {
@@ -1300,7 +1203,7 @@ mod tests {
         let t0 = Instant::now();
         let mut recorder =
             Recorder::start(dir.path().to_path_buf(), t0, GpuInfo::default()).expect("recorder");
-        let mut packets = PacketCounter::default();
+        let mut packets = <PacketCounter>::default();
         let context = Context {
             in_game: true,
             ..Context::default()
@@ -1345,22 +1248,12 @@ mod tests {
     }
 
     #[test]
-    fn an_arrival_is_reported_once_with_the_recorder_off() {
-        let mut packets = PacketCounter::default();
-        assert!(!packets.take_arrived());
-        packets.count(&ServerEvent::Statistics(Vec::new()));
-        assert!(packets.names.is_empty());
-        assert!(packets.take_arrived());
-        assert!(!packets.take_arrived());
-    }
-
-    #[test]
     fn frames_outside_a_world_or_without_focus_are_ignored() {
         let dir = tempfile::tempdir().expect("temp dir");
         let t0 = Instant::now();
         let mut recorder =
             Recorder::start(dir.path().to_path_buf(), t0, GpuInfo::default()).expect("recorder");
-        let mut packets = PacketCounter::default();
+        let mut packets = <PacketCounter>::default();
         let mut at = t0;
         for context in [
             Context::default(),
@@ -1498,7 +1391,7 @@ mod tests {
             ..GpuInfo::default()
         };
         let mut recorder = Recorder::start(dir.path().to_path_buf(), t0, gpu).expect("recorder");
-        let mut packets = PacketCounter::default();
+        let mut packets = <PacketCounter>::default();
         let context = Context {
             in_game: true,
             ..Context::default()
