@@ -6,14 +6,14 @@ use mako_protocol::packet::{Packet, packet_id};
 use mako_protocol::v774::entities::clientbound::UpdateAttributes;
 use mako_protocol::v774::entities::serverbound::PlayerCommand;
 use mako_protocol::v774::play::clientbound::{Login, SyncPosition};
-use mako_protocol::v774::play::serverbound::{ConfirmTeleport, MovePlayerStatusOnly};
+use mako_protocol::v774::play::serverbound::{ConfirmTeleport, MovePlayerStatusOnly, SetHeldSlot};
 use mako_world_v774::{ItemRegistry, ReportNames};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 use super::super::super::guests::Guest as Known;
 use super::super::super::session::PlayerMode;
-use super::super::hostile_tests::{Guest, OWNER, Server, config};
+use super::super::hostile_tests::{Guest, OWNER, Server, command, config};
 use super::super::*;
 
 const TRACE: &str =
@@ -31,6 +31,15 @@ const BASES: [(i32, f64); 3] = [
     (BLOCK_RANGE, 4.5),
     (ENTITY_RANGE, 3.0),
     (MOVEMENT_SPEED, 0.1_f32 as f64),
+];
+
+/// The steps that change the entity data as well. The real server told them after about 30 ms, and
+/// what only the items change after 77 to 132 ms.
+const SPRINTS: [&str; 4] = [
+    "sprint",
+    "stop sprinting",
+    "sprint, stop and sprint",
+    "stop sprinting for good",
 ];
 
 /// Id, base and modifiers by name. The real server sends them in no fixed order.
@@ -191,9 +200,14 @@ fn a_player_is_told_its_attributes_like_by_the_real_server() {
     let mut scene = Scene::new(&trace);
     // Everything that differs, so that one failure shows the whole picture.
     let mut wrong = Vec::new();
-    let first: Vec<Told> = (0..4).flat_map(|_| scene.tick()[0].clone()).collect();
+    let mut first: [Vec<Told>; 2] = Default::default();
+    for _ in 0..4 {
+        for (first, new) in first.iter_mut().zip(scene.tick()) {
+            first.extend(new);
+        }
+    }
     let bases: Told = BASES.map(|(id, base)| (id, base, Vec::new())).to_vec();
-    if first != [bases] {
+    if first != [[bases.clone()], [bases]] {
         wrong.push(format!("after joining: {first:?}"));
     }
 
@@ -206,10 +220,11 @@ fn a_player_is_told_its_attributes_like_by_the_real_server() {
         }
         // The real server tells changes of attributes in every second tick, or at once together
         // with a change of the entity data.
+        let latest = if SPRINTS.contains(&name) { 1 } else { 3 };
         let mut ours: [Vec<Told>; 2] = Default::default();
         for tick in 1..=step["ticks"].as_u64().unwrap() {
             for (ours, new) in ours.iter_mut().zip(scene.tick()) {
-                if !new.is_empty() && tick > 3 {
+                if !new.is_empty() && tick > latest {
                     wrong.push(format!("{name}: late, in tick {tick}"));
                 }
                 ours.extend(new);
@@ -234,21 +249,52 @@ fn a_player_is_told_its_attributes_like_by_the_real_server() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Plays one step of the recording and waits until everything about it was told.
+fn play(scene: &mut Scene, trace: &Value, name: &str) {
+    let mut steps = trace["steps"].as_array().unwrap().iter();
+    let step = steps.find(|step| step["name"] == name).unwrap();
+    for packet in step["packets"].as_array().unwrap() {
+        scene.server.give(PROBE, with_id(&packet[0], &packet[1]));
+    }
+    (0..3).for_each(|_| drop(scene.tick()));
+}
+
+/// What only the items change is told on a beat of two ticks.
+#[test]
+fn items_are_told_in_every_second_tick() {
+    let trace: Value = serde_json::from_str(TRACE).unwrap();
+    let mut scene = Scene::new(&trace);
+    play(&mut scene, &trace, "creative");
+    play(&mut scene, &trace, "the hotbar");
+    let mut told_after = |slot: i16, pause: usize| {
+        (0..pause).for_each(|_| drop(scene.tick()));
+        scene.server.send(PROBE, &SetHeldSlot { slot });
+        (1..9).find(|_| !scene.tick()[0].is_empty())
+    };
+    assert!(told_after(1, 0).is_some());
+    assert_eq!(told_after(0, 0), Some(2), "right after the beat");
+    assert_eq!(told_after(1, 1), Some(1), "right before the beat");
+    assert_eq!(told_after(0, 2), Some(2), "a whole beat later");
+}
+
+/// Only Creative Mode reaches farther.
+#[test]
+fn a_spectator_has_the_plain_reach() {
+    let trace: Value = serde_json::from_str(TRACE).unwrap();
+    let mut scene = Scene::new(&trace);
+    play(&mut scene, &trace, "creative");
+    scene.server.send(PROBE, &command("gamemode spectator"));
+    let told = heard(&mut scene, 3, ENTITY_RANGE);
+    assert!(told.len() == 1 && told[0].is_empty(), "{told:?}");
+}
+
 #[test]
 fn a_newcomer_hears_the_attributes_of_those_who_are_there() {
     let trace: Value = serde_json::from_str(TRACE).unwrap();
     let mut scene = Scene::new(&trace);
-    let armed = |scene: &mut Scene| {
-        for name in ["creative", "the hotbar", "a helmet"] {
-            let mut steps = trace["steps"].as_array().unwrap().iter();
-            let step = steps.find(|step| step["name"] == name).unwrap();
-            for packet in step["packets"].as_array().unwrap() {
-                scene.server.give(PROBE, with_id(&packet[0], &packet[1]));
-            }
-            (0..3).for_each(|_| drop(scene.tick()));
-        }
-    };
-    armed(&mut scene);
+    for name in ["creative", "the hotbar", "a helmet"] {
+        play(&mut scene, &trace, name);
+    }
     let known = Known::new("Late".into(), None);
     let late = scene
         .server
