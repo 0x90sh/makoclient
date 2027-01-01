@@ -2,15 +2,16 @@ name: Worldgen oracle
 
 # Runs the real 1.21.11 server as a black box to make golden worlds for fixed seeds and a stage
 # (tools/worldgen-oracle), then compares our generator block by block (crates/mako-difftest
-# tests/worldgen_1211.rs). The jars come from Mojang's public version manifest at run time and
-# are never committed; only the per-section hash files may be.
+# tests/worldgen_1211.rs and worldgen_surface_1211.rs). The jars come from Mojang's public version
+# manifest at run time and are never committed; only the per-section hash files may be.
 
 on:
   push:
     branches: [main]
     paths:
       - 'crates/mako-integrated-server/src/v774/worldgen/**'
-      - 'crates/mako-difftest/tests/worldgen_1211.rs'
+      - 'crates/mako-difftest/tests/worldgen_*'
+      - 'crates/mako-difftest/tests/worldgen_files/**'
       - 'crates/mako-difftest/tests/golden/1.21.11/**'
       - 'tools/worldgen-oracle/**'
       - '.github/workflows/worldgen-oracle.yml'
@@ -18,7 +19,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'crates/mako-integrated-server/src/v774/worldgen/**'
-      - 'crates/mako-difftest/tests/worldgen_1211.rs'
+      - 'crates/mako-difftest/tests/worldgen_*'
+      - 'crates/mako-difftest/tests/worldgen_files/**'
       - 'crates/mako-difftest/tests/golden/1.21.11/**'
       - 'tools/worldgen-oracle/**'
       - '.github/workflows/worldgen-oracle.yml'
@@ -29,7 +31,7 @@ on:
         default: 0 1 -1 mako 7489375462958107353
       stages:
         description: Stage data packs (space separated; B0 biomes, S0, P_NOCAVE, P_NO3D, P_3D, P_3DRAW, T0, SP_* surface probes, FULL)
-        default: B0 S0
+        default: B0 S0 T0
       runs:
         description: JSON list of {preset, center, radius}; "places" (biome names) instead of the center, and own "stages" and "seeds" if wanted
         default: '[{"preset":"normal","center":"0 0","radius":16}]'
@@ -54,8 +56,8 @@ jobs:
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 300 || 60 }}
     env:
       SEEDS: ${{ inputs.seeds || '0 mako 7489375462958107353' }}
-      STAGES: ${{ inputs.stages || 'B0 S0' }}
-      RUNS: ${{ inputs.runs || '[{"preset":"amplified","center":"0 0","radius":8},{"preset":"normal","center":"12000 -9000","radius":8},{"preset":"normal","center":"-15 -6","radius":4}]' }}
+      STAGES: ${{ inputs.stages || 'B0 S0 T0' }}
+      RUNS: ${{ inputs.runs || '[{"preset":"amplified","center":"0 0","radius":8},{"preset":"normal","center":"12000 -9000","radius":8},{"preset":"normal","center":"-15 -6","radius":4},{"preset":"normal","places":"frozen_ocean swamp mangrove_swamp windswept_hills jagged_peaks grove windswept_gravelly_hills old_growth_pine_taiga old_growth_spruce_taiga ice_spikes deep_lukewarm_ocean","radius":4,"stages":"T0"},{"preset":"normal","places":"stony_peaks mushroom_fields","radius":4,"stages":"T0","seeds":"0 mako"},{"preset":"normal","center":"0 0","radius":4,"stages":"SP_LEVEL_VANILLA SP_LEVEL_WAVES SP_DEPTH SP_SECONDARY SP_SECONDARY_STRONG SP_HOLE SP_HOLE_STRONG SP_Y_ABOVE SP_Y_ABOVE_MULTIPLIER SP_Y_ABOVE_DEPTH SP_STEEP SP_FLOOR SP_CEILING SP_WATER SP_WATER_DEPTH SP_WATER_MULTIPLIER","seeds":"0"}]' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -121,7 +123,7 @@ jobs:
           for dir in "$GITHUB_WORKSPACE"/golden/*/; do
             echo "== $(basename "$dir")"
             MAKO_WORLDGEN_GOLDEN="$dir" MAKO_WORLDGEN_REPORT="${dir}report.txt" \
-              cargo test --release -p mako-difftest --test worldgen_1211 -- --nocapture --test-threads=1 || status=1
+              cargo test --release -p mako-difftest --no-fail-fast --test worldgen_1211 --test worldgen_surface_1211 -- --nocapture --test-threads=1 || status=1
           done
           exit $status
       - name: Table in the job summary
@@ -135,7 +137,7 @@ jobs:
             echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           rows=0
-          for table in golden/*/blocks.md golden/*/biomes.md; do
+          for table in golden/*/blocks.md golden/*/biomes.md golden/*/surface.md; do
             [ -s "$table" ] || continue
             sed "s/^/| $(basename "$(dirname "$table")") /" "$table" | tee -a "$GITHUB_STEP_SUMMARY"
             rows=$((rows + 1))
@@ -148,6 +150,7 @@ jobs:
           path: |
             golden/*/report.txt
             golden/*/biome-report.txt
+            golden/*/surface-report.txt
             golden/*/*.hashes
             golden/*/*.server.log
           retention-days: 30

@@ -22,6 +22,8 @@ use mako_integrated_server::v774::worldgen::{
 };
 use sha2::{Digest, Sha256};
 
+mod worldgen_files;
+
 const OTHER: u8 = 255;
 const SECTION: usize = 4096;
 
@@ -305,34 +307,6 @@ fn ratchet(stage: &str) -> f64 {
         .unwrap_or_else(|| panic!("ratchet.txt has no line for stage {stage}"))
 }
 
-/// The files of the worlds that the oracle listed in the folder's `worlds.txt`, only those of
-/// the stages that `mine` takes. A file that is not there goes to `missing` instead.
-fn listed_worlds(
-    dir: &str,
-    ending: &str,
-    mine: impl Fn(&str) -> bool,
-    missing: &mut Vec<String>,
-) -> Vec<PathBuf> {
-    let list = Path::new(dir).join("worlds.txt");
-    let list = std::fs::read_to_string(&list)
-        .unwrap_or_else(|e| panic!("{}: {e}; the oracle writes it", list.display()));
-    let (found, lost): (Vec<_>, Vec<_>) = list
-        .lines()
-        .filter(|world| mine(world))
-        .map(|world| Path::new(dir).join(format!("{world}.{ending}.gz")))
-        .partition(|file| file.is_file());
-    let lost = lost.iter().map(|file| file.display());
-    missing.extend(lost.map(|file| format!("the real server's world is missing: {file}")));
-    found
-}
-
-/// Rows for the workflow's job summary, next to the report.
-fn write_table(name: &str, rows: &str) {
-    if let Ok(path) = std::env::var("MAKO_WORLDGEN_REPORT") {
-        let _ = std::fs::write(Path::new(&path).with_file_name(name), rows);
-    }
-}
-
 #[test]
 fn terrain_shape_matches_vanilla() {
     let Ok(jar) = std::env::var("MAKO_WORLDGEN_JAR") else {
@@ -345,8 +319,9 @@ fn terrain_shape_matches_vanilla() {
     let mut failures = Vec::new();
 
     if let Ok(dir) = std::env::var("MAKO_WORLDGEN_GOLDEN") {
-        let blocks = |world: &str| !world.contains("-B0") && !world.contains("-T0");
-        let files = listed_worlds(&dir, "blocks", blocks, &mut failures);
+        // `worldgen_surface_1211.rs` compares T0 and the SP probes.
+        let blocks = |world: &str| !["-B0", "-T0", "-SP_"].iter().any(|s| world.contains(s));
+        let files = worldgen_files::listed(&dir, "blocks", blocks, &mut failures);
         if files.is_empty() && failures.is_empty() {
             // A biome-only run (stage B0); `biomes_match_vanilla` compares it.
             eprintln!("no blocks to compare in {dir}");
@@ -552,7 +527,7 @@ fn terrain_shape_matches_vanilla() {
     if let Ok(path) = std::env::var("MAKO_WORLDGEN_REPORT") {
         let _ = std::fs::write(path, &report);
     }
-    write_table("blocks.md", &summary);
+    worldgen_files::write_table("blocks.md", &summary);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
@@ -731,7 +706,7 @@ fn biomes_match_vanilla() {
         return;
     };
     let mut missing = Vec::new();
-    let files = listed_worlds(&dir, "biomes", |world| world.contains("-B0"), &mut missing);
+    let files = worldgen_files::listed(&dir, "biomes", |world| world.contains("-B0"), &mut missing);
     if files.is_empty() && missing.is_empty() {
         eprintln!("no B0 in {dir}; skipping");
         return;
@@ -947,7 +922,7 @@ fn biomes_match_vanilla() {
         let path = Path::new(&path).with_file_name("biome-report.txt");
         let _ = std::fs::write(path, &report);
     }
-    write_table("biomes.md", &summary);
+    worldgen_files::write_table("biomes.md", &summary);
     assert!(missing.is_empty(), "{}", missing.join("\n"));
     assert!(
         worst >= floor,
