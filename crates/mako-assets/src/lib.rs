@@ -175,6 +175,7 @@ pub struct BlockAtlas {
     /// The smaller copies of a 1.21.11 atlas, largest first. `None` for 1.8.9, where the renderer
     /// makes them.
     pub mips: Option<Vec<Image>>,
+    pub gutter: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -567,7 +568,7 @@ impl VersionJar {
             .iter()
             .map(|(stem, image)| (stem.clone(), Cow::Borrowed(image)))
             .collect();
-        atlas::pack_tiles(tiles, MAX_ATLAS_SIZE, true)
+        atlas::pack_tiles(tiles, MAX_ATLAS_SIZE, true, 0)
     }
 
     pub fn block_atlas(&mut self) -> Result<BlockAtlas> {

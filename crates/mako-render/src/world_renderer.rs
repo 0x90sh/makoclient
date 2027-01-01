@@ -602,6 +602,8 @@ pub struct WorldRenderer {
     atlas_tiles: HashMap<String, UvRect>,
     /// How many smaller copies a 1.21.11 atlas brought; `None` with an atlas of 1.8.9.
     atlas_copies: Option<u8>,
+    atlas_guttered: bool,
+    ringed_tile: Vec<u8>,
     tile_override: Option<Vec<[f32; 4]>>,
     terrain: TerrainSettings,
     texture_filter: TextureFilter,
@@ -819,6 +821,7 @@ fn shader_tiles(
     atlas: &wgpu::Texture,
     settings: &TerrainSettings,
     filter: TextureFilter,
+    guttered: bool,
 ) -> [[f32; 4]; MAX_TILES] {
     let Some(copies) = copies else {
         return tiles;
@@ -835,7 +838,7 @@ fn shader_tiles(
         atlas.width().ilog2() as f32,
         f32::from(smallest),
         filter.number(),
-        0.0,
+        f32::from(u8::from(guttered)),
     ];
     tiles
 }
@@ -844,6 +847,18 @@ fn shader_tiles(
 fn own_copies(atlas: &BlockAtlas) -> Option<u8> {
     let copies = atlas.mips.as_ref()?.len();
     Some(copies.min(usize::from(ATLAS_LEVELS)) as u8)
+}
+
+/// `rgba`, a square of `size`, with its outer texels repeated once around it.
+fn ring(out: &mut Vec<u8>, size: usize, rgba: &[u8]) {
+    out.clear();
+    for row in 0..size + 2 {
+        let from = row.saturating_sub(1).min(size - 1) * size * 4;
+        let line = &rgba[from..from + size * 4];
+        out.extend_from_slice(&line[..4]);
+        out.extend_from_slice(line);
+        out.extend_from_slice(&line[line.len() - 4..]);
+    }
 }
 
 /// Goes through the gated queue, so the tiles share the frame's other uploads.
@@ -1267,6 +1282,7 @@ impl WorldRenderer {
                 &atlas_texture,
                 &terrain,
                 TextureFilter::default(),
+                atlas.gutter > 0,
             ),
         };
         let statics_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1404,6 +1420,8 @@ impl WorldRenderer {
             section_ids: instance_ids(device, FIRST_SECTION_SLOTS),
             atlas_tiles: atlas.tiles.clone(),
             atlas_copies,
+            atlas_guttered: atlas.gutter > 0,
+            ringed_tile: Vec::new(),
             tile_override: None,
             terrain,
             texture_filter: TextureFilter::default(),
@@ -1849,22 +1867,20 @@ impl WorldRenderer {
         let levels = texture.mip_level_count();
         let mips = &mut self.tile_mips;
         let looks = &mut self.looks;
+        let mut ringed = self.atlas_guttered.then_some(&mut self.ringed_tile);
+        let mut write = |level: u32, x: u32, y: u32, size: u32, rgba: &[u8]| match &mut ringed {
+            Some(ringed) => {
+                ring(ringed, size as usize, rgba);
+                write_tile(queue, texture, level, x - 1, y - 1, size + 2, ringed);
+            }
+            None => write_tile(queue, texture, level, x, y, size, rgba),
+        };
         animator.advance(seconds, all, |update| {
             *looks += 1;
-            write_tile(
-                queue,
-                texture,
-                0,
-                update.x,
-                update.y,
-                update.size,
-                update.rgba,
-            );
+            write(0, update.x, update.y, update.size, update.rgba);
             if !update.mips.is_empty() {
                 for (level, rgba) in (1..levels).zip(update.mips) {
-                    write_tile(
-                        queue,
-                        texture,
+                    write(
                         level,
                         update.x >> level,
                         update.y >> level,
@@ -1875,15 +1891,7 @@ impl WorldRenderer {
                 return;
             }
             mips.for_each_level(update.rgba, update.size, levels, |level, size, rgba| {
-                write_tile(
-                    queue,
-                    texture,
-                    level,
-                    update.x >> level,
-                    update.y >> level,
-                    size,
-                    rgba,
-                );
+                write(level, update.x >> level, update.y >> level, size, rgba);
             });
         });
     }
@@ -2164,6 +2172,7 @@ impl WorldRenderer {
     pub(crate) fn set_atlas(&mut self, atlas: &BlockAtlas) {
         self.atlas_tiles.clone_from(&atlas.tiles);
         self.atlas_copies = own_copies(atlas);
+        self.atlas_guttered = atlas.gutter > 0;
         self.companion_source = companion_source(atlas);
         self.atlas_texture = atlas_texture(&self.device, &self.queue, atlas);
         if atlas.mips.is_some() && self.pipelines_v774.is_none() {
@@ -2384,6 +2393,8 @@ impl WorldRenderer {
             section_ids: _,
             atlas_tiles: _,
             atlas_copies: _,
+            atlas_guttered: _,
+            ringed_tile: _,
             terrain: _,
             texture_filter: _,
             pages: _,
@@ -2501,6 +2512,7 @@ impl WorldRenderer {
             &self.atlas_texture,
             &self.terrain,
             self.texture_filter,
+            self.atlas_guttered,
         );
         let statics = StaticsUniform { tiles };
         self.queue
@@ -3733,15 +3745,34 @@ mod tests {
         let tiles = [[0.5 / w, 0.5 / h, 15.5 / w, 15.5 / h]; MAX_TILES];
         let table = |copies, levels| {
             let filter = TextureFilter::Anisotropic(9);
-            shader_tiles(tiles, copies, &r.atlas_texture, &settings(levels), filter)
+            shader_tiles(
+                tiles,
+                copies,
+                &r.atlas_texture,
+                &settings(levels),
+                filter,
+                false,
+            )
         };
         assert_eq!(table(None, 4), tiles);
         assert_eq!(table(Some(2), 4)[0], [0.0, 0.0, 16.0, 16.0]);
         let last = |copies, levels| table(copies, levels)[MAX_TILES - 1];
         assert_eq!(last(Some(2), 4), [width.ilog2() as f32, 2.0, 4.0, 0.0]);
         assert_eq!(last(Some(2), 1)[1], 1.0);
+        let filter = TextureFilter::Rgss;
+        let guttered = shader_tiles(tiles, Some(2), &r.atlas_texture, &settings(4), filter, true);
+        assert_eq!(guttered[MAX_TILES - 1][3], 1.0);
         r.set_atlas(&old);
         assert!(!r.see_through_hides());
+    }
+
+    #[test]
+    fn a_ring_repeats_the_outer_texels() {
+        let rgba: Vec<u8> = (1..=4).flat_map(|i| [i; 4]).collect();
+        let mut out = vec![9; 128];
+        ring(&mut out, 2, &rgba);
+        let texels: Vec<u8> = out.chunks_exact(4).map(|texel| texel[0]).collect();
+        assert_eq!(texels, [1, 1, 2, 2, 1, 1, 2, 2, 3, 3, 4, 4, 3, 3, 4, 4]);
     }
 
     #[test]
