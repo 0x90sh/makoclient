@@ -85,11 +85,9 @@ jobs:
           set -euo pipefail
           read -r -a seeds <<< "$MAKO_WORLDGEN_SEEDS"
           read -r -a stages <<< "$MAKO_WORLDGEN_STAGES"
-          # B0 needs the biome parameter list from the jar's data generator (never committed).
-          reports=()
-          case " $MAKO_WORLDGEN_STAGES " in *" B0 "*) reports=(--reports "$RUNNER_TEMP/wg/generated") ;; esac
-          python3 -I tools/worldgen-oracle/oracle.py --work "$RUNNER_TEMP/wg" --out golden --reuse "${reports[@]}" \
-            --runs "$RUNS" --stages "${stages[@]}" --seeds "${seeds[@]}"
+          # The biome tests need the biome parameter list from the jar's data generator (never committed).
+          python3 -I tools/worldgen-oracle/oracle.py --work "$RUNNER_TEMP/wg" --out golden --reuse \
+            --reports "$RUNNER_TEMP/wg/generated" --runs "$RUNS" --stages "${stages[@]}" --seeds "${seeds[@]}"
           ls -la golden/*
       - uses: actions/cache/save@v6
         if: steps.cache.outputs.cache-hit != 'true'
