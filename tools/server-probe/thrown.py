@@ -850,6 +850,18 @@ def take(world, bot):
         world("clear Bot")
     world("gamemode survival Bot")
     world.clear()
+    world.fill((-10, GROUND, 8), (10, GROUND + 5, 8), "stone")
+    bot.log, bot.keep = [], True
+    for _ in range(5):
+        for number in range(40):
+            world("summon arrow {} {} 6.5 {{Motion:[0d,0d,1.5d]}}".format(number % 20 - 9.5, GROUND + 1 + number // 20))
+        world.step(4)
+        world.clear()
+    time.sleep(0.2)
+    bot.keep = False
+    out["hit_sounds"] = [b[:40].hex() for _, n, b in bot.log if n == 0x73]
+    world("gamemode survival Bot")
+    world.clear()
     return out
 
 
@@ -1188,16 +1200,6 @@ def rest(world, bot):
     world("gamemode survival Bot")
     world("clear Bot")
     settle(world, bot)
-    world.fill((-10, GROUND, 20), (10, GROUND + 5, 20), "stone")
-    bot.log, bot.keep = [], True
-    for _ in range(5):
-        for number in range(40):
-            world("summon arrow {} {} 18.5 {{Motion:[0d,0d,1.5d]}}".format(number % 20 - 9.5, GROUND + 1 + number // 20))
-        world.step(4)
-        world.clear()
-    time.sleep(0.2)
-    bot.keep = False
-    out["sounds"]["hit"] = [b[:40].hex() for _, n, b in bot.log if n == 0x73]
     world("gamemode survival Bot")
     for boots in ("", "[enchantments={feather_falling:4}]"):
         time.sleep(3.5)
