@@ -6,8 +6,9 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, BlockRegistry, BlockState};
 
 use super::chain::SHAPES;
-use super::{Block, Cell, How, UNKNOWN, beside, supports};
-use crate::v774::drops::harvest_drop;
+use super::supports::{self, Held};
+use super::{Block, Cell, How, UNKNOWN, beside};
+use crate::v774::drops::drop_of;
 use crate::v774::items::ItemDrop;
 use crate::v774::mob_sounds::SOUND_CATEGORY_BLOCKS;
 use crate::v774::mobs::named_sound_payload;
@@ -35,6 +36,18 @@ impl Ground<'_> {
 
     pub(in crate::v774) fn registry(&self) -> &BlockRegistry {
         &self.world.ticks.registry
+    }
+
+    /// Whether the same block stands there as in `state`, whatever it looks like now.
+    pub(in crate::v774) fn is_still(&self, at: Cell, state: BlockState) -> bool {
+        let block = |state| self.world.ticks.block_of(state);
+        self.block(at)
+            .is_some_and(|there| block(there) == block(state))
+    }
+
+    pub(super) fn held(&self, state: BlockState) -> Held {
+        let held = self.world.ticks.held.get(state as usize);
+        held.copied().unwrap_or(Held::Free)
     }
 
     /// The state with another value, for example `("powered", "true")`, or as it is when there is none.
@@ -90,8 +103,16 @@ impl Ground<'_> {
             return false;
         };
         self.level_event(at, BLOCK_BREAKS, state as i32);
-        let name = self.registry().short_name(state).filter(|_| drops);
-        if let Some((item, count)) = name.and_then(harvest_drop) {
+        self.break_quietly(at, drops)
+    }
+
+    /// The same without a sound and without splinters, as rails go that lose what holds them.
+    pub(in crate::v774) fn break_quietly(&mut self, at: Cell, drops: bool) -> bool {
+        let Some(state) = self.block(at).filter(|state| *state != AIR) else {
+            return false;
+        };
+        let drop = drop_of(self.registry(), state).filter(|_| drops);
+        if let Some((item, count)) = drop {
             self.drop_item(at, &item, count);
         }
         let registry = self.registry();
@@ -136,7 +157,9 @@ impl Ground<'_> {
         if wanted == state {
             return;
         }
-        if wanted == AIR {
+        if wanted == AIR && self.is(state, "soul_fire") {
+            self.break_quietly(at, how.drops());
+        } else if wanted == AIR {
             self.break_block(at, how.drops());
         } else {
             self.set(at, wanted, how.passed_on());
@@ -149,8 +172,9 @@ impl Ground<'_> {
         };
         #[cfg(test)]
         self.log_update(at, from);
-        if let Some(kind) = self.world.ticks.kind_of(state) {
-            kind.update(self, at, state, from);
+        match self.world.ticks.kind_of(state) {
+            Some(kind) => kind.update(self, at, state, from),
+            None => supports::after_update(self, at, state),
         }
         #[cfg(test)]
         self.world.log.close();

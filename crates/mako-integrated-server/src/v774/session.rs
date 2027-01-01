@@ -2559,11 +2559,10 @@ impl Session {
             .then(|| world.block(pos.x, pos.y, pos.z));
         match state.flatten() {
             Some(state) if state != AIR => {
-                let other = doubled::other_half(&self.config.blocks, world, pos, state);
-                self.change_block(pos, AIR, How::ALL, world, out)?;
-                if let Some(other) = other {
-                    self.change_block(other, AIR, How::ALL, world, out)?;
+                if !self.mode.mortal() {
+                    self.take_other_half(pos, state, world, out)?;
                 }
+                self.change_block(pos, AIR, How::ALL, world, out)?;
                 out.send_all(&hud_cb::LevelEvent {
                     event: LEVEL_EVENT_BLOCK_BREAK,
                     location: pos,
@@ -2584,6 +2583,32 @@ impl Session {
             _ => self.resend_block(pos, world, out)?,
         }
         out.send(&AcknowledgeBlockChange { sequence })
+    }
+
+    /// In Creative the half that has the item goes first and without it, so that none comes out
+    /// (`1.21.11-block-base`, `by_hand`: a door).
+    fn take_other_half(
+        &mut self,
+        pos: BlockPos,
+        state: u32,
+        world: &mut ServerWorld,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        let blocks = &self.config.blocks;
+        if !drops::is_second_half(blocks, state) {
+            return Ok(());
+        }
+        let Some(first) = doubled::other_half(blocks, world, pos, state) else {
+            return Ok(());
+        };
+        let at = (first.x, first.y, first.z);
+        let half = world.loaded_block(at).unwrap_or(AIR);
+        self.change_block(first, AIR, How::NO_DROPS, world, out)?;
+        let data = half as i32;
+        world
+            .ground()
+            .level_event(at, LEVEL_EVENT_BLOCK_BREAK, data);
+        Ok(())
     }
 
     fn player_action(
@@ -2700,10 +2725,7 @@ impl Session {
     /// A broken block's items pop out of its centre with a little random
     /// speed and a short pickup delay.
     fn drop_block_items(&mut self, state: u32, pos: BlockPos, out: &mut Output) {
-        let Some(short) = self.config.blocks.short_name(state) else {
-            return;
-        };
-        let Some((name, count)) = drops::harvest_drop(short) else {
+        let Some((name, count)) = drops::drop_of(&self.config.blocks, state) else {
             return;
         };
         let Some(item) = self.config.items.index(&name) else {
@@ -3082,8 +3104,9 @@ mod tests {
             .handle(&packet.encode().unwrap(), world, None, &mut out)
             .unwrap();
         // The server sends the changed blocks first.
-        let updates = world.take_happened().updates(world);
-        out.broadcast.splice(0..0, updates);
+        let mut happened = world.take_happened();
+        out.broadcast.splice(0..0, happened.updates(world));
+        out.drops.append(&mut happened.drops);
         out
     }
 
@@ -4060,50 +4083,75 @@ mod tests {
         ]}
     }"#;
 
+    /// Lower or upper, head or foot: one item, and from the lower half or the head (`1.21.11-supports`,
+    /// `two_halves`). Halves that don't belong together are looked at one by one (`in_the_air`).
     #[test]
     fn breaking_one_half_takes_the_other_and_drops_one_item() {
-        let items = br#"{"minecraft:oak_door": {}, "minecraft:sunflower": {},
-            "minecraft:red_bed": {}, "minecraft:oak_stairs": {}}"#;
-        let config = ServerConfig {
-            game_mode: GameMode::Survival,
-            items: Arc::new(ItemRegistry::from_items_report(items).unwrap()),
-            blocks: Arc::new(BlockRegistry::from_blocks_report(HALVES_REPORT).unwrap()),
-            ..Default::default()
-        };
-        let mut session = Session::new(config);
-        let mut world = world();
-        join(&mut session, &mut world);
-        move_to(&mut session, &mut world, 0.5, -60.0, 0.5, 1);
-        let first = pos(2, world.surface_y(), 0);
-        let up = pos(2, first.y + 1, 0);
-        let east = pos(3, first.y, 0);
-        for (cells, both) in [
-            ([(first, 100), (up, 101)], true),
-            ([(first, 111), (up, 110)], true),
-            ([(first, 120), (east, 121)], true),
-            ([(first, 120), (east, 122)], false),
-            ([(first, 100), (up, 100)], false),
-            ([(first, 130), (up, 131)], false),
+        let ground = world().surface_y();
+        let (first, up, east) = (pos(2, ground, 0), pos(2, ground + 1, 0), pos(3, ground, 0));
+        let door = [(first, 100), (up, 101)];
+        let flower = [(first, 111), (up, 110)];
+        let bed = [(first, 120), (east, 121)];
+        let stairs = [(first, 130), (up, 131)];
+        let foot_and_strange_head = [(first, 120), (east, 122)];
+        let two_lower_halves = [(first, 100), (up, 100)];
+        for (cells, broken, items, goes_along) in [
+            (door, 0, 1, true),
+            (door, 1, 1, true),
+            (flower, 0, 1, true),
+            (flower, 1, 1, true),
+            (bed, 0, 1, true),
+            (bed, 1, 1, true),
+            (stairs, 0, 1, false),
+            (stairs, 1, 1, false),
+            (foot_and_strange_head, 0, 0, false),
+            (foot_and_strange_head, 1, 1, true),
+            (two_lower_halves, 0, 2, true),
+            (two_lower_halves, 1, 2, true),
         ] {
-            for broken in 0..2 {
+            for mode in [GameMode::Survival, GameMode::Creative] {
+                let (mut session, mut world) = with_halves(mode);
                 for (at, state) in cells {
                     assert!(world.set_block(at.x, at.y, at.z, state));
                 }
                 // A flower breaks at once, the others with the second packet.
-                let mut out = dig(&mut session, &mut world, cells[broken].0, 1);
-                if out.drops.is_empty() {
-                    out = mine(&mut session, &mut world, cells[broken].0, 2);
+                let (at, _) = cells[broken];
+                let mut out = dig(&mut session, &mut world, at, 1);
+                if world.block(at.x, at.y, at.z) != Some(AIR) {
+                    out = mine(&mut session, &mut world, at, 2);
                 }
-                let what = format!("{cells:?}, {broken}");
-                assert_eq!(out.drops.len(), 1, "{what}");
+                let what = format!("{cells:?}, {broken}, {mode:?}");
+                assert_eq!(world.block(at.x, at.y, at.z), Some(AIR), "{what}");
                 let (other, state) = cells[1 - broken];
-                let left = if both { AIR } else { state };
+                let left = if goes_along { AIR } else { state };
                 assert_eq!(world.block(other.x, other.y, other.z), Some(left), "{what}");
                 let updates = out.broadcast.iter().flat_map(|payload| shown(payload));
-                assert_eq!(updates.count(), if both { 2 } else { 1 }, "{what}");
-                world.set_block(other.x, other.y, other.z, AIR);
+                assert_eq!(updates.count(), if goes_along { 2 } else { 1 }, "{what}");
+                if mode == GameMode::Survival {
+                    assert_eq!(out.drops.len(), items, "{what}");
+                } else if items == 1 {
+                    assert!(out.drops.is_empty(), "{what}");
+                }
             }
         }
+    }
+
+    fn with_halves(game_mode: GameMode) -> (Session, ServerWorld) {
+        let items = br#"{"minecraft:oak_door": {}, "minecraft:sunflower": {},
+            "minecraft:red_bed": {}, "minecraft:oak_stairs": {}}"#;
+        let config = ServerConfig {
+            game_mode,
+            items: Arc::new(ItemRegistry::from_items_report(items).unwrap()),
+            blocks: Arc::new(BlockRegistry::from_blocks_report(HALVES_REPORT).unwrap()),
+            ..Default::default()
+        };
+        let mut world = world();
+        world.set_registry(config.blocks.clone());
+        world.set_items(config.items.clone());
+        let mut session = Session::new(config);
+        join(&mut session, &mut world);
+        move_to(&mut session, &mut world, 0.5, -60.0, 0.5, 1);
+        (session, world)
     }
 
     fn with_snow_item() -> (Session, ServerWorld) {

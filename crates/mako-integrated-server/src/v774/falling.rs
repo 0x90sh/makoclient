@@ -16,7 +16,6 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, ItemRegistry};
 
 use super::block_ticks::How;
-use super::doubled;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop};
 use super::world::ServerWorld;
 
@@ -90,21 +89,6 @@ impl Around<'_> {
     fn is_free(&mut self, (x, y, z): Cell) -> bool {
         let there = self.world.block(x, y, z);
         there.is_some_and(|there| self.blocks.is_replaceable(there))
-    }
-
-    /// Puts a landed block down. A tall plant that was there loses its other half as well.
-    fn land(&mut self, cell: Cell, state: BlockState) {
-        let (x, y, z) = cell;
-        let half = self.world.block(x, y, z).unwrap_or(AIR);
-        let other = doubled::other_half(self.blocks, self.world, BlockPos { x, y, z }, half);
-        self.put(cell, state);
-        if let Some(BlockPos { x, y, z }) = other {
-            // Seagrass stands in water.
-            let water = is_wet(self.blocks, half)
-                .then(|| self.blocks.default_state("minecraft:water"))
-                .flatten();
-            self.put((x, y, z), water.unwrap_or(AIR));
-        }
     }
 
     /// How far down a block at height `from` gets on its way to `to`.
@@ -249,7 +233,7 @@ impl FallingBlock {
             if let Some(concrete) = around.set_concrete(self.state, cell, false) {
                 // A chest or a slab can stand in the water, and what stands there stays.
                 if around.is_free(cell) {
-                    around.land(cell, concrete);
+                    around.put(cell, concrete);
                 } else {
                     self.break_up(around, out);
                 }
@@ -262,7 +246,7 @@ impl FallingBlock {
         let cell = (x, self.y.floor() as i32, z);
         if around.is_free(cell) {
             let concrete = around.set_concrete(self.state, cell, true);
-            around.land(cell, concrete.unwrap_or(self.state));
+            around.put(cell, concrete.unwrap_or(self.state));
         } else {
             self.break_up(around, out);
         }
@@ -373,7 +357,9 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let blocks = BlockRegistry::from_blocks_report(BLOCKS).unwrap();
-            let world = ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::from_registry(&blocks));
+            let mut world =
+                ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::from_registry(&blocks));
+            world.set_registry(std::sync::Arc::new(blocks.clone()));
             Self {
                 surface: world.surface_y(),
                 world,

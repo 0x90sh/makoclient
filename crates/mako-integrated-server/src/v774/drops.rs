@@ -3,9 +3,28 @@
 //! drops (saplings, seeds, flint) are left out. Tools with Silk Touch or
 //! Fortune are not handled yet.
 
+use mako_world_v774::{BlockRegistry, BlockState};
+
+/// What a block in this state drops. One item is a whole door, bed or tall plant: it comes from the lower half
+/// or the head, whichever half goes first (`1.21.11-supports`, `two_halves`). The part of a pale moss carpet that
+/// climbs a wall has none either (`looks`).
+pub(super) fn drop_of(registry: &BlockRegistry, state: BlockState) -> Option<(String, i32)> {
+    let nothing = is_second_half(registry, state)
+        || registry.short_name(state) == Some("pale_moss_carpet")
+            && registry.property(state, "bottom") == Some("false");
+    let name = registry.short_name(state).filter(|_| !nothing);
+    name.and_then(harvest_drop)
+}
+
+/// The half that has no item of its own.
+pub(super) fn is_second_half(registry: &BlockRegistry, state: BlockState) -> bool {
+    registry.property(state, "half") == Some("upper")
+        || registry.property(state, "part") == Some("foot")
+}
+
 /// The item and count a block drops when harvested with a fitting tool,
 /// `None` when it drops nothing. Blocks not listed drop themselves.
-pub fn harvest_drop(short_name: &str) -> Option<(String, i32)> {
+fn harvest_drop(short_name: &str) -> Option<(String, i32)> {
     let item = |name: &str, count: i32| Some((format!("minecraft:{name}"), count));
     match short_name {
         "grass_block" | "dirt_path" | "farmland" | "mycelium" | "podzol" => item("dirt", 1),

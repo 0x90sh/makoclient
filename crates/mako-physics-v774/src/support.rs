@@ -1,6 +1,7 @@
 //! Where a placed block can stand, as the real client predicts it. The rules were read off its own
 //! answers for every block item next to every block state (`BlockPlaceProbe` of the oracle,
-//! `placement_support_1211.rs`).
+//! `placement_support_1211.rs`). On the real server a block stays beside the same neighbours
+//! (`1.21.11-supports`), so worlds ask here too.
 
 use std::ops::RangeInclusive;
 
@@ -34,6 +35,8 @@ enum By {
     Snow,
     /// Dripstone that points away from the block it hangs or stands on.
     Dripstone(&'static str),
+    /// A full face, but not magma.
+    SeaFloor,
     /// Scaffolding that is less than this far from the ground.
     Scaffolding(u8),
     /// A wall hanging sign along the same wall.
@@ -85,6 +88,9 @@ const BELL: Holds = &[
     (At::Walls, By::Face(Support::Full)),
 ];
 
+/// What a piston's head can have behind it.
+const PISTONS: &[&str] = &["piston", "sticky_piston", "moving_piston"];
+
 /// What holds the block; `None` for one that stays anywhere.
 fn holds_of(block: &str) -> Option<Holds> {
     Some(match block {
@@ -114,8 +120,16 @@ fn holds_of(block: &str) -> Option<Holds> {
         "dead_bush" | "short_dry_grass" | "tall_dry_grass" => {
             &[(At::Below, By::Tag("dry_vegetation_may_place_on"))]
         }
-        "wheat" | "carrots" | "potatoes" | "beetroots" | "torchflower_crop" | "pitcher_crop"
-        | "melon_stem" | "pumpkin_stem" => &[(At::Below, By::Blocks(&["farmland"]))],
+        "wheat"
+        | "carrots"
+        | "potatoes"
+        | "beetroots"
+        | "torchflower_crop"
+        | "pitcher_crop"
+        | "melon_stem"
+        | "pumpkin_stem"
+        | "attached_melon_stem"
+        | "attached_pumpkin_stem" => &[(At::Below, By::Blocks(&["farmland"]))],
         "nether_wart" => &[(At::Below, By::Blocks(&["soul_sand"]))],
         "big_dripleaf" => &[
             (At::Below, By::Tag("big_dripleaf_placeable")),
@@ -125,12 +139,14 @@ fn holds_of(block: &str) -> Option<Holds> {
             ),
         ],
         "sea_pickle" => &[(At::Below, By::Top)],
+        "seagrass" | "tall_seagrass" => &[(At::Below, By::SeaFloor)],
         "leaf_litter" => FULL_BELOW,
         "cactus_flower" => &[
             (At::Below, By::Face(Support::Center)),
             (At::Below, By::Blocks(&["farmland", "cactus"])),
         ],
         "hanging_roots" => &[(At::Above, By::Face(Support::Full))],
+        "spore_blossom" => &[(At::Above, By::Face(Support::Center))],
         "weeping_vines" => &[
             (At::Above, By::Face(Support::Full)),
             (
@@ -179,9 +195,19 @@ fn holds_of(block: &str) -> Option<Holds> {
         | "copper_wall_torch"
         | "redstone_wall_torch" => TORCH,
         "ladder" | "tripwire_hook" => FULL_WALL,
-        "lever" => FULL_AROUND,
+        "lever"
+        | "amethyst_cluster"
+        | "small_amethyst_bud"
+        | "medium_amethyst_bud"
+        | "large_amethyst_bud" => FULL_AROUND,
         "cocoa" => &[(At::Walls, By::Tag("jungle_logs"))],
         "cake" => &[(At::Below, By::Solid)],
+        "soul_fire" => &[(At::Below, By::Blocks(&["soul_sand", "soul_soil"]))],
+        "piston_head" => &[
+            (At::Below, By::Blocks(PISTONS)),
+            (At::Above, By::Blocks(PISTONS)),
+            (At::Walls, By::Blocks(PISTONS)),
+        ],
         "pointed_dripstone" => &[
             (At::Below, By::Face(Support::Full)),
             (At::Below, By::Dripstone("up")),
@@ -195,6 +221,7 @@ fn holds_of(block: &str) -> Option<Holds> {
         ],
         _ if block.starts_with("potted_") => return None,
         _ if block.ends_with("_sapling") => SOIL,
+        _ if block.ends_with("candle_cake") => &[(At::Below, By::Solid)],
         _ if block.ends_with("_carpet") => &[(At::Below, By::NotAir)],
         _ if block.ends_with("_candle") => &[(At::Below, By::Face(Support::Center))],
         // Not `sea_lantern` or `jack_o_lantern`, which are full blocks.
@@ -393,6 +420,9 @@ where
                 self.name(state) == "pointed_dripstone"
                     && property("vertical_direction") == Some(direction)
             }
+            By::SeaFloor => {
+                self.face(state, face, Support::Full) && self.name(state) != "magma_block"
+            }
             By::Scaffolding(limit) => self.scaffolding(state, limit),
             By::HangingSign => {
                 self.name(state).ends_with("_wall_hanging_sign")
@@ -494,10 +524,22 @@ where
         {
             return false;
         }
+        self.stands(placed)
+    }
+
+    /// Whether what is around the cell, and the light in it, let `state` stay there: the same for a block
+    /// that is placed and for one that is there already.
+    pub fn stands(&mut self, state: BlockState) -> bool {
+        let Some(name) = self.registry.short_name(state) else {
+            return true;
+        };
         if needs_light(name) && *self.light.end() < CROP_LIGHT {
             return false;
         }
         match name {
+            "mangrove_propagule" if self.registry.property(state, "hanging") == Some("true") => {
+                self.held(&[(At::Above, By::Blocks(&["mangrove_leaves"]))])
+            }
             "brown_mushroom" | "red_mushroom" => {
                 self.below_is(|spot, below| spot.in_tag(below, "mushroom_grow_block"))
                     || (*self.light.start() < MUSHROOM_LIGHT
@@ -505,7 +547,7 @@ where
                             .below_is(|spot, below| ground(spot.registry, below, Ground::Opaque)))
             }
             "spore_blossom" => {
-                !self.is_full_of_water() && self.held(&[(At::Above, By::Face(Support::Center))])
+                !self.is_full_of_water() && holds_of(name).is_none_or(|holds| self.held(holds))
             }
             "bamboo" | "bamboo_sapling" => {
                 !self.is_full_of_water()
@@ -573,19 +615,14 @@ where
                     })
             }
             "seagrass" => {
-                self.is_full_of_water()
-                    && self.below_is(|spot, below| {
-                        spot.face(below, Direction::Up, Support::Full)
-                            && spot.name(below) != "magma_block"
-                    })
+                self.is_full_of_water() && holds_of(name).is_none_or(|holds| self.held(holds))
             }
             "kelp" => {
                 self.is_full_of_water()
-                    && self.below_is(|spot, below| {
-                        matches!(spot.name(below), "kelp" | "kelp_plant")
-                            || (spot.face(below, Direction::Up, Support::Full)
-                                && spot.name(below) != "magma_block")
-                    })
+                    && self.held(&[
+                        (At::Below, By::Blocks(&["kelp", "kelp_plant"])),
+                        (At::Below, By::SeaFloor),
+                    ])
             }
             "small_dripleaf" => {
                 self.below_is(|spot, below| spot.in_tag(below, "small_dripleaf_placeable"))

@@ -1531,6 +1531,9 @@ pub struct MobOutput {
     pub hits: Vec<PlayerHit>,
     pub drops: Vec<ItemDrop>,
     pub blocks: Vec<([i32; 3], u32)>,
+    /// What a blast takes: the cell, the block that stood there and what it drops. One that has broken by
+    /// itself before its turn drops nothing more.
+    pub(super) blasted: Vec<([i32; 3], u32, Option<ItemDrop>)>,
     /// (peer, experience points) taken by a player.
     pub experience: Vec<(u64, i32)>,
     /// Creeper blasts; the server sends each player the blast packet with their own knockback.
@@ -3039,13 +3042,14 @@ impl Mobs {
             if short == "tnt" || short == "bedrock" {
                 continue;
             }
+            let mut drop = None;
             // Blocks drop with a chance of one in the blast radius.
             if self.rng().unit() < 1.0 / power
-                && let Some((name, count)) = super::drops::harvest_drop(short)
+                && let Some((name, count)) = super::drops::drop_of(ctx.blocks, state)
                 && let Some(item) = ctx.items.index(&name)
             {
                 let velocity = [self.rng().spread(0.1), 0.2, self.rng().spread(0.1)];
-                out.drops.push(ItemDrop {
+                drop = Some(ItemDrop {
                     stack: Slot {
                         count,
                         item_id: i32::from(item),
@@ -3061,7 +3065,7 @@ impl Mobs {
                     pickup_delay: super::items::BLOCK_PICKUP_DELAY,
                 });
             }
-            out.blocks.push((cell, AIR));
+            out.blasted.push((cell, state, drop));
         }
         out.blasts.push(Blast {
             center: mob.position,

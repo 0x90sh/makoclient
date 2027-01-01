@@ -16,7 +16,6 @@ mod supports;
 
 // Base
 mod chests;
-mod torches;
 
 // Fluids
 
@@ -98,7 +97,9 @@ pub(super) trait Kind: Sync {
 
     /// A block beside it says that something changed. `from` is the block it was before or is now: what the
     /// sender named.
-    fn update(&self, ground: &mut Ground<'_>, at: Cell, state: BlockState, from: Block) {}
+    fn update(&self, ground: &mut Ground<'_>, at: Cell, state: BlockState, from: Block) {
+        supports::after_update(ground, at, state);
+    }
 }
 
 /// The flags of a change, with the numbers of the recordings, so that logs can be compared whole. 4, 8 and 64
@@ -155,6 +156,8 @@ pub(super) struct BlockTicks {
     items: Arc<ItemRegistry>,
     /// By state: the block, and the place of its family among `families` if it has one.
     blocks: Vec<(Block, Option<u8>)>,
+    /// By state: what holds it.
+    held: Vec<supports::Held>,
     families: Vec<&'static dyn Kind>,
     chain: chain::Chain,
     happened: Happened,
@@ -167,6 +170,7 @@ impl Default for BlockTicks {
             registry: Arc::default(),
             items: Arc::new(ItemRegistry::empty()),
             blocks: Vec::new(),
+            held: Vec::new(),
             families: Vec::new(),
             chain: chain::Chain::default(),
             happened: Happened::default(),
@@ -178,6 +182,9 @@ impl Default for BlockTicks {
 impl BlockTicks {
     /// Without the names of the blocks none of them does anything.
     pub(super) fn set_registry(&mut self, registry: Arc<BlockRegistry>) {
+        let states = 0..registry.state_count() as BlockState;
+        let held = states.map(|state| supports::Held::of(&registry, state));
+        self.held = held.collect();
         self.registry = registry;
         self.teach(kinds::ALL.to_vec());
     }
@@ -253,6 +260,17 @@ fn side_named(name: &str) -> Option<Direction> {
         "east" => Direction::East,
         _ => return None,
     })
+}
+
+fn name_of(side: Direction) -> &'static str {
+    match side {
+        Direction::Down => "down",
+        Direction::Up => "up",
+        Direction::North => "north",
+        Direction::South => "south",
+        Direction::West => "west",
+        Direction::East => "east",
+    }
 }
 
 fn beside((x, y, z): Cell, side: Direction) -> Cell {

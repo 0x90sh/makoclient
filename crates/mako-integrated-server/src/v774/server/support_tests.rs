@@ -9,6 +9,7 @@ use super::block_tests::{Stage, config};
 use super::hostile_tests::{OWNER, command, joining};
 use super::tests::state_with;
 use super::*;
+use crate::v774::items::Rng;
 use crate::v774::session::Distances;
 
 const TABLE: &str = "../../../../mako-difftest/traces/1.21.11-supports";
@@ -594,4 +595,47 @@ fn coral_without_water_dies_within_five_seconds() {
     let half = dead_after(79, 59) as f64 / places.len() as f64;
     assert!((half - 0.5).abs() < 0.033, "after 79 ticks {half}");
     assert_eq!(dead_after(99, 79), places.len(), "after 99 ticks");
+}
+
+/// Land that is not there may hold it: nobody knows.
+#[test]
+fn what_may_hang_on_land_that_is_not_loaded_stays() {
+    let blocks = blocks();
+    let mut world = ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::from_registry(&blocks));
+    world.set_registry(blocks.clone());
+    let vine = blocks.with_property(named(&blocks, "vine"), "east", "true");
+    let (edge, inside) = ((15, -40, 5), (5, -40, 5));
+    for (x, y, z) in [edge, inside] {
+        assert!(world.set_block(x, y, z, vine.unwrap()));
+        world.change((x, y + 1, z), named(&blocks, "cobweb"), How::ALL);
+    }
+    assert_eq!(world.loaded_block(edge), vine);
+    assert_eq!(world.loaded_block(inside), Some(AIR));
+    assert_eq!(world.loaded_chunks(), 1);
+}
+
+/// A torch on a block that a blast takes falls off before its own turn.
+#[test]
+fn what_a_blast_takes_drops_once() {
+    let blocks = blocks();
+    let mut field = Field::new(&blocks);
+    let (stone, torch) = (named(&blocks, "stone"), named(&blocks, "torch"));
+    let (below, above) = ([2, BOTTOM, 2], [2, BOTTOM + 1, 2]);
+    field.put(below, stone);
+    field.put(above, torch);
+    let item = field.state.config.items.index("minecraft:torch").unwrap();
+    let stack = Slot {
+        count: 1,
+        item_id: i32::from(item),
+        ..Slot::empty()
+    };
+    let drop = ItemDrop::out_of((2, BOTTOM + 1, 2), stack, &mut Rng::new(1));
+    let out = MobOutput {
+        blasted: vec![(below, stone, None), (above, torch, Some(drop))],
+        ..MobOutput::default()
+    };
+    field.state.apply_mob_output(out);
+    assert_eq!(field.block(below), AIR);
+    assert_eq!(field.block(above), AIR);
+    assert_eq!(field.state.items.len(), 1);
 }

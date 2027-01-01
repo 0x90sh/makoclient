@@ -18,7 +18,7 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::block_sounds::use_event;
-use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
+use mako_world_v774::{AIR, BlockState, menu_index_to_player_inventory_slot};
 
 #[cfg(test)]
 mod block_tests;
@@ -772,7 +772,15 @@ impl State {
         for ([x, y, z], state) in out.blocks {
             self.world.change((x, y, z), state, How::ALL);
         }
+        let mut blasted = Vec::new();
+        for ([x, y, z], state, drop) in out.blasted {
+            if self.world.ground().is_still((x, y, z), state) {
+                self.world.change((x, y, z), AIR, How::ALL);
+                blasted.extend(drop);
+            }
+        }
         self.send_happened();
+        self.spawn_drops(blasted);
         let blast_hits: Vec<(i32, [f64; 3], f64)> = out
             .hits
             .iter()

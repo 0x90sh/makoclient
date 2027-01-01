@@ -296,8 +296,8 @@ fn a_torch_breaks_in_the_moment_its_block_goes() {
     Stage::set(CHANGES, "torch_support").check(&[]);
 }
 
-/// A player places stone and a torch on it, and breaks the stone. The level event of the block that the player
-/// broke goes another way.
+/// A player places stone and a torch on it, and breaks the stone; then a door, of which the upper half is
+/// broken. The level event of the block that the player broke goes another way.
 #[test]
 fn what_a_hand_does_is_heard_as_in_the_real_game() {
     let hands = [
@@ -306,8 +306,11 @@ fn what_a_hand_does_is_heard_as_in_the_real_game() {
         (12, Hand::Hold("torch")),
         (21, Hand::Use([0, 4, 3])),
         (31, Hand::Dig([0, 4, 3])),
+        (32, Hand::Hold("oak_door")),
+        (45, Hand::Use([0, 3, 3])),
+        (59, Hand::Dig([0, 5, 3])),
     ];
-    let stage = Stage::set("1.21.11-block-base", "by_hand").until(44);
+    let stage = Stage::set("1.21.11-block-base", "by_hand").until(72);
     stage.check_lines(&hands, |line| !line.starts_with("0 level_event"));
 }
 
