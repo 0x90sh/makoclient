@@ -207,8 +207,8 @@ pub struct StatRow {
 /// Most statistics kept of one server. The registries of 1.21.11 name 9,082.
 const MAX_STATISTICS: usize = 65_536;
 
-/// All the server told about the player's statistics since the join, in the order it first named
-/// them. It sends everything once and later only what changed, each time as the whole number.
+/// All the server told about the player's statistics since it configured the client, in the order
+/// it first named them. It sends everything once and later only what changed, each time as the whole number.
 #[derive(Debug, Default)]
 pub struct KeptStatistics {
     entries: Vec<StatisticEntry>,
