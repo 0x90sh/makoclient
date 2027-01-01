@@ -2941,6 +2941,7 @@ impl Session {
             });
         }
         if clicked.is_some_and(|state| self.is_crafting_table(state))
+            && !of_the_item
             && self.within_reach(action.location)
         {
             self.open_crafting_table(action.location, out)?;

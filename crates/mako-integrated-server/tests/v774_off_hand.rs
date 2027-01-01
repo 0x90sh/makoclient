@@ -13,10 +13,14 @@ use mako_protocol::v774::slot::{DataComponent, Slot};
 use own_player::{AT, Came, FLOOR, HOTBAR, OFF_HAND, Place, Player, all, ground};
 
 const SNEAK: u8 = 0x20;
-const STATES: [&str; 3] = [
+const STATES: [&str; 7] = [
     "torch",
     "oak_sign[rotation=8,waterlogged=false]",
     "chest[facing=north,type=single,waterlogged=false]",
+    "crafting_table",
+    "barrel[facing=up,open=false]",
+    "barrel[facing=up,open=true]",
+    "furnace[facing=north,lit=false]",
 ];
 /// Three spots of the floor, as the recorded player looked ahead, to the right and to the left.
 const SPOTS: [BlockPos; 3] = [
@@ -172,6 +176,60 @@ fn a_chest_opens_before_the_off_hand_has_its_turn() {
     let front = BlockPos { z: 1, ..AT };
     assert_eq!(place.block_name(&server, front), "stone");
     assert_eq!(player.own(OFF_HAND as usize).count, 2);
+    drop(player);
+    server.shutdown().unwrap();
+}
+
+/// With sneak a crafting table stays shut too when there is something in a hand
+/// (`1.21.11-placement-special/sneak_crafting_table_stone`), so the block goes against it.
+#[test]
+fn a_crafting_table_opens_or_gets_a_block_but_not_both() {
+    let place = Place::new(&STATES);
+    let front = BlockPos { z: 1, ..AT };
+    for (main, off) in [(1, 0), (0, 3), (1, 3)] {
+        let server = place.open();
+        let player = Player::join(&server, 1);
+        player.run("setblock 0 -60 1 air");
+        player.run("setblock 0 -60 2 crafting_table");
+        player.put(HOTBAR, &place.item("stone", main));
+        player.put(OFF_HAND, &place.item("stone", off));
+        player.run("gamemode survival");
+        player.send(&PlayerInput { inputs: SNEAK });
+        let came = if main > 0 {
+            player.use_on(0, AT, 2)
+        } else {
+            both(&player, AT, 2)
+        };
+        assert!(all::<OpenScreen>(&came).is_empty(), "{main} {off}");
+        assert_eq!(place.block_name(&server, front), "stone", "{main} {off}");
+        // Without sneak it opens, whatever the hands hold.
+        player.run("gamemode creative");
+        player.run("setblock 0 -60 1 air");
+        player.put(OFF_HAND, &place.item("stone", 3));
+        player.send(&PlayerInput { inputs: 0 });
+        let came = player.click_block(AT);
+        assert_eq!(all::<OpenScreen>(&came).len(), 1, "{main} {off}");
+        player.close();
+        drop(player);
+        server.shutdown().unwrap();
+    }
+}
+
+/// Ours: nobody recorded a click of the off hand alone. It opens nothing.
+#[test]
+fn the_off_hand_opens_no_window() {
+    let place = Place::new(&STATES);
+    let server = place.open();
+    let player = Player::join(&server, 1);
+    for block in ["chest", "barrel", "furnace", "crafting_table"] {
+        player.run("setblock 0 -60 1 air");
+        player.run(&format!("setblock 0 -60 2 {block}"));
+        let came = player.use_on(1, AT, 2);
+        assert!(all::<OpenScreen>(&came).is_empty(), "{block}");
+        let came = player.use_on(0, AT, 2);
+        assert_eq!(all::<OpenScreen>(&came).len(), 1, "{block}");
+        player.close();
+    }
     drop(player);
     server.shutdown().unwrap();
 }
