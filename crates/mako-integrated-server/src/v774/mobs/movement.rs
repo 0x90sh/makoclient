@@ -22,6 +22,8 @@ const STUCK_TICKS: u32 = 6;
 const CLIMB_SPEED: f64 = 0.15;
 const CLIMB_UP: f64 = 0.2;
 const PATH_COOLDOWN: u32 = 40;
+/// Slower than this on an axis is standing still (`1.21.11-mobs-pushed`, on land).
+pub(super) const STILL: f64 = 0.003;
 const PATH_GOAL_DRIFT: f64 = 3.0;
 const WAYPOINT_REACHED: f64 = 0.45;
 
@@ -100,6 +102,13 @@ impl Mobs {
         } else {
             FRICTION_AIR
         };
+        if !in_water {
+            for axis in [0, 2] {
+                if mob.velocity[axis].abs() < STILL {
+                    mob.velocity[axis] = 0.0;
+                }
+            }
+        }
         let dead = mob.is_dead();
         let walking = intent.walk_to.is_some() && !dead;
         if let Some((target, fraction)) = intent.walk_to

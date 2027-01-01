@@ -4,6 +4,7 @@
 
 use mako_world_v774::AIR;
 
+use super::movement::STILL;
 use super::{DAMAGE_CRAMMING, Mob, MobOutput, Mobs, PLAYER_HEIGHT, PLAYER_WIDTH, PlayerRef, World};
 
 const STRENGTH: f64 = 0.05f32 as f64;
@@ -13,8 +14,7 @@ const SAME_PLACE: f64 = 0.01f32 as f64;
 const MAX_CRAMMING: usize = 24;
 const CRUSH_DAMAGE: f32 = 6.0;
 const CRUSH_CHANCE: f64 = 0.25;
-/// The motion the server keeps for a player: what it drops, and what is left after a tick.
-const STILL: f64 = 0.003;
+/// What a tick leaves of the motion that the server keeps for a player.
 const PLAYER_FRICTION: f64 = (0.6f32 * 0.91f32) as f64;
 /// Farther than any player goes in a tick.
 const TELEPORTED: f64 = 10.0;
