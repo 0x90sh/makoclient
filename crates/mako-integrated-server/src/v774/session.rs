@@ -1892,8 +1892,8 @@ impl Session {
     /// Whether the player has been sent the land there. Without it a client does not move, and a guest
     /// that says it does must not have new land made with every packet.
     fn has_land(&self, at: [f64; 3]) -> bool {
-        let chunk = [at[0], at[2]].map(|v| v.floor() as i32 >> 4);
-        self.loaded.contains(&chunk.into())
+        let [x, z] = [at[0], at[2]].map(|v| v.floor() as i32 >> 4);
+        self.loaded.contains(&(x, z))
     }
 
     /// What ends the fall within this step. Who stands, walks on a level or goes up does not fall.
