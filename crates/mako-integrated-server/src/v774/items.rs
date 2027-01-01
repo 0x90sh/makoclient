@@ -406,6 +406,12 @@ pub struct ItemEntities {
 }
 
 impl ItemEntities {
+    #[cfg(test)]
+    pub(super) fn stacks(&self) -> Vec<(i32, i32)> {
+        let stacks = self.list.iter().map(|item| &item.stack);
+        stacks.map(|stack| (stack.item_id, stack.count)).collect()
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
