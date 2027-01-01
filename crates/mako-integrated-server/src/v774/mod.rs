@@ -16,6 +16,8 @@ mod item_data;
 mod items;
 mod joined;
 mod maps;
+#[cfg(test)]
+mod mob_hazard_tests;
 mod mob_path;
 #[cfg(test)]
 mod mob_push_tests;

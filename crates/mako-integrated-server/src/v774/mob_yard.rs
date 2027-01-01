@@ -178,6 +178,11 @@ impl Yard {
         [x, y - f64::from(self.ground), z]
     }
 
+    pub(super) fn put(&mut self, id: i32, at: [f64; 3]) {
+        self.mobs
+            .put(id, [at[0], at[1] + f64::from(self.ground), at[2]]);
+    }
+
     pub(super) fn tick(&mut self) -> MobOutput {
         let mut out = MobOutput::default();
         let mut ctx = World {
@@ -188,6 +193,10 @@ impl Yard {
         };
         self.mobs.tick(&mut ctx, &self.players, NIGHT, &mut out);
         out
+    }
+
+    pub(super) fn item_name(&self, id: i32) -> &str {
+        self.items.name(id as u16).unwrap()
     }
 }
 
