@@ -447,3 +447,21 @@ What comes to mind about the barriers, as completely as possible:
 - A water block with lava of the world right under it (y - 1) stays water without a barrier test.
 - The level of an empty centre counts as a very low number.
 None of this is tried first. The search tables below are made without it, and the kinds of rules are listed before each search.
+
+## 2027-01-01 23:32 A5, first probe (job bar1), written before the run
+
+**Question:** for each block, the density at which it turns to stone; "strength" = minus that density. And first of all: what does it depend on?
+Barrier entry 0. Density constant at 40 values from -0.005 to -3000, each 1.41 times the one before; in all 40 worlds the same seed, centres
+and states. So the strength of each block is known to within that factor, without a formula.
+Scenes: se, sehigh (empty next to sea level 100 and 300), ll (levels of their own, spread random), ll0 (levels 20 + 40 k only, so equal levels side by
+side), ls (own level next to sea level 100), lava (no sea; lava and marker side by side, y -256..127).
+What is already known: some blocks are stone even at -1000, others not; so the strength is not limited to a small range.
+Table: for every block that is stone in at least one world: position, the four nearest centres (distance squared, level, fluid) and the strength
+interval. `bar1.npz`.
+Then, before any formula, one variable at a time with the others held:
+ (a) is a stone block at one density stone at every higher one (is there one border for each block)?
+ (b) blocks where the third centre is far: does the strength change with the third at all? At which distance does the third begin to matter?
+ (c) equal levels: is there ever stone? (d) lava next to marker at the same level? (e) blocks above both levels, between them, under both.
+ (f) distance: with pair of levels and y held, strength against d1, d2: which single number u(d1, d2) orders it without exception? Kinds:
+     D2 - D1, D2 / D1, and (D2 - D1) / D1, sqrt D2 - sqrt D1, sqrt D1 / sqrt D2, D1 alone, D2 alone, D1 + D2 (D = distance squared).
+ (g) height: with u held: strength against y and the two levels; kinds as in the brief (steps, straight pieces, low polynomials, products).

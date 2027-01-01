@@ -351,6 +351,56 @@ def check2():
     return out
 
 
+def densities(lo, hi, n):
+    """n values from lo to hi, each the same factor over the one before."""
+    return [float(f"{lo * (hi / lo) ** (i / (n - 1)):.4g}") for i in range(n)]
+
+
+def scenes(add, name, density, barrier=0.0, only=None):
+    """Worlds whose neighbouring centres differ in a known way; the same centres and states for every density."""
+
+    def put(scene, **k):
+        if only is None or scene in only:
+            add(f"{name}_{scene}", density=density, barrier=barrier, stem=scene, **k)
+
+    put("se", sea=100, floodedness=(0, 1000.0, -3))
+    put("sehigh", sea=300, floodedness=(0, 1000.0, -3))
+    put("ll", sea=2031, floodedness=0.6, spread=(0, 3.0, -1))
+    put("ll0", sea=2031, floodedness=0.6)
+    put("ls", sea=100, floodedness=(0.8, 1000.0, -3))
+    put("lava", sea=-1000, y=(-256, 384), floodedness=0.6, spread=(0, 3.0, -1), lava=(0, 1.0, -1))
+
+
+def stem_builder(chunks):
+    """Like builder, but the noises are named after the scene, so that every density sees the same ones."""
+    dims = {}
+
+    def add(name, sea=2031, y=LOW, density=-1000.0, stem=None, **router):
+        found, entries = {}, {}
+        for k, v in router.items():
+            if isinstance(v, tuple):
+                c, factor, octave, *rest = v
+                f, n = noise(f"{stem}_{k}", factor, octave, *rest)
+                found.update(n)
+                v = plus(c, f) if c else f
+            entries[k] = v
+        entries.setdefault("preliminary", 2000.0)
+        dims[name] = flat(chunks, sea=sea, y=y, noises=found, density=density, **entries)
+
+    return dims, add
+
+
+BAR1 = densities(0.005, 3000.0, 40)
+
+
+def bar1():
+    """A5, coarse: at which density does a block between two centres stop being stone? Barrier entry 0."""
+    dims, add = stem_builder(square(0, 0, 3))
+    for i, d in enumerate(BAR1):
+        scenes(add, f"b{i}", -d)
+    return {"w1": {"seed": SEED, "dims": dims, "batch": 24, "freeze": False}}
+
+
 def order():
     """Steep surfaces around the lava level: which of two columns is asked first?"""
     dims, add = builder(square(0, 0, 14))
@@ -452,4 +502,4 @@ def r1_modern():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 4}, "check": {"seed": -987654321012345, "dims": check, "batch": 4}}
 
 
-JOBS = {"order": order, "check3": check3, "exact2": exact2, "exact": exact, "check2": check2, "lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
+JOBS = {"bar1": bar1, "order": order, "check3": check3, "exact2": exact2, "exact": exact, "check2": check2, "lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
