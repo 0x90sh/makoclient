@@ -61,7 +61,8 @@ const BLOCKS: &[u8] = br#"{
     "minecraft:furnace": {"states": [
         {"id": 104, "default": true, "properties": {"facing": "north", "lit": "false"}},
         {"id": 105, "properties": {"facing": "north", "lit": "true"}}
-    ]}
+    ]},
+    "minecraft:shulker_box": {"states": [{"id": 106, "default": true, "properties": {"facing": "up"}}]}
 }"#;
 
 const ITEMS: &[u8] = br#"{
@@ -70,6 +71,7 @@ const ITEMS: &[u8] = br#"{
     "minecraft:chest": {"components": {"minecraft:max_stack_size": 64, "minecraft:item_name": {"translate": "block.minecraft.chest"}}},
     "minecraft:barrel": {"components": {"minecraft:max_stack_size": 64, "minecraft:item_name": {"translate": "block.minecraft.barrel"}}},
     "minecraft:crafting_table": {"components": {"minecraft:max_stack_size": 64, "minecraft:item_name": {"translate": "block.minecraft.crafting_table"}}},
+    "minecraft:shulker_box": {"components": {"minecraft:max_stack_size": 1, "minecraft:item_name": {"translate": "block.minecraft.shulker_box"}}},
     "minecraft:oak_sign": {"components": {"minecraft:max_stack_size": 16, "minecraft:item_name": {"translate": "block.minecraft.oak_sign"}}},
     "minecraft:red_bed": {"components": {"minecraft:max_stack_size": 1, "minecraft:item_name": {"translate": "block.minecraft.red_bed"}}},
     "minecraft:oak_planks": {"components": {"minecraft:max_stack_size": 64}},

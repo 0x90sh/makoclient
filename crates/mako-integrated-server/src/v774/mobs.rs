@@ -3041,6 +3041,7 @@ impl Mobs {
             }
             // Blocks drop with a chance of one in the blast radius.
             if self.rng().unit() < 1.0 / power
+                && !super::boxes::is_box(short)
                 && let Some((name, count)) = super::drops::harvest_drop(short)
                 && let Some(item) = ctx.items.index(&name)
             {

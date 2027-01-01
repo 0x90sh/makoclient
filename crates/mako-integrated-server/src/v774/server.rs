@@ -21,6 +21,8 @@ use mako_world_v774::block_sounds::use_event;
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
 #[cfg(test)]
+mod box_tests;
+#[cfg(test)]
 mod chat_tests;
 mod farm;
 #[cfg(test)]
@@ -1164,7 +1166,7 @@ impl State {
         if kind(before) == kind(Some(state)) {
             return Vec::new();
         }
-        self.empty(pos)
+        self.empty(pos, before)
     }
 
     fn release_buttons(&mut self, all: bool) {
@@ -1205,14 +1207,21 @@ impl State {
         }
     }
 
-    /// Closes the windows of a block that goes away and hands back what it held.
-    fn empty(&mut self, pos: BlockPos) -> Vec<Slot> {
+    /// Closes the windows of a block that goes away and hands back what it held. Of a shulker box
+    /// that is the box itself.
+    fn empty(&mut self, pos: BlockPos, before: Option<u32>) -> Vec<Slot> {
         self.close_windows(pos);
+        let block = before.and_then(|state| self.config.blocks.short_name(state));
         self.config
             .chests
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take((pos.x, pos.y, pos.z))
+            .take(
+                (pos.x, pos.y, pos.z),
+                block.unwrap_or_default(),
+                false,
+                &self.config.items,
+            )
     }
 
     /// Closes the window of everyone who looks into the block. A stack on the cursor goes into the

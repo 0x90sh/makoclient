@@ -62,6 +62,7 @@ use mako_world_v774::{
 };
 use thiserror::Error;
 
+use super::boxes;
 use super::chests::{ChestStore, Storage, menu_of, stores_items};
 use super::crafting::Crafting;
 use super::doubled;
@@ -108,6 +109,7 @@ mod command_block_tests;
 mod command_blocks;
 mod food;
 mod held;
+mod placed;
 #[cfg(test)]
 mod sign_tests;
 mod signs;
@@ -408,9 +410,9 @@ impl Output {
 const MOST_WINDOW_SLOTS: usize = 128;
 /// How much a stack may take that a guest makes in Creative. Everybody gets it in one packet when it
 /// lies on the ground, and a packet to the owner holds 2 MiB. A full book in any script fits.
-const MAX_GUEST_STACK: usize = 512 * 1024;
+pub(super) const MAX_GUEST_STACK: usize = 512 * 1024;
 
-fn data_size(stack: &Slot) -> Option<usize> {
+pub(super) fn data_size(stack: &Slot) -> Option<usize> {
     let mut bytes = Vec::new();
     stack.write(&mut bytes).ok()?;
     Some(bytes.len())
@@ -2379,6 +2381,9 @@ impl Session {
         let blocks = self.config.blocks.clone();
         let name = blocks.short_name(state).unwrap_or_default();
         let partner = doubled::partner(&blocks, world, pos, state);
+        if boxes::is_box(name) && !boxes::has_room(&blocks, world, pos) {
+            return Ok(());
+        }
         let covered = |at: BlockPos| {
             let above = world.block(at.x, at.y + 1, at.z);
             above.is_some_and(|above| doubled::keeps_shut(&blocks, above))
@@ -2398,8 +2403,17 @@ impl Session {
                 second,
             },
         };
+        if self.is_locked(storage.first) {
+            self.locked_sound(pos, out);
+            return Ok(());
+        }
         let kind = menu_of(name, storage.second.is_some());
-        self.open_chest(storage, kind, storage.title(name), out)
+        let title = self.chests().name(storage.first).cloned();
+        let title = title.unwrap_or_else(|| {
+            let key = Nbt::String(storage.title(name).into());
+            Nbt::Compound(vec![("translate".into(), key)])
+        });
+        self.open_chest(storage, kind, title, out)
     }
 
     /// Opens the window of a block, whose lower rows mirror the player's storage.
@@ -2407,7 +2421,7 @@ impl Session {
         &mut self,
         storage: Storage,
         kind: i32,
-        title: &str,
+        title: Nbt,
         out: &mut Output,
     ) -> Result<(), SessionError> {
         self.put_away(out);
@@ -2416,7 +2430,6 @@ impl Session {
         self.chest = Some((id, storage));
         self.window_kind = kind;
         self.prepare_window(storage);
-        let title = Nbt::Compound(vec![("translate".into(), Nbt::String(title.into()))]);
         self.inventory.open_container = Some(OpenContainer {
             id,
             kind,
@@ -2583,10 +2596,7 @@ impl Session {
                     global: false,
                 })?;
                 out.broken = Some(pos);
-                let stored = self.chests().take((pos.x, pos.y, pos.z));
-                for stack in stored {
-                    self.drop_at(stack, pos, out);
-                }
+                self.drop_stored(state, pos, out);
                 if self.mode.mortal() {
                     self.vitals.broke_block();
                     if self.harvests(state) {
@@ -2716,6 +2726,10 @@ impl Session {
         let Some(short) = self.config.blocks.short_name(state) else {
             return;
         };
+        if boxes::is_box(short) {
+            // It came out with what the block held.
+            return;
+        }
         let Some((name, count)) = drops::harvest_drop(short) else {
             return;
         };
@@ -3011,7 +3025,9 @@ impl Session {
             }
             .holds(state)
         });
+        let kept = state.and_then(|state| self.item_to_place(state, action.hand, target));
         if let Some(plan) = placement
+            && let Some(kept) = kept
             && can_survive
             && self.within_reach(target)
             && plan
@@ -3029,6 +3045,10 @@ impl Session {
                 {
                     self.placed_sign(at, state, world, out)?;
                 }
+            }
+            if !kept.is_empty() {
+                let key = (target.x, target.y, target.z);
+                self.chests().place(key, &kept);
             }
             self.consume_held(out)?;
         } else {
