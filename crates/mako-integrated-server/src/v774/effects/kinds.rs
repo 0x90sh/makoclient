@@ -14,6 +14,57 @@ pub enum Look {
 
 use Look::{Color, Particle};
 
+/// What an effect adds to an attribute with every level.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Modifier {
+    /// The number of the attribute.
+    pub attribute: i32,
+    pub id: &'static str,
+    /// The game counts in single precision here and goes on in double.
+    pub per_level: f32,
+    /// 0 adds, 2 multiplies the total.
+    pub operation: i8,
+}
+
+const MODIFIERS: [(Kind, Modifier); 11] = {
+    const fn to(attribute: i32, id: &'static str, per_level: f32, operation: i8) -> Modifier {
+        Modifier {
+            attribute,
+            id,
+            per_level,
+            operation,
+        }
+    }
+    [
+        (Kind::Speed, to(22, "minecraft:effect.speed", 0.2, 2)),
+        (
+            Kind::Slowness,
+            to(22, "minecraft:effect.slowness", -0.15, 2),
+        ),
+        (Kind::Haste, to(4, "minecraft:effect.haste", 0.1, 2)),
+        (
+            Kind::MiningFatigue,
+            to(4, "minecraft:effect.mining_fatigue", -0.1, 2),
+        ),
+        (Kind::Strength, to(2, "minecraft:effect.strength", 3.0, 0)),
+        (
+            Kind::JumpBoost,
+            to(24, "minecraft:effect.jump_boost", 1.0, 0),
+        ),
+        (Kind::Weakness, to(2, "minecraft:effect.weakness", -4.0, 0)),
+        (
+            Kind::HealthBoost,
+            to(19, "minecraft:effect.health_boost", 4.0, 0),
+        ),
+        (
+            Kind::Absorption,
+            to(18, "minecraft:effect.absorption", 4.0, 0),
+        ),
+        (Kind::Luck, to(17, "minecraft:effect.luck", 1.0, 0)),
+        (Kind::Unluck, to(17, "minecraft:effect.unluck", -1.0, 0)),
+    ]
+};
+
 macro_rules! kinds {
     ($($kind:ident $name:literal $look:expr,)*) => {
         /// In the order of the network numbers.
@@ -72,6 +123,11 @@ kinds! {
 }
 
 impl Kind {
+    /// The effects that work through an attribute, and how.
+    pub fn modifiers() -> impl Iterator<Item = (Self, Modifier)> {
+        MODIFIERS.into_iter()
+    }
+
     pub fn id(self) -> i32 {
         self as i32
     }

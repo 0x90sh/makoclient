@@ -101,15 +101,19 @@ impl Session {
         Ok(())
     }
 
-    /// Brings up to date what follows from the list.
+    /// Brings up to date what follows from the list. The attributes are told later.
     fn effects_changed(&mut self) {
-        let most = self.effects.max_absorption();
-        self.vitals.absorption = self.vitals.absorption.min(most);
-        let resistance = self.effects.get(Kind::Resistance);
+        for (kind, modifier) in Kind::modifiers() {
+            let levels = f64::from(self.effects.level(kind));
+            let amount = f64::from(modifier.per_level) * levels;
+            let change = (levels > 0.0).then_some((amount, modifier.operation));
+            self.attributes.set(modifier.attribute, modifier.id, change);
+        }
+        self.follow_attributes();
         let has = |kind: Kind| self.effects.has(kind);
         let data = self.config.data.as_deref();
         self.vitals.shield = Shield {
-            resistance: resistance.map_or(0, |effect| i32::from(effect.amplifier) + 1),
+            resistance: self.effects.level(Kind::Resistance).into(),
             unresisted: DamageTypes::unresisted(data),
             refused: if has(Kind::FireResistance) {
                 DamageTypes::fire(data)
@@ -257,9 +261,17 @@ impl Session {
     }
 
     pub(super) fn restore_effects(&mut self, data: &PlayerDataV774) {
+        // Nothing that a file says makes more than an attribute can be.
+        let health = (self.vitals.health + data.health_over).min(1024.0);
         self.effects = Active::from_saved(&data.effects);
-        self.vitals.absorption = data.absorption;
         self.effects_changed();
+        // What the player wears may allow more than its effects do. It is counted with the first
+        // tick, and then the rest goes.
+        self.vitals.absorption = data.absorption;
+        self.vitals.max_health = self.vitals.max_health.max(health);
+        self.vitals.health = health;
+        // A client that does not know of the greater maximum yet may have cut it.
+        self.health_untold = data.health_over > 0.0;
     }
 }
 
@@ -267,13 +279,16 @@ impl Session {
 mod tests {
     use std::sync::Arc;
 
+    use mako_physics_v774::dig::{DigBlock, DigState, destroy_progress};
     use mako_protocol::packet::{Packet, packet_id};
     use mako_protocol::v774::entities::clientbound::SetEntityMotion;
+    use mako_protocol::v774::entities::serverbound::PlayerAction;
     use mako_protocol::v774::hud::SoundHolder;
     use mako_protocol::v774::hud::clientbound::{PlayerCombatKill, Sound};
     use mako_protocol::v774::metadata::EntityDataValue;
     use mako_protocol::v774::metadata::clientbound::SetEntityData;
     use mako_protocol::v774::nbt::Nbt;
+    use mako_protocol::v774::play::BlockPos;
     use mako_protocol::v774::play::clientbound::SetHealth;
     use mako_protocol::v774::slot::{DataComponent, PotionContents, Slot};
     use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry};
@@ -588,6 +603,60 @@ mod tests {
         assert!(session.vitals.fire > 0, "the player stands in lava");
         assert_eq!(session.vitals.health, 20.0);
         assert_eq!(session.inventory.player_slots[CHEST], new);
+    }
+
+    /// The client digs faster by itself and says when it is done.
+    #[test]
+    fn a_hasty_player_keeps_what_it_dug() {
+        let blocks = br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:dirt": {"states": [{"id": 1, "default": true}]}}"#;
+        let blocks = Arc::new(BlockRegistry::from_blocks_report(blocks).unwrap());
+        for (effect, gone) in [
+            (None, false),
+            (Some((Kind::Haste, 4)), true),
+            (Some((Kind::ConduitPower, 4)), true),
+            (Some((Kind::MiningFatigue, 0)), false),
+        ] {
+            let mut world =
+                ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::from_registry(&blocks));
+            let mut session = Session::new(ServerConfig {
+                blocks: blocks.clone(),
+                ..ServerConfig::default()
+            });
+            session.phase = Phase::Play;
+            session.mode = PlayerMode::Survival;
+            session.position = [0.5, 100.0, 0.5];
+            session.on_ground = true;
+            assert!(world.set_block(1, 100, 0, 1));
+            if let Some((kind, amplifier)) = effect {
+                give(&mut session, kind, amplifier, 1000);
+            }
+            let hasty = DigState {
+                haste: 5,
+                ..DigState::default()
+            };
+            let dirt = DigBlock::new("minecraft:dirt", None);
+            let progress = destroy_progress(None, &dirt, None, &hasty);
+            let location = BlockPos { x: 1, y: 100, z: 0 };
+            let mut dig = |session: &mut Session, status: i32| {
+                let action = PlayerAction {
+                    status,
+                    location,
+                    face: 1,
+                    sequence: 1,
+                };
+                let payload = action.encode().unwrap();
+                let out = &mut Output::default();
+                session.handle(&payload, &mut world, None, out).unwrap();
+                world.block(1, 100, 0)
+            };
+            dig(&mut session, 0);
+            for _ in 0..(1.0 / progress).ceil() as u32 {
+                session.tick(&mut Output::default()).unwrap();
+            }
+            let left = dig(&mut session, 2);
+            assert_eq!(left == Some(0), gone, "{effect:?}: {left:?}");
+        }
     }
 
     /// Scene `dead_waits` of run 53172094533.

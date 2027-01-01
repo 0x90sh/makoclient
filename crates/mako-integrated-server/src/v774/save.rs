@@ -257,7 +257,11 @@ fn readable_effects<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<SavedEffec
     Ok(effects.filter_map(Result::ok).collect())
 }
 
-fn readable_absorption<'de, D: Deserializer<'de>>(from: D) -> Result<f32, D::Error> {
+fn is_nothing(points: &f32) -> bool {
+    *points == 0.0
+}
+
+fn readable_points<'de, D: Deserializer<'de>>(from: D) -> Result<f32, D::Error> {
     let points = Value::deserialize(from)?.as_f64().unwrap_or(0.0) as f32;
     Ok(if points.is_finite() {
         points.max(0.0)
@@ -304,8 +308,15 @@ pub struct PlayerDataV774 {
     )]
     pub effects: Vec<SavedEffectV774>,
     /// Golden hearts, in points.
-    #[serde(default, deserialize_with = "readable_absorption")]
+    #[serde(default, deserialize_with = "readable_points")]
     pub absorption: f32,
+    /// Health above 20, which older versions refuse in `vitals`. They drop it.
+    #[serde(
+        default,
+        skip_serializing_if = "is_nothing",
+        deserialize_with = "readable_points"
+    )]
+    pub health_over: f32,
 }
 
 impl Default for PlayerDataV774 {
@@ -331,6 +342,7 @@ impl PlayerDataV774 {
             recipes: None,
             effects: Vec::new(),
             absorption: 0.0,
+            health_over: 0.0,
         }
     }
 

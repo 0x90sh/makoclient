@@ -4,11 +4,12 @@
 
 use std::borrow::Cow;
 
+use mako_physics_v774::attributes::attribute_value;
 use mako_protocol::v774::entities::clientbound::{
     AttributeModifier, EntityAttribute, UpdateAttributes,
 };
 use mako_protocol::v774::slot::{DataComponent, Slot};
-use mako_world_v774::ItemRegistry;
+use mako_world_v774::{AttributeInstance, ItemRegistry};
 use serde_json::Value;
 
 use super::body::equipment_of;
@@ -53,9 +54,20 @@ const ATTRIBUTES: [(&str, Option<f64>); 35] = [
     ("minecraft:waypoint_transmit_range", None),
     ("minecraft:waypoint_receive_range", None),
 ];
+const ATTACK_DAMAGE: i32 = 2;
+const ATTACK_SPEED: i32 = 4;
+pub(super) const BLOCK_BREAK_SPEED: i32 = 5;
 pub(super) const BLOCK_RANGE: i32 = 6;
 pub(super) const ENTITY_RANGE: i32 = 10;
+const MAX_ABSORPTION: i32 = 18;
+const MAX_HEALTH: i32 = 19;
+pub(super) const MINING_EFFICIENCY: i32 = 20;
 pub(super) const MOVEMENT_SPEED: i32 = 22;
+const SAFE_FALL_DISTANCE: i32 = 24;
+pub(super) const SUBMERGED_MINING_SPEED: i32 = 29;
+/// Counted like the others, but no player is ever told (scenes `modifiers_strength` and
+/// `modifiers_weakness`, run 53172094533).
+const SECRET: (i32, f64) = (ATTACK_DAMAGE, 1.0);
 /// What every player is told as soon as it joins.
 const TOLD_AT_ONCE: [i32; 3] = [MOVEMENT_SPEED, BLOCK_RANGE, ENTITY_RANGE];
 
@@ -86,6 +98,10 @@ const MODIFIERS_KEY: &str = "minecraft:attribute_modifiers";
 const MAX_MODIFIERS: usize = 128;
 const MAX_ID_BYTES: usize = 8 * 1024;
 
+const SPRINTING: &str = "minecraft:sprinting";
+const SPRINT_SPEED: f64 = 0.3_f32 as f64;
+const WALKING_SPEED: f64 = 0.1_f32 as f64;
+
 /// How often changes go out that come without a change of the entity data.
 const TELL_TICKS: u64 = 2;
 
@@ -95,7 +111,37 @@ pub(super) type Change = (f64, i8);
 #[derive(Debug)]
 struct Known {
     attribute: EntityAttribute,
+    /// What base and modifiers come to.
+    value: f64,
     changed: bool,
+}
+
+impl Known {
+    fn count(&mut self) {
+        let modifiers = self.attribute.modifiers.iter();
+        let modifiers = modifiers.map(|m| (m.id.clone(), (m.amount, m.operation)));
+        let instance = AttributeInstance {
+            base: self.attribute.base,
+            modifiers: modifiers.collect(),
+        };
+        self.value = attribute_value(name_of(self.attribute.id), &instance);
+    }
+
+    fn is_told(&self) -> bool {
+        self.attribute.id != SECRET.0
+    }
+}
+
+fn name_of(id: i32) -> &'static str {
+    let entry = usize::try_from(id).ok().and_then(|id| ATTRIBUTES.get(id));
+    entry.map_or("", |(name, _)| *name)
+}
+
+fn base_of(id: i32) -> Option<f64> {
+    if id == SECRET.0 {
+        return Some(SECRET.1);
+    }
+    ATTRIBUTES.get(usize::try_from(id).ok()?)?.1
 }
 
 #[derive(Debug)]
@@ -177,7 +223,7 @@ impl Attributes {
         if let Some(at) = self.known.iter().position(|known| known.attribute.id == id) {
             return self.known.get_mut(at);
         }
-        let base = ATTRIBUTES.get(usize::try_from(id).ok()?)?.1?;
+        let base = base_of(id)?;
         let modifiers = Vec::new();
         self.known.push(Known {
             attribute: EntityAttribute {
@@ -185,6 +231,7 @@ impl Attributes {
                 base,
                 modifiers,
             },
+            value: base,
             changed: false,
         });
         self.known.last_mut()
@@ -219,6 +266,18 @@ impl Attributes {
             operation,
         }));
         known.changed = true;
+        known.count();
+    }
+
+    fn sprints(&self) -> bool {
+        let speed = self.known.iter().find(|k| k.attribute.id == MOVEMENT_SPEED);
+        speed.is_some_and(|k| k.attribute.modifiers.iter().any(|m| m.id == SPRINTING))
+    }
+
+    /// What the attribute comes to, with everything the player has.
+    pub(super) fn value(&self, id: i32) -> f64 {
+        let known = self.known.iter().find(|known| known.attribute.id == id);
+        known.map_or_else(|| base_of(id).unwrap_or(0.0), |known| known.value)
     }
 
     /// Takes the modifiers of all stacks away that are no longer where they were, and then adds
@@ -250,16 +309,17 @@ impl Attributes {
         self.worn = Default::default();
         for known in &mut self.known {
             known.attribute.modifiers.clear();
+            known.count();
         }
     }
 
     fn whole(&self) -> Vec<EntityAttribute> {
-        let all = self.known.iter();
+        let all = self.known.iter().filter(|known| known.is_told());
         all.map(|known| known.attribute.clone()).collect()
     }
 
     fn changes(&mut self) -> Vec<EntityAttribute> {
-        let changed = self.known.iter_mut();
+        let changed = self.known.iter_mut().filter(|known| known.is_told());
         let changed = changed.filter_map(|known| {
             std::mem::take(&mut known.changed).then(|| known.attribute.clone())
         });
@@ -278,8 +338,8 @@ impl Session {
         [
             (
                 MOVEMENT_SPEED,
-                "minecraft:sprinting",
-                when(self.sprinting, f64::from(0.3_f32), MULTIPLY_TOTAL),
+                SPRINTING,
+                when(self.sprinting, SPRINT_SPEED, MULTIPLY_TOTAL),
             ),
             (
                 MOVEMENT_SPEED,
@@ -297,6 +357,40 @@ impl Session {
                 when(creative, 2.0, ADD),
             ),
         ]
+    }
+
+    fn follow_equipment(&mut self) {
+        let equipment = equipment_of(&self.inventory);
+        self.attributes.follow(&self.config.items, equipment);
+        self.follow_attributes();
+    }
+
+    /// Brings up to date what the body has from its attributes. Who can have less health or golden
+    /// hearts now than it has loses the rest at once.
+    pub(super) fn follow_attributes(&mut self) {
+        let value = |id: i32| self.attributes.value(id);
+        let speed = value(MOVEMENT_SPEED);
+        let walking = if self.attributes.sprints() {
+            speed / (1.0 + SPRINT_SPEED)
+        } else {
+            speed
+        };
+        let vitals = &mut self.vitals;
+        vitals.safe_fall = value(SAFE_FALL_DISTANCE);
+        vitals.pace = walking / WALKING_SPEED;
+        vitals.max_health = value(MAX_HEALTH) as f32;
+        vitals.absorption = vitals.absorption.min(value(MAX_ABSORPTION) as f32);
+        if vitals.health > vitals.max_health {
+            vitals.health = vitals.max_health;
+            self.health_untold = true;
+        }
+    }
+
+    /// Damage and attack speed of a blow with what the player holds now.
+    pub(crate) fn blow(&mut self) -> (f32, f32) {
+        self.follow_equipment();
+        let value = |id: i32| self.attributes.value(id) as f32;
+        (value(ATTACK_DAMAGE), value(ATTACK_SPEED))
     }
 
     fn told_attributes(&self, attributes: Vec<EntityAttribute>) -> UpdateAttributes {
@@ -326,8 +420,7 @@ impl Session {
         for (attribute, id, change) in self.modifiers() {
             self.attributes.set(attribute, id, change);
         }
-        let equipment = equipment_of(&self.inventory);
-        self.attributes.follow(&self.config.items, equipment);
+        self.follow_equipment();
         if !at_once && !self.ticks.is_multiple_of(TELL_TICKS) {
             return Ok(());
         }
@@ -347,7 +440,9 @@ mod tests {
     use mako_protocol::v774::slot::{AttributeModifierEntry, ModifierDisplay};
     use serde_json::Value;
 
+    use super::super::ServerConfig;
     use super::*;
+    use crate::v774::effects::{Effect, Kind};
 
     const LUCK: i32 = 17;
     const MAIN: usize = 0;
@@ -419,6 +514,69 @@ mod tests {
         ] {
             assert_eq!(ATTRIBUTES[id as usize].0, name);
         }
+    }
+
+    /// The numbers of the weapons are those of the items report. With an effect a fist and an iron sword
+    /// take as much from a zombie as on the real server: scenes `modifiers_strength` and
+    /// `modifiers_weakness` of run 53172094533.
+    #[test]
+    fn a_blow_counts_the_weapon_and_the_effects() {
+        let weapon = |damage: f64, speed: f32| {
+            serde_json::json!({"components": {MODIFIERS_KEY: [
+                {"type": "minecraft:attack_damage", "id": "minecraft:base_attack_damage",
+                    "amount": damage, "operation": "add_value", "slot": "mainhand"},
+                {"type": "minecraft:attack_speed", "id": "minecraft:base_attack_speed",
+                    "amount": f64::from(speed), "operation": "add_value", "slot": "mainhand"}]}})
+        };
+        let report = serde_json::json!({
+            "minecraft:air": {},
+            "minecraft:dirt": {"components": {}},
+            "minecraft:diamond_sword": weapon(6.0, -2.4),
+            "minecraft:stone_axe": weapon(8.0, -3.2),
+            "minecraft:iron_pickaxe": weapon(3.0, -2.8),
+            "minecraft:iron_sword": weapon(5.0, -2.4),
+        });
+        let items = ItemRegistry::from_items_report(report.to_string().as_bytes()).unwrap();
+        let items = std::sync::Arc::new(items);
+        let blow = |item: &str, effect: Option<(Kind, u8)>| {
+            let mut session = Session::new(ServerConfig {
+                items: items.clone(),
+                ..ServerConfig::default()
+            });
+            session.inventory.player_slots[36] = Slot {
+                count: 1,
+                item_id: items.index(&format!("minecraft:{item}")).unwrap().into(),
+                ..Slot::empty()
+            };
+            if let Some((kind, amplifier)) = effect {
+                let effect = Effect::new(kind, amplifier, 100);
+                let out = &mut Output::default();
+                session.give_effect(effect, out).unwrap();
+            }
+            let (damage, speed) = session.blow();
+            (damage, (speed * 1000.0).round() / 1000.0)
+        };
+        for (item, damage, speed) in [
+            ("dirt", 1.0, 4.0),
+            ("diamond_sword", 7.0, 1.6),
+            ("stone_axe", 9.0, 0.8),
+            ("iron_pickaxe", 4.0, 1.2),
+        ] {
+            assert_eq!(blow(item, None), (damage, speed), "{item}");
+        }
+        for (item, strength, damage) in [
+            ("dirt", Some((Kind::Strength, 0)), 4.0),
+            ("dirt", Some((Kind::Strength, 1)), 7.0),
+            ("dirt", Some((Kind::Weakness, 0)), 0.0),
+            ("iron_sword", None, 6.0),
+            ("iron_sword", Some((Kind::Strength, 0)), 9.0),
+            ("iron_sword", Some((Kind::Strength, 1)), 12.0),
+            ("iron_sword", Some((Kind::Weakness, 0)), 2.0),
+        ] {
+            assert_eq!(blow(item, strength).0, damage, "{item}, {strength:?}");
+        }
+        assert_eq!(blow("dirt", Some((Kind::Haste, 0))).1, 4.4);
+        assert_eq!(blow("dirt", Some((Kind::MiningFatigue, 1))).1, 3.2);
     }
 
     #[test]

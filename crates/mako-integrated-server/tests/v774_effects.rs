@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use mako_integrated_server::GameMode;
 use mako_integrated_server::v774::{
-    FlatBlocks, LocalConnection, LocalServer, SavesV774, ServerConfig, WorldTypeV774,
+    FlatBlocks, LocalConnection, LocalServer, PlayerDataV774, SavedEffectV774, SavesV774,
+    ServerConfig, Vitals, WorldTypeV774, read_player, write_player,
 };
 use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
 use mako_protocol::v774::PROTOCOL;
@@ -243,4 +244,53 @@ fn effects_come_back_with_the_world() {
     let speed = client.effects[3];
     assert_eq!((speed.effect_id, speed.amplifier), (SPEED, 0));
     assert!((LONG - 400..LONG).contains(&speed.duration), "{speed:?}");
+}
+
+/// Scene `rejoin_healthy` of the real server: 28 health with Health Boost II. Mako 0.2.0 refuses a file with more
+/// than 20 in `vitals`, so it must not find more there.
+#[test]
+fn more_than_twenty_health_comes_back_and_an_older_version_can_read_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let saves = SavesV774::new(Some(dir.path().join("worlds")));
+    let flat = WorldTypeV774::Flat;
+    let (folder, _) = saves
+        .create("Healthy", 0, GameMode::Survival, flat, 0)
+        .unwrap();
+    let world = saves.dir(&folder).unwrap();
+    let boost = SavedEffectV774 {
+        id: "minecraft:health_boost".into(),
+        amplifier: 1,
+        duration: LONG,
+        ambient: false,
+        show_particles: true,
+        show_icon: true,
+        hidden: None,
+    };
+    let full = Vitals::new().to_saved();
+    for (effects, health) in [(vec![boost], 28.0), (Vec::new(), 20.0)] {
+        let mut data = PlayerDataV774::new();
+        data.vitals = Some(full);
+        data.health_over = 8.0;
+        data.effects = effects;
+        write_player(&world, 42, &data).unwrap();
+        let server = open(&saves, &folder);
+        let client = Client::join(&server);
+        // What is told last counts: who has no effect loses the rest with the first tick.
+        let end = Instant::now() + WAIT;
+        let mut told = None;
+        while told != Some(health) && Instant::now() < end {
+            let Ok(payload) = client.connection.recv_timeout(Duration::from_millis(100)) else {
+                continue;
+            };
+            if packet_id(&payload).unwrap() == play_cb::SetHealth::ID {
+                told = Some(play_cb::SetHealth::decode(&payload).unwrap().health);
+            }
+        }
+        assert_eq!(told, Some(health));
+        drop(client);
+        server.shutdown().unwrap();
+        let data = read_player(&world, 42).unwrap().unwrap();
+        assert_eq!(data.vitals.unwrap().health, 20.0);
+        assert_eq!(data.health_over, health - 20.0);
+    }
 }

@@ -19,7 +19,7 @@ const JUMP_EXHAUSTION: f32 = 0.05;
 const SPRINT_JUMP_EXHAUSTION: f32 = 0.2;
 const ATTACK_EXHAUSTION: f32 = 0.1;
 const HURT_EXHAUSTION: f32 = 0.1;
-const SAFE_FALL_DISTANCE: f32 = 3.0;
+const SAFE_FALL_DISTANCE: f64 = 3.0;
 /// A hurt player takes no new damage for this long, except the part of a bigger hit that is
 /// over the last one (the recordings: fire and lava hurt every ten ticks).
 const HURT_COOLDOWN: i32 = 10;
@@ -223,6 +223,12 @@ pub struct Vitals {
     /// Golden hearts, in points.
     pub absorption: f32,
     pub shield: Shield,
+    /// The next three follow the attributes (`session/attributes.rs`).
+    pub max_health: f32,
+    /// How far a fall costs nothing.
+    pub safe_fall: f64,
+    /// How fast the player walks, 1 without anything.
+    pub pace: f64,
     pub food: i32,
     pub saturation: f32,
     pub exhaustion: f32,
@@ -249,6 +255,9 @@ impl Vitals {
             health: MAX_HEALTH,
             absorption: 0.0,
             shield: Shield::default(),
+            max_health: MAX_HEALTH,
+            safe_fall: SAFE_FALL_DISTANCE,
+            pace: 1.0,
             food: MAX_FOOD,
             saturation: DEFAULT_SATURATION,
             exhaustion: 0.0,
@@ -270,6 +279,9 @@ impl Vitals {
             health: saved.health,
             absorption: 0.0,
             shield: Shield::default(),
+            max_health: MAX_HEALTH,
+            safe_fall: SAFE_FALL_DISTANCE,
+            pace: 1.0,
             food: saved.food as i32,
             saturation: saved.saturation,
             exhaustion: saved.exhaustion,
@@ -288,7 +300,7 @@ impl Vitals {
 
     pub fn to_saved(&self) -> SavedVitalsV774 {
         SavedVitalsV774 {
-            health: self.health,
+            health: self.health.min(MAX_HEALTH),
             food: i64::from(self.food),
             saturation: self.saturation,
             exhaustion: self.exhaustion,
@@ -297,6 +309,12 @@ impl Vitals {
             air: self.air,
             fire: self.fire,
         }
+    }
+
+    /// What [`Self::to_saved`] leaves out: a Mako before this takes a file with more than 20 health
+    /// for a damaged one.
+    pub fn health_over(&self) -> f32 {
+        (self.health - MAX_HEALTH).max(0.0)
     }
 
     pub fn respawn(&mut self) {
@@ -334,8 +352,8 @@ impl Vitals {
 
     /// False when there is nothing to heal.
     pub fn heal(&mut self, amount: f32) -> bool {
-        let hurt = self.health < MAX_HEALTH;
-        self.health = (self.health + amount).min(MAX_HEALTH);
+        let hurt = self.health < self.max_health;
+        self.health = (self.health + amount).min(self.max_health);
         hurt
     }
 
@@ -406,8 +424,8 @@ impl Vitals {
         self.peaceful_ticks = self.peaceful_ticks.wrapping_add(1);
         let mut changed = false;
         if self.peaceful_ticks.is_multiple_of(PEACEFUL_HEAL_TICKS) {
-            changed = self.health < MAX_HEALTH;
-            self.health = (self.health + 1.0).min(MAX_HEALTH);
+            changed = self.health < self.max_health;
+            self.health = (self.health + 1.0).min(self.max_health);
             self.saturation = (self.saturation + 1.0).min(MAX_FOOD as f32);
         }
         if self.peaceful_ticks.is_multiple_of(PEACEFUL_FOOD_TICKS) && self.food < MAX_FOOD {
@@ -446,13 +464,13 @@ impl Vitals {
             }
             change.vitals_changed = true;
         }
-        let hurt = self.health < MAX_HEALTH;
+        let hurt = self.health < self.max_health;
         if hurt && self.food >= MAX_FOOD && self.saturation > 0.0 {
             self.food_timer += 1;
             if self.food_timer >= BOOST_TICKS {
                 self.food_timer = 0;
                 let cost = self.saturation.min(REGEN_EXHAUSTION);
-                self.health = (self.health + cost / REGEN_EXHAUSTION).min(MAX_HEALTH);
+                self.health = (self.health + cost / REGEN_EXHAUSTION).min(self.max_health);
                 self.add_exhaustion(cost);
                 change.vitals_changed = true;
             }
@@ -460,7 +478,7 @@ impl Vitals {
             self.food_timer += 1;
             if self.food_timer >= REGEN_TICKS {
                 self.food_timer = 0;
-                self.health = (self.health + 1.0).min(MAX_HEALTH);
+                self.health = (self.health + 1.0).min(self.max_health);
                 self.add_exhaustion(REGEN_EXHAUSTION);
                 change.vitals_changed = true;
             }
@@ -613,7 +631,7 @@ impl Vitals {
             }
         }
         if on_ground && self.fall_distance > 0.0 {
-            let damage = ((self.fall_distance - f64::from(SAFE_FALL_DISTANCE)) * f64::from(scale))
+            let damage = ((self.fall_distance - self.safe_fall) * f64::from(scale))
                 .floor()
                 .max(0.0) as f32;
             self.fall_distance = 0.0;
@@ -625,7 +643,7 @@ impl Vitals {
             let dx = to[0] - from[0];
             let dz = to[2] - from[2];
             let horizontal = (dx * dx + dz * dz).sqrt();
-            if horizontal >= SPRINT_MIN_PER_PACKET {
+            if horizontal >= SPRINT_MIN_PER_PACKET * self.pace {
                 self.add_exhaustion((horizontal as f32) * SPRINT_EXHAUSTION_PER_METER);
             }
         }
@@ -910,6 +928,22 @@ mod tests {
             v.on_move([0.0, 0.0, 0.2], [0.0, 0.0, 0.0], true, false);
         }
         assert_eq!(v.exhaustion, 0.0, "walking does not exhaust");
+    }
+
+    /// Speed makes no sprint of a walk, and Slowness no walk of a sprint.
+    #[test]
+    fn only_a_sprint_exhausts_at_any_speed() {
+        for (pace, step, sprints) in [
+            (1.4, 0.2 * 1.4, false),
+            (1.4, 0.28 * 1.4, true),
+            (0.85, 0.2 * 0.85, false),
+            (0.85, 0.28 * 0.85, true),
+        ] {
+            let mut v = Vitals::new();
+            v.pace = pace;
+            v.on_move([0.0; 3], [0.0, 0.0, step], true, false);
+            assert_eq!(v.exhaustion > 0.0, sprints, "{step} at {pace}");
+        }
     }
 
     #[test]

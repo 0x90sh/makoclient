@@ -233,10 +233,10 @@ impl Active {
         if seen { self.version } else { 0 }
     }
 
-    /// The most golden hearts somebody can have, in points.
-    pub fn max_absorption(&self) -> f32 {
-        let effect = self.get(Kind::Absorption);
-        effect.map_or(0.0, |effect| absorption(effect.amplifier))
+    /// 0 without it, 1 for level I.
+    pub fn level(&self, kind: Kind) -> u16 {
+        self.get(kind)
+            .map_or(0, |effect| u16::from(effect.amplifier) + 1)
     }
 
     fn changed(&mut self) {

@@ -1559,37 +1559,6 @@ pub struct Attacker {
     pub looting: i32,
 }
 
-/// Damage and attack speed of a held item, from the Wiki's Damage page; copper tools count as
-/// stone ones.
-pub fn weapon(item: Option<&str>) -> (f32, f32) {
-    let Some(name) = item.map(|n| n.strip_prefix("minecraft:").unwrap_or(n)) else {
-        return (1.0, 4.0);
-    };
-    let Some((tier, tool)) = name.rsplit_once('_') else {
-        return (1.0, 4.0);
-    };
-    let tier = match tier {
-        "wooden" => 0,
-        "golden" => 1,
-        "stone" | "copper" => 2,
-        "iron" => 3,
-        "diamond" => 4,
-        "netherite" => 5,
-        _ => return (1.0, 4.0),
-    };
-    match tool {
-        "sword" => ([4.0, 4.0, 5.0, 6.0, 7.0, 8.0][tier], 1.6),
-        "axe" => (
-            [7.0, 7.0, 9.0, 9.0, 9.0, 10.0][tier],
-            [0.8, 1.0, 0.8, 0.9, 1.0, 1.0][tier],
-        ),
-        "pickaxe" => ([2.0, 2.0, 3.0, 4.0, 5.0, 6.0][tier], 1.2),
-        "shovel" => ([2.5, 2.5, 3.5, 4.5, 5.5, 6.5][tier], 1.0),
-        "hoe" => (1.0, [1.0, 4.0, 2.0, 3.0, 4.0, 4.0][tier]),
-        _ => (1.0, 4.0),
-    }
-}
-
 /// The damage of one attack: base damage scaled by the charge of the cooldown, and a critical
 /// hit (a falling, non-sprinting attack at a charge above 0.9) ×1.5.
 pub fn attack_damage(
@@ -3494,7 +3463,7 @@ impl Mobs {
         }
     }
 
-    /// A player hits the mob `id`. `base` and `speed` come from [`weapon`].
+    /// A player hits the mob `id`. `base` and `speed` are its attack damage and attack speed.
     pub fn player_attack(
         &mut self,
         id: i32,
@@ -4234,12 +4203,7 @@ mod tests {
     }
 
     #[test]
-    fn weapons_and_charge_scale_the_damage() {
-        assert_eq!(weapon(None), (1.0, 4.0));
-        assert_eq!(weapon(Some("minecraft:diamond_sword")), (7.0, 1.6));
-        assert_eq!(weapon(Some("minecraft:stone_axe")), (9.0, 0.8));
-        assert_eq!(weapon(Some("minecraft:iron_pickaxe")), (4.0, 1.2));
-        assert_eq!(weapon(Some("minecraft:dirt")), (1.0, 4.0));
+    fn the_charge_scales_the_damage() {
         // Fully charged after the weapon period, a critical hit 1.5 times.
         assert_eq!(attack_damage(7.0, 1.6, 40, false, false), 7.0);
         assert_eq!(attack_damage(7.0, 1.6, 40, true, false), 10.5);

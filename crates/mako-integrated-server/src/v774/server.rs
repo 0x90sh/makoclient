@@ -46,7 +46,7 @@ use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
 use super::mob_sounds::SOUND_CATEGORY_BLOCKS;
 use super::mobs::named_sound_payload;
-use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
+use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld};
 use super::registries::item_blocks;
 use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774, VANILLA_GENERATOR};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
@@ -413,6 +413,7 @@ fn player_data(target: &SaveTarget, session: &Session) -> PlayerDataV774 {
     data.mode = Some(session.mode().id());
     data.vitals = Some(vitals.to_saved());
     (data.effects, data.absorption) = session.saved_effects();
+    data.health_over = vitals.health_over();
     data.score = session.score();
     data.bed = session.bed_spawn();
     let position = session.position();
@@ -931,8 +932,7 @@ impl State {
         if !near {
             return true;
         }
-        let held = peer.session.held_item_name();
-        let (base, speed) = weapon(held.as_deref());
+        let (base, speed) = peer.session.blow();
         let attacker = Attacker {
             entity_id: peer.session.entity_id(),
             position: peer.session.position(),

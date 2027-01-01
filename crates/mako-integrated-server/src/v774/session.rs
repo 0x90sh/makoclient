@@ -64,7 +64,7 @@ use thiserror::Error;
 use super::chests::{ChestStore, Storage, menu_of, stores_items};
 use super::crafting::Crafting;
 use super::doubled;
-use super::effects::Active;
+use super::effects::{Active, Kind};
 use super::item_data;
 use super::mob_sounds::{GENERIC_BURN as SOUND_BURN, GENERIC_EXTINGUISH as SOUND_EXTINGUISH};
 use super::mobs::SpawnLists;
@@ -511,6 +511,8 @@ pub struct Session {
     digging: Option<(BlockPos, u64)>,
     eating: Option<food::Eating>,
     effects: Active,
+    /// The health changed without a word to the player.
+    health_untold: bool,
     /// What the effects did for the body when the tick began.
     shield_of_tick: Shield,
     rng: Rng,
@@ -786,6 +788,7 @@ impl Session {
             digging: None,
             eating: None,
             effects: Active::default(),
+            health_untold: false,
             shield_of_tick: Shield::default(),
             window_kind: 0,
             drag: None,
@@ -881,16 +884,6 @@ impl Session {
 
     pub fn chat_mode(&self) -> i32 {
         self.chat_mode
-    }
-
-    /// The name of the item in the main hand.
-    pub fn held_item_name(&self) -> Option<String> {
-        let held = self.inventory.held_item();
-        if held.is_empty() {
-            return None;
-        }
-        let index = u16::try_from(held.item_id).ok()?;
-        self.config.items.name(index).map(str::to_owned)
     }
 
     /// The level of an enchantment, by its number in the client's list, on the item in the main hand.
@@ -1074,7 +1067,7 @@ impl Session {
         } else {
             VitalsChange::NONE
         };
-        change.vitals_changed |= healed;
+        change.vitals_changed |= std::mem::take(&mut self.health_untold) | healed;
         if change.damaged {
             self.send_hurt(Hazard::Starve, change, 0.0, out)
         } else if change.vitals_changed {
@@ -2737,10 +2730,17 @@ impl Session {
                 .and_then(|id| self.config.items.item(id))
                 .and_then(|item| item.tool.as_ref())
         };
+        let value = |id: i32| self.attributes.value(id) as f32;
+        let level = |kind: Kind| self.effects.level(kind);
+        // As our client counts it, which is compared with the real one (`1.21.11-digging`).
         let state = DigState {
+            block_break_speed: value(attributes::BLOCK_BREAK_SPEED),
+            mining_efficiency: value(attributes::MINING_EFFICIENCY),
+            submerged_mining_speed: value(attributes::SUBMERGED_MINING_SPEED),
+            haste: level(Kind::Haste).max(level(Kind::ConduitPower)),
+            mining_fatigue: level(Kind::MiningFatigue),
             eye_in_water,
             on_ground: self.on_ground,
-            ..DigState::default()
         };
         dig::destroy_progress(tool, &block, None, &state)
     }
