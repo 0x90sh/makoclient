@@ -1,12 +1,14 @@
 pub mod blocks;
 pub mod data;
 mod disk;
+mod dripstone;
 pub mod finish;
 mod lake;
 pub mod level;
 pub mod number;
 mod order;
 mod ore;
+mod pick;
 mod place;
 pub mod predicate;
 pub mod provider;
@@ -39,8 +41,10 @@ fn feature_type(name: &str) -> Option<Build> {
         "lake" => lake::build,
         "no_op" => no_op,
         "ore" => ore::build,
+        "pointed_dripstone" => dripstone::build,
         "scattered_ore" => ore::build_scattered,
         "simple_block" => simple_block::build,
+        "simple_random_selector" => pick::build,
         "spring_feature" => spring::build,
         _ => return None,
     })

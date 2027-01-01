@@ -2,6 +2,7 @@
 """Golden worlds for the decoration engine: runs oracle.py's server loop with feature data packs.
 
 Stages:
+  PD  air rooms in solid stone, pointed dripstone on floors and ceilings, and the equal choice
   PF  solid stone up to Y 199, one biome, one marker block per placement modifier question
   OR  the same stone, ore and disk features at fixed heights on every chunk corner
   OS  vanilla shape, one biome, ores that replace any block near the surface
@@ -13,7 +14,7 @@ Stages:
   RF  vanilla shape (no surface rule, aquifers, veins, carvers) and vanilla biomes with vanilla
       feature lists; every feature type outside SUPPORTED becomes no_op, so order stays vanilla
 
-Usage: decoration.py --work DIR --out DIR [--stages PF OR OS LK HM SP IX RF] [--seeds 0 mako] [--radius 8]
+Usage: decoration.py --work DIR --out DIR [--stages PD PF OR OS LK HM SP IX RF] [--seeds 0 mako] [--radius 8]
        [--center CX CZ] [--reports DIR]
 """
 
@@ -27,8 +28,8 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import oracle  # noqa: E402
 
-STAGES = ("PF", "OR", "OS", "LK", "HM", "SP", "IX", "RF")
-SUPPORTED = {"ore", "scattered_ore", "disk", "spring_feature", "lake"}
+STAGES = ("PD", "PF", "OR", "OS", "LK", "HM", "SP", "IX", "RF")
+SUPPORTED = {"ore", "scattered_ore", "disk", "spring_feature", "lake", "pointed_dripstone"}
 COLORS = (
     "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black"
 ).split()
@@ -302,6 +303,82 @@ def spring_probes():
     ]
 
 
+# Air rooms in solid stone: (floor, height). Water fills what lies below SEA.
+SEA = -24
+ROOMS = [(-50, 5), (-40, 12)] + [(-20 + 14 * i, 10) for i in range(9)]
+ROOMS += [(110 + sum(h + 4 for h in range(1, k)), k) for k in range(1, 7)] + [(200, 130)]
+
+
+def rooms_density():
+    node = 1.0
+    line = {"type": "minecraft:y_clamped_gradient", "from_y": -64, "to_y": 320, "from_value": -64.0, "to_value": 320.0}
+    for low, high in ROOMS:
+        node = {
+            "type": "minecraft:range_choice",
+            "input": line,
+            "min_inclusive": low - 0.5,
+            "max_exclusive": low + high - 0.5,
+            "when_in_range": -1.0,
+            "when_out_of_range": node,
+        }
+    return node
+
+
+def pointed(taller, direction, second, third):
+    return {
+        "type": "minecraft:pointed_dripstone",
+        "config": {
+            "chance_of_taller_dripstone": taller,
+            "chance_of_directional_spread": direction,
+            "chance_of_spread_radius2": second,
+            "chance_of_spread_radius3": third,
+        },
+    }
+
+
+def dripstone_probes():
+    """Room 0 and 1 are under water. Rooms 2 to 8 have one setting each, on the floor and on the
+    ceiling. Room 9 has a mixed floor, room 10 tests the selector. Rooms 11 to 16 are 1 to 6 high."""
+    mid = [offset(8, 0)]
+    usual = pointed(0.2, 0.7, 0.5, 0.5)
+    settings = [
+        pointed(0.0, 0.0, 0.0, 0.0),
+        pointed(1.0, 0.0, 0.0, 0.0),
+        pointed(0.5, 0.0, 0.0, 0.0),
+        pointed(0.0, 0.6, 0.0, 0.0),
+        pointed(0.0, 0.6, 0.6, 0.0),
+        pointed(0.0, 0.6, 0.6, 0.6),
+        usual,
+    ]
+    out = []
+    for room, feature in enumerate(settings, 2):
+        low, high = ROOMS[room]
+        out.append((feature, [height("uniform", low, low)] + mid))
+        out.append((feature, [height("uniform", low + high - 1, low + high - 1)] + mid))
+    for room in (0, 1):
+        low, high = ROOMS[room]
+        out.append((usual, [height("uniform", low, low)] + mid))
+        out.append((usual, [height("uniform", low + high - 1, low + high - 1)] + mid))
+    low, high = ROOMS[9]
+    for name in ("glass", "dirt", "dripstone_block", "granite", "deepslate", "sand", "calcite", "gravel"):
+        block = {"type": "minecraft:simple_block", "config": {"to_place": simple(f"minecraft:{name}")}}
+        out.append((block, [mod("count", count=70), SQUARE, height("uniform", low - 3, low - 1)]))
+    out.append((usual, [mod("count", count=8), SQUARE, height("uniform", low, low)]))
+    low, high = ROOMS[10]
+    choices = [{"feature": marker_feature(i), "placement": []} for i in range(3)]
+    for count in (2, 3):
+        pick = {"type": "minecraft:simple_random_selector", "config": {"features": choices[:count]}}
+        out.append((pick, [height("uniform", low + count, low + count)] + mid))
+    for room in range(11, 17):
+        low, high = ROOMS[room]
+        half = pointed(0.5, 0.0, 0.0, 0.0)
+        out.append((half, [height("uniform", low, low)] + mid))
+        out.append((half, [height("uniform", low + high - 1, low + high - 1)] + mid))
+        out.append((half, [height("uniform", low, low), offset(3, 0)]))
+        out.append((half, [height("uniform", low + high - 1, low + high - 1), offset(13, 0)]))
+    return out
+
+
 def order_markers():
     out = [state(m) for m in MARKERS]
     out += [
@@ -332,6 +409,13 @@ def feature_type(feature):
     return feature["type"].split(":")[-1]
 
 
+def supported(feature):
+    if feature_type(feature) != "simple_random_selector":
+        return feature_type(feature) in SUPPORTED
+    choices = [choice["feature"] for choice in feature["config"]["features"] if isinstance(choice, dict)]
+    return bool(choices) and all(isinstance(choice, dict) and supported(choice) for choice in choices)
+
+
 def build_datapack(client_jar, stage, world, export=None, preset="normal"):
     files = {}
     with zipfile.ZipFile(client_jar) as jar:
@@ -358,7 +442,7 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
                     continue
                 feature = load(name)
                 kind = feature_type(feature)
-                if kind not in SUPPORTED:
+                if not supported(feature):
                     files[name] = {"type": "minecraft:no_op", "config": {}}
                 elif kind == "disk":
                     feature["config"]["target"] = mod("matching_blocks", blocks="minecraft:stone")
@@ -388,6 +472,9 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
                     "from_value": 1.0,
                     "to_value": -1.0,
                 }
+            if stage == "PD":
+                settings["sea_level"] = SEA
+                router["final_density"] = rooms_density()
             if stage == "IX":
                 used = set()
                 for name in biomes:
@@ -407,7 +494,7 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
                 files[settings_file] = settings
                 write_pack(world, export, stage, files, major, minor)
                 return
-            probes = {"PF": placement_probes, "OR": ore_probes, "OS": surface_ore_probes, "LK": lake_probes, "HM": heightmap_probes, "SP": spring_probes}[stage]()
+            probes = {"PD": dripstone_probes, "PF": placement_probes, "OR": ore_probes, "OS": surface_ore_probes, "LK": lake_probes, "HM": heightmap_probes, "SP": spring_probes}[stage]()
             ids = []
             for i, (feature, placement) in enumerate(probes):
                 files[f"data/mako/worldgen/placed_feature/p{i}.json"] = {"feature": feature, "placement": placement}

@@ -46,6 +46,7 @@ A type that is not known does not stop the world. `Decorator::unsupported()` lis
 
 | Stage | World | Question |
 | --- | --- | --- |
+| PD | Air rooms in solid stone, dry and under water | Pointed dripstone, and the choice between equal features |
 | PF | Flat stone, 30 marker features | Placement modifiers, number and height providers |
 | OR | Flat stone | Ore and disk shapes at fixed places |
 | OS | Vanilla shape | Ores at the surface |
@@ -84,6 +85,12 @@ Before, the test tried eight fixed orders and accepted a block that matched in a
 | Disk: full circle, from the top layer down, one draw for the radius | Measured OR |
 | Lake: 4 to 7 ellipsoids in a 16x8x16 box, lower half fluid, upper half `cave_air`, then the border | Measured LK |
 | Spring: valid block above, counts of valid and empty blocks on the four sides and below | Fields from the wiki, measured SP |
+| `simple_random_selector`: one whole number below the count of features | Measured PD |
+| Pointed dripstone: needs dripstone or a block of `dripstone_replaceable_blocks` above or below. With both, one draw decides | Measured PD |
+| Pointed dripstone: the base turns into dripstone first, then the sides north, east, south, west. Each side has its chance; after it one step in one of six directions, and then one more, each with its own chance | Measured PD |
+| Pointed dripstone: the draw for the second block comes last, also when there is no room. Tips that meet stay tips | Measured PD |
+
+How the dripstone rules were found: in run 53171266924 each setting had its own room, and every outcome was compared with the first 41 draws of the feature, read as a float, a bool or a whole number. For each rule one draw agrees with all 1,152 samples. The order of the sides and of the six directions was searched on seed `0` only and then checked on seed `mako`.
 
 Not measured, written from the field descriptions only: `fixed_placement`, `environment_scan` upwards, `allowed_search_condition`, lakes next to other liquids. `count_on_every_layer`, the `random` rule tests and the Nether and End are not supported.
 
