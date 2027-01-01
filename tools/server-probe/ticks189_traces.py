@@ -54,6 +54,9 @@ def supports(folder):
             counts[name] = counts.get(name, 0) + item[1]
         found.setdefault(key, []).append(counts)
     write("support-drops", found)
+    # One sign per cell, the light falls from 14 to 0.
+    light = load(folder, "supports-light")
+    write("support-light", {k: "".join("1" if b[0] == int(k.split()[-1]) else "0" for b in row) for k, row in light.items()})
 
 
 def circuits(folder):
