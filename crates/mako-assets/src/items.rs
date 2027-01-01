@@ -1645,6 +1645,9 @@ fn bake_look<'a>(
         let Some(mut sprite) = baked.or_else(missing_model) else {
             continue;
         };
+        if sprite.model.quads.is_empty() {
+            continue;
+        }
         let shown = |quad: &HeldQuad| tints.get(usize::from(quad.tint)) != Some(&None);
         sprite.model.quads.retain(shown);
         let tints: Vec<Tint> = tints
@@ -2078,7 +2081,7 @@ fn bake_model_v774(
 }
 
 /// [`bake_model_v774`]; with `stand_in`, a texture that is not there shows the missing one instead
-/// of leaving its faces out.
+/// of leaving its faces out, and a model without any shape has no quads.
 fn bake_model_with(
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     model: &str,
@@ -2144,7 +2147,13 @@ fn bake_model_with(
             }
         }
     }
-    if wanted.is_empty() || wanted.len() > (HELD_COLUMNS * HELD_COLUMNS) as usize {
+    let faceless = |element: &Value| {
+        let faces = element.get("faces").and_then(Value::as_object);
+        faces.is_none_or(serde_json::Map::is_empty)
+    };
+    let blank =
+        stand_in && elements.map_or(layers.is_empty(), |elements| elements.iter().all(faceless));
+    if wanted.is_empty() && !blank || wanted.len() > (HELD_COLUMNS * HELD_COLUMNS) as usize {
         return None;
     }
     // The spears' in-hand textures are twice the usual size, and only they keep it in the first
@@ -2201,7 +2210,7 @@ fn bake_model_with(
             }
         }
     }
-    if quads.is_empty() {
+    if quads.is_empty() && !blank {
         return None;
     }
     let display = |keys: [&str; 2]| {
@@ -2780,6 +2789,14 @@ mod tests {
                 "assets/minecraft/models/item/generated.json",
                 r#"{"parent":"builtin/generated"}"#.to_string(),
             ),
+            (
+                "assets/shop/models/blank.json",
+                r#"{"elements":[]}"#.to_string(),
+            ),
+            (
+                "assets/shop/models/orphan.json",
+                r#"{"parent":"shop:nowhere"}"#.to_string(),
+            ),
         ]);
         let png = crate::encode_png(&Image {
             width: 16,
@@ -2824,6 +2841,11 @@ mod tests {
         assert!(bake_held_v774(&mut read, "look:", ICON).is_none());
         let lost = bake_held_v774(&mut read, "look:minecraft:builtin/missing", ICON).unwrap();
         assert_eq!(lost.model.quads.len(), 6);
+        assert!(bake_held_v774(&mut read, "look:shop:blank", ICON).is_none());
+        let beside = bake_held_v774(&mut read, "look:shop:blank+shop:item/a", ICON).unwrap();
+        assert_eq!(beside.model.quads.len(), half);
+        let orphan = bake_held_v774(&mut read, "look:shop:orphan", ICON).unwrap();
+        assert_eq!(orphan, lost);
         let at = |[x, y]: [f32; 2]| (y as u32 * HELD_ATLAS + x as u32) as usize * 4;
         let first = at(lost.textures[0].at);
         assert_eq!(lost.atlas.rgba[first..first + 4], [0, 0, 0, 255]);
