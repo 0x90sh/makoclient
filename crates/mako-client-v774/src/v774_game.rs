@@ -7587,8 +7587,9 @@ impl Game {
             );
             self.entities
                 .set_view_options(self.options.entity_shadows, draw_range);
-            let chosen = self.base_quality().render_distance;
-            self.entities.set_chosen_distance(u32::from(chosen));
+            let chosen = u32::from(v774_settings::render_distance(&self.options));
+            self.entities
+                .set_chosen_distance(chosen.min(self.server_distance));
             self.entities.set_sky_lost(sky_lost);
             self.entities
                 .set_world_age(self.shot_game_time.unwrap_or(self.game_ticks) as i64);
