@@ -17,32 +17,17 @@ const STATE_FLUID: u16 = 2;
 const STATE_LAVA: u16 = 3;
 const UNKNOWN_BIOME: u16 = u16::MAX;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Tuning {
-    pub preliminary_offset: i32,
-    pub preliminary_adds_depth: bool,
-    pub preliminary_cell: i32,
-    pub steep_threshold: i32,
-    pub stone_depth_base: i32,
-    pub water_shift: i32,
-    pub y_above_shift: i32,
-    pub gradient_double: bool,
-}
-
-impl Default for Tuning {
-    fn default() -> Self {
-        Self {
-            preliminary_offset: -8,
-            preliminary_adds_depth: true,
-            preliminary_cell: 16,
-            steep_threshold: 4,
-            stone_depth_base: 1,
-            water_shift: 0,
-            y_above_shift: 0,
-            gradient_double: false,
-        }
-    }
-}
+/// The preliminary surface is known at every 16th block (rounded down) and straight between them;
+/// surface blocks start this far below it, minus the surface depth. Probes `SP_LEVEL_100`,
+/// `_FRACTION`, `_NEGATIVE` and `_WAVES`; `SP_LEVEL_VANILLA` has no wrong column.
+const PRELIMINARY_CELL: i32 = 16;
+const PRELIMINARY_MARGIN: i32 = 8;
+/// Height difference of the two neighbours that makes a column steep (probe `SP_STEEP`).
+const STEEP: i32 = 4;
+/// Larger numbers in the rules are refused, so that sums of them stay far inside an `i32`.
+const LARGEST: i32 = 1_000_000;
+/// The largest world height (Minecraft Wiki "Noise settings").
+const MAX_HEIGHT: i32 = 4064;
 
 enum Rule {
     Block(u16),
@@ -102,8 +87,9 @@ struct Builder<'a> {
 fn int(v: &Value, key: &str) -> Result<i32, String> {
     v.get(key)
         .and_then(Value::as_i64)
-        .map(|n| n as i32)
-        .ok_or_else(|| format!("surface rule: missing number {key}"))
+        .and_then(|n| i32::try_from(n).ok())
+        .filter(|n| (-LARGEST..=LARGEST).contains(n))
+        .ok_or_else(|| format!("surface rule: {key} is missing or no usable number"))
 }
 
 fn flag(v: &Value, key: &str) -> bool {
@@ -293,6 +279,8 @@ pub struct SurfaceEval {
     quarts: Vec<u16>,
     own: Vec<u16>,
     levels: HashMap<(i32, i32), i32>,
+    /// Of the block being placed, once a condition has asked for it.
+    block_biome: Option<usize>,
 }
 
 pub struct Surface {
@@ -309,7 +297,6 @@ pub struct Surface {
     zoom_seed: i64,
     min_y: i32,
     height: i32,
-    pub tuning: Tuning,
 }
 
 impl Surface {
@@ -327,6 +314,11 @@ impl Surface {
         let noise = field(s, "noise")?;
         let min_y = int(noise, "min_y")?;
         let height = int(noise, "height")?;
+        if !(16..=MAX_HEIGHT).contains(&height) || height % 16 != 0 || min_y % 16 != 0 {
+            return Err(format!(
+                "no world can have min_y {min_y} and height {height}"
+            ));
+        }
         let biomes = BiomeSource::new(data, settings, seed, table)?;
         let level = field(field(s, "noise_router")?, "preliminary_surface_level")?;
         let (program, roots) = Program::compile(data, seed, Options::default(), &[level])?;
@@ -378,7 +370,6 @@ impl Surface {
             zoom_seed: zoom_seed(seed),
             min_y,
             height,
-            tuning: Tuning::default(),
         })
     }
 
@@ -393,9 +384,11 @@ impl Surface {
             quarts: Vec::new(),
             own: Vec::new(),
             levels: HashMap::new(),
+            block_biome: None,
         }
     }
 
+    /// Writes the blocks of a chunk whose terrain is `shape`.
     pub fn apply(&self, e: &mut SurfaceEval, cx: i32, cz: i32, shape: &[u8], out: &mut [u16]) {
         let height = self.height as usize;
         e.own.clear();
@@ -442,11 +435,13 @@ impl Surface {
                                 stone_below: below[ly],
                                 water_height,
                             };
+                            e.block_biome = None;
                             self.run(&self.root, e, &column, &block)
                                 .unwrap_or(STATE_BLOCK)
                         }
+                        // Fluid leaves the count as it is, only air restarts it: probes
+                        // `SP_FLOOR` and `SP_WATER_DEPTH`.
                         FLUID | LAVA => {
-                            stone_above = 0;
                             water_height.get_or_insert(y + 1);
                             if shape[k] == FLUID {
                                 STATE_FLUID
@@ -482,7 +477,7 @@ impl Surface {
                 .floor() as i32;
         let secondary = self.noises[self.secondary_noise].sample(fx, 0.0, fz);
 
-        let cell = self.tuning.preliminary_cell;
+        let cell = PRELIMINARY_CELL;
         let (x0, z0) = (x.div_euclid(cell) * cell, z.div_euclid(cell) * cell);
         let tx = f64::from(x - x0) / f64::from(cell);
         let tz = f64::from(z - z0) / f64::from(cell);
@@ -492,15 +487,9 @@ impl Surface {
         let l11 = f64::from(self.level(e, x0 + cell, z0 + cell));
         let near = l00 + tx * (l10 - l00);
         let far = l01 + tx * (l11 - l01);
-        let preliminary = (near + tz * (far - near)).floor() as i32
-            + self.tuning.preliminary_offset
-            + if self.tuning.preliminary_adds_depth {
-                surface_depth
-            } else {
-                0
-            };
+        let preliminary =
+            (near + tz * (far - near)).floor() as i32 - PRELIMINARY_MARGIN + surface_depth;
 
-        let th = self.tuning.steep_threshold;
         let north = tops[lz.saturating_sub(1) * 16 + lx];
         let south = tops[(lz + 1).min(15) * 16 + lx];
         let west = tops[lz * 16 + lx.saturating_sub(1)];
@@ -511,7 +500,7 @@ impl Surface {
             surface_depth,
             secondary,
             preliminary,
-            steep: south >= north + th || west >= east + th,
+            steep: south >= north + STEEP || west >= east + STEEP,
         }
     }
 
@@ -530,13 +519,13 @@ impl Surface {
         level
     }
 
-    fn biome(&self, e: &mut SurfaceEval, column: &Column, y: i32) -> usize {
-        let (qx, qy, qz) = zoom(self.zoom_seed, column.x, y, column.z);
+    fn biome(&self, e: &mut SurfaceEval, x: i32, y: i32, z: i32) -> usize {
+        let (qx, qy, qz) = zoom(self.zoom_seed, x, y, z);
         let cells_y = self.biomes.sections() as i32 * 4;
         let qy0 = self.biomes.min_section() * 4;
         let qy = qy.clamp(qy0, qy0 + cells_y - 1);
-        let lx = qx - (column.x >> 4) * 4;
-        let lz = qz - (column.z >> 4) * 4;
+        let lx = qx - (x >> 4) * 4;
+        let lz = qz - (z >> 4) * 4;
         let ly = (qy - qy0) as usize;
         if (0..4).contains(&lx) && (0..4).contains(&lz) {
             let i = (ly >> 2) * 64 + ((ly & 3) << 4) + (lz as usize) * 4 + lx as usize;
@@ -547,6 +536,15 @@ impl Surface {
             e.quarts[i] = self.biomes.biome(&mut e.biome, qx, qy, qz);
         }
         usize::from(e.quarts[i])
+    }
+
+    fn block_biome(&self, e: &mut SurfaceEval, column: &Column, block: &Block) -> usize {
+        if let Some(biome) = e.block_biome {
+            return biome;
+        }
+        let biome = self.biome(e, column.x, block.y, column.z);
+        e.block_biome = Some(biome);
+        biome
     }
 
     fn run(&self, rule: &Rule, e: &mut SurfaceEval, column: &Column, block: &Block) -> Option<u16> {
@@ -570,9 +568,8 @@ impl Surface {
         column: &Column,
         block: &Block,
     ) -> bool {
-        let tuning = &self.tuning;
         match condition {
-            Condition::Biome(wanted) => wanted[self.biome(e, column, block.y)],
+            Condition::Biome(wanted) => wanted[self.block_biome(e, column, block)],
             Condition::NoiseThreshold {
                 noise,
                 min,
@@ -598,11 +595,7 @@ impl Surface {
                 let chance = f64::from(false_at_and_above - block.y)
                     / f64::from(false_at_and_above - true_at_and_below);
                 let mut random = random_at(*lo, *hi, column.x, block.y, column.z);
-                if tuning.gradient_double {
-                    random.next_double() < chance
-                } else {
-                    f64::from(random.next_float()) < chance
-                }
+                f64::from(random.next_float()) < chance
             }
             Condition::YAbove {
                 anchor,
@@ -615,7 +608,7 @@ impl Surface {
                     } else {
                         0
                     };
-                y >= anchor + column.surface_depth * multiplier + tuning.y_above_shift
+                y >= anchor + column.surface_depth * multiplier
             }
             Condition::Water {
                 offset,
@@ -628,7 +621,7 @@ impl Surface {
                     } else {
                         0
                     };
-                y >= water + offset + column.surface_depth * multiplier + tuning.water_shift
+                y >= water + offset + column.surface_depth * multiplier
             }),
             Condition::StoneDepth {
                 offset,
@@ -648,13 +641,15 @@ impl Surface {
                 };
                 let secondary =
                     ((column.secondary + 1.0) * 0.5 * f64::from(*secondary_range)) as i32;
-                depth <= tuning.stone_depth_base + offset + surface + secondary
+                depth <= 1 + offset + surface + secondary
             }
             Condition::Not(inner) => !self.test(inner, e, column, block),
             Condition::Steep => column.steep,
             Condition::Hole => column.surface_depth <= 0,
+            // From the wiki alone: no world of the oracle has asked this condition yet, and the
+            // noise in the real temperature is missing.
             Condition::Temperature => {
-                let base = self.temperatures[self.biome(e, column, block.y)];
+                let base = self.temperatures[self.block_biome(e, column, block)];
                 base - (block.y - 80).max(0) as f32 * 0.00125 < 0.15
             }
             Condition::AbovePreliminarySurface => block.y >= column.preliminary,
@@ -669,6 +664,10 @@ mod tests {
     use super::*;
 
     fn surface() -> Surface {
+        build(0, 32).expect("surface")
+    }
+
+    fn build(min_y: i64, height: i64) -> Result<Surface, String> {
         let mut data = WorldgenData::default();
         let noise = json!({"firstOctave": -3, "amplitudes": [1.0]});
         for id in ["minecraft:surface", "minecraft:surface_secondary"] {
@@ -688,7 +687,7 @@ mod tests {
         data.noise_settings.insert(
             "minecraft:test".into(),
             json!({
-                "noise": {"min_y": 0, "height": 32},
+                "noise": {"min_y": min_y, "height": height},
                 "default_block": {"Name": "test:rock"},
                 "default_fluid": {"Name": "test:fluid"},
                 "noise_router": {"temperature": 0.0, "vegetation": 0.0, "continents": 0.0,
@@ -701,7 +700,7 @@ mod tests {
             "erosion": 0.0, "depth": 0.0, "weirdness": 0.0, "offset": 0.0});
         let report = json!({"biomes": [{"biome": "test:plain", "parameters": parameters}]});
         let table = BiomeTable::from_report(&report.to_string()).expect("table");
-        Surface::new(&data, "minecraft:test", 1, table).expect("surface")
+        Surface::new(&data, "minecraft:test", 1, table)
     }
 
     #[test]
@@ -718,5 +717,31 @@ mod tests {
         assert_eq!(at(19), "test:top");
         assert_eq!(at(21), "test:fluid");
         assert_eq!(at(22), "minecraft:air");
+    }
+
+    /// Oracle probe `SP_FLOOR`: the ground under cave water is no new surface.
+    #[test]
+    fn only_air_starts_a_new_surface() {
+        let surface = surface();
+        let top_under = |gap: u8| {
+            let mut shape = vec![AIR; 32 * 256];
+            shape[..20 * 256].fill(SOLID);
+            shape[10 * 256..12 * 256].fill(gap);
+            let mut out = vec![0u16; shape.len()];
+            surface.apply(&mut surface.new_eval(), 0, 0, &shape, &mut out);
+            surface.states()[usize::from(out[9 * 256 + 17])].clone()
+        };
+        assert_eq!(top_under(AIR), "test:top");
+        assert_eq!(top_under(FLUID), "test:rock");
+        assert_eq!(top_under(LAVA), "test:rock");
+    }
+
+    #[test]
+    fn impossible_heights_are_refused() {
+        assert!(build(-64, 384).is_ok());
+        let cut_to_32 = (1 << 32) + 32;
+        for (min_y, height) in [(0, -32), (0, 0), (0, 40), (0, cut_to_32), (1 << 32, 32)] {
+            assert!(build(min_y, height).is_err(), "{min_y} {height}");
+        }
     }
 }
