@@ -302,7 +302,7 @@ class Player:
             self.tick(4)
             for key in ("commands.clear.test.single", "commands.clear.test.multiple"):
                 if said := self.said(key):
-                    return [word, rest[0], said[0]]
+                    return [word, rest[0], said[0][""] if isinstance(said[0], dict) else said[0]]
             return [word, rest[0], 0]
         elif word == "vehicle":  # [x, y, z]
             send(0x21, struct.pack(">3d2fb", *rest[0], 0.0, 0.0, 1))
@@ -698,6 +698,44 @@ SCENES = {
     "command_says": S + [["cmd", "time query gametime"]] + S,
     "leave": S + [["rejoin"]] + S + [["rejoin"]] + S,
 }
+
+# What the player then has shows that the scene went as it should.
+for scene, items in {
+    "used_block": ["stone"],
+    "used_block_in_the_way": ["stone"],
+    "used_block_creative": ["stone"],
+    "used_block_adventure": ["stone"],
+    "used_torch": ["torch"],
+    "used_door": ["oak_door"],
+    "used_sign": ["oak_sign"],
+    "used_bed": ["red_bed"],
+    "used_seeds": ["wheat_seeds"],
+    "used_on_nothing": ["stick"],
+    "used_last_one": ["stone"],
+    "used_at_window": ["stone"],
+    "used_lever": ["stone"],
+    "used_over_grass": ["stone"],
+    "used_slab_twice": ["oak_slab"],
+    "used_food_creative": ["apple"],
+    "crafted": ["oak_planks", "oak_log"],
+    "crafted_all": ["oak_planks"],
+    "crafted_throw": ["oak_planks", "oak_log"],
+    "crafted_twice": ["oak_planks"],
+    "crafted_table": ["stick", "oak_planks"],
+    "crafted_creative": ["oak_planks"],
+    "dropped_key": ["stone"],
+    "dropped_window": ["stone"],
+    "dropped_slot": ["stone"],
+    "dropped_close": ["stone"],
+    "dropped_creative": ["stone"],
+    "dropped_different": ["stone"],
+    "given": ["stone"],
+}.items():
+    SCENES[scene] += [["have", item] for item in items]
+for scene in ("mined_plant", "mined_tool", "mined_wrong_tool", "mined_with_block", "mined_creative", "mined_door", "mined_under",
+              "mined_early", "mined_adventure"):
+    SCENES[scene] += [["is", FAR, "air"]]
+
 
 CLEAN = [
     ["close"],
