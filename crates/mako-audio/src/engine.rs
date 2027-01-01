@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, OnceLock};
@@ -26,6 +27,7 @@ enum Request {
     PlayLive(LiveRequest, Arc<Live>),
     Music(Option<MusicContext>),
     PlayTrack(String),
+    PlayFile(PathBuf, f32),
     StopTrack,
     Device(Option<String>),
     Record {
@@ -34,6 +36,7 @@ enum Request {
     },
     StopRecord([i32; 3]),
     StopAllRecords,
+    ForgetSounds,
     StopSound {
         category: Option<Category>,
         name: Option<String>,
@@ -106,11 +109,11 @@ impl Audio {
         let worker_captions = captions.clone();
         let listener = Arc::new(SharedListener::default());
         let active = Arc::new(AtomicBool::new(false));
+        let (heard, ears) = (volumes.clone(), listener.clone());
         let (tx, rx) = channel();
         let track = Arc::new(TrackState::default());
         let ends = WorkerEnds {
             volumes: volumes.clone(),
-            listener: listener.clone(),
             active: active.clone(),
             track: track.clone(),
             requests: rx,
@@ -124,7 +127,9 @@ impl Audio {
                     return;
                 };
                 let _ = worker_captions.set(catalog.captions());
-                worker(files, catalog, ends, voices);
+                worker(files, catalog, ends, voices, |commands, device| {
+                    open_output(commands, heard.clone(), ears.clone(), device, voices)
+                });
             });
         if let Err(error) = spawned {
             log::warn!("audio disabled: {error}");
@@ -159,6 +164,11 @@ impl Audio {
         self.send(Request::Device(name.map(str::to_string)));
     }
 
+    /// Frees the decoded sounds, for when another [`Audio`] takes over for a while.
+    pub fn forget_sounds(&self) {
+        self.send(Request::ForgetSounds);
+    }
+
     pub fn set_listener(&self, listener: Listener) {
         self.listener.store(listener);
     }
@@ -177,6 +187,11 @@ impl Audio {
 
     pub fn play_request(&self, request: PlayRequest) {
         self.send(Request::Play(request));
+    }
+
+    /// Plays a sound file of the player's own, everywhere and at `volume`.
+    pub fn play_file(&self, path: PathBuf, volume: f32) {
+        self.send(Request::PlayFile(path, volume));
     }
 
     /// Plays a sound that can still change; it stops when the returned handle is dropped.
@@ -249,7 +264,7 @@ impl Audio {
 }
 
 pub(crate) struct Output {
-    stream: Stream,
+    stream: Box<dyn StreamTrait>,
     pub(crate) rate: u32,
     /// Set by the stream when its device went away.
     lost: Arc<AtomicBool>,
@@ -402,7 +417,7 @@ pub(crate) fn open_output(
     }?;
     stream.play().map_err(|e| e.to_string())?;
     Ok(Output {
-        stream,
+        stream: Box::new(stream),
         rate,
         lost,
         voices,
@@ -477,43 +492,42 @@ where
 
 /// The shortest time between two tries to open the output again.
 const REOPEN_PAUSE: Duration = Duration::from_secs(2);
+/// The same while there has been no output yet: many machines never have one.
+const FIRST_OUTPUT_PAUSE: Duration = Duration::from_secs(10);
+/// The rate before the first output is open; nothing is mixed with it.
+const NO_OUTPUT_RATE: u32 = 48_000;
 
-/// Whether to try opening the output now: at once the first time, then every [`REOPEN_PAUSE`].
-fn try_now(needed: bool, since_last_try: Option<Duration>) -> bool {
-    needed && since_last_try.is_none_or(|since| since >= REOPEN_PAUSE)
+/// Whether to try opening the output now: at once the first time, then every `pause`.
+fn try_now(needed: bool, since_last_try: Option<Duration>, pause: Duration) -> bool {
+    needed && since_last_try.is_none_or(|since| since >= pause)
 }
 
 /// The worker's side of what it shares with [`Audio`].
 struct WorkerEnds {
     volumes: Arc<Volumes>,
-    listener: Arc<SharedListener>,
     active: Arc<AtomicBool>,
     track: Arc<TrackState>,
     requests: Receiver<Request>,
 }
 
-fn worker<F: SoundFiles>(files: F, catalog: Catalog, ends: WorkerEnds, voices: usize) {
+type Commands = Arc<ArrayQueue<Command>>;
+
+/// `open` opens the output of this name, or the system's default, for a queue of its own.
+fn worker<F: SoundFiles>(
+    files: F,
+    catalog: Catalog,
+    ends: WorkerEnds,
+    voices: usize,
+    mut open: impl FnMut(Commands, Option<&str>) -> Result<Output, String>,
+) {
     let WorkerEnds {
         volumes,
-        listener,
         active,
         track,
         requests,
     } = ends;
-    let commands = Arc::new(ArrayQueue::new(voices * 2));
-    let mut output = match open_output(
-        commands.clone(),
-        volumes.clone(),
-        listener.clone(),
-        None,
-        voices,
-    ) {
-        Ok(output) => output,
-        Err(error) => {
-            log::warn!("audio disabled: {error}");
-            return;
-        }
-    };
+    let queue = || Arc::new(ArrayQueue::new(voices * 2));
+    let mut commands: Commands = queue();
     let seed = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0x9E37_79B9, |d| d.as_nanos() as u64);
@@ -522,24 +536,58 @@ fn worker<F: SoundFiles>(files: F, catalog: Catalog, ends: WorkerEnds, voices: u
         catalog,
         volumes.clone(),
         commands.clone(),
-        output.rate,
+        NO_OUTPUT_RATE,
         seed,
     );
+    let mut output: Option<Output> = None;
     let mut device: Option<String> = None;
-    let mut needs_reopening = false;
+    let mut needs_reopening = true;
     let mut last_try: Option<Instant> = None;
     let mut failure_logged = false;
     let started = Instant::now();
     let mut idle = Idle::new();
-    active.store(true, Ordering::Relaxed);
-    log::info!("audio output at {} Hz", output.rate);
     loop {
-        if output.lost.swap(false, Ordering::Relaxed) {
+        if let Some(gone) = output.take_if(|output| output.lost.swap(false, Ordering::Relaxed)) {
+            drop(gone);
             needs_reopening = true;
             if !failure_logged {
                 log::warn!("the audio device went away, opening one again");
                 failure_logged = true;
             }
+        }
+        let had_one = active.load(Ordering::Relaxed);
+        let pause = if had_one {
+            REOPEN_PAUSE
+        } else {
+            FIRST_OUTPUT_PAUSE
+        };
+        if try_now(needs_reopening, last_try.map(|at| at.elapsed()), pause) {
+            last_try = Some(Instant::now());
+            let fresh = queue();
+            match open(fresh.clone(), device.as_deref()) {
+                Ok(opened) => {
+                    if !had_one {
+                        log::info!("audio output at {} Hz", opened.rate);
+                    }
+                    let rate = opened.rate;
+                    // The old stream goes first, and its voices with it.
+                    drop(output.replace(opened));
+                    commands = fresh.clone();
+                    core.move_to(fresh, rate);
+                    idle = Idle::new();
+                    needs_reopening = false;
+                    active.store(true, Ordering::Relaxed);
+                }
+                Err(error) => {
+                    if !failure_logged {
+                        log::warn!("cannot open the audio device: {error}");
+                        failure_logged = true;
+                    }
+                }
+            }
+        } else if !needs_reopening && last_try.is_some_and(|at| at.elapsed() >= REOPEN_PAUSE) {
+            // It has held for a while: a later failure is a new one.
+            failure_logged = false;
         }
         let wait = if core.streaming() {
             STREAM_TICK
@@ -557,13 +605,24 @@ fn worker<F: SoundFiles>(files: F, catalog: Catalog, ends: WorkerEnds, voices: u
                     failure_logged = false;
                 }
             }
-            Ok(Request::Play(request)) => core.play(&request),
+            // Nobody hears a short sound without an output, and it does not wait for one.
+            Ok(Request::Play(request)) => {
+                if output.is_some() {
+                    core.play(&request);
+                }
+            }
+            Ok(Request::PlayFile(path, volume)) => {
+                if output.is_some() {
+                    core.play_file(&path, volume);
+                }
+            }
             Ok(Request::PlayLive(request, live)) => core.play_live(&request, live),
             Ok(Request::Music(context)) => {
                 core.set_music(context, started.elapsed().as_secs_f64());
             }
+            // The timers of the caller go on as if it had ended.
             Ok(Request::PlayTrack(event)) => {
-                let file = core.play_track(&event);
+                let file = output.as_ref().and_then(|_| core.play_track(&event));
                 if let Ok(mut slot) = track.file.lock() {
                     *slot = file;
                 }
@@ -572,61 +631,143 @@ fn worker<F: SoundFiles>(files: F, catalog: Catalog, ends: WorkerEnds, voices: u
             Ok(Request::Record { event, at }) => core.play_record(&event, at),
             Ok(Request::StopRecord(at)) => core.stop_record(at),
             Ok(Request::StopAllRecords) => core.stop_all_records(),
+            Ok(Request::ForgetSounds) => core.forget_sounds(),
             Ok(Request::StopSound { category, name }) => {
                 core.stop_sound(category, name.as_deref());
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
-        if try_now(needs_reopening, last_try.map(|at| at.elapsed())) {
-            last_try = Some(Instant::now());
-            // The old stream's voices go with it.
-            match open_output(
-                commands.clone(),
-                volumes.clone(),
-                listener.clone(),
-                device.as_deref(),
-                voices,
-            ) {
-                Ok(opened) => {
-                    core.stop_sound(None, None);
-                    core.set_output_rate(opened.rate);
-                    drop(std::mem::replace(&mut output, opened).stream);
-                    idle = Idle::new();
-                    needs_reopening = false;
-                }
-                Err(error) => {
-                    if !failure_logged {
-                        log::warn!("cannot open the audio device: {error}");
-                        failure_logged = true;
-                    }
-                }
-            }
-        } else if !needs_reopening && last_try.is_some_and(|at| at.elapsed() >= REOPEN_PAUSE) {
-            // It has held for a while: a later failure is a new one.
-            failure_logged = false;
-        }
         core.tick(started.elapsed().as_secs_f64());
-        let heard = asked && volumes.get(Category::Master) > 0.0;
-        let busy = heard || core.streaming() || !commands.is_empty();
-        idle.update(&output, busy);
+        if let Some(output) = &output {
+            let heard = asked && volumes.get(Category::Master) > 0.0;
+            let busy = heard || core.streaming() || !commands.is_empty();
+            idle.update(output, busy);
+        } else {
+            // Nobody takes them, and a full queue would refuse the music and the jukeboxes.
+            while commands.pop().is_some() {}
+        }
         track.playing.store(core.track_playing(), Ordering::Relaxed);
     }
     active.store(false, Ordering::Relaxed);
-    drop(output.stream);
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
     #[test]
     fn the_output_is_tried_at_once_and_then_every_two_seconds() {
+        let try_now = |needed, since| try_now(needed, since, REOPEN_PAUSE);
         assert!(!try_now(false, None));
         assert!(try_now(true, None));
         assert!(!try_now(true, Some(Duration::from_millis(1999))));
         assert!(try_now(true, Some(REOPEN_PAUSE)));
         assert!(!try_now(false, Some(REOPEN_PAUSE)));
+    }
+
+    struct Files;
+
+    impl SoundFiles for Files {
+        fn read(&self, _path: &str) -> Option<Vec<u8>> {
+            Some(include_bytes!("../tests/fixtures/sine-mono.ogg").to_vec())
+        }
+    }
+
+    struct NoSound;
+
+    impl StreamTrait for NoSound {
+        fn play(&self) -> Result<(), cpal::Error> {
+            Ok(())
+        }
+        fn pause(&self) -> Result<(), cpal::Error> {
+            Ok(())
+        }
+        fn buffer_size(&self) -> Result<cpal::FrameCount, cpal::Error> {
+            Ok(0)
+        }
+        fn now(&self) -> cpal::StreamInstant {
+            cpal::StreamInstant::ZERO
+        }
+    }
+
+    /// The player starts without a sound device, picks one, and loses it again.
+    #[test]
+    fn a_device_that_comes_later_is_used_and_loops_follow_to_the_next() {
+        let (requests, asked) = channel();
+        let (opened, openings) = channel();
+        let active = Arc::new(AtomicBool::new(false));
+        let ends = WorkerEnds {
+            volumes: Arc::default(),
+            active: active.clone(),
+            track: Arc::default(),
+            requests: asked,
+        };
+        let list = br#"{"t": {"category": "block", "sounds": ["t"]}}"#;
+        let catalog = Catalog::parse(list).unwrap();
+        let thread = std::thread::spawn(move || {
+            worker(Files, catalog, ends, 4, |commands, name| {
+                let lost = Arc::new(AtomicBool::new(false));
+                let device = name.map(str::to_string);
+                opened.send((device, commands, lost.clone())).unwrap();
+                name.ok_or("no output device")?;
+                Ok(Output {
+                    stream: Box::new(NoSound),
+                    rate: 48_000,
+                    lost,
+                    voices: Arc::default(),
+                })
+            });
+        });
+        let soon = FIRST_OUTPUT_PAUSE / 2;
+        let sounds = |commands: &Commands| {
+            let until = Instant::now() + soon;
+            while commands.is_empty() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            std::iter::from_fn(|| commands.pop()).collect::<Vec<_>>()
+        };
+        let play = || {
+            Request::Play(PlayRequest {
+                event: "t".into(),
+                at: None,
+                volume: 1.0,
+                pitch: 1.0,
+                category: None,
+                seed: None,
+                range: None,
+            })
+        };
+        assert_eq!(openings.recv_timeout(soon).unwrap().0, None);
+        assert!(!active.load(Ordering::Relaxed));
+        requests.send(play()).unwrap();
+        requests.send(Request::Device(Some("a".into()))).unwrap();
+        let (name, first, lost) = openings.recv_timeout(soon).unwrap();
+        assert_eq!(name.as_deref(), Some("a"));
+        let (sound, live) = LiveSound::new(LiveState {
+            volume: 1.0,
+            pitch: 1.0,
+            at: [0.0; 3],
+        });
+        let looped = LiveRequest {
+            event: "t".into(),
+            category: Category::Block,
+            placed: false,
+            looping: true,
+        };
+        requests.send(Request::PlayLive(looped, live)).unwrap();
+        assert_eq!(sounds(&first).len(), 1);
+        assert!(active.load(Ordering::Relaxed));
+        lost.store(true, Ordering::Relaxed);
+        let (_, second, _) = openings.recv_timeout(soon).unwrap();
+        // A voice that is let go of ends its sound, so it is kept until the look.
+        let heard = sounds(&second);
+        assert_eq!(heard.len(), 1);
+        assert!(!sound.ended());
+        drop(heard);
+        drop(requests);
+        thread.join().unwrap();
     }
 
     #[test]

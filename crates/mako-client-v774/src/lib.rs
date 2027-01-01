@@ -9,11 +9,13 @@ pub use mako_client_base::{
     chat_history, chat_item, chat_view, chunk_borders, chunk_ram, clipboard, connect_error,
     crosshair, debug_screen, demo, font, fov, frame_graph, framestats, game_options, hand, heads,
     held_name, hitbox, hud, hud_mods, image_clipboard, items, keybinds, limiter, links, menu_theme,
-    mods, nametag, needles, net_types, owner_badge, picking, profile_chip, scoreboard_ui,
-    screenshot, screenshot_actions, screenshot_panel, screenshot_upload, server_packs, server_ui,
-    sign_editor, skins, smooth_scroll, startup, statistics, stats_data, text, text_field, titles,
-    tooltip, ui_style, unicode_font, v774_settings, visual, vitals, wheel, widgets,
+    mods, nametag, needles, net_types, owner_badge, picking, preview_art, profile_chip, safe_mode,
+    scoreboard_ui, screenshot, screenshot_actions, screenshot_panel, screenshot_upload,
+    server_packs, server_ui, sign_editor, skins, smooth_scroll, startup, statistics, stats_data,
+    text, text_field, titles, tooltip, ui_style, unicode_font, v774_settings, visual, vitals,
+    wheel, widgets,
 };
+pub use mako_client_base::{environment, health_tag, tnt_timer, waypoints};
 
 pub mod ride_ready;
 pub mod v774_accounts;
@@ -28,6 +30,7 @@ pub mod v774_captions;
 pub mod v774_chat;
 pub mod v774_chat_events;
 pub mod v774_click_sounds;
+pub mod v774_command_block;
 mod v774_command_faults;
 mod v774_command_line;
 pub mod v774_configuration;
@@ -98,6 +101,7 @@ pub mod v774_options;
 pub mod v774_overlay;
 mod v774_own_teleport;
 pub mod v774_pack_screen;
+pub mod v774_pack_shop;
 pub mod v774_packs;
 pub mod v774_particles;
 pub mod v774_pause;
@@ -108,10 +112,13 @@ pub mod v774_recipe_book;
 pub mod v774_registry_particles;
 pub mod v774_reload;
 pub mod v774_saved_hotbars;
+mod v774_sent;
 pub mod v774_server_hud;
 pub mod v774_server_packs;
 pub mod v774_server_screens;
 pub mod v774_shell;
+#[cfg(feature = "dev")]
+mod v774_shot_deaths;
 #[cfg(feature = "dev")]
 mod v774_shot_mounts;
 pub mod v774_shot_trails;
@@ -130,6 +137,7 @@ pub mod v774_spectator_view;
 mod v774_suggest;
 mod v774_switcher;
 pub mod v774_text_area;
+pub mod v774_text_objects;
 pub mod v774_titles;
 pub mod v774_toasts;
 pub mod v774_tooltip;

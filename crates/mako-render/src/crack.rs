@@ -678,6 +678,7 @@ mod tests {
             },
             tiles,
             mips: None,
+            gutter: 0,
         }
     }
 

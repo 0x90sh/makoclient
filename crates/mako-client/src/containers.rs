@@ -748,6 +748,9 @@ impl ContainerUi {
                 oy + ANVIL_FIELD.1 as f32,
                 ANVIL_FIELD.2 as f32,
             );
+            if enabled {
+                ui.typing_at(ox + 59.0, oy + 20.0, 110.0, 16.0);
+            }
             text_field::draw(ui, font, edit, view, rect, color, blink, ANVIL_NAME_UNITS);
         }
         let window_mouse = self.window_mouse();
@@ -1159,6 +1162,7 @@ impl ContainerUi {
             let (fx, fy, fw) = creative::SEARCH_FIELD;
             let (x, y) = (ox + fx as f32, oy + fy as f32);
             let blink = text_field::blink(self.started.elapsed().as_millis());
+            ui.typing_at(x, y, fw as f32, 9.0);
             text_field::draw(
                 ui,
                 font,

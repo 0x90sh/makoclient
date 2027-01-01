@@ -1,0 +1,156 @@
+{
+ "name": "far_teleports",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -46,
+    3,
+    -6
+   ],
+   "to": [
+    46,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "summon minecraft:pig -35.5 5 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v0\"],Rotation:[0f,0f]}",
+    "summon minecraft:pig -35.5 5 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v1\"],Rotation:[0f,0f]}",
+    "summon minecraft:pig -35.5 5 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v2\"],Rotation:[0f,0f]}",
+    "summon minecraft:pig -35.5 5 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v3\"],Rotation:[0f,0f]}",
+    "summon minecraft:armor_stand -35.5 5 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v4\"],Rotation:[0f,0f]}",
+    "summon minecraft:zombie -35.5 5 14.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v5\"],Rotation:[0f,0f]}",
+    "summon minecraft:mannequin -35.5 5 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v6\"],Rotation:[0f,0f]}",
+    "summon minecraft:oak_boat -35.5 5 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v7\"],Rotation:[0f,0f]}",
+    "summon minecraft:minecart -35.5 5 20.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v8\"],Rotation:[0f,0f]}",
+    "summon minecraft:item_display -35.5 5 22.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v9\"],Rotation:[0f,0f],item:{id:\"minecraft:stone\",count:1},teleport_duration:10}",
+    "summon minecraft:text_display -35.5 5 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v10\"],Rotation:[0f,0f],text:\"a\",teleport_duration:10}",
+    "summon minecraft:item -35.5 5 26.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v11\"],Rotation:[0f,0f],Item:{id:\"minecraft:stone\",count:1},Age:-32768s,PickupDelay:32767s}",
+    "summon minecraft:interaction -35.5 5 28.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v12\"],Rotation:[0f,0f]}",
+    "summon minecraft:shulker -35.5 5 30.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v13\"],Rotation:[0f,0f]}",
+    "summon minecraft:arrow -35.5 5 32.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v14\"],Rotation:[0f,0f],pickup:0b}",
+    "summon minecraft:creeper -35.5 5 34.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v15\"],Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:zombie -35.5 5 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p0,limit=1] mount @e[tag=v3,limit=1]"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~60 ~ ~ 90 20",
+    "execute as @e[tag=v1] at @s run tp @s ~63.9 ~ ~ 90 20",
+    "execute as @e[tag=v2] at @s run tp @s ~64.1 ~ ~ 90 20",
+    "execute as @e[tag=v3] at @s run tp @s ~70 ~ ~ 90 20",
+    "execute as @e[tag=v4] at @s run tp @s ~70 ~ ~ 90 20",
+    "execute as @e[tag=v5] at @s run tp @s ~70 ~ ~ 90 20",
+    "execute as @e[tag=v6] at @s run tp @s ~70 ~ ~ 90 20",
+    "execute as @e[tag=v7] at @s run tp @s ~70 ~ ~ 90 20",
+    "execute as @e[tag=v8] at @s run tp @s ~70 ~ ~ 90 20",
+    "execute as @e[tag=v9] at @s run tp @s ~70 ~ ~ 90 20",
+    "execute as @e[tag=v10] at @s run tp @s ~60 ~ ~ 90 20",
+    "execute as @e[tag=v11] at @s run tp @s ~70 ~ ~ 90 20",
+    "execute as @e[tag=v12] at @s run tp @s ~70 ~ ~ 90 20",
+    "execute as @e[tag=v13] at @s run tp @s ~70 ~ ~ 90 20",
+    "execute as @e[tag=v14] at @s run tp @s ~70 ~ ~ 90 20",
+    "execute as @e[tag=v15] at @s run tp @s ~60 ~ ~ 90 20"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v1] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v2] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v3] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v4] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v5] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v6] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v7] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v8] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v9] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v10] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v11] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v12] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v13] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v14] at @s run tp @s ~-1 ~ ~ 90 20",
+    "execute as @e[tag=v15] at @s run tp @s ~-1 ~ ~ 90 20"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v1] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v2] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v3] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v4] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v5] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v6] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v7] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v8] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v9] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v10] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v11] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v12] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v13] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v14] at @s run tp @s ~-66 ~ ~ 0 0",
+    "execute as @e[tag=v15] at @s run tp @s ~-66 ~ ~ 0 0"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "execute as @e[tag=v0] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v1] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v2] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v3] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v4] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v5] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v6] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v7] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v8] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v9] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v10] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v11] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v12] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v13] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v14] at @s run tp @s ~1 ~ ~ 0 0",
+    "execute as @e[tag=v15] at @s run tp @s ~1 ~ ~ 0 0"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true,
+ "record_draws": true
+}

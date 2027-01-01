@@ -1,0 +1,243 @@
+{
+ "name": "07_carriers",
+ "harness_view_distance": 16,
+ "harness_tick_clock": true,
+ "record_model": true,
+ "shot_after_frame": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    13,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    11
+   ],
+   "to": [
+    0,
+    11,
+    11
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    1,
+    4,
+    11
+   ],
+   "to": [
+    13,
+    11,
+    11
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    7
+   ],
+   "to": [
+    -5,
+    4,
+    7
+   ],
+   "state": "minecraft:oak_fence"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule minecraft:mob_drops false",
+    "gamerule minecraft:show_death_messages false",
+    "summon minecraft:pig 3.6 4 5.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[90f,0f],Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Rotation:[90f,0f]}]}",
+    "summon minecraft:pig 0.6 4 5.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"x\"],Rotation:[180f,0f],Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[180f,0f]}]}",
+    "summon minecraft:cow -2.6 4 5.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[90f,0f],leash:[I;-5,4,7]}",
+    "summon minecraft:pig -0.9 4 8.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[90f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "kill @e[tag=d]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "before",
+   "f1": true,
+   "harness_partial": 0.26
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t00",
+   "harness_partial": 0.26
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t01",
+   "harness_partial": 0.26
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t02",
+   "harness_partial": 0.32
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t03",
+   "harness_partial": 0.28
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t04",
+   "harness_partial": 0.2
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t05",
+   "harness_partial": 0.14
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t06",
+   "harness_partial": 0.16
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t07",
+   "harness_partial": 0.14
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t08",
+   "harness_partial": 0.26
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t09",
+   "harness_partial": 0.34
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t10",
+   "harness_partial": 0.38
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t11",
+   "harness_partial": 0.38
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t12",
+   "harness_partial": 0.36
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t13",
+   "harness_partial": 0.6
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t14",
+   "harness_partial": 0.12
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t15",
+   "harness_partial": 0.2
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t16",
+   "harness_partial": 0.28
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t17",
+   "harness_partial": 0.36
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t18",
+   "harness_partial": 0.28
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t19",
+   "harness_partial": 0.28
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t20",
+   "harness_partial": 0.3
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t21",
+   "harness_partial": 0.3
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t22",
+   "harness_partial": 0.26
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t23",
+   "harness_partial": 0.16
+  }
+ ]
+}

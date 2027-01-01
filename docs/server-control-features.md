@@ -30,6 +30,7 @@ The table is generated from the client's mod registry and checked by the `mako-m
 | `day_counter` | Day counter | Shows the in-game day, counted like the F3 screen. | Off |
 | `stopwatch` | Stopwatch | A stopwatch on a key: press to start, again to stop, again to reset. | Off |
 | `combo_counter` | Combo counter | Counts your hits on players in a row without taking damage. | Off |
+| `trade_indicator` | Trade indicator | Shows how much more or less health you have than the last player you hit. | Off |
 | `health_indicator` | Health indicator | Shows the health of other players under their name tag and above mobs. | Off |
 | `block_info` | Block info | Shows the name of the block you are looking at and the tool it needs. | Off |
 | `cooldowns` | Cooldowns | Shows a timer after you throw an ender pearl or eat a golden apple. | Off |
@@ -65,9 +66,10 @@ The table is generated from the client's mod registry and checked by the `mako-m
 | `action_bar` | Action bar | Moves and resizes the text above the hotbar that servers send. Drawing only. | Off |
 | `tnt_countdown` | TNT countdown | Shows the seconds left above lit TNT. | Off |
 | `chunk_borders` | Chunk borders | Draws lines on the edges of the chunk you stand in, like F3+G. | Off |
-| `hitbox` | Hitbox | Colors the F3+B hitboxes. The boxes keep the vanilla size and never show whether a target is in reach. | Off |
+| `hitbox` | Hitbox | Shows entity hitboxes at their vanilla size. They never show whether a target is in reach. | Off |
 | `items_2d` | 2D items | Draws dropped items as flat pictures that face you, one per stack. Blocks stay 3D. Drawing only. | Off |
 | `item_physics` | Item physics | Dropped items lie flat on the ground instead of floating and spinning. Drawing only: where items are and when you pick them up stays vanilla. | Off |
+| `wavy_cape` | Wavy cape | Capes ripple in waves while their wearer moves, yours and other players'. Drawing only. | Off |
 | `kill_sounds` | Kill sounds | Plays a sound of your choice on your screen when a player you just hit dies. Only you hear it. | Off |
 | `scroll_tooltips` | Scrollable tooltips | Scroll item tooltips that are taller than the screen with the mouse wheel. | Off |
 | `environment` | Environment | Sets your own time of day, weather, fog and clouds. Only you see it. | Off |

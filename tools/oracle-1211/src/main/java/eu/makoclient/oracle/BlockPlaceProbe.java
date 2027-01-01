@@ -332,6 +332,7 @@ final class BlockPlaceProbe {
 		ItemStack off = player.getOffhandItem().copy();
 		float yaw = player.getYRot();
 		float pitch = player.getXRot();
+		int food = player.getFoodData().getFoodLevel();
 		player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
 		Map<String, BlockState> states = new LinkedHashMap<>();
 		for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
@@ -353,8 +354,11 @@ final class BlockPlaceProbe {
 			cells.forEach((cell, at) -> mc.level.setBlock(at, states.getOrDefault(one.blocks.get(cell), air), 18));
 			look(one.yaw, one.pitch);
 			Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse("minecraft:" + one.item));
+			sneak(one.sneak);
+			player.getFoodData().setFoodLevel(one.food);
 			StringBuilder line = new StringBuilder(
-					use(new ItemStack(item), side(one.face), T, 0.5, 0.5, 0.5));
+					use(new ItemStack(item), side(one.face), T, 0.5, one.height, 0.5));
+			sneak(false);
 			cells.forEach((cell, at) -> {
 				String now = text(mc.level.getBlockState(at));
 				if (!now.equals(one.blocks.getOrDefault(cell, "air"))) {
@@ -363,6 +367,7 @@ final class BlockPlaceProbe {
 			});
 			out.add(line.toString());
 		}
+		player.getFoodData().setFoodLevel(food);
 		cells.values().forEach(at -> mc.level.setBlock(at, air, 18));
 		player.setItemInHand(InteractionHand.MAIN_HAND, held);
 		player.setItemInHand(InteractionHand.OFF_HAND, off);

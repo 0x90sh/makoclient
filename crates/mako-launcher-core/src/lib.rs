@@ -26,5 +26,5 @@ pub mod servers;
 pub mod single_instance;
 pub mod update;
 pub mod update_feed;
-pub mod version_art;
+pub mod version_offers;
 pub mod versions;

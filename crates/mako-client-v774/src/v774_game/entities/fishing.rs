@@ -116,6 +116,13 @@ impl EntitiesV774Client {
         bobbers.any(|(_, bobber)| bobber.owner() == id)
     }
 
+    /// Which of `items`, in the main and the off hand of the player `id`, is a rod whose line is out.
+    pub fn cast_rods(&self, id: i32, items: [Option<&str>; 2]) -> [bool; 2] {
+        let [main, off] = items.map(|item| item == Some(ROD));
+        let cast = (main || off) && self.has_cast(id);
+        [cast && main, cast && !main]
+    }
+
     /// The models in the main and the off hand of the player `id`: a rod whose line is out has lost
     /// its bobber.
     pub fn rod_models<'a>(&self, id: i32, hands: [Option<&'a str>; 2]) -> [Option<&'a str>; 2] {

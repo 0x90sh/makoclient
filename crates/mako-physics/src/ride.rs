@@ -90,7 +90,7 @@ impl<R: Ruleset> Player<R> {
         self.motion_x = 0.0;
         self.motion_y = 0.0;
         self.motion_z = 0.0;
-        if self.spectator {
+        if self.no_clip {
             self.on_ground = false;
         }
         self.head_yaw = self.yaw;

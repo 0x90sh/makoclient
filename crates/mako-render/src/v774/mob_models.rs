@@ -1325,6 +1325,8 @@ pub struct MobPose {
     /// An entity named Dinnerbone or Grumm is drawn upside down: this is its box height plus
     /// 0.1 (the body is turned half way round about the Z axis, then lifted by it). 0 is upright.
     pub upside_down: f32,
+    /// How far a dead body has fallen over ([`death_fall`]); `None` while it lives.
+    pub fall: Option<f32>,
     /// Bit 0: a cape hangs on the back; bit 1: an elytra is worn (folded wings).
     pub accessories: u8,
     /// The outer layers of a player's skin that are shown ([`skin_layers`]).
@@ -1404,6 +1406,7 @@ impl Default for MobPose {
             show_base_plate: true,
             stand_poses: None,
             upside_down: 0.0,
+            fall: None,
             accessories: 0,
             layers: skin_layers::ALL,
             cape: [0.0; 2],
@@ -2018,17 +2021,48 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     a.z += arc * -0.4;
 }
 
+/// How many ticks after the first a dead body has fallen all the way.
+const DEATH_FALL_TICKS: f32 = 12.5;
+
+/// How far a body that has been dead for `ticks` has fallen over, in radians about its own front, and `None`
+/// for one that stays upright. A power of the time fitted to 100 recorded frames of cows and zombies
+/// (`1.21.11-shots-dying`, oracle run 52849102119) is 90 degrees times `((ticks - 1) / 12.5) ^ 0.5` within
+/// 0.0001 degrees; all 88 kinds that fall in that recording do so by it.
+pub fn death_fall(kind: &str, ticks: f32) -> Option<f32> {
+    let most = match kind {
+        "minecraft:armor_stand"
+        | "minecraft:squid"
+        | "minecraft:glow_squid"
+        | "minecraft:ender_dragon" => return None,
+        "minecraft:spider"
+        | "minecraft:cave_spider"
+        | "minecraft:silverfish"
+        | "minecraft:endermite" => PI,
+        // It is turned half way round, so it falls onto its other side.
+        "minecraft:shulker" => -PI / 2.0,
+        _ => PI / 2.0,
+    };
+    let fallen = ((ticks - 1.0).max(0.0) / DEATH_FALL_TICKS).sqrt();
+    Some(most * fallen.min(1.0))
+}
+
 /// Where the body stands, swims or lies, before the model is scaled and lifted onto it.
 fn body_frame(pose: &MobPose) -> Mat4 {
+    let fall = Mat4::from_rotation_z(pose.fall.unwrap_or(0.0));
     let Some(bed) = pose.lying else {
         return Mat4::from_translation(pose.position)
             * Mat4::from_rotation_y((180.0 - pose.body_yaw).to_radians())
+            * fall
             * swim_lean(pose);
     };
     let (sin, cos) = bed.to_radians().sin_cos();
     let towards_head = Vec3::new(-sin, 0.0, cos);
-    Mat4::from_translation(pose.position - towards_head * SLEEPER_SLIDE)
-        * Mat4::from_rotation_y((-bed).to_radians())
+    let feet = Mat4::from_translation(pose.position - towards_head * SLEEPER_SLIDE);
+    if pose.fall.is_some() {
+        // A sleeper that dies stands up first, and not the way it was turned.
+        return feet * fall;
+    }
+    feet * Mat4::from_rotation_y((-bed).to_radians())
         * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2)
 }
 
@@ -2048,7 +2082,7 @@ fn swim_lean(pose: &MobPose) -> Mat4 {
         return Mat4::from_rotation_x((pose.glide_lean * full).to_radians())
             * Mat4::from_rotation_y(pose.glide_roll);
     }
-    if pose.spinning {
+    if pose.spinning && pose.fall.is_none() {
         return Mat4::from_rotation_x((SWIM_LEAN_DEGREES - pose.head_pitch).to_radians())
             * Mat4::from_rotation_y((pose.age * -SPIN_TURN).to_radians());
     }
@@ -2197,7 +2231,7 @@ impl MobModel {
             1.0
         };
         let scale = scale * pose.scale * whole_baby;
-        let flip = if pose.upside_down > 0.0 {
+        let flip = if pose.upside_down > 0.0 && pose.fall.is_none() {
             Mat4::from_translation(Vec3::new(0.0, pose.upside_down, 0.0))
                 * Mat4::from_rotation_z(std::f32::consts::PI)
         } else {
@@ -3646,6 +3680,28 @@ mod tests {
     use crate::player_model::box_faces;
 
     #[test]
+    fn the_dead_tip_over_about_their_feet() {
+        let feet = Vec3::new(3.0, 5.0, -2.0);
+        let head = feet + Vec3::Y;
+        let at = |name, dying| {
+            let pose = MobPose {
+                position: feet,
+                fall: Some(death_fall(name, dying).expect("falls")),
+                ..MobPose::default()
+            };
+            body_frame(&pose).transform_point3(Vec3::Y)
+        };
+        let player = "minecraft:player";
+        assert!(at(player, 1.0).abs_diff_eq(head, 1e-5));
+        assert!(at(player, 20.0).abs_diff_eq(feet + Vec3::X, 1e-5));
+        let half = at(player, 1.0 + DEATH_FALL_TICKS / 4.0) - feet;
+        assert!(half.abs_diff_eq(Vec3::new(1.0, 1.0, 0.0).normalize(), 1e-5));
+        assert!(at("minecraft:spider", 20.0).abs_diff_eq(feet - Vec3::Y, 1e-5));
+        assert!(death_fall("minecraft:armor_stand", 20.0).is_none());
+        assert!(death_fall("minecraft:ender_dragon", 20.0).is_none());
+    }
+
+    #[test]
     fn a_cubes_shared_corners_are_those_of_its_faces() {
         let m = Mat4::from_translation(Vec3::new(3.0, -2.0, 0.5))
             * Mat4::from_rotation_y(0.7)
@@ -3980,8 +4036,9 @@ mod tests {
     }
 
     /// Every part of every player model the real client drew while swimming, crawling and
-    /// swinging, and of standing, crouching and posed mannequins with wide and slim arms, against
-    /// ours for the same state (`1.21.11-model-pose`, the mannequins from oracle run 52325879995).
+    /// swinging, of standing, crouching and posed mannequins with wide and slim arms, and of the own
+    /// sprinting and sneaking body with a sword and a shield, against ours for the same state
+    /// (`1.21.11-model-pose`, the mannequins from oracle run 52325879995).
     #[test]
     fn player_parts_match_the_recorded_model_poses() {
         let model = mob_model("minecraft:player").unwrap();
@@ -4000,6 +4057,7 @@ mod tests {
             "swing_mobs",
             "own_walk_sneak",
             "mannequins",
+            "../1.21.11-model-own/own_sneak_sprint",
         ] {
             let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
             let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -4023,6 +4081,11 @@ mod tests {
                         0.0
                     };
                     let feet = Vec3::new(number("x"), number("y"), number("z"));
+                    let held = |arm: &str| state[arm] == "ITEM" || state[arm] == "BLOCK";
+                    let raised = |arm: &str| match state[arm] == "BLOCK" {
+                        true => ArmUse::Block,
+                        false => ArmUse::None,
+                    };
                     let pose = MobPose {
                         position: feet - Vec3::Y * drop - camera,
                         body_yaw: number("bodyRot"),
@@ -4033,10 +4096,8 @@ mod tests {
                         age: number("ageInTicks"),
                         swing: swing(record),
                         swing_off_hand: state["attackArm"] == "LEFT",
-                        holding: [
-                            state["rightArmPose"] == "ITEM",
-                            state["leftArmPose"] == "ITEM",
-                        ],
+                        holding: [held("rightArmPose"), held("leftArmPose")],
+                        uses: [raised("rightArmPose"), raised("leftArmPose")],
                         sneaking: flag("isCrouching"),
                         swim: number("swimAmount"),
                         swimming: flag("isVisuallySwimming"),
@@ -4088,7 +4149,7 @@ mod tests {
                     // The third person camera moves with the player, so only the turn and scale of
                     // that recording can be checked.
                     let still = |mut m: Mat4| {
-                        if name == "own_walk_sneak" {
+                        if name.contains("own_") {
                             m.w_axis = glam::Vec4::W;
                         }
                         m

@@ -1,0 +1,108 @@
+{
+ "name": "lift_jump",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "piston_box": [
+  -7,
+  -2,
+  -7,
+  8,
+  12,
+  9
+ ],
+ "blocks": [
+  {
+   "from": [
+    -8,
+    -3,
+    -8
+   ],
+   "to": [
+    9,
+    13,
+    10
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -7,
+    3,
+    -7
+   ],
+   "to": [
+    8,
+    3,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    2,
+    0
+   ],
+   "to": [
+    0,
+    2,
+    0
+   ],
+   "state": "minecraft:sticky_piston[facing=up,extended=false]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "server_block": {
+    "pos": [
+     0,
+     1,
+     0
+    ],
+    "state": "minecraft:redstone_block"
+   }
+  },
+  {
+   "tick": 25,
+   "server_block": {
+    "pos": [
+     0,
+     1,
+     0
+    ],
+    "state": "minecraft:air"
+   }
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "J"
+  },
+  {
+   "ticks": 19,
+   "keys": ""
+  }
+ ]
+}

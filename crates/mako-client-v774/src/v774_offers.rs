@@ -153,13 +153,13 @@ impl Offers {
 type Properties = Vec<(String, Vec<String>)>;
 
 /// The names the arguments offer. Those of the server's registries and tags change with it.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Names {
-    registries: HashMap<String, Vec<String>>,
+    registries: Arc<HashMap<String, Vec<String>>>,
     /// The tags of the blocks, items, entity types and what a tree's arguments name.
-    tags: HashMap<String, Vec<String>>,
+    tags: Arc<HashMap<String, Vec<String>>>,
     /// The blocks of each block tag.
-    tagged_blocks: HashMap<String, Vec<String>>,
+    tagged_blocks: Arc<HashMap<String, Vec<String>>>,
     pub properties: Arc<HashMap<String, Properties>>,
     pub players: Vec<String>,
     pub teams: Vec<String>,
@@ -198,14 +198,14 @@ pub fn block_properties(blocks: &BlockRegistry) -> HashMap<String, Properties> {
 impl Names {
     /// Reads the registries and tags again that the arguments of `nodes` offer.
     pub fn read(&mut self, nodes: &[CommandNode], lookups: &RegistryLookups) {
-        self.registries.clear();
-        self.tags.clear();
+        let mut registries = HashMap::new();
+        let mut known_tags = HashMap::new();
         let named = nodes.iter().filter_map(|node| match &node.properties {
             CommandProperties::Registry(name) => Some(name.as_str()),
             _ => None,
         });
         for registry in named.chain(OFFERED) {
-            if self.registries.contains_key(registry) {
+            if registries.contains_key(registry) {
                 continue;
             }
             let mut names: Vec<String> = (0..lookups.entries(registry))
@@ -213,19 +213,19 @@ impl Names {
                 .map(full)
                 .collect();
             names.sort_unstable();
-            self.registries.insert(registry.to_string(), names);
+            registries.insert(registry.to_string(), names);
             let mut tags: Vec<String> =
                 lookups.tags(registry).map(|(name, _)| full(name)).collect();
             tags.sort_unstable();
-            self.tags.insert(registry.to_string(), tags);
+            known_tags.insert(registry.to_string(), tags);
         }
-        self.tagged_blocks = lookups
-            .tags(BLOCK)
-            .map(|(name, ids)| {
-                let blocks = ids.iter().filter_map(|&id| lookups.name(BLOCK, id));
-                (full(name), blocks.map(full).collect())
-            })
-            .collect();
+        self.registries = Arc::new(registries);
+        self.tags = Arc::new(known_tags);
+        let tagged_blocks = lookups.tags(BLOCK).map(|(name, ids)| {
+            let blocks = ids.iter().filter_map(|&id| lookups.name(BLOCK, id));
+            (full(name), blocks.map(full).collect())
+        });
+        self.tagged_blocks = Arc::new(tagged_blocks.collect());
     }
 
     fn registry(&self, registry: &str) -> &[String] {

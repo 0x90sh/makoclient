@@ -2,11 +2,11 @@ use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, bail};
 use mako_auth::GameSession;
-use mako_auth::channel::LINK_ENV;
+use mako_auth::channel::{LINK_ENV, SPAWNED_AT_ENV};
 use serde::Serialize;
 
 use crate::client_log::{self, ClientLog};
@@ -81,6 +81,8 @@ pub struct ClientProcess {
     crash_report: Option<PathBuf>,
     previous_report: Option<PathBuf>,
     ended: Option<Session>,
+    /// The game was asked to quit by "Stop game" and has not ended yet.
+    stopping: bool,
 }
 
 const EXIT_NOTE: &str = "last-exit";
@@ -206,6 +208,10 @@ impl ClientProcess {
                 .try_wait()
                 .context("Could not check the client process.")?
         {
+            if self.stopping {
+                self.stopped();
+                return Ok(self.session.clone());
+            }
             self.crash_report = self.find_crash_report();
             self.note_exit(&describe_exit(&status));
             self.session = Session {
@@ -249,6 +255,7 @@ impl ClientProcess {
         }
         self.crash_report = None;
         self.ended = None;
+        self.stopping = false;
         self.previous_report = self
             .crash_dir
             .as_deref()
@@ -319,6 +326,7 @@ impl ClientProcess {
             provider,
             log: Box::new(writer.try_clone()?),
         };
+        let mut own = writer.try_clone()?;
         let mut command = Command::new(executable);
         command
             .args(args)
@@ -340,7 +348,28 @@ impl ClientProcess {
             const CREATE_NO_WINDOW: u32 = 0x08000000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
-        self.start(&mut command, session, Some(link))
+        if let Ok(now) = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH) {
+            command.env(SPAWNED_AT_ENV, now.as_millis().to_string());
+        }
+        let begun = Instant::now();
+        let started = self.start(&mut command, session, Some(link))?;
+        let _ = writeln!(
+            own,
+            "launcher: the system took {} ms to start the game process",
+            begun.elapsed().as_millis()
+        );
+        Ok(started)
+    }
+
+    /// Asks the game to quit, which saves the world, and returns at once. False when nothing could be asked. The
+    /// caller waits for the end with [`Self::status`] and calls [`Self::stop`] when it takes too long.
+    pub fn ask_to_quit(&mut self) -> Result<bool> {
+        self.status()?;
+        let Some(child) = &self.child else {
+            return Ok(false);
+        };
+        self.stopping = true;
+        Ok(mako_sysmem::quit::ask(child.id()))
     }
 
     pub fn stop(&mut self) -> Result<Session> {
@@ -350,12 +379,20 @@ impl ClientProcess {
             child
                 .wait()
                 .context("Could not collect the client exit status.")?;
-            self.child = None;
-            self.note_exit("stopped");
+            self.stopped();
         }
         self.crash_report = None;
         self.session = Session::default();
         Ok(self.session.clone())
+    }
+
+    /// The player ended this run from the launcher, so however it ended is no crash.
+    fn stopped(&mut self) {
+        self.child = None;
+        self.stopping = false;
+        self.note_exit("stopped");
+        self.crash_report = None;
+        self.session = Session::default();
     }
 }
 
@@ -477,6 +514,36 @@ mod tests {
         client.start(&mut fixture("sleep")?, None, None)?;
         client.stop()?;
         assert_eq!(note(), "exit=stopped\n");
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_game_that_is_asked_to_quit_saves_first_and_counts_as_stopped() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (ready, world) = (dir.path().join("ready"), dir.path().join("world"));
+        let mut client = ClientProcess::default().with_exit_notes(Some(dir.path().to_path_buf()));
+        assert!(!client.ask_to_quit()?, "no game runs");
+        let mut game = Command::new("/bin/sh");
+        game.arg("-c")
+            .arg(
+                "trap 'echo saved > \"$1\"; exit 7' TERM; : > \"$0\"; while :; do sleep 0.01; done",
+            )
+            .args([&ready, &world]);
+        client.start(&mut game, None, None)?;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !ready.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(client.ask_to_quit()?);
+        assert_eq!(wait_for_session_end(&mut client)?, Session::default());
+        assert_eq!(std::fs::read_to_string(world)?, "saved\n");
+        assert_eq!(client.take_ended()?, None, "no crash is counted");
+        let note = std::fs::read_to_string(dir.path().join(EXIT_NOTE))?;
+        assert_eq!(note, "exit=stopped\n");
+
+        client.start(&mut fixture("failure")?, None, None)?;
+        assert!(wait_for_session_end(&mut client)?.failed, "the next run");
         Ok(())
     }
 
@@ -715,17 +782,12 @@ mod tests {
         preferences.game_version = "1.21.10".into();
         assert!(arguments(&preferences, None, Start::Multiplayer).is_err());
         preferences.game_version = "1.21.11".into();
-        let modern = arguments(&preferences, None, Start::Multiplayer);
-        if crate::account::DEV_BUILD {
-            let modern = modern?;
-            assert_eq!(
-                modern[..4],
-                ["--name", "MakoDev", "--game-version", "1.21.11"]
-            );
-            assert!(!modern.iter().any(|arg| arg == "--connect"));
-        } else {
-            assert!(modern.is_err());
-        }
+        let modern = arguments(&preferences, None, Start::Multiplayer)?;
+        assert_eq!(
+            modern[..4],
+            ["--name", "MakoDev", "--game-version", "1.21.11"]
+        );
+        assert!(!modern.iter().any(|arg| arg == "--connect"));
         preferences.game_version = "--headless".into();
         assert!(arguments(&preferences, None, Start::Multiplayer).is_err());
         Ok(())

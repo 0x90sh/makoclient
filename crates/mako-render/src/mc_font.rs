@@ -9,6 +9,10 @@
 
 use std::collections::HashMap;
 use std::io::Read;
+use std::sync::Arc;
+
+mod named;
+pub use named::{NamedFonts, OBJECT};
 
 /// Reads one file by its path inside the game files (`assets/minecraft/...`).
 pub type ReadFn<'a> = dyn FnMut(&str) -> Option<Vec<u8>> + 'a;
@@ -25,15 +29,24 @@ const MAX_FONT_JSON_BYTES: usize = 64 * 1024 * 1024;
 const MAX_FAILED_READS: usize = 16;
 /// The most font files one font may pull in through references.
 const MAX_FONT_FILES: usize = 1024;
-/// The most bytes the pictures and `.hex` files of one font may take: the files as they are read,
-/// what a `.hex` file unpacks and one byte a pixel. Enough for fifteen pictures of 4096 x 4096.
+/// The most bytes the pictures and `.hex` files of all fonts together may take: the files as they are read,
+/// what a `.hex` file unpacks and one byte a pixel, or four for a picture with colours. Enough for
+/// fifteen white pictures of 4096 x 4096 or three coloured ones.
 const MAX_FONT_BYTES: usize = 256 * 1024 * 1024;
+/// A picture that another provider names again takes no memory, but its letters are measured again:
+/// that counts as much as a byte for this many pixels.
+const PIXELS_MEASURED: usize = 16;
 /// Height of a line in GUI pixels, and where the baseline sits inside it.
 pub const LINE_HEIGHT: f32 = 9.0;
 pub const BASELINE: f32 = 7.0;
 /// Glyphs of a `unihex` file are 16 rows tall and drawn at half size.
 const HEX_ROWS: usize = 16;
 const HEX_SCALE: f32 = 0.5;
+/// The real client draws the box of a missing letter for a larger picture: 256 x 256 is drawn, 300 x 10
+/// is not (`1.21.11-shots-fonts`, frame `chat_more`).
+const MAX_GLYPH_SIDE: u32 = 256;
+/// Texels with less alpha than a tenth are not drawn.
+const FAINTEST: u8 = 26;
 const MISSING_W: usize = 5;
 const MISSING_H: usize = 8;
 
@@ -324,20 +337,86 @@ fn flatten_within(
     }
 }
 
-/// Alpha bitmap of one glyph, row by row.
+/// The picture of one glyph, row by row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bitmap {
     pub w: u32,
     pub h: u32,
-    pub alpha: Vec<u8>,
+    pub pixels: Pixels,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pixels {
+    /// How solid each texel of a white picture is: it takes the colour of the text.
+    Alpha(Vec<u8>),
+    /// A picture with colours of its own, multiplied with the colour of the text.
+    Rgba(Vec<u8>),
+}
+
+impl Pixels {
+    /// Red, green, blue and alpha of a texel; clear outside.
+    pub fn rgba(&self, at: usize) -> [u8; 4] {
+        match self {
+            Self::Alpha(alpha) => [255, 255, 255, alpha.get(at).copied().unwrap_or(0)],
+            Self::Rgba(rgba) => rgba.as_chunks::<4>().0.get(at).copied().unwrap_or([0; 4]),
+        }
+    }
+
+    /// Colours are kept only when a texel that shows has one.
+    fn of(rgba: Vec<u8>) -> Self {
+        let texels = rgba.as_chunks::<4>().0;
+        let white = |texel: &[u8; 4]| texel[3] < FAINTEST || texel[..3] == [255; 3];
+        if texels.iter().all(white) {
+            Self::Alpha(texels.iter().map(|texel| texel[3]).collect())
+        } else {
+            Self::Rgba(rgba)
+        }
+    }
+
+    fn alpha(&self, at: usize) -> u8 {
+        match self {
+            Self::Alpha(alpha) => alpha.get(at).copied().unwrap_or(0),
+            Self::Rgba(rgba) => rgba.get(at * 4 + 3).copied().unwrap_or(0),
+        }
+    }
+
+    /// A rectangle out of a picture `stride` texels wide, without what is too faint to be drawn.
+    fn part(&self, stride: usize, [x, y, w, h]: [usize; 4]) -> Self {
+        let cut = |from: &[u8], size: usize| {
+            let mut out = Vec::with_capacity(w * h * size);
+            for row in y..y + h {
+                let at = (row * stride + x) * size;
+                out.extend_from_slice(&from[at..at + w * size]);
+            }
+            for texel in out.chunks_exact_mut(size) {
+                if texel[size - 1] < FAINTEST {
+                    texel.fill(0);
+                }
+            }
+            out
+        };
+        match self {
+            Self::Alpha(alpha) => Self::Alpha(cut(alpha, 1)),
+            Self::Rgba(rgba) => Self::of(cut(rgba, 4)),
+        }
+    }
 }
 
 /// One resolved character: how far the pen moves, and the ink to draw.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GlyphInfo {
     pub advance: f32,
+    /// How far to the right bold text draws it a second time, and how much wider it is then: half as
+    /// far in the fine letters of a `.hex` file (`1.21.11-shots-fonts`, frame `chat_more`).
+    pub bold: f32,
     pub ink: Option<Ink>,
+    /// A sprite or a head: bold and italic text draws it like any other.
+    pub object: bool,
 }
+
+/// How wide and high a sprite or a head in a text is, and how far above the letters it starts.
+const OBJECT_SIDE: f32 = 8.0;
+const OBJECT_TOP: f32 = -1.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ink {
@@ -352,7 +431,89 @@ pub struct Ink {
 #[derive(Debug)]
 struct Sheet {
     w: u32,
-    alpha: Vec<u8>,
+    h: u32,
+    pixels: Pixels,
+}
+
+/// The pictures and `.hex` files of a font. A pack may name the same one in hundreds of providers, so
+/// each is read and kept once.
+struct FontFiles {
+    /// Of the bytes that may be read.
+    left: usize,
+    sheets: HashMap<String, Option<Arc<Sheet>>>,
+    hexes: HashMap<String, Option<Arc<Hex>>>,
+}
+
+impl FontFiles {
+    fn new(left: usize) -> Self {
+        Self {
+            left,
+            sheets: HashMap::new(),
+            hexes: HashMap::new(),
+        }
+    }
+
+    fn sheet(&mut self, file: &str, read: &mut ReadFn<'_>) -> Option<Arc<Sheet>> {
+        if let Some(known) = self.sheets.get(file) {
+            let sheet = known.clone()?;
+            let pixels = sheet.w as usize * sheet.h as usize;
+            self.left = self.left.checked_sub(pixels / PIXELS_MEASURED)?;
+            return Some(sheet);
+        }
+        let sheet = self.read_sheet(file, read).map(Arc::new);
+        self.sheets.insert(file.to_string(), sheet.clone());
+        sheet
+    }
+
+    fn read_sheet(&mut self, file: &str, read: &mut ReadFn<'_>) -> Option<Sheet> {
+        let bytes = read_counted(read, &texture_path(file), &mut self.left);
+        let size = bytes.as_deref().and_then(mako_assets::png_size);
+        let (Some(bytes), Some((w, h))) = (bytes, size) else {
+            log::warn!("font bitmap {file} cannot be read");
+            return None;
+        };
+        let pixels = (w as usize).saturating_mul(h as usize);
+        self.count(file, pixels)?;
+        let Ok(image) = mako_assets::decode_png(&bytes) else {
+            log::warn!("font bitmap {file} cannot be read");
+            return None;
+        };
+        let (w, h) = (image.width, image.height);
+        let texels = Pixels::of(image.rgba);
+        if matches!(texels, Pixels::Rgba(_)) {
+            self.count(file, pixels.saturating_mul(3))?;
+        }
+        Some(Sheet {
+            w,
+            h,
+            pixels: texels,
+        })
+    }
+
+    fn count(&mut self, file: &str, bytes: usize) -> Option<()> {
+        let Some(left) = self.left.checked_sub(bytes) else {
+            log::warn!("font bitmap {file} is left out, the font is too large");
+            return None;
+        };
+        self.left = left;
+        Some(())
+    }
+
+    fn hex(&mut self, file: &str, read: &mut ReadFn<'_>) -> Option<Arc<Hex>> {
+        if let Some(known) = self.hexes.get(file) {
+            return known.clone();
+        }
+        let hex = match read_counted(read, &file_path(file), &mut self.left) {
+            Some(bytes) => Hex::from_zip(&bytes, &mut self.left),
+            None => {
+                log::warn!("unihex file {file} is not available");
+                None
+            }
+        };
+        let hex = hex.map(Arc::new);
+        self.hexes.insert(file.to_string(), hex.clone());
+        hex
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -371,14 +532,17 @@ struct Cell {
 enum Source {
     Space(f32),
     Cell(Cell),
+    /// A picture that is too large.
+    Missing,
 }
 
 /// Rightmost non-transparent column of a cell, plus one. 0 for an empty cell.
-pub fn measure_width(alpha: &[u8], sheet_w: u32, x: u32, y: u32, cw: u32, ch: u32) -> u32 {
+/// The faintest ones count: packs set the width of a picture with them.
+fn measure_width(sheet: &Sheet, x: u32, y: u32, cw: u32, ch: u32) -> u32 {
     for col in (0..cw).rev() {
         for row in 0..ch {
-            let at = ((y + row) * sheet_w + x + col) as usize;
-            if alpha.get(at).is_some_and(|&a| a != 0) {
+            let at = ((y + row) * sheet.w + x + col) as usize;
+            if sheet.pixels.alpha(at) != 0 {
                 return col + 1;
             }
         }
@@ -399,7 +563,6 @@ struct Hex {
     bits: Vec<u8>,
     /// Sorted by code point; the first file wins.
     index: Vec<HexPlace>,
-    overrides: Vec<SizeOverride>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -430,7 +593,7 @@ fn pack_hex_glyph(digits: &[u8], out: &mut Vec<u8>) -> Option<usize> {
 impl Hex {
     /// Takes what it reads off `font_left`, also when it ends in an error or holds no glyph:
     /// a pack may name the same file hundreds of times.
-    fn from_zip(bytes: &[u8], overrides: Vec<SizeOverride>, font_left: &mut usize) -> Option<Self> {
+    fn from_zip(bytes: &[u8], font_left: &mut usize) -> Option<Self> {
         let most = MAX_HEX_BYTES.min(*font_left as u64);
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
         let mut names: Vec<String> = archive
@@ -442,7 +605,6 @@ impl Hex {
         let mut hex = Self {
             bits: Vec::new(),
             index: Vec::new(),
-            overrides,
         };
         let mut left = most;
         let mut text = Vec::new();
@@ -491,7 +653,7 @@ impl Hex {
     }
 
     /// Bytes of one row, the row data and the first and last column drawn.
-    fn columns(&self, c: char) -> Option<(usize, &[u8], usize, usize)> {
+    fn columns(&self, c: char, overrides: &[SizeOverride]) -> Option<(usize, &[u8], usize, usize)> {
         let cp = c as u32;
         let at = self
             .index
@@ -518,19 +680,15 @@ impl Hex {
             left = 0;
             right = width - 1;
         }
-        if let Some(o) = self
-            .overrides
-            .iter()
-            .find(|o| (o.from..=o.to).contains(&cp))
-        {
+        if let Some(o) = overrides.iter().find(|o| (o.from..=o.to).contains(&cp)) {
             left = (o.left as usize).min(width - 1);
             right = (o.right as usize).clamp(left, width - 1);
         }
         Some((columns, bits, left, right))
     }
 
-    fn glyph(&self, c: char) -> Option<GlyphInfo> {
-        let (stride, bits, left, right) = self.columns(c)?;
+    fn glyph(&self, c: char, overrides: &[SizeOverride]) -> Option<GlyphInfo> {
+        let (stride, bits, left, right) = self.columns(c, overrides)?;
         let columns = right - left + 1;
         let mut alpha = vec![0u8; columns * HEX_ROWS];
         for row in 0..HEX_ROWS {
@@ -542,6 +700,7 @@ impl Hex {
         }
         Some(GlyphInfo {
             advance: hex_advance(columns),
+            bold: HEX_SCALE,
             ink: Some(Ink {
                 width: columns as f32 * HEX_SCALE,
                 height: HEX_ROWS as f32 * HEX_SCALE,
@@ -549,9 +708,10 @@ impl Hex {
                 bitmap: Bitmap {
                     w: columns as u32,
                     h: HEX_ROWS as u32,
-                    alpha,
+                    pixels: Pixels::Alpha(alpha),
                 },
             }),
+            object: false,
         })
     }
 }
@@ -566,14 +726,19 @@ fn hex_advance(columns: usize) -> f32 {
 
 enum Layer {
     Map(HashMap<char, Source>),
-    Hex(Hex),
+    Hex(Arc<Hex>, Vec<SizeOverride>),
 }
 
+#[derive(Default)]
 pub struct McFont {
-    sheets: Vec<Sheet>,
+    sheets: Vec<Arc<Sheet>>,
     layers: Vec<Layer>,
     same_width: HashMap<i32, Vec<char>>,
     chars: Vec<char>,
+    /// Has the letters this one lacks, because they are in files that are not read here (`ttf`).
+    rest: Option<Arc<McFont>>,
+    /// Stands for every character.
+    object: Option<GlyphInfo>,
 }
 
 impl std::fmt::Debug for McFont {
@@ -599,15 +764,11 @@ impl McFont {
     }
 
     pub fn from_entries(entries: &[Entry], read: &mut ReadFn<'_>) -> Option<Self> {
-        Self::from_entries_within(entries, read, MAX_FONT_BYTES)
+        Self::from_files(entries, read, &mut FontFiles::new(MAX_FONT_BYTES))
     }
 
-    fn from_entries_within(
-        entries: &[Entry],
-        read: &mut ReadFn<'_>,
-        mut bytes_left: usize,
-    ) -> Option<Self> {
-        let mut sheets: Vec<Sheet> = Vec::new();
+    fn from_files(entries: &[Entry], read: &mut ReadFn<'_>, files: &mut FontFiles) -> Option<Self> {
+        let mut sheets: Vec<Arc<Sheet>> = Vec::new();
         let mut layers: Vec<Layer> = Vec::new();
         let mut loaded = false;
         for entry in entries {
@@ -625,26 +786,11 @@ impl McFont {
                     ascent,
                     chars,
                 } => {
-                    let bytes = read_counted(read, &texture_path(file), &mut bytes_left);
-                    let size = bytes.as_deref().and_then(mako_assets::png_size);
-                    let (Some(bytes), Some((w, h))) = (bytes, size) else {
-                        log::warn!("font bitmap {file} cannot be read");
+                    let Some(image) = files.sheet(file, read) else {
                         continue;
                     };
-                    let pixels = (w as usize).saturating_mul(h as usize);
-                    let Some(left) = bytes_left.checked_sub(pixels) else {
-                        log::warn!("font bitmap {file} is left out, the font is too large");
-                        continue;
-                    };
-                    bytes_left = left;
-                    let Ok(image) = mako_assets::decode_png(&bytes) else {
-                        log::warn!("font bitmap {file} cannot be read");
-                        continue;
-                    };
-                    let alpha: Vec<u8> =
-                        image.rgba.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
                     let sheet = sheets.len() as u32;
-                    let (w, h) = (image.width, image.height);
+                    let (w, h) = (image.w, image.h);
                     let cols = chars.first().map_or(0, Vec::len) as u32;
                     let rows = chars.len() as u32;
                     if cols == 0 || w % cols != 0 || h % rows != 0 {
@@ -660,36 +806,36 @@ impl McFont {
                                 continue;
                             }
                             let (x, y) = (cidx as u32 * cw, r as u32 * ch);
-                            map.entry(c).or_insert(Source::Cell(Cell {
-                                sheet,
-                                x,
-                                y,
-                                width: measure_width(&alpha, w, x, y, cw, ch),
-                                cell_h: ch,
-                                scale,
-                                ascent: *ascent,
-                            }));
+                            let width = measure_width(&image, x, y, cw, ch);
+                            map.entry(c).or_insert(
+                                if width > 0 && width.max(ch) > MAX_GLYPH_SIDE {
+                                    Source::Missing
+                                } else {
+                                    Source::Cell(Cell {
+                                        sheet,
+                                        x,
+                                        y,
+                                        width,
+                                        cell_h: ch,
+                                        scale,
+                                        ascent: *ascent,
+                                    })
+                                },
+                            );
                         }
                     }
-                    sheets.push(Sheet { w, alpha });
+                    sheets.push(image);
                     loaded = true;
                 }
                 Provider::Unihex {
                     hex_file,
                     overrides,
                 } => {
-                    let Some(bytes) = read_counted(read, &file_path(hex_file), &mut bytes_left)
-                    else {
-                        log::warn!("unihex file {hex_file} is not available");
+                    let Some(hex) = files.hex(hex_file, read) else {
                         continue;
                     };
-                    match Hex::from_zip(&bytes, overrides.clone(), &mut bytes_left) {
-                        Some(hex) => {
-                            layers.push(Layer::Hex(hex));
-                            loaded = true;
-                        }
-                        None => log::warn!("unihex file {hex_file} cannot be read"),
-                    }
+                    layers.push(Layer::Hex(hex, overrides.clone()));
+                    loaded = true;
                 }
                 Provider::Reference { .. } => {}
                 Provider::Unsupported(kind) => {
@@ -703,8 +849,7 @@ impl McFont {
         let mut font = Self {
             sheets,
             layers,
-            same_width: HashMap::new(),
-            chars: Vec::new(),
+            ..Self::default()
         };
         font.index_chars();
         Some(font)
@@ -716,7 +861,11 @@ impl McFont {
         for layer in &self.layers {
             let Layer::Map(map) = layer else { continue };
             for (&c, source) in map {
-                chars.push(c);
+                let colored = matches!(source, Source::Cell(cell)
+                    if matches!(self.sheets[cell.sheet as usize].pixels, Pixels::Rgba(_)));
+                if !colored {
+                    chars.push(c);
+                }
                 if let Source::Cell(cell) = source
                     && cell.width > 0
                 {
@@ -735,7 +884,8 @@ impl McFont {
         self.same_width = buckets;
     }
 
-    /// Characters the bitmap and space providers define, sorted.
+    /// Characters the bitmap and space providers define, sorted, without those of coloured pictures:
+    /// a pack may have hundreds of large ones that no text shows.
     pub fn chars(&self) -> &[char] {
         &self.chars
     }
@@ -747,8 +897,38 @@ impl McFont {
             .map_or(&[], Vec::as_slice)
     }
 
+    /// A sprite or a head of a text, whatever the size of its picture; without one, the room for it.
+    pub fn object(image: Option<&mako_assets::Image>) -> Self {
+        let ink = image.map(|image| {
+            let [w, h] = [image.width, image.height];
+            let pixels = Pixels::of(image.rgba.clone());
+            Ink {
+                width: OBJECT_SIDE,
+                height: OBJECT_SIDE,
+                top: OBJECT_TOP,
+                bitmap: Bitmap {
+                    w,
+                    h,
+                    pixels: pixels.part(w as usize, [0, 0, w as usize, h as usize]),
+                },
+            }
+        });
+        Self {
+            object: Some(GlyphInfo {
+                advance: OBJECT_SIDE,
+                bold: 1.0,
+                ink,
+                object: true,
+            }),
+            ..Self::default()
+        }
+    }
+
     /// The first provider that has `c`, in provider order.
     pub fn glyph(&self, c: char) -> Option<GlyphInfo> {
+        if self.object.is_some() {
+            return self.object.clone();
+        }
         for layer in &self.layers {
             match layer {
                 Layer::Map(map) => {
@@ -756,45 +936,55 @@ impl McFont {
                         return Some(self.resolve(*source));
                     }
                 }
-                Layer::Hex(hex) => {
-                    if let Some(glyph) = hex.glyph(c) {
+                Layer::Hex(hex, overrides) => {
+                    if let Some(glyph) = hex.glyph(c, overrides) {
                         return Some(glyph);
                     }
                 }
             }
         }
-        None
+        self.rest.as_ref()?.glyph(c)
     }
 
     /// The advance of `c` and how much wider it is when bold, without building its picture.
     pub fn measure(&self, c: char) -> Option<(f32, f32)> {
-        self.layers.iter().find_map(|layer| match layer {
+        let own = self.layers.iter().find_map(|layer| match layer {
             Layer::Map(map) => map.get(&c).map(|source| match *source {
                 Source::Space(advance) => (advance, 1.0),
                 Source::Cell(cell) => (bitmap_advance(cell.width, cell.scale), 1.0),
+                Source::Missing => (MISSING_W as f32 + 1.0, 1.0),
             }),
-            Layer::Hex(hex) => hex
-                .columns(c)
+            Layer::Hex(hex, overrides) => hex
+                .columns(c, overrides)
                 .map(|(_, _, left, right)| (hex_advance(right - left + 1), HEX_SCALE)),
-        })
+        });
+        own.or_else(|| self.rest.as_ref()?.measure(c))
     }
 
     fn resolve(&self, source: Source) -> GlyphInfo {
         match source {
-            Source::Space(advance) => GlyphInfo { advance, ink: None },
+            Source::Space(advance) => GlyphInfo {
+                advance,
+                bold: 1.0,
+                ink: None,
+                object: false,
+            },
+            Source::Missing => Self::missing(),
             Source::Cell(cell) => {
                 let advance = bitmap_advance(cell.width, cell.scale);
                 if cell.width == 0 {
-                    return GlyphInfo { advance, ink: None };
+                    return GlyphInfo {
+                        advance,
+                        bold: 1.0,
+                        ink: None,
+                        object: false,
+                    };
                 }
                 let sheet = &self.sheets[cell.sheet as usize];
-                let mut alpha = Vec::with_capacity((cell.width * cell.cell_h) as usize);
-                for row in 0..cell.cell_h {
-                    let at = ((cell.y + row) * sheet.w + cell.x) as usize;
-                    alpha.extend_from_slice(&sheet.alpha[at..at + cell.width as usize]);
-                }
+                let place = [cell.x, cell.y, cell.width, cell.cell_h].map(|side| side as usize);
                 GlyphInfo {
                     advance,
+                    bold: 1.0,
                     ink: Some(Ink {
                         width: cell.width as f32 * cell.scale,
                         height: cell.cell_h as f32 * cell.scale,
@@ -802,9 +992,10 @@ impl McFont {
                         bitmap: Bitmap {
                             w: cell.width,
                             h: cell.cell_h,
-                            alpha,
+                            pixels: sheet.pixels.part(sheet.w as usize, place),
                         },
                     }),
+                    object: false,
                 }
             }
         }
@@ -822,6 +1013,7 @@ impl McFont {
         }
         GlyphInfo {
             advance: MISSING_W as f32 + 1.0,
+            bold: 1.0,
             ink: Some(Ink {
                 width: MISSING_W as f32,
                 height: MISSING_H as f32,
@@ -829,9 +1021,10 @@ impl McFont {
                 bitmap: Bitmap {
                     w: MISSING_W as u32,
                     h: MISSING_H as u32,
-                    alpha,
+                    pixels: Pixels::Alpha(alpha),
                 },
             }),
+            object: false,
         }
     }
 }
@@ -1137,7 +1330,17 @@ mod tests {
             provider,
             filter: Filter::default(),
         };
-        let mut entries: Vec<Entry> = (0..fillers).map(|_| entry(provider.clone())).collect();
+        let mut provider = provider.clone();
+        let fillers = (0..fillers).map(|index| {
+            let (Provider::Bitmap { file, .. } | Provider::Unihex { hex_file: file, .. }) =
+                &mut provider
+            else {
+                unreachable!("a filler is a file");
+            };
+            *file = format!("filler{index}");
+            entry(provider.clone())
+        });
+        let mut entries: Vec<Entry> = fillers.collect();
         entries.push(entry(unihex("letter")));
         let letter = hex_zip(&format!("0041:{}", "FF".repeat(16)));
         let mut read = |path: &str| {
@@ -1147,7 +1350,7 @@ mod tests {
                 letter.clone()
             })
         };
-        McFont::from_entries_within(&entries, &mut read, 3000)
+        McFont::from_files(&entries, &mut read, &mut FontFiles::new(3000))
             .is_some_and(|font| font.glyph('A').is_some())
     }
 
@@ -1202,10 +1405,10 @@ mod tests {
         let font = McFont {
             sheets: Vec::new(),
             layers: vec![Layer::Hex(
-                Hex::from_zip(&hex_zip(text.trim_end()), Vec::new(), &mut { usize::MAX }).unwrap(),
+                Arc::new(Hex::from_zip(&hex_zip(text.trim_end()), &mut { usize::MAX }).unwrap()),
+                Vec::new(),
             )],
-            same_width: HashMap::new(),
-            chars: Vec::new(),
+            ..McFont::default()
         };
         let width = |c: char| font.glyph(c).map(|glyph| glyph.ink.unwrap().bitmap.w);
         assert_eq!(width(' '), Some(4), "the first line of a character wins");
@@ -1214,7 +1417,7 @@ mod tests {
         assert_eq!(width('@'), Some(1));
         assert_eq!(width('%'), None, "a line that is no glyph");
         let ink = font.glyph('0').unwrap().ink.unwrap();
-        assert!(ink.bitmap.alpha.iter().all(|&alpha| alpha == 255));
+        assert_eq!(ink.bitmap.pixels, Pixels::Alpha(vec![255; 2 * HEX_ROWS]));
     }
 
     #[test]
@@ -1226,13 +1429,133 @@ mod tests {
         assert!(font.chars().contains(&'d'));
     }
 
+    /// A font of one row: a letter for each `w` by `h` cell of the picture.
+    fn picture_font(
+        chars: &str,
+        (w, h): (u32, u32),
+        texel: impl Fn(u32, u32) -> [u8; 4],
+    ) -> McFont {
+        let width = w * chars.chars().count() as u32;
+        let texels = (0..width * h).flat_map(|at| texel(at % width, at / width));
+        let png = encode_png(&Image {
+            width,
+            height: h,
+            rgba: texels.collect(),
+        })
+        .unwrap();
+        let entry = Entry {
+            filter: Filter::default(),
+            provider: Provider::Bitmap {
+                file: "p.png".into(),
+                height: 8.0,
+                ascent: 7.0,
+                chars: vec![chars.chars().collect()],
+            },
+        };
+        McFont::from_entries(&[entry], &mut |_| Some(png.clone())).unwrap()
+    }
+
+    #[test]
+    fn a_picture_keeps_its_colours_and_loses_what_is_too_faint() {
+        // One cell with colours, one white.
+        let font = picture_font("cw", (4, 2), |x, y| match (x, y) {
+            (4.., _) => [255; 4],
+            (3, _) => [9, 9, 9, 25],
+            (_, 0) => [10, 20, 30, 255],
+            _ => [40, 50, 60, 26],
+        });
+        let glyph = font.glyph('c').unwrap();
+        assert_eq!(glyph.advance, 17.0, "faint texels still make it wide");
+        let bitmap = glyph.ink.unwrap().bitmap;
+        assert!(matches!(bitmap.pixels, Pixels::Rgba(_)));
+        let texels = [0, 3, 4, 8].map(|at| bitmap.pixels.rgba(at));
+        assert_eq!(
+            texels,
+            [[10, 20, 30, 255], [0; 4], [40, 50, 60, 26], [0; 4]]
+        );
+        let white = font.glyph('w').unwrap().ink.unwrap().bitmap;
+        assert_eq!(white.pixels, Pixels::Alpha(vec![255; 8]));
+        assert!(
+            font.chars().is_empty(),
+            "coloured sheets wait until they are used"
+        );
+    }
+
+    #[test]
+    fn pictures_larger_than_the_real_client_draws_are_boxes() {
+        let red = |_, _| [255, 0, 0, 255];
+        let drawn = picture_font("a", (256, 256), red).glyph('a').unwrap();
+        assert_eq!(drawn.advance, 9.0);
+        assert!(matches!(drawn.ink.unwrap().bitmap.pixels, Pixels::Rgba(_)));
+        let wide = picture_font("a", (300, 10), red);
+        assert_eq!(wide.glyph('a'), Some(McFont::missing()));
+        assert_eq!(wide.measure('a'), Some((6.0, 1.0)));
+    }
+
+    #[test]
+    fn colours_count_four_times_towards_the_size_of_a_font() {
+        let png = |color: [u8; 4]| {
+            let image = Image {
+                width: 20,
+                height: 20,
+                rgba: color.repeat(400),
+            };
+            encode_png(&image).unwrap()
+        };
+        let picture = Provider::Bitmap {
+            file: "filler".into(),
+            height: 8.0,
+            ascent: 7.0,
+            chars: vec![vec!['x']],
+        };
+        let (white, red) = (png([255; 4]), png([255, 0, 0, 255]));
+        assert!(found_behind_provider(&picture, &white, 5));
+        assert!(found_behind_provider(&picture, &red, 1));
+        assert!(!found_behind_provider(&picture, &red, 5));
+    }
+
+    #[test]
+    fn a_picture_named_again_and_again_is_read_once() {
+        let picture = encode_png(&Image {
+            width: 8,
+            height: 8,
+            rgba: [255, 0, 0, 255].repeat(64),
+        })
+        .unwrap();
+        let providers = ('a'..='z').cycle().take(100).map(|c| Entry {
+            filter: Filter::default(),
+            provider: Provider::Bitmap {
+                file: "same.png".into(),
+                height: 8.0,
+                ascent: 7.0,
+                chars: vec![vec![c]],
+            },
+        });
+        let mut reads = 0;
+        let mut read = |_: &str| {
+            reads += 1;
+            Some(picture.clone())
+        };
+        let entries: Vec<Entry> = providers.collect();
+        let mut files = FontFiles::new(picture.len() + 4 * 64 + 100 * 64 / PIXELS_MEASURED);
+        let font = McFont::from_files(&entries, &mut read, &mut files).unwrap();
+        assert!(('a'..='z').all(|c| font.glyph(c).is_some()));
+        assert_eq!(files.left, 64 / PIXELS_MEASURED);
+        assert!(
+            font.sheets
+                .iter()
+                .all(|sheet| Arc::ptr_eq(sheet, &font.sheets[0]))
+        );
+        assert_eq!(reads, 1);
+    }
+
     #[test]
     fn missing_glyph_is_a_box() {
         let glyph = McFont::missing();
         assert_eq!(glyph.advance, 6.0);
         let ink = glyph.ink.unwrap();
-        assert_eq!(ink.bitmap.alpha[0], 255);
-        assert_eq!(ink.bitmap.alpha[MISSING_W + 1], 0);
+        assert_eq!(ink.bitmap.pixels.rgba(0)[3], 255);
+        assert_eq!(ink.bitmap.pixels.rgba(MISSING_W + 1)[3], 0);
     }
 
     #[test]

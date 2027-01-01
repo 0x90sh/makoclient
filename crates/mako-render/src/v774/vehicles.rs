@@ -266,6 +266,19 @@ pub struct VehiclePose {
     pub rowing: [f32; 2],
     /// How far down a minecart carries its block, in sixteenths (6 unless the entity data says).
     pub offset: f32,
+    /// How far a blow has rocked it to the side in degrees, see [`rock_angle`].
+    pub rock: f32,
+}
+
+/// How far a vehicle rocks with `left` ticks to go until it rests, after blows that add up to
+/// `damage`; each blow changes the `direction` (`1.21.11-vehicle-blows`, oracle run 52878000948).
+pub fn rock_angle(left: f32, damage: f32, direction: i32) -> f32 {
+    // A vehicle breaks long before this.
+    const MOST_DAMAGE: f32 = 1.0e4;
+    if left <= 0.0 {
+        return 0.0;
+    }
+    left.sin() * left * damage.clamp(0.0, MOST_DAMAGE) / 10.0 * direction as f32
 }
 
 /// Where the block a minecart carries goes: the unit block (corner at the origin) is scaled to
@@ -274,6 +287,7 @@ pub fn content_matrix(pose: &VehiclePose) -> Mat4 {
     Mat4::from_translation(pose.position + Vec3::Y * 0.375)
         * Mat4::from_rotation_y((180.0 - pose.yaw).to_radians())
         * Mat4::from_rotation_z(-pose.pitch.to_radians())
+        * Mat4::from_rotation_x(pose.rock.to_radians())
         * Mat4::from_scale(Vec3::splat(0.75))
         * Mat4::from_translation(Vec3::new(-0.5, (pose.offset - 8.0) / 16.0, 0.5))
         * Mat4::from_rotation_y(HALF_PI)
@@ -314,7 +328,8 @@ pub fn pose_vehicle(model: &PModel, pose: &VehiclePose, mats: &mut [Mat4; MAX_PA
     if cart {
         root *= Mat4::from_rotation_z(-pose.pitch.to_radians());
     }
-    root *= Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
+    root *= Mat4::from_rotation_x(pose.rock.to_radians())
+        * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
     if !cart {
         root *= Mat4::from_rotation_y(HALF_PI);
     }
@@ -360,6 +375,7 @@ mod tests {
             pitch: 0.0,
             rowing: [0.0; 2],
             offset: 6.0,
+            rock: 0.0,
         };
         let mut mats = [Mat4::IDENTITY; MAX_PARTS];
         pose_vehicle(model, &pose, &mut mats);
@@ -379,6 +395,77 @@ mod tests {
         let top = at("chest_lid", Vec3::new(8.0, 14.0, 8.0));
         let underside = at("chest_lid", Vec3::new(8.0, 9.0, 8.0));
         assert!(top.y > underside.y, "{top} {underside}");
+    }
+
+    /// The matrices the real client drew boats and carts with after blows of one and two hearts
+    /// (`1.21.11-vehicle-blows`, oracle run 52878000948). The server had sent the ticks and the damage
+    /// `past` ticks before.
+    #[test]
+    fn a_blow_rocks_boats_and_carts_like_the_real_client() {
+        // 50 degrees as the server sends them.
+        const YAW: f32 = 49.21875;
+        let pose = |yaw: f32, [ticks, damage, past]: [f32; 3], direction| VehiclePose {
+            yaw,
+            offset: 6.0,
+            rock: rock_angle(ticks - past, damage - past, direction),
+            ..VehiclePose::default()
+        };
+        let same = |ours: Mat4, real: [f32; 9]| {
+            let ours = [ours.x_axis, ours.y_axis, ours.z_axis];
+            for (ours, real) in ours.iter().flat_map(|v| v.truncate().to_array()).zip(real) {
+                assert!((ours - real).abs() < 1.0e-3, "{ours} {real}");
+            }
+        };
+        let root = |name: &str, pose: &VehiclePose| {
+            let (model, _) = vehicle_model(name).unwrap();
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            pose_vehicle(model, pose, &mut mats);
+            let part = &model.parts[0];
+            let joint = Joint {
+                pivot: Vec3::from(part.pivot),
+                angles: Vec3::from(part.angles),
+            };
+            mats[0] * joint_matrix(&joint).inverse()
+        };
+        let first = [10.0, 10.0, 1.68];
+        let boat = |blow, direction| root("minecraft:oak_boat", &pose(YAW, blow, direction));
+        let cart = |yaw| root("minecraft:minecart", &pose(yaw, first, -1));
+        same(
+            boat(first, -1),
+            [
+                -0.7528, -0.1077, 0.6494, 0.0816, -0.9942, -0.0704, 0.6532, 0.0, 0.7572,
+            ],
+        );
+        same(
+            boat([6.0, 16.0, 0.86], 1),
+            [
+                -0.7514, -0.1233, 0.6482, 0.0934, -0.9924, -0.0805, 0.6532, 0.0, 0.7572,
+            ],
+        );
+        same(
+            boat([9.0, 18.0, 1.54], -1),
+            [
+                -0.7424, -0.1966, 0.6404, 0.1489, -0.9805, -0.1284, 0.6532, 0.0, 0.7572,
+            ],
+        );
+        // It hardly hurt, and it rests.
+        let still = [-0.7572, 0.0, 0.6532, 0.0, -1.0, 0.0, 0.6532, 0.0, 0.7572];
+        same(boat([9.0, 0.5, 1.42], 1), still);
+        same(boat([1.0, 9.0, 1.5], 1), still);
+        same(
+            cart(0.0),
+            [1.0, 0.0, 0.0, 0.0, -0.9942, -0.1077, 0.0, 0.1077, -0.9942],
+        );
+        same(
+            cart(YAW),
+            [
+                0.6532, 0.0, 0.7572, 0.0816, -0.9942, -0.0704, 0.7528, 0.1077, -0.6494,
+            ],
+        );
+        same(
+            content_matrix(&pose(0.0, first, -1)),
+            [0.0, -0.0808, 0.7456, 0.0, 0.7456, 0.0808, -0.75, 0.0, 0.0],
+        );
     }
 
     #[test]

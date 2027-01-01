@@ -1,0 +1,549 @@
+{
+ "blasts_all": {
+  "71": {
+   "ExplosionEmitterParticle": 1,
+   "ExplosionSmokeParticle": 607,
+   "FireSmokeParticle": 587,
+   "LargeExplosionParticle": 6
+  },
+  "72": {
+   "LargeExplosionParticle": 6
+  },
+  "73": {
+   "LargeExplosionParticle": 6
+  },
+  "74": {
+   "LargeExplosionParticle": 6
+  },
+  "75": {
+   "LargeExplosionParticle": 6
+  },
+  "76": {
+   "LargeExplosionParticle": 6
+  },
+  "77": {
+   "LargeExplosionParticle": 6
+  },
+  "78": {
+   "LargeExplosionParticle": 6
+  }
+ },
+ "blasts_minimal": {
+  "45": {
+   "ExplosionSmokeParticle": 20
+  },
+  "72": {
+   "ExplosionEmitterParticle": 1,
+   "ExplosionSmokeParticle": 602,
+   "LargeExplosionParticle": 6
+  },
+  "73": {
+   "LargeExplosionParticle": 6
+  },
+  "74": {
+   "LargeExplosionParticle": 6
+  },
+  "75": {
+   "LargeExplosionParticle": 6
+  },
+  "76": {
+   "LargeExplosionParticle": 6
+  },
+  "77": {
+   "LargeExplosionParticle": 6
+  },
+  "78": {
+   "LargeExplosionParticle": 6
+  },
+  "79": {
+   "LargeExplosionParticle": 6
+  }
+ },
+ "dig_all": {
+  "10": {
+   "BlockDustParticle": 1
+  },
+  "11": {
+   "BlockDustParticle": 1
+  },
+  "12": {
+   "BlockDustParticle": 1
+  },
+  "13": {
+   "BlockDustParticle": 1
+  },
+  "14": {
+   "BlockDustParticle": 1
+  },
+  "15": {
+   "BlockDustParticle": 1
+  },
+  "16": {
+   "BlockDustParticle": 1
+  },
+  "17": {
+   "BlockDustParticle": 1
+  },
+  "18": {
+   "BlockDustParticle": 1
+  },
+  "19": {
+   "BlockDustParticle": 1
+  },
+  "20": {
+   "BlockDustParticle": 1
+  },
+  "21": {
+   "BlockDustParticle": 1
+  },
+  "22": {
+   "BlockDustParticle": 1
+  },
+  "23": {
+   "BlockDustParticle": 1
+  },
+  "24": {
+   "BlockDustParticle": 1
+  },
+  "25": {
+   "BlockDustParticle": 1
+  },
+  "26": {
+   "BlockDustParticle": 1
+  },
+  "27": {
+   "BlockDustParticle": 64
+  },
+  "5": {
+   "BlockDustParticle": 1
+  },
+  "6": {
+   "BlockDustParticle": 1
+  },
+  "7": {
+   "BlockDustParticle": 1
+  },
+  "8": {
+   "BlockDustParticle": 1
+  },
+  "9": {
+   "BlockDustParticle": 1
+  }
+ },
+ "dig_decreased": {
+  "10": {
+   "BlockDustParticle": 1
+  },
+  "11": {
+   "BlockDustParticle": 1
+  },
+  "12": {
+   "BlockDustParticle": 1
+  },
+  "13": {
+   "BlockDustParticle": 1
+  },
+  "14": {
+   "BlockDustParticle": 1
+  },
+  "15": {
+   "BlockDustParticle": 1
+  },
+  "16": {
+   "BlockDustParticle": 1
+  },
+  "17": {
+   "BlockDustParticle": 1
+  },
+  "18": {
+   "BlockDustParticle": 1
+  },
+  "19": {
+   "BlockDustParticle": 1
+  },
+  "20": {
+   "BlockDustParticle": 1
+  },
+  "21": {
+   "BlockDustParticle": 1
+  },
+  "22": {
+   "BlockDustParticle": 1
+  },
+  "23": {
+   "BlockDustParticle": 1
+  },
+  "24": {
+   "BlockDustParticle": 1
+  },
+  "25": {
+   "BlockDustParticle": 1
+  },
+  "26": {
+   "BlockDustParticle": 1
+  },
+  "27": {
+   "BlockDustParticle": 64
+  },
+  "5": {
+   "BlockDustParticle": 1
+  },
+  "6": {
+   "BlockDustParticle": 1
+  },
+  "7": {
+   "BlockDustParticle": 1
+  },
+  "8": {
+   "BlockDustParticle": 1
+  },
+  "9": {
+   "BlockDustParticle": 1
+  }
+ },
+ "dig_minimal": {
+  "10": {
+   "BlockDustParticle": 1
+  },
+  "11": {
+   "BlockDustParticle": 1
+  },
+  "12": {
+   "BlockDustParticle": 1
+  },
+  "13": {
+   "BlockDustParticle": 1
+  },
+  "14": {
+   "BlockDustParticle": 1
+  },
+  "15": {
+   "BlockDustParticle": 1
+  },
+  "16": {
+   "BlockDustParticle": 1
+  },
+  "17": {
+   "BlockDustParticle": 1
+  },
+  "18": {
+   "BlockDustParticle": 1
+  },
+  "19": {
+   "BlockDustParticle": 1
+  },
+  "20": {
+   "BlockDustParticle": 1
+  },
+  "21": {
+   "BlockDustParticle": 1
+  },
+  "22": {
+   "BlockDustParticle": 1
+  },
+  "23": {
+   "BlockDustParticle": 1
+  },
+  "24": {
+   "BlockDustParticle": 1
+  },
+  "25": {
+   "BlockDustParticle": 1
+  },
+  "26": {
+   "BlockDustParticle": 1
+  },
+  "27": {
+   "BlockDustParticle": 64
+  },
+  "5": {
+   "BlockDustParticle": 1
+  },
+  "6": {
+   "BlockDustParticle": 1
+  },
+  "7": {
+   "BlockDustParticle": 1
+  },
+  "8": {
+   "BlockDustParticle": 1
+  },
+  "9": {
+   "BlockDustParticle": 1
+  }
+ },
+ "packets_all": {
+  "16": {
+   "CloudParticle": 100
+  },
+  "26": {
+   "EmotionParticle": 100
+  },
+  "46": {
+   "LargeExplosionParticle": 20
+  },
+  "56": {
+   "BlockDustParticle": 64
+  },
+  "6": {
+   "FlameParticle": 100
+  }
+ },
+ "packets_decreased": {
+  "16": {
+   "CloudParticle": 100
+  },
+  "26": {
+   "EmotionParticle": 100
+  },
+  "46": {
+   "LargeExplosionParticle": 20
+  },
+  "57": {
+   "BlockDustParticle": 64
+  },
+  "6": {
+   "FlameParticle": 61
+  }
+ },
+ "packets_minimal": {
+  "16": {
+   "CloudParticle": 100
+  },
+  "26": {
+   "EmotionParticle": 100
+  },
+  "46": {
+   "LargeExplosionParticle": 20
+  },
+  "57": {
+   "BlockDustParticle": 64
+  }
+ },
+ "types_all": {
+  "10": {
+   "LargeExplosionParticle": 18,
+   "WaterBubbleParticle": 3
+  },
+  "100": {
+   "ExplosionSmokeParticle": 3
+  },
+  "11": {
+   "LargeExplosionParticle": 18
+  },
+  "12": {
+   "LargeExplosionParticle": 18,
+   "WaterSplashParticle": 3
+  },
+  "13": {
+   "LargeExplosionParticle": 18
+  },
+  "14": {
+   "FishingParticle": 3
+  },
+  "16": {
+   "SuspendedParticle": 3
+  },
+  "18": {
+   "VillageParticle": 3
+  },
+  "2": {
+   "ExplosionSmokeParticle": 3
+  },
+  "20": {
+   "DamageParticle": 3
+  },
+  "22": {
+   "DamageParticle": 3
+  },
+  "24": {
+   "FireSmokeParticle": 3
+  },
+  "26": {
+   "LargeFireSmokeParticle": 3
+  },
+  "28": {
+   "SpellParticle": 3
+  },
+  "30": {
+   "SpellParticle": 3
+  },
+  "32": {
+   "SpellParticle": 3
+  },
+  "34": {
+   "SpellParticle": 3
+  },
+  "36": {
+   "SpellParticle": 3
+  },
+  "38": {
+   "BlockLeakParticle": 3
+  },
+  "4": {
+   "LargeExplosionParticle": 3
+  },
+  "40": {
+   "BlockLeakParticle": 3
+  },
+  "42": {
+   "EmotionParticle": 3
+  },
+  "44": {
+   "VillageParticle": 3
+  },
+  "46": {
+   "VillageParticle": 3
+  },
+  "48": {
+   "NoteParticle": 3
+  },
+  "50": {
+   "PortalParticle": 3
+  },
+  "52": {
+   "EnchantGlyphParticle": 3
+  },
+  "54": {
+   "FlameParticle": 3
+  },
+  "56": {
+   "FireSmokeParticle": 3,
+   "LavaEmberParticle": 3
+  },
+  "57": {
+   "FireSmokeParticle": 2
+  },
+  "58": {
+   "FireSmokeParticle": 3,
+   "FootstepParticle": 3
+  },
+  "59": {
+   "FireSmokeParticle": 2
+  },
+  "6": {
+   "ExplosionEmitterParticle": 3,
+   "LargeExplosionParticle": 18
+  },
+  "60": {
+   "CloudParticle": 3,
+   "FireSmokeParticle": 3
+  },
+  "61": {
+   "FireSmokeParticle": 1
+  },
+  "62": {
+   "FireSmokeParticle": 1,
+   "RedstoneParticle": 3
+  },
+  "63": {
+   "FireSmokeParticle": 1
+  },
+  "64": {
+   "FireSmokeParticle": 2,
+   "SnowballParticle": 3
+  },
+  "65": {
+   "FireSmokeParticle": 2
+  },
+  "66": {
+   "FireSmokeParticle": 2,
+   "SnowShovelParticle": 3
+  },
+  "67": {
+   "FireSmokeParticle": 1
+  },
+  "68": {
+   "FireSmokeParticle": 2,
+   "SnowballParticle": 3
+  },
+  "69": {
+   "FireSmokeParticle": 1
+  },
+  "7": {
+   "LargeExplosionParticle": 18
+  },
+  "70": {
+   "EmotionParticle": 3
+  },
+  "72": {
+   "BarrierParticle": 3,
+   "FireSmokeParticle": 1
+  },
+  "73": {
+   "FireSmokeParticle": 2
+  },
+  "74": {
+   "FireSmokeParticle": 1,
+   "SnowballParticle": 3
+  },
+  "75": {
+   "FireSmokeParticle": 1
+  },
+  "76": {
+   "BlockDustParticle": 3
+  },
+  "77": {
+   "FireSmokeParticle": 1
+  },
+  "78": {
+   "BlockParticle": 3
+  },
+  "8": {
+   "Explosion": 3,
+   "LargeExplosionParticle": 18
+  },
+  "80": {
+   "RainSplashParticle": 3
+  },
+  "83": {
+   "WaterSplashParticle": 2
+  },
+  "84": {
+   "ElderGuardianAppearanceParticle": 3,
+   "WaterSplashParticle": 1
+  },
+  "9": {
+   "LargeExplosionParticle": 18
+  }
+ },
+ "types_minimal": {
+  "10": {
+   "LargeExplosionParticle": 18
+  },
+  "100": {
+   "ExplosionSmokeParticle": 3
+  },
+  "11": {
+   "LargeExplosionParticle": 18
+  },
+  "12": {
+   "LargeExplosionParticle": 18
+  },
+  "13": {
+   "LargeExplosionParticle": 18
+  },
+  "2": {
+   "ExplosionSmokeParticle": 3
+  },
+  "4": {
+   "LargeExplosionParticle": 3
+  },
+  "6": {
+   "ExplosionEmitterParticle": 3,
+   "LargeExplosionParticle": 18
+  },
+  "7": {
+   "LargeExplosionParticle": 18
+  },
+  "8": {
+   "LargeExplosionParticle": 18
+  },
+  "84": {
+   "ElderGuardianAppearanceParticle": 3
+  },
+  "9": {
+   "LargeExplosionParticle": 18
+  }
+ }
+}

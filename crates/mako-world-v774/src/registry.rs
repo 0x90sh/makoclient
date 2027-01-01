@@ -1309,9 +1309,13 @@ pub struct RegistryLookups {
     /// By instrument registry id; `None` where the server sent no data.
     instruments: Vec<Option<Instrument>>,
     orders: FxHashMap<String, RegistryOrder>,
+    /// The names of the entity types once more: they are asked for all entities in every frame.
+    entity_types: Vec<Box<str>>,
     tags: FxHashMap<String, FxHashMap<String, Box<[i32]>>>,
     /// Highest level of each enchantment, by registry id, from the server's registry data.
     enchantment_max_levels: Vec<i32>,
+    /// The name of each enchantment as a text, by registry id; `None` where the server sent no data.
+    enchantment_names: Vec<Option<Nbt>>,
     /// What each enchantment adds to its wearer's attributes, by registry id.
     enchantment_attributes: Vec<Box<[EnchantmentAttribute]>>,
     /// What an anvil needs to know of each enchantment, by registry id.
@@ -1326,6 +1330,7 @@ pub struct RegistryLookups {
     paintings: Vec<Painting>,
 }
 
+const REGISTRY_BIOME: &str = "minecraft:worldgen/biome";
 pub const REGISTRY_DIALOG: &str = "minecraft:dialog";
 
 pub const REGISTRY_JUKEBOX_SONG: &str = "minecraft:jukebox_song";
@@ -1639,9 +1644,11 @@ impl RegistryLookups {
             return Err(RegistryError::TooManyRegistries(registries.len()));
         }
         let mut orders = FxHashMap::default();
+        let mut entity_types = Vec::new();
         let mut songs = Vec::new();
         let mut instruments = Vec::new();
         let mut enchantment_max_levels = Vec::new();
+        let mut enchantment_names = Vec::new();
         let mut enchantment_attributes = Vec::new();
         let mut enchantment_rules = Vec::new();
         let mut biomes = Vec::new();
@@ -1657,6 +1664,8 @@ impl RegistryLookups {
                         .and_then(|data| data.get("max_level"))
                         .and_then(whole);
                     enchantment_max_levels.push(max.unwrap_or(1));
+                    let name = entry.data.as_ref().and_then(|data| data.get("description"));
+                    enchantment_names.push(name.cloned());
                     let rule = entry.data.as_ref().map(EnchantmentRule::read);
                     enchantment_rules.push(rule.unwrap_or_default());
                     let attributes = entry.data.as_ref().map(enchantment_attributes_of);
@@ -1666,7 +1675,7 @@ impl RegistryLookups {
             if registry.entries.len() > MAX_REGISTRY_ENTRIES {
                 return Err(RegistryError::TooManyEntries(registry.entries.len()));
             }
-            if registry.id == "minecraft:worldgen/biome" {
+            if registry.id == REGISTRY_BIOME {
                 biomes = registry
                     .entries
                     .iter()
@@ -1726,6 +1735,9 @@ impl RegistryLookups {
                 order.by_name.insert(entry.id.as_str().into(), id);
                 order.names.push(entry.id.as_str().into());
             }
+            if registry.id == REGISTRY_ENTITY_TYPE {
+                entity_types.clone_from(&order.names);
+            }
             orders.insert(registry.id.clone(), order);
         }
         if tags.len() > MAX_REGISTRIES {
@@ -1749,8 +1761,10 @@ impl RegistryLookups {
             songs,
             instruments,
             orders,
+            entity_types,
             tags: tag_map,
             enchantment_max_levels,
+            enchantment_names,
             enchantment_attributes,
             enchantment_rules,
             biomes,
@@ -1765,6 +1779,38 @@ impl RegistryLookups {
         let names: Vec<String> = entries.iter().map(|entry| entry.id.clone()).collect();
         self.set_names(PAINTING_VARIANTS, &names);
         self.paintings = entries.iter().map(Painting::of_entry).collect();
+    }
+
+    /// The biomes alone, for the worlds of the threads that build meshes.
+    pub fn only_biomes(&self) -> Self {
+        let biomes = self.orders.get_key_value(REGISTRY_BIOME);
+        Self {
+            orders: biomes
+                .map(|(id, order)| (id.clone(), order.clone()))
+                .into_iter()
+                .collect(),
+            biomes: self.biomes.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// The dev shot harness gives a hosted world the biomes of a scene's own data pack. One the
+    /// server has already is described anew, the others come after them.
+    pub fn put_biomes(&mut self, entries: &[RegistryEntry]) {
+        let order = self.orders.entry(REGISTRY_BIOME.into()).or_default();
+        self.biomes.resize(order.names.len(), None);
+        for entry in entries {
+            let info = entry.data.as_ref().and_then(environment::biome_info);
+            match order.by_name.get(entry.id.as_str()) {
+                Some(&id) => self.biomes[id as usize] = info,
+                None => {
+                    let id = order.names.len() as u32;
+                    order.by_name.insert(entry.id.as_str().into(), id);
+                    order.names.push(entry.id.as_str().into());
+                    self.biomes.push(info);
+                }
+            }
+        }
     }
 
     pub fn painting(&self, variant: i32) -> Option<&Painting> {
@@ -1782,6 +1828,9 @@ impl RegistryLookups {
                 .map(|(id, n)| (n.as_str().into(), id as u32))
                 .collect(),
         };
+        if registry == REGISTRY_ENTITY_TYPE {
+            self.entity_types.clone_from(&order.names);
+        }
         self.orders.insert(registry.to_string(), order);
     }
 
@@ -1836,7 +1885,6 @@ impl RegistryLookups {
         find(&self.orders.get(registry)?.by_name, name).copied()
     }
 
-    /// The highest level of enchantment `id`, if the server sent it.
     /// What the enchantment with registry id `id` adds to attributes.
     pub fn enchantment_attributes(&self, id: i32) -> &[EnchantmentAttribute] {
         usize::try_from(id)
@@ -1845,6 +1893,14 @@ impl RegistryLookups {
             .map_or(&[], |list| list)
     }
 
+    /// The name of enchantment `id` as the server's text, if it sent it.
+    pub fn enchantment_text(&self, id: i32) -> Option<&Nbt> {
+        self.enchantment_names
+            .get(usize::try_from(id).ok()?)?
+            .as_ref()
+    }
+
+    /// The highest level of enchantment `id`, if the server sent it.
     pub fn enchantment_max_level(&self, id: i32) -> Option<i32> {
         self.enchantment_max_levels
             .get(usize::try_from(id).ok()?)
@@ -1893,7 +1949,9 @@ impl RegistryLookups {
     }
 
     pub fn entity_type_name(&self, id: i32) -> Option<&str> {
-        self.name(REGISTRY_ENTITY_TYPE, id)
+        self.entity_types
+            .get(usize::try_from(id).ok()?)
+            .map(AsRef::as_ref)
     }
 
     pub fn item_id(&self, name: &str) -> Option<u32> {
@@ -1987,6 +2045,42 @@ mod tests {
             "states": [{"id": 22, "default": true, "properties": {"level": "0"}}]
         }
     }"#;
+
+    /// The threads that build meshes colour a biome of the server's own like everybody else.
+    #[test]
+    fn the_biomes_alone_keep_their_ids_and_their_looks() {
+        let grey = serde_json::json!({
+            "temperature": 0.0, "effects": {"foliage_color": "#a8aca8"}
+        });
+        let entry = |id: &str, data| RegistryEntry {
+            id: id.into(),
+            data,
+        };
+        let all = RegistryLookups::from_registries(
+            &[
+                Registry {
+                    id: REGISTRY_BIOME.into(),
+                    entries: vec![
+                        entry("minecraft:plains", None),
+                        entry("lobby:winter", Nbt::from_json(&grey)),
+                    ],
+                },
+                Registry {
+                    id: "minecraft:chat_type".into(),
+                    entries: vec![entry("minecraft:chat", None)],
+                },
+            ],
+            &[],
+        )
+        .unwrap();
+        let biomes = all.only_biomes();
+        assert_eq!(biomes.name(REGISTRY_BIOME, 1), Some("lobby:winter"));
+        assert_eq!(biomes.biome_info(0), None);
+        assert_eq!(biomes.biome_info(1), all.biome_info(1));
+        let winter = biomes.biome_info(1).unwrap();
+        assert_eq!(winter.look.foliage, Some([0xA8, 0xAC, 0xA8]));
+        assert_eq!(biomes.name("minecraft:chat_type", 0), None);
+    }
 
     #[test]
     fn a_full_cube_is_opaque_though_it_is_called_a_lantern_or_roots() {

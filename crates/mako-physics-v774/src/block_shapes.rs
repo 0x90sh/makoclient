@@ -107,11 +107,13 @@ fn outlined(shape: Outline, blocks_motion: bool) -> BlockKind {
     }
 }
 
-/// No collision, but water and rain stop at it.
+/// No collision, but water and rain stop at it. What is under way in a `moving_piston` has the
+/// collision (`pistons`).
 fn is_open(short_name: &str) -> bool {
-    ["_sign", "_banner", "_pressure_plate"]
-        .iter()
-        .any(|suffix| short_name.ends_with(suffix))
+    short_name == "moving_piston"
+        || ["_sign", "_banner", "_pressure_plate"]
+            .iter()
+            .any(|suffix| short_name.ends_with(suffix))
 }
 
 fn is_passable(short_name: &str) -> bool {

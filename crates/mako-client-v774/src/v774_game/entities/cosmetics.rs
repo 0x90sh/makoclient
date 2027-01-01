@@ -1,33 +1,31 @@
-//! The Mako capes of the players. Who wears which one comes from the same [`CosmeticsSync`] as in
+//! The Mako cosmetics of the players; what is said here of the capes goes for the hats too (`hats`). Who wears which one comes from the same [`CosmeticsSync`] as in
 //! 1.8.9, which the title screen lends to the game: one sign-in for both, and play time goes on.
 
 use std::sync::Arc;
 use std::time::Instant;
 
-use mako_client_cosmetics::cosmetics::{self, CapeChoice};
+use mako_client_cosmetics::cosmetics::{self, CapeChoice, Hd};
 use mako_client_cosmetics::cosmetics_sync::CosmeticsSync;
-use mako_render::v774::{CELL_SIZE, EntityMeshV774, HdFront, cell_origin};
-use mako_render::{HD_CAPE_FRONT, HD_CAPES};
+use mako_client_cosmetics::model_cosmetics;
+use mako_render::badge::Badge;
+use mako_render::v774::{COSMETIC_CELLS, EntityMeshV774};
 
 use super::EntitiesV774Client;
+use super::hats::Hats;
 use crate::v774_game::sheet::{Area, COLUMNS};
 
-/// The pictures of the HD capes lie side by side in a block of this many columns and two rows of the
-/// entity sheet. The block starts at a multiple of it, so it never runs over the end of a row.
-pub const HD_COLUMNS: u16 = 4;
-/// From the first cell of the block to its last one, with what lies beside it.
-pub const HD_CELLS: u16 = COLUMNS + HD_COLUMNS;
-const _: () = assert!(
-    HD_CAPES as u32 * HD_CAPE_FRONT.0 <= HD_COLUMNS as u32 * CELL_SIZE
-        && HD_CAPE_FRONT.1 <= 2 * CELL_SIZE
-);
+const _: () = assert!(COSMETIC_CELLS <= COLUMNS);
 
-fn hd_front(index: u16) -> HdFront {
-    let [x, y] = cell_origin(Area::HdCapes.start());
-    HdFront {
-        index,
-        at: [x + u32::from(index) * HD_CAPE_FRONT.0, y],
-    }
+pub(super) fn hat_cells() -> u16 {
+    Area::Hats.start()
+}
+
+/// What the own player is drawn with.
+pub(super) struct Outfit {
+    pub cape: CapeChoice,
+    pub hat: Option<Arc<str>>,
+    pub allowed: bool,
+    pub hidden: bool,
 }
 
 /// The name of a cape's picture and the picture itself, a PNG.
@@ -37,10 +35,13 @@ pub struct Cosmetics {
     /// `None` in a run that measures or takes pictures.
     sync: Option<CosmeticsSync>,
     own: CapeChoice,
+    pub(super) hats: Hats,
     /// A server can turn Mako's cosmetics off.
-    allowed: bool,
+    pub(super) allowed: bool,
+    /// Nick Hider hides the own skin: the own cape and hat go with it.
+    pub(super) own_hidden: bool,
     /// Asks for the HD picture of a cape and gives the place that has it.
-    hd: fn(CapeChoice) -> Option<u16>,
+    hd: fn(CapeChoice) -> Hd,
 }
 
 impl Default for Cosmetics {
@@ -48,7 +49,9 @@ impl Default for Cosmetics {
         Self {
             sync: None,
             own: CapeChoice::NONE,
+            hats: Hats::default(),
             allowed: true,
+            own_hidden: false,
             hd: cosmetics::hd_worn,
         }
     }
@@ -61,7 +64,18 @@ impl Cosmetics {
 
     pub fn give_back(&mut self) -> CosmeticsSync {
         self.own = CapeChoice::NONE;
+        self.hats.own = None;
         self.sync.take().unwrap_or_else(CosmeticsSync::disabled)
+    }
+
+    /// Dresses the own player and gives back what it wore.
+    pub(super) fn dress(&mut self, outfit: Outfit) -> Outfit {
+        Outfit {
+            cape: std::mem::replace(&mut self.own, outfit.cape),
+            hat: std::mem::replace(&mut self.hats.own, outfit.hat),
+            allowed: std::mem::replace(&mut self.allowed, outfit.allowed),
+            hidden: std::mem::replace(&mut self.own_hidden, outfit.hidden),
+        }
     }
 
     /// Once per drawn frame. `players` are those of the player list.
@@ -78,13 +92,14 @@ impl Cosmetics {
         };
         self.allowed = allowed;
         self.own = cosmetics::effective();
+        self.hats.own = model_cosmetics::effective_hat();
         sync.play(now, playing);
         let players = players.filter(|_| allowed);
         sync.tick(now, cosmetics::current(), own_uuid, players);
     }
 
     fn choice(&self, uuid: u128, own: bool) -> Option<CapeChoice> {
-        if !self.allowed {
+        if !self.allowed || own && self.own_hidden {
             return None;
         }
         if own {
@@ -94,21 +109,34 @@ impl Cosmetics {
         }
     }
 
+    pub fn badge(&self, uuid: u128, own: bool) -> Badge {
+        let mako = own || self.sync.as_ref().is_some_and(|sync| sync.is_mako(uuid));
+        if !self.allowed || !mako {
+            Badge::None
+        } else if crate::owner_badge::is_owner(uuid) {
+            Badge::Owner
+        } else {
+            Badge::Mako
+        }
+    }
+
     /// The Mako cape of a player, which hides the cape of their Minecraft account.
     pub(super) fn cape(&self, uuid: u128, own: bool) -> Option<Picture> {
         self.choice(uuid, own)?.texture()
     }
 
-    /// Where the HD picture of that cape is. Ask only for a cape that is in view: there is room for three.
-    pub fn hd_front(&self, uuid: u128, own: bool) -> Option<HdFront> {
-        (self.hd)(self.choice(uuid, own)?).map(hd_front)
+    /// Where the HD picture of that cape is. Ask only for a cape that is in view.
+    pub fn hd(&self, uuid: u128, own: bool) -> Hd {
+        self.choice(uuid, own).map_or(Hd::None, self.hd)
     }
 
-    /// The cape the own player wears in the pictures of the shot tool (`MAKO_SHOT_CAPE=mako_beta`).
+    /// What is worn in the pictures of the shot tool: the own player's cape (`MAKO_SHOT_CAPE=mako_beta`) and
+    /// everybody's hat.
     #[cfg(feature = "dev")]
     pub fn wear_for_pictures(&mut self) {
         let item = std::env::var("MAKO_SHOT_CAPE").unwrap_or_default();
         self.own = CapeChoice::from_item(&item).unwrap_or(CapeChoice::NONE);
+        self.hats.wear_for_pictures();
     }
 
     #[cfg(test)]
@@ -119,14 +147,28 @@ impl Cosmetics {
 }
 
 impl EntitiesV774Client {
-    /// The accessory quads are about to be pushed from `cell`. If that is the Mako cape of the player, it
-    /// shows its HD picture as soon as that is there.
-    pub(super) fn show_hd_cape(&mut self, uuid: u128, cell: u16, mesh: &mut EntityMeshV774) {
+    /// The accessory quads are about to be pushed from `cell`. If that is the Mako cape of the player and
+    /// it has HD art, its side seen from behind shows that. Gives `false` while the art is not there:
+    /// such a cape is not drawn with its small picture.
+    pub(super) fn show_hd_cape(
+        &mut self,
+        uuid: u128,
+        cell: u16,
+        brightness: f32,
+        alpha: f32,
+        mesh: &mut EntityMeshV774,
+    ) -> bool {
         let own = self.own_profile.uuid == Some(uuid);
-        if self.mako_cape(uuid, own) == Some(cell)
-            && let Some(front) = self.cosmetics.hd_front(uuid, own)
-        {
-            mesh.show_hd_front(&mut self.accessory_quads, cell, front);
+        if self.mako_cape(uuid, own) != Some(cell) {
+            return true;
+        }
+        match self.cosmetics.hd(uuid, own) {
+            Hd::None => true,
+            Hd::Pending => false,
+            Hd::Ready(index) => {
+                mesh.push_hd_cape(&mut self.accessory_quads, index, brightness, alpha);
+                true
+            }
         }
     }
 }
@@ -139,10 +181,9 @@ mod tests {
         ACTION_ADD_PLAYER, PlayerInfoEntry, PlayerInfoUpdate,
     };
 
-    use mako_render::v774::{EntityVertex, SHEET_HEIGHT, SHEET_SIZE};
-
     use super::super::*;
     use super::*;
+    use mako_render::HD_CAPES;
 
     const PLAYER: u128 = 11;
     const ID: i32 = 2;
@@ -213,7 +254,7 @@ mod tests {
 
     /// The player as drawn once all pictures are there, and the pictures.
     fn drawn(world: &World, mako: CapeChoice, allowed: bool) -> (String, Vec<Image>) {
-        let (_, mesh, pictures) = drawn_with(world, mako, allowed, |_| None);
+        let (_, mesh, pictures) = drawn_with(world, mako, allowed, |_| Hd::None);
         (format!("{mesh:?}"), pictures)
     }
 
@@ -222,7 +263,7 @@ mod tests {
         world: &World,
         mako: CapeChoice,
         allowed: bool,
-        hd: fn(CapeChoice) -> Option<u16>,
+        hd: fn(CapeChoice) -> Hd,
     ) -> (EntitiesV774Client, EntityMeshV774, Vec<Image>) {
         let mut client = EntitiesV774Client::default();
         client.cosmetics.hd = hd;
@@ -315,27 +356,12 @@ mod tests {
         assert_eq!(drawn(&world, beta(), true).0, wings);
     }
 
-    fn beta_in_the_last_place(choice: CapeChoice) -> Option<u16> {
-        (choice == beta()).then_some(HD_CAPES - 1)
-    }
-
-    /// Where on the HD picture the corners lie that show it. All the rest has to be as without it.
-    fn on_the_hd_picture(small: &EntityMeshV774, hd: &EntityMeshV774) -> Vec<[f32; 2]> {
-        let (small, hd) = (small.vertices(), hd.vertices());
-        assert_eq!(small.len(), hd.len());
-        let at = hd_front(HD_CAPES - 1).at;
-        let mut corners = Vec::new();
-        for (small, hd) in small.into_iter().zip(hd) {
-            let but_for_the_picture = EntityVertex { uv: small.uv, ..hd };
-            assert_eq!(format!("{small:?}"), format!("{but_for_the_picture:?}"));
-            if small.uv != hd.uv {
-                corners.push([
-                    (hd.uv[0] * SHEET_SIZE as f32 - at[0] as f32).round(),
-                    (hd.uv[1] * SHEET_HEIGHT as f32 - at[1] as f32).round(),
-                ]);
-            }
+    fn beta_in_the_last_place(choice: CapeChoice) -> Hd {
+        if choice == beta() {
+            Hd::Ready(HD_CAPES - 1)
+        } else {
+            Hd::None
         }
-        corners
     }
 
     #[test]
@@ -347,29 +373,33 @@ mod tests {
                 left_handed: false,
                 hidden: false,
                 layers: ALL_PARTS as u8,
+                bare: false,
             };
             let look = mako_render::player_model::InventoryLook::new(0.0, 0.0);
             let mut mesh = EntityMeshV774::default();
             client.fill_inventory_player(&world, PLAYER, hands, look, Mat4::IDENTITY, &mut mesh);
             mesh
         };
-        let (mut client, small, _) = drawn_with(&world, beta(), true, |_| None);
+        let (mut client, small, _) = drawn_with(&world, beta(), true, |_| Hd::None);
         let small_doll = doll(&mut client);
         let (mut client, hd, _) = drawn_with(&world, beta(), true, beta_in_the_last_place);
         let hd_doll = doll(&mut client);
         for (small, hd) in [(small, hd), (small_doll, hd_doll)] {
-            let mut corners = on_the_hd_picture(&small, &hd);
-            corners.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let (width, height) = (HD_CAPE_FRONT.0 as f32, HD_CAPE_FRONT.1 as f32);
-            assert_eq!(
-                corners,
-                [[0.0, 0.0], [0.0, height], [width, 0.0], [width, height]]
-            );
+            assert_eq!(small.quad_count(), hd.quad_count());
+            assert_ne!(format!("{small:?}"), format!("{hd:?}"));
         }
     }
 
     #[test]
-    fn a_cape_without_a_place_for_its_hd_picture_keeps_the_small_one() {
+    fn a_cape_whose_hd_picture_is_not_there_is_not_drawn_small() {
+        let world = world(ALL_PARTS, false, None);
+        let (_, pending, _) = drawn_with(&world, beta(), true, |_| Hd::Pending);
+        let (_, bare, _) = drawn_with(&world, CapeChoice::NONE, true, |_| Hd::Pending);
+        assert_eq!(pending.quad_count(), bare.quad_count());
+    }
+
+    #[test]
+    fn a_cape_without_hd_art_keeps_the_small_one() {
         let world = world(ALL_PARTS, false, None);
         let other = CapeChoice::from_item("pizza_orbit").unwrap();
         let (_, mesh, _) = drawn_with(&world, other, true, beta_in_the_last_place);
@@ -390,29 +420,12 @@ mod tests {
 
     #[test]
     fn a_cape_out_of_sight_asks_for_no_hd_picture() {
-        let nobody_may_ask = |_| -> Option<u16> { panic!("asked") };
+        let nobody_may_ask = |_| -> Hd { panic!("asked") };
         let winged = world(ALL_PARTS, false, Some(ELYTRA));
         drawn_with(&winged, beta(), true, nobody_may_ask);
         let mut invisible = world(ALL_PARTS, false, None);
         let entity = invisible.entities.get_mut(ID).unwrap();
         entity.metadata.insert(0, EntityDataValue::Byte(0x20));
         drawn_with(&invisible, beta(), true, nobody_may_ask);
-    }
-
-    #[test]
-    fn the_hd_pictures_lie_in_cells_of_their_own() {
-        let (width, height) = HD_CAPE_FRONT;
-        let first = Area::HdCapes.start();
-        let last = Area::DragonAndSkins.start();
-        let mut taken = std::collections::HashSet::new();
-        for index in 0..HD_CAPES {
-            let [x, y] = hd_front(index).at;
-            assert!(x + width <= SHEET_SIZE && y + height <= SHEET_HEIGHT);
-            for (x, y) in (x..x + width).flat_map(|x| (y..y + height).map(move |y| (x, y))) {
-                let cell = (y / CELL_SIZE) as u16 * COLUMNS + (x / CELL_SIZE) as u16;
-                assert!((first..last).contains(&cell), "{index}: cell {cell}");
-                assert!(taken.insert((x, y)), "{index}: {x}, {y}");
-            }
-        }
     }
 }

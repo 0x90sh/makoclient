@@ -23,7 +23,7 @@ Reference: OG Feather Client (2023–2024). The founder considers it the best cl
 | `border` | `#1e2530` | Thin borders |
 | `text` | `#eef4fa` | Main text |
 | `muted` | `#8a97a8` | Secondary text |
-| `accent` | `#0772fe` | Active tab, primary button, enabled toggle |
+| `accent` | `#0a74d2` | Active tab, primary button, enabled toggle |
 | `accent-hover` | `#2b88ff` | Hover |
 | `danger` | `#e5484d` | Close, delete, quit |
 | `online` | `#2fbf71` | Online dot |
@@ -36,7 +36,9 @@ In game, panels sit on a blurred, dimmed world.
 
 ## Screens
 
-### Launcher (Tauri)
+### Launcher
+
+Since 0.2.0 the launcher is the Slint one ([plan](plans/2026-12-08-slint-launcher.md), look in [launcher.md](launcher.md)). This section describes the Tauri launcher it started from.
 
 **Current layout (2026-11-21), replaces the top bar, banner and Play block described below:** a top bar with the shark mark and "MAKO" on the left, the tabs Play, Mods, Servers and Settings in one segmented control in the middle (active tab filled), and the build badge, account and window controls on the right. Play is a rounded hero card with the pixel-art ocean: the version title ("Minecraft 1.8.9"), its summary and a Mako-blue PLAY split button (arrow on the right opens the version list) on the left, with a quiet Singleplayer pill beside it. Below the card two panels: "Your servers" (saved servers with live player counts) and "What's new" (three cards with our art on top, tag and title below). An icon rail and a bottom dock were tried the same day and rejected.
 
@@ -47,7 +49,7 @@ In game, panels sit on a blurred, dimmed world.
 - Cards: dark surfaces (`rgba(15, 18, 23, 0.86)`), a 1 px light edge at 7% and 10 px corners, like Feather. No pill buttons, no boxed or pill tabs.
 - Frameless window with our own top bar: Mako mark and name, then **Play · Mods · Settings**, and on the right the update notice, the account and minimize, maximize and close. The bar is the drag region. Signed out, the account is a “Sign in with Microsoft” button with the Microsoft logo (Microsoft’s dark-theme branding). Signed in, it is the skin head (face plus hat layer, pixelated) and the Minecraft name, which opens a menu with “Sign out”. Only Dev builds show an editable player name.
 - Play: the version title, then Launch and the version picker side by side at about two thirds of the banner height, then a quiet state line. Below the banner, three “What’s new” cards (art, title, one line of real changelog facts) with “Changelog” next to the heading; the moon and its reflection stay free on the right. No idle status slogans, development badges or welcome copy.
-- Version picker: a dark translucent button the same height as Launch (cube icon, small “Version” label, chosen version, caret). It opens a list of versions with one short line each; unavailable versions stay in the list, dimmed, as “Coming soon”. Fully keyboard accessible.
+- Version picker: a dark translucent button the same height as Launch (cube icon, small “Version” label, chosen version, caret). It opens a list of versions with one short line each; unavailable versions stay in the list, dimmed, as “Coming soon”. The cards show the official picture of each version from our server, and Mako's own art until it is there. Fully keyboard accessible.
 - Game state: no status dots and no “·” separators. While the game runs, Launch becomes a calm dark “Running” block (no green, no glow), and the small text buttons “Stop game” and “Client log” sit under it.
 - Mods: the storm strip as a header, then the title “Mods”, a plain line “Peakstone mods are coming soon” (no link), a “Right Shift” key line saying the mods are changed in game, category filters as plain text (All · PvP HUD · Visual · Performance, with counts) and a grid of cards: category, name and one line of description. No switches: the launcher does not store mod settings. The cards come from the Rust mod list.
 - Settings: a grid of cards with the launcher and game versions under “About”. Dialogs float on a blurred backdrop without a card. Keep copy to labels, real feedback and necessary errors.
@@ -59,7 +61,7 @@ In game, panels sit on a blurred, dimmed world.
 - Theme wallpaper, large brand lockup centred above the buttons.
 - Big **Singleplayer** and **Multiplayer** buttons, then a row of two: **Store** and **Themes**. Each has an icon and a label in the UI font.
 - Bottom centre: small square icon buttons for **Mods, Locker, Options, Quit** with tooltips. Quit turns red on hover.
-- Top right: account chip, small and quiet: dark glass 18 high, the head, the name in Mako's own font and an arrow. A notice for earned coins shows under it for five seconds, with two gold ingots (`coin_toast`). Left of it, in Dev builds, a version chip in the same style, without an icon; a click opens a list that switches between 1.8.9 and 1.21.11 at once. A version that is not installed is dimmed. Bottom corners: version and "Not affiliated with Mojang or Microsoft" in small grey text.
+- Top right: account chip, small and quiet: dark glass 18 high, the head, the name in Mako's own font and an arrow. A notice for earned coins shows under it for five seconds, with two gold ingots (`coin_toast`). Left of it a version chip in the same style, without an icon; a click opens a list that switches between 1.8.9 and 1.21.11 at once. A version that is not installed is dimmed. Bottom corners: version and "Not affiliated with Mojang or Microsoft" in small grey text.
 - Later: favourite servers as small icons with an online dot (one click to join).
 
 ### Mod menu (Right Shift)

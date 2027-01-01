@@ -687,6 +687,7 @@ pub struct Shots {
     border: BorderCommands,
     /// The lightning bolts in the scene and the tick each goes.
     bolts: Vec<(u32, i32)>,
+    deaths: crate::v774_shot_deaths::Deaths,
     /// The time of day `time set` chose: sent again every frame, because our integrated server
     /// keeps its own clock and sends it once a second.
     time_pin: Option<i64>,
@@ -730,6 +731,8 @@ pub struct Shots {
     unverified_toast: bool,
     dimension: Option<String>,
     book_click_shift: bool,
+    /// `harness_tp_walks`: `tp` lets another player walk there, as the position sync of the real server does.
+    tp_walks: bool,
     clicks_made: usize,
     /// The furnace recipes of the harness's fake server, to answer a place click with the real
     /// server's ghost.
@@ -837,6 +840,8 @@ pub struct Shots {
     player_name: String,
     /// `harness_death`: the death message and score the real server would send.
     death_message: Option<Nbt>,
+    /// `gamerule show_death_messages false`: neither the screen nor the chat names a cause.
+    quiet_deaths: bool,
     death_score: i32,
     /// The fishing bobber of a `harness_bobber` event.
     bobber: Option<i32>,
@@ -853,6 +858,8 @@ pub struct Shots {
     biome_cells: HashMap<(i32, i32), Vec<[i32; BIOME_CELLS]>>,
     /// The biome of the recorder's world.
     biome: i32,
+    /// The biomes of the scenario folder's `worldpack`.
+    own_biomes: Vec<RegistryEntry>,
 }
 
 /// The yellow system line a vanilla server broadcasts when a player joins or leaves.
@@ -1311,6 +1318,7 @@ impl Shots {
                 ("client_waypoint", "waypoint_hex"),
                 ("client_experience", "experience_hex"),
                 ("client_crack", "crack_hex"),
+                ("client_entity_data", "entity_data_hex"),
             ] {
                 for hex in event[key].as_array().into_iter().flatten() {
                     if let Some(hex) = hex.as_str() {
@@ -1323,6 +1331,19 @@ impl Shots {
             if let Some([x, y, z]) = event["harness_bobber"].as_array().map(Vec::as_slice) {
                 let angler = event["harness_angler"].as_str().unwrap_or("@p");
                 commands.push(format!("bobber {angler} {x} {y} {z}"));
+            }
+            if let Some(status) = event["entity_event"]["status"].as_i64() {
+                let tag = event["entity_event"]["tag"].as_str().unwrap_or("");
+                commands.push(format!("entity_event {tag} {status}"));
+            }
+            // `harness_gone`: the tick the real server took the killed ones away.
+            if let Some(gone) = event["harness_gone"].as_u64() {
+                for command in commands
+                    .iter_mut()
+                    .filter(|c| c.starts_with("kill @e[tag="))
+                {
+                    command.push_str(&format!(" until={gone}"));
+                }
             }
             // `server_swing` makes the tagged entities swing: an internal `swing <tag> <hand>`.
             if let Some(swing) = event["server_swing"].as_object() {
@@ -1681,7 +1702,9 @@ impl Shots {
                 || close_screens
             {
                 events.push(Timed {
-                    tick: event["tick"].as_u64().unwrap_or(0) as u32,
+                    // `harness_tick`: when the real client heard of it.
+                    tick: (event["harness_tick"].as_u64().or(event["tick"].as_u64())).unwrap_or(0)
+                        as u32,
                     screen,
                     menu,
                     worlds,
@@ -1894,6 +1917,7 @@ impl Shots {
             furnace_recipes: json["harness_furnace_recipes"].as_bool().unwrap_or(false),
             ghost_displays: Vec::new(),
             book_click_shift: json["harness_book_click_shift"].as_bool().unwrap_or(false),
+            tp_walks: json["harness_tp_walks"].as_bool().unwrap_or(false),
             clicks_made: 0,
             furnace_book_open: json["harness_furnace_book_open"].as_bool().unwrap_or(false),
             unverified_toast: json["harness_unverified_toast"].as_bool().unwrap_or(false),
@@ -2049,6 +2073,7 @@ impl Shots {
             with_uuid: Vec::new(),
             game_mode: 0,
             bolts: Vec::new(),
+            deaths: Default::default(),
             weather: WeatherRamp::default(),
             border: BorderCommands::default(),
             time_pin: None,
@@ -2092,6 +2117,7 @@ impl Shots {
                 .collect(),
             player_name: String::new(),
             death_message: json["harness_death"].get("message").map(json_nbt),
+            quiet_deaths: false,
             death_score: json["harness_death"]["score"].as_i64().unwrap_or(0) as i32,
             bobber: None,
             fakes: Vec::new(),
@@ -2100,6 +2126,7 @@ impl Shots {
             team_of: HashMap::new(),
             biome_cells: HashMap::new(),
             biome: recorder_biome(json["dimension"].as_str(), normal_world),
+            own_biomes: pack_entries("worldgen/biome"),
         })
     }
 
@@ -2215,30 +2242,15 @@ impl Shots {
                 data: None,
             })
             .collect();
-        let folders = |path: PathBuf| std::fs::read_dir(path).into_iter().flatten().flatten();
-        let scenario = std::env::var_os("MAKO_SHOT_SCENARIO").map(PathBuf::from);
-        for pack in folders(scenario.unwrap_or_default().with_file_name("worldpack")) {
-            for space in folders(pack.path().join("data")) {
-                for file in folders(space.path().join("painting_variant")) {
-                    let path = file.path();
-                    let json = std::fs::read(&path).ok();
-                    let json = json.and_then(|json| serde_json::from_slice::<Value>(&json).ok());
-                    if let (Some(json), Some(name)) = (json, path.file_stem()) {
-                        entries.push(RegistryEntry {
-                            id: format!(
-                                "{}:{}",
-                                space.file_name().to_string_lossy(),
-                                name.to_string_lossy()
-                            ),
-                            data: Some(json_nbt(&json)),
-                        });
-                    }
-                }
-            }
-        }
+        entries.extend(pack_entries("painting_variant"));
         // The real server numbers them by name, whatever the namespace.
         entries.sort_by(|a, b| a.id.split(':').nth(1).cmp(&b.id.split(':').nth(1)));
         entries
+    }
+
+    /// The biomes of the scenario folder's `worldpack`.
+    pub fn biomes(&self) -> &[RegistryEntry] {
+        &self.own_biomes
     }
 
     /// `datapack enable "file/two"` and the like. Whether it was such a command.
@@ -2486,6 +2498,10 @@ impl Shots {
                 None => {}
             }
             for command in commands {
+                if let Some((tag, gone)) = crate::v774_shot_deaths::killed(&command) {
+                    self.kill_tagged(tag, tick, gone);
+                    continue;
+                }
                 match self.command(&command, entity_id, (items, ctx.blocks)) {
                     Ok(mut events) => {
                         if command.starts_with("summon minecraft:lightning_bolt") {
@@ -2506,6 +2522,7 @@ impl Shots {
                 }
             }
         }
+        self.deaths.advance(tick, &mut frame.events);
         frame.events.extend(self.weather.advance(tick));
         if self.turn_back.is_some_and(|at| at <= tick) {
             self.turn_back = None;
@@ -2795,7 +2812,10 @@ fn component(json: &Value) -> Nbt {
                         }
                         (_, Value::String(s)) => Nbt::String(s.clone()),
                         // Item components are data, not text: numbers and lists stay so.
-                        ("components", other) => json_nbt(other),
+                        ("components" | "shadow_color", other) => json_nbt(other),
+                        ("with", Value::Array(parts)) => {
+                            Nbt::List(parts.iter().map(|part| wrap(component(part))).collect())
+                        }
                         (_, other) => component(other),
                     };
                     (key.clone(), nbt)
@@ -4749,15 +4769,26 @@ impl Shots {
                     }
                     match fake.entity {
                         Some(entity_id) => {
-                            out.push(PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
-                                entity_id,
-                                position,
-                                motion: [0.0; 3],
-                                yaw,
-                                pitch,
-                                relative: 0,
-                                on_ground: true,
-                            }));
+                            out.push(if self.tp_walks {
+                                PlayEvent::SyncEntityPosition(entity_cb::SyncEntityPosition {
+                                    entity_id,
+                                    position,
+                                    motion: [0.0; 3],
+                                    yaw,
+                                    pitch,
+                                    on_ground: true,
+                                })
+                            } else {
+                                PlayEvent::TeleportEntity(entity_cb::TeleportEntity {
+                                    entity_id,
+                                    position,
+                                    motion: [0.0; 3],
+                                    yaw,
+                                    pitch,
+                                    relative: 0,
+                                    on_ground: true,
+                                })
+                            });
                             out.push(PlayEvent::RotateHead(entity_cb::RotateHead {
                                 entity_id,
                                 head_yaw: angle(yaw),
@@ -5216,6 +5247,23 @@ impl Shots {
                 }
                 out.push(PlayEvent::TrackedWaypoint(Box::new(packet)));
             }
+            ("entity_event", tag) => {
+                let status = word(2).parse().context("an entity event needs a status")?;
+                let entity_id = self.tagged(tag).context("no entity with that tag")?;
+                out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
+                    entity_id,
+                    status,
+                }));
+            }
+            ("entity_data_hex", hex) => {
+                let hex = crate::v774_shot_deaths::with_id(hex, |tag| self.tagged(tag))
+                    .context("no entity with that tag")?;
+                out.push(PlayEvent::SetEntityData(
+                    <meta_cb::SetEntityData as mako_protocol::Packet>::decode_body(
+                        &mut hex_bytes(&hex).as_slice(),
+                    )?,
+                ));
+            }
             ("experience_hex", hex) => out.push(PlayEvent::Experience(
                 <play_cb::SetExperience as mako_protocol::Packet>::decode_body(
                     &mut hex_bytes(hex).as_slice(),
@@ -5283,6 +5331,7 @@ impl Shots {
                     value: if word(2) == "true" { 1.0 } else { 0.0 },
                 }));
             }
+            ("gamerule", "minecraft:show_death_messages") => self.quiet_deaths = word(2) == "false",
             ("gamerule", "reduced_debug_info") => {
                 out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
                     entity_id,
@@ -5568,7 +5617,12 @@ impl Shots {
                 // A text given as a string or as `{text:"...",color:"..."}`.
                 let text_at = |key: &str| {
                     let value = &line[line.find(key)? + key.len()..];
-                    let parsed = if let Some(string) = value.strip_prefix('"') {
+                    let whole = serde_json::Deserializer::from_str(value)
+                        .into_iter::<Value>()
+                        .next();
+                    let parsed = if let Some(Ok(whole @ Value::Object(_))) = whole {
+                        Some(whole)
+                    } else if let Some(string) = value.strip_prefix('"') {
                         Some(Value::String(string.split('"').next().unwrap_or("").into()))
                     } else if value.starts_with('{') {
                         let body = value.split('}').next().unwrap_or("");
@@ -6259,6 +6313,34 @@ impl Shots {
         Ok(out)
     }
 
+    /// The entity, a mob or a second player, that has this tag.
+    fn tagged(&self, tag: &str) -> Option<i32> {
+        let mobs = self.summoned.iter().map(|(id, .., tags)| (Some(*id), tags));
+        let players = self.fakes.iter().map(|fake| (fake.entity, &fake.tags));
+        let mut all = mobs.chain(players);
+        all.find(|(_, tags)| tags.iter().any(|t| t == tag))?.0
+    }
+
+    fn kill_tagged(&mut self, tag: &str, tick: u32, gone: Option<u32>) {
+        for (id, _, kind, tags) in &self.summoned {
+            if tags.iter().any(|t| t == tag) {
+                // Whatever is no mob, and an armour stand, is gone at once.
+                let mob = mako_world_v774::sizes::is_living(kind) && !kind.ends_with("armor_stand");
+                self.deaths
+                    .kill(*id, false, tick, gone.or((!mob).then_some(tick + 1)));
+            }
+        }
+        for fake in self
+            .fakes
+            .iter()
+            .filter(|f| f.tags.iter().any(|t| t == tag))
+        {
+            if let Some(id) = fake.entity {
+                self.deaths.kill(id, true, tick, gone);
+            }
+        }
+    }
+
     /// Ties an entity whose summon names a holder (`leash:{UUID:[I;...]}`) or a fence
     /// (`leash:[I;x,y,z]`), with the knot the server makes there.
     fn tie_summoned(&mut self, line: &str, entity_id: i32, out: &mut Vec<PlayEvent>) {
@@ -6309,7 +6391,9 @@ impl Shots {
     /// What the real server sends a player who dies: the message for the screen and the chat,
     /// the score and no health. The message is `harness_death.message`, else `/kill`'s.
     fn die(&mut self, entity_id: i32, out: &mut Vec<PlayEvent>) {
-        let message = self.death_message.clone().unwrap_or_else(|| {
+        let quiet = self.quiet_deaths.then(|| Nbt::String(String::new()));
+        let message = quiet.or_else(|| self.death_message.clone());
+        let message = message.unwrap_or_else(|| {
             let name = Nbt::Compound(vec![("text".into(), Nbt::String(self.player_name.clone()))]);
             Nbt::Compound(vec![
                 (
@@ -6334,11 +6418,13 @@ impl Shots {
             player_id: entity_id,
             message: message.clone(),
         }));
-        out.push(PlayEvent::Chat {
-            text: message.plain_text(),
-            content: message,
-            action_bar: false,
-        });
+        if !self.quiet_deaths {
+            out.push(PlayEvent::Chat {
+                text: message.plain_text(),
+                content: message,
+                action_bar: false,
+            });
+        }
         out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
             entity_id,
             entries: vec![EntityDataEntry {
@@ -6459,6 +6545,20 @@ impl Shots {
                     _ => 1,
                 };
                 out.extend(fake.entity.map(|id| living_flags(id, fake.living)));
+            }
+            // Only for our own scenes: the pose, the shared flags and the flags of a living entity.
+            if let (Some(pose), Some(entity_id)) = (json["pose"].as_i64(), fake.entity) {
+                let flags =
+                    |key: &str| EntityDataValue::Byte(json[key].as_i64().unwrap_or(0) as u8 as i8);
+                let entry = |index, value| EntityDataEntry { index, value };
+                out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                    entity_id,
+                    entries: vec![
+                        entry(0, flags("flags")),
+                        entry(6, EntityDataValue::Pose(pose as i32)),
+                        entry(8, flags("living_flags")),
+                    ],
+                }));
             }
             if let (Some(sneak), Some(entity_id)) = (flag("sneak"), fake.entity) {
                 out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
@@ -6971,6 +7071,43 @@ fn recorder_biome(dimension: Option<&str>, normal_world: bool) -> i32 {
         .unwrap_or(0) as i32
 }
 
+/// The place of a biome in the registry `RegistryLookups::put_biomes` makes: the hosted server's
+/// come first, then those of the scene's pack with a name of their own.
+fn biome_id(own: &[RegistryEntry], name: &str) -> Option<usize> {
+    let hosted = &mako_integrated_server::v774::BIOME_NAMES;
+    let new = own.iter().map(|entry| entry.id.as_str());
+    let new = new.filter(|id| !hosted.contains(id));
+    hosted.iter().copied().chain(new).position(|id| id == name)
+}
+
+/// The entries of a registry in the packs of the scenario folder's `worldpack`, by name.
+fn pack_entries(registry: &str) -> Vec<RegistryEntry> {
+    let folders = |path: PathBuf| std::fs::read_dir(path).into_iter().flatten().flatten();
+    let scenario = std::env::var_os("MAKO_SHOT_SCENARIO").map(PathBuf::from);
+    let mut entries = Vec::new();
+    for pack in folders(scenario.unwrap_or_default().with_file_name("worldpack")) {
+        for space in folders(pack.path().join("data")) {
+            for file in folders(space.path().join(registry)) {
+                let path = file.path();
+                let json = std::fs::read(&path).ok();
+                let json = json.and_then(|json| serde_json::from_slice::<Value>(&json).ok());
+                if let (Some(json), Some(name)) = (json, path.file_stem()) {
+                    entries.push(RegistryEntry {
+                        id: format!(
+                            "{}:{}",
+                            space.file_name().to_string_lossy(),
+                            name.to_string_lossy()
+                        ),
+                        data: Some(json_nbt(&json)),
+                    });
+                }
+            }
+        }
+    }
+    entries.sort_by(|a, b| a.id.cmp(&b.id));
+    entries
+}
+
 /// A biome section as the Chunk Biomes packet carries it: 8 bits per cell, no palette.
 fn biome_container(
     ids: &[i32; BIOME_CELLS],
@@ -7011,9 +7148,7 @@ impl Shots {
                 .with_context(|| format!("fillbiome coordinate {i}"))
         };
         let name = words.get(7).context("fillbiome needs a biome")?;
-        let id = mako_integrated_server::v774::BIOME_NAMES
-            .iter()
-            .position(|known| known == name)
+        let id = biome_id(&self.own_biomes, name)
             .with_context(|| format!("unknown biome {name}"))? as i32;
         let (x1, x2) = (number(1)?.min(number(4)?), number(1)?.max(number(4)?));
         let (y1, y2) = (number(2)? + Y_SHIFT, number(5)? + Y_SHIFT);
@@ -7803,6 +7938,42 @@ mod tests {
             biome(Some("minecraft:the_nether"), false),
             "minecraft:plains"
         );
+    }
+
+    #[test]
+    fn the_biomes_of_a_scenes_pack_come_after_the_games_own() {
+        let entry = |id: &str, temperature| RegistryEntry {
+            id: id.into(),
+            data: Some(json_nbt(&serde_json::json!({"temperature": temperature}))),
+        };
+        let own = [
+            entry("lobby:cold", -0.5),
+            entry("minecraft:forest", 1.5),
+            entry("lobby:hot", 2.0),
+        ];
+        let hosted = mako_integrated_server::v774::BIOME_NAMES;
+        let named = hosted.map(|id| RegistryEntry {
+            id: id.into(),
+            data: None,
+        });
+        let registry = mako_protocol::v774::configuration::Registry {
+            id: "minecraft:worldgen/biome".into(),
+            entries: named.to_vec(),
+        };
+        let mut lookups =
+            mako_world_v774::RegistryLookups::from_registries(&[registry], &[]).unwrap();
+        lookups.put_biomes(&own);
+        for entry in &own {
+            let id = biome_id(&own, &entry.id).unwrap() as i32;
+            assert_eq!(
+                lookups.name("minecraft:worldgen/biome", id),
+                Some(&*entry.id)
+            );
+            assert!(lookups.biome_info(id).is_some());
+        }
+        assert_eq!(biome_id(&own, "lobby:hot"), Some(hosted.len() + 1));
+        assert_eq!(biome_id(&own, "minecraft:plains"), Some(0));
+        assert_eq!(biome_id(&own, "lobby:gone"), None);
     }
 
     #[test]

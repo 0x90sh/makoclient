@@ -1,23 +1,34 @@
 //! The F5 camera of 1.21.11 against the real client: per scenario where the third-person camera
 //! ends up (`camera_pos` in the oracle trace) for the player's eye, look and the blocks around
-//! (`crates/mako-difftest/scenarios/1.21.11-camera`, traces recorded by `tools/oracle-1211`).
+//! (`crates/mako-difftest/scenarios/1.21.11-camera`, traces recorded by `tools/oracle-1211`), and
+//! how far off it stands with a scale, a camera distance and a mount (`1.21.11-camera-distance`).
 
 use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use mako_client_v774::v774_player::LocalPlayer;
 use mako_client_v774::v774_view::{CameraWorld, Perspective, view_for};
 use mako_physics_v774::{Aabb, BlockPhysics, BlockPhysicsTable, CollisionWorld, WorldCollider};
 use mako_protocol::Packet;
 use mako_protocol::codec::{write_i16, write_i32, write_i64, write_u8, write_var_int};
 use mako_protocol::v774::chunk::{ChunkData, LIGHT_ARRAY_BYTES};
-use mako_world_v774::{BlockRegistry, Dimension, World};
+use mako_protocol::v774::entities::clientbound::{
+    EntityAttribute, SetPassengers, SpawnEntity, UpdateAttributes,
+};
+use mako_protocol::v774::session::PlayEvent;
+use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames, World};
 use serde_json::{Map, Value, json};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 const SET: &str = "1.21.11-camera";
+const DISTANCE_SET: &str = "1.21.11-camera-distance";
+const OWN_ID: i32 = 1;
+const MOUNT_ID: i32 = 2;
+/// The attributes of these tests, by number.
+const ATTRIBUTES: [&str; 2] = ["minecraft:scale", "minecraft:camera_distance"];
 const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraft-1-21-11.md)";
 
 fn root() -> PathBuf {
@@ -129,14 +140,83 @@ fn grid(scenario: &Value) -> Result<Option<Grid>> {
     Ok(Some(Grid { cells }))
 }
 
+/// What the server sends about the entity `id`: values by their place in [`ATTRIBUTES`].
+fn attributes(id: i32, values: &[(usize, f64)]) -> UpdateAttributes {
+    let attributes = values.iter().map(|&(attribute, base)| EntityAttribute {
+        id: attribute as i32,
+        base,
+        modifiers: Vec::new(),
+    });
+    UpdateAttributes {
+        entity_id: id,
+        attributes: attributes.collect(),
+    }
+}
+
+/// The values the commands of a scenario give the mob.
+fn mob_attributes(scenario: &Value) -> Result<Vec<(usize, f64)>> {
+    let mut found = Vec::new();
+    let events = scenario["events"].as_array().into_iter().flatten();
+    for command in events.filter_map(|event| event["commands"].as_array()) {
+        for command in command.iter().filter_map(Value::as_str) {
+            let words: Vec<&str> = command.split(' ').collect();
+            if let ["attribute", who, name, "base", "set", value] = words[..]
+                && who.starts_with("@e")
+            {
+                let name = ATTRIBUTES.iter().position(|known| *known == name);
+                found.push((name.ok_or("attribute")?, value.parse()?));
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// How far off the client puts the camera for the player and the mount of a recorded tick.
+fn distance(scenario: &Value, tick: &Value) -> Result<f64> {
+    let mut local = LocalPlayer::new();
+    let names = ReportNames::from_names(ATTRIBUTES);
+    local.set_report_data(&ItemRegistry::empty(), names, ReportNames::default());
+    local.join(OWN_ID, 0, false);
+    let value = |name| double(&tick["attribute_values"][name]);
+    let own = [(0, value("scale")?), (1, value("camera_distance")?)];
+    let own = attributes(OWN_ID, &own);
+    local.apply_event(&PlayEvent::Attributes(own), &mut Vec::new());
+    let mut world = World::new(Dimension::OVERWORLD);
+    if let Some(mount) = tick["vehicle"]["type"].as_str() {
+        world
+            .registries
+            .set_names("minecraft:entity_type", &[mount.to_string()]);
+        world.entities.spawn(&SpawnEntity {
+            entity_id: MOUNT_ID,
+            uuid: 2,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: Default::default(),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let sent = attributes(MOUNT_ID, &mob_attributes(scenario)?);
+        world.entities.update_attributes(&sent);
+        world.entities.set_passengers(&SetPassengers {
+            entity_id: MOUNT_ID,
+            passengers: vec![OWN_ID],
+        });
+        local.gather_pushers(&world, "Mako");
+        assert_eq!(local.vehicle_id(), Some(MOUNT_ID));
+    }
+    Ok(local.camera_distance(&world, None))
+}
+
 /// Whether the scenario was checked (`false`: it holds a shape this test does not model).
-fn check(name: &str) -> Result<bool> {
+fn check(set: &str, name: &str) -> Result<bool> {
     let scenario_path = root()
         .join("scenarios")
-        .join(SET)
+        .join(set)
         .join(format!("{name}.json"));
     let scenario: Value = serde_json::from_str(&fs::read_to_string(&scenario_path)?)?;
-    let trace_path = root().join("traces").join(SET).join(format!("{name}.json"));
+    let trace_path = root().join("traces").join(set).join(format!("{name}.json"));
     let text = fs::read_to_string(&trace_path)
         .map_err(|e| format!("cannot read {}: {e}; {TRACE_HINT}", trace_path.display()))?;
     let trace: Value = serde_json::from_str(&text)?;
@@ -159,7 +239,11 @@ fn check(name: &str) -> Result<bool> {
         return Ok(false);
     };
     let mut boxes = Vec::new();
-    let view = view_for(perspective, &world, eye, yaw, pitch, &mut boxes);
+    let distance = match set {
+        DISTANCE_SET => distance(&scenario, tick)?,
+        _ => 4.0,
+    };
+    let view = view_for(perspective, &world, eye, [yaw, pitch], distance, &mut boxes);
     let want: Vec<f64> = tick["camera_pos"]
         .as_array()
         .ok_or("camera_pos")?
@@ -184,9 +268,8 @@ fn check(name: &str) -> Result<bool> {
     Ok(true)
 }
 
-#[test]
-fn the_camera_clips_like_the_real_client() -> Result {
-    let dir = root().join("traces").join(SET);
+fn recorded(set: &str) -> Result<Vec<String>> {
+    let dir = root().join("traces").join(set);
     let mut names: Vec<String> = fs::read_dir(&dir)
         .map_err(|e| format!("cannot read {}: {e}; {TRACE_HINT}", dir.display()))?
         .filter_map(|entry| {
@@ -195,10 +278,27 @@ fn the_camera_clips_like_the_real_client() -> Result {
         })
         .collect();
     names.sort();
+    Ok(names)
+}
+
+/// Runs 52878036691 and 52879924928.
+#[test]
+fn the_camera_stands_as_far_off_as_the_real_client() -> Result {
+    let names = recorded(DISTANCE_SET)?;
+    assert!(names.len() >= 30, "only {} camera traces", names.len());
+    for name in &names {
+        assert!(check(DISTANCE_SET, name)?, "{name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_camera_clips_like_the_real_client() -> Result {
+    let names = recorded(SET)?;
     assert!(names.len() >= 40, "only {} camera traces", names.len());
     let mut checked = 0;
     for name in &names {
-        checked += usize::from(check(name)?);
+        checked += usize::from(check(SET, name)?);
     }
     assert!(
         checked >= 30,
@@ -380,7 +480,7 @@ fn check_with_client_shapes(name: &str) -> Result {
     };
     let collider = CameraWorld(WorldCollider::new(world, blocks).with_table(physics));
     let mut boxes = Vec::new();
-    let view = view_for(perspective, &collider, eye, yaw, pitch, &mut boxes);
+    let view = view_for(perspective, &collider, eye, [yaw, pitch], 4.0, &mut boxes);
     let want: Vec<f64> = tick["camera_pos"]
         .as_array()
         .ok_or("camera_pos")?
@@ -544,7 +644,14 @@ fn the_camera_follows_the_poses_of_the_real_client() -> Result {
                     let (pa_, pb_) = (float(&ticks[a]["pitch"])?, float(&ticks[b]["pitch"])?);
                     let yaw_f = ya + (yb - ya) * f as f32;
                     let pitch_f = pa_ + (pb_ - pa_) * f as f32;
-                    let view = view_for(perspective, &collider, eye, yaw_f, pitch_f, &mut boxes);
+                    let view = view_for(
+                        perspective,
+                        &collider,
+                        eye,
+                        [yaw_f, pitch_f],
+                        4.0,
+                        &mut boxes,
+                    );
                     let err = (0..3)
                         .map(|k| (view.eye[k] - want[k]).abs())
                         .fold(0.0, f64::max);
@@ -588,7 +695,15 @@ fn check_sleeping_position(name: &str, tick: &Value, world: &WorldCollider<'_>) 
         let collider = CameraWorld(*world);
         let (yaw, pitch) = (float(&tick["yaw"])?, float(&tick["pitch"])?);
         let mut boxes = Vec::new();
-        view_for(Perspective::Back, &collider, eye, yaw, pitch, &mut boxes).eye
+        view_for(
+            Perspective::Back,
+            &collider,
+            eye,
+            [yaw, pitch],
+            4.0,
+            &mut boxes,
+        )
+        .eye
     };
     for axis in 0..3 {
         assert!(

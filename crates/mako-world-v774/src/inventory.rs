@@ -26,6 +26,7 @@ pub const SADDLE_SLOT: usize = BODY_SLOT + 1;
 
 const HOTBAR_START: usize = 36;
 const OFFHAND_SLOT: usize = 45;
+const CRAFT_RESULT_SLOT: usize = 0;
 const MENU_FIRST_STORAGE: i16 = 5;
 const MENU_MAIN_FIRST: usize = 9;
 const CLICK_OUTSIDE: i16 = -999;
@@ -306,6 +307,12 @@ impl InventoryState {
             }
         }
         out
+    }
+
+    /// The survival window gives way to the creative one. The crafting grid keeps its stacks, but the
+    /// result goes until the server sends it again (`1.21.11-inventory-mode`, `10_` and `11_`).
+    pub fn own_window_left(&mut self) {
+        self.player_slots[CRAFT_RESULT_SLOT] = Slot::empty();
     }
 
     /// The hotbar was sent to the server whole, so the creative screen has nothing new about it.

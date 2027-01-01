@@ -1,0 +1,49 @@
+{
+ "name": "blasts_minimal",
+ "particle_setting": 2,
+ "count_particles": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "id": 1,
+   "meta": 0
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "command": "summon Pig 0.5 4 6.5"
+  },
+  {
+   "tick": 25,
+   "command": "kill @e[type=Pig]"
+  },
+  {
+   "tick": 70,
+   "command": "summon PrimedTnt 5.5 4 9.5 {Fuse:1}"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 120,
+   "keys": ""
+  }
+ ]
+}

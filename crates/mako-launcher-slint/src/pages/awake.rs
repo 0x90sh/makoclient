@@ -20,6 +20,10 @@ pub fn set_hidden(hidden: bool) {
     SHOWN.notify_all();
 }
 
+pub fn hidden() -> bool {
+    HIDDEN.lock().is_ok_and(|hidden| *hidden)
+}
+
 /// Sleeps for `poll`, then for as long as the window stays hidden.
 pub fn wait(poll: Duration) {
     std::thread::sleep(poll);

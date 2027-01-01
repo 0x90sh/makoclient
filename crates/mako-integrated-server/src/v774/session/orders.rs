@@ -191,6 +191,10 @@ impl Session {
         self.vitals.reset_fall();
         self.last_move = None;
         self.moved(position, None, false, world, out)?;
+        if self.is_streamed() {
+            // Without ground a guest falls, and ground that comes later does not stop it.
+            self.stream_chunks(world, out)?;
+        }
         self.send_position(out)
     }
 

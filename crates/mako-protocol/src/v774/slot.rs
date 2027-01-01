@@ -14,7 +14,9 @@ use crate::codec::{
 use crate::error::{Error, Result};
 use crate::packet::Packet;
 
-pub const MAX_SLOT_DEPTH: usize = 8;
+/// How many stacks may lie in one another. A bundle takes 16 others, each of which may lie in the one
+/// before, and a shulker box may hold the outermost: 18 can be made in survival.
+pub const MAX_SLOT_DEPTH: usize = 32;
 pub const MAX_EFFECT_DEPTH: usize = 8;
 pub const MAX_COMPONENTS: usize = 256;
 pub const MAX_CONTAINER_SLOTS: usize = 256;
@@ -3212,6 +3214,60 @@ mod tests {
         let mut content = vec![0x12u8, 0, 0];
         write_var_int(&mut content, -1);
         assert!(cb::ContainerSetContent::decode(&content).is_err());
+    }
+
+    /// Bundles in one another as deep as they fit, with every packet that shows an item.
+    #[test]
+    fn a_chain_of_bundles_from_survival_is_read() {
+        let holding = |component| Slot {
+            count: 1,
+            item_id: 1,
+            added: vec![component],
+            removed: Vec::new(),
+        };
+        let mut bundles = Slot {
+            added: Vec::new(),
+            ..holding(DataComponent::Unbreakable)
+        };
+        for _ in 0..16 {
+            bundles = holding(DataComponent::BundleContents(vec![bundles]));
+        }
+        let shulker = holding(DataComponent::Container(vec![
+            Slot::empty(),
+            bundles.clone(),
+        ]));
+        for item in [bundles, shulker] {
+            let equipment = cb::SetEquipment {
+                entity_id: 1,
+                slots: vec![(0, item.clone())],
+            };
+            let wire = equipment.encode().unwrap();
+            assert_eq!(cb::SetEquipment::decode(&wire).unwrap(), equipment);
+            let slot = cb::ContainerSetSlot {
+                container_id: 0,
+                state_id: 1,
+                slot: 36,
+                item: item.clone(),
+            };
+            let wire = slot.encode().unwrap();
+            assert_eq!(cb::ContainerSetSlot::decode(&wire).unwrap(), slot);
+            let mut wire = Vec::new();
+            item.write_untrusted(&mut wire).unwrap();
+            assert_eq!(Slot::read_untrusted(&mut &wire[..]).unwrap(), item);
+        }
+    }
+
+    #[test]
+    fn thousands_of_stacks_in_one_another_are_refused() {
+        let mut deep = Vec::new();
+        for _ in 0..100_000 {
+            deep.extend_from_slice(&[1, 1, 1, 0, 48, 1]);
+        }
+        deep.push(0);
+        assert!(matches!(
+            Slot::read(&mut &deep[..]),
+            Err(Error::SlotTooDeep)
+        ));
     }
 
     #[test]

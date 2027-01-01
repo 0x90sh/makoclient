@@ -3,6 +3,8 @@
 //! solid blocks), a pickup delay, merging of equal stacks and despawn after
 //! 6000 ticks, plus the packets that show them to clients.
 
+use std::collections::HashMap;
+
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::{
@@ -11,7 +13,7 @@ use mako_protocol::v774::entities::clientbound::{
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::slot::Slot;
-use mako_world_v774::inventory::same_kind;
+use mako_world_v774::inventory::{same_kind, stack_limit};
 use mako_world_v774::{BlockRegistry, BlockRenderClass, ItemRegistry, max_stack_size};
 
 use super::game_data::EntityIds;
@@ -354,6 +356,26 @@ impl ItemEntity {
     }
 }
 
+/// Makes one stack of equal drops of the same 16 blocks, as far as they fit into one.
+fn stacked(drops: Vec<ItemDrop>, items: &ItemRegistry) -> Vec<ItemDrop> {
+    let mut stacks: Vec<ItemDrop> = Vec::new();
+    let mut open: HashMap<([i32; 3], i32), usize> = HashMap::new();
+    for drop in drops {
+        let place = drop.position.map(|v| v.floor() as i32 >> 4);
+        let key = (place, drop.stack.item_id);
+        if let Some(stack) = open.get(&key).map(|&index| &mut stacks[index].stack)
+            && stack.count + drop.stack.count <= stack_limit(items, stack)
+            && same_kind(stack, &drop.stack)
+        {
+            stack.count += drop.stack.count;
+        } else {
+            open.insert(key, stacks.len());
+            stacks.push(drop);
+        }
+    }
+    stacks
+}
+
 fn remove_payload(ids: Vec<i32>) -> Option<Vec<u8>> {
     (RemoveEntities { entity_ids: ids }).encode().ok()
 }
@@ -450,6 +472,21 @@ impl ItemEntities {
         payloads.extend(entity.spawn_payloads(&self.entity_ids));
         self.list.push(entity);
         payloads
+    }
+
+    /// Adds what drops at once. So many that they would take half of the room that is left come as
+    /// stacks: a thousand broken blocks must not push out what somebody lost before.
+    pub fn spawn_all(&mut self, drops: Vec<ItemDrop>, items: &ItemRegistry) -> Vec<Vec<u8>> {
+        let room = MAX_ITEMS.saturating_sub(self.list.len());
+        let drops = if drops.len() > room / 2 {
+            stacked(drops, items)
+        } else {
+            drops
+        };
+        drops
+            .into_iter()
+            .flat_map(|drop| self.spawn(drop))
+            .collect()
     }
 
     /// The packets that show every item to a player who just joined.
@@ -795,6 +832,30 @@ mod tests {
         }
         assert_eq!(entities.len(), MAX_ITEMS);
         assert_eq!(entities.announce().len(), MAX_ITEMS * 2);
+    }
+
+    #[test]
+    fn a_mass_of_drops_comes_in_stacks_and_pushes_nothing_out() {
+        let items = ItemRegistry::empty();
+        let mut entities = ItemEntities::new();
+        let mut lost = drop_at([0.5, 0.0, 0.5], [0.0; 3], 0);
+        lost.stack.item_id = 6;
+        entities.spawn(lost);
+        let blocks = |side: i32| -> Vec<ItemDrop> {
+            let cells = (0..side.pow(3)).map(|i| [i % side, i / side % side, i / side / side]);
+            cells
+                .map(|cell| drop_at(cell.map(f64::from), [0.0; 3], 0))
+                .collect()
+        };
+        entities.spawn_all(blocks(3), &items);
+        assert_eq!(entities.len(), 1 + 27, "a few stay where they were");
+        entities.spawn_all(blocks(32), &items);
+        let count = |id: i32| -> i32 {
+            let stacks = entities.iter().map(|entity| &entity.stack);
+            stacks.filter(|s| s.item_id == id).map(|s| s.count).sum()
+        };
+        assert_eq!([count(5), count(6)], [27 + 32_768, 1]);
+        assert_eq!(entities.len(), 1 + 27 + 512);
     }
 
     #[test]

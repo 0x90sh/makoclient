@@ -11,6 +11,9 @@ const SMALLEST_CUT: u32 = 16;
 /// The room of the smallest texture in an atlas packed by size.
 const SMALLEST_CELL: u64 = 16;
 
+const GUTTER: u32 = 1 << crate::MIP_LEVELS;
+const LARGEST_GUTTERED_SIDE: u32 = 4096;
+
 pub fn pack_atlas(tiles: Vec<(String, Image)>) -> Result<BlockAtlas> {
     pack_with_limit(tiles, MAX_ATLAS_SIZE, true)
 }
@@ -18,7 +21,11 @@ pub fn pack_atlas(tiles: Vec<(String, Image)>) -> Result<BlockAtlas> {
 /// Like [`pack_atlas`], but every texture keeps its own size, so that its smaller copies start
 /// from its own pixels, and takes only the room it needs.
 pub(crate) fn pack_atlas_unscaled(tiles: Vec<(String, Image)>) -> Result<BlockAtlas> {
-    pack_with_limit(tiles, MAX_ATLAS_SIZE, false)
+    let tiles = tiles
+        .into_iter()
+        .map(|(name, image)| (name, Cow::Owned(image)))
+        .collect();
+    pack_tiles(tiles, MAX_ATLAS_SIZE, false, GUTTER)
 }
 
 fn pack_with_limit(
@@ -30,7 +37,7 @@ fn pack_with_limit(
         .into_iter()
         .map(|(name, image)| (name, Cow::Owned(image)))
         .collect();
-    pack_tiles(tiles, max_size, fill_cells)
+    pack_tiles(tiles, max_size, fill_cells, 0)
 }
 
 /// Packs tiles that may be borrowed, so that decoded textures the caller keeps are not held twice.
@@ -39,6 +46,7 @@ pub(crate) fn pack_tiles(
     mut tiles: Vec<(String, Cow<'_, Image>)>,
     max_size: u32,
     fill_cells: bool,
+    gutter: u32,
 ) -> Result<BlockAtlas> {
     tiles.sort_by(|a, b| a.0.cmp(&b.0));
 
@@ -89,10 +97,15 @@ pub(crate) fn pack_tiles(
         .ok_or_else(|| Error::UnsupportedImage("no usable block textures".to_string()))?;
 
     let widths: Vec<u32> = frames.iter().map(|(_, f)| f.width).collect();
-    let (side, tile_size, places) = if fill_cells {
-        place_in_cells(&widths, largest, max_size)
-    } else {
-        place_by_size(&widths, largest, max_size)
+    let most = max_size.min(LARGEST_GUTTERED_SIDE);
+    let guttered = (gutter > 0)
+        .then(|| place_by_size(&widths, largest, most, gutter))
+        .filter(|&(side, size, _)| size == largest && side <= u64::from(most));
+    let gutter = if guttered.is_some() { gutter } else { 0 };
+    let (side, tile_size, places) = match guttered {
+        Some(placed) => placed,
+        None if fill_cells => place_in_cells(&widths, largest, max_size),
+        None => place_by_size(&widths, largest, max_size, 0),
     };
     if tile_size < largest {
         log::warn!("textures of {largest} pixels do not fit the atlas, {tile_size} are kept");
@@ -129,6 +142,7 @@ pub(crate) fn pack_tiles(
         },
         tiles: uvs,
         mips: None,
+        gutter,
     })
 }
 
@@ -142,9 +156,14 @@ fn place_in_cells(widths: &[u32], largest: u32, max_size: u32) -> (u64, u32, Vec
     (atlas_side(cols, size), size, places)
 }
 
-/// Every texture at its own size, the largest first. Corners are multiples of the texture's size
-/// and of 16, so they stay whole in the smaller copies.
-fn place_by_size(widths: &[u32], largest: u32, max_size: u32) -> (u64, u32, Vec<[u32; 3]>) {
+/// Every texture at its own size, the largest first. Corners are multiples of 16, so they stay
+/// whole in the smaller copies.
+fn place_by_size(
+    widths: &[u32],
+    largest: u32,
+    max_size: u32,
+    gutter: u32,
+) -> (u64, u32, Vec<[u32; 3]>) {
     let mut order: Vec<usize> = (0..widths.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(widths[i]));
     let mut limit = largest;
@@ -153,6 +172,7 @@ fn place_by_size(widths: &[u32], largest: u32, max_size: u32) -> (u64, u32, Vec<
             u64::from(widths[i].min(limit))
                 .next_power_of_two()
                 .max(SMALLEST_CELL)
+                + 2 * u64::from(gutter)
         };
         let mut side = u64::from(limit).next_power_of_two().max(SMALLEST_CELL);
         let mut places = vec![[0; 3]; widths.len()];
@@ -165,7 +185,7 @@ fn place_by_size(widths: &[u32], largest: u32, max_size: u32) -> (u64, u32, Vec<
                     row = 0;
                 }
                 row = row.max(cell);
-                places[i] = [x as u32, y as u32, widths[i].min(limit)];
+                places[i] = [x as u32 + gutter, y as u32 + gutter, widths[i].min(limit)];
                 x += cell;
             }
             if y + row <= side {
@@ -393,7 +413,8 @@ mod tests {
         tiles.push(("mid".to_string(), solid(32, 32, [201, 0, 0, 255])));
         tiles.push(("tiny".to_string(), solid(8, 8, [202, 0, 0, 255])));
         let atlas = pack_atlas_unscaled(tiles.clone()).unwrap();
-        assert_eq!(atlas.image.width, 256);
+        assert_eq!(atlas.image.width, 512);
+        assert_eq!(atlas.gutter, 16);
         for (name, image) in &tiles {
             let (x, y, size) = crate::animation::tile_origin(&atlas, name).unwrap();
             assert_eq!(size, image.width, "{name}");
@@ -412,6 +433,18 @@ mod tests {
         let atlas = pack_with_limit(tiles, 128, false).unwrap();
         assert_eq!(atlas.image.width, 128);
         assert_eq!(crate::animation::tile_origin(&atlas, "t4").unwrap().2, 32);
+    }
+
+    #[test]
+    fn textures_too_large_for_a_gutter_keep_the_tight_layout() {
+        let tiles = (0..7300)
+            .map(|i| (format!("t{i:04}"), solid(16, 16, [1, 0, 0, 255])))
+            .collect();
+        let atlas = pack_atlas_unscaled(tiles).unwrap();
+        assert_eq!(atlas.gutter, 0);
+        assert_eq!(atlas.image.width, 2048);
+        let first = crate::animation::tile_origin(&atlas, "t0000").unwrap();
+        assert_eq!(first, (0, 0, 16));
     }
 
     #[test]

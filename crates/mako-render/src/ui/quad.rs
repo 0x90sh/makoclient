@@ -27,6 +27,8 @@ pub(super) const SOFT: u32 = 9;
 pub(super) const GLINT: u32 = 10;
 /// The 1.21.11 glint over an icon.
 pub(super) const ICON_GLINT: u32 = 11;
+/// A glyph with colours of its own, texel by texel.
+pub(super) const COLOR_TEXT: u32 = 12;
 const KIND: u32 = 0xff;
 
 /// A picture with rounded corners, their radius in `extra`.
@@ -188,9 +190,9 @@ impl Quad {
         self.kind & KIND
     }
 
-    /// Whether it samples the glyph atlas.
+    /// Whether it samples the glyph atlas or the coloured glyphs beside it.
     pub(super) fn is_glyph(&self) -> bool {
-        matches!(self.kind(), TEXT | SMOOTH_TEXT)
+        matches!(self.kind(), TEXT | SMOOTH_TEXT | COLOR_TEXT)
     }
 
     pub(super) fn color(&self) -> Color {
@@ -220,7 +222,7 @@ impl Quad {
     pub(super) fn sample(&self, index: usize) -> [f32; 2] {
         if !matches!(
             self.kind(),
-            TEXT | SPRITE | ICON | SMOOTH_TEXT | THEME | CAPE | ICON_GLINT
+            TEXT | SPRITE | ICON | SMOOTH_TEXT | THEME | CAPE | ICON_GLINT | COLOR_TEXT
         ) {
             return [0.0; 2];
         }
@@ -327,6 +329,7 @@ mod tests {
             ("SOFT", SOFT),
             ("GLINT", GLINT),
             ("ICON_GLINT", ICON_GLINT),
+            ("COLOR_TEXT", COLOR_TEXT),
             ("KIND", KIND),
             ("ROUND", ROUND),
             ("FREE", FREE),

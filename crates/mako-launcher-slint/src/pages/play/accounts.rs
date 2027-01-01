@@ -12,12 +12,11 @@
 use std::sync::Arc;
 
 use base64::Engine as _;
-use mako_launcher_core::account::{self, Phase as AccountPhase, View};
-use mako_launcher_core::process::WindowControl;
+use mako_launcher_core::account::{self, Phase as AccountPhase, Saved, View};
 use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 
+use super::Controller;
 use super::model::Pending;
-use super::{Controller, Window};
 use crate::launcher::Snapshot;
 use crate::ui::{AccountEntry, AccountState, AppWindow, Page};
 
@@ -86,6 +85,11 @@ enum Pick {
     SignIn,
     /// Also for the active account when its last try failed: it uses the saved sign-in again.
     Switch,
+}
+
+/// Whether the last check of the active account failed. Its saved sign-in may still be good.
+fn has_saved_sign_in(view: &View) -> bool {
+    active(view).is_some() && matches!(view.phase, AccountPhase::Failed { .. })
 }
 
 fn pick(view: &View, uuid: &str) -> Pick {
@@ -318,12 +322,14 @@ impl Controller {
     }
 
     pub(super) fn sign_in(self: &Arc<Self>, via_link: bool) {
-        let window = Arc::new(Window(self.window.clone()));
+        let window = self.window.clone();
         self.work(Pending::SignIn, move |handle| {
             let accounts = crate::launcher::lock(handle)?.accounts_for_change()?;
-            // The window comes back to the front when the browser returns, as `bring_to_front` does in Tauri.
+            let launcher = handle.clone();
             accounts
-                .sign_in(via_link, move || window.show())
+                .sign_in(via_link, move || {
+                    super::return_from_browser(&window, &launcher)
+                })
                 .map_err(anyhow::Error::msg)?;
             Ok(None)
         });
@@ -398,9 +404,40 @@ impl Controller {
         }
     }
 
-    /// Play was pressed with nobody signed in: show the dialog and start the browser sign-in; the game starts when
-    /// it is done.
+    /// Play was pressed with nobody signed in. A saved sign-in that failed, for example because the computer had no
+    /// internet yet, is tried again first; the browser opens only when that does not help.
     pub(super) fn sign_in_then_launch(self: &Arc<Self>) {
+        if !self.view().is_some_and(|view| has_saved_sign_in(&view)) {
+            return self.sign_in_in_browser_then_launch();
+        }
+        if !self.begin(Pending::Launching) {
+            return;
+        }
+        let controller = self.clone();
+        std::thread::spawn(move || {
+            let saved = crate::launcher::lock(&controller.launcher)
+                .and_then(|mut launcher| launcher.accounts_for_change())
+                .map(|accounts| accounts.retry_saved());
+            controller.refresh();
+            match saved {
+                Ok(Saved::Works) => {
+                    controller.finish(Ok(None));
+                    if controller.view().is_some_and(|view| signed_in(&view)) {
+                        controller.resume_launch();
+                    }
+                }
+                Ok(Saved::Later(text)) => controller.finish(Err(anyhow::Error::msg(text))),
+                Ok(Saved::SignInAgain) => {
+                    controller.finish(Ok(None));
+                    controller.sign_in_in_browser_then_launch();
+                }
+                Err(error) => controller.finish(Err(error)),
+            }
+        });
+    }
+
+    /// Shows the dialog and starts the browser sign-in; the game starts when it is done.
+    fn sign_in_in_browser_then_launch(self: &Arc<Self>) {
         self.set_ui(|ui| ui.launch_after_sign_in = true);
         self.open_dialog();
         let idle = self.view().is_some_and(|view| {
@@ -622,6 +659,20 @@ mod tests {
         );
         view.phase = AccountPhase::Checking;
         assert_eq!(pick(&view, &ids[0]), Pick::Nothing);
+    }
+
+    #[test]
+    fn play_tries_a_saved_sign_in_that_failed_before_the_browser() {
+        let mut view = fixture_view(&["Alex", "Sam"]);
+        assert!(!has_saved_sign_in(&view), "signed in");
+        view.phase = AccountPhase::SignedOut;
+        assert!(!has_saved_sign_in(&view), "no saved sign-in is left");
+        view.phase = AccountPhase::Failed {
+            message: "offline".into(),
+        };
+        assert!(has_saved_sign_in(&view));
+        view.accounts.clear();
+        assert!(!has_saved_sign_in(&view), "the first sign-in failed");
     }
 
     #[test]

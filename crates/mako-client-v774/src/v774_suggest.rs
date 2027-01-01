@@ -5,7 +5,8 @@ use mako_protocol::v774::play::{CommandNode, CommandProperties};
 /// A hostile tree can branch and redirect without end.
 pub(crate) const MAX_VISITS: usize = 512;
 pub(crate) const MAX_DEPTH: usize = 64;
-const SHOWN: usize = 10;
+/// The most suggestions the chat shows at once.
+pub(crate) const CHAT_ROWS: usize = 10;
 pub(crate) const GAMEMODES: [&str; 4] = ["adventure", "creative", "spectator", "survival"];
 
 pub struct CommandTree {
@@ -72,8 +73,9 @@ pub struct SuggestList {
     pub length: usize,
     pub items: Vec<String>,
     pub selected: usize,
-    /// The first row shown.
+    /// The first row shown, and how many there are at most.
     pub offset: usize,
+    pub rows: usize,
     /// Tab wrote the selected entry into the line.
     pub applied: bool,
     /// The widest entry, measured when first drawn.
@@ -99,13 +101,14 @@ impl SuggestList {
             items,
             selected: 0,
             offset: 0,
+            rows: CHAT_ROWS,
             applied: false,
             width: None,
         }
     }
 
     pub fn shown(&self) -> usize {
-        self.items.len().min(SHOWN)
+        self.items.len().min(self.rows)
     }
 
     /// Whether there is something to show: a single entry that is what already stands there
@@ -129,13 +132,13 @@ impl SuggestList {
     pub fn reveal(&mut self) {
         if self.selected < self.offset {
             self.offset = self.selected;
-        } else if self.selected >= self.offset + SHOWN {
-            self.offset = self.selected + 1 - SHOWN;
+        } else if self.selected >= self.offset + self.rows {
+            self.offset = self.selected + 1 - self.rows;
         }
     }
 
     pub fn scroll(&mut self, rows: isize) {
-        let most = self.items.len().saturating_sub(SHOWN);
+        let most = self.items.len().saturating_sub(self.rows);
         self.offset = self.offset.saturating_add_signed(rows).min(most);
     }
 }

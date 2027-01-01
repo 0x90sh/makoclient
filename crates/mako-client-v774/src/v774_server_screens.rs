@@ -24,7 +24,9 @@ use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::screens::clientbound::{ServerLinkLabel, ServerLinks};
-use mako_protocol::v774::screens::serverbound::{CustomClickAction, UpdateSign};
+use mako_protocol::v774::screens::serverbound::{
+    CustomClickAction, ProgramCommandBlock, ProgramCommandBlockMinecart, UpdateSign,
+};
 use mako_protocol::v774::slot::Slot;
 use mako_render::{Ui, Weight, rgb};
 use winit::event::MouseButton;
@@ -33,8 +35,11 @@ use winit::keyboard::KeyCode;
 use crate::clipboard::SystemClipboard;
 use crate::text_field::{blink, edit_key};
 use crate::v774_book::{BookAction, BookScreen};
-use crate::v774_chat::{FlatSpan, bare_text, draw_tooltip, flatten, shadowed_text, wrap_spans};
+use crate::v774_chat::{
+    FlatSpan, bare_text, draw_tooltip, flatten, shadowed_span, shadowed_text, wrap_spans,
+};
 use crate::v774_chat_events::{ClickEvent, HoverItem, SpanEvents};
+use crate::v774_command_block::{CommandBlockScreen, CommandTarget, Step};
 use crate::v774_command_line::Doubt;
 use crate::v774_containers::{ContainerTextures, draw_dim};
 use crate::v774_demo::DemoScreen;
@@ -84,6 +89,8 @@ pub enum ScreenSend {
     Command(String),
     Tab(mako_protocol::v774::screens::serverbound::AdvancementTab),
     EditBook(mako_protocol::v774::screens::serverbound::EditBook),
+    CommandBlock(ProgramCommandBlock),
+    CommandMinecart(ProgramCommandBlockMinecart),
 }
 
 impl ScreenSend {
@@ -94,6 +101,8 @@ impl ScreenSend {
             Self::Command(c) => sender.send_command(c),
             Self::Tab(p) => sender.send(p),
             Self::EditBook(p) => sender.send(p),
+            Self::CommandBlock(p) => sender.send(p),
+            Self::CommandMinecart(p) => sender.send(p),
         }
     }
 }
@@ -452,6 +461,7 @@ enum Screen {
     Book(Box<BookScreen>),
     Dialog(Box<DialogScreen>),
     Demo(Box<DemoScreen>),
+    CommandBlock(Box<CommandBlockScreen>),
 }
 
 pub struct ServerScreens {
@@ -473,6 +483,8 @@ pub struct ServerScreens {
     disconnect: bool,
     links: Vec<LinkEntry>,
     clipboard: Option<SystemClipboard>,
+    /// Shift is held during the next click.
+    shift: bool,
 }
 
 impl Default for ServerScreens {
@@ -481,8 +493,10 @@ impl Default for ServerScreens {
     }
 }
 
-fn plain_text(spans: &[FlatSpan]) -> String {
-    spans.iter().map(|s| s.text.as_str()).collect()
+/// The letters alone: a sprite or a head needs a font of its own.
+pub(crate) fn plain_text(spans: &[FlatSpan]) -> String {
+    let letters = spans.iter().filter(|span| !span.is_object());
+    letters.map(|span| span.text.as_str()).collect()
 }
 
 fn lines_of(tag: &Nbt, lang: &Lang) -> Vec<Vec<FlatSpan>> {
@@ -806,6 +820,7 @@ fn plain_span(text: &str) -> FlatSpan {
         bold: false,
         marks: 0,
         events: None,
+        look: None,
     }
 }
 
@@ -917,6 +932,7 @@ impl ServerScreens {
             disconnect: false,
             links: Vec::new(),
             clipboard: None,
+            shift: false,
         }
     }
 
@@ -934,6 +950,11 @@ impl ServerScreens {
 
     pub fn is_open(&self) -> bool {
         self.screen.is_some() || self.prompt.is_some() || self.question.is_some()
+    }
+
+    /// A question about a link of the pause menu, which leads back to it.
+    pub fn over_pause(&self) -> bool {
+        self.prompt.as_ref().is_some_and(|prompt| prompt.trusted)
     }
 
     /// The pause menu's Give Feedback and Report Bugs: the real client asks first whether to open the
@@ -1123,7 +1144,14 @@ impl ServerScreens {
     }
 
     pub fn takes_wheel(&self) -> bool {
-        matches!(&self.screen, Some(Screen::Dialog(_)))
+        matches!(
+            &self.screen,
+            Some(Screen::Dialog(_) | Screen::CommandBlock(_))
+        )
+    }
+
+    pub fn set_shift(&mut self, shift: bool) {
+        self.shift = shift;
     }
 
     /// Mouse wheel over a dialog: 10 px a notch, the Server Links list too.
@@ -1131,7 +1159,9 @@ impl ServerScreens {
         if self.asking() {
             return;
         }
-        if let Some(Screen::Dialog(top)) = &mut self.screen {
+        if let Some(Screen::CommandBlock(block)) = &mut self.screen {
+            block.wheel(notches);
+        } else if let Some(Screen::Dialog(top)) = &mut self.screen {
             top.scroll -= notches as f32 * WHEEL_STEP;
             if matches!(top.dialog.kind, Kind::ServerLinks { .. }) {
                 place_links(top, size);
@@ -1188,6 +1218,27 @@ impl ServerScreens {
         self.question = None;
     }
 
+    /// A command block or a minecart with one was clicked.
+    pub fn open_command_block(&mut self, screen: CommandBlockScreen) {
+        self.screen = Some(Screen::CommandBlock(Box::new(screen)));
+        self.prompt = None;
+        self.question = None;
+    }
+
+    pub fn command_block(&mut self) -> Option<&mut CommandBlockScreen> {
+        match &mut self.screen {
+            Some(Screen::CommandBlock(block)) => Some(block),
+            _ => None,
+        }
+    }
+
+    fn step(&mut self, step: Step, out: &mut Outcome) {
+        if let Step::Closes(send) = step {
+            out.send.extend(send);
+            out.closed = self.close();
+        }
+    }
+
     /// Open Book: the pages of the written book in the player's hand.
     pub fn open_book(&mut self, pages: &[Nbt], lang: &Lang, now: Instant) {
         self.screen = Some(Screen::Book(Box::new(BookScreen::written(
@@ -1235,7 +1286,9 @@ impl ServerScreens {
                 ClickEvent::ShowDialog(dialog) => {
                     self.run_action(Action::ShowDialog(dialog), lang, now, out, false);
                 }
-                ClickEvent::ChangePage(_) | ClickEvent::OpenFile(_) => {}
+                ClickEvent::ChangePage(_)
+                | ClickEvent::OpenFile(_)
+                | ClickEvent::CopyScreenshot(_) => {}
             },
         }
     }
@@ -1302,11 +1355,29 @@ impl ServerScreens {
         self.screen.take().is_some()
     }
 
+    /// The open sign with what is written on it.
+    pub fn unsent_sign(&self) -> Option<UpdateSign> {
+        match &self.screen {
+            Some(Screen::Sign(sign)) => Some(sign.packet()),
+            _ => None,
+        }
+    }
+
     pub fn close_dialog_only(&mut self) -> bool {
         if matches!(self.screen, Some(Screen::Dialog(_))) {
             return self.close();
         }
         false
+    }
+
+    /// The screen of a minecart closes when the minecart is gone (`17_minecart` in
+    /// `scenarios/1.21.11-screens-command-block`); a block's stays when the block is.
+    pub fn entities_removed(&mut self, ids: &[i32]) -> bool {
+        let target = self.command_block().map(|block| block.target());
+        match target {
+            Some(CommandTarget::Minecart(id)) if ids.contains(&id) => self.close(),
+            _ => false,
+        }
     }
 
     fn clipboard(&mut self) -> &mut SystemClipboard {
@@ -1356,6 +1427,11 @@ impl ServerScreens {
                 if code == KeyCode::Escape {
                     out.closed = self.close();
                 }
+            }
+            Some(Screen::CommandBlock(block)) => {
+                let clip = self.clipboard.get_or_insert_with(SystemClipboard::new);
+                let step = block.key(code, text, (ctrl, shift), clip);
+                self.step(step, &mut out);
             }
             Some(Screen::Sign(sign)) => match code {
                 KeyCode::Escape => {
@@ -1607,6 +1683,21 @@ impl ServerScreens {
             }
             return out;
         }
+        if let Some(Screen::CommandBlock(block)) = &mut self.screen {
+            if button == MouseButton::Left {
+                let step = block.press(cursor, size, self.shift);
+                self.step(step, &mut out);
+            }
+            return out;
+        }
+        if let Some(Screen::Sign(sign)) = &self.screen {
+            if button == MouseButton::Left && sign_done_button(size).contains(cursor) {
+                out.send.push(ScreenSend::UpdateSign(sign.packet()));
+                self.screen = None;
+                out.closed = true;
+            }
+            return out;
+        }
         let Some(Screen::Dialog(top)) = &mut self.screen else {
             return out;
         };
@@ -1850,9 +1941,13 @@ impl ServerScreens {
 
     // ---- drawing ----
 
-    /// Whether a sign or a book is open: the screens here that darken the world under a window.
+    /// Whether a sign, a book or a command block is open: the screens here that darken the world
+    /// under a window.
     pub fn dims_world(&self) -> bool {
-        matches!(self.screen, Some(Screen::Sign(_) | Screen::Book(_))) && !self.asking()
+        matches!(
+            self.screen,
+            Some(Screen::Sign(_) | Screen::Book(_) | Screen::CommandBlock(_))
+        ) && !self.asking()
     }
 
     /// `in_world` is false over the title panorama: that is dark already, and the real client puts
@@ -1877,6 +1972,7 @@ impl ServerScreens {
             Some(Screen::Sign(sign)) => draw_sign(ui, sign, size, lang, now, cursor, textures),
             Some(Screen::Book(book)) => book.draw(ui, cursor, lang, now, textures),
             Some(Screen::Demo(demo)) => demo.draw(ui, cursor),
+            Some(Screen::CommandBlock(block)) => block.draw(ui, cursor, lang),
             Some(Screen::Dialog(top)) => match top.waiting {
                 Some(since) => draw_waiting(ui, top, since, (size, cursor), lang, now),
                 None => draw_dialog(ui, top, size, cursor, now),
@@ -1931,7 +2027,9 @@ fn click_action(click: ClickEvent) -> Option<Action> {
         ClickEvent::CopyToClipboard(text) => Action::CopyToClipboard(text),
         ClickEvent::Custom { id, payload } => Action::Custom { id, payload },
         ClickEvent::ShowDialog(dialog) => Action::ShowDialog(dialog),
-        ClickEvent::OpenFile(_) | ClickEvent::ChangePage(_) => return None,
+        ClickEvent::OpenFile(_) | ClickEvent::CopyScreenshot(_) | ClickEvent::ChangePage(_) => {
+            return None;
+        }
     })
 }
 
@@ -2105,6 +2203,9 @@ fn draw_sign(
         let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
         let x = cx + 0.5 - (width / 2.0).floor();
         ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(0));
+        if row == sign.row {
+            ui.typing_at(cx - BOARD_W / 2.0, y, BOARD_W, LINE);
+        }
         if row == sign.row && caret {
             let at = sign.lines[row].cursor().saturating_sub(*skipped);
             if at >= text.chars().count() {
@@ -2161,6 +2262,9 @@ fn draw_hanging_sign(
         let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
         let x = cx + 0.5 - (width / 2.0).floor();
         ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(0));
+        if row == sign.row {
+            ui.typing_at(cx - HANG_SIZE / 2.0, y, HANG_SIZE, LINE);
+        }
         if row == sign.row && caret {
             let at = sign.lines[row].cursor().saturating_sub(*skipped);
             if at >= text.chars().count() {
@@ -2511,7 +2615,7 @@ fn place_links(d: &mut DialogScreen, size: (f32, f32)) {
 
 fn layout_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32)) {
     let (w, h) = size;
-    let title: String = d.title.iter().flatten().map(|s| s.text.as_str()).collect();
+    let title: String = d.title.iter().map(|line| plain_text(line)).collect();
     let tw = ui.text_width(&title, TEXT_SIZE, Weight::Regular);
     let row = tw + 10.0 + BUTTON_H;
     d.title_x = ((w - row) / 2.0).floor();
@@ -2530,7 +2634,7 @@ fn layout_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32)) {
 }
 
 fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32, f32)) {
-    let title: String = d.title.iter().flatten().map(|s| s.text.as_str()).collect();
+    let title: String = d.title.iter().map(|line| plain_text(line)).collect();
     crate::v774_options::shadowed(ui, d.title_x, d.title_y, &title, WHITE);
     // The warning button is the jar's own sprite; the stacked bars only stand in when the jar has none.
     let lit = d.icon.contains(cursor) || d.focus == Some(Spot::Icon);
@@ -2566,7 +2670,7 @@ fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32,
     let max = links_max_scroll(d, size);
     if max > 0.0 {
         let bar_x = area.x + area.w - LINKS_BAR_W;
-        let handle = (area.h * area.h / links_content(d)).clamp(32.0, area.h);
+        let handle = (area.h * area.h / links_content(d)).clamp(32.0, area.h.max(32.0));
         let y = area.y + (area.h - handle) * d.scroll / max;
         let track = Rect::new(bar_x, area.y, LINKS_BAR_W, area.h);
         crate::v774_frames::scroll_bar(ui, track, y, handle);
@@ -2910,13 +3014,25 @@ fn draw_note(
     crate::v774_options::shadowed(ui, (cx - tw / 2.0).floor(), top, title, WHITE);
     let mut y = top + LINE + 8.0;
     for line in &lines {
-        let text: String = line.iter().map(|span| span.text.as_str()).collect();
-        let lw = ui.text_width(text.trim_end(), TEXT_SIZE, Weight::Regular);
+        let lw: f32 = line
+            .iter()
+            .enumerate()
+            .map(|(index, span)| {
+                let last = index + 1 == line.len();
+                let text = if last {
+                    span.text.trim_end()
+                } else {
+                    &span.text
+                };
+                ui.in_font(span.font(), |ui| {
+                    ui.text_width(text, TEXT_SIZE, Weight::Regular)
+                })
+            })
+            .sum();
         // The real widget halves the line's width in whole pixels.
         let mut x = cx - (lw / 2.0).floor();
         for span in line {
-            crate::v774_options::shadowed(ui, x, y, &span.text, span.color);
-            x += ui.text_width(&span.text, TEXT_SIZE, Weight::Regular);
+            x += shadowed_span(ui, x, y, span, span.color);
         }
         y += LINE;
     }
@@ -3121,6 +3237,51 @@ mod tests {
         assert!(approx_width(&p.lines[0]) <= MAX_SIGN_LINE_WIDTH);
         assert!(p.lines[0].len() >= 10);
         assert!(!screens.is_open());
+    }
+
+    #[test]
+    fn a_click_on_done_sends_the_sign_and_closes_it() {
+        for hanging in [false, true] {
+            let mut screens = ServerScreens::new();
+            let pos = BlockPos { x: 1, y: 64, z: 2 };
+            screens.open_sign(pos, true, "oak", hanging, Default::default(), now());
+            screens.key(KeyCode::KeyA, Some("shop"), false, false, &lang(), now());
+            let done = sign_done_button(SIZE);
+            let middle = (done.x + done.w / 2.0, done.y + done.h / 2.0);
+            let mut press = |button, at| screens.press(button, at, SIZE, &lang(), now());
+            for (button, at) in [
+                (MouseButton::Left, (middle.0, done.y - 5.0)),
+                (MouseButton::Right, middle),
+            ] {
+                let out = press(button, at);
+                assert!(out.send.is_empty() && !out.closed, "{out:?}");
+            }
+            let out = press(MouseButton::Left, middle);
+            let [ScreenSend::UpdateSign(p)] = out.send.as_slice() else {
+                panic!("{out:?}")
+            };
+            assert_eq!((p.pos, p.lines[0].as_str()), (pos, "shop"));
+            assert!(out.closed && !screens.is_open());
+        }
+    }
+
+    #[test]
+    fn input_methods_work_on_signs_and_not_on_a_screen_without_text() {
+        let mut screens = ServerScreens::new();
+        let typing = |screens: &mut ServerScreens| {
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            let mouse = ((0.0, 0.0), true);
+            screens.draw(&mut ui, mouse, &lang(), now(), &ContainerTextures::empty());
+            ui.typing().is_some()
+        };
+        for hanging in [false, true] {
+            let pos = BlockPos { x: 1, y: 64, z: 2 };
+            screens.open_sign(pos, true, "oak", hanging, Default::default(), now());
+            assert!(typing(&mut screens));
+        }
+        assert!(screens.show_dialog(&notice(None), &lang(), now()));
+        assert!(!typing(&mut screens));
     }
 
     /// A hanging sign line stops at 60 pixels (10 W of 6), as in the real frame of `62_sign_hanging_oak`.
@@ -3538,6 +3699,13 @@ mod tests {
         place_links(top, size);
         assert_eq!(top.scroll, 66.0);
         assert_eq!(top.buttons[10].rect.y, 33.0 + 220.0 - 66.0);
+        // A window lower than the thumb of the scroll bar.
+        let mut ui = Ui::new();
+        ui.begin(640, 120, 2.0);
+        let mouse = ((0.0, 0.0), true);
+        let textures = ContainerTextures::empty();
+        screens.draw(&mut ui, mouse, &lang(), now(), &textures);
+        assert!(ui.vertex_count() > 0);
     }
 
     #[test]

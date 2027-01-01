@@ -32,6 +32,7 @@ impl Renderer {
             hand_v774,
             gui_v774,
             gui_v774_at,
+            gui_v774_window,
             gui_entities,
             hand_entities,
             outline_target,
@@ -157,6 +158,7 @@ impl Renderer {
         hand_v774.clear();
         gui_v774.clear();
         *gui_v774_at = None;
+        *gui_v774_window = None;
         gui_entities.clear();
         hand_entities.clear();
         outline_target.clear();
@@ -196,6 +198,14 @@ impl Renderer {
         self.set_weather(WeatherView::default());
         self.set_sky_state(SkyState::default());
     }
+
+    pub fn free_classic_tiles(&mut self) {
+        self.tiles.free();
+    }
+
+    pub fn free_modern_sheets(&mut self) {
+        self.entities_v774_renderer.free_sheets();
+    }
 }
 
 #[cfg(test)]
@@ -227,6 +237,38 @@ mod tests {
             &crate::checker_atlas(),
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn each_version_frees_the_sheets_only_it_draws() {
+        let mut r = renderer();
+        let sheet = Image {
+            width: mako_assets::TILE_SHEET_WIDTH,
+            height: mako_assets::TILE_SHEET_HEIGHT,
+            rgba: vec![
+                255;
+                (mako_assets::TILE_SHEET_WIDTH * mako_assets::TILE_SHEET_HEIGHT * 4) as usize
+            ],
+        };
+        let cell = vec![255; 128 * 128 * 4];
+        for _ in 0..2 {
+            assert!(r.set_tile_sheet(&sheet));
+            assert!(r.tiles.holds_sheet());
+            r.leave_game();
+            r.free_classic_tiles();
+            assert!(!r.tiles.holds_sheet());
+
+            assert!(r.write_entity_v774_texture(0, [128, 128], &cell));
+            assert!(r.write_map_v774(0, &cell));
+            r.set_modern_crumbs(true);
+            assert!(r.entities_v774_renderer.holds_sheets());
+            r.leave_game();
+            r.free_modern_sheets();
+            assert!(!r.entities_v774_renderer.holds_sheets());
+            let camera = crate::Camera::new(glam::Vec3::ZERO, 0.0, 0.0);
+            assert!(r.capture(&camera).is_ok());
+            assert!(!r.entities_v774_renderer.holds_sheets());
+        }
     }
 
     /// All that a game can leave behind, by name.
@@ -289,11 +331,12 @@ mod tests {
             (
                 "models",
                 format!(
-                    "{} {} {} {:?}",
+                    "{} {} {} {:?} {:?}",
                     r.entities_v774.is_empty(),
                     r.hand_v774.is_empty(),
                     r.gui_v774.is_empty(),
-                    r.gui_v774_at
+                    r.gui_v774_at,
+                    r.gui_v774_window
                 ),
             ),
             ("outline", format!("{:?}", r.outline_target)),
@@ -409,6 +452,7 @@ mod tests {
             mesh.push(&[quad], false, 0, [64, 64], 1.0, false);
         }
         r.set_gui_v774_at(Some((1.0, 2.0)));
+        r.set_gui_v774_window(Some([1, 2, 3, 4]));
         let untouched: Vec<_> = state(&r)
             .into_iter()
             .zip(&new)

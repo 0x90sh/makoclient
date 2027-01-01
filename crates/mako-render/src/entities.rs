@@ -4,9 +4,9 @@ use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat3, Mat4, Vec3};
 use mako_assets::{
     ARMOUR_HEIGHT, ARMOUR_TEXTURES, ARMOUR_WIDTH, GLINT_SIZE, GUI_ATLAS_HEIGHT, GUI_ATLAS_SIZE,
-    GUI_FONT, GUI_GALACTIC, GUI_ICONS, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, GUI_SKULL_TOP,
-    GUI_WINDOWS_TOP, HeldModel, HeldQuad, Image, MOB_AREA_HEIGHT, MOB_ORIGINS, MOB_TEXTURE_COUNT,
-    MOB_TEXTURES, SKULL_TEXTURE_AT, TINT_NONE,
+    GUI_FONT, GUI_GALACTIC, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, GUI_SKULL_TOP,
+    GUI_WINDOWS_TOP, HeldModel, HeldQuad, Image, MOB_AREA_HEIGHT, MOB_AREA_WIDTH, MOB_ORIGINS,
+    MOB_TEXTURE_COUNT, MOB_TEXTURES, SKULL_TEXTURE_AT, TINT_NONE,
 };
 use mako_world::SkinModel;
 use wgpu::util::DeviceExt;
@@ -22,7 +22,7 @@ use crate::entity_boxes::{
 use crate::first_person::MapArms;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, ViewUniform};
-use crate::hearts::{self, HeartBar};
+use crate::hearts::{self, HeartBar, HeartIcons};
 use crate::held_models::{
     HeldModels, MODEL_LAYOUTS, ModelGeometry, ModelInstance, TINTS, packed_tints,
 };
@@ -45,27 +45,35 @@ const ARMOUR_TOP: u32 = SKIN_AREA_HEIGHT;
 const ARMOUR_AREA_HEIGHT: u32 = 64;
 pub(crate) const GUI_TOP: u32 = ARMOUR_TOP + ARMOUR_AREA_HEIGHT;
 pub(crate) const MOB_TOP: u32 = GUI_TOP + GUI_ATLAS_SIZE;
-const GLINT_TOP: u32 = MOB_TOP + MOB_AREA_HEIGHT;
-const MAP_TOP: u32 = GLINT_TOP + GLINT_SIZE;
+pub(crate) const SIDE_LEFT: u32 = GUI_ATLAS_SIZE;
+pub(crate) const ENTITY_ICONS_TOP: u32 = GUI_TOP;
+const BANNER_TOP: u32 = ENTITY_ICONS_TOP + GUI_ICONS_EXTRA_HEIGHT;
+const GLINT_TOP: u32 = BANNER_TOP + BANNER_BAND_HEIGHT;
+const MAP_TOP: u32 = MOB_TOP + MOB_AREA_HEIGHT;
 const MAP_COLUMNS: u32 = SHEET_WIDTH / MAP_PIXELS;
 const MAP_SLOT_ROWS: u32 = (MAP_SLOTS as u32).div_ceil(MAP_COLUMNS);
 const MAP_AREA_HEIGHT: u32 = MAP_SLOT_ROWS * MAP_PIXELS + BORDER_TEXTURE_SIZE;
 const BANNER_BAND_TOP: u32 = GUI_GALACTIC.y;
 const BANNER_BAND_HEIGHT: u32 = GUI_WINDOWS_TOP - GUI_GALACTIC.y;
-const BANNER_TOP: u32 = MAP_TOP + MAP_AREA_HEIGHT;
-pub(crate) const ENTITY_ICONS_TOP: u32 = BANNER_TOP + BANNER_BAND_HEIGHT;
-pub const SHEET_HEIGHT: u32 = ENTITY_ICONS_TOP + GUI_ICONS_EXTRA_HEIGHT;
+pub const SHEET_HEIGHT: u32 = MAP_TOP + MAP_AREA_HEIGHT;
+const _: () = assert!(GLINT_TOP + GLINT_SIZE <= MAP_TOP);
+const _: () = assert!(SIDE_LEFT + GUI_ATLAS_SIZE <= SHEET_WIDTH);
+const _: () = assert!(MOB_AREA_WIDTH <= SIDE_LEFT);
 const _: () = assert!(SHEET_HEIGHT <= 8192);
-pub const HD_CAPES: u16 = 3;
+pub const HD_CAPES: u16 = 13;
 const FLOATING_MODEL_TILT: f32 = 24.0;
 
 pub const HD_CAPE_SCALE: u32 = 15;
-pub const HD_CAPE_WIDTH: u32 = 22 * HD_CAPE_SCALE;
-pub const HD_CAPE_HEIGHT: u32 = 17 * HD_CAPE_SCALE;
 pub const HD_CAPE_FRONT: (u32, u32) = (10 * HD_CAPE_SCALE, 16 * HD_CAPE_SCALE);
-const HD_CAPE_ROWS: u32 = HD_CAPE_HEIGHT.div_ceil(SKIN_SIZE);
+const HD_CAPE_ROWS: u32 = HD_CAPE_FRONT.1.div_ceil(SKIN_SIZE);
 const HD_CAPE_TOP: u32 = SKIN_AREA_HEIGHT - HD_CAPE_ROWS * SKIN_SIZE;
-const _: () = assert!(HD_CAPES as u32 * HD_CAPE_WIDTH <= SHEET_WIDTH);
+const CAPE_LAYOUT: (u32, u32) = (22, 17);
+const CAPE_LAYOUT_COLUMNS: u32 = 4;
+const CAPE_LAYOUT_LEFT: u32 = HD_CAPES as u32 * HD_CAPE_FRONT.0;
+const CAPE_FRONT_UV: [f32; 4] = [1.0, 1.0, 11.0, 17.0];
+const _: () = assert!(
+    (HD_CAPES as u32).div_ceil(CAPE_LAYOUT_COLUMNS) * CAPE_LAYOUT.1 <= HD_CAPE_ROWS * SKIN_SIZE
+);
 pub const COSMETIC_TEXTURE_SIZE: u32 = SKIN_SIZE;
 const COSMETIC_ROWS: u32 = 2;
 pub const COSMETIC_TEXTURES: u16 = (COLUMNS * COSMETIC_ROWS) as u16;
@@ -87,8 +95,16 @@ fn hd_cape_index(slot: u16) -> Option<u16> {
     (slot > u16::MAX - HD_CAPES).then_some(u16::MAX - slot)
 }
 
-fn hd_cape_origin(index: u16) -> (u32, u32) {
-    (u32::from(index) * HD_CAPE_WIDTH, HD_CAPE_TOP)
+pub(crate) fn hd_front_origin(index: u16) -> (u32, u32) {
+    (u32::from(index) * HD_CAPE_FRONT.0, HD_CAPE_TOP)
+}
+
+fn hd_layout_origin(index: u16) -> (u32, u32) {
+    let index = u32::from(index);
+    (
+        CAPE_LAYOUT_LEFT + index % CAPE_LAYOUT_COLUMNS * CAPE_LAYOUT.0,
+        HD_CAPE_TOP + index / CAPE_LAYOUT_COLUMNS * CAPE_LAYOUT.1,
+    )
 }
 pub const MAP_SLOTS: u16 = 216;
 pub const MAP_PIXELS: u32 = 128;
@@ -409,14 +425,44 @@ pub struct WornModel {
     pub phase: f32,
 }
 
+impl WornModel {
+    /// Whether the rest of the player's gear hides it. `armour` tells which slots hold armour (boots 0,
+    /// helmet 3), `crowned` whether there is a block or a skull on the head.
+    pub fn is_hidden(&self, armour: impl Fn(usize) -> bool, crowned: bool) -> bool {
+        if self.over_armour {
+            return false;
+        }
+        let attach = self.model.attach();
+        if crowned && attach == Attach::Head {
+            return true;
+        }
+        !self.takes_helmet_off(crowned) && attach.armour_slot().is_some_and(armour)
+    }
+
+    /// How far a head item reaches above the head, in blocks.
+    pub fn rise(&self) -> f32 {
+        if self.model.attach() != Attach::Head {
+            return 0.0;
+        }
+        let top = self.model.bounds().0.y;
+        (-top - HEAD_PIXELS).max(0.0) * PIXEL * MODEL_SCALE
+    }
+
+    /// Whether the helmet is not drawn while this is.
+    pub fn takes_helmet_off(&self, crowned: bool) -> bool {
+        self.replaces_helmet && !self.over_armour && !crowned && self.model.attach() == Attach::Head
+    }
+}
+
+const HEAD_PIXELS: f32 = 8.0;
 pub const LEATHER_DEFAULT: u32 = 0xa06540;
 const LEATHER_MATERIAL: u8 = 0;
-const GLOW_FLOOR: f32 = 0.82;
-const AURA: [(f32, f32); 2] = [(0.3, 0.2), (0.75, 0.08)];
+pub(crate) const GLOW_FLOOR: f32 = 0.82;
+pub(crate) const AURA: [(f32, f32); 2] = [(0.3, 0.2), (0.75, 0.08)];
 const TEXEL_MIDDLE: [f32; 2] = [0.5; 2];
-const SPARKLE_EDGE: f32 = 0.75;
-const SPARKLE_SHARPEN: f32 = 1.6;
-const SPARKLE_FAINTEST: f32 = 0.08;
+pub(crate) const SPARKLE_EDGE: f32 = 0.75;
+pub(crate) const SPARKLE_SHARPEN: f32 = 1.6;
+pub(crate) const SPARKLE_FAINTEST: f32 = 0.08;
 const CUBE_FACES: [[u8; 4]; 6] = [
     [0, 1, 3, 2],
     [4, 6, 7, 5],
@@ -500,28 +546,6 @@ pub(crate) fn head_item_lifted(crown: &HeadItem<'_>, lift: f32) -> Mat4 {
         * Mat4::from_rotation_y(std::f32::consts::PI)
         * Mat4::from_scale(Vec3::new(BLOCK_ON_HEAD, -BLOCK_ON_HEAD, -BLOCK_ON_HEAD))
         * display_matrix(&crown.held.model.head)
-}
-
-fn hidden_by_gear(
-    item: &WornModel,
-    armour: &[Option<Armour>; ARMOUR_SLOTS],
-    crowned: bool,
-) -> bool {
-    if item.over_armour {
-        return false;
-    }
-    let attach = item.model.attach();
-    if crowned && attach == Attach::Head {
-        return true;
-    }
-    !replaces_helmet(item, crowned)
-        && attach
-            .armour_slot()
-            .is_some_and(|slot| armour[slot].is_some())
-}
-
-fn replaces_helmet(item: &WornModel, crowned: bool) -> bool {
-    item.replaces_helmet && !item.over_armour && !crowned && item.model.attach() == Attach::Head
 }
 
 fn texel_of(origin: (u32, u32), uv: [[f32; 2]; 4]) -> [f32; 2] {
@@ -618,7 +642,8 @@ pub struct EntityMesh {
     held_models: HeldModels,
     /// Labels drawn from records, before the vertices of their layers.
     labels: LabelQuads,
-    hd_capes: u8,
+    heart_icons: HeartIcons,
+    hd_capes: u16,
     still_capes: bool,
     worn: Vec<WornModel>,
     /// 3D skin layers per skin slot, classic and slim (`skin_mesh`).
@@ -652,6 +677,7 @@ impl Default for EntityMesh {
             box_instances: false,
             held_models: HeldModels::default(),
             labels: LabelQuads::default(),
+            heart_icons: HeartIcons::default(),
             hd_capes: 0,
             still_capes: false,
             worn: Vec::new(),
@@ -666,17 +692,19 @@ impl Default for EntityMesh {
 }
 
 fn held_uv(u: f32, v: f32) -> [f32; 2] {
-    sheet_uv((0, held_top(v)), u, v)
+    let [x, y] = held_shift(v);
+    sheet_uv((0, 0), u + x, v + y)
 }
 
-/// How much further down on the sheet the copy of this row of the item atlas is.
-fn held_top(v: f32) -> u32 {
+/// Added to a place in the item atlas in the row `v`: gives the place of its copy on the sheet.
+fn held_shift(v: f32) -> [f32; 2] {
+    let moved = |left: u32, top: u32, from: u32| [left as f32, top as f32 - from as f32];
     if v >= GUI_ICONS_EXTRA_TOP as f32 {
-        ENTITY_ICONS_TOP - GUI_ICONS_EXTRA_TOP
+        moved(SIDE_LEFT, ENTITY_ICONS_TOP, GUI_ICONS_EXTRA_TOP)
     } else if v >= BANNER_BAND_TOP as f32 {
-        BANNER_TOP - BANNER_BAND_TOP
+        moved(SIDE_LEFT, BANNER_TOP, BANNER_BAND_TOP)
     } else {
-        GUI_TOP
+        moved(0, GUI_TOP, 0)
     }
 }
 
@@ -818,6 +846,11 @@ impl EntityMesh {
             Layer::Emissive if self.box_instances => Layer::DetailEmissive,
             layer => layer,
         }
+    }
+
+    /// Where health labels find their hearts, for a game whose sheet is not the 1.8.9 one.
+    pub fn set_heart_icons(&mut self, icons: HeartIcons) {
+        self.heart_icons = icons;
     }
 
     pub fn set_lamp(&mut self, lamp: impl Into<Lamp>) {
@@ -1155,7 +1188,7 @@ impl EntityMesh {
         if !self.ghost {
             let rest = PlayerPose::default().skeleton(player.model);
             for item in &worn {
-                if hidden_by_gear(item, &player.armour, crowned) {
+                if item.is_hidden(|slot| player.armour[slot].is_some(), crowned) {
                     continue;
                 }
                 let mut matrices = [Mat4::IDENTITY; 6];
@@ -1637,13 +1670,12 @@ impl EntityMesh {
         }
         if let Some(cape) = player.cape {
             let rows = cape_rows(cape_root, &cape.shape, player.pose.sneaking);
-            let (origin, scale) = if let Some(index) = hd_cape_index(cape.slot) {
+            let hd = hd_cape_index(cape.slot);
+            if let Some(index) = hd {
                 self.hd_capes |= 1 << index;
-                (hd_cape_origin(index), HD_CAPE_SCALE as f32)
-            } else {
-                (slot_origin(cape.slot), 1.0)
-            };
-            self.cape_cloth(&rows, light, (origin, scale));
+            }
+            let origin = hd.map_or_else(|| slot_origin(cape.slot), hd_layout_origin);
+            self.cape_cloth(&rows, light, origin, hd.map(hd_front_origin));
         }
         let armour_hurt = if self.armour_hurt { hurt } else { 0.0 };
         let mut armour = player.armour;
@@ -1652,7 +1684,7 @@ impl EntityMesh {
             && self
                 .worn
                 .iter()
-                .any(|item| replaces_helmet(item, crown.is_some()))
+                .any(|item| item.takes_helmet_off(crown.is_some()))
         {
             armour[helmet] = None;
         }
@@ -1803,11 +1835,11 @@ impl EntityMesh {
                 y as f32 - SKULL_TEXTURE_AT.1 as f32,
             ]
         } else {
-            let [top, bottom] = model.rows.map(|v| held_top(v + dv));
+            let [top, bottom] = model.rows.map(|v| held_shift(v + dv));
             if top != bottom {
                 return false;
             }
-            [du, top as f32 + dv]
+            [top[0] + du, top[1] + dv]
         };
         let instance = ModelInstance::new(m, (self.lamp.rgb, hurt), to_sheet, held.uv_shift, tints);
         self.held_models.push(model, instance);
@@ -2026,11 +2058,20 @@ impl EntityMesh {
         &mut self,
         rows: &[Mat4; CAPE_SEGMENTS + 1],
         light: Mat3,
-        (origin, scale): ((u32, u32), f32),
+        layout: (u32, u32),
+        hd_front: Option<(u32, u32)>,
     ) {
         let segments = CAPE_SEGMENTS as f32;
         for face in box_faces(&CAPE_BOX) {
-            let [u0, v0, u1, v1] = face.uv.map(|c| c * scale);
+            let (origin, [u0, v0, u1, v1]) = match hd_front {
+                Some(front) if face.uv == CAPE_FRONT_UV => {
+                    let [left, top, right, bottom] = CAPE_FRONT_UV;
+                    let scale = HD_CAPE_SCALE as f32;
+                    let size = [(right - left) * scale, (bottom - top) * scale];
+                    (front, [0.0, 0.0, size[0], size[1]])
+                }
+                _ => (layout, face.uv),
+            };
             let [c0, c1, c2, c3] = face.corners;
             let flat = face.normal.y != 0.0;
             let strips = if flat { 1 } else { CAPE_SEGMENTS };
@@ -2179,13 +2220,28 @@ impl EntityMesh {
         );
     }
 
+    /// Whether this mesh keeps its labels as records, which a [`LabelStamp`] needs.
+    pub fn takes_stamps(&self) -> bool {
+        self.labels.records()
+    }
+
+    /// Adds a recorded label around `anchor`, facing along `axes`. `false` if it has to be drawn
+    /// again instead.
+    pub fn stamp_label(&mut self, stamp: &LabelStamp, anchor: Vec3, axes: (Vec3, Vec3)) -> bool {
+        if !self.takes_stamps() || !anchor.is_finite() {
+            return false;
+        }
+        self.labels.place(&stamp.quads, anchor, axes);
+        true
+    }
+
     pub fn label_styled(
         &mut self,
         anchor: Vec3,
         (right, up): (Vec3, Vec3),
         width: f32,
         (glyphs, lines): (
-            impl Iterator<Item = (u8, f32, Color, bool)> + Clone,
+            impl Iterator<Item = impl LabelInk> + Clone,
             impl Iterator<Item = LabelLine> + Clone,
         ),
         (sneaking, badge): (bool, impl Into<Badge>),
@@ -2210,6 +2266,12 @@ impl EntityMesh {
             Layer::DepthOnly
         } else {
             Layer::SeeThrough
+        };
+        // A shadow that wrote its depth would fight with the letters on the same plane.
+        let solid = if style.only_shadow {
+            Layer::DepthOnly
+        } else {
+            Layer::Label
         };
         // The shader leaves a negative alpha without fog.
         let behind = if sneaking || style.fog_behind_walls {
@@ -2237,10 +2299,10 @@ impl EntityMesh {
             );
         }
         let faint_alpha = style.faint * behind;
-        let faint = if sneaking {
-            Layer::Label
+        let (faint, faint_shadow) = if sneaking {
+            (solid, Layer::DepthOnly)
         } else {
-            Layer::SeeThrough
+            (Layer::SeeThrough, Layer::SeeThrough)
         };
         let left = -half + badge_width;
         let lit = move |[r, g, b, a]: Color, light: [f32; 3]| {
@@ -2249,7 +2311,7 @@ impl EntityMesh {
         let faint_light = if sneaking { style.light } else { [1.0; 3] };
         let glyphs_in = move |light: [f32; 3]| {
             let glyphs = glyphs.clone();
-            glyphs.map(move |(code, x, color, italic)| (code, x, lit(color, light), italic))
+            glyphs.map(move |ink| ink.with_color(lit(ink.color(), light)))
         };
         let lines_in = move |light: [f32; 3]| {
             let lines = lines.clone();
@@ -2258,27 +2320,14 @@ impl EntityMesh {
                 ..line
             })
         };
-        let shadowed = |light: [f32; 3]| {
-            glyphs_in(light).map(|(code, x, [r, g, b, a], italic)| {
-                (
-                    code,
-                    x,
-                    [
-                        r * LABEL_SHADOW_FACTOR,
-                        g * LABEL_SHADOW_FACTOR,
-                        b * LABEL_SHADOW_FACTOR,
-                        a,
-                    ],
-                    italic,
-                )
-            })
-        };
+        let shadowed =
+            |light: [f32; 3]| glyphs_in(light).map(|ink| ink.with_color(shadow_color(ink.color())));
         if badge.is_some() {
             self.badge(faint, &rect, -half, faint_alpha, badge);
         }
         if style.shadow {
             self.text(
-                faint,
+                faint_shadow,
                 &below,
                 left + 1.0,
                 shadowed(faint_light),
@@ -2289,13 +2338,14 @@ impl EntityMesh {
         self.lines(faint, &rect, left, lines_in(faint_light), faint_alpha);
         if !sneaking {
             if badge.is_some() {
-                self.badge(Layer::Label, &rect, -half, 1.0, badge);
+                self.badge(solid, &rect, -half, 1.0, badge);
             }
             if style.shadow {
-                self.text(Layer::Label, &below, left + 1.0, shadowed(style.light), 1.0);
+                let shadows = shadowed(style.light);
+                self.text(Layer::DepthOnly, &below, left + 1.0, shadows, 1.0);
             }
-            self.text(Layer::Label, &rect, left, glyphs_in(style.light), 1.0);
-            self.lines(Layer::Label, &rect, left, lines_in(style.light), 1.0);
+            self.text(solid, &rect, left, glyphs_in(style.light), 1.0);
+            self.lines(solid, &rect, left, lines_in(style.light), 1.0);
         }
     }
 
@@ -2324,20 +2374,22 @@ impl EntityMesh {
     }
 
     /// One line of a display entity's text with its top at `y` text units and its left edge at
-    /// `left`. `shadow` draws a copy a unit down and right in a quarter of the colour.
+    /// `left`. `only_shadow` marks the shadows of the line drawn after it.
     pub fn display_line(
         &mut self,
         m: &Mat4,
         see_through: bool,
         (left, y): (f32, f32),
-        shadow: bool,
+        only_shadow: bool,
         (glyphs, lines): (
-            impl Iterator<Item = (u8, f32, Color, bool)> + Clone,
-            impl Iterator<Item = LabelLine> + Clone,
+            impl Iterator<Item = impl LabelInk>,
+            impl Iterator<Item = LabelLine>,
         ),
     ) {
         let layer = if see_through {
             Layer::SeeThrough
+        } else if only_shadow {
+            Layer::DepthOnly
         } else {
             Layer::Label
         };
@@ -2350,34 +2402,6 @@ impl EntityMesh {
                 at(x0, y + y1),
             ]
         };
-        if shadow {
-            let below = |x0: f32, y0: f32, x1: f32, y1: f32| rect(x0, y0 + 1.0, x1, y1 + 1.0);
-            let dark = glyphs.clone().map(|(code, x, [r, g, b, a], italic)| {
-                (
-                    code,
-                    x,
-                    [
-                        r * LABEL_SHADOW_FACTOR,
-                        g * LABEL_SHADOW_FACTOR,
-                        b * LABEL_SHADOW_FACTOR,
-                        a,
-                    ],
-                    italic,
-                )
-            });
-            self.text(layer, &below, left + 1.0, dark, 1.0);
-            let dark = lines.clone().map(|line| {
-                let [r, g, b, a] = line.color;
-                let color = [
-                    r * LABEL_SHADOW_FACTOR,
-                    g * LABEL_SHADOW_FACTOR,
-                    b * LABEL_SHADOW_FACTOR,
-                    a,
-                ];
-                LabelLine { color, ..line }
-            });
-            self.lines(layer, &below, left + 1.0, dark, 1.0);
-        }
         self.text(layer, &rect, left, glyphs, 1.0);
         self.lines(layer, &rect, left, lines, 1.0);
     }
@@ -2390,7 +2414,7 @@ impl EntityMesh {
     pub fn world_text(
         &mut self,
         plane: WorldTextPlane,
-        glyphs: impl Iterator<Item = (u8, f32, Color, bool)> + Clone,
+        glyphs: impl Iterator<Item = impl LabelInk> + Clone,
         lines: impl Iterator<Item = LabelLine> + Clone,
         outline: Option<Color>,
     ) {
@@ -2404,9 +2428,7 @@ impl EntityMesh {
         let at =
             |x: f32, y: f32, depth: f32| anchor + lift * depth + right * (x * px) - up * (y * px);
         if let Some(color) = outline {
-            let shade = glyphs
-                .clone()
-                .map(move |(code, x, _, italic)| (code, x, color, italic));
+            let shade = glyphs.clone().map(move |ink| ink.with_color(color));
             for (dx, dy) in WORLD_OUTLINE {
                 let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
                     [
@@ -2554,17 +2576,17 @@ impl EntityMesh {
     }
 
     fn heart_icon(&mut self, corners: [Vec3; 4], u: u8, color: Color) {
-        let origin = (GUI_ICONS.x, GUI_TOP + GUI_ICONS.y);
-        let u = f32::from(u);
-        let end = u + hearts::SIZE;
+        let [x, y] = self.heart_icons.place(u);
+        let origin = (x, GUI_TOP + y);
+        let end = hearts::SIZE;
         self.quad(
             Layer::Label,
             corners,
             [
-                sheet_uv(origin, u, 0.0),
+                sheet_uv(origin, 0.0, 0.0),
                 sheet_uv(origin, end, 0.0),
-                sheet_uv(origin, end, hearts::SIZE),
-                sheet_uv(origin, u, hearts::SIZE),
+                sheet_uv(origin, end, end),
+                sheet_uv(origin, 0.0, end),
             ],
             color,
             [if color == [1.0; 4] { 1.0 } else { 2.0 }, 0.0],
@@ -2596,34 +2618,84 @@ impl EntityMesh {
         layer: Layer,
         rect: &impl Fn(f32, f32, f32, f32) -> [Vec3; 4],
         left: f32,
-        glyphs: impl Iterator<Item = (u8, f32, Color, bool)>,
+        glyphs: impl Iterator<Item = impl LabelInk>,
         alpha: f32,
     ) {
-        for (code, x, tint, italic) in glyphs {
-            if code == b' ' || code >= 128 {
-                continue;
-            }
-            let x = left + x;
-            let u = f32::from(code % 16) * GLYPH_CELL;
-            let v = f32::from(code / 16) * GLYPH_CELL;
-            let uv = [
-                sheet_uv(FONT_ORIGIN, u, v),
-                sheet_uv(FONT_ORIGIN, u + GLYPH_CELL, v),
-                sheet_uv(FONT_ORIGIN, u + GLYPH_CELL, v + GLYPH_CELL),
-                sheet_uv(FONT_ORIGIN, u, v + GLYPH_CELL),
-            ];
-            let lean = if italic { 1.0 } else { 0.0 };
-            let top = rect(x + lean, 0.0, x + GLYPH_CELL + lean, GLYPH_CELL);
-            let bottom = rect(x - lean, 0.0, x + GLYPH_CELL - lean, GLYPH_CELL);
+        for ink in glyphs {
+            let Some(piece) = ink.piece() else { continue };
+            let (x0, y0) = (left + piece.at[0], piece.at[1]);
+            let (x1, y1) = (x0 + piece.size[0], y0 + piece.size[1]);
+            let [lean, back] = piece.lean;
+            let top = rect(x0 + lean, y0, x1 + lean, y1);
+            let bottom = rect(x0 + back, y0, x1 + back, y1);
+            let [r, g, b, a] = ink.color();
             self.quad(
                 layer,
                 [top[0], top[1], bottom[2], bottom[3]],
-                uv,
-                [tint[0], tint[1], tint[2], tint[3] * alpha],
+                piece.uv,
+                [r, g, b, a * alpha],
                 [1.0, 0.0],
             );
         }
     }
+}
+
+/// What a line of a label draws: a letter of the sheet, or of a cell of its own.
+pub trait LabelInk: Copy {
+    fn color(&self) -> Color;
+    fn with_color(self, color: Color) -> Self;
+    /// `None` when there is nothing to see.
+    fn piece(&self) -> Option<LabelPiece>;
+}
+
+/// The place of a letter on its line in text units, and its picture on the sheet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LabelPiece {
+    pub at: [f32; 2],
+    pub size: [f32; 2],
+    /// How far a slanted letter is moved to the right at its top and at its bottom.
+    pub lean: [f32; 2],
+    pub uv: [[f32; 2]; 4],
+}
+
+/// A character code of the 128 x 128 sheet, its place, its colour and whether it slants.
+impl LabelInk for (u8, f32, Color, bool) {
+    fn color(&self) -> Color {
+        self.2
+    }
+
+    fn with_color(self, color: Color) -> Self {
+        (self.0, self.1, color, self.3)
+    }
+
+    fn piece(&self) -> Option<LabelPiece> {
+        let (code, x, _, italic) = *self;
+        if code == b' ' || code >= 128 {
+            return None;
+        }
+        let u = f32::from(code % 16) * GLYPH_CELL;
+        let v = f32::from(code / 16) * GLYPH_CELL;
+        Some(LabelPiece {
+            at: [x, 0.0],
+            size: [GLYPH_CELL; 2],
+            lean: if italic { [1.0, -1.0] } else { [0.0; 2] },
+            uv: [
+                sheet_uv(FONT_ORIGIN, u, v),
+                sheet_uv(FONT_ORIGIN, u + GLYPH_CELL, v),
+                sheet_uv(FONT_ORIGIN, u + GLYPH_CELL, v + GLYPH_CELL),
+                sheet_uv(FONT_ORIGIN, u, v + GLYPH_CELL),
+            ],
+        })
+    }
+}
+
+fn shadow_color([r, g, b, a]: Color) -> Color {
+    [
+        r * LABEL_SHADOW_FACTOR,
+        g * LABEL_SHADOW_FACTOR,
+        b * LABEL_SHADOW_FACTOR,
+        a,
+    ]
 }
 
 pub enum HealthLabel<G> {
@@ -2655,6 +2727,27 @@ const WORLD_OUTLINE: [(f32, f32); 8] = [
     (1.0, 1.0),
 ];
 
+/// A label laid out once, to be placed in later frames without laying it out again.
+#[derive(Debug, Default)]
+pub struct LabelStamp {
+    quads: LabelQuads,
+}
+
+impl LabelStamp {
+    /// Keeps what `draw` puts on `scratch`, a mesh that takes stamps, for a label at the anchor and
+    /// along the axes it is given. `false` if some of it cannot be kept.
+    pub fn record(
+        &mut self,
+        scratch: &mut EntityMesh,
+        draw: impl FnOnce(&mut EntityMesh, Vec3, (Vec3, Vec3)),
+    ) -> bool {
+        scratch.clear();
+        draw(scratch, Vec3::ZERO, (Vec3::X, Vec3::Y));
+        self.quads.copy_from(&scratch.labels);
+        scratch.takes_stamps() && scratch.batches.iter().all(Batch::is_empty)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LabelStyle {
     pub background: bool,
@@ -2669,6 +2762,8 @@ pub struct LabelStyle {
     pub light: [f32; 3],
     /// Whether fog, also that of Blindness and Darkness, hides a name behind a wall.
     pub fog_behind_walls: bool,
+    /// Whether this label is the shadow of the one drawn after it in the same place.
+    pub only_shadow: bool,
 }
 
 impl Default for LabelStyle {
@@ -2681,6 +2776,7 @@ impl Default for LabelStyle {
             faint: LABEL_FAINT_ALPHA,
             light: [1.0; 3],
             fog_behind_walls: true,
+            only_shadow: false,
         }
     }
 }
@@ -2978,7 +3074,8 @@ const PACK_PIPELINES: usize = 2;
 /// Where shader packs find white in the sheet, for quads without a texture. No skin or cape is there.
 const WHITE_ORIGIN: (u32, u32) = (SHEET_WIDTH - WHITE_SIZE, HD_CAPE_TOP);
 const WHITE_SIZE: u32 = 4;
-const _: () = assert!(HD_CAPES as u32 * HD_CAPE_WIDTH <= SHEET_WIDTH - WHITE_SIZE);
+const _: () =
+    assert!(CAPE_LAYOUT_LEFT + CAPE_LAYOUT_COLUMNS * CAPE_LAYOUT.0 <= SHEET_WIDTH - WHITE_SIZE);
 
 /// What a shader pack gets of `base`, a color lit with `own`, the mesh lamp, when `lamp` is the whole light of the
 /// quad: the light of a place baked into `base` comes out, a tint or dye stays.
@@ -3738,14 +3835,20 @@ impl EntityRenderer {
         true
     }
 
-    pub fn set_hd_cape(&self, queue: &GatedQueue, index: u16, image: &Image) -> bool {
-        let fits = index < HD_CAPES
-            && image.width == HD_CAPE_WIDTH
-            && image.height == HD_CAPE_HEIGHT
-            && image.rgba.len() == (image.width * image.height * 4) as usize;
+    pub fn set_hd_cape(&self, queue: &GatedQueue, index: u16, cape: &Image, front: &[u8]) -> bool {
+        let (width, height) = CAPE_LAYOUT;
+        let fits = cape.width >= width
+            && cape.height >= height
+            && cape.rgba.len() == cape.width as usize * cape.height as usize * 4
+            && self.set_hd_cape_front(queue, index, front);
         if fits {
-            let layout = Region::image(image.width, image.height);
-            self.write_region(queue, &image.rgba, hd_cape_origin(index), layout);
+            let layout = Region {
+                offset: 0,
+                stride: cape.width * 4,
+                width,
+                height,
+            };
+            self.write_region(queue, &cape.rgba, hd_layout_origin(index), layout);
         }
         fits
     }
@@ -3767,25 +3870,24 @@ impl EntityRenderer {
         let (w, h) = HD_CAPE_FRONT;
         let fits = index < HD_CAPES && face.len() == (w * h * 4) as usize;
         if fits {
-            let (x, y) = hd_cape_origin(index);
-            let origin = (x + HD_CAPE_SCALE, y + HD_CAPE_SCALE);
-            self.write_region(queue, face, origin, Region::image(w, h));
+            self.write_region(queue, face, hd_front_origin(index), Region::image(w, h));
         }
         fits
     }
 
-    /// Writes a 128x128 glyph sheet (`font/ascii.png`) where world labels
-    /// read their glyphs, for clients that bring their own font image.
+    /// Writes a square glyph sheet (`font/ascii.png`) where world labels read their glyphs, for
+    /// clients that bring their own font image. A pack's sheet of another size is stretched.
     pub fn set_label_font(&self, queue: &GatedQueue, sheet: &Image) -> bool {
-        let fits = sheet.width == GUI_FONT.size
-            && sheet.height == GUI_FONT.size
-            && sheet.rgba.len() == (sheet.width * sheet.height * 4) as usize;
+        let fits = sheet.width > 0
+            && sheet.width == sheet.height
+            && sheet.rgba.len() as u64 == u64::from(sheet.width).pow(2) * 4;
         if fits {
+            let shown = mako_assets::fitted(sheet, [GUI_FONT.size; 2]);
             self.write_region(
                 queue,
-                &sheet.rgba,
+                &shown.rgba,
                 FONT_ORIGIN,
-                Region::image(sheet.width, sheet.height),
+                Region::image(shown.width, shown.height),
             );
         }
         fits
@@ -3811,7 +3913,7 @@ impl EntityRenderer {
         self.write_region(
             queue,
             gui_rgba,
-            (0, ENTITY_ICONS_TOP),
+            (SIDE_LEFT, ENTITY_ICONS_TOP),
             Region {
                 offset: u64::from(GUI_ICONS_EXTRA_TOP * GUI_ATLAS_SIZE * 4),
                 stride: GUI_ATLAS_SIZE * 4,
@@ -3836,7 +3938,7 @@ impl EntityRenderer {
             self.write_region(queue, &image.rgba, (x, GUI_TOP + y), layout);
         } else if y >= BANNER_BAND_TOP && y + height <= GUI_WINDOWS_TOP {
             let top = BANNER_TOP + y - BANNER_BAND_TOP;
-            self.write_region(queue, &image.rgba, (x, top), layout);
+            self.write_region(queue, &image.rgba, (SIDE_LEFT + x, top), layout);
         }
         true
     }
@@ -3899,7 +4001,7 @@ impl EntityRenderer {
             return false;
         }
         let layout = Region::image(GLINT_SIZE, GLINT_SIZE);
-        self.write_region(queue, &image.rgba, (0, GLINT_TOP), layout);
+        self.write_region(queue, &image.rgba, (SIDE_LEFT, GLINT_TOP), layout);
         true
     }
 
@@ -4153,6 +4255,89 @@ mod tests {
             "{top}"
         );
         assert!(face.z < 0.0, "{face}");
+    }
+
+    #[test]
+    fn a_worn_skull_faces_where_the_head_of_its_wearer_does() {
+        let side = |z: f32| mako_assets::HeldQuad {
+            corners: [[0.0, 1.0, z], [1.0, 1.0, z], [1.0, 0.0, z], [0.0, 0.0, z]],
+            uv: [[0.0; 2]; 4],
+            normal: [0.0, 0.0, z * 2.0 - 1.0],
+            tint: TINT_NONE,
+        };
+        let model = HeldModel {
+            quads: vec![side(1.0), side(0.0)],
+            block: true,
+            frame_turned: false,
+            third_person: Default::default(),
+            first_person: Default::default(),
+            head: Default::default(),
+        };
+        let crown = HeadItem {
+            held: HeldItem {
+                model: &model,
+                enchanted: false,
+                uv_shift: [0.0; 2],
+                skull_skin: None,
+                tints: [[1.0; 4]; 5],
+            },
+            skull: true,
+        };
+        let facing = |sides: &[Vec3]| {
+            let centre = |side: &[Vec3]| side.iter().copied().sum::<Vec3>() / 4.0;
+            (centre(&sides[..4]) - centre(&sides[4..8])).normalize()
+        };
+        let turned = Vec3::new(-0.866_025_4, -0.5, 0.0);
+        let mut wearer = player(SkinModel::Classic, false);
+        wearer.pose.head_yaw = 60.0;
+        wearer.pose.head_pitch = 30.0;
+
+        let mut bare = EntityMesh::default();
+        bare.player_dressed(&wearer, None, None);
+        let mut dressed = EntityMesh::default();
+        dressed.player_dressed(&wearer, None, Some(&crown));
+        let head: Vec<Vec3> = bare.positions().take(8).collect();
+        let skull: Vec<Vec3> = dressed.positions().skip(bare.positions().count()).collect();
+        assert_eq!(skull.len(), 8);
+        assert!(facing(&head).distance(turned) < 1e-3, "{}", facing(&head));
+        assert!(facing(&skull).distance(turned) < 1e-3, "{}", facing(&skull));
+
+        for mouse in [(0.0, 0.0), (60.0, -30.0), (-60.0, 30.0)] {
+            let mut bare = EntityMesh::default();
+            bare.inventory_player_items(&wearer, (100.0, 100.0), mouse, 30.0, None, None);
+            let mut dressed = EntityMesh::default();
+            dressed.inventory_player_items(
+                &wearer,
+                (100.0, 100.0),
+                mouse,
+                30.0,
+                None,
+                Some(&crown),
+            );
+            let head: Vec<Vec3> = bare.positions().take(8).collect();
+            let skull: Vec<Vec3> = dressed.positions().skip(bare.positions().count()).collect();
+            assert_eq!(skull.len(), 8);
+            assert!(
+                facing(&skull).distance(facing(&head)) < 1e-3,
+                "{mouse:?} {} {}",
+                facing(&skull),
+                facing(&head)
+            );
+        }
+
+        let mut zombie = crate::mob_model::MobInstance::new(
+            crate::mob_model::MobKind::Zombie,
+            crate::mob_model::MobLook::default(),
+            Vec3::new(0.5, 64.0, 0.5),
+        );
+        zombie.body_yaw = 30.0;
+        zombie.head_yaw = 60.0;
+        zombie.head_pitch = 30.0;
+        let mut mesh = EntityMesh::default();
+        mesh.mob_crown(&zombie, &crown);
+        let skull: Vec<Vec3> = mesh.positions().collect();
+        assert_eq!(skull.len(), 8);
+        assert!(facing(&skull).distance(turned) < 1e-3, "{}", facing(&skull));
     }
 
     fn player(model: SkinModel, textured: bool) -> PlayerInstance {
@@ -4676,7 +4861,7 @@ mod tests {
     fn the_shader_knows_the_sheet_layout() {
         let wgsl = include_str!("entities.wgsl");
         assert!(wgsl.contains(&format!("vec2<f32>({}.0, {}.0)", SHEET_WIDTH, SHEET_HEIGHT)));
-        assert!(wgsl.contains(&format!("vec2<f32>(0.0, {}.0)", GLINT_TOP)));
+        assert!(wgsl.contains(&format!("vec2<f32>({SIDE_LEFT}.0, {GLINT_TOP}.0)")));
         assert!(wgsl.contains(&format!(
             "BORDER_ORIGIN: vec2<f32> = vec2<f32>(0.0, {}.0)",
             BORDER_ORIGIN.1
@@ -4698,29 +4883,39 @@ mod tests {
 
     #[test]
     fn the_sheet_height_matches_the_shader_constant() {
-        assert_eq!(SHEET_HEIGHT, 8064);
+        assert_eq!(SHEET_HEIGHT, 5952);
     }
 
     #[test]
-    fn held_banner_textures_come_from_the_banner_band_below_the_maps() {
+    fn held_textures_come_from_their_copy_beside_the_gui() {
+        let on_sheet = |u, v| {
+            let [x, y] = held_uv(u, v);
+            (
+                (x * SHEET_WIDTH as f32).round() as u32,
+                (y * SHEET_HEIGHT as f32).round() as u32,
+            )
+        };
         let band = BANNER_BAND_TOP as f32;
-        let [_, v] = held_uv(192.0, band + 64.0);
-        assert_eq!((v * SHEET_HEIGHT as f32).round(), (BANNER_TOP + 64) as f32);
-        let [_, v] = held_uv(10.0, 384.0);
-        assert_eq!((v * SHEET_HEIGHT as f32).round(), (GUI_TOP + 384) as f32);
-        const { assert!(BANNER_TOP + BANNER_BAND_HEIGHT == ENTITY_ICONS_TOP) };
-        const { assert!(ENTITY_ICONS_TOP + GUI_ICONS_EXTRA_HEIGHT == SHEET_HEIGHT) };
+        assert_eq!(
+            on_sheet(192.0, band + 64.0),
+            (SIDE_LEFT + 192, BANNER_TOP + 64)
+        );
+        assert_eq!(on_sheet(10.0, 384.0), (10, GUI_TOP + 384));
+        let extra = GUI_ICONS_EXTRA_TOP as f32;
+        assert_eq!(
+            on_sheet(16.0, extra + 32.0),
+            (SIDE_LEFT + 16, ENTITY_ICONS_TOP + 32)
+        );
         const { assert!(BANNER_BAND_TOP >= GUI_ATLAS_SIZE) };
     }
     #[test]
     fn the_sheet_leaves_room_for_armour_and_the_gui_copy() {
         const { assert!(ARMOUR_TOP + 32 <= GUI_TOP) };
         assert_eq!(MOB_TOP, GUI_TOP + GUI_ATLAS_SIZE);
-        assert_eq!(GLINT_TOP, MOB_TOP + MOB_AREA_HEIGHT);
-        assert_eq!(MAP_TOP, GLINT_TOP + GLINT_SIZE);
-        assert_eq!(BANNER_TOP, MAP_TOP + MAP_AREA_HEIGHT);
-        assert_eq!(ENTITY_ICONS_TOP, BANNER_TOP + BANNER_BAND_HEIGHT);
-        assert_eq!(SHEET_HEIGHT, ENTITY_ICONS_TOP + GUI_ICONS_EXTRA_HEIGHT);
+        assert_eq!(MAP_TOP, MOB_TOP + MOB_AREA_HEIGHT);
+        assert_eq!(SHEET_HEIGHT, MAP_TOP + MAP_AREA_HEIGHT);
+        assert_eq!(BANNER_TOP, ENTITY_ICONS_TOP + GUI_ICONS_EXTRA_HEIGHT);
+        assert_eq!(GLINT_TOP, BANNER_TOP + BANNER_BAND_HEIGHT);
         assert!(BORDER_ORIGIN.1 + BORDER_TEXTURE_SIZE <= SHEET_HEIGHT);
         assert!(MAP_ICONS_ORIGIN.0 + MAP_PIXELS <= SHEET_WIDTH);
         assert!(armour_origin(ARMOUR_TEXTURES - 1).0 + ARMOUR_WIDTH <= SHEET_WIDTH);
@@ -4940,7 +5135,7 @@ mod tests {
             assert!(y + SKIN_SIZE <= HD_CAPE_TOP, "slot {slot} at {x},{y}");
             assert!(hd_cape_index(slot).is_none());
         }
-        const { assert!(HD_CAPE_TOP + HD_CAPE_HEIGHT <= SKIN_AREA_HEIGHT) };
+        const { assert!(HD_CAPE_TOP + HD_CAPE_FRONT.1 <= SKIN_AREA_HEIGHT) };
         for index in 0..HD_CAPES {
             assert_eq!(hd_cape_index(hd_cape_slot(index)), Some(index));
         }
@@ -4961,13 +5156,15 @@ mod tests {
         });
         assert!(mesh.uses_hd_cape(1) && !mesh.uses_hd_cape(0));
         let cape = &mesh.batches[0].vertices[6 * 24..];
-        assert!(in_cell(
-            cape,
-            hd_cape_origin(1),
-            HD_CAPE_WIDTH as f32,
-            HD_CAPE_HEIGHT as f32
-        ));
-        assert!(!in_cell(cape, hd_cape_origin(1), 22.0, 17.0));
+        let (front, sides): (Vec<_>, Vec<_>) = cape
+            .chunks(4)
+            .partition(|quad| in_cell(quad, hd_front_origin(1), 150.0, 240.0));
+        assert_eq!(front.len(), CAPE_SEGMENTS);
+        assert!(
+            sides
+                .iter()
+                .all(|quad| in_cell(quad, hd_layout_origin(1), 22.0, 17.0))
+        );
         mesh.clear();
         assert!(!mesh.uses_hd_cape(1));
     }
@@ -5224,13 +5421,45 @@ mod tests {
             shadow: true,
             ..LabelStyle::default()
         });
+        let shadow = &mesh.batches[Layer::DepthOnly as usize].vertices;
         let solid = &mesh.batches[Layer::Label as usize].vertices;
-        assert_eq!(solid.len(), 8);
-        assert_eq!(solid[0].color, [0.25, 0.25, 0.25, 1.0]);
-        assert_eq!(solid[4].color, [1.0, 1.0, 1.0, 1.0]);
+        assert_eq!((shadow.len(), solid.len()), (4, 4));
+        assert_eq!(shadow[0].color, [0.25, 0.25, 0.25, 1.0]);
+        assert_eq!(solid[0].color, [1.0, 1.0, 1.0, 1.0]);
         let s = NAME_TAG_SCALE;
-        assert!((solid[0].pos[0] - solid[4].pos[0] - s).abs() < 1e-6);
-        assert!((solid[4].pos[1] - solid[0].pos[1] - s).abs() < 1e-6);
+        assert!((shadow[0].pos[0] - solid[0].pos[0] - s).abs() < 1e-6);
+        assert!((solid[0].pos[1] - shadow[0].pos[1] - s).abs() < 1e-6);
+    }
+
+    /// A shadow lies on the plane of its letters. If both wrote their depth, rounding would decide
+    /// which of the two is seen, and letters came out dim and broken.
+    #[test]
+    fn no_shadow_writes_depth_in_front_of_its_letters() {
+        for sneaking in [false, true] {
+            let mut mesh = EntityMesh::default();
+            let style = LabelStyle {
+                only_shadow: true,
+                ..LabelStyle::default()
+            };
+            mesh.label_styled(
+                Vec3::ZERO,
+                (Vec3::X, Vec3::Y),
+                8.0,
+                (
+                    std::iter::once((b'a', 0.0, [0.25; 4], false)),
+                    std::iter::empty(),
+                ),
+                (sneaking, false),
+                style,
+            );
+            assert!(mesh.batches[Layer::Label as usize].is_empty(), "{sneaking}");
+        }
+        let mut mesh = EntityMesh::default();
+        let glyph = std::iter::once((b'a', 0.0, [0.25; 4], false));
+        let content = (glyph, std::iter::empty());
+        mesh.display_line(&Mat4::IDENTITY, false, (0.0, 0.0), true, content);
+        assert!(mesh.batches[Layer::Label as usize].is_empty());
+        assert_eq!(mesh.batches[Layer::DepthOnly as usize].index_count(), 6);
     }
 
     #[test]
@@ -5481,6 +5710,29 @@ mod tests {
     }
 
     #[test]
+    fn a_game_with_its_own_sheet_says_where_the_hearts_are() {
+        let mut mesh = EntityMesh::default();
+        mesh.set_heart_icons(HeartIcons(std::array::from_fn(|i| [i as u32 * 10, 26])));
+        mesh.clear();
+        let bar = HeartBar::new(1.0, 2.0, 0.0, hearts::HeartColor::Normal);
+        mesh.health_label(
+            Vec3::ZERO,
+            Vec3::X,
+            Vec3::Y,
+            HealthLabel::Hearts::<std::iter::Empty<(u8, f32)>>(bar),
+            [1.0; 4],
+            false,
+        );
+        let corners: Vec<_> = mesh.batches[Layer::Label as usize]
+            .vertices
+            .chunks(4)
+            .map(|quad| quad[0].uv)
+            .collect();
+        let at = |x| sheet_uv((0, GUI_TOP), x, 26.0);
+        assert_eq!(corners, [at(0.0), at(20.0)]);
+    }
+
+    #[test]
     fn non_finite_positions_are_dropped() {
         let mut mesh = EntityMesh::default();
         mesh.player(&PlayerInstance {
@@ -5585,6 +5837,19 @@ mod tests {
     fn headless(mut player: PlayerInstance) -> PlayerInstance {
         player.armour[3] = None;
         player
+    }
+
+    #[test]
+    fn a_tall_hat_rises_over_the_head_and_a_back_item_does_not() {
+        let tall = r#"{"format_version":"1.12.0","minecraft:geometry":[{"description":{"identifier":"geometry.t","texture_width":32,"texture_height":32},"bones":[{"name":"hat","cubes":[{"origin":[-4,31,-4],"size":[8,9,8],"uv":[0,0]}]}]}]}"#;
+        let worn = |attach| WornModel {
+            model: std::sync::Arc::new(
+                CosmeticModel::parse(tall.as_bytes(), attach, (32, 32)).unwrap(),
+            ),
+            ..hat(false, 0)
+        };
+        assert_eq!(worn(Attach::Head).rise(), 8.0 * PIXEL * MODEL_SCALE);
+        assert_eq!(worn(Attach::Back).rise(), 0.0);
     }
 
     fn replacing(over_armour: bool) -> WornModel {
@@ -6558,5 +6823,44 @@ mod tests {
             0
         );
         assert!(geometry.is_empty());
+    }
+
+    #[test]
+    fn a_stamped_label_has_the_vertices_of_a_drawn_one() {
+        let axes = (Vec3::new(0.6, 0.0, -0.8), Vec3::new(0.0, 1.0, 0.0));
+        let anchor = Vec3::new(12.5, -3.25, 40.0);
+        let style = LabelStyle {
+            shadow: true,
+            scale: 2.0,
+            ..LabelStyle::default()
+        };
+        for sneaking in [false, true] {
+            let draw = |mesh: &mut EntityMesh, anchor, axes| {
+                let glyphs = [(b'a', 0.0, [1.0; 4], false), (b'b', 6.0, [0.5; 4], true)];
+                mesh.label_styled(
+                    anchor,
+                    axes,
+                    12.0,
+                    (glyphs.into_iter(), std::iter::empty()),
+                    (sneaking, false),
+                    style,
+                );
+            };
+            let mut drawn = EntityMesh::with_box_instances();
+            draw(&mut drawn, anchor, axes);
+            let mut stamp = LabelStamp::default();
+            assert!(stamp.record(&mut EntityMesh::with_box_instances(), draw));
+            let mut stamped = EntityMesh::with_box_instances();
+            assert!(stamped.stamp_label(&stamp, anchor, axes));
+            for layer in LABEL_LAYERS {
+                let [a, b] = [&drawn, &stamped].map(|mesh| mesh.flattened(layer as usize));
+                assert_eq!(a.len(), b.len());
+                for (a, b) in a.iter().zip(&b) {
+                    assert!(Vec3::from(a.pos).abs_diff_eq(Vec3::from(b.pos), 1e-4));
+                    assert_eq!((a.uv, a.color, a.extra), (b.uv, b.color, b.extra));
+                }
+            }
+        }
+        assert!(!EntityMesh::default().stamp_label(&LabelStamp::default(), anchor, axes));
     }
 }

@@ -28,13 +28,18 @@ function namespace(object) {
   };
 }
 
-function site({ file, env } = {}) {
+const RELEASES = "https://api.github.com/repos/makoclient/makoclient/releases?per_page=20";
+const assetUrl = (version, end) =>
+  `https://github.com/makoclient/makoclient/releases/download/v${version}/MakoClient-${version}-${end}`;
+
+function site({ file, env, releases } = {}) {
   const original = globalThis.fetch;
   const storage = memory();
   const counter = new DownloadCounter({ storage });
   const jobs = [];
   globalThis.fetch = async (url) => {
     if (url === LATEST) return Response.json({ platforms: { "windows-x86_64-nsis": { url: FILE } } });
+    if (url === RELEASES && releases) return Response.json(releases);
     if (url === FILE) return file ? file() : new Response(chunks(), { headers: { "Content-Length": String(BYTES.length) } });
     throw new Error(`unexpected ${url}`);
   };
@@ -66,6 +71,29 @@ function assertRedirect(response) {
   assert.equal(response.headers.get("Location"), FILE);
   assert.equal(response.headers.get("Cache-Control"), "no-store");
 }
+
+test("Linux and ARM64 downloads come from the newest full release, not from a pre-release", async () => {
+  const ends = ["linux-x86_64.AppImage", "linux-aarch64.AppImage", "windows-arm64-setup.exe"];
+  const release = (version, prerelease, files = ends) => ({
+    tag_name: `v${version}`,
+    prerelease,
+    assets: files.map((end) => {
+      const url = assetUrl(version, end);
+      return { name: url.split("/").pop(), browser_download_url: url };
+    }),
+  });
+  const releases = [release("0.2.1", true), release("0.2.0", false, []), release("0.1.35", false)];
+  const s = site({ env: {}, releases });
+  try {
+    for (const [path, end] of [["linux", ends[0]], ["linux-arm64", ends[1]], ["windows-arm64", ends[2]]]) {
+      const response = await s.get(BROWSER, "GET", `/download/${path}`);
+      assert.equal(response.status, 302);
+      assert.equal(response.headers.get("Location"), assetUrl("0.1.35", end));
+    }
+  } finally {
+    s.restore();
+  }
+});
 
 test("a browser download counts click then finished and delivers the same bytes", async () => {
   const s = site();
@@ -260,4 +288,19 @@ test("count.json has the totals", async () => {
   } finally {
     s.restore();
   }
+});
+
+test("the static files' temporary redirects are sent as permanent ones", async () => {
+  const env = { ASSETS: { fetch: async () => new Response(null, { status: 307, headers: { Location: "/download" } }) } };
+  const response = await worker.fetch(new Request("https://makoclient.com/download.html"), env, {});
+  assert.equal(response.status, 301);
+  assert.equal(response.headers.get("Location"), "/download");
+});
+
+test("pictures and videos are cached for a day, pages are not", async () => {
+  const env = { ASSETS: { fetch: async () => new Response("x", { headers: { "Cache-Control": "public, max-age=0" } }) } };
+  const get = async (path) => (await worker.fetch(new Request(`https://makoclient.com${path}`), env, {})).headers.get("Cache-Control");
+  assert.equal(await get("/assets/bench/lunar.png"), "public, max-age=86400");
+  assert.equal(await get("/assets/bench/mako-vs-lunar.mp4"), "public, max-age=86400");
+  assert.equal(await get("/download"), "public, max-age=0");
 });

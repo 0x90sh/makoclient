@@ -785,3 +785,22 @@ fn a_garbled_failed_version_file_is_ignored() {
     fs::write(root.join(FAILED), vec![b'9'; 5000]).expect("failed file");
     assert_eq!(failed_version(fixture.dir.path()), None);
 }
+
+#[test]
+fn a_delta_that_cannot_be_handed_over_makes_way_for_the_whole_file() -> DeltaResult<()> {
+    use crate::update::{Staged, Updates};
+    let fixture = Fixture::new();
+    let updates = Updates::new(None, true, "0.3.0".into());
+    updates.stage(Staged::files(VERSION.into(), fixture.prepare()?));
+    let Ok(staged) = updates.begin_install(false) else {
+        panic!("the staged update is not ready");
+    };
+    let marker = fixture.dir.path().join("update-target");
+    // Without a launcher there is no helper that could finish the update.
+    let installed = updates.finish_install(staged, &marker, Path::new(""));
+    assert_eq!(installed, None);
+    assert!(updates.failed() && updates.delta_failed(VERSION));
+    assert_eq!(updates.failed_version(), None);
+    assert!(updates.for_channel_change().delta_failed(VERSION));
+    Ok(())
+}

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use mako_client_v774::v774_ambient::{Ambient, Sample};
+use mako_client_v774::v774_ambient::{Ambient, Marks, Sample};
 use mako_client_v774::v774_effects::Effects;
 use mako_particles::{Behaviour, Particle};
 use mako_physics_v774::BlockPhysicsTable;
@@ -104,8 +104,9 @@ fn made(name: &str, ticks: u32) -> Vec<Particle> {
             game_time: i64::from(tick),
             raining: false,
             thundering: false,
-            held: None,
+            marks: Marks::None,
             biome_name: &|_| None,
+            biome_blend: 2,
         };
         ambient.tick(&world, &registry, &mut effects, &sample, &mut Vec::new());
         out.extend_from_slice(effects.particles());

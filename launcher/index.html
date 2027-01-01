@@ -461,7 +461,7 @@
                 </div>
                 <div class="settings-links" id="send-nothing-card">
                   <button class="text-link" id="see-sent" type="button" aria-expanded="false" aria-controls="data-list">See everything we send</button>
-                  <button class="text-link" id="send-nothing" type="button">Turn all off</button>
+                  <button class="text-link" id="send-nothing" type="button">Turn off all reports</button>
                   <span class="sr-only" id="send-nothing-summary" role="status"></span>
                 </div>
                 <div class="settings-box data-list" id="data-list" hidden>
@@ -469,11 +469,15 @@
                   <dl>
                     <div>
                       <dt>Update check</dt>
-                      <dd>Your update channel, OS, CPU type and launcher version, to updates.makoclient.com, and a download of the changed files. Only with Automatic updates on, or when you press Check for updates.</dd>
+                      <dd>At every start of the launcher, also with Automatic updates off, and when you change the channel. On Windows your update channel, OS, CPU type and launcher version go to updates.makoclient.com. On Linux and macOS the launcher version goes to github.com, which sees your IP address like any website. Automatic updates adds a check every 6 hours and the download by itself.</dd>
                     </div>
                     <div>
                       <dt>Crash reports</dt>
                       <dd>Version, OS, graphics card, error text and backtrace, to api.makoclient.com. On by default. No name, account or install ID. You can turn them off above.</dd>
+                    </div>
+                    <div>
+                      <dt>Player count and playing now</dt>
+                      <dd>Once a day the client version, OS and CPU type, the date and the minutes you played on an earlier day. While the game is open, every 5 minutes, a random number that is new at each start, the version and system, and whether you are in a menu, in a world or on a server. Both to api.makoclient.com, without your name or account. You can turn it off above.</dd>
                     </div>
                     <div>
                       <dt>Usage statistics, benchmark results and Quick setup results</dt>
@@ -485,15 +489,39 @@
                     </div>
                     <div>
                       <dt>Mako cosmetics</dt>
-                      <dd>While you play signed in: the cape you wear and the UUIDs of players you see, without names, to api.makoclient.com, to show Mako capes. Servers can turn this off.</dd>
+                      <dd>While you play signed in: the cape and hat you wear and the UUIDs of players you see, without names, to api.makoclient.com, to show Mako cosmetics. Servers can turn this off.</dd>
+                    </div>
+                    <div>
+                      <dt>Mako Coins and the Store</dt>
+                      <dd>While you play signed in, with your account, to api.makoclient.com: the minutes you played, every 10 minutes and when you quit, your daily reward, what you buy and the codes you claim. We keep how many minutes you played on each day. There is no switch for this.</dd>
+                    </div>
+                    <div>
+                      <dt>Discord</dt>
+                      <dd>Your Discord ID, name and picture, to api.makoclient.com. Only if you link your account.</dd>
+                    </div>
+                    <div>
+                      <dt>Cape catalog and version pictures</dt>
+                      <dd>Plain downloads from api.makoclient.com, without any data about you.</dd>
                     </div>
                     <div>
                       <dt>Microsoft, Xbox and Mojang</dt>
                       <dd>Sign-in, ownership check, skins and game files go straight from your computer to those companies.</dd>
                     </div>
                     <div>
+                      <dt>Resource packs</dt>
+                      <dd>Your search words and the pack you pick, to Modrinth, which sees your IP address like any website. Only when you open the Packs page or the pack browser in the game.</dd>
+                    </div>
+                    <div>
+                      <dt>Mods</dt>
+                      <dd>A plain download of the list, the pictures and the mod you pick, from peakstone.app. Only when you open the Mods page or the Peakstone page in the game.</dd>
+                    </div>
+                    <div>
                       <dt>Servers you join</dt>
-                      <dd>The game talks to the servers you choose. Nothing goes through us.</dd>
+                      <dd>The game talks to the servers you choose, and downloads a server's resource pack after you accept it. Nothing goes through us.</dd>
+                    </div>
+                    <div>
+                      <dt>A world you open to your network</dt>
+                      <dd>Computers in your network see your name and the name of the world. The game asks Mojang who joins. Nothing goes to us.</dd>
                     </div>
                   </dl>
                 </div>
@@ -652,7 +680,7 @@
       </div>
       <p class="dialog-description" id="import-welcome-text">
         Found on this computer. One click copies keybinds, video settings,
-        servers and mods. Your current settings are backed up first.
+        resource packs, servers and mods. Your current settings are backed up first.
       </p>
       <ul class="import-list" id="import-welcome-sources" aria-label="Clients found"></ul>
       <div class="dialog-actions">

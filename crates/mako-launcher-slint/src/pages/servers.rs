@@ -19,13 +19,13 @@ use slint::{
 
 use super::play;
 use crate::launcher::{self, Handle};
+use crate::messages;
 use crate::ui::{AppWindow, Reach, ServerRow, ServersState};
 
 pub const NAME: &str = "servers";
 
 const PING_WORKERS: usize = 8;
 const LOCK_POLL: Duration = Duration::from_secs(1);
-const TOAST_TIME: Duration = Duration::from_millis(3500);
 const MAX_NAME: usize = 32;
 const MAX_ADDRESS: usize = 128;
 const MAX_ICON_SIDE: u32 = 256;
@@ -207,7 +207,6 @@ struct Controller {
     removing: Mutex<Option<(usize, String)>>,
     saving: AtomicBool,
     locked: AtomicBool,
-    toasts: Arc<AtomicU64>,
 }
 
 /// Connects the page to the launcher state. Call once, on the main thread, before the event loop starts.
@@ -221,7 +220,6 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         removing: Mutex::new(None),
         saving: AtomicBool::new(false),
         locked: AtomicBool::new(false),
-        toasts: Arc::new(AtomicU64::new(0)),
     });
     let state = app.global::<ServersState>();
     state.on_reload({
@@ -283,20 +281,7 @@ impl Controller {
     }
 
     fn toast(&self, text: &str) {
-        let seq = self.toasts.fetch_add(1, Ordering::Relaxed) + 1;
-        let current = self.toasts.clone();
-        let text = SharedString::from(text);
-        let _ = self.window.upgrade_in_event_loop(move |app| {
-            app.global::<ServersState>().set_toast(text);
-            let window = app.as_weak();
-            slint::Timer::single_shot(TOAST_TIME, move || {
-                if current.load(Ordering::Relaxed) == seq
-                    && let Some(app) = window.upgrade()
-                {
-                    app.global::<ServersState>().set_toast(SharedString::new());
-                }
-            });
-        });
+        messages::post(&self.window, text, messages::TIME);
     }
 
     /// Reads the list from the game's folder and pings it. Called each time the page opens.

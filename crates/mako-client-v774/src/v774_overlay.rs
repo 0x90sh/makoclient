@@ -2,7 +2,7 @@
 //! being mined and the selection outline on the block under the crosshair,
 //! the crack following the block's model and the outline the block's shape.
 
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use mako_physics_v774::outline as outline_shapes;
 use mako_render::crack::{Crack, FaceCrack};
 use mako_render::v774::block_entities::{ShapeQuad, banner_of, banner_quads};
@@ -10,7 +10,7 @@ use mako_render::v774::block_things::{bell_quads, conduit_shell_quads};
 use mako_render::v774::golem_statue;
 use mako_render::v774::{ModelSetV774, V774Model};
 use mako_world_v774::position::outline_offset;
-use mako_world_v774::{BlockRegistry, BlockState};
+use mako_world_v774::{BlockRegistry, BlockState, World};
 
 const STAGES: u8 = 10;
 
@@ -35,6 +35,16 @@ fn drawn_models(
     let placed = models.placed_models(state, at);
     let single = placed.is_none().then(|| models.model(state)).flatten();
     single.into_iter().chain(placed.into_iter().flatten())
+}
+
+/// Whether the camera is in a block that lets no sight through, as for a spectator in a wall. The
+/// terrain cannot hide itself from there, so all of it is drawn.
+pub fn eye_in_solid(world: &World, models: &ModelSetV774, eye: DVec3) -> bool {
+    let [x, y, z] = eye.to_array().map(|at| at.floor() as i32);
+    world
+        .block(x, y, z)
+        .and_then(|state| models.model(state))
+        .is_some_and(|model| model.occludes)
 }
 
 /// The faces of a block the entity pass draws a part of, in block units; `None` for any other. A
@@ -387,6 +397,46 @@ mod tests {
 
     fn shape(fx: &Fixture, state: BlockState) -> Vec<Box3> {
         shape_boxes(&fx.registry, Some(state), [0; 3])
+    }
+
+    #[test]
+    fn the_eye_is_in_solid_only_inside_a_block_that_hides_all_behind_it() {
+        use mako_world_v774::{BiomeSection, Column, Dimension, LightSection, Section};
+        let sides: Vec<String> = ["down", "up", "north", "south", "west", "east"]
+            .iter()
+            .map(|side| format!(r##""{side}": {{"texture": "#t", "cullface": "{side}"}}"##))
+            .collect();
+        let cube = format!(
+            r##"{{"textures": {{"t": "minecraft:block/stone"}}, "elements": [
+                {{"from": [0, 0, 0], "to": [16, 16, 16], "faces": {{{}}}}}]}}"##,
+            sides.join(",")
+        );
+        let mut files = assets();
+        files.insert(
+            "assets/minecraft/models/block/stone.json".into(),
+            cube.into_bytes(),
+        );
+        let registry = BlockRegistry::from_blocks_report(REPORT).unwrap();
+        let models = ModelSetV774::build(&registry, &mut |path| files.get(path).cloned());
+        let mut world = World::new(Dimension::OVERWORLD);
+        let dimension = world.dimension;
+        // From the bottom up: stone, slabs, air.
+        let states = (0..dimension.sections()).map(|s| [1, 2, 0][s.min(2)]);
+        let column = Column {
+            sections: states.map(Section::Uniform).collect(),
+            biomes: vec![BiomeSection::Uniform(0); dimension.sections()],
+            sky_light: vec![LightSection::Absent; dimension.light_sections()],
+            block_light: vec![LightSection::Uniform(0); dimension.light_sections()],
+            block_entities: Default::default(),
+        };
+        world.insert_column(-1, 0, column);
+        let bottom = f64::from(dimension.min_y);
+        let solid = |x, y| eye_in_solid(&world, &models, DVec3::new(x, bottom + y, 0.5));
+        assert!(solid(-0.5, 15.9));
+        assert!(!solid(-0.5, 16.1));
+        assert!(!solid(-0.5, 40.0));
+        assert!(!solid(-0.5, -1.0));
+        assert!(!solid(0.5, 8.0));
     }
 
     #[test]

@@ -1,0 +1,905 @@
+S|0 0 0 oak_door[facing=north,half=lower,hinge=left,open=true,powered=false]|0 1 0 oak_door[facing=north,half=upper,hinge=left,open=true,powered=false]
+S|0 0 0 oak_door[facing=north,half=lower,hinge=left,open=true,powered=true]|0 1 0 oak_door[facing=north,half=upper,hinge=left,open=true,powered=true]
+S|0 0 0 oak_door[facing=north,half=lower,hinge=left,open=false,powered=false]|0 1 0 oak_door[facing=north,half=upper,hinge=left,open=false,powered=false]
+S|0 0 0 oak_door[facing=north,half=lower,hinge=left,open=false,powered=true]|0 1 0 oak_door[facing=north,half=upper,hinge=left,open=false,powered=true]
+S|0 0 0 oak_door[facing=north,half=lower,hinge=right,open=true,powered=false]|0 1 0 oak_door[facing=north,half=upper,hinge=right,open=true,powered=false]
+S|0 0 0 oak_door[facing=north,half=lower,hinge=right,open=true,powered=true]|0 1 0 oak_door[facing=north,half=upper,hinge=right,open=true,powered=true]
+S|0 0 0 oak_door[facing=north,half=lower,hinge=right,open=false,powered=false]|0 1 0 oak_door[facing=north,half=upper,hinge=right,open=false,powered=false]
+S|0 0 0 oak_door[facing=north,half=lower,hinge=right,open=false,powered=true]|0 1 0 oak_door[facing=north,half=upper,hinge=right,open=false,powered=true]
+S|0 -1 0 oak_door[facing=north,half=lower,hinge=left,open=true,powered=false]|0 0 0 oak_door[facing=north,half=upper,hinge=left,open=true,powered=false]
+S|0 -1 0 oak_door[facing=north,half=lower,hinge=left,open=true,powered=true]|0 0 0 oak_door[facing=north,half=upper,hinge=left,open=true,powered=true]
+S|0 -1 0 oak_door[facing=north,half=lower,hinge=left,open=false,powered=false]|0 0 0 oak_door[facing=north,half=upper,hinge=left,open=false,powered=false]
+S|0 -1 0 oak_door[facing=north,half=lower,hinge=left,open=false,powered=true]|0 0 0 oak_door[facing=north,half=upper,hinge=left,open=false,powered=true]
+S|0 -1 0 oak_door[facing=north,half=lower,hinge=right,open=true,powered=false]|0 0 0 oak_door[facing=north,half=upper,hinge=right,open=true,powered=false]
+S|0 -1 0 oak_door[facing=north,half=lower,hinge=right,open=true,powered=true]|0 0 0 oak_door[facing=north,half=upper,hinge=right,open=true,powered=true]
+S|0 -1 0 oak_door[facing=north,half=lower,hinge=right,open=false,powered=false]|0 0 0 oak_door[facing=north,half=upper,hinge=right,open=false,powered=false]
+S|0 -1 0 oak_door[facing=north,half=lower,hinge=right,open=false,powered=true]|0 0 0 oak_door[facing=north,half=upper,hinge=right,open=false,powered=true]
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 1 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=true]|0 1 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=true]
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=false,powered=false]|0 1 0 oak_door[facing=south,half=upper,hinge=left,open=false,powered=false]
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=false,powered=true]|0 1 0 oak_door[facing=south,half=upper,hinge=left,open=false,powered=true]
+S|0 0 0 oak_door[facing=south,half=lower,hinge=right,open=true,powered=false]|0 1 0 oak_door[facing=south,half=upper,hinge=right,open=true,powered=false]
+S|0 0 0 oak_door[facing=south,half=lower,hinge=right,open=true,powered=true]|0 1 0 oak_door[facing=south,half=upper,hinge=right,open=true,powered=true]
+S|0 0 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=false]|0 1 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=false]
+S|0 0 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=true]|0 1 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=true]
+S|0 -1 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 0 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 -1 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=true]|0 0 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=true]
+S|0 -1 0 oak_door[facing=south,half=lower,hinge=left,open=false,powered=false]|0 0 0 oak_door[facing=south,half=upper,hinge=left,open=false,powered=false]
+S|0 -1 0 oak_door[facing=south,half=lower,hinge=left,open=false,powered=true]|0 0 0 oak_door[facing=south,half=upper,hinge=left,open=false,powered=true]
+S|0 -1 0 oak_door[facing=south,half=lower,hinge=right,open=true,powered=false]|0 0 0 oak_door[facing=south,half=upper,hinge=right,open=true,powered=false]
+S|0 -1 0 oak_door[facing=south,half=lower,hinge=right,open=true,powered=true]|0 0 0 oak_door[facing=south,half=upper,hinge=right,open=true,powered=true]
+S|0 -1 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=false]|0 0 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=false]
+S|0 -1 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=true]|0 0 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=true]
+S|0 0 0 oak_door[facing=west,half=lower,hinge=left,open=true,powered=false]|0 1 0 oak_door[facing=west,half=upper,hinge=left,open=true,powered=false]
+S|0 0 0 oak_door[facing=west,half=lower,hinge=left,open=true,powered=true]|0 1 0 oak_door[facing=west,half=upper,hinge=left,open=true,powered=true]
+S|0 0 0 oak_door[facing=west,half=lower,hinge=left,open=false,powered=false]|0 1 0 oak_door[facing=west,half=upper,hinge=left,open=false,powered=false]
+S|0 0 0 oak_door[facing=west,half=lower,hinge=left,open=false,powered=true]|0 1 0 oak_door[facing=west,half=upper,hinge=left,open=false,powered=true]
+S|0 0 0 oak_door[facing=west,half=lower,hinge=right,open=true,powered=false]|0 1 0 oak_door[facing=west,half=upper,hinge=right,open=true,powered=false]
+S|0 0 0 oak_door[facing=west,half=lower,hinge=right,open=true,powered=true]|0 1 0 oak_door[facing=west,half=upper,hinge=right,open=true,powered=true]
+S|0 0 0 oak_door[facing=west,half=lower,hinge=right,open=false,powered=false]|0 1 0 oak_door[facing=west,half=upper,hinge=right,open=false,powered=false]
+S|0 0 0 oak_door[facing=west,half=lower,hinge=right,open=false,powered=true]|0 1 0 oak_door[facing=west,half=upper,hinge=right,open=false,powered=true]
+S|0 -1 0 oak_door[facing=west,half=lower,hinge=left,open=true,powered=false]|0 0 0 oak_door[facing=west,half=upper,hinge=left,open=true,powered=false]
+S|0 -1 0 oak_door[facing=west,half=lower,hinge=left,open=true,powered=true]|0 0 0 oak_door[facing=west,half=upper,hinge=left,open=true,powered=true]
+S|0 -1 0 oak_door[facing=west,half=lower,hinge=left,open=false,powered=false]|0 0 0 oak_door[facing=west,half=upper,hinge=left,open=false,powered=false]
+S|0 -1 0 oak_door[facing=west,half=lower,hinge=left,open=false,powered=true]|0 0 0 oak_door[facing=west,half=upper,hinge=left,open=false,powered=true]
+S|0 -1 0 oak_door[facing=west,half=lower,hinge=right,open=true,powered=false]|0 0 0 oak_door[facing=west,half=upper,hinge=right,open=true,powered=false]
+S|0 -1 0 oak_door[facing=west,half=lower,hinge=right,open=true,powered=true]|0 0 0 oak_door[facing=west,half=upper,hinge=right,open=true,powered=true]
+S|0 -1 0 oak_door[facing=west,half=lower,hinge=right,open=false,powered=false]|0 0 0 oak_door[facing=west,half=upper,hinge=right,open=false,powered=false]
+S|0 -1 0 oak_door[facing=west,half=lower,hinge=right,open=false,powered=true]|0 0 0 oak_door[facing=west,half=upper,hinge=right,open=false,powered=true]
+S|0 0 0 oak_door[facing=east,half=lower,hinge=left,open=true,powered=false]|0 1 0 oak_door[facing=east,half=upper,hinge=left,open=true,powered=false]
+S|0 0 0 oak_door[facing=east,half=lower,hinge=left,open=true,powered=true]|0 1 0 oak_door[facing=east,half=upper,hinge=left,open=true,powered=true]
+S|0 0 0 oak_door[facing=east,half=lower,hinge=left,open=false,powered=false]|0 1 0 oak_door[facing=east,half=upper,hinge=left,open=false,powered=false]
+S|0 0 0 oak_door[facing=east,half=lower,hinge=left,open=false,powered=true]|0 1 0 oak_door[facing=east,half=upper,hinge=left,open=false,powered=true]
+S|0 0 0 oak_door[facing=east,half=lower,hinge=right,open=true,powered=false]|0 1 0 oak_door[facing=east,half=upper,hinge=right,open=true,powered=false]
+S|0 0 0 oak_door[facing=east,half=lower,hinge=right,open=true,powered=true]|0 1 0 oak_door[facing=east,half=upper,hinge=right,open=true,powered=true]
+S|0 0 0 oak_door[facing=east,half=lower,hinge=right,open=false,powered=false]|0 1 0 oak_door[facing=east,half=upper,hinge=right,open=false,powered=false]
+S|0 0 0 oak_door[facing=east,half=lower,hinge=right,open=false,powered=true]|0 1 0 oak_door[facing=east,half=upper,hinge=right,open=false,powered=true]
+S|0 -1 0 oak_door[facing=east,half=lower,hinge=left,open=true,powered=false]|0 0 0 oak_door[facing=east,half=upper,hinge=left,open=true,powered=false]
+S|0 -1 0 oak_door[facing=east,half=lower,hinge=left,open=true,powered=true]|0 0 0 oak_door[facing=east,half=upper,hinge=left,open=true,powered=true]
+S|0 -1 0 oak_door[facing=east,half=lower,hinge=left,open=false,powered=false]|0 0 0 oak_door[facing=east,half=upper,hinge=left,open=false,powered=false]
+S|0 -1 0 oak_door[facing=east,half=lower,hinge=left,open=false,powered=true]|0 0 0 oak_door[facing=east,half=upper,hinge=left,open=false,powered=true]
+S|0 -1 0 oak_door[facing=east,half=lower,hinge=right,open=true,powered=false]|0 0 0 oak_door[facing=east,half=upper,hinge=right,open=true,powered=false]
+S|0 -1 0 oak_door[facing=east,half=lower,hinge=right,open=true,powered=true]|0 0 0 oak_door[facing=east,half=upper,hinge=right,open=true,powered=true]
+S|0 -1 0 oak_door[facing=east,half=lower,hinge=right,open=false,powered=false]|0 0 0 oak_door[facing=east,half=upper,hinge=right,open=false,powered=false]
+S|0 -1 0 oak_door[facing=east,half=lower,hinge=right,open=false,powered=true]|0 0 0 oak_door[facing=east,half=upper,hinge=right,open=false,powered=true]
+S|0 0 0 copper_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 1 0 copper_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 0 0 copper_door[facing=south,half=lower,hinge=left,open=false,powered=false]|0 1 0 copper_door[facing=south,half=upper,hinge=left,open=false,powered=false]
+S|0 -1 0 copper_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 0 0 copper_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 -1 0 copper_door[facing=south,half=lower,hinge=left,open=false,powered=false]|0 0 0 copper_door[facing=south,half=upper,hinge=left,open=false,powered=false]
+S|0 0 0 waxed_oxidized_copper_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 1 0 waxed_oxidized_copper_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 0 0 waxed_oxidized_copper_door[facing=south,half=lower,hinge=left,open=false,powered=false]|0 1 0 waxed_oxidized_copper_door[facing=south,half=upper,hinge=left,open=false,powered=false]
+S|0 -1 0 waxed_oxidized_copper_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 0 0 waxed_oxidized_copper_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 -1 0 waxed_oxidized_copper_door[facing=south,half=lower,hinge=left,open=false,powered=false]|0 0 0 waxed_oxidized_copper_door[facing=south,half=upper,hinge=left,open=false,powered=false]
+P
+P
+P
+P
+S|0 0 0 crimson_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 1 0 crimson_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 0 0 crimson_door[facing=south,half=lower,hinge=left,open=false,powered=false]|0 1 0 crimson_door[facing=south,half=upper,hinge=left,open=false,powered=false]
+S|0 -1 0 crimson_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 0 0 crimson_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 -1 0 crimson_door[facing=south,half=lower,hinge=left,open=false,powered=false]|0 0 0 crimson_door[facing=south,half=upper,hinge=left,open=false,powered=false]
+S|0 0 0 copper_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 1 0 copper_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 0 0 waxed_copper_door[facing=south,half=lower,hinge=left,open=false,powered=false]|0 1 0 waxed_copper_door[facing=south,half=upper,hinge=left,open=false,powered=false]
+S|0 0 0 weathered_copper_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 1 0 weathered_copper_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 0 0 exposed_copper_door[facing=south,half=lower,hinge=left,open=false,powered=false]|0 1 0 exposed_copper_door[facing=south,half=upper,hinge=left,open=false,powered=false]
+S|0 0 0 waxed_copper_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 1 0 waxed_copper_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 0 0 copper_door[facing=south,half=lower,hinge=left,open=false,powered=false]|0 1 0 copper_door[facing=south,half=upper,hinge=left,open=false,powered=false]
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 1 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+P
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 1 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 0 -1 stone
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 1 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+P
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 1 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 1 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 -1 0 copper_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 0 0 copper_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 -1 0 waxed_copper_door[facing=south,half=lower,hinge=left,open=false,powered=false]|0 0 0 waxed_copper_door[facing=south,half=upper,hinge=left,open=false,powered=false]
+S|0 -1 0 weathered_copper_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 0 0 weathered_copper_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 -1 0 exposed_copper_door[facing=south,half=lower,hinge=left,open=false,powered=false]|0 0 0 exposed_copper_door[facing=south,half=upper,hinge=left,open=false,powered=false]
+S|0 -1 0 waxed_copper_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 0 0 waxed_copper_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 -1 0 copper_door[facing=south,half=lower,hinge=left,open=false,powered=false]|0 0 0 copper_door[facing=south,half=upper,hinge=left,open=false,powered=false]
+S|0 -1 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 0 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+P
+S|0 -1 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 0 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 0 -1 stone
+S|0 -1 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 0 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+P
+S|0 -1 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 0 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 -1 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 0 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 1 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 0 0 oak_door[facing=south,half=lower,hinge=left,open=true,powered=false]|0 1 0 oak_door[facing=south,half=upper,hinge=left,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=true,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=true,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=true,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=true,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=true,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=true,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=true,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=true,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=true,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=true,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=true,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=true,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=true,open=true,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=true,open=false,powered=false]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=true,powered=true]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=false,powered=true]
+S|0 0 0 oak_fence_gate[facing=north,in_wall=false,open=true,powered=true]
+S|0 0 0 oak_fence_gate[facing=south,in_wall=false,open=false,powered=true]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=true,powered=true]
+S|0 0 0 oak_fence_gate[facing=west,in_wall=false,open=false,powered=true]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=true,powered=true]
+S|0 0 0 oak_fence_gate[facing=east,in_wall=false,open=false,powered=true]
+S|0 0 0 oak_trapdoor[facing=north,half=top,open=true,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=north,half=top,open=true,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=north,half=top,open=false,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=north,half=top,open=false,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=north,half=bottom,open=true,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=north,half=bottom,open=true,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=north,half=bottom,open=false,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=north,half=bottom,open=false,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=south,half=top,open=true,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=south,half=top,open=true,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=south,half=top,open=false,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=south,half=top,open=false,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=south,half=bottom,open=true,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=south,half=bottom,open=true,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=south,half=bottom,open=false,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=south,half=bottom,open=false,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=west,half=top,open=true,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=west,half=top,open=true,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=west,half=top,open=false,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=west,half=top,open=false,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=west,half=bottom,open=true,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=west,half=bottom,open=true,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=west,half=bottom,open=false,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=west,half=bottom,open=false,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=east,half=top,open=true,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=east,half=top,open=true,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=east,half=top,open=false,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=east,half=top,open=false,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=east,half=bottom,open=true,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=east,half=bottom,open=true,powered=false,waterlogged=true]
+S|0 0 0 oak_trapdoor[facing=east,half=bottom,open=false,powered=false,waterlogged=false]
+S|0 0 0 oak_trapdoor[facing=east,half=bottom,open=false,powered=false,waterlogged=true]
+P
+P
+S|0 0 0 copper_trapdoor[facing=north,half=top,open=true,powered=true,waterlogged=false]
+S|0 0 0 copper_trapdoor[facing=north,half=top,open=false,powered=true,waterlogged=false]
+S|0 0 0 oak_button[face=floor,facing=north,powered=true]
+C
+S|0 0 0 oak_button[face=floor,facing=south,powered=true]
+C
+S|0 0 0 oak_button[face=floor,facing=west,powered=true]
+C
+S|0 0 0 oak_button[face=floor,facing=east,powered=true]
+C
+S|0 0 0 oak_button[face=wall,facing=north,powered=true]
+C
+S|0 0 0 oak_button[face=wall,facing=south,powered=true]
+C
+S|0 0 0 oak_button[face=wall,facing=west,powered=true]
+C
+S|0 0 0 oak_button[face=wall,facing=east,powered=true]
+C
+S|0 0 0 oak_button[face=ceiling,facing=north,powered=true]
+C
+S|0 0 0 oak_button[face=ceiling,facing=south,powered=true]
+C
+S|0 0 0 oak_button[face=ceiling,facing=west,powered=true]
+C
+S|0 0 0 oak_button[face=ceiling,facing=east,powered=true]
+C
+S|0 0 0 stone_button[face=floor,facing=north,powered=true]
+C
+S|0 0 0 stone_button[face=floor,facing=south,powered=true]
+C
+S|0 0 0 stone_button[face=floor,facing=west,powered=true]
+C
+S|0 0 0 stone_button[face=floor,facing=east,powered=true]
+C
+S|0 0 0 stone_button[face=wall,facing=north,powered=true]
+C
+S|0 0 0 stone_button[face=wall,facing=south,powered=true]
+C
+S|0 0 0 stone_button[face=wall,facing=west,powered=true]
+C
+S|0 0 0 stone_button[face=wall,facing=east,powered=true]
+C
+S|0 0 0 stone_button[face=ceiling,facing=north,powered=true]
+C
+S|0 0 0 stone_button[face=ceiling,facing=south,powered=true]
+C
+S|0 0 0 stone_button[face=ceiling,facing=west,powered=true]
+C
+S|0 0 0 stone_button[face=ceiling,facing=east,powered=true]
+C
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S|0 0 0 repeater[delay=2,facing=north,locked=false,powered=false]
+S|0 0 0 repeater[delay=2,facing=north,locked=false,powered=true]
+S|0 0 0 repeater[delay=2,facing=north,locked=true,powered=false]
+S|0 0 0 repeater[delay=2,facing=north,locked=true,powered=true]
+S|0 0 0 repeater[delay=3,facing=north,locked=false,powered=false]
+S|0 0 0 repeater[delay=3,facing=north,locked=false,powered=true]
+S|0 0 0 repeater[delay=3,facing=north,locked=true,powered=false]
+S|0 0 0 repeater[delay=3,facing=north,locked=true,powered=true]
+S|0 0 0 repeater[delay=4,facing=north,locked=false,powered=false]
+S|0 0 0 repeater[delay=4,facing=north,locked=false,powered=true]
+S|0 0 0 repeater[delay=4,facing=north,locked=true,powered=false]
+S|0 0 0 repeater[delay=4,facing=north,locked=true,powered=true]
+S|0 0 0 repeater[delay=1,facing=north,locked=false,powered=false]
+S|0 0 0 repeater[delay=1,facing=north,locked=false,powered=true]
+S|0 0 0 repeater[delay=1,facing=north,locked=true,powered=false]
+S|0 0 0 repeater[delay=1,facing=north,locked=true,powered=true]
+S|0 0 0 comparator[facing=north,mode=subtract,powered=false]
+S|0 0 0 comparator[facing=north,mode=subtract,powered=true]
+S|0 0 0 comparator[facing=north,mode=compare,powered=false]
+S|0 0 0 comparator[facing=north,mode=compare,powered=false]
+C
+P
+S|0 0 0 red_candle_cake[lit=false]
+C
+P
+F
+C
+P
+F
+C
+P
+F
+C
+P
+F
+C
+P
+F
+C
+P
+F
+S|0 0 0 candle_cake[lit=false]
+F
+C
+C
+P
+P
+P
+P
+P
+P
+P
+P
+S|0 0 0 candle[candles=2,lit=false,waterlogged=false]
+S|0 0 0 candle[candles=2,lit=false,waterlogged=false]
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+S|0 0 0 candle[candles=2,lit=true,waterlogged=false]
+S|0 0 0 candle[candles=2,lit=true,waterlogged=false]
+F
+F
+S|0 0 0 candle_cake[lit=true]
+S|0 0 0 candle_cake[lit=true]
+F
+F
+F
+F
+S|0 0 0 candle[candles=2,lit=true,waterlogged=false]
+S|0 0 0 candle[candles=2,lit=true,waterlogged=false]
+F
+F
+S|0 0 0 candle_cake[lit=true]
+S|0 0 0 candle_cake[lit=true]
+F
+F
+F
+F
+S|0 0 0 candle[candles=3,lit=false,waterlogged=false]
+F
+S|0 0 0 candle[candles=3,lit=false,waterlogged=true]
+F
+F
+F
+S|0 0 0 candle[candles=3,lit=true,waterlogged=false]
+F
+F
+F
+F
+F
+F
+F
+F
+F
+F
+F
+F
+F
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+F
+F
+S|0 0 0 campfire[facing=north,lit=true,signal_fire=false,waterlogged=false]
+S|0 0 0 campfire[facing=north,lit=true,signal_fire=false,waterlogged=false]
+F
+F
+F
+F
+S|0 0 0 campfire[facing=north,lit=true,signal_fire=false,waterlogged=false]
+S|0 0 0 campfire[facing=north,lit=true,signal_fire=false,waterlogged=false]
+F
+F
+S
+S
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+S|0 0 0 stripped_oak_log[axis=x]
+S|0 0 0 stripped_oak_log[axis=x]
+S|0 0 0 stripped_crimson_hyphae[axis=z]
+S|0 0 0 stripped_crimson_hyphae[axis=z]
+P
+P
+S|0 0 0 copper_block
+S|0 0 0 copper_block
+S|0 0 0 copper_block
+S|0 0 0 copper_block
+S|0 0 0 stripped_bamboo_block[axis=y]
+S|0 0 0 stripped_bamboo_block[axis=y]
+P
+P
+P
+P
+S|0 0 0 stripped_oak_log[axis=x]
+S|0 0 0 stripped_oak_log[axis=x]
+S|0 0 0 stripped_crimson_hyphae[axis=z]
+S|0 0 0 stripped_crimson_hyphae[axis=z]
+P
+P
+S|0 0 0 copper_block
+S|0 0 0 copper_block
+S|0 0 0 copper_block
+S|0 0 0 copper_block
+S|0 0 0 stripped_bamboo_block[axis=y]
+S|0 0 0 stripped_bamboo_block[axis=y]
+P
+P
+P
+P
+P
+P
+P
+P
+S|0 0 0 waxed_copper_block
+S|0 0 0 waxed_copper_block
+S|0 0 0 waxed_exposed_copper
+S|0 0 0 waxed_exposed_copper
+P
+P
+P
+P
+S|0 0 0 waxed_copper_bulb[lit=true,powered=true]
+S|0 0 0 waxed_copper_bulb[lit=true,powered=true]
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+S
+S|0 0 0 waxed_copper_chest[facing=south,type=single,waterlogged=false]
+S
+S|-1 0 0 waxed_copper_chest[facing=south,type=right,waterlogged=false]|0 0 0 waxed_copper_chest[facing=south,type=left,waterlogged=false]
+S
+S|0 0 0 waxed_copper_chest[facing=south,type=right,waterlogged=false]|1 0 0 waxed_copper_chest[facing=south,type=left,waterlogged=false]
+S
+S|0 0 0 waxed_copper_chest[facing=south,type=left,waterlogged=false]
+S
+S|0 0 0 copper_chest[facing=south,type=single,waterlogged=false]
+S
+S|-1 0 0 copper_chest[facing=south,type=right,waterlogged=false]|0 0 0 copper_chest[facing=south,type=left,waterlogged=false]
+S
+S|0 0 0 copper_chest[facing=south,type=right,waterlogged=false]|1 0 0 copper_chest[facing=south,type=left,waterlogged=false]
+S
+S|0 0 0 copper_chest[facing=south,type=left,waterlogged=false]
+S
+S|0 0 0 copper_chest[facing=south,type=single,waterlogged=false]
+S
+S|-1 0 0 copper_chest[facing=south,type=right,waterlogged=false]|0 0 0 copper_chest[facing=south,type=left,waterlogged=false]
+S
+S|0 0 0 copper_chest[facing=south,type=right,waterlogged=false]|1 0 0 copper_chest[facing=south,type=left,waterlogged=false]
+S
+S|0 0 0 copper_chest[facing=south,type=left,waterlogged=false]
+S
+S
+S
+S
+S
+S
+S
+S
+S
+S|0 0 0 cave_vines[age=25,berries=true]
+S|0 0 0 twisting_vines[age=25]
+S|0 0 0 twisting_vines[age=25]
+S
+P
+S|0 0 0 weeping_vines[age=25]
+S|0 0 0 weeping_vines[age=25]
+P
+P
+P
+P
+S
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+P
+S|0 0 0 bee_nest[facing=north,honey_level=0]
+P
+S|0 0 0 respawn_anchor[charges=1]
+S|0 0 -1 glowstone
+P
+P
+S|0 0 0 respawn_anchor[charges=2]
+S|0 0 -1 glowstone
+C
+C
+S|0 0 0 respawn_anchor[charges=3]
+S|0 0 -1 glowstone
+C
+C
+S|0 0 0 respawn_anchor[charges=4]
+S|0 0 -1 glowstone
+C
+C
+C
+S|0 0 -1 glowstone
+C
+C
+S|0 0 0 potted_poppy
+F
+C
+F
+C
+F
+S|0 0 0 potted_oak_sapling
+F
+C
+F
+C
+F
+C
+C
+S|0 0 0 flower_pot
+S|0 0 0 flower_pot
+S|0 0 0 flower_pot
+S|0 0 0 flower_pot
+C
+P
+S|0 0 0 flower_pot
+P
+S|0 0 0 flower_pot
+P
+S|0 0 0 potted_fern
+F
+C
+F
+C
+F
+S|0 0 0 potted_flowering_azalea_bush
+F
+C
+F
+C
+F
+S|0 0 0 potted_bamboo
+F
+C
+F
+C
+F
+S|0 0 0 potted_cactus
+F
+C
+F
+C
+F
+C
+S|0 1 0 stone
+S|0 0 0 flower_pot
+S|0 1 0 stone
+S|0 0 0 flower_pot
+S|0 1 0 stone
+P
+P
+S
+F
+S
+S|0 1 0 cake[bites=0]
+P
+P
+S
+F
+S
+S|0 1 0 cake[bites=0]
+P
+P
+S
+F
+S
+S|0 1 0 cake[bites=0]
+P
+P
+S
+F
+S
+S|0 1 0 cake[bites=0]
+S|0 0 0 composter[level=0]
+S|0 0 0 composter[level=0]
+S|0 0 0 composter[level=0]
+F
+S|0 0 0 composter[level=0]
+S|0 1 0 cake[bites=0]
+S|0 0 0 copper_golem_statue[copper_golem_pose=sitting,facing=north,waterlogged=false]
+S|0 0 0 copper_golem_statue[copper_golem_pose=sitting,facing=north,waterlogged=false]
+S|0 0 0 exposed_copper_golem_statue[copper_golem_pose=sitting,facing=north,waterlogged=false]
+S|0 0 0 exposed_copper_golem_statue[copper_golem_pose=sitting,facing=north,waterlogged=false]
+S|0 0 0 waxed_copper_golem_statue[copper_golem_pose=sitting,facing=north,waterlogged=false]
+S|0 0 0 waxed_copper_golem_statue[copper_golem_pose=sitting,facing=north,waterlogged=false]
+S|0 0 0 air
+P
+S|0 0 0 copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+S|0 0 0 copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+S|0 0 0 copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+S|0 0 0 copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+S|0 0 0 waxed_copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+S|0 0 0 waxed_copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+S|0 0 0 waxed_exposed_copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+S|0 0 0 waxed_exposed_copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+S|0 0 0 waxed_copper_golem_statue[copper_golem_pose=sitting,facing=north,waterlogged=false]
+P
+S|0 0 0 copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+S|0 0 0 copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+S|0 0 0 exposed_copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+S|0 0 0 exposed_copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+S|0 0 0 waxed_copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+S|0 0 0 waxed_copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+S|0 0 0 air
+P
+S|0 0 0 copper_golem_statue[copper_golem_pose=star,facing=north,waterlogged=false]
+S|0 0 0 copper_golem_statue[copper_golem_pose=star,facing=north,waterlogged=false]
+S|0 0 0 copper_golem_statue[copper_golem_pose=star,facing=north,waterlogged=false]
+S|0 0 0 copper_golem_statue[copper_golem_pose=star,facing=north,waterlogged=false]
+S|0 0 0 waxed_copper_golem_statue[copper_golem_pose=star,facing=north,waterlogged=false]
+S|0 0 0 waxed_copper_golem_statue[copper_golem_pose=star,facing=north,waterlogged=false]
+S|0 0 0 waxed_exposed_copper_golem_statue[copper_golem_pose=star,facing=north,waterlogged=false]
+S|0 0 0 waxed_exposed_copper_golem_statue[copper_golem_pose=star,facing=north,waterlogged=false]
+S|0 0 0 waxed_copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]
+P
+P
+P
+P
+S
+P
+S
+S
+P
+P
+S
+P
+P
+P
+P
+P
+P
+S
+P
+S
+S
+P
+S|0 0 0 redstone_wire[east=none,north=none,power=0,south=none,west=none]
+S|0 0 0 redstone_wire[east=side,north=side,power=0,south=side,west=side]
+P
+P
+P
+S
+P
+S
+S
+C
+P
+S
+P
+P
+P
+P
+P
+P
+S
+P
+S
+S
+P
+S|0 0 0 redstone_wire[east=none,north=none,power=0,south=none,west=none]
+S|0 0 0 redstone_wire[east=side,north=side,power=0,south=side,west=side]
+S
+S
+S
+S
+P
+S
+S
+C
+P
+S
+P
+P
+P
+P
+P
+P
+S
+P
+S
+S
+P
+S|0 0 0 redstone_wire[east=none,north=none,power=0,south=none,west=none]
+S|0 0 0 redstone_wire[east=side,north=side,power=0,south=side,west=side]
+S
+S
+S
+S
+P
+S
+S
+C
+P
+S
+P
+P
+P
+P
+P
+P
+S
+P
+S
+S
+P
+S|0 0 0 redstone_wire[east=none,north=none,power=0,south=none,west=none]
+S|0 0 0 redstone_wire[east=side,north=side,power=0,south=side,west=side]
+P
+S
+P
+S
+S
+S
+S
+C
+P
+S
+P
+P
+P
+P
+P
+P
+S
+P
+S
+S
+S
+S|0 0 0 redstone_wire[east=none,north=none,power=0,south=none,west=none]
+S|0 0 0 redstone_wire[east=side,north=side,power=0,south=side,west=side]
+P
+P
+P
+S
+P
+S
+S
+C
+P
+S
+P
+S
+S
+P
+P
+P
+S
+P
+S
+S
+P
+S|0 0 0 redstone_wire[east=none,north=none,power=0,south=none,west=none]
+S|0 0 0 redstone_wire[east=side,north=side,power=0,south=side,west=side]
+P
+P

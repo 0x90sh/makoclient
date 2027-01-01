@@ -26,6 +26,9 @@ const MAX_CATCH_UP_TICKS: u32 = 10;
 pub const HEAD_LIMIT: f32 = 75.0;
 /// The head limit of players and mannequins.
 pub const AVATAR_HEAD_LIMIT: f32 = 50.0;
+/// A player that walks further aside of its look than this walks backwards (`walk_aside_fine`, oracle run
+/// 52866243315: at 95.000 degrees its body still faces the walk, at 95.002 the other way, to both sides).
+const WALKS_BACKWARDS: f32 = 95.0;
 /// Behind a shield the body trails the look by no more than this, once the shield has been up for
 /// five ticks (`1.21.11-model-use`, oracle run 52152132563).
 const SHIELD_HEAD_LIMIT: f32 = 15.0;
@@ -37,7 +40,8 @@ const HEAD_STABLE_TICKS: u32 = 10;
 /// The squared horizontal step from which the body counts the entity as moving (single precision).
 const BODY_TURN: f32 = 0.3;
 const MOVING_SQ_BODY: f32 = 2.5000003e-7;
-const MOVING_SQ: f64 = 0.0025;
+// A step of 0.05 blocks is no walk yet (`things_carry_zombies` in `1.21.11-carried`).
+const MOVING_SQ: f64 = 0.002_500_000_2;
 /// The pose entity data index and the swimming pose id.
 const POSE_INDEX: u8 = 6;
 const POSE_SWIMMING: i32 = 3;
@@ -46,6 +50,21 @@ const POSE_FALL_FLYING: i32 = 1;
 const FLAGS_INDEX: u8 = 0;
 const FLAG_GLIDING: u8 = 0x80;
 const POSE_CROUCHING: i32 = 5;
+const POSE_SLEEPING: i32 = 2;
+const POSE_SPINNING: i32 = 4;
+const POSE_DYING: i32 = 7;
+/// An armor stand's flags and an interaction entity's height in the entity data.
+const STAND_FLAGS_INDEX: u8 = 15;
+const STAND_SMALL: u8 = 0x01;
+const STAND_MARKER: u8 = 0x10;
+const INTERACTION_HEIGHT_INDEX: u8 = 9;
+const SLIME_SIZE_INDEX: u8 = 16;
+/// Squared: what the server moves further than 64 blocks is there at once (`far_teleports` in
+/// `1.21.11-carried`: 63.9 blocks are walked, 64.1 are not).
+const FAR_SQ: f64 = 4096.0;
+/// Riders sitting on each other are counted no further than this, so a server cannot seat them in a
+/// circle without end.
+const HIGHEST_STACK: u32 = 64;
 /// The part of the way the elytra wings turn toward their pose in a tick, from hanging straight
 /// down when the entity appears.
 const WING_EASE: f32 = 0.3;
@@ -175,6 +194,8 @@ pub struct EntityPose {
     /// The swing is a stab.
     pub stabs: bool,
     pub hurt: bool,
+    /// Ticks since it died, plus the partial tick; `None` while it lives.
+    pub dying: Option<f32>,
     /// The swim lean, 0 (upright) to 1 (fully leant), blended by the partial tick.
     pub swim: f32,
     /// Ticks since the shared flags began to say the entity glides, plus the partial tick;
@@ -195,6 +216,24 @@ impl EntityPose {
     /// How far the legs have walked, for a baby or a grown-up.
     pub fn steps(&self, baby: bool) -> f32 {
         self.limb_swing * if baby { BABY_STEPS } else { 1.0 }
+    }
+}
+
+/// Where something without a head and a body is, and how it is turned.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placement {
+    pub position: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+/// What the Entity Event 3 does to the one it names: a mob has no health left from then on, but another
+/// player does not die of it alone (`1.21.11-shots-dying/12_only_the_client`, oracle run 52849102119).
+pub fn die(name: &str, entity: &mut Entity) {
+    if name.trim_start_matches("minecraft:") != "player" && crate::sizes::is_living(name) {
+        entity
+            .metadata
+            .insert(HEALTH_INDEX, EntityDataValue::Float(0.0));
     }
 }
 
@@ -296,6 +335,11 @@ pub struct MotionRules {
     pub chest_head_limit: f32,
     /// The body never turns and stays at yaw 0 (a shulker, `ride_vehicles`).
     pub body_locked: bool,
+    /// The body is always where the entity looks, also under a rider (an armor stand, `displays_ride`).
+    pub stands: bool,
+    /// It is alive, unlike a display, an item or a click box: only such a rider holds the body of a
+    /// standing mob still.
+    pub lives: bool,
     /// The entity's own position and angles are exact each tick, not steps toward network
     /// updates: the local player, whose model is drawn where the camera is.
     pub exact: bool,
@@ -308,7 +352,39 @@ pub struct MotionRules {
     pub mood: Option<MoodKind>,
     /// It is where the server says at once and does not walk there ([`crate::sizes::jumps`]).
     pub jumps: bool,
+    pub walk: WalkTicks,
     pub stride: Stride,
+}
+
+/// How many ticks an entity takes to where the server put it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WalkTicks {
+    Three,
+    /// It is there at once, and so is what rides it.
+    AtOnce,
+    /// As many as a display's entity data says.
+    Display,
+}
+
+impl WalkTicks {
+    fn of(name: &str) -> Self {
+        if crate::display::kind_of(name).is_some() {
+            Self::Display
+        } else if crate::sizes::jumps(name) && name != "minecraft:shulker" {
+            Self::AtOnce
+        } else {
+            // A shulker is drawn sliding to its new place; the crosshair has it there at once.
+            Self::Three
+        }
+    }
+
+    fn ticks(self, entity: &Entity) -> u32 {
+        match self {
+            Self::Three => LERP_STEPS,
+            Self::AtOnce => 0,
+            Self::Display => crate::display::position_ticks(entity),
+        }
+    }
 }
 
 /// How much its legs swing for a block a tick, the most they do, and the share of the way to that they
@@ -366,11 +442,14 @@ impl MotionRules {
         follows_boat: false,
         chest_head_limit: 90.0,
         body_locked: false,
+        stands: false,
+        lives: true,
         exact: false,
         flight: false,
         loose: false,
         mood: None,
         jumps: false,
+        walk: WalkTicks::Three,
         stride: Stride::DEFAULT,
     };
 }
@@ -411,7 +490,62 @@ pub struct Seat {
     pub walks: bool,
     /// It goes down with the vehicle that sits down (a camel).
     pub kneels: bool,
+    pub top: Top,
 }
+
+/// What says how high the seat of a vehicle is (`1.21.11-carried`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Top {
+    /// [`Seat::y`].
+    Measured,
+    /// The pose of a player or a mannequin.
+    Pose,
+    /// Whether an armor stand is small or a marker.
+    Stand,
+    /// The size of a slime or a magma cube: [`Seat::y`] is that of the smallest.
+    Size,
+    /// The height an interaction entity was given.
+    Given,
+}
+
+impl Top {
+    /// How high `vehicle` seats its riders; `measured` is its type's [`Seat::y`].
+    fn height(self, measured: f64, vehicle: &Entity) -> f64 {
+        let height = match self {
+            Self::Measured => return measured,
+            Self::Size => {
+                let size = match vehicle.metadata.get(&SLIME_SIZE_INDEX) {
+                    Some(EntityDataValue::Int(size)) => (*size).clamp(1, 127),
+                    _ => 1,
+                };
+                return f64::from(measured as f32 * size as f32);
+            }
+            Self::Pose => match vehicle.metadata.get(&POSE_INDEX) {
+                Some(EntityDataValue::Pose(POSE_CROUCHING)) => 1.5,
+                Some(EntityDataValue::Pose(POSE_FALL_FLYING | POSE_SWIMMING | POSE_SPINNING)) => {
+                    0.6
+                }
+                Some(EntityDataValue::Pose(POSE_SLEEPING | POSE_DYING)) => 0.2,
+                _ => 1.8,
+            },
+            Self::Stand => match vehicle.metadata.get(&STAND_FLAGS_INDEX) {
+                Some(EntityDataValue::Byte(flags)) if *flags as u8 & STAND_MARKER != 0 => 0.0,
+                Some(EntityDataValue::Byte(flags)) if *flags as u8 & STAND_SMALL != 0 => {
+                    STAND_HEIGHT * 0.5
+                }
+                _ => STAND_HEIGHT,
+            },
+            // One that was never given a size has none.
+            Self::Given => match vehicle.metadata.get(&INTERACTION_HEIGHT_INDEX) {
+                Some(EntityDataValue::Float(height)) if height.is_finite() => *height,
+                _ => 0.0,
+            },
+        };
+        f64::from(height)
+    }
+}
+
+const STAND_HEIGHT: f32 = 1.975;
 
 fn seat(y: f64, z: f64, turn: RiderTurn) -> Option<Seat> {
     Some(Seat {
@@ -424,6 +558,7 @@ fn seat(y: f64, z: f64, turn: RiderTurn) -> Option<Seat> {
         scale: 1.0,
         walks: false,
         kneels: false,
+        top: Top::Measured,
     })
 }
 
@@ -729,7 +864,8 @@ pub fn baby_vehicle_seat(name: &str) -> Option<Seat> {
     )
 }
 
-/// The seat of a vehicle type (registry name), when it was measured.
+/// The seat of a vehicle type (registry name). Whoever rides a player, a display, a dropped item or
+/// another type without a seat of its own sits on its top (`1.21.11-carried`).
 pub fn vehicle_seat(name: &str) -> Option<Seat> {
     match name {
         // Boats of every wood, chest boats (the rider sits 0.15 forward, one rider only) and
@@ -744,12 +880,10 @@ pub fn vehicle_seat(name: &str) -> Option<Seat> {
         "minecraft:minecart" => cart_seat(),
         // The other minecarts seat like the plain one (measured with all six variants).
         _ if name.ends_with("_minecart") => cart_seat(),
-        _ => MOB_SEATS
-            .binary_search_by(|(key, ..)| (*key).cmp(name))
-            .ok()
-            .map(|index| {
+        _ => match MOB_SEATS.binary_search_by(|(key, ..)| (*key).cmp(name)) {
+            Ok(index) => {
                 let (_, attach, z, turn) = MOB_SEATS[index];
-                Seat {
+                Some(Seat {
                     x: 0.0,
                     y: attach,
                     z,
@@ -767,8 +901,26 @@ pub fn vehicle_seat(name: &str) -> Option<Seat> {
                     scale: 1.0,
                     walks: name == "minecraft:strider",
                     kneels: matches!(name, "minecraft:camel" | "minecraft:camel_husk"),
-                }
-            }),
+                    top: match name {
+                        "minecraft:mannequin" => Top::Pose,
+                        "minecraft:armor_stand" => Top::Stand,
+                        "minecraft:slime" | "minecraft:magma_cube" => Top::Size,
+                        _ => Top::Measured,
+                    },
+                })
+            }
+            Err(_) => {
+                let top = f64::from(crate::sizes::entity_size(name)?.height);
+                seat(top, 0.0, RiderTurn::Own).map(|s| Seat {
+                    top: match name {
+                        "minecraft:player" => Top::Pose,
+                        "minecraft:interaction" => Top::Given,
+                        _ => Top::Measured,
+                    },
+                    ..s
+                })
+            }
+        },
     }
 }
 
@@ -906,11 +1058,14 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
         follows_boat: matches!(name, "minecraft:endermite" | "minecraft:silverfish"),
         chest_head_limit: if name == "minecraft:goat" { 15.0 } else { 90.0 },
         body_locked: name == "minecraft:shulker",
+        stands: name == "minecraft:armor_stand",
+        lives: crate::sizes::is_living(name),
         exact: false,
         flight: name == "minecraft:ender_dragon",
         loose: matches!(name, "minecraft:item" | "minecraft:experience_orb"),
         mood: MoodKind::of(name),
         jumps: crate::sizes::jumps(name),
+        walk: WalkTicks::of(name),
         stride: Stride::of(name),
     }
 }
@@ -985,6 +1140,7 @@ const STILL_SWING_TYPES: &[&str] = &[
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
     uuid: u128,
+    arrival: u64,
     /// It takes no ticks, and is drawn at the end of its last one until the next.
     frozen: bool,
     settled: bool,
@@ -1058,6 +1214,8 @@ pub struct Motion {
     /// Head and body angles of the last tick it was not riding.
     free_look: [f32; 2],
     body_locked: bool,
+    stands: bool,
+    lives: bool,
     exact: bool,
     flight: bool,
     stride: Stride,
@@ -1068,10 +1226,16 @@ pub struct Motion {
     section: i64,
     entered: (u64, u64),
     jumps: bool,
+    walk: WalkTicks,
+    /// A seat put it where it is, and the server has named no other place since: a passenger gets
+    /// no position packets.
+    seated: bool,
     /// Seated in a vehicle this tick (and the tick before).
     riding: bool,
     was_riding: bool,
-    /// Something rides this entity (set by its rider each tick): its body stays where it was.
+    /// The seat turns the body, not the head.
+    turned_by_seat: bool,
+    /// Somebody who lives rides this entity (set by its rider each tick): its body stays where it was.
     carrying: bool,
     seat_offset: bool,
 }
@@ -1084,6 +1248,7 @@ impl Motion {
             .map(|p| if p.abs() > CAPE_SNAP { 0.0 } else { p });
         Self {
             uuid: entity.uuid,
+            arrival: 0,
             frozen: false,
             settled: false,
             seen: (entity.position, entity.yaw, entity.pitch),
@@ -1150,15 +1315,20 @@ impl Motion {
             quartered: false,
             free_look: [0.0; 2],
             body_locked: false,
+            stands: false,
+            lives: true,
             exact: false,
             flight: false,
             section: section_number(entity.position),
             entered: (0, 0),
             jumps: false,
+            walk: WalkTicks::Three,
+            seated: false,
             stride: Stride::DEFAULT,
             loose: false,
             riding: false,
             was_riding: false,
+            turned_by_seat: false,
             carrying: false,
             seat_offset: false,
         }
@@ -1185,12 +1355,15 @@ impl Motion {
         self.follows_boat = rules.follows_boat;
         self.chest_head_limit = rules.chest_head_limit;
         self.body_locked = rules.body_locked;
+        self.stands = rules.stands;
+        self.lives = rules.lives;
         if rules.body_locked {
             self.body_yaw = 0.0;
             self.prev_body_yaw = 0.0;
         }
         self.exact = rules.exact;
         self.jumps = rules.jumps;
+        self.walk = rules.walk;
         self.stride = rules.stride;
         self.flight = rules.flight;
         self.loose = rules.loose;
@@ -1203,8 +1376,9 @@ impl Motion {
     }
 
     /// Sits this entity in `vehicle`'s seat for the tick: the position follows the vehicle's, the
-    /// interpolation toward packet positions stops, and the vehicle may turn the rider.
-    fn ride(&mut self, id: i32, vehicle: &Motion, seat: Seat) {
+    /// interpolation toward packet positions stops, and the vehicle may turn the rider. `scale` is the
+    /// rider's own.
+    fn ride(&mut self, id: i32, vehicle: &Motion, seat: Seat, scale: f64) {
         // Those with an even id look to one side, the others to the other.
         let quarter = if id % 2 == 0 { 90.0 } else { 270.0 };
         let angle = -vehicle.yaw * (std::f32::consts::PI / 180.0);
@@ -1220,18 +1394,18 @@ impl Motion {
         } else {
             0.0
         };
-        let y = vehicle.pos[1] + (seat.y + lift) - self.rider_drop - villager;
+        let y = vehicle.pos[1] + (seat.y + lift) - self.rider_drop * scale - villager;
         self.pos = [
             vehicle.pos[0] + x * cos + z * sin,
             y,
             vehicle.pos[2] + z * cos - x * sin,
         ];
         self.steps = 0;
+        self.seated = true;
         self.seat_offset = seat.x != 0.0 || seat.z != 0.0;
+        self.turned_by_seat = seat.turn != RiderTurn::Own;
         match seat.turn {
             RiderTurn::Own => {}
-            // An armor stand and a breeze are never turned by a boat (`ride_chest_riders`).
-            RiderTurn::Body | RiderTurn::BodyQuarter if self.unturned => {}
             RiderTurn::Body | RiderTurn::BodyQuarter => {
                 if seat.turn == RiderTurn::BodyQuarter && self.animal {
                     // The quarter turn comes as it mounts (the head a quarter off the look, the
@@ -1251,29 +1425,47 @@ impl Motion {
                     self.head_yaw = vehicle.yaw;
                     self.body_yaw = vehicle.yaw;
                 } else {
-                    self.body_yaw = vehicle.yaw;
-                    // The rider may look at most 105 degrees away from the boat: a look further
-                    // off is pulled back, moving the previous look and the head's look with it
-                    // (`ride_gaps`).
-                    let off = wrap_degrees(vehicle.yaw - self.yaw);
-                    let over = off - off.clamp(-BOAT_LOOK_LIMIT, BOAT_LOOK_LIMIT);
-                    if over != 0.0 {
-                        self.yaw += over;
-                        self.prev_yaw += over;
-                        self.head_yaw += over;
+                    // A boat does not turn the body of an armor stand or a breeze
+                    // (`ride_chest_riders`).
+                    if !self.unturned {
+                        self.body_yaw = vehicle.yaw;
                     }
+                    // The rider may look at most 105 degrees away from the boat: a look further
+                    // off is pulled back, moving the previous look with it, and the head goes where
+                    // it looks (`ride_gaps`). In this order it rounds like the real client
+                    // (`displays_ride`).
+                    let off = wrap_degrees(self.yaw - vehicle.yaw);
+                    let kept = off.clamp(-BOAT_LOOK_LIMIT, BOAT_LOOK_LIMIT);
+                    self.prev_yaw += kept - off;
+                    self.yaw = self.yaw + kept - off;
+                    self.head_yaw = self.yaw;
                 }
             }
             // The rider takes the vehicle's look as it mounts and keeps it after (`ride_gaps`: a
-            // donkey turned 30, 60 and 90 degrees under its rider leaves the rider at 0).
+            // donkey turned 30, 60 and 90 degrees under its rider leaves the rider at 0). Its body
+            // goes with the vehicle's (`displays_ride`).
             RiderTurn::Yaw => {
                 if !self.was_riding {
-                    self.yaw = vehicle.yaw;
+                    // A turn the server sent before goes on from there (`displays_ride`).
+                    let turned = vehicle.yaw - self.prev_yaw;
+                    self.yaw += turned;
+                    self.target_yaw += turned;
                     self.prev_yaw = vehicle.yaw;
-                    self.body_yaw = vehicle.yaw;
                 }
+                self.body_yaw = vehicle.body_yaw;
             }
         }
+        self.riding = true;
+    }
+
+    /// Sits this entity on top of something that turns nobody.
+    fn sit_on(&mut self, feet: [f64; 3], height: f64, scale: f64) {
+        let [x, y, z] = feet;
+        self.pos = [x, y + height - self.rider_drop * scale, z];
+        self.steps = 0;
+        self.seated = true;
+        self.seat_offset = false;
+        self.turned_by_seat = false;
         self.riding = true;
     }
 
@@ -1284,10 +1476,26 @@ impl Motion {
 
     /// Where the entity is for the crosshair and for pushing.
     pub fn place(&self, entity: &Entity) -> [f64; 3] {
-        if self.jumps {
+        if self.jumps && !self.is_seated(entity) {
             entity.position
         } else {
             self.pos
+        }
+    }
+
+    /// Whether it is where a seat put it: the server names no place for a passenger, so
+    /// `entity.position` is still where it got on.
+    pub fn is_seated(&self, entity: &Entity) -> bool {
+        self.seated && entity.position == self.seen.0
+    }
+
+    /// Where a display is drawn `t` into the running tick.
+    fn placement(&self, t: f32) -> Placement {
+        let lerp = |a: f64, b: f64| a + (b - a) * f64::from(t);
+        Placement {
+            position: std::array::from_fn(|i| lerp(self.prev_pos[i], self.pos[i])),
+            yaw: lerp_angle(self.prev_yaw, self.yaw, t),
+            pitch: self.prev_pitch + (self.pitch - self.prev_pitch) * t,
         }
     }
 
@@ -1340,12 +1548,25 @@ impl Motion {
             self.column = column(if far { entity.position } else { self.pos });
         }
         if seen != self.seen {
+            // Only turned, it stays where the seat put it.
+            self.seated = self.is_seated(entity);
             self.seen = seen;
-            self.target = entity.position;
+            self.target = if self.seated {
+                self.pos
+            } else {
+                entity.position
+            };
             self.target_yaw = entity.yaw;
             self.target_pitch = entity.pitch;
-            self.steps = LERP_STEPS;
-            self.turn_steps = LERP_STEPS;
+            self.steps = self.walk.ticks(entity);
+            let way: f64 = (0..3).map(|i| (self.target[i] - self.pos[i]).powi(2)).sum();
+            if self.steps == 0 || way > FAR_SQ {
+                self.steps = 0;
+                self.pos = self.target;
+                self.yaw = self.target_yaw;
+                self.pitch = self.target_pitch;
+            }
+            self.turn_steps = self.steps;
         }
 
         if entity.head_yaw != self.seen_head {
@@ -1452,7 +1673,16 @@ impl Motion {
             true
         };
 
-        if !self.was_riding && !(self.carrying && self.head_limit != 0.0) {
+        // A mob that stands still leaves its body where it was under a rider that lives (`ride_gaps`),
+        // but not under a display (`riders_of_riders`) nor while it walks (`displays_ride`), and a
+        // player or a mannequin never does (`players_carry`).
+        let held = self.carrying
+            && ![0.0, AVATAR_HEAD_LIMIT].contains(&self.head_limit)
+            && moved_sq <= f64::from(MOVING_SQ_BODY);
+        if self.stands {
+            self.prev_body_yaw = self.prev_yaw;
+            self.body_yaw = self.yaw;
+        } else if !(self.was_riding && self.turned_by_seat) && !held {
             if walking || self.head_limit != AVATAR_HEAD_LIMIT {
                 self.turn_body(moved_sq, dx, dz);
             } else {
@@ -1493,6 +1723,7 @@ impl Motion {
         let dead = is_dead(entity);
         if dead {
             self.limb_amount = 0.0;
+            self.prev_limb_amount = 0.0;
             self.limb_swing = 0.0;
         }
 
@@ -1526,9 +1757,9 @@ impl Motion {
             let mut facing = self.body_yaw;
             if moved_sq > MOVING_SQ {
                 facing = (dz.atan2(dx).to_degrees() - 90.0) as f32;
-                // Walking backwards: more than a quarter turn from where it looks, the body
-                // faces the other way along the walk (`mannequin_walk_back`, `_diagonal`).
-                if wrap_degrees(facing - self.yaw).abs() > 90.0 {
+                // Walking backwards the body faces the other way along the walk
+                // (`mannequin_walk_back`, `_diagonal`).
+                if wrap_degrees(facing - self.yaw).abs() > WALKS_BACKWARDS {
                     facing += 180.0;
                 }
             }
@@ -1654,6 +1885,7 @@ impl Motion {
             swing_off_hand: self.swing_off_hand,
             stabs: self.stabs,
             hurt: self.hurt_time > 0 || self.death_time > 0,
+            dying: (self.death_time > 0).then_some(self.death_time as f32 + t),
             swim: self.prev_swim + (self.swim - self.prev_swim) * t,
             gliding: self.gliding.map(|ticks| ticks as f32 + t),
             using: self.using.map(|ticks| ticks as f32 + t),
@@ -1682,6 +1914,20 @@ fn swing_of(stack: Option<&Slot>, stabs: &FxHashMap<i32, i32>) -> (bool, i32) {
         .unwrap_or((false, SWING_TICKS))
 }
 
+fn list_riders(rides: &mut Vec<Ride>, vehicle: i32, riders: &[i32]) {
+    rides.extend(riders.iter().map(|&passenger| {
+        Ride {
+            vehicle,
+            passenger,
+            place: riders
+                .iter()
+                .position(|rider| *rider == passenger)
+                .filter(|_| riders.len() >= 2),
+            height: 0,
+        }
+    }));
+}
+
 /// The number of the 16-block section around a place, as the protocol packs it into a long
 /// (Minecraft Wiki, Update Section Blocks): x above z above y.
 fn section_number(position: [f64; 3]) -> i64 {
@@ -1692,6 +1938,7 @@ fn section_number(position: [f64; 3]) -> i64 {
 #[derive(Debug, Default)]
 pub struct Motions {
     accumulator: f64,
+    shown_at: Option<f32>,
     /// How many ticks have run.
     ticks: u64,
     frozen: bool,
@@ -1704,10 +1951,15 @@ pub struct Motions {
     stabs: FxHashMap<i32, i32>,
     /// The item id of the shield, which turns the body of who holds it up.
     shield: Option<i32>,
-    /// Scratch for `seat_riders`: who rides what this tick.
+    /// Scratch for `seat_riders`: who rides what this tick, and on what.
     rides: Vec<Ride>,
+    vehicles: FxHashMap<i32, i32>,
+    /// The id of the scale attribute, which makes seats higher and riders sit lower.
+    scale: Option<i32>,
     /// The world's game time, with the part of the running tick.
     game_time: f64,
+    /// The entities tracked last ([`EntityStore::crowd`]).
+    crowd: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1716,6 +1968,8 @@ struct Ride {
     passenger: i32,
     /// The passenger's place in the vehicle's list when it has company.
     place: Option<usize>,
+    /// How many there are under the vehicle.
+    height: u32,
 }
 
 impl Motions {
@@ -1724,6 +1978,7 @@ impl Motions {
         self.flights.clear();
         self.moods.clear();
         self.accumulator = 0.0;
+        self.crowd = 0;
     }
 
     /// The items that are stabbed with, and for how many ticks.
@@ -1734,6 +1989,19 @@ impl Motions {
 
     pub fn set_shield(&mut self, item_id: Option<i32>) {
         self.shield = item_id;
+    }
+
+    pub fn set_scale_attribute(&mut self, id: Option<i32>) {
+        self.scale = id;
+    }
+
+    fn scale_of(&self, entity: &Entity) -> f64 {
+        // The range of the attribute (Minecraft Wiki, "Attribute").
+        self.scale
+            .and_then(|id| entity.attributes.get(&id))
+            .map(|scale| scale.value())
+            .filter(|scale| !scale.is_nan())
+            .map_or(1.0, |scale| f64::from(scale.clamp(0.0625, 16.0) as f32))
     }
 
     pub fn track(&mut self, entities: &EntityStore) {
@@ -1751,14 +2019,18 @@ impl Motions {
 
     /// Like `track`, with each entity's rules (`motion_rules` by type name).
     pub fn track_rules(&mut self, entities: &EntityStore, rules: impl Fn(&Entity) -> MotionRules) {
+        if std::mem::replace(&mut self.crowd, entities.crowd()) == entities.crowd() {
+            return;
+        }
         self.motions.retain(|id, _| entities.get(*id).is_some());
         self.flights.retain(|id, _| entities.get(*id).is_some());
         self.moods.retain(|id, _| entities.get(*id).is_some());
         for entity in entities.iter() {
+            let arrival = entities.arrival(entity.id);
             if self
                 .motions
                 .get(&entity.id)
-                .is_some_and(|motion| motion.uuid == entity.uuid)
+                .is_some_and(|motion| motion.uuid == entity.uuid && motion.arrival == arrival)
             {
                 continue;
             }
@@ -1768,7 +2040,8 @@ impl Motions {
                 motion.start_at(place);
             }
             motion.apply_rules(rules);
-            motion.entered = (self.ticks, entities.arrival(entity.id));
+            motion.arrival = arrival;
+            motion.entered = (self.ticks, arrival);
             self.motions.insert(entity.id, motion);
             if rules.flight {
                 self.flights.insert(entity.id, Flight::default());
@@ -1914,7 +2187,8 @@ impl Motions {
         }
     }
 
-    /// After every entity stepped, seats each passenger of a measured vehicle at its seat.
+    /// After every entity stepped, seats each passenger on its vehicle, from the bottom of a stack to
+    /// its top: all of it moves in the same tick (`riders_of_riders`).
     fn seat_riders(&mut self, entities: &EntityStore) {
         self.rides.clear();
         // A rider is where the tick puts it, so it follows the body a tick behind.
@@ -1924,60 +2198,136 @@ impl Motions {
                 && !motion.frozen
                 && let Some(entity) = entities.get(*id)
             {
-                let riders = &entity.passengers;
-                self.rides.extend(riders.iter().map(|passenger| {
-                    Ride {
-                        vehicle: *id,
-                        passenger: *passenger,
-                        place: riders
-                            .iter()
-                            .position(|rider| rider == passenger)
-                            .filter(|_| riders.len() >= 2),
-                    }
-                }));
+                list_riders(&mut self.rides, *id, &entity.passengers);
             }
         }
-        for &Ride {
+        self.sort_rides();
+        let rides = std::mem::take(&mut self.rides);
+        for ride in &rides {
+            self.seat_rider(ride, entities, now);
+        }
+        self.rides = rides;
+    }
+
+    /// Puts whoever sits on something after that.
+    fn sort_rides(&mut self) {
+        self.vehicles.clear();
+        let on = self.rides.iter().map(|ride| (ride.passenger, ride.vehicle));
+        self.vehicles.extend(on);
+        let mut stacked = false;
+        for ride in &mut self.rides {
+            let mut below = ride.vehicle;
+            while let Some(next) = self.vehicles.get(&below)
+                && ride.height < HIGHEST_STACK
+            {
+                below = *next;
+                ride.height += 1;
+                stacked = true;
+            }
+        }
+        if stacked {
+            self.rides.sort_unstable_by_key(|ride| ride.height);
+        }
+    }
+
+    fn seat_rider(&mut self, ride: &Ride, entities: &EntityStore, now: f64) {
+        let &Ride {
             vehicle,
             passenger,
             place,
-        } in &self.rides
+            ..
+        } = ride;
+        let (Some(&driver), Some(entity)) = (self.motions.get(&vehicle), entities.get(vehicle))
+        else {
+            return;
+        };
+        let Some(mut seat) = driver.seat else {
+            return;
+        };
+        if let Some(index) = place
+            && !seat.seats.is_empty()
         {
-            let Some(&driver) = self.motions.get(&vehicle) else {
-                continue;
-            };
-            let Some(mut seat) = driver.seat else {
-                continue;
-            };
-            if let Some(index) = place
+            // The passenger list order gives each rider its place.
+            let [x, z] = seat.seats[index.min(seat.seats.len() - 1)];
+            seat.x = x * seat.scale;
+            seat.z = z * seat.scale;
+        }
+        if seat.kneels {
+            let behind = place.is_some_and(|index| index > 0);
+            let (sits, since) = crate::rider::camel_rest(entity, now);
+            seat.y -= crate::rider::camel_sinks(behind, sits, since) * seat.scale;
+        }
+        seat.y = seat.top.height(seat.y, entity);
+        let scale = self.scale_of(entity);
+        for side in [&mut seat.x, &mut seat.y, &mut seat.z] {
+            *side *= scale;
+        }
+        let own = entities.get(passenger).map_or(1.0, |e| self.scale_of(e));
+        if let Some(rider) = self.motions.get_mut(&passenger) {
+            if place.is_some()
                 && !seat.seats.is_empty()
+                && seat.turn == RiderTurn::Body
+                && rider.animal
             {
-                // The passenger list order gives each rider its place.
-                let [x, z] = seat.seats[index.min(seat.seats.len() - 1)];
-                seat.x = x * seat.scale;
-                seat.z = z * seat.scale;
+                seat.turn = RiderTurn::BodyQuarter;
             }
-            if seat.kneels
-                && let Some(camel) = entities.get(vehicle)
+            rider.ride(passenger, &driver, seat, own);
+        }
+        let lives = self.motions.get(&passenger).is_none_or(|rider| rider.lives);
+        if let Some(carrier) = self.motions.get_mut(&vehicle) {
+            carrier.carrying |= lives;
+        }
+    }
+
+    /// Seats the riders of the own player, whom the server does not list among the entities, on a body
+    /// that is `height` tall with its feet at `feet`, and whoever rides them. `drawn` puts them there
+    /// for this frame, so that they do not shake against the own model.
+    pub fn seat_on_own(
+        &mut self,
+        riders: &[i32],
+        feet: [f64; 3],
+        height: f64,
+        drawn: bool,
+        entities: &EntityStore,
+    ) {
+        if riders.is_empty() {
+            return;
+        }
+        let now = self.game_time.floor();
+        let mut rides = std::mem::take(&mut self.rides);
+        rides.clear();
+        for id in riders {
+            let own = entities.get(*id).map_or(1.0, |e| self.scale_of(e));
+            if let Some(rider) = self.motions.get_mut(id)
+                && !rider.frozen
             {
-                let behind = place.is_some_and(|index| index > 0);
-                let (sits, since) = crate::rider::camel_rest(camel, now);
-                seat.y -= crate::rider::camel_sinks(behind, sits, since) * seat.scale;
-            }
-            if let Some(rider) = self.motions.get_mut(&passenger) {
-                if place.is_some()
-                    && !seat.seats.is_empty()
-                    && seat.turn == RiderTurn::Body
-                    && rider.animal
-                {
-                    seat.turn = RiderTurn::BodyQuarter;
+                rider.sit_on(feet, height, own);
+                if let Some(entity) = entities.get(*id) {
+                    list_riders(&mut rides, *id, &entity.passengers);
                 }
-                rider.ride(passenger, &driver, seat);
-            }
-            if let Some(carrier) = self.motions.get_mut(&vehicle) {
-                carrier.carrying = true;
             }
         }
+        // Each one adds its own riders behind it.
+        let mut next = 0;
+        while let Some(&ride) = rides.get(next) {
+            next += 1;
+            self.seat_rider(&ride, entities, now);
+            // No more than there are, or a circle would never end.
+            if rides.len() < self.motions.len()
+                && let Some(entity) = entities.get(ride.passenger)
+            {
+                list_riders(&mut rides, ride.passenger, &entity.passengers);
+            }
+        }
+        if drawn {
+            let above = rides.iter().map(|ride| ride.passenger);
+            for id in riders.iter().copied().chain(above) {
+                if let Some(rider) = self.motions.get_mut(&id) {
+                    rider.prev_pos = rider.pos;
+                }
+            }
+        }
+        self.rides = rides;
     }
 
     pub fn ticks(&self) -> u64 {
@@ -1995,7 +2345,15 @@ impl Motions {
         crate::rider::RestingBody::sample(body, entity, self.game_time, at)
     }
 
+    /// Draws everything at this part of the tick, whatever the clock says, for the picture tool.
+    pub fn show_at(&mut self, partial: Option<f32>) {
+        self.shown_at = partial;
+    }
+
     pub fn partial(&self) -> f32 {
+        if let Some(partial) = self.shown_at {
+            return partial;
+        }
         (self.accumulator / TICK_SECONDS).clamp(0.0, 1.0) as f32
     }
 
@@ -2020,6 +2378,25 @@ impl Motions {
     pub fn sample(&self, id: i32) -> Option<EntityPose> {
         let partial = self.partial_of(id);
         self.motions.get(&id).map(|m| m.sample(partial))
+    }
+
+    /// Where a display is drawn this frame.
+    pub fn placement(&self, entity: &Entity) -> Placement {
+        let Some(motion) = self.of(entity) else {
+            return Placement {
+                position: entity.position,
+                yaw: entity.yaw,
+                pitch: entity.pitch,
+            };
+        };
+        motion.placement(if motion.settled { 1.0 } else { self.partial() })
+    }
+
+    /// The server's place for an entity; for a passenger, which gets none, its seat.
+    pub fn server_place(&self, entity: &Entity) -> [f64; 3] {
+        self.of(entity)
+            .filter(|motion| motion.is_seated(entity))
+            .map_or(entity.position, Motion::position)
     }
 
     /// The dust of a sprint does not leave the block the body was in at the last move packet while the
@@ -2106,6 +2483,98 @@ mod tests {
         for now in [f32::INFINITY, f32::NEG_INFINITY, 1.0e30, -1.0e12] {
             assert_eq!(nearest_turn(0.0, now), now);
         }
+    }
+
+    #[test]
+    fn a_death_event_alone_kills_a_mob_and_healing_stops_its_fall() {
+        let mut store = EntityStore::new();
+        store.spawn(&spawn(1, 1, 0.0, 64.0, 0.0, 0));
+        store.spawn(&spawn(2, 2, 0.0, 64.0, 0.0, 0));
+        let mut motions = Motions::default();
+        motions.track(&store);
+        die("minecraft:player", store.get_mut(1).unwrap());
+        die("cow", store.get_mut(2).unwrap());
+        motions.event(2, MotionEvent::Damage);
+        advance_ticks(&mut motions, &store, 1);
+        assert_eq!(motions.sample(2).unwrap().limb_amount, 0.0, "no kick");
+        advance_ticks(&mut motions, &store, 2);
+        assert_eq!((motions.dying(1), motions.dying(2)), (None, Some(3.0)));
+        // It stays as it is, and goes on when it dies again.
+        let health = |store: &mut EntityStore, health| {
+            let entity = store.get_mut(2).unwrap();
+            entity
+                .metadata
+                .insert(HEALTH_INDEX, EntityDataValue::Float(health));
+        };
+        health(&mut store, 20.0);
+        advance_ticks(&mut motions, &store, 5);
+        assert_eq!(motions.dying(2), Some(3.0));
+        health(&mut store, 0.0);
+        advance_ticks(&mut motions, &store, 2);
+        assert_eq!(motions.sample(2).unwrap().dying, Some(5.0));
+        // Another entity under the same number stands.
+        store.spawn(&spawn(2, 3, 0.0, 64.0, 0.0, 0));
+        motions.track(&store);
+        advance_ticks(&mut motions, &store, 1);
+        assert_eq!(motions.dying(2), None);
+    }
+
+    #[test]
+    fn a_player_added_again_after_its_death_stands_up() {
+        let mut store = EntityStore::new();
+        store.spawn(&spawn(1, 1, 0.0, 64.0, 0.0, 0));
+        let mut motions = Motions::default();
+        motions.track(&store);
+        store
+            .get_mut(1)
+            .unwrap()
+            .metadata
+            .insert(HEALTH_INDEX, EntityDataValue::Float(0.0));
+        advance_ticks(&mut motions, &store, 3);
+        assert_eq!(motions.dying(1), Some(3.0));
+        store.remove(&RemoveEntities {
+            entity_ids: vec![1],
+        });
+        store.spawn(&spawn(1, 1, 8.0, 64.0, 0.0, 0));
+        motions.track(&store);
+        let pose = motions.sample(1).unwrap();
+        assert_eq!((pose.dying, pose.hurt), (None, false));
+        assert_eq!(pose.position, [8.0, 64.0, 0.0]);
+    }
+
+    #[test]
+    fn whoever_comes_goes_or_is_swapped_is_seen_by_the_next_track() {
+        let mut store = EntityStore::new();
+        let mut motions = Motions::default();
+        motions.track(&store);
+        store.spawn(&spawn(1, 1, 0.0, 64.0, 0.0, 0));
+        store.spawn(&spawn(2, 2, 0.0, 64.0, 0.0, 0));
+        motions.track(&store);
+        motions.track(&store);
+        assert_eq!(motions.tracked_len(), 2);
+
+        store.remove(&RemoveEntities {
+            entity_ids: vec![1],
+        });
+        motions.track(&store);
+        assert!(motions.get(1).is_none() && motions.get(2).is_some());
+
+        store.get_mut(2).unwrap().uuid = 9;
+        motions.track(&store);
+        assert!(motions.of(store.get(2).unwrap()).is_some());
+
+        motions.clear();
+        motions.track(&store);
+        assert_eq!(motions.tracked_len(), 1);
+
+        let mut other = EntityStore::new();
+        other.spawn(&spawn(3, 3, 0.0, 64.0, 0.0, 0));
+        motions.track(&other);
+        assert!(motions.get(2).is_none() && motions.get(3).is_some());
+
+        other.clear();
+        motions.track(&other);
+        assert_eq!(motions.tracked_len(), 0);
     }
 
     #[test]
@@ -2322,6 +2791,178 @@ mod tests {
         advance_ticks(&mut motions, &store, 2);
         // The recorded client keeps the angle in 0..360 after the lerp (`1.21.11-interp`).
         assert!((motions.get(7).unwrap().yaw - 191.25).abs() < 1e-4);
+    }
+
+    fn world_of(names: &[&'static str]) -> (EntityStore, impl Fn(&Entity) -> MotionRules + use<>) {
+        let mut store = EntityStore::new();
+        for id in 1..=names.len() as i32 {
+            store.spawn(&spawn(id, id as u128, 0.0, 64.0, 0.0, 0));
+        }
+        let names = names.to_vec();
+        let rules = move |entity: &Entity| motion_rules(names[entity.id as usize - 1]);
+        (store, rules)
+    }
+
+    fn teleport(store: &mut EntityStore, id: i32, position: [f64; 3], yaw: f32) {
+        assert!(store.teleport(&TeleportEntity {
+            entity_id: id,
+            position,
+            motion: [0.0; 3],
+            yaw,
+            pitch: 0.0,
+            relative: 0,
+            on_ground: true,
+        }));
+    }
+
+    #[test]
+    fn a_click_box_is_where_its_carrier_brought_it() {
+        let (mut store, rules) = world_of(&["minecraft:pig", "minecraft:interaction"]);
+        let mut motions = Motions::default();
+        motions.track_rules(&store, rules);
+        store.get_mut(1).unwrap().passengers = vec![2];
+        advance_ticks(&mut motions, &store, 1);
+        teleport(&mut store, 1, [3.0, 64.0, 0.0], 0.0);
+        let height = motions.motions[&2].pos[1];
+        assert!(height > 64.5, "it sits on the pig: {height}");
+        for x in [1.0, 2.0, 3.0] {
+            advance_ticks(&mut motions, &store, 1);
+            let rider = store.get(2).unwrap();
+            let at = motions.get(2).unwrap().place(rider);
+            assert!((at[0] - x).abs() < 1e-9 && at[1] == height, "{at:?}");
+            assert_eq!(motions.server_place(rider), at);
+        }
+        // Off the pig it stays, until the server names a place.
+        store.get_mut(1).unwrap().passengers.clear();
+        teleport(&mut store, 1, [9.0, 64.0, 0.0], 0.0);
+        advance_ticks(&mut motions, &store, 3);
+        let rider = store.get(2).unwrap();
+        assert_eq!(motions.get(2).unwrap().place(rider)[0], 3.0);
+        teleport(&mut store, 2, [5.0, 64.0, 0.0], 0.0);
+        let rider = store.get(2).unwrap();
+        assert_eq!(motions.get(2).unwrap().place(rider), [5.0, 64.0, 0.0]);
+        assert_eq!(motions.server_place(rider), [5.0, 64.0, 0.0]);
+    }
+
+    #[test]
+    fn a_stack_moves_with_its_lowest_one() {
+        // Whoever sits at the top has the lowest number, so the order of the ids does not help.
+        let (mut store, rules) = world_of(&[
+            "minecraft:text_display",
+            "minecraft:armor_stand",
+            "minecraft:item_display",
+            "minecraft:player",
+        ]);
+        let mut motions = Motions::default();
+        motions.track_rules(&store, rules);
+        for id in 2..=4 {
+            store.get_mut(id).unwrap().passengers = vec![id - 1];
+        }
+        for x in 1..20 {
+            teleport(&mut store, 4, [f64::from(x), 64.0, 0.0], 0.0);
+            advance_ticks(&mut motions, &store, 1);
+            let below = motions.motions[&4].pos;
+            // The player is 1.8 high, a display nothing and the stand 1.975.
+            for (id, height) in [(3, 1.8), (2, 1.8), (1, 3.775)] {
+                let at = motions.motions[&id].pos;
+                assert_eq!(at[0], below[0], "{id}");
+                assert!((at[1] - 64.0 - height).abs() < 1e-6, "{id}: {at:?}");
+            }
+        }
+        // A server may say that two sit on each other.
+        store.get_mut(1).unwrap().passengers = vec![4];
+        advance_ticks(&mut motions, &store, 1);
+    }
+
+    #[test]
+    fn riders_of_the_own_player_follow_it() {
+        let (mut store, rules) = world_of(&["minecraft:armor_stand", "minecraft:text_display"]);
+        store.get_mut(1).unwrap().passengers = vec![2];
+        let mut motions = Motions::default();
+        motions.track_rules(&store, rules);
+        advance_ticks(&mut motions, &store, 1);
+        motions.seat_on_own(&[1], [7.0, 70.0, 7.0], 1.5, false, &store);
+        let (stand, label) = (motions.motions[&1], motions.motions[&2]);
+        assert_eq!(stand.pos, [7.0, 71.5, 7.0]);
+        assert_eq!(stand.prev_pos, [0.0, 64.0, 0.0]);
+        assert!((label.pos[1] - 73.475).abs() < 1e-6, "{:?}", label.pos);
+        motions.seat_on_own(&[1], [7.5, 70.0, 7.0], 1.8, true, &store);
+        let label = motions.motions[&2];
+        assert_eq!(label.prev_pos, label.pos);
+        assert_eq!(label.pos[0], 7.5);
+        // Everybody on everybody ends all the same.
+        store.get_mut(2).unwrap().passengers = vec![1, 2];
+        motions.seat_on_own(&[1, 2, 9], [0.0; 3], 1.8, true, &store);
+    }
+
+    /// `far_teleports` in `1.21.11-carried`.
+    #[test]
+    fn a_teleport_past_64_blocks_is_not_walked() {
+        for (way, first) in [(60.0, 20.0), (63.9, 21.3), (64.1, 64.1), (100.0, 100.0)] {
+            let (mut store, rules) = world_of(&["minecraft:pig"]);
+            let mut motions = Motions::default();
+            motions.track_rules(&store, rules);
+            advance_ticks(&mut motions, &store, 1);
+            teleport(&mut store, 1, [0.0, 64.0, way], 90.0);
+            advance_ticks(&mut motions, &store, 1);
+            let pig = motions.motions[&1];
+            assert!((pig.pos[2] - first).abs() < 1e-6, "{way}: {:?}", pig.pos);
+            let there = first == way;
+            assert_eq!(pig.prev_pos == pig.pos, there, "{way}");
+            assert_eq!((pig.prev_yaw, pig.yaw) == (90.0, 90.0), there, "{way}");
+        }
+    }
+
+    #[test]
+    fn a_teleported_display_glides_over_its_duration() {
+        let (mut store, rules) = world_of(&["minecraft:block_display"]);
+        let display = store.get_mut(1).unwrap();
+        display.yaw = 170.0;
+        let ticks = EntityDataValue::Int(10);
+        let index = crate::display::META_POSITION_DURATION;
+        display.metadata.insert(index, ticks);
+        let mut motions = Motions::default();
+        motions.track_rules(&store, rules);
+        teleport(&mut store, 1, [4.0, 64.0, 0.0], -170.0);
+        // The picture is a tick behind.
+        advance_ticks(&mut motions, &store, 6);
+        let half = motions.placement(store.get(1).unwrap());
+        assert!((half.position[0] - 2.0).abs() < 1e-6, "{half:?}");
+        assert!((half.yaw - 180.0).abs() < 1e-3, "{half:?}");
+        advance_ticks(&mut motions, &store, 5);
+        let done = motions.placement(store.get(1).unwrap());
+        assert_eq!(done.position, [4.0, 64.0, 0.0]);
+        assert_eq!(wrap_degrees(done.yaw), -170.0);
+        // Without a duration it is there at once.
+        let display = store.get_mut(1).unwrap();
+        display.metadata.insert(index, EntityDataValue::Int(0));
+        teleport(&mut store, 1, [8.0, 64.0, 0.0], 0.0);
+        motions.advance(TICK_SECONDS as f32, &store);
+        assert_eq!(
+            motions.placement(store.get(1).unwrap()),
+            Placement {
+                position: [8.0, 64.0, 0.0],
+                yaw: 0.0,
+                pitch: 0.0,
+            }
+        );
+    }
+
+    #[test]
+    fn a_player_turns_its_body_under_a_rider() {
+        let turned = |rider: Option<i32>| {
+            let (mut store, rules) = world_of(&["minecraft:player", "minecraft:armor_stand"]);
+            store.get_mut(1).unwrap().passengers = rider.into_iter().collect();
+            let mut motions = Motions::default();
+            motions.track_rules(&store, rules);
+            advance_ticks(&mut motions, &store, 2);
+            let at = store.get(1).unwrap().position;
+            teleport(&mut store, 1, at, 90.0);
+            advance_ticks(&mut motions, &store, 30);
+            motions.get(1).unwrap().raw().body_yaw
+        };
+        assert!(turned(None) > 30.0);
+        assert_eq!(turned(Some(2)), turned(None));
     }
 
     /// A husk in front and a villager behind on a camel that sits down and gets up again: their heights over

@@ -1,4 +1,4 @@
-//! The Packs page: resource packs for 1.8.9 from Modrinth. The rules follow the Packs section of
+//! The Packs page: resource packs for the chosen version from Modrinth. The rules follow the Packs section of
 //! `launcher/app.js`; every request, the download from cdn.modrinth.com, the SHA-512 check and the
 //! `modrinth-packs.json` manifest are the core crate's `packs` module.
 //!
@@ -15,11 +15,13 @@ use std::time::Duration;
 use anyhow::Result;
 use mako_launcher_core::download::GameFiles;
 use mako_launcher_core::packs::{self, InstalledPack, Places};
+use mako_launcher_core::versions;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 
-use super::listing::{self, ERROR_TOAST_TIME, Icons, TOAST_TIME, Toasts};
+use super::listing::{self, Icons};
 use crate::launcher::{self, Handle};
-use crate::ui::{AppWindow, ListRow, PacksState, RowTag};
+use crate::messages;
+use crate::ui::{AppWindow, ListRow, Messages, PacksState, RowTag};
 use logic::{Card, View};
 
 pub const NAME: &str = "packs";
@@ -34,7 +36,6 @@ struct Controller {
     busy: AtomicBool,
     /// Numbers the searches; an answer is used only if no newer search was started.
     request: AtomicU64,
-    toasts: Toasts,
     icons: Arc<Icons>,
 }
 
@@ -45,6 +46,7 @@ struct Data {
     shown: Vec<Card>,
     /// The offset of the newest search.
     offset: u32,
+    version: &'static str,
 }
 
 /// Connects the page to the launcher state. Call once, on the main thread, before the event loop starts.
@@ -61,7 +63,6 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         data: Mutex::new(Data::default()),
         busy: AtomicBool::new(false),
         request: AtomicU64::new(0),
-        toasts: Toasts::default(),
         icons,
     });
     let state = app.global::<PacksState>();
@@ -104,8 +105,13 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
 impl Controller {
     /// The first time the page opens it searches; after that it keeps what it has.
     fn opened(self: &Arc<Self>) {
+        let version = self.game_version();
+        if let Some(app) = self.window.upgrade() {
+            app.global::<PacksState>().set_game_version(version.into());
+        }
         let offset = match self.data.lock() {
             Ok(data) if data.view.is_none() => data.offset,
+            Ok(data) if data.version != version => 0,
             _ => return,
         };
         self.search(offset);
@@ -137,8 +143,10 @@ impl Controller {
         let query = state.get_query().to_string();
         let sort = logic::sort_for(state.get_sort_index());
         let request = self.request.fetch_add(1, Ordering::SeqCst) + 1;
+        let version = self.game_version();
         if let Ok(mut data) = self.data.lock() {
             data.offset = offset;
+            data.version = version;
         }
         let controller = self.clone();
         std::thread::spawn(move || {
@@ -176,7 +184,14 @@ impl Controller {
         let own_dir = launcher::lock(&self.launcher)
             .map(|launcher| launcher.minecraft_dir())
             .unwrap_or_default();
-        resolve_pack_places(&own_dir)
+        resolve_pack_places(&own_dir, self.game_version())
+    }
+
+    fn game_version(&self) -> &'static str {
+        launcher::lock(&self.launcher)
+            .ok()
+            .and_then(|launcher| versions::playable(&launcher.game_version()))
+            .map_or(versions::DEFAULT, |version| version.id)
     }
 
     fn render_from_window(&self) {
@@ -194,12 +209,6 @@ impl Controller {
             None => return,
         };
         data.shown = shown;
-    }
-
-    fn toast(&self, text: &str, time: Duration) {
-        self.toasts.show(&self.window, text, time, |app, text| {
-            app.global::<PacksState>().set_toast(text);
-        });
     }
 
     fn act(self: &Arc<Self>, index: usize) {
@@ -254,7 +263,7 @@ impl Controller {
         std::thread::spawn(move || {
             match work(&controller.places()) {
                 Ok(message) => {
-                    controller.toast(&message, TOAST_TIME);
+                    messages::post(&controller.window, &message, messages::TIME);
                     let again = controller.clone();
                     let offset = controller.data.lock().map_or(0, |data| data.offset);
                     let _ = controller
@@ -262,7 +271,11 @@ impl Controller {
                         .upgrade_in_event_loop(move |_| again.search(offset));
                 }
                 Err(error) => {
-                    controller.toast(&format!("{error:#}"), ERROR_TOAST_TIME);
+                    messages::post(
+                        &controller.window,
+                        &format!("{error:#}"),
+                        messages::ERROR_TIME,
+                    );
                     // The button said "Installing..."; show the rows as they are.
                     let again = controller.clone();
                     let _ = controller
@@ -279,8 +292,8 @@ impl Controller {
 }
 
 /// The launcher's pack record sits beside its own Minecraft folder; packs go where the game will read them.
-fn resolve_pack_places(own_dir: &Path) -> Places {
-    let game_dir: PathBuf = match launcher::resolve_game_files(own_dir, mako_assets::GAME_VERSION) {
+fn resolve_pack_places(own_dir: &Path, version: &'static str) -> Places {
+    let game_dir: PathBuf = match launcher::resolve_game_files(own_dir, version) {
         GameFiles::Existing => mako_assets::MinecraftDir::locate()
             .map(|dir| dir.root().to_path_buf())
             .unwrap_or_else(|_| own_dir.to_path_buf()),
@@ -290,6 +303,7 @@ fn resolve_pack_places(own_dir: &Path) -> Places {
     Places {
         manifest: own_dir.with_file_name("modrinth-packs.json"),
         pack_dir: mako_assets::MinecraftDir::at(game_dir).resource_pack_dir(),
+        game_version: version,
     }
 }
 
@@ -301,7 +315,9 @@ fn show(app: &AppWindow, view: &View, icons: Option<&Icons>) -> Vec<Card> {
     let cards = logic::cards_for(view, installed_view);
     let rows: Vec<ListRow> = cards.iter().map(|card| row(card, icons)).collect();
     state.set_rows(ModelRc::new(VecModel::from(rows)));
-    state.set_count_text(logic::count_text(view, installed_view).into());
+    state.set_count_text(
+        logic::count_text(view, installed_view, state.get_game_version().as_str()).into(),
+    );
     state.set_note(
         logic::empty_note(view, installed_view, query.as_str())
             .unwrap_or_default()
@@ -438,7 +454,9 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             view.total = 0;
             view.installed.clear();
         }
-        "toast" => state.set_toast("Faithful 32x removed.".into()),
+        "toast" => app
+            .global::<Messages>()
+            .set_toast("Faithful 32x removed.".into()),
         other => anyhow::bail!(
             "unknown packs state {other}, use one of list, installed, offline, empty, toast"
         ),

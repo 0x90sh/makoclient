@@ -68,6 +68,9 @@ const MAIN_Y: f32 = 54.0;
 /// The writes a click or key causes, as `(menu slot, item)` pairs.
 pub type Writes = Vec<(i16, Slot)>;
 
+/// An open tab, see [`Creative::memory`].
+pub type OpenTab = (Option<usize>, bool, bool);
+
 /// A key that acts on the slot under the mouse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotKey {
@@ -379,6 +382,10 @@ impl Creative {
             Some(index) => tabs[index].items.clone(),
             None => Self::search_all(&search_list, blank_entry),
         };
+        // A button that went down before does nothing here (`1.21.11-inventory-mode`,
+        // `17_drag_over_the_change`).
+        let mut pointer = MenuPointer::new();
+        pointer.window_opened();
         Self {
             entries,
             tabs,
@@ -402,7 +409,7 @@ impl Creative {
             scroll: 0.0,
             tags: Vec::new(),
             dragging: false,
-            pointer: MenuPointer::new(),
+            pointer,
             lookups: RegistryLookups::empty(),
             middle_drag: None,
             last_press: None,
@@ -595,19 +602,22 @@ impl Creative {
         self.refilter();
     }
 
-    /// The tab the screen shows, kept between openings as the real client keeps it:
-    /// the category (`None` is search) and whether the saved hotbars tab is open.
-    pub fn memory(&self) -> (Option<usize>, bool) {
-        (self.tab, self.hotbars)
+    /// The tab the screen shows, kept between openings as the real client keeps it: the category
+    /// (`None` is search), whether the saved hotbars tab is open and whether the inventory tab is
+    /// (`1.21.11-inventory-mode`, `09_survival_held_then_close`).
+    pub fn memory(&self) -> OpenTab {
+        (self.tab, self.hotbars, self.survival)
     }
 
-    pub fn remember(&mut self, (tab, hotbars): (Option<usize>, bool)) {
+    pub fn remember(&mut self, (tab, hotbars, survival): OpenTab) {
         if tab.is_some_and(|tab| tab >= self.tabs.len()) {
             return;
         }
         self.select_tab(tab);
         if hotbars {
             self.select_hotbars();
+        } else if survival {
+            self.select_survival();
         }
     }
 
@@ -1893,12 +1903,8 @@ impl Creative {
     }
 
     fn draw_tooltip(&self, ui: &mut Ui, mouse: (f32, f32), label: &str) {
-        let line = crate::v774_tooltip::TooltipLine {
-            text: label.to_string(),
-            color: 0xffffff,
-            italic: false,
-        };
-        crate::v774_chat::draw_tooltip(ui, &crate::v774_tooltip::spans(vec![line]), mouse);
+        let line = crate::v774_tooltip::line(label.to_string(), 0xffffff);
+        crate::v774_chat::draw_tooltip(ui, &[line], mouse);
     }
 }
 

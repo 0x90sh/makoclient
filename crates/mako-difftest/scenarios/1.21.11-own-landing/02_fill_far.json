@@ -1,0 +1,287 @@
+{
+ "name": "fill_far",
+ "received_wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule send_command_feedback true",
+    "gamerule log_admin_commands false"
+   ]
+  },
+  {
+   "tick": 8,
+   "ui": {
+    "text": "/forceload add 3000 0"
+   }
+  },
+  {
+   "tick": 9,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 10,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "text": "/fill 3 4 0 3000 4 0 stone"
+   }
+  },
+  {
+   "tick": 61,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 62,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 72,
+   "ui": {
+    "text": "/fill 3 4 3 6 4 3 chest[facing=north,type=left]"
+   }
+  },
+  {
+   "tick": 73,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 74,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 84,
+   "ui": {
+    "text": "/fill 3 4 5 6 4 5 chest[facing=north,type=right]"
+   }
+  },
+  {
+   "tick": 85,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 86,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 96,
+   "ui": {
+    "text": "/fill 3 4 7 3 5 7 tall_grass[half=lower]"
+   }
+  },
+  {
+   "tick": 97,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 98,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 49,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "keep_chat": true,
+ "cleanup": [
+  "forceload remove all",
+  "fill 3 4 3 6 8 8 minecraft:air",
+  "kill @e[type=!minecraft:player]",
+  "gamerule send_command_feedback false"
+ ],
+ "probe": [
+  [
+   3,
+   4,
+   3
+  ],
+  [
+   4,
+   4,
+   3
+  ],
+  [
+   5,
+   4,
+   3
+  ],
+  [
+   6,
+   4,
+   3
+  ],
+  [
+   3,
+   4,
+   5
+  ],
+  [
+   4,
+   4,
+   5
+  ],
+  [
+   5,
+   4,
+   5
+  ],
+  [
+   6,
+   4,
+   5
+  ],
+  [
+   3,
+   4,
+   7
+  ],
+  [
+   3,
+   5,
+   7
+  ]
+ ]
+}

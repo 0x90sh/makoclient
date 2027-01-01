@@ -1,0 +1,990 @@
+{
+ "name": "effect",
+ "received_wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule send_command_feedback true",
+    "gamerule log_admin_commands false",
+    "effect clear @p"
+   ]
+  },
+  {
+   "tick": 8,
+   "ui": {
+    "text": "/effect give @s speed"
+   }
+  },
+  {
+   "tick": 9,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 10,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "text": "/effect give @s minecraft:strength 10"
+   }
+  },
+  {
+   "tick": 21,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 22,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 32,
+   "ui": {
+    "text": "/effect give @s strength 10 2"
+   }
+  },
+  {
+   "tick": 33,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 34,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 44,
+   "ui": {
+    "text": "/effect give @s jump_boost 5 1 true"
+   }
+  },
+  {
+   "tick": 45,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 46,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 56,
+   "ui": {
+    "text": "/effect give @s night_vision infinite"
+   }
+  },
+  {
+   "tick": 57,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 58,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 68,
+   "ui": {
+    "text": "/effect give @s instant_health"
+   }
+  },
+  {
+   "tick": 69,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 70,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "text": "/effect give @s nothing"
+   }
+  },
+  {
+   "tick": 81,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 82,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 92,
+   "ui": {
+    "text": "/effect give @s speed 0"
+   }
+  },
+  {
+   "tick": 93,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 94,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 104,
+   "ui": {
+    "text": "/effect give @s speed 5 256"
+   }
+  },
+  {
+   "tick": 105,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 106,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 116,
+   "ui": {
+    "text": "/effect give @s speed 5 1 maybe"
+   }
+  },
+  {
+   "tick": 117,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 118,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 128,
+   "ui": {
+    "text": "/effect give @s resistance 100 3"
+   }
+  },
+  {
+   "tick": 129,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 130,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "text": "/effect give @s resistance 5 1"
+   }
+  },
+  {
+   "tick": 141,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 142,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 152,
+   "ui": {
+    "text": "/effect give @s resistance 200 1"
+   }
+  },
+  {
+   "tick": 153,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 154,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 164,
+   "ui": {
+    "text": "/effect clear @s speed"
+   }
+  },
+  {
+   "tick": 165,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 166,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 176,
+   "ui": {
+    "text": "/effect clear @s speed"
+   }
+  },
+  {
+   "tick": 177,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 178,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 188,
+   "ui": {
+    "text": "/effect clear"
+   }
+  },
+  {
+   "tick": 189,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 190,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 200,
+   "ui": {
+    "text": "/effect clear"
+   }
+  },
+  {
+   "tick": 201,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 202,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 212,
+   "ui": {
+    "text": "/effect"
+   }
+  },
+  {
+   "tick": 213,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 214,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 224,
+   "ui": {
+    "text": "/effect give"
+   }
+  },
+  {
+   "tick": 225,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 226,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 236,
+   "ui": {
+    "text": "/effect give @s"
+   }
+  },
+  {
+   "tick": 237,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 238,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 248,
+   "ui": {
+    "text": "/effect give nobody speed"
+   }
+  },
+  {
+   "tick": 249,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 250,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 260,
+   "ui": {
+    "text": "/effect give @e[type=pig] speed"
+   }
+  },
+  {
+   "tick": 261,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 262,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 272,
+   "ui": {
+    "text": "/effect clear @s nothing"
+   }
+  },
+  {
+   "tick": 273,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 274,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 284,
+   "ui": {
+    "text": "/effect give @s speed 2"
+   }
+  },
+  {
+   "tick": 285,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 286,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 296,
+   "ui": {
+    "text": "/effect give @a haste 3 1"
+   }
+  },
+  {
+   "tick": 297,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 298,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 308,
+   "ui": {
+    "text": "/effect take @s"
+   }
+  },
+  {
+   "tick": 309,
+   "ui": {
+    "press": [
+     257
+    ]
+   }
+  },
+  {
+   "tick": 310,
+   "ui": {
+    "lift": [
+     257
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "chat": true
+  },
+  {
+   "ticks": 9,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "keep_chat": true,
+ "cleanup": [
+  "effect clear @p",
+  "gamerule send_command_feedback false"
+ ]
+}

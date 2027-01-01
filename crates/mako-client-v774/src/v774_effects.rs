@@ -4,6 +4,8 @@
 //! `mako-particles`; the sprites come from a sheet built from the player's own
 //! 1.21.11 particle textures.
 
+use crate::v774_sent;
+use mako_mods::{HitParticles, OwnHits};
 use mako_particles::firework;
 use mako_particles::spawn::{
     BLOCK_DUST, BUBBLE, CLOUD, CRIT, CRIT_MAGIC, DROPLET, EXPLOSION_NORMAL, FLAME, HEART, SMOKE,
@@ -146,7 +148,7 @@ pub fn sheet_cells() -> Vec<(usize, String)> {
 
 /// The block marker lives this many ticks.
 const MARKER_LIFETIME: i32 = 80;
-const ID_BLOCK_MARKER: i32 = 2;
+pub const ID_BLOCK_MARKER: i32 = 2;
 const ID_DUST_PILLAR: i32 = 109;
 
 /// A vector given in the look's frame (x to the right, y up, z ahead) turned to the world: pitched
@@ -285,6 +287,9 @@ pub struct Effects {
     curses: Vec<u32>,
     /// What is seen while the server's world stands still.
     still: Option<ParticleSystem>,
+    /// The Particle Changer mod: how many and how big the particles of a hit are.
+    pub hit_style: HitParticles,
+    pub own_hits: OwnHits,
 }
 
 fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
@@ -326,6 +331,8 @@ impl Effects {
             debris: 0,
             stars: Vec::new(),
             still: None,
+            hit_style: HitParticles::default(),
+            own_hits: OwnHits::default(),
         }
     }
 
@@ -349,6 +356,7 @@ impl Effects {
         self.emitters.clear();
         self.stars.clear();
         self.curses.clear();
+        self.own_hits = OwnHits::default();
     }
 
     /// Sends an elder guardian past the camera, besides any that are already passing.
@@ -406,8 +414,22 @@ impl Effects {
         data: &ParticleData,
         item: Option<&ItemTexture>,
     ) {
+        if let Some(particle) = self.make_kind(kind, pos, vel, sprite, data, item) {
+            self.system.push(particle);
+        }
+    }
+
+    fn make_kind(
+        &mut self,
+        kind: Kind,
+        pos: [f64; 3],
+        vel: [f64; 3],
+        sprite: Option<Sprite>,
+        data: &ParticleData,
+        item: Option<&ItemTexture>,
+    ) -> Option<Particle> {
         let rng = &mut self.system.rng;
-        let particle = match kind {
+        match kind {
             Kind::More(kind) => more::make(kind, pos, vel, data, item, rng).map(|mut p| {
                 // Falling dust takes the colour the game found for its block.
                 if let (More::FallingDust, Some(Sprite::Block { tint, .. })) = (kind, sprite) {
@@ -436,7 +458,7 @@ impl Effects {
                 particle
             }),
             Kind::Marker => match sprite {
-                Some(sprite @ Sprite::Block { .. }) => {
+                Some(sprite @ (Sprite::Block { .. } | Sprite::Item { .. })) => {
                     let mut particle = Particle::new(
                         pos,
                         [0.0; 3],
@@ -468,9 +490,6 @@ impl Effects {
                 })
             }
             Kind::ExplosionEmitter | Kind::Gusts(_) => None,
-        };
-        if let Some(particle) = particle {
-            self.system.push(particle);
         }
     }
 
@@ -500,6 +519,20 @@ impl Effects {
         tint: impl Fn([i32; 3]) -> Option<[f32; 3]>,
         item: Option<ItemTexture>,
     ) {
+        let block = |state| block(state).map(|Texture { rect, tint }| Sprite::Block { rect, tint });
+        self.on_packet_sprites(packet, eye, block, tint, item);
+    }
+
+    /// [`Self::on_packet_with`] with the picture of a block state, which is an item's for the markers
+    /// of barriers and lights.
+    pub fn on_packet_sprites(
+        &mut self,
+        packet: &LevelParticles,
+        eye: [f64; 3],
+        block: impl Fn(i32) -> Option<Sprite>,
+        tint: impl Fn([i32; 3]) -> Option<[f32; 3]>,
+        item: Option<ItemTexture>,
+    ) {
         if packet.particle.id == ID_ELDER_GUARDIAN {
             for _ in 0..packet.count.clamp(1, MAX_CURSES as i32) {
                 self.start_curse();
@@ -517,23 +550,14 @@ impl Effects {
             (
                 ParticleData::BlockState(state),
                 Kind::Block | Kind::Crumble | Kind::Pillar | Kind::Marker,
-            ) => {
-                let texture = block(*state);
-                match texture {
-                    Some(texture) => Some(Sprite::Block {
-                        rect: texture.rect,
-                        tint: texture.tint,
-                    }),
-                    None => return,
-                }
-            }
+            ) => match block(*state) {
+                Some(sprite) => Some(sprite),
+                None => return,
+            },
             (_, Kind::Block | Kind::Crumble | Kind::Pillar | Kind::Marker) => return,
             (ParticleData::BlockState(state), Kind::More(More::FallingDust)) => {
                 match block(*state) {
-                    Some(texture) => Some(Sprite::Block {
-                        rect: texture.rect,
-                        tint: texture.tint,
-                    }),
+                    Some(sprite) => Some(sprite),
                     None => return,
                 }
             }
@@ -552,7 +576,7 @@ impl Effects {
             let vel = [0, 1, 2].map(|axis| f64::from(packet.offset[axis] * packet.speed));
             if self.admit(id, at, long, always) {
                 let data = &packet.particle.data;
-                self.spawn_packet(kind, at, vel, sprite_at(at), data, item.as_ref());
+                self.spawn_sent(id, kind, at, vel, sprite_at(at), data, item.as_ref());
             }
             return;
         }
@@ -569,8 +593,28 @@ impl Effects {
             ];
             if self.admit(id, pos, long, always) {
                 let data = &packet.particle.data;
-                self.spawn_packet(kind, pos, vel, sprite_at(pos), data, item.as_ref());
+                self.spawn_sent(id, kind, pos, vel, sprite_at(pos), data, item.as_ref());
             }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_sent(
+        &mut self,
+        id: i32,
+        kind: Kind,
+        pos: [f64; 3],
+        sent: [f64; 3],
+        sprite: Option<Sprite>,
+        data: &ParticleData,
+        item: Option<&ItemTexture>,
+    ) {
+        let given = v774_sent::given(id, sent);
+        if matches!(kind, Kind::ExplosionEmitter | Kind::Gusts(_)) {
+            self.spawn_packet(kind, pos, given, sprite, data, item);
+        } else if let Some(mut particle) = self.make_kind(kind, pos, given, sprite, data, item) {
+            v774_sent::adjust(id, &mut particle, sent, &mut self.system.rng);
+            self.system.push(particle);
         }
     }
 
@@ -747,6 +791,15 @@ impl Effects {
         self.spawn_from_client(id, pos, vel, &ParticleData::None, true);
     }
 
+    /// The picture over a barrier or a light while their item is held.
+    pub fn marker(&mut self, pos: [f64; 3], sprite: Sprite) {
+        if self.admit(ID_BLOCK_MARKER, pos, false, false) {
+            self.block_spawns += 1;
+            let data = ParticleData::None;
+            self.spawn_with(Kind::Marker, pos, [0.0; 3], Some(sprite), &data, None);
+        }
+    }
+
     /// The dust trickling out under a block that has nothing to hold it.
     pub fn falling_dust(&mut self, pos: [f64; 3], colour: [f32; 3]) {
         if !self.admit(more::ID_FALLING_DUST, pos, false, false) {
@@ -852,6 +905,9 @@ impl Effects {
     /// The eight pieces a thrown item breaks into at `at` (splash potions and eyes of ender).
     pub fn item_burst(&mut self, at: [f64; 3], item: &ItemTexture) {
         for _ in 0..ITEM_BURST_PIECES {
+            if !self.system.allowed() {
+                continue;
+            }
             let rng = &mut self.system.rng;
             // Recorded: sideways speeds spread like a gaussian of 0.16, upward 0.0 to 0.2.
             let vel = [
@@ -1239,7 +1295,8 @@ impl Effects {
                     } else {
                         1
                     };
-                    for _ in 0..TRACKING_TRIES * rounds {
+                    let waves = usize::from(self.hit_style.waves(magic));
+                    for _ in 0..TRACKING_TRIES * rounds * waves {
                         let rng = &mut self.system.rng;
                         let d = [rng.signed(), rng.signed(), rng.signed()];
                         if d.iter().map(|v| v * v).sum::<f64>() > 1.0 {
@@ -1254,7 +1311,14 @@ impl Effects {
                         if !self.admit(particle, pos, false, false) {
                             continue;
                         }
-                        self.spawn(Kind::Plain(id), pos, [d[0], d[1] + 0.2, d[2]], None);
+                        let vel = [d[0], d[1] + 0.2, d[2]];
+                        let rng = &mut self.system.rng;
+                        if let Some(mut particle) =
+                            make(id, pos, vel, None, rng).map(|p| modern(id, p, vel, rng))
+                        {
+                            particle.scale *= self.hit_style.size;
+                            self.system.push(particle);
+                        }
                     }
                 }
                 EmitterKind::Totem {
@@ -1342,6 +1406,7 @@ impl Effects {
         water: impl Fn(i32, i32, i32) -> bool,
     ) {
         self.debris = 0;
+        self.own_hits.tick();
         self.curses.retain_mut(|age| {
             *age += 1;
             *age <= crate::v774_elder::TICKS
@@ -1515,6 +1580,22 @@ mod tests {
                 data: ParticleData::None,
             },
         }
+    }
+
+    #[test]
+    fn a_thrown_item_breaks_into_nothing_on_minimal() {
+        let item = ItemTexture {
+            solid: [0.0, 0.0, 1.0, 1.0],
+            quarters: [[0.5; 3]; 4],
+            texels: None,
+        };
+        let mut effects = Effects::new(7);
+        effects.set_setting(Setting::Minimal);
+        effects.item_burst([0.5, 5.0, 0.5], &item);
+        assert!(effects.particles().is_empty());
+        effects.set_setting(Setting::All);
+        effects.item_burst([0.5, 5.0, 0.5], &item);
+        assert_eq!(effects.particles().len(), ITEM_BURST_PIECES);
     }
 
     /// An item with a texture cell shows the texels of one quarter of its icon, not a flat colour.

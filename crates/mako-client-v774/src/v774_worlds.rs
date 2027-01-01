@@ -22,6 +22,9 @@ use crate::v774_server_hud::draw_span;
 use crate::widgets::Rect;
 
 const TEXT_SIZE: f32 = 8.0;
+const LINE_H: f32 = 9.0;
+/// The most lines of a message over the list.
+const MESSAGE_LINES: usize = 6;
 const GAME_VERSION: &str = "1.21.11";
 /// The list lies between this height and 60 above the bottom of the screen.
 const LIST_TOP: f32 = 49.0;
@@ -165,6 +168,8 @@ pub struct WorldScreen {
     selected: Option<usize>,
     scroll: f32,
     search: String,
+    /// How far below the top of the scroll bar's thumb the mouse holds it.
+    bar_held: Option<f32>,
     /// The search box takes the typing until a world is clicked.
     searching: bool,
     /// The slot of the picture of a world without one of its own in the icon sheet.
@@ -184,6 +189,7 @@ impl WorldScreen {
             selected: None,
             scroll: 0.0,
             search: String::new(),
+            bar_held: None,
             searching: true,
             icon_slot: None,
             page: Page::List,
@@ -215,6 +221,11 @@ impl WorldScreen {
         self.refresh();
         self.page = Page::List;
         self.message = Some(message);
+    }
+
+    #[cfg(test)]
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_deref()
     }
 
     fn refresh(&mut self) {
@@ -380,6 +391,17 @@ impl WorldScreen {
         let search = search_rect(size.0);
         if search.contains(cursor) {
             self.searching = true;
+            return WorldAction::None;
+        }
+        if let Some((track, thumb_y, thumb)) = self.bar(size)
+            && track.contains(cursor)
+        {
+            self.bar_held = Some(if (thumb_y..thumb_y + thumb).contains(&cursor.1) {
+                cursor.1 - thumb_y
+            } else {
+                thumb / 2.0
+            });
+            self.drag(cursor, size);
             return WorldAction::None;
         }
         if cursor.1 < LIST_TOP || cursor.1 >= size.1 - LIST_FOOT {
@@ -641,6 +663,35 @@ impl WorldScreen {
         self.scroll = next.clamp(0.0, self.max_scroll(height));
     }
 
+    /// The scroll bar's track and the top and height of its thumb, when the list scrolls.
+    fn bar(&self, (w, h): (f32, f32)) -> Option<(Rect, f32, f32)> {
+        let max = self.max_scroll(h);
+        if max <= 0.0 {
+            return None;
+        }
+        let track = h - LIST_FOOT - LIST_TOP;
+        let thumb = (track * track / (track + max))
+            .floor()
+            .clamp(32.0, (track - 8.0).max(32.0));
+        let y = LIST_TOP + ((track - thumb) * self.scroll / max).floor();
+        let x = (w / 2.0).floor() + ENTRY_W / 2.0 + 8.0;
+        Some((Rect::new(x, LIST_TOP, 6.0, track), y, thumb))
+    }
+
+    /// The pointer moved with the button down on the scroll bar.
+    pub fn drag(&mut self, cursor: (f32, f32), size: (f32, f32)) {
+        if let Some(held) = self.bar_held
+            && let Some((track, _, thumb)) = self.bar(size)
+        {
+            let share = (cursor.1 - held - track.y) / (track.h - thumb).max(1.0);
+            self.scroll = share.clamp(0.0, 1.0) * self.max_scroll(size.1);
+        }
+    }
+
+    pub fn release(&mut self) {
+        self.bar_held = None;
+    }
+
     /// How long the screen has been up, which turns the panorama behind it.
     pub fn seconds(&self) -> f64 {
         self.opened.elapsed().as_secs_f64()
@@ -719,7 +770,17 @@ impl WorldScreen {
             draw_button(ui, rect, &self.label(button, lang), enabled, hover, TEXT);
         }
         if let Some(message) = &self.message {
-            centred(ui, w, h - 66.0, message, ERROR);
+            // A server's reason for a kick can be long: its last line stays above the footer.
+            let mut lines = crate::v774_pack_screen::wrap_text(ui, message, w - 20.0);
+            lines.truncate(MESSAGE_LINES);
+            let top = h - LIST_FOOT - 3.0 - LINE_H * lines.len() as f32;
+            if lines.len() > 1 {
+                let height = LINE_H * lines.len() as f32 + 3.0;
+                ui.rect(0.0, top - 3.0, w, height, [0.0, 0.0, 0.0, 0.8], 0.0);
+            }
+            for (row, line) in lines.iter().enumerate() {
+                centred(ui, w, top + LINE_H * row as f32, line, ERROR);
+            }
         }
         self.draw_tooltip(ui, cursor, lang);
     }
@@ -886,15 +947,8 @@ impl WorldScreen {
             self.draw_entry(ui, lang, index, entry, rect);
         }
         ui.set_clip(None);
-        let max = self.max_scroll(h);
-        if max > 0.0 {
-            let track = foot - LIST_TOP;
-            let thumb = (track * track / (track + max))
-                .floor()
-                .clamp(32.0, track - 8.0);
-            let y = LIST_TOP + ((track - thumb) * self.scroll / max).floor();
-            let x = (w / 2.0).floor() + ENTRY_W / 2.0 + 8.0;
-            v774_frames::scroll_bar(ui, Rect::new(x, LIST_TOP, 6.0, track), y, thumb);
+        if let Some((track, y, thumb)) = self.bar((w, h)) {
+            v774_frames::scroll_bar(ui, track, y, thumb);
         }
     }
 
@@ -1113,6 +1167,7 @@ fn draw_hover_text(ui: &mut Ui, cursor: (f32, f32), widget: Rect, text: &str) {
         color: WHITE,
         bold: false,
         marks: 0,
+        look: None,
     };
     // Real tooltips (runs 50960239749, 50995912492) keep a 170 wide line and never one of 178.
     let lines = wrap_spans(ui, &[span], 170.0);
@@ -1202,6 +1257,7 @@ pub(crate) fn draw_hint(ui: &mut Ui, rect: Rect, text: &str) {
         color: HINT,
         bold: false,
         marks: MARK_ITALIC,
+        look: None,
     };
     let (x, y) = (rect.x + 4.0, rect.y + 6.0);
     let dark = rgb((HINT >> 2) & 0x3f3f3f);
@@ -1381,6 +1437,23 @@ mod tests {
     }
 
     #[test]
+    fn the_list_draws_in_a_window_lower_than_a_scroll_thumb() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        for name in ["One", "Two", "Three"] {
+            saves
+                .create(name, 1, GameMode::Creative, WorldTypeV774::Flat, 1)
+                .unwrap();
+        }
+        let screen = screen(dir.path());
+        let mut ui = Ui::new();
+        ui.begin(640, 120, 2.0);
+        let textures = ContainerTextures::empty();
+        screen.draw(&mut ui, (0.0, 0.0), &Lang::new(), &textures, false);
+        assert!(screen.max_scroll(ui.size().1) > 0.0);
+    }
+
+    #[test]
     fn an_empty_name_cannot_be_created() {
         let dir = tempfile::tempdir().unwrap();
         let mut screen = screen(dir.path());
@@ -1456,6 +1529,36 @@ mod tests {
         assert_eq!((meta.hardcore, meta.difficulty), (true, 3));
         assert_eq!(meta.game_mode, GameMode::Survival);
         assert_eq!(Draft::of(meta).mode, Mode::Hardcore);
+    }
+
+    #[test]
+    fn the_searched_world_list_drags_by_its_scroll_bar() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        for i in 0..8 {
+            saves
+                .create(
+                    &format!("World {i}"),
+                    0,
+                    GameMode::Survival,
+                    WorldTypeV774::Flat,
+                    i,
+                )
+                .unwrap();
+        }
+        let mut screen = screen(dir.path());
+        screen.key(KeyCode::KeyW, Some("world"), SIZE.1);
+        let max = screen.max_scroll(SIZE.1);
+        assert!(max > 0.0);
+        let (track, _, _) = screen.bar(SIZE).unwrap();
+        let x = track.x + 1.0;
+        screen.press((x, track.y + 1.0), SIZE);
+        screen.drag((x, track.y + track.h), SIZE);
+        assert_eq!(screen.scroll, max);
+        screen.release();
+        screen.drag((x, track.y), SIZE);
+        assert_eq!(screen.scroll, max, "no drag after release");
+        assert_eq!(screen.selected, None, "no world was clicked");
     }
 
     #[test]

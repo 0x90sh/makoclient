@@ -17,6 +17,7 @@ use crate::v774_containers::{ContainerTextures, Sprite};
 use crate::v774_edit::{Field, Mods};
 use crate::v774_frames::{self, Behind};
 use crate::v774_options::{Lang, compose, draw_button, draw_text_at, shadowed};
+use crate::v774_pack_shop::{self, ShopView};
 use crate::v774_packs;
 use crate::v774_pause::Pause;
 use crate::v774_recipe_book::{HINT, HINT_SHADOW};
@@ -186,12 +187,15 @@ impl Line {
                 } else {
                     Weight::Regular
                 };
-                let color = if shadow {
-                    (span.color & 0xfcfcfc) >> 2
+                let own = span.look.as_ref().and_then(|look| look.shadow);
+                let color = if !shadow {
+                    rgb(span.color)
+                } else if own.is_some() {
+                    span.shadow(true).unwrap_or([0.0; 4])
                 } else {
-                    span.color
+                    rgb((span.color & 0xfcfcfc) >> 2)
                 };
-                pen += draw_span(ui, pen, y + offset, span, weight, rgb(color));
+                pen += draw_span(ui, pen, y + offset, span, weight, color);
             }
         }
     }
@@ -204,6 +208,7 @@ fn plain_spans(text: String) -> Vec<FlatSpan> {
         bold: false,
         marks: 0,
         events: None,
+        look: None,
     }]
 }
 
@@ -248,7 +253,9 @@ fn wrap(ui: &mut Ui, spans: &[FlatSpan], room: f32) -> Vec<Line> {
         for c in span.text.chars() {
             let width = match c {
                 '\n' => 0.0,
-                _ => ui.text_width(c.encode_utf8(&mut [0; 4]), SIZE, weight),
+                _ => ui.in_font(span.font(), |ui| {
+                    ui.text_width(c.encode_utf8(&mut [0; 4]), SIZE, weight)
+                }),
             };
             letters.push((c, index, width));
         }
@@ -561,6 +568,7 @@ pub struct PackScreen {
     typing: bool,
     default_icon: Option<Arc<Image>>,
     default_slot: Option<u16>,
+    shop: Option<ShopView>,
 }
 
 /// How far one notch of the wheel scrolls; half a notch scrolls half as far (run 51050048165,
@@ -766,6 +774,7 @@ impl PackScreen {
             typing: true,
             default_icon: read("pack.png"),
             default_slot: None,
+            shop: None,
         }
     }
 
@@ -796,10 +805,35 @@ impl PackScreen {
             .default_icon
             .as_ref()
             .and_then(|image| resolve("pack:vanilla", Some(image)));
+        if let Some(name) = self.shop.as_mut().and_then(ShopView::poll) {
+            self.list_installed(&name);
+        }
+    }
+
+    fn list_installed(&mut self, name: &str) {
+        let Ok(pack) = ResourcePack::open(&self.folder.join(name)) else {
+            return;
+        };
+        let entry = Entry::folder(&pack);
+        let known = self
+            .available
+            .iter()
+            .chain(&self.selected)
+            .any(|other| other.option_id() == entry.option_id());
+        if !known {
+            self.available.push(entry);
+            sort_available(&mut self.available);
+        }
     }
 
     /// Typing into the search box.
     pub fn key(&mut self, code: winit::keyboard::KeyCode, text: Option<&str>, mods: Mods) {
+        if let Some(shop) = &mut self.shop {
+            if code != winit::keyboard::KeyCode::Escape {
+                shop.key(code, text, mods);
+            }
+            return;
+        }
         if self.dialog.is_none() && self.typing && self.search.key(code, text, mods) {
             self.scroll = [0.0, 0.0];
         }
@@ -811,7 +845,7 @@ impl PackScreen {
 
     /// Escape on a question goes back to the lists. False when there is none.
     pub fn escape(&mut self) -> bool {
-        self.dialog.take().is_some()
+        self.shop.take().is_some() || self.dialog.take().is_some()
     }
 
     /// The folder to name, once, after a dropped pack could not be copied into it.
@@ -821,6 +855,7 @@ impl PackScreen {
 
     /// A file dropped on the window; the files of one drop arrive one by one.
     pub fn dropped(&mut self, path: PathBuf) {
+        self.shop = None;
         match &mut self.dialog {
             Some(Dialog::Drop(paths)) => paths.push(path),
             _ => {
@@ -902,7 +937,7 @@ impl PackScreen {
         // 51050048165, `wheel`, and 51052633005, `barely`).
         let height = (view * view / (view + most))
             .floor()
-            .clamp(32.0, view - 8.0);
+            .clamp(32.0, (view - 8.0).max(32.0));
         let top = 49.0 + (self.scroll[column] * (view - height) / most).floor();
         let x = Self::row_x(size, column) + BAR_AT;
         Some((Rect::new(x, 49.0, BAR_W, view), top, height))
@@ -954,6 +989,11 @@ impl PackScreen {
         let left = cursor.0 - (rect.x + 2.0) < 16.0;
         let top = cursor.1 - (rect.y + 1.0) < 16.0;
         (left, top)
+    }
+
+    fn download_button(size: (f32, f32)) -> Rect {
+        let search = Self::search_box(size);
+        Rect::new(search.x + search.w + 6.0, 27.0, 60.0, BUTTON_H)
     }
 
     fn footer(size: (f32, f32)) -> [Rect; 2] {
@@ -1016,6 +1056,10 @@ impl PackScreen {
     }
 
     pub fn scroll(&mut self, cursor: (f32, f32), size: (f32, f32), notches: i32) {
+        if let Some(shop) = &mut self.shop {
+            shop.scroll(size, notches);
+            return;
+        }
         if self.dialog.is_some() {
             return;
         }
@@ -1025,8 +1069,18 @@ impl PackScreen {
     }
 
     pub fn press(&mut self, cursor: (f32, f32), size: (f32, f32)) -> PackAction {
+        if let Some(shop) = &mut self.shop {
+            if shop.press(cursor, size) {
+                self.shop = None;
+            }
+            return PackAction::None;
+        }
         if self.dialog.is_some() {
             self.answer(cursor, size);
+            return PackAction::None;
+        }
+        if v774_pack_shop::available() && Self::download_button(size).contains(cursor) {
+            self.shop = ShopView::open(self.folder.clone());
             return PackAction::None;
         }
         if Self::search_box(size).contains(cursor) {
@@ -1096,9 +1150,10 @@ impl PackScreen {
         PackAction::None
     }
 
+    /// A pack goes on top of the others, as in 1.8.9: there it wins over them.
     fn enable(&mut self, index: usize) {
         let entry = self.available.remove(index);
-        self.selected.push(entry);
+        self.selected.insert(0, entry);
     }
 
     /// A press on a question's buttons.
@@ -1145,6 +1200,10 @@ impl PackScreen {
         let (w, h) = ui.size();
         let size = (w, h);
         Pause::draw_shade(ui);
+        if let Some(shop) = &self.shop {
+            shop.draw(ui, cursor);
+            return;
+        }
         if let Some(dialog) = &self.dialog {
             self.asked.set(dialog.draw(ui, cursor, &self.words));
             return;
@@ -1168,6 +1227,11 @@ impl PackScreen {
             }
         } else {
             self.search.draw(ui, inside, TEXT, 0x000000, self.typing);
+        }
+        if v774_pack_shop::available() {
+            let button = Self::download_button(size);
+            let hover = button.contains(cursor);
+            draw_button(ui, button, "Download", true, hover, TEXT);
         }
         let bottom = Self::bottom(size);
         for (column, title) in ["pack.available.title", "pack.selected.title"]
@@ -1485,6 +1549,7 @@ mod tests {
             typing: true,
             default_icon: None,
             default_slot: None,
+            shop: None,
         }
     }
 
@@ -1499,16 +1564,16 @@ mod tests {
         assert_eq!(screen.entries(), ["a.zip"]);
         let left = screen.row_rect(SIZE, 0, 0);
         screen.press((left.x + 5.0, left.y + 5.0), SIZE);
-        assert_eq!(screen.entries(), ["a.zip", "b"]);
+        assert_eq!(screen.entries(), ["b", "a.zip"]);
         assert!(screen.changed());
         // The lower right of the first selected row's icon moves it down.
         let row = screen.row_rect(SIZE, 1, 0);
         screen.press((row.x + 26.0, row.y + 26.0), SIZE);
-        assert_eq!(screen.entries(), ["b", "a.zip"]);
+        assert_eq!(screen.entries(), ["a.zip", "b"]);
         // Clicking the row itself takes the pack out again.
         let row = screen.row_rect(SIZE, 1, 0);
         screen.press((row.x + 5.0, row.y + 20.0), SIZE);
-        assert_eq!(screen.entries(), ["a.zip"]);
+        assert_eq!(screen.entries(), ["b"]);
     }
 
     #[test]
@@ -1606,6 +1671,11 @@ mod tests {
         screen.release();
         screen.drag((193.0, 0.0), SIZE);
         assert_eq!(screen.scroll[0], 255.0);
+        // A window lower than the thumb.
+        let mut ui = Ui::new();
+        ui.begin(640, 120, 2.0);
+        screen.draw(&mut ui, (0.0, 0.0), None);
+        assert_eq!(screen.bar(ui.size(), 0).unwrap().2, 32.0);
     }
 
     #[test]

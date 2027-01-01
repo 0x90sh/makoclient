@@ -148,6 +148,13 @@
         </dd>
       </div>
       <div class="row">
+        <dt>Shared profiles<small>Only when you press Share or Get profile</small></dt>
+        <dd>
+          <p><strong>What:</strong> the profile you share: its name, your mods, their settings and key binds, HUD layout and menu look. No account, player name, server list or file names. Getting a profile sends only its 5 digit code.</p>
+          <p><strong>Kept:</strong> 15 minutes. Anyone who has the code can get the profile in that time.</p>
+        </dd>
+      </div>
+      <div class="row">
         <dt>Published screenshots<small>Not active yet</small></dt>
         <dd>
           <p>Publishing is not switched on yet: the game shows Coming soon and sends nothing. When it is on, a picture is sent only when you click Publish.</p>
@@ -157,19 +164,43 @@
       </div>
       <div class="row">
         <dt>Update checks</dt>
-        <dd><p>The launcher asks updates.makoclient.com for new versions. The request names the update channel, your operating system, CPU type and current version. An update is then downloaded, as a whole or only the changed files, with a normal download request. We do not store either.</p></dd>
+        <dd>
+          <p>The launcher asks for new versions once at every start and when you change the update channel, also with <strong>Automatic updates</strong> turned off. With it on, the launcher also asks every 6 hours and downloads an update by itself. With it off, the download starts when you ask for it.</p>
+          <p><strong>Windows:</strong> it asks updates.makoclient.com. The request names the update channel, your operating system, CPU type and current version. The update comes from there too, as a whole or only the changed files. We do not store these requests.</p>
+          <p><strong>Linux and macOS:</strong> the check and the download go to GitHub (github.com), where our releases are. They name the file and the launcher version, and nothing about you. GitHub sees your IP address, like any website.</p>
+        </dd>
       </div>
       <div class="row">
-        <dt>Release notes and cape pictures</dt>
-        <dd><p>The launcher loads the release notes from our server, and the game loads the list of capes and their pictures. These are normal download requests without your name, account or install ID. We do not store these requests.</p></dd>
+        <dt>Release notes, versions and cape pictures</dt>
+        <dd><p>The launcher loads the release notes and the list of game versions with their pictures from our server, and the game loads the list of capes and their pictures. These are normal download requests without your name, account or install ID. We do not store these requests.</p></dd>
       </div>
       <div class="row">
         <dt>Microsoft sign-in</dt>
         <dd><p>You sign in with Microsoft, and the launcher talks to Microsoft and Mojang directly. The refresh token is kept in your operating system's keychain or, if that is full on Windows, in a file on your computer that Windows encrypts for you. The access token stays in memory. None of it comes to us. Sign-out deletes the stored token.</p></dd>
       </div>
       <div class="row">
-        <dt>Texture packs from Modrinth<small>Only when you open the Packs page</small></dt>
-        <dd><p>The Packs page in the launcher asks Modrinth (api.modrinth.com and cdn.modrinth.com) for the list of packs, their icons and the pack you install. It sends your search words, the sort order and which pack you chose, with the user agent MakoLauncher and the launcher version. No account, name or install ID is sent. Modrinth sees your IP address, like any website. Nothing goes to Modrinth unless you open the Packs page. Nothing about it comes to us.</p></dd>
+        <dt>Texture packs from Modrinth<small>Only when you open the Packs page or Download packs</small></dt>
+        <dd><p>The Packs page in the launcher and the Download packs screen in the game ask Modrinth (api.modrinth.com and cdn.modrinth.com) for the list of packs, their icons and the pack you install. They send your search words, the sort order, the game version and which pack you chose, with the name and version of the launcher or the game as the user agent. No account, name or install ID is sent. Modrinth sees your IP address, like any website. Nothing goes to Modrinth unless you open one of these two. Nothing about it comes to us.</p></dd>
+      </div>
+      <div class="row">
+        <dt>Mods from Peakstone<small>Only when you open the Mods page or the Peakstone page</small></dt>
+        <dd><p>The Mods page in the launcher and the Peakstone page in the game load the list of mods from peakstone.app, or from its storage at r2.dev when that does not answer, and the icons and the mod you install from the addresses in that list. These are normal download requests without your name, account or install ID. The host sees your IP address, like any website.</p></dd>
+      </div>
+      <div class="row">
+        <dt>Chat signing key<small>When you play on a 1.21.11 server</small></dt>
+        <dd><p>Your game sends your Minecraft access token to Mojang (api.minecraftservices.com), which answers with the key that signs your chat messages. Nothing about it comes to us.</p></dd>
+      </div>
+      <div class="row">
+        <dt>Minecraft's own files<small>When the launcher finds no Minecraft of that version</small></dt>
+        <dd><p>The launcher downloads Minecraft from Mojang's servers, and Java for 1.21.11 if your computer has none that is new enough. These are normal download requests with the launcher's version, and nothing about you. Mojang sees your IP address, like any website. Nothing about it comes to us.</p></dd>
+      </div>
+      <div class="row">
+        <dt>Skins</dt>
+        <dd><p>The game loads the skins of the players you see from Mojang (textures.minecraft.net), as Minecraft does. For your own skin, the launcher and the game also ask Mojang with your UUID (sessionserver.mojang.com). Nothing about it comes to us.</p></dd>
+      </div>
+      <div class="row">
+        <dt>Player heads<small>When a head carries only a player name</small></dt>
+        <dd><p>To show the skin of such a head, the game sends that name and then the UUID that belongs to it to Mojang (api.minecraftservices.com and sessionserver.mojang.com). Nothing about it comes to us.</p></dd>
       </div>
       <div class="row">
         <dt>Friends who join your world<small>Only when you open a 1.21.11 world to your network</small></dt>
@@ -192,25 +223,10 @@
   </section>
 
   <section class="part">
-    <p class="kicker">Payments</p>
-    <h2>Buying beta access.</h2>
-    <dl class="rows glass">
-      <div class="row">
-        <dt>Stripe</dt>
-        <dd>
-          <p>You pay on Stripe's checkout page. Stripe handles your card data and your email address for the receipt. We never see your card.</p>
-          <p>We store your Minecraft UUID and name, what you bought and the payment reference. We use the name only to give the beta access and cosmetics to your account, and we look up the UUID for it at Mojang. A refund removes them.</p>
-          <p>If you answer <strong>Where did you find us?</strong> on the checkout page, Stripe keeps the answer with the payment. We use it only to count which channels bring buyers.</p>
-        </dd>
-      </div>
-    </dl>
-  </section>
-
-  <section class="part">
     <p class="kicker">Your rights</p>
     <h2>Ask us anything.</h2>
     <p class="text">You can ask what we hold about you, ask us to correct or delete it, or ask us anything about this page: <a href="mailto:privacy@makoclient.com">privacy@makoclient.com</a>. If you are not happy with our answer, you can complain to the Czech data protection office (ÚOOÚ). If you are under 15, ask a parent before you sign up for anything.</p>
-    <p class="text">Last changed: 30 December 2026. If we ever change what we collect, we change this page first.</p>
+    <p class="text">Last changed: 1 January 2027. If we ever change what we collect, we change this page first.</p>
   </section>
 </main>
 

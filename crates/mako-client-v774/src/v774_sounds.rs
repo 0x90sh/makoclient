@@ -11,6 +11,7 @@ use mako_protocol::v774::play::clientbound::Explosion;
 use mako_world_v774::block_sounds::{self, BlockSound, Role};
 use mako_world_v774::{BlockRegistry, BlockState, SoundEventRegistry};
 
+use crate::mods::KillSound;
 use crate::v774_block_noises::Noise;
 use crate::v774_click_sounds::{ClickSound, Event, Manner};
 use crate::v774_devices::system_name;
@@ -181,12 +182,8 @@ impl Sounds {
 
     /// Applies the Music & Sounds sliders.
     pub fn set_volumes(&mut self, options: &crate::game_options::GameOptions) {
-        use crate::v774_settings::{Setting, VOLUMES};
-        for (setting, category) in VOLUMES {
-            if let Some(category) = category {
-                self.volumes.set(category, options.modern.get(setting));
-            }
-        }
+        use crate::v774_settings::Setting;
+        options.modern.apply_volumes(&self.volumes);
         if self.device != options.sound_device {
             self.device.clone_from(&options.sound_device);
             self.audio.set_device(system_name(&self.device));
@@ -511,6 +508,19 @@ impl Sounds {
         });
     }
 
+    pub fn play_kill(&self, sound: &KillSound, volume: f32) {
+        match sound {
+            KillSound::Event(event) => self.play_event(
+                mako_mods::modern_kill_sound_event(event),
+                None,
+                volume,
+                1.0,
+                Category::Master,
+            ),
+            KillSound::File(file) => self.audio.play_file(file.clone(), volume),
+        }
+    }
+
     /// A button of a screen was clicked (the real client plays it at a quarter of the
     /// UI volume, pitch 1).
     pub fn play_button_click(&self) {
@@ -562,6 +572,20 @@ impl Sounds {
 
     pub fn stop_all_records(&self) {
         self.audio.stop_all_records();
+    }
+
+    /// Lets the sounds of the world wait while it stands still.
+    pub fn hold_world(&self, held: bool) {
+        self.volumes.hold_world(held);
+    }
+
+    /// Ends what still sounds of a world the player left, also what the pause menu held.
+    pub fn leave_world(&self) {
+        self.audio.stop_all_records();
+        for category in Category::ALL.into_iter().filter(|c| c.of_world()) {
+            self.audio.stop_sound(Some(category), None);
+        }
+        self.volumes.hold_world(false);
     }
 
     /// A sound the local player makes, source "players".

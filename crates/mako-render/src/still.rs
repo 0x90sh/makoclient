@@ -207,9 +207,9 @@ pub(crate) struct StillTerrain {
     watch: Watch,
     kept: Option<Kept>,
     layout: wgpu::BindGroupLayout,
-    pipeline: Deferred<wgpu::RenderPipeline>,
+    /// `None` where the terrain cannot be kept.
+    pipeline: Option<Deferred<wgpu::RenderPipeline>>,
     formats: (wgpu::TextureFormat, wgpu::TextureFormat),
-    possible: bool,
     wanted: Use,
     trial: Trial,
     timer: GpuTimer,
@@ -250,8 +250,7 @@ impl StillTerrain {
             immediate_size: 0,
         });
         let timer = GpuTimer::new(device, period_ns);
-        // OpenGL cannot read single texels of a depth picture.
-        let possible = backend != wgpu::Backend::Gl;
+        let possible = crate::opengl::reads_depth_texels(backend);
         let switch = std::env::var("MAKO_STILL_TERRAIN");
         let wanted = match switch.as_deref() {
             _ if !possible => Use::Never,
@@ -260,17 +259,16 @@ impl StillTerrain {
             _ if timer.mode() == TimingMode::Sections => Use::Measured,
             _ => Use::Never,
         };
-        let pipeline = {
+        let pipeline = possible.then(|| {
             let device = device.clone();
             Deferred::after_first_frame(move || pipeline(&device, &pipeline_layout, color, depth))
-        };
+        });
         Self {
             watch: Watch::default(),
             kept: None,
             layout,
             pipeline,
             formats: (color, depth),
-            possible,
             wanted,
             trial: Trial::Open,
             timer,
@@ -365,8 +363,12 @@ impl StillTerrain {
         std::mem::take(&mut self.timed).then(|| self.timer.finish(encoder))?
     }
 
+    pub fn can_keep(&self) -> bool {
+        self.pipeline.is_some()
+    }
+
     pub fn use_always(&mut self) {
-        if self.possible {
+        if self.can_keep() {
             self.wanted = Use::Always;
         }
     }
@@ -442,10 +444,10 @@ impl StillTerrain {
 
     /// Puts the kept terrain and its depth into the pass.
     pub fn show(&self, pass: &mut wgpu::RenderPass<'_>) {
-        let Some(kept) = &self.kept else {
+        let (Some(kept), Some(pipeline)) = (&self.kept, &self.pipeline) else {
             return;
         };
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &kept.group, &[]);
         pass.draw(0..3, 0..1);
     }

@@ -509,6 +509,25 @@ impl ModernOptions {
         self.values[setting.index()] = setting.kind().clamp(value);
     }
 
+    pub fn apply_volumes(&self, volumes: &mako_audio::Volumes) {
+        for (setting, category) in VOLUMES {
+            if let Some(category) = category {
+                volumes.set(category, self.get(setting));
+            }
+        }
+    }
+
+    /// Takes the mixer's volumes; true when one of them was new.
+    pub fn capture_volumes(&mut self, volumes: &mako_audio::Volumes) -> bool {
+        let before = self.values;
+        for (setting, category) in VOLUMES {
+            if let Some(category) = category {
+                self.set(setting, volumes.get(category));
+            }
+        }
+        before != self.values
+    }
+
     pub fn on(&self, setting: Setting) -> bool {
         self.get(setting) >= 0.5
     }
@@ -545,6 +564,16 @@ impl ModernOptions {
     pub fn set_bind(&mut self, which: ModernBind, bind: Bind) {
         if !bind.is_reserved() {
             self.binds[which.index()] = bind;
+        }
+    }
+
+    /// Puts the graphics back to default, as safe mode does.
+    pub fn reset_graphics(&mut self) {
+        let others = [Setting::GraphicsPreset, Setting::InactivityFpsLimit];
+        for setting in Setting::ALL.iter().copied() {
+            if setting.in_quality_section() || others.contains(&setting) {
+                self.values[setting.index()] = setting.kind().default_value();
+            }
         }
     }
 

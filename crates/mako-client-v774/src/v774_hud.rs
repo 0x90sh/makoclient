@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use crate::v774_locator::{Locator, LocatorView};
 use mako_assets::VersionJar;
 use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_render::hearts::HeartIcons;
 use mako_render::{Picture, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
@@ -134,6 +135,9 @@ const COUNT_SHADOW: u32 = 0x3f3f3f;
 /// Where the inventory's player stands (its feet) and where it looks, in panel pixels.
 pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.8);
 pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 42.0);
+/// The black window that player stands in: left, top, width and height in panel pixels, from the panel's
+/// texture.
+pub const INV_PREVIEW_WINDOW: [f32; 4] = [26.0, 8.0, 49.0, 70.0];
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotIcon {
     pub rgb: u32,
@@ -243,6 +247,13 @@ pub fn slot_icon(
 /// Whether the stack shows the enchantment glint: it is enchanted (or holds stored enchantments),
 /// its glint override is on, or it is an item whose override is on by default (the seven of the
 /// game's item report).
+static SHINY_POTIONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The Glint Color mod's Shiny Potions: potions glint as they did before 1.19.4.
+pub fn set_shiny_potions(on: bool) {
+    SHINY_POTIONS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
     let mut glint = None;
     let compass = lookups.item_name(slot.item_id) == Some("minecraft:compass");
@@ -257,20 +268,26 @@ pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
             _ => {}
         }
     }
-    glint.unwrap_or_else(|| {
-        matches!(
+    let potion = SHINY_POTIONS.load(std::sync::atomic::Ordering::Relaxed)
+        && matches!(
             lookups.item_name(slot.item_id),
-            Some(
-                "minecraft:enchanted_golden_apple"
-                    | "minecraft:experience_bottle"
-                    | "minecraft:enchanted_book"
-                    | "minecraft:nether_star"
-                    | "minecraft:debug_stick"
-                    | "minecraft:end_crystal"
-                    | "minecraft:written_book"
+            Some("minecraft:potion" | "minecraft:splash_potion" | "minecraft:lingering_potion")
+        );
+    potion
+        || glint.unwrap_or_else(|| {
+            matches!(
+                lookups.item_name(slot.item_id),
+                Some(
+                    "minecraft:enchanted_golden_apple"
+                        | "minecraft:experience_bottle"
+                        | "minecraft:enchanted_book"
+                        | "minecraft:nether_star"
+                        | "minecraft:debug_stick"
+                        | "minecraft:end_crystal"
+                        | "minecraft:written_book"
+                )
             )
-        )
-    })
+        })
 }
 
 /// A stack that shows another model than its item's, chosen by the server or a resource pack.
@@ -279,7 +296,8 @@ fn look_slot_icon(
     lookups: &RegistryLookups,
     resolve: IconResolver,
 ) -> Option<SlotIcon> {
-    let look = crate::v774_item_looks::look(slot, lookups, mako_assets::Place::Gui)?;
+    let (place, at_rest) = (mako_assets::Place::Gui, mako_assets::InUse::default());
+    let look = crate::v774_item_looks::look(slot, lookups, place, at_rest)?;
     Some(SlotIcon {
         rgb: color_of(look.as_bytes()),
         count: slot.count,
@@ -497,6 +515,12 @@ pub fn inventory_origin(width: f32, height: f32) -> (f32, f32) {
         ((width - INV_PANEL_WIDTH) / 2.0).floor(),
         ((height - INV_PANEL_HEIGHT) / 2.0).floor(),
     )
+}
+
+/// [`INV_PREVIEW_WINDOW`] of the inventory at `origin` in pixels of the screen, `scale` to one of the GUI.
+pub fn preview_window(origin: (f32, f32), scale: f32) -> [u32; 4] {
+    let [x, y, width, height] = INV_PREVIEW_WINDOW;
+    [origin.0 + x, origin.1 + y, width, height].map(|at| (at * scale).round().max(0.0) as u32)
 }
 
 pub fn inventory_slot_rect(origin: (f32, f32), menu: usize) -> Option<(f32, f32)> {
@@ -1272,6 +1296,33 @@ fn heart_src(kind: HeartKind, hardcore: bool, filled: Fill, blinking: bool) -> O
     Some([x as f32, y as f32, ICON_SIZE, ICON_SIZE])
 }
 
+/// The hearts of the health labels above heads, in the order of [`HeartIcons`].
+pub fn label_heart_icons() -> HeartIcons {
+    let [poisoned, withered, absorbing] = [
+        HeartKind::Poisoned,
+        HeartKind::Withered,
+        HeartKind::Absorbing,
+    ]
+    .map(|kind| {
+        [Fill::Full, Fill::Half].map(|filled| {
+            let [x, y, ..] = heart_src(kind, false, filled, false).unwrap_or_default();
+            [x as u32, y as u32]
+        })
+    });
+    let at = |sprite: Sprite| [sprite.x, sprite.y];
+    HeartIcons([
+        at(HEART_CONTAINER),
+        at(HEART_FULL),
+        at(HEART_HALF),
+        poisoned[0],
+        poisoned[1],
+        withered[0],
+        withered[1],
+        absorbing[0],
+        absorbing[1],
+    ])
+}
+
 /// The heart container, full and half heart sprites, for the tab list's
 /// hearts objective.
 pub fn heart_sprites() -> [[f32; 4]; 3] {
@@ -1895,6 +1946,15 @@ impl Hud {
         );
     }
 
+    pub fn draw_attack_indicator(&self, ui: &mut Ui, input: &HudInput) {
+        if input.attack_indicator == AttackIndicator::Crosshair {
+            let (width, height) = ui.size();
+            ui.begin_invert();
+            crosshair_attack_indicator(ui, width, height, input);
+            ui.end_invert();
+        }
+    }
+
     pub fn draw(&self, ui: &mut Ui, input: &HudInput) {
         if input.freecam {
             return;
@@ -2249,6 +2309,14 @@ mod tests {
 
     const WIDTH: f32 = 427.0;
     const HEIGHT: f32 = 240.0;
+
+    /// The black of the window in `1.21.11-shots-own-head/doll` (854 by 480 pixels, two for one of the GUI):
+    /// the dragon's head and the sword end at its left and upper edge.
+    #[test]
+    fn the_inventory_player_is_cut_to_the_black_window() {
+        let origin = inventory_origin(427.0, 240.0);
+        assert_eq!(preview_window(origin, 2.0), [302, 90, 98, 140]);
+    }
 
     #[test]
     fn the_level_number_sits_where_the_real_client_draws_it() {
@@ -2774,6 +2842,29 @@ mod tests {
         state.regeneration = true;
         let base = quads(&input(), 1280, 720, 3.0);
         assert_eq!(quads(&state, 1280, 720, 3.0), base);
+    }
+
+    /// The health labels above heads once looked for the hearts where 1.8.9 keeps them.
+    #[test]
+    fn the_hearts_above_heads_are_the_uploaded_heart_sprites() {
+        let uploaded = placements();
+        let names = [
+            "container",
+            "full",
+            "half",
+            "poisoned_full",
+            "poisoned_half",
+            "withered_full",
+            "withered_half",
+            "absorbing_full",
+            "absorbing_half",
+        ];
+        for ([x, y], name) in label_heart_icons().0.into_iter().zip(names) {
+            let path = format!("{HUD_SPRITES}heart/{name}.png");
+            let sprite = uploaded.iter().find(|sprite| sprite.path == path);
+            let sprite = sprite.expect("an uploaded heart");
+            assert_eq!([sprite.x, sprite.y], [x, y], "{name}");
+        }
     }
 
     #[test]

@@ -185,6 +185,7 @@ pub enum Opt {
     ViewBobbing,
     Sensitivity,
     InvertY,
+    ScrollOnlyInMenus,
     ChatVisibility,
     ChatColors,
     ChatLinks,
@@ -230,8 +231,52 @@ impl Item {
             Self::Opt(Opt::M(Setting::Anisotropy)) => {
                 options.modern.int(Setting::TextureFiltering) == ANISOTROPIC
             }
+            Self::Opt(Opt::M(setting)) => !WITHOUT_EFFECT.contains(&setting),
             _ => true,
         }
+    }
+}
+
+/// Settings nothing in this client reads yet. Their buttons are grey, unlike the real ones; what
+/// options.txt says of them stays. Take one off the list with the code that reads it.
+const WITHOUT_EFFECT: &[Setting] = &[
+    Setting::AutoJump,
+    Setting::Touchscreen,
+    Setting::AllowCursorChanges,
+    Setting::DirectionalAudio,
+    Setting::HideMatchedNames,
+    Setting::HighContrast,
+    Setting::HideSplashTexts,
+    Setting::NarratorHotkey,
+    Setting::RealmsNotifications,
+];
+
+/// Keys nothing in this client listens to yet, grey like [`WITHOUT_EFFECT`].
+const DEAF: &[BindRef] = &[
+    BindRef::Shared(Action::SmoothCamera),
+    BindRef::Modern(ModernBind::SocialInteractions),
+    BindRef::Modern(ModernBind::SpectatorShaders),
+    BindRef::Modern(ModernBind::DebugCrash),
+    BindRef::Modern(ModernBind::DebugDumpTextures),
+    BindRef::Modern(ModernBind::DebugProfiling),
+    BindRef::Modern(ModernBind::DebugProfilingChart),
+];
+
+/// The mod menu changed `after`: a changed quality option makes the graphics preset Custom, as on
+/// the Video Settings screen.
+pub fn mark_custom_preset(before: &GameOptions, after: &mut GameOptions) {
+    let quality = |options: &GameOptions| {
+        (
+            options.render_distance,
+            options.smooth_lighting,
+            options.clouds,
+            options.particles,
+            options.mipmap_levels,
+            options.entity_shadows,
+        )
+    };
+    if quality(before) != quality(after) {
+        after.modern.set(Setting::GraphicsPreset, 3.0);
     }
 }
 
@@ -358,6 +403,7 @@ const MOUSE: &[Row] = &[
     pair(m(Setting::ScrollSensitivity), m(Setting::DiscreteScroll)),
     pair(m(Setting::InvertMouseX), o(Opt::InvertY)),
     pair(m(Setting::AllowCursorChanges), m(Setting::RawInput)),
+    Row::Left(o(Opt::ScrollOnlyInMenus)),
 ];
 
 const FONT: &[Row] = &[pair(
@@ -423,6 +469,7 @@ impl Opt {
             Self::ViewBobbing => ("options.viewBobbing", "View Bobbing"),
             Self::Sensitivity => ("options.sensitivity", "Sensitivity"),
             Self::InvertY => ("options.invertMouseY", "Invert Mouse Y"),
+            Self::ScrollOnlyInMenus => ("mako.options.scrollOnlyInMenus", "Scroll Only in Menus"),
             Self::ChatVisibility => ("options.chat.visibility", "Chat"),
             Self::ChatColors => ("options.chat.color", "Colors"),
             Self::ChatLinks => ("options.chat.links", "Web Links"),
@@ -564,6 +611,9 @@ impl Opt {
             Self::EntityShadows => options.toggle_entity_shadows(),
             Self::ViewBobbing => options.toggle_view_bobbing(),
             Self::InvertY => options.invert_mouse = !options.invert_mouse,
+            Self::ScrollOnlyInMenus => {
+                options.scroll_only_in_menus = !options.scroll_only_in_menus;
+            }
             Self::ChatVisibility => options.cycle_chat_visibility(),
             Self::ChatColors => options.toggle_chat_colors(),
             Self::ChatLinks => options.toggle_chat_links(),
@@ -1015,6 +1065,7 @@ fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) 
             value => percent(out, a, lang, name, value * 2.0),
         },
         Opt::InvertY => on_off(out, lang, name, options.invert_mouse),
+        Opt::ScrollOnlyInMenus => on_off(out, lang, name, options.scroll_only_in_menus),
         Opt::ChatVisibility => {
             let value = match options.chat_visibility {
                 ChatVisibility::Shown => tr(lang, "options.chat.visibility.full", "Shown"),
@@ -1200,6 +1251,10 @@ impl BindRef {
             Self::Modern(which) => which.default_bind(),
         }
     }
+
+    fn usable(self) -> bool {
+        !DEAF.contains(&self)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1374,6 +1429,8 @@ pub struct OptionsScreen {
     page: Page,
     scroll: f32,
     dragging: Option<Opt>,
+    /// How far below the top of the scroll bar's thumb the mouse holds it.
+    bar_held: Option<f32>,
     /// The widget the keyboard is on, or the last one the mouse pressed: it has the white frame
     /// (`1.21.11-screens-video/e_press`, `1.21.11-screens-keys`).
     focus: Option<Spot>,
@@ -1413,6 +1470,7 @@ impl Default for OptionsScreen {
             page: Page::Options,
             scroll: 0.0,
             dragging: None,
+            bar_held: None,
             focus: None,
             sliding: false,
             keyboard: false,
@@ -1534,6 +1592,7 @@ impl OptionsScreen {
         self.page = page;
         self.scroll = 0.0;
         self.dragging = None;
+        self.bar_held = None;
         self.focus = None;
         self.sliding = false;
         self.capture = None;
@@ -1630,6 +1689,28 @@ impl OptionsScreen {
         // The real list is its rows and 4 px (scroll bar measured on the chat settings frame).
         let content = self.rows_height(self.row_count()) + LIST_PAD;
         (content - (bottom - top)).max(0.0)
+    }
+
+    /// The scroll bar's track and the top and height of its thumb, when the list scrolls.
+    fn bar(&self, (w, h): (f32, f32)) -> Option<(Rect, f32, f32)> {
+        let max = self.max_scroll(h);
+        if max <= 0.0 {
+            return None;
+        }
+        let (top, bottom) = list_bounds(self.page, h);
+        let track = bottom - top;
+        let thumb = (track * track / (track + max))
+            .floor()
+            .clamp(32.0, (track - 8.0).max(32.0));
+        let thumb_y = top + ((track - thumb) * self.scroll / max).floor();
+        // 8 right of the row's right edge: 155 (buttons), 135 (languages), 168 (key binds).
+        let x = (w / 2.0).floor()
+            + match self.page {
+                Page::Language => 143.0,
+                Page::KeyBinds => 178.0,
+                _ => 163.0,
+            };
+        Some((Rect::new(x, top, 6.0, track), thumb_y, thumb))
     }
 
     fn list_pad(&self) -> f32 {
@@ -1770,12 +1851,25 @@ impl OptionsScreen {
         if button != MouseButton::Left {
             return Outcome::None;
         }
+        if let Some((track, thumb_y, thumb)) = self.bar(size)
+            && track.contains(cursor)
+        {
+            self.bar_held = Some(if (thumb_y..thumb_y + thumb).contains(&cursor.1) {
+                cursor.1 - thumb_y
+            } else {
+                thumb / 2.0
+            });
+            return self.drag(cursor, size, options);
+        }
         let Some(hit) = self.hit(cursor, size) else {
             return Outcome::None;
         };
-        if let Hit::Item(item, _) = hit
-            && !item.usable(options)
-        {
+        let grey = match hit {
+            Hit::Item(item, _) => !item.usable(options),
+            Hit::BindKey(which) => !which.usable(),
+            _ => false,
+        };
+        if grey {
             return Outcome::None;
         }
         self.keyboard = false;
@@ -1873,6 +1967,13 @@ impl OptionsScreen {
         size: (f32, f32),
         options: &mut GameOptions,
     ) -> Outcome {
+        if let Some(held) = self.bar_held {
+            if let Some((track, _, thumb)) = self.bar(size) {
+                let share = (cursor.1 - held - track.y) / (track.h - thumb).max(1.0);
+                self.scroll = share.clamp(0.0, 1.0) * self.max_scroll(size.1);
+            }
+            return Outcome::None;
+        }
         let Some(opt) = self.dragging else {
             return Outcome::None;
         };
@@ -1899,6 +2000,7 @@ impl OptionsScreen {
 
     pub fn release(&mut self) {
         self.dragging = None;
+        self.bar_held = None;
     }
 
     /// A key press while the screen is open. Esc goes back a page (or, while
@@ -2000,7 +2102,9 @@ impl OptionsScreen {
                         continue;
                     };
                     let (key, reset) = bind_rects(x, y);
-                    out.push((Hit::BindKey(*which), key));
+                    if which.usable() {
+                        out.push((Hit::BindKey(*which), key));
+                    }
                     if which.get(options) != which.default_bind() {
                         out.push((Hit::BindReset(*which), reset));
                     }
@@ -2203,6 +2307,10 @@ impl OptionsScreen {
                 "Telemetry is disabled.",
             )
             .to_owned(),
+            Item::Opt(Opt::ScrollOnlyInMenus) => {
+                "The mouse wheel does nothing while you play. Zoom and the spectator menu keep it."
+                    .to_owned()
+            }
             _ => return None,
         })
     }
@@ -2220,6 +2328,7 @@ impl OptionsScreen {
 
     fn back(&mut self, options: &mut GameOptions) -> Outcome {
         self.dragging = None;
+        self.bar_held = None;
         self.capture = None;
         if self.page == Page::Language {
             self.apply_language(options);
@@ -2326,19 +2435,8 @@ impl OptionsScreen {
             }
         }
         ui.set_clip(None);
-        if max > 0.0 {
-            let track = bottom - top;
-            let thumb = (track * track / (track + max))
-                .floor()
-                .clamp(32.0, track - 8.0);
-            let thumb_y = top + ((track - thumb) * self.scroll / max).floor();
-            // 8 right of the row's right edge: 155 (buttons), 135 (languages), 168 (key binds).
-            let bar_x = x + match self.page {
-                Page::Language => 143.0,
-                Page::KeyBinds => 178.0,
-                _ => 163.0,
-            };
-            v774_frames::scroll_bar(ui, Rect::new(bar_x, top, 6.0, track), thumb_y, thumb);
+        if let Some((track, thumb_y, thumb)) = self.bar((w, h)) {
+            v774_frames::scroll_bar(ui, track, thumb_y, thumb);
         }
         for (hit, rect) in self.footer((w, h)).into_iter().flatten() {
             let (key, fallback) = match hit {
@@ -2559,7 +2657,8 @@ impl OptionsScreen {
                 let color = if capturing || shared { CAPTURE } else { TEXT };
                 let focused = |spot| self.focus == Some(spot);
                 let hover = in_list && key_rect.contains(cursor) || focused(Spot::BindKey(which));
-                draw_button(ui, key_rect, out, true, hover, color);
+                let usable = which.usable();
+                draw_button(ui, key_rect, out, usable, usable && hover, color);
                 let width = ui.text_width(out, TEXT_SIZE, Weight::Regular);
                 if shared && width <= key_rect.w - 2.0 * LABEL_MARGIN {
                     // Only the brackets are yellow.
@@ -2982,7 +3081,7 @@ pub fn load_translations(code: &str) -> Lang {
     let code = code.to_ascii_lowercase();
     let load = || -> mako_assets::Result<Lang> {
         let dir = MinecraftDir::locate()?;
-        let options = GameOptions::load(crate::wheel::options_path().as_deref());
+        let options = crate::safe_mode::modern_options(crate::wheel::options_path());
         let packs = crate::v774_packs::full_stack(&dir, &options);
         let mut jar = dir
             .version(crate::v774_game::VERSION_ID)?
@@ -3033,6 +3132,18 @@ mod tests {
             }
         }
         panic!("{wanted:?} is not on {:?}", screen.page);
+    }
+
+    #[test]
+    fn a_quality_change_from_the_mod_menu_makes_the_preset_custom() {
+        let before = GameOptions::default();
+        let mut after = before.clone();
+        after.vsync = !after.vsync;
+        mark_custom_preset(&before, &mut after);
+        assert_eq!(after.modern.int(Setting::GraphicsPreset), 1);
+        after.render_distance += 1;
+        mark_custom_preset(&before, &mut after);
+        assert_eq!(after.modern.int(Setting::GraphicsPreset), 3);
     }
 
     #[test]
@@ -3300,6 +3411,24 @@ mod tests {
     }
 
     #[test]
+    fn the_mouse_page_keeps_the_wheel_for_menus() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Mouse);
+        let item = o(Opt::ScrollOnlyInMenus);
+        assert_eq!(
+            label(Opt::ScrollOnlyInMenus, &options),
+            "Scroll Only in Menus: OFF"
+        );
+        assert_eq!(click(&mut screen, item, &mut options), Outcome::Changed);
+        assert!(options.scroll_only_in_menus);
+        assert_eq!(
+            label(Opt::ScrollOnlyInMenus, &options),
+            "Scroll Only in Menus: ON"
+        );
+        assert!(screen.explanation(item, &options).is_some());
+    }
+
+    #[test]
     fn auto_quality_cycles_and_leaves_the_preset_alone() {
         let mut options = GameOptions::default();
         let mut screen = screen(Page::Video);
@@ -3525,6 +3654,34 @@ mod tests {
     }
 
     #[test]
+    fn the_scroll_bar_of_a_long_list_follows_a_drag() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Language);
+        screen.languages = (0..60)
+            .map(|i| (format!("l{i}"), format!("Language {i}")))
+            .collect();
+        let max = screen.max_scroll(SIZE.1);
+        assert!(max > 0.0);
+        let (track, _, thumb) = screen.bar(SIZE).unwrap();
+        let x = track.x + 1.0;
+        screen.press(MouseButton::Left, (x, track.y + 1.0), SIZE, &mut options);
+        assert_eq!(screen.scroll, 0.0, "taking the thumb does not jump");
+        screen.drag((x, track.y + track.h), SIZE, &mut options);
+        assert_eq!(screen.scroll, max);
+        screen.release();
+        screen.drag((x, track.y), SIZE, &mut options);
+        assert_eq!(screen.scroll, max, "no drag after release");
+        screen.press(
+            MouseButton::Left,
+            (x, track.y + thumb / 2.0),
+            SIZE,
+            &mut options,
+        );
+        assert_eq!(screen.scroll, 0.0, "a press on the track goes there");
+        assert_eq!(screen.selected_language, None, "no row was clicked");
+    }
+
+    #[test]
     fn scrolling_stays_inside_the_list() {
         let mut screen = screen(Page::Video);
         screen.scroll(-100.0, SIZE);
@@ -3604,6 +3761,74 @@ mod tests {
         assert_eq!(screen.focus, None);
     }
 
+    /// Kept by hand: whoever writes the code for one of these also takes it off here.
+    #[test]
+    fn settings_without_an_effect_are_grey_and_keep_their_value() {
+        use Setting as S;
+        let grey = [
+            (Page::Controls, S::AutoJump),
+            (Page::Mouse, S::Touchscreen),
+            (Page::Mouse, S::AllowCursorChanges),
+            (Page::Sounds, S::DirectionalAudio),
+            (Page::Chat, S::HideMatchedNames),
+            (Page::Accessibility, S::HighContrast),
+            (Page::Accessibility, S::HideSplashTexts),
+            (Page::Accessibility, S::NarratorHotkey),
+            (Page::Online, S::RealmsNotifications),
+        ];
+        for (page, setting) in grey {
+            let mut options = GameOptions::default();
+            for _ in 0..2 {
+                let before = options.modern.get(setting);
+                let outcome = click(&mut screen(page), m(setting), &mut options);
+                assert!(matches!(outcome, Outcome::None), "{setting:?}");
+                assert_eq!(options.modern.get(setting), before, "{setting:?}");
+                options.modern.toggle(setting);
+            }
+        }
+        let read = [
+            (Page::Controls, m(S::ToggleAttack)),
+            (Page::Controls, m(S::ToggleUse)),
+            (Page::Chat, m(S::OnlyShowSecureChat)),
+            (Page::Chat, m(S::SaveChatDrafts)),
+            (Page::Font, m(S::JapaneseGlyphVariants)),
+            (Page::Font, o(Opt::ForceUnicode)),
+        ];
+        for (page, item) in read {
+            let mut options = GameOptions::default();
+            let outcome = click(&mut screen(page), item, &mut options);
+            assert!(matches!(outcome, Outcome::Changed), "{item:?}");
+        }
+    }
+
+    #[test]
+    fn keys_without_an_effect_are_grey_but_can_be_reset() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::KeyBinds);
+        let mut press = |options: &mut GameOptions, wanted: BindRef, reset: bool| {
+            let is_it =
+                |row: &BindRow| matches!(row, BindRow::Bind { which, .. } if *which == wanted);
+            let index = screen.binds.iter().position(is_it).expect("a row");
+            screen.capture = None;
+            screen.scroll = 0.0;
+            screen.scroll = screen.row_y(index) - HEADER - 20.0;
+            let rects = bind_rects((SIZE.0 / 2.0).floor(), screen.row_y(index));
+            let rect = if reset { rects.1 } else { rects.0 };
+            let at = (rect.x + 5.0, rect.y + 5.0);
+            screen.press(MouseButton::Left, at, SIZE, options);
+            screen.capture
+        };
+        let social = BindRef::Modern(ModernBind::SocialInteractions);
+        let camera = BindRef::Shared(Action::SmoothCamera);
+        assert_eq!(press(&mut options, social, false), None);
+        assert_eq!(press(&mut options, camera, false), None);
+        let chat = BindRef::Shared(Action::Chat);
+        assert_eq!(press(&mut options, chat, false), Some(chat));
+        social.set(&mut options, Bind::Key(KeyCode::KeyJ));
+        press(&mut options, social, true);
+        assert_eq!(social.get(&options), Bind::Key(KeyCode::KeyP));
+    }
+
     #[test]
     fn anisotropic_filtering_is_grey_until_texture_filtering_asks_for_it() {
         let mut options = GameOptions::default();
@@ -3651,8 +3876,11 @@ mod tests {
             Page::Accessibility,
         ] {
             let mut screen = screen(page);
-            ui.begin(1280, 720, 3.0);
-            screen.draw(&mut ui, (10.0, 10.0), &options);
+            // The second window is lower than a scroll bar's thumb.
+            for (width, height, scale) in [(1280, 720, 3.0), (640, 120, 2.0)] {
+                ui.begin(width, height, scale);
+                screen.draw(&mut ui, (10.0, 10.0), &options);
+            }
         }
     }
 }

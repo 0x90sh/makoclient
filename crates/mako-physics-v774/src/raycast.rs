@@ -57,6 +57,20 @@ impl Direction {
         }
     }
 
+    /// The side a ray in `direction` goes to most. The vertical wins a tie, then north and south.
+    fn along(direction: [f64; 3]) -> Self {
+        let [x, y, z] = direction;
+        if y.abs() >= x.abs() && y.abs() >= z.abs() {
+            if y < 0.0 { Self::Down } else { Self::Up }
+        } else if z.abs() >= x.abs() {
+            if z < 0.0 { Self::North } else { Self::South }
+        } else if x < 0.0 {
+            Self::West
+        } else {
+            Self::East
+        }
+    }
+
     pub fn offset(self) -> (i32, i32, i32) {
         match self {
             Self::Down => (0, -1, 0),
@@ -143,6 +157,18 @@ struct Ray {
     max_distance: f64,
 }
 
+impl Ray {
+    fn at(&self, distance: f64) -> [f64; 3] {
+        std::array::from_fn(|axis| self.origin[axis] + self.direction[axis] * distance)
+    }
+}
+
+fn holds(b: &Aabb, [x, y, z]: [f64; 3]) -> bool {
+    (b.min_x..b.max_x).contains(&x)
+        && (b.min_y..b.max_y).contains(&y)
+        && (b.min_z..b.max_z).contains(&z)
+}
+
 /// Where the crosshair ray meets a box, as the game works it out: the ray runs from the eye to a
 /// point `range` blocks along the view, and the hit is the eye plus the share of that segment up
 /// to the face plane. A coordinate on the face plane is therefore not always exactly the plane
@@ -174,6 +200,44 @@ fn pick_hit(ray: &Ray, b: &Aabb, face: Direction) -> [f64; 3] {
     ]
 }
 
+/// The room in a block that gives a click its side when the ray goes through it on the way to the
+/// outline: the whole cell of a scaffolding and the inside of a cauldron, hopper or composter
+/// (`1.21.11-block-pick-probe`).
+fn room_in(world: &impl CollisionWorld, [x, y, z]: [i32; 3]) -> Option<Aabb> {
+    let view = world.dig_world()?;
+    let (wall, floor) = match view.registry.short_name(view.world.block(x, y, z)?)? {
+        "scaffolding" => (0.0, 0.0),
+        "cauldron" | "water_cauldron" | "lava_cauldron" | "powder_snow_cauldron" => (0.125, 0.25),
+        "hopper" => (0.125, 0.6875),
+        "composter" => (0.125, 0.125),
+        _ => return None,
+    };
+    let [x, y, z] = [x, y, z].map(f64::from);
+    let far = 1.0 - wall;
+    Some(Aabb::new(
+        x + wall,
+        y + floor,
+        z + wall,
+        x + far,
+        y + 1.0,
+        z + far,
+    ))
+}
+
+/// The side a click on `hit` names.
+fn clicked_side(world: &impl CollisionWorld, ray: &Ray, hit: &Candidate) -> Direction {
+    let Some(room) = room_in(world, hit.pos).filter(|_| hit.t > 0.0) else {
+        return hit.face;
+    };
+    if holds(&room, ray.at(ray.max_distance * INSIDE_HIT_FRACTION)) {
+        return Direction::along(ray.direction).opposite();
+    }
+    match intersect_aabb(ray.origin, ray.direction, &room) {
+        Some((t, face)) if t > 0.0 && t < hit.t => face,
+        _ => hit.face,
+    }
+}
+
 fn probe(
     world: &impl CollisionWorld,
     ray: Ray,
@@ -185,6 +249,19 @@ fn probe(
     boxes.clear();
     if pick {
         world.pick_boxes(pos[0], pos[1], pos[2], boxes);
+        // A crosshair whose ray begins in the block hits it from within, on the side that faces the
+        // look most (`mix_1_02`, `mix_1_27`).
+        let ahead = ray.at(ray.max_distance * INSIDE_HIT_FRACTION);
+        if best.is_none_or(|hit| hit.t > 0.0) && boxes.iter().any(|b| holds(b, ahead)) {
+            *best = Some(Candidate {
+                t: 0.0,
+                pos,
+                face: Direction::along(ray.direction).opposite(),
+                hit: ahead,
+                inside: true,
+            });
+            return;
+        }
     } else {
         world.block_boxes(pos[0], pos[1], pos[2], boxes);
     }
@@ -192,7 +269,13 @@ fn probe(
         let Some((t, face)) = intersect_aabb(ray.origin, ray.direction, b) else {
             continue;
         };
-        if t > ray.max_distance {
+        // A face exactly at the reach is out of it for the crosshair (`1.21.11-reach-limit`).
+        if t > ray.max_distance || pick && t == ray.max_distance {
+            continue;
+        }
+        // Nor does it hit a block it only leaves (`mix_2_02`: the eye 0.002 above the edge of the
+        // web below, looking down).
+        if pick && t <= 0.0 {
             continue;
         }
         let inside = ray.origin[0] >= b.min_x
@@ -342,23 +425,19 @@ fn raycast_block_in_mode(
     best.map(|c| {
         // `door_inside_diag` moves the hit by the same reach fraction along x and z;
         // `door_outside_samecell` hits the door face exactly and sends inside=false.
-        let t = if c.inside {
-            c.t + max_distance * INSIDE_HIT_FRACTION
-        } else {
-            c.t
-        };
-        let hit = if c.inside {
-            [
-                origin[0] + direction[0] * t,
-                origin[1] + direction[1] * t,
-                origin[2] + direction[2] * t,
-            ]
+        let hit = if c.inside && !pick {
+            ray.at(c.t + max_distance * INSIDE_HIT_FRACTION)
         } else {
             c.hit
         };
+        let face = if pick {
+            clicked_side(world, &ray, &c)
+        } else {
+            c.face
+        };
         BlockHit {
             pos: c.pos,
-            face: c.face,
+            face,
             hit,
             inside: c.inside,
         }
@@ -602,6 +681,10 @@ mod tests {
         assert!(raycast_block(&shapes, [0.5, 64.5, 0.5], [1.0, 0.0, 0.0], 4.4).is_none());
         shapes.solid(9, 64, 0);
         assert!(raycast_block(&shapes, [0.5, 64.5, 0.5], [1.0, 0.0, 0.0], 4.5).is_some());
+        // The crosshair leaves out a face exactly at the reach.
+        let pick = |x| raycast_pick_block(&shapes, [x, 64.5, 0.5], [1.0, 0.0, 0.0], 4.5);
+        assert!(pick(0.5).is_none());
+        assert!(pick(0.5625).is_some());
     }
 
     #[test]

@@ -15,6 +15,7 @@ pub const MOB_SPAWNER: u16 = 52;
 pub const ENCHANTING_TABLE: u16 = 116;
 pub const END_PORTAL: u16 = 119;
 pub const FLOWER_POT: u16 = 140;
+pub const COMMAND_BLOCK: u16 = 137;
 
 pub const LID_STEP: f32 = 0.1;
 pub const MAX_PATTERNS: usize = 16;
@@ -32,6 +33,7 @@ pub enum TileKind {
     EnchantingTable,
     EndPortal,
     FlowerPot,
+    CommandBlock,
 }
 
 pub const fn kind_of(id: u16) -> Option<TileKind> {
@@ -47,6 +49,7 @@ pub const fn kind_of(id: u16) -> Option<TileKind> {
         ENCHANTING_TABLE => TileKind::EnchantingTable,
         END_PORTAL => TileKind::EndPortal,
         FLOWER_POT => TileKind::FlowerPot,
+        COMMAND_BLOCK => TileKind::CommandBlock,
         _ => return None,
     })
 }
@@ -56,6 +59,31 @@ pub const fn has_lid(kind: TileKind) -> bool {
         kind,
         TileKind::Chest | TileKind::TrappedChest | TileKind::EnderChest
     )
+}
+
+/// Nothing of a command block's data is drawn. A clock of command blocks changes it every tick,
+/// which must not make the renderer collect all tiles again.
+const fn drawn(kind: TileKind) -> bool {
+    !matches!(kind, TileKind::CommandBlock)
+}
+
+/// The command in a block or a minecart as the server describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredCommand {
+    pub command: String,
+    /// The JSON text of what it answered last; empty when there is none.
+    pub output: String,
+    pub track_output: bool,
+}
+
+impl Default for StoredCommand {
+    fn default() -> Self {
+        Self {
+            command: String::new(),
+            output: String::new(),
+            track_output: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -83,6 +111,7 @@ pub enum TileData {
     FlowerPot {
         contents: u8,
     },
+    Command(StoredCommand),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -180,6 +209,19 @@ impl Tiles {
         self.version
     }
 
+    /// Light changed in this section. The mesh of the tiles holds the light they stand in, so
+    /// those there have to be built again.
+    pub(crate) fn light_changed(&mut self, column: ColumnPos, section_y: i32) {
+        let here = |at: &[i32; 3]| at[1] >> 4 == section_y;
+        if self
+            .by_column
+            .get(&column)
+            .is_some_and(|places| places.iter().any(here))
+        {
+            self.version += 1;
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.tiles.len()
     }
@@ -255,13 +297,17 @@ impl Tiles {
                 if self.tiles.get(&at) == Some(&tile) {
                     return false;
                 }
-                if self.tiles.insert(at, tile).is_none() {
+                let before = self.tiles.insert(at, tile).map(|tile| tile.kind);
+                if before.is_none() {
                     self.by_column.entry(tile_column(at)).or_default().push(at);
                 }
                 if !has_lid(kind) {
                     self.lids.remove(&at);
                 }
-                self.version += 1;
+                self.changed(kind);
+                if let Some(before) = before.filter(|before| *before != kind) {
+                    self.changed(before);
+                }
                 true
             }
             None => self.remove(at),
@@ -270,8 +316,8 @@ impl Tiles {
 
     pub fn remove(&mut self, at: [i32; 3]) -> bool {
         self.lids.remove(&at);
-        let removed = self.tiles.remove(&at).is_some();
-        if removed {
+        let removed = self.tiles.remove(&at);
+        if let Some(tile) = &removed {
             let col = tile_column(at);
             if let Some(positions) = self.by_column.get_mut(&col) {
                 if let Some(idx) = positions.iter().position(|&p| p == at) {
@@ -281,16 +327,23 @@ impl Tiles {
                     self.by_column.remove(&col);
                 }
             }
+            self.changed(tile.kind);
+        }
+        removed.is_some()
+    }
+
+    fn changed(&mut self, kind: TileKind) {
+        if drawn(kind) {
             self.version += 1;
         }
-        removed
     }
 
     pub fn set_data(&mut self, at: [i32; 3], data: TileData) -> bool {
         match self.tiles.get_mut(&at) {
             Some(tile) if tile.data != data => {
                 tile.data = data;
-                self.version += 1;
+                let kind = tile.kind;
+                self.changed(kind);
                 true
             }
             _ => false,
@@ -378,7 +431,7 @@ impl Tiles {
         };
         let mut any = false;
         for at in positions {
-            any |= self.tiles.remove(&at).is_some();
+            any |= self.tiles.remove(&at).is_some_and(|tile| drawn(tile.kind));
             self.lids.remove(&at);
         }
         if any {
@@ -463,6 +516,28 @@ mod tests {
         );
         tiles.set_block(AT, BlockState::new(WALL_SIGN, 2));
         assert_eq!(tiles.get(AT).map(|t| &t.data), Some(&TileData::None));
+    }
+
+    #[test]
+    fn a_command_block_keeps_its_command_without_a_new_version() {
+        let mut tiles = Tiles::default();
+        let start = tiles.version();
+        let data = TileData::Command(StoredCommand {
+            command: "say hi".into(),
+            ..StoredCommand::default()
+        });
+        assert!(tiles.set_block(AT, BlockState::new(COMMAND_BLOCK, 0)));
+        assert!(tiles.set_data(AT, data.clone()));
+        assert!(tiles.set_block(AT, BlockState::new(COMMAND_BLOCK, 1)));
+        assert_eq!(tiles.get(AT).map(|t| &t.data), Some(&data));
+        assert_eq!(tiles.version(), start);
+        tiles.set_block(AT, BlockState::new(ENDER_CHEST, 2));
+        let chest = tiles.version();
+        assert_ne!(chest, start);
+        tiles.set_block(AT, BlockState::new(COMMAND_BLOCK, 0));
+        assert_ne!(tiles.version(), chest);
+        assert_eq!(tiles.get(AT).map(|t| &t.data), Some(&TileData::None));
+        assert!(tiles.remove(AT));
     }
 
     #[test]

@@ -103,7 +103,7 @@ impl Activity {
         }
     }
 
-    const fn from_code(code: u8) -> Self {
+    pub const fn from_code(code: u8) -> Self {
         match code {
             1 => Self::Singleplayer,
             2 => Self::Multiplayer,
@@ -437,10 +437,10 @@ pub fn start(consent: Consent) {
     let folder = dir.clone();
     let thread = std::thread::Builder::new()
         .name("mako-telemetry-start".into())
-        .spawn(move || start_in(&folder, consent));
+        .spawn(move || start_in(&folder, consent, started_by()));
     match thread {
         Ok(thread) => *STARTING.lock().unwrap_or_else(PoisonError::into_inner) = Some(thread),
-        Err(_) => start_in(&dir, consent),
+        Err(_) => start_in(&dir, consent, started_by()),
     }
 }
 
@@ -457,18 +457,18 @@ fn settle() {
     }
 }
 
-fn start_in(dir: &Path, consent: Consent) {
+fn start_in(dir: &Path, consent: Consent, by: StartedBy) {
     match claim(dir) {
         Some(lock) => {
             if let Some(lock) = lock {
                 let _ = HELD_LOCK.set(lock);
             }
-            prepare(dir, consent);
+            prepare(dir, consent, by);
             time_the_start();
         }
         None => {
             OTHER_RUNNING.store(true, Ordering::Relaxed);
-            apply_consent(dir, consent);
+            apply_consent(dir, consent, by);
         }
     }
     if consent.analytics || consent.crash_reports || consent.daily_count {
@@ -481,7 +481,7 @@ fn start_in(dir: &Path, consent: Consent) {
                 if !holds_crash(&outbox) {
                     crate::startup::wait_for_first_frame();
                 }
-                send_outbox(&outbox, MAKO_API);
+                send_outbox(&outbox, MAKO_API, by);
             });
     }
     if consent.daily_count {
@@ -559,14 +559,19 @@ fn claim(dir: &Path) -> Option<Option<File>> {
     }
 }
 
-fn apply_consent(dir: &Path, consent: Consent) {
+fn apply_consent(dir: &Path, consent: Consent, by: StartedBy) {
     let outbox = dir.join(OUTBOX);
+    if !consent.crash_reports {
+        remove_kind(&outbox, "crash");
+    }
+    // Quick setup is told only about crash reports. The other answers are missing there, which is not a No: the next
+    // normal start deletes or sends what waits.
+    if by == StartedBy::QuickSetup {
+        return;
+    }
     if !consent.analytics {
         let _ = std::fs::remove_file(dir.join(INSTALL_ID));
         remove_kind(&outbox, "session");
-    }
-    if !consent.crash_reports {
-        remove_kind(&outbox, "crash");
     }
     if consent.daily_count {
         count_day(dir, &utc_day(unix_now()));
@@ -576,8 +581,8 @@ fn apply_consent(dir: &Path, consent: Consent) {
     }
 }
 
-fn prepare(dir: &Path, consent: Consent) {
-    apply_consent(dir, consent);
+fn prepare(dir: &Path, consent: Consent, by: StartedBy) {
+    apply_consent(dir, consent, by);
     let outbox = dir.join(OUTBOX);
     let marker = dir.join(MARKER);
     let last_exit = std::fs::read_to_string(dir.join(LAST_EXIT)).ok();
@@ -602,7 +607,7 @@ fn prepare(dir: &Path, consent: Consent) {
             started: now,
             alive: now,
             reached: Phase::Process.name().to_owned(),
-            started_by: started_by().name().to_owned(),
+            started_by: by.name().to_owned(),
             ..Note::default()
         };
         if consent.crash_reports {
@@ -1078,6 +1083,12 @@ impl SessionStats {
         }
     }
 
+    /// The seconds in a world so far.
+    #[cfg(test)]
+    pub fn played(&self) -> f64 {
+        self.in_game
+    }
+
     fn slow_frame_ms(&self) -> f64 {
         let mut left = self.frames.div_ceil(100);
         for (bucket, count) in self.histogram.iter().enumerate().rev() {
@@ -1349,7 +1360,8 @@ fn http_client() -> Option<reqwest::blocking::Client> {
         .ok()
 }
 
-fn send_outbox(outbox: &Path, endpoint: &str) -> usize {
+/// Quick setup sends only crash reports, because it does not know whether the player still allows the rest.
+fn send_outbox(outbox: &Path, endpoint: &str, by: StartedBy) -> usize {
     let files = entries(outbox);
     if files.is_empty() {
         return 0;
@@ -1363,6 +1375,9 @@ fn send_outbox(outbox: &Path, endpoint: &str) -> usize {
             let _ = std::fs::remove_file(&path);
             continue;
         };
+        if by == StartedBy::QuickSetup && kind != "crash" {
+            continue;
+        }
         let Ok(body) = std::fs::read(&path) else {
             continue;
         };
@@ -1533,6 +1548,7 @@ mod tests {
                 crash_reports: true,
                 daily_count: false,
             },
+            StartedBy::Launcher,
         );
         assert!(!dir.path().join(INSTALL_ID).exists());
         let left: Vec<_> = entries(&outbox).iter().filter_map(|p| kind_of(p)).collect();
@@ -1547,9 +1563,9 @@ mod tests {
             crash_reports: true,
             daily_count: false,
         };
-        prepare(dir.path(), consent);
+        prepare(dir.path(), consent, StartedBy::Launcher);
         assert!(entries(&dir.path().join(OUTBOX)).is_empty());
-        prepare(dir.path(), consent);
+        prepare(dir.path(), consent, StartedBy::Launcher);
         let queued = entries(&dir.path().join(OUTBOX));
         assert_eq!(queued.len(), 1);
         assert!(holds_crash(&dir.path().join(OUTBOX)));
@@ -1580,7 +1596,7 @@ mod tests {
             crash_reports: true,
             daily_count: false,
         };
-        prepare(dir.path(), consent);
+        prepare(dir.path(), consent, StartedBy::Launcher);
         assert!(dir.path().join(MARKER).exists());
         queue_startup_error(&dir.path().join(OUTBOX), "cannot read the session");
         remove_marker(dir.path());
@@ -1593,7 +1609,7 @@ mod tests {
             bodies[0]["message"],
             "startup error: cannot read the session"
         );
-        prepare(dir.path(), consent);
+        prepare(dir.path(), consent, StartedBy::Launcher);
         let bodies = queued_bodies(dir.path());
         assert_eq!(bodies.len(), 1);
         assert!(bodies.iter().all(|body| body["kind"] != "unexpected_exit"));
@@ -1672,7 +1688,7 @@ mod tests {
         };
         std::fs::write(dir.path().join(MARKER), note.text()).unwrap();
         std::fs::write(dir.path().join(LAST_EXIT), "exit=0xC0000005\n").unwrap();
-        prepare(dir.path(), consent);
+        prepare(dir.path(), consent, StartedBy::Launcher);
         let bodies = queued_bodies(dir.path());
         assert_eq!(bodies.len(), 1);
         assert_eq!(
@@ -1704,6 +1720,7 @@ mod tests {
                 crash_reports: true,
                 daily_count: false,
             },
+            StartedBy::Launcher,
         );
         assert_eq!(
             queued_bodies(dir.path())[0]["message"],
@@ -1731,7 +1748,7 @@ mod tests {
         };
         std::fs::write(dir.path().join(MARKER), "started=5\n").unwrap();
         std::fs::write(dir.path().join(LAST_EXIT), "exit=stopped\n").unwrap();
-        prepare(dir.path(), consent);
+        prepare(dir.path(), consent, StartedBy::Launcher);
         assert!(queued_bodies(dir.path()).is_empty());
     }
 
@@ -1748,10 +1765,10 @@ mod tests {
             crash_reports: true,
             daily_count: false,
         };
-        prepare(dir.path(), off);
+        prepare(dir.path(), off, StartedBy::Launcher);
         assert!(!dir.path().join(MARKER).exists());
         std::fs::write(dir.path().join(LAST_EXIT), "exit=signal 9\n").unwrap();
-        prepare(dir.path(), on);
+        prepare(dir.path(), on, StartedBy::Launcher);
         assert!(queued_bodies(dir.path()).is_empty());
     }
 
@@ -1844,7 +1861,11 @@ mod tests {
             }
             paths
         });
-        let sent = send_outbox(dir.path(), &format!("http://127.0.0.1:{port}"));
+        let sent = send_outbox(
+            dir.path(),
+            &format!("http://127.0.0.1:{port}"),
+            StartedBy::Launcher,
+        );
         assert_eq!(sent, 1);
         let mut paths = server.join().unwrap();
         paths.sort();
@@ -2099,7 +2120,7 @@ mod tests {
             crash_reports: false,
             daily_count: true,
         };
-        prepare(dir.path(), on);
+        prepare(dir.path(), on, StartedBy::Launcher);
         assert!(dir.path().join(DAILY).exists());
         assert_eq!(entries(&dir.path().join(OUTBOX)).len(), 1);
         prepare(
@@ -2108,8 +2129,55 @@ mod tests {
                 daily_count: false,
                 ..on
             },
+            StartedBy::Launcher,
         );
         assert!(!dir.path().join(DAILY).exists());
         assert!(entries(&dir.path().join(OUTBOX)).is_empty());
+    }
+
+    #[test]
+    fn quick_setup_leaves_what_the_player_allowed_for_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = dir.path().join(OUTBOX);
+        let queued = |kind| {
+            entries(&outbox)
+                .iter()
+                .filter(|path| kind_of(path) == Some(kind))
+                .count()
+        };
+        let allowed = Consent {
+            analytics: true,
+            crash_reports: false,
+            daily_count: true,
+        };
+        let quick_setup = Consent {
+            analytics: false,
+            crash_reports: false,
+            daily_count: false,
+        };
+        prepare(dir.path(), allowed, StartedBy::Launcher);
+        remove_kind(&outbox, "daily");
+        let install = install_id(dir.path());
+        queue_at(&outbox, "session", &serde_json::json!({"v": 1}));
+        let day = std::fs::read_to_string(dir.path().join(DAILY)).unwrap();
+
+        prepare(dir.path(), quick_setup, StartedBy::QuickSetup);
+        assert_eq!(install_id(dir.path()), install);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(DAILY)).unwrap(),
+            day
+        );
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        server.set_nonblocking(true).unwrap();
+        let address = format!("http://{}", server.local_addr().unwrap());
+        assert_eq!(send_outbox(&outbox, &address, StartedBy::QuickSetup), 0);
+        assert!(server.accept().is_err(), "it sent the session summary");
+        assert_eq!(queued("session"), 1);
+
+        prepare(dir.path(), allowed, StartedBy::Launcher);
+        assert_eq!(queued("daily"), 0, "the day was counted twice");
+        prepare(dir.path(), quick_setup, StartedBy::Launcher);
+        assert_eq!(queued("session"), 0);
+        assert!(!dir.path().join(INSTALL_ID).exists());
     }
 }

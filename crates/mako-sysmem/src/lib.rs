@@ -1,15 +1,20 @@
 pub mod background;
 pub mod cache_groups;
 pub mod cores;
+#[cfg(windows)]
+pub mod desktop;
 #[allow(unsafe_code)]
 pub mod helpers;
 pub mod keyboard;
 pub mod motion;
 pub mod power;
+pub mod quit;
 #[cfg(any(windows, test))]
 pub mod raw_mouse;
 pub mod threads;
 mod trim;
+#[cfg(windows)]
+pub mod user_secret;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -34,6 +39,11 @@ pub use trim::{memory_is_short, release_freed_memory, start_returning_memory};
 /// The memory this process holds in RAM now.
 pub fn process_memory() -> Option<u64> {
     os::process_memory()
+}
+
+/// The memory that only this process holds: the commit charge on Windows, anonymous pages in RAM on Linux.
+pub fn private_memory() -> Option<u64> {
+    os::private_memory()
 }
 
 /// The most this process has held in RAM at once. `None` on Windows.

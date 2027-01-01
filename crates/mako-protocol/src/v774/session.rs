@@ -329,9 +329,12 @@ pub struct PlaySender {
     writer: SharedWriter,
     codec: FrameCodec,
     chat: SharedChat,
+    cookies_due: CookiesDue,
     tap: Option<RecordSink>,
     encrypted: bool,
 }
+
+type CookiesDue = Arc<Mutex<VecDeque<play_sb::CookieResponse>>>;
 
 impl PlaySender {
     /// Whether the server had the connection encrypted at login.
@@ -347,6 +350,19 @@ impl PlaySender {
             return Ok(());
         }
         send_tapped(self.tap.as_ref(), &mut *writer, &self.codec, packet)
+    }
+
+    pub fn answer_cookie(&self) -> Result<bool> {
+        let due = self
+            .cookies_due
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front();
+        let Some(answer) = due else {
+            return Ok(false);
+        };
+        self.send(&answer)?;
+        Ok(true)
     }
 
     /// Ends a client tick. A chat session that is due goes out right before the end of the tick, as
@@ -724,6 +740,7 @@ impl ConfiguredSession {
             session: self,
             positioned: false,
             caller_replies: false,
+            cookies_due: CookiesDue::default(),
             received: Default::default(),
             loaded: false,
             chunk_rate: ChunkRate::new(Instant::now()),
@@ -932,9 +949,10 @@ pub struct PlaySession {
     bundled: VecDeque<PlayEvent>,
     /// Configuration-state links, handed to the game right after the Joined event.
     links_due: Option<screens_cb::ServerLinks>,
-    /// The caller answers Ping and Confirm Teleportation itself, in step with the packets it
-    /// sends from its game loop, like the vanilla client does on its main thread.
+    /// The caller answers Ping, Confirm Teleportation and Cookie Request itself, in step with the
+    /// packets it sends from its game loop, like the vanilla client does on its main thread.
     caller_replies: bool,
+    cookies_due: CookiesDue,
     chat: SharedChat,
     received: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
@@ -962,10 +980,12 @@ fn now_ms() -> Result<i64> {
 }
 
 impl PlaySession {
-    /// Makes the caller send Confirm Teleportation (after a Position event) and Pong (after a
-    /// Ping event) itself. Servers that track the player with transactions (GrimAC) expect the
-    /// teleport confirmation and the position echo between the Pongs that surround the
-    /// teleport, which only holds when everything is answered in packet order.
+    /// Makes the caller send Confirm Teleportation (after a Position event), Pong (after a
+    /// Ping event) and, with [`PlaySender::answer_cookie`], the Cookie Response (after a
+    /// CookieRequest event) itself.
+    /// Servers that track the player with transactions (GrimAC) expect the teleport confirmation
+    /// and the position echo between the Pongs that surround the teleport, which only holds when
+    /// everything is answered in packet order.
     pub fn reply_from_caller(&mut self) {
         self.caller_replies = true;
     }
@@ -983,6 +1003,7 @@ impl PlaySession {
             writer: self.session.io.writer.clone(),
             codec: self.session.io.codec,
             chat: self.chat.clone(),
+            cookies_due: self.cookies_due.clone(),
             tap: self.session.tap(),
             encrypted: self.session.io.reader.is_encrypted(),
         }
@@ -1162,7 +1183,7 @@ impl PlaySession {
                 send_tapped(tap, &mut io.writer, &io.codec, &play_sb::Pong { id: p.id })?;
                 PlayEvent::Other(play_cb::Ping::ID)
             }
-            PlayPacket::Disconnect(d) => return Err(Error::Kicked(d.reason.plain_text())),
+            PlayPacket::Disconnect(d) => return Err(Error::Kicked(d.reason.component_text())),
             PlayPacket::SystemChat(chat) => PlayEvent::Chat {
                 text: chat.content.plain_text(),
                 content: chat.content,
@@ -1338,12 +1359,15 @@ impl PlaySession {
             PlayPacket::ChunkBiomes(b) => PlayEvent::ChunkBiomes(b),
             PlayPacket::UpdateTags(t) => PlayEvent::UpdateTags(t.0.registries),
             PlayPacket::CookieRequest(request) => {
-                send_tapped(
-                    tap,
-                    &mut io.writer,
-                    &io.codec,
-                    &play_sb::CookieResponse(options.cookies.answer(request.0.clone())),
-                )?;
+                let answer = play_sb::CookieResponse(options.cookies.answer(request.0.clone()));
+                if self.caller_replies {
+                    self.cookies_due
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push_back(answer);
+                } else {
+                    send_tapped(tap, &mut io.writer, &io.codec, &answer)?;
+                }
                 PlayEvent::CookieRequest(request.0.key)
             }
             PlayPacket::StoreCookie(c) => {
@@ -1716,7 +1740,7 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                 });
             }
             ConfigPacket::Disconnect(d) => {
-                return Err(Error::LoginDisconnected(d.reason.plain_text()));
+                return Err(Error::LoginDisconnected(d.reason.component_text()));
             }
             ConfigPacket::Transfer(t) => {
                 return Err(Error::Transferred {
@@ -2780,7 +2804,10 @@ mod tests {
                 action_bar: false,
             });
             s.send(&pcb::Disconnect {
-                reason: Nbt::String("Bye".into()),
+                reason: Nbt::Compound(vec![
+                    ("text".into(), Nbt::String("Bye\nnow".into())),
+                    ("color".into(), Nbt::String("red".into())),
+                ]),
             });
         });
         let options = ConnectOptions::default();
@@ -2792,7 +2819,15 @@ mod tests {
                 Err(e) => break e,
             }
         };
-        assert!(matches!(err, Error::Kicked(ref m) if m == "Bye"));
+        let Error::Kicked(reason) = err else {
+            panic!("{err}");
+        };
+        let reason: serde_json::Value = serde_json::from_str(&reason).unwrap();
+        let styled = serde_json::json!({"text": "Bye\nnow", "color": "red"});
+        assert_eq!(
+            reason, styled,
+            "the page draws the colour and the line break"
+        );
         assert!(matches!(&events[0], PlayEvent::Joined(l) if l.entity_id == 7));
         assert!(matches!(&events[1], PlayEvent::Position(p) if p.teleport_id == 9));
         assert!(events.contains(&PlayEvent::ChunkBatch(9)));
@@ -3719,7 +3754,8 @@ mod tests {
             });
         });
         let err = connect_local(port).unwrap_err();
-        assert!(matches!(err, Error::LoginDisconnected(ref m) if m == "whitelisted"));
+        let styled = r#"{"text":"whitelisted"}"#;
+        assert!(matches!(err, Error::LoginDisconnected(ref m) if m == styled));
         server.join().unwrap();
     }
 
