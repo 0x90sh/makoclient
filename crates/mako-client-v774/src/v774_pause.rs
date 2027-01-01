@@ -242,7 +242,8 @@ pub struct StatNames<'a> {
 
 /// The three tabs of the Statistics screen from the entries of an Award Statistics packet: the
 /// `minecraft:custom` entries for General, the item and block types for Items and the entity
-/// types for Mobs. Anything the registries cannot name is left out. Item and mob rows come in the
+/// types for Mobs. Anything the registries cannot name is left out, and so is an item or a mob
+/// without a number above 0. Item and mob rows come in the
 /// order the entries first name them (the real client lists them in the order of an identity hash
 /// set, which differs from run to run). The work per entry is constant.
 pub fn stats_from_entries(entries: &[StatisticEntry], names: &StatNames) -> StatsData {
@@ -333,6 +334,8 @@ pub fn stats_from_entries(entries: &[StatisticEntry], names: &StatNames) -> Stat
         });
         item_rows[at].values[column] = entry.value;
     }
+    item_rows.retain(|item| item.values.iter().any(|&value| value > 0));
+    mob_rows.retain(|mob| mob.killed > 0 || mob.killed_by > 0);
     StatsData {
         general,
         items: item_rows,
@@ -446,7 +449,6 @@ impl Pause {
             .collect();
         lines.sort();
         self.stats = Some(lines);
-        self.stats_scroll = 0.0;
         self.stat_items = data
             .items
             .iter()
@@ -479,6 +481,7 @@ impl Pause {
             .collect();
         if !self.stats_tab_enabled(self.stats_tab) {
             self.stats_tab = 0;
+            self.stats_scroll = 0.0;
         }
     }
 
@@ -860,6 +863,7 @@ impl Pause {
                 self.page = Page::Statistics;
                 self.stats = None;
                 self.stats_tab = 0;
+                self.stats_scroll = 0.0;
                 self.stat_items.clear();
                 self.stat_mobs.clear();
                 PauseAction::Statistics
