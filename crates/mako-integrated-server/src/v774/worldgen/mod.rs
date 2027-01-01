@@ -7,6 +7,7 @@
 //! `tools/worldgen-oracle` checks the result against the real server block by block.
 //! `terrain.rs` stays the generator the game uses unless `MAKO_VANILLA_WORLDGEN=1`.
 
+pub mod badlands;
 pub mod biome;
 pub mod chunk;
 pub mod climate;
@@ -24,5 +25,5 @@ pub use climate::{BiomeEval, BiomeSource};
 pub use data::WorldgenData;
 pub use density::{BlendedSeed, Options};
 pub use rng::seed_from_text;
-pub use surface::{Surface, SurfaceEval, Tuning};
+pub use surface::{Surface, SurfaceEval};
 pub use zoom::{zoom, zoom_seed};

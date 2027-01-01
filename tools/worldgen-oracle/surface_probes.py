@@ -92,6 +92,21 @@ def noise(first, *amplitudes):
 
 OFF = noise(-3, 0.0)
 
+
+def layers(*ranges):
+    """Solid in each of the given height ranges (both ends included), empty elsewhere."""
+    density = -1.0
+    for low, high in ranges:
+        density = {
+            "type": "minecraft:range_choice",
+            "input": line(0.0, per_block=-1.0),
+            "min_inclusive": low - 0.5,
+            "max_exclusive": high + 0.5,
+            "when_in_range": 1.0,
+            "when_out_of_range": density,
+        }
+    return density
+
 PROBES = {
     # Preliminary surface: the margin, the rounding, the sample grid, the vanilla level itself.
     "SP_LEVEL_100": level(100.0),
@@ -138,6 +153,10 @@ PROBES = {
     "SP_PILLARS_70": pillars(70),
     "SP_PILLARS_90": pillars(90),
     "SP_PILLARS_130": pillars(130),
+    # Ground at sea level, then ground with a slab above it: with air and with water between.
+    "SP_PILLARS_62": pillars(62),
+    "SP_PILLARS_GAPS": {**pillars(0), "density": layers((-64, 66), (73, 76), (83, 86))},
+    "SP_PILLARS_WET": {**pillars(0), "density": layers((-64, 40), (51, 60), (76, 80))},
     "SP_PILLARS_NO_SURFACE": pillars(70, badlands_surface=OFF),
     "SP_PILLARS_NO_PILLAR": pillars(70, badlands_pillar=OFF),
     "SP_PILLARS_NO_ROOF": pillars(70, badlands_pillar_roof=OFF),

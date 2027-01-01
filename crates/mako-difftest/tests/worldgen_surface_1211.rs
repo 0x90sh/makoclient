@@ -1,16 +1,22 @@
+//! The 1.21.11 surface step against the real server (`tools/worldgen-oracle`): stage T0 (the whole
+//! vanilla rule tree) and the probes SP_* (one rule or built-in step at a time, no wrong block
+//! allowed). Needs the oracle's files; skipped without them.
+
 #![allow(clippy::expect_used)]
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use mako_integrated_server::v774::worldgen::{
-    BiomeTable, Options, ShapeGenerator, Surface, Tuning, WorldgenData, seed_from_text,
+    BiomeTable, Options, ShapeGenerator, Surface, WorldgenData, seed_from_text,
 };
 
 struct Golden {
     seed_text: String,
+    stage: String,
     preset: String,
     chunks: Vec<(i32, i32)>,
     palette: Vec<String>,
@@ -28,6 +34,7 @@ fn read_golden(path: &Path) -> Golden {
     let text = |k: &str| h[k].as_str().unwrap_or_default().to_owned();
     Golden {
         seed_text: text("seed"),
+        stage: text("stage"),
         preset: text("preset"),
         chunks: h["chunks"]
             .as_array()
@@ -53,6 +60,9 @@ fn read_golden(path: &Path) -> Golden {
 #[derive(Default)]
 struct Stats {
     wrong: u64,
+    blocks: u64,
+    shape_time: Duration,
+    surface_time: Duration,
     surface: u64,
     surface_right: u64,
     exact_chunks: u64,
@@ -60,16 +70,20 @@ struct Stats {
     first: Vec<String>,
 }
 
-fn compare(shape: &ShapeGenerator, surface: &Surface, golden: &Golden, count: usize) -> Stats {
+fn compare(shape: &ShapeGenerator, surface: &Surface, golden: &Golden) -> Stats {
     let column = shape.column_len();
     let mut e = shape.new_eval();
     let mut se = surface.new_eval();
     let mut classes = vec![0u8; column];
     let mut ours = vec![0u16; column];
     let mut stats = Stats::default();
-    for (i, &(cx, cz)) in golden.chunks.iter().take(count).enumerate() {
+    for (i, &(cx, cz)) in golden.chunks.iter().enumerate() {
+        let start = Instant::now();
         shape.generate(cx, cz, &mut e, &mut classes);
-        surface.apply(&mut se, cx, cz, &classes, &mut ours);
+        stats.shape_time += start.elapsed();
+        let start = Instant::now();
+        surface.apply(&mut se, cx, cz, &mut classes, &mut ours);
+        stats.surface_time += start.elapsed();
         let theirs = &golden.blocks[i * column..(i + 1) * column];
         let mut wrong = 0;
         for (k, (&o, &t)) in ours.iter().zip(theirs).enumerate() {
@@ -79,6 +93,7 @@ fn compare(shape: &ShapeGenerator, surface: &Surface, golden: &Golden, count: us
                 || *want == shape.default_fluid
                 || want == "minecraft:air"
                 || want.starts_with("minecraft:lava");
+            stats.blocks += u64::from(want != "minecraft:air" || got != "minecraft:air");
             stats.surface += u64::from(!plain);
             stats.surface_right += u64::from(!plain && want == got);
             if want != got {
@@ -100,72 +115,20 @@ fn compare(shape: &ShapeGenerator, surface: &Surface, golden: &Golden, count: us
     stats
 }
 
-fn variants() -> Vec<(String, Tuning)> {
-    let base = Tuning::default();
-    let mut all = Vec::new();
-    for v in -12..=4 {
-        for depth in [false, true] {
-            all.push((
-                format!("preliminary offset {v} depth {depth}"),
-                Tuning {
-                    preliminary_offset: v,
-                    preliminary_adds_depth: depth,
-                    ..base
-                },
-            ));
-        }
-    }
-    for v in [1, 4] {
-        all.push((
-            format!("preliminary cell {v}"),
-            Tuning {
-                preliminary_cell: v,
-                ..base
-            },
-        ));
-    }
-    for v in [1, 2, 3, 5, 6] {
-        all.push((
-            format!("steep threshold {v}"),
-            Tuning {
-                steep_threshold: v,
-                ..base
-            },
-        ));
-    }
-    for v in [0, 2] {
-        all.push((
-            format!("stone depth base {v}"),
-            Tuning {
-                stone_depth_base: v,
-                ..base
-            },
-        ));
-    }
-    for v in [-1, 1] {
-        all.push((
-            format!("water shift {v}"),
-            Tuning {
-                water_shift: v,
-                ..base
-            },
-        ));
-        all.push((
-            format!("y_above shift {v}"),
-            Tuning {
-                y_above_shift: v,
-                ..base
-            },
-        ));
-    }
-    all.push((
-        "gradient double".into(),
-        Tuning {
-            gradient_double: true,
-            ..base
-        },
+/// A table with the one biome that the data pack of a probe pins.
+fn pinned_biome(pack: &Path, preset: &str) -> Option<BiomeTable> {
+    let file = pack.join(format!(
+        "data/minecraft/worldgen/world_preset/{preset}.json"
     ));
-    all
+    let preset: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+    let biome = preset
+        .pointer("/dimensions/minecraft:overworld/generator/biome_source/biome")?
+        .as_str()?;
+    let parameters = serde_json::json!({"temperature": 0.0, "humidity": 0.0,
+        "continentalness": 0.0, "erosion": 0.0, "depth": 0.0, "weirdness": 0.0, "offset": 0.0});
+    let report = serde_json::json!({"biomes": [{"biome": biome, "parameters": parameters}]});
+    BiomeTable::from_report(&report.to_string()).ok()
 }
 
 fn ratchet() -> f64 {
@@ -191,12 +154,12 @@ fn surface_matches_vanilla() {
         .map(|e| e.path())
         .filter(|p| {
             let s = p.to_string_lossy();
-            s.ends_with(".blocks.gz") && s.contains("-T0")
+            s.ends_with(".blocks.gz") && (s.contains("-T0") || s.contains("-SP_"))
         })
         .collect();
     files.sort();
     if files.is_empty() {
-        eprintln!("no T0 .blocks.gz in {dir}; skipping");
+        eprintln!("no T0 or SP .blocks.gz in {dir}; skipping");
         return;
     }
     let data = WorldgenData::from_jar(Path::new(&jar)).expect("worldgen data from the jar");
@@ -204,6 +167,7 @@ fn surface_matches_vanilla() {
     let table = BiomeTable::from_report(&text).expect("biome parameter report");
     let mut report = String::new();
     let mut worst = 100.0f64;
+    let mut wrong_probes = Vec::new();
     for file in files {
         let golden = read_golden(&file);
         let seed = seed_from_text(&golden.seed_text).unwrap_or(0);
@@ -211,23 +175,46 @@ fn surface_matches_vanilla() {
             "normal" => "minecraft:overworld".to_owned(),
             other => format!("minecraft:{other}"),
         };
+        let probe = golden.stage.starts_with("SP_");
+        let (mut data, mut table) = (data.clone(), table.clone());
+        if probe {
+            let suffix = match golden.preset.as_str() {
+                "normal" => String::new(),
+                other => format!("-{other}"),
+            };
+            let pack = Path::new(&dir).join(format!("{}{suffix}.datapack", golden.stage));
+            data.overlay_dir(&pack).expect("data pack of the probe");
+            table = pinned_biome(&pack, &golden.preset).expect("biome of the probe");
+        }
         let shape =
             ShapeGenerator::new(&data, &settings, seed, Options::default()).expect("generator");
-        let mut surface = Surface::new(&data, &settings, seed, table.clone()).expect("surface");
-        let start = std::time::Instant::now();
-        let st = compare(&shape, &surface, &golden, golden.chunks.len());
-        worst = worst.min(st.surface_right as f64 * 100.0 / st.surface.max(1) as f64);
+        let surface = Surface::new(&data, &settings, seed, table).expect("surface");
+        let st = compare(&shape, &surface, &golden);
+        let name = file
+            .file_name()
+            .map(|n| n.to_string_lossy().replace(".blocks.gz", ""))
+            .unwrap_or_default();
+        let share = |right: u64, all: u64| right as f64 * 100.0 / all.max(1) as f64;
+        if !probe {
+            worst = worst.min(share(st.surface_right, st.surface));
+        } else if st.wrong > 0 {
+            wrong_probes.push(name.clone());
+        }
+        let per_chunk =
+            |time: Duration| time.as_secs_f64() * 1000.0 / golden.chunks.len().max(1) as f64;
         let _ = writeln!(
             report,
-            "surface seed {} preset {}: {} wrong blocks; surface blocks right {} of {}; exact chunks {} of {}; {:.2} ms per chunk",
-            golden.seed_text,
-            golden.preset,
+            "surface {name}: {} wrong of {} blocks ({:.4} % right); surface blocks right {} of {} ({:.4} %); exact chunks {} of {}; per chunk {:.2} ms terrain, {:.2} ms surface",
             st.wrong,
+            st.blocks,
+            share(st.blocks - st.wrong, st.blocks),
             st.surface_right,
             st.surface,
+            share(st.surface_right, st.surface),
             st.exact_chunks,
             golden.chunks.len(),
-            start.elapsed().as_secs_f64() * 1000.0 / golden.chunks.len().max(1) as f64
+            per_chunk(st.shape_time),
+            per_chunk(st.surface_time),
         );
         let mut kinds: Vec<_> = st.kinds.into_iter().collect();
         kinds.sort_by_key(|k| std::cmp::Reverse(k.1));
@@ -237,21 +224,13 @@ fn surface_matches_vanilla() {
         for line in st.first {
             let _ = writeln!(report, "    {line}");
         }
-        let base = compare(&shape, &surface, &golden, 32).wrong;
-        let _ = writeln!(report, "    variants on 32 chunks, default {base} wrong:");
-        for (name, tuning) in variants() {
-            surface.tuning = tuning;
-            let wrong = compare(&shape, &surface, &golden, 32).wrong;
-            if wrong != base {
-                let _ = writeln!(report, "      {name}: {wrong}");
-            }
-        }
     }
     println!("{report}");
     if let Ok(path) = std::env::var("MAKO_WORLDGEN_REPORT") {
         let path = Path::new(&path).with_file_name("surface-report.txt");
         let _ = std::fs::write(path, &report);
     }
+    assert!(wrong_probes.is_empty(), "wrong blocks in {wrong_probes:?}");
     let floor = ratchet();
     assert!(
         worst >= floor,

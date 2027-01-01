@@ -1,0 +1,34 @@
+# Terracotta bands of the real 1.21.11 server, Y 0 to 191: seed, then one letter per block.
+# . plain, o orange, y yellow, b brown, r red, w white, g light gray. Made by tools/worldgen-oracle, stage SP_BANDS_PLAIN.
+0 wgbb.owgo....bbgwgbrrro..o...ro.wg...o.o...o.gwbbb..o.....w.rr..o.o..wgbbyyyy..gwgb.o....wg.r..o..yy..o..o.....oyy.rroyyyyyy..bbo.....yyyo.yy..o.bbb....o....o...y.o...brrr.o..rro....o....o...r
+mako wgb.o.w..oyyr..yyyyyy.ywg..obwbo...gw....w.o.o...gwg..o...bbbo..o...gw....o.o.....bwgrr..o.o.....wg.o.gwg.or..yo.o...gwbby.o...rrrw.oyyyr.brbbo..ygwgryyyy.o.....o..yo....bbbb.rrro.o..o.o..rroy
+1 wgobbbb.o.ogwgyrrr..o.rro.o..gwgo...o....o...o.gwg..owg.o..o...bbbbo...wg..o...o..obb.ow..gwg.yywo.o.o.r...owgo...ogwg..o..yrrr..y.o.....o..orrry.rrr..o.o..rrro.....o..yyobbrrr.o..obb.o....o..
+2 wg.o.rrrrrr.gwbb.yywgbb...o.rrbbgwgyyyyy....o...gw..o..ogwy...o...gwo.bbwg.r.rr.ogw.o.o...wo...bbbyyor.y..wbbbbbbb.o..bbo...wgyyy.o....r.bbb...o..o.bbb...o..o....bbbo.bbbbo...o.or.o...o..o...y
+3 wyyyor.oy..rr.o.rogwo.rrgwg.yy....o..o....gwgr..ygwrr..o.rrr..o..ogwg.bbbb.o.rrrr.ow.o..o.wg..o.yyo.w..o.o.....o.gwg.yy.o....bbgw.o...wo...o.o...obbwo..br.yyyo.rgw..bbgwg..o...o....o...o...yo.
+4 w....o.yo....o..owgb..o.r..o.o.o.wg....wg...wgo.o.wgrrrro.gwrr....o...o..gwg....o...o.o.gwg.o.o.o..bgwbyywg.o..yyrr...gwgy...o.rro...bbb....o.rrbbb...o...brrbo....bb.o.....o..o.o...o.oyy.o..o.
+5 wgbb.obbbb..gwg...o.gwgyy.y..bbbgwrrrrr.o.o....rrgw...o.....wg.gw.o....o....wo..bb.o.o..gw....o...w..o.....w...o..obbbb.o...oywgro.o.y.o.obbbb.o.....o.o..o.o.oyyo..o.o.o....o...bbb.rrr..o..bbb
+6 w.bbbboyo.gwgrrrr..o...ygwo....gwgyy..gwobgw...wg.bbo...owg..o.....oy....o.rwg..o.....rr..obr.gwg.o...wgy...o.wyy.o...r.gwb..o..owg..owo....o.....bbb.rrr.orrr.oyy..o...o..bbb....o....obbbrrryy
+7 wg.o..o....o..wgrry..bbbbw..o...bbo.o..wgoyyy.gwg..bbbbbbbb.w...rr....o...gwg..bbbb..wg...o.bb.bb..wgbb.wyyo....gwg.ryyogwg.o..rrrr.orwgyrbbb..rrbby.orrbbbbbo.yyy.o....o....rrryyyo...o..bbb..o
+8 wgyy...o.o.o..obbwg.o..ybbo.yygwrrbbgwgy.....o....wo.yy..wg.gwg....o.o..bbbw.rrbbbbo...yyobbbgwo.yyrrrbbrr..o..wgo..o...rybb....o.wg.o...o...o.o.wgyyyoyy...ow.bb.bbb...rro....o...o.o...orrrbyo
+9 wbbo.....o...ogw.bbogwg.....r...o....gwg.ogwgo....owgbb.o.o.brrbowgo..o...woryyy.wrrro.rrro...ogwbrbbwgyr...wgo..w..oyo.oy...o..o..rryry.orrr.bbb.o....o...rryy..o.o....obbbb....o..o.bbbrrbbb..
+10 wo...yyywg.....o.oygwg..yyyo..bbbbb.gw...o.....owgo...o.o.orgwgbo..o.....o.bbwgr.o.o...o.r.r.w.rr.o..r..orr.wgbbbyy.yrrrb.o.w.yyo.rrrro.o..o..o.o..o...r.....o.bbb....o....o..bbbbbb..oy...o..bb
+11 w..o..rr....bbb.ogw..o..o....o.wgbbbbo...o.bbrgwg.o...gwg.o..yyyo...gw.rrrrr..gwgoygwrrrwgo.o..yyywgbbbrr.o.gwg.y..gwg.o.y..o.o.o..o...o.o..o.yyyo..yyyo.rryyy.o.....o.o...bb..y.....bbbo..rro.o
+12 w.bb.o.bb.o..wgb....or...o.....gw.o...o...rrry.obbowgo...gwrrrrrbbrrgwgbbybb.o...rrwg...o....o..o.bbbbwbbbgw...o.bbbw..o.....o.o....wgbb.o..rrr.o..owgyyrr...wgo.y...o....oyy..owgo.obwbbbbb..o.
+13 wgbbbb....o...bgwbrrwgyy...owo.....ow...o....ywy.rrr.o.rrgw..r....rrrrrrywg.o.rr...wo..o.....o.yybrwrrro...y.w..o..orr...o..rrw...rro..gwg...o.bbbb....yyygwg..oyry.yo..bbo....bbb...bbbbo..o.o.
+14 wgbbbrr...o...or.w....o...ro..o.o..wg.o..o..rrbbbb...wrrrb..yyy.o.gwy.o.o.oyy.o..o..owgyy..o.o.wgbb...yyrogwgo..o.ygw..o..o.gwgyy.o..oyyrr....oy...o.o...rr.o.....o.rbbo.oyyyy.o.....o...o.y.o..
+15 w..o....yo..bbo.gwgo.bbbwg..bbbo...yyy.ogwgo.o..w..o..ogwgr.bbb.yyy.gw.....o...o.rr.ogwbrrb..o...gwo...gwg...yyo.w...o...wg..o....o.wg..o...or..o....o...yy.bb.o..o.rr.o.yyrr....o.....rrrbrr..o
+16 wgbbbo.rrro..w.o.o.o..o.....owgrr...o.bbowgo....rrr...wo..bbbo.gworrr..o....bbbbw.bbb..o...obgwgbbb...w.yyy...yoyyyo...o...o.yyyo...bbb.o...o..bb.o.rrr.o.bb..o.o...o...bbbbbbb..rrrrr...o.....o
+17 w....o..brrr.o..bb.w.o.o...rrowgo....o...o...o..wr.bbbyy.w...yyyyoy.gw.o....o.o...wg.o.....o.o.....w.rrwo...yo..o....o..o...rrrb...o.o.o.....o.....o.bbbo..o....o.....bb....o....o..o.r.o...rrr.
+18 wg...o.wg..gwg.or..gwgbbbrrwo...o.o.bbb..gwyy....orr...o.gw.o.o.o.....or.wg..yyy.rrr.ow.rgwgo.bbbb....rrgw.o..ybrrr.o..wg.o.oyyy..o...yyo.....rrr...r.o....o.obbrrr..o.bbbrrr..o.bb.o.o..rrr....
+19 wgogw...o.yygwgyo..r.o.o...owo.bbbwbbo..o...w....yyy..gwg..o...bgwrr.obgwg....rrygw..orrr..o..o...bbbb.yyy...o.y.....o...obbbbo..o.....obbrrbo..o....o.rrr....bbb...o....o.y.rrr..o.bbbbbb...yyy
+20 wg...o....o..o.wg...o.o..o....wo.....r...o.bb..o.wg.o..yr..o.oy..bbrwgo..y.bb....oyyo.wg.....o.o...wo..o...gwbbybrgw...bgwgbbbbbb.yo..rrr.gwbbbwgbbbbgw..bbbbgwbbbbbbbbb..o.o...o....o...o....o.
+21 w...o..gwgo...bb....o..r.yowg..owgo...wg..o.....o...owg...yyyo.rrr..o..gwobbbyyyrro...o.w..o....o.obbo.rrrwg.yyr...o....o.r..w...o...o....o..w..o..wgbbb.orgwg.oro....o.bb...gwg.bbb..o.o.y.o.o.
+22 wyy.yo..o.o....o..wg..gw.o...gwgb...o.....bbbbbbwbb.....o..bbborrwo..o.gwg..o.bbb.yrwgrr.w..o.oyyy.yyygwgyygwg..o..o....o.wg.oy.o.o...gw.bbo.bbbbbgwgo.yy..o..bbbbbbr....orrro.....o..o...yyyo.y
+23 wgo....rro....o..w.bb.yywg.yyy.oyy.wo.o..gwgbbbbbbrro.....gwy...rrrrr.o....o.gwgyyyo.o.yryo.gwg.o..o.obbb..yrwgo..o.bbb.obbbb.wrr...orrgwg..bbbbgwg.obbbb.bbbwgrrbrb..o..o..bbgw.o.o....wg.o.y.b
+24 wg..gw.o....o...o.rr..gwg..o.rgwgb.o..o..bbb.yyy.ow...o..yyy...o....wo....o.....o..gw.o.....o...o..wgogwgbbb.rrrrbbb.o.wbobwbo.gw..o.bbbbywo.....o...o.o...o.bb..o..orr.o....bbbbbo.rr.o....or..
+25 wo..w..o..o...wg.owg..bbby..ow..gwg...bgwgbbb..yyyrrw..gw..obb...oyo..o.yy.wg.o....wo.yrr.bbb.o..o..bbwg.o..o...ow.o.o.o...rro..rrrbwg..r..gw..bbbbbbb..o...obbbrro....o.yy...orbbbo....o....ro.
+26 wrr.....o.bwg..o..yyyo..bbyybwgbbbb..o.yyy...o..w..o....o....o...wgo.....ybbbwyy...o.bbo..bbbgwrr..o.r..rrbbb.o.gwo....wo..o.yyo..yyo.yyo..o...o.yyyyy...o.bbb.o.o.bbbb..o....rrr..o..o..orro...
+27 w...r...o..gwg..o.o..o...orrwg...o..gwg..yrr..o..gwg..o...gwg..yyo....ogw...rrro.yyobb.wo..o..wyy...o...bbbb.rrr...obb.o.yyyyo.o...o.bb..o.yyyy..o.....rrr....o..r.rrro...rrrrbb....yyyy..o.....
+28 wg...gwgrr...wg..o..yo.y..yy..o.wg.o.rbbbo.wo...o.bbbo..gw.o.owg..obbbborr...o.gwg.o...o...yyo...gwg....o..yr....o.....o..rro..yy...o...o.bbbb.ro.yyorrro.o.r..bbo.o.o.o.o.brrro..o.o..o.o...o.o
+29 wgbbgwgyyyrrgwbbgwg..o.gwbboyyy.o..o.oywg.owyy.yyy.bwrb..o...gwbb.wg.ogwyy.gwo....orrryy..orrowg...bb...o..o..obbwb.yy..o..rro....obbbrr.....o.bbbbrr...o..o...o.o..r..obb.rr.o...ro.yy.o.orro..
+30 worr..o.o..yybrrr.w..bry..o..yyy.owg.yy.rrro...gwbbbbbwgo..y.o..bbbbgwg..yy.orry..o...gw...wgy.o.o.o..o..o..wbbbbo...wrr..o.gwo.r.bbbr.o.rrr...obbrb...o.obbbb..o...o..o....rro...o..o.orr....o.
