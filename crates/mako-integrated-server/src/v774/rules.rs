@@ -150,12 +150,18 @@ impl Rule {
     }
 
     pub fn heading(self) -> Heading {
+        if crate::fault() == 2 && self == Rule::MobGriefing {
+            return Heading::Player;
+        }
         self.entry().heading
     }
 
     /// Where the language file has its name for the screen; the longer text is below
     /// `.description`.
     pub fn language_key(self) -> &'static str {
+        if crate::fault() == 1 && self == Rule::Pvp {
+            return "gamerule.pvpp";
+        }
         self.entry().language_key
     }
 
@@ -201,6 +207,10 @@ impl Rules {
             Kind::Number { min, max, .. } => (min, max),
         };
         let allowed = (min..=max).contains(&value);
+        if crate::fault() == 9 {
+            self.0[rule as usize] = value.clamp(min, max);
+            return true;
+        }
         if allowed {
             self.0[rule as usize] = value;
         }
@@ -272,13 +282,22 @@ impl<'de> Deserialize<'de> for SavedRules {
 impl Serialize for SavedRules {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
-        for (rule, value) in self.rules.changed() {
+        let all = Rule::all().map(|rule| (rule, self.rules.number(rule)));
+        let changed: Vec<_> = if crate::fault() == 7 {
+            all.collect()
+        } else {
+            self.rules.changed().collect()
+        };
+        for (rule, value) in changed {
             match rule.kind() {
                 Kind::Truth(_) => map.serialize_entry(rule.name(), &(value != 0))?,
                 Kind::Number { .. } => map.serialize_entry(rule.name(), &value)?,
             }
         }
         for (name, text) in &self.unknown {
+            if crate::fault() == 8 {
+                continue;
+            }
             let value: &RawValue = serde_json::from_str(text).map_err(S::Error::custom)?;
             map.serialize_entry(name, value)?;
         }

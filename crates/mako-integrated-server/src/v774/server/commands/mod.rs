@@ -134,7 +134,16 @@ impl State {
             Err(refusal) => Err(refusal),
         };
         let lines = match answer {
-            Ok(_) if !self.config.rules.truth(Rule::SendCommandFeedback) => return Ok(()),
+            Ok(_)
+                if !self.config.rules.truth(Rule::SendCommandFeedback) && crate::fault() != 14 =>
+            {
+                return Ok(());
+            }
+            Err(_)
+                if !self.config.rules.truth(Rule::SendCommandFeedback) && crate::fault() == 13 =>
+            {
+                return Ok(());
+            }
             Ok(reply) => {
                 if reply.changed {
                     self.tell_others(id, &reply.lines);
@@ -158,7 +167,9 @@ impl State {
             return;
         };
         let others = self.peers.iter().filter(|(other, peer)| {
-            **other != id && peer.session.phase() == Phase::Play && peer.session.may_command()
+            **other != id
+                && peer.session.phase() == Phase::Play
+                && (crate::fault() == 20 || peer.session.may_command())
         });
         let others: Vec<_> = others.map(|(_, peer)| peer).collect();
         if others.is_empty() {

@@ -990,6 +990,9 @@ impl SavesV774 {
     pub fn set_rules(&self, folder: &str, rules: &Rules) -> Result<(), SaveError> {
         let dir = self.dir(folder)?;
         let mut meta = read_meta(&dir)?;
+        if crate::fault() == 17 {
+            meta.rules = SavedRules::default();
+        }
         meta.rules.rules = *rules;
         write_meta(&dir, &meta)
     }

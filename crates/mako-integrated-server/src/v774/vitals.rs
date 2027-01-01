@@ -348,6 +348,11 @@ impl Vitals {
         if heals && difficulty == 0 {
             change.vitals_changed = self.peace();
         }
+        if !heals && difficulty == 0 && crate::fault() == 33 {
+            let health = self.health;
+            change.vitals_changed = self.peace();
+            self.health = health;
+        }
         if self.exhaustion > EXHAUSTION_CAP {
             self.exhaustion -= EXHAUSTION_CAP;
             if self.saturation > 0.0 {
@@ -357,7 +362,7 @@ impl Vitals {
             }
             change.vitals_changed = true;
         }
-        let hurt = heals && self.health < MAX_HEALTH;
+        let hurt = (heals || crate::fault() == 45) && self.health < MAX_HEALTH;
         if hurt && self.food >= MAX_FOOD && self.saturation > 0.0 {
             self.food_timer += 1;
             if self.food_timer >= BOOST_TICKS {
@@ -384,7 +389,7 @@ impl Vitals {
                     2 => STARVATION_FLOOR_NORMAL,
                     _ => 0.0,
                 };
-                if self.health > floor {
+                if self.health > floor && (heals || crate::fault() != 44) {
                     change |= self.hazard(Hazard::Starve, 1.0);
                 }
             }

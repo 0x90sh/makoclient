@@ -4,4 +4,5 @@
 
 mod command;
 mod harness;
+mod k1;
 mod player;

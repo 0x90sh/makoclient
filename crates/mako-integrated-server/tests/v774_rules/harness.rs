@@ -163,6 +163,39 @@ impl Client {
         client
     }
 
+    pub fn join_as_is(server: &LocalServer, name: &str, uuid: u128) -> Self {
+        let mut client = Self {
+            connection: server.connect().unwrap(),
+            joined: Vec::new(),
+        };
+        client.send(&Handshake {
+            protocol_version: PROTOCOL,
+            server_address: "localhost".into(),
+            server_port: 25565,
+            next_state: NextState::Login,
+        });
+        client.send(&LoginStart {
+            name: name.into(),
+            uuid,
+        });
+        LoginSuccess::decode(&client.connection.recv_timeout(WAIT).unwrap()).unwrap();
+        client.send(&LoginAcknowledged);
+        loop {
+            let payload = client.connection.recv_timeout(WAIT).unwrap();
+            match packet_id(&payload).unwrap() {
+                cfg_cb::KnownPacks::ID => {
+                    client.send(&cfg_sb::ClientInformation::default());
+                    client.send(&cfg_sb::KnownPacks { packs: Vec::new() });
+                }
+                cfg_cb::FinishConfiguration::ID => break,
+                _ => {}
+            }
+        }
+        client.send(&cfg_sb::AcknowledgeFinishConfiguration);
+        client.joined = client.answers();
+        client
+    }
+
     /// Everything that comes before the answer to a ping.
     pub fn answers(&self) -> Vec<Vec<u8>> {
         const PAYLOAD: i64 = 774;

@@ -94,6 +94,9 @@ impl State {
             let mut with = vec![self.name_of(target)];
             with.extend(shown);
             let key = "commands.teleport.success.location.single";
+            if crate::fault() == 24 {
+                return super::one(tr(key, with));
+            }
             return change(tr(key, with));
         }
         let mut with = vec![Nbt::Int(moved.len() as i32)];

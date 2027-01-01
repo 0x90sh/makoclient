@@ -608,6 +608,15 @@ impl Session {
             player_id: self.entity_id,
             message: message.clone(),
         })?;
+        if !shown && crate::fault() == 47 {
+            out.broadcast.push(
+                play_cb::SystemChat {
+                    content: self.death_message(cause, fall),
+                    action_bar: false,
+                }
+                .encode()?,
+            );
+        }
         if shown {
             out.send_all(&play_cb::SystemChat {
                 content: message,
@@ -642,11 +651,15 @@ impl Session {
         if !self.vulnerable() {
             return Ok(());
         }
-        let around =
+        let mut around =
             super::environment::surroundings(world, &self.config.blocks, self.position, raining);
         let (points, toughness) = self.armour();
         let rules = self.config.rules;
         let gasped = Cell::new(false);
+        if crate::fault() == 34 && !rules.truth(Rule::FireDamage) {
+            around.in_fire = false;
+            around.in_lava = false;
+        }
         let tick = self.vitals.environment(around, |hazard, amount| {
             if !rules::hurts(&rules, hazard) {
                 gasped.set(gasped.get() || hazard == Hazard::Drown);
@@ -660,7 +673,7 @@ impl Session {
         if tick.air_changed {
             self.send_data(DATA_AIR, EntityDataValue::Int(self.vitals.air), out)?;
         }
-        if gasped.get() {
+        if gasped.get() && crate::fault() != 35 {
             self.send_gasp(out)?;
         }
         if tick.extinguished {
@@ -1056,7 +1069,8 @@ impl Session {
         if self.phase != Phase::Play || self.vitals.dead {
             return Ok(());
         }
-        let freezes = self.rule(Rule::FreezeDamage) && !self.wears_leather();
+        let rule = self.rule(Rule::FreezeDamage) || crate::fault() == 37;
+        let freezes = rule && !self.wears_leather();
         let frozen = if freezes && self.touches_powder_snow(world) {
             (self.frozen + 1).min(FREEZE_TICKS)
         } else {
@@ -1399,7 +1413,7 @@ impl Session {
             view_distance: self.radius,
             simulation_distance: self.simulation,
             reduced_debug_info: self.rule(Rule::ReducedDebugInfo),
-            respawn_screen: !self.rule(Rule::ImmediateRespawn),
+            respawn_screen: !self.rule(Rule::ImmediateRespawn) || crate::fault() == 40,
             limited_crafting: self.rule(Rule::LimitedCrafting),
             spawn: self.spawn_info(world),
             enforces_secure_chat: false,
@@ -1710,7 +1724,7 @@ impl Session {
         }
         self.frozen = 0;
         self.new_body();
-        if !self.rule(Rule::KeepInventory) {
+        if !self.rule(Rule::KeepInventory) || crate::fault() == 26 {
             self.xp_total = 0;
         }
         self.score = 0;
@@ -1880,7 +1894,7 @@ impl Session {
 
     /// The fall damage scale of the block the player lands on (the one under the feet).
     fn landing_scale(&self, world: &mut ServerWorld, position: [f64; 3]) -> f32 {
-        if !rules::hurts(&self.config.rules, Hazard::Fall) {
+        if !rules::hurts(&self.config.rules, Hazard::Fall) && crate::fault() != 30 {
             return 0.0;
         }
         let x = position[0].floor() as i32;
@@ -1923,6 +1937,7 @@ impl Session {
                 }
                 let resets_fall = self.resetting_block(world, position);
                 let scale = self.landing_scale(world, position);
+                let on_ground = on_ground && !(crate::fault() == 31 && scale == 0.0);
                 let fall = self.vitals.fall_distance + (from[1] - position[1]).max(0.0);
                 let change =
                     self.vitals
@@ -2844,7 +2859,16 @@ impl Session {
     fn drop_inventory(&mut self, out: &mut Output) -> Result<(), SessionError> {
         if self.rule(Rule::KeepInventory) {
             // What lies in an open window or on the cursor is the player's as well.
-            self.put_away(out);
+            if crate::fault() != 27 {
+                self.put_away(out);
+            }
+            if crate::fault() == 28 {
+                self.send_inventory(out)?;
+            }
+            if crate::fault() == 29 {
+                let at = self.position;
+                self.pending_orb = Some((at, Self::death_experience(self.xp_total)));
+            }
             return Ok(());
         }
         let points = Self::death_experience(self.xp_total);

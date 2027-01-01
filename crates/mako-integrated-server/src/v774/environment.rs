@@ -64,7 +64,7 @@ fn full_cube(blocks: &BlockRegistry, state: BlockState) -> bool {
     // freezes (`1.21.11-game-rules`, run 53168376797).
     blocks.render_class(state) == BlockRenderClass::Opaque
         && blocks.short_name(state).is_some_and(|name| {
-            name != "powder_snow"
+            (name != "powder_snow" || crate::fault() == 38)
                 && ![
                     "slab", "stairs", "fence", "wall", "door", "path", "farmland", "chest", "bed",
                 ]

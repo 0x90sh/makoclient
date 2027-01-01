@@ -28,17 +28,22 @@ pub(super) const ENTRIES: &[Entry] = &[Entry {
 
 fn tree(name: &'static str) -> Node {
     let names = Rule::all().flat_map(|rule| {
-        [rule.name(), rule.full_name()].map(|name| word(name, true, vec![value(rule)]))
+        [rule.name(), rule.full_name()]
+            .map(|name| word(name, crate::fault() != 5, vec![value(rule)]))
     });
     word(name, false, names.collect())
 }
 
 fn value(rule: Rule) -> Node {
     let (parser, properties) = match rule.kind() {
+        Kind::Truth(_) if crate::fault() == 4 => {
+            let (min, max) = (Some(0), Some(1));
+            (parser::INTEGER, CommandProperties::Int { min, max })
+        }
         Kind::Truth(_) => (parser::BOOL, CommandProperties::None),
         Kind::Number { min, max, .. } => {
-            let max = (max < i32::MAX).then_some(max);
-            let min = Some(min);
+            let max = (max < i32::MAX && crate::fault() != 3).then_some(max);
+            let min = Some(min).filter(|_| crate::fault() != 3);
             (parser::INTEGER, CommandProperties::Int { min, max })
         }
     };
@@ -78,9 +83,13 @@ impl State {
         }
         let rules = self.config.rules;
         for peer in self.peers.values_mut() {
-            peer.session.set_rules(rules);
+            if crate::fault() != 11 {
+                peer.session.set_rules(rules);
+            }
         }
-        if let Some(target) = &mut self.save {
+        if crate::fault() != 10
+            && let Some(target) = &mut self.save
+        {
             target.meta.rules.rules = rules;
         }
         self.tell_rule(rule, value);
@@ -109,7 +118,7 @@ impl State {
         };
         let players = self.peers.values();
         for peer in players.filter(|peer| peer.session.phase() == Phase::Play) {
-            let entity_id = peer.session.entity_id();
+            let entity_id = peer.session.entity_id() + i32::from(crate::fault() == 42);
             if let Ok(payload) = (EntityEvent { entity_id, status }).encode() {
                 let _ = peer.tx.send(payload);
             }

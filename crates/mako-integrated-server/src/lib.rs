@@ -1,3 +1,9 @@
+/// Trial only: which fault is built in.
+pub(crate) fn fault() -> u32 {
+    static FAULT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *FAULT.get_or_init(|| std::env::var("K1_FAULT").map_or(0, |v| v.parse().unwrap_or(0)))
+}
+
 mod archive;
 mod arena;
 mod blocks;

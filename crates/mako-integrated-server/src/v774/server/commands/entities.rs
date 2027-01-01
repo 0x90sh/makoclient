@@ -105,6 +105,9 @@ impl State {
                 self.apply_mob_output(ended);
             }
         }
+        if crate::fault() == 25 {
+            return super::one(line);
+        }
         change(line)
     }
 }

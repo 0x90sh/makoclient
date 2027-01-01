@@ -9,6 +9,7 @@ pub(super) fn hurts(rules: &Rules, hazard: Hazard) -> bool {
     match hazard {
         Hazard::Fall => rules.truth(Rule::FallDamage),
         Hazard::Drown => rules.truth(Rule::DrowningDamage),
+        Hazard::Lava if crate::fault() == 32 => true,
         Hazard::Lava | Hazard::InFire | Hazard::OnFire => rules.truth(Rule::FireDamage),
         Hazard::Starve | Hazard::Cactus | Hazard::InWall | Hazard::Void => true,
     }

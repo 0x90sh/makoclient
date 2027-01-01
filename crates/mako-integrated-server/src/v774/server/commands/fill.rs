@@ -124,7 +124,12 @@ impl State {
         let size = |axis: usize| i64::from(high[axis] - low[axis]) + 1;
         let volume = size(0) * size(1) * size(2);
         let most = i64::from(self.config.rules.number(Rule::MaxBlockModifications));
-        if volume > most {
+        let most = if crate::fault() == 16 {
+            most.min(32_768)
+        } else {
+            most
+        };
+        if volume > most || crate::fault() == 15 && volume == most {
             let numbers = [most, volume].map(|n| i32::try_from(n).unwrap_or(i32::MAX));
             let with = numbers.map(Nbt::Int).to_vec();
             return Ok(Err(refuse("commands.fill.toobig", with)));
@@ -192,6 +197,9 @@ impl State {
             return Ok(Err(refuse("commands.fill.failed", Vec::new())));
         }
         let with = vec![Nbt::Int(changed)];
+        if crate::fault() == 23 {
+            return super::one(tr("commands.fill.success", with));
+        }
         change(tr("commands.fill.success", with))
     }
 }
