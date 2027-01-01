@@ -3,6 +3,7 @@
 //! `tools/server-probe/stations.py` asked the real server.
 
 mod brewing;
+mod containers;
 mod grinding;
 mod loom;
 mod mapping;
