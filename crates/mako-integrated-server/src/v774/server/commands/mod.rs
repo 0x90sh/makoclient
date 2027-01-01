@@ -2,7 +2,6 @@
 //! (`1.21.11-own-commands`).
 
 use mako_protocol::Packet;
-use mako_protocol::v774::hud::clientbound::ChangeDifficulty;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
@@ -16,6 +15,7 @@ mod block;
 mod fill;
 mod info;
 mod item;
+mod mode;
 mod node;
 mod parse;
 mod place;
@@ -29,10 +29,9 @@ use self::who::{Target, find};
 use self::words::{Parsed, Refusal, TICKS_PER_DAY, Words, refusal_lines};
 use super::State;
 use super::chat::{Said, Way};
-use crate::save::GameMode;
 use crate::v774::commands::{Sky, text, tr};
 use crate::v774::mobs::Difficulty;
-use crate::v774::session::{Output, PlayerMode, SessionError};
+use crate::v774::session::{Output, SessionError};
 
 /// `/give` hands over at most this many full stacks (recorded: 6400 of stone).
 const MAX_GIVEN_STACKS: i32 = 100;
@@ -40,7 +39,7 @@ const CLOCK_WRAP: i64 = 1 << 31;
 
 type Answer = Result<Vec<Nbt>, Refusal>;
 
-const GROUPS: &[&[Entry]] = &[info::ENTRIES];
+const GROUPS: &[&[Entry]] = &[info::ENTRIES, mode::ENTRIES];
 
 struct Entry {
     /// The command and its other names.
@@ -89,15 +88,6 @@ fn refuse(key: &str, with: Vec<Nbt>) -> Refusal {
         reason: tr(key, with),
         at: None,
     }
-}
-
-fn mode_name(mode: PlayerMode) -> Nbt {
-    tr(&format!("gameMode.{}", mode.name()), Vec::new())
-}
-
-fn difficulty_name(difficulty: Difficulty) -> Nbt {
-    let key = format!("options.difficulty.{}", difficulty.name());
-    tr(&key, Vec::new())
 }
 
 fn said<'a>(source: &Source, text: &'a str, out: &Output) -> Said<'a> {
@@ -155,21 +145,6 @@ impl State {
         Ok(ready)
     }
 
-    pub(super) fn set_difficulty(&mut self, difficulty: Difficulty) {
-        self.mobs.set_difficulty(difficulty);
-        for peer in self.peers.values_mut() {
-            peer.session.set_difficulty(difficulty.index());
-        }
-        if let Ok(payload) = (ChangeDifficulty {
-            difficulty: i32::from(difficulty.index()),
-            locked: false,
-        })
-        .encode()
-        {
-            self.broadcast(&[payload]);
-        }
-    }
-
     fn execute(
         &mut self,
         source: &Source,
@@ -177,49 +152,6 @@ impl State {
         out: &mut Output,
     ) -> Result<Answer, SessionError> {
         match command {
-            Command::GameMode(mode, who) => {
-                let found = find!(self, source, &who);
-                let changed = self.each_player(source, &found, out, |session, _, out| {
-                    if session.mode() == mode {
-                        return Ok(false);
-                    }
-                    session.change_mode(mode, out)?;
-                    Ok(true)
-                })?;
-                let line = |target: &Target| {
-                    if *target == Target::Player(source.player) {
-                        tr("commands.gamemode.success.self", vec![mode_name(mode)])
-                    } else {
-                        let with = vec![self.name_of(*target), mode_name(mode)];
-                        tr("commands.gamemode.success.other", with)
-                    }
-                };
-                Ok(Ok(changed.iter().map(line).collect()))
-            }
-            Command::DefaultGameMode(mode) => {
-                // An own world knows survival and creative; the player keeps their mode.
-                if let Some(target) = &mut self.save {
-                    target.meta.game_mode = match mode {
-                        PlayerMode::Creative => GameMode::Creative,
-                        _ => GameMode::Survival,
-                    };
-                }
-                let with = vec![mode_name(mode)];
-                one(tr("commands.defaultgamemode.success", with))
-            }
-            Command::Difficulty(None) => {
-                let with = vec![difficulty_name(self.mobs.difficulty())];
-                one(tr("commands.difficulty.query", with))
-            }
-            Command::Difficulty(Some(level)) => {
-                if level == self.mobs.difficulty() {
-                    let with = vec![Nbt::String(level.name().into())];
-                    return Ok(Err(refuse("commands.difficulty.failure", with)));
-                }
-                self.set_difficulty(level);
-                let with = vec![difficulty_name(level)];
-                one(tr("commands.difficulty.success", with))
-            }
             Command::TimeSet(time) => self.new_time(time),
             Command::TimeAdd(ticks) => {
                 self.put_clock(self.time_of_day.saturating_add(ticks));
