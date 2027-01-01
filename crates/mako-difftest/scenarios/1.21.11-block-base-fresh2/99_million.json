@@ -1,0 +1,108 @@
+{
+ "name": "million",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {
+   "from": [
+    -33,
+    3,
+    -6
+   ],
+   "to": [
+    32,
+    45,
+    42
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -33,
+    46,
+    -6
+   ],
+   "to": [
+    32,
+    101,
+    42
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "block_log": {
+  "box": [
+   -32,
+   5,
+   10,
+   31,
+   100,
+   41
+  ],
+  "ticks": 20,
+  "at": [
+   {
+    "tick": 5,
+    "commands": [
+     "fill -32 5 10 31 20 41 rail strict",
+     "fill -32 21 10 31 36 41 rail strict",
+     "fill -32 37 10 31 52 41 rail strict",
+     "fill -32 53 10 31 68 41 rail strict",
+     "fill -32 69 10 31 84 41 rail strict",
+     "fill -32 85 10 31 100 41 rail strict"
+    ]
+   },
+   {
+    "tick": 10,
+    "commands": [
+     "gamerule block_drops false",
+     "gamerule doTileDrops false",
+     "setblock -32 5 10 air",
+     "setblock 31 100 41 air"
+    ]
+   },
+   {
+    "tick": 15,
+    "commands": [
+     "fill -32 5 10 31 20 41 air strict",
+     "fill -32 21 10 31 36 41 air strict",
+     "fill -32 37 10 31 52 41 air strict",
+     "fill -32 53 10 31 68 41 air strict",
+     "fill -32 69 10 31 84 41 air strict",
+     "fill -32 85 10 31 100 41 air strict",
+     "gamerule block_drops true",
+     "gamerule doTileDrops true"
+    ]
+   }
+  ]
+ },
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 25,
+   "keys": ""
+  }
+ ]
+}
