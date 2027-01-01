@@ -258,6 +258,12 @@ impl WorldScreen {
         entry.meta.is_ok().then(|| entry.folder.clone())
     }
 
+    /// The folder of the picked world, whether it opens or not.
+    fn selected_dir(&self) -> Option<PathBuf> {
+        let entry = self.worlds.get(self.selected?)?;
+        self.saves.dir(&entry.folder).ok()
+    }
+
     /// The worlds the search box leaves, by name or folder.
     fn shown(&self) -> impl Iterator<Item = (usize, &WorldEntryV774)> + '_ {
         let query = self.search.to_lowercase();
@@ -345,9 +351,12 @@ impl WorldScreen {
     fn enabled(&self, button: Button) -> bool {
         match (&self.page, button) {
             (Page::List, Button::Play) => self.selected_folder().is_some(),
-            (Page::List, Button::Delete) => self.selected.is_some(),
-            (Page::List, Button::Edit | Button::Recreate) => self.selected_folder().is_some(),
-            (Page::Edit(name), Button::Save) => !name.trim().is_empty(),
+            // The files of a world that does not open can still be backed up and looked at.
+            (Page::List, Button::Delete | Button::Edit) => self.selected.is_some(),
+            (Page::List, Button::Recreate) => self.selected_folder().is_some(),
+            (Page::Edit(name), Button::Save) => {
+                !name.trim().is_empty() && self.selected_folder().is_some()
+            }
             (Page::Edit(_), Button::ResetIcon | Button::Optimize) => false,
             (Page::Create(draft), Button::Confirm) => draft.playable(),
             (Page::Create(draft), Button::Difficulty | Button::Commands) => {
@@ -445,8 +454,8 @@ impl WorldScreen {
                 WorldAction::None
             }
             (Page::List, Button::Edit) => {
-                if let Some(meta) = self.selected_meta() {
-                    self.page = Page::Edit(meta.name.clone());
+                if let Some(entry) = self.selected.and_then(|index| self.worlds.get(index)) {
+                    self.page = Page::Edit(display_name(entry));
                 }
                 WorldAction::None
             }
@@ -457,16 +466,13 @@ impl WorldScreen {
                 WorldAction::None
             }
             (Page::Edit(_), Button::Folder) => self
-                .selected_folder()
-                .and_then(|folder| self.saves.dir(&folder).ok())
+                .selected_dir()
                 .map_or(WorldAction::None, WorldAction::OpenFolder),
             (Page::Edit(_), Button::Backup) => self
-                .selected_folder()
-                .and_then(|folder| self.saves.dir(&folder).ok())
+                .selected_dir()
                 .map_or(WorldAction::None, WorldAction::Backup),
             (Page::Edit(_), Button::BackupsFolder) => self
-                .selected_folder()
-                .and_then(|folder| self.saves.dir(&folder).ok())
+                .selected_dir()
                 .and_then(|world| Some(crate::v774_world_backup::folder(world.parent()?)))
                 .map_or(WorldAction::None, WorldAction::OpenFolder),
             (Page::Edit(_), Button::Save) => {
