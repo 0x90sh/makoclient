@@ -835,12 +835,12 @@ mod tests {
 
             let mut menu = PackMenu::new(entries(), &[]);
             menu.refresh(entries(), &name);
-            assert_eq!(menu.selected(), [name.clone()]);
+            assert_eq!(menu.selected(), std::slice::from_ref(&name));
 
             let mut options = GameOptions::parse("");
             options.resource_packs = menu.selected();
             let saved = GameOptions::parse(&options.to_text());
-            assert_eq!(saved.resource_packs, [name.clone()]);
+            assert_eq!(saved.resource_packs, std::slice::from_ref(&name));
             let stack = v774_packs::local_stack(&minecraft, &saved);
             assert_eq!(stack.len(), 1);
             assert_eq!(stack[0].name, name);
