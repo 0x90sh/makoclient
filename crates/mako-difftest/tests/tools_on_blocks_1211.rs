@@ -2,6 +2,8 @@
 //! 1.21.11 server (`traces/1.21.11-tools-on-blocks`, asked by `tools/server-probe/hands.py`).
 
 use mako_physics_v774::click;
+use mako_protocol::packet::{Packet, packet_id};
+use mako_protocol::v774::play::clientbound::BlockUpdate;
 use mako_world_v774::AIR;
 use serde_json::{Value, json};
 
@@ -141,5 +143,60 @@ fn seeds_and_roots_fly_as_on_a_real_server() -> Result {
             );
         }
     }
+    Ok(())
+}
+
+/// On the real server the golem comes to life. Our worlds have none yet, so its statue has to stay.
+#[test]
+fn no_axe_takes_the_statue_of_a_golem() -> Result {
+    let mut own = OwnWorld::new()?;
+    for sneak in [false, true] {
+        let case = json!({
+            "blocks": { "0 0 0": "copper_golem_statue" }, "item": "iron_axe", "sneak": sneak,
+        });
+        let found = own.click(&case)?;
+        assert!(found.changes.is_empty(), "{found:?}");
+        assert_eq!(found.hands[0], json!(["iron_axe", 1, 0]));
+    }
+    Ok(())
+}
+
+/// Two players who click the same log use up one axe, and both are told what is there.
+#[test]
+fn a_second_click_finds_the_work_done() -> Result {
+    let mut own = OwnWorld::new()?;
+    let log = json!({ "blocks": { "0 0 0": "oak_log" }, "item": "iron_axe" });
+    assert_eq!(own.click(&log)?.hands[0], json!(["iron_axe", 1, 1]));
+    let bare = json!({ "blocks": { "0 0 0": "stripped_oak_log" }, "item": "iron_axe" });
+    let found = own.click(&bare)?;
+    assert_eq!(found.hands[0], json!(["iron_axe", 1, 0]));
+    assert!(found.others.is_empty() && found.untold.is_empty() && found.answered_last);
+    Ok(())
+}
+
+/// While one half of a double chest changes, the other must not turn into a single chest.
+#[test]
+fn both_halves_of_a_chest_are_waxed_at_once() -> Result {
+    let mut own = OwnWorld::new()?;
+    let case = json!({
+        "blocks": {
+            "0 0 0": "copper_chest[facing=north,type=left]",
+            "1 0 0": "copper_chest[facing=north,type=right]",
+        },
+        "item": "honeycomb 3",
+        "sneak": true,
+    });
+    let out = own.answer(&case)?;
+    let mut told = Vec::new();
+    for payload in &out.broadcast {
+        if packet_id(payload)? == BlockUpdate::ID {
+            let state = BlockUpdate::decode(payload)?.block_state;
+            told.extend(own.blocks.state_name(u32::try_from(state)?));
+        }
+    }
+    let chest = |half: &str| {
+        format!("minecraft:waxed_copper_chest[facing=north,type={half},waterlogged=false]")
+    };
+    assert_eq!(told, [chest("left"), chest("right")]);
     Ok(())
 }
