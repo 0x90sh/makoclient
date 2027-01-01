@@ -4,7 +4,8 @@
 
 use mako_world_v774::BlockRegistry;
 
-use super::{Parsed, Refusal, Words, full, string, wrong};
+use super::parse::{Parsed, Refusal, Words, full, wrong};
+use crate::v774::commands::string;
 
 /// A property that was left out has its default where the block is placed, and any value where it is
 /// looked for.
@@ -170,7 +171,7 @@ impl<'a> Words<'a> {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::super::refusal_lines;
+    use super::super::parse::refusal_lines;
     use super::*;
 
     const BLOCKS: &[u8] = br#"{

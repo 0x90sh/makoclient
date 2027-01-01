@@ -9,25 +9,28 @@ use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, ItemEntry};
 
-use super::super::commands::{
-    self, Clock, Command, Instead, Names, Place, Refusal, Sky, Who, compound, parse, string, text,
-    tr, who_it_is,
-};
-use super::super::mobs::{Difficulty, Mob};
-use super::super::session::{Output, Phase, PlayerMode, Session, SessionError};
-use super::super::world::ServerWorld;
-use super::State;
+mod block;
+mod fill;
+mod parse;
+
+pub(in crate::v774) use self::parse::tree;
+use self::parse::{Clock, Command, Instead, Names, Place, Refusal, Who, parse, refusal_lines};
 use super::chat::{Said, Way};
+use super::{Peer, State};
 use crate::save::GameMode;
+use crate::v774::commands::{Sky, compound, string, text, tr, who_it_is};
+use crate::v774::mobs::{Difficulty, Mob};
+use crate::v774::session::{Output, Phase, PlayerMode, Session, SessionError};
+use crate::v774::world::ServerWorld;
 
 const TICKS_PER_DAY: i64 = 24_000;
 /// `/give` hands over at most this many full stacks (recorded: 6400 of stone).
 const MAX_GIVEN_STACKS: i32 = 100;
 const CLOCK_WRAP: i64 = 1 << 31;
 
-pub(super) type Answer = Result<Vec<Nbt>, Refusal>;
+type Answer = Result<Vec<Nbt>, Refusal>;
 
-pub(super) fn refuse(key: &str, with: Vec<Nbt>) -> Refusal {
+fn refuse(key: &str, with: Vec<Nbt>) -> Refusal {
     Refusal {
         reason: tr(key, with),
         at: None,
@@ -120,7 +123,7 @@ impl State {
             Ok(command) => self.execute(id, command, out)?,
             Err(refusal) => Err(refusal),
         };
-        let lines = answer.unwrap_or_else(|refusal| commands::refusal_lines(typed, &refusal));
+        let lines = answer.unwrap_or_else(|refusal| refusal_lines(typed, &refusal));
         for content in lines {
             out.send(&play_cb::SystemChat {
                 content,
@@ -131,7 +134,7 @@ impl State {
     }
 
     fn found(&self, id: u64, who: &Who) -> Result<Vec<Target>, Refusal> {
-        let playing = |peer: &super::Peer| peer.session.phase() == Phase::Play;
+        let playing = |peer: &Peer| peer.session.phase() == Phase::Play;
         let players = || {
             self.peers
                 .iter()
@@ -605,7 +608,7 @@ impl State {
             .map_or([0.0; 3], |peer| peer.session.position())
     }
 
-    pub(super) fn resolve(&self, id: u64, place: Place) -> [f64; 3] {
+    fn resolve(&self, id: u64, place: Place) -> [f64; 3] {
         let here = self.here(id);
         std::array::from_fn(|axis| place[axis].from(here[axis]))
     }

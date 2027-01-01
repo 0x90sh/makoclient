@@ -1541,7 +1541,7 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         let spawn = world.spawn_point();
-        out.send(&super::commands::tree(self.config.commands))?;
+        out.send(&super::server::commands::tree(self.config.commands))?;
         // Permission level 4 or 0, as the real server tells it (`1.21.11-own-commands`).
         out.send(&EntityEvent {
             entity_id: self.entity_id,
