@@ -529,6 +529,8 @@ fn hotbar_of(seat: &mut Seat) -> Vec<Slot> {
     carried.filter(|slot| !slot.is_empty()).cloned().collect()
 }
 
+mod keeping;
+
 mod windows {
     use super::*;
 

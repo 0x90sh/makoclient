@@ -52,9 +52,7 @@ use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetCursorItem,
 };
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
-use mako_world_v774::inventory::{
-    CRAFTING_TABLE_SLOTS, MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS, stack_limit,
-};
+use mako_world_v774::inventory::{OpenContainer, PLAYER_MENU_SLOTS, stack_limit};
 use mako_world_v774::menu_click::MODE_CLONE;
 use mako_world_v774::{
     AIR, BlockRegistry, Dimension, InventoryState, ItemRegistry,
@@ -141,8 +139,6 @@ const SOUND_CATEGORY_PLAYERS: i32 = 7;
 const KILL_CREDIT_TICKS: u64 = 100;
 /// Falls longer than this are "fell from a high place" (the Wiki's death messages).
 const LONG_FALL: f64 = 5.0;
-const CRAFTING_TABLE: &str = "crafting_table";
-const CRAFTING_TITLE: &str = "Crafting";
 
 /// 140 ticks to freeze and a hit every 40 ticks: the Minecraft Wiki, "Freezing". The recording
 /// (`1.21.11-freeze-edge`, `freeze_damage`) has the same, with 1 point per hit, the first hit 18
@@ -486,7 +482,6 @@ pub struct Session {
     /// Hash of the item ids in the inventory, to notice a change.
     inventory_signature: u64,
     chest: Option<(i32, Storage)>,
-    last_chest_id: i32,
     window_kind: i32,
     drag: Option<(i8, Vec<usize>)>,
     /// The sign whose editor the player has open.
@@ -751,7 +746,6 @@ impl Session {
             had_save: false,
             inventory_signature: 0,
             chest: None,
-            last_chest_id: 0,
             sign: None,
             vitals: Vitals::new(),
             sprinting: false,
@@ -1945,6 +1939,7 @@ impl Session {
                 id,
                 PlayerAction::ID
                     | ContainerClick::ID
+                    | play_sb::ContainerButtonClick::ID
                     | play_sb::PlaceRecipe::ID
                     | play_sb::SignUpdate::ID
                     | EditBook::ID
@@ -2065,6 +2060,13 @@ impl Session {
                 let click = ContainerClick::decode(payload)?;
                 if !self.vitals.dead {
                     self.click_container(&click, out)?;
+                }
+                Ok(())
+            }
+            play_sb::ContainerButtonClick::ID => {
+                let click = play_sb::ContainerButtonClick::decode(payload)?;
+                if !self.vitals.dead {
+                    self.press_button(&click, out)?;
                 }
                 Ok(())
             }
@@ -2209,31 +2211,39 @@ impl Session {
         if self.chest.is_some() {
             return self.send_inventory(out);
         }
-        if click.state_id != self.crafting.state_id(&self.inventory) {
-            return self.send_menu(out);
-        }
+        // The client sent this before it heard of the last change.
+        let stale = click.state_id != self.crafting.state_id(&self.inventory);
         let held = self.inventory.cursor.clone();
+        let numbers = self.crafting.numbers().to_vec();
         let mut changed = self.play_crafting_click(click, out);
         let awarded = self.crafting.take_awarded();
         // What the client believes to have changed is told too, so that no wrong guess stays.
         for &(slot, _) in &click.changed_slots {
             if let Ok(slot) = usize::try_from(slot)
-                && slot < CRAFTING_TABLE_SLOTS
+                && slot < self.crafting.slot_count()
                 && !changed.contains(&slot)
             {
                 changed.push(slot);
             }
         }
-        // A client that was in Creative Mode a moment ago shows a copy on the cursor that is not there.
-        if changed.is_empty() && self.inventory.cursor == held && click.mode != MODE_CLONE {
-            return Ok(());
+        if stale {
+            self.crafting.bump_state_id(&mut self.inventory);
+            self.send_menu(out)?;
+        } else {
+            // A client that was in Creative Mode a moment ago shows a copy on the cursor that is not
+            // there.
+            if changed.is_empty() && self.inventory.cursor == held && click.mode != MODE_CLONE {
+                return Ok(());
+            }
+            if !changed.is_empty() {
+                self.send_menu_changes(changed, out)?;
+            }
+            out.send(&SetCursorItem {
+                item: self.inventory.cursor.clone(),
+            })?;
+            self.send_numbers(&numbers, out)?;
         }
-        if !changed.is_empty() {
-            self.send_menu_changes(changed, out)?;
-        }
-        out.send(&SetCursorItem {
-            item: self.inventory.cursor.clone(),
-        })?;
+        self.show_taken(out)?;
         for id in self.crafting.take_made_maps() {
             self.send_map(id, out)?;
         }
@@ -2326,7 +2336,8 @@ impl Session {
             state_id: self.crafting.state_id(&self.inventory),
             items: self.crafting.contents(&self.inventory),
             carried_item: self.inventory.cursor.clone(),
-        })
+        })?;
+        self.send_numbers(&[], out)
     }
 
     fn close_container(
@@ -2410,9 +2421,8 @@ impl Session {
         title: &str,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        self.put_away(out);
-        self.last_chest_id = self.last_chest_id % 100 + 1;
-        let id = self.last_chest_id;
+        self.shut_window(out)?;
+        let id = self.crafting.next_id();
         self.chest = Some((id, storage));
         self.window_kind = kind;
         self.prepare_window(storage);
@@ -2474,8 +2484,10 @@ impl Session {
             return self.apply_window_click(click, storage, out);
         }
         open.state_id = open.state_id.wrapping_add(1);
-        if !stale {
-            self.apply_window_click(click, storage, out)?;
+        self.apply_window_click(click, storage, out)?;
+        if stale && let Some(open) = &mut self.inventory.open_container {
+            // All numbers are told anew.
+            open.properties.clear();
         }
         self.send_chest(storage, out)?;
         self.sync_stove(out)
@@ -2493,21 +2505,6 @@ impl Session {
         if !rest.is_empty() {
             self.throw(rest, out);
         }
-    }
-
-    fn is_crafting_table(&self, state: u32) -> bool {
-        self.config.blocks.short_name(state) == Some(CRAFTING_TABLE)
-    }
-
-    fn open_crafting_table(&mut self, pos: BlockPos, out: &mut Output) -> Result<(), SessionError> {
-        self.put_away(out);
-        let container_id = self.crafting.open_table((pos.x, pos.y, pos.z));
-        out.send(&OpenScreen {
-            container_id,
-            kind: MENU_CRAFTING,
-            title: Nbt::String(CRAFTING_TITLE.into()),
-        })?;
-        self.send_menu(out)
     }
 
     fn within_reach(&self, pos: BlockPos) -> bool {
@@ -2917,14 +2914,6 @@ impl Session {
             && self.within_reach(action.location)
             && self.use_block(action.location, state, world, out)?
         {
-            return out.send(&AcknowledgeBlockChange {
-                sequence: action.sequence,
-            });
-        }
-        if clicked.is_some_and(|state| self.is_crafting_table(state))
-            && self.within_reach(action.location)
-        {
-            self.open_crafting_table(action.location, out)?;
             return out.send(&AcknowledgeBlockChange {
                 sequence: action.sequence,
             });
