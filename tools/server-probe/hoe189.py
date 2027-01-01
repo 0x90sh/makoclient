@@ -1078,6 +1078,7 @@ def part_weapons(server, out):
                 found[line[line.index("ActiveEffects") :][:120] if "ActiveEffects" in line else "none"] += 1
         slow[level] = sorted(found.items())
     result["bane slows"] = slow
+    lib.write(os.path.join(out, "weapons.json"), result)
     fire = {}
     for level in (0, 1, 2):
         lines = blow("Cow", 276, enchant((20, level)) if level else "", 20)
@@ -1122,14 +1123,14 @@ def part_looting(server, out, samples=2000, animals=("Pig", "Cow", "Sheep", "Chi
     mobs = [m for m in MOBS if m in animals] if animals else list(MOBS)
     result = {}
     lock = threading.Lock()
-    jobs = [(mob, level) for level in range(4) for mob in mobs]
+    jobs = [(mob, level) for level in range(4) for mob in mobs] + [(mob, 0) for mob in ("Zombie", "Skeleton", "Creeper", "Spider")]
 
     def work(number):
         bot = server.join(f"K{number}")
         cx, cz = 8.5 + 24 * (number % 3), 8.5 + 24 * (number // 3)
         server.send(f"tp {bot.name} {cx} 4 {cz}")
         bot.fence()
-        spots = [(cx + dx, cz + dz) for dx in range(-3, 4, 1) for dz in range(-3, 4, 1) if (dx, dz) != (0, 0)]
+        spots = [(cx + dx, cz + dz) for dx in range(-2, 3) for dz in range(-2, 3) if (dx, dz) != (0, 0)]
         here = f"x={int(cx)},y=4,z={int(cz)},r=10"
         while True:
             with lock:
@@ -1156,20 +1157,23 @@ def part_looting(server, out, samples=2000, animals=("Pig", "Cow", "Sheep", "Chi
                     bot.attack(i)
                 bot.fence(2)
                 events = bot.take()
-                left = {i: [] for i in ids}
+                dead = {e["id"] for e in events if e["kind"] == "status" and e["status"] == 3}
+                left = {i: [] for i in ids if i in dead}
+                if not left:
+                    continue
                 where = {e["id"]: e["pos"] for e in events if e["kind"] == "object" and e["object"] == 2}
                 for e in events:
                     stack = e["data"].get(10) if e["kind"] == "metadata" else None
                     if isinstance(stack, dict) and e["id"] in where:
                         p = where.pop(e["id"])
-                        near = min(ids, key=lambda i: abs(ids[i][0] - p[0]) + abs(ids[i][2] - p[2]))
+                        near = min(left, key=lambda i: abs(ids[i][0] - p[0]) + abs(ids[i][2] - p[2]))
                         left[near].append((stack["item"], stack["damage"] if stack["item"] < 256 or stack["item"] == 351 else 0, stack["count"]))
                 for stacks in left.values():
                     sums = Counter()
                     for item, damage, count in stacks:
                         sums[f"{item}:{damage}"] += count
                     kills[" ".join(f"{k}x{v}" for k, v in sorted(sums.items())) or "nothing"] += 1
-                total += len(ids)
+                total += len(left)
                 server.send(f"kill @e[type=Item,{here}]")
                 server.send(f"kill @e[type=XPOrb,{here}]")
                 time.sleep(0.9 if total % 400 < 48 else 0.05)
