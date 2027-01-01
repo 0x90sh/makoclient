@@ -456,3 +456,100 @@ fn escape_and_save_go_back_to_the_list_with_the_world_still_picked() {
     assert_eq!(screen.selected_folder().as_deref(), Some("mako-beta"));
     assert_eq!(screen.selected_meta().unwrap().name, "Mako Beta two");
 }
+
+/// The World tab with nothing under the keyboard, as `e1_tabs` comes to it.
+fn unfocused(screen: &mut WorldScreen) {
+    screen.key(KeyCode::Digit1, None, CTRL, SIZE);
+    let field = name_field(SIZE);
+    screen.press((field.x + 50.0, field.y + 5.0), SIZE);
+    screen.key(KeyCode::Digit2, None, CTRL, SIZE);
+    assert_eq!(screen.focused(), "none");
+}
+
+/// `e1_tabs` of `1.21.11-worlds-keys2` (run 53170179322), and Space from its `z_create`.
+#[test]
+fn the_first_key_goes_to_the_tabs_or_the_buttons_below() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = open(dir.path(), &Value::Array(Vec::new()));
+    let first = [
+        (KeyCode::Tab, PLAIN, "tabs"),
+        (KeyCode::Tab, SHIFT, "Cancel"),
+        (KeyCode::ArrowDown, PLAIN, "tabs"),
+        (KeyCode::ArrowUp, PLAIN, "Confirm"),
+        (KeyCode::ArrowLeft, PLAIN, "tabs"),
+        (KeyCode::ArrowRight, PLAIN, "tabs"),
+        (KeyCode::Space, PLAIN, "none"),
+    ];
+    for (code, mods, real) in first {
+        unfocused(&mut screen);
+        screen.key(code, None, mods, SIZE);
+        let ours = (tab_shown(&screen), screen.focused());
+        assert_eq!(ours, (Tab::World, real.to_owned()), "{code:?} {mods:?}");
+    }
+}
+
+/// `e1_tabs`, `a2_seed` for the two clicks on tabs and `z_create` for Space.
+#[test]
+fn the_bar_with_the_tabs_keeps_and_gives_up_the_keyboard() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = open(dir.path(), &Value::Array(Vec::new()));
+    walk(&mut screen, PLAIN, &[(KeyCode::ArrowUp, "tabs")]);
+    screen.key(KeyCode::KeyX, Some("x"), PLAIN, SIZE);
+    screen.key(KeyCode::Space, Some(" "), PLAIN, SIZE);
+    let ours = (tab_shown(&screen), screen.focused(), screen.typed());
+    let typed = Some(("New World".to_owned(), 9));
+    assert_eq!(ours, (Tab::Game, "tabs".to_owned(), typed));
+    walk(
+        &mut screen,
+        PLAIN,
+        &[
+            (KeyCode::ArrowDown, "box"),
+            (KeyCode::ArrowUp, "tabs"),
+            (KeyCode::ArrowRight, "tabs"),
+            (KeyCode::ArrowDown, "Type"),
+            (KeyCode::ArrowUp, "tabs"),
+        ],
+    );
+    walk(&mut screen, CTRL, &[(KeyCode::Digit1, "tabs")]);
+    walk(&mut screen, PLAIN, &[(KeyCode::Tab, "box")]);
+    click_tab(&mut screen, 0);
+    assert_eq!(screen.focused(), "none", "the tab that is shown already");
+    click_tab(&mut screen, 1);
+    assert_eq!(
+        screen.focused(),
+        "tabs",
+        "a click while nothing has the keyboard"
+    );
+    let tab = ["Type", "box", "Confirm", "Cancel"];
+    walk(&mut screen, PLAIN, &tab.map(|spot| (KeyCode::Tab, spot)));
+    walk(&mut screen, CTRL, &[(KeyCode::Digit1, "Cancel")]);
+    click_tab(&mut screen, 1);
+    assert_eq!(screen.focused(), "none");
+}
+
+/// `e2_hardcore` and `e3_empty`.
+#[test]
+fn the_keyboard_leaves_out_what_is_grey() {
+    use KeyCode::{ArrowDown as D, ArrowUp as U, Tab as T};
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = two_worlds(dir.path());
+    click(&mut screen, Button::Create);
+    click(&mut screen, Button::Mode);
+    let tab = ["Confirm", "Cancel", "tabs", "box", "Mode"];
+    walk(&mut screen, PLAIN, &tab.map(|spot| (T, spot)));
+    walk(
+        &mut screen,
+        PLAIN,
+        &[(D, "Confirm"), (D, "Confirm"), (U, "Mode"), (U, "box")],
+    );
+    key(&mut screen, KeyCode::Escape);
+    click(&mut screen, Button::Edit);
+    for _ in 0.."Mako Beta".len() {
+        key(&mut screen, KeyCode::Backspace);
+    }
+    let tab = ["Folder", "Backup", "BackupsFolder", "Cancel", "box"];
+    walk(&mut screen, PLAIN, &tab.map(|spot| (T, spot)));
+    let down = ["Folder", "Backup", "BackupsFolder", "Cancel", "Cancel"];
+    walk(&mut screen, PLAIN, &down.map(|spot| (D, spot)));
+    walk(&mut screen, PLAIN, &[(U, "BackupsFolder")]);
+}
