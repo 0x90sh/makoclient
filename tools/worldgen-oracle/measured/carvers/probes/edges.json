@@ -1,0 +1,1222 @@
+{
+ "dims": {
+  "flatlow": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.02,
+      "y": {
+       "absolute": 0
+      },
+      "yScale": 6.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.3,
+       "thickness": 4.0,
+       "width_smoothness": 3,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "range": [
+    0,
+    128
+   ]
+  },
+  "flattop": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.02,
+      "y": {
+       "absolute": 127
+      },
+      "yScale": 6.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.3,
+       "thickness": 4.0,
+       "width_smoothness": 3,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "range": [
+    0,
+    128
+   ]
+  },
+  "deeplow": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.02,
+      "y": {
+       "absolute": -128
+      },
+      "yScale": 6.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.3,
+       "thickness": 4.0,
+       "width_smoothness": 3,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "range": [
+    -128,
+    256
+   ]
+  },
+  "deeptop": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.02,
+      "y": {
+       "absolute": 127
+      },
+      "yScale": 6.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.3,
+       "thickness": 4.0,
+       "width_smoothness": 3,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "range": [
+    -128,
+    256
+   ]
+  },
+  "highlow": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.02,
+      "y": {
+       "absolute": 64
+      },
+      "yScale": 6.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.3,
+       "thickness": 4.0,
+       "width_smoothness": 3,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "range": [
+    64,
+    512
+   ]
+  },
+  "hightop": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.02,
+      "y": {
+       "absolute": 575
+      },
+      "yScale": 6.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.3,
+       "thickness": 4.0,
+       "width_smoothness": 3,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "range": [
+    64,
+    512
+   ]
+  },
+  "biomem14": {
+   "biomes": {
+    "cool": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 50
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ],
+    "warm": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 150
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ]
+   },
+   "radius": 8,
+   "settings": {
+    "noise_router_temperature": {
+     "type": "minecraft:y_clamped_gradient",
+     "from_y": -15,
+     "to_y": -13,
+     "from_value": -1.0,
+     "to_value": 1.0
+    }
+   },
+   "source": {
+    "type": "minecraft:multi_noise",
+    "biomes": [
+     {
+      "biome": "mako:cool",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        -2.0,
+        -0.01
+       ],
+       "offset": 0.0
+      }
+     },
+     {
+      "biome": "mako:warm",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        0.01,
+        2.0
+       ],
+       "offset": 0.0
+      }
+     }
+    ]
+   }
+  },
+  "biomem10": {
+   "biomes": {
+    "cool": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 50
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ],
+    "warm": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 150
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ]
+   },
+   "radius": 8,
+   "settings": {
+    "noise_router_temperature": {
+     "type": "minecraft:y_clamped_gradient",
+     "from_y": -11,
+     "to_y": -9,
+     "from_value": -1.0,
+     "to_value": 1.0
+    }
+   },
+   "source": {
+    "type": "minecraft:multi_noise",
+    "biomes": [
+     {
+      "biome": "mako:cool",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        -2.0,
+        -0.01
+       ],
+       "offset": 0.0
+      }
+     },
+     {
+      "biome": "mako:warm",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        0.01,
+        2.0
+       ],
+       "offset": 0.0
+      }
+     }
+    ]
+   }
+  },
+  "biomem6": {
+   "biomes": {
+    "cool": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 50
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ],
+    "warm": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 150
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ]
+   },
+   "radius": 8,
+   "settings": {
+    "noise_router_temperature": {
+     "type": "minecraft:y_clamped_gradient",
+     "from_y": -7,
+     "to_y": -5,
+     "from_value": -1.0,
+     "to_value": 1.0
+    }
+   },
+   "source": {
+    "type": "minecraft:multi_noise",
+    "biomes": [
+     {
+      "biome": "mako:cool",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        -2.0,
+        -0.01
+       ],
+       "offset": 0.0
+      }
+     },
+     {
+      "biome": "mako:warm",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        0.01,
+        2.0
+       ],
+       "offset": 0.0
+      }
+     }
+    ]
+   }
+  },
+  "biomem2": {
+   "biomes": {
+    "cool": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 50
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ],
+    "warm": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 150
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ]
+   },
+   "radius": 8,
+   "settings": {
+    "noise_router_temperature": {
+     "type": "minecraft:y_clamped_gradient",
+     "from_y": -3,
+     "to_y": -1,
+     "from_value": -1.0,
+     "to_value": 1.0
+    }
+   },
+   "source": {
+    "type": "minecraft:multi_noise",
+    "biomes": [
+     {
+      "biome": "mako:cool",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        -2.0,
+        -0.01
+       ],
+       "offset": 0.0
+      }
+     },
+     {
+      "biome": "mako:warm",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        0.01,
+        2.0
+       ],
+       "offset": 0.0
+      }
+     }
+    ]
+   }
+  },
+  "biome2": {
+   "biomes": {
+    "cool": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 50
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ],
+    "warm": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 150
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ]
+   },
+   "radius": 8,
+   "settings": {
+    "noise_router_temperature": {
+     "type": "minecraft:y_clamped_gradient",
+     "from_y": 1,
+     "to_y": 3,
+     "from_value": -1.0,
+     "to_value": 1.0
+    }
+   },
+   "source": {
+    "type": "minecraft:multi_noise",
+    "biomes": [
+     {
+      "biome": "mako:cool",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        -2.0,
+        -0.01
+       ],
+       "offset": 0.0
+      }
+     },
+     {
+      "biome": "mako:warm",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        0.01,
+        2.0
+       ],
+       "offset": 0.0
+      }
+     }
+    ]
+   }
+  },
+  "biome6": {
+   "biomes": {
+    "cool": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 50
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ],
+    "warm": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 150
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ]
+   },
+   "radius": 8,
+   "settings": {
+    "noise_router_temperature": {
+     "type": "minecraft:y_clamped_gradient",
+     "from_y": 5,
+     "to_y": 7,
+     "from_value": -1.0,
+     "to_value": 1.0
+    }
+   },
+   "source": {
+    "type": "minecraft:multi_noise",
+    "biomes": [
+     {
+      "biome": "mako:cool",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        -2.0,
+        -0.01
+       ],
+       "offset": 0.0
+      }
+     },
+     {
+      "biome": "mako:warm",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        0.01,
+        2.0
+       ],
+       "offset": 0.0
+      }
+     }
+    ]
+   }
+  },
+  "biome10": {
+   "biomes": {
+    "cool": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 50
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ],
+    "warm": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 150
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ]
+   },
+   "radius": 8,
+   "settings": {
+    "noise_router_temperature": {
+     "type": "minecraft:y_clamped_gradient",
+     "from_y": 9,
+     "to_y": 11,
+     "from_value": -1.0,
+     "to_value": 1.0
+    }
+   },
+   "source": {
+    "type": "minecraft:multi_noise",
+    "biomes": [
+     {
+      "biome": "mako:cool",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        -2.0,
+        -0.01
+       ],
+       "offset": 0.0
+      }
+     },
+     {
+      "biome": "mako:warm",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        0.01,
+        2.0
+       ],
+       "offset": 0.0
+      }
+     }
+    ]
+   }
+  },
+  "biome14": {
+   "biomes": {
+    "cool": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 50
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ],
+    "warm": [
+     {
+      "type": "minecraft:canyon",
+      "config": {
+       "probability": 0.1,
+       "y": {
+        "absolute": 150
+       },
+       "yScale": 1.0,
+       "lava_level": {
+        "absolute": -200
+       },
+       "replaceable": "#minecraft:overworld_carver_replaceables",
+       "vertical_rotation": 0.0,
+       "shape": {
+        "distance_factor": 0.1,
+        "thickness": 2.0,
+        "width_smoothness": 1,
+        "horizontal_radius_factor": 1.0,
+        "vertical_radius_default_factor": 1.0,
+        "vertical_radius_center_factor": 0.0
+       }
+      }
+     }
+    ]
+   },
+   "radius": 8,
+   "settings": {
+    "noise_router_temperature": {
+     "type": "minecraft:y_clamped_gradient",
+     "from_y": 13,
+     "to_y": 15,
+     "from_value": -1.0,
+     "to_value": 1.0
+    }
+   },
+   "source": {
+    "type": "minecraft:multi_noise",
+    "biomes": [
+     {
+      "biome": "mako:cool",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        -2.0,
+        -0.01
+       ],
+       "offset": 0.0
+      }
+     },
+     {
+      "biome": "mako:warm",
+      "parameters": {
+       "humidity": [
+        0.0,
+        0.0
+       ],
+       "continentalness": [
+        0.0,
+        0.0
+       ],
+       "erosion": [
+        0.0,
+        0.0
+       ],
+       "weirdness": [
+        0.0,
+        0.0
+       ],
+       "depth": [
+        0.0,
+        0.0
+       ],
+       "temperature": [
+        0.01,
+        2.0
+       ],
+       "offset": 0.0
+      }
+     }
+    ]
+   }
+  }
+ }
+}

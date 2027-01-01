@@ -249,11 +249,11 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
 
 
 class Server:
-    def __init__(self, jar, root):
+    def __init__(self, jar, root, heap="3G"):
         self.lines = queue.Queue()
         self.log = open(os.path.join(root, "server.log"), "w")
         self.proc = subprocess.Popen(
-            ["java", "-Xmx3G", "-jar", jar, "nogui"],
+            ["java", f"-Xmx{heap}", "-jar", jar, "nogui"],
             cwd=root,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

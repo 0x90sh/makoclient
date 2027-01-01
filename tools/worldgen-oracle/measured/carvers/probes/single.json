@@ -1,0 +1,116 @@
+{
+ "dims": {
+  "flat": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.2,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.01,
+       "thickness": 1.0,
+       "width_smoothness": 1000,
+       "horizontal_radius_factor": 4.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "radius": 24
+  },
+  "tall": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.2,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 4.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.01,
+       "thickness": 1.0,
+       "width_smoothness": 1000,
+       "horizontal_radius_factor": 4.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "radius": 24
+  },
+  "layers": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.2,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 8.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.01,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 4.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "radius": 24
+  },
+  "layers3": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.2,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 8.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.01,
+       "thickness": 1.0,
+       "width_smoothness": 3,
+       "horizontal_radius_factor": 4.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "radius": 24
+  }
+ }
+}

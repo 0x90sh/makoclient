@@ -1,0 +1,2296 @@
+{
+ "dims": {
+  "one256": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 191
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "two256": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 191
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "three256": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 191
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "after256": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 191
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "four256": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 191
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "first256": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 191
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "one211": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 146
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "two211": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 146
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "three211": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 146
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "after211": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 146
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "four211": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 146
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "first211": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 146
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "one223": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 158
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "two223": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 158
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "three223": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 158
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "after223": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 158
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "four223": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 158
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "first223": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 158
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "one227": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 162
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "two227": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 162
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "three227": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 162
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "after227": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 162
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "four227": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 162
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "first227": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 162
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "one229": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 164
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "two229": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 164
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "three229": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 164
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "after229": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 164
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "four229": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 164
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "first229": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 164
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "one233": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 168
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "two233": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 168
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "three233": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 168
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "after233": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 168
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "four233": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.0,
+      "y": {
+       "absolute": 100
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 1.0,
+       "thickness": 2.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 168
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  },
+  "first233": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -64
+       },
+       "max_inclusive": {
+        "absolute": 168
+       }
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    },
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "absolute": 300
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ]
+  }
+ }
+}

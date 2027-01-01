@@ -1,0 +1,1464 @@
+{
+ "dims": {
+  "s19_97": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:weighted_list",
+       "distribution": [
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -1000
+          },
+          "max_inclusive": {
+           "absolute": -904
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -897
+          },
+          "max_inclusive": {
+           "absolute": -801
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -794
+          },
+          "max_inclusive": {
+           "absolute": -698
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -691
+          },
+          "max_inclusive": {
+           "absolute": -595
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -588
+          },
+          "max_inclusive": {
+           "absolute": -492
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -485
+          },
+          "max_inclusive": {
+           "absolute": -389
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -382
+          },
+          "max_inclusive": {
+           "absolute": -286
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -279
+          },
+          "max_inclusive": {
+           "absolute": -183
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -176
+          },
+          "max_inclusive": {
+           "absolute": -80
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -73
+          },
+          "max_inclusive": {
+           "absolute": 23
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 30
+          },
+          "max_inclusive": {
+           "absolute": 126
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 133
+          },
+          "max_inclusive": {
+           "absolute": 229
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 236
+          },
+          "max_inclusive": {
+           "absolute": 332
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 339
+          },
+          "max_inclusive": {
+           "absolute": 435
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 442
+          },
+          "max_inclusive": {
+           "absolute": 538
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 545
+          },
+          "max_inclusive": {
+           "absolute": 641
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 648
+          },
+          "max_inclusive": {
+           "absolute": 744
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 751
+          },
+          "max_inclusive": {
+           "absolute": 847
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 854
+          },
+          "max_inclusive": {
+           "absolute": 950
+          }
+         },
+         "weight": 1
+        }
+       ]
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "range": [
+    -1024,
+    2048
+   ],
+   "center": [
+    0,
+    0
+   ]
+  },
+  "s17_103": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:weighted_list",
+       "distribution": [
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -1000
+          },
+          "max_inclusive": {
+           "absolute": -898
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -891
+          },
+          "max_inclusive": {
+           "absolute": -789
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -782
+          },
+          "max_inclusive": {
+           "absolute": -680
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -673
+          },
+          "max_inclusive": {
+           "absolute": -571
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -564
+          },
+          "max_inclusive": {
+           "absolute": -462
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -455
+          },
+          "max_inclusive": {
+           "absolute": -353
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -346
+          },
+          "max_inclusive": {
+           "absolute": -244
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -237
+          },
+          "max_inclusive": {
+           "absolute": -135
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -128
+          },
+          "max_inclusive": {
+           "absolute": -26
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -19
+          },
+          "max_inclusive": {
+           "absolute": 83
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 90
+          },
+          "max_inclusive": {
+           "absolute": 192
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 199
+          },
+          "max_inclusive": {
+           "absolute": 301
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 308
+          },
+          "max_inclusive": {
+           "absolute": 410
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 417
+          },
+          "max_inclusive": {
+           "absolute": 519
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 526
+          },
+          "max_inclusive": {
+           "absolute": 628
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 635
+          },
+          "max_inclusive": {
+           "absolute": 737
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 744
+          },
+          "max_inclusive": {
+           "absolute": 846
+          }
+         },
+         "weight": 1
+        }
+       ]
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "range": [
+    -1024,
+    2048
+   ],
+   "center": [
+    0,
+    0
+   ]
+  },
+  "s16_109": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:weighted_list",
+       "distribution": [
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -1000
+          },
+          "max_inclusive": {
+           "absolute": -892
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -885
+          },
+          "max_inclusive": {
+           "absolute": -777
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -770
+          },
+          "max_inclusive": {
+           "absolute": -662
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -655
+          },
+          "max_inclusive": {
+           "absolute": -547
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -540
+          },
+          "max_inclusive": {
+           "absolute": -432
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -425
+          },
+          "max_inclusive": {
+           "absolute": -317
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -310
+          },
+          "max_inclusive": {
+           "absolute": -202
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -195
+          },
+          "max_inclusive": {
+           "absolute": -87
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -80
+          },
+          "max_inclusive": {
+           "absolute": 28
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 35
+          },
+          "max_inclusive": {
+           "absolute": 143
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 150
+          },
+          "max_inclusive": {
+           "absolute": 258
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 265
+          },
+          "max_inclusive": {
+           "absolute": 373
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 380
+          },
+          "max_inclusive": {
+           "absolute": 488
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 495
+          },
+          "max_inclusive": {
+           "absolute": 603
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 610
+          },
+          "max_inclusive": {
+           "absolute": 718
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 725
+          },
+          "max_inclusive": {
+           "absolute": 833
+          }
+         },
+         "weight": 1
+        }
+       ]
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "range": [
+    -1024,
+    2048
+   ],
+   "center": [
+    0,
+    0
+   ]
+  },
+  "s13_128": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:weighted_list",
+       "distribution": [
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -1000
+          },
+          "max_inclusive": {
+           "absolute": -873
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -866
+          },
+          "max_inclusive": {
+           "absolute": -739
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -732
+          },
+          "max_inclusive": {
+           "absolute": -605
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -598
+          },
+          "max_inclusive": {
+           "absolute": -471
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -464
+          },
+          "max_inclusive": {
+           "absolute": -337
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -330
+          },
+          "max_inclusive": {
+           "absolute": -203
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -196
+          },
+          "max_inclusive": {
+           "absolute": -69
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -62
+          },
+          "max_inclusive": {
+           "absolute": 65
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 72
+          },
+          "max_inclusive": {
+           "absolute": 199
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 206
+          },
+          "max_inclusive": {
+           "absolute": 333
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 340
+          },
+          "max_inclusive": {
+           "absolute": 467
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 474
+          },
+          "max_inclusive": {
+           "absolute": 601
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 608
+          },
+          "max_inclusive": {
+           "absolute": 735
+          }
+         },
+         "weight": 1
+        }
+       ]
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "range": [
+    -1024,
+    2048
+   ],
+   "center": [
+    0,
+    0
+   ]
+  },
+  "s11_127": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:weighted_list",
+       "distribution": [
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -1000
+          },
+          "max_inclusive": {
+           "absolute": -874
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -867
+          },
+          "max_inclusive": {
+           "absolute": -741
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -734
+          },
+          "max_inclusive": {
+           "absolute": -608
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -601
+          },
+          "max_inclusive": {
+           "absolute": -475
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -468
+          },
+          "max_inclusive": {
+           "absolute": -342
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -335
+          },
+          "max_inclusive": {
+           "absolute": -209
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -202
+          },
+          "max_inclusive": {
+           "absolute": -76
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -69
+          },
+          "max_inclusive": {
+           "absolute": 57
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 64
+          },
+          "max_inclusive": {
+           "absolute": 190
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 197
+          },
+          "max_inclusive": {
+           "absolute": 323
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": 330
+          },
+          "max_inclusive": {
+           "absolute": 456
+          }
+         },
+         "weight": 1
+        }
+       ]
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "range": [
+    -1024,
+    2048
+   ],
+   "center": [
+    0,
+    0
+   ]
+  },
+  "s9_113": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:weighted_list",
+       "distribution": [
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -1000
+          },
+          "max_inclusive": {
+           "absolute": -888
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -881
+          },
+          "max_inclusive": {
+           "absolute": -769
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -762
+          },
+          "max_inclusive": {
+           "absolute": -650
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -643
+          },
+          "max_inclusive": {
+           "absolute": -531
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -524
+          },
+          "max_inclusive": {
+           "absolute": -412
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -405
+          },
+          "max_inclusive": {
+           "absolute": -293
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -286
+          },
+          "max_inclusive": {
+           "absolute": -174
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -167
+          },
+          "max_inclusive": {
+           "absolute": -55
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -48
+          },
+          "max_inclusive": {
+           "absolute": 64
+          }
+         },
+         "weight": 1
+        }
+       ]
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "range": [
+    -1024,
+    2048
+   ],
+   "center": [
+    0,
+    0
+   ]
+  },
+  "s7_107": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:weighted_list",
+       "distribution": [
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -1000
+          },
+          "max_inclusive": {
+           "absolute": -894
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -887
+          },
+          "max_inclusive": {
+           "absolute": -781
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -774
+          },
+          "max_inclusive": {
+           "absolute": -668
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -661
+          },
+          "max_inclusive": {
+           "absolute": -555
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -548
+          },
+          "max_inclusive": {
+           "absolute": -442
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -435
+          },
+          "max_inclusive": {
+           "absolute": -329
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -322
+          },
+          "max_inclusive": {
+           "absolute": -216
+          }
+         },
+         "weight": 1
+        }
+       ]
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "range": [
+    -1024,
+    2048
+   ],
+   "center": [
+    0,
+    0
+   ]
+  },
+  "s5_101": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:weighted_list",
+       "distribution": [
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -1000
+          },
+          "max_inclusive": {
+           "absolute": -900
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -893
+          },
+          "max_inclusive": {
+           "absolute": -793
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -786
+          },
+          "max_inclusive": {
+           "absolute": -686
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -679
+          },
+          "max_inclusive": {
+           "absolute": -579
+          }
+         },
+         "weight": 1
+        },
+        {
+         "data": {
+          "type": "minecraft:uniform",
+          "min_inclusive": {
+           "absolute": -572
+          },
+          "max_inclusive": {
+           "absolute": -472
+          }
+         },
+         "weight": 1
+        }
+       ]
+      },
+      "yScale": 1.0,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.02,
+       "thickness": 1.0,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 1.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "range": [
+    -1024,
+    2048
+   ],
+   "center": [
+    0,
+    0
+   ]
+  }
+ }
+}

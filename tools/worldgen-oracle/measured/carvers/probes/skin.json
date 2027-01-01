@@ -1,0 +1,2618 @@
+{
+ "dims": {
+  "marker0": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 99
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:sequence",
+        "sequence": [
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 99
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:grass_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:block",
+          "result_state": {
+           "Name": "minecraft:gold_block"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "marker1": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 97
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:sequence",
+        "sequence": [
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 99
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:grass_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:block",
+          "result_state": {
+           "Name": "minecraft:gold_block"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "byheight0": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 99
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:sequence",
+        "sequence": [
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 99
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:grass_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 98
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:gold_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 97
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:iron_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:block",
+          "result_state": {
+           "Name": "minecraft:diamond_block"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "byheight1": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 97
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:sequence",
+        "sequence": [
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 99
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:grass_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 98
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:gold_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 97
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:iron_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:block",
+          "result_state": {
+           "Name": "minecraft:diamond_block"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "mycelium0": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 99
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:mycelium"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "mycelium1": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 97
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:mycelium"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "podzol0": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 99
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:podzol"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "podzol1": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 97
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:podzol"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "coarse0": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 99
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:grass_block"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:coarse_dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "coarse1": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 97
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:grass_block"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:coarse_dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "grass20": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 99
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 1,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:grass_block"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "grass21": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 97
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 1,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:grass_block"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "buried0": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 99
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:stone"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 1,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:grass_block"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 4,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "buried1": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 97
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:stone"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 1,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:grass_block"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 4,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "depth0": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 99
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:sequence",
+        "sequence": [
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 99
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:grass_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:block",
+          "result_state": {
+           "Name": "minecraft:gold_block"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "ceiling"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:emerald_block"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "depth1": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 97
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:sequence",
+        "sequence": [
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 99
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:grass_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:block",
+          "result_state": {
+           "Name": "minecraft:gold_block"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "ceiling"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:emerald_block"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "nothing0": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 99
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:y_above",
+        "anchor": {
+         "absolute": 99
+        },
+        "surface_depth_multiplier": 0,
+        "add_stone_depth": false
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:grass_block"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "nothing1": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 97
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:y_above",
+        "anchor": {
+         "absolute": 99
+        },
+        "surface_depth_multiplier": 0,
+        "add_stone_depth": false
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:grass_block"
+        }
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "radius": 8
+  },
+  "wet110": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 98
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:sequence",
+        "sequence": [
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 99
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:grass_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": -1,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:gold_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": 0,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:iron_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:block",
+          "result_state": {
+           "Name": "minecraft:diamond_block"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    },
+    "sea_level": 110
+   },
+   "radius": 8
+  },
+  "wet110lava": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 98
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": 98
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:sequence",
+        "sequence": [
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 99
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:grass_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": -1,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:gold_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": 0,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:iron_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:block",
+          "result_state": {
+           "Name": "minecraft:diamond_block"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    },
+    "sea_level": 110
+   },
+   "radius": 8
+  },
+  "wet99": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 98
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:sequence",
+        "sequence": [
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 99
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:grass_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": -1,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:gold_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": 0,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:iron_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:block",
+          "result_state": {
+           "Name": "minecraft:diamond_block"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    },
+    "sea_level": 99
+   },
+   "radius": 8
+  },
+  "wet99lava": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 98
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": 98
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:sequence",
+        "sequence": [
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 99
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:grass_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": -1,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:gold_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": 0,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:iron_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:block",
+          "result_state": {
+           "Name": "minecraft:diamond_block"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    },
+    "sea_level": 99
+   },
+   "radius": 8
+  },
+  "wet98": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 98
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:sequence",
+        "sequence": [
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 99
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:grass_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": -1,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:gold_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": 0,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:iron_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:block",
+          "result_state": {
+           "Name": "minecraft:diamond_block"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    },
+    "sea_level": 98
+   },
+   "radius": 8
+  },
+  "wet98lava": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 98
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": 98
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:sequence",
+        "sequence": [
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 99
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:grass_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": -1,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:gold_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": 0,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:iron_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:block",
+          "result_state": {
+           "Name": "minecraft:diamond_block"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    },
+    "sea_level": 98
+   },
+   "radius": 8
+  },
+  "dry": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 98
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:sequence",
+        "sequence": [
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 99
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:grass_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": -1,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:gold_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": 0,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:iron_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:block",
+          "result_state": {
+           "Name": "minecraft:diamond_block"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    },
+    "sea_level": -64
+   },
+   "radius": 8
+  },
+  "drylava": {
+   "carvers": [
+    {
+     "type": "minecraft:canyon",
+     "config": {
+      "probability": 0.08,
+      "y": {
+       "absolute": 98
+      },
+      "yScale": 0.6,
+      "lava_level": {
+       "absolute": 98
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "vertical_rotation": 0.0,
+      "shape": {
+       "distance_factor": 0.25,
+       "thickness": 0.5,
+       "width_smoothness": 1,
+       "horizontal_radius_factor": 2.0,
+       "vertical_radius_default_factor": 1.0,
+       "vertical_radius_center_factor": 0.0
+      }
+     }
+    }
+   ],
+   "density": {
+    "type": "minecraft:y_clamped_gradient",
+    "from_y": 0,
+    "to_y": 200,
+    "from_value": 1.0,
+    "to_value": -1.0
+   },
+   "settings": {
+    "surface_rule": {
+     "type": "minecraft:sequence",
+     "sequence": [
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 0,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:sequence",
+        "sequence": [
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:y_above",
+           "anchor": {
+            "absolute": 99
+           },
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:grass_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": -1,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:gold_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:condition",
+          "if_true": {
+           "type": "minecraft:water",
+           "offset": 0,
+           "surface_depth_multiplier": 0,
+           "add_stone_depth": false
+          },
+          "then_run": {
+           "type": "minecraft:block",
+           "result_state": {
+            "Name": "minecraft:iron_block"
+           }
+          }
+         },
+         {
+          "type": "minecraft:block",
+          "result_state": {
+           "Name": "minecraft:diamond_block"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "minecraft:condition",
+       "if_true": {
+        "type": "minecraft:stone_depth",
+        "offset": 3,
+        "add_surface_depth": false,
+        "secondary_depth_range": 0,
+        "surface_type": "floor"
+       },
+       "then_run": {
+        "type": "minecraft:block",
+        "result_state": {
+         "Name": "minecraft:dirt"
+        }
+       }
+      }
+     ]
+    },
+    "sea_level": -64
+   },
+   "radius": 8
+  }
+ }
+}
