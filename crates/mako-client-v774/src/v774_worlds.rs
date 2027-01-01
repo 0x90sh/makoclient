@@ -16,7 +16,9 @@ use winit::keyboard::KeyCode;
 use crate::v774_chat::{FlatSpan, MARK_ITALIC, wrap_spans};
 use crate::v774_containers::{ContainerTextures, Sprite};
 use crate::v774_edit::{Field, Mods};
+use crate::v774_focus::{Way, step};
 use crate::v774_frames::{self, Behind};
+use crate::v774_option_tips;
 use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, shadowed};
 use crate::v774_server_hud::draw_span;
@@ -41,7 +43,7 @@ const HALF_W: f32 = 150.0;
 const SMALL_W: f32 = 71.0;
 const FULL_W: f32 = 200.0;
 /// Save and Cancel on the edit screen.
-const EDIT_W: f32 = 97.0;
+const EDIT_W: f32 = 98.0;
 /// What a name, a seed or a search holds at most; the real client cuts a longer paste there, too.
 const MAX_TEXT: usize = 32;
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
@@ -116,8 +118,6 @@ struct Draft {
     tab: Tab,
     name: Field,
     seed: Field,
-    /// The text goes to the seed field or the name field.
-    typing: bool,
     mode: Mode,
     difficulty: u8,
     /// Whether commands are allowed, once the player has chosen.
@@ -162,6 +162,16 @@ enum Button {
     Cancel,
 }
 
+/// What can have the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spot {
+    /// The text box of the page.
+    Box,
+    /// The tabs of the create screen, which are one stop.
+    Tabs,
+    Button(Button),
+}
+
 pub struct WorldScreen {
     saves: SavesV774,
     worlds: Vec<WorldEntryV774>,
@@ -175,8 +185,11 @@ pub struct WorldScreen {
     text_held: bool,
     /// How far below the top of the scroll bar's thumb the mouse holds it.
     bar_held: Option<f32>,
-    /// The search box takes the typing until a world is clicked.
-    searching: bool,
+    focus: Option<Spot>,
+    /// The last input was a key, so what it is on explains itself (`b1_game-01` to `-03`).
+    by_key: bool,
+    /// A key pressed a button, or a tab was turned to.
+    clicked: bool,
     /// The slot of the picture of a world without one of its own in the icon sheet.
     icon_slot: Option<u16>,
     page: Page,
@@ -196,7 +209,9 @@ impl WorldScreen {
             search: text_box(""),
             text_held: false,
             bar_held: None,
-            searching: true,
+            focus: Some(Spot::Box),
+            by_key: false,
+            clicked: false,
             icon_slot: None,
             page: Page::List,
             message: None,
@@ -205,7 +220,7 @@ impl WorldScreen {
         };
         screen.refresh();
         if screen.worlds.is_empty() {
-            screen.page = Self::create_page();
+            screen.open(Self::create_page());
         }
         screen
     }
@@ -215,7 +230,6 @@ impl WorldScreen {
             tab: Tab::Game,
             name: text_box("New World"),
             seed: text_box(""),
-            typing: true,
             mode: Mode::Survival,
             difficulty: 2,
             commands: None,
@@ -250,25 +264,36 @@ impl WorldScreen {
         Some((field.text().to_owned(), field.cursor()))
     }
 
-    /// What the keyboard is on: a button, the text box, the bar with the tabs or the list.
+    /// What the keyboard is on.
     #[cfg(test)]
     fn focused(&self) -> String {
-        match &self.page {
-            Page::List if self.searching => "box",
-            Page::List => "list",
-            Page::Create(draft) if draft.typing => "box",
-            Page::Edit(_) => "box",
-            Page::Create(_) | Page::Delete => "none",
+        match self.focus {
+            Some(Spot::Box) => "box".to_owned(),
+            Some(Spot::Tabs) => "tabs".to_owned(),
+            Some(Spot::Button(button)) => format!("{button:?}"),
+            None => "none".to_owned(),
         }
-        .to_owned()
     }
 
     fn refresh(&mut self) {
         self.read_worlds();
         self.selected = None;
         self.scroll = 0.0;
-        self.searching = true;
+        self.focus = Some(Spot::Box);
         self.search.clear();
+    }
+
+    /// Opens a page. The question before a world is deleted starts with the keyboard nowhere: the
+    /// real client puts it on Delete when a key opened the question, where the same key pressed
+    /// twice deletes a world.
+    fn open(&mut self, page: Page) {
+        self.focus = (page != Page::Delete).then_some(Spot::Box);
+        self.page = page;
+    }
+
+    /// Whether a button was pressed by a key, or a tab turned to, since the last call.
+    pub fn take_click(&mut self) -> bool {
+        std::mem::take(&mut self.clicked)
     }
 
     /// The list again as it was left, with the same world picked and the same search.
@@ -282,6 +307,7 @@ impl WorldScreen {
         drop(shown);
         self.selected = still;
         self.page = Page::List;
+        self.focus = None;
     }
 
     fn read_worlds(&mut self) {
@@ -419,6 +445,7 @@ impl WorldScreen {
     }
 
     pub fn press(&mut self, cursor: (f32, f32), size: (f32, f32)) -> WorldAction {
+        self.by_key = false;
         if let Some((button, _)) = self
             .buttons(size)
             .into_iter()
@@ -427,17 +454,22 @@ impl WorldScreen {
             if !self.enabled(button) {
                 return WorldAction::None;
             }
-            // A clicked button takes the keyboard from the text field.
-            if let Page::Create(draft) = &mut self.page {
-                draft.typing = false;
-            }
+            self.focus = Some(Spot::Button(button));
             return self.click(button);
         }
-        if let Page::Create(draft) = &mut self.page {
-            draft.press(cursor, size);
+        if let Page::Create(draft) = &mut self.page
+            && let Some(index) = (0..TABS.len()).find(|&i| tab_rect(size.0, i).contains(cursor))
+        {
+            self.clicked = std::mem::replace(&mut draft.tab, TABS[index].0) != TABS[index].0;
+            // The bar takes the keyboard only when nothing had it (`1.21.11-worlds-keys2`, `e1_tabs`).
+            self.focus = matches!(self.focus, None | Some(Spot::Tabs)).then_some(Spot::Tabs);
+            return WorldAction::None;
         }
-        if self.page == Page::List && search_rect(size.0).contains(cursor) {
-            self.searching = true;
+        if self
+            .text_box(size)
+            .is_some_and(|(_, rect)| rect.contains(cursor))
+        {
+            self.focus = Some(Spot::Box);
         }
         if self.point_at(cursor, size, false) {
             self.text_held = true;
@@ -472,7 +504,7 @@ impl WorldScreen {
             .last_click
             .is_some_and(|(last, at)| last == index && now.duration_since(at) <= DOUBLE_CLICK);
         self.selected = Some(index);
-        self.searching = false;
+        self.focus = None;
         self.last_click = Some((index, now));
         // The arrow drawn over the picture plays at once.
         if (double || icon_rect(rect).contains(cursor))
@@ -483,20 +515,26 @@ impl WorldScreen {
         WorldAction::None
     }
 
-    /// The text box with the keyboard and where it is.
-    fn box_in_use(&mut self, size: (f32, f32)) -> Option<(&mut Field, Rect)> {
+    /// The text box of the page and where it is.
+    fn text_box(&mut self, size: (f32, f32)) -> Option<(&mut Field, Rect)> {
         match &mut self.page {
-            Page::List if self.searching => Some((&mut self.search, search_rect(size.0))),
+            Page::List => Some((&mut self.search, search_rect(size.0))),
             Page::Edit(name) => Some((name, edit_field(size))),
-            Page::Create(draft) => {
-                let rect = match draft.tab {
-                    Tab::Game => name_field(size),
-                    _ => seed_field(size),
-                };
-                Some((draft.field()?, rect))
-            }
-            Page::List | Page::Delete => None,
+            Page::Create(draft) => match draft.tab {
+                Tab::Game => Some((&mut draft.name, name_field(size))),
+                Tab::World => Some((&mut draft.seed, seed_field(size))),
+                Tab::More => None,
+            },
+            Page::Delete => None,
         }
+    }
+
+    /// The same while it has the keyboard.
+    fn box_in_use(&mut self, size: (f32, f32)) -> Option<(&mut Field, Rect)> {
+        if self.focus != Some(Spot::Box) {
+            return None;
+        }
+        self.text_box(size)
     }
 
     /// Puts the cursor of the box with the keyboard under the mouse. With `select` (shift) it
@@ -518,22 +556,22 @@ impl WorldScreen {
                 .selected_folder()
                 .map_or(WorldAction::None, WorldAction::Play),
             (Page::List, Button::Create) => {
-                self.page = Self::create_page();
+                self.open(Self::create_page());
                 WorldAction::None
             }
             (Page::List, Button::Delete) => {
-                self.page = Page::Delete;
+                self.open(Page::Delete);
                 WorldAction::None
             }
             (Page::List, Button::Edit) => {
                 if let Some(meta) = self.selected_meta() {
-                    self.page = Page::Edit(text_box(&meta.name));
+                    self.open(Page::Edit(text_box(&meta.name)));
                 }
                 WorldAction::None
             }
             (Page::List, Button::Recreate) => {
                 if let Some(meta) = self.selected_meta() {
-                    self.page = Page::Create(Draft::of(meta));
+                    self.open(Page::Create(Draft::of(meta)));
                 }
                 WorldAction::None
             }
@@ -580,8 +618,7 @@ impl WorldScreen {
             }
             (Page::Create(_), Button::Confirm) => self.create(),
             (_, Button::Cancel) => {
-                self.refresh();
-                self.page = Page::List;
+                self.back_to_list();
                 WorldAction::None
             }
             (Page::Delete, Button::Confirm) => {
@@ -590,8 +627,9 @@ impl WorldScreen {
                 {
                     self.message = Some(format!("Cannot delete the world: {error}"));
                 }
-                self.refresh();
-                self.page = Page::List;
+                self.selected = None;
+                self.scroll = 0.0;
+                self.back_to_list();
                 WorldAction::None
             }
             _ => WorldAction::None,
@@ -606,14 +644,14 @@ impl WorldScreen {
         let Page::Edit(name) = &self.page else {
             return;
         };
-        if name.text().trim().is_empty() {
-            return;
-        }
-        let renamed = self
-            .selected_folder()
-            .map(|folder| self.saves.rename(&folder, name.text()));
-        self.refresh();
-        self.page = Page::List;
+        let renamed = self.selected_folder().map(|folder| {
+            // The real list shows the folder in the place of a blank name. Worlds of ours have none.
+            let short: String = folder.chars().take(MAX_TEXT).collect();
+            let blank = name.text().trim().is_empty();
+            let name = if blank { short.as_str() } else { name.text() };
+            self.saves.rename(&folder, name)
+        });
+        self.back_to_list();
         if let Some(Err(error)) = renamed {
             self.message = Some(format!("Cannot rename the world: {error}"));
         }
@@ -666,44 +704,178 @@ impl WorldScreen {
         code: KeyCode,
         text: Option<&str>,
         mods: Mods,
-        (_, height): (f32, f32),
+        size: (f32, f32),
     ) -> WorldAction {
-        match &mut self.page {
-            Page::Create(draft) => match code {
-                KeyCode::Enter | KeyCode::NumpadEnter => return self.create(),
-                KeyCode::Escape => return self.click(Button::Cancel),
-                _ => {
-                    if let Some(field) = draft.field() {
-                        field.key(code, text, mods);
-                    }
+        if self.page == Page::List {
+            return self.list_key(code, text, mods, size.1);
+        }
+        self.by_key = true;
+        let writing = self.focus == Some(Spot::Box);
+        if code == KeyCode::Escape {
+            return self.click(Button::Cancel);
+        }
+        if let Some(tab) = self.tab_by_key(code, mods) {
+            self.turn_to(tab);
+            return WorldAction::None;
+        }
+        let way = Way::of(code, mods.shift)
+            .filter(|way| !writing || !matches!(way, Way::Left | Way::Right));
+        if let Some(way) = way {
+            self.walk(way, size);
+            return WorldAction::None;
+        }
+        match (code, self.focus) {
+            (
+                KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space,
+                Some(Spot::Button(button)),
+            ) => {
+                if self.enabled(button) {
+                    self.clicked = true;
+                    return self.click(button);
                 }
+            }
+            (KeyCode::Enter | KeyCode::NumpadEnter, _) => match self.page {
+                Page::Create(_) => return self.create(),
+                Page::Edit(_) => self.rename(),
+                Page::Delete | Page::List => {}
             },
-            Page::Edit(name) => match code {
-                KeyCode::Enter | KeyCode::NumpadEnter => self.rename(),
-                KeyCode::Escape => return self.click(Button::Cancel),
-                _ => {
-                    name.key(code, text, mods);
+            _ => {
+                if let Some((field, _)) = self.box_in_use(size) {
+                    field.key(code, text, mods);
                 }
-            },
-            Page::Delete if code == KeyCode::Escape => return self.click(Button::Cancel),
-            Page::List => match code {
-                KeyCode::Escape => return WorldAction::Quit,
-                KeyCode::ArrowUp => self.step(-1, height),
-                KeyCode::ArrowDown => self.step(1, height),
-                KeyCode::Enter | KeyCode::NumpadEnter => {
-                    if let Some(folder) = self.selected_folder() {
-                        return WorldAction::Play(folder);
-                    }
-                }
-                _ => {
-                    if self.searching && self.search.key(code, text, mods) {
-                        self.searched();
-                    }
-                }
-            },
-            Page::Delete => {}
+            }
         }
         WorldAction::None
+    }
+
+    fn list_key(
+        &mut self,
+        code: KeyCode,
+        text: Option<&str>,
+        mods: Mods,
+        height: f32,
+    ) -> WorldAction {
+        match code {
+            KeyCode::Escape => return WorldAction::Quit,
+            KeyCode::ArrowUp => self.step(-1, height),
+            KeyCode::ArrowDown => self.step(1, height),
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                if let Some(folder) = self.selected_folder() {
+                    return WorldAction::Play(folder);
+                }
+            }
+            _ => {
+                if self.focus == Some(Spot::Box) && self.search.key(code, text, mods) {
+                    self.searched();
+                }
+            }
+        }
+        WorldAction::None
+    }
+
+    /// Whether this key acts once each time it is pressed, however long it is held: otherwise the
+    /// key that opened a page would also answer it.
+    pub fn acts_once(&self, code: KeyCode) -> bool {
+        match code {
+            KeyCode::Enter | KeyCode::NumpadEnter => true,
+            KeyCode::Space => self.focus != Some(Spot::Box),
+            _ => false,
+        }
+    }
+
+    /// Everything the keyboard can go to, in the order of Tab.
+    fn spots(&mut self, size: (f32, f32)) -> Vec<(Spot, Rect)> {
+        let text = self.text_box(size).map(|(_, rect)| rect);
+        let mut spots: Vec<_> = self
+            .buttons(size)
+            .into_iter()
+            .filter(|(button, _)| self.enabled(*button))
+            .map(|(button, rect)| (Spot::Button(button), rect))
+            .collect();
+        let creating = match &self.page {
+            Page::Create(draft) => Some(draft.tab),
+            _ => None,
+        };
+        if let Some(rect) = text {
+            // The seed comes after the world's type.
+            let before = usize::from(creating == Some(Tab::World));
+            spots.insert(before, (Spot::Box, rect));
+        }
+        if creating.is_some() {
+            let (first, end) = (tab_rect(size.0, 0), tab_rect(size.0, TABS.len()));
+            let tabs = Rect::new(first.x, first.y, end.x - first.x, first.h);
+            spots.insert(0, (Spot::Tabs, tabs));
+        }
+        spots
+    }
+
+    fn walk(&mut self, way: Way, size: (f32, f32)) {
+        let spots = self.spots(size);
+        let creating = matches!(self.page, Page::Create(_));
+        let next = match (self.focus, way) {
+            (Some(Spot::Tabs), Way::Left | Way::Right) => {
+                self.turn_by(if way == Way::Left { -1 } else { 1 });
+                None
+            }
+            (Some(Spot::Tabs), Way::Down) => spots.get(1).map(|(spot, _)| *spot),
+            // `1.21.11-worlds-keys2`, `e1_tabs-00` to `-04`.
+            (None, Way::Up) if creating => {
+                let create = Spot::Button(Button::Confirm);
+                let shown = spots.iter().any(|(spot, _)| *spot == create);
+                shown.then_some(create)
+            }
+            (None, Way::Down | Way::Left | Way::Right) if creating => Some(Spot::Tabs),
+            _ => step(&spots, self.focus, way),
+        };
+        self.focus = next.or(self.focus);
+    }
+
+    /// The tab that Ctrl with Tab or a number leads to.
+    fn tab_by_key(&self, code: KeyCode, mods: Mods) -> Option<Tab> {
+        let Page::Create(draft) = &self.page else {
+            return None;
+        };
+        let at = TABS.iter().position(|(tab, ..)| *tab == draft.tab)?;
+        let index = match code {
+            _ if !mods.ctrl => return None,
+            KeyCode::Tab if mods.shift => (at + TABS.len() - 1) % TABS.len(),
+            KeyCode::Tab => (at + 1) % TABS.len(),
+            KeyCode::Digit1 => 0,
+            KeyCode::Digit2 => 1,
+            KeyCode::Digit3 => 2,
+            _ => return None,
+        };
+        Some(TABS[index].0)
+    }
+
+    /// The arrows on the bar turn to the tab beside the shown one; behind the last is none.
+    fn turn_by(&mut self, by: isize) {
+        let Page::Create(draft) = &self.page else {
+            return;
+        };
+        let at = TABS.iter().position(|(tab, ..)| *tab == draft.tab);
+        let next = at.and_then(|at| at.checked_add_signed(by));
+        if let Some((tab, ..)) = next.and_then(|next| TABS.get(next)) {
+            self.turn_to(*tab);
+        }
+    }
+
+    /// The keyboard leaves what goes away with the old tab.
+    fn turn_to(&mut self, tab: Tab) {
+        let Page::Create(draft) = &mut self.page else {
+            return;
+        };
+        if draft.tab == tab {
+            return;
+        }
+        draft.tab = tab;
+        self.clicked = true;
+        self.focus = self.focus.filter(|spot| {
+            matches!(
+                spot,
+                Spot::Tabs | Spot::Button(Button::Confirm | Button::Cancel)
+            )
+        });
     }
 
     fn searched(&mut self) {
@@ -727,7 +899,7 @@ impl WorldScreen {
             .and_then(|selected| shown.iter().position(|index| *index == selected));
         let next = at.map_or(0, |at| at.saturating_add_signed(by).min(last));
         self.selected = Some(shown[next]);
-        self.searching = false;
+        self.focus = None;
         // The whole entry stays in the list, going up and going down.
         let top = next as f32 * ENTRY_H;
         let view = height - LIST_FOOT - LIST_TOP;
@@ -827,7 +999,7 @@ impl WorldScreen {
                 let label = tr(lang, "selectWorld.enterName", "World Name");
                 let y = 28.0 + edit_shift(h);
                 shadowed(ui, (w / 2.0).floor() - 100.0, y, label, DISABLED);
-                draw_field(ui, edit_field((w, h)), name, true);
+                draw_field(ui, edit_field((w, h)), name, self.focus == Some(Spot::Box));
             }
             Page::Delete => {
                 let top = confirm_top(h);
@@ -852,8 +1024,9 @@ impl WorldScreen {
         }
         for (button, rect) in self.buttons((w, h)) {
             let enabled = self.enabled(button);
-            let hover = enabled && rect.contains(cursor);
-            draw_button(ui, rect, &self.label(button, lang), enabled, hover, TEXT);
+            let lit = rect.contains(cursor) || self.focus == Some(Spot::Button(button));
+            let label = self.label(button, lang);
+            draw_button(ui, rect, &label, enabled, enabled && lit, TEXT);
         }
         if let Some(message) = &self.message {
             // A server's reason for a kick can be long: its last line stays above the footer.
@@ -896,7 +1069,8 @@ impl WorldScreen {
         for (index, (tab, key, fallback)) in TABS.into_iter().enumerate() {
             let rect = tab_rect(w, index);
             let selected = tab == draft.tab;
-            v774_frames::tab(ui, rect, selected, rect.contains(cursor));
+            let lit = rect.contains(cursor) || selected && self.focus == Some(Spot::Tabs);
+            v774_frames::tab(ui, rect, selected, lit);
             let label = tr(lang, key, fallback);
             let width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
             let x = rect.x + (rect.w / 2.0).floor() - (width / 2.0).floor();
@@ -906,12 +1080,13 @@ impl WorldScreen {
                 ui.rect(x, 22.0, width, 1.0, rgb(WHITE), 0.0);
             }
         }
+        let typing = self.focus == Some(Spot::Box);
         match draft.tab {
             Tab::Game => {
                 let label = tr(lang, "selectWorld.enterName", "World Name");
                 shadowed(ui, centre - 104.0, 35.0 + shift, label, WHITE);
                 let field = name_field((w, h));
-                draw_field(ui, field, &draft.name, draft.typing);
+                draw_field(ui, field, &draft.name, typing);
             }
             Tab::World => {
                 let label = tr(
@@ -921,8 +1096,8 @@ impl WorldScreen {
                 );
                 shadowed(ui, centre - 155.0, 63.0 + shift, label, WHITE);
                 let field = seed_field((w, h));
-                draw_field(ui, field, &draft.seed, draft.typing);
-                if draft.seed.text().is_empty() && !draft.typing {
+                draw_field(ui, field, &draft.seed, typing);
+                if draft.seed.text().is_empty() && !typing {
                     let hint = tr(
                         lang,
                         "selectWorld.seedInfo",
@@ -939,22 +1114,29 @@ impl WorldScreen {
         }
     }
 
-    /// The hovered button's explanation below it, as the real widgets show it.
+    /// The explanation of the button under the mouse, or else of the one a key went to, as the real
+    /// widgets show it.
     fn draw_tooltip(&self, ui: &mut Ui, cursor: (f32, f32), lang: &Lang) {
-        let size = ui.size();
-        let Some((button, rect)) = self
-            .buttons(size)
-            .into_iter()
-            .find(|(_, rect)| rect.contains(cursor))
-        else {
-            return;
-        };
-        let Page::Create(draft) = &self.page else {
-            if matches!(self.page, Page::Edit(_)) && !self.enabled(button) && button != Button::Save
-            {
-                draw_hover_text(ui, cursor, rect, UNSUPPORTED);
+        let buttons = self.buttons(ui.size());
+        let under = buttons.iter().find(|(_, rect)| rect.contains(cursor));
+        if let Some((button, rect)) = under {
+            if let Some(text) = self.explanation(*button, lang) {
+                draw_hover_text(ui, cursor, *rect, text);
             }
             return;
+        }
+        let focused = |button| self.by_key && self.focus == Some(Spot::Button(button));
+        if let Some((button, rect)) = buttons.iter().find(|(button, _)| focused(*button))
+            && let Some(text) = self.explanation(*button, lang)
+        {
+            v774_option_tips::draw_focused(ui, text, *rect);
+        }
+    }
+
+    fn explanation<'a>(&self, button: Button, lang: &'a Lang) -> Option<&'a str> {
+        let Page::Create(draft) = &self.page else {
+            let missing = matches!(self.page, Page::Edit(_)) && button != Button::Save;
+            return (missing && !self.enabled(button)).then_some(UNSUPPORTED);
         };
         let key = match button {
             Button::Difficulty => format!(
@@ -966,12 +1148,10 @@ impl WorldScreen {
             _ => String::new(),
         };
         let unavailable = !self.enabled(button) && button != Button::Difficulty;
-        let text = match lang.get(&key) {
-            _ if unavailable => UNSUPPORTED,
-            Some(text) => text,
-            None => return,
-        };
-        draw_hover_text(ui, cursor, rect, text);
+        if unavailable {
+            return Some(UNSUPPORTED);
+        }
+        lang.get(&key).map(String::as_str)
     }
 
     fn draw_list(
@@ -983,8 +1163,9 @@ impl WorldScreen {
     ) {
         let (w, h) = ui.size();
         let foot = h - LIST_FOOT;
-        draw_field(ui, search_rect(w), &self.search, self.searching);
-        if self.search.text().is_empty() && !self.searching {
+        let searching = self.focus == Some(Spot::Box);
+        draw_field(ui, search_rect(w), &self.search, searching);
+        if self.search.text().is_empty() && !searching {
             let hint = tr(lang, "gui.selectWorld.search", "Search...");
             draw_hint(ui, search_rect(w), hint);
         }
@@ -1000,7 +1181,7 @@ impl WorldScreen {
                 continue;
             }
             if self.selected == Some(index) {
-                let edge = if self.searching { GREY } else { WHITE };
+                let edge = if searching { GREY } else { WHITE };
                 ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(edge), 0.0);
                 ui.rect(
                     rect.x + 1.0,
@@ -1183,7 +1364,6 @@ impl Draft {
             tab: Tab::Game,
             name: text_box(&meta.name),
             seed: text_box(&meta.seed.to_string()),
-            typing: true,
             mode,
             difficulty: meta.difficulty.min(3),
             commands: Some(meta.allows_commands()),
@@ -1207,30 +1387,6 @@ impl Draft {
 
     fn playable(&self) -> bool {
         !self.name.text().trim().is_empty() && WORLD_TYPES[self.world_type].2.is_some()
-    }
-
-    /// The text field of the tab being shown, while it has the keyboard.
-    fn field(&mut self) -> Option<&mut Field> {
-        match self.tab {
-            _ if !self.typing => None,
-            Tab::Game => Some(&mut self.name),
-            Tab::World => Some(&mut self.seed),
-            Tab::More => None,
-        }
-    }
-
-    fn press(&mut self, cursor: (f32, f32), size: (f32, f32)) {
-        if let Some(index) = (0..TABS.len()).find(|&i| tab_rect(size.0, i).contains(cursor)) {
-            self.tab = TABS[index].0;
-            self.typing = self.tab == Tab::Game;
-            return;
-        }
-        // A click beside the box leaves it the keyboard.
-        self.typing |= match self.tab {
-            Tab::Game => name_field(size).contains(cursor),
-            Tab::World => seed_field(size).contains(cursor),
-            Tab::More => false,
-        };
     }
 }
 
@@ -1358,9 +1514,7 @@ pub(crate) fn draw_hint(ui: &mut Ui, rect: Rect, text: &str) {
 
 /// A box with the cursor behind its text.
 fn text_box(text: &str) -> Field {
-    let mut field = Field::new(MAX_TEXT)
-        .with_gap(1.0)
-        .with_inverted_selection();
+    let mut field = Field::new(MAX_TEXT).with_gap(1.0).with_inverted_selection();
     field.set(text);
     field
 }
@@ -1515,7 +1669,7 @@ mod tests {
         screen.press(centre_of(&screen, Button::Mode), SIZE);
         screen.press(tab_centre(1), SIZE);
         screen.press(centre_of(&screen, Button::Type), SIZE);
-        let action = screen.key(KeyCode::Enter, None, Mods::default(), SIZE);
+        let action = screen.press(centre_of(&screen, Button::Confirm), SIZE);
         assert!(matches!(action, WorldAction::Play(_)));
         let worlds = SavesV774::new(Some(dir.path().join("saves-1.21.11"))).list();
         let meta = worlds[0].meta.as_ref().unwrap();
@@ -1670,7 +1824,7 @@ mod tests {
         let mut screen = screen(dir.path());
         screen.press(centre_of(&screen, Button::Mode), SIZE);
         assert!(matches!(
-            screen.key(KeyCode::Enter, None, Mods::default(), SIZE),
+            screen.press(centre_of(&screen, Button::Confirm), SIZE),
             WorldAction::Play(_)
         ));
         let worlds = SavesV774::new(Some(dir.path().join("saves-1.21.11"))).list();
@@ -1741,6 +1895,8 @@ mod tests {
         screen.press(centre_of(&screen, Button::Type), SIZE);
         screen.press(centre_of(&screen, Button::Type), SIZE);
         assert!(!screen.enabled(Button::Confirm));
+        let field = seed_field(SIZE);
+        screen.press((field.x + 5.0, field.y + 5.0), SIZE);
         assert_eq!(
             screen.key(KeyCode::Enter, None, Mods::default(), SIZE),
             WorldAction::None

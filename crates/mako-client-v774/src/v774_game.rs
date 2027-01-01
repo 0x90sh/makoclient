@@ -11279,8 +11279,10 @@ impl Game {
             }
             for (code, text, mods) in std::mem::take(&mut frame.keys) {
                 let (size, _) = self.gui_geometry();
-                if let Some(worlds) = &mut self.worlds {
-                    worlds.key(code, text.as_deref(), mods, size);
+                let worlds = self.worlds.as_mut();
+                let action = worlds.map(|worlds| worlds.key(code, text.as_deref(), mods, size));
+                if let Some(WorldAction::Backup(world)) = action {
+                    self.back_up_world(&world);
                 }
             }
         }
@@ -13609,6 +13611,9 @@ impl Game {
                                 worlds.press(cursor, size)
                             }
                         });
+                        if self.worlds.as_mut().is_some_and(WorldScreen::take_click) {
+                            self.sounds.play_button_click();
+                        }
                         self.world_action(action, event_loop);
                     } else if button == MouseButton::Left
                         && let Some(worlds) = &mut self.worlds
@@ -13832,12 +13837,15 @@ impl Game {
                 }
                 let (size, _) = self.gui_geometry();
                 if let Some(worlds) = &mut self.worlds {
-                    if pressed {
+                    if pressed && !(event.repeat && worlds.acts_once(code)) {
                         let mods = Mods {
                             ctrl: self.ctrl,
                             shift: self.shift,
                         };
                         let action = worlds.key(code, event.text.as_deref(), mods, size);
+                        if worlds.take_click() {
+                            self.sounds.play_button_click();
+                        }
                         self.world_action(action, event_loop);
                     }
                     return;

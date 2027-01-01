@@ -211,8 +211,14 @@ fn shift_and_a_click_or_dragging_selects_like_in_the_real_client() {
         let size = crate::v774_containers::TEXT_SIZE;
         let mut width = |text: &str| ui.text_width(text, size, Weight::Regular);
         let text = "one two three";
-        let before: f32 = text[..letter].chars().map(|c| width(c.encode_utf8(&mut [0; 4]))).sum();
-        (field.x + 4.0 + before + width(&text[letter..=letter]) * into, y)
+        let before: f32 = text[..letter]
+            .chars()
+            .map(|c| width(c.encode_utf8(&mut [0; 4])))
+            .sum();
+        (
+            field.x + 4.0 + before + width(&text[letter..=letter]) * into,
+            y,
+        )
     };
     let typed = |screen: &WorldScreen, cursor| {
         assert_eq!(screen.typed(), Some(("one two three".into(), cursor)));
@@ -635,4 +641,66 @@ fn enter_saves_a_blank_name_as_the_folder() {
     key(&mut screen, KeyCode::Enter);
     assert_eq!(screen.page, Page::List);
     assert_eq!(screen.selected_meta().unwrap().name, "mako-beta");
+}
+
+/// The sounds of `e1_tabs`: every other tab, by key or by mouse, and no sound for the shown one.
+#[test]
+fn keys_that_press_a_button_or_turn_a_tab_click() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = open(dir.path(), &Value::Array(Vec::new()));
+    let mut clicks = |code, mods| {
+        screen.key(code, None, mods, SIZE);
+        screen.take_click()
+    };
+    assert!(!clicks(KeyCode::Digit1, CTRL));
+    assert!(clicks(KeyCode::Digit2, CTRL));
+    assert!(!clicks(KeyCode::ArrowDown, PLAIN));
+    assert!(clicks(KeyCode::ArrowRight, PLAIN));
+    assert!(!clicks(KeyCode::ArrowRight, PLAIN), "behind the last tab");
+    assert!(!clicks(KeyCode::ArrowDown, PLAIN));
+    assert!(!clicks(KeyCode::Tab, PLAIN));
+    assert!(clicks(KeyCode::Enter, PLAIN), "Cancel");
+    click(&mut screen, Button::Create);
+    for (tab, sounds) in [(0, false), (1, true), (1, false)] {
+        click_tab(&mut screen, tab);
+        assert_eq!(screen.take_click(), sounds, "{tab}");
+    }
+}
+
+/// `b1_game-01`: with the keyboard on it a button explains itself, until the mouse is used.
+#[test]
+fn a_button_explains_itself_when_a_key_went_to_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = open(dir.path(), &Value::Array(Vec::new()));
+    let text = "Explore a mysterious world where you build, collect, craft, and fight monsters.";
+    let lang = Lang::from([("selectWorld.gameMode.survival.info".into(), text.into())]);
+    let drawn = |screen: &WorldScreen| {
+        let mut ui = Ui::new();
+        ui.begin(WINDOW.0, WINDOW.1, 2.0);
+        let textures = ContainerTextures::empty();
+        screen.draw(&mut ui, (0.0, 100.0), &lang, &textures, false);
+        ui.vertex_count()
+    };
+    walk(&mut screen, PLAIN, &[(KeyCode::Tab, "Mode")]);
+    let explained = drawn(&screen);
+    screen.press((0.0, 100.0), SIZE);
+    assert_eq!(screen.focused(), "Mode");
+    assert!(drawn(&screen) < explained);
+}
+
+/// Ours, not the real client's: a key held down must not delete or create a world.
+#[test]
+fn a_held_key_presses_nothing_again_but_still_types_and_walks() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = two_worlds(dir.path());
+    click(&mut screen, Button::Edit);
+    assert!(!screen.acts_once(KeyCode::Space), "it types");
+    key(&mut screen, KeyCode::Escape);
+    click(&mut screen, Button::Delete);
+    for code in [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space] {
+        assert!(screen.acts_once(code), "{code:?}");
+    }
+    for code in [KeyCode::Tab, KeyCode::ArrowDown, KeyCode::Backspace] {
+        assert!(!screen.acts_once(code), "{code:?}");
+    }
 }
