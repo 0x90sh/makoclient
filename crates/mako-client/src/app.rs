@@ -13650,15 +13650,22 @@ mod tests {
         let go = |app: &mut App, x: f64, there: bool| {
             app.sim.spawn(x, home[1], home[2], 0.0, 0.0);
             app.sim.sync_camera(&mut app.camera);
+            let under = mako_world::ColumnPos {
+                x: (x.floor() as i32) >> 4,
+                z: column.z,
+            };
             let deadline = Instant::now() + Duration::from_secs(60);
-            while app.world.column(column).is_some() != there {
+            while app.world.column(under).is_none() || app.world.column(column).is_some() != there {
                 assert!(Instant::now() < deadline, "the land does not change");
                 app.poll_practice(false);
                 std::thread::sleep(Duration::from_millis(5));
             }
         };
+        let clock = |app: &App| app.survival.as_ref().unwrap().total_ticks();
         go(&mut app, home[0] + 3000.0, false);
+        let left = clock(&app);
         pass(&mut app, 300);
+        assert_eq!(clock(&app), left + 300, "no time passed");
         go(&mut app, home[0], true);
         assert!(layer(&app, base) == before, "it went on without its land");
         let wanted = watched(&mut stayed, base, 200);
@@ -13694,7 +13701,8 @@ mod tests {
         let before = layer(&app, base);
         app.leave_game(Page::Title);
         app.wait_for_saves();
-        let file = saves.dir(&folder).unwrap().join("tiles.json");
+        let dir = saves.dir(&folder).unwrap();
+        let land = std::fs::read(dir.join("chunks.bin")).unwrap();
         let old = r#"{"signs":[{"position":[1,70,1],"lines":["a","b","c","d"]}]}"#;
         let broken = format!(
             r#"{{"signs":[{{"position":[1,70,1],"lines":["a","b","c","d"]}}],
@@ -13710,7 +13718,8 @@ mod tests {
             z = base[2] + 14,
         );
         for text in [old, &broken] {
-            std::fs::write(&file, text).unwrap();
+            std::fs::write(dir.join("chunks.bin"), &land).unwrap();
+            std::fs::write(dir.join("tiles.json"), text).unwrap();
             let mut again = zoom_app();
             again.enter_world_in(&saves, &folder);
             assert!(again.world_save.is_some(), "it does not open");
@@ -13720,6 +13729,8 @@ mod tests {
             pass(&mut again, 60);
             let corner = again.world.block(base[0] + 14, base[1], base[2] + 14);
             assert!(corner.is_air());
+            again.leave_game(Page::Title);
+            again.wait_for_saves();
         }
     }
 
