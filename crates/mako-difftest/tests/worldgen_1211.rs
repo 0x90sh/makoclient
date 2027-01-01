@@ -5,12 +5,12 @@
 //! is compared and a report is printed; without it the committed per-section hashes in
 //! `tests/golden/1.21.11/` are compared. `MAKO_WORLDGEN_BLEND=all` runs every blended-noise
 //! seeding hypothesis and reports each. The exact-chunk share may never drop below
-//! `tests/golden/1.21.11/ratchet.txt`. With `MAKO_WORLDGEN_SEEDS` and `MAKO_WORLDGEN_STAGES` (the
-//! oracle workflow sets both) a world that is missing from the folder is a failure too.
+//! `tests/golden/1.21.11/ratchet.txt`. The oracle lists the worlds of a folder in `worlds.txt`; a
+//! world that is missing is a failure too.
 
 #![allow(clippy::expect_used)]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -305,21 +305,25 @@ fn ratchet(stage: &str) -> f64 {
         .unwrap_or_else(|| panic!("ratchet.txt has no line for stage {stage}"))
 }
 
-type Worlds = BTreeSet<(String, String)>;
-
-/// The worlds that `MAKO_WORLDGEN_SEEDS` and `MAKO_WORLDGEN_STAGES` ask for and `found` lacks.
-fn missing_worlds(found: &Worlds, biome_stage: bool) -> Vec<String> {
-    let seeds = std::env::var("MAKO_WORLDGEN_SEEDS").unwrap_or_default();
-    let stages = std::env::var("MAKO_WORLDGEN_STAGES").unwrap_or_default();
-    stages
-        .split_whitespace()
-        .filter(|stage| (*stage == "B0") == biome_stage)
-        .flat_map(|stage| seeds.split_whitespace().map(move |seed| (seed, stage)))
-        .filter(|(seed, stage)| !found.contains(&((*seed).to_owned(), (*stage).to_owned())))
-        .map(|(seed, stage)| {
-            format!("the real server's world is missing: seed {seed} stage {stage}")
-        })
-        .collect()
+/// The files of the worlds that the oracle listed in the folder's `worlds.txt`, only those of
+/// the stages that `mine` takes. A file that is not there goes to `missing` instead.
+fn listed_worlds(
+    dir: &str,
+    ending: &str,
+    mine: impl Fn(&str) -> bool,
+    missing: &mut Vec<String>,
+) -> Vec<PathBuf> {
+    let list = Path::new(dir).join("worlds.txt");
+    let list = std::fs::read_to_string(&list)
+        .unwrap_or_else(|e| panic!("{}: {e}; the oracle writes it", list.display()));
+    let (found, lost): (Vec<_>, Vec<_>) = list
+        .lines()
+        .filter(|world| mine(world))
+        .map(|world| Path::new(dir).join(format!("{world}.{ending}.gz")))
+        .partition(|file| file.is_file());
+    let lost = lost.iter().map(|file| file.display());
+    missing.extend(lost.map(|file| format!("the real server's world is missing: {file}")));
+    found
 }
 
 /// Rows for the workflow's job summary, next to the report.
@@ -341,25 +345,16 @@ fn terrain_shape_matches_vanilla() {
     let mut failures = Vec::new();
 
     if let Ok(dir) = std::env::var("MAKO_WORLDGEN_GOLDEN") {
-        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
-            .expect("golden dir")
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.to_string_lossy().ends_with(".blocks.gz"))
-            .collect();
-        files.sort();
-        let mut found = Worlds::new();
-        if files.is_empty() {
-            let missing = missing_worlds(&found, false);
-            assert!(missing.is_empty(), "{}", missing.join("\n"));
+        let blocks = |world: &str| !world.contains("-B0");
+        let files = listed_worlds(&dir, "blocks", blocks, &mut failures);
+        if files.is_empty() && failures.is_empty() {
             // A biome-only run (stage B0); `biomes_match_vanilla` compares it.
-            eprintln!("no .blocks.gz in {dir}; nothing to compare for the terrain shape");
+            eprintln!("no blocks to compare in {dir}");
             return;
         }
         for file in files {
             let golden = read_golden(&file);
             assert!(!golden.chunks.is_empty(), "{} is empty", file.display());
-            found.insert((golden.seed_text.clone(), golden.stage.clone()));
             let floor = ratchet(&golden.stage);
             let seed = seed_from_text(&golden.seed_text).unwrap_or(0);
             // The stage's own noise settings and density overrides, written by the oracle.
@@ -457,7 +452,6 @@ fn terrain_shape_matches_vanilla() {
                 }
             }
         }
-        failures.extend(missing_worlds(&found, false));
     } else {
         // Committed hashes only.
         let mut found = false;
@@ -736,21 +730,10 @@ fn biomes_match_vanilla() {
         eprintln!("MAKO_WORLDGEN_JAR or MAKO_WORLDGEN_GOLDEN not set; skipping");
         return;
     };
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .expect("golden dir")
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            let s = p.to_string_lossy();
-            s.ends_with(".biomes.gz") && (s.contains("-B0.") || s.contains("-B0-"))
-        })
-        .collect();
-    files.sort();
-    let mut found = Worlds::new();
-    if files.is_empty() {
-        let missing = missing_worlds(&found, true);
-        assert!(missing.is_empty(), "{}", missing.join("\n"));
-        eprintln!("no B0 .biomes.gz in {dir}; skipping");
+    let mut missing = Vec::new();
+    let files = listed_worlds(&dir, "biomes", |world| world.contains("-B0"), &mut missing);
+    if files.is_empty() && missing.is_empty() {
+        eprintln!("no B0 in {dir}; skipping");
         return;
     }
     let table = biome_table().expect("MAKO_WORLDGEN_BIOME_PARAMS must be set for stage B0");
@@ -763,7 +746,6 @@ fn biomes_match_vanilla() {
         // Same layout as the block files: header line, then one byte per cell.
         let golden = read_golden(&file);
         assert!(!golden.chunks.is_empty(), "{} is empty", file.display());
-        found.insert((golden.seed_text.clone(), golden.stage.clone()));
         let seed = seed_from_text(&golden.seed_text).unwrap_or(0);
         let settings = match golden.preset.as_str() {
             "normal" => "minecraft:overworld".to_owned(),
@@ -966,7 +948,6 @@ fn biomes_match_vanilla() {
         let _ = std::fs::write(path, &report);
     }
     write_table("biomes.md", &summary);
-    let missing = missing_worlds(&found, true);
     assert!(missing.is_empty(), "{}", missing.join("\n"));
     assert!(
         worst >= floor,

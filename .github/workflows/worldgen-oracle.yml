@@ -28,10 +28,10 @@ on:
         description: Seeds (space separated; text seeds use the Java string hash)
         default: 0 1 -1 mako 7489375462958107353
       stages:
-        description: Stage data packs (space separated; B0 biomes, S0, P_NOCAVE, P_NO3D, P_3D, P_3DRAW, FULL)
+        description: Stage data packs (space separated; B0 biomes, S0, P_NOCAVE, P_NO3D, P_3D, P_3DRAW, SP_* surface probes, FULL)
         default: B0 S0
       runs:
-        description: JSON list of {preset, center, radius}
+        description: JSON list of {preset, center, radius}; "places" (biome names) instead of the center, and own "stages" and "seeds" if wanted
         default: '[{"preset":"normal","center":"0 0","radius":16}]'
       blend:
         description: Blended-noise seeding hypothesis (terrain, world, java or all)
@@ -53,8 +53,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 300 || 60 }}
     env:
-      MAKO_WORLDGEN_SEEDS: ${{ inputs.seeds || '0 mako 7489375462958107353' }}
-      MAKO_WORLDGEN_STAGES: ${{ inputs.stages || 'B0 S0' }}
+      SEEDS: ${{ inputs.seeds || '0 mako 7489375462958107353' }}
+      STAGES: ${{ inputs.stages || 'B0 S0' }}
       RUNS: ${{ inputs.runs || '[{"preset":"amplified","center":"0 0","radius":8},{"preset":"normal","center":"12000 -9000","radius":8},{"preset":"normal","center":"-15 -6","radius":4}]' }}
     steps:
       - uses: actions/checkout@v7
@@ -68,8 +68,8 @@ jobs:
         id: key
         run: |
           set -euo pipefail
-          read -r -a seeds <<< "$MAKO_WORLDGEN_SEEDS"
-          read -r -a stages <<< "$MAKO_WORLDGEN_STAGES"
+          read -r -a seeds <<< "$SEEDS"
+          read -r -a stages <<< "$STAGES"
           key="$(python3 -I tools/worldgen-oracle/oracle.py --key --runs "$RUNS" --stages "${stages[@]}" --seeds "${seeds[@]}")"
           echo "key=$key" >> "$GITHUB_OUTPUT"
       # Only what the server generated (plan, section 4.1). Jars and their JSON are fetched again every time.
@@ -83,8 +83,8 @@ jobs:
       - name: Golden worlds from the vanilla server
         run: |
           set -euo pipefail
-          read -r -a seeds <<< "$MAKO_WORLDGEN_SEEDS"
-          read -r -a stages <<< "$MAKO_WORLDGEN_STAGES"
+          read -r -a seeds <<< "$SEEDS"
+          read -r -a stages <<< "$STAGES"
           # The biome tests need the biome parameter list from the jar's data generator (never committed).
           python3 -I tools/worldgen-oracle/oracle.py --work "$RUNNER_TEMP/wg" --out golden --reuse \
             --reports "$RUNNER_TEMP/wg/generated" --runs "$RUNS" --stages "${stages[@]}" --seeds "${seeds[@]}"
