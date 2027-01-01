@@ -23,7 +23,8 @@ One data pack per question (`tools/worldgen-oracle/surface_probes.py`): one biom
 | `SP_FLOOR`, `SP_WATER_DEPTH` | The stone depth from above is a count that only air restarts. Water and lava leave it as it is. This was the wrong dirt, gravel and sand: our count restarted under cave water (27007, 74251 and 5505 wrong blocks in three worlds, 0 now) |
 | `SP_CEILING` | The stone depth from below restarts at every block that is not stone |
 | `SP_WATER` | The water height is one above the highest fluid block since the last air |
-| `SP_DEPTH`, `SP_HOLE` | Surface depth is the noise `surface` times 2.75, plus 3, plus the column's random times 0.25, rounded down |
+| `SP_DEPTH` | Surface depth is the noise `surface` times 2.75, plus 3, plus the column's random times 0.25, rounded down |
+| `SP_HOLE`, `SP_HOLE_STRONG` | `hole` is a surface depth of 0 or less (run 53176667309) |
 | `SP_SECONDARY` | `secondary_depth_range` is multiplied by half of (noise `surface_secondary` + 1) and rounded down |
 | `SP_LEVEL_100`, `_FRACTION`, `_NEGATIVE` | `above_preliminary_surface` starts at the level, rounded down, minus 8, plus the surface depth |
 | `SP_LEVEL_WAVES` | The level is taken at every 16th block, rounded down there, and straight between. Cells of 1, 2, 4, 8 and 32 do not fit, nor do corners that are not rounded |
@@ -55,7 +56,25 @@ The rule then predicted the tables of 10 seeds that were not part of the search,
 
 The AI that did this work wrote down before the first probe what it seemed to remember: the corners 16 apart with the margin of 8, the steep difference of 4 (both were in the branch already), a band table of about 192 entries from a random named `clay_bands` with orange first and white with light gray last, a rounded band offset, and the three noises of the pillars with a square and a cap. Each of these was then left open in the search or read from the measured tables, and the searches included values around it.
 
+## Biomes at chunk borders
+
+A block near a chunk border can take its biome from a cell of the next chunk. Where two biomes are exactly as close, the order of the lookups decides (see `BiomeSource::fill_chunk`), so such a cell is taken from the next chunk's own biomes. A lookup of the single cell gave wrong blocks along some borders.
+
+## Result
+
+Stage T0, 27 areas: three seeds, each near the origin, far away, amplified, and around the nearest badlands, eroded badlands, frozen ocean, swamp, mangrove swamp and windswept hills (run 53176667309). Of 103,192,891 blocks that are not air, 1,281,793 were wrong before this work and 36,714 are now:
+
+| Wrong blocks | Cause |
+| --- | --- |
+| 36,081 | Icebergs of frozen oceans, not built yet. 23 of these are single blocks of `ice` on open water, which froze while the server ran |
+| 632 | Exact biome ties, where the order of the game's own list decides (see the plan, "State") |
+| 1 | Changed in the running server: a second run of the real server has the same block as we do |
+
+The real server does not repeat itself exactly either: two runs of one area with a frozen ocean (seed 7489375462958107353, chunk 12000 -9000, run 53180707356) differ in 54 blocks.
+
+21 of the 27 areas have no wrong block. All 32 probes have none in 104 worlds.
+
 ## Not matching yet
 
 - Icebergs of frozen oceans.
-- The noise in the biome temperature is left out.
+- The noise in the biome temperature is left out. No area showed a difference that it explains.
