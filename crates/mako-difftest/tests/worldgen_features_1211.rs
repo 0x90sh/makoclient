@@ -1,9 +1,11 @@
 #![allow(clippy::expect_used)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
 use mako_integrated_server::v774::worldgen::decorate::Decorator;
 use mako_integrated_server::v774::worldgen::decorate::blocks::{Blocks, State};
@@ -183,29 +185,193 @@ impl World {
         }
     }
 
-    fn decorate(&self, order: ChunkOrder) -> Region {
-        let chunks = self
-            .terrain
-            .iter()
+    fn decorate(&self, order: &[(i32, i32)]) -> Region {
+        self.decorate_part(self.low, self.side, order)
+    }
+
+    fn base(&self, (cx, cz): (i32, i32)) -> &(Vec<State>, Vec<u16>) {
+        &self.terrain[((cz - self.low.1) * self.side.0 + cx - self.low.0) as usize]
+    }
+
+    fn decorate_part(&self, low: (i32, i32), side: (i32, i32), order: &[(i32, i32)]) -> Region {
+        let chunks = (0..side.0 * side.1)
+            .map(|i| self.base((low.0 + i % side.0, low.1 + i / side.0)))
             .map(|(states, biomes)| RegionChunk {
                 states: states.clone(),
                 biomes: biomes.clone(),
             })
             .collect();
-        let mut region = Region::new(
-            self.low,
-            self.side,
-            self.bounds,
-            self.zoom_seed,
-            &self.blocks,
-            chunks,
-        )
-        .expect("region");
-        for (cx, cz) in order.chunks(self.low, self.side) {
+        let mut region = Region::new(low, side, self.bounds, self.zoom_seed, &self.blocks, chunks)
+            .expect("region");
+        for &(cx, cz) in order {
             self.decorator.decorate(&mut region, &self.blocks, cx, cz);
         }
         region
     }
+}
+
+type Chunk = (i32, i32);
+
+struct Before {
+    first: Chunk,
+    then: Chunk,
+    votes: u32,
+    against: u32,
+}
+
+/// Which of two chunks the real server decorated first, for every pair that can touch the same
+/// blocks: both orders are played on the bare terrain and compared with its blocks.
+fn who_came_first(world: &World, golden: &Golden) -> Vec<Before> {
+    let index: HashMap<Chunk, usize> = golden
+        .chunks
+        .iter()
+        .enumerate()
+        .map(|(i, &at)| (at, i))
+        .collect();
+    let wanted: Vec<Option<State>> = golden
+        .palette
+        .iter()
+        .map(|entry| world.blocks.find(entry))
+        .collect();
+    let column = world.bounds.1 as usize * 256;
+    let decorated = ChunkOrder(4).chunks(world.low, world.side);
+    let inside: HashSet<Chunk> = decorated.iter().copied().collect();
+    let mut pairs = Vec::new();
+    for &a in &decorated {
+        for dz in 0..=2 {
+            for dx in -2..=2 {
+                let b = (a.0 + dx, a.1 + dz);
+                if (dz > 0 || dx > 0) && inside.contains(&b) {
+                    pairs.push((a, b));
+                }
+            }
+        }
+    }
+    let next = AtomicUsize::new(0);
+    let found = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..std::thread::available_parallelism().map_or(1, usize::from) {
+            scope.spawn(|| {
+                while let Some(&(a, b)) = pairs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let low = (a.0.min(b.0) - 1, a.1.min(b.1) - 1);
+                    let side = (a.0.max(b.0) + 2 - low.0, a.1.max(b.1) + 2 - low.1);
+                    let ab = world.decorate_part(low, side, &[a, b]);
+                    let ba = world.decorate_part(low, side, &[b, a]);
+                    let mut votes = [0u32; 2];
+                    for z in low.1..low.1 + side.1 {
+                        for x in low.0..low.0 + side.0 {
+                            let Some(&i) = index.get(&(x, z)) else {
+                                continue;
+                            };
+                            let theirs = &golden.blocks[i * column..(i + 1) * column];
+                            let (ab, ba) = (ab.chunk(x, z), ba.chunk(x, z));
+                            let (ab, ba) = (ab.expect("chunk"), ba.expect("chunk"));
+                            for k in 0..column {
+                                if ab[k] != ba[k] {
+                                    let want = wanted[usize::from(theirs[k])];
+                                    votes[0] += u32::from(want == Some(ab[k]));
+                                    votes[1] += u32::from(want == Some(ba[k]));
+                                }
+                            }
+                        }
+                    }
+                    let (first, then, votes, against) = if votes[0] >= votes[1] {
+                        (a, b, votes[0], votes[1])
+                    } else {
+                        (b, a, votes[1], votes[0])
+                    };
+                    if votes > against {
+                        found.lock().expect("pairs").push(Before {
+                            first,
+                            then,
+                            votes,
+                            against,
+                        });
+                    }
+                }
+            });
+        }
+    });
+    let mut found = found.into_inner().expect("pairs");
+    found.sort_by_key(|p| (p.against, std::cmp::Reverse(p.votes), p.first, p.then));
+    found
+}
+
+fn reaches(after: &HashMap<Chunk, Vec<Chunk>>, from: Chunk, to: Chunk) -> bool {
+    let mut open = vec![from];
+    let mut seen = HashSet::new();
+    while let Some(at) = open.pop() {
+        if at == to {
+            return true;
+        }
+        if seen.insert(at) {
+            open.extend(after.get(&at).into_iter().flatten());
+        }
+    }
+    false
+}
+
+fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
+    let pairs = who_came_first(world, golden);
+    let mut after: HashMap<Chunk, Vec<Chunk>> = HashMap::new();
+    let mut waits: HashMap<Chunk, usize> = HashMap::new();
+    let (mut split, mut circular) = (0, Vec::new());
+    for pair in &pairs {
+        split += usize::from(pair.against > 0);
+        if reaches(&after, pair.then, pair.first) {
+            circular.push(format!(
+                "{:?} before {:?} ({} to {})",
+                pair.first, pair.then, pair.votes, pair.against
+            ));
+            continue;
+        }
+        after.entry(pair.first).or_default().push(pair.then);
+        *waits.entry(pair.then).or_default() += 1;
+    }
+    println!(
+        "    order recovered from {} chunk pairs, {split} with votes for both, {} that would close a circle {circular:?}",
+        pairs.len(),
+        circular.len(),
+    );
+    let all = ChunkOrder(4).chunks(world.low, world.side);
+    let mut ready: Vec<Chunk> = all
+        .iter()
+        .copied()
+        .filter(|at| !waits.contains_key(at))
+        .collect();
+    let mut order = Vec::with_capacity(all.len());
+    while let Some(at) = ready.pop() {
+        order.push(at);
+        for &then in after.get(&at).into_iter().flatten() {
+            let left = waits.entry(then).or_default();
+            *left -= 1;
+            if *left == 0 {
+                ready.push(then);
+            }
+        }
+    }
+    assert_eq!(order.len(), all.len());
+    order
+}
+
+fn misses(world: &World, golden: &Golden, region: &Region) -> Vec<String> {
+    let column = world.bounds.1 as usize * 256;
+    let mut found = Vec::new();
+    for (i, &(cx, cz)) in golden.chunks.iter().enumerate() {
+        let ours = region.chunk(cx, cz).expect("chunk");
+        let theirs = &golden.blocks[i * column..(i + 1) * column];
+        for k in 0..column {
+            let want = golden.palette[usize::from(theirs[k])].as_str();
+            let got = world.blocks.info(ours[k]).text.as_str();
+            if want != got {
+                let x = cx * 16 + (k % 16) as i32;
+                let z = cz * 16 + (k / 16 % 16) as i32;
+                let y = world.bounds.0 + (k / 256) as i32;
+                found.push(format!("({x}, {y}, {z}) vanilla {want} ours {got}"));
+            }
+        }
+    }
+    found
 }
 
 struct Outcome {
@@ -215,7 +381,9 @@ struct Outcome {
 }
 
 fn compare(world: &World, golden: &Golden) -> Outcome {
-    let regions: Vec<Region> = ChunkOrder::all().map(|o| world.decorate(o)).collect();
+    let regions: Vec<Region> = ChunkOrder::all()
+        .map(|o| world.decorate(&o.chunks(world.low, world.side)))
+        .collect();
     let column = world.bounds.1 as usize * 256;
     assert_eq!(golden.blocks.len(), golden.chunks.len() * column);
     let mut decorated = 0u64;
@@ -320,6 +488,20 @@ fn decoration_matches_vanilla() {
         assert!(pack.is_dir(), "no data pack for stage {}", golden.stage);
         let world = World::new(Path::new(&jar), &golden, &pack, report.as_deref());
         let outcome = compare(&world, &golden);
+        let started = Instant::now();
+        let order = recovered_order(&world, &golden);
+        println!("    found in {:.1} s", started.elapsed().as_secs_f64());
+        let started = Instant::now();
+        let region = world.decorate(&order);
+        println!(
+            "    decoration takes {:.2} ms per chunk",
+            started.elapsed().as_secs_f64() * 1000.0 / order.len() as f64
+        );
+        let left = misses(&world, &golden, &region);
+        println!("    {} wrong blocks in the recovered order", left.len());
+        for line in left.iter().take(40) {
+            println!("    {line}");
+        }
         assert!(outcome.decorated > 0, "nothing was decorated");
         let noise = outcome.best_order as f64 / outcome.decorated as f64;
         if outcome.wrong > 0 || noise > ORDER_NOISE {
