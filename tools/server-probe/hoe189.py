@@ -652,10 +652,26 @@ class Arena:
         server.send("effect @a instant_health 1 5")
         server.send("effect @a saturation 1 10")
 
-    def ready(self):
-        for p in self.pairs:
-            p.victim.fence()
-            p.hitter.fence()
+    def ready(self, times=2):
+        """All fences at once: one after the other they would take seconds."""
+        bots = [b for p in self.pairs for b in (p.victim, p.hitter)]
+        for b in bots:
+            if b.health <= 0:
+                b.respawn()
+                b.fence(1)
+                [p for p in self.pairs if b in (p.victim, p.hitter)][0].home()
+        for _ in range(times):
+            for b in bots:
+                with b.news:
+                    b.marks += 1
+            self.server.send("\n".join(f'tellraw {b.name} {{"text":"#{b.marks}#"}}' for b in bots))
+            end = time.time() + 60
+            for b in bots:
+                with b.news:
+                    while b.mark < b.marks:
+                        if not b.alive or time.time() > end:
+                            raise SystemExit(f"{b.name} waits in vain: {b.why}")
+                        b.news.wait(1)
 
     def round(self, strike, wait=0.62):
         """Everybody is healed, every pair strikes once; what each victim lost and how its armour wore."""
@@ -668,8 +684,11 @@ class Arena:
             p.hitter.take()
             before.append((p.victim.health, worn(p.victim), p.hitter.health))
         began = time.time()
-        for i, p in enumerate(self.pairs):
-            strike(i, p)
+        threads = [threading.Thread(target=strike, args=(i, p)) for i, p in enumerate(self.pairs)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
         self.ready()
         time.sleep(max(0, wait - (time.time() - began)))
         self.ready()
@@ -693,13 +712,20 @@ def tally(rows):
     return sorted(([*k, n] for k, n in Counter((r["lost"], str(r["wear"]), r["hitter_lost"]) for r in rows).items()), key=str)
 
 
-def part_armour(server, out, pairs=12):
+def part_armour(server, out, pairs=10):
     a = Arena(server, pairs)
     server.send("gamerule doMobLoot false")
     result = {}
 
     def melee(i, p):
         p.hitter.attack(p.victim.own)
+
+    def whole(clothes):
+        """The same armour, unbreakable, so that it is the same after hundreds of blows."""
+        return [
+            piece and (piece[0], piece[1].replace("{", "{Unbreakable:1,", 1) if piece[1] else "{Unbreakable:1}")
+            for piece in clothes
+        ]
 
     def spread(configs, rounds, strike=melee, wait=0.62, arm=None):
         """configs: list of (label, suit, damage); shared out over the pairs, `rounds` samples each."""
@@ -745,7 +771,7 @@ def part_armour(server, out, pairs=12):
     prot.append(("4 x Fire Protection 4, a blow", suit("iron", [(1, 4)]), 10))
     prot.append(("4 x Blast Protection 4, a blow", suit("iron", [(3, 4)]), 10))
     prot.append(("4 x Projectile Protection 4, a blow", suit("iron", [(4, 4)]), 10))
-    save("protection", spread(prot, 240))
+    save("protection", spread([(a, whole(b), c) for a, b, c in prot], 240))
 
     def fall(height):
         def strike(i, p):
@@ -775,7 +801,7 @@ def part_armour(server, out, pairs=12):
         ("Blast Protection 4", suit("iron", [(3, 4)]), 1),
         ("Projectile Protection 4", suit("iron", [(4, 4)]), 1),
     ]
-    save("fall 13", spread(clothes, 150, fall(13)))
+    save("fall 13", spread([(a, whole(b), c) for a, b, c in clothes], 60, fall(13)))
     save("fall 3.5, 5, 8", {str(h): spread(clothes[:2], 1, fall(h)) for h in (3.0, 3.5, 4.0, 5.0, 8.0)})
     a.server.send("effect @a instant_health 1 5")
     for p in a.pairs:
@@ -786,7 +812,7 @@ def part_armour(server, out, pairs=12):
         server.send(f"summon Arrow {p.x} 7.5 {p.z} {{Motion:[0.0d,-2.0d,0.0d],damage:5.0d,pickup:0b}}")
 
     def blast(i, p):
-        server.send(f"summon PrimedTnt {p.x + 4} 4 {p.z} {{Fuse:0b}}")
+        server.send(f"summon PrimedTnt {p.x + 6} 4 {p.z} {{Fuse:0b}}")
 
     def magic(i, p):
         server.send(f"effect V{p.number} instant_damage 1 1")
@@ -840,15 +866,27 @@ def part_armour(server, out, pairs=12):
     def zombie(i, p):
         server.send(f"summon Zombie {p.x} 4 {p.z + 1.2} {{Silent:1b,Attributes:[{{Name:generic.followRange,Base:3}}]}}")
 
+    def singles(number):
+        return [("iron", whole(suit("iron")), 1)] + [(f"level {level} on the chest", whole(suit("iron", {1: [(number, level)]})), 1) for level in (1, 2, 3, 4)]
+
+    server.send("time set 18000")
+    save("Projectile Protection against an arrow", spread(singles(4), 60, arrow, 0.7))
+    save("Blast Protection against a blast", spread(singles(3), 60, blast, 0.8))
+    save("Fire Protection against lava", spread(singles(1), 60, block_at_feet("lava"), 1.2))
+    save("Feather Falling", spread(singles(2), 60, fall(13)))
+    save("Protection against a blow", spread(singles(0), 60))
+    for p in a.pairs:
+        p.home()
+    a.ready()
     wide = clothes[:2] + clothes[6:7] + clothes[9:12] + [("iron again", suit("iron"), 1), ("bare again", suit("none"), 1)]
     server.send("time set 18000")
     for name, strike, wait, samples in (
-        ("arrow", arrow, 0.7, 60),
-        ("blast", blast, 0.7, 60),
-        ("magic", magic, 0.62, 60),
+        ("arrow", arrow, 0.7, 6),
+        ("blast", blast, 0.8, 6),
+        ("magic", magic, 0.62, 30),
         ("cactus", cactus, 0.9, 6),
-        ("fire block", block_at_feet("fire"), 1.2, 30),
-        ("lava", block_at_feet("lava"), 1.2, 30),
+        ("fire block", block_at_feet("fire"), 1.2, 6),
+        ("lava", block_at_feet("lava"), 1.2, 6),
         ("in a wall", sand, 0.9, 6),
         ("void", void, 0.9, 6),
         ("wither", wither, 2.4, 6),
@@ -920,7 +958,8 @@ def part_armour(server, out, pairs=12):
     for level in (1, 2, 3):
         thorns.append((f"chest Thorns {level}", suit("iron", {1: [(7, level)]}), 4))
         thorns.append((f"4 x Thorns {level}", suit("iron", [(7, level)]), 4))
-    save("thorns", spread(thorns, 400))
+    save("thorns", spread([(a, whole(b), c) for a, b, c in thorns], 300))
+    save("thorns wear", spread(thorns, 60))
     save("thorns against an arrow", spread(thorns[-1:], 24, arrow, 0.7))
     save("unbreaking", spread([(f"Unbreaking {level}", suit("iron", [(34, level)]), 4) for level in (0, 1, 2, 3)], 240))
 
