@@ -67,7 +67,7 @@ fn broken(mode: GameMode, amount: i64) -> (Vec<i32>, i32) {
 /// without two orbs of one size: such a pair is one orb from the beginning now and then.
 #[test]
 fn a_broken_furnace_leaves_its_experience_in_orbs_of_fixed_sizes() {
-    let recording = recording();
+    let recording = recording("blocks.json");
     let splits: Vec<(i64, Vec<i32>)> = serde_json::from_value(recording["splits"].clone()).unwrap();
     let apart = |orbs: &[i32]| orbs.windows(2).all(|pair| pair[0] > pair[1]);
     let splits: Vec<_> = splits.into_iter().filter(|(_, orbs)| apart(orbs)).collect();

@@ -6,3 +6,4 @@
 mod blocks;
 mod client;
 mod furnace;
+mod orbs;

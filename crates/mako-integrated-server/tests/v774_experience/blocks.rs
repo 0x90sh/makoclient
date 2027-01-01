@@ -30,7 +30,7 @@ struct Row {
 
 /// What the real server gave a player, as far as these tests know the tool and the block.
 fn rows() -> Vec<Row> {
-    let recording = recording();
+    let recording = recording("blocks.json");
     let row = |row: &Value| {
         let text = |key: &str| row[key].as_str().unwrap().to_string();
         let (block, tool) = (text("block"), text("tool"));

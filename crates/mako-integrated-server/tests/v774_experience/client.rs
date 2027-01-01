@@ -14,7 +14,9 @@ use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
 use mako_protocol::v774::PROTOCOL;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
-use mako_protocol::v774::entities::clientbound::{RemoveEntities, SpawnEntity};
+use mako_protocol::v774::entities::clientbound::{
+    MoveEntityPos, RemoveEntities, SpawnEntity, SyncEntityPosition, TeleportEntity,
+};
 use mako_protocol::v774::entities::serverbound::{ContainerClick, PlayerAction, UseItemOn};
 use mako_protocol::v774::hud::clientbound::TakeItemEntity;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
@@ -213,6 +215,14 @@ pub enum Heard {
         id: i32,
     },
     Gone(Vec<i32>),
+    Moved {
+        id: i32,
+        by: [i16; 3],
+    },
+    Placed {
+        id: i32,
+        at: [f64; 3],
+    },
     Points(i32),
 }
 
@@ -366,6 +376,21 @@ impl Client {
                     });
                 values.collect()
             }
+            MoveEntityPos::ID => {
+                let moved = MoveEntityPos::decode(payload).unwrap();
+                let (id, by) = (moved.entity_id, [moved.dx, moved.dy, moved.dz]);
+                vec![Heard::Moved { id, by }]
+            }
+            TeleportEntity::ID => {
+                let to = TeleportEntity::decode(payload).unwrap();
+                let (id, at) = (to.entity_id, to.position);
+                vec![Heard::Placed { id, at }]
+            }
+            SyncEntityPosition::ID => {
+                let to = SyncEntityPosition::decode(payload).unwrap();
+                let (id, at) = (to.entity_id, to.position);
+                vec![Heard::Placed { id, at }]
+            }
             TakeItemEntity::ID => {
                 let id = TakeItemEntity::decode(payload).unwrap().item_entity_id;
                 vec![Heard::Take { id }]
@@ -384,14 +409,20 @@ impl Client {
 
     /// Everything about experience until nothing more comes.
     pub fn listen(&self) -> Vec<Heard> {
-        let mut all = Vec::new();
+        let mut all: Vec<Heard> = Vec::new();
         let mut last = Instant::now();
         while last.elapsed() < QUIET {
             let left = QUIET.saturating_sub(last.elapsed());
             let Ok(payload) = self.connection.recv_timeout(left) else {
                 break;
             };
-            let heard = Self::heard(&payload);
+            let mut heard = Self::heard(&payload);
+            heard.retain(|heard| match heard {
+                Heard::Moved { id, .. } | Heard::Placed { id, .. } => all
+                    .iter()
+                    .any(|known| matches!(known, Heard::Orb { id: orb, .. } if orb == id)),
+                _ => true,
+            });
             if !heard.is_empty() {
                 last = Instant::now();
                 all.extend(heard);
@@ -450,10 +481,11 @@ pub fn points(heard: &[Heard]) -> Option<i32> {
     })
 }
 
-pub fn recording() -> Value {
-    let path = concat!(
+pub fn recording(name: &str) -> Value {
+    let traces = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../mako-difftest/traces/1.21.11-experience/blocks.json"
+        "/../mako-difftest/traces/1.21.11-experience"
     );
+    let path = std::path::Path::new(traces).join(name);
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
