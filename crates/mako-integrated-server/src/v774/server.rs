@@ -35,6 +35,8 @@ mod looks_tests;
 mod openers_tests;
 #[cfg(test)]
 mod pause_tests;
+#[cfg(test)]
+mod pistons_tests;
 mod players;
 #[cfg(test)]
 mod power_tests;
