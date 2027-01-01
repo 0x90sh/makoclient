@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [supports]
+        part: [growth, winter, hands]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
@@ -26,4 +26,4 @@ jobs:
           name: ticks189-${{ matrix.part }}
           path: out/
           retention-days: 30
-# stamp 1798823074.0544722
+# stamp 1798823224.5780823
