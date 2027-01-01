@@ -407,6 +407,16 @@ impl Peer {
     }
 }
 
+/// The ender chest first, and the player only when that worked: what was moved between the two would
+/// otherwise be in neither file or in both. If the game is killed between the two writes, it still
+/// is: what was just taken out is in neither, what was just put in is in both. The same holds for
+/// `containers.json`.
+fn write_player_files(target: &SaveTarget, session: &Session) -> Result<(), SaveError> {
+    let ender = session.saved_ender_chest(&target.items);
+    write_ender_chest(target.dir(), session.file(), &ender)?;
+    write_player(target.dir(), session.file(), &player_data(target, session))
+}
+
 fn player_data(target: &SaveTarget, session: &Session) -> PlayerDataV774 {
     let mut data = PlayerDataV774::new();
     let vitals = session.vitals();
@@ -1260,10 +1270,7 @@ impl State {
         if session.phase() != Phase::Play {
             return Ok(());
         }
-        let ender = session.saved_ender_chest(&target.items);
-        let ender = write_ender_chest(target.dir(), session.file(), &ender);
-        let data = player_data(target, session);
-        write_player(target.dir(), session.file(), &data).and(ender)
+        write_player_files(target, session)
     }
 
     fn save_world(&mut self) -> Result<(), SaveError> {
@@ -1324,16 +1331,10 @@ impl State {
             first_error.get_or_insert(error);
         }
         for peer in self.peers.values() {
-            if peer.session.phase() == Phase::Play {
-                // First: what has just been put in would be lost if only the player were saved.
-                let ender = peer.session.saved_ender_chest(&target.items);
-                if let Err(error) = write_ender_chest(target.dir(), peer.session.file(), &ender) {
-                    first_error.get_or_insert(error);
-                }
-                let data = player_data(target, &peer.session);
-                if let Err(error) = write_player(target.dir(), peer.session.file(), &data) {
-                    first_error.get_or_insert(error);
-                }
+            if peer.session.phase() == Phase::Play
+                && let Err(error) = write_player_files(target, &peer.session)
+            {
+                first_error.get_or_insert(error);
             }
         }
         first_error.map_or(Ok(()), Err)

@@ -34,8 +34,8 @@ const CHUNK_FILE: &str = "chunks.bin";
 const PLAYER_DIR: &str = "players";
 const ENDER_DIR: &str = "ender";
 pub const ENDER_FORMAT: u32 = 1;
-/// 5 MiB for what the items hold (`item_data.rs`), and room for the rest of 27 items.
-const MAX_ENDER_BYTES: u64 = 8 * 1024 * 1024;
+/// 12 MiB for what the items hold (`item_data.rs`), and room for the rest of 27 items.
+const MAX_ENDER_BYTES: u64 = 16 * 1024 * 1024;
 const ENTITY_FILE: &str = "entities.json";
 const CONTAINER_FILE: &str = "containers.json";
 const MOB_FILE: &str = "mobs.json";
