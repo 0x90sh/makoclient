@@ -16,17 +16,18 @@ def owner(C,B,x0,y0,z0,nx,ny,nz):
                             if d<=best: best=d; arg=(a*gy+b)*gz+c
                 I[yi,zi,xi]=arg
     return I
-def status(F,sea,surface,flood,spread,lava,erosion,depth,lavan=(64,40,64),limit=-10):
+def status(F,sea,surface,flood,spread,lava,erosion,depth,lavan=(64,40,64),limit=-10,under=0):
     """F: centres (n, 3). The entries are functions of (x, y, z) arrays. Returns level (-9999: none) and fluid (1 marker, 2 lava)."""
     x,y,z=F.T; f=lambda g,a,b,c:np.broadcast_to(np.asarray(g(a.astype(float),b.astype(float),c.astype(float)),float),x.shape)
     P=np.array([np.floor(f(surface,(x+a)//4*4,0*y,(z+b)//4*4)) for a,b in OFF]); m=P.min(0)
     top=((P<y+4)&(P+8<sea)).any(0); dark=(f(erosion,x,y,z)<-.225)&(f(depth,x,y,z)>.9); on=P[0]+8<sea
     u=np.clip((m-y+8)/64,0,1); lo=np.where(on,-.8+1.2*u,.4); hi=np.where(on,-.3+1.1*u,.8); v=f(flood,x,y,z)
     own=np.minimum(40*np.floor_divide(y,40)+20+3*np.floor(f(spread,x//16,y//40,z//16)/.3),m)
-    lev=np.where(top,sea,np.where(dark,-9999,np.where(v>hi,sea,np.where(v>lo,own,-9999)))).astype(np.int64)
-    kind=np.where((lev<=limit)&(lev>-9999)&(np.abs(f(lava,x//lavan[0],y//lavan[1],z//lavan[2]))>.3),2,1)
+    low=min(-54,sea); world_=np.where(y<low+under,-54,sea)
+    lev=np.where(top,world_,np.where(dark,-9999,np.where(v>hi,world_,np.where(v>lo,own,-9999)))).astype(np.int64)
+    kind=np.where((lev<=limit)&(lev>-9999)&(np.abs(f(lava,x//lavan[0],y//lavan[1],z//lavan[2]))>.3)|(y<low+under),2,1)
     return lev,kind
-def world(path,seed,sea,**e):
+def world(path,seed,sea,keep=None,**e):
     v,(x0,y0,z0)=volume(path); ny,nz,nx=v.shape; C,B=centres(seed,x0,x0+nx,y0,y0+ny,z0,z0+nz); F=C.reshape(-1,3); I=owner(C,np.array(B),x0,y0,z0,nx,ny,nz)
     lev,kind=status(F,sea,**e); y=np.broadcast_to((np.arange(ny)+y0)[:,None,None],v.shape); w=np.where(y<min(-54,sea),2,np.where(y<lev[I],kind[I],0)).astype(np.uint8); return v,w,(x0,y0,z0),I,F,lev
 def n(seed,name,c,f,o,flat=False): 

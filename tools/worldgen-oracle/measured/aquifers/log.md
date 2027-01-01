@@ -332,3 +332,23 @@ Next (job lava): reading point of lava with a noise that changes from box to box
 4. Fluid: lava when level <= -10 and |lava entry| > 0.3, else the default fluid.
 Check: script `model.py`; job check, three seeds never used, two sets of settings (sea level 63 and 150, every entry a noise), 256 chunks each.
 Blocks of stone (barriers) are left out of it and counted.
+
+## 2027-01-01 22:26 First look at job check (run 53200299769): the rules were NOT complete
+
+Wrong blocks (of 29,360,128 each, no stone): 11,913, 10,416 (seed 424242424242), 1,790, 8,696 (-5), 4,229, 1,402 (777777777777777).
+The ones listed first all belong to centres under -54 which rule 3 puts at sea level: the server shows air there. All fits
+above had left out centres under -50 or -42, so this case was never looked at. These seeds are used up now; a new check needs others.
+Supposed next: "sea level" for a centre means what the world has at the height of the centre: under min(-54, sea level) that is lava up
+to there. To be tested on all worlds so far, for the border of the centre's height from -60 to -48.
+
+## 2027-01-01 22:30 Corrections after the check, and the rules against every world so far
+
+- "Sea level" for a centre is what the world has at the height of the centre: under min(-54, sea level) it is **lava up to -54** (also when the
+  sea level is under -54: se2, sea level -60, 7,858 blocks), else the sea level. Border of the height tried from -6 to +6: only 0 has no wrong block.
+- A centre under that border with a level of its own holds **lava** whatever the lava entry says (983 blocks of seed -5; centre at -55, level -48).
+With both, the three check seeds have 0 wrong in all six worlds, and `regress.py` runs the rules over 45 earlier worlds: **0 wrong of
+1,253,428,367 blocks**, except in ps3 (14,310 blocks, 8 centres). In these 8 the floodedness 0.1 is the border itself (d = 40):
+the server does not count it as over the border, our way to write the line gives 0.0999...98. So it is a question of rounding.
+Next (job exact): constants that are equal to the border in one way of writing and not in another, for the two lines (10 ways) and
+for the spread (4 ways); values exactly on 0.4, 0.8, 0.3, -0.225 and 0.9, as double and as float. Job check2: three new seeds, three settings, not
+looked at before the ways are fixed.

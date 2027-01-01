@@ -228,6 +228,71 @@ def fine():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 5, "freeze": False}}
 
 
+EXACT_LINES = [
+    ("first", 10, -0.46250000000000013),
+    ("first", 10, -0.4625000000000001),
+    ("first", 10, -0.4625),
+    ("first", 12, -0.42500000000000016),
+    ("first", 12, -0.42500000000000004),
+    ("first", 12, -0.425),
+    ("first", 14, -0.38750000000000007),
+    ("first", 14, -0.3875),
+    ("first", 14, -0.38749999999999996),
+    ("first", 15, -0.36875000000000013),
+    ("first", 15, -0.36875),
+    ("first", 15, -0.36874999999999997),
+    ("first", 19, -0.29375000000000007),
+    ("first", 19, -0.29375),
+    ("first", 19, -0.29374999999999996),
+    ("first", 23, -0.2187500000000001),
+    ("first", 23, -0.21875000000000003),
+    ("first", 23, -0.21875),
+    ("first", 24, -0.20000000000000007),
+    ("first", 24, -0.2),
+    ("first", 24, -0.19999999999999996),
+    ("second", 6, -0.05937500000000007),
+    ("second", 6, -0.05937499999999998),
+    ("second", 6, -0.059374999999999956),
+    ("second", 9, -0.0078125),
+    ("second", 9, -0.007812499999999972),
+    ("second", 9, -0.0078124999999999445),
+    ("second", 11, 0.026562499999999933),
+    ("second", 11, 0.026562500000000017),
+    ("second", 11, 0.026562500000000044),
+    ("second", 13, 0.06093749999999998),
+    ("second", 13, 0.060937500000000006),
+    ("second", 13, 0.06093750000000003),
+    ("second", 14, 0.078125),
+    ("second", 14, 0.07812500000000003),
+    ("second", 14, 0.07812500000000006),
+    ("second", 17, 0.12968749999999996),
+    ("second", 17, 0.1296875),
+    ("second", 17, 0.12968750000000007),
+    ("second", 18, 0.14687499999999998),
+    ("second", 18, 0.146875),
+    ("second", 18, 0.14687500000000003),
+]
+EXACT_SPREAD = [0.3, 0.6, 1.2, -2.1, 2.4, -2.7, 3.3, -4.2, 4.8, -5.4, 6.6, -6.9, 8.1, -8.4, -9.3, 9.6]
+
+
+def exact():
+    """Values that lie exactly on a border, or on it in one way of writing and not in another."""
+    dims, add = builder(square(0, 0, 4))
+    for i, (_, d, v) in enumerate(EXACT_LINES):
+        add(f"xl{i}", floodedness=v, preliminary=float(20 + d))
+    for i, v in enumerate(EXACT_SPREAD):
+        add(f"xs{i}", floodedness=0.6, spread=v)
+    for name, v in (("04", 0.4), ("04u", 0.4000000000000001), ("04f", 0.4000000059604645), ("08", 0.8), ("08u", 0.8000000000000002), ("08f", 0.800000011920929)):
+        add(f"xf{name}", floodedness=v)
+    for name, v in (("p", 0.3), ("pu", 0.30000000000000004), ("pf", 0.30000001192092896), ("m", -0.3), ("mu", -0.30000000000000004)):
+        add(f"xa{name}", sea=-1000, y=(-512, 640), floodedness=0.6, lava=v)
+    er, ef = -0.225, -0.22499999403953552
+    de, df = 0.9, 0.8999999761581421
+    for name, e, d in (("0", er, 1.0), ("1", -0.22500000000000003, 1.0), ("2", -0.224999997, 1.0), ("3", ef, 1.0), ("4", -1.0, de), ("5", -1.0, 0.9000000000000001), ("6", -1.0, 0.899999988), ("7", -1.0, df)):
+        add(f"xc{name}", floodedness=10.0, erosion=e, depth=d)
+    return {"w1": {"seed": SEED, "dims": dims, "batch": 16, "freeze": False}}
+
+
 def lava():
     row = [(x, 0) for x in range(-32, 32)]
     column = [(0, z) for z in range(-32, 32)]
@@ -244,6 +309,28 @@ def lava():
     for p in (-11, -10, -9, -8):
         add(f"la_top{-p}", sea=-1000, floodedness=0.6, lava=1.0, preliminary=float(p))
     return {"w1": {"seed": SEED, "dims": dims, "batch": 6, "freeze": False}}
+
+
+def check2():
+    """As check, on three more seeds, with a third setting around the lava level."""
+    worlds = check()
+    out = {}
+    for seed, name in zip((987654321987, -31337, 20260606), list(worlds)):
+        dims, add = builder(square(-9, 20, 12))
+        add(
+            "ck_c",
+            sea=-20,
+            y=(-128, 320),
+            floodedness=(0.3, 1.5, -5),
+            spread=(0, 5.0, -2),
+            lava=(0, 1.0, -2),
+            erosion=(0, 1.0, -5),
+            depth=(0.8, 1.5, -5),
+            preliminary=(-30.0, 50.0, -5, 1.0, 0.0),
+        )
+        add("ck_d", sea=-60, y=(-128, 320), floodedness=(0.5, 1.0, -4), spread=(0, 5.0, -2), lava=(0, 1.0, -2), preliminary=(-40.0, 50.0, -6, 1.0, 0.0))
+        out[name] = dict(worlds[name], seed=seed, dims={**worlds[name]["dims"], **dims}, batch=4)
+    return out
 
 
 def check():
@@ -307,4 +394,4 @@ def r1_modern():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 4}, "check": {"seed": -987654321012345, "dims": check, "batch": 4}}
 
 
-JOBS = {"lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
+JOBS = {"exact": exact, "check2": check2, "lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
