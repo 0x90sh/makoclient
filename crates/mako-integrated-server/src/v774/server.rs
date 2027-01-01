@@ -54,7 +54,6 @@ use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774, VANILLA_GENERATOR};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
 use super::session::{Output, Phase, PlayerMode, ServerConfig, Session, SleepConditions};
 use super::terrain::TerrainBlocks;
-use super::vitals::fall_reset_states;
 use super::weather::Weather;
 use super::world::{FlatBlocks, ServerWorld};
 use crate::error::ServerError;
@@ -262,7 +261,6 @@ impl LocalServer {
         // Kept on its own from now on: the game mode of the world can change.
         target.meta.commands = Some(target.meta.allows_commands());
         config.commands = config.one_player && target.meta.allows_commands();
-        config.fall_reset_states = fall_reset_states(&target.blocks).into();
         config.item_blocks = item_blocks(&target.items, &target.blocks);
         config.items = target.items.clone();
         config.blocks = target.blocks.clone();

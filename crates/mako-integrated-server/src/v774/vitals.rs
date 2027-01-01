@@ -38,15 +38,24 @@ const PEACEFUL_FOOD_TICKS: u32 = 10;
 const PEACEFUL_HEAL_TICKS: u32 = 20;
 const SPRINT_MIN_PER_PACKET: f64 = 0.24;
 
-const FALL_RESET_BLOCKS: &[&str] = &[
-    "minecraft:water",
-    "minecraft:cobweb",
-    "minecraft:powder_snow",
+/// What ends a fall when the middle of the player goes through it, and what does when any part of the
+/// body does: the game's tags `climbable` and `fall_damage_resetting`, each block also recorded
+/// (Oracle traces runs 53171237045 and 53178633340).
+const CLIMBABLE_BLOCKS: [&str; 9] = [
     "minecraft:ladder",
     "minecraft:vine",
-    "minecraft:twisting_vines",
+    "minecraft:cave_vines",
+    "minecraft:cave_vines_plant",
     "minecraft:weeping_vines",
+    "minecraft:weeping_vines_plant",
+    "minecraft:twisting_vines",
+    "minecraft:twisting_vines_plant",
     "minecraft:scaffolding",
+];
+const SOFT_BLOCKS: [&str; 3] = [
+    "minecraft:cobweb",
+    "minecraft:powder_snow",
+    "minecraft:sweet_berry_bush",
 ];
 
 /// The motion the server sends right after it hurts a player: its own delta movement for a
@@ -57,12 +66,12 @@ pub const HURT_MOTION: [f64; 3] = [0.0, -0.0784, 0.0];
 /// The same for a player standing in lava (recorded).
 pub const LAVA_HURT_MOTION: [f64; 3] = [0.0, -0.02, 0.0];
 
-/// How much of a fall a landing block lets through: slime none (the player bounces), hay
-/// bales and honey a fifth, beds a half. Measured with the real 1.21.11 client for slime, hay
-/// and honey (`1.21.11-fall`); beds are from the Minecraft Wiki's Damage page.
+/// How much of a fall a landing block lets through: slime none (the player bounces), powder snow
+/// none, hay bales and honey a fifth, beds a half. Measured with the real 1.21.11 client for slime, hay
+/// and honey (`1.21.11-fall`) and for powder snow (`1.21.11-hazards`); beds are from the Minecraft Wiki's Damage page.
 pub fn fall_damage_scale(name: &str) -> f32 {
     match name {
-        "minecraft:slime_block" => 0.0,
+        "minecraft:slime_block" | "minecraft:powder_snow" => 0.0,
         "minecraft:hay_block" | "minecraft:honey_block" => 0.2,
         _ if name.ends_with("_bed") => 0.5,
         _ => 1.0,
@@ -71,20 +80,15 @@ pub fn fall_damage_scale(name: &str) -> f32 {
 
 /// Whether the block with this name (no properties) ends a fall when the feet are in it.
 pub fn resets_fall(name: &str) -> bool {
-    FALL_RESET_BLOCKS.contains(&name)
+    name == "minecraft:water" || is_climbable(name) || is_soft(name)
 }
 
-pub fn fall_reset_states(registry: &BlockRegistry) -> Vec<u32> {
-    let mut out = Vec::new();
-    for id in 0..registry.state_count() as u32 {
-        if let Some(name) = registry.block_name(id)
-            && resets_fall(name)
-        {
-            out.push(id);
-        }
-    }
-    out.sort_unstable();
-    out
+pub fn is_climbable(name: &str) -> bool {
+    CLIMBABLE_BLOCKS.contains(&name)
+}
+
+pub fn is_soft(name: &str) -> bool {
+    SOFT_BLOCKS.contains(&name)
 }
 
 /// What hurts a player, apart from mobs.
@@ -500,6 +504,7 @@ impl Vitals {
         }
         if around.in_lava {
             self.fire = self.fire.max(LAVA_FIRE_TICKS);
+            self.fall_distance /= 2.0;
             hit(self, Hazard::Lava, 4.0);
         }
         if around.below_world {

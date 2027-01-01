@@ -5,7 +5,7 @@ use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::{BlockPhysicsTable, Dimensions};
 use mako_world_v774::{BlockRegistry, BlockState};
 
-use super::vitals::Surroundings;
+use super::vitals::{Surroundings, is_climbable, is_soft};
 use super::world::ServerWorld;
 
 const HALF_WIDTH: f64 = 0.3;
@@ -226,6 +226,58 @@ fn body_cells([x, y, z]: [f64; 3], height: f64) -> impl Iterator<Item = [i32; 3]
             z + HALF_WIDTH - SKIN,
         ],
     )
+}
+
+/// What ended a fall within a step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Caught {
+    /// As long as the body touches it nothing counts as a fall.
+    ByWater,
+    /// The fall begins anew with this step.
+    ByBlock,
+}
+
+/// What a body of this height falls into on its way: a fast fall steps over whole cells. Of a longer
+/// way than any fall has, only the end is looked at.
+pub fn caught(
+    world: &mut ServerWorld,
+    blocks: &BlockRegistry,
+    from: [f64; 3],
+    to: [f64; 3],
+    height: f64,
+) -> Option<Caught> {
+    const STRIDE: f64 = 0.5;
+    const MOST_STRIDES: f64 = 32.0;
+    let way = [0, 1, 2].map(|axis| to[axis] - from[axis]);
+    let length = way.iter().fold(0.0_f64, |most, part| most.max(part.abs()));
+    let strides = (length / STRIDE).ceil().max(1.0);
+    let mut found = None;
+    for stride in 0..=strides.min(MOST_STRIDES) as u32 {
+        let back = f64::from(stride) / strides;
+        let at = if back < 1.0 {
+            [0, 1, 2].map(|axis| to[axis] - way[axis] * back)
+        } else {
+            from
+        };
+        if touches_water(world, blocks, at, height) {
+            return Some(Caught::ByWater);
+        }
+        if found.is_some() {
+            continue;
+        }
+        let mut is = |[x, y, z]: [i32; 3], what: fn(&str) -> bool| {
+            let state = world.block(x, y, z);
+            state
+                .and_then(|state| blocks.block_name(state))
+                .is_some_and(what)
+        };
+        if is(at.map(|v| v.floor() as i32), is_climbable)
+            || body_cells(at, height).any(|cell| is(cell, is_soft))
+        {
+            found = Some(Caught::ByBlock);
+        }
+    }
+    found
 }
 
 /// What hurts by how the player moved: magma, campfires and berry bushes.

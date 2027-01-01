@@ -64,6 +64,7 @@ use thiserror::Error;
 use super::chests::{ChestStore, Storage, menu_of, stores_items};
 use super::crafting::Crafting;
 use super::doubled;
+use super::environment::Caught;
 use super::item_data;
 use super::mob_sounds::{GENERIC_BURN as SOUND_BURN, GENERIC_EXTINGUISH as SOUND_EXTINGUISH};
 use super::mobs::SpawnLists;
@@ -243,7 +244,6 @@ pub struct ServerConfig {
     pub commands: bool,
     /// Singleplayer: whoever plays goes on as the one player of the world.
     pub one_player: bool,
-    pub fall_reset_states: Arc<[u32]>,
     pub items: Arc<ItemRegistry>,
     pub blocks: Arc<BlockRegistry>,
     pub recipes: Arc<RecipeBook>,
@@ -274,7 +274,6 @@ impl Default for ServerConfig {
             hardcore: false,
             commands: false,
             one_player: false,
-            fall_reset_states: Arc::from([]),
             items: Arc::new(ItemRegistry::empty()),
             blocks: Arc::new(BlockRegistry::empty()),
             recipes: Arc::new(RecipeBook::empty()),
@@ -1872,17 +1871,13 @@ impl Session {
         })
     }
 
-    fn resetting_block(&self, world: &mut ServerWorld, position: [f64; 3]) -> bool {
-        if self.config.fall_reset_states.is_empty() {
-            return false;
+    /// What ends the fall within this step. Who stands, walks on a level or goes up does not fall.
+    fn caught(&self, world: &mut ServerWorld, from: [f64; 3], to: [f64; 3]) -> Option<Caught> {
+        if self.vitals.fall_distance == 0.0 && to[1] >= from[1] {
+            return None;
         }
-        let x = position[0].floor() as i32;
-        let y = position[1].floor() as i32;
-        let z = position[2].floor() as i32;
-        match world.block(x, y, z) {
-            Some(state) => self.config.fall_reset_states.contains(&state),
-            None => false,
-        }
+        let height = self.size().height.into();
+        super::environment::caught(world, &self.config.blocks, from, to, height)
     }
 
     /// The fall damage scale of the block the player lands on (the one under the feet).
@@ -1928,12 +1923,16 @@ impl Session {
                 if self.on_ground && !on_ground && position[1] > from[1] {
                     self.vitals.jumped(self.sprinting);
                 }
-                let resets_fall = self.resetting_block(world, position);
+                let caught = self.caught(world, from, position);
+                if caught == Some(Caught::ByBlock) {
+                    self.vitals.reset_fall();
+                }
+                let in_water = caught == Some(Caught::ByWater);
                 let scale = self.landing_scale(world, position);
                 let fall = self.vitals.fall_distance + (from[1] - position[1]).max(0.0);
-                let change =
-                    self.vitals
-                        .on_move_scaled(from, position, on_ground, resets_fall, scale);
+                let change = self
+                    .vitals
+                    .on_move_scaled(from, position, on_ground, in_water, scale);
                 if change.damaged {
                     self.send_hurt(Hazard::Fall, change, fall, out)?;
                 }
