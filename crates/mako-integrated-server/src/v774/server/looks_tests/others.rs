@@ -3,7 +3,9 @@
 //! `cracks` and `noises`).
 
 use mako_protocol::v774::entities::clientbound::OpenScreen;
-use mako_protocol::v774::entities::serverbound::ContainerClick;
+use mako_protocol::v774::entities::serverbound::{ContainerClick, PlayerAction};
+use mako_protocol::v774::hud::SoundHolder;
+use mako_protocol::v774::hud::clientbound::{BlockDestruction, LevelEvent, Sound};
 use mako_protocol::v774::slot::clientbound::{ContainerSetContent, ContainerSetSlot};
 
 use super::*;
