@@ -254,6 +254,10 @@ impl Ground for Map {
         self.index(at).map_or(0, |index| self.light[index])
     }
 
+    fn light_now(&mut self, at: Cell) -> u8 {
+        self.light(at)
+    }
+
     fn rain_on(&mut self, _: Cell) -> bool {
         self.rain
     }

@@ -32,6 +32,7 @@ mod spawn_lists;
 pub use husbandry::{Husbandry, ItemUse};
 pub(crate) use lightning::DAMAGE_LIGHTNING;
 pub use spawn_lists::SpawnLists;
+pub(super) use spawn_lists::darkening;
 
 use super::commands::Sky;
 use super::game_data::EntityIds;

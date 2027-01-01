@@ -5,7 +5,8 @@ use mako_protocol::v774::play::clientbound::SectionBlocksUpdate;
 use mako_protocol::v774::play::{SectionBlockChange, SectionPos};
 
 use super::State;
-use crate::v774::growth::Cell;
+use crate::v774::commands::Sky;
+use crate::v774::growth::{Cell, darkening};
 use crate::v774::session::{Output, Phase};
 
 const PLAYER_WIDTH: f64 = 0.6;
@@ -19,7 +20,13 @@ impl State {
         self.growth
             .surround(playing.map(|peer| peer.session.position()));
         let (speed, radius) = (self.config.random_tick_speed, self.config.simulation());
-        self.growth.raining = self.weather.raining();
+        let sky = match (self.weather.raining(), self.weather.thundering()) {
+            (_, true) => Sky::Thunder,
+            (true, false) => Sky::Rain,
+            (false, false) => Sky::Clear,
+        };
+        self.growth.raining = sky != Sky::Clear;
+        self.growth.darkening = darkening(self.time_of_day, sky);
         self.growth.tick(&mut self.world, speed, radius);
         if self.growth.changed.is_empty() {
             return;

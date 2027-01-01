@@ -155,7 +155,7 @@ const RAIN_DAWN: [i64; 8] = [
 const STORM_DARKENING: i32 = 10;
 
 /// By how many levels the hour and the weather darken the sky for monsters.
-pub(super) fn darkening(time_of_day: i64, sky: Sky) -> i32 {
+pub(in crate::v774) fn darkening(time_of_day: i64, sky: Sky) -> i32 {
     let (dusk, dawn, by_day) = match sky {
         Sky::Clear => (&CLEAR_DUSK[..], &CLEAR_DAWN[..], 0),
         Sky::Rain => (&RAIN_DUSK[..], &RAIN_DAWN[..], 3),
