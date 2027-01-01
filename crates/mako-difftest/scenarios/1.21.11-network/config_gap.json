@@ -1,0 +1,269 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "gap_join",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [],
+  "answers": [
+   {
+    "screen": "ConnectScreen",
+    "after": 50,
+    "shot": "gap_join"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "join_after": 5
+ },
+ {
+  "name": "gap_reconfigure",
+  "stage": "play",
+  "track": true,
+  "end": 12000,
+  "end_ticks": 640,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 1500,
+    "kind": "reconfigure",
+    "quiet": 2.0,
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ]
+    ],
+    "join_after": 5
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Reconfig",
+    "after": 20,
+    "shot": "gap_reconfigure_before"
+   },
+   {
+    "screen": "Reconfig",
+    "after": 50,
+    "shot": "gap_reconfigure"
+   }
+  ]
+ },
+ {
+  "name": "gap_conduct",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Be nice to each other.",
+    "quiet": 2.0
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 20,
+    "shot": "gap_conduct_before"
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 50,
+    "shot": "gap_conduct"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "join_after": 5
+ },
+ {
+  "name": "gap_pack",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "pack",
+    "hash": "good",
+    "prompt": "Use the pack?",
+    "quiet": 2.0
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Confirm",
+    "after": 20,
+    "shot": "gap_pack_before"
+   },
+   {
+    "screen": "Confirm",
+    "after": 50,
+    "shot": "gap_pack"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "join_after": 5
+ }
+]

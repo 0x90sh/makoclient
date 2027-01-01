@@ -2,6 +2,7 @@ use mako_physics_v774::mount;
 use mako_physics_v774::{Boat, CollisionWorld, Glide, Mount, Posture, Rear};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_world_v774::Entity;
+use mako_world_v774::motion::wrap_degrees;
 
 pub(crate) const WALK_STEPS: u32 = 3;
 const IDLE_DRAG: f64 = 0.98;
@@ -16,9 +17,14 @@ pub struct Waiting {
     glide: Glide,
     moves: u32,
     places: u32,
+    turns: u32,
     motions: u32,
+    /// Where it stood when the rider sat down: what the server says of it after that counts for
+    /// nothing (`ground_3_2`, `lifted_0` in `1.21.11-ride-late`).
+    on_ground: bool,
     boat: Option<Boat>,
     yaw: f32,
+    pitch: f32,
     /// A camel's sitting down or standing up, seen from the server's posture changes.
     posture: Posture,
     last_pose: Option<i64>,
@@ -28,7 +34,7 @@ pub struct Waiting {
 }
 
 impl Waiting {
-    pub fn new(entity: &Entity, boat: bool) -> Self {
+    pub fn new(entity: &Entity, boat: bool, aboard: bool) -> Self {
         let kept_motion = !boat || entity.motions == 0;
         Self {
             id: entity.id,
@@ -40,20 +46,31 @@ impl Waiting {
                 [0.0; 3]
             },
             glide: if entity.places > 0 {
-                Glide::new(entity.position, WALK_STEPS).turning(entity.yaw)
+                Glide::new(entity.position, WALK_STEPS)
+                    .turning(entity.yaw)
+                    .nodding(entity.pitch)
             } else {
                 Glide::NONE
             },
             moves: entity.moves,
             places: entity.places,
+            turns: entity.turns,
             motions: entity.motions,
+            on_ground: ground(entity, aboard),
             boat: boat.then(|| Boat::new(entity.position, entity.yaw)),
             yaw: entity.yaw,
+            pitch: entity.pitch,
             posture: Posture::settled(false),
             last_pose: None,
             rear: Rear::default(),
             last_standing: false,
         }
+    }
+
+    /// It came into view at `place` and has moved since: it walks there from `place`
+    /// (`boat_along_0` in `1.21.11-border-rule`).
+    pub fn start_at(&mut self, place: [f64; 3]) {
+        self.position = place;
     }
 
     /// `aboard` once the local player is on it: a move that came after that is not walked to.
@@ -76,16 +93,33 @@ impl Waiting {
         if entity.moves != self.moves || (entity.places != self.places && !aboard) {
             self.moves = entity.moves;
             self.places = entity.places;
-            self.glide = Glide::new(entity.position, WALK_STEPS).turning(entity.yaw);
+            // A move with a turn goes to the yaw as the server wrote it, and so does one without that
+            // comes while it still turns. Once it has turned, it keeps the turns it made on the way
+            // (`turned_moved_1`, `nautilus_pushed_up_1`, `turned_before_1`).
+            let now = self.yaw();
+            let yaw = if entity.turns == self.turns && !self.glide.active() {
+                now + wrap_degrees(entity.yaw - now)
+            } else {
+                entity.yaw
+            };
+            self.turns = entity.turns;
+            self.glide = Glide::new(entity.position, WALK_STEPS)
+                .turning(yaw)
+                .nodding(entity.pitch);
         }
+        self.on_ground = ground(entity, aboard);
         if entity.motions != self.motions {
             self.motions = entity.motions;
             self.velocity = entity.velocity;
         }
-        if let Some(boat) = &mut self.boat
-            && !self.glide.active()
-        {
-            boat.yaw = entity.yaw;
+    }
+
+    /// The player pushes back at a boat that pushes it, and whoever sits down in the next tick
+    /// drives off with that (`boat_along_4` in `1.21.11-border-rule`).
+    pub fn push_boat(&mut self, [x, z]: [f64; 2]) {
+        if self.boat.is_some() {
+            self.velocity[0] += x;
+            self.velocity[2] += z;
         }
     }
 
@@ -105,7 +139,8 @@ impl Waiting {
         }
         if self.glide.active() {
             let mut yaw = self.boat.as_ref().map_or(self.yaw, |boat| boat.yaw);
-            self.glide.step(&mut self.position, &mut yaw);
+            self.glide
+                .step(&mut self.position, &mut yaw, &mut self.pitch, |_| true);
             self.yaw = yaw;
             if let Some(boat) = &mut self.boat {
                 boat.yaw = yaw;
@@ -164,9 +199,19 @@ impl Waiting {
     pub fn carry_into(&self, mount: &mut Mount) {
         mount.position = self.position;
         mount.yaw = self.yaw;
+        mount.pitch = self.pitch;
         mount.velocity = self.velocity;
+        mount.on_ground = self.on_ground;
         mount.glide = self.glide;
         mount.rear = self.rear;
+    }
+}
+
+fn ground(entity: &Entity, aboard: bool) -> bool {
+    if aboard {
+        entity.seated_on_ground
+    } else {
+        entity.on_ground
     }
 }
 

@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use mako_mods::{
-    COSMETICS, ClickRate, Combo, Cooldown, Cooldowns, FreeLook, KillTracker, ModConfig,
-    ServerPolicy, SneakToggle, SprintToggle, Stopwatch, Zoom, control, player_file,
+    COSMETICS, ClickRate, Combo, Cooldown, Cooldowns, FreeLook, KillTracker, ModConfig, Points,
+    ServerPolicy, SneakToggle, SprintToggle, Stopwatch, Trade, Zoom, control, player_file,
 };
 use mako_protocol::play::ClientPacket;
 use mako_protocol::play::serverbound::PluginMessage;
@@ -12,7 +12,7 @@ use mako_world::Effects;
 use crate::chunk_borders::ChunkBorders;
 use crate::crosshair::Crosshair;
 use crate::debug_screen;
-use crate::hitbox::HitboxColors;
+use crate::hitbox::HitboxStyle;
 use crate::hud_mods::{POTION_IDS, PotionLine};
 use crate::nametag::Nametag;
 use crate::ui_style::UiStyle;
@@ -20,6 +20,13 @@ use crate::visual::Visual;
 use mako_mods::config_dir;
 
 const MEMORY_INTERVAL: Duration = Duration::from_secs(1);
+const MAX_KILL_SOUND_FILES: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KillSound {
+    Event(&'static str),
+    File(PathBuf),
+}
 
 #[derive(Debug, Clone, Copy)]
 struct Timer {
@@ -37,6 +44,7 @@ pub struct Mods {
     pub left_clicks: ClickRate,
     pub right_clicks: ClickRate,
     pub combo: Combo,
+    pub trade: Trade,
     pub kills: KillTracker,
     pub stopwatch: Stopwatch,
     pub cooldowns: Cooldowns,
@@ -45,7 +53,7 @@ pub struct Mods {
     pub visual: Visual,
     pub ui: UiStyle,
     pub chunk_borders: Option<ChunkBorders>,
-    pub hitbox: Option<HitboxColors>,
+    pub hitbox: Option<HitboxStyle>,
     pub nametag: Option<Nametag>,
     pub tooltip_scroll: Option<u32>,
     path: Option<PathBuf>,
@@ -92,6 +100,7 @@ impl Mods {
             left_clicks: ClickRate::default(),
             right_clicks: ClickRate::default(),
             combo: Combo::default(),
+            trade: Trade::default(),
             kills: KillTracker::default(),
             stopwatch: Stopwatch::default(),
             cooldowns: Cooldowns::default(),
@@ -139,10 +148,13 @@ impl Mods {
         self.config.enabled(id) && self.policy.allows(id)
     }
 
-    pub fn kill_sound(&self) -> Option<(&'static str, f32)> {
-        if !self.active(mako_mods::KILL_SOUNDS) {
-            return None;
-        }
+    pub fn kill_sound(&self) -> Option<(KillSound, f32)> {
+        self.active(mako_mods::KILL_SOUNDS)
+            .then(|| self.chosen_kill_sound())
+    }
+
+    /// The sound and volume picked for Kill sounds, whether or not the mod is on.
+    pub fn chosen_kill_sound(&self) -> (KillSound, f32) {
         let volume = match self.config.value(mako_mods::KILL_SOUNDS, "volume") {
             Some(mako_mods::SettingValue::Number(v)) if v.is_finite() => {
                 (v / 100.0).clamp(0.0, 1.0)
@@ -150,7 +162,72 @@ impl Mods {
             _ => 0.8,
         };
         let sound = self.config.choice(mako_mods::KILL_SOUNDS, "sound");
-        Some((mako_mods::kill_sound_event(sound), volume))
+        let own = (sound == mako_mods::OWN_KILL_SOUND)
+            .then(|| self.own_kill_sound())
+            .flatten();
+        let sound = match own {
+            Some(file) => KillSound::File(file),
+            None => KillSound::Event(mako_mods::kill_sound_event(sound)),
+        };
+        (sound, volume)
+    }
+
+    /// Where the player puts sound files of their own.
+    pub fn kill_sound_dir(&self) -> Option<PathBuf> {
+        Some(self.path.as_deref()?.parent()?.join("killsounds"))
+    }
+
+    /// The names of the sound files in that folder.
+    pub fn kill_sound_files(&self) -> Vec<String> {
+        let Some(entries) = self
+            .kill_sound_dir()
+            .and_then(|dir| std::fs::read_dir(dir).ok())
+        else {
+            return Vec::new();
+        };
+        let mut files: Vec<String> = entries
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().is_file())
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| mako_mods::is_sound_file_name(name))
+            .collect();
+        files.sort_by_key(|name| name.to_lowercase());
+        files.truncate(MAX_KILL_SOUND_FILES);
+        files
+    }
+
+    /// The player's own sound: the picked file, or else the first one in the folder.
+    pub fn own_kill_sound(&self) -> Option<PathBuf> {
+        let dir = self.kill_sound_dir()?;
+        if let Some(picked) = self.config.kill_sound_file().map(|name| dir.join(name))
+            && picked.is_file()
+        {
+            return Some(picked);
+        }
+        Some(dir.join(self.kill_sound_files().into_iter().next()?))
+    }
+
+    /// The number of the trade indicator. `theirs` gives the health of a player the server reports,
+    /// if its name tag may be seen.
+    pub fn trade(
+        &self,
+        own: Points,
+        theirs: impl FnOnce(i32) -> Option<Points>,
+        now: Instant,
+    ) -> Option<i32> {
+        if !self.active(mako_mods::TRADE_INDICATOR) {
+            return None;
+        }
+        let target = self.trade.target(Trade::hold(&self.config), now)?;
+        mako_mods::trade_difference(own, theirs(target)?)
+    }
+
+    /// The server says an entity was hurt; `own` is the player.
+    pub fn hurt(&mut self, id: i32, own: Option<i32>, now: Instant) {
+        self.combo.hurt(id, own, now);
+        if own == Some(id) {
+            self.trade.hurt(Trade::hold(&self.config), now);
+        }
     }
 
     pub fn fly_boost(&self) -> f32 {
@@ -189,11 +266,8 @@ impl Mods {
     }
 
     pub fn save(&self) {
-        let Some(path) = &self.path else {
-            return;
-        };
-        if let Err(error) = self.config.save(path) {
-            log::warn!("cannot save mod settings to {}: {error}", path.display());
+        if let Some(path) = &self.path {
+            self.config.save_later(path);
         }
     }
 
@@ -220,7 +294,7 @@ impl Mods {
             .then(|| ChunkBorders::from_config(&self.config));
         self.hitbox = self
             .active(mako_mods::HITBOX)
-            .then(|| HitboxColors::from_config(&self.config));
+            .then(|| HitboxStyle::from_config(&self.config));
         self.nametag = self
             .active(mako_mods::NAMETAG)
             .then(|| Nametag::from_config(&self.config));
@@ -239,6 +313,7 @@ impl Mods {
         self.left_clicks.clear();
         self.right_clicks.clear();
         self.combo.reset();
+        self.trade.reset();
         self.kills.reset();
         self.cooldowns.reset();
         self.freelook.end();
@@ -418,6 +493,80 @@ mod tests {
     }
 
     #[test]
+    fn the_trade_indicator_needs_the_mod_a_hit_and_their_health() {
+        let now = Instant::now();
+        let points = |health| Points {
+            health,
+            absorption: 0.0,
+        };
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let trade = |mods: &Mods, theirs: Option<f32>, now| {
+            mods.trade(
+                points(20.0),
+                |id| theirs.filter(|_| id == 7).map(points),
+                now,
+            )
+        };
+        mods.trade.attack(7, now);
+        assert_eq!(trade(&mods, Some(16.0), now), None, "off by default");
+        mods.toggle(mako_mods::TRADE_INDICATOR);
+        assert_eq!(trade(&mods, Some(16.0), now), Some(4));
+        assert_eq!(trade(&mods, None, now), None);
+
+        let later = now + Duration::from_secs(4);
+        mods.hurt(7, Some(1), later);
+        assert_eq!(trade(&mods, Some(16.0), now + Duration::from_secs(5)), None);
+        mods.hurt(1, Some(1), later);
+        assert_eq!(
+            trade(&mods, Some(23.0), now + Duration::from_secs(5)),
+            Some(-3)
+        );
+        mods.leave_server();
+        assert_eq!(trade(&mods, Some(16.0), later), None);
+
+        mods.trade.attack(7, now);
+        mods.receive(
+            control::CHANNEL,
+            br#"{"v":1,"type":"disable","mods":["trade_indicator"]}"#,
+        );
+        assert_eq!(trade(&mods, Some(16.0), now), None);
+    }
+
+    #[test]
+    fn an_own_kill_sound_comes_from_the_folder_beside_the_settings() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let mut mods = Mods::new(ModConfig::default(), Some(root.path().join("player.json")));
+        let own = mako_mods::SettingValue::Choice(mako_mods::OWN_KILL_SOUND);
+        mods.config.set_value(mako_mods::KILL_SOUNDS, "sound", own);
+        let orb = KillSound::Event("random.orb");
+        assert_eq!(mods.chosen_kill_sound().0, orb);
+        assert_eq!(mods.kill_sound(), None);
+
+        let dir = mods.kill_sound_dir().expect("folder");
+        std::fs::create_dir_all(dir.join("folder.wav")).expect("folder");
+        for name in ["b.ogg", "a.wav", "notes.txt", "c.mp3"] {
+            std::fs::write(dir.join(name), b"x").expect("file");
+        }
+        assert_eq!(mods.kill_sound_files(), ["a.wav", "b.ogg"]);
+        assert_eq!(
+            mods.chosen_kill_sound().0,
+            KillSound::File(dir.join("a.wav"))
+        );
+        mods.config.set_kill_sound_file(Some("b.ogg"));
+        assert_eq!(
+            mods.chosen_kill_sound().0,
+            KillSound::File(dir.join("b.ogg"))
+        );
+        mods.config.set_kill_sound_file(Some("gone.ogg"));
+        assert_eq!(
+            mods.chosen_kill_sound().0,
+            KillSound::File(dir.join("a.wav"))
+        );
+        mods.toggle(mako_mods::KILL_SOUNDS);
+        assert!(mods.kill_sound().is_some());
+    }
+
+    #[test]
     fn server_can_disable_new_hud_mods() {
         let mut mods = Mods::new(ModConfig::default(), None);
         let ids = [
@@ -428,6 +577,7 @@ mod tests {
             mako_mods::DAY_COUNTER,
             mako_mods::STOPWATCH,
             mako_mods::COMBO,
+            mako_mods::TRADE_INDICATOR,
             mako_mods::CLOCK,
             mako_mods::SERVER_ADDRESS,
             mako_mods::MEMORY,
@@ -454,7 +604,7 @@ mod tests {
         }
         mods.receive(
             control::CHANNEL,
-            br#"{"v":1,"type":"disable","mods":["ping","direction","item_counter","playtime","day_counter","stopwatch","combo_counter","clock","server_address","memory","health_indicator","tnt_countdown","environment","block_info","chunk_borders","hitbox","nametag","items_2d","item_physics","action_bar","kill_sounds","scroll_tooltips","glint_color","particle_changer","menu_blur"]}"#,
+            br#"{"v":1,"type":"disable","mods":["ping","direction","item_counter","playtime","day_counter","stopwatch","combo_counter","trade_indicator","clock","server_address","memory","health_indicator","tnt_countdown","environment","block_info","chunk_borders","hitbox","nametag","items_2d","item_physics","action_bar","kill_sounds","scroll_tooltips","glint_color","particle_changer","menu_blur"]}"#,
         );
         assert!(ids.iter().all(|id| !mods.active(id)));
         assert_eq!(mods.chunk_borders, None);

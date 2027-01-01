@@ -7,9 +7,11 @@
 //! (`1.21.11-particles-blocks`, `-rare`, `1.21.11-particles-events/sampler_*`) and the
 //! Minecraft Wiki's block pages.
 
+use mako_particles::Sprite;
 use mako_physics_v774::collision::{BlockPhysicsTable, push_block_boxes};
 use mako_protocol::v774::metadata::ParticleData;
 use mako_protocol::v774::nbt::Nbt;
+use mako_render::v774::{TintKind, block_tint};
 use mako_world_v774::registry::BlockRegistry;
 use mako_world_v774::{BiomeId, World};
 
@@ -17,6 +19,8 @@ use crate::v774_block_noises::{self, Kind, Noise};
 use crate::v774_effects::Effects;
 use crate::v774_game::near;
 use crate::v774_more_particles;
+use crate::v774_plant_noises::{self, Ground, Plant, Site};
+use crate::v774_weather::stops_rain;
 
 use mako_world_v774::position::block_offset;
 
@@ -28,7 +32,6 @@ const DRAWS: usize = 667;
 const ENTITY_REACH: f64 = 96.0;
 
 const ID_PORTAL: i32 = 58;
-const ID_BLOCK_MARKER: i32 = 2;
 const ID_DUST: i32 = 14;
 const ID_DUST_TRANSITION: i32 = 15;
 const ID_DRIP_LAVA_HANG: i32 = 9;
@@ -67,9 +70,9 @@ const ID_ELECTRIC_SPARK: i32 = 101;
 const ID_FIREFLY: i32 = 114;
 const ID_COPPER_FLAME: i32 = 5;
 
-/// The foliage colour the real client showed on falling leaves in plains.
-const FOLIAGE: i32 = 0x70A64D;
-const AZALEA: i32 = 0x70922D;
+/// The leaves that fall from an azalea, in every biome (`1.21.11-leaf-fall`, oracle run
+/// 52821447541).
+const AZALEA: u32 = 0x70922D;
 const REDSTONE_RED: i32 = 0xFF0000;
 
 const BIOMES: [(&str, i32, f64); 4] = [
@@ -144,14 +147,15 @@ enum Class {
         wet: bool,
     },
     FireflyBush,
-    Leaves(i32, i32),
+    /// The particle that falls from them and what gives it its colour.
+    Leaves(i32, TintKind),
     DripstoneTip,
     BubbleColumn {
         down: bool,
     },
     LightningRod(u8),
     Barrier,
-    Light,
+    Light(u8),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -178,18 +182,35 @@ struct State {
     /// Its block entity makes particles, see `Ambient::block_entities`.
     entity: bool,
     noise: Option<&'static Kind>,
+    plant: Option<&'static Plant>,
+    ground: Ground,
+    /// Keeps what is below it from the open sky; leaves don't.
+    covers: bool,
+}
+
+/// The blocks that show themselves because a creative player holds their item, and their pictures.
+#[derive(Debug, Default)]
+pub enum Marks {
+    #[default]
+    None,
+    Barriers(Option<Sprite>),
+    /// By light level.
+    Lights(Box<[Option<Sprite>; 16]>),
 }
 
 /// What the sampler needs to know besides the world.
 pub struct Sample<'a> {
     pub feet: [f64; 3],
     pub night: bool,
+    /// The hours in which a firefly bush is heard, longer than its particles' night.
+    pub chirps: bool,
     pub game_time: i64,
     pub raining: bool,
     pub thundering: bool,
-    /// The block a creative player holds, for the barrier and light markers.
-    pub held: Option<&'a str>,
+    pub marks: Marks,
     pub biome_name: &'a dyn Fn(BiomeId) -> Option<&'a str>,
+    /// The Biome Blend option.
+    pub biome_blend: u8,
 }
 
 /// What every block state makes. Built with the assets: naming all of them takes longer than a
@@ -317,10 +338,14 @@ fn classify_block(registry: &BlockRegistry, id: u32) -> Class {
             wet: property("waterlogged") == Some("true"),
         },
         "firefly_bush" => Class::FireflyBush,
-        "cherry_leaves" => Class::Leaves(ID_CHERRY, 0),
-        "pale_oak_leaves" => Class::Leaves(ID_PALE_OAK, 0),
-        "azalea_leaves" | "flowering_azalea_leaves" => Class::Leaves(ID_TINTED, AZALEA),
-        name if name.ends_with("_leaves") => Class::Leaves(ID_TINTED, FOLIAGE),
+        "cherry_leaves" => Class::Leaves(ID_CHERRY, TintKind::None),
+        "pale_oak_leaves" => Class::Leaves(ID_PALE_OAK, TintKind::None),
+        "azalea_leaves" | "flowering_azalea_leaves" => {
+            Class::Leaves(ID_TINTED, TintKind::State(AZALEA))
+        }
+        "birch_leaves" => Class::Leaves(ID_TINTED, TintKind::Birch),
+        "spruce_leaves" => Class::Leaves(ID_TINTED, TintKind::Spruce),
+        name if name.ends_with("_leaves") => Class::Leaves(ID_TINTED, TintKind::Foliage),
         "pointed_dripstone"
             if property("vertical_direction") == Some("down")
                 && property("thickness") == Some("tip")
@@ -335,7 +360,7 @@ fn classify_block(registry: &BlockRegistry, id: u32) -> Class {
             Class::LightningRod(facing_index(property("facing")))
         }
         "barrier" => Class::Barrier,
-        "light" => Class::Light,
+        "light" => Class::Light(number("level").min(15)),
         name if lit && (name == "candle" || name.ends_with("_candle")) => Class::Candle {
             count: number("candles").max(1),
             cake: false,
@@ -397,6 +422,9 @@ impl Ambient {
                         "campfire" | "soul_campfire" | "spawner" | "trial_spawner" | "vault"
                     ),
                     noise: v774_block_noises::of_state(registry, id),
+                    plant: v774_plant_noises::of_state(registry, id),
+                    ground: Ground::of_state(registry, id),
+                    covers: stops_rain(registry, physics, id) && !name.ends_with("_leaves"),
                 }
             })
             .collect();
@@ -428,7 +456,7 @@ impl Ambient {
                 self.pick(world, effects, sample, &mut airs, at, noises);
             }
         }
-        self.block_entities(world, registry, effects, sample);
+        self.block_entities(world, registry, effects, sample, noises);
     }
 
     fn pick(
@@ -445,6 +473,18 @@ impl Ambient {
         };
         if let Some(noise) = state.noise {
             noise.pick(effects, at, noises);
+        }
+        if let Some(plant) = state.plant {
+            let near = |d: [i32; 3]| {
+                let block = self.state(world, std::array::from_fn(|i| at[i] + d[i]));
+                block.map_or(Ground::Other, |block| block.ground)
+            };
+            let site = Site {
+                near: &near,
+                open: &|| self.is_open(world, at),
+                chirps: sample.chirps,
+            };
+            plant.pick(&site, effects, at, noises);
         }
         if state.class != Class::None {
             self.block_effect(world, effects, sample, at, state.class, noises);
@@ -481,6 +521,14 @@ impl Ambient {
             let pos = random_in(effects, at);
             effects.spawn_id(particle, pos, [0.0; 3]);
         }
+    }
+
+    fn is_open(&self, world: &World, [x, y, z]: [i32; 3]) -> bool {
+        let top = world.dimension.min_y + world.dimension.height as i32;
+        (y + 1..top).all(|y| {
+            self.state(world, [x, y, z])
+                .is_none_or(|state| !state.covers)
+        })
     }
 
     /// A liquid above a ceiling drips through it now and then.
@@ -814,7 +862,7 @@ impl Ambient {
                     effects.spawn_id(ID_FIREFLY, near(a * 5.0, b * 5.0, c * 5.0), still);
                 }
             }
-            Class::Leaves(id, colour) => {
+            Class::Leaves(id, tint) => {
                 let under = self.state(world, below);
                 let open = under.is_some_and(|s| !s.top);
                 let chance = match id {
@@ -824,7 +872,8 @@ impl Ambient {
                 };
                 if open && effects.roll(chance) {
                     let pos = [x + effects.unit(), y - 0.05, z + effects.unit()];
-                    effects.spawn_id_with(id, pos, still, &ParticleData::Color(colour));
+                    let colour = block_tint(world, tint, at, sample.biome_blend);
+                    effects.spawn_id_with(id, pos, still, &ParticleData::Color(colour as i32));
                 }
                 if sample.raining
                     && open
@@ -867,21 +916,14 @@ impl Ambient {
                     }
                 }
             }
-            Class::Barrier | Class::Light => {
-                let kind = if class == Class::Barrier {
-                    "barrier"
-                } else {
-                    "light"
+            Class::Barrier | Class::Light(_) => {
+                let sprite = match (class, &sample.marks) {
+                    (Class::Barrier, Marks::Barriers(sprite)) => *sprite,
+                    (Class::Light(level), Marks::Lights(sprites)) => sprites[usize::from(level)],
+                    _ => None,
                 };
-                if sample.held == Some(kind)
-                    && let Some(state) = world.block(at[0], at[1], at[2])
-                {
-                    effects.spawn_id_with(
-                        ID_BLOCK_MARKER,
-                        middle,
-                        still,
-                        &ParticleData::BlockState(state as i32),
-                    );
+                if let Some(sprite) = sprite {
+                    effects.marker(middle, sprite);
                 }
             }
         }
@@ -1002,6 +1044,7 @@ impl Ambient {
         registry: &BlockRegistry,
         effects: &mut Effects,
         sample: &Sample<'_>,
+        noises: &mut Vec<Noise>,
     ) {
         let [px, py, pz] = sample.feet;
         near::walk(world, sample.feet, ENTITY_REACH, |at, id| {
@@ -1053,6 +1096,9 @@ impl Ambient {
                     effects.spawn_id(ID_FLAME, pos, [0.0; 3]);
                 }
                 "trial_spawner" => {
+                    if let Some(noise) = v774_block_noises::of_spawner(registry, id) {
+                        noise.pick(effects, at, noises);
+                    }
                     let flame = if registry.property(id, "ominous") == Some("true") {
                         ID_SOUL_FIRE_FLAME
                     } else {
@@ -1091,7 +1137,14 @@ impl Ambient {
                         _ => {}
                     }
                 }
-                "vault" if effects.roll(0.5) => {
+                "vault" => {
+                    let entry = world.block_entity(at[0], at[1], at[2]);
+                    if shows_item(entry.and_then(|entry| entry.data.as_ref())) {
+                        v774_block_noises::VAULT.pick(effects, at, noises);
+                    }
+                    if !effects.roll(0.5) {
+                        return;
+                    }
                     let pos = [
                         x + 0.1 + effects.unit() * 0.8,
                         y + 0.25 + effects.unit() * 0.5,
@@ -1106,6 +1159,12 @@ impl Ambient {
             }
         });
     }
+}
+
+/// Whether a vault's block entity data has an item on show.
+fn shows_item(data: Option<&Nbt>) -> bool {
+    data.and_then(|data| data.get("shared_data"))
+        .is_some_and(|shared| shared.get("display_item").is_some())
 }
 
 /// The filled food slots of a campfire's block entity data.
@@ -1169,6 +1228,8 @@ pub fn is_night(time: f64) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use mako_render::v774::tint_rgb;
+
     use super::*;
 
     #[test]
@@ -1178,6 +1239,98 @@ mod tests {
         assert!(is_night(22999.0));
         assert!(!is_night(23000.0));
         assert!(is_night(24000.0 * 7.0 + 18000.0));
+    }
+
+    /// What fell from every tree in snowy plains, a savanna and a swamp (`1.21.11-leaf-fall`, oracle
+    /// run 52821447541): the colour of the tree there, and always the same one from an azalea.
+    #[test]
+    fn leaves_fall_in_the_colour_of_their_tree() {
+        const TREES: [(&str, i32, Option<u32>); 11] = [
+            ("oak", ID_TINTED, None),
+            ("jungle", ID_TINTED, None),
+            ("acacia", ID_TINTED, None),
+            ("dark_oak", ID_TINTED, None),
+            ("mangrove", ID_TINTED, None),
+            ("birch", ID_TINTED, Some(0x80_A755)),
+            ("spruce", ID_TINTED, Some(0x61_9961)),
+            ("azalea", ID_TINTED, Some(0x70_922D)),
+            ("flowering_azalea", ID_TINTED, Some(0x70_922D)),
+            ("cherry", ID_CHERRY, Some(0xFF_FFFF)),
+            ("pale_oak", ID_PALE_OAK, Some(0xFF_FFFF)),
+        ];
+        let report: serde_json::Map<_, _> = TREES
+            .iter()
+            .enumerate()
+            .map(|(id, (tree, ..))| {
+                let states = serde_json::json!({"states": [{"id": id, "default": true}]});
+                (format!("minecraft:{tree}_leaves"), states)
+            })
+            .collect();
+        let report = serde_json::to_vec(&report).unwrap();
+        let registry = BlockRegistry::from_blocks_report(&report).unwrap();
+        for (state, (tree, particle, always)) in TREES.into_iter().enumerate() {
+            let Class::Leaves(id, tint) = classify_block(&registry, state as u32) else {
+                panic!("nothing falls from {tree}");
+            };
+            assert_eq!(id, particle, "{tree}");
+            match always {
+                Some(colour) => assert_eq!(tint_rgb(tint), colour, "{tree}"),
+                None => assert_eq!(tint, TintKind::Foliage, "{tree}"),
+            }
+        }
+    }
+
+    /// Of the ten vaults of Oracle run 52309597508 only the four with an item on show were heard.
+    #[test]
+    fn a_vault_shows_an_item_only_when_its_data_has_one() {
+        let compound = |name: &str, value| Nbt::Compound(vec![(name.into(), value)]);
+        let shown = compound("display_item", compound("count", Nbt::Int(1)));
+        assert!(shows_item(Some(&compound("shared_data", shown))));
+        let players = compound("connected_players", Nbt::List(Vec::new()));
+        assert!(!shows_item(Some(&compound("shared_data", players))));
+        assert!(!shows_item(None));
+    }
+
+    /// A barrier and a light show the picture of their item, and only to who holds that item.
+    #[test]
+    fn invisible_blocks_show_the_picture_of_the_held_item() {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:barrier": {"states": [{"id": 1, "default": true}]},
+            "minecraft:light": {"states": [{"id": 2, "default": true, "properties": {"level": "7"}}]}
+        }"#;
+        let registry = BlockRegistry::from_blocks_report(report).unwrap();
+        let (mut world, _) = world();
+        world.set_block(4, 65, 4, 1);
+        world.set_block(9, 65, 9, 2);
+        let picture = |u: f32| Sprite::Item {
+            rect: [u, 0.0, u + 1.0, 1.0],
+        };
+        let lights = Box::new(std::array::from_fn(|level| Some(picture(level as f32))));
+        let shown = |marks| {
+            let ambient = Ambient::new(&registry, &BlockPhysicsTable::new(&registry));
+            let mut effects = Effects::new(11);
+            let sample = Sample {
+                feet: [6.5, 65.0, 6.5],
+                night: false,
+                chirps: false,
+                game_time: 0,
+                raining: false,
+                thundering: false,
+                marks,
+                biome_name: &|_| None,
+                biome_blend: 2,
+            };
+            for _ in 0..200 {
+                ambient.tick(&world, &registry, &mut effects, &sample, &mut Vec::new());
+            }
+            let mut all: Vec<_> = effects.particles().iter().map(|p| p.sprite).collect();
+            all.dedup();
+            all
+        };
+        assert_eq!(shown(Marks::None), []);
+        assert_eq!(shown(Marks::Barriers(Some(picture(40.0)))), [picture(40.0)]);
+        assert_eq!(shown(Marks::Lights(lights)), [picture(7.0)]);
     }
 
     const REPORT: &[u8] = br#"{
@@ -1224,11 +1377,13 @@ mod tests {
         let sample = Sample {
             feet,
             night: false,
+            chirps: false,
             game_time: 0,
             raining: false,
             thundering: false,
-            held: None,
+            marks: Marks::None,
             biome_name: &|_| None,
+            biome_blend: 2,
         };
         for _ in 0..ticks {
             ambient.tick(world, registry, &mut effects, &sample, &mut noises);
@@ -1310,11 +1465,13 @@ mod tests {
         let sample = Sample {
             feet: [0.0; 3],
             night: false,
+            chirps: false,
             game_time: 0,
             raining: false,
             thundering: false,
-            held: None,
+            marks: Marks::None,
             biome_name: &name,
+            biome_blend: 2,
         };
         let mut airs = Airs::new();
         for _ in 0..3 {

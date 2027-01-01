@@ -26,6 +26,9 @@ export component Pressable inherits FocusScope {
     in property <bool> arrows: false;
     out property <bool> has-hover: touch.has-hover;
     out property <bool> pressed: touch.pressed;
+    /// Where the pointer is, from the top left corner.
+    out property <length> pointer-x: touch.mouse-x;
+    out property <length> pointer-y: touch.mouse-y;
     property <bool> keyboard: false;
     property <int> id: 0;
     property <int> restore: FocusMemory.restore;
@@ -46,6 +49,20 @@ export component Pressable inherits FocusScope {
         if FocusMemory.opener == root.id && root.id != 0 {
             root.focus-key();
         }
+    }
+
+    // Slint scrolls a page to what gets the focus, but only so far that the ring around it is cut off. This comes
+    // after it and scrolls on until the ring and a little more is in view.
+    changed has-focus => {
+        if self.has-focus && root.keyboard {
+            in-view.ensure-visible(ScrollBehavior.smooth);
+        }
+    }
+    in-view := Rectangle {
+        x: -0.75 * Theme.rem;
+        y: -0.75 * Theme.rem;
+        width: root.width + 1.5 * Theme.rem;
+        height: root.height + 1.5 * Theme.rem;
     }
 
     focus-on-click: false;

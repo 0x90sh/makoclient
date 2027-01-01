@@ -417,6 +417,8 @@ pub struct GameOptions {
     pub gamma: f32,
     pub sensitivity: f32,
     pub invert_mouse: bool,
+    /// The wheel does nothing while playing; screens and mods that ask for it keep it.
+    pub scroll_only_in_menus: bool,
     pub resource_packs: Vec<String>,
     pub fancy_graphics: bool,
     pub smooth_lighting: SmoothLighting,
@@ -531,6 +533,7 @@ impl Default for GameOptions {
             gamma: 0.0,
             sensitivity: 0.5,
             invert_mouse: false,
+            scroll_only_in_menus: false,
             resource_packs: Vec::new(),
             fancy_graphics: true,
             smooth_lighting: SmoothLighting::Maximum,
@@ -691,6 +694,7 @@ impl GameOptions {
         self.animated_textures = defaults.animated_textures;
         self.entity_distance = defaults.entity_distance;
         self.mesh_threads = defaults.mesh_threads;
+        self.modern.reset_graphics();
     }
 
     fn profile(&self) -> Profile {
@@ -865,6 +869,13 @@ impl GameOptions {
 
     pub fn invert_label(&self) -> String {
         format!("Invert Mouse: {}", on_off(self.invert_mouse))
+    }
+
+    pub fn scroll_only_in_menus_label(&self) -> String {
+        format!(
+            "Scroll Only in Menus: {}",
+            on_off(self.scroll_only_in_menus)
+        )
     }
 
     pub fn cycle_gui_scale(&mut self) {
@@ -1194,13 +1205,6 @@ impl GameOptions {
         new
     }
 
-    /// Takes the video settings of both versions from the file, which a hosted game has written.
-    pub fn reload_video(&mut self, path: Option<&Path>) {
-        let saved = Self::load(path).for_modern();
-        self.set_video(saved.video());
-        self.other_video = saved.other_video;
-    }
-
     /// The first start of 1.21.11: writes the values it takes over behind the lines of the file, so
     /// that what 1.8.9 changes later stays with 1.8.9. Nothing else in the file changes.
     pub fn take_over_video(path: Option<&Path>) {
@@ -1371,13 +1375,24 @@ impl GameOptions {
                 self.fullscreen_resolution = (!value.is_empty()).then(|| value.to_string());
             }
             "resourcePacks" => {
-                if let Ok(names) = serde_json::from_str::<Vec<String>>(value) {
+                if let Ok(mut names) = serde_json::from_str::<Vec<String>>(value) {
+                    // The real 1.21.11 client lists its packs from the bottom up and always names
+                    // `vanilla`. Ours go from the top down in both versions.
+                    if names.iter().any(|name| name == "vanilla") {
+                        names.retain(|name| name != "vanilla");
+                        names.reverse();
+                    }
                     self.resource_packs = names;
                 }
             }
             "invertYMouse" => {
                 if let Some(v) = parse_bool(value) {
                     self.invert_mouse = v;
+                }
+            }
+            "makoScrollOnlyInMenus" => {
+                if let Some(v) = parse_bool(value) {
+                    self.scroll_only_in_menus = v;
                 }
             }
             "fancyGraphics" => {
@@ -1608,6 +1623,10 @@ impl GameOptions {
         line("gamma", format!("{}", self.gamma));
         line("mouseSensitivity", format!("{}", self.sensitivity));
         line("invertYMouse", self.invert_mouse.to_string());
+        line(
+            "makoScrollOnlyInMenus",
+            self.scroll_only_in_menus.to_string(),
+        );
         if let Ok(packs) = serde_json::to_string(&self.resource_packs) {
             line("resourcePacks", packs);
         }
@@ -1671,6 +1690,7 @@ impl GameOptions {
         let Some(path) = path else {
             return Self::default();
         };
+        mako_mods::settle(path);
         match std::fs::metadata(path) {
             Ok(meta) if meta.len() > MAX_FILE_BYTES => {
                 log::warn!("{} is too large; using default options", path.display());
@@ -1687,18 +1707,29 @@ impl GameOptions {
         }
     }
 
-    /// Like [`Self::load`] for the 1.21.11 client, whose default brightness is 50 % (the real
-    /// client's `options.txt` starts at `gamma:0.5`; 1.8.9's is 0): a file that has no `gamma`
-    /// line, or no file, gets 0.5. A saved value is kept. The video settings are its own.
+    /// Like [`Self::load`] for the 1.21.11 client, with its default brightness and its own video
+    /// settings.
     pub fn load_modern(path: Option<&Path>) -> Self {
-        let mut options = Self::load(path).for_modern();
-        let has_gamma = path
+        Self::load(path).for_modern().with_default_gamma(path, true)
+    }
+
+    /// The default brightness of the version that is played: 50 % for 1.21.11 (the real client's
+    /// `options.txt` starts at `gamma:0.5`) and 0 for 1.8.9. Both share one line in the file, and
+    /// once `path` has it the saved value counts.
+    #[must_use]
+    pub fn with_default_gamma(mut self, path: Option<&Path>, modern: bool) -> Self {
+        let saved = path
             .and_then(|p| std::fs::read_to_string(p).ok())
             .is_some_and(|text| text.lines().any(|l| l.starts_with("gamma:")));
-        if !has_gamma {
-            options.gamma = MODERN_DEFAULT_GAMMA;
+        let (other, own) = if modern {
+            (0.0, MODERN_DEFAULT_GAMMA)
+        } else {
+            (MODERN_DEFAULT_GAMMA, 0.0)
+        };
+        if !saved && self.gamma == other {
+            self.gamma = own;
         }
-        options
+        self
     }
 
     pub fn save(&self, path: Option<&Path>) -> std::io::Result<()> {
@@ -1710,9 +1741,16 @@ impl GameOptions {
         }
         write_file(path, &self.to_text())
     }
+
+    pub fn save_later(&self, path: Option<&Path>) {
+        if let Some(path) = path {
+            mako_mods::save_behind(path, self.to_text().into_bytes());
+        }
+    }
 }
 
 fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
+    mako_mods::settle(path);
     let temp = path.with_extension("txt.tmp");
     let mut file = std::fs::File::create(&temp)?;
     file.write_all(text.as_bytes())?;
@@ -1966,6 +2004,26 @@ mod tests {
         assert_eq!(GameOptions::load_modern(Some(&saved)).gamma, 0.5);
         let _ = std::fs::remove_file(&saved);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn brightness_starts_at_the_default_of_the_version_until_it_is_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("options.txt");
+        let path = Some(path.as_path());
+        let mut options = GameOptions::load_modern(path);
+        for (modern, gamma) in [(false, 0.0), (true, 0.5), (false, 0.0)] {
+            options = options.with_default_gamma(path, modern);
+            assert_eq!(options.gamma, gamma);
+        }
+        for saved in [0.0, 0.5, 0.25] {
+            options.gamma = saved;
+            options.save(path).unwrap();
+            for modern in [true, false] {
+                options = options.with_default_gamma(path, modern);
+                assert_eq!(options.gamma, saved);
+            }
+        }
     }
 
     #[test]
@@ -2260,6 +2318,23 @@ mod tests {
         assert!(GameOptions::parse("fov:70\nmakoOwnNameTag:false\n").hat_replaces_helmet);
         assert!(!GameOptions::parse("makoHatOverHelmet:false\n").hat_replaces_helmet);
         assert!(GameOptions::parse("makoHatOverHelmet:maybe\n").hat_replaces_helmet);
+    }
+
+    #[test]
+    fn the_wheel_works_while_playing_unless_the_file_says_otherwise() {
+        assert!(!GameOptions::default().scroll_only_in_menus);
+        assert!(!GameOptions::parse("invertYMouse:true\n").scroll_only_in_menus);
+        assert!(!GameOptions::parse("makoScrollOnlyInMenus:maybe\n").scroll_only_in_menus);
+        let options = GameOptions::parse("makoScrollOnlyInMenus:true\n");
+        assert!(options.scroll_only_in_menus);
+        assert_eq!(
+            options.scroll_only_in_menus_label(),
+            "Scroll Only in Menus: ON"
+        );
+        // Both versions read and write the same line.
+        let modern = GameOptions::parse(&options.to_text()).for_modern();
+        assert!(modern.scroll_only_in_menus);
+        assert!(GameOptions::parse(&modern.to_text()).scroll_only_in_menus);
     }
 
     #[test]
@@ -2580,6 +2655,12 @@ mod resource_pack_tests {
         assert_eq!(
             GameOptions::parse(&configured.to_text()).resource_packs,
             configured.resource_packs
+        );
+        let modern = GameOptions::parse(r#"resourcePacks:["vanilla","file/Low","file/High"]"#);
+        assert_eq!(modern.resource_packs, ["file/High", "file/Low"]);
+        assert_eq!(
+            GameOptions::parse(&modern.to_text()).resource_packs,
+            modern.resource_packs
         );
         assert!(
             GameOptions::parse("resourcePacks:no")

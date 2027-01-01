@@ -107,6 +107,15 @@ pub struct DisplayBase {
     pub glow_color: i32,
 }
 
+/// The longest teleport duration (Minecraft Wiki, "Display").
+const MOST_POSITION_TICKS: i32 = 59;
+
+/// How many ticks a display takes to a new place or turn.
+pub fn position_ticks(entity: &Entity) -> u32 {
+    let ticks = int(entity, META_POSITION_DURATION, 0);
+    ticks.clamp(0, MOST_POSITION_TICKS).unsigned_abs()
+}
+
 fn int(entity: &Entity, index: u8, default: i32) -> i32 {
     match entity.metadata.get(&index) {
         Some(EntityDataValue::Int(v)) => *v,
@@ -282,7 +291,9 @@ mod tests {
             equipment: FxHashMap::default(),
             teleports: 0,
             places: 0,
+            turns: 0,
             seatings: 0,
+            seated_on_ground: false,
             moves: 0,
             motions: 0,
             power: None,

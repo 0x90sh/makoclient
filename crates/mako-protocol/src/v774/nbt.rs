@@ -1,5 +1,8 @@
 use std::borrow::Cow;
 
+use serde::de::IgnoredAny;
+use serde_json::Value;
+
 use super::wire::take;
 use crate::codec::{read_i8, read_i16, read_i32, read_i64, read_u8, read_u16};
 use crate::error::{Error, Result};
@@ -36,6 +39,60 @@ pub enum Nbt {
 }
 
 impl Nbt {
+    /// The NBT a server would send for an entry of a data pack's file, `None` for `null`.
+    pub fn from_json(value: &Value) -> Option<Self> {
+        Some(match value {
+            Value::Null => return None,
+            Value::Bool(flag) => Nbt::Byte(i8::from(*flag)),
+            Value::Number(number) => match number.as_i64() {
+                Some(whole) => i32::try_from(whole).map_or(Nbt::Long(whole), Nbt::Int),
+                None => Nbt::Double(number.as_f64()?),
+            },
+            Value::String(text) => Nbt::String(text.clone()),
+            Value::Array(items) => Nbt::List(items.iter().filter_map(Self::from_json).collect()),
+            Value::Object(fields) => Nbt::Compound(
+                fields
+                    .iter()
+                    .filter_map(|(key, field)| Some((key.clone(), Self::from_json(field)?)))
+                    .collect(),
+            ),
+        })
+    }
+
+    /// The other way round of `from_json`. What lies deeper than any text is drawn is left out.
+    fn to_json(&self, depth: usize) -> Value {
+        if depth > MAX_TEXT_DEPTH {
+            return Value::Null;
+        }
+        match self {
+            Nbt::Byte(flag @ (0 | 1)) => Value::Bool(*flag == 1),
+            Nbt::Byte(v) => (*v).into(),
+            Nbt::Short(v) => (*v).into(),
+            Nbt::Int(v) => (*v).into(),
+            Nbt::Long(v) => (*v).into(),
+            Nbt::Float(v) => (*v).into(),
+            Nbt::Double(v) => (*v).into(),
+            Nbt::String(text) => text.as_str().into(),
+            Nbt::List(items) => items.iter().map(|item| item.to_json(depth + 1)).collect(),
+            Nbt::Compound(entries) => entries
+                .iter()
+                .map(|(key, value)| (key.clone(), value.to_json(depth + 1)))
+                .collect(),
+            Nbt::ByteArray(v) => v.as_slice().into(),
+            Nbt::IntArray(v) => v.as_slice().into(),
+            Nbt::LongArray(v) => v.as_slice().into(),
+        }
+    }
+
+    /// A text component as one string: bare text as it is, and anything with a style or a
+    /// translation as JSON, the way 1.8.9 and the login state send it.
+    pub fn component_text(&self) -> String {
+        match self {
+            Nbt::String(text) if serde_json::from_str::<IgnoredAny>(text).is_err() => text.clone(),
+            _ => self.to_json(0).to_string(),
+        }
+    }
+
     pub fn get(&self, key: &str) -> Option<&Nbt> {
         match self {
             Nbt::Compound(entries) => entries.iter().find(|(k, _)| k == key).map(|(_, v)| v),
@@ -70,8 +127,10 @@ impl Nbt {
     }
 }
 
+const MAX_TEXT_DEPTH: usize = 32;
+
 fn append_text(tag: &Nbt, out: &mut String, depth: usize) {
-    if depth > 32 {
+    if depth > MAX_TEXT_DEPTH {
         return;
     }
     match tag {
@@ -82,7 +141,9 @@ fn append_text(tag: &Nbt, out: &mut String, depth: usize) {
             }
         }
         Nbt::Compound(_) => {
-            if let Some(text) = tag.get("text").and_then(Nbt::as_str) {
+            if let Some(wrapped) = tag.get("") {
+                append_text(wrapped, out, depth + 1);
+            } else if let Some(text) = tag.get("text").and_then(Nbt::as_str) {
                 out.push_str(text);
             } else if let Some(key) = tag.get("translate").and_then(Nbt::as_str) {
                 out.push_str(key);
@@ -431,6 +492,25 @@ fn write_payload(out: &mut Vec<u8>, tag: &Nbt) -> Result<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn json_becomes_the_nbt_a_server_would_send() {
+        let value = serde_json::json!({
+            "height": 384, "min_y": -64, "ambient_light": 0.5, "has_skylight": true,
+            "seed": 9_000_000_000i64, "list": ["a"], "none": null
+        });
+        let tag = Nbt::from_json(&value).unwrap();
+        assert_eq!(tag.get("height"), Some(&Nbt::Int(384)));
+        assert_eq!(tag.get("min_y"), Some(&Nbt::Int(-64)));
+        assert_eq!(tag.get("ambient_light"), Some(&Nbt::Double(0.5)));
+        assert_eq!(tag.get("has_skylight"), Some(&Nbt::Byte(1)));
+        assert_eq!(tag.get("seed"), Some(&Nbt::Long(9_000_000_000)));
+        assert_eq!(
+            tag.get("list"),
+            Some(&Nbt::List(vec![Nbt::String("a".into())]))
+        );
+        assert_eq!(tag.get("none"), None);
+    }
+
     fn sample() -> Nbt {
         Nbt::Compound(vec![
             ("text".into(), Nbt::String("Hello ".into())),
@@ -469,6 +549,55 @@ mod tests {
         assert_eq!(sample().plain_text(), "Hello worldk.x");
         assert_eq!(Nbt::String("hi".into()).plain_text(), "hi");
         assert_eq!(Nbt::Int(1).plain_text(), "");
+    }
+
+    #[test]
+    fn a_component_keeps_its_style_as_json_and_bare_text_stays_bare() {
+        assert_eq!(
+            Nbt::String("Bye\n§cnow".into()).component_text(),
+            "Bye\n§cnow"
+        );
+        // Text that reads as JSON would come back as something else.
+        for text in ["123", "null", "{}", "\"x\""] {
+            let json = Nbt::String(text.into()).component_text();
+            assert_eq!(serde_json::from_str::<String>(&json).unwrap(), text);
+        }
+        let entry = |key: &str, value: Nbt| (key.to_string(), value);
+        let kick = Nbt::Compound(vec![
+            entry("translate", Nbt::String("ban.reason".into())),
+            entry("bold", Nbt::Byte(1)),
+            entry("italic", Nbt::Byte(0)),
+            entry(
+                "with",
+                Nbt::List(vec![Nbt::Compound(vec![
+                    entry("text", Nbt::String("a\nb".into())),
+                    entry("color", Nbt::String("#12ab34".into())),
+                ])]),
+            ),
+        ]);
+        let json: Value = serde_json::from_str(&kick.component_text()).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "translate": "ban.reason", "bold": true, "italic": false,
+                "with": [{"text": "a\nb", "color": "#12ab34"}],
+            })
+        );
+        let deep = (0..400).fold(Nbt::String("x".into()), |inner, _| Nbt::List(vec![inner]));
+        assert!(serde_json::from_str::<Value>(&deep.component_text()).is_ok());
+    }
+
+    #[test]
+    fn plain_text_reads_the_strings_a_mixed_list_wraps() {
+        let entry =
+            |key: &str, text: &str| Nbt::Compound(vec![(key.into(), Nbt::String(text.into()))]);
+        let extra = Nbt::List(vec![
+            entry("text", "Sonar"),
+            entry("", "\n\n"),
+            entry("text", "Bye"),
+        ]);
+        let kick = Nbt::Compound(vec![("extra".into(), extra)]);
+        assert_eq!(kick.plain_text(), "Sonar\n\nBye");
     }
 
     #[test]

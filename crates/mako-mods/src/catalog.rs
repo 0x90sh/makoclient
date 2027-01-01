@@ -201,7 +201,13 @@ pub const STYLE_KEYS: &[&str] = &[
 ];
 
 pub const FREELOOK_MODES: &[&str] = &["Hold", "Toggle", "Snap"];
-pub const KILL_SOUND_NAMES: &[&str] = &["Experience orb", "Level up", "Pling", "Anvil"];
+pub const KILL_SOUND_NAMES: &[&str] = &[
+    "Experience orb",
+    "Level up",
+    "Pling",
+    "Anvil",
+    "Your own file",
+];
 pub const COUNTER_ITEMS: &[&str] = &[
     "Arrows",
     "Golden apples",
@@ -800,6 +806,36 @@ pub const BUILTIN: &[ModInfo] = &[
         ],
     },
     ModInfo {
+        id: crate::TRADE_INDICATOR,
+        name: "Trade indicator",
+        description: "Shows how much more or less health you have than the last player you hit.",
+        category: Category::PvpHud,
+        new: true,
+        hud: Some((0.5, 0.583)),
+        settings: &[
+            range(
+                "hide_after",
+                "Hide after",
+                "Seconds without a hit until the number goes away.",
+                (1.0, 15.0, 1.0),
+                5.0,
+            ),
+            toggle(
+                "colors",
+                "Green and red",
+                "Green while you have more health, red while you have less.",
+                true,
+            ),
+            NO_BACKGROUND,
+            BLUR,
+            BACKGROUND_COLOR,
+            TEXT_COLOR,
+            BORDER,
+            BORDER_COLOR,
+            MATCH_THEME,
+        ],
+    },
+    ModInfo {
         id: crate::HEALTH_INDICATOR,
         name: "Health indicator",
         description: "Shows the health of other players under their name tag and above mobs.",
@@ -1291,6 +1327,12 @@ pub const BUILTIN: &[ModInfo] = &[
                 "always_show",
                 "Always show on your hits",
                 "Your own crits show once per hit, whether the server sends them or not.",
+                false,
+            ),
+            toggle(
+                "always_sharpness",
+                "Always sharpness",
+                "Every hit of yours shows sharpness particles, with any item. Looks only.",
                 false,
             ),
             range(
@@ -1838,7 +1880,7 @@ pub const BUILTIN: &[ModInfo] = &[
     ModInfo {
         id: crate::HITBOX,
         name: "Hitbox",
-        description: "Colors the F3+B hitboxes. The boxes keep the vanilla size and never show whether a target is in reach.",
+        description: "Shows entity hitboxes at their vanilla size. They never show whether a target is in reach.",
         category: Category::Visual,
         new: true,
         hud: None,
@@ -1864,6 +1906,64 @@ pub const BUILTIN: &[ModInfo] = &[
                 0xffffffff,
                 false,
             ),
+            range(
+                "line_width",
+                "Line width",
+                "How thick the lines are on screen.",
+                (1.0, 6.0, 0.5),
+                2.5,
+            ),
+            toggle(
+                "show_players",
+                "Show players",
+                "Draw the hitboxes of other players.",
+                true,
+            ),
+            toggle(
+                "show_mobs",
+                "Show mobs",
+                "Draw the hitboxes of mobs and animals.",
+                true,
+            ),
+            toggle(
+                "show_other",
+                "Show other",
+                "Draw the hitboxes of items, arrows and other objects.",
+                true,
+            ),
+            toggle(
+                "show_self",
+                "Show yourself",
+                "Draw your own hitbox in third person.",
+                true,
+            ),
+            toggle(
+                "over_body",
+                "Over the model",
+                "Keep the far edges visible over the model. Blocks still hide them.",
+                true,
+            ),
+            toggle("eye_line", "Eye line", "A square at eye height.", false),
+            color(
+                "eye_color",
+                "Eye line color",
+                "Color of the eye line.",
+                0xff0000ff,
+                false,
+            ),
+            toggle(
+                "look_line",
+                "Look line",
+                "An arrow where the entity looks.",
+                false,
+            ),
+            color(
+                "look_color",
+                "Look line color",
+                "Color of the look line.",
+                0x0000ffff,
+                false,
+            ),
         ],
     },
     ModInfo {
@@ -1885,6 +1985,15 @@ pub const BUILTIN: &[ModInfo] = &[
         settings: &[],
     },
     ModInfo {
+        id: crate::WAVY_CAPE,
+        name: "Wavy cape",
+        description: "Capes ripple in waves while their wearer moves, yours and other players'. Drawing only.",
+        category: Category::Visual,
+        new: true,
+        hud: None,
+        settings: &[],
+    },
+    ModInfo {
         id: crate::KILL_SOUNDS,
         name: "Kill sounds",
         description: "Plays a sound of your choice on your screen when a player you just hit dies. Only you hear it.",
@@ -1895,7 +2004,7 @@ pub const BUILTIN: &[ModInfo] = &[
             choice(
                 "sound",
                 "Sound",
-                "Which sound plays when you get a kill.",
+                "Which sound plays when you get a kill. Your own file takes a .wav or .ogg.",
                 KILL_SOUND_NAMES,
             ),
             range(

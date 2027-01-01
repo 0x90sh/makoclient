@@ -1,6 +1,7 @@
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Once, mpsc};
 
 use crate::budget::{Budget, MAX_OPTIONS, shorten};
 use crate::error::{Fault, ShaderPackError};
@@ -361,7 +362,8 @@ impl ShaderPack {
     /// checks before naga bound how deeply its parser can recurse; the large stack is there in case one of them
     /// misses a way, since running out of stack ends the whole process.
     pub fn compile(&self, options: &CompileOptions) -> Result<CompiledPack, ShaderPackError> {
-        on_large_stack(&self.name, || self.compile_here(options))
+        let (pack, options) = (self.clone(), options.clone());
+        on_large_stack(&self.name, move || pack.compile_here(&options))
     }
 
     fn compile_here(&self, options: &CompileOptions) -> Result<CompiledPack, ShaderPackError> {
@@ -609,25 +611,72 @@ impl ShaderPack {
 /// The stack of the thread that [`ShaderPack::compile`] runs on.
 pub(crate) const TRANSLATE_STACK: usize = 64 * 1024 * 1024;
 
+thread_local! {
+    /// What a thread that translates does when it panics.
+    static ON_PANIC: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
+}
+
+/// Panics of the threads that translate go to their [`ON_PANIC`], the others to the hook that was there.
+fn keep_panics_from_the_game() {
+    static INSTALLED: Once = Once::new();
+    INSTALLED.call_once(|| {
+        let others = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let Some(stop) = ON_PANIC.try_with(Cell::take).ok().flatten() else {
+                return others(info);
+            };
+            log::error!("the translation of a shader pack stopped: {info}");
+            stop();
+        }));
+    });
+}
+
 /// Runs `work` on a new thread with a stack of [`TRANSLATE_STACK`] and waits for it.
-fn on_large_stack<T: Send>(
+fn on_large_stack<T: Send + 'static>(
     pack: &str,
-    work: impl FnOnce() -> Result<T, ShaderPackError> + Send,
+    work: impl FnOnce() -> Result<T, ShaderPackError> + Send + 'static,
+) -> Result<T, ShaderPackError> {
+    on_own_thread(pack, work, cfg!(panic = "abort"))
+}
+
+/// A release build ends the process on a panic, so a broken pack that makes naga panic would close the game.
+/// The panic hook runs before that. With `stays` it never comes back: the thread stands still from then on,
+/// with the memory it holds, and the game goes on. So the thread owns all it needs.
+fn on_own_thread<T: Send + 'static>(
+    pack: &str,
+    work: impl FnOnce() -> Result<T, ShaderPackError> + Send + 'static,
+    stays: bool,
 ) -> Result<T, ShaderPackError> {
     let failed = |source| ShaderPackError::Io {
         pack: pack.to_owned(),
         source,
     };
-    std::thread::scope(|scope| {
-        let worker = std::thread::Builder::new()
-            .name("shader-translate".to_owned())
-            .stack_size(TRANSLATE_STACK)
-            .spawn_scoped(scope, work)
-            .map_err(failed)?;
-        // Only with `panic = "unwind"`: otherwise a panic has ended the process already.
-        let stopped = || failed(std::io::Error::other("the translation stopped"));
-        worker.join().unwrap_or_else(|_| Err(stopped()))
-    })
+    keep_panics_from_the_game();
+    let (sender, result) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("shader-translate".to_owned())
+        .stack_size(TRANSLATE_STACK)
+        .spawn(move || {
+            let stopped = sender.clone();
+            ON_PANIC.set(Some(Box::new(move || {
+                let _ = stopped.send(None);
+                if stays {
+                    loop {
+                        std::thread::park();
+                    }
+                }
+            })));
+            let done = work();
+            ON_PANIC.set(None);
+            let _ = sender.send(Some(done));
+        })
+        .map_err(failed)?;
+    let stopped = || failed(std::io::Error::other("the translation stopped"));
+    result
+        .recv()
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| Err(stopped()))
 }
 
 /// Later programs' settings replace those of earlier ones. But mipmaps are for the program that turns them on, so
@@ -806,6 +855,49 @@ mod tests {
         })?;
         assert_eq!(value, 1);
         Ok(())
+    }
+
+    /// Set in a process of its own: the thread that stays keeps the panic hook in use, and the test program
+    /// takes that hook at its end.
+    const STAYS_TEST: &str = "MAKO_SHADERPACK_STAYS_TEST";
+
+    #[test]
+    fn a_panic_while_translating_is_an_error_and_goes_no_further() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        struct Guard(Arc<AtomicBool>);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let stays = std::env::var_os(STAYS_TEST).is_some();
+        let unwound = Arc::new(AtomicBool::new(false));
+        let guard = Guard(Arc::clone(&unwound));
+        let broken = move || {
+            let _guard = guard;
+            std::hint::black_box(None::<()>).unwrap();
+            Ok(())
+        };
+        let error = on_own_thread("test", broken, stays).unwrap_err();
+        let text = error.to_string();
+        assert!(text.contains("the translation stopped"), "{text}");
+        assert!(matches!(on_large_stack("test", || Ok(7)), Ok(7)));
+        if stays {
+            // Where this program unwinds, a release build ends, so the panic must not get there.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            std::process::exit(if unwound.load(Ordering::SeqCst) {
+                1
+            } else {
+                42
+            });
+        }
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture"])
+            .arg("pack::tests::a_panic_while_translating_is_an_error_and_goes_no_further")
+            .env(STAYS_TEST, "1")
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(42));
     }
 
     fn names(pack: &CompiledPack) -> Vec<&str> {

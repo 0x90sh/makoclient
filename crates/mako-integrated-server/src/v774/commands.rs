@@ -1,6 +1,6 @@
 //! What a player can type after the slash in an own world. Which words there are, and what they
 //! may be followed by, is the game's own command report; every answer is recorded
-//! (`1.21.11-own-commands`, run 52155847355).
+//! (`1.21.11-own-commands`, run 52155847355; `/fill` in `1.21.11-own-worlds`, run 52883437756).
 
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound::Commands;
@@ -43,8 +43,9 @@ impl Coordinate {
 
 pub type Place = [Coordinate; 3];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Sky {
+    #[default]
     Clear,
     Rain,
     Thunder,
@@ -68,6 +69,27 @@ pub enum Instead {
     Keep,
 }
 
+/// Which blocks of its box `/fill` sets.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Shape {
+    #[default]
+    Full,
+    /// The outer ones; inside is air afterwards.
+    Hollow,
+    /// The outer ones; the others stay.
+    Outline,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fill {
+    pub corners: [Place; 2],
+    pub block: String,
+    pub instead: Instead,
+    pub shape: Shape,
+    /// Only blocks like this one are replaced.
+    pub only: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     GameMode(PlayerMode, Who),
@@ -79,17 +101,33 @@ pub enum Command {
     Weather(Sky, Option<u32>),
     Give(Who, String, i32),
     Clear(Who, Option<String>, Option<i32>),
-    AddExperience { who: Who, amount: i32, levels: bool },
-    SetExperience { who: Who, amount: i32, levels: bool },
-    QueryExperience { who: Who, levels: bool },
+    AddExperience {
+        who: Who,
+        amount: i32,
+        levels: bool,
+    },
+    SetExperience {
+        who: Who,
+        amount: i32,
+        levels: bool,
+    },
+    QueryExperience {
+        who: Who,
+        levels: bool,
+    },
     Teleport(Who, Place, Option<[Coordinate; 2]>),
     TeleportTo(Who, Who),
     Kill(Who),
     SetBlock(Place, String, Instead),
+    Fill(Fill),
     Summon(MobKind, Option<Place>),
     Seed,
     Say(String),
     Me(String),
+    /// `/msg`, `/tell` and `/w`.
+    Whisper(Who, String),
+    /// `/teammsg` and `/tm`.
+    TellTeam,
     List,
 }
 
@@ -230,6 +268,8 @@ fn wrong(key: &str, with: Vec<Nbt>, at: usize) -> Refusal {
 /// The words of a command, one space between them.
 struct Words<'a> {
     text: &'a str,
+    /// Only who may use commands may write `@a` and the like.
+    selectors: bool,
     at: usize,
     /// Where the word before ended.
     end: usize,
@@ -238,9 +278,10 @@ struct Words<'a> {
 type Parsed<T> = Result<T, Refusal>;
 
 impl<'a> Words<'a> {
-    fn new(text: &'a str) -> Self {
+    fn new(text: &'a str, selectors: bool) -> Self {
         Self {
             text,
+            selectors,
             at: 0,
             end: 0,
         }
@@ -322,6 +363,10 @@ impl<'a> Words<'a> {
                 Err(wrong("argument.entity.invalid", Vec::new(), at))
             };
         };
+        if !self.selectors {
+            let key = "argument.entity.selector.not_allowed";
+            return Err(wrong(key, Vec::new(), at));
+        }
         match selector {
             "" => Err(wrong(
                 "argument.entity.selector.missing",
@@ -463,11 +508,19 @@ fn unknown_word<T>(at: usize) -> Parsed<T> {
 /// Understands a typed command, without its slash. `full_rights` is false where the world does
 /// not allow commands: then only the ones for everybody exist.
 pub fn parse(typed: &str, names: &Names<'_>, full_rights: bool) -> Parsed<Command> {
-    let mut words = Words::new(typed);
+    let mut words = Words::new(typed, full_rights);
     let (_, name) = words.take().unwrap_or((0, ""));
     let command = match name {
         "me" => return Ok(Command::Me(words.rest()?.into())),
         "list" => Command::List,
+        "msg" | "tell" | "w" => {
+            let who = words.players()?;
+            return Ok(Command::Whisper(who, words.rest()?.into()));
+        }
+        "teammsg" | "tm" => {
+            words.rest()?;
+            return Ok(Command::TellTeam);
+        }
         _ if !full_rights => return Err(wrong("command.unknown.command", Vec::new(), 0)),
         "say" => return Ok(Command::Say(words.rest()?.into())),
         "gamemode" => {
@@ -562,16 +615,7 @@ pub fn parse(typed: &str, names: &Names<'_>, full_rights: bool) -> Parsed<Comman
         "kill" => Command::Kill(words.who_or_self()?),
         "setblock" => {
             let place = words.place(true)?;
-            let (at, word) = words.need()?;
-            let name = full(word);
-            if !(names.block)(&name) {
-                let short = name.split('[').next().unwrap_or(&name);
-                return Err(wrong(
-                    "argument.block.id.invalid",
-                    vec![Nbt::String(short.into())],
-                    at,
-                ));
-            }
+            let name = block(&mut words, names)?;
             let instead = match words.take() {
                 None | Some((_, "replace" | "strict")) => Instead::Replace,
                 Some((_, "destroy")) => Instead::Destroy,
@@ -580,6 +624,7 @@ pub fn parse(typed: &str, names: &Names<'_>, full_rights: bool) -> Parsed<Comman
             };
             Command::SetBlock(place, name, instead)
         }
+        "fill" => Command::Fill(fill(&mut words, names)?),
         "summon" => {
             let (_, word) = words.need()?;
             let name = full(word);
@@ -613,6 +658,43 @@ fn item(words: &mut Words<'_>, names: &Names<'_>) -> Parsed<String> {
         let with = vec![Nbt::String(name)];
         Err(wrong("argument.item.id.invalid", with, at))
     }
+}
+
+fn block(words: &mut Words<'_>, names: &Names<'_>) -> Parsed<String> {
+    let (at, word) = words.need()?;
+    let name = full(word);
+    if (names.block)(&name) {
+        return Ok(name);
+    }
+    let short = name.split('[').next().unwrap_or(&name);
+    let with = vec![Nbt::String(short.into())];
+    Err(wrong("argument.block.id.invalid", with, at))
+}
+
+fn fill(words: &mut Words<'_>, names: &Names<'_>) -> Parsed<Fill> {
+    let mut fill = Fill {
+        corners: [words.place(true)?, words.place(true)?],
+        block: block(words, names)?,
+        instead: Instead::Replace,
+        shape: Shape::Full,
+        only: None,
+    };
+    let mut how = words.take();
+    if let Some((_, "replace")) = how {
+        if words.peek().is_some() {
+            fill.only = Some(block(words, names)?);
+        }
+        how = words.take();
+    }
+    match how {
+        None | Some((_, "strict")) => {}
+        Some((_, "destroy")) => fill.instead = Instead::Destroy,
+        Some((_, "hollow")) => fill.shape = Shape::Hollow,
+        Some((_, "outline")) => fill.shape = Shape::Outline,
+        Some((_, "keep")) if fill.only.is_none() => fill.instead = Instead::Keep,
+        Some((at, _)) => return unknown_word(at),
+    }
+    Ok(fill)
 }
 
 fn experience(words: &mut Words<'_>) -> Parsed<Command> {
@@ -719,6 +801,7 @@ mod parser {
     pub const BLOCK_POS: i32 = 8;
     pub const VEC3: i32 = 10;
     pub const BLOCK_STATE: i32 = 12;
+    pub const BLOCK_PREDICATE: i32 = 13;
     pub const ITEM_STACK: i32 = 14;
     pub const ITEM_PREDICATE: i32 = 15;
     pub const MESSAGE: i32 = 20;
@@ -743,6 +826,16 @@ fn words(full_rights: bool) -> Vec<Node> {
         word("list", true, Vec::new()),
         word("me", false, vec![message("action")]),
     ];
+    for name in ["msg", "tell", "w"] {
+        list.push(word(
+            name,
+            false,
+            vec![players(false, vec![message("message")])],
+        ));
+    }
+    for name in ["teammsg", "tm"] {
+        list.push(word(name, false, vec![message("message")]));
+    }
     if !full_rights {
         return list;
     }
@@ -802,6 +895,21 @@ fn words(full_rights: bool) -> Vec<Node> {
         vec![one(), location(Vec::new()), entities(false, targets)]
     };
     let sky = |name| word(name, true, vec![time("duration", 1)]);
+    let corner = |name, children| argument(name, parser::BLOCK_POS, P::None, false, vec![children]);
+    let fill = || {
+        let ways = ["destroy", "hollow", "outline", "strict"];
+        let only = argument(
+            "filter",
+            parser::BLOCK_PREDICATE,
+            P::None,
+            true,
+            leaves(&ways),
+        );
+        let mut modes = leaves(&["destroy", "hollow", "keep", "outline", "strict"]);
+        modes.push(word("replace", true, vec![only]));
+        let block = argument("block", parser::BLOCK_STATE, P::None, true, modes);
+        vec![corner("from", corner("to", block))]
+    };
     let mut set = leaves(&["day", "midnight", "night", "noon"]);
     set.push(time("time", 0));
     list.extend([
@@ -880,6 +988,7 @@ fn words(full_rights: bool) -> Vec<Node> {
                 )],
             )],
         ),
+        word("fill", false, fill()),
         word(
             "summon",
             false,

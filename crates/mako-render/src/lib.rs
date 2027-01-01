@@ -44,6 +44,7 @@ pub mod mob_parts;
 mod motion_blur;
 pub mod objects;
 pub mod occlusion;
+mod opengl;
 pub mod outline;
 pub mod pacing;
 pub mod panorama;
@@ -86,10 +87,10 @@ pub use cosmetic_model::{Attach, CosmeticModel, ModelError};
 pub use daylight::{DayClock, Dimension, Lamp, Lighting, SkyState, TorchFlicker, WeatherView};
 pub use entities::{
     Armour, COSMETIC_TEXTURE_SIZE, COSMETIC_TEXTURES, Cape, EntityMesh, FrameContent,
-    HD_CAPE_FRONT, HD_CAPE_HEIGHT, HD_CAPE_SCALE, HD_CAPE_WIDTH, HD_CAPES, HandArm, HeadItem,
-    HealthLabel, HeldItem, LEATHER_DEFAULT, LabelLine, LabelStyle, MAP_PIXELS, MAP_SLOTS, MapCard,
-    MapCardIcon, PlayerInstance, SKIN_SLOTS, WorldTextPlane, WornModel, hd_cape_slot,
-    skull_gui_uv_shift,
+    HD_CAPE_FRONT, HD_CAPE_SCALE, HD_CAPES, HandArm, HeadItem, HealthLabel, HeldItem,
+    LEATHER_DEFAULT, LabelInk, LabelLine, LabelPiece, LabelStamp, LabelStyle, MAP_PIXELS,
+    MAP_SLOTS, MapCard, MapCardIcon, PlayerInstance, SKIN_SLOTS, WorldTextPlane, WornModel,
+    hd_cape_slot, skull_gui_uv_shift,
 };
 pub use frustum::{Frustum, OriginFrustum};
 pub use glsl::ShaderPlayer;
@@ -103,7 +104,7 @@ pub use lod::LodStats;
 pub use lod_layout::{FarDetail, LodConfig};
 pub use lod_mesh::{Canopy, LodPalette, SurfaceSample, SurfaceSource};
 pub use lod_voxel::VoxelChunk;
-pub use mc_font::McFont;
+pub use mc_font::{McFont, NamedFonts};
 pub use mesh_queue::MeshQueue;
 pub use mesher::{
     Mesher, SectionMesh, TerrainSettings, mesh_sections, mesh_sections_with, sections_affected_by,
@@ -118,13 +119,16 @@ pub use occlusion::Connectivity;
 pub use particles::{BlockTiles, MAX_PARTICLES, ParticleBatch, ParticleInstance, item_icon_uv};
 pub use player_model::{
     ARMOUR_SLOTS, ArmPose, CAPE_SEGMENTS, CapeShape, CapeSwing, INVENTORY_MODEL_SCALE, PlayerPose,
-    name_tag_anchor,
+    name_tag_anchor, wavy_cape,
 };
 pub use shader_pipeline::ShaderFrame;
 pub use shadows::{ShadowCaster, ShadowRenderer, Shadows};
 pub use tile_mesh::{StaticMesh, TileBuilder, TileVertex};
 pub use tile_worker::TileMesher;
-pub use ui::{Color, Kept, Particle, TextStyle, Ui, Weight, mc_factor, rgb, rgba};
+pub use ui::{
+    CAPE_FACES, Color, Kept, Motion, Particle, Picture, Pictures, Scaling, TextStyle, Ui, Weight,
+    mc_factor, resized, rgb, rgba,
+};
 pub use vertex::PackedVertex;
 pub use weather::{Bolt, RainColumn, WeatherState};
 pub use world_renderer::{TextureFilter, WorldRenderer, WorldStats};

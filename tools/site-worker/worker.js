@@ -38,7 +38,11 @@ export default {
       url.pathname = url.pathname.slice(0, -".html".length);
       return env.ASSETS.fetch(new Request(url, request));
     }
-    const response = await env.ASSETS.fetch(request);
+    const asset = await env.ASSETS.fetch(request);
+    if (asset.status === 307) {
+      return new Response(null, { status: 301, headers: asset.headers });
+    }
+    const response = url.pathname.startsWith("/assets/") ? withAssetCache(asset) : asset;
     if (!url.pathname.endsWith(".mp4")) {
       return response;
     }
@@ -135,7 +139,8 @@ async function windowsInstaller() {
 const RELEASES = "https://api.github.com/repos/makoclient/makoclient/releases?per_page=20";
 const RELEASE_FILES = "https://github.com/makoclient/makoclient/releases/download/";
 
-// The newest GitHub release file whose name matches `pattern` (releases come newest first).
+// The file of the newest full GitHub release whose name matches `pattern` (releases come newest first). A pre-release
+// is still being tested: it is not for people who press Download.
 async function releaseFile(pattern) {
   try {
     const response = await fetch(RELEASES, {
@@ -145,6 +150,7 @@ async function releaseFile(pattern) {
     if (response.ok) {
       const releases = await response.json();
       for (const release of Array.isArray(releases) ? releases : []) {
+        if (release?.prerelease) continue;
         const asset = (release?.assets ?? []).find((a) => pattern.test(a?.name ?? ""));
         const target = typeof asset?.browser_download_url === "string" ? asset.browser_download_url : "";
         if (target.startsWith(RELEASE_FILES)) {
@@ -154,6 +160,13 @@ async function releaseFile(pattern) {
     }
   } catch {}
   return null;
+}
+
+function withAssetCache(response) {
+  if (response.status !== 200 && response.status !== 304) return response;
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "public, max-age=86400");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 function withAcceptRanges(response) {

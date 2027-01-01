@@ -1,0 +1,136 @@
+{
+ "name": "door_stone",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    3
+   ],
+   "to": [
+    -1,
+    6,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    4,
+    3
+   ],
+   "to": [
+    3,
+    6,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    6,
+    3
+   ],
+   "to": [
+    0,
+    6,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:oak_door[facing=south,half=lower,hinge=left,open=false,powered=false]"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:oak_door[facing=south,half=upper,hinge=left,open=false,powered=false]"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone",
+   "count": 5
+  }
+ ],
+ "events": [],
+ "probe": [
+  [
+   0,
+   4,
+   3
+  ],
+  [
+   0,
+   5,
+   3
+  ]
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  }
+ ],
+ "latency_ms": 150
+}

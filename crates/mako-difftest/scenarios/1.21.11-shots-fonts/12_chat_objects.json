@@ -1,0 +1,53 @@
+{
+ "name": "chat_objects",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tellraw @a {\"text\": \"\", \"extra\": [\"Sword [\", {\"atlas\": \"minecraft:items\", \"sprite\": \"item/diamond_sword\"}, \"] Stone [\", {\"sprite\": \"block/stone\"}, \"] none [\", {\"atlas\": \"minecraft:items\", \"sprite\": \"item/none_such\"}, \"] [\", {\"sprite\": \"block/none_such\"}, \"]\"]}",
+    "tellraw @a {\"text\": \"\", \"extra\": [\"Gui [\", {\"atlas\": \"minecraft:gui\", \"sprite\": \"hud/heart/full\"}, \"] [\", {\"atlas\": \"minecraft:gui\", \"sprite\": \"icon/checkmark\"}, \"] [\", {\"atlas\": \"minecraft:gui\", \"sprite\": \"hud/hotbar\"}, \"]\"]}",
+    "tellraw @a {\"text\": \"\", \"extra\": [\"Head [\", {\"player\": {\"name\": \"Steve\"}}, \"] [\", {\"player\": {\"name\": \"Alex\"}, \"hat\": false}, \"] [\", {\"player\": {\"texture\": \"minecraft:entity/player/wide/steve\"}}, \"]\"]}",
+    "tellraw @a {\"text\": \"\", \"color\": \"red\", \"extra\": [\"Red [\", {\"sprite\": \"block/stone\"}, \"] [\", {\"player\": {\"texture\": \"minecraft:entity/player/slim/alex\"}}, \"]\"]}",
+    "tellraw @a {\"text\": \"\", \"bold\": true, \"extra\": [\"Bold [\", {\"sprite\": \"block/stone\"}, \"] [\", {\"player\": {\"texture\": \"minecraft:entity/player/slim/alex\"}}, \"]\"]}",
+    "tellraw @a {\"text\": \"\", \"italic\": true, \"underlined\": true, \"strikethrough\": true, \"extra\": [\"Slant [\", {\"sprite\": \"block/stone\"}, \"] [\", {\"player\": {\"texture\": \"minecraft:entity/player/slim/alex\"}}, \"]\"]}",
+    "tellraw @a {\"text\": \"\", \"shadow_color\": 0, \"extra\": [\"Bare [\", {\"sprite\": \"block/stone\"}, \"] [\", {\"player\": {\"texture\": \"minecraft:entity/player/slim/alex\"}}, \"]\"]}",
+    "tellraw @a {\"sprite\": \"block/oak_planks\"}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "chat": true,
+   "screenshot": "chat"
+  }
+ ]
+}

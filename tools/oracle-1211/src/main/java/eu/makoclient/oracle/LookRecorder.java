@@ -38,6 +38,10 @@ final class LookRecorder {
 		Integer key;
 		/** A mouse button pressed and let go after them, as a GLFW button code. */
 		Integer button;
+		/** A mouse button that goes down after them and stays down. The steps hold no button then. */
+		Integer down;
+		/** A mouse button let go of after them. */
+		Integer up;
 		/** More reports after the key or the button. */
 		double[][] after = new double[0][];
 		/** Makes this frame slow. */
@@ -47,6 +51,8 @@ final class LookRecorder {
 	}
 
 	private final Look look;
+	/** The mouse, and not the steps, holds the attack and use keys. */
+	final boolean holdsButtons;
 	private int next;
 	private int lastTick = -1;
 	private double x = 400.0;
@@ -56,6 +62,7 @@ final class LookRecorder {
 
 	LookRecorder(Minecraft mc, Look look) {
 		this.look = look;
+		holdsButtons = look.frames.stream().anyMatch(frame -> frame.down != null);
 		option(mc, "sensitivity", look.sensitivity, "wheel");
 		option(mc, "invertmousex", look.invert_x, null);
 		option(mc, "invertmousey", look.invert_y, null);
@@ -100,7 +107,13 @@ final class LookRecorder {
 				Oracle.pressKey(mc, fed.key);
 			}
 			if (fed.button != null) {
-				click(mc, fed.button);
+				buttons(mc, fed.button, GLFW.GLFW_PRESS, GLFW.GLFW_RELEASE);
+			}
+			if (fed.down != null) {
+				buttons(mc, fed.down, GLFW.GLFW_PRESS);
+			}
+			if (fed.up != null) {
+				buttons(mc, fed.up, GLFW.GLFW_RELEASE);
 			}
 			report(mc, fed.after);
 			if (fed.stall_ms > 0) {
@@ -122,6 +135,13 @@ final class LookRecorder {
 
 	/** Puts the options back. */
 	void stop(Minecraft mc) {
+		// A key that toggles stays down until the next press.
+		if (holdsButtons && mc.options.keyAttack.isDown()) {
+			buttons(mc, GLFW.GLFW_MOUSE_BUTTON_LEFT, GLFW.GLFW_PRESS, GLFW.GLFW_RELEASE);
+		}
+		if (holdsButtons && mc.options.keyUse.isDown()) {
+			buttons(mc, GLFW.GLFW_MOUSE_BUTTON_RIGHT, GLFW.GLFW_PRESS, GLFW.GLFW_RELEASE);
+		}
 		option(mc, "sensitivity", 0.5, "wheel");
 		option(mc, "invertmousex", false, null);
 		option(mc, "invertmousey", false, null);
@@ -145,14 +165,15 @@ final class LookRecorder {
 		GLFW.glfwSetCursorPosCallback(handle, callback);
 	}
 
-	private static void click(Minecraft mc, int button) {
+	private static void buttons(Minecraft mc, int button, int... actions) {
 		long handle = mc.getWindow().handle();
 		GLFWMouseButtonCallback callback = GLFW.glfwSetMouseButtonCallback(handle, null);
 		if (callback == null) {
 			throw new IllegalStateException("no mouse button callback");
 		}
-		callback.invoke(handle, button, GLFW.GLFW_PRESS, 0);
-		callback.invoke(handle, button, GLFW.GLFW_RELEASE, 0);
+		for (int action : actions) {
+			callback.invoke(handle, button, action, 0);
+		}
 		GLFW.glfwSetMouseButtonCallback(handle, callback);
 	}
 

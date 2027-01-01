@@ -1,0 +1,139 @@
+{
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -4
+   ],
+   "to": [
+    12,
+    3,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    10
+   ],
+   "to": [
+    -2,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    5,
+    4,
+    10
+   ],
+   "to": [
+    5,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "name": "cs_husk",
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:camel_husk -3.5 4.0 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],Tags:[\"a\"],Passengers:[{id:\"minecraft:husk\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b},{id:\"minecraft:parched\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}]}",
+    "summon minecraft:camel_husk 2.5 4.0 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],Tags:[\"b\"]}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "execute store result entity @e[tag=a,limit=1] LastPoseTick long -1 run time query gametime",
+    "execute store result entity @e[tag=b,limit=1] LastPoseTick long -1 run time query gametime"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "execute store result entity @e[tag=a,limit=1] LastPoseTick long 1 run time query gametime",
+    "execute store result entity @e[tag=b,limit=1] LastPoseTick long 1 run time query gametime"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 29,
+   "keys": "",
+   "screenshot": "t029"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "t038"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t050"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t062"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "t070"
+  },
+  {
+   "ticks": 29,
+   "keys": "",
+   "screenshot": "t099"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "t108"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t120"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t132"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t144"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t164"
+  }
+ ]
+}

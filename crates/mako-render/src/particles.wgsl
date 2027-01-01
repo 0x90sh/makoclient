@@ -167,6 +167,10 @@ fn fog_at(rel: vec3<f32>) -> f32 {
     return clamp(max(air, far), 0.0, 1.0);
 }
 
+fn fogged(c: vec4<f32>, rel: vec3<f32>) -> vec4<f32> {
+    return vec4<f32>(mix(c.rgb, frame.fog_color_end.rgb, fog_at(rel)), c.a);
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(sheet, sheet_sampler, in.uv);
@@ -174,5 +178,22 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     if c.a <= 0.004 {
         discard;
     }
-    return vec4<f32>(mix(c.rgb, frame.fog_color_end.rgb, fog_at(in.rel)), c.a);
+    return fogged(c, in.rel);
+}
+
+/// The depth of the nearest see-through block of every pixel (`v774/behind_glass.rs`).
+@group(1) @binding(0) var see_through: texture_depth_2d;
+
+fn before_glass(clip: vec4<f32>) -> bool {
+    return clip.z <= textureLoad(see_through, vec2<i32>(clip.xy), 0);
+}
+
+@fragment
+fn fs_behind(in: VertexOut) -> @location(0) vec4<f32> {
+    let texel = textureSample(sheet, sheet_sampler, in.uv);
+    let c = texel * in.color;
+    if c.a <= 0.004 || before_glass(in.clip) {
+        discard;
+    }
+    return fogged(c, in.rel);
 }

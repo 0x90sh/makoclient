@@ -1,4 +1,4 @@
-# Stand beside a lava fall in a one block shaft, walk into it, swim up the falling lava and drop into it from above. Own arena at x 450 to 470, z 500 to 520.
+# Stand beside a lava fall in a one block shaft, walk into it, swim up the falling lava and drop into it from above. Own arena at x 450 to 470, z 500 to 520. The way there ends on the stone first: Grim 2.3.75 flags a far teleport that ends beside lava, the real client too.
 chat /effect clear Bot
 3
 chat /clear Bot
@@ -35,6 +35,9 @@ chat /fill 454 73 510 454 73 510 minecraft:lava
 3
 chat /fill 455 73 509 455 77 511 stone
 3
+chat /tp Bot 462.5 67 505.5 90 0
+3
+40
 chat /tp Bot 454.65 69 510.5 90 0
 3
 30

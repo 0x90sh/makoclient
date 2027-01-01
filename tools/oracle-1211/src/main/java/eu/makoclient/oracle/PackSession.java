@@ -187,7 +187,8 @@ final class PackSession {
 	 * Play-state scenario: the server joins the client to a world and scripts packets; the consent
 	 * screen is answered from the scenario's "presses" (one entry per screen that appears, -1 to leave
 	 * it open), and "steps" (tick since the world appeared) open the pause menu, press buttons by
-	 * their text, probe the screen's text and save frames.
+	 * their text, probe the screen's text and save frames. "cancel" is the tick since the join began at
+	 * which the player presses Cancel on the screen that waits for the server.
 	 */
 	@SuppressWarnings("unchecked")
 	private static void play(Minecraft mc, Screen screen, String name) throws Exception {
@@ -197,6 +198,13 @@ final class PackSession {
 		}
 		if (levelTicks > 0 && levelTicks % 200 == 0) {
 			log("play tick " + levelTicks + " on screen " + name);
+		}
+		if (scenario.get("cancel") instanceof Number at && ticks == at.intValue()) {
+			log("cancel on screen " + name);
+			pressText(screen, "Cancel");
+			phase = Phase.END;
+			ticks = END_TICKS - 40;
+			return;
 		}
 		observe(mc, name);
 		NetSession.answer(mc, scenario);
@@ -451,6 +459,11 @@ final class PackSession {
 			}
 		}
 		throw new IllegalStateException("no widget with text " + text);
+	}
+
+	static boolean hasButton(Screen screen, String text) {
+		return widgets(screen).stream().anyMatch(widget -> widget instanceof Button button
+				&& button.getMessage().getString().toLowerCase().contains(text.toLowerCase()));
 	}
 
 	static void pressText(Screen screen, String text) throws Exception {

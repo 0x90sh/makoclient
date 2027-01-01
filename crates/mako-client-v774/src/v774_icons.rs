@@ -181,6 +181,8 @@ struct Model {
     textures: HashMap<String, String>,
     elements: Vec<Value>,
     generated: bool,
+    /// A parent is not there and no elements stand in for its shape.
+    lost: bool,
     /// The `display.gui` transform: rotation, translation (sixteenths) and scale.
     gui: Option<Gui>,
     /// `gui_light` is `front`: flat lighting instead of the side lights of block items.
@@ -226,6 +228,7 @@ fn resolve_model(read: &mut Reader, id: &str, depth: usize) -> Option<Model> {
             textures: HashMap::new(),
             elements: Vec::new(),
             generated: true,
+            lost: false,
             gui: None,
             front_light: false,
         });
@@ -239,6 +242,7 @@ fn resolve_model(read: &mut Reader, id: &str, depth: usize) -> Option<Model> {
             textures: HashMap::new(),
             elements: Vec::new(),
             generated: false,
+            lost: true,
             gui: None,
             front_light: false,
         }),
@@ -246,6 +250,7 @@ fn resolve_model(read: &mut Reader, id: &str, depth: usize) -> Option<Model> {
             textures: HashMap::new(),
             elements: Vec::new(),
             generated: false,
+            lost: false,
             gui: None,
             front_light: false,
         },
@@ -259,6 +264,7 @@ fn resolve_model(read: &mut Reader, id: &str, depth: usize) -> Option<Model> {
     }
     if let Some(elements) = json.get("elements").and_then(Value::as_array) {
         model.elements = elements.clone();
+        model.lost = false;
     }
     if let Some(gui) = json.get("display").and_then(|d| d.get("gui")) {
         model.gui = Some(Gui {
@@ -330,6 +336,7 @@ fn missing_model() -> Model {
         textures: HashMap::new(),
         elements: vec![block],
         generated: false,
+        lost: false,
         gui: None,
         front_light: false,
     }
@@ -558,6 +565,19 @@ fn fill_patch(canvas: &mut Canvas, depth: &mut [f32], patch: &Patch) {
     }
 }
 
+/// The way a face looks that has its top left corner at `a`, with its texture running to `b` and
+/// down to `c`.
+fn wound(a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
+    let [u, v] = [b, c].map(|p| [p[0] - a[0], p[1] - a[1], p[2] - a[2]]);
+    let n = [
+        v[1] * u[2] - v[2] * u[1],
+        v[2] * u[0] - v[0] * u[2],
+        v[0] * u[1] - v[1] * u[0],
+    ];
+    let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    n.map(|part| part / length.max(f32::MIN_POSITIVE))
+}
+
 /// Draws the model's elements the way the GUI does: the `display.gui` turn, an orthographic
 /// view and a depth buffer, so slabs, carpets, stairs and fences look like their blocks.
 fn draw_elements(
@@ -629,6 +649,7 @@ fn draw_elements(
                         )
                     })
                 });
+            let framed = frame.is_some();
             let Some((corner0, u_step, v_step)) = frame.or_else(|| face_frame(name, from, to))
             else {
                 continue;
@@ -678,10 +699,19 @@ fn draw_elements(
                 "up" => [0.0, 1.0, 0.0],
                 _ => [0.0, -1.0, 0.0],
             };
-            let from_p0 = |p: Vec3| [p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]];
-            let outward = from_p0(turned(add(corner0, outward)));
-            let side = lit_side(from_p0(pu), from_p0(pv), outward);
-            let shade = slot_shade(normal_to_view(side), model.front_light);
+            // A box that ends before it begins shows its inside, as in the spawner's model: the
+            // winding of the face says which way it looks.
+            let inside_out = !framed && (0..3).any(|axis| to[axis] < from[axis]);
+            let (outward, side) = if inside_out {
+                let looks = wound(a, b, c);
+                (looks, looks)
+            } else {
+                let from_p0 = |p: Vec3| [p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]];
+                let outward = from_p0(turned(add(corner0, outward)));
+                let side = lit_side(from_p0(pu), from_p0(pv), outward);
+                (normal_to_view(outward), normal_to_view(side))
+            };
+            let shade = slot_shade(side, model.front_light);
             // Screen: x right, y down, z toward the viewer.
             let screen = |p: Vec3| [32.5 + SIZE as f32 * p[0], 32.5 - SIZE as f32 * p[1], p[2]];
             let (sa, sb, sc) = (screen(a), screen(b), screen(c));
@@ -695,7 +725,7 @@ fn draw_elements(
                 tint,
                 shade,
             };
-            if normal_to_view(outward)[2] <= 1e-4 {
+            if outward[2] <= 1e-4 {
                 continue;
             }
             patches.push(patch);
@@ -1037,6 +1067,7 @@ pub fn build_frame_icon(read: &mut Reader, texture: &str) -> Option<Image> {
         textures: HashMap::new(),
         elements: Vec::new(),
         generated: true,
+        lost: false,
         gui: None,
         front_light: false,
     };
@@ -1135,7 +1166,7 @@ fn build_look_icon<'a>(
         let resolved = (model != MISSING_MODEL)
             .then(|| resolve_model(read, model, 0))
             .flatten()
-            .filter(|model| model.generated || !model.elements.is_empty());
+            .filter(|model| !model.lost);
         let mut resolved = resolved.unwrap_or_else(missing_model);
         resolved.gui.get_or_insert(FRONT_GUI);
         for texture in resolved.textures.values_mut() {
@@ -2196,6 +2227,36 @@ mod tests {
     #[test]
     fn missing_definitions_and_textures_build_nothing() {
         assert!(build_icon(&mut reader(), "minecraft:nothing").is_none());
+    }
+
+    #[test]
+    fn a_look_of_an_empty_model_is_clear_and_of_a_lost_one_is_the_missing_block() {
+        let mut read = files(&[
+            (
+                "assets/shop/models/blank.json",
+                br#"{"elements":[]}"#.to_vec(),
+            ),
+            ("assets/shop/models/bare.json", b"{}".to_vec()),
+            (
+                "assets/shop/models/child.json",
+                br#"{"parent":"shop:blank"}"#.to_vec(),
+            ),
+            (
+                "assets/shop/models/orphan.json",
+                br#"{"parent":"shop:nowhere"}"#.to_vec(),
+            ),
+        ]);
+        let clear = |image: &Image| image.rgba.iter().skip(3).step_by(4).all(|a| *a == 0);
+        for name in ["blank", "bare", "child"] {
+            let icon = build_icon(&mut read, &format!("look:shop:{name}")).unwrap();
+            assert!(clear(&icon), "{name}");
+        }
+        let missing = build_icon(&mut read, "look:minecraft:builtin/missing").unwrap();
+        assert!(!clear(&missing));
+        for name in ["orphan", "nowhere"] {
+            let icon = build_icon(&mut read, &format!("look:shop:{name}")).unwrap();
+            assert!(icon == missing, "{name}");
+        }
     }
 
     #[test]

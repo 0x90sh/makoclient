@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use mako_protocol::v774::nbt::Nbt;
 
-use crate::v774_chat::{FlatSpan, flatten, spend_text, walk_hover};
+use crate::v774_chat::{FlatSpan, MARK_ITALIC, flatten, flatten_marked, spend_text, walk_hover};
 
 const GRAY: u32 = 0xaaaaaa;
 const DARK_PURPLE: u32 = 0xaa00aa;
@@ -23,6 +23,8 @@ pub enum ClickEvent {
     CopyToClipboard(String),
     /// The client's own messages only (a saved screenshot); never read from a server.
     OpenFile(std::path::PathBuf),
+    /// The client's own messages only, like `OpenFile`.
+    CopyScreenshot(std::path::PathBuf),
     /// Tells the server that this was clicked, with what the server put there.
     Custom {
         id: String,
@@ -189,8 +191,13 @@ fn item_hover(event: &Nbt, lang: &HashMap<String, String>) -> Option<HoverEvent>
     let component = |names: &[&str]| components.and_then(|map| field(map, names));
     let mut lines = Vec::new();
     let named = component(&["minecraft:custom_name", "custom_name"])
-        .or_else(|| component(&["minecraft:item_name", "item_name"]))
-        .map(|name| flatten(name, lang))
+        .map(|name| flatten_marked(name, lang, 0xffffff, MARK_ITALIC))
+        .or_else(|| {
+            Some(flatten(
+                component(&["minecraft:item_name", "item_name"])?,
+                lang,
+            ))
+        })
         .filter(|spans| !spans.is_empty());
     lines.push(named.unwrap_or_else(|| {
         let name = translated(lang, &["item", "block"], id).unwrap_or_else(|| id.to_owned());
@@ -198,7 +205,7 @@ fn item_hover(event: &Nbt, lang: &HashMap<String, String>) -> Option<HoverEvent>
     }));
     if let Some(Nbt::List(lore)) = component(&["minecraft:lore", "lore"]) {
         for line in lore.iter().take(MAX_LORE_LINES) {
-            let mut spans = crate::v774_chat::flatten_in(line, lang, DARK_PURPLE);
+            let mut spans = flatten_marked(line, lang, DARK_PURPLE, MARK_ITALIC);
             if spans.is_empty() {
                 spans.push(plain(String::new(), DARK_PURPLE));
             }
@@ -227,6 +234,7 @@ fn plain(text: String, color: u32) -> FlatSpan {
         bold: false,
         marks: 0,
         events: None,
+        look: None,
     }
 }
 
@@ -408,6 +416,26 @@ mod tests {
     }
 
     #[test]
+    fn a_server_cannot_open_or_copy_a_file() {
+        for action in ["open_file", "copy_screenshot", "screenshot"] {
+            for key in ["click_event", "clickEvent"] {
+                let component = compound(vec![
+                    ("text", text("x")),
+                    (
+                        key,
+                        compound(vec![
+                            ("action", text(action)),
+                            ("value", text("/etc/passwd")),
+                            ("path", text("/etc/passwd")),
+                        ]),
+                    ),
+                ]);
+                assert!(flatten(&component, &lang())[0].events.is_none(), "{action}");
+            }
+        }
+    }
+
+    #[test]
     fn the_older_camel_case_forms_still_parse() {
         let component = compound(vec![
             ("text", text("x")),
@@ -487,6 +515,7 @@ mod tests {
         let hover = named.hover.as_ref().unwrap();
         assert_eq!(lines_plain(hover), vec!["Rock", "first", "second"]);
         assert_eq!(hover.lines[1][0].color, DARK_PURPLE);
+        assert!(hover.lines.iter().all(|line| line[0].marks == MARK_ITALIC));
     }
 
     #[test]

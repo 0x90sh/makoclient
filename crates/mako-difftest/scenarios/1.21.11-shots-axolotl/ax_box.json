@@ -1,0 +1,64 @@
+{
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "name": "ax_box",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 22.0
+ },
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:axolotl -1.4 4.6 2.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Variant:0,Rotation:[180f,0f],Tags:[\"a\"]}",
+    "summon minecraft:axolotl 0.5 4.6 2.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Variant:1,Rotation:[135f,0f],Tags:[\"a\"]}",
+    "summon minecraft:axolotl 2.4 4.6 2.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Variant:2,Rotation:[90f,0f],Tags:[\"a\"]}",
+    "summon minecraft:axolotl -1.4 4.6 4.4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Variant:3,Rotation:[0f,0f],Tags:[\"a\"]}",
+    "summon minecraft:axolotl 0.5 4.6 4.4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Variant:4,Rotation:[45f,0f],Tags:[\"a\"]}",
+    "summon minecraft:axolotl 2.4 4.6 4.4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Variant:0,Rotation:[270f,0f],Tags:[\"a\"]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

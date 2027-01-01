@@ -1225,6 +1225,13 @@ fn replay(scenario_path: &Path, mode: Mode) -> Result<Vec<String>> {
         .get("spectator")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    // The server's game mode changes reach the tab list too, unless the scene sends the game
+    // event alone.
+    let listed = scenario["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .all(|event| event.get("send_mode").is_none());
     let mut max_health = Attribute::max_health();
     let own_id = initial.get("entity_id").map_or(Ok(0), int)?;
     if let Some(list) = initial.get("effects").and_then(Value::as_array) {
@@ -1685,6 +1692,9 @@ fn replay(scenario_path: &Path, mode: Mode) -> Result<Vec<String>> {
         }
         let click_sounds: Vec<ClickSound> = clicker.drain_sounds().collect();
         let sound_start = TickStart::of(&player);
+        if listed {
+            player.no_clip = player.spectator;
+        }
         let output = match &mount {
             Some(mount) => {
                 let vehicle = &expected["vehicle"];

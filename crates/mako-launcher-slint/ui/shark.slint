@@ -1,0 +1,27 @@
+import { Theme } from "theme.slint";
+
+/// The Mako mark with a wake behind it. `speed` from 0 (it rests) to 1 (it swims).
+export component Shark inherits Rectangle {
+    in property <float> speed;
+    in property <float> phase;
+    in property <color> ink: Theme.white;
+    height: self.width * 302 / 462;
+
+    for line[index] in [{ y: 0.3, length: 0.34 }, { y: 0.58, length: 0.52 }, { y: 0.84, length: 0.26 }]: Rectangle {
+        property <float> stretch: root.speed * (0.8 + 0.2 * sin(root.phase * 0.36deg + index * 120deg));
+        width: root.width * line.length * self.stretch;
+        height: max(1.5px, root.height * 0.055);
+        x: -self.width - root.width * (0.06 + 0.05 * index);
+        y: root.height * line.y;
+        border-radius: self.height / 2;
+        background: @linear-gradient(90deg, root.ink.with-alpha(0) 0%, root.ink.with-alpha(0.75 * root.speed * root.ink.alpha / 255) 100%);
+    }
+
+    Image {
+        width: root.width;
+        height: root.height;
+        y: 0.04 * root.height * root.speed * sin(root.phase * 0.3deg);
+        source: @image-url("../../../launcher/assets/mark.svg");
+        colorize: root.ink;
+    }
+}

@@ -1,0 +1,154 @@
+{
+ "name": "boat_under_a_seat",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "wire": true,
+ "remote_motion": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    1,
+    -14
+   ],
+   "to": [
+    30,
+    1,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    2,
+    -14
+   ],
+   "to": [
+    30,
+    5,
+    -14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    2,
+    14
+   ],
+   "to": [
+    30,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    2,
+    -14
+   ],
+   "to": [
+    -12,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    30,
+    2,
+    -14
+   ],
+   "to": [
+    30,
+    5,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    2,
+    -9
+   ],
+   "to": [
+    23,
+    3,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    2,
+    -8
+   ],
+   "to": [
+    22,
+    3,
+    8
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "server_vehicle": {
+    "type": "object",
+    "name": "minecraft:oak_boat",
+    "x": 4.5,
+    "y": 4.0,
+    "z": 0.5,
+    "yaw": -90.0
+   }
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "summon minecraft:item_display 9.5 3.5 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"v\",\"v0\"],Rotation:[0f,0f]}",
+    "summon minecraft:mannequin 9.5 3.5 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Tags:[\"p\",\"p0\"],Rotation:[0f,0f]}",
+    "ride @e[tag=p0,limit=1] mount @e[tag=v0,limit=1]"
+   ]
+  },
+  {
+   "tick": 14,
+   "commands": [
+    "tp @e[tag=v0,limit=1] 12.5 3.9 0.5"
+   ]
+  },
+  {
+   "tick": 30,
+   "server_ride": true
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 70,
+   "keys": "W"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

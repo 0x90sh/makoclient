@@ -2,6 +2,8 @@ pub mod aabb;
 pub mod attributes;
 pub mod block_shapes;
 pub mod bobber;
+pub mod border;
+mod click_changes;
 mod clicks;
 pub mod collision;
 pub mod combat;
@@ -11,6 +13,8 @@ mod dig_table;
 pub mod dropped;
 pub mod entity_use;
 pub mod falling;
+mod fire;
+mod footing;
 pub mod hurt;
 pub mod instruments;
 pub mod interact;
@@ -19,6 +23,7 @@ pub mod math;
 pub mod mount;
 pub mod outline;
 pub mod pickup;
+pub mod pistons;
 pub mod placement;
 pub mod player;
 pub mod pose;
@@ -31,6 +36,8 @@ pub mod vehicle;
 
 pub use aabb::Aabb;
 pub use attributes::{Abilities, PlayerAttributes, PlayerEffects, attribute_value};
+pub use border::WithBorder;
+pub use click_changes::{BlockClick, ClickChanges, HeldAfter, click_changes};
 pub use clicks::{Click, click, click_on};
 pub use collision::{
     BlockKind, BlockPhysics, BlockPhysicsTable, CollisionResult, CollisionWorld, FluidState,
@@ -48,6 +55,7 @@ pub use dig::{DigBlock, DigState, destroy_progress};
 pub use dropped::{Collector, Dropped, LooseState, Orb};
 pub use entity_use::{EntityUse, EntityUseState, Viewer, held_item_key};
 pub use falling::{Falling, FallingState};
+pub use fire::lit_fire;
 pub use interact::{InteractionPacket, Interactor, MAIN_HAND, OFF_HAND};
 pub use item_use::{
     ItemCooldowns, ItemUser, TRIDENT_MIN_HOLD_TICKS, UseAction, UseContext, UseEffects, UseKey,
@@ -58,7 +66,7 @@ pub use mount::{
     rider_keys,
 };
 pub use pickup::Pickup;
-pub use placement::{one_more, snow_layer_target_override, wire_state};
+pub use placement::{one_more, snow_layer_target_override, wire_is_alone, wire_state};
 pub use player::SPRINT_SPEED_MODIFIER;
 pub use player::{
     Input, MovePacket, Player, Pusher, RideOutput, SentState, SpinTarget, TickOutput,

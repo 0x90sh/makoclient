@@ -4,39 +4,31 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use mako_integrated_server::{
-    ChunkStore, PlayerData, PlayerState, SECTION_BLOCKS, SavedChunk, SavedTiles, Terrain,
-    WorldMeta, write_chunks, write_meta, write_player, write_tiles,
+    ChunkStore, PlayerData, PlayerState, SaveLock, SavedChunk, SavedTiles, Terrain, WorldMeta,
+    write_chunks, write_meta, write_player, write_tiles,
 };
-use mako_world::{BlockState, Column, Section, World};
+use mako_world::{Column, World};
 
 use crate::sandbox::column_from_chunk;
 
 pub const AUTOSAVE_EVERY: Duration = Duration::from_secs(45);
 
 pub fn saved_chunk(column: &Column) -> SavedChunk {
-    let mut sections = Vec::new();
-    for (y, section) in column.sections.iter().enumerate() {
-        let Some(section) = section.as_ref().filter(|section| !section.is_empty()) else {
-            continue;
-        };
-        let mut blocks = Box::new([0u16; SECTION_BLOCKS]);
-        for (slot, state) in blocks.iter_mut().zip(section.blocks().iter()) {
-            *slot = state.0;
-        }
-        sections.push((y as u8, blocks));
-    }
+    let sections = (0u8..)
+        .zip(&column.sections)
+        .filter_map(|(y, section)| {
+            let section = section.as_ref().filter(|section| !section.is_empty())?;
+            Some((y, section.blocks_only()))
+        })
+        .collect();
     SavedChunk { sections }
 }
 
 pub fn column_from_saved(chunk: &SavedChunk) -> Column {
     let mut column = Column::empty();
-    for (y, blocks) in &chunk.sections {
-        let mut states = Box::new([BlockState::AIR; SECTION_BLOCKS]);
-        for (slot, state) in states.iter_mut().zip(blocks.iter()) {
-            *slot = BlockState(*state);
-        }
+    for (y, section) in &chunk.sections {
         if let Some(slot) = column.sections.get_mut(usize::from(*y)) {
-            *slot = Some(Section::from_states(states));
+            *slot = Some(section.clone());
         }
     }
     column
@@ -123,6 +115,7 @@ impl WorldSave {
         dir: PathBuf,
         meta: WorldMeta,
         store: ChunkStore,
+        lock: Option<SaveLock>,
         now: Instant,
     ) -> std::io::Result<Self> {
         let (sender, receiver) = channel::<Job>();
@@ -136,6 +129,8 @@ impl WorldSave {
         let worker = std::thread::Builder::new()
             .name("mako-world-save".into())
             .spawn(move || {
+                // Given back after the last write, not when the player leaves.
+                let _lock = lock;
                 while let Ok(job) = receiver.recv() {
                     writer.write(job);
                 }
@@ -239,8 +234,8 @@ impl SaveFlush {
 
 #[cfg(test)]
 mod tests {
-    use mako_integrated_server::{GameMode, Saves};
-    use mako_world::ColumnPos;
+    use mako_integrated_server::{GameMode, SaveError, Saves};
+    use mako_world::{BlockState, ColumnPos};
 
     use super::*;
     use crate::sandbox;
@@ -263,8 +258,9 @@ mod tests {
             .create("Test", SEED, GameMode::Survival, 1_000)
             .expect("create");
         let path = saves.dir(&folder).expect("dir");
-        let save =
-            WorldSave::start(path, meta, ChunkStore::default(), Instant::now()).expect("start");
+        let lock = saves.lock(&folder).expect("lock");
+        let save = WorldSave::start(path, meta, ChunkStore::default(), lock, Instant::now())
+            .expect("start");
         let (_, world, _) = sandbox::open(Terrain::new(SEED), ChunkStore::default(), None);
         (dir, saves, folder, save, world)
     }
@@ -417,6 +413,33 @@ mod tests {
         assert_eq!(meta.last_played, 6_000);
         assert!(store.is_empty());
         assert!(!saves.dir(&folder).expect("dir").join("chunks.bin").exists());
+    }
+
+    #[test]
+    fn a_world_is_open_in_one_game_until_its_last_write_is_done() {
+        let (_guard, saves, folder, mut save, mut world) = world_with_saves();
+        let locked = |result| matches!(result, Err(SaveError::Locked));
+        assert!(locked(saves.lock(&folder).map(drop)));
+        assert!(locked(saves.edit(
+            &folder,
+            "Other",
+            GameMode::Creative.into()
+        )));
+        assert!(locked(saves.delete(&folder)));
+        save.capture(
+            &mut world,
+            sample(),
+            (PlayerData::default(), SavedTiles::default()),
+            2_000,
+            Instant::now(),
+            Carry::new(true, &mut ChunkStore::default()),
+        );
+        save.close().wait();
+        let again = saves.lock(&folder).expect("lock");
+        assert!(again.is_some());
+        drop(again);
+        assert_eq!(saves.open(&folder).expect("open").0.last_played, 2_000);
+        saves.delete(&folder).expect("delete");
     }
 
     #[test]

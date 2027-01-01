@@ -346,7 +346,7 @@ impl EntityDataValue {
             12 => Ok(Self::Direction(read_var_int(r)?)),
             13 => Ok(Self::OptionalUuid(read_opt(r, |s| read_uuid(s))?)),
             14 => Ok(Self::BlockState(read_var_int(r)?)),
-            15 => Ok(Self::OptionalBlockState(read_opt_plus_one(r)?)),
+            15 => Ok(Self::OptionalBlockState(read_opt_block_state(r)?)),
             16 => Ok(Self::Particle(Box::new(Particle::read(r)?))),
             17 => Ok(Self::Particles(read_list(r, Particle::read)?)),
             18 => Ok(Self::VillagerData {
@@ -466,8 +466,10 @@ impl EntityDataValue {
                 write_var_int(out, *level);
                 Ok(())
             }
-            Self::OptionalUnsignedInt(v) | Self::OptionalBlockState(v) => {
-                write_opt_plus_one(out, *v)
+            Self::OptionalUnsignedInt(v) => write_opt_plus_one(out, *v),
+            Self::OptionalBlockState(v) => {
+                write_var_int(out, v.unwrap_or(0));
+                Ok(())
             }
             Self::OptionalGlobalPos(pos) => write_opt(out, pos.as_deref(), GlobalPos::write),
             Self::PaintingVariant(holder) => holder.write_with(out, PaintingVariantData::write),
@@ -479,6 +481,15 @@ impl EntityDataValue {
             }
             Self::ResolvableProfile(p) => p.write(out),
         }
+    }
+}
+
+/// The state's own id, not one more: 0 is air, which stands for no block.
+fn read_opt_block_state(r: &mut &[u8]) -> Result<Option<i32>> {
+    match read_var_int(r)? {
+        0 => Ok(None),
+        id if id < 0 => Err(Error::NegativeLength(i64::from(id))),
+        id => Ok(Some(id)),
     }
 }
 
@@ -676,7 +687,7 @@ mod tests {
             EntityDataValue::Direction(3),
             EntityDataValue::OptionalUuid(Some(0x1234_5678_9abc_def0_0000_1111_2222_3333)),
             EntityDataValue::BlockState(456),
-            EntityDataValue::OptionalBlockState(Some(0)),
+            EntityDataValue::OptionalBlockState(Some(9)),
             EntityDataValue::Particle(Box::new(particles[3].clone())),
             EntityDataValue::Particles(particles),
             EntityDataValue::VillagerData {
@@ -765,20 +776,43 @@ mod tests {
                 },
             ],
         });
-        let mut absent = Vec::new();
-        EntityDataValue::OptionalBlockState(None)
-            .write(&mut absent)
-            .unwrap();
-        assert_eq!(absent, [15, 0]);
-        let mut present = Vec::new();
-        EntityDataValue::OptionalBlockState(Some(7))
-            .write(&mut present)
-            .unwrap();
-        assert_eq!(present, [15, 8]);
         round_trip(cb::SetEntityData {
             entity_id: 99,
             entries: Vec::new(),
         });
+    }
+
+    /// The bytes and not a round trip, which cannot see an id that is off by one both ways.
+    #[test]
+    fn an_optional_block_state_is_the_plain_id_and_an_optional_number_is_one_more() {
+        let cases: [(&[u8], EntityDataValue); 6] = [
+            (&[15, 0], EntityDataValue::OptionalBlockState(None)),
+            (&[15, 1], EntityDataValue::OptionalBlockState(Some(1))),
+            (
+                &[15, 0xac, 0x02],
+                EntityDataValue::OptionalBlockState(Some(300)),
+            ),
+            (&[19, 0], EntityDataValue::OptionalUnsignedInt(None)),
+            (&[19, 1], EntityDataValue::OptionalUnsignedInt(Some(0))),
+            (&[19, 8], EntityDataValue::OptionalUnsignedInt(Some(7))),
+        ];
+        for (wire, value) in cases {
+            let mut reader = wire;
+            assert_eq!(EntityDataValue::read(&mut reader).unwrap(), value);
+            assert!(reader.is_empty());
+            let mut out = Vec::new();
+            value.write(&mut out).unwrap();
+            assert_eq!(out, wire);
+        }
+        // An enderman with a grass block, from a real server (`1.21.11-inventory-mode`,
+        // `20_enderman_block`): 9 is grass without snow, 8 would be with snow.
+        let grass = b"\x61\x03\x04\x08\x01\x09\x03\x42\x20\0\0\x0f\0\x01\x10\x0f\x09\xff";
+        let enderman = <cb::SetEntityData as crate::Packet>::decode(grass).unwrap();
+        let carried = &enderman.entries[3];
+        assert_eq!(carried.index, 16);
+        assert_eq!(carried.value, EntityDataValue::OptionalBlockState(Some(9)));
+        let mut negative: &[u8] = &[15, 0xff, 0xff, 0xff, 0xff, 0x0f];
+        assert!(EntityDataValue::read(&mut negative).is_err());
     }
 
     #[test]

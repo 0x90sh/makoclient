@@ -1,4 +1,5 @@
 use crate::new_app;
+use crate::ui::Page;
 use anyhow::{Context, Result, anyhow};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Key, Platform, WindowAdapter, WindowEvent};
@@ -7,6 +8,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 struct Headless {
     window: Rc<MinimalSoftwareWindow>,
@@ -71,11 +73,16 @@ pub enum Pointer {
     /// Press and release on their own, to stop in the middle of a drag.
     Press(f32, f32),
     Release(f32, f32),
+    /// Lets the animations run for that many milliseconds, at most ten seconds.
+    Wait(u64),
 }
 
 impl Pointer {
-    /// `move:X:Y` or `click:X:Y`.
+    /// `move:X:Y`, `click:X:Y` or `wait:MS`.
     pub fn from_name(name: &str) -> Option<Self> {
+        if let Some(time) = name.strip_prefix("wait:") {
+            return time.parse().ok().filter(|ms| *ms <= 10_000).map(Self::Wait);
+        }
         let mut parts = name.split(':');
         let kind = parts.next()?;
         let x: f32 = parts.next()?.parse().ok()?;
@@ -95,7 +102,19 @@ impl Pointer {
     fn send(self, window: &MinimalSoftwareWindow) {
         use slint::LogicalPosition;
         use slint::platform::PointerEventButton;
-        let (Self::Move(x, y) | Self::Click(x, y) | Self::Press(x, y) | Self::Release(x, y)) = self;
+        let (x, y) = match self {
+            Self::Move(x, y) | Self::Click(x, y) | Self::Press(x, y) | Self::Release(x, y) => {
+                (x, y)
+            }
+            Self::Wait(ms) => {
+                let end = Instant::now() + Duration::from_millis(ms);
+                while Instant::now() < end {
+                    slint::platform::update_timers_and_animations();
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                return;
+            }
+        };
         let position = LogicalPosition::new(x, y);
         let button = PointerEventButton::Left;
         window.dispatch_event(WindowEvent::PointerMoved { position });
@@ -110,7 +129,7 @@ impl Pointer {
             Self::Release(..) => {
                 window.dispatch_event(WindowEvent::PointerReleased { position, button })
             }
-            Self::Move(..) => {}
+            Self::Move(..) | Self::Wait(..) => {}
         }
     }
 }
@@ -125,6 +144,8 @@ pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
         width,
         height,
         scale,
+        light,
+        game,
         background,
         keys,
         pointer,
@@ -153,8 +174,14 @@ pub fn run(args: &crate::ScreenshotArgs) -> Result<()> {
     let app = new_app()?;
     app.set_page(page);
     crate::pages::show_env_badge(&app);
+    if let Some(game) = game {
+        crate::pages::fixture(&app, Page::Play, game)?;
+    }
     if let Some(state) = state.or_else(|| crate::pages::default_state(page)) {
         crate::pages::fixture(&app, page, state)?;
+    }
+    if *light {
+        crate::pages::light_fixture(&app);
     }
     if let Some(path) = background {
         crate::pages::show_picture(&app, path)?;

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -18,6 +19,9 @@ pub const DEFAULT_CLIENT_ID: &str = "da60a994-91b6-429f-b875-ae0dbd7a5baa";
 const REFRESH_MARGIN: Duration = Duration::from_secs(60 * 60);
 const OWNER_FRESH: Duration = Duration::from_secs(15 * 60);
 const WARM_AFTER: Duration = Duration::from_secs(3 * 60);
+const KEEP_WARM_AFTER: Duration = Duration::from_secs(12 * 60);
+/// How often an open launcher calls [`Accounts::keep_session_warm`].
+pub const KEEP_WARM_EVERY: Duration = Duration::from_secs(2 * 60);
 const MAX_SKIN_BYTES: u64 = 256 * 1024;
 const NO_SIGN_IN: &str =
     "This build of the launcher has no Microsoft sign-in, so it cannot start the game.";
@@ -25,6 +29,7 @@ const BETA_REQUIRED: &str = "Mako is not open for your account right now. Check 
 const BETA_CHECKING: &str = "Checking your beta access. Try again in a moment.";
 const KEYCHAIN_REMOVE: &str = "The saved sign-in could not be removed from the system keychain.";
 const NOT_LISTED: &str = "That account is not in the list.";
+const LIST_FULL: &str = "The account list is full. Remove an account before adding another.";
 const SIGN_IN_CANCELLED: &str = "Sign-in was cancelled.";
 const BETA_WAIT: Duration = Duration::from_secs(15);
 const SIGN_IN_TO_PLAY: &str =
@@ -75,6 +80,7 @@ pub struct Listed {
     pub uuid: String,
     pub name: String,
     pub active: bool,
+    pub head: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -88,6 +94,42 @@ pub struct View {
     pub phase: Phase,
 }
 
+/// What a new try of the saved sign-in brought.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Saved {
+    Works,
+    /// It could not be checked now, for this reason. Nothing says that it is no longer good.
+    Later(String),
+    /// Only a new sign-in helps.
+    SignInAgain,
+}
+
+/// Why there is no session for a launch.
+enum Refused {
+    Here(&'static str),
+    Auth(AuthError),
+}
+
+impl Refused {
+    fn text(&self) -> String {
+        match self {
+            Self::Here(text) => (*text).into(),
+            Self::Auth(AuthError::NotConfigured) => SIGN_IN_TO_PLAY.into(),
+            Self::Auth(AuthError::Offline) => format!("{} {SIGN_IN_TO_PLAY}", AuthError::Offline),
+            Self::Auth(error) => error.to_string(),
+        }
+    }
+}
+
+/// Whether the same request can work a little later: no connection, or a server that is busy or broken.
+fn passes(error: &AuthError) -> bool {
+    match error {
+        AuthError::Offline | AuthError::RateLimited | AuthError::Setup => true,
+        AuthError::Status { status, .. } => *status == 429 || *status >= 500,
+        _ => false,
+    }
+}
+
 struct Inner {
     phase: Phase,
     account: Option<Account>,
@@ -95,6 +137,8 @@ struct Inner {
     attempt: u64,
     cancel: Arc<AtomicBool>,
     warning: Option<String>,
+    /// Why the last try to add an account failed, while the account from before stays signed in.
+    add_failed: Option<String>,
     roster: Roster,
 }
 
@@ -107,6 +151,8 @@ pub struct Accounts {
     roster_path: Option<PathBuf>,
     beta: Arc<Beta>,
     verify: Mutex<()>,
+    /// The heads of the listed accounts by skin hash.
+    heads: Mutex<HashMap<String, String>>,
     inner: Mutex<Inner>,
 }
 
@@ -132,10 +178,8 @@ fn cache_skin(path: &Path, skin: &[u8]) {
 }
 
 fn head_data_url(skin: &[u8]) -> Option<String> {
-    let image = mako_assets::decode_png(skin).ok()?;
-    if image.width != 64 || !(image.height == 64 || image.height == 32) {
-        return None;
-    }
+    // As the game shows it: old skins without transparency have a solid black hat layer that must not be drawn.
+    let image = mako_assets::player_skin(skin).ok()?;
     let pixel = |x: usize, y: usize| {
         let at = (y * 64 + x) * 4;
         image.rgba.get(at..at + 4)
@@ -229,6 +273,7 @@ impl Accounts {
             skin_cache,
             roster_path,
             verify: Mutex::new(()),
+            heads: Mutex::default(),
             inner: Mutex::new(Inner {
                 phase: Phase::SignedOut,
                 account: None,
@@ -236,6 +281,7 @@ impl Accounts {
                 attempt: 0,
                 cancel: Arc::new(AtomicBool::new(false)),
                 warning: None,
+                add_failed: None,
                 roster,
             }),
         }
@@ -260,22 +306,25 @@ impl Accounts {
     }
 
     pub fn view(&self) -> View {
-        let (phase, warning, accounts) = self
+        let (phase, warning, roster) = self
             .with(|inner| {
-                let active = inner.roster.active();
-                let accounts = inner
-                    .roster
-                    .entries()
-                    .iter()
-                    .map(|entry| Listed {
-                        uuid: entry.uuid.clone(),
-                        name: entry.name.clone(),
-                        active: active == Some(entry.uuid.as_str()),
-                    })
-                    .collect();
-                (inner.phase.clone(), inner.warning.clone(), accounts)
+                (
+                    inner.phase.clone(),
+                    inner.add_failed.clone().or_else(|| inner.warning.clone()),
+                    inner.roster.clone(),
+                )
             })
-            .unwrap_or((Phase::SignedOut, None, Vec::new()));
+            .unwrap_or((Phase::SignedOut, None, Roster::default()));
+        let accounts = roster
+            .entries()
+            .iter()
+            .map(|entry| Listed {
+                uuid: entry.uuid.clone(),
+                name: entry.name.clone(),
+                active: roster.active() == Some(entry.uuid.as_str()),
+                head: entry.skin.as_deref().and_then(|hash| self.known_head(hash)),
+            })
+            .collect();
         View {
             available: self.client_id.is_some(),
             accounts,
@@ -294,6 +343,7 @@ impl Accounts {
     }
 
     pub fn launch_session(&self) -> Result<Option<GameSession>, String> {
+        self.with(|inner| inner.add_failed = None);
         if self.dev_build
             && !self
                 .with(|inner| matches!(inner.phase, Phase::SignedIn { .. }))
@@ -321,6 +371,17 @@ impl Accounts {
         head_data_url(&read_cached_skin(&path)?)
     }
 
+    /// [`Self::cached_head`] for every view: the file is read once.
+    fn known_head(&self, hash: &str) -> Option<String> {
+        let mut heads = self.heads.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(head) = heads.get(hash) {
+            return Some(head.clone());
+        }
+        let head = self.cached_head(hash)?;
+        heads.insert(hash.to_owned(), head.clone());
+        Some(head)
+    }
+
     fn head(&self, skin_url: &str) -> Option<String> {
         let hash = mako_auth::texture_hash(skin_url)?;
         let cached = self
@@ -344,6 +405,7 @@ impl Accounts {
             inner.cancel = Arc::new(AtomicBool::new(false));
             inner.attempt += 1;
             inner.phase = phase;
+            inner.add_failed = None;
             (inner.attempt, inner.cancel.clone())
         })
     }
@@ -373,13 +435,14 @@ impl Accounts {
             return;
         };
         if !listed {
+            if self.keep_signed_in(attempt, LIST_FULL) {
+                return;
+            }
             self.with(|inner| {
                 if inner.attempt == attempt {
                     inner.account = None;
                     inner.phase = Phase::Failed {
-                        message:
-                            "The account list is full. Remove an account before adding another."
-                                .into(),
+                        message: LIST_FULL.into(),
                     };
                 }
             });
@@ -450,6 +513,29 @@ impl Accounts {
         });
     }
 
+    /// A new sign-in failed. The account that was signed in before stays that; false when there is none.
+    fn keep_signed_in(&self, attempt: u64, message: &str) -> bool {
+        let Some(before) = self.saved_phase() else {
+            return false;
+        };
+        let Phase::SignedIn { uuid, .. } = &before else {
+            return false;
+        };
+        let active = uuid.clone();
+        self.with(|inner| {
+            let signed_in = inner
+                .account
+                .as_ref()
+                .is_some_and(|account| account.profile.uuid.eq_ignore_ascii_case(&active));
+            if inner.attempt == attempt && signed_in {
+                inner.phase = before;
+                inner.add_failed = Some(message.into());
+            }
+            signed_in
+        })
+        .unwrap_or(false)
+    }
+
     pub fn sign_in(
         self: &Arc<Self>,
         via_link: bool,
@@ -502,10 +588,25 @@ impl Accounts {
                 Ok(account) => {
                     accounts.signed_in(attempt, account, false);
                 }
-                Err(error) => accounts.failed(attempt, &error, None),
+                Err(error) => {
+                    if !accounts.keep_signed_in(attempt, &error.to_string()) {
+                        accounts.failed(attempt, &error, None);
+                    }
+                }
             }
         });
         Ok(())
+    }
+
+    /// Whether a sign-in waits for the player or for the servers.
+    pub fn signing_in(&self) -> bool {
+        self.with(|inner| {
+            matches!(
+                inner.phase,
+                Phase::Starting | Phase::Browser | Phase::Waiting { .. } | Phase::Checking
+            )
+        })
+        .unwrap_or(true)
     }
 
     pub fn cancel_sign_in(self: &Arc<Self>) {
@@ -701,8 +802,14 @@ impl Accounts {
             }
         }
         let Ok(Some(token)) = token else {
-            if let Some(expected) = expected {
-                self.set_phase(expected, Phase::SignedOut);
+            match expected {
+                Some(expected) => {
+                    self.set_phase(expected, Phase::SignedOut);
+                }
+                // Nothing may keep showing the account that was active before.
+                None => {
+                    self.next_attempt(Phase::SignedOut);
+                }
             }
             return;
         };
@@ -738,6 +845,17 @@ impl Accounts {
 
     fn session_for_launch(&self) -> Result<GameSession, String> {
         self.verified_session(true, OWNER_FRESH)
+            .map_err(|refused| refused.text())
+    }
+
+    /// Checks the saved sign-in of the active account again, for a Play after a start without internet.
+    pub fn retry_saved(&self) -> Saved {
+        match self.verified_session(true, OWNER_FRESH) {
+            Ok(_) => Saved::Works,
+            Err(Refused::Here(text)) => Saved::Later(text.into()),
+            Err(Refused::Auth(error)) if passes(&error) => Saved::Later(error.to_string()),
+            Err(Refused::Auth(_)) => Saved::SignInAgain,
+        }
     }
 
     /// The signed-in player, checked with Mojang like before a launch.
@@ -746,34 +864,38 @@ impl Accounts {
     }
 
     pub fn warm_session(&self) {
+        self.check_again_after(WARM_AFTER);
+    }
+
+    /// Like [`Self::warm_session`] for a launcher that stays open: it checks again shortly before Play would have
+    /// to, and not before.
+    pub fn keep_session_warm(&self) {
+        self.check_again_after(KEEP_WARM_AFTER);
+    }
+
+    fn check_again_after(&self, max_age: Duration) {
+        // Without an account the saved one is still being read and checked, which this would only do a second time.
         let stale = self
             .with(|inner| {
                 matches!(inner.phase, Phase::SignedIn { .. })
-                    && inner.verified.is_none_or(|at| at.elapsed() >= WARM_AFTER)
+                    && inner.account.is_some()
+                    && inner.verified.is_none_or(|at| at.elapsed() >= max_age)
             })
             .unwrap_or(false);
         if stale {
-            let _ = self.verified_session(false, WARM_AFTER);
+            let _ = self.verified_session(false, max_age);
         }
     }
 
-    fn verified_session(&self, report: bool, max_age: Duration) -> Result<GameSession, String> {
-        let client_id = self.client_id.clone().ok_or(NO_SIGN_IN)?;
+    fn verified_session(&self, report: bool, max_age: Duration) -> Result<GameSession, Refused> {
+        let client_id = self.client_id.clone().ok_or(Refused::Here(NO_SIGN_IN))?;
         let _only_one = self.verify.lock().unwrap_or_else(|e| e.into_inner());
-        let busy = self
-            .with(|inner| {
-                matches!(
-                    inner.phase,
-                    Phase::Starting | Phase::Browser | Phase::Waiting { .. } | Phase::Checking
-                )
-            })
-            .unwrap_or(true);
-        if busy {
-            return Err("Finish signing in first.".into());
+        if self.signing_in() {
+            return Err(Refused::Here("Finish signing in first."));
         }
         let (attempt, current, verified) = self
             .with(|inner| (inner.attempt, inner.account.clone(), inner.verified))
-            .ok_or("Sign-in state is unavailable.")?;
+            .ok_or(Refused::Here("Sign-in state is unavailable."))?;
         let active = self.active_id();
         let current = current.filter(|account| {
             active
@@ -826,13 +948,11 @@ impl Accounts {
                 }
                 Ok(session)
             }
-            Err(AuthError::NotConfigured) => Err(SIGN_IN_TO_PLAY.into()),
-            Err(AuthError::Offline) => Err(format!("{} {SIGN_IN_TO_PLAY}", AuthError::Offline)),
             Err(error) => {
-                if report {
+                if report && !matches!(error, AuthError::NotConfigured | AuthError::Offline) {
                     self.failed(attempt, &error, active.as_deref());
                 }
-                Err(error.to_string())
+                Err(Refused::Auth(error))
             }
         }
     }
@@ -860,6 +980,9 @@ impl crate::link::Provider for Arc<Accounts> {
     }
 
     fn add_progress(&self) -> Result<AddProgress, String> {
+        if let Some(message) = self.with(|inner| inner.add_failed.clone()).flatten() {
+            return Err(message);
+        }
         match self.view().phase {
             Phase::Starting => Ok(AddProgress::Starting),
             Phase::Browser => Ok(AddProgress::Browser),
@@ -971,6 +1094,26 @@ mod tests {
         assert!(head_data_url(b"not a png").is_none());
     }
 
+    #[test]
+    fn an_old_skin_without_transparency_has_a_face_and_no_black_hat() {
+        let skin = png(64, 32, |x, y| match (x, y) {
+            (32.., 0..16) => [0, 0, 0, 255],
+            _ => [200, 100, 50, 255],
+        });
+        let url = head_data_url(&skin).unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(url.strip_prefix("data:image/png;base64,").unwrap())
+            .unwrap();
+        let head = mako_assets::decode_png(&bytes).unwrap();
+        assert!(
+            head.rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| *pixel == [200, 100, 50, 255])
+        );
+    }
+
     fn skin(face: [u8; 4]) -> Vec<u8> {
         png(64, 64, |x, y| match (x, y) {
             (8..16, 8..16) => face,
@@ -1031,6 +1174,8 @@ mod tests {
         base: String,
         requests: Arc<std::sync::atomic::AtomicUsize>,
         refreshes: Arc<std::sync::atomic::AtomicUsize>,
+        /// 200 as usual, another status for every answer, or 0 to hang up without one.
+        status: Arc<std::sync::atomic::AtomicU16>,
     }
 
     fn mock(owns: bool) -> Mock {
@@ -1040,6 +1185,8 @@ mod tests {
         let counted = requests.clone();
         let refreshes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let refreshed = refreshes.clone();
+        let status = Arc::new(std::sync::atomic::AtomicU16::new(200));
+        let answers = status.clone();
         std::thread::spawn(move || {
             use std::io::{BufRead, BufReader, Read, Write};
             for stream in listener.incoming() {
@@ -1066,6 +1213,10 @@ mod tests {
                 }
                 let mut body = vec![0; length];
                 reader.read_exact(&mut body).unwrap();
+                let status = answers.load(Ordering::SeqCst);
+                if status == 0 {
+                    continue;
+                }
                 if path == "/oauth2/v2.0/token" {
                     refreshed.fetch_add(1, Ordering::SeqCst);
                 }
@@ -1097,7 +1248,7 @@ mod tests {
                 };
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
                 );
                 let _ = stream.write_all(&body);
@@ -1107,6 +1258,7 @@ mod tests {
             base,
             requests,
             refreshes,
+            status,
         }
     }
 
@@ -1268,6 +1420,44 @@ mod tests {
     }
 
     #[test]
+    fn an_account_whose_sign_in_was_not_saved_stays_known_with_its_head() {
+        let mock = mock(true);
+        let (accounts, items, path) = saved_account(&mock, "known");
+        items.0.lock().unwrap().clear();
+        accounts.restore_in_background();
+        let phase = wait_for(&accounts, |p| *p == Phase::SignedOut);
+        assert_eq!(phase, Phase::SignedOut);
+        let known = accounts.view().accounts;
+        assert_eq!((known.len(), known[0].name.as_str()), (1, "Notch"));
+        assert!(known[0].active);
+        let head = known[0].head.as_deref().expect("the head is in the cache");
+        assert_eq!(head_color(head), [1, 1, 1, 255]);
+        assert_eq!(mock.requests.load(Ordering::SeqCst), 0);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn switching_to_an_account_without_a_saved_sign_in_does_not_keep_the_old_one_shown() {
+        let mock = mock(true);
+        let (accounts, items, path) = saved_account(&mock, "switch-unsaved");
+        accounts.with(|inner| {
+            inner.roster.add("bbbb", "Other");
+            inner.roster.switch(NOTCH)
+        });
+        accounts.session_for_launch().unwrap();
+        items
+            .0
+            .lock()
+            .unwrap()
+            .remove("microsoft-refresh-token.bbbb");
+        accounts.switch_account("bbbb").unwrap();
+        assert_eq!(accounts.view().phase, Phase::SignedOut);
+        assert_eq!(accounts.active_player(), None);
+        assert!(accounts.view().accounts[1].active);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
     fn a_failed_background_refresh_shows_the_sign_in_problem() {
         let mock = mock(false);
         let (accounts, _items, path) = saved_account(&mock, "instant-failed");
@@ -1277,6 +1467,67 @@ mod tests {
             Phase::Failed { .. }
         ));
         assert!(accounts.session_for_launch().is_err());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_saved_sign_in_that_could_not_be_checked_works_again_when_the_connection_is_back() {
+        let mock = mock(true);
+        let (accounts, items, path) = saved_account(&mock, "retry-saved");
+        for status in [0, 429, 503] {
+            mock.status.store(status, Ordering::SeqCst);
+            accounts.restore();
+            wait_for(&accounts, |p| matches!(p, Phase::Failed { .. }));
+            assert!(
+                matches!(accounts.retry_saved(), Saved::Later(text) if !text.is_empty()),
+                "{status}"
+            );
+            assert_eq!(items.0.lock().unwrap().len(), 1, "the sign-in is kept");
+        }
+        mock.status.store(200, Ordering::SeqCst);
+        assert_eq!(accounts.retry_saved(), Saved::Works);
+        assert!(matches!(
+            accounts.view().phase,
+            Phase::SignedIn { ref name, .. } if name == "Notch"
+        ));
+        assert_eq!(accounts.session_for_launch().unwrap().name, "Notch");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_saved_sign_in_that_is_no_longer_good_asks_for_a_new_one() {
+        let mock = mock(false);
+        let (accounts, items, path) = saved_account(&mock, "retry-refused");
+        accounts.restore();
+        wait_for(&accounts, |p| matches!(p, Phase::Failed { .. }));
+        assert_eq!(accounts.retry_saved(), Saved::SignInAgain, "no licence");
+        items.0.lock().unwrap().clear();
+        assert_eq!(accounts.retry_saved(), Saved::SignInAgain, "no saved token");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn an_account_that_could_not_be_added_leaves_the_active_one_signed_in() {
+        use crate::link::Provider;
+        let mock = mock(true);
+        let (accounts, _items, path) = saved_account(&mock, "add-failed");
+        accounts.restore();
+        wait_for_account(&accounts);
+        let decline = || {
+            accounts
+                .sign_in_with(false, |_| Err(AuthError::BrowserUnavailable), || {})
+                .unwrap();
+            wait_for(&accounts, |p| matches!(p, Phase::SignedIn { .. }))
+        };
+        let text = AuthError::BrowserUnavailable.to_string();
+        assert!(matches!(decline(), Phase::SignedIn { ref name, .. } if name == "Notch"));
+        assert_eq!(accounts.view().warning, Some(text.clone()));
+        // The game asks how the sign-in went. The account from before is not the answer.
+        assert_eq!(Provider::add_progress(&accounts), Err(text));
+        assert_eq!(accounts.session_for_launch().unwrap().name, "Notch");
+
+        let _ = accounts.launch_session();
+        assert_eq!(accounts.view().warning, None, "Play clears the message");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -1339,6 +1590,23 @@ mod tests {
         });
         accounts.warm_session();
         assert_eq!(mock.requests.load(Ordering::SeqCst), after_sign_in + 2);
+        accounts.with(|inner| {
+            inner.verified = Instant::now().checked_sub(WARM_AFTER + Duration::from_secs(1));
+        });
+        accounts.keep_session_warm();
+        assert_eq!(mock.requests.load(Ordering::SeqCst), after_sign_in + 2);
+        accounts.with(|inner| {
+            inner.verified = Instant::now().checked_sub(KEEP_WARM_AFTER + Duration::from_secs(1));
+        });
+        accounts.keep_session_warm();
+        assert_eq!(mock.requests.load(Ordering::SeqCst), after_sign_in + 4);
+        accounts.with(|inner| (inner.account, inner.verified) = (None, None));
+        accounts.warm_session();
+        assert_eq!(
+            mock.requests.load(Ordering::SeqCst),
+            after_sign_in + 4,
+            "the saved account is still being checked"
+        );
     }
 
     #[test]
@@ -1515,6 +1783,7 @@ mod tests {
         assert_eq!(progress(Phase::Starting), Ok(AddProgress::Starting));
         assert_eq!(progress(Phase::Browser), Ok(AddProgress::Browser));
         assert_eq!(progress(Phase::Checking), Ok(AddProgress::Checking));
+        assert!(accounts.signing_in());
         assert_eq!(
             progress(Phase::Waiting {
                 user_code: "AB12".into(),
@@ -1539,6 +1808,7 @@ mod tests {
             }),
             Err("Sign-in failed.".to_string())
         );
+        assert!(!accounts.signing_in());
     }
     #[test]
     fn the_game_can_list_accounts_and_get_a_session_for_another_one() {

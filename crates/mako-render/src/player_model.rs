@@ -659,6 +659,25 @@ impl CapeSwing {
 
 pub type CapeShape = [CapeSwing; CAPE_SEGMENTS];
 
+const CAPE_WAVE_DEGREES: f32 = 22.0;
+const CAPE_WAVE_RATE: f32 = 0.6;
+const CAPE_WAVE_PHASE: f32 = 1.1;
+
+pub fn wavy_cape(shape: &CapeShape, age: f32, speed: f32) -> CapeShape {
+    std::array::from_fn(|i| {
+        let CapeSwing { lift, side } = shape[i];
+        let reach = (i + 1) as f32 / CAPE_SEGMENTS as f32;
+        let wave = (age * CAPE_WAVE_RATE - i as f32 * CAPE_WAVE_PHASE).sin()
+            * CAPE_WAVE_DEGREES
+            * reach
+            * speed.clamp(0.0, 1.0);
+        CapeSwing {
+            lift: (lift + wave).max(lift.min(CapeSwing::REST.lift)),
+            side,
+        }
+    })
+}
+
 pub fn cape_rows(root: Mat4, shape: &CapeShape, sneaking: bool) -> [Mat4; CAPE_SEGMENTS + 1] {
     let pivot = if sneaking { CAPE_SNEAK_PIVOT } else { 0.0 };
     let step = Vec3::new(0.0, CAPE_BOX.size.y / CAPE_SEGMENTS as f32 * PIXEL, 0.0);
@@ -682,6 +701,14 @@ pub fn cape_rows(root: Mat4, shape: &CapeShape, sneaking: bool) -> [Mat4; CAPE_S
 pub const INVENTORY_MODEL_SCALE: f32 = 30.0;
 pub(crate) const INVENTORY_DEPTH: f32 = 50.0;
 const INVENTORY_LIGHT_TURN: f32 = 135.0;
+
+const SAMPLE_SWING_PERIOD: f32 = 20.0;
+const SAMPLE_SWING_TICKS: f32 = 6.0;
+
+pub fn sample_swing(ticks: f32) -> f32 {
+    let swing = ticks.rem_euclid(SAMPLE_SWING_PERIOD) / SAMPLE_SWING_TICKS;
+    if swing < 1.0 { swing } else { 0.0 }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InventoryLook {
@@ -1050,6 +1077,51 @@ mod tests {
             })
             .sum();
         assert!((length - 16.0 * PIXEL).abs() < 1e-4, "{length}");
+    }
+
+    #[test]
+    fn a_wavy_cape_at_rest_is_the_plain_cape() {
+        let shape: CapeShape = std::array::from_fn(|i| CapeSwing {
+            lift: 3.0 * i as f32,
+            side: i as f32,
+        });
+        for age in [0.0, 1.3, 400.5] {
+            assert_eq!(wavy_cape(&shape, age, 0.0), shape);
+        }
+    }
+
+    #[test]
+    fn a_wavy_cape_ripples_more_toward_the_hem_and_keeps_off_the_back() {
+        let trailing = [CapeSwing {
+            lift: 40.0,
+            side: 0.0,
+        }; CAPE_SEGMENTS];
+        let mut widest = [0.0_f32; CAPE_SEGMENTS];
+        for tick in 0..100 {
+            let waved = wavy_cape(&trailing, tick as f32 * 0.25, 1.0);
+            for (most, (bent, flat)) in widest.iter_mut().zip(waved.iter().zip(&trailing)) {
+                *most = most.max((bent.lift - flat.lift).abs());
+                assert_eq!(bent.side, flat.side);
+            }
+        }
+        assert!(
+            widest.windows(2).all(|pair| pair[0] < pair[1]),
+            "{widest:?}"
+        );
+        assert!(widest[CAPE_SEGMENTS - 1] > 15.0, "{widest:?}");
+        let low = [CapeSwing::REST; CAPE_SEGMENTS];
+        for tick in 0..100 {
+            let waved = wavy_cape(&low, tick as f32 * 0.25, 1.0);
+            assert!(waved.iter().all(|s| s.lift >= CapeSwing::REST.lift));
+        }
+    }
+
+    #[test]
+    fn the_sample_swing_plays_once_a_period_and_rests() {
+        assert_eq!(sample_swing(0.0), 0.0);
+        assert_eq!(sample_swing(3.0), 0.5);
+        assert_eq!(sample_swing(10.0), 0.0);
+        assert_eq!(sample_swing(23.0), 0.5);
     }
 
     #[test]

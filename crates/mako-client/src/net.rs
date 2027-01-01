@@ -222,6 +222,10 @@ pub struct Changes {
     pub lightning: Vec<[f32; 3]>,
     pub particles: Vec<ParticleEvent>,
     pub sign_editor: Option<[i32; 3]>,
+    /// Something took the place of whatever screen was open.
+    pub screen_taken: bool,
+    /// Sign editors that opened and were gone again within this batch.
+    pub passed_signs: Vec<[i32; 3]>,
     pub book_open: bool,
     pub camera: Option<i32>,
     pub bed: Option<Option<[i32; 3]>>,
@@ -271,6 +275,11 @@ pub(crate) fn spawn_entity(
 }
 
 impl Changes {
+    fn take_screen(&mut self) {
+        self.screen_taken = true;
+        self.passed_signs.extend(self.sign_editor.take());
+    }
+
     /// Whether the `index`-th entity event was for an entity that a later
     /// spawn in the same batch replaced.
     pub fn event_replaced(&self, index: usize, id: i32) -> bool {
@@ -462,6 +471,7 @@ impl NetSession {
                 self.entity_id = entity_id;
                 self.dimension = i32::from(dimension);
                 world.set_has_sky_light(has_sky_light(self.dimension));
+                changes.take_screen();
                 changes.dimension = Some(self.dimension);
                 changes.flat = Some(is_flat(&level_type));
                 world.inventory = Inventory::default();
@@ -538,7 +548,10 @@ impl NetSession {
             ServerEvent::GameState { reason: 10, .. } => {
                 changes.sounds.push(NetSound::GuardianCurse)
             }
-            ServerEvent::GameState { reason: 4, .. } => changes.credits = true,
+            ServerEvent::GameState { reason: 4, .. } => {
+                changes.take_screen();
+                changes.credits = true;
+            }
             ServerEvent::GameState { reason: 6, .. } => changes.sounds.push(NetSound::HitDing),
             ServerEvent::GameState { reason: 3, value } => {
                 changes.gamemode = Some((value + 0.5).floor() as u8);
@@ -553,7 +566,10 @@ impl NetSession {
                 );
             }
             ServerEvent::Difficulty(difficulty) => changes.difficulty = Some(difficulty),
-            ServerEvent::SignEditor { position } => changes.sign_editor = Some(position),
+            ServerEvent::SignEditor { position } => {
+                changes.take_screen();
+                changes.sign_editor = Some(position);
+            }
             ServerEvent::Camera(id) => changes.camera = Some(id),
             ServerEvent::Bed {
                 entity_id,
@@ -718,13 +734,19 @@ impl NetSession {
                 window_type,
                 title,
                 slot_count,
-            } => changes.windows.push(WindowUpdate::Open {
-                id: window_id,
-                kind: window_type,
-                title,
-                slots: slot_count,
-            }),
-            ServerEvent::WindowClosed(_) => changes.windows.push(WindowUpdate::Close),
+            } => {
+                changes.take_screen();
+                changes.windows.push(WindowUpdate::Open {
+                    id: window_id,
+                    kind: window_type,
+                    title,
+                    slots: slot_count,
+                });
+            }
+            ServerEvent::WindowClosed(_) => {
+                changes.take_screen();
+                changes.windows.push(WindowUpdate::Close);
+            }
             ServerEvent::WindowProperty {
                 window_id,
                 property,
@@ -757,6 +779,7 @@ impl NetSession {
                 {
                     changes.plugin.push((channel, data));
                 } else if channel == "MC|BOpen" {
+                    changes.take_screen();
                     changes.book_open = true;
                 } else if channel == crate::trade_ui::LIST_CHANNEL {
                     match crate::trade_ui::read_list(&data) {
@@ -1512,6 +1535,7 @@ fn apply_respawn(world: &mut World, changes: &mut Changes, from: i32, to: i32) {
     if to != from {
         unload_world(world, changes);
         world.border = Border::default();
+        changes.take_screen();
         changes.dimension = Some(to);
     }
     world.set_has_sky_light(has_sky_light(to));

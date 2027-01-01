@@ -38,6 +38,7 @@ use crate::panorama::{self, PanoramaRenderer};
 use crate::particles::{ParticleBatch, ParticleRenderer};
 use crate::queue_gate::{Gate, GatedQueue, SpinWait, Writes};
 use crate::render_scale::{self, ScaledScene, UpscalePipeline};
+use crate::v774::border::{BorderRenderer, BorderView};
 use crate::v774::end_flash::{EndFlash, FlashRenderer};
 
 mod handover;
@@ -64,6 +65,7 @@ use crate::world_renderer::{RelativeView, WorldRenderer};
 use mako_sysmem::threads::{self, FrameThread};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+const HAND_DEPTH: f32 = 1.0 / 4096.0;
 const QUEUED_FRAMES: u32 = 3;
 const LOW_LATENCY_QUEUED_FRAMES: u32 = 1;
 const FRAME_LATENCY: u32 = 2;
@@ -74,6 +76,23 @@ struct HdCape {
     frame: Duration,
     started: Instant,
     shown: Option<usize>,
+}
+
+const HD_CAPE_FRAME_BYTES: usize = 48 * 1024 * 1024;
+
+fn keep_within(faces: &mut Vec<Vec<u8>>, held: usize) {
+    let bytes: usize = faces.iter().map(Vec::len).sum();
+    if held.saturating_add(bytes) > HD_CAPE_FRAME_BYTES {
+        faces.truncate(1);
+        faces.shrink_to_fit();
+    }
+}
+
+impl HdCape {
+    fn face_at(&self, now: Instant) -> usize {
+        let ticks = now.saturating_duration_since(self.started).as_nanos() / self.frame.as_nanos();
+        (ticks % self.faces.len() as u128) as usize
+    }
 }
 
 fn split_faces(grid: &Image) -> Vec<Vec<u8>> {
@@ -200,12 +219,16 @@ pub struct Renderer {
     gui_v774: crate::v774::EntityMeshV774,
     /// Where the GUI model in `gui_v774` stands, in GUI pixels; none draws nothing.
     gui_v774_at: Option<(f32, f32)>,
+    /// The pixels that model is cut to, if it may not reach out of them.
+    gui_v774_window: Option<[u32; 4]>,
     hd_capes: Vec<(u16, HdCape)>,
     gui_entities: EntityMesh,
     hand_entities: EntityMesh,
     entity_renderer: EntityRenderer,
     entities_v774_renderer: crate::v774::EntitiesV774,
     glow_outline: crate::v774::GlowOutline,
+    /// The 1.21.11 option Improved Transparency, `None` while it is off.
+    behind_glass: Option<crate::v774::BehindGlass>,
     still: StillTerrain,
     outline: OutlineRenderer,
     outline_target: Vec<(Vec3, Vec3)>,
@@ -253,6 +276,9 @@ pub struct Renderer {
     end_sky: bool,
     /// The glow of the End's flashes, and the flash of this frame with its strength.
     end_flash: Option<FlashRenderer>,
+    /// The wall of the 1.21.11 world border, once its picture is there.
+    border: Option<BorderRenderer>,
+    border_now: Option<BorderView>,
     flash_now: Option<(EndFlash, f32)>,
     cracks: Option<CrackRenderer>,
     crack_list: Vec<Crack>,
@@ -641,10 +667,11 @@ fn choose_present_mode(
     available: &[wgpu::PresentMode],
     vsync: bool,
     backend: wgpu::Backend,
+    windows: bool,
 ) -> wgpu::PresentMode {
     let wanted: &[wgpu::PresentMode] = if vsync {
         &[wgpu::PresentMode::FifoRelaxed, wgpu::PresentMode::Fifo]
-    } else if backend == wgpu::Backend::Dx12 {
+    } else if backend == wgpu::Backend::Dx12 || (windows && backend == wgpu::Backend::Vulkan) {
         &[
             wgpu::PresentMode::Immediate,
             wgpu::PresentMode::Mailbox,
@@ -873,8 +900,12 @@ impl FoundGpu {
         if let Some(format) = choose_surface_format(&capabilities.formats) {
             config.format = format;
         }
-        config.present_mode =
-            choose_present_mode(&capabilities.present_modes, vsync, gpu.adapter_info.backend);
+        config.present_mode = choose_present_mode(
+            &capabilities.present_modes,
+            vsync,
+            gpu.adapter_info.backend,
+            cfg!(windows),
+        );
         config.desired_maximum_frame_latency = frame_latency(config.present_mode, low_latency);
         log::info!(
             "present mode {:?} (the surface offers {:?})",
@@ -1095,6 +1126,11 @@ impl Renderer {
             multi_draw,
         } = gpu;
         crate::deferred::renderer_opened(adapter_info.backend);
+        if !crate::opengl::reads_depth_texels(adapter_info.backend) {
+            log::info!(
+                "OpenGL cannot read the depth picture: Improved Transparency and kept terrain stay off"
+            );
+        }
         let drawable_ahead = metal::DrawableAhead::new(
             adapter_info.backend,
             std::env::var_os("MAKO_EARLY_DRAWABLE"),
@@ -1199,6 +1235,8 @@ impl Renderer {
         let mut screen_overlay = screen_overlay;
         screen_overlay.set_atlas(&device, world.atlas_view());
         particles.set_items(&device, &entity_renderer.sheet_view());
+        let mut entities_v774_renderer = entities_v774_renderer;
+        entities_v774_renderer.set_hd_sheet(entity_renderer.pack_sheet().clone());
         let blur_pipelines = {
             let device = device.clone();
             Deferred::after_first_frame(move || BlurPipelines::new(&device, format, false))
@@ -1265,10 +1303,12 @@ impl Renderer {
             entities: EntityMesh::with_box_instances(),
             entities_v774: crate::v774::EntityMeshV774::default(),
             glow_outline,
+            behind_glass: None,
             still,
             hand_v774: crate::v774::EntityMeshV774::default(),
             gui_v774: crate::v774::EntityMeshV774::default(),
             gui_v774_at: None,
+            gui_v774_window: None,
             hd_capes: Vec::new(),
             gui_entities: EntityMesh::default(),
             hand_entities: EntityMesh::default(),
@@ -1312,6 +1352,8 @@ impl Renderer {
             starfield_backdrop: false,
             end_sky: false,
             end_flash: None,
+            border: None,
+            border_now: None,
             flash_now: None,
             cracks,
             crack_list: Vec::new(),
@@ -1377,8 +1419,12 @@ impl Renderer {
             return;
         }
         self.vsync = vsync;
-        self.config.present_mode =
-            choose_present_mode(&self.present_modes, vsync, self.adapter_info.backend);
+        self.config.present_mode = choose_present_mode(
+            &self.present_modes,
+            vsync,
+            self.adapter_info.backend,
+            cfg!(windows),
+        );
         log::info!("present mode {:?}", self.config.present_mode);
         self.config.desired_maximum_frame_latency =
             frame_latency(self.config.present_mode, self.low_latency);
@@ -1517,6 +1563,14 @@ impl Renderer {
         self.last_timings
     }
 
+    /// Shows clouds, rain and particles behind stained glass, ice and water (1.21.11).
+    pub fn set_improved_transparency(&mut self, on: bool) {
+        let on = on && crate::opengl::reads_depth_texels(self.adapter_info.backend);
+        if on != self.behind_glass.is_some() {
+            self.behind_glass = on.then(|| crate::v774::BehindGlass::new(&self.device));
+        }
+    }
+
     pub fn set_terrain_settings(&mut self, settings: crate::mesher::TerrainSettings) {
         self.world.set_terrain_settings(settings);
         self.particles
@@ -1585,6 +1639,12 @@ impl Renderer {
         &mut self.ui
     }
 
+    /// Frees the far terrain's copy of the block textures, for a game that has no far terrain.
+    /// The next block atlas makes it again.
+    pub fn drop_far_palette(&mut self) {
+        self.lod.set_palette(None);
+    }
+
     pub fn set_block_atlas(&mut self, atlas: &BlockAtlas) -> Result<(), RenderError> {
         check_atlas(atlas)?;
         let limit = self.device.limits().max_texture_dimension_2d;
@@ -1614,6 +1674,23 @@ impl Renderer {
             && self
                 .entity_renderer
                 .set_gui_region(&self.queue, x, y, image)
+    }
+
+    /// Takes over the pictures of the interface, those in the game's size and finer ones, in place
+    /// of the ones before.
+    pub fn set_interface_pictures(&mut self, pictures: &[&[crate::ui::Picture]]) {
+        for picture in pictures.iter().copied().flatten() {
+            let [x, y, w, h] = picture.place;
+            if !crate::ui::is_whole(&picture.image)
+                || !self.set_gui_region(x, y, &crate::ui::shown_at(picture, w, h))
+            {
+                log::warn!("cannot upload the picture of the interface at {x},{y}");
+            }
+        }
+        let sorted = self
+            .ui_renderer
+            .set_finer_pictures(&self.device, &self.queue, pictures);
+        self.ui.set_pictures(sorted);
     }
 
     pub fn set_motion_blur(&mut self, weight: Option<f32>) {
@@ -1707,7 +1784,14 @@ impl Renderer {
         self.entity_renderer.set_label_font(&self.queue, sheet)
     }
 
-    pub fn set_gui_atlas(&self, rgba: &[u8]) -> bool {
+    /// Writes a letter into its cell of the entity sheet (see `v774::letters`).
+    pub fn set_letter(&self, cell: u16, image: &Image) -> bool {
+        self.entity_renderer.set_letter(&self.queue, cell, image)
+    }
+
+    pub fn set_gui_atlas(&mut self, rgba: &[u8]) -> bool {
+        // Another game's pictures would hide parts of the new sheet.
+        self.set_interface_pictures(&[]);
         self.entity_renderer.set_font(&self.queue, rgba);
         self.ui_renderer.set_gui(&self.queue, rgba)
     }
@@ -1951,6 +2035,27 @@ impl Renderer {
         self.end_flash.is_some()
     }
 
+    /// The picture of the world border's wall, `forcefield.png`.
+    pub fn set_border_texture(&mut self, picture: &Image) -> bool {
+        self.border = BorderRenderer::new(
+            &self.device,
+            &self.queue,
+            self.config.format,
+            DEPTH_FORMAT,
+            picture,
+        );
+        if self.border.is_some() {
+            self.particles
+                .prepare_hiding(&self.device, self.config.format, DEPTH_FORMAT);
+        }
+        self.border.is_some()
+    }
+
+    /// The world border of this frame.
+    pub fn set_border(&mut self, border: Option<BorderView>) {
+        self.border_now = border;
+    }
+
     /// The End's flash of this frame and how far it has come up.
     pub fn set_end_flash(&mut self, flash: Option<(EndFlash, f32)>) {
         self.flash_now = flash;
@@ -1996,21 +2101,28 @@ impl Renderer {
     pub fn set_hd_cape(
         &mut self,
         index: u16,
-        base: &Image,
+        cape: &Image,
         frames: Image,
         frame: Duration,
     ) -> bool {
-        let faces = split_faces(&frames);
-        if faces.is_empty()
-            || frame.is_zero()
-            || !self.entity_renderer.set_hd_cape(&self.queue, index, base)
-        {
+        let mut faces = split_faces(&frames);
+        drop(frames);
+        let fits = !frame.is_zero()
+            && faces.first().is_some_and(|first| {
+                self.entity_renderer
+                    .set_hd_cape(&self.queue, index, cape, first)
+            });
+        if !fits {
             return false;
         }
-        if let Some(face) = faces.first() {
-            self.ui_renderer.set_cape_face(&self.queue, index, face);
-        }
         self.hd_capes.retain(|(known, _)| *known != index);
+        let held = self
+            .hd_capes
+            .iter()
+            .flat_map(|(_, cape)| &cape.faces)
+            .map(Vec::len)
+            .sum();
+        keep_within(&mut faces, held);
         self.hd_capes.push((
             index,
             HdCape {
@@ -2023,22 +2135,26 @@ impl Renderer {
         true
     }
 
+    pub fn set_cape_face(&self, slot: u16, rgba: &[u8]) -> bool {
+        self.ui_renderer.set_cape_face(&self.queue, slot, rgba)
+    }
+
     fn animate_hd_capes(&mut self, now: Instant) {
         let hold = self.gui_entities.holds_capes();
+        let screen_v774 = self.gui_v774_at.map(|_| &self.gui_v774);
         for (index, cape) in &mut self.hd_capes {
-            if !self.entities.uses_hd_cape(*index) && !self.gui_entities.uses_hd_cape(*index) {
+            let drawn = self.entities.uses_hd_cape(*index)
+                || self.gui_entities.uses_hd_cape(*index)
+                || self.entities_v774.uses_hd_cape(*index)
+                || screen_v774.is_some_and(|mesh| mesh.uses_hd_cape(*index));
+            if !drawn {
                 continue;
             }
-            let ticks =
-                now.saturating_duration_since(cape.started).as_nanos() / cape.frame.as_nanos();
-            let shown = if hold {
-                0
-            } else {
-                (ticks % cape.faces.len() as u128) as usize
+            let shown = if hold { 0 } else { cape.face_at(now) };
+            let Some(face) = cape.faces.get(shown) else {
+                continue;
             };
-            if cape.shown != Some(shown)
-                && let Some(face) = cape.faces.get(shown)
-            {
+            if cape.shown != Some(shown) {
                 self.entity_renderer
                     .set_hd_cape_front(&self.queue, *index, face);
                 cape.shown = Some(shown);
@@ -2091,6 +2207,11 @@ impl Renderer {
         self.gui_v774_at = at;
     }
 
+    /// Cuts the GUI model to these pixels: left, top, width and height.
+    pub fn set_gui_v774_window(&mut self, window: Option<[u32; 4]>) {
+        self.gui_v774_window = window;
+    }
+
     pub fn hand_v774_mut(&mut self) -> &mut crate::v774::EntityMeshV774 {
         &mut self.hand_v774
     }
@@ -2098,6 +2219,12 @@ impl Renderer {
     pub fn write_entity_v774_texture(&self, slot: u16, tex_size: [u32; 2], rgba: &[u8]) -> bool {
         self.entities_v774_renderer
             .write_texture(&self.queue, slot, tex_size, rgba)
+    }
+
+    /// Writes the picture of a map to a cell of the 1.21.11 maps' own texture.
+    pub fn write_map_v774(&self, cell: u16, rgba: &[u8]) -> bool {
+        self.entities_v774_renderer
+            .write_map(&self.queue, cell, rgba)
     }
 
     /// Writes a picture anywhere on the sheet of the 1.21.11 entities.
@@ -2988,10 +3115,14 @@ impl Renderer {
             let seen = self.end_sky && !environment.bodies_hidden;
             flash.prepare(&look, self.flash_now.filter(|_| seen));
         }
+        if let Some(border) = &mut self.border {
+            border.prepare(&view_proj, camera.eye(), origin, self.border_now.as_ref());
+        }
         self.entities_v774_renderer.prepare_hand(
             &mut self.frame_uniforms,
             &mut self.frame_arena,
-            &hand_projection_fov(aspect, HAND_FOV_DEGREES * self.hand_fov_scale),
+            &(hand_projection_fov(aspect, HAND_FOV_DEGREES * self.hand_fov_scale)
+                * self.hand_offset),
             &self.hand_v774,
         );
         self.particles.prepare(
@@ -3186,6 +3317,36 @@ impl Renderer {
                 self.cull_readback = late;
             }
         } else if !panorama_only {
+            let mut behind_glass = self
+                .behind_glass
+                .as_mut()
+                .filter(|_| shader_scene.is_none() && self.world.shows_glass());
+            if let Some(glass) = &mut behind_glass {
+                // The colour is not drawn to and cleared by the next pass; the pipeline needs one.
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("glass depth"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: world_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(clear),
+                            store: wgpu::StoreOp::Discard,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: glass.target(scene_size, DEPTH_FORMAT),
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    ..Default::default()
+                });
+                self.world.draw_glass_depth(&mut pass);
+            }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("world"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -3304,20 +3465,34 @@ impl Renderer {
             if bolts_first {
                 self.weather_renderer.draw_bolts(&mut pass);
             }
+            if let Some(glass) = &behind_glass {
+                self.weather_renderer.draw_rain_behind(&mut pass, glass);
+                self.clouds.draw_behind(&mut pass, glass);
+                self.particles.draw_behind(&mut pass, glass);
+            }
             self.world.draw_translucent(&mut pass);
             if self.outline_blended {
                 self.outline.draw(&mut pass);
             }
             timer.mark(&mut pass, Section::Translucent);
-            self.weather_renderer.draw_rain(&mut pass);
+            let border = self.border.as_ref().filter(|border| border.is_shown());
+            if border.is_none() {
+                self.weather_renderer.draw_rain(&mut pass);
+            }
             if !bolts_first {
                 self.weather_renderer.draw_bolts(&mut pass);
             }
             timer.mark(&mut pass, Section::Weather);
             self.clouds.draw(&mut pass);
             timer.mark(&mut pass, Section::Clouds);
-            self.particles.draw(&mut pass);
+            self.particles.draw(&mut pass, border.is_some());
             self.tiles.draw_beams(&mut pass);
+            // The real client draws all of these before the wall and only the rain after it
+            // (`1.21.11-shots-border7`, `rain_on` in `-border5`).
+            if let Some(border) = border {
+                border.draw(&mut pass);
+                self.weather_renderer.draw_rain(&mut pass);
+            }
             timer.mark(&mut pass, Section::Particles);
             if shader_scene.is_some() {
                 // Last, so that it is only in `depthtex0` and changes nothing in the picture.
@@ -3325,9 +3500,11 @@ impl Renderer {
                 timer.mark(&mut pass, Section::Translucent);
             } else {
                 if self.entity_renderer.has_hand() || self.entities_v774_renderer.has_hand() {
-                    self.entity_renderer.reset_depth(&mut pass);
+                    let (width, height) = (scene_size.0 as f32, scene_size.1 as f32);
+                    pass.set_viewport(0.0, 0.0, width, height, 0.0, HAND_DEPTH);
                     self.entity_renderer.draw_hand(&mut pass);
                     self.entities_v774_renderer.draw_hand(&mut pass);
+                    pass.set_viewport(0.0, 0.0, width, height, 0.0, 1.0);
                 }
                 self.water_overlay.draw(&mut pass);
                 self.screen_overlay.draw(&mut pass);
@@ -3339,7 +3516,11 @@ impl Renderer {
                     self.sky.draw_preview(&mut pass, preview_target);
                     self.entity_renderer.reset_depth(&mut pass);
                     self.entity_renderer.draw_gui(&mut pass);
-                    self.entities_v774_renderer.draw_gui(&mut pass);
+                    self.entities_v774_renderer.draw_gui(
+                        &mut pass,
+                        self.gui_v774_window,
+                        preview_target,
+                    );
                     self.ui_renderer.draw_after_models_in_depth_pass(&mut pass);
                 } else {
                     self.ui_renderer.draw_in_depth_pass(&mut pass);
@@ -3517,7 +3698,11 @@ impl Renderer {
                 self.ui_renderer.draw_before_models_in_depth_pass(&mut pass);
                 self.sky.draw_preview(&mut pass, preview_target);
                 self.entity_renderer.draw_gui(&mut pass);
-                self.entities_v774_renderer.draw_gui(&mut pass);
+                self.entities_v774_renderer.draw_gui(
+                    &mut pass,
+                    self.gui_v774_window,
+                    preview_target,
+                );
                 self.ui_renderer.draw_after_models_in_depth_pass(&mut pass);
             } else if hud_under_blur {
                 self.ui_renderer.draw_over_blur(&mut pass);
@@ -3530,6 +3715,24 @@ impl Renderer {
     }
 
     pub fn render(&mut self, camera: &Camera) -> bool {
+        let rendered = self.draw_and_send(camera);
+        if !rendered {
+            self.write_backlog();
+        }
+        rendered
+    }
+
+    /// Only a frame takes the waiting writes with it. A hidden window draws none, but its game goes on and writes
+    /// moving textures and new chunks all the time, so without a frame they are written here.
+    fn write_backlog(&mut self) {
+        self.gate.wait_idle();
+        self.queue.flush_deferred();
+        // wgpu gives the memory of the writes back only after a submit.
+        self.queue.submit([]);
+    }
+
+    /// Whether there was a frame. The writes of one without still wait.
+    fn draw_and_send(&mut self, camera: &Camera) -> bool {
         profiling::scope!("render");
         threads::sample(FrameThread::Main);
         if self.suspended {
@@ -4202,53 +4405,94 @@ mod tests {
             choose_present_mode(
                 &[Immediate, Mailbox, Fifo, FifoRelaxed],
                 false,
-                Backend::Vulkan
+                Backend::Vulkan,
+                false
             ),
             Mailbox
         );
         assert_eq!(
-            choose_present_mode(&[Mailbox, Fifo, Immediate], false, Backend::Vulkan),
+            choose_present_mode(&[Mailbox, Fifo, Immediate], false, Backend::Vulkan, false),
             Mailbox
         );
         assert_eq!(
-            choose_present_mode(&[Immediate, Fifo, FifoRelaxed], false, Backend::Vulkan),
+            choose_present_mode(
+                &[Immediate, Fifo, FifoRelaxed],
+                false,
+                Backend::Vulkan,
+                false
+            ),
             Immediate
         );
         assert_eq!(
-            choose_present_mode(&[Mailbox, Fifo], false, Backend::Vulkan),
+            choose_present_mode(&[Mailbox, Fifo], false, Backend::Vulkan, false),
             Mailbox
         );
-        assert_eq!(choose_present_mode(&[Fifo], false, Backend::Vulkan), Fifo);
+        assert_eq!(
+            choose_present_mode(&[Fifo], false, Backend::Vulkan, false),
+            Fifo
+        );
     }
 
     #[test]
     fn dx12_no_vsync_prefers_immediate_because_mailbox_waits_for_the_display() {
         let all = [Immediate, Mailbox, Fifo, FifoRelaxed];
-        assert_eq!(choose_present_mode(&all, false, Backend::Dx12), Immediate);
         assert_eq!(
-            choose_present_mode(&[Mailbox, Fifo], false, Backend::Dx12),
+            choose_present_mode(&all, false, Backend::Dx12, false),
+            Immediate
+        );
+        assert_eq!(
+            choose_present_mode(&[Mailbox, Fifo], false, Backend::Dx12, false),
             Mailbox
         );
-        assert_eq!(choose_present_mode(&[Fifo], false, Backend::Dx12), Fifo);
-        assert_eq!(choose_present_mode(&[], false, Backend::Dx12), Fifo);
+        assert_eq!(
+            choose_present_mode(&[Fifo], false, Backend::Dx12, false),
+            Fifo
+        );
+        assert_eq!(choose_present_mode(&[], false, Backend::Dx12, false), Fifo);
     }
 
     #[test]
     fn vsync_choice_is_the_same_on_every_backend() {
         let all = [Immediate, Mailbox, Fifo, FifoRelaxed];
         for backend in [Backend::Dx12, Backend::Vulkan, Backend::Gl] {
-            assert_eq!(choose_present_mode(&all, true, backend), FifoRelaxed);
-            assert_eq!(choose_present_mode(&[Mailbox, Fifo], true, backend), Fifo);
+            for windows in [true, false] {
+                assert_eq!(
+                    choose_present_mode(&all, true, backend, windows),
+                    FifoRelaxed
+                );
+                assert_eq!(
+                    choose_present_mode(&[Mailbox, Fifo], true, backend, windows),
+                    Fifo
+                );
+            }
         }
     }
 
     #[test]
-    fn vulkan_and_gl_no_vsync_keep_mailbox_first() {
+    fn windows_vulkan_no_vsync_uses_the_dx12_order() {
+        let all = [Immediate, Mailbox, Fifo, FifoRelaxed];
+        assert_eq!(
+            choose_present_mode(&all, false, Backend::Vulkan, true),
+            Immediate
+        );
+        assert_eq!(
+            choose_present_mode(&[Mailbox, Fifo], false, Backend::Vulkan, true),
+            Mailbox
+        );
+        assert_eq!(
+            choose_present_mode(&[Fifo], false, Backend::Vulkan, true),
+            Fifo
+        );
+        assert_eq!(choose_present_mode(&all, false, Backend::Gl, true), Mailbox);
+    }
+
+    #[test]
+    fn vulkan_and_gl_no_vsync_keep_mailbox_first_off_windows() {
         let all = [Immediate, Mailbox, Fifo, FifoRelaxed];
         for backend in [Backend::Vulkan, Backend::Gl] {
-            assert_eq!(choose_present_mode(&all, false, backend), Mailbox);
+            assert_eq!(choose_present_mode(&all, false, backend, false), Mailbox);
             assert_eq!(
-                choose_present_mode(&[Immediate, Fifo], false, backend),
+                choose_present_mode(&[Immediate, Fifo], false, backend, false),
                 Immediate
             );
         }
@@ -4291,12 +4535,13 @@ mod tests {
             choose_present_mode(
                 &[Immediate, Mailbox, Fifo, FifoRelaxed],
                 true,
-                Backend::Vulkan
+                Backend::Vulkan,
+                false
             ),
             FifoRelaxed
         );
         assert_eq!(
-            choose_present_mode(&[Mailbox, Fifo], true, Backend::Vulkan),
+            choose_present_mode(&[Mailbox, Fifo], true, Backend::Vulkan, false),
             Fifo
         );
     }
@@ -4369,8 +4614,11 @@ mod tests {
 
     #[test]
     fn an_empty_list_falls_back_to_fifo() {
-        assert_eq!(choose_present_mode(&[], false, Backend::Vulkan), Fifo);
-        assert_eq!(choose_present_mode(&[], true, Backend::Vulkan), Fifo);
+        assert_eq!(
+            choose_present_mode(&[], false, Backend::Vulkan, false),
+            Fifo
+        );
+        assert_eq!(choose_present_mode(&[], true, Backend::Vulkan, false), Fifo);
     }
 
     #[test]
@@ -4407,6 +4655,136 @@ mod tests {
             pollster::block_on(Renderer::offscreen(&instance, (64, 48), &atlas)).ok()?;
         renderer.build_inline = true;
         Some(renderer)
+    }
+
+    /// A minimized window is 0 by 0 and shows no frames, but the game behind it goes on.
+    #[test]
+    fn writes_do_not_pile_up_while_the_window_is_hidden() {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).unwrap();
+        renderer.queue.set_deferred(true);
+        let camera = Camera::new(Vec3::ZERO, 0.0, 0.0);
+        let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 16,
+                height: 16,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let tick = |renderer: &Renderer| {
+            for _ in 0..800 {
+                renderer.queue.write_texture(
+                    texture.as_image_copy(),
+                    &[7; 16 * 16 * 4],
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(64),
+                        rows_per_image: None,
+                    },
+                    texture.size(),
+                );
+            }
+        };
+        renderer.resize(0, 0);
+        for _ in 0..20 {
+            tick(&renderer);
+            assert_eq!(renderer.queue.waiting(), 800);
+            assert!(!renderer.render(&camera));
+            assert_eq!(renderer.queue.waiting(), 0);
+        }
+        // Back on the screen the next frame takes them with it as always.
+        renderer.resize(64, 48);
+        tick(&renderer);
+        assert!(renderer.render(&camera));
+        assert_eq!(renderer.queue.waiting(), 0);
+    }
+
+    #[test]
+    fn what_reads_depth_texels_is_not_built_with_opengl() {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).unwrap();
+        for (backend, built) in [(wgpu::Backend::Vulkan, true), (wgpu::Backend::Gl, false)] {
+            renderer.adapter_info.backend = backend;
+            renderer.set_improved_transparency(true);
+            assert_eq!(renderer.behind_glass.is_some(), built, "{backend:?}");
+            let format = renderer.config.format;
+            let still = StillTerrain::new(&renderer.device, 1.0, backend, format, DEPTH_FORMAT);
+            assert_eq!(still.can_keep(), built, "{backend:?}");
+        }
+        // The GPU culling reads them too. It needs a feature that wgpu does not have for OpenGL.
+        assert!(!crate::cull::supported(
+            wgpu::Features::all() - wgpu::Features::MULTI_DRAW_INDIRECT_COUNT
+        ));
+    }
+
+    fn solid(width: u32, height: u32) -> Image {
+        Image {
+            width,
+            height,
+            rgba: vec![255; (width * height * 4) as usize],
+        }
+    }
+
+    #[test]
+    fn every_face_of_an_hd_cape_is_shown_for_its_time_and_then_the_first_again() {
+        let started = Instant::now();
+        let cape = HdCape {
+            faces: vec![Vec::new(); 3],
+            frame: Duration::from_millis(125),
+            started,
+            shown: None,
+        };
+        let at = |millis| cape.face_at(started + Duration::from_millis(millis));
+        assert_eq!([0, 124, 125, 374, 375, 500].map(at), [0, 0, 1, 2, 0, 1]);
+        assert_eq!(cape.face_at(started - Duration::from_millis(1)), 0);
+    }
+
+    #[test]
+    fn an_hd_cape_is_uploaded_only_while_it_shows_and_when_its_face_changes() {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).unwrap();
+        let (w, h) = HD_CAPE_FRONT;
+        let small = solid(64, 32);
+        let frame = Duration::from_millis(125);
+        assert!(renderer.set_hd_cape(12, &small, solid(2 * w, h), frame));
+        assert!(!renderer.set_hd_cape(crate::HD_CAPES, &small, solid(w, h), frame));
+        let started = renderer.hd_capes[0].1.started;
+        let shown = |renderer: &Renderer| renderer.hd_capes[0].1.shown;
+        renderer.animate_hd_capes(started);
+        assert_eq!(shown(&renderer), None, "nobody wears it");
+
+        renderer
+            .entities_v774
+            .push_hd_cape(&mut Vec::new(), 12, 1.0, 1.0);
+        renderer.animate_hd_capes(started);
+        assert_eq!(shown(&renderer), Some(0));
+        renderer.animate_hd_capes(started + frame);
+        assert_eq!(shown(&renderer), Some(1));
+
+        renderer.entities_v774.clear();
+        renderer
+            .gui_v774
+            .push_hd_cape(&mut Vec::new(), 12, 1.0, 1.0);
+        renderer.animate_hd_capes(started + 2 * frame);
+        assert_eq!(shown(&renderer), Some(1));
+        renderer.set_gui_v774_at(Some((1.0, 2.0)));
+        renderer.animate_hd_capes(started + 2 * frame);
+        assert_eq!(shown(&renderer), Some(0));
+    }
+
+    #[test]
+    fn hd_cape_frames_past_the_budget_are_held_still() {
+        let faces = || vec![vec![0; 144_000]; 4];
+        let mut within = faces();
+        keep_within(&mut within, HD_CAPE_FRAME_BYTES - 4 * 144_000);
+        assert_eq!(within.len(), 4);
+        let mut past = faces();
+        keep_within(&mut past, HD_CAPE_FRAME_BYTES - 4 * 144_000 + 1);
+        assert_eq!(past.len(), 1);
     }
 
     fn shader_frame(programs: Arc<ProgramSet>) -> Option<ShaderFrame> {
@@ -4584,6 +4962,73 @@ mod tests {
         assert!(renderer.shaders.is_some());
     }
 
+    /// The same map before the camera from a cell of the entity sheet and from the maps' own texture.
+    fn map_pictures(mut renderer: Renderer) -> Result<[Vec<u8>; 2], String> {
+        use crate::v774::{CELL_SIZE, MAP_CELLS, MobQuad};
+        let camera = Camera::new(Vec3::new(0.0, 65.0, 0.0), 0.0, 0.0);
+        let ahead = camera.position + camera.forward() * 2.0;
+        let right = camera.forward().cross(Vec3::Y);
+        let at = |x: f32, y: f32| ahead + right * x + Vec3::Y * y;
+        let quad = MobQuad {
+            corners: [at(-1.0, 1.0), at(1.0, 1.0), at(1.0, -1.0), at(-1.0, -1.0)],
+            uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            normal: Vec3::Y,
+            part: "map",
+            overlay: false,
+            translucent: false,
+        };
+        let picture: Vec<u8> = (0..CELL_SIZE * CELL_SIZE)
+            .flat_map(|i| {
+                [
+                    (i % CELL_SIZE) as u8 * 2,
+                    (i / CELL_SIZE) as u8 * 2,
+                    200,
+                    255,
+                ]
+            })
+            .collect();
+        let slot = 17;
+        assert!(renderer.write_entity_v774_texture(slot, [CELL_SIZE; 2], &picture));
+        assert!(renderer.write_map_v774(MAP_CELLS - 1, &picture));
+        assert!(!renderer.write_map_v774(MAP_CELLS, &picture));
+        let mut shot = |own: bool| {
+            let mesh = renderer.entities_v774_mut();
+            mesh.clear();
+            if own {
+                mesh.push_map(&[quad], MAP_CELLS - 1, 1.0);
+            } else {
+                mesh.push(&[quad], false, slot, [CELL_SIZE; 2], 1.0, false);
+            }
+            // The first frame has the pipelines built.
+            let _ = renderer.capture(&camera);
+            let image = renderer.capture(&camera);
+            image.map(|image| image.rgba).map_err(|e| e.to_string())
+        };
+        Ok([shot(false)?, shot(true)?])
+    }
+
+    #[test]
+    fn a_map_of_the_maps_texture_is_drawn_without_an_error() -> Result<(), String> {
+        map_pictures(test_renderer(wgpu::Backends::NOOP).ok_or("no noop renderer")?).map(|_| ())
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn a_map_looks_the_same_from_either_texture() -> Result<(), String> {
+        let renderer = test_renderer(wgpu::Backends::VULKAN).ok_or("no Vulkan adapter")?;
+        let [sheet, own] = map_pictures(renderer)?;
+        let blue = |picture: &[u8]| {
+            picture
+                .chunks(4)
+                .filter(|p| p[2] > 150 && p[0] < 100)
+                .count()
+        };
+        assert!(blue(&sheet) > 300, "{}", blue(&sheet));
+        let off = sheet.iter().zip(&own).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(off.is_some_and(|off| off <= 2), "{off:?}");
+        Ok(())
+    }
+
     #[test]
     #[ignore = "needs a graphics adapter"]
     fn a_shader_pack_shows_real_pixels() {
@@ -4720,6 +5165,7 @@ void main() { gl_FragColor = texture2D(colortex0, uv); }";
             .hand_entities_mut()
             .hand_arm(Mat4::from_translation(Vec3::new(0.8, -0.6, -1.5)), &arm);
         renderer.set_render_distance(Some(8));
+        renderer.world_mut().set_gpu_culling(true);
         let image = |side: u32, texel: [u8; 4]| Image {
             width: side,
             height: side,
@@ -4981,6 +5427,7 @@ void main() { gl_FragColor = texture2DLod(colortex0, uv, 6.0); }";
             renderer.world_mut().update_section(pos, mesh);
         }
         renderer.set_render_distance(Some(8));
+        renderer.world_mut().set_gpu_culling(true);
         renderer.set_sky_state(SkyState {
             time: 6000.0,
             ..SkyState::default()

@@ -1,0 +1,1 @@
+The recorder also writes skins.json: what the real client makes of skin files, see SkinProbe.java.

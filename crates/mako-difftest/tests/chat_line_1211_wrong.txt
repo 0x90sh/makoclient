@@ -73,7 +73,6 @@
 09_execute /dialog show @s {
 09_execute /dialog show @s {type:x}
 09_execute /rotate @s ~ 
-09_execute / give
 12_more /execute if items entity @s weapon diamond[damage=1  damage~
 12_more /execute if items entity @s weapon diamond[damage=1  damage~{
 12_more /execute if items entity @s weapon *[count=

@@ -5,20 +5,19 @@
 //! sends the click packet, and the packet lists the slots that changed and the
 //! carried item. This module is that copy of the rules, written from the
 //! behaviour of recorded 1.21.11 client traces (`mako-difftest`,
-//! `1.21.11-inventory`) and the public protocol documentation. It covers the
-//! player inventory screen, the crafting table, chests and other plain
-//! storage menus, the anvil, furnace, enchanting table, brewing stand and
-//! smithing table. The loom predicts its result banner from the selected
-//! pattern, which is not modelled, so [`Layout::of`] returns `None` for it and
-//! the other menus, and their clicks wait for the server.
+//! `1.21.11-inventory`, `-menu-clicks` and `-menu-results`) and the public
+//! protocol documentation. What the anvil, grindstone and loom give is in
+//! [`crate::menu_results`]. The lectern has no slots to click.
 
 use mako_protocol::v774::slot::{DataComponent, Slot};
 
 use crate::bundle::{self, BundleSound};
-use crate::inventory::{InventoryState, same_kind, stack_limit};
+use crate::inventory::{InventoryState, same_kind, stack_limit, stow};
 use crate::machine_rules::{Machine, MachineRules};
-use crate::menus::MenuKind;
-use crate::registry::ItemRegistry;
+use crate::menu_results::{AnvilName, Repair, Rules};
+use crate::menus::{MOUNT_SLOTS, MOUNT_WEARS, MenuKind, MountBody};
+use crate::registry::{ItemRegistry, RegistryLookups};
+use crate::worn::{Worn, WornOn, is_bound};
 
 pub const MODE_PICKUP: i32 = 0;
 pub const MODE_QUICK_MOVE: i32 = 1;
@@ -41,7 +40,10 @@ const PLAYER_HOTBAR: std::ops::Range<usize> = 36..45;
 const PLAYER_OFFHAND: usize = 45;
 const PLAYER_SLOTS: usize = 46;
 const TABLE_GRID_END: usize = 10;
+const ANVIL_RESULT: usize = 2;
+const CRAFTER_GRID: usize = 9;
 const STORAGE: usize = 36;
+const CRAFTER_RESULT: usize = CRAFTER_GRID + STORAGE;
 
 /// The menus whose click rules are known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,12 +57,23 @@ pub enum Layout {
     Storage { container: usize, shulker: bool },
     /// The anvil: two inputs, the result, then the player's storage.
     Anvil,
-    /// The furnace, enchanting table, brewing stand, smithing table and loom:
-    /// the machine's own slots, then the player's storage.
+    /// The menus whose slots take certain items only ([`Machine`]): the
+    /// machine's own slots, then the player's storage.
     Machine(Machine),
     /// The villager and wandering trader screen: two payment slots, the
     /// result, then the player's storage.
     Merchant,
+    /// The window of a mount: its saddle, what its body wears, `container` slots in all with those of
+    /// its chest, then the player's storage.
+    Mount {
+        /// The mob's entity type.
+        mob: &'static str,
+        container: usize,
+        saddle: bool,
+        body: Option<MountBody>,
+    },
+    /// The crafter: 3x3 grid, the player's storage, then a result that only shows.
+    Crafter,
 }
 
 impl Layout {
@@ -69,7 +82,7 @@ impl Layout {
         let Some(open) = &inventory.open_container else {
             return Some(Self::Player);
         };
-        Some(match MenuKind::from_id(open.kind)? {
+        Some(match open.menu_kind()? {
             MenuKind::Crafting => Self::Table,
             MenuKind::Anvil => Self::Anvil,
             kind @ (MenuKind::Generic { .. } | MenuKind::Generic3x3 | MenuKind::Hopper) => {
@@ -82,12 +95,28 @@ impl Layout {
                 container: 27,
                 shulker: true,
             },
-            MenuKind::Furnace => Self::Machine(Machine::Furnace),
+            MenuKind::Furnace | MenuKind::BlastFurnace | MenuKind::Smoker => {
+                Self::Machine(Machine::Furnace)
+            }
             MenuKind::Enchantment => Self::Machine(Machine::Enchanting),
             MenuKind::BrewingStand => Self::Machine(Machine::Brewing),
             MenuKind::Smithing => Self::Machine(Machine::Smithing),
+            MenuKind::Loom => Self::Machine(Machine::Loom),
+            MenuKind::CartographyTable => Self::Machine(Machine::Cartography),
+            MenuKind::Grindstone => Self::Machine(Machine::Grindstone),
+            MenuKind::Stonecutter => Self::Machine(Machine::Stonecutter),
+            MenuKind::Beacon => Self::Machine(Machine::Beacon),
             MenuKind::Merchant => Self::Merchant,
-            _ => return None,
+            MenuKind::Crafter => Self::Crafter,
+            kind @ MenuKind::Mount {
+                mob, saddle, body, ..
+            } => Self::Mount {
+                mob,
+                container: kind.container_slots(),
+                saddle,
+                body,
+            },
+            MenuKind::Lectern => return None,
         })
     }
 
@@ -95,10 +124,11 @@ impl Layout {
         match self {
             Self::Player => PLAYER_SLOTS,
             Self::Table => 10 + STORAGE,
-            Self::Storage { container, .. } => container + STORAGE,
+            Self::Storage { container, .. } | Self::Mount { container, .. } => container + STORAGE,
             Self::Anvil => 3 + STORAGE,
             Self::Machine(machine) => machine.slots() + STORAGE,
             Self::Merchant => 3 + STORAGE,
+            Self::Crafter => CRAFTER_RESULT + 1,
         }
     }
 
@@ -107,10 +137,11 @@ impl Layout {
         match self {
             Self::Player => 9,
             Self::Table => 10,
-            Self::Storage { container, .. } => container,
+            Self::Storage { container, .. } | Self::Mount { container, .. } => container,
             Self::Anvil => 3,
             Self::Machine(machine) => machine.slots(),
             Self::Merchant => 3,
+            Self::Crafter => CRAFTER_GRID,
         }
     }
 
@@ -119,9 +150,12 @@ impl Layout {
             Self::Player => Some(PLAYER_RESULT),
             Self::Table => Some(0),
             Self::Anvil => Some(2),
-            Self::Machine(Machine::Furnace) | Self::Merchant => Some(2),
+            Self::Machine(Machine::Furnace | Machine::Cartography | Machine::Grindstone)
+            | Self::Merchant => Some(2),
+            Self::Machine(Machine::Stonecutter) => Some(1),
+            Self::Crafter => Some(CRAFTER_RESULT),
             Self::Machine(Machine::Smithing | Machine::Loom) => Some(3),
-            Self::Machine(_) | Self::Storage { .. } => None,
+            Self::Machine(_) | Self::Storage { .. } | Self::Mount { .. } => None,
         }
     }
 
@@ -146,31 +180,70 @@ impl Layout {
             }
             return max.min(rule.limit);
         }
-        if self == Self::Player && PLAYER_ARMOR.contains(&menu) {
+        let worn = match self {
+            Self::Player => PLAYER_ARMOR.contains(&menu),
+            Self::Mount { .. } => menu < MOUNT_SLOTS,
+            _ => false,
+        };
+        if worn {
             return max.min(1);
         }
         max
     }
 
-    pub fn may_place(self, items: &ItemRegistry, menu: usize, stack: &Slot) -> bool {
+    /// Whether the window shows `menu`. A mount without a saddle or armour of its own leaves that slot
+    /// out, and the pointer cannot reach it (oracle run 52212888706).
+    pub fn shows(self, menu: usize) -> bool {
+        match self {
+            Self::Mount { saddle, body, .. } => match menu {
+                0 => saddle,
+                1 => body.is_some(),
+                _ => true,
+            },
+            _ => true,
+        }
+    }
+
+    pub fn may_place(
+        self,
+        items: &ItemRegistry,
+        lookups: &RegistryLookups,
+        menu: usize,
+        stack: &Slot,
+    ) -> bool {
         if self.result() == Some(menu) {
             return false;
         }
         match self {
             Self::Player if PLAYER_ARMOR.contains(&menu) => {
-                armor_slot(items, stack.item_id) == Some(menu)
+                Worn::by_id(items, stack).is_some_and(|worn| {
+                    worn.on().and_then(WornOn::menu_slot) == Some(menu)
+                        && worn.is_for_players(lookups)
+                })
             }
             Self::Storage {
                 container,
                 shulker: true,
             } if menu < container => !is_shulker_box(items, stack),
+            // Also a slot that the window does not show: a donkey's for its body takes a stone that a
+            // server made to be worn there (`1.21.11-wear-mounts`).
+            Self::Mount { mob, .. } if menu < MOUNT_SLOTS => {
+                let on = MOUNT_WEARS[menu];
+                Worn::by_id(items, stack)
+                    .is_some_and(|worn| worn.on() == Some(on) && worn.is_for(mob, lookups))
+            }
             Self::Machine(machine) if menu < machine.slots() => {
                 let name = u16::try_from(stack.item_id)
                     .ok()
                     .and_then(|id| items.name(id));
-                match (MachineRules::vanilla().rule(machine, menu), name) {
+                let listed = match (MachineRules::vanilla().rule(machine, menu), name) {
                     (Some(rule), Some(name)) => rule.accepts(name),
                     _ => false,
+                };
+                match machine {
+                    Machine::Cartography if menu == 0 => listed && has_map_number(stack),
+                    Machine::Grindstone => listed && !is_unbreakable(stack) || is_enchanted(stack),
+                    _ => listed,
                 }
             }
             _ => true,
@@ -182,6 +255,7 @@ impl Layout {
         self,
         inventory: &InventoryState,
         items: &ItemRegistry,
+        lookups: &RegistryLookups,
         menu: usize,
         already: usize,
     ) -> bool {
@@ -193,7 +267,8 @@ impl Layout {
             && cursor.count > already as i32
             && (held.is_empty()
                 || same_kind(held, cursor) && held.count <= stack_limit(items, cursor))
-            && self.may_place(items, menu, cursor)
+            && self.may_place(items, lookups, menu, cursor)
+            && !is_disabled(disabled_slots(inventory, self), menu)
     }
 
     /// A double click does not collect from the crafting result.
@@ -215,7 +290,9 @@ impl Layout {
                 1..=9 => 1,
                 _ => 2,
             },
-            Self::Storage { container, .. } => u8::from(menu >= container) * 2,
+            Self::Storage { container, .. } | Self::Mount { container, .. } => {
+                u8::from(menu >= container) * 2
+            }
             Self::Anvil => match menu {
                 0 | 1 => 1,
                 2 => 0,
@@ -226,14 +303,21 @@ impl Layout {
                 2 => 0,
                 _ => 2,
             },
-            Self::Machine(Machine::Smithing | Machine::Loom) => match menu {
-                0..=2 => 1,
-                3 => 0,
+            // Results lie in a container of their own, but for the furnaces'.
+            Self::Machine(machine) => {
+                if machine != Machine::Furnace && self.result() == Some(menu) {
+                    0
+                } else if menu < machine.slots() {
+                    1
+                } else {
+                    2
+                }
+            }
+            Self::Crafter => match menu {
+                CRAFTER_RESULT => 0,
+                0..CRAFTER_GRID => 1,
                 _ => 2,
             },
-            Self::Machine(machine) => {
-                u8::from(menu < machine.slots()) + u8::from(menu >= machine.slots()) * 2
-            }
         }
     }
 
@@ -241,45 +325,45 @@ impl Layout {
         self.container_of(a) == self.container_of(b)
     }
 
-    /// The crafting grid slots, which a taken result uses up.
+    /// The slots a taken result uses up one of each.
     fn grid(self) -> std::ops::Range<usize> {
         match self {
             Self::Player => PLAYER_GRID,
             Self::Table => 1..TABLE_GRID_END,
             Self::Machine(Machine::Smithing) => 0..3,
+            Self::Machine(Machine::Cartography | Machine::Loom) => 0..2,
+            Self::Machine(Machine::Stonecutter) => 0..1,
+            _ => 0..0,
+        }
+    }
+
+    /// The slots the client works a result out from.
+    fn inputs(self) -> std::ops::Range<usize> {
+        match self {
+            Self::Anvil | Self::Machine(Machine::Cartography | Machine::Grindstone) => 0..2,
+            Self::Machine(Machine::Smithing | Machine::Loom) => 0..3,
+            Self::Machine(Machine::Stonecutter) => 0..1,
             _ => 0..0,
         }
     }
 }
 
-/// Which armor slot an item goes in, from its `equippable` component.
-fn armor_slot(items: &ItemRegistry, item_id: i32) -> Option<usize> {
-    let entry = u16::try_from(item_id).ok().and_then(|id| items.item(id))?;
-    let slot = entry
-        .components
-        .get("minecraft:equippable")
-        .and_then(|value| value.get("slot"))
-        .and_then(serde_json::Value::as_str);
-    match slot {
-        Some("head") => Some(5),
-        Some("chest") => Some(6),
-        Some("legs") => Some(7),
-        Some("feet") => Some(8),
-        _ => None,
-    }
+/// The slots of a crafter's grid that are turned off, as bits.
+fn disabled_slots(inventory: &InventoryState, layout: Layout) -> u16 {
+    let Some(open) = inventory
+        .open_container
+        .as_ref()
+        .filter(|_| layout == Layout::Crafter)
+    else {
+        return 0;
+    };
+    (0..CRAFTER_GRID as i16)
+        .filter(|slot| open.properties.get(slot) == Some(&1))
+        .fold(0, |bits, slot| bits | 1 << slot)
 }
 
-fn goes_in_offhand(items: &ItemRegistry, item_id: i32) -> bool {
-    let Some(entry) = u16::try_from(item_id).ok().and_then(|id| items.item(id)) else {
-        return false;
-    };
-    entry.name == "minecraft:shield"
-        || entry
-            .components
-            .get("minecraft:equippable")
-            .and_then(|value| value.get("slot"))
-            .and_then(serde_json::Value::as_str)
-            == Some("offhand")
+fn is_disabled(slots: u16, menu: usize) -> bool {
+    menu < CRAFTER_GRID && slots & 1 << menu != 0
 }
 
 fn is_shulker_box(items: &ItemRegistry, stack: &Slot) -> bool {
@@ -288,6 +372,24 @@ fn is_shulker_box(items: &ItemRegistry, stack: &Slot) -> bool {
             .ok()
             .and_then(|id| items.name(id))
             .is_some_and(|name| name.ends_with("shulker_box"))
+}
+
+fn has_map_number(stack: &Slot) -> bool {
+    let number = |component: &DataComponent| matches!(component, DataComponent::MapId(_));
+    stack.added.iter().any(number)
+}
+
+fn is_unbreakable(stack: &Slot) -> bool {
+    stack.added.contains(&DataComponent::Unbreakable)
+}
+
+fn is_enchanted(stack: &Slot) -> bool {
+    stack.added.iter().any(|component| match component {
+        DataComponent::Enchantments(all) | DataComponent::StoredEnchantments(all) => {
+            !all.is_empty()
+        }
+        _ => false,
+    })
 }
 
 /// Why a stack of `count` was split into `moved` and the rest.
@@ -341,6 +443,18 @@ fn offer_result(offer: &mako_protocol::v774::slot::clientbound::TradeOffer) -> S
     offer.result.clone()
 }
 
+/// What the open furnace, blast furnace or smoker smelts.
+fn cooked_in(inventory: &InventoryState) -> Vec<i32> {
+    let open = inventory.open_container.as_ref();
+    let index = match open.and_then(|open| MenuKind::from_id(open.kind)) {
+        Some(MenuKind::Furnace) => 0,
+        Some(MenuKind::BlastFurnace) => 1,
+        Some(MenuKind::Smoker) => 2,
+        _ => return Vec::new(),
+    };
+    inventory.cooking_inputs[index].clone()
+}
+
 fn insert_sound(moved: bool) -> BundleSound {
     if moved {
         BundleSound::Insert
@@ -356,33 +470,70 @@ pub struct MenuCopy<'a> {
     pub cursor: Slot,
     /// The off hand, which only the player's own menu shows among its slots.
     offhand: Slot,
+    /// The selected hotbar slot, 0 to 8.
+    held: usize,
     binding_curse: Option<i32>,
     items: &'a ItemRegistry,
     smeltable: Vec<i32>,
+    /// What the stonecutter cuts.
+    cut: Vec<i32>,
     /// What the selected trade costs: (item id, count) for each payment slot.
     trades: Vec<Trade>,
     hint: Option<usize>,
     bundle_selected: Option<(i16, usize)>,
+    rules: Rules<'a>,
+    /// What the result slot was worked out from.
+    seen: Vec<Slot>,
+    /// A stack was put on an input, also if nothing of it fitted or the slot refuses it.
+    touched: bool,
+    /// The slots of a crafter that are turned off, as bits.
+    disabled: u16,
+    creative: bool,
+    xp_level: i32,
+    anvil_name: AnvilName,
+    /// How much of the second stack the anvil takes.
+    units: Option<i32>,
+    /// The menu's first number: the levels an anvil asks for, the pattern chosen in a loom.
+    number: i16,
     bundle_sound: Option<BundleSound>,
+    /// What the click throws on the ground, which only the server puts there.
+    pub thrown: Vec<Slot>,
 }
 
 impl<'a> MenuCopy<'a> {
     /// Copies the open menu out of the inventory state.
-    pub fn of(inventory: &InventoryState, layout: Layout, items: &'a ItemRegistry) -> Self {
-        let slots = (0..layout.slot_count())
+    pub fn of(
+        inventory: &InventoryState,
+        layout: Layout,
+        items: &'a ItemRegistry,
+        lookups: &'a RegistryLookups,
+    ) -> Self {
+        let slots: Vec<Slot> = (0..layout.slot_count())
             .map(|menu| match layout {
                 Layout::Player => inventory.player_slots[menu].clone(),
                 _ => inventory.menu_slot(menu).cloned().unwrap_or_default(),
             })
             .collect();
+        let number = inventory
+            .open_container
+            .as_ref()
+            .and_then(|open| open.properties.get(&0).copied());
         let mut menu = Self {
             layout,
+            seen: slots[layout.inputs()].to_vec(),
+            touched: false,
+            disabled: disabled_slots(inventory, layout),
             slots,
             cursor: inventory.cursor.clone(),
             offhand: inventory.player_slots[PLAYER_OFFHAND].clone(),
+            held: usize::from(inventory.held_slot),
             binding_curse: inventory.binding_curse,
             items,
-            smeltable: inventory.furnace_inputs.clone(),
+            smeltable: cooked_in(inventory),
+            cut: match layout {
+                Layout::Machine(Machine::Stonecutter) => inventory.stonecutter_inputs.clone(),
+                _ => Vec::new(),
+            },
             trades: if layout == Layout::Merchant {
                 inventory
                     .trades
@@ -398,10 +549,27 @@ impl<'a> MenuCopy<'a> {
             },
             hint: inventory.selected_trade,
             bundle_selected: inventory.bundle_selected,
+            rules: Rules { items, lookups },
+            creative: inventory.creative,
+            xp_level: inventory.xp_level,
+            anvil_name: inventory.anvil_name.clone(),
+            units: None,
+            number: number.unwrap_or(if layout == Layout::Machine(Machine::Loom) {
+                -1
+            } else {
+                0
+            }),
             bundle_sound: None,
+            thrown: Vec::new(),
         };
         // The real client works out itself what a trade gives.
         menu.update_sell_item();
+        if layout == Layout::Anvil {
+            menu.units = menu.repair().units;
+        }
+        if inventory.result_open {
+            menu.work_out(false);
+        }
         menu
     }
 
@@ -415,19 +583,35 @@ impl<'a> MenuCopy<'a> {
         }
         let mut changed = Vec::new();
         for (menu, slot) in self.slots.iter().enumerate() {
-            if *slot == before[menu] {
-                continue;
+            // A result worked out before the click is not among its changes, but is shown too.
+            let shown = match self.layout {
+                Layout::Player => inventory.player_slots.get(menu),
+                _ => inventory.menu_slot(menu),
+            };
+            if shown.map_or(!slot.is_empty(), |shown| shown != slot) {
+                match self.layout {
+                    Layout::Player => inventory.player_slots[menu] = slot.clone(),
+                    _ => inventory.set_menu_slot(menu, slot.clone()),
+                }
             }
-            match self.layout {
-                Layout::Player => inventory.player_slots[menu] = slot.clone(),
-                _ => inventory.set_menu_slot(menu, slot.clone()),
+            if *slot != before[menu] {
+                changed.push(menu as i16);
             }
-            changed.push(menu as i16);
         }
         if self.layout != Layout::Player {
             inventory.player_slots[PLAYER_OFFHAND] = self.offhand.clone();
         }
         inventory.cursor = self.cursor.clone();
+        inventory.xp_level = self.xp_level;
+        inventory.anvil_name.clone_from(&self.anvil_name);
+        inventory.result_open = false;
+        if matches!(
+            self.layout,
+            Layout::Anvil | Layout::Machine(Machine::Loom | Machine::Stonecutter)
+        ) && let Some(open) = &mut inventory.open_container
+        {
+            open.properties.insert(0, self.number);
+        }
         inventory.bundle_sound = self.bundle_sound.take();
         changed
     }
@@ -440,39 +624,147 @@ impl<'a> MenuCopy<'a> {
         self.layout.slot_limit(self.items, menu, stack)
     }
 
-    /// Armour with the Curse of Binding stays on (`1.21.11-offhand-key`, `17_own_curse`).
+    /// Armour with the Curse of Binding stays on (`1.21.11-offhand-key`, `17_own_curse`), and so do
+    /// a mount's armour and saddle (`1.21.11-mount-clicks`, `21_horse_curse`).
     fn may_take(&self, menu: usize) -> bool {
-        let cursed = |component: &DataComponent| match component {
-            DataComponent::Enchantments(all) => {
-                all.iter().any(|(id, _)| Some(*id) == self.binding_curse)
-            }
+        if self.layout == Layout::Crafter && menu == CRAFTER_RESULT {
+            return false;
+        }
+        if self.layout == Layout::Anvil && menu == ANVIL_RESULT {
+            let cost = i32::from(self.number);
+            return cost > 0 && (self.creative || self.xp_level >= cost);
+        }
+        let worn = match self.layout {
+            Layout::Player => PLAYER_ARMOR.contains(&menu),
+            Layout::Mount { .. } => menu < MOUNT_SLOTS,
             _ => false,
         };
-        self.layout != Layout::Player
-            || !PLAYER_ARMOR.contains(&menu)
-            || !self.slots[menu].added.iter().any(cursed)
+        !worn || !is_bound(&self.slots[menu], self.binding_curse)
     }
 
     fn may_place(&self, menu: usize, stack: &Slot) -> bool {
-        self.layout.may_place(self.items, menu, stack)
+        self.layout
+            .may_place(self.items, self.rules.lookups, menu, stack)
+            && !is_disabled(self.disabled, menu)
     }
 
     fn can_pickup_all_from(&self, menu: usize) -> bool {
         self.layout.result() != Some(menu)
     }
 
-    /// Taking the result uses up one of each crafting ingredient.
+    /// Taking the result uses up what it was made of.
     fn took_result(&mut self) {
-        if self.layout == Layout::Merchant {
-            self.took_trade();
-            return;
-        }
-        for menu in self.layout.grid() {
-            if !self.slots[menu].is_empty() {
-                self.slots[menu].count -= 1;
-                empty_when_zero(&mut self.slots[menu]);
+        match self.layout {
+            Layout::Merchant => self.took_trade(),
+            Layout::Anvil => {
+                if !self.creative {
+                    self.xp_level -= i32::from(self.number);
+                }
+                self.slots[0] = Slot::empty();
+                let units = self.units.unwrap_or(i32::MAX);
+                self.slots[1].count = self.slots[1].count.saturating_sub(units);
+                empty_when_zero(&mut self.slots[1]);
+            }
+            Layout::Machine(Machine::Grindstone) => self.slots[..2].fill(Slot::empty()),
+            _ => {
+                for menu in self.layout.grid() {
+                    if !self.slots[menu].is_empty() {
+                        self.slots[menu].count -= 1;
+                        empty_when_zero(&mut self.slots[menu]);
+                    }
+                }
             }
         }
+        self.work_out(true);
+    }
+
+    fn repair(&self) -> Repair {
+        let (first, second) = (&self.slots[0], &self.slots[1]);
+        self.rules
+            .anvil(first, second, &self.anvil_name, self.creative)
+    }
+
+    /// Follows a change of the slots the result is made of. The smithing table, the stonecutter and
+    /// the cartography table only lose theirs; the server sends the new one.
+    fn follow_inputs(&mut self) {
+        let inputs = self.layout.inputs();
+        if std::mem::take(&mut self.touched) || self.seen != self.slots[inputs] {
+            self.work_out(false);
+        }
+    }
+
+    fn work_out(&mut self, taken: bool) {
+        let before = std::mem::replace(&mut self.seen, self.slots[self.layout.inputs()].to_vec());
+        match self.layout {
+            Layout::Anvil => {
+                if before[0] != self.slots[0] {
+                    self.anvil_name = AnvilName::Keep;
+                }
+                let repair = self.repair();
+                self.slots[ANVIL_RESULT] = repair.result;
+                self.units = repair.units;
+                self.number = i16::try_from(repair.cost).unwrap_or(i16::MAX);
+            }
+            Layout::Machine(Machine::Grindstone) => {
+                self.slots[2] = self.rules.grindstone(&self.slots[0], &self.slots[1]);
+            }
+            Layout::Machine(Machine::Loom) => self.weave(&before),
+            Layout::Machine(Machine::Smithing) => self.slots[3] = Slot::empty(),
+            Layout::Machine(Machine::Stonecutter)
+                if taken || before[0].item_id != self.slots[0].item_id =>
+            {
+                self.slots[1] = Slot::empty();
+            }
+            Layout::Machine(Machine::Cartography)
+                if taken || self.slots[0].is_empty() || self.slots[1].is_empty() =>
+            {
+                self.slots[2] = Slot::empty();
+            }
+            _ => {}
+        }
+    }
+
+    fn weave(&mut self, before: &[Slot]) {
+        let rules = self.rules;
+        let chosen = |slots: &[Slot], number: i16| {
+            let list = rules.loom_patterns(&slots[0], &slots[1], &slots[2]);
+            list.get(usize::try_from(number).ok()?).copied()
+        };
+        let pattern = chosen(before, self.number);
+        let list = rules.loom_patterns(&self.slots[0], &self.slots[1], &self.slots[2]);
+        let at = match list {
+            [_] => Some(0),
+            _ => pattern.and_then(|pattern| list.iter().position(|&other| other == pattern)),
+        };
+        self.number = at.and_then(|at| i16::try_from(at).ok()).unwrap_or(-1);
+        self.slots[3] = match at {
+            Some(at) => rules.loom(&self.slots[0], &self.slots[1], list[at]),
+            None => Slot::empty(),
+        };
+    }
+
+    /// Chooses the pattern at `index` of the loom's list.
+    pub fn choose_pattern(&mut self, index: usize) {
+        let rules = self.rules;
+        let list = rules.loom_patterns(&self.slots[0], &self.slots[1], &self.slots[2]);
+        if let (Some(&pattern), Ok(number)) = (list.get(index), i16::try_from(index)) {
+            self.number = number;
+            self.slots[3] = rules.loom(&self.slots[0], &self.slots[1], pattern);
+        }
+    }
+
+    /// Chooses the recipe at `index` of the stonecutter's list. The server sends what it gives.
+    pub fn choose_cut(&mut self, index: usize) {
+        if let Ok(number) = i16::try_from(index) {
+            self.number = number;
+            self.slots[1] = Slot::empty();
+        }
+    }
+
+    /// Takes over what stands in the name field of the anvil.
+    pub fn rename(&mut self, name: AnvilName) {
+        self.anvil_name = name;
+        self.work_out(false);
     }
 
     /// The trade the payment slots pay for, trying the selected one first.
@@ -539,6 +831,7 @@ impl<'a> MenuCopy<'a> {
         if stack.is_empty() || !self.may_place(menu, &stack) {
             return stack;
         }
+        self.touched |= self.layout.inputs().contains(&menu);
         let limit = self.slot_limit(menu, &stack);
         let held = self.slots[menu].clone();
         let room = if held.is_empty() {
@@ -586,6 +879,7 @@ impl<'a> MenuCopy<'a> {
             }
             _ => {}
         }
+        self.follow_inputs();
     }
 
     fn pickup(&mut self, slot: i16, primary: bool) {
@@ -593,12 +887,9 @@ impl<'a> MenuCopy<'a> {
             if self.cursor.is_empty() {
                 return;
             }
-            if primary {
-                self.cursor = Slot::empty();
-            } else {
-                self.cursor.count -= 1;
-                empty_when_zero(&mut self.cursor);
-            }
+            let amount = if primary { self.cursor.count } else { 1 };
+            self.thrown.push(with_count(&self.cursor, amount));
+            self.cursor = with_count(&self.cursor, self.cursor.count - amount);
             return;
         }
         let Ok(menu) = usize::try_from(slot) else {
@@ -610,6 +901,8 @@ impl<'a> MenuCopy<'a> {
         if !self.may_take(menu) {
             return;
         }
+        // Also a stack that the slot refuses has the result worked out again.
+        self.touched |= !self.cursor.is_empty() && self.layout.inputs().contains(&menu);
         let is_result = self.layout.result() == Some(menu);
         if !is_result && self.bundle_click(menu, primary) {
             return;
@@ -624,7 +917,9 @@ impl<'a> MenuCopy<'a> {
             return;
         }
         if self.cursor.is_empty() {
-            let amount = if primary || is_result {
+            // The furnaces give half of what is ready, like any other slot.
+            let whole = is_result && self.layout != Layout::Machine(Machine::Furnace);
+            let amount = if primary || whole {
                 held.count
             } else {
                 held.count - held.count / 2
@@ -758,7 +1053,8 @@ impl<'a> MenuCopy<'a> {
 
     /// Whether `machine`'s slot `slot` takes `stack`.
     fn takes(&self, machine: Machine, slot: usize, stack: &Slot) -> bool {
-        self.layout.may_place(self.items, slot, stack)
+        self.layout
+            .may_place(self.items, self.rules.lookups, slot, stack)
             && matches!(self.layout, Layout::Machine(m) if m == machine)
     }
 
@@ -775,9 +1071,9 @@ impl<'a> MenuCopy<'a> {
         let end = own + STORAGE;
         let hotbar = own + 27;
         if menu < own {
-            let reverse = !matches!(
+            let reverse = matches!(
                 machine,
-                Machine::Furnace | Machine::Smithing | Machine::Loom
+                Machine::Enchanting | Machine::Brewing | Machine::Beacon
             ) || self.layout.result() == Some(menu);
             return Some(self.move_to(stack, own..end, reverse));
         }
@@ -785,7 +1081,9 @@ impl<'a> MenuCopy<'a> {
             Machine::Furnace => {
                 if self.smeltable.binary_search(&stack.item_id).is_ok() {
                     self.move_to(stack, 0..1, false)
-                } else if self.takes(machine, 1, stack) {
+                } else if self.takes(machine, 1, stack)
+                    && !is_named(self.items, stack, "minecraft:bucket")
+                {
                     self.move_to(stack, 1..2, false)
                 } else if menu < hotbar {
                     self.move_to(stack, hotbar..end, false)
@@ -825,15 +1123,13 @@ impl<'a> MenuCopy<'a> {
                 }
             }
             Machine::Smithing => {
-                let first = (0..3)
-                    .find(|&slot| self.slots[slot].is_empty() && self.takes(machine, slot, stack))
-                    .unwrap_or(0);
-                if self.move_to(stack, first..3, false) {
-                    true
-                } else if menu < hotbar {
-                    self.move_to(stack, hotbar..end, false)
+                // Only a free slot that takes it opens the inputs, but then equal stacks come first.
+                let open = (0..3)
+                    .any(|slot| self.slots[slot].is_empty() && self.takes(machine, slot, stack));
+                if open {
+                    self.move_to(stack, 0..3, false)
                 } else {
-                    self.move_to(stack, own..hotbar, false)
+                    self.move_between_rows(menu, stack)
                 }
             }
             Machine::Loom => {
@@ -843,13 +1139,49 @@ impl<'a> MenuCopy<'a> {
                     self.move_to(stack, 1..2, false)
                 } else if self.takes(machine, 2, stack) {
                     self.move_to(stack, 2..3, false)
-                } else if menu < hotbar {
-                    self.move_to(stack, hotbar..end, false)
                 } else {
-                    self.move_to(stack, own..hotbar, false)
+                    self.move_between_rows(menu, stack)
                 }
             }
+            Machine::Cartography => {
+                if has_map_number(stack) {
+                    self.move_to(stack, 0..1, false)
+                } else if self.takes(machine, 1, stack) {
+                    self.move_to(stack, 1..2, false)
+                } else {
+                    self.move_between_rows(menu, stack)
+                }
+            }
+            // Whatever it is, a free input gets it or it stays.
+            Machine::Grindstone if self.slots[0].is_empty() || self.slots[1].is_empty() => {
+                self.move_to(stack, 0..2, false)
+            }
+            Machine::Stonecutter if self.cut.binary_search(&stack.item_id).is_ok() => {
+                self.move_to(stack, 0..1, false)
+            }
+            // A shift click pays with a single ingot or gem only.
+            Machine::Beacon
+                if self.slots[0].is_empty()
+                    && stack.count == 1
+                    && self.takes(machine, 0, stack) =>
+            {
+                self.move_to(stack, 0..1, false)
+            }
+            Machine::Grindstone | Machine::Stonecutter | Machine::Beacon => {
+                self.move_between_rows(menu, stack)
+            }
         })
+    }
+
+    /// A shift click between the player's rows and the hotbar.
+    fn move_between_rows(&mut self, menu: usize, stack: &mut Slot) -> bool {
+        let start = self.layout.storage_start();
+        let hotbar = start + 27;
+        if menu < hotbar {
+            self.move_to(stack, hotbar..start + STORAGE, false)
+        } else {
+            self.move_to(stack, start..hotbar, false)
+        }
     }
 
     /// One shift-click move of `menu`; returns the stack that moved (empty if nothing did).
@@ -864,18 +1196,18 @@ impl<'a> MenuCopy<'a> {
         let items = self.items;
         let ok = match self.layout {
             Layout::Player => {
+                // A free slot takes the click also if it then takes nothing, as with a stack that is
+                // not for players (`1.21.11-wear-clicks/c06_entities`).
+                let free = Worn::by_id(items, &original)
+                    .and_then(Worn::on)
+                    .and_then(WornOn::menu_slot)
+                    .filter(|&slot| self.slots[slot].is_empty());
                 if menu == PLAYER_RESULT {
                     self.move_to(&mut stack, 9..45, true)
                 } else if PLAYER_GRID.contains(&menu) || PLAYER_ARMOR.contains(&menu) {
                     self.move_to(&mut stack, 9..45, false)
-                } else if let Some(armor) =
-                    armor_slot(items, stack.item_id).filter(|&armor| self.slots[armor].is_empty())
-                {
-                    self.move_to(&mut stack, armor..armor + 1, false)
-                } else if goes_in_offhand(items, stack.item_id)
-                    && self.slots[PLAYER_OFFHAND].is_empty()
-                {
-                    self.move_to(&mut stack, PLAYER_OFFHAND..PLAYER_OFFHAND + 1, false)
+                } else if let Some(slot) = free {
+                    self.move_to(&mut stack, slot..slot + 1, false)
                 } else if PLAYER_MAIN.contains(&menu) {
                     self.move_to(&mut stack, PLAYER_HOTBAR, false)
                 } else if PLAYER_HOTBAR.contains(&menu) {
@@ -884,15 +1216,35 @@ impl<'a> MenuCopy<'a> {
                     self.move_to(&mut stack, 9..45, false)
                 }
             }
+            // Oracle run 52212888706.
+            Layout::Mount { container, .. } => {
+                let free =
+                    |slot: usize| self.slots[slot].is_empty() && self.may_place(slot, &stack);
+                if menu < container {
+                    self.move_to(&mut stack, container..end, true)
+                } else if let Some(slot) = [1, 0].into_iter().find(|&slot| free(slot)) {
+                    self.move_to(&mut stack, slot..slot + 1, false)
+                } else if self.move_to(&mut stack, MOUNT_SLOTS..container, false) {
+                    true
+                } else {
+                    // Of a stack that is too big for one slot the rest stays: this move is not
+                    // repeated (`20_big_donkey` and `21_horse_curse`, oracle run 52358811106).
+                    if self.move_between_rows(menu, &mut stack) {
+                        self.slots[menu] = stack;
+                    }
+                    return Slot::empty();
+                }
+            }
             Layout::Table => {
                 if menu == 0 {
                     self.move_to(&mut stack, 10..46, true)
                 } else if menu < 10 {
                     self.move_to(&mut stack, 10..46, false)
-                } else if menu < 37 {
-                    self.move_to(&mut stack, 37..46, false)
                 } else {
-                    self.move_to(&mut stack, 10..37, false)
+                    // The grid comes first, then the other part of the player's own slots
+                    // (`1.21.11-own-windows/01_table_shift_in`, `02_table_shift_full`).
+                    self.move_to(&mut stack, 1..10, false)
+                        || self.move_between_rows(menu, &mut stack)
                 }
             }
             Layout::Storage { container, .. } => {
@@ -910,6 +1262,13 @@ impl<'a> MenuCopy<'a> {
                 } else {
                     // Anything may go in an anvil input, so the player's own slots are never tried.
                     self.move_to(&mut stack, 0..2, false)
+                }
+            }
+            Layout::Crafter => {
+                if menu < CRAFTER_GRID {
+                    self.move_to(&mut stack, start..end, true)
+                } else {
+                    self.move_to(&mut stack, 0..CRAFTER_GRID, false)
                 }
             }
             Layout::Merchant => {
@@ -939,6 +1298,7 @@ impl<'a> MenuCopy<'a> {
         if self.layout.result() == Some(menu) {
             self.took_result();
         }
+        self.follow_inputs();
         if stack.count == original.count {
             return Slot::empty();
         }
@@ -988,7 +1348,7 @@ impl<'a> MenuCopy<'a> {
                 // The displaced stack goes to the first free inventory slot.
                 let mut rest = source;
                 if !self.add_to_inventory(&mut rest) {
-                    // Dropped into the world.
+                    self.thrown.push(rest);
                 }
             } else {
                 self.slots[menu] = other;
@@ -1015,33 +1375,16 @@ impl<'a> MenuCopy<'a> {
         (self.layout == Layout::Player).then_some(PLAYER_OFFHAND)
     }
 
-    /// `Inventory.add`: onto matching stacks, then the first empty slot, hotbar first.
+    /// Puts `stack` into the player's inventory ([`stow`]); whether all of it fits.
     fn add_to_inventory(&mut self, stack: &mut Slot) -> bool {
         let start = self.layout.storage_start();
-        let order: Vec<usize> = (start + 27..start + 36).chain(start..start + 27).collect();
         let max = self.max_stack(stack);
-        for &menu in &order {
-            if stack.is_empty() {
-                break;
-            }
-            let held = self.slots[menu].clone();
-            if !held.is_empty() && same_kind(&held, stack) && held.count < max {
-                let amount = (max - held.count).min(stack.count);
-                self.slots[menu].count += amount;
-                stack.count -= amount;
-            }
-        }
-        for &menu in &order {
-            if stack.is_empty() {
-                break;
-            }
-            if self.slots[menu].is_empty() {
-                let amount = stack.count.min(max);
-                self.slots[menu] = with_count(stack, amount);
-                stack.count -= amount;
-            }
-        }
-        empty_when_zero(stack);
+        let (slots, own_offhand) = self.slots.split_at_mut(start + STORAGE);
+        let offhand = match self.layout {
+            Layout::Player => &mut own_offhand[0],
+            _ => &mut self.offhand,
+        };
+        stow(&mut slots[start..], offhand, self.held, max, stack);
         stack.is_empty()
     }
 
@@ -1054,7 +1397,14 @@ impl<'a> MenuCopy<'a> {
             return;
         }
         let result = self.layout.result() == Some(menu);
-        let amount = if whole_stack { held.count } else { 1 };
+        // What was crafted is never split (`1.21.11-own-windows/04_table_result_keys`).
+        let crafted = result && matches!(self.layout, Layout::Player | Layout::Table);
+        let amount = if whole_stack || crafted {
+            held.count
+        } else {
+            1
+        };
+        self.thrown.push(with_count(&held, amount));
         self.slots[menu] = with_count(&held, held.count - amount);
         if result {
             self.took_result();
@@ -1066,8 +1416,11 @@ impl<'a> MenuCopy<'a> {
                 && !self.slots[menu].is_empty()
                 && same_kind(&self.slots[menu], &dropped)
             {
-                let next = self.slots[menu].clone();
-                self.slots[menu] = Slot::empty();
+                let next = std::mem::take(&mut self.slots[menu]);
+                if result {
+                    self.took_result();
+                }
+                self.thrown.push(next.clone());
                 dropped = next;
             }
         }
@@ -1120,6 +1473,14 @@ impl<'a> MenuCopy<'a> {
         }
     }
 
+    /// A middle click in creative mode: a full stack of the slot's item on an empty cursor.
+    pub fn clone_stack(&mut self, slot: i16) {
+        let held = usize::try_from(slot).ok().and_then(|i| self.slots.get(i));
+        if let Some(held) = held.filter(|held| self.cursor.is_empty() && !held.is_empty()) {
+            self.cursor = with_count(held, self.max_stack(held));
+        }
+    }
+
     /// The end of a creative mode middle button drag: every slot gets a full
     /// stack of the cursor's item, and the cursor loses what they took.
     pub fn finish_creative_drag(&mut self, slots: &[usize]) {
@@ -1138,6 +1499,7 @@ impl<'a> MenuCopy<'a> {
             self.slots[menu] = with_count(&cursor, placed);
         }
         self.cursor = with_count(&cursor, remaining);
+        self.follow_inputs();
     }
 
     /// The end of a drag over `slots`: left button (`one_each` false) shares
@@ -1148,6 +1510,7 @@ impl<'a> MenuCopy<'a> {
         }
         if slots.len() == 1 {
             self.pickup(slots[0] as i16, !one_each);
+            self.follow_inputs();
             return;
         }
         let cursor = self.cursor.clone();
@@ -1173,6 +1536,7 @@ impl<'a> MenuCopy<'a> {
             self.slots[menu] = with_count(&cursor, placed);
         }
         self.cursor = with_count(&cursor, remaining);
+        self.follow_inputs();
     }
 }
 

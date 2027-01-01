@@ -1,0 +1,104 @@
+{
+ "name": "falling",
+ "received_wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    14,
+    12
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "setblock -4 10 4 minecraft:sand",
+    "setblock -2 4 4 minecraft:torch",
+    "setblock -2 10 4 minecraft:gravel",
+    "setblock 0 4 4 minecraft:stone_slab[type=bottom]",
+    "setblock 0 10 4 minecraft:sand",
+    "setblock 2 4 4 minecraft:short_grass",
+    "setblock 2 10 4 minecraft:sand",
+    "setblock 4 4 4 minecraft:oak_fence",
+    "setblock 4 10 4 minecraft:sand"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "fill -5 4 7 -3 4 9 minecraft:glass",
+    "setblock -4 4 8 minecraft:water",
+    "setblock -4 9 8 minecraft:sand",
+    "fill -1 4 7 1 4 9 minecraft:glass",
+    "setblock 0 4 8 minecraft:water",
+    "setblock 0 9 8 minecraft:red_concrete_powder",
+    "setblock 3 4 8 minecraft:dirt",
+    "setblock 3 5 8 minecraft:sand",
+    "setblock 3 6 8 minecraft:sand",
+    "setblock 3 7 8 minecraft:sand",
+    "setblock 5 9 8 minecraft:anvil"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "setblock 3 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "setblock -4 4 0 minecraft:sand",
+    "setblock -4 5 0 minecraft:sand"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "setblock -4 3 0 minecraft:air"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 230,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "fill -6 4 -6 6 14 12 minecraft:air",
+  "setblock -4 3 0 minecraft:stone"
+ ]
+}

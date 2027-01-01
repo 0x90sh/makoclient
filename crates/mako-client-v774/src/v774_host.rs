@@ -3,9 +3,10 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use mako_assets::MinecraftDir;
+use mako_auth::Endpoints;
 use mako_integrated_server::v774::{
-    Distances, FlatBlocks, Guests, HostConfig, LanDoor, LocalServer, PlayerMode, RecipeBook,
-    SavesV774, ServerConfig, TcpHost, VanillaFiles, item_blocks,
+    Distances, FlatBlocks, Guests, HostConfig, LanDoor, LocalServer, OpenWorld, Pause, PlayerMode,
+    RecipeBook, SavesV774, ServerConfig, SpawnLists, TcpHost, VanillaFiles, item_blocks,
 };
 use mako_protocol::v774::address::offline_uuid;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
@@ -14,14 +15,24 @@ const VERSION_ID: &str = "1.21.11";
 const ITEM_TAG_DIR: &str = "data/minecraft/tags/item/";
 const RECIPE_DIR: &str = "data/minecraft/recipe/";
 const ADVANCEMENT_DIR: &str = "data/minecraft/advancement/recipes/";
+const BIOME_DIR: &str = "data/minecraft/worldgen/biome/";
 
 pub struct Hosted {
     /// Open to the network until the world closes; goes before the host.
     door: Option<LanDoor>,
     host: TcpHost,
     distances: Arc<Distances>,
+    pause: Arc<Pause>,
     name: String,
+    /// The world's name among the waypoints.
+    pub waypoints: String,
     owner: Guests,
+}
+
+/// What the waypoints of the player's own world are kept under. No world of 1.8.9 has a slash in
+/// its name, and the time tells a new world from a deleted one that had the same folder.
+pub fn waypoints_name(folder: &str, created: i64) -> String {
+    format!("{VERSION_ID}/{created}/{folder}")
 }
 
 impl Hosted {
@@ -35,12 +46,24 @@ impl Hosted {
     }
 
     /// Lets others from the network in on `port`, where the list of LAN worlds shows this one as
-    /// `<player> - <world>`.
-    pub fn open_to_lan(&mut self, player: &str, guests: Guests, port: u16) -> Result<()> {
-        let motd = format!("{player} - {}", self.name);
+    /// `<player> - <world>`. The player's `account` is the one the guests see the skin of.
+    pub fn open_to_lan(
+        &mut self,
+        player: &str,
+        account: Option<String>,
+        guests: Guests,
+        port: u16,
+    ) -> Result<()> {
+        let world = OpenWorld {
+            owner: player.to_owned(),
+            motd: format!("{player} - {}", self.name),
+            guests,
+            ask: crate::v774_accounts::ask_at(Endpoints::default()),
+            skin: crate::v774_accounts::skin_at(Endpoints::default(), account),
+        };
         self.door = Some(
             self.host
-                .open_to_lan(HostConfig::lan(port), guests, &motd)
+                .open_to_lan(HostConfig::lan(port), world)
                 .with_context(|| format!("cannot listen on port {port}"))?,
         );
         Ok(())
@@ -49,6 +72,13 @@ impl Hosted {
     /// The player's Render Distance and Simulation Distance, which a running world follows.
     pub fn set_distances(&self, view: i32, simulation: i32) {
         self.distances.set(view, simulation);
+    }
+
+    /// Whether the player wants the world to stand still. True once it does: somebody else who
+    /// plays in it keeps it going.
+    pub fn pause(&self, wanted: bool) -> bool {
+        self.pause.want(wanted);
+        wanted && self.pause.stands()
     }
 }
 
@@ -151,6 +181,23 @@ pub(crate) fn read_recipes(items: &ItemRegistry) -> RecipeBook {
     book
 }
 
+/// What appears in which biome, from the player's own 1.21.11 jar.
+fn read_spawn_lists() -> SpawnLists {
+    let Some(mut jar) = MinecraftDir::locate()
+        .ok()
+        .and_then(|dir| dir.version(VERSION_ID).ok())
+    else {
+        log::warn!("the 1.21.11 jar is missing; every biome has the mobs of the plains");
+        return SpawnLists::default();
+    };
+    let paths = jar.names_with(BIOME_DIR, ".json");
+    let files = jar.read_all(&paths);
+    SpawnLists::read(paths.iter().zip(&files).filter_map(|(path, file)| {
+        let name = path.strip_prefix(BIOME_DIR)?.strip_suffix(".json")?;
+        Some((name, file.as_ref().ok()?.as_slice()))
+    }))
+}
+
 /// The 1.21.11 singleplayer worlds, next to the 1.8.9 `saves` folder.
 pub fn saves() -> SavesV774 {
     SavesV774::new(
@@ -171,11 +218,15 @@ pub fn open_world(
     distances: Distances,
 ) -> Result<Hosted> {
     let distances = Arc::new(distances);
+    let pause = Arc::new(Pause::default());
     let blocks = Arc::new(blocks.clone());
     let items = Arc::new(items.clone());
     let config_with_recipes = ServerConfig {
         recipes: Arc::new(read_recipes(&items)),
+        spawns: Arc::new(read_spawn_lists()),
+        data: crate::v774_host_data::read_game_data(),
         distances: Some(distances.clone()),
+        pause: pause.clone(),
         one_player: config.bind.ip().is_loopback(),
         ..ServerConfig::default()
     };
@@ -187,6 +238,7 @@ pub fn open_world(
     }
     target.vanilla = vanilla_files();
     let name = target.meta.name.clone();
+    let waypoints = waypoints_name(folder, target.meta.created);
     let owner = Guests {
         mode: target.meta.game_mode.into(),
         commands: target.meta.allows_commands(),
@@ -201,7 +253,9 @@ pub fn open_world(
         door: None,
         host,
         distances,
+        pause,
         name,
+        waypoints,
         owner,
     })
 }
@@ -216,6 +270,8 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
                     .map(|items| item_blocks(items, &blocks))
                     .unwrap_or_default(),
                 recipes: Arc::new(items.as_ref().map_or_else(RecipeBook::empty, read_recipes)),
+                spawns: Arc::new(read_spawn_lists()),
+                data: crate::v774_host_data::read_game_data(),
                 ..ServerConfig::default()
             },
         ),
@@ -247,6 +303,7 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
     } else {
         server_config
     };
+    let pause = server_config.pause.clone();
     let server = LocalServer::spawn(server_config, flat).context("cannot start the server")?;
     let host = TcpHost::start(server, config)
         .with_context(|| format!("cannot listen on {}", config.bind))?;
@@ -255,7 +312,9 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
         door: None,
         host,
         distances: Arc::new(Distances::new(8, 8)),
+        pause,
         name: String::new(),
+        waypoints: String::new(),
         owner: Guests {
             mode: PlayerMode::Creative,
             commands: false,

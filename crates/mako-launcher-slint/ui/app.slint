@@ -2,12 +2,12 @@ import { StudioParts, PartColorRow, PartNumberRow, PartSwatch } from "studio_par
 import { StudioVariants } from "studio_variants.slint";
 import { Theme, ThemeParts, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, Tip } from "theme.slint";
 import { AccountState, AccountMenu, SignInDialog } from "accounts.slint";
-import { UpdateState, CrashState, PillKind, UpdateToast, CrashDialog } from "updates.slint";
+import { UpdateState, CrashState, PillKind, CrashDialog } from "updates.slint";
 import { PlayState } from "pages/play.slint";
 import { ImportState, ImportDialog } from "pages/import.slint";
 import { QuickSetupState, QuickSetupDialog } from "pages/quick_setup.slint";
 import { ConsentState, ConsentDialog } from "consent.slint";
-import { ChangelogState, ChangelogDialog, NoteLine } from "changelog.slint";
+import { ChangelogState, ChangelogDialog, NoteLine, ReleaseEntry } from "changelog.slint";
 import { LogState, LogDialog } from "log.slint";
 import { ModsState } from "pages/mods.slint";
 import { PacksState } from "pages/packs.slint";
@@ -17,11 +17,13 @@ import { DiscordState, DiscordStep } from "pages/discord.slint";
 import { ThemeStudio } from "studio.slint";
 import { FocusTrap, FocusMemory } from "pressable.slint";
 import { Page, LauncherShell } from "shell.slint";
+import { Messages, Toast } from "messages.slint";
 import { StudioPick, StudioPart, StudioEdit, StudioLayers, StudioIssues, ContrastRow } from "pick.slint";
 import { StudioCompare } from "studio_compare.slint";
 import { Snapping, SnapQuery, SnapHit } from "snap.slint";
+import { Intro, IntroDrop, IntroSheet } from "intro.slint";
 
-export { StudioVariants, StudioParts, PartColorRow, PartNumberRow, PartSwatch, Theme, ThemeParts, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ThemeCard, StudioSlot, ConsentState, DiscordState, DiscordStep, ChangelogState, NoteLine, LogState, FocusMemory, Page, StudioPick, StudioPart, StudioEdit, StudioLayers, StudioIssues, ContrastRow, Snapping, SnapQuery, SnapHit, StudioCompare }
+export { Messages, Intro, StudioVariants, StudioParts, PartColorRow, PartNumberRow, PartSwatch, Theme, ThemeParts, ThemeArt, UiSound, ThemeParticles, ParticleShape, Drift, PlayState, AccountState, ServersState, Reach, ServerRow, ModsState, PacksState, ImportState, QuickSetupState, UpdateState, CrashState, PillKind, SettingsState, ThemeCard, StudioSlot, ConsentState, DiscordState, DiscordStep, ChangelogState, NoteLine, ReleaseEntry, LogState, FocusMemory, Page, StudioPick, StudioPart, StudioEdit, StudioLayers, StudioIssues, ContrastRow, Snapping, SnapQuery, SnapHit, StudioCompare }
 
 
 export component AppWindow inherits Window {
@@ -32,6 +34,12 @@ export component AppWindow inherits Window {
     callback title-bar-pressed();
     /// The pop-out Theme Studio (`--theme-studio`): only the studio under the title bar.
     in property <bool> studio-only: false;
+    /// How large the window may be on its screen, set before it opens (`src/placement.rs`).
+    in property <length> room-width: 100000px;
+    in property <length> room-height: 100000px;
+    // The studio's own window is wider, so its live preview shows the launcher close to its real size.
+    out property <length> wanted-width: root.studio-only ? 1600px : 1180px;
+    out property <length> wanted-height: root.studio-only ? 940px : 780px;
     in-out property <Page> page: Page.play;
     // True while any dialog or the account menu is open; the button that opened it gets the focus back after.
     property <bool> any-dialog: AccountState.menu-open || AccountState.dialog-open || ChangelogState.open
@@ -43,6 +51,11 @@ export component AppWindow inherits Window {
         } else {
             FocusMemory.restore += 1;
         }
+    }
+    /// A dialog or a page in the browser waits for the player: no update restarts the launcher by itself then.
+    out property <bool> player-busy: root.any-dialog || DiscordState.step == DiscordStep.browser;
+    changed player-busy => {
+        UpdateState.player-busy-changed(root.player-busy);
     }
     // The studio inside this window (when its own window could not start) shows a second launcher as its preview,
     // which tells the theme its own page; the window's launcher takes that back when the studio closes.
@@ -59,25 +72,57 @@ export component AppWindow inherits Window {
     icon: @image-url("../../../launcher/assets/mark.svg");
     no-frame: !Theme.native-title-bar;
     resize-border-width: 6px;
-    // The studio's own window is wider, so its live preview shows the launcher close to its real size.
-    preferred-width: root.studio-only ? 1600px : 1180px;
-    preferred-height: root.studio-only ? 940px : 780px;
-    min-width: 1024px;
-    min-height: 640px;
-    background: Theme.bg;
+    preferred-width: min(root.wanted-width, root.room-width);
+    preferred-height: min(root.wanted-height, root.room-height);
+    min-width: min(1024px, root.room-width);
+    min-height: min(640px, root.room-height);
+    // The start animation begins as a drop on the desktop, so the window behind it is see-through until it is open.
+    background: Intro.open || Theme.native-title-bar ? Theme.bg : transparent;
     default-font-family: Theme.font;
     default-font-size: Theme.font-size;
     default-font-weight: Theme.regular;
 
     // The pop-out studio has no launcher behind it: only the studio, which also draws the window's top bar.
-    if !root.studio-only: LauncherShell {
-        version: root.version;
-        show-servers: root.show-servers;
-        page <=> root.page;
-        title-bar-pressed => { root.title-bar-pressed(); }
-        minimize => { root.minimized = true; }
-        maximize => { root.maximized = !root.maximized; }
-        close => { root.close(); }
+    if !root.studio-only: IntroSheet {
+        window-width: root.width;
+        window-height: root.height;
+
+        LauncherShell {
+            x: -parent.x;
+            y: -parent.y;
+            width: root.width;
+            height: root.height;
+            version: root.version;
+            show-servers: root.show-servers;
+            page <=> root.page;
+            title-bar-pressed => { root.title-bar-pressed(); }
+            minimize => { root.minimized = true; }
+            maximize => { root.maximized = !root.maximized; }
+            close => { root.close(); }
+        }
+    }
+
+    if Intro.playing && Intro.at < 1240: IntroDrop { }
+
+    property <int> first-frames;
+    Timer {
+        interval: 16ms;
+        running: Intro.playing && Intro.held < 0 && !Intro.rolling;
+        triggered => {
+            root.first-frames += 1;
+            if root.first-frames > 3 {
+                Intro.began = animation-tick();
+                Intro.rolling = true;
+            }
+        }
+    }
+    Timer {
+        interval: Intro.length / Intro.pace * 1ms + 50ms;
+        running: Intro.rolling;
+        triggered => {
+            Intro.rolling = false;
+            Intro.playing = false;
+        }
     }
 
     if root.studio-shown: ThemeStudio {
@@ -97,7 +142,7 @@ export component AppWindow inherits Window {
     }
 
     // The studio's own window shows none of the launcher's dialogs: its preview only looks like the launcher.
-    if !root.studio-only && (AccountState.menu-open): Rectangle {
+    if Intro.open && !root.studio-only && (AccountState.menu-open): Rectangle {
         // Click-away layer: a click anywhere else closes the menu.
         TouchArea {
             clicked => { AccountState.menu-open = false; }
@@ -115,28 +160,27 @@ export component AppWindow inherits Window {
         }
     }
 
-    if !root.studio-only && (AccountState.dialog-open): SignInDialog {
+    if Intro.open && !root.studio-only && (AccountState.dialog-open): SignInDialog {
         close => { AccountState.dialog-open = false; }
     }
 
-    if !root.studio-only && (ChangelogState.open): ChangelogDialog {
-        version: root.version;
-    }
+    if Intro.open && !root.studio-only && (ChangelogState.open): ChangelogDialog { }
 
-    if !root.studio-only && (LogState.open): LogDialog { }
+    if Intro.open && !root.studio-only && (LogState.open): LogDialog { }
 
-    if !root.studio-only && (CrashState.open): CrashDialog { }
+    if Intro.open && !root.studio-only && (CrashState.open): CrashDialog { }
 
-    if !root.studio-only && (UpdateState.toast != ""): UpdateToast {
+    if Intro.open && !root.studio-only && (ImportState.dialog-open): ImportDialog { }
+
+    if Intro.open && !root.studio-only && (QuickSetupState.dialog-open): QuickSetupDialog { }
+
+    if Intro.open && !root.studio-only && (ConsentState.open): ConsentDialog { }
+
+    if Intro.open && !root.studio-only && Messages.toast != "": Toast {
         x: (root.width - self.width) / 2;
         y: Theme.bar + 0.5 * Theme.rem;
+        room: root.width - 2 * Theme.rem;
     }
-
-    if !root.studio-only && (ImportState.dialog-open): ImportDialog { }
-
-    if !root.studio-only && (QuickSetupState.dialog-open): QuickSetupDialog { }
-
-    if !root.studio-only && (ConsentState.open): ConsentDialog { }
 
     if Tip.text != "": Rectangle {
         width: 20 * Theme.rem;
@@ -159,7 +203,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    Rectangle {
+    if Intro.open: Rectangle {
         border-width: 1px;
         border-color: Theme.frame-edge;
     }

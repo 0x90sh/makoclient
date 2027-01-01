@@ -291,7 +291,7 @@ impl ModMenu {
             self.push(Rect::new(rect.x, rect.y - 1.0, rect.w, PACK_ROW_H), hit);
         }
         let track = Rect::new(well.x + well.w - 4.5, well.y + 2.0, 2.5, well.h - 4.0);
-        self.scrollbar(ui, track, self.shaders.pack_scroll, content);
+        self.scrollbar(ui, track, super::scrollbar::Scroller::Packs, content);
         self.set_clip(ui, outer);
     }
 

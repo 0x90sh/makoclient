@@ -1,19 +1,27 @@
 //! The 1.8.9 mod menu as the 1.21.11 game's menu.
 
+use std::sync::Arc;
+
 use mako_render::Ui;
 
+use crate::app;
 use crate::clipboard::SystemClipboard;
+use crate::game_options::GameOptions;
 use crate::hud_mods::{DollSpot, HudFrame};
 use mako_inventory::text_edit::Clipboard;
 
 use crate::mod_menu::{ClipboardRequest, Handled, Held, ModMenu, Page, Viewport};
 use crate::mods::Mods;
-use crate::v774_mod_menu::{MenuInput, MenuReply, MenuScreen, ModMenuHost};
+use crate::v774_mod_menu::{
+    HatPicture, LockerStand, MenuInput, MenuReply, MenuScreen, ModMenuHost,
+};
 use crate::widgets::Rect;
 
 pub(crate) struct Host {
     pub(crate) menu: ModMenu,
     clipboard: SystemClipboard,
+    /// The cape and hat that are saved already.
+    saved: Option<app::Outfit>,
 }
 
 impl Host {
@@ -28,6 +36,7 @@ impl Host {
         Self {
             menu,
             clipboard: SystemClipboard::new(),
+            saved: None,
         }
     }
 }
@@ -45,6 +54,24 @@ impl ModMenuHost for Host {
         self.menu.is_open()
     }
 
+    fn set_options(&mut self, options: &GameOptions) {
+        self.menu.set_options(options);
+    }
+
+    fn take_options(&mut self) -> Option<GameOptions> {
+        self.menu.take_options()
+    }
+
+    fn take_save(&mut self) -> bool {
+        let save = self.menu.take_save();
+        let worn = app::outfit();
+        if save && self.saved.as_ref().is_some_and(|saved| *saved != worn) {
+            app::remember_worn();
+            self.saved = Some(worn);
+        }
+        save
+    }
+
     fn server_joined(&mut self, address: &str, mods: &mut Mods) -> Option<String> {
         self.menu.profile_server_joined(address, mods)
     }
@@ -54,6 +81,7 @@ impl ModMenuHost for Host {
     }
 
     fn open(&mut self, screen: MenuScreen) -> Option<(f32, f32)> {
+        self.saved = Some(app::outfit());
         self.menu.open(Page::HudEditor);
         self.menu.take_cursor_request(view(screen))
     }
@@ -88,6 +116,7 @@ impl ModMenuHost for Host {
             Handled::Outcome(outcome) => MenuReply {
                 click: outcome.click,
                 closed: outcome.closed,
+                kill_sound: outcome.kill_sound,
             },
             Handled::Done | Handled::Changed => MenuReply::default(),
         }
@@ -103,6 +132,28 @@ impl ModMenuHost for Host {
 
     fn dolls(&self) -> &[DollSpot] {
         self.menu.dolls()
+    }
+
+    fn locker(&self) -> Option<LockerStand> {
+        let preview = self.menu.locker_preview()?;
+        let (feet, height, yaw) = preview.placement();
+        let pictures = self.menu.floating_hats().iter().map(|hat| {
+            let (centre, height, yaw) = hat.placement();
+            HatPicture {
+                centre,
+                height,
+                yaw,
+                item: hat.item().into(),
+            }
+        });
+        Some(LockerStand {
+            feet,
+            height,
+            yaw,
+            cape: preview.cape(),
+            hat: self.menu.preview_hat().map(Arc::from),
+            pictures: pictures.collect(),
+        })
     }
 
     fn covers(&self, rect: Rect) -> bool {

@@ -1,0 +1,63 @@
+{
+ "name": "lands_8",
+ "start": {
+  "x": 0.5,
+  "y": 2.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "blocks": [
+  {
+   "from": [
+    -12,
+    1,
+    -14
+   ],
+   "to": [
+    40,
+    1,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 20,
+   "server_vehicle": {
+    "type": "mob",
+    "name": "minecraft:horse",
+    "x": 6.5,
+    "y": 2.0,
+    "z": 0.5,
+    "yaw": -90.0,
+    "saddled": true,
+    "tamed": true
+   }
+  },
+  {
+   "tick": 52,
+   "command": "tp @e[type=minecraft:horse,limit=1] 6.5 3.0 0.5"
+  },
+  {
+   "tick": 60,
+   "server_ride": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 56,
+   "keys": ""
+  },
+  {
+   "ticks": 24,
+   "keys": "W"
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  }
+ ]
+}

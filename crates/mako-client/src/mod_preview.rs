@@ -1,50 +1,27 @@
 use glam::Vec3;
-use mako_mods::{HEALTH_INDICATOR, SettingValue};
+use mako_mods::HEALTH_INDICATOR;
 use mako_render::hearts::HeartColor;
-use mako_render::objects::{tnt_flash, tnt_swell};
 use mako_render::{
-    ARMOUR_SLOTS, CAPE_SEGMENTS, Cape, CapeSwing, Color, EntityMesh, HealthLabel, MobInstance,
-    MobKind, MobLook, PlayerInstance, PlayerPose, Ui, rgb, rgba,
+    ARMOUR_SLOTS, CAPE_SEGMENTS, Cape, CapeSwing, EntityMesh, HealthLabel, MobInstance, MobKind,
+    MobLook, PlayerInstance, PlayerPose, Ui, rgb, rgba,
 };
-use mako_world::{Enchantment, ItemStack, SKIN_PARTS_ALL, SkinModel};
+use mako_world::{ItemStack, SKIN_PARTS_ALL};
 
-use crate::border_view;
 use crate::cosmetics::CapeChoice;
 use crate::font::BitmapFont;
 use crate::health_tag;
+use crate::hitbox::{Group, HitboxStyle};
 use crate::hud_mods::HudFrame;
 use crate::mods::Mods;
 use crate::skins::Look;
+use crate::widgets::Rect;
 
-const SKIN: u32 = 0xb4845f;
-const HAIR: u32 = 0x3b2a1a;
-const SHIRT: u32 = 0x00a8a8;
-const PANTS: u32 = 0x3c3ca8;
-const DIRT: u32 = 0x866043;
-const GRASS: u32 = 0x5d9c3a;
-const STONE: u32 = 0x7d7d7d;
-const ORE: u32 = 0x5decf5;
-const SKY: u32 = 0x8fb6ff;
-const LABEL: u32 = 0xa0a0a0;
-const NIGHT: u32 = 0x0b1030;
-const DUSK: u32 = 0xe8763a;
-const FOG: u32 = 0xc8d0dc;
+mod scenes;
+mod stage;
+
+use stage::Stage;
+
 const PANEL: u32 = 0x2b3a4a;
-const WHITE: u32 = 0xffffff;
-const PRESET_TICKS: [f32; 4] = [1000.0, 6000.0, 11_500.0, 18_000.0];
-const TIME_NAMES: [&str; 6] = ["Server", "Morning", "Noon", "Sunset", "Night", "Custom"];
-const WEATHER_NAMES: [&str; 4] = ["Server", "Clear", "Rain", "Thunder"];
-const FLAME: u32 = 0xe8761a;
-const FLAME_CORE: u32 = 0xf6c744;
-const FLAME_HEIGHTS: [f32; 12] = [
-    22.0, 28.0, 18.0, 30.0, 24.0, 32.0, 20.0, 28.0, 22.0, 30.0, 18.0, 26.0,
-];
-const TAG_BACK: f32 = 0.25;
-const TAG_H: f32 = 10.0;
-const HURT_TILT_DEGREES: f32 = 14.0;
-const DIAMOND_SWORD: u16 = 276;
-const BOW: u16 = 261;
-const TNT_BLOCK: u16 = 46;
 const SKULL: u16 = 397;
 const PORKCHOP: u16 = 319;
 const DIAMOND: u16 = 264;
@@ -52,57 +29,123 @@ const PLAYER_UNITS: f32 = 2.0;
 
 pub fn size(id: &str) -> Option<(f32, f32)> {
     Some(match id {
-        mako_mods::HIT_COLOUR => (90.0, 48.0),
-        mako_mods::NICK_HIDER => (90.0, 50.0),
-        mako_mods::BLOCK_OUTLINE => (104.0, 44.0),
-        mako_mods::HURT_CAM => (96.0, 60.0),
-        mako_mods::MOTION_BLUR => (110.0, 36.0),
-        mako_mods::FULLBRIGHT => (116.0, 46.0),
-        mako_mods::GLINT_COLOR => (40.0, 18.0),
-        mako_mods::TNT_COUNTDOWN => (90.0, 48.0),
-        mako_mods::LOW_FIRE => (116.0, 46.0),
-        mako_mods::LOW_HEALTH => (112.0, 64.0),
-        mako_mods::CHUNK_BORDERS => (104.0, 44.0),
-        mako_mods::HITBOX => (96.0, 44.0),
-        mako_mods::FOV_CHANGER => (112.0, 54.0),
-        mako_mods::ENVIRONMENT => (116.0, 54.0),
-        mako_mods::NAMETAG => (96.0, 64.0),
-        mako_mods::TITLES => (128.0, 80.0),
-        mako_mods::BOSS_BAR => (140.0, 76.0),
-        mako_mods::CHAT => (140.0, 64.0),
-        mako_mods::WAYPOINTS => (140.0, 70.0),
-        mako_mods::PARTICLE_CHANGER => (100.0, 50.0),
-        mako_mods::TAB_LIST => (140.0, 76.0),
+        mako_mods::HITBOX => (128.0, 46.0),
+        mako_mods::HIT_COLOUR
+        | mako_mods::NICK_HIDER
+        | mako_mods::BLOCK_OUTLINE
+        | mako_mods::HURT_CAM
+        | mako_mods::MOTION_BLUR
+        | mako_mods::FULLBRIGHT
+        | mako_mods::GLINT_COLOR
+        | mako_mods::TNT_COUNTDOWN
+        | mako_mods::LOW_FIRE
+        | mako_mods::LOW_HEALTH
+        | mako_mods::CHUNK_BORDERS
+        | mako_mods::FOV_CHANGER
+        | mako_mods::ENVIRONMENT
+        | mako_mods::NAMETAG
+        | mako_mods::TITLES
+        | mako_mods::BOSS_BAR
+        | mako_mods::SCOREBOARD
+        | mako_mods::CHAT
+        | mako_mods::WAYPOINTS
+        | mako_mods::PARTICLE_CHANGER
+        | mako_mods::TAB_LIST
+        | mako_mods::FREELOOK
+        | mako_mods::ZOOM
+        | mako_mods::CUSTOM_CROSSHAIR
+        | mako_mods::FLY_BOOST
+        | mako_mods::SHADERS
+        | mako_mods::MENU_BLUR
+        | mako_mods::VIEW_MODEL
+        | mako_mods::OLD_ANIMATIONS
+        | mako_mods::SMOOTH_SWAP
+        | mako_mods::ITEMS_2D
+        | mako_mods::ITEM_PHYSICS
+        | mako_mods::WAVY_CAPE
+        | mako_mods::SCROLL_TOOLTIPS
+        | mako_mods::HEALTH_INDICATOR
+        | mako_mods::TOGGLE_SPRINT
+        | mako_mods::TOGGLE_SNEAK
+        | mako_mods::TRADE_INDICATOR
+        | mako_mods::COMBO
+        | mako_mods::BLOCK_INFO => (scenes::W, scenes::H),
         _ => return None,
     })
 }
 
-pub fn paint(ui: &mut Ui, id: &str, mods: &Mods, frame: &HudFrame, (ox, oy): (f32, f32)) {
-    let mut p = Painter { ui, ox, oy, frame };
+pub fn paint(
+    ui: &mut Ui,
+    id: &str,
+    mods: &Mods,
+    frame: &HudFrame,
+    (ox, oy): (f32, f32),
+    bleed: Rect,
+) {
+    if id == mako_mods::HITBOX {
+        hitbox(&mut Painter { ui, ox, oy, frame }, mods);
+        return;
+    }
+    let area = (ox + bleed.x, oy + bleed.y, bleed.w, bleed.h);
+    let clip = ui.narrow_clip(area);
+    let mut s = Stage::new(ui, frame, (ox, oy), bleed);
     match id {
-        mako_mods::HIT_COLOUR => hit_colour(&mut p, mods),
-        mako_mods::NICK_HIDER => nick(&mut p, mods),
-        mako_mods::BLOCK_OUTLINE => outline(&mut p, mods),
-        mako_mods::HURT_CAM => hurt_cam(&mut p, mods),
-        mako_mods::MOTION_BLUR => motion_blur(&mut p, mods),
-        mako_mods::FULLBRIGHT => fullbright(&mut p, mods),
-        mako_mods::GLINT_COLOR => glint(&mut p, mods),
-        mako_mods::TNT_COUNTDOWN => tnt(&mut p),
-        mako_mods::LOW_FIRE => low_fire(&mut p, mods),
-        mako_mods::LOW_HEALTH => low_health(&mut p, mods),
-        mako_mods::CHUNK_BORDERS => chunk_borders(&mut p, mods),
-        mako_mods::HITBOX => hitbox(&mut p, mods),
-        mako_mods::FOV_CHANGER => fov_changer(&mut p, mods),
-        mako_mods::ENVIRONMENT => environment(&mut p, mods),
-        mako_mods::NAMETAG => nametag(&mut p, mods),
-        mako_mods::TITLES => titles(&mut p, mods),
-        mako_mods::BOSS_BAR => boss_bar(&mut p, mods),
-        mako_mods::CHAT => chat(&mut p, mods),
-        mako_mods::WAYPOINTS => waypoints(&mut p, mods),
-        mako_mods::PARTICLE_CHANGER => particles(&mut p, mods),
-        mako_mods::TAB_LIST => tab_list(&mut p, mods),
+        mako_mods::HIT_COLOUR => scenes::hit_colour(&mut s, mods),
+        mako_mods::NICK_HIDER => scenes::nick_hider(&mut s, mods),
+        mako_mods::BLOCK_OUTLINE => scenes::block_outline(&mut s, mods),
+        mako_mods::HURT_CAM => scenes::hurt_cam(&mut s, mods),
+        mako_mods::MOTION_BLUR => scenes::motion_blur(&mut s, mods),
+        mako_mods::FULLBRIGHT => scenes::fullbright(&mut s, mods),
+        mako_mods::GLINT_COLOR => scenes::glint(&mut s, mods),
+        mako_mods::TNT_COUNTDOWN => scenes::tnt(&mut s),
+        mako_mods::LOW_FIRE => scenes::low_fire(&mut s, mods),
+        mako_mods::LOW_HEALTH => scenes::low_health(&mut s, mods),
+        mako_mods::CHUNK_BORDERS => scenes::chunk_borders(&mut s, mods),
+        mako_mods::FOV_CHANGER => scenes::fov_changer(&mut s, mods),
+        mako_mods::ENVIRONMENT => scenes::environment(&mut s, mods),
+        mako_mods::NAMETAG => scenes::nametag(&mut s, mods),
+        mako_mods::TITLES => scenes::titles(&mut s, mods),
+        mako_mods::BOSS_BAR => scenes::boss_bar(&mut s, mods),
+        mako_mods::SCOREBOARD => scenes::scoreboard(&mut s, mods),
+        mako_mods::CHAT => scenes::chat(&mut s, mods),
+        mako_mods::WAYPOINTS => scenes::waypoints(&mut s, mods),
+        mako_mods::PARTICLE_CHANGER => scenes::particles(&mut s, mods),
+        mako_mods::TAB_LIST => scenes::tab_list(&mut s, mods),
+        mako_mods::FREELOOK => scenes::freelook(&mut s, mods),
+        mako_mods::ZOOM => scenes::zoom(&mut s, mods),
+        mako_mods::CUSTOM_CROSSHAIR => scenes::crosshair(&mut s, mods),
+        mako_mods::FLY_BOOST => scenes::fly_boost(&mut s, mods),
+        mako_mods::SHADERS => scenes::shaders(&mut s),
+        mako_mods::MENU_BLUR => scenes::menu_blur(&mut s, mods),
+        mako_mods::VIEW_MODEL => scenes::view_model(&mut s, mods),
+        mako_mods::OLD_ANIMATIONS => scenes::old_animations(&mut s, mods),
+        mako_mods::SMOOTH_SWAP => scenes::smooth_swap(&mut s, mods),
+        mako_mods::ITEMS_2D => scenes::items_2d(&mut s),
+        mako_mods::ITEM_PHYSICS => scenes::item_physics(&mut s),
+        mako_mods::WAVY_CAPE => scenes::wavy_cape(&mut s),
+        mako_mods::SCROLL_TOOLTIPS => scenes::scroll_tooltips(&mut s, mods),
+        mako_mods::HEALTH_INDICATOR => scenes::health(&mut s, mods),
+        mako_mods::TOGGLE_SPRINT => scenes::toggle_sprint(&mut s, mods),
+        mako_mods::TOGGLE_SNEAK => scenes::toggle_sneak(&mut s, mods),
+        mako_mods::TRADE_INDICATOR => scenes::trade(&mut s, mods),
+        mako_mods::COMBO => scenes::combo(&mut s, mods),
+        mako_mods::BLOCK_INFO => scenes::block_info(&mut s, mods),
         _ => {}
     }
+    ui.restore_clip(clip);
+}
+
+pub const BACKDROP_HEIGHT: f32 = scenes::H;
+
+pub fn backdrop(ui: &mut Ui, frame: &HudFrame, area: Rect, scale: f32) {
+    let base = ui.scale();
+    let clip = ui.narrow_clip((area.x, area.y, area.w, area.h));
+    ui.set_scale(base * scale);
+    let local = Rect::new(0.0, 0.0, area.w / scale, area.h / scale);
+    let origin = (area.x / scale, area.y / scale);
+    Stage::new(ui, frame, origin, local).world(local.h * 0.72);
+    ui.set_scale(base);
+    ui.restore_clip(clip);
 }
 
 struct Painter<'u, 'f> {
@@ -113,24 +156,12 @@ struct Painter<'u, 'f> {
 }
 
 impl Painter<'_, '_> {
-    fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Color) {
-        self.ui.rect(self.ox + x, self.oy + y, w, h, color, 0.0);
-    }
-
-    fn line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: Color) {
+    fn line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: mako_render::Color) {
         let at = |(x, y): (f32, f32)| (self.ox + x, self.oy + y);
         self.ui.line(at(from), at(to), width, color);
     }
 
-    fn label(&mut self, cx: f32, y: f32, text: &str) {
-        let w = self.frame.font.width(text);
-        let x = (self.ox + cx - w / 2.0).round();
-        self.frame
-            .font
-            .draw(self.ui, x, self.oy + y, text, rgb(LABEL));
-    }
-
-    fn round(&mut self, x: f32, y: f32, w: f32, h: f32, color: Color, radius: f32) {
+    fn round(&mut self, x: f32, y: f32, w: f32, h: f32, color: mako_render::Color, radius: f32) {
         self.ui.rect(self.ox + x, self.oy + y, w, h, color, radius);
     }
 
@@ -141,86 +172,9 @@ impl Painter<'_, '_> {
         items.draw(self.ui, (self.ox + x) / k, (self.oy + y) / k, stack);
         self.ui.set_scale(base);
     }
-
-    fn text(&mut self, cx: f32, y: f32, text: &str, color: Color, scale: f32, shadow: bool) {
-        let font = self.frame.font;
-        let x = (self.ox + cx - font.width(text) * scale / 2.0).round();
-        font.draw_scaled(self.ui, (x, self.oy + y), text, color, scale, shadow);
-    }
-
-    fn text_at(
-        &mut self,
-        x: f32,
-        y: f32,
-        text: &str,
-        color: Color,
-        scale: f32,
-        shadow: bool,
-    ) -> f32 {
-        let font = self.frame.font;
-        font.draw_scaled(
-            self.ui,
-            ((self.ox + x).round(), self.oy + y),
-            text,
-            color,
-            scale,
-            shadow,
-        )
-    }
-
-    fn width(&self, text: &str) -> f32 {
-        self.frame.font.width(text)
-    }
-
-    fn tag(&mut self, cx: f32, y: f32, spans: &[(String, u32)]) {
-        let font = self.frame.font;
-        let w: f32 = spans.iter().map(|(text, _)| font.width(text)).sum::<f32>() - 1.0;
-        let x = (cx - w / 2.0).round();
-        self.rect(x - 1.0, y, w + 2.0, TAG_H - 1.0, rgba(0, TAG_BACK));
-        let mut pen = self.ox + x;
-        for (text, color) in spans {
-            pen += font.draw_flat(self.ui, pen, self.oy + y + 1.0, text, rgb(*color));
-        }
-    }
-
-    fn figure(&mut self, cx: f32, top: f32, skin: u32, hair: Option<u32>, tint: Option<Color>) {
-        let x = cx - 4.0;
-        let parts = [
-            (x, top, 8.0, 8.0, skin),
-            (x, top + 8.0, 8.0, 12.0, SHIRT),
-            (x - 4.0, top + 8.0, 4.0, 12.0, skin),
-            (x + 8.0, top + 8.0, 4.0, 12.0, skin),
-            (x, top + 20.0, 8.0, 12.0, PANTS),
-        ];
-        for (px, py, w, h, color) in parts {
-            self.rect(px, py, w, h, rgb(color));
-        }
-        if let Some(hair) = hair {
-            self.rect(x, top, 8.0, 2.0, rgb(hair));
-        }
-        if let Some(tint) = tint {
-            for (px, py, w, h, _) in parts {
-                self.rect(px, py, w, h, tint);
-            }
-        }
-    }
-
-    fn block(&mut self, x: f32, y: f32, side: f32, top: Option<u32>, body: u32) {
-        self.rect(x, y, side, side, rgb(body));
-        if let Some(top) = top {
-            self.rect(x, y, side, side / 5.0, rgb(top));
-        }
-    }
 }
 
-fn number(mods: &Mods, id: &str, key: &str, fallback: f32) -> f32 {
-    match mods.config.value(id, key) {
-        Some(SettingValue::Number(value)) if value.is_finite() => value,
-        _ => fallback,
-    }
-}
-
-fn packed(rgba_value: u32) -> Color {
+fn packed(rgba_value: u32) -> mako_render::Color {
     rgba(rgba_value >> 8, (rgba_value & 0xff) as f32 / 255.0)
 }
 
@@ -348,6 +302,11 @@ impl LockerPreview {
         self.cape
     }
 
+    /// The feet, the height and the yaw, in GUI pixels and degrees.
+    pub fn placement(self) -> ((f32, f32), f32, f32) {
+        (self.anchor, self.scale * PLAYER_UNITS, self.yaw)
+    }
+
     pub fn draw(self, mesh: &mut EntityMesh, look: &Look, cape: Option<u16>, textured: bool) {
         let player = PlayerInstance {
             position: Vec3::ZERO,
@@ -400,615 +359,97 @@ impl FloatHat {
         &self.item
     }
 
+    /// The centre, the height and the yaw, in GUI pixels and degrees.
+    pub fn placement(&self) -> ((f32, f32), f32, f32) {
+        (self.anchor, self.height, self.yaw)
+    }
+
     pub fn draw(&self, mesh: &mut EntityMesh, worn: &mako_render::WornModel) {
         mesh.floating_model(worn, self.anchor, self.height, self.yaw);
     }
 }
 
-fn hit_colour(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::HIT_COLOUR;
-    let strength = number(mods, id, "strength", 30.0) / 100.0;
-    let color = mods.config.color(id, "color");
-    let tint = rgba(color >> 8, strength.clamp(0.0, 1.0));
-    p.figure(22.0, 2.0, SKIN, Some(HAIR), None);
-    p.figure(68.0, 2.0, SKIN, Some(HAIR), Some(tint));
-    p.label(22.0, 39.0, "Normal");
-    p.label(68.0, 39.0, "Hit");
-}
-
-fn nick(p: &mut Painter, mods: &Mods) {
-    let spans: Vec<(String, u32)> = crate::chat::legacy(mods.config.nick_text(), rgb(0xffffff))
-        .into_iter()
-        .map(|span| {
-            let [r, g, b, _] = span
-                .color
-                .map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u32);
-            (span.text, r << 16 | g << 8 | b)
-        })
-        .collect();
-    p.tag(45.0, 2.0, &spans);
-    p.figure(45.0, 16.0, SKIN, Some(HAIR), None);
-}
-
-fn outline(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::BLOCK_OUTLINE;
-    let side = 32.0;
-    for i in 0..3 {
-        p.block(4.0 + i as f32 * side, 8.0, side, Some(GRASS), DIRT);
-    }
-    let x = 4.0 + side;
-    if mods.config.flag(id, "fill") {
-        p.rect(
-            x,
-            8.0,
-            side,
-            side,
-            packed(mods.config.color(id, "fill_color")),
-        );
-    }
-    let width = number(mods, id, "thickness", 2.0) * 0.5;
-    let color = packed(mods.config.color(id, "color"));
-    p.ui.stroke(p.ox + x, p.oy + 8.0, side, side, color, 0.0, width);
-}
-
-fn hurt_cam(p: &mut Painter, mods: &Mods) {
-    let strength = number(mods, mako_mods::HURT_CAM, "strength", 100.0) / 100.0;
-    let (w, h) = (96.0, 48.0);
-    p.rect(0.0, 0.0, w, h, rgb(SKY));
-    let angle = (HURT_TILT_DEGREES * strength).to_radians();
-    let (sin, cos) = angle.sin_cos();
-    let (cx, cy) = (w / 2.0, h / 2.0 + 4.0);
-    let room = h - cy - 10.0;
-    let half = (w / 2.0 - 2.0).min(room / sin.abs().max(1e-3));
-    for step in 0..6 {
-        let drop = step as f32 * 1.6;
-        let row = |dx: f32| (cx + dx * cos - drop * sin, cy + dx * sin + drop * cos);
-        let shade = if step == 0 { GRASS } else { DIRT };
-        p.line(row(-half), row(half), 1.8, rgb(shade));
-    }
-    p.line((cx - 3.0, h / 2.0), (cx + 3.0, h / 2.0), 1.0, rgb(0xffffff));
-    p.line((cx, h / 2.0 - 3.0), (cx, h / 2.0 + 3.0), 1.0, rgb(0xffffff));
-    let text = format!("Tilt {:.0}°", HURT_TILT_DEGREES * strength);
-    p.label(w / 2.0, h + 3.0, &text);
-}
-
-fn motion_blur(p: &mut Painter, mods: &Mods) {
-    let value = number(mods, mako_mods::MOTION_BLUR, "strength", 5.0);
-    let t = ((value - 1.0) / 9.0).clamp(0.0, 1.0);
-    let side = 24.0;
-    let ghosts = 6;
-    for i in (1..=ghosts).rev() {
-        let fade = (1.0 - i as f32 / (ghosts as f32 + 1.0)) * t * 0.7;
-        let x = 80.0 - i as f32 * 11.0;
-        p.rect(x, 6.0, side, side, rgba(ORE, fade));
-    }
-    p.block(80.0, 6.0, side, None, ORE);
-}
-
-fn fullbright(p: &mut Painter, mods: &Mods) {
-    let brightness = number(mods, mako_mods::FULLBRIGHT, "brightness", 100.0) / 100.0;
-    let side = 16.0;
-    let dark = 0.82;
-    for (start, shade) in [(4.0, dark), (64.0, dark * (1.0 - brightness))] {
-        for i in 0..3 {
-            let x = start + i as f32 * side;
-            let body = if i == 1 { ORE } else { STONE };
-            p.block(x, 4.0, side, None, body);
-            p.block(x, 4.0 + side, side, None, STONE);
-        }
-        p.rect(start, 4.0, side * 3.0, side * 2.0, rgba(0x000000, shade));
-    }
-    p.label(28.0, 38.0, "Off");
-    p.label(88.0, 38.0, "On");
-}
-
-fn low_fire(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::LOW_FIRE;
-    let lower = number(mods, id, "lower", 50.0) / 100.0;
-    let opacity = number(mods, id, "opacity", 100.0) / 100.0;
-    let (w, h) = (48.0, 34.0);
-    for (start, drop, alpha, name) in [(4.0, 0.0, 1.0, "Off"), (64.0, lower, opacity, "On")] {
-        p.rect(start, 2.0, w, h, rgb(SKY));
-        let shift = drop * 0.4 * h;
-        for (i, height) in FLAME_HEIGHTS.into_iter().enumerate() {
-            let x = start + i as f32 * 4.0;
-            let top = h - height * 0.8 + shift;
-            if top >= h {
-                continue;
-            }
-            p.rect(x, 2.0 + top, 4.0, h - top, rgba(FLAME, alpha));
-            let core = top + (h - top) * 0.45;
-            p.rect(x + 1.0, 2.0 + core, 2.0, h - core, rgba(FLAME_CORE, alpha));
-        }
-        p.label(start + w / 2.0, 38.0, name);
-    }
-}
-
-fn tnt(p: &mut Painter) {
-    let side = 24.0;
-    for (i, fuse) in [70, 30, 10].into_iter().enumerate() {
-        let cx = 15.0 + i as f32 * 30.0;
-        let mut text = String::new();
-        let color = crate::tnt_timer::label(fuse, &mut text);
-        p.tag(cx, 4.0, &[(text, color)]);
-        let ticks = fuse as f32;
-        let size = side * tnt_swell(ticks);
-        let x = cx - size / 2.0;
-        let y = 18.0 + side - size;
-        p.icon(x, y, size / 16.0, &ItemStack::new(TNT_BLOCK, 1, 0));
-        p.round(x, y, size, size, rgba(WHITE, tnt_flash(ticks) * 0.6), 3.0);
-    }
-}
-
-fn low_health(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::LOW_HEALTH;
-    let strength = number(mods, id, "strength", 70.0) / 100.0;
-    let hearts = number(mods, id, "hearts", 4.0);
-    let (w, h) = (112.0, 52.0);
-    p.rect(0.0, 0.0, w, h, rgb(SKY));
-    p.rect(0.0, h - 14.0, w, 14.0, rgb(GRASS));
-    for (x, y, rw, rh, color, alpha) in border_view::vignette_rects((w, h), strength) {
-        p.rect(x, y, rw, rh, rgba(color, alpha));
-    }
-    p.label(w / 2.0, h + 4.0, &format!("Below {hearts} hearts"));
-}
-
-fn chunk_borders(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::CHUNK_BORDERS;
-    let side = 32.0;
-    let (x0, y0) = (36.0, 6.0);
-    p.rect(0.0, 0.0, 104.0, 44.0, rgb(0x4f7f33));
-    let line = packed(mods.config.color(id, "color"));
-    if mods.config.flag(id, "grid") {
-        let faint = rgba(mods.config.color(id, "color") >> 8, 0.45);
-        for i in 1..8 {
-            let offset = i as f32 * 4.0;
-            p.rect(x0 + offset, y0, 1.0, side, faint);
-            p.rect(x0, y0 + offset, side, 1.0, faint);
-        }
-    }
-    if mods.config.flag(id, "nearby") {
-        let corner = packed(mods.config.color(id, "nearby_color"));
-        for dx in [-1.0_f32, 2.0] {
-            for dy in [0.0_f32, 1.0] {
-                let x = x0 + dx * side;
-                let y = y0 + dy * side;
-                p.rect(x - 1.0, y - 1.0, 3.0, 3.0, corner);
-            }
-        }
-    }
-    p.ui.stroke(p.ox + x0, p.oy + y0, side, side, line, 0.0, 1.0);
-}
-
 fn hitbox(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::HITBOX;
-    p.round(0.0, 0.0, 96.0, 44.0, rgb(PANEL), 4.0);
+    let style = HitboxStyle::from_config(&mods.config);
+    p.round(0.0, 0.0, 128.0, 46.0, rgb(PANEL), 4.0);
     let boxes = [
-        ("players", 8.0, 6.0, 24.0, 32.0, SKULL, 3),
-        ("mobs", 36.0, 10.0, 24.0, 24.0, PORKCHOP, 0),
-        ("other", 64.0, 14.0, 24.0, 16.0, DIAMOND, 0),
+        (Group::Player, style.show_self, 6.0, 8.0, 32.0, SKULL, 3),
+        (
+            Group::Player,
+            style.shows(Group::Player),
+            36.0,
+            8.0,
+            32.0,
+            SKULL,
+            3,
+        ),
+        (
+            Group::Mob,
+            style.shows(Group::Mob),
+            66.0,
+            16.0,
+            24.0,
+            PORKCHOP,
+            0,
+        ),
+        (
+            Group::Other,
+            style.shows(Group::Other),
+            96.0,
+            24.0,
+            16.0,
+            DIAMOND,
+            0,
+        ),
     ];
-    for (key, x, y, w, h, item, damage) in boxes {
+    for (group, shown, x, y, h, item, damage) in boxes {
+        let (w, shift) = (20.0, 6.0);
+        let front = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)];
+        let back = front.map(|(x, y)| (x + shift, y - shift));
+        let color = packed(style.color(group));
+        let width = style.line_width * 0.5;
+        let far = |p: &mut Painter| {
+            for i in 0..4 {
+                p.line(back[i], back[(i + 1) % 4], width, color);
+                p.line(front[i], back[i], width, color);
+            }
+        };
+        if shown && !style.over_body {
+            far(p);
+        }
         p.icon(
-            x + (w - 16.0) / 2.0,
-            y + (h - 16.0) / 2.0,
-            1.0,
+            x - 1.0,
+            y + h / 2.0 - 12.0,
+            1.5,
             &ItemStack::new(item, 1, damage),
         );
-        let color = packed(mods.config.color(id, key));
-        p.ui.stroke(p.ox + x, p.oy + y, w, h, color, 0.0, 1.0);
-    }
-}
-
-fn fov_changer(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::FOV_CHANGER;
-    let wide = 44.0_f32;
-    let normal = 35.0_f32;
-    let held = if mods.config.flag(id, "no_sprint") {
-        normal
-    } else {
-        wide
-    };
-    for (cx, half, name) in [(28.0, wide, "Vanilla"), (84.0, held, "With mod")] {
-        p.rect(cx - 25.0, 0.0, 50.0, 42.0, rgb(PANEL));
-        let apex = (cx, 38.0);
-        for i in 0..=8 {
-            let angle = (-half + 2.0 * half * i as f32 / 8.0).to_radians();
-            let end = (apex.0 + angle.sin() * 34.0, apex.1 - angle.cos() * 34.0);
-            let edge = i == 0 || i == 8;
-            p.line(apex, end, 1.0, rgba(WHITE, if edge { 0.9 } else { 0.25 }));
-        }
-        p.rect(cx - 2.0, 36.0, 4.0, 4.0, rgb(SHIRT));
-        p.label(cx, 45.0, name);
-    }
-}
-
-fn mix(from: u32, to: u32, t: f32) -> u32 {
-    let t = t.clamp(0.0, 1.0);
-    let channel = |shift: u32| {
-        let a = ((from >> shift) & 0xff) as f32;
-        let b = ((to >> shift) & 0xff) as f32;
-        (a + (b - a) * t).round() as u32
-    };
-    channel(16) << 16 | channel(8) << 8 | channel(0)
-}
-
-fn sky_colour(ticks: f32) -> u32 {
-    let height = (ticks / 24_000.0 * std::f32::consts::TAU).sin();
-    let day = mix(NIGHT, SKY, height * 3.0 + 0.5);
-    mix(day, DUSK, (1.0 - height.abs() / 0.25) * 0.5)
-}
-
-fn environment(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::ENVIRONMENT;
-    let time = mods.config.choice(id, "time").min(TIME_NAMES.len() - 1);
-    let weather = mods
-        .config
-        .choice(id, "weather")
-        .min(WEATHER_NAMES.len() - 1);
-    let ticks = match time {
-        0 => PRESET_TICKS[1],
-        5 => number(mods, id, "custom_time", 6000.0),
-        index => PRESET_TICKS[index - 1],
-    };
-    let (w, h) = (116.0, 40.0);
-    p.rect(0.0, 0.0, w, h, rgb(sky_colour(ticks)));
-    let angle = ticks / 24_000.0 * std::f32::consts::TAU;
-    let (body, color, phase) = if angle.sin() >= 0.0 {
-        (6.0, 0xffe680, angle)
-    } else {
-        (5.0, 0xe8e8f0, angle + std::f32::consts::PI)
-    };
-    let bx = w / 2.0 - phase.cos() * 46.0;
-    let by = 32.0 - phase.sin() * 26.0;
-    p.round(
-        bx - body,
-        by - body,
-        body * 2.0,
-        body * 2.0,
-        rgb(color),
-        body,
-    );
-    if !mods.config.flag(id, "hide_clouds") {
-        let cloud = rgba(WHITE, 0.85);
-        for (x, y, cw) in [(10.0, 6.0, 26.0), (62.0, 10.0, 32.0), (88.0, 3.0, 20.0)] {
-            p.round(x, y, cw, 6.0, cloud, 3.0);
-            p.round(x + 5.0, y - 3.0, cw - 12.0, 6.0, cloud, 3.0);
-        }
-    }
-    let fog = match mods.config.choice(id, "fog") {
-        0 => 0.7,
-        1 => 0.45,
-        2 => 0.2,
-        _ => (99.0 - number(mods, id, "fog_distance", 90.0)) / 24.0 * 0.7,
-    };
-    for step in 0..4 {
-        let alpha = fog * (step + 1) as f32 / 4.0;
-        p.rect(0.0, 20.0 + step as f32 * 3.0, w, 3.0, rgba(FOG, alpha));
-    }
-    p.rect(0.0, 32.0, w, 8.0, rgb(0x4f7f33));
-    p.rect(0.0, 32.0, w, 8.0, rgba(FOG, fog * 0.6));
-    if weather >= 2 {
-        let dark = if weather == 3 { 0.55 } else { 0.35 };
-        p.rect(0.0, 0.0, w, h, rgba(0x303040, dark));
-        for i in 0..10 {
-            let x = 6.0 + i as f32 * 11.0;
-            let y = 4.0 + (i % 3) as f32 * 9.0;
-            p.line((x, y), (x - 3.0, y + 8.0), 1.0, rgba(0xa0b4ff, 0.8));
-        }
-    }
-    if weather == 3 {
-        let bolt = rgb(0xfff5a0);
-        p.line((58.0, 0.0), (52.0, 14.0), 1.5, bolt);
-        p.line((52.0, 14.0), (60.0, 16.0), 1.5, bolt);
-        p.line((60.0, 16.0), (50.0, 32.0), 1.5, bolt);
-    }
-    let name = if time == 0 && weather == 0 {
-        "Server".to_owned()
-    } else {
-        format!("{} - {}", TIME_NAMES[time], WEATHER_NAMES[weather])
-    };
-    p.label(w / 2.0, 43.0, &name);
-}
-
-fn nametag(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::NAMETAG;
-    let scale = number(mods, id, "scale", 1.0).clamp(0.5, 2.0);
-    let shadow = mods.config.flag(id, "shadow");
-    let cx = 48.0;
-    let name = "Mako";
-    let width = p.frame.font.width(name) * scale;
-    let height = 9.0 * scale + 1.0;
-    let y = 22.0 - height;
-    if mods.config.flag(id, "background") {
-        let back = rgba(0, TAG_BACK);
-        p.rect(
-            cx - width / 2.0 - scale,
-            y,
-            width + 2.0 * scale,
-            height,
-            back,
-        );
-    }
-    p.text(cx, y + scale, name, rgb(WHITE), scale, shadow);
-    p.icon(cx - 16.0, 26.0, 2.0, &ItemStack::new(SKULL, 1, 3));
-}
-
-fn titles(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::TITLES;
-    let k = number(mods, id, "scale", 70.0) / 100.0;
-    let alpha = number(mods, id, "opacity", 100.0) / 100.0;
-    let (w, h) = (128.0, 80.0);
-    p.rect(0.0, 0.0, w, h, rgb(PANEL));
-    p.rect(14.0, 70.0, 100.0, 6.0, rgba(0, 0.5));
-    if mods.config.flag(id, "titles") {
-        let title = 3.0 * k;
-        let block = 8.0 * title + 12.0 * k + 2.0;
-        let shift = number(mods, id, "offset", 0.0) / 100.0 * h;
-        let y = (8.0 + shift).clamp(1.0, (h - block - 14.0).max(1.0));
-        p.text(w / 2.0, y, "Win!", rgba(WHITE, alpha), title, true);
-        let sub_y = y + 8.0 * title + 2.0;
-        p.text(
-            w / 2.0,
-            sub_y,
-            "Round 1",
-            rgba(0xffff55, alpha),
-            1.5 * k,
-            true,
-        );
-    }
-    if mods.config.flag(id, "action_bar") {
-        p.text(w / 2.0, 60.0, "Welcome back", rgb(0x55ff55), 1.0, true);
-    }
-}
-
-fn boss_bar(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::BOSS_BAR;
-    let k = number(mods, id, "scale", 100.0) / 100.0;
-    let offset = number(mods, id, "offset", 0.0) * 0.5;
-    let (w, h) = (140.0, 76.0);
-    p.rect(0.0, 0.0, w, h, rgb(PANEL));
-    if mods.config.flag(id, "hide") {
-        p.label(w / 2.0, h / 2.0 - 4.0, "Hidden");
-        return;
-    }
-    let top = 16.0 + offset;
-    let width = 91.0 * k;
-    let x = (w - width) / 2.0;
-    p.rect(x, top, width, 5.0 * k, rgb(0x555555));
-    p.rect(x, top, width * 0.6, 5.0 * k, rgb(0xb040e0));
-    if mods.config.flag(id, "name") {
-        p.text(
-            w / 2.0,
-            top - 9.0 * k - 1.0,
-            "Ender Dragon",
-            rgb(WHITE),
-            k,
-            true,
-        );
-    }
-}
-
-fn back_alpha(mods: &Mods, id: &str, vanilla: f32) -> f32 {
-    (vanilla * number(mods, id, "background", 100.0) / 100.0).clamp(0.0, 1.0)
-}
-
-fn particles(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::PARTICLE_CHANGER;
-    let crits = number(mods, id, "crit_multiplier", 1.0)
-        .round()
-        .clamp(1.0, 5.0) as usize;
-    let sharp = number(mods, id, "sharpness_multiplier", 1.0)
-        .round()
-        .clamp(1.0, 5.0) as usize;
-    let size = 2.4 * number(mods, id, "size", 100.0).clamp(50.0, 200.0) / 100.0;
-    p.figure(50.0, 6.0, SKIN, Some(HAIR), None);
-    let mut seed = 0x2545_f491u32;
-    let mut next = |range: f32| {
-        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        (seed >> 8) as f32 / (1u32 << 24) as f32 * range
-    };
-    for (count, color, left) in [(crits, 0xf0e6c8, true), (sharp, 0x5ad2ff, false)] {
-        for _ in 0..8 * count {
-            let dx = 6.0 + next(30.0);
-            let x = if left { 50.0 - dx } else { 50.0 + dx };
-            let y = 2.0 + next(34.0);
-            p.rect(x - size / 2.0, y - size / 2.0, size, size, rgb(color));
-        }
-    }
-    p.label(22.0, 41.0, "Crit");
-    p.label(78.0, 41.0, "Sharpness");
-}
-
-fn waypoints(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::WAYPOINTS;
-    let (w, h) = (140.0, 70.0);
-    let ground = 52.0;
-    p.rect(0.0, 0.0, w, ground, rgb(0x78a7ff));
-    p.rect(0.0, ground, w, h - ground, rgb(0x5b8c3a));
-    p.rect(0.0, ground, w, 2.0, rgb(0x6fa64a));
-    let max = number(mods, id, "max_distance", 0.0);
-    let beacon = mods.config.flag(id, "beacon");
-    let distance = mods.config.flag(id, "distance");
-    for (cx, base, name, meters, color) in [
-        (40.0, ground + 6.0, "Home", 128, 0x55ffff),
-        (104.0, ground - 2.0, "Base", 2350, 0xffaa00),
-    ] {
-        if max > 0.0 && f64::from(meters) > f64::from(max) {
+        if !shown {
             continue;
         }
-        if beacon {
-            p.line((cx, base), (cx, 0.0), 2.0, rgba(color, 0.6));
+        if style.over_body {
+            far(p);
         }
-        let label = if distance {
-            format!("{name} [{meters}m]")
-        } else {
-            name.to_owned()
-        };
-        let lw = p.width(&label);
-        let top = base - 26.0;
-        p.rect(cx - lw / 2.0 - 2.0, top - 1.0, lw + 4.0, 10.0, rgba(0, 0.4));
-        p.text(cx, top, &label, rgb(color), 1.0, false);
-    }
-}
-
-fn chat(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::CHAT;
-    let (w, h) = (140.0, 64.0);
-    p.rect(0.0, 0.0, w, h, rgb(PANEL));
-    let stamp = if mods.config.flag(id, "timestamps") {
-        "[12:04] "
-    } else {
-        ""
-    };
-    let mut lines: Vec<(String, Option<&str>)> = vec![
-        (format!("{stamp}<Alex> nice clutch"), None),
-        (format!("{stamp}Steve joined the game"), None),
-    ];
-    if mods.config.flag(id, "stack") {
-        lines.push((format!("{stamp}<Steve> gg"), Some(" [x3]")));
-    } else {
-        for _ in 0..3 {
-            lines.push((format!("{stamp}<Steve> gg"), None));
+        for i in 0..4 {
+            p.line(front[i], front[(i + 1) % 4], width, color);
+        }
+        if group == Group::Other {
+            continue;
+        }
+        let eye = y + h * 0.2;
+        if style.eye_line {
+            p.line((x, eye), (x + w, eye), width, packed(style.eye_color));
+        }
+        if style.look_line {
+            let from = (x + w / 2.0, eye);
+            p.line(from, (x + w + 8.0, eye), width, packed(style.look_color));
         }
     }
-    let back = back_alpha(mods, id, 0.5);
-    let line_h = 9.0;
-    let top = h - 4.0 - line_h * lines.len() as f32;
-    p.rect(
-        2.0,
-        top - 1.0,
-        w - 20.0,
-        line_h * lines.len() as f32 + 1.0,
-        rgba(0, back),
-    );
-    for (row, (text, count)) in lines.iter().enumerate() {
-        let y = top + line_h * row as f32;
-        let color = if text.contains("joined") {
-            0xffff55
-        } else {
-            WHITE
-        };
-        let end = p.text_at(4.0, y, text, rgb(color), 1.0, true);
-        if let Some(count) = count {
-            p.text_at(4.0 + end, y, count, rgb(0xaaaaaa), 1.0, true);
-        }
-    }
-}
-
-fn tab_list(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::TAB_LIST;
-    let (w, h) = (140.0, 76.0);
-    p.rect(0.0, 0.0, w, h, rgb(PANEL));
-    let k = number(mods, id, "scale", 100.0) / 100.0;
-    let numbers = mods.config.flag(id, "ping_numbers");
-    let heads = mods.config.flag(id, "heads");
-    let back = back_alpha(mods, id, 0.5);
-    let players = [
-        ("Steve", 23, SkinModel::Classic),
-        ("Alex", 61, SkinModel::Slim),
-        ("Jeb", 148, SkinModel::Classic),
-        ("Notch", 310, SkinModel::Classic),
-    ];
-    let header = mods.config.flag(id, "header").then_some("Mako Network");
-    let footer = mods.config.flag(id, "footer").then_some("makoclient.com");
-    let ping_w = if numbers {
-        p.width("310ms") + 2.0
-    } else {
-        12.0
-    };
-    let name_w = players
-        .iter()
-        .map(|(name, _, _)| p.width(name))
-        .fold(0.0, f32::max);
-    let head_w = if heads { 10.0 } else { 0.0 };
-    let list_w =
-        ((name_w + ping_w + head_w + 6.0) * k).max(header.map_or(0.0, |t| p.width(t) * k) + 4.0);
-    let row_h = 9.0 * k;
-    let extra = |text: Option<&str>| if text.is_some() { row_h + 2.0 } else { 0.0 };
-    let total = extra(header) + row_h * players.len() as f32 + extra(footer) + 2.0;
-    let x = (w - list_w - 2.0) / 2.0;
-    let mut y = ((h - total) / 2.0).max(1.0);
-    p.rect(x, y, list_w + 2.0, total, rgba(0, back));
-    y += 1.0;
-    if let Some(text) = header {
-        p.text(w / 2.0, y, text, rgb(WHITE), k, true);
-        y += row_h + 2.0;
-    }
-    for (name, ping, model) in players {
-        p.rect(x + 1.0, y, list_w, row_h - 1.0, rgba(WHITE, 0.125));
-        let name_x = x + 2.0 * k;
-        if heads {
-            let base = p.ui.scale();
-            p.ui.set_scale(base * k);
-            crate::heads::draw(p.ui, (p.ox + name_x) / k, (p.oy + y) / k, model, None);
-            p.ui.set_scale(base);
-        }
-        p.text_at(name_x + head_w * k, y, name, rgb(WHITE), k, true);
-        let right = x + 1.0 + list_w;
-        if numbers {
-            let value = format!("{ping}ms");
-            let color = match ping {
-                0..100 => 0x55ff55,
-                100..200 => 0xffff55,
-                _ => 0xff5555,
-            };
-            p.text_at(
-                right - (p.width(&value) + 1.0) * k,
-                y,
-                &value,
-                rgb(color),
-                k,
-                true,
-            );
-        } else {
-            let bars = match ping {
-                0..150 => 5,
-                150..300 => 3,
-                _ => 1,
-            };
-            for bar in 0..5 {
-                let height = (bar + 1) as f32 * 1.4 * k;
-                let color = if bar < bars {
-                    rgb(0x55ff55)
-                } else {
-                    rgba(0, 0.5)
-                };
-                p.rect(
-                    right - (11.0 - bar as f32 * 2.0) * k,
-                    y + row_h - 2.0 - height,
-                    k,
-                    height,
-                    color,
-                );
-            }
-        }
-        y += row_h;
-    }
-    if let Some(text) = footer {
-        p.text(w / 2.0, y + 2.0, text, rgb(0xaaaaaa), k, true);
-    }
-}
-
-fn glint(p: &mut Painter, mods: &Mods) {
-    let id = mako_mods::GLINT_COLOR;
-    let strength = number(mods, id, "strength", 100.0);
-    let tint = mako_mods::glint_tint(mods.config.color(id, "color"), strength);
-    p.ui.set_glint_tint(tint);
-    let enchanted = |item: u16| {
-        let mut stack = ItemStack::new(item, 1, 0);
-        stack.enchantments.push(Enchantment { id: 16, level: 1 });
-        stack
-    };
-    let items = p.frame.items;
-    items.draw(p.ui, p.ox + 2.0, p.oy + 1.0, &enchanted(DIAMOND_SWORD));
-    items.draw(p.ui, p.ox + 22.0, p.oy + 1.0, &enchanted(BOW));
-    p.ui.set_glint_tint(mods.visual.glint.tint);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mako_mods::SettingValue;
 
     #[test]
     fn the_health_preview_keeps_models_when_mob_hearts_are_disabled() {
@@ -1036,51 +477,73 @@ mod tests {
     }
 
     #[test]
-    fn every_scene_mod_exists_and_has_no_hud_element() {
+    fn scene_mods_exist_and_share_one_stage() {
+        let mut scenes = 0;
         for info in mako_mods::BUILTIN {
-            if size(info.id).is_some() {
-                assert!(info.hud.is_none(), "{}", info.id);
+            match size(info.id) {
+                Some(size) if info.id != mako_mods::HITBOX => {
+                    assert_eq!(size, (scenes::W, scenes::H), "{}", info.id);
+                    scenes += 1;
+                }
+                _ => {}
             }
         }
-        for id in [
-            mako_mods::HIT_COLOUR,
-            mako_mods::NICK_HIDER,
-            mako_mods::BLOCK_OUTLINE,
-            mako_mods::HURT_CAM,
-            mako_mods::MOTION_BLUR,
-            mako_mods::FULLBRIGHT,
-            mako_mods::GLINT_COLOR,
-            mako_mods::TNT_COUNTDOWN,
-            mako_mods::LOW_FIRE,
-            mako_mods::LOW_HEALTH,
-            mako_mods::CHUNK_BORDERS,
-            mako_mods::HITBOX,
-            mako_mods::FOV_CHANGER,
-            mako_mods::ENVIRONMENT,
-            mako_mods::NAMETAG,
-            mako_mods::TITLES,
-            mako_mods::BOSS_BAR,
-        ] {
-            assert!(mako_mods::find(id).is_some(), "{id}");
-            assert!(size(id).is_some(), "{id}");
+        assert_eq!(scenes, 40);
+    }
+
+    #[test]
+    fn every_scene_draws_something_inside_its_well() {
+        let font = BitmapFont::from_atlas(&[]);
+        let items = crate::items::ItemIcons::default();
+        let inventory = mako_world::Inventory::default();
+        let lang = crate::chat::Translations::default();
+        let frame = HudFrame {
+            font: &font,
+            items: &items,
+            inventory: &inventory,
+            lang: &lang,
+            server_ui: None,
+            fps: 0,
+            ping: None,
+            item_count: None,
+            playtime: 0,
+            day: None,
+            stopwatch: std::time::Duration::ZERO,
+            combo: 0,
+            trade: None,
+            ender_pearl: None,
+            golden_apple: None,
+            server: None,
+            server_icon: None,
+            memory: None,
+            cps: (0, 0),
+            keys: crate::hud_mods::Keys::default(),
+            position: None,
+            yaw: 0.0,
+            sprint: crate::hud_mods::SprintState::default(),
+            sneak_toggled: false,
+            potions: &[],
+            block: None,
+            packs: &[],
+            server_pack: None,
+            speed: None,
+            saturation: None,
+            action_bar: None,
+            doll: false,
+            modern: None,
+            sample: true,
+        };
+        let mods = Mods::new(mako_mods::ModConfig::default(), None);
+        let bleed = Rect::new(-10.0, -10.0, scenes::W + 20.0, scenes::H + 20.0);
+        for info in mako_mods::BUILTIN {
+            if size(info.id).is_none() || info.id == mako_mods::HITBOX {
+                continue;
+            }
+            let mut ui = Ui::new();
+            ui.begin(1280, 720, 4.0);
+            paint(&mut ui, info.id, &mods, &frame, (20.0, 20.0), bleed);
+            assert!(ui.quad_count() > 20, "{}", info.id);
+            assert!(ui.quad_count() < 60_000, "{}", info.id);
         }
-    }
-
-    #[test]
-    fn mixing_colours_reaches_both_ends() {
-        assert_eq!(mix(0x000000, 0xffffff, 0.0), 0x000000);
-        assert_eq!(mix(0x000000, 0xffffff, 1.0), 0xffffff);
-        assert_eq!(mix(0x000000, 0xfefefe, 0.5), 0x7f7f7f);
-        assert_eq!(mix(0x102030, 0xffffff, -3.0), 0x102030);
-    }
-
-    #[test]
-    fn the_sky_is_blue_at_noon_dark_at_midnight_and_warm_at_sunset() {
-        assert_eq!(sky_colour(6000.0), SKY);
-        assert_eq!(sky_colour(18_000.0), NIGHT);
-        let sunset = sky_colour(12_000.0);
-        assert_ne!(sunset, SKY);
-        assert_ne!(sunset, NIGHT);
-        assert!((sunset >> 16) > (sunset & 0xff));
     }
 }

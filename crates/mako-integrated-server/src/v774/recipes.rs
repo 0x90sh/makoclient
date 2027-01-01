@@ -17,6 +17,7 @@ use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot, SuspiciousStewEf
 use mako_world_v774::ItemRegistry;
 use serde::Deserialize;
 
+use super::furnace::Cooker;
 use super::special::{self, Specials};
 
 const RECIPE_SHAPED: &str = "minecraft:crafting_shaped";
@@ -706,7 +707,82 @@ impl Area {
     }
 }
 
+pub struct Cooked {
+    pub result: Slot,
+    pub ticks: i32,
+    pub experience: f32,
+}
+
+fn cooks(cooker: Cooker, category: i32) -> bool {
+    let categories: &[i32] = match cooker {
+        Cooker::Furnace => &[
+            CATEGORY_FURNACE_FOOD,
+            CATEGORY_FURNACE_BLOCKS,
+            CATEGORY_FURNACE_MISC,
+        ],
+        Cooker::BlastFurnace => &[CATEGORY_BLAST_FURNACE_BLOCKS, CATEGORY_BLAST_FURNACE_MISC],
+        Cooker::Smoker => &[CATEGORY_SMOKER_FOOD],
+    };
+    categories.contains(&category)
+}
+
 impl RecipeBook {
+    pub(super) fn cooked(&self, cooker: Cooker, input: i32) -> Option<Cooked> {
+        self.recipes.iter().find_map(|recipe| {
+            let Shape::Cooking(ingredient) = &recipe.shape else {
+                return None;
+            };
+            let RecipeDisplay::Furnace {
+                duration,
+                experience,
+                ..
+            } = &recipe.entry.display
+            else {
+                return None;
+            };
+            (cooks(cooker, recipe.entry.category) && ingredient.accepts(input)).then(|| Cooked {
+                result: Slot {
+                    count: recipe.count,
+                    item_id: recipe.item_id,
+                    added: recipe.added.clone(),
+                    removed: Vec::new(),
+                },
+                ticks: *duration,
+                experience: *experience,
+            })
+        })
+    }
+
+    pub(super) fn cooking_placement(
+        &self,
+        cooker: Cooker,
+        display_id: i32,
+    ) -> Option<(&[i32], &RecipeDisplay)> {
+        let recipe = self.recipes.get(usize::try_from(display_id).ok()?)?;
+        match &recipe.shape {
+            Shape::Cooking(ingredient) if cooks(cooker, recipe.entry.category) => {
+                Some((&ingredient.0, &recipe.entry.display))
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn cooking_inputs(&self, cooker: Cooker) -> Vec<i32> {
+        let mut inputs: Vec<i32> = self
+            .recipes
+            .iter()
+            .filter(|recipe| cooks(cooker, recipe.entry.category))
+            .filter_map(|recipe| match &recipe.shape {
+                Shape::Cooking(ingredient) => Some(ingredient.0.iter().copied()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        inputs.sort_unstable();
+        inputs.dedup();
+        inputs
+    }
+
     pub fn empty() -> Self {
         Self::default()
     }

@@ -151,6 +151,10 @@ impl Practice {
         Some((self.terrain, self.opened.take()?))
     }
 
+    pub fn is_changed(&self, cx: i32, cz: i32) -> bool {
+        self.saved.get(cx, cz).is_some()
+    }
+
     pub fn keep_edited(&mut self, cx: i32, cz: i32, chunk: SavedChunk) {
         self.saved_mut().insert(cx, cz, chunk.clone());
         self.evicted.push((cx, cz, chunk));
@@ -1068,7 +1072,7 @@ mod tests {
     #[test]
     fn the_chunks_the_world_was_opened_with_are_given_out_once_and_without_later_edits() {
         let stored = |state| SavedChunk {
-            sections: vec![(4, Box::new([state; SECTION_VOLUME]))],
+            sections: vec![(4, Section::pack(&[BlockState(state); SECTION_VOLUME]))],
         };
         let mut saved = ChunkStore::default();
         saved.insert(9, 9, stored(16));

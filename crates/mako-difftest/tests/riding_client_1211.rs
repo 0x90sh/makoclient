@@ -2,26 +2,28 @@
 //! entity store, `LocalPlayer` runs every tick, and what it sends is compared with what the real
 //! client sent. Traces come from `tools/oracle-1211`.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_client_v774::v774_player::{LocalPlayer, Outgoing};
 use mako_physics_v774::{
-    Aabb, BlockKind, BlockPhysics, CollisionWorld, FluidState, Input, MovePacket,
+    Aabb, BlockPhysics, CollisionWorld, FluidState, Input, MovePacket, WorldCollider,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::{
-    MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SetEntityMotion, SetPassengers,
-    SpawnEntity, SyncEntityPosition, TeleportEntity, VehicleMove,
+    EntityAttribute, MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SetEntityMotion,
+    SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity, UpdateAttributes, VehicleMove,
 };
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::slot::clientbound::SetEquipment;
-use mako_world_v774::{Dimension, World};
+use mako_world_v774::{Dimension, ItemRegistry, ReportNames, World};
 use serde_json::Value;
+
+mod scene_blocks;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
@@ -31,14 +33,17 @@ const SETS: &[&str] = &[
     "1.21.11-ride-finish-last",
     "1.21.11-ride-grim",
     "1.21.11-ride-boat-floors",
+    "1.21.11-ride-nautilus",
+    "1.21.11-ride-late",
+    "1.21.11-ride-late-nautilus",
+    "1.21.11-ride-webs",
+    "1.21.11-carried-boats",
 ];
 const TICK: f32 = 0.05;
 /// The relative motion bits of Player Position.
 const KEEP_MOTION: u32 = 0x20 | 0x40 | 0x80;
 /// The last bits of the float the real client keeps a seat's height in.
 const SEAT_SLACK: f64 = 3e-7;
-/// The height a walking strider's rider bobs by, which is not modelled.
-const STRIDER_BOB: f64 = 0.07;
 
 fn dir(kind: &str, set: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(set)
@@ -77,49 +82,14 @@ fn unhex(text: &str) -> Result<Vec<u8>> {
         .collect()
 }
 
-fn physics_of(state: &str) -> Result<BlockPhysics> {
-    let name = state.split('[').next().unwrap_or(state);
-    let short = name
-        .strip_prefix("minecraft:")
-        .ok_or("state needs minecraft:")?;
-    let kind = |kind| BlockPhysics {
-        kind,
-        ..BlockPhysics::AIR
-    };
-    let solid = |kind, friction, speed_factor, jump_factor| BlockPhysics {
-        kind,
-        friction,
-        speed_factor,
-        jump_factor,
-        ..BlockPhysics::SOLID
-    };
-    Ok(match short {
-        "air" => BlockPhysics::AIR,
-        "stone" => BlockPhysics::SOLID,
-        "water" => kind(BlockKind::Water),
-        "lava" => kind(BlockKind::Lava),
-        "cobweb" => kind(BlockKind::Cobweb),
-        "soul_sand" => solid(BlockKind::SoulSand, 0.6, 0.4, 1.0),
-        "honey_block" => solid(BlockKind::Honey, 0.6, 0.4, 0.5),
-        "slime_block" => solid(BlockKind::Slime, 0.8, 1.0, 1.0),
-        "blue_ice" => solid(BlockKind::BlueIce, 0.989, 1.0, 1.0),
-        "magma_block" => BlockPhysics::SOLID,
-        "bubble_column" if state.contains("drag=true") => kind(BlockKind::BubbleColumnDown),
-        "bubble_column" => kind(BlockKind::BubbleColumnUp),
-        other => return Err(format!("unsupported block state {other}").into()),
-    })
-}
-
 struct Grid {
-    blocks: std::collections::HashMap<(i32, i32, i32), BlockPhysics>,
-    levels: std::collections::HashMap<(i32, i32, i32), u8>,
+    blocks: HashMap<(i32, i32, i32), (BlockPhysics, FluidState)>,
 }
 
 impl Grid {
     fn from_scenario(scenario: &Value) -> Result<Self> {
         let mut grid = Self {
-            blocks: std::collections::HashMap::new(),
-            levels: std::collections::HashMap::new(),
+            blocks: HashMap::new(),
         };
         for b in scenario["blocks"].as_array().ok_or("blocks")? {
             let corner = |key: &str| -> Result<[i32; 3]> {
@@ -128,19 +98,11 @@ impl Grid {
             };
             let (from, to) = (corner("from")?, corner("to")?);
             let state = b["state"].as_str().ok_or("state")?;
-            let physics = physics_of(state)?;
-            let level = state
-                .split("level=")
-                .nth(1)
-                .and_then(|rest| rest.trim_end_matches(']').parse::<u8>().ok());
+            let seen = scene_blocks::seen(state)?;
             for x in from[0]..=to[0] {
                 for y in from[1]..=to[1] {
                     for z in from[2]..=to[2] {
-                        grid.blocks.insert((x, y, z), physics);
-                        match level {
-                            Some(level) => grid.levels.insert((x, y, z), level),
-                            None => grid.levels.remove(&(x, y, z)),
-                        };
+                        grid.blocks.insert((x, y, z), seen);
                     }
                 }
             }
@@ -153,8 +115,7 @@ impl CollisionWorld for Grid {
     fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
         self.blocks
             .get(&(x, y, z))
-            .copied()
-            .unwrap_or(BlockPhysics::AIR)
+            .map_or(BlockPhysics::AIR, |(physics, _)| *physics)
     }
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
@@ -162,17 +123,41 @@ impl CollisionWorld for Grid {
     }
 
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
-        match self.block_physics(x, y, z).kind {
-            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown => self
-                .levels
-                .get(&(x, y, z))
-                .map_or(FluidState::SOURCE, |level| FluidState::from_level(*level)),
-            _ => FluidState::NONE,
-        }
+        self.blocks
+            .get(&(x, y, z))
+            .map_or(FluidState::NONE, |(_, fluid)| *fluid)
     }
 
     fn is_loaded(&self, _: i32, _: i32) -> bool {
         true
+    }
+}
+
+/// The blocks of the scene with the entities the server sent, which the client follows itself.
+struct Scene<'a> {
+    grid: &'a Grid,
+    entities: WorldCollider<'a>,
+}
+
+impl CollisionWorld for Scene<'_> {
+    fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
+        self.grid.block_physics(x, y, z)
+    }
+
+    fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        self.grid.block_boxes(x, y, z, out);
+    }
+
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        self.grid.fluid_state(x, y, z)
+    }
+
+    fn is_loaded(&self, _: i32, _: i32) -> bool {
+        true
+    }
+
+    fn dig_world(&self) -> Option<WorldCollider<'_>> {
+        Some(self.entities)
     }
 }
 
@@ -201,6 +186,7 @@ fn decode<P: Packet>(bytes: &[u8]) -> Result<P> {
 fn apply(
     world: &mut World,
     packet: &Value,
+    named: &HashMap<i32, i32>,
     spawns: &mut VecDeque<i32>,
     local_kind: i32,
     local: &mut LocalPlayer,
@@ -215,7 +201,8 @@ fn apply(
     match (kind, class) {
         ("recv_add_entity", _) => {
             let mut spawn: SpawnEntity = decode(&bytes)?;
-            spawn.kind = spawns.pop_front().unwrap_or(local_kind);
+            let named = named.get(&spawn.entity_id).copied();
+            spawn.kind = named.unwrap_or_else(|| spawns.pop_front().unwrap_or(local_kind));
             store.spawn(&spawn);
         }
         ("recv_move_entity", "Pos") => {
@@ -390,7 +377,7 @@ fn events<'a>(scenario: &'a Value, key: &str) -> VecDeque<&'a Value> {
 }
 
 /// Scenarios that are compared only up to a tick, each a known difference.
-const KNOWN: [(&str, usize); 7] = [
+const KNOWN: [(&str, usize); 8] = [
     // Boat against a pig or a boat in water: heights about 1e-9 apart.
     ("boat_into_pig", 98),
     ("boat_into_boat", 98),
@@ -403,6 +390,8 @@ const KNOWN: [(&str, usize); 7] = [
     ("ghast_snap", 71),
     // We tick the boat once more while the server takes the rider off.
     ("boat_tp_far", 128),
+    // Beside a mob it does not quite touch, the real boat leaves out the last 7e-8 of its way up.
+    ("boat_under_a_seat", 117),
 ];
 
 fn replay(path: &Path, set: &str) -> Result<Option<String>> {
@@ -430,6 +419,16 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
         spawns.push_back(kinds.id(vehicle["name"].as_str().ok_or("name")?)?);
     }
 
+    // The kinds of those a command summons, which the recorder names.
+    let mut named = HashMap::new();
+    for entity in recorded.iter().flat_map(|tick| tick["remote"].as_array()) {
+        for entity in entity {
+            let kind = kinds.id(entity["type"].as_str().ok_or("type")?)?;
+            named.insert(int(&entity["id"])?, kind);
+        }
+    }
+
+    let blocks = scene_blocks::registry().ok_or("block registry")?;
     let mut world = World::new(Dimension::OVERWORLD);
     for (index, entity) in scenario["entities"]
         .as_array()
@@ -452,9 +451,19 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
         });
     }
 
+    if !named.is_empty() {
+        world
+            .registries
+            .set_names("minecraft:entity_type", &kinds.0);
+    }
     let mut local = LocalPlayer::new();
     local.join(int(&initial["entity_id"])?, 0, false);
     local.set_entity_names(kinds.0.clone());
+    local.set_report_data(
+        &ItemRegistry::default(),
+        ReportNames::from_names(["minecraft:movement_speed"]),
+        ReportNames::default(),
+    );
     let mut out = Vec::new();
     local.apply_position(
         &SyncPosition {
@@ -522,17 +531,21 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
                     // A far teleport is answered before the tick (`boat_tp_far`).
                     .any(|p| p["type"] == "look" || p["type"] == "recv_teleport_entity")
             {
-                let event = vehicle_moves
-                    .pop_front()
-                    .ok_or("an unexplained early steer")?;
-                local.vehicle_moved(
-                    &VehicleMove {
+                // The server may also put a mount back by itself (`camel_web`).
+                let own = at.checked_sub(1).map(|before| &packets[before]);
+                let moved = if let Some(own) = own.filter(|p| p["type"] == "recv_move_vehicle") {
+                    decode(&unhex(own["wire"].as_str().ok_or("wire")?)?)?
+                } else {
+                    let event = vehicle_moves
+                        .pop_front()
+                        .ok_or("an unexplained early steer")?;
+                    VehicleMove {
                         position: [num(&event["x"])?, num(&event["y"])?, num(&event["z"])?],
                         yaw: num(&event["yaw"])? as f32,
                         pitch: num(&event["pitch"])? as f32,
-                    },
-                    &mut out,
-                );
+                    }
+                };
+                local.vehicle_moved(&moved, &mut out);
             } else if kind == "look" && looks > 1 {
                 looks -= 1;
                 let (to_yaw, to_pitch) = rotations.pop_front().ok_or("an unexplained look")?;
@@ -545,8 +558,30 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
                     },
                 )));
             } else {
-                apply(&mut world, packet, &mut spawns, local_kind, &mut local)?;
+                apply(
+                    &mut world,
+                    packet,
+                    &named,
+                    &mut spawns,
+                    local_kind,
+                    &mut local,
+                )?;
             }
+        }
+        // The recordings name a mount's speed, not the packets that change it: a horse in powder
+        // snow freezes and slows down (`horse_powder`).
+        if let (Some(speed), Some((id, ..))) = (
+            want.pointer("/vehicle/movement_speed"),
+            local.controlled_vehicle(),
+        ) {
+            world.entities.update_attributes(&UpdateAttributes {
+                entity_id: id,
+                attributes: vec![EntityAttribute {
+                    id: 0,
+                    base: f64::from_bits(hex64(speed)?),
+                    modifiers: Vec::new(),
+                }],
+            });
         }
         local.gather_pushers(&world, "oracle");
         if step.first || !free_look {
@@ -568,7 +603,11 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
             let degrees = |v: &Value| Ok::<_, Box<dyn Error>>((num(v)? / 0.15) as f32 * 0.15);
             local.turn(degrees(&turn[0])?, degrees(&turn[1])?);
         }
-        local.advance(TICK, input_of(step.value), &grid, &mut out);
+        let scene = Scene {
+            grid: &grid,
+            entities: WorldCollider::new(&world, blocks),
+        };
+        local.advance(TICK, input_of(step.value), &scene, &mut out);
         if let Some((id, position, vehicle_yaw)) = local.controlled_vehicle() {
             world.entities.place(id, position, vehicle_yaw);
         }
@@ -592,32 +631,21 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
             ours.retain(|p| p.starts_with("look"));
             theirs.retain(|p| p.starts_with("look"));
         }
-        // A camel turning as the rider sits down hands them a head yaw the client has walked
-        // toward; ours takes the server's last one (`camel_snap`, a known difference).
-        if name == "camel_snap" {
-            ours.retain(|p| p.starts_with("position"));
-            theirs.retain(|p| p.starts_with("position"));
-        }
         if ours != theirs {
             return Ok(Some(format!(
                 "{set}/{name} tick {tick}: ours {ours:?} vs vanilla {theirs:?}"
             )));
         }
         // Not compared: a pig follows only a rider holding its item (`riding_mobs_1211` has
-        // that), the strider's walking bob and the camel's turn are not modelled.
+        // that).
         // And `camel_sit`: the server's clock moved under the client mid stand-up.
-        if steering_item || name == "camel_snap" || name == "camel_sit" {
+        if steering_item || name == "camel_sit" {
             continue;
         }
         let position = local.position();
         for (axis, (have, key)) in position.iter().zip(["x", "y", "z"]).enumerate() {
             let real = f64_at(want, key)?;
-            let slack = if name == "strider_bare" && axis == 1 {
-                STRIDER_BOB
-            } else {
-                SEAT_SLACK
-            };
-            if (have - real).abs() > slack {
+            if (have - real).abs() > SEAT_SLACK {
                 return Ok(Some(format!(
                     "{set}/{name} tick {tick}: player axis {axis} {have} vs vanilla {real}"
                 )));

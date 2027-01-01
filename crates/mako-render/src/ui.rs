@@ -79,7 +79,20 @@ const ICON_COLS: u32 = 8;
 const ICON_ROWS: u32 = 14;
 pub const ICON_SLOTS: u16 = (ICON_COLS * ICON_ROWS) as u16;
 const CAPE_FACE: (u32, u32) = crate::entities::HD_CAPE_FRONT;
-const CAPE_SLOTS: u32 = crate::entities::HD_CAPES as u32;
+pub const CAPE_FACES: u16 = 48;
+const CAPE_COLUMNS: u32 = 8;
+const CAPE_SHEET: (u32, u32) = (
+    CAPE_FACE.0 * CAPE_COLUMNS,
+    CAPE_FACE.1 * (CAPE_FACES as u32).div_ceil(CAPE_COLUMNS),
+);
+
+fn cape_origin(slot: u16) -> (u32, u32) {
+    let slot = u32::from(slot);
+    (
+        slot % CAPE_COLUMNS * CAPE_FACE.0,
+        slot / CAPE_COLUMNS * CAPE_FACE.1,
+    )
+}
 const GLINT_SIZE: u32 = mako_assets::GLINT_SIZE;
 const ICON_SHEET: (u32, u32) = (ICON_COLS * ICON_CELL, ICON_ROWS * ICON_CELL);
 const GLYPH_PADDING: u32 = 1;
@@ -90,18 +103,23 @@ const REGULAR_TTF: &[u8] = include_bytes!("../assets/fonts/Poppins-Regular.ttf")
 const SEMIBOLD_TTF: &[u8] = include_bytes!("../assets/fonts/Poppins-SemiBold.ttf");
 const BRAND_TTF: &[u8] = include_bytes!("../assets/fonts/Tektur-SemiBold.ttf");
 
+mod color_glyphs;
 mod glyph_table;
 mod glyph_uploads;
 mod kept;
 mod lazy_texture;
 mod mc_text;
+mod pictures;
 mod quad;
 mod retained;
+use color_glyphs::{COLOR_SIZE, ColorGlyphs};
 use glyph_table::GlyphTable;
 use glyph_uploads::GlyphUploads;
 pub use kept::Kept;
 use lazy_texture::LazyTexture;
 pub use mc_text::{TextStyle, mc_factor};
+pub use pictures::{Motion, Picture, Pictures, Scaling, resized};
+pub(crate) use pictures::{is_whole, shown_at};
 use quad::{Cut, Quad, SHAPE_PAD, pack_color};
 use retained::Retained;
 
@@ -163,6 +181,8 @@ pub struct Ui {
     /// The face the last glyph came from; a line of text stays in one.
     face: usize,
     uploads: GlyphUploads,
+    /// Glyphs with colours of their own.
+    colored: ColorGlyphs,
     /// Goes up when glyphs may have moved in their textures, so kept quads are drawn again.
     generation: u32,
     shelf_x: u32,
@@ -194,17 +214,27 @@ pub struct Ui {
     mc: Option<mc_text::McState>,
     /// The game font while it is set aside, see `swap_mc_font`.
     parked_mc: Option<mc_text::McState>,
+    named_fonts: std::sync::Arc<crate::mc_font::NamedFonts>,
+    /// The fonts of `named_fonts` that texts have used, by their number. While one draws, the game
+    /// font waits in its place.
+    named: Vec<Option<mc_text::McState>>,
     /// The font of the last `wide_glyph`.
     wide: Option<mc_text::McState>,
+    /// The text field of this frame that has the keyboard.
+    typing: Option<[f32; 4]>,
     /// Where each baked particle shape sits in the glyph atlas, small and large; baked on first use.
     particles: [[Option<[f32; 4]>; 2]; PARTICLE_SHAPES],
     /// Glyph atlas rectangles of `mask_icon` pictures, by picture address and pixel size.
     masks: HashMap<(usize, u32), [f32; 4]>,
+    pictures: Pictures,
 }
 
 impl Ui {
     pub fn new() -> Self {
-        let settings = fontdue::FontSettings::default();
+        let settings = fontdue::FontSettings {
+            load_substitutions: false,
+            ..fontdue::FontSettings::default()
+        };
         let load = |bytes| match fontdue::Font::from_bytes(bytes, settings) {
             Ok(font) => font,
             Err(error) => panic!("bundled UI font is invalid: {error}"),
@@ -216,6 +246,7 @@ impl Ui {
             faces: Vec::new(),
             face: 0,
             uploads: GlyphUploads::default(),
+            colored: ColorGlyphs::default(),
             generation: 0,
             shelf_x: GLYPH_PADDING,
             shelf_y: GLYPH_PADDING,
@@ -241,9 +272,13 @@ impl Ui {
             unfinished: false,
             mc: None,
             parked_mc: None,
+            named_fonts: Default::default(),
+            named: Vec::new(),
             wide: None,
+            typing: None,
             particles: [[None; 2]; PARTICLE_SHAPES],
             masks: HashMap::new(),
+            pictures: Default::default(),
         }
     }
 
@@ -277,6 +312,7 @@ impl Ui {
         self.invert = 0..0;
         self.restore_clip(NO_CLIP);
         self.icon_nudge = 0.0;
+        self.typing = None;
         if self.cells_full {
             self.cells_full = false;
             self.cells.clear();
@@ -289,6 +325,16 @@ impl Ui {
         };
         self.width = width_px.max(1) as f32;
         self.height = height_px.max(1) as f32;
+    }
+
+    /// Says that keys pressed now go into the text at this place.
+    pub fn typing_at(&mut self, x: f32, y: f32, width: f32, height: f32) {
+        self.typing = Some([x, y, width, height]);
+    }
+
+    /// The place of the text field that has the keyboard, in pixels of the window.
+    pub fn typing(&self) -> Option<[f32; 4]> {
+        self.typing.map(|place| place.map(|at| at * self.scale))
     }
 
     pub fn has_blur(&self) -> bool {
@@ -426,6 +472,18 @@ impl Ui {
             .shape(half, radius, 0.0)
             .free(corner(-1.0, 1.0));
         self.quads.push(line);
+    }
+
+    pub fn parallelogram(&mut self, corners: [(f32, f32); 3], color: Color) {
+        if color[3] <= 0.0 {
+            return;
+        }
+        let s = self.scale;
+        let [[x0, y0], [x1, y1], bottom_left] = corners.map(|(x, y)| [x * s, y * s]);
+        let quad = self
+            .quad_of(quad::FLAT, [x0, y0, x1, y1], color)
+            .free(bottom_left);
+        self.quads.push(quad);
     }
 
     pub fn quad_count(&self) -> usize {
@@ -682,7 +740,16 @@ impl Ui {
         self.quads.push(picture);
     }
 
+    /// The part `src` (left, top, width, height) of the GUI sheet. A whole sprite whose file says
+    /// how it fills a place does so.
     pub fn sprite(&mut self, x: f32, y: f32, w: f32, h: f32, src: [f32; 4], tint: Color) {
+        match self.pictures.scaling(src) {
+            Some(scaling) => self.fitted_sprite((x, y, w, h), src, scaling, tint),
+            None => self.sprite_part(x, y, w, h, src, tint),
+        }
+    }
+
+    fn sprite_part(&mut self, x: f32, y: f32, w: f32, h: f32, src: [f32; 4], tint: Color) {
         self.rounded_sprite(x, y, w, h, src, tint, 0.0);
     }
 
@@ -701,6 +768,7 @@ impl Ui {
             return;
         }
         let part = [src[0], src[1], src[0] + src[2], src[1] + src[3]];
+        let part = self.pictures.part(part);
         self.picture(quad::SPRITE, (x, y, w, h), part, tint, radius);
     }
 
@@ -777,16 +845,17 @@ impl Ui {
     }
 
     pub fn cape_face(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16, tint: Color) {
-        if w <= 0.0 || h <= 0.0 || tint[3] <= 0.0 || u32::from(slot) >= CAPE_SLOTS {
+        if w <= 0.0 || h <= 0.0 || tint[3] <= 0.0 || slot >= CAPE_FACES {
             return;
         }
         let (face_w, face_h) = (CAPE_FACE.0 as f32, CAPE_FACE.1 as f32);
-        let sheet_h = face_h * CAPE_SLOTS as f32;
-        let top = f32::from(slot) * face_h;
+        let (sheet_w, sheet_h) = (CAPE_SHEET.0 as f32, CAPE_SHEET.1 as f32);
+        let (left, top) = cape_origin(slot);
+        let (left, top) = (left as f32, top as f32);
         let part = [
-            0.5 / face_w,
+            (left + 0.5) / sheet_w,
             (top + 0.5) / sheet_h,
-            1.0 - 0.5 / face_w,
+            (left + face_w - 0.5) / sheet_w,
             (top + face_h - 0.5) / sheet_h,
         ];
         self.picture(quad::CAPE, (x, y, w, h), part, tint, 0.0);
@@ -796,7 +865,8 @@ impl Ui {
     /// rectangle of the GUI sheet in any turn, both starting top left and going clockwise.
     pub fn quad(&mut self, x: f32, y: f32, pos: &[[f32; 2]; 4], uv: &[[f32; 2]; 4], tint: Color) {
         if tint[3] > 0.0 {
-            self.free_picture(quad::SPRITE, (x, y), pos, uv, tint);
+            let uv = self.pictures.corners(uv);
+            self.free_picture(quad::SPRITE, (x, y), pos, &uv, tint);
         }
     }
 
@@ -1177,10 +1247,11 @@ impl Ui {
         self.particles = [[None; 2]; PARTICLE_SHAPES];
         self.masks.clear();
         let fonts = [&mut self.mc, &mut self.parked_mc, &mut self.wide];
-        for mc in fonts.into_iter().flatten() {
+        for mc in fonts.into_iter().chain(&mut self.named).flatten() {
             mc.forget_glyphs();
         }
         self.uploads.restart();
+        self.colored.restart();
         self.generation = self.generation.wrapping_add(1);
         self.shelf_x = GLYPH_PADDING;
         self.shelf_y = GLYPH_PADDING;
@@ -1369,8 +1440,11 @@ pub struct UiRenderer {
     theme: wgpu::TextureView,
     icons: LazyTexture,
     capes: LazyTexture,
+    colored: LazyTexture,
     /// A clear texel, for the textures that hold nothing yet.
     empty: wgpu::TextureView,
+    /// The finer pictures of a resource pack.
+    fine: wgpu::TextureView,
     glint: wgpu::Texture,
     glint_view: wgpu::TextureView,
     repeat: wgpu::Sampler,
@@ -1406,7 +1480,7 @@ fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 
 /// The bindings of the samplers and textures, in the order [`UiRenderer::make_bind_group`] takes them.
 const SAMPLER_BINDINGS: [u32; 3] = [2, 5, 9];
-const TEXTURE_BINDINGS: [u32; 9] = [1, 3, 4, 6, 7, 8, 10, 11, 12];
+const TEXTURE_BINDINGS: [u32; 12] = [1, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14, 15];
 
 impl UiRenderer {
     pub fn new(
@@ -1451,11 +1525,8 @@ impl UiRenderer {
         let empty = Self::pixel_texture(device, queue, [0, 0, 0, 0]);
         let theme = empty.clone();
         let icons = LazyTexture::new(device, "ui server icons", ICON_SHEET);
-        let capes = LazyTexture::new(
-            device,
-            "ui cape faces",
-            (CAPE_FACE.0, CAPE_FACE.1 * CAPE_SLOTS),
-        );
+        let capes = LazyTexture::new(device, "ui cape faces", CAPE_SHEET);
+        let colored = LazyTexture::new(device, "ui coloured glyphs", (COLOR_SIZE, COLOR_SIZE));
         let glint = device.create_texture_with_data(
             queue,
             &wgpu::TextureDescriptor {
@@ -1534,6 +1605,9 @@ impl UiRenderer {
                 texture_entry(10),
                 texture_entry(11),
                 texture_entry(12),
+                texture_entry(13),
+                texture_entry(14),
+                texture_entry(15),
             ],
         });
         let bind_group = Self::make_bind_group(
@@ -1550,6 +1624,9 @@ impl UiRenderer {
                 &glint_view,
                 &empty,
                 &empty,
+                &empty,
+                &empty,
+                &view,
                 &empty,
             ],
         );
@@ -1641,6 +1718,8 @@ impl UiRenderer {
             theme,
             icons,
             capes,
+            colored,
+            fine: empty.clone(),
             empty,
             glint,
             glint_view,
@@ -1660,6 +1739,61 @@ impl UiRenderer {
         image: &mako_assets::Image,
     ) -> bool {
         self.write_gui_region(queue, [x, y, image.width, image.height], &image.rgba)
+    }
+
+    /// Uploads the pictures that are finer than their place on the sheet.
+    pub(crate) fn set_finer_pictures(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &GatedQueue,
+        pictures: &[&[Picture]],
+    ) -> Pictures {
+        if pictures.is_empty() {
+            self.fine = self.empty.clone();
+            self.rebuild_bind_group(device);
+            return Pictures::default();
+        }
+        let limit = device.limits().max_texture_dimension_2d;
+        let (sorted, sheet) = Pictures::new(pictures.iter().copied().flatten(), limit);
+        self.fine = if sheet.parts.is_empty() {
+            self.empty.clone()
+        } else {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("ui finer pictures"),
+                size: wgpu::Extent3d {
+                    width: sheet.width,
+                    height: sheet.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            for ([x, y], image) in &sheet.parts {
+                let mut destination = texture.as_image_copy();
+                destination.origin = wgpu::Origin3d { x: *x, y: *y, z: 0 };
+                queue.write_texture(
+                    destination,
+                    &image.rgba,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(image.width * 4),
+                        rows_per_image: Some(image.height),
+                    },
+                    wgpu::Extent3d {
+                        width: image.width,
+                        height: image.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+            texture.create_view(&Default::default())
+        };
+        self.rebuild_bind_group(device);
+        sorted
     }
 
     pub(crate) fn write_gui_region(
@@ -1731,6 +1865,7 @@ impl UiRenderer {
         let view = |texture: &LazyTexture| texture.view().unwrap_or_else(|| self.empty.clone());
         let [gui, cells, large_icons] = self.gui.each_ref().map(view);
         let (icons, capes) = (view(&self.icons), view(&self.capes));
+        let colored = view(&self.colored);
         self.bind_group = Self::make_bind_group(
             device,
             &self.layout,
@@ -1746,6 +1881,9 @@ impl UiRenderer {
                 &capes,
                 &cells,
                 &large_icons,
+                &self.fine,
+                &self.atlas_view,
+                &colored,
             ],
         );
     }
@@ -1866,12 +2004,15 @@ impl UiRenderer {
     }
 
     pub fn set_cape_face(&self, queue: &GatedQueue, slot: u16, rgba: &[u8]) -> bool {
-        if u32::from(slot) >= CAPE_SLOTS || rgba.len() != (CAPE_FACE.0 * CAPE_FACE.1 * 4) as usize {
+        if slot >= CAPE_FACES || rgba.len() != (CAPE_FACE.0 * CAPE_FACE.1 * 4) as usize {
             return false;
         }
         self.capes.write(
             queue,
-            [0, u32::from(slot) * CAPE_FACE.1, CAPE_FACE.0, CAPE_FACE.1],
+            {
+                let (left, top) = cape_origin(slot);
+                [left, top, CAPE_FACE.0, CAPE_FACE.1]
+            },
             rgba,
         );
         true
@@ -1933,12 +2074,13 @@ impl UiRenderer {
     ) {
         uniforms.set(Slot::Screen, bytemuck::bytes_of(&ScreenUniform::new(ui)));
         ui.uploads.send(queue, &self.atlas);
+        ui.colored.send(queue, &self.colored);
         self.send_cells(queue, &mut ui.cell_uploads);
         let mut changed = false;
-        for texture in self
-            .gui
-            .iter_mut()
-            .chain([&mut self.icons, &mut self.capes])
+        for texture in
+            self.gui
+                .iter_mut()
+                .chain([&mut self.icons, &mut self.capes, &mut self.colored])
         {
             changed |= texture.take_changed();
         }
@@ -2086,6 +2228,17 @@ mod tests {
     }
 
     #[test]
+    fn a_text_field_has_the_keyboard_for_the_frame_that_draws_it() {
+        let mut ui = Ui::new();
+        ui.begin(1280, 720, 2.0);
+        assert_eq!(ui.typing(), None);
+        ui.typing_at(4.0, 300.0, 100.0, 12.0);
+        assert_eq!(ui.typing(), Some([8.0, 600.0, 200.0, 24.0]));
+        ui.begin(1280, 720, 2.0);
+        assert_eq!(ui.typing(), None);
+    }
+
+    #[test]
     fn mask_icons_take_whole_art_steps() {
         for (wanted, side) in [
             (3.0, 16),
@@ -2179,6 +2332,7 @@ mod tests {
             ("CELLS_TOP", mako_assets::GUI_GLYPH_TOP),
             ("SKULLS_TOP", mako_assets::GUI_SKULL_TOP),
             ("LARGE_ICONS_TOP", mako_assets::GUI_ICONS_EXTRA_TOP),
+            ("FINE_TOP", GUI_HEIGHT),
         ] {
             let line = format!("const {name}: f32 = {top}.0;");
             assert!(shader.contains(&line), "{line}");

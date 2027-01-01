@@ -1,0 +1,185 @@
+{
+ "name": "bow_then_nothing_off_120",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    2,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    44
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect give @p minecraft:instant_health 1 4 true",
+  "attribute @p minecraft:movement_efficiency base reset",
+  "attribute @p minecraft:step_height base reset"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "WR",
+   "hotbar_keys": [
+    1
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "WU"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "hotbar_keys": [
+    2
+   ]
+  },
+  {
+   "ticks": 14,
+   "keys": "W"
+  },
+  {
+   "ticks": 4,
+   "keys": "W",
+   "hotbar_keys": [
+    1
+   ]
+  },
+  {
+   "ticks": 2,
+   "keys": "WU"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "hotbar_keys": [
+    2
+   ]
+  },
+  {
+   "ticks": 14,
+   "keys": "W"
+  },
+  {
+   "ticks": 4,
+   "keys": "W",
+   "hotbar_keys": [
+    1
+   ]
+  },
+  {
+   "ticks": 3,
+   "keys": "WU"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "hotbar_keys": [
+    2
+   ]
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 4,
+   "keys": "W",
+   "hotbar_keys": [
+    1
+   ]
+  },
+  {
+   "ticks": 5,
+   "keys": "WU"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "hotbar_keys": [
+    2
+   ]
+  },
+  {
+   "ticks": 14,
+   "keys": "W"
+  },
+  {
+   "ticks": 4,
+   "keys": "W",
+   "hotbar_keys": [
+    1
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "WU"
+  },
+  {
+   "ticks": 3,
+   "keys": "WU",
+   "hotbar_keys": [
+    2
+   ],
+   "still_held": true
+  },
+  {
+   "ticks": 14,
+   "keys": "WR"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:bow"
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:golden_apple",
+   "count": 16
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:shield"
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:arrow",
+   "count": 64
+  }
+ ],
+ "latency_ms": 120,
+ "offhand": {
+  "slot": 0,
+  "item": "minecraft:shield"
+ }
+}

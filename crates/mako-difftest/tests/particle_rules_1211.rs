@@ -5,6 +5,8 @@
 
 use mako_client_v774::v774_effects::Effects;
 use mako_client_v774::v774_entity_events::{self, Body};
+use mako_client_v774::v774_event_particles::{self, EventBlock};
+use mako_client_v774::v774_more_particles::ItemTexture;
 use mako_client_v774::v774_particles::Texture;
 use mako_particles::{Particle, Setting};
 use mako_protocol::v774::hud::SoundHolder;
@@ -358,4 +360,81 @@ fn set_paths_match_vanilla_1_21_11() {
     assert!((p.vel[1] + 0.033).abs() < 1e-6, "{:?}", p.vel);
     assert!((1.0 - p.pos[1] - 0.165).abs() < 0.01, "{:?}", p.pos);
     assert_eq!(p.colour, [0.86, 0.83, 0.63]);
+}
+
+/// `1.21.11-particles-settings`: thrown snowballs and eggs, both splash potion events and an eye
+/// of ender under each setting. Only the pieces of a broken block stay on Minimal.
+#[test]
+fn thrown_items_follow_the_particles_option_like_vanilla_1_21_11() {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("traces/1.21.11-particles-settings/counts.json"),
+    )
+    .expect("fixture");
+    let fixture: serde_json::Value = serde_json::from_str(&text).expect("json");
+    let item = ItemTexture {
+        solid: [0.0, 0.0, 1.0, 1.0],
+        quarters: [[0.5; 3]; 4],
+        texels: None,
+    };
+    for (setting, scenario) in [
+        (Setting::All, "items_all"),
+        (Setting::Decreased, "items_decreased"),
+        (Setting::Minimal, "items_minimal"),
+    ] {
+        let real = |from: u32, to: u32| -> u64 {
+            fixture[scenario]
+                .as_object()
+                .unwrap()
+                .iter()
+                .filter(|(tick, _)| (from..to).contains(&tick.parse().unwrap()))
+                .flat_map(|(_, classes)| classes.as_object().unwrap().values())
+                .map(|n| n.as_u64().unwrap())
+                .sum()
+        };
+        let made = |draw: &dyn Fn(&mut Effects)| {
+            let mut effects = Effects::new(17);
+            effects.set_setting(setting);
+            draw(&mut effects);
+            effects.particles().len() as f64
+        };
+        let cases = [
+            (
+                "thrown",
+                made(&|e| (0..4).for_each(|_| e.item_burst([0.5, 4.0, 6.5], &item))),
+                real(0, 30),
+            ),
+            (
+                "potion",
+                made(&|e| e.splash_potion([0.0, 4.0, 6.0], 0x385DC6, false, Some(item))),
+                real(30, 40),
+            ),
+            (
+                "instant potion",
+                made(&|e| e.splash_potion([0.0, 4.0, 6.0], 0xF82423, true, Some(item))),
+                real(40, 50),
+            ),
+            (
+                "eye of ender",
+                made(&|e| {
+                    v774_event_particles::draw(
+                        e,
+                        2003,
+                        0,
+                        [0, 4, 6],
+                        EventBlock::default(),
+                        Some(&item),
+                    );
+                }),
+                real(50, 60),
+            ),
+        ];
+        for (what, ours, real) in cases {
+            let real = real as f64;
+            assert!(
+                (ours - real).abs() <= real * 0.2,
+                "{setting:?} {what}: {ours} against {real}"
+            );
+        }
+    }
 }

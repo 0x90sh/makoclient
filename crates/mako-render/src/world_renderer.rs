@@ -48,7 +48,9 @@ const FADE_NEAR: f32 = 27.0;
 const FADE_STEPS: f64 = 64.0;
 pub const PAGE_VERTICES: u32 = 1 << 22;
 pub const PAGE_VERTICES_INTEGRATED: u32 = 1 << 18;
-pub const MAX_QUADS_PER_SECTION: u32 = 4096 * 6;
+/// Six faces a block is not enough for a section of hoppers or scaffolding. The cull records hold
+/// face counts in 16 bits, and a smallest page (`PAGE_VERTICES_INTEGRATED`) just fits this many.
+pub const MAX_QUADS_PER_SECTION: u32 = 0xFFFF;
 const SMALL_PAGES_PER_SIZE: usize = 4;
 /// How long an empty vertex page is kept, in case new sections come right away.
 const EMPTY_PAGE_KEPT: Duration = Duration::from_secs(1);
@@ -129,16 +131,19 @@ fn page_buffer(device: &wgpu::Device, vertices: u32) -> wgpu::Buffer {
 }
 
 const CPU_CULL_MAX_CHUNKS_ON_INTEGRATED: u32 = 12;
+const CPU_CULL_MAX_CHUNKS_ON_DISCRETE: u32 = 16;
 
 fn forced_gpu_culling(value: Option<std::ffi::OsString>) -> Option<bool> {
     value.map(|value| value != "0")
 }
 
 fn gpu_culling_for(forced: Option<bool>, integrated: bool, render_distance: Option<u32>) -> bool {
-    forced.unwrap_or_else(|| {
-        !integrated
-            || render_distance.is_none_or(|chunks| chunks > CPU_CULL_MAX_CHUNKS_ON_INTEGRATED)
-    })
+    let cpu_max = if integrated {
+        CPU_CULL_MAX_CHUNKS_ON_INTEGRATED
+    } else {
+        CPU_CULL_MAX_CHUNKS_ON_DISCRETE
+    };
+    forced.unwrap_or_else(|| render_distance.is_none_or(|chunks| chunks > cpu_max))
 }
 
 fn has_small_pages(device_type: wgpu::DeviceType) -> bool {
@@ -580,8 +585,10 @@ pub struct WorldRenderer {
     queue: GatedQueue,
     pipelines: Deferred<[wgpu::RenderPipeline; 4]>,
     /// The same passes for a 1.21.11 atlas, built when one is set.
-    pipelines_v774: Option<Deferred<[wgpu::RenderPipeline; 4]>>,
+    pipelines_v774: Option<[Deferred<[wgpu::RenderPipeline; 4]>; 2]>,
     translucent_depth: std::sync::OnceLock<wgpu::RenderPipeline>,
+    /// The same for the terrain of 1.21.11 (`v774::BehindGlass`).
+    glass_depth: std::sync::OnceLock<wgpu::RenderPipeline>,
     color_format: wgpu::TextureFormat,
     bind_group: wgpu::BindGroup,
     layout: wgpu::BindGroupLayout,
@@ -595,6 +602,8 @@ pub struct WorldRenderer {
     atlas_tiles: HashMap<String, UvRect>,
     /// How many smaller copies a 1.21.11 atlas brought; `None` with an atlas of 1.8.9.
     atlas_copies: Option<u8>,
+    atlas_guttered: bool,
+    ringed_tile: Vec<u8>,
     tile_override: Option<Vec<[f32; 4]>>,
     terrain: TerrainSettings,
     texture_filter: TextureFilter,
@@ -837,6 +846,18 @@ fn shader_tiles(
 fn own_copies(atlas: &BlockAtlas) -> Option<u8> {
     let copies = atlas.mips.as_ref()?.len();
     Some(copies.min(usize::from(ATLAS_LEVELS)) as u8)
+}
+
+/// `rgba`, a square of `size`, with its outer texels repeated once around it.
+fn ring(out: &mut Vec<u8>, size: usize, rgba: &[u8]) {
+    out.clear();
+    for row in 0..size + 2 {
+        let from = row.saturating_sub(1).min(size - 1) * size * 4;
+        let line = &rgba[from..from + size * 4];
+        out.extend_from_slice(&line[..4]);
+        out.extend_from_slice(line);
+        out.extend_from_slice(&line[line.len() - 4..]);
+    }
 }
 
 /// Goes through the gated queue, so the tiles share the frame's other uploads.
@@ -1187,21 +1208,32 @@ fn v774_pipelines(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     color_format: wgpu::TextureFormat,
-) -> Deferred<[wgpu::RenderPipeline; 4]> {
-    terrain_pipelines(
-        device,
-        layout,
-        color_format,
-        crate::v774::TERRAIN_SHADER.into(),
+) -> [Deferred<[wgpu::RenderPipeline; 4]>; 2] {
+    [
         [
             "vs_v774",
             "fs_v774_opaque",
             "fs_v774_cutout",
             "fs_v774_translucent",
         ],
-        Some(wgpu::Face::Back),
-        true,
-    )
+        [
+            "vs_v774",
+            "fs_v774_opaque_framed",
+            "fs_v774_cutout_framed",
+            "fs_v774_translucent_framed",
+        ],
+    ]
+    .map(|names| {
+        terrain_pipelines(
+            device,
+            layout,
+            color_format,
+            crate::v774::TERRAIN_SHADER.into(),
+            names,
+            Some(wgpu::Face::Back),
+            true,
+        )
+    })
 }
 
 impl WorldRenderer {
@@ -1227,8 +1259,8 @@ impl WorldRenderer {
         let can_cull = multi_draw && crate::cull::supported(device.features());
         let gpu_culling = forced_gpu_culling(std::env::var_os("MAKO_GPU_CULL"));
         let integrated = device_type == wgpu::DeviceType::IntegratedGpu;
-        // An integrated GPU gets the culling shaders when a render distance first asks for them.
-        let cull = (can_cull && gpu_culling_for(gpu_culling, integrated, Some(0))).then(|| {
+        // The culling shaders come when a render distance first asks for them.
+        let cull = (can_cull && gpu_culling == Some(true)).then(|| {
             log::info!("chunk sections are culled on the GPU (two-phase depth pyramid)");
             GpuCull::new(device)
         });
@@ -1384,6 +1416,7 @@ impl WorldRenderer {
                 .is_some()
                 .then(|| v774_pipelines(device, &layout, color_format)),
             translucent_depth: Default::default(),
+            glass_depth: Default::default(),
             color_format,
             bind_group,
             layout,
@@ -1396,6 +1429,8 @@ impl WorldRenderer {
             section_ids: instance_ids(device, FIRST_SECTION_SLOTS),
             atlas_tiles: atlas.tiles.clone(),
             atlas_copies,
+            atlas_guttered: atlas.gutter > 0,
+            ringed_tile: Vec::new(),
             tile_override: None,
             terrain,
             texture_filter: TextureFilter::default(),
@@ -1502,6 +1537,7 @@ impl WorldRenderer {
         self.companions = [None, None];
         self.checked = [false; 2];
         self.translucent_depth.take();
+        self.glass_depth.take();
     }
 
     /// Starts (or stops) keeping the block of each vertex on the GPU.
@@ -1596,6 +1632,39 @@ impl WorldRenderer {
             entities: false,
         };
         self.draw_kind(pass, TRANSLUCENT, false, Some(&look));
+    }
+
+    /// Whether see-through terrain of 1.21.11 is in view, which hides what is behind it.
+    pub(crate) fn shows_glass(&self) -> bool {
+        self.see_through_hides() && !self.translucent.is_empty()
+    }
+
+    /// Draws only the depth of the see-through terrain of 1.21.11.
+    pub(crate) fn draw_glass_depth(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let look = PackTerrain {
+            pipeline: self.glass_depth.get_or_init(|| {
+                let make = terrain_pipeline_factory(
+                    &self.device,
+                    &self.layout,
+                    self.color_format,
+                    crate::v774::TERRAIN_SHADER.into(),
+                    "vs_v774",
+                );
+                let back = Some(wgpu::Face::Back);
+                let hidden = wgpu::ColorWrites::empty();
+                make(
+                    "glass depth",
+                    "fs_v774_translucent",
+                    back,
+                    None,
+                    true,
+                    hidden,
+                )
+            }),
+            group: 0,
+            entities: false,
+        };
+        self.draw_translucent_with(pass, Some(&look));
     }
 
     /// Finds the sections for `draw_shadow`. `view_proj` maps positions relative to the render origin, and nothing
@@ -1807,22 +1876,20 @@ impl WorldRenderer {
         let levels = texture.mip_level_count();
         let mips = &mut self.tile_mips;
         let looks = &mut self.looks;
+        let mut ringed = self.atlas_guttered.then_some(&mut self.ringed_tile);
+        let mut write = |level: u32, x: u32, y: u32, size: u32, rgba: &[u8]| match &mut ringed {
+            Some(ringed) => {
+                ring(ringed, size as usize, rgba);
+                write_tile(queue, texture, level, x - 1, y - 1, size + 2, ringed);
+            }
+            None => write_tile(queue, texture, level, x, y, size, rgba),
+        };
         animator.advance(seconds, all, |update| {
             *looks += 1;
-            write_tile(
-                queue,
-                texture,
-                0,
-                update.x,
-                update.y,
-                update.size,
-                update.rgba,
-            );
+            write(0, update.x, update.y, update.size, update.rgba);
             if !update.mips.is_empty() {
                 for (level, rgba) in (1..levels).zip(update.mips) {
-                    write_tile(
-                        queue,
-                        texture,
+                    write(
                         level,
                         update.x >> level,
                         update.y >> level,
@@ -1833,15 +1900,7 @@ impl WorldRenderer {
                 return;
             }
             mips.for_each_level(update.rgba, update.size, levels, |level, size, rgba| {
-                write_tile(
-                    queue,
-                    texture,
-                    level,
-                    update.x >> level,
-                    update.y >> level,
-                    size,
-                    rgba,
-                );
+                write(level, update.x >> level, update.y >> level, size, rgba);
             });
         });
     }
@@ -1861,16 +1920,6 @@ impl WorldRenderer {
         let vertices = Box::new(VertexBytes(mesh.vertices));
         self.queue
             .write_buffer_shared(&place.buffer, place.offset, vertices);
-    }
-
-    pub fn upload_section(&mut self, pos: SectionPos, mesh: &SectionMesh) {
-        if mesh.sorted {
-            self.update_section(pos, mesh.clone());
-        } else if let Some(place) = self.place_section(pos, mesh) {
-            let vertices = bytemuck::cast_slice(&mesh.vertices);
-            self.queue
-                .write_buffer(&place.buffer, place.offset, vertices);
-        }
     }
 
     /// Puts the see-through faces in order for the camera and keeps them, to follow it.
@@ -1903,7 +1952,11 @@ impl WorldRenderer {
         if same {
             return None;
         }
-        if mesh.is_empty() || mesh.quad_count() > MAX_QUADS_PER_SECTION as usize {
+        let too_big = mesh.quad_count() > MAX_QUADS_PER_SECTION as usize;
+        if too_big {
+            log::warn!("{} faces are too many, dropping {pos:?}", mesh.quad_count());
+        }
+        if mesh.is_empty() || too_big {
             self.drop_resident(pos);
             return None;
         }
@@ -2128,6 +2181,7 @@ impl WorldRenderer {
     pub(crate) fn set_atlas(&mut self, atlas: &BlockAtlas) {
         self.atlas_tiles.clone_from(&atlas.tiles);
         self.atlas_copies = own_copies(atlas);
+        self.atlas_guttered = atlas.gutter > 0;
         self.companion_source = companion_source(atlas);
         self.atlas_texture = atlas_texture(&self.device, &self.queue, atlas);
         if atlas.mips.is_some() && self.pipelines_v774.is_none() {
@@ -2348,6 +2402,8 @@ impl WorldRenderer {
             section_ids: _,
             atlas_tiles: _,
             atlas_copies: _,
+            atlas_guttered: _,
+            ringed_tile: _,
             terrain: _,
             texture_filter: _,
             pages: _,
@@ -2388,6 +2444,7 @@ impl WorldRenderer {
             translucent: _,
             pipelines_v774: _,
             translucent_depth: _,
+            glass_depth: _,
             companion_source: _,
             companions: _,
             checked: _,
@@ -2712,9 +2769,15 @@ impl WorldRenderer {
         let one_sided = kind == CUTOUT && self.two_sided_sections == 0;
         let kind = if one_sided { CUTOUT_ONE_SIDED } else { kind };
         match &self.pipelines_v774 {
-            Some(pipelines) if self.atlas_copies.is_some() => &pipelines[kind],
+            Some(pipelines) if self.atlas_copies.is_some() => {
+                &pipelines[usize::from(self.reads_once())][kind]
+            }
             _ => &self.pipelines[kind],
         }
+    }
+
+    fn reads_once(&self) -> bool {
+        self.atlas_guttered && !matches!(self.texture_filter, TextureFilter::Anisotropic(_))
     }
 
     fn open_pages(&self) -> usize {
@@ -3480,13 +3543,15 @@ mod tests {
     }
 
     #[test]
-    fn integrated_gpus_cull_on_the_cpu_up_to_twelve_chunks_unless_forced() {
-        assert!(!gpu_culling_for(None, true, Some(8)));
-        assert!(!gpu_culling_for(None, true, Some(12)));
-        assert!(gpu_culling_for(None, true, Some(13)));
-        assert!(gpu_culling_for(None, true, None));
-        assert!(gpu_culling_for(None, false, Some(8)));
+    fn short_render_distances_cull_on_the_cpu_unless_forced() {
+        for (integrated, most) in [(true, 12), (false, 16)] {
+            assert!(!gpu_culling_for(None, integrated, Some(8)));
+            assert!(!gpu_culling_for(None, integrated, Some(most)));
+            assert!(gpu_culling_for(None, integrated, Some(most + 1)));
+            assert!(gpu_culling_for(None, integrated, None));
+        }
         assert!(gpu_culling_for(Some(true), true, Some(8)));
+        assert!(gpu_culling_for(Some(true), false, Some(8)));
         assert!(!gpu_culling_for(Some(false), false, Some(32)));
         assert_eq!(forced_gpu_culling(Some("0".into())), Some(false));
         assert_eq!(forced_gpu_culling(Some("1".into())), Some(true));
@@ -3509,12 +3574,12 @@ mod tests {
         let mut r = renderer();
         let far = SectionPos { x: 9, y: 4, z: 9 };
         r.advance_fades(0.75, Vec3::ZERO, 0.05);
-        r.upload_section(far, &quad());
+        r.update_section(far, quad());
         assert_eq!(r.fading.len(), 1);
         r.clear();
         r.reset_fades();
         assert_eq!(r.fading.len(), 0);
-        r.upload_section(far, &quad());
+        r.update_section(far, quad());
         assert_eq!(r.fading.len(), 0);
     }
 
@@ -3523,10 +3588,10 @@ mod tests {
         let mut r = renderer();
         let far = SectionPos { x: 9, y: 4, z: 9 };
         r.advance_fades(0.75, Vec3::ZERO, 0.05);
-        r.upload_section(far, &quad());
+        r.update_section(far, quad());
         r.advance_fades(0.75, Vec3::ZERO, 0.5);
         r.remove_section(far);
-        r.upload_section(far, &quad());
+        r.update_section(far, quad());
         assert_eq!(r.fading.len(), 1);
         r.advance_fades(0.75, Vec3::ZERO, 0.5);
         assert_eq!(r.fading.len(), 1);
@@ -3544,14 +3609,14 @@ mod tests {
         // It came while the loading screen was open, before the first frame of the world.
         r.update_section(far, empty(Connectivity::OPEN));
         r.advance_fades(0.75, Vec3::ZERO, 0.05);
-        r.upload_section(far, &quad());
+        r.update_section(far, quad());
         assert!(r.fading.is_empty());
         r.update_section(far, empty(Connectivity::OPEN));
-        r.upload_section(far, &quad());
+        r.update_section(far, quad());
         assert!(r.fading.is_empty());
         r.update_section(far, empty(Connectivity::OPEN));
         r.remove_section(far);
-        r.upload_section(far, &quad());
+        r.update_section(far, quad());
         assert_eq!(r.fading.len(), 1, "it was unloaded in between");
     }
 
@@ -3562,7 +3627,7 @@ mod tests {
         let far = SectionPos { x: 9, y: 4, z: 9 };
         let stamp = |r: &WorldRenderer| r.slots[r.lookup[&far] as usize].unwrap().stamp;
         r.advance_fades(0.75, Vec3::ZERO, 0.05);
-        r.upload_section(far, &quad());
+        r.update_section(far, quad());
         assert_eq!(stamp(&r), fade_stamp(0.05));
         r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
         r.advance_fades(0.75, Vec3::ZERO, 0.5);
@@ -3571,7 +3636,7 @@ mod tests {
         r.advance_fades(0.75, Vec3::ZERO, 0.5);
         assert_eq!(stamp(&r), 0);
         assert!(!r.dirty_slots.is_empty(), "the new origin is written");
-        r.upload_section(SectionPos { x: 0, y: 0, z: 0 }, &quad());
+        r.update_section(SectionPos { x: 0, y: 0, z: 0 }, quad());
         assert!(r.fading.is_empty(), "near sections show at once");
     }
 
@@ -3701,8 +3766,27 @@ mod tests {
         let last = |copies, levels| table(copies, levels)[MAX_TILES - 1];
         assert_eq!(last(Some(2), 4), [width.ilog2() as f32, 2.0, 4.0, 0.0]);
         assert_eq!(last(Some(2), 1)[1], 1.0);
+        assert!(!r.reads_once());
+        r.set_atlas(&BlockAtlas { gutter: 16, ..new });
+        assert!(r.reads_once());
+        r.set_texture_filter(TextureFilter::Anisotropic(1));
+        assert!(!r.reads_once());
         r.set_atlas(&old);
         assert!(!r.see_through_hides());
+    }
+
+    #[test]
+    fn a_ring_repeats_the_outer_texels() {
+        let rgba: Vec<u8> = (1..=4).flat_map(|i| [i; 4]).collect();
+        let mut out = vec![9; 128];
+        ring(&mut out, 2, &rgba);
+        let texels: Vec<u8> = out
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|texel| texel[0])
+            .collect();
+        assert_eq!(texels, [1, 1, 2, 2, 1, 1, 2, 2, 3, 3, 4, 4, 3, 3, 4, 4]);
     }
 
     #[test]
@@ -4066,15 +4150,30 @@ mod tests {
         r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
     }
 
-    #[test]
-    fn empty_pages_are_given_back_and_their_places_used_again() {
-        let mut r = renderer();
-        let big = |quads: usize| SectionMesh {
+    fn big(quads: usize) -> SectionMesh {
+        SectionMesh {
             vertices: vec![quad().vertices[0]; quads * 4],
             counts: [quads as u32 * 4, 0, 0],
             face_counts: [[quads as u32 * 4, 0, 0, 0, 0, 0, 0], [0; 7], [0; 7]],
             ..quad()
-        };
+        }
+    }
+
+    #[test]
+    fn a_section_full_of_many_faced_blocks_is_drawn() {
+        let mut r = renderer();
+        // Three layers of 1.8.9 hoppers with 42 faces each.
+        r.update_section(pos(0), big(3 * 256 * 42));
+        r.update_section(pos(1), big(MAX_QUADS_PER_SECTION as usize));
+        assert!(r.contains_section(pos(0)) && r.contains_section(pos(1)));
+        // The smallest page takes the biggest section.
+        const { assert!(MAX_QUADS_PER_SECTION * 4 <= PAGE_VERTICES_INTEGRATED) };
+        assert_eq!(index_data().last(), Some(&(MAX_QUADS_PER_SECTION * 4 - 1)));
+    }
+
+    #[test]
+    fn empty_pages_are_given_back_and_their_places_used_again() {
+        let mut r = renderer();
         let most = MAX_QUADS_PER_SECTION as usize;
         r.page_vertices = MAX_QUADS_PER_SECTION * 4;
         r.largest_page = r.page_vertices;
@@ -4107,14 +4206,8 @@ mod tests {
         r.page_vertices = MAX_QUADS_PER_SECTION * 4;
         r.largest_page = r.page_vertices;
         let quads = MAX_QUADS_PER_SECTION as usize / 4;
-        let part = || SectionMesh {
-            vertices: vec![quad().vertices[0]; quads * 4],
-            counts: [quads as u32 * 4, 0, 0],
-            face_counts: [[quads as u32 * 4, 0, 0, 0, 0, 0, 0], [0; 7], [0; 7]],
-            ..quad()
-        };
         for x in 0..80 {
-            r.update_section(pos(x), part());
+            r.update_section(pos(x), big(quads));
         }
         assert_eq!(r.open_pages(), 20);
         for x in (0..80).filter(|x| x % 4 != 0) {

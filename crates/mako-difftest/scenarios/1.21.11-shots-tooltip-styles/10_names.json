@@ -1,0 +1,179 @@
+{
+ "name": "names",
+ "wire": true,
+ "tooltips": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -9,
+    3,
+    -6
+   ],
+   "to": [
+    9,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "command": "give @a minecraft:stone[custom_name=\"Plain\"]"
+  },
+  {
+   "tick": 4,
+   "command": "give @a minecraft:stone[custom_name={text:\"Red\",color:\"red\"}]"
+  },
+  {
+   "tick": 6,
+   "command": "give @a minecraft:stone[custom_name={text:\"Upright\",italic:false}]"
+  },
+  {
+   "tick": 8,
+   "command": "give @a minecraft:stone[custom_name={text:\"Marks\",bold:true,underlined:true,strikethrough:true}]"
+  },
+  {
+   "tick": 10,
+   "command": "give @a minecraft:stone[custom_name={text:\"Magic\",obfuscated:true,color:\"gold\"}]"
+  },
+  {
+   "tick": 12,
+   "command": "give @a minecraft:stone[custom_name=[\"\",{text:\"G\",color:\"#ff0000\"},{text:\"r\",color:\"#ff8800\"},{text:\"a\",color:\"#ffff00\",italic:false}]]"
+  },
+  {
+   "tick": 14,
+   "command": "give @a minecraft:stone[custom_name={text:\"\",italic:false,extra:[{text:\"\ue001\",color:\"white\"},{text:\" Menu \",color:\"gold\"},{text:\"AB\",font:\"mako:hud\"}]}]"
+  },
+  {
+   "tick": 16,
+   "command": "give @a minecraft:stone[custom_name={text:\"\",extra:[{sprite:\"block/stone\"},{player:{texture:\"entity/player/wide/steve\"}},\"icon\"]}]"
+  },
+  {
+   "tick": 18,
+   "command": "give @a minecraft:stone[custom_name={text:\"Shadow\",shadow_color:-65536}]"
+  },
+  {
+   "tick": 20,
+   "command": "give @a minecraft:stone[custom_name={text:\"None\",shadow_color:0}]"
+  },
+  {
+   "tick": 22,
+   "command": "give @a minecraft:stone[item_name=\"Item\"]"
+  },
+  {
+   "tick": 24,
+   "command": "give @a minecraft:stone[item_name={text:\"Item\",color:\"aqua\"}]"
+  },
+  {
+   "tick": 26,
+   "command": "give @a minecraft:stone[item_name={text:\"Slant\",italic:true}]"
+  },
+  {
+   "tick": 28,
+   "command": "give @a minecraft:stone[item_name={text:\"Item\"},custom_name={text:\"Custom\",color:\"green\"}]"
+  },
+  {
+   "tick": 30,
+   "command": "give @a minecraft:enchanted_golden_apple[custom_name=\"Rare\"]"
+  },
+  {
+   "tick": 32,
+   "command": "give @a minecraft:enchanted_golden_apple[custom_name={text:\"Own\",color:\"white\"}]"
+  },
+  {
+   "tick": 34,
+   "command": "give @a minecraft:diamond_sword[enchantments={sharpness:5},custom_name=\"Blade\"]"
+  },
+  {
+   "tick": 36,
+   "command": "give @a minecraft:stone[rarity=\"epic\",item_name=\"Epic\"]"
+  },
+  {
+   "tick": 38,
+   "command": "give @a minecraft:stone[custom_name={translate:\"block.minecraft.dirt\"}]"
+  },
+  {
+   "tick": 40,
+   "command": "give @a minecraft:stone[custom_name={translate:\"%s and %s\",with:[{text:\"one\",color:\"red\"},\"two\"],color:\"blue\"}]"
+  },
+  {
+   "tick": 42,
+   "command": "give @a minecraft:stone[custom_name=\"\u00a7cOld \u00a7lcodes\"]"
+  },
+  {
+   "tick": 44,
+   "command": "give @a minecraft:stone[custom_name=\"\"]"
+  },
+  {
+   "tick": 46,
+   "command": "give @a minecraft:stone[custom_name={text:\"Two\\nlines\"}]"
+  },
+  {
+   "tick": 48,
+   "command": "give @a minecraft:written_book[written_book_content={title:\"Title\",author:\"Author\",pages:[],generation:0,resolved:true}]"
+  },
+  {
+   "tick": 50,
+   "command": "give @a minecraft:written_book[written_book_content={title:\"\u00a7cTitle\",author:\"\u00a7aAuthor\",pages:[],generation:1,resolved:true}]"
+  },
+  {
+   "tick": 52,
+   "command": "give @a minecraft:written_book[written_book_content={title:\"Title\",author:\"Author\",pages:[],generation:2,resolved:true},custom_name={text:\"Own\",color:\"gold\"}]"
+  },
+  {
+   "tick": 54,
+   "command": "give @a minecraft:player_head[profile={name:\"Ann\",id:[I;1,2,3,4]}]"
+  },
+  {
+   "tick": 56,
+   "command": "give @a minecraft:player_head[profile={name:\"Ann\",id:[I;1,2,3,4]},custom_name={text:\"Skull\",color:\"red\",italic:false}]"
+  },
+  {
+   "tick": 58,
+   "command": "give @a minecraft:player_head[profile={name:\"Ann\",id:[I;1,2,3,4]},item_name=\"Trophy\"]"
+  },
+  {
+   "tick": 60,
+   "command": "give @a minecraft:shield[base_color=\"red\",item_name=\"Guard\"]"
+  },
+  {
+   "tick": 62,
+   "command": "give @a minecraft:shield[base_color=\"red\",custom_name={text:\"Wall\",color:\"dark_red\"}]"
+  },
+  {
+   "tick": 64,
+   "command": "give @a minecraft:compass[lodestone_tracker={tracked:false},item_name=\"Way\"]"
+  },
+  {
+   "tick": 66,
+   "command": "give @a minecraft:compass[lodestone_tracker={tracked:false},custom_name={text:\"Way\",italic:false}]"
+  },
+  {
+   "tick": 68,
+   "command": "give @a minecraft:filled_map[map_id=5,custom_name={text:\"Treasure\",color:\"blue\",italic:false}]"
+  },
+  {
+   "tick": 70,
+   "command": "give @a minecraft:potion[potion_contents={potion:\"minecraft:swiftness\"},item_name=\"Drink\"]"
+  },
+  {
+   "tick": 72,
+   "command": "give @a minecraft:written_book[written_book_content={title:\"Title\",author:\"Author\",pages:[],generation:3,resolved:true},item_name=\"Tale\"]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 82,
+   "keys": ""
+  }
+ ]
+}

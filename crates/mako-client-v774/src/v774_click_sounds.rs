@@ -13,6 +13,7 @@ use mako_physics_v774::EntityUse;
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::slot::{DataComponent, EitherHolder, RegistryHolder, Slot};
 use mako_world_v774::RegistryLookups;
+use mako_world_v774::block_sounds::use_event;
 use mako_world_v774::bundle::BundleSound;
 use serde_json::{Map, Value};
 
@@ -103,30 +104,6 @@ pub struct OnBlock {
     pub place: Place,
 }
 
-/// The kind of wood in the names of the events of `block`; plain wood has none for gates.
-fn hinge_event(block: &str, part: &str, open: bool) -> String {
-    let wood = if block.starts_with("cherry_") {
-        "cherry_wood_"
-    } else if block.starts_with("bamboo_") {
-        "bamboo_wood_"
-    } else if block.starts_with("crimson_") || block.starts_with("warped_") {
-        "nether_wood_"
-    } else if block.contains("copper_") {
-        "copper_"
-    } else if part == "fence_gate" {
-        ""
-    } else {
-        "wooden_"
-    };
-    let action = match (part, open) {
-        ("button", _) => "click_on",
-        // It is open now, so this click closes it.
-        (_, true) => "close",
-        (_, false) => "open",
-    };
-    format!("block.{wood}{part}.{action}")
-}
-
 /// What a click that `block` or `item` takes with a swing sounds like, without the sound of a
 /// placed block. `reacts` says that the block takes the click whatever is held. `item` has no
 /// namespace.
@@ -152,13 +129,8 @@ pub fn on_block<'a>(
             {
                 continue;
             }
-            let stone = matches!(block, "stone_button" | "polished_blackstone_button");
             return Some(OnBlock {
-                event: if stone {
-                    "block.stone_button.click_on".into()
-                } else {
-                    hinge_event(block, part, property("open") == Some("true")).into()
-                },
+                event: use_event(block, part, property("open") == Some("true")).into(),
                 manner: if part == "button" { PLAIN } else { HINGE },
                 place: Place::Block,
             });
@@ -472,18 +444,39 @@ pub fn emptied(bucket: &str, at: [i32; 3]) -> Option<ClickSound> {
     })
 }
 
+/// A bottle of water: a potion that holds `minecraft:water`.
+pub const WATER_BOTTLE: &str = "minecraft:potion";
+
 /// An empty bucket or bottle takes the liquid of `block`. Both take water out of a waterlogged
 /// block as well, a bucket also powder snow (Minecraft Wiki, Bucket and Glass Bottle).
-pub fn filled(item: &str, block: &str, waterlogged: bool, feet: [f64; 3]) -> Option<ClickSound> {
+/// The item that comes of it stands beside the sound.
+pub fn filled(
+    item: &str,
+    block: &str,
+    waterlogged: bool,
+    feet: [f64; 3],
+) -> Option<(&'static str, ClickSound)> {
     let water = waterlogged || matches!(block, "water" | "bubble_column");
-    let (event, category) = match (item.strip_prefix("minecraft:").unwrap_or(item), block) {
-        ("glass_bottle", _) if water => ("item.bottle.fill", Category::Neutral),
-        ("bucket", _) if water => ("item.bucket.fill", Category::Player),
-        ("bucket", "lava") => ("item.bucket.fill_lava", Category::Player),
-        ("bucket", "powder_snow") => ("item.bucket.fill_powder_snow", Category::Player),
+    let (full, event, category) = match (item.strip_prefix("minecraft:").unwrap_or(item), block) {
+        ("glass_bottle", _) if water => (WATER_BOTTLE, "item.bottle.fill", Category::Neutral),
+        ("bucket", _) if water => (
+            "minecraft:water_bucket",
+            "item.bucket.fill",
+            Category::Player,
+        ),
+        ("bucket", "lava") => (
+            "minecraft:lava_bucket",
+            "item.bucket.fill_lava",
+            Category::Player,
+        ),
+        ("bucket", "powder_snow") => (
+            "minecraft:powder_snow_bucket",
+            "item.bucket.fill_powder_snow",
+            Category::Player,
+        ),
         _ => return None,
     };
-    Some(from_player(event.into(), category, 1.0, feet))
+    Some((full, from_player(event.into(), category, 1.0, feet)))
 }
 
 #[cfg(test)]

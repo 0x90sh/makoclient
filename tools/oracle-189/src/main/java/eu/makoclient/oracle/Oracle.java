@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.minecraft.client.util.ScreenshotUtils;
 import org.lwjgl.opengl.Display;
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import java.io.File;
 import java.io.IOException;
@@ -35,6 +36,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.gui.screen.ingame.SignEditScreen;
+import net.minecraft.network.packet.s2c.play.SignEditorOpenS2CPacket;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.sound.SoundCategory;
 import net.minecraft.client.sound.SoundInstance;
@@ -106,6 +108,7 @@ import net.minecraft.network.packet.s2c.play.EntityTrackerUpdateS2CPacket;
 import net.minecraft.network.packet.s2c.play.EntityVelocityUpdateS2CPacket;
 import net.minecraft.network.packet.s2c.play.EntityAnimationS2CPacket;
 import net.minecraft.network.packet.s2c.play.ExplosionS2CPacket;
+import net.minecraft.network.packet.s2c.play.ParticleS2CPacket;
 import net.minecraft.network.packet.s2c.play.GameStateChangeS2CPacket;
 import net.minecraft.network.packet.s2c.play.HealthUpdateS2CPacket;
 import net.minecraft.network.packet.s2c.play.InventoryS2CPacket;
@@ -184,8 +187,11 @@ public final class Oracle {
 	private List<Map<String, Object>> sounds = new ArrayList<>();
 	private List<List<Integer>> velocityUpdates = new ArrayList<>();
 	private boolean inSoundPacket;
+	private final List<Map<String, Object>> readWire = Collections.synchronizedList(new ArrayList<>());
+	private boolean lanOpen;
 	private final List<Particle> spawned = new ArrayList<>();
 	private List<Map<String, Object>> births = new ArrayList<>();
+	private List<String> added = new ArrayList<>();
 
 	public static Oracle get() {
 		return INSTANCE;
@@ -228,7 +234,7 @@ public final class Oracle {
 				boot(mc);
 				break;
 			case WAIT_WORLD:
-				if (mc.player != null && mc.world != null && serverPlayer(mc) != null) {
+				if (mc.player != null && mc.world != null && serverPlayer(mc) != null && SkinProbe.done(mc, outDir)) {
 					IntegratedServer world = mc.getServer();
 					world.submit(() -> {
 						ServerWorld overworld = world.getWorld(0);
@@ -326,6 +332,9 @@ public final class Oracle {
 					if (scenario.windows()) {
 						initial.put("ui", uiState(mc));
 					}
+					if (scenario.screenWire) {
+						initial.put("read", takeRead());
+					}
 					if (scenario.sounds) {
 						EntityAccessor entity = (EntityAccessor) mc.player;
 						Map<String, Object> sound = new LinkedHashMap<>();
@@ -340,6 +349,7 @@ public final class Oracle {
 					tick = 0;
 					spawned.clear();
 					births = new ArrayList<>();
+					added = new ArrayList<>();
 					received = new ArrayList<>();
 					sounds = new ArrayList<>();
 					velocityUpdates = new ArrayList<>();
@@ -358,6 +368,13 @@ public final class Oracle {
 				state.put("packets", packets);
 				if (mc.currentScreen instanceof SignEditScreen) {
 					state.put("sign_editor", true);
+				}
+				if (scenario.screenWire) {
+					state.put("read", takeRead());
+					state.put("paused", mc.isPaused());
+					if (mc.currentScreen != null) {
+						state.put("screen", PlainScreen.state(mc.currentScreen));
+					}
 				}
 				if (scenario.sounds) {
 					state.put("sounds", sounds);
@@ -386,6 +403,9 @@ public final class Oracle {
 						lights.add(one);
 					}
 					state.put("light", lights);
+				}
+				if (scenario.entityLightProbe.length > 0) {
+					state.put("entity_light", entityLight(mc));
 				}
 				if (scenario.windows()) {
 					state.put("ui", uiState(mc));
@@ -447,9 +467,13 @@ public final class Oracle {
 					}
 					state.put("particles", alive);
 				}
-				if (scenario.hitParticles) {
+				if (scenario.hitParticles || scenario.bornParticles) {
 					state.put("hit_particles", births);
 					births = new ArrayList<>();
+				}
+				if (scenario.countParticles) {
+					state.put("added_particles", added);
+					added = new ArrayList<>();
 				}
 				if (combat) {
 					state.put("entities", boxes);
@@ -511,13 +535,33 @@ public final class Oracle {
 	}
 
 	public boolean screenInput(Screen screen) {
-		if (!enabled || phase != Phase.RUN || !(screen instanceof HandledScreen)) {
+		if (!enabled || phase != Phase.RUN) {
 			return false;
+		}
+		if (!(screen instanceof HandledScreen)) {
+			return scenario.screenWire && pressScreen(screen);
 		}
 		MinecraftClient mc = MinecraftClient.getInstance();
 		for (Scenario.Event event : scenario.events) {
 			if (event.tick == tick && event.ui != null && event.ui.open == null && mc.currentScreen == screen) {
 				ui(mc, (HandledScreen) screen, event.ui);
+			}
+		}
+		return true;
+	}
+
+	private boolean pressScreen(Screen screen) {
+		for (Scenario.Event event : scenario.events) {
+			if (event.tick != tick || event.press == null || MinecraftClient.getInstance().currentScreen != screen) {
+				continue;
+			}
+			shiftNow = event.press.shift;
+			controlNow = event.press.ctrl;
+			try {
+				PlainScreen.press(screen, event.press);
+			} finally {
+				shiftNow = null;
+				controlNow = null;
 			}
 		}
 		return true;
@@ -615,6 +659,25 @@ public final class Oracle {
 		return hex(buf);
 	}
 
+	/** A packet as the client's network thread gets it, also while the world is still being set up. */
+	public void readOnConnection(Packet<?> packet) {
+		if (!enabled || scenario == null || !scenario.screenWire || !PlainScreen.reads(packet)) {
+			return;
+		}
+		Map<String, Object> r = new LinkedHashMap<>();
+		r.put("type", packet.getClass().getSimpleName());
+		r.put("wire", packetWire(packet));
+		readWire.add(r);
+	}
+
+	private List<Map<String, Object>> takeRead() {
+		synchronized (readWire) {
+			List<Map<String, Object>> taken = new ArrayList<>(readWire);
+			readWire.clear();
+			return taken;
+		}
+	}
+
 	private static String hex(PacketByteBuf buf) {
 		byte[] bytes = new byte[buf.readableBytes()];
 		buf.getBytes(buf.readerIndex(), bytes);
@@ -649,6 +712,31 @@ public final class Oracle {
 			throw new UncheckedIOException(e);
 		}
 		log("screenshot " + name);
+	}
+
+	/** The packed light an entity is drawn with, which the client gives for a part of a tick. */
+	private List<List<Integer>> entityLight(MinecraftClient mc) {
+		java.lang.reflect.Method packed = null;
+		for (java.lang.reflect.Method method : Entity.class.getMethods()) {
+			if (method.getReturnType() == int.class && Arrays.equals(method.getParameterTypes(), new Class<?>[] {float.class})) {
+				if (packed != null) {
+					throw new IllegalStateException("two light methods: " + packed + " " + method);
+				}
+				packed = method;
+			}
+		}
+		List<List<Integer>> lights = new ArrayList<>();
+		for (double[] at : scenario.entityLightProbe) {
+			Entity player = new OtherClientPlayerEntity(mc.world, new GameProfile(new UUID(1L, 2L), "probe"));
+			player.updatePosition(at[0], at[1], at[2]);
+			try {
+				int light = (Integer) packed.invoke(player, 1.0F);
+				lights.add(Arrays.asList(light >> 20 & 15, light >> 4 & 15));
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+		}
+		return lights;
 	}
 
 	private void boot(MinecraftClient mc) {
@@ -740,6 +828,9 @@ public final class Oracle {
 			mc.options.particle = target.shotParticles ? 0 : 2;
 			mc.options.perspective = target.perspective;
 		}
+		if (target.particleSetting != null) {
+			mc.options.particle = target.particleSetting;
+		}
 		if (mc.currentScreen != null) {
 			mc.player.closeHandledScreen();
 		}
@@ -751,6 +842,12 @@ public final class Oracle {
 			mc.player.fallDistance = 0.0F;
 		}
 		((ScreenHandlerAccessor) mc.player.playerScreenHandler).makoSetActionId((short) 0);
+		readWire.clear();
+		if (target.lan && !lanOpen) {
+			lanOpen = true;
+			// The mapping calls "open to LAN" getPort: it answers with the port.
+			log("open to the network at " + server.getPort(LevelInfo.GameMode.CREATIVE, target.cheats));
+		}
 		server.submit(() -> {
 			ServerWorld world = server.getWorld(0);
 			if (clear != null) {
@@ -769,6 +866,9 @@ public final class Oracle {
 			}
 			for (Scenario.SignText sign : target.signs) {
 				placeSign(server, sign);
+			}
+			for (String command : target.commands) {
+				log("command " + command + ": " + server.getCommandManager().execute(server, command));
 			}
 			if (shots) {
 				world.setTimeOfDay(target.time == null ? 6000L : target.time);
@@ -884,6 +984,10 @@ public final class Oracle {
 					}
 				});
 			}
+			if (event.command != null) {
+				String command = event.command;
+				server.submit(() -> log("command " + command + ": " + server.getCommandManager().execute(server, command)));
+			}
 			if (event.explosion != null) {
 				Scenario.Blast blast = event.explosion;
 				mc.getNetworkHandler().onExplosion(new ExplosionS2CPacket(blast.at[0], blast.at[1], blast.at[2],
@@ -934,6 +1038,29 @@ public final class Oracle {
 			}
 			if (event.serverClose) {
 				server.submit(() -> serverPlayer(mc).closeHandledScreen());
+			}
+			if (event.clientParticle != null) {
+				String hex = event.clientParticle;
+				byte[] body = new byte[hex.length() / 2];
+				for (int i = 0; i < body.length; i++) {
+					body[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+				}
+				ParticleS2CPacket packet = new ParticleS2CPacket();
+				try {
+					packet.read(new PacketByteBuf(Unpooled.wrappedBuffer(body)));
+				} catch (java.io.IOException e) {
+					throw new IllegalStateException(e);
+				}
+				packet.apply(mc.getNetworkHandler());
+			}
+			if (event.openSign != null) {
+				BlockPos at = new BlockPos(event.openSign[0], event.openSign[1], event.openSign[2]);
+				server.submit(() -> serverPlayer(mc).networkHandler.sendPacket(new SignEditorOpenS2CPacket(at)));
+			}
+			if (event.sendMode != null) {
+				float mode = event.sendMode;
+				abilitiesTouched = true;
+				server.submit(() -> serverPlayer(mc).networkHandler.sendPacket(new GameStateChangeS2CPacket(3, mode)));
 			}
 			if (event.particle != null) {
 				Scenario.Spawn spawn = event.particle;
@@ -1190,6 +1317,12 @@ public final class Oracle {
 	}
 
 	public void addedHitParticle(Particle particle) {
+		if (receiving() && scenario.countParticles) {
+			added.add(particle.getClass().getSimpleName());
+		}
+		if (receiving() && scenario.bornParticles) {
+			births.add(ParticleProbe.state(particle, true));
+		}
 		if (receiving() && scenario.hitParticles
 				&& "DamageParticle".equals(particle.getClass().getSimpleName())) {
 			births.add(ParticleProbe.state(particle, true));
@@ -2034,6 +2167,14 @@ public final class Oracle {
 						Integer.toHexString(Float.floatToRawIntBits((float) use.getHitPosition().x)),
 						Integer.toHexString(Float.floatToRawIntBits((float) use.getHitPosition().y)),
 						Integer.toHexString(Float.floatToRawIntBits((float) use.getHitPosition().z))));
+			}
+		} else if (scenario.screenWire) {
+			List<ByteBuf> buffers = PlainScreen.buffers(packet);
+			int[] starts = buffers.stream().mapToInt(ByteBuf::readerIndex).toArray();
+			p.put("type", packet.getClass().getSimpleName());
+			p.put("wire", packetWire(packet));
+			for (int i = 0; i < starts.length; i++) {
+				buffers.get(i).readerIndex(starts[i]);
 			}
 		} else {
 			return;

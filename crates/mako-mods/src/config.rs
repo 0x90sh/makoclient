@@ -149,11 +149,14 @@ pub struct ModConfig {
     /// The title screen and menus show the theme chosen in the launcher (its picture, figure, logo and colours)
     /// instead of `menu_theme`. On by default; picking a built-in theme in the game turns it off.
     pub launcher_theme: bool,
+    pub copy_screenshots: bool,
     /// A `.makotheme` from the game's themes folder applied in the game, whose pictures and colours the title
     /// screen and menus show (before the launcher's theme). A plain file name.
     theme_file: Option<String>,
     /// The picked shader pack: a plain folder or `.zip` name in the shader packs folder.
     shader_pack: Option<String>,
+    /// The player's own kill sound: a plain file name in the kill sounds folder.
+    kill_sound_file: Option<String>,
     pub panel_opacity: f32,
     pub gui_height: GuiHeight,
     /// The in-game HUD colours of the theme on screen. Never saved: the game sets it from the theme file when
@@ -317,14 +320,27 @@ impl Default for ModConfig {
             wallpaper: Wallpaper::default(),
             accent: DEFAULT_ACCENT,
             launcher_theme: true,
+            copy_screenshots: false,
             theme_file: None,
             shader_pack: None,
+            kill_sound_file: None,
             panel_opacity: 0.0,
             gui_height: GuiHeight::default(),
             hud_theme: crate::HudColors::default(),
             peakstone_placements: BTreeMap::new(),
         }
     }
+}
+
+/// A `.wav` or `.ogg` file name with no folders in it.
+pub fn is_sound_file_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    name.len() <= 128
+        && name.len() > ".wav".len()
+        && (lower.ends_with(".wav") || lower.ends_with(".ogg"))
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\', ':'])
+        && !name.chars().any(char::is_control)
 }
 
 fn opaque(rgba: u32, alpha: bool) -> u32 {
@@ -428,6 +444,7 @@ pub(crate) fn number(entry: &Map<String, Value>, key: &str) -> Option<f32> {
 }
 
 pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    crate::settle(path);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -508,6 +525,17 @@ impl ModConfig {
             .map(|(info, _)| info.id)
     }
 
+    pub fn kill_sound_file(&self) -> Option<&str> {
+        self.kill_sound_file.as_deref()
+    }
+
+    /// Keeps a plain sound file name (see [`is_sound_file_name`]); anything else clears it.
+    pub fn set_kill_sound_file(&mut self, name: Option<&str>) {
+        self.kill_sound_file = name
+            .filter(|name| is_sound_file_name(name))
+            .map(str::to_owned);
+    }
+
     /// The theme file applied in the game whose pictures show, if any.
     pub fn theme_file(&self) -> Option<&str> {
         self.theme_file.as_deref()
@@ -559,8 +587,12 @@ impl ModConfig {
         if let Some(on) = root.get("launcher_theme").and_then(Value::as_bool) {
             config.launcher_theme = on;
         }
+        if let Some(on) = root.get("copy_screenshots").and_then(Value::as_bool) {
+            config.copy_screenshots = on;
+        }
         config.set_theme_file(root.get("theme_file").and_then(Value::as_str));
         config.set_shader_pack(root.get("shader_pack").and_then(Value::as_str));
+        config.set_kill_sound_file(root.get("kill_sound_file").and_then(Value::as_str));
         if let Some(accent) = root
             .get("accent")
             .and_then(Value::as_str)
@@ -687,11 +719,18 @@ impl ModConfig {
         root.insert("button_style".into(), Value::from(self.button_style.name()));
         root.insert("wallpaper".into(), Value::from(self.wallpaper.key()));
         root.insert("launcher_theme".into(), Value::from(self.launcher_theme));
+        root.insert(
+            "copy_screenshots".into(),
+            Value::from(self.copy_screenshots),
+        );
         if let Some(file) = &self.theme_file {
             root.insert("theme_file".into(), Value::from(file.as_str()));
         }
         if let Some(pack) = &self.shader_pack {
             root.insert("shader_pack".into(), Value::from(pack.as_str()));
+        }
+        if let Some(file) = &self.kill_sound_file {
+            root.insert("kill_sound_file".into(), Value::from(file.as_str()));
         }
         root.insert(
             "accent".into(),
@@ -721,6 +760,7 @@ impl ModConfig {
     }
 
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        crate::settle(path);
         let file = match std::fs::File::open(path) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -738,6 +778,10 @@ impl ModConfig {
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         write_atomically(path, self.to_json().as_bytes())
+    }
+
+    pub fn save_later(&self, path: &Path) {
+        crate::save_behind(path, self.to_json().into_bytes());
     }
 
     pub fn enabled(&self, id: &str) -> bool {
@@ -893,6 +937,9 @@ impl ModConfig {
         }
         if id == crate::SHADERS {
             self.shader_pack = None;
+        }
+        if id == crate::KILL_SOUNDS {
+            self.kill_sound_file = None;
         }
         if let Some(i) = Self::index(id) {
             let State {
@@ -1310,6 +1357,23 @@ mod tests {
     }
 
     #[test]
+    fn copy_screenshots_is_off_by_default_and_saved() {
+        assert!(!ModConfig::default().copy_screenshots);
+        let on = ModConfig::from_json("{\"copy_screenshots\": true}").unwrap();
+        assert!(on.copy_screenshots);
+        assert!(
+            ModConfig::from_json(&on.to_json())
+                .unwrap()
+                .copy_screenshots
+        );
+        assert!(
+            !ModConfig::from_json("{\"copy_screenshots\": 1}")
+                .unwrap()
+                .copy_screenshots
+        );
+    }
+
+    #[test]
     fn launcher_theme_is_on_by_default_and_saved() {
         assert!(ModConfig::default().launcher_theme);
         let off = ModConfig::from_json("{\"launcher_theme\": false}").unwrap();
@@ -1481,6 +1545,27 @@ mod tests {
         std::fs::write(&path, vec![b' '; MAX_CONFIG_BYTES as usize + 10]).unwrap();
         assert!(matches!(ModConfig::load(&path), Err(ConfigError::TooLarge)));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_own_kill_sound_is_a_plain_sound_file_name() {
+        let mut config = ModConfig::default();
+        config.set_kill_sound_file(Some("Bell.WAV"));
+        assert_eq!(config.kill_sound_file(), Some("Bell.WAV"));
+        for bad in [
+            "../bell.wav",
+            "a/b.ogg",
+            "c:bell.ogg",
+            ".wav",
+            "bell.mp3",
+            "",
+        ] {
+            config.set_kill_sound_file(Some(bad));
+            assert_eq!(config.kill_sound_file(), None, "{bad}");
+        }
+        config.set_kill_sound_file(Some("bell.ogg"));
+        config.reset(crate::KILL_SOUNDS);
+        assert_eq!(config.kill_sound_file(), None);
     }
 
     #[test]

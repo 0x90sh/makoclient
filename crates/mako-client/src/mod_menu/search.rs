@@ -2,10 +2,12 @@
 //! later letter only filters it.
 
 use super::{
-    BUILTIN, FILTERS, Glyph, Hit, Item, ModMenu, Page, Rect, SECTIONS, StoreView, TEXT, Ui, Weight,
-    centered_text, chevron_right, contains_query, glyph_icon, locker, mod_icon, outline, profiles,
-    query_offset, rgb, rgba, search_query, shop, split_line,
+    BUILTIN, FILTERS, Glyph, Hit, Item, ModMenu, Page, Rect, Row, SECTIONS, SWITCH_H, SWITCH_W,
+    SettingKind, StoreView, TEXT, Ui, Weight, centered_text, chevron_right, contains_query,
+    glyph_icon, locker, mod_icon, outline, profiles, query_offset, rgb, rgba, search_query, shop,
+    split_line,
 };
+use crate::mods::Mods;
 use crate::options_menu::{OptionsMenu, Spot};
 use mako_inventory::text_edit::TextEdit;
 use mako_render::Color;
@@ -91,9 +93,9 @@ const PLACES: [(Place, &str, &str, &str); 11] = [
     ),
     (
         Place::Locker,
-        "Locker",
+        "Cosmetics",
         "Your capes and hats",
-        "cosmetics wardrobe skin equip",
+        "locker wardrobe skin equip",
     ),
     (
         Place::Store(StoreView::Home),
@@ -395,11 +397,11 @@ impl ModMenu {
         let mut index = std::mem::take(&mut self.search.index);
         index.0.clear();
         let everything = self.only.is_none();
-        if everything {
-            if self.peakstone.reach.is_none() {
-                self.open_peakstone();
-            }
-            for (place, name, hint, keywords) in PLACES {
+        if everything && self.peakstone.reach.is_none() {
+            self.open_peakstone();
+        }
+        for (place, name, hint, keywords) in PLACES {
+            if everything || place == Place::Locker {
                 index.add(Target::Place(place), name, "Page", (hint, ""), keywords);
             }
         }
@@ -418,6 +420,7 @@ impl ModMenu {
             );
         }
         self.index_settings(&mut index);
+        self.index_locker(&mut index);
         if everything {
             self.index_cosmetics(&mut index);
             for (at, status) in self.peakstone.installed.iter().enumerate() {
@@ -440,7 +443,7 @@ impl ModMenu {
             }
         }
         for &(at, info) in &offered {
-            for item in Self::mod_items(info) {
+            for item in self.mod_items(info) {
                 let (label, hint) = match item {
                     Item::Setting(slot) => {
                         let def = &info.settings[slot];
@@ -534,9 +537,58 @@ impl ModMenu {
                 "cosmetics",
             );
         }
+    }
+
+    fn index_locker(&self, index: &mut Index) {
         for (at, (name, _)) in locker::TABS.into_iter().enumerate() {
-            index.add(Target::LockerTab(at), name, "Locker", ("", ""), "cosmetics");
+            index.add(Target::LockerTab(at), name, "Cosmetics", ("", ""), "locker");
         }
+    }
+
+    /// The on/off switch a result carries: what pressing it does and whether it is on.
+    pub(super) fn result_switch(&self, target: Target, mods: &Mods) -> Option<(Hit, bool)> {
+        Some(match target {
+            Target::Mod(at, None) => {
+                let id = BUILTIN[at].id;
+                if mods.reason(id).is_some() {
+                    return None;
+                }
+                (Hit::Toggle(at), mods.config.enabled(id))
+            }
+            Target::Mod(at, Some(Item::Setting(slot))) => {
+                let info = &BUILTIN[at];
+                let def = &info.settings[slot];
+                if !matches!(def.kind, SettingKind::Toggle { .. }) {
+                    return None;
+                }
+                let on = mods.config.flag(info.id, def.key);
+                (Hit::Setting(at, slot, 1), on)
+            }
+            Target::Row(section, slot) => {
+                let editor = mods.config.hud_editor;
+                match *self.rows_of(SECTIONS[section].0).get(slot)? {
+                    Row::Flag(flag) => (Hit::Flag(flag), flag.get(&self.game)),
+                    Row::Blur => (Hit::EditorBlur, editor.blur),
+                    Row::CopyScreenshots => (Hit::CopyScreenshots, mods.config.copy_screenshots),
+                    Row::Guides => (Hit::EditorGuides, editor.guides),
+                    Row::Snap => (Hit::EditorSnap, editor.snap),
+                    Row::LauncherTheme => {
+                        let on = mods.config.launcher_theme;
+                        (Hit::LauncherTheme(!on), on)
+                    }
+                    _ => return None,
+                }
+            }
+            Target::Installed(at) => {
+                let status = self.peakstone.installed.get(at)?;
+                (Hit::PeakstoneToggle(at), status.enabled)
+            }
+            Target::Option(spot) => {
+                let on = OptionsMenu::switched_on(spot, &self.game)?;
+                (Hit::OptionSwitch(spot), on)
+            }
+            _ => return None,
+        })
     }
 
     pub(super) fn select_result(&mut self, delta: isize) {
@@ -666,7 +718,7 @@ impl ModMenu {
         glyph_icon(ui, glyph, center, 7.2, color);
     }
 
-    pub(super) fn draw_results(&mut self, ui: &mut Ui, list: Rect) {
+    pub(super) fn draw_results(&mut self, ui: &mut Ui, list: Rect, mods: &Mods) {
         if self.peakstone_counts() != self.search.peakstone {
             let selected = self.search.selected;
             self.build_index();
@@ -723,7 +775,9 @@ impl ModMenu {
             let y = list.y + self.search.tops[row] - offset;
             let rect = Rect::new(list.x, y, list.w - 8.0, RESULT_H);
             let hit = Hit::SearchResult(target);
-            let hovered = self.is_hovered(hit);
+            let switch = self.result_switch(target, mods);
+            let hovered =
+                self.is_hovered(hit) || switch.is_some_and(|(switch, _)| self.is_hovered(switch));
             let selected = row == self.search.selected && self.focus.is_none();
             if hovered || selected {
                 ui.rect(rect.x, rect.y, rect.w, rect.h, self.palette.card_hover, 5.0);
@@ -753,9 +807,18 @@ impl ModMenu {
                 self.palette.muted,
             );
 
+            let control = Rect::new(
+                rect.x + rect.w - 20.0 - SWITCH_W,
+                y + (RESULT_H - SWITCH_H) / 2.0,
+                SWITCH_W,
+                SWITCH_H,
+            );
             let entry = &self.search.index.0[at];
             let query = &self.search.query;
-            let right = rect.x + rect.w - 22.0;
+            let right = match switch {
+                Some(_) => control.x - 8.0,
+                None => rect.x + rect.w - 22.0,
+            };
             let source = ui.text_width(&entry.parent, 6.2, Weight::SemiBold);
             ui.text(
                 right - source,
@@ -801,12 +864,15 @@ impl ModMenu {
                 (rgba(TEXT, 0.72), self.palette.accent_text),
             );
             self.push(rect, hit);
+            if let Some((switch, on)) = switch {
+                self.toggle(ui, control, switch, on);
+            }
         }
         self.set_clip(ui, None);
         self.scrollbar(
             ui,
             Rect::new(list.x + list.w - 2.5, list.y, 2.5, list.h),
-            self.list_scroll,
+            super::scrollbar::Scroller::List,
             content,
         );
     }

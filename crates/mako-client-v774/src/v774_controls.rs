@@ -7,6 +7,7 @@
 
 use mako_physics_v774::Input;
 use mako_render::MoveInput;
+use winit::keyboard::KeyCode;
 
 use crate::game_options::GameOptions;
 use crate::keybinds::{Action, Bind, KeyBinds};
@@ -36,6 +37,9 @@ pub struct Controls {
     sprint_key: bool,
     toolbar_binds: [Bind; 2],
     toolbar_held: [bool; 2],
+    /// Sneak and sprint were switched on when a screen took the keys: they come back with them.
+    sneak_waits: bool,
+    sprint_waits: bool,
 }
 
 /// What a hotbar key does to the saved hotbars while one of their keys is held.
@@ -63,6 +67,8 @@ impl Controls {
             sprint_key: false,
             toolbar_binds: [Bind::None; 2],
             toolbar_held: [false; 2],
+            sneak_waits: false,
+            sprint_waits: false,
         };
         controls.apply_options(options);
         controls
@@ -81,6 +87,8 @@ impl Controls {
 
     /// Releases every held key, for example when a screen takes the input.
     pub fn clear(&mut self) {
+        self.sneak_waits |= self.sneak_toggled();
+        self.sprint_waits |= self.sprint_toggled();
         self.forward = false;
         self.back = false;
         self.left = false;
@@ -89,6 +97,15 @@ impl Controls {
         self.sneak = false;
         self.sprint_key = false;
         self.toolbar_held = [false; 2];
+    }
+
+    /// A death without its screen lets go of sneak and sprint, and only a key that is still down
+    /// brings them back (`102_`, `103_` and `108_` in `1.21.11-held-keys`).
+    pub fn die(&mut self) {
+        self.sneak = false;
+        self.sprint_key = false;
+        self.sneak_waits = false;
+        self.sprint_waits = false;
     }
 
     /// Loading wins when both keys are held (`1.21.11-creative-hotbars`).
@@ -100,13 +117,24 @@ impl Controls {
         }
     }
 
-    /// Applies the keys still physically held when the game takes the input back, like vanilla
-    /// re-reading the keyboard on regaining focus. Only movement, sneak and sprint keys count;
-    /// toggled sneak and sprint keep their state and attack, use and the rest are not re-fired.
-    pub fn resume(&mut self, held: &[Bind]) {
+    /// Applies the keys still physically held when the game takes the input back, whatever they are
+    /// bound to; `held` has no mouse button, those have to be pressed again. Toggled sneak and
+    /// sprint come back as they were, held or not (`1.21.11-held-keys`). Returns what else the keys
+    /// are bound to, for the caller to hold again.
+    pub fn resume(&mut self, held: &[Bind]) -> Vec<Action> {
+        if std::mem::take(&mut self.sneak_waits) && self.toggle_sneak {
+            self.sneak = true;
+        }
+        if std::mem::take(&mut self.sprint_waits) && self.toggle_sprint {
+            self.sprint_key = true;
+        }
+        let mut others = Vec::new();
         for bind in held {
             if *bind == Bind::None {
                 continue;
+            }
+            for (toolbar, down) in self.toolbar_binds.iter().zip(&mut self.toolbar_held) {
+                *down |= toolbar == bind;
             }
             let actions: Vec<Action> = Action::ALL
                 .into_iter()
@@ -121,10 +149,11 @@ impl Controls {
                     Action::Jump => self.jump = true,
                     Action::Sneak if !self.toggle_sneak => self.sneak = true,
                     Action::Sprint if !self.toggle_sprint => self.sprint_key = true,
-                    _ => {}
+                    _ => others.push(action),
                 }
             }
         }
+        others
     }
 
     /// The action of a bind that works whatever screen is open: screenshot and fullscreen.
@@ -168,7 +197,7 @@ impl Controls {
         actions
     }
 
-    /// Hold mode follows the key; Toggle mode flips on each fresh press.
+    /// Hold mode follows the key; Toggle mode flips on each press.
     fn hold_or_toggle(state: &mut bool, toggle: bool, pressed: bool, repeat: bool) {
         if !toggle {
             *state = pressed;
@@ -239,6 +268,24 @@ impl Controls {
     }
 }
 
+/// Whether the repeats of a held key count as presses, as they do in the real client: they drop, use,
+/// attack, open and close windows and switch a toggled key again (`1.21.11-held-keys`, `drop_held` and
+/// the scenes after it). The keys that never repeated on the display it was recorded with don't.
+pub fn repeats(key: KeyCode) -> bool {
+    !matches!(
+        key,
+        KeyCode::ShiftLeft
+            | KeyCode::ShiftRight
+            | KeyCode::ControlLeft
+            | KeyCode::ControlRight
+            | KeyCode::AltLeft
+            | KeyCode::AltRight
+            | KeyCode::SuperLeft
+            | KeyCode::SuperRight
+            | KeyCode::CapsLock
+    )
+}
+
 /// The number the options file has for this value: 0.73, not the 0.7300000190734863 the single
 /// precision holds.
 fn as_written(value: f32) -> f64 {
@@ -287,8 +334,6 @@ impl HotbarWheel {
 
 #[cfg(test)]
 mod tests {
-    use winit::keyboard::KeyCode;
-
     use super::*;
 
     fn controls() -> Controls {
@@ -434,6 +479,68 @@ mod tests {
         c.resume(&[Bind::Key(winit::keyboard::KeyCode::ShiftLeft)]);
         assert!(!c.sneak_toggled());
         assert!(!c.input().shift);
+    }
+
+    /// `01_list_through_chest`, `60_dig_on_a_key_through_chest`, `61_eat_on_a_key_through_chest`.
+    #[test]
+    fn resume_names_the_other_keys_that_are_still_down() {
+        let mut options = GameOptions::default();
+        options.apply_lines("key_key.attack:key.keyboard.g");
+        let mut c = Controls::new(&options);
+        let held = [KeyCode::Tab, KeyCode::KeyG, KeyCode::KeyW, KeyCode::KeyC].map(Bind::Key);
+        assert_eq!(c.resume(&held), [Action::PlayerList, Action::Attack]);
+        assert_eq!(c.toolbar(), Some(Toolbar::Save));
+        assert!(c.resume(&[Bind::None]).is_empty());
+    }
+
+    /// `55_toggled_sneak_through_chest` to `59`, `75` to `80`.
+    #[test]
+    fn a_toggled_key_comes_back_with_the_keys_of_the_game() {
+        let mut c = controls();
+        (c.toggle_sneak, c.toggle_sprint) = (true, true);
+        for code in [KeyCode::ShiftLeft, KeyCode::ControlLeft] {
+            c.bind_changed(Bind::Key(code), true, false);
+            c.bind_changed(Bind::Key(code), false, false);
+        }
+        assert!(c.sneak_toggled() && c.sprint_toggled());
+        // A second screen opens before the game had the keys back.
+        c.clear();
+        c.clear();
+        assert_eq!(c.input(), Input::default());
+        c.resume(&[]);
+        assert!(c.sneak_toggled() && c.sprint_toggled());
+        // Switched off, it stays off, also with its key down.
+        c.bind_changed(Bind::Key(KeyCode::ShiftLeft), true, false);
+        c.clear();
+        c.resume(&[Bind::Key(KeyCode::ShiftLeft)]);
+        assert!(!c.sneak_toggled() && c.sprint_toggled());
+    }
+
+    /// `102_toggled_sneak_immediate_respawn`, `108_keys_held_through_immediate_respawn`.
+    #[test]
+    fn a_death_without_its_screen_forgets_the_toggled_keys() {
+        let mut c = controls();
+        c.toggle_sprint = true;
+        for code in [KeyCode::KeyA, KeyCode::ShiftLeft, KeyCode::ControlLeft] {
+            c.bind_changed(Bind::Key(code), true, false);
+        }
+        c.die();
+        assert_eq!(
+            c.input(),
+            Input {
+                left: true,
+                ..Input::default()
+            }
+        );
+        c.clear();
+        c.resume(&[Bind::Key(KeyCode::ShiftLeft)]);
+        assert!(c.input().shift && !c.input().sprint);
+    }
+
+    #[test]
+    fn keys_repeat_but_shift_and_control_do_not() {
+        assert!(repeats(KeyCode::KeyQ) && repeats(KeyCode::Tab) && repeats(KeyCode::F5));
+        assert!(!repeats(KeyCode::ShiftLeft) && !repeats(KeyCode::ControlRight));
     }
 
     #[test]

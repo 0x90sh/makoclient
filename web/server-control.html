@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Server Control – Mako Rust Minecraft Client</title>
-<meta name="description" content="Mako is a Rust Minecraft client for 1.8.9. See every feature a server can turn off for its players with the mako:control plugin channel.">
+<meta name="description" content="Mako is a Rust Minecraft client for 1.8.9 and 1.21.11. See every feature a server can turn off for its players with the mako:control plugin channel.">
 <meta name="theme-color" content="#02060f">
 <meta property="og:title" content="Server Control – Mako Rust Minecraft Client">
 <meta property="og:description" content="Every feature of the Rust Minecraft client Mako that a server can turn off.">
@@ -118,6 +118,7 @@
         <tr><td><code>day_counter</code></td><td>Day counter</td><td>Shows the in-game day, counted like the F3 screen.</td><td>Off</td></tr>
         <tr><td><code>stopwatch</code></td><td>Stopwatch</td><td>A stopwatch on a key: press to start, again to stop, again to reset.</td><td>Off</td></tr>
         <tr><td><code>combo_counter</code></td><td>Combo counter</td><td>Counts your hits on players in a row without taking damage.</td><td>Off</td></tr>
+        <tr><td><code>trade_indicator</code></td><td>Trade indicator</td><td>Shows how much more or less health you have than the last player you hit.</td><td>Off</td></tr>
         <tr><td><code>health_indicator</code></td><td>Health indicator</td><td>Shows the health of other players under their name tag and above mobs.</td><td>Off</td></tr>
         <tr><td><code>block_info</code></td><td>Block info</td><td>Shows the name of the block you are looking at and the tool it needs.</td><td>Off</td></tr>
         <tr><td><code>cooldowns</code></td><td>Cooldowns</td><td>Shows a timer after you throw an ender pearl or eat a golden apple.</td><td>Off</td></tr>
@@ -153,9 +154,10 @@
         <tr><td><code>action_bar</code></td><td>Action bar</td><td>Moves and resizes the text above the hotbar that servers send. Drawing only.</td><td>Off</td></tr>
         <tr><td><code>tnt_countdown</code></td><td>TNT countdown</td><td>Shows the seconds left above lit TNT.</td><td>Off</td></tr>
         <tr><td><code>chunk_borders</code></td><td>Chunk borders</td><td>Draws lines on the edges of the chunk you stand in, like F3+G.</td><td>Off</td></tr>
-        <tr><td><code>hitbox</code></td><td>Hitbox</td><td>Colors the F3+B hitboxes. The boxes keep the vanilla size and never show whether a target is in reach.</td><td>Off</td></tr>
+        <tr><td><code>hitbox</code></td><td>Hitbox</td><td>Shows entity hitboxes at their vanilla size. They never show whether a target is in reach.</td><td>Off</td></tr>
         <tr><td><code>items_2d</code></td><td>2D items</td><td>Draws dropped items as flat pictures that face you, one per stack. Blocks stay 3D. Drawing only.</td><td>Off</td></tr>
         <tr><td><code>item_physics</code></td><td>Item physics</td><td>Dropped items lie flat on the ground instead of floating and spinning. Drawing only: where items are and when you pick them up stays vanilla.</td><td>Off</td></tr>
+        <tr><td><code>wavy_cape</code></td><td>Wavy cape</td><td>Capes ripple in waves while their wearer moves, yours and other players'. Drawing only.</td><td>Off</td></tr>
         <tr><td><code>kill_sounds</code></td><td>Kill sounds</td><td>Plays a sound of your choice on your screen when a player you just hit dies. Only you hear it.</td><td>Off</td></tr>
         <tr><td><code>scroll_tooltips</code></td><td>Scrollable tooltips</td><td>Scroll item tooltips that are taller than the screen with the mouse wheel.</td><td>Off</td></tr>
         <tr><td><code>environment</code></td><td>Environment</td><td>Sets your own time of day, weather, fog and clouds. Only you see it.</td><td>Off</td></tr>

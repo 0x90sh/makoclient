@@ -1,26 +1,22 @@
-//! What the Mods and Packs pages share: icons loaded off the UI thread and cached, the short message at the top of
-//! a page, and the pure helpers both lists use.
+//! What the Mods and Packs pages share: icons loaded off the UI thread and cached, and the pure helpers both lists
+//! use.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use slint::{
-    ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Weak,
-};
+use slint::{Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer};
 
-use crate::ui::{AppWindow, ListRow};
+use crate::ui::ListRow;
 
 /// Icons are drawn 3 rem (48 px) wide; 96 px stays sharp on a 2x screen.
 const ICON_SIDE: u32 = 96;
 const WORKERS: usize = 3;
-
-pub const TOAST_TIME: Duration = Duration::from_millis(3500);
-pub const ERROR_TOAST_TIME: Duration = Duration::from_millis(6000);
+/// Decoded icons are about 36 KB each.
+const MAX_ICONS: usize = 256;
 
 type Job = Box<dyn FnOnce() -> Option<String> + Send>;
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
@@ -38,6 +34,19 @@ impl Entry {
     fn usable(&self, now: Instant) -> bool {
         self.pixels.is_some() || now.duration_since(self.at) < FAILED_RETRY
     }
+}
+
+fn keep(cache: &mut HashMap<String, Entry>, key: String, entry: Entry) {
+    if cache.len() >= MAX_ICONS
+        && !cache.contains_key(&key)
+        && let Some(oldest) = cache
+            .iter()
+            .min_by_key(|(_, entry)| entry.at)
+            .map(|(key, _)| key.clone())
+    {
+        cache.remove(&oldest);
+    }
+    cache.insert(key, entry);
 }
 
 /// Decoded icons by key and the keys being fetched.
@@ -67,7 +76,8 @@ impl Icons {
                     let Ok(Ok((key, job))) = next else { return };
                     let pixels = job().and_then(|uri| decode(&uri));
                     if let Ok(mut cache) = icons.cache.lock() {
-                        cache.insert(
+                        keep(
+                            &mut cache,
                             key.clone(),
                             Entry {
                                 pixels,
@@ -140,18 +150,23 @@ fn decode(uri: &str) -> Option<Pixels> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
         .ok()?;
+    pixels(bytes, ICON_SIDE)
+}
+
+/// The pixels of a picture file, made smaller when a side is longer than `side`.
+pub fn pixels(bytes: Vec<u8>, side: u32) -> Option<Pixels> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
-    // An icon is at most 512 KB, but a small file can still unpack to a huge picture.
+    // The files are not large, but a small file can still unpack to a huge picture.
     let mut limits = image::Limits::no_limits();
     limits.max_image_width = Some(4096);
     limits.max_image_height = Some(4096);
     limits.max_alloc = Some(64 * 1024 * 1024);
     reader.limits(limits);
     let picture = reader.decode().ok()?;
-    let picture = if picture.width() > ICON_SIDE || picture.height() > ICON_SIDE {
-        picture.thumbnail(ICON_SIDE, ICON_SIDE)
+    let picture = if picture.width() > side || picture.height() > side {
+        picture.thumbnail(side, side)
     } else {
         picture
     };
@@ -159,37 +174,6 @@ fn decode(uri: &str) -> Option<Pixels> {
     let mut pixels = Pixels::new(rgba.width(), rgba.height());
     pixels.make_mut_bytes().copy_from_slice(rgba.as_raw());
     Some(pixels)
-}
-
-/// A running counter so that only the newest toast clears itself.
-#[derive(Default)]
-pub struct Toasts(Arc<AtomicU64>);
-
-impl Toasts {
-    /// Shows `text` through `set` (the page's `toast` property) and clears it after `time`, unless a newer one
-    /// replaced it.
-    pub fn show(
-        &self,
-        window: &Weak<AppWindow>,
-        text: &str,
-        time: Duration,
-        set: fn(&AppWindow, SharedString),
-    ) {
-        let seq = self.0.fetch_add(1, Ordering::Relaxed) + 1;
-        let current = self.0.clone();
-        let text = SharedString::from(text);
-        let _ = window.upgrade_in_event_loop(move |app| {
-            set(&app, text);
-            let window = app.as_weak();
-            slint::Timer::single_shot(time, move || {
-                if current.load(Ordering::Relaxed) == seq
-                    && let Some(app) = window.upgrade()
-                {
-                    set(&app, SharedString::new());
-                }
-            });
-        });
-    }
 }
 
 /// The first letter of a name, upper case, for an icon without a picture (`[...name][0]?.toUpperCase()`).
@@ -210,6 +194,25 @@ pub fn locale_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_oldest_icon_makes_room_when_the_cache_is_full() {
+        let start = Instant::now();
+        let entry = |age: u64| Entry {
+            pixels: None,
+            at: start + Duration::from_secs(age),
+        };
+        let mut cache = HashMap::new();
+        for at in 0..MAX_ICONS as u64 {
+            keep(&mut cache, at.to_string(), entry(at));
+        }
+        keep(&mut cache, "1".into(), entry(1000));
+        assert_eq!(cache.len(), MAX_ICONS);
+        assert!(cache.contains_key("0"));
+        keep(&mut cache, "new".into(), entry(1001));
+        assert_eq!(cache.len(), MAX_ICONS);
+        assert!(!cache.contains_key("0") && cache.contains_key("new"));
+    }
 
     #[test]
     fn a_failed_icon_is_tried_again_after_a_while() {

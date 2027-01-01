@@ -8,6 +8,7 @@ use crate::aabb::{Aabb, COLLISION_EPSILON};
 use crate::block_shapes::{self, PixelBoxes};
 use crate::math::floor_double;
 use crate::outline::{self, Outline};
+use crate::pistons;
 use mako_world_v774::position::outline_offset;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -25,6 +26,7 @@ pub enum BlockKind {
     PackedIce,
     BlueIce,
     SoulSand,
+    Mud,
     SoulSoil,
     Farmland,
     PowderSnow,
@@ -258,6 +260,9 @@ pub struct BlockPhysics {
     /// Whether water beside a drop is held back here, where that differs from what
     /// [`Self::is_solid_support`] says.
     pub water_wall: Option<bool>,
+    /// The ladder an open trapdoor carries on when it is the block right above it: the one that
+    /// faces the same way (`1.21.11-moves-audit` `trapdoor_same`).
+    pub ladder_top: Option<BlockKind>,
 }
 
 impl Default for BlockPhysics {
@@ -290,6 +295,7 @@ impl BlockPhysics {
         speed_factor: 1.0,
         jump_factor: 1.0,
         water_wall: None,
+        ladder_top: None,
     };
 
     pub const SOLID: Self = Self {
@@ -298,6 +304,7 @@ impl BlockPhysics {
         speed_factor: 1.0,
         jump_factor: 1.0,
         water_wall: None,
+        ladder_top: None,
     };
 
     pub fn is_liquid(self) -> bool {
@@ -421,9 +428,21 @@ fn classify_entry<'a>(
     entry: &BlockEntry,
     property: impl Fn(&str) -> Option<&'a str>,
 ) -> BlockPhysics {
+    let ladder_top = (entry.short_name.ends_with("_trapdoor") && property("open") == Some("true"))
+        .then(|| ladder_kind(property("facing")));
     BlockPhysics {
         water_wall: water_wall(&entry.short_name),
+        ladder_top,
         ..solid_physics(entry, property)
+    }
+}
+
+fn ladder_kind(facing: Option<&str>) -> BlockKind {
+    match facing {
+        Some("south") => BlockKind::LadderSouth,
+        Some("east") => BlockKind::LadderEast,
+        Some("west") => BlockKind::LadderWest,
+        _ => BlockKind::LadderNorth,
     }
 }
 
@@ -503,6 +522,11 @@ fn solid_physics<'a>(
             jump_factor: 1.0,
             ..BlockPhysics::SOLID
         },
+        // As low as soul sand (`1.21.11-push-out-low`), though its outline is a whole cube.
+        "mud" => BlockPhysics {
+            kind: BlockKind::Mud,
+            ..BlockPhysics::SOLID
+        },
         "soul_soil" => BlockPhysics {
             kind: BlockKind::SoulSoil,
             ..BlockPhysics::SOLID
@@ -527,12 +551,7 @@ fn solid_physics<'a>(
             ..BlockPhysics::AIR
         },
         "ladder" => BlockPhysics {
-            kind: match property("facing") {
-                Some("south") => BlockKind::LadderSouth,
-                Some("east") => BlockKind::LadderEast,
-                Some("west") => BlockKind::LadderWest,
-                _ => BlockKind::LadderNorth,
-            },
+            kind: ladder_kind(property("facing")),
             ..BlockPhysics::AIR
         },
         "vine"
@@ -661,7 +680,7 @@ struct StatePhysics {
 type StateKey = (
     BlockKind,
     [u32; 3],
-    Option<bool>,
+    (Option<bool>, Option<BlockKind>),
     Option<Outline>,
     FluidState,
     FluidState,
@@ -702,11 +721,12 @@ impl StatePhysics {
             speed_factor,
             jump_factor,
             water_wall,
+            ladder_top,
         } = self.physics;
         (
             kind,
             [friction, speed_factor, jump_factor].map(f32::to_bits),
-            water_wall,
+            (water_wall, ladder_top),
             self.outline,
             self.water,
             self.lava,
@@ -819,7 +839,9 @@ pub fn push_block_boxes(physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut
         | BlockKind::PackedIce
         | BlockKind::BlueIce
         | BlockKind::SoulSoil => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 1.0, bz + 1.0)),
-        BlockKind::SoulSand => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 0.875, bz + 1.0)),
+        BlockKind::SoulSand | BlockKind::Mud => {
+            out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 0.875, bz + 1.0));
+        }
         BlockKind::Farmland => out.push(Aabb::new(bx, by, bz, bx + 1.0, by + 0.9375, bz + 1.0)),
         BlockKind::Honey => out.push(Aabb::new(
             bx + 0.0625,
@@ -982,10 +1004,15 @@ pub trait CollisionWorld {
                 | BlockKind::PackedIce
                 | BlockKind::BlueIce
                 | BlockKind::SoulSand
+                | BlockKind::Mud
                 | BlockKind::SoulSoil
                 | BlockKind::Farmland
         )
     }
+
+    /// Adds the wall of the world border where it stops a body that wants to move by `motion`.
+    /// Worlds with a border override this.
+    fn border_walls(&self, _body: &Aabb, _motion: [f64; 3], _out: &mut Vec<Aabb>) {}
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool;
 
@@ -1027,6 +1054,8 @@ pub struct WorldCollider<'a> {
     pub world: &'a World,
     pub registry: &'a BlockRegistry,
     table: Option<&'a BlockPhysicsTable>,
+    /// The way of the block under way that is pushing a body through this world.
+    pub(crate) pushing: Option<[i32; 3]>,
 }
 
 impl<'a> WorldCollider<'a> {
@@ -1035,6 +1064,7 @@ impl<'a> WorldCollider<'a> {
             world,
             registry,
             table: None,
+            pushing: None,
         }
     }
 
@@ -1094,6 +1124,9 @@ impl CollisionWorld for WorldCollider<'_> {
 
     fn boxes_of(&self, physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
         push_block_boxes(physics, x, y, z, out);
+        if !self.world.moving_blocks().is_empty() {
+            pistons::boxes_in(self, [x, y, z], out);
+        }
     }
 
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
@@ -1140,6 +1173,10 @@ pub struct WithEntityBoxes<'a, W> {
 }
 
 impl<W: CollisionWorld> CollisionWorld for WithEntityBoxes<'_, W> {
+    fn border_walls(&self, body: &Aabb, motion: [f64; 3], out: &mut Vec<Aabb>) {
+        self.world.border_walls(body, motion, out);
+    }
+
     fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
         self.world.block_physics(x, y, z)
     }
@@ -1293,6 +1330,36 @@ pub fn has_collision(aabb: &Aabb, world: &impl CollisionWorld) -> bool {
             boxes.clear();
             world.block_boxes(x, y, z, boxes);
             boxes.iter().any(|b| deflated.intersects(b))
+        }) || {
+            boxes.clear();
+            world.border_walls(aabb, [0.0; 3], boxes);
+            boxes.iter().any(|b| deflated.intersects(b))
+        }
+    })
+}
+
+/// Whether `body` has a floor at most `depth` below its feet. Whole cubes still count
+/// `COLLISION_EPSILON` further down, lower shapes do not (`1.21.11-edge-tiny`: with a step height
+/// of 1 a cube 1.0 below holds, with one of 0.5 a slab 0.5 below does not).
+pub(crate) fn floor_within(body: &Aabb, depth: f64, world: &impl CollisionWorld) -> bool {
+    let mut below = body.deflate(COLLISION_EPSILON, 0.0, COLLISION_EPSILON);
+    below.max_y = below.min_y;
+    below.min_y -= depth + COLLISION_EPSILON;
+    if !below.is_searchable() {
+        return false;
+    }
+    let cells = Cells::reaching(&below).unwrap_or_else(|| Cells::around(&below));
+    with_boxes(|boxes| {
+        cells.any(|x, y, z| {
+            boxes.clear();
+            world.block_boxes(x, y, z, boxes);
+            boxes.iter().any(|b| {
+                let whole = b.max_x - b.min_x == 1.0
+                    && b.max_y - b.min_y == 1.0
+                    && b.max_z - b.min_z == 1.0;
+                let least = if whole { 0.0 } else { COLLISION_EPSILON };
+                below.intersects(b) && b.max_y - below.min_y > least
+            })
         })
     })
 }
@@ -1320,6 +1387,7 @@ fn collide_move(
     .all(|&size| size > 1.0e-6);
     if thick && let Some(cells) = Cells::reaching(&query) {
         cells.collect(world, boxes);
+        world.border_walls(aabb, [dx, dy, dz], boxes);
         let moved = collide_axes(aabb, dx, dy, dz, boxes);
         let rest = |wanted: f64, moved: f64| {
             wanted != 0.0 && moved.abs() < COLLISION_EPSILON && moved.to_bits() != 0
@@ -1329,6 +1397,7 @@ fn collide_move(
         }
     }
     collect_around(&query, world, boxes);
+    world.border_walls(aabb, [dx, dy, dz], boxes);
     collide_axes(aabb, dx, dy, dz, boxes)
 }
 
@@ -1421,6 +1490,8 @@ fn collide_stepping(
         .unwrap_or_else(|| Cells::around(&swept))
         .collect(world, boxes);
     boxes.retain(|b| swept.intersects(b));
+    // The wall of the border does swallow it (`glide_outside`: 5.7e-17 sideways).
+    world.border_walls(aabb, [dx, dy, dz], boxes);
     let (mut rx, mut ry, mut rz) = collide_axes(aabb, dx, dy, dz, boxes);
     let collided_x = (rx - dx).abs() > COLLISION_EPSILON;
     let collided_y = (ry - dy).abs() > COLLISION_EPSILON;
@@ -1436,6 +1507,7 @@ fn collide_stepping(
         let step_expanded = start.expand_towards(dx, step_height, dz);
         // All of them: a box out of the way can still end the rest of a move (`collide_move`).
         collect_around(&step_expanded, world, boxes);
+        world.border_walls(aabb, [dx, dy, dz], boxes);
 
         let base_dist = rx * rx + rz * rz;
         // The lowest ledge that gets the player further wins, not the highest in reach
@@ -1458,11 +1530,11 @@ fn collide_stepping(
             let (sx, sy, sz) = collide_axes(&start, dx, ledge, dz, boxes);
             step = (sx * sx + sz * sz > base_dist).then_some((sx, sy, sz));
         }
+        // Who jumps into the edge of a low ceiling goes on below it, level with the floor
+        // (`mix_2_18`, `mix_2_19`).
         if let Some((best_x, best_y, best_z)) = step {
-            let down_start = start.offset(best_x, best_y, best_z);
-            let drop_y = collide_axes(&down_start, 0.0, -best_y + (ry - base_y), 0.0, boxes).1;
             rx = best_x;
-            ry = base_y + best_y + drop_y;
+            ry = base_y + best_y;
             rz = best_z;
             horizontal_collision =
                 (rx - dx).abs() > COLLISION_EPSILON || (rz - dz).abs() > COLLISION_EPSILON;

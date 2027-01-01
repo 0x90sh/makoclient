@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use mako_mods::{MAX_SERVERS, MAX_SERVERS_FILE_BYTES};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -11,10 +12,8 @@ const MAX_NAME: usize = 64;
 const MAX_ICON: usize = 64 * 1024;
 const ICON_PREFIX: &str = "data:image/png;base64,";
 const DEFAULT_PORT: u16 = 25565;
-const MAX_SERVERS: usize = 64;
 const MAX_SAVED_NAME: usize = 32;
 const MAX_SAVED_ADDRESS: usize = 128;
-const MAX_FILE: u64 = 4 << 20;
 const SERVERS_FILE: &str = "servers.json";
 const TEMP_FILE: &str = "servers.json.launcher.tmp";
 
@@ -68,7 +67,6 @@ pub fn load(dir: Option<&Path>) -> Vec<Saved> {
     };
     entries
         .into_iter()
-        .take(MAX_SERVERS)
         .enumerate()
         .filter_map(|(index, value)| Some((index, serde_json::from_value::<Entry>(value).ok()?)))
         .filter(|(_, entry)| valid_address(&entry.address))
@@ -149,7 +147,9 @@ fn matching<'a>(
 
 fn read_text(path: &Path) -> Result<Option<String>> {
     match std::fs::metadata(path) {
-        Ok(meta) if meta.len() > MAX_FILE => bail!("The saved server list is too large."),
+        Ok(meta) if meta.len() > MAX_SERVERS_FILE_BYTES => {
+            bail!("The saved server list is too large.")
+        }
         Ok(_) => std::fs::read_to_string(path)
             .map(Some)
             .context("The saved server list could not be read."),
@@ -162,10 +162,8 @@ fn read_entries(dir: &Path) -> Result<Vec<Value>> {
     let Some(text) = read_text(&dir.join(SERVERS_FILE))? else {
         return Ok(Vec::new());
     };
-    let mut entries: Vec<Value> = serde_json::from_str(&text)
-        .context("The saved server list is damaged. Fix it in the game first.")?;
-    entries.truncate(MAX_SERVERS);
-    Ok(entries)
+    serde_json::from_str(&text)
+        .context("The saved server list is damaged. Fix it in the game first.")
 }
 
 fn write_entries(dir: &Path, entries: &[Value]) -> Result<()> {
@@ -350,6 +348,18 @@ mod tests {
             std::fs::read_to_string(dir.path().join(SERVERS_FILE))?,
             "not json"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_long_list_is_listed_and_changed_without_losing_entries() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        for i in 0..100 {
+            add(dir.path(), &format!("S{i}"), &format!("s{i}.example"))?;
+        }
+        assert_eq!(load(Some(dir.path())).len(), 100);
+        remove(dir.path(), 70, "s70.example")?;
+        assert_eq!(stored(dir.path()).len(), 99);
         Ok(())
     }
 

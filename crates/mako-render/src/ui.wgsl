@@ -23,6 +23,10 @@ struct Screen {
 @group(0) @binding(10) var capes: texture_2d<f32>;
 @group(0) @binding(11) var cells: texture_2d<f32>;
 @group(0) @binding(12) var large_icons: texture_2d<f32>;
+@group(0) @binding(13) var fine: texture_2d<f32>;
+// The same texture as `glyphs`: OpenGL can read a binding through one sampler only.
+@group(0) @binding(14) var smooth_glyphs: texture_2d<f32>;
+@group(0) @binding(15) var color_glyphs: texture_2d<f32>;
 
 // The same as in `ui/quad.rs`.
 const FLAT: u32 = 0u;
@@ -37,6 +41,7 @@ const BLUR: u32 = 8u;
 const SOFT: u32 = 9u;
 const GLINT: u32 = 10u;
 const ICON_GLINT: u32 = 11u;
+const COLOR_TEXT: u32 = 12u;
 const KIND: u32 = 255u;
 const ROUND: u32 = 256u;
 const FREE: u32 = 512u;
@@ -54,6 +59,8 @@ const LARGE_ICONS_SIZE: vec2<f32> = vec2<f32>(1024.0, 1792.0);
 const CELLS_TOP: f32 = 2048.0;
 const SKULLS_TOP: f32 = 3072.0;
 const LARGE_ICONS_TOP: f32 = 3328.0;
+// Below the sheet: the finer pictures of a resource pack, see `ui/pictures.rs`.
+const FINE_TOP: f32 = 5120.0;
 const GLINT_TEXELS_PER_TILE: f32 = 64.0;
 
 struct QuadIn {
@@ -203,6 +210,10 @@ fn gui_texel(at: vec2<f32>) -> vec4<f32> {
         let skull = vec2<f32>(at.x, at.y - SKULLS_TOP + CELLS_TOP);
         return textureSampleLevel(gui, glyph_sampler, skull / GUI_SIZE, 0.0);
     }
+    if (at.y >= FINE_TOP) {
+        let place = vec2<f32>(at.x, at.y - FINE_TOP) / vec2<f32>(textureDimensions(fine));
+        return textureSampleLevel(fine, glyph_sampler, place, 0.0);
+    }
     let icon = vec2<f32>(at.x, at.y - LARGE_ICONS_TOP);
     return textureSampleLevel(large_icons, glyph_sampler, icon / LARGE_ICONS_SIZE, 0.0);
 }
@@ -245,7 +256,10 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
         return covered(texel * v.color, rounding(v));
     }
     if (kind == SMOOTH_TEXT) {
-        return covered(v.color, textureSampleLevel(glyphs, linear_sampler, v.uv_local.xy, 0.0).r);
+        return covered(v.color, textureSampleLevel(smooth_glyphs, linear_sampler, v.uv_local.xy, 0.0).r);
+    }
+    if (kind == COLOR_TEXT) {
+        return covered(textureSampleLevel(color_glyphs, glyph_sampler, v.uv_local.xy, 0.0) * v.color, 1.0);
     }
     if (kind == THEME) {
         let texel = textureSampleLevel(theme, linear_sampler, v.uv_local.xy, 0.0);

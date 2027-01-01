@@ -17,6 +17,7 @@ use super::super::mobs::{Difficulty, Mob};
 use super::super::session::{Output, Phase, PlayerMode, Session, SessionError};
 use super::super::world::ServerWorld;
 use super::State;
+use super::chat::{Said, Way};
 use crate::save::GameMode;
 
 const TICKS_PER_DAY: i64 = 24_000;
@@ -24,9 +25,9 @@ const TICKS_PER_DAY: i64 = 24_000;
 const MAX_GIVEN_STACKS: i32 = 100;
 const CLOCK_WRAP: i64 = 1 << 31;
 
-type Answer = Result<Vec<Nbt>, Refusal>;
+pub(super) type Answer = Result<Vec<Nbt>, Refusal>;
 
-fn refuse(key: &str, with: Vec<Nbt>) -> Refusal {
+pub(super) fn refuse(key: &str, with: Vec<Nbt>) -> Refusal {
     Refusal {
         reason: tr(key, with),
         at: None,
@@ -66,6 +67,14 @@ fn item_name(item: &ItemEntry) -> Nbt {
     tr(key.unwrap_or(&item.name), Vec::new())
 }
 
+fn said<'a>(sender: u64, text: &'a str, out: &Output) -> Said<'a> {
+    Said {
+        sender,
+        text,
+        bare: out.bare_command,
+    }
+}
+
 /// Whom a command found.
 #[derive(Clone, Copy, PartialEq)]
 enum Target {
@@ -76,6 +85,9 @@ enum Target {
 impl State {
     pub(super) fn set_difficulty(&mut self, difficulty: Difficulty) {
         self.mobs.set_difficulty(difficulty);
+        for peer in self.peers.values_mut() {
+            peer.session.set_difficulty(difficulty.index());
+        }
         if let Ok(payload) = (ChangeDifficulty {
             difficulty: i32::from(difficulty.index()),
             locked: false,
@@ -118,7 +130,7 @@ impl State {
         Ok(())
     }
 
-    fn block_state(&self, name: &str) -> Option<u32> {
+    pub(super) fn block_state(&self, name: &str) -> Option<u32> {
         if name.contains('[') {
             self.config.blocks.state_by_name(name)
         } else {
@@ -497,6 +509,7 @@ impl State {
                 let with = at.map(Nbt::Int).to_vec();
                 one(tr("commands.setblock.success", with))
             }
+            Command::Fill(fill) => self.fill(id, &fill, out),
             Command::Summon(kind, place) => {
                 if self.mobs.difficulty() == Difficulty::Peaceful && kind.hostile() {
                     let key = "commands.summon.failed.peaceful";
@@ -533,8 +546,31 @@ impl State {
                 let with = vec![tr("chat.square_brackets", vec![number])];
                 one(tr("commands.seed.success", with))
             }
-            Command::Say(said) => self.announce("chat.type.announcement", id, &said, out),
-            Command::Me(done) => self.announce("chat.type.emote", id, &done, out),
+            Command::Say(text) => {
+                self.tell_everybody(Way::Say, &said(id, &text, out));
+                Ok(Ok(Vec::new()))
+            }
+            Command::Me(text) => {
+                self.tell_everybody(Way::Emote, &said(id, &text, out));
+                Ok(Ok(Vec::new()))
+            }
+            Command::Whisper(who, text) => {
+                let Ok(found) = self.found(id, &who) else {
+                    let key = "argument.entity.notfound.player";
+                    return Ok(Err(refuse(key, Vec::new())));
+                };
+                let said = said(id, &text, out);
+                for target in found {
+                    if let Target::Player(receiver) = target {
+                        let name = self.name_of(target);
+                        self.tell(id, Way::WhisperOfYours, Some(name), &said);
+                        self.tell(receiver, Way::WhisperToYou, None, &said);
+                    }
+                }
+                Ok(Ok(Vec::new()))
+            }
+            // Nobody is on a team here.
+            Command::TellTeam => Ok(Err(refuse("commands.teammsg.failed.noteam", Vec::new()))),
             Command::List => {
                 let names: Vec<&str> = self
                     .peers
@@ -550,20 +586,6 @@ impl State {
                 one(tr("commands.list.players", with))
             }
         }
-    }
-
-    fn announce(
-        &self,
-        key: &str,
-        id: u64,
-        said: &str,
-        out: &mut Output,
-    ) -> Result<Answer, SessionError> {
-        out.send_all(&play_cb::SystemChat {
-            content: tr(key, vec![self.name_of(Target::Player(id)), text(said)]),
-            action_bar: false,
-        })?;
-        Ok(Ok(Vec::new()))
     }
 
     fn put_clock(&mut self, time: i64) {
@@ -591,7 +613,7 @@ impl State {
             .map_or([0.0; 3], |peer| peer.session.position())
     }
 
-    fn resolve(&self, id: u64, place: Place) -> [f64; 3] {
+    pub(super) fn resolve(&self, id: u64, place: Place) -> [f64; 3] {
         let here = self.here(id);
         std::array::from_fn(|axis| place[axis].from(here[axis]))
     }

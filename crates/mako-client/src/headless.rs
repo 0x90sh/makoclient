@@ -7,7 +7,7 @@ use mako_physics::{
 use mako_render::mesh_sections;
 use mako_world::{EntityKind, World};
 
-use crate::app::attack_targets;
+use crate::app::{attack_targets, change_vehicle, is_own_swing, mount_of};
 use crate::bot::route::{Frame, Route, steer};
 use crate::bot::{Scenario, Summary};
 use crate::demo::{SPAWN, demo_world};
@@ -352,6 +352,7 @@ pub fn run(config: &Config) -> Result<()> {
     let mut knockback_trace = 0u32;
     let mut death_screen: Option<u32> = None;
     let mut released_keys = 0u32;
+    let mut vehicle = None;
     let mut last_event = Instant::now();
     while Instant::now() < deadline {
         if let Some(route) = config.route
@@ -370,6 +371,7 @@ pub fn run(config: &Config) -> Result<()> {
             }
             if changes.respawned {
                 sim.respawn(changes.dimension.is_none());
+                vehicle = None;
                 if death_screen.take().is_some() {
                     released_keys = RELEASED_KEY_TICKS;
                 }
@@ -378,6 +380,15 @@ pub fn run(config: &Config) -> Result<()> {
                 log_received(tick_number, &changes);
             }
             apply_windows(&mut world, std::mem::take(&mut changes.windows));
+            let own = net.own_entity_id();
+            for &(id, event) in &changes.entity_events {
+                if is_own_swing(id, event, own) {
+                    net.send_swing()?;
+                }
+            }
+            if let Some(attached) = changes.vehicle {
+                vehicle = change_vehicle(&world.entities, vehicle, attached, &mut sim.player);
+            }
             if changes.health.is_some_and(|health| health <= 0.0) && death_screen.is_none() {
                 death_screen = Some(0);
             }
@@ -411,8 +422,13 @@ pub fn run(config: &Config) -> Result<()> {
             if next_tick < now {
                 next_tick = now + TICK;
             }
+            vehicle = vehicle.filter(|&id| world.entities.get(id).is_some());
+            sim.ride = vehicle.and_then(|id| mount_of(&world.entities, id));
+            world
+                .entities
+                .set_driven(sim.ride.filter(|m| m.boat).map(|m| m.vehicle));
             if let Some(shown) = death_screen.as_mut() {
-                if let Some(output) = sim.tick(&world, &mako_physics::Input::default()) {
+                if let Some(output) = sim.tick(&mut world, &mako_physics::Input::default()) {
                     if let Some(net) = &mut net {
                         net.send_tick(&output)?;
                     }
@@ -432,7 +448,7 @@ pub fn run(config: &Config) -> Result<()> {
                     net.send_respawn()?;
                 }
             } else if released_keys > 0 {
-                if let Some(output) = sim.tick(&world, &mako_physics::Input::default()) {
+                if let Some(output) = sim.tick(&mut world, &mako_physics::Input::default()) {
                     released_keys -= 1;
                     if let Some(net) = &mut net {
                         net.send_tick(&output)?;
@@ -471,7 +487,7 @@ pub fn run(config: &Config) -> Result<()> {
                     }
                 } else if tick_number >= route.len() {
                     let input = mako_physics::Input::default();
-                    if let Some(output) = sim.tick(&world, &input) {
+                    if let Some(output) = sim.tick(&mut world, &input) {
                         if let Some(net) = &mut net {
                             net.send_tick(&output)?;
                         }
@@ -481,7 +497,13 @@ pub fn run(config: &Config) -> Result<()> {
             } else {
                 let input = config.scenario.input(tick_number, &mut sim.player);
                 let before = (sim.player.x, sim.player.z);
-                if let Some(output) = sim.tick(&world, &input) {
+                world.entities.tick_smoothing();
+                if let Some(slot) = clicking.clicker.sync_slot(world.inventory.selected())
+                    && let Some(net) = &mut net
+                {
+                    net.send_held_slot(slot)?;
+                }
+                if let Some(output) = sim.tick(&mut world, &input) {
                     if let Some(net) = &mut net {
                         if config.scenario.swings(tick_number) {
                             net.send_swing()?;

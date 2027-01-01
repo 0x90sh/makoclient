@@ -850,7 +850,7 @@ impl TileSnapshot {
                 TileKind::Beacon => Shape::Beacon(Vec::new()),
                 TileKind::EnchantingTable => Shape::Table,
                 TileKind::EndPortal => Shape::Portal,
-                TileKind::FlowerPot => continue,
+                TileKind::FlowerPot | TileKind::CommandBlock => continue,
                 TileKind::Spawner => Shape::Spawner {
                     mob: match &tile.data {
                         TileData::Spawner { mob } => mob_id(mob),

@@ -15,7 +15,7 @@ use std::fs;
 use std::path::Path;
 
 use mako_client_v774::v774_player::{LocalPlayer, Outgoing};
-use mako_physics_v774::{Aabb, BlockPhysics, CollisionWorld, Input, MovePacket};
+use mako_physics_v774::{Aabb, BlockPhysics, CollisionWorld, Input, MovePacket, Pose};
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::play::{clientbound as play_cb, serverbound as play_sb};
 use serde_json::Value;
@@ -274,15 +274,118 @@ fn death_respawn_loading_sends_the_real_packets() -> Result {
     check("death", &period)
 }
 
-/// Before the server has placed the player nothing goes out, loading or not.
+/// Before the server has placed the player only Client Tick End goes out: the real client sent 82
+/// of them and nothing else in 4 s (`join_never_positioned` in `traces/1.21.11-network/limbo.json`).
 #[test]
-fn an_unpositioned_loading_player_sends_nothing() -> Result {
+fn an_unpositioned_loading_player_sends_only_tick_ends() -> Result {
     let mut local = LocalPlayer::new();
     local.join(1, 0, false);
     local.begin_loading();
     let mut out = Vec::new();
     local.advance(0.05, Input::default(), &Ground { top: 0 }, &mut out);
-    assert!(out.is_empty(), "an unpositioned player sends nothing");
+    assert!(
+        matches!(out.as_slice(), [Outgoing::TickEnd(_)]),
+        "an unpositioned player sends only the tick end: {out:?}"
+    );
     assert_eq!(body(&play_sb::ClientTickEnd)?, Vec::<u8>::new());
+    Ok(())
+}
+
+/// The crawl tunnel of `tools/anticheat-1211/world.route`: one block wide and high, in stone from
+/// x 203 to 230.
+struct Tunnel;
+
+impl CollisionWorld for Tunnel {
+    fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
+        let stone = (203..=230).contains(&x)
+            && match z {
+                99 | 101 => (67..=68).contains(&y),
+                100 => y == 68,
+                _ => false,
+            };
+        if y < 67 || stone {
+            BlockPhysics::SOLID
+        } else {
+            BlockPhysics::AIR
+        }
+    }
+
+    fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        if self.block_physics(x, y, z) == BlockPhysics::SOLID {
+            let (x, y, z) = (f64::from(x), f64::from(y), f64::from(z));
+            out.push(Aabb::new(x, y, z, x + 1.0, y + 1.0, z + 1.0));
+        }
+    }
+
+    fn is_loaded(&self, _chunk_x: i32, _chunk_z: i32) -> bool {
+        true
+    }
+}
+
+fn doubles(bits: &Value) -> Result<[f64; 3]> {
+    let mut out = [0.0; 3];
+    for (value, bits) in out.iter_mut().zip(bits.as_array().ok_or("no numbers")?) {
+        *value = f64::from_bits(u64::from_str_radix(bits.as_str().ok_or("no bits")?, 16)?);
+    }
+    Ok(out)
+}
+
+/// Whoever joins under a low roof stands up in it for one tick, and lies down after it. That tick
+/// pushes them out at the mouth of the tunnel, and nowhere where the roof goes on on every side
+/// (oracle run 52744569105, 6 joins at each place).
+#[test]
+fn joining_in_a_low_tunnel_moves_like_the_real_client() -> Result {
+    let trace = read_json("1.21.11-tunnel-joins", "joins.json")?;
+    let joins = trace["joins"].as_array().ok_or("joins")?;
+    let mut pushed = 0;
+    for join in joins {
+        let name = join["name"].as_str().ok_or("name")?;
+        let rows = join["rows"].as_array().ok_or("rows")?;
+        let start = doubles(&rows[0]["pos"])?;
+        let mut local = LocalPlayer::new();
+        let mut out = Vec::new();
+        local.join(1, 0, false);
+        local.begin_loading();
+        local.apply_position(
+            &play_cb::SyncPosition {
+                teleport_id: 1,
+                position: start,
+                motion: [0.0; 3],
+                yaw: -90.0,
+                pitch: 0.0,
+                relative: 0,
+            },
+            &mut out,
+        );
+        let mut tick = 0;
+        for row in rows {
+            if row["loading"] == false {
+                local.finish_loading(&mut out);
+            }
+            for _ in 0..row["ticks"].as_u64().ok_or("ticks")? {
+                tick += 1;
+                local.advance(0.05, Input::default(), &Tunnel, &mut out);
+                let player = local.physics();
+                let pose = match player.pose {
+                    Pose::Standing => "STANDING",
+                    Pose::Swimming => "SWIMMING",
+                    _ => "another",
+                };
+                assert_eq!(
+                    (player.position, player.velocity, player.on_ground, pose),
+                    (
+                        doubles(&row["pos"])?,
+                        doubles(&row["motion"])?,
+                        row["on_ground"] == true,
+                        row["pose"].as_str().ok_or("pose")?
+                    ),
+                    "{name}: tick {tick}"
+                );
+            }
+        }
+        assert_eq!(tick, 60, "{name}");
+        pushed += u32::from(local.position()[0] != start[0]);
+    }
+    assert_eq!((joins.len(), pushed), (12, 6));
     Ok(())
 }

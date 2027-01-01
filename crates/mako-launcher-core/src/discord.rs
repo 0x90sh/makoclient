@@ -33,6 +33,11 @@ impl DiscordLink {
         self.call(&self.session()?, Auth::discord_status)
     }
 
+    /// The profile picture of the linked Discord account, as a PNG file.
+    pub fn picture(&self) -> Result<Vec<u8>, String> {
+        self.call(&self.session()?, Auth::discord_picture)
+    }
+
     /// Opens Discord in the browser and waits for the player's answer. The link belongs to the account that was
     /// signed in when it started.
     pub fn connect(&self, cancelled: &dyn Fn() -> bool) -> Result<DiscordStatus, String> {
@@ -240,6 +245,7 @@ mod tests {
         let (base, seen) = serve(0);
         let link = link(&base);
         link.status().unwrap();
+        link.picture().unwrap();
         let (base, again) = serve(1);
         let link = DiscordLink {
             endpoints: Endpoints::local(&base),

@@ -1,0 +1,39 @@
+{
+ "name": "20_table_reach",
+ "wire": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 24], "state": "minecraft:stone"},
+  {"from": [0, 4, 3], "to": [0, 4, 3], "state": "minecraft:crafting_table"}
+ ],
+ "received_wire": true,
+ "all_packets": true,
+ "events": [
+  {"tick": 2, "open": {"kind": "crafting", "title": "Test", "items": [], "pos": [0, 4, 3]}},
+  {"tick": 8, "ui": {"mouse": "press", "slot": 10, "button": 0, "shift": true}},
+  {"tick": 9, "ui": {"mouse": "release", "slot": 10, "button": 0, "shift": true}},
+  {"tick": 12, "ui": {"mouse": "press", "slot": 11, "button": 0}},
+  {"tick": 13, "ui": {"mouse": "release", "slot": 11, "button": 0}},
+  {"tick": 20, "server_position": {"x": 0.5, "y": 4.0, "z": 8.0, "yaw": 0.0, "pitch": 0.0}},
+  {"tick": 26, "server_position": {"x": 0.5, "y": 4.0, "z": 9.0, "yaw": 0.0, "pitch": 0.0}},
+  {"tick": 32, "server_position": {"x": 0.5, "y": 4.0, "z": 11.0, "yaw": 0.0, "pitch": 0.0}},
+  {"tick": 38, "server_position": {"x": 0.5, "y": 4.0, "z": 11.5, "yaw": 0.0, "pitch": 0.0}},
+  {"tick": 44, "server_position": {"x": 0.5, "y": 4.0, "z": 11.9, "yaw": 0.0, "pitch": 0.0}},
+  {"tick": 50, "server_position": {"x": 0.5, "y": 4.0, "z": 12.1, "yaw": 0.0, "pitch": 0.0}},
+  {"tick": 56, "server_position": {"x": 0.5, "y": 4.0, "z": 12.3, "yaw": 0.0, "pitch": 0.0}},
+  {"tick": 62, "server_position": {"x": 0.5, "y": 4.0, "z": 12.45, "yaw": 0.0, "pitch": 0.0}},
+  {"tick": 68, "server_position": {"x": 0.5, "y": 4.0, "z": 12.5, "yaw": 0.0, "pitch": 0.0}},
+  {"tick": 74, "server_position": {"x": 0.5, "y": 4.0, "z": 12.6, "yaw": 0.0, "pitch": 0.0}},
+  {"tick": 80, "server_position": {"x": 0.5, "y": 4.0, "z": 13.0, "yaw": 0.0, "pitch": 0.0}},
+  {"tick": 86, "server_position": {"x": 0.5, "y": 4.0, "z": 14.0, "yaw": 0.0, "pitch": 0.0}}
+ ],
+ "steps": [
+  {"ticks": 106, "keys": ""}
+ ],
+ "inventory": [
+  {"slot": 0, "item": "minecraft:oak_planks", "count": 20},
+  {"slot": 1, "item": "minecraft:stick", "count": 9},
+  {"slot": 2, "item": "minecraft:stone", "count": 5}
+ ],
+ "cleanup": ["recipe take @p *", "kill @e[type=!player]"]
+}

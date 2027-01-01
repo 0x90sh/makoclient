@@ -20,3 +20,19 @@ chat /tp Bot 212.5 67 -40.5 -90 0
 30
 chat /summon minecraft:tnt 212.5 67 -38.5 {fuse:1}
 40
+# Puts the ground back, so the routes after this one do not run in the craters. The last command
+# compares the west half of the new ground with the east half (elsewhere sheep eat the grass).
+# The grass comes before the dirt: grass grows onto dirt that lies bare, even for 3 ticks.
+# expect-log: commands.execute.conditional.pass_count
+chat /tp Bot 226.5 67 -40.5 -90 0
+10
+chat /kill @e[type=item,x=200,y=59,z=-50,dx=22,dy=20,dz=20]
+3
+chat /fill 200 59 -50 222 63 -30 stone
+3
+chat /fill 200 66 -50 222 66 -30 grass_block
+3
+chat /fill 200 64 -50 222 65 -30 dirt
+3
+chat /execute if blocks 200 59 -50 210 66 -30 212 59 -50 all
+10
