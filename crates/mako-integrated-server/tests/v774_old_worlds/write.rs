@@ -293,7 +293,7 @@ pub fn write(kind: &str, to: &Path) {
     meta.weather.rain_ticks = 9000;
     meta.weather.thunder_ticks = 20_000;
     if kind == "vanilla" {
-        // What the switch for the vanilla generator does to a new world.
+        // What the switch for the vanilla generator did to a new world in Mako 0.2.0.
         (meta.format, meta.generator) = (3, 3);
     }
     write_meta(&dir, &meta).unwrap();

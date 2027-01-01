@@ -265,26 +265,14 @@ impl LocalServer {
         config.blocks = target.blocks.clone();
         let mut world = match target.meta.land().map_err(ServerError::Save)? {
             Land::Flat => ServerWorld::flat(config.dimension, blocks),
-            Land::Vanilla => {
-                let files = target.vanilla.as_ref().ok_or_else(|| {
-                    ServerError::Worldgen("the player's game files were not found".into())
-                })?;
-                ServerWorld::generated_vanilla(
-                    config.dimension,
-                    files,
-                    &target.blocks,
-                    target.meta.seed,
-                )
-                .map_err(ServerError::Worldgen)?
-            }
-            Land::Second => {
-                ServerWorld::generated_current(config.dimension, &target.blocks, target.meta.seed)
-            }
-            Land::First => ServerWorld::generated(
+            Land::Generated(makes) => ServerWorld::made_by(
+                makes,
                 config.dimension,
-                TerrainBlocks::from_registry(&target.blocks),
+                &target.blocks,
+                target.vanilla.as_ref(),
                 target.meta.seed,
-            ),
+            )
+            .map_err(ServerError::Worldgen)?,
         };
         for (cx, cz) in target.chunks.positions() {
             let Some(chunk) = target.chunks.get(cx, cz) else {

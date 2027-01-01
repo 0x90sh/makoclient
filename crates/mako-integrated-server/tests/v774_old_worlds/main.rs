@@ -27,7 +27,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_integrated_server::v774::{
-    FlatBlocks, LocalServer, SavesV774, ServerConfig, TerrainBlocks, TerrainWorld, read_chunks,
+    FlatBlocks, GENERATORS, LocalServer, SavesV774, ServerConfig, TerrainWorld, read_chunks,
 };
 use mako_world_v774::Dimension;
 use serde_json::{Value, json};
@@ -344,18 +344,21 @@ fn worlds_of_this_version_stay_as_they_are() {
 }
 
 /// Only changed blocks are in a saved world. The rest of its land is made again every time, so the
-/// generators may never change: new land needs a new number in `world.json`. Two chunks of each biome
-/// within 8 km are made here: 4 biomes of the first generator, and all 25 of the second. The land of
-/// the third is in the worlds named `vanilla`.
+/// generators may never change: new land needs a new number (`generators.rs` says when). Two chunks
+/// of each biome within 8 km are made here: 4 biomes of the first generator, all 25 of the second and
+/// the 2 that `land.rs` gives the third.
 #[test]
 fn a_generator_makes_the_land_it_always_made() {
     let blocks = game::blocks();
     let names = name_hashes(&blocks);
+    let temp = tempfile::tempdir().unwrap();
+    let files = land::files(temp.path());
     let made = [774, -7_489_375_462_958_107_353].map(|seed| {
-        let first = TerrainBlocks::from_registry(&blocks);
-        let first = TerrainWorld::new(Dimension::OVERWORLD, first, seed);
-        let second = TerrainWorld::current(Dimension::OVERWORLD, &blocks, seed);
-        [first, second].map(|mut world| {
+        let out = GENERATORS.iter().filter(|generator| generator.out);
+        let lands = out.map(|generator| {
+            let (makes, place) = (generator.makes, Dimension::OVERWORLD);
+            let mut world =
+                TerrainWorld::made_by(makes, place, &blocks, Some(&files), seed).unwrap();
             let mut biomes: BTreeMap<u8, Vec<(i32, i32)>> = BTreeMap::new();
             for at in 0..200 * 200 {
                 let (cx, cz) = (at % 200 * 5 - 500, at / 200 * 5 - 500);
@@ -373,19 +376,22 @@ fn a_generator_makes_the_land_it_always_made() {
                     land = hash(land, &names[state as usize].to_le_bytes());
                 }
             }
-            (biomes.len(), format!("{land:016x}"))
-        })
+            (generator.number, biomes.len(), format!("{land:016x}"))
+        });
+        lands.collect::<Vec<_>>()
     });
-    let made = made.as_flattened();
-    let known: Vec<(usize, &str)> = made.iter().map(|(n, land)| (*n, land.as_str())).collect();
+    let made = made.concat();
     assert_eq!(
-        known,
+        made,
         [
-            (4, "017e9bed5f88d373"),
-            (25, "adecbf74a05512d1"),
-            (4, "94c4bf9d8f28cbfd"),
-            (25, "0834b91a58dea146")
+            (1, 4, "017e9bed5f88d373"),
+            (2, 25, "adecbf74a05512d1"),
+            (3, 2, "?"),
+            (1, 4, "94c4bf9d8f28cbfd"),
+            (2, 25, "0834b91a58dea146"),
+            (3, 2, "?"),
         ]
+        .map(|(number, biomes, land)| (number, biomes, land.to_string()))
     );
 }
 
@@ -478,9 +484,9 @@ fn an_unknown_generator_is_refused_and_the_world_stays_as_it_is() {
     let mut wrong = Vec::new();
     for (world, format, number, wanted) in [
         ("v0.2.0-generated", 1, "0", UNKNOWN),
-        ("v0.2.0-generated", 1, "4", NEWER),
-        ("v0.2.0-generated", 2, "4", NEWER),
-        ("v0.2.0-generated", 3, "4", NEWER),
+        ("v0.2.0-generated", 1, "5", NEWER),
+        ("v0.2.0-generated", 2, "5", NEWER),
+        ("v0.2.0-generated", 3, "5", NEWER),
         ("v0.2.0-generated", 3, "4294967295", NEWER),
         ("v0.2.0-generated", 1, "4294967296", DAMAGED),
         ("v0.2.0-generated", 1, "-1", DAMAGED),
@@ -512,7 +518,7 @@ fn an_unknown_generator_is_refused_and_the_world_stays_as_it_is() {
 
 #[test]
 fn a_write_protected_world_is_listed_as_any_other() {
-    for (number, newer) in [("2", false), ("4", true)] {
+    for (number, newer) in [("2", false), ("5", true)] {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("saves");
         let dir = with_generator(&root, "v0.2.0-generated", 1, Some(number));
@@ -558,4 +564,14 @@ fn a_world_of_unfinished_terrain_needs_the_switch() {
         assert!(!error.contains("MAKO_"), "{what}: {error}");
     }
     assert!(contents(&dir) == before);
+
+    let saves = SavesV774::new(Some(dir.parent().unwrap().to_path_buf()));
+    for (what, error) in uses(&saves.with_unfinished_terrain(true)) {
+        assert_eq!(error, None, "{what}");
+    }
+    let meta = read_json(&dir.join("world.json"));
+    assert_eq!(
+        (&meta["format"], &meta["generator"]),
+        (&json!(4), &json!(4))
+    );
 }

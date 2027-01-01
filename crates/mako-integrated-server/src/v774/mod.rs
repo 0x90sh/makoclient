@@ -11,6 +11,7 @@ mod environment;
 mod falling;
 mod furnace;
 mod game_data;
+mod generators;
 mod guests;
 mod item_data;
 mod items;
@@ -40,6 +41,7 @@ pub mod worldgen;
 pub use announce::{LAN_GROUP, LAN_PORT, LanAnnouncement};
 pub use chests::{CHEST_SLOTS, ChestStore};
 pub use game_data::{BUILT_IN, DATA_DIR, EntityIds, GameData};
+pub use generators::{GENERATORS, Generator, Makes, Stages};
 pub use guests::{Account, AskAccount, AskSkin, OpenWorld};
 pub use mobs::{Difficulty, MobKind, Mobs, SpawnLists, armour_piece, armour_reduction};
 pub use placement::{
