@@ -1,0 +1,56 @@
+name: Structure run
+on:
+  push:
+    branches: ['rec/w1-structs*']
+permissions:
+  contents: read
+concurrency:
+  group: rec-structs-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '21'}
+      - run: |
+          cat > /tmp/probe.py <<'PYEOF'
+          import sys, os, collections, json, time
+          sys.path.insert(0, 'tools/worldgen-oracle')
+          import oracle, structures
+          w = os.environ['RUNNER_TEMP'] + '/wg'
+          jar, _ = oracle.fetch_jars('1.21.11', w)
+          root = w + '/probe'
+          t = time.time()
+          server = structures.start_server(jar, '0', root)
+          print('start', time.time() - t, flush=True)
+          region = root + '/world/region'
+          for step in (17, 21, 25):
+              t = time.time()
+              base = 1000 * step
+              pts = [(base + i * step, j * step) for i in range(6) for j in range(6)]
+              for cx, cz in pts:
+                  server.send(f'forceload add {cx * 16} {cz * 16}')
+              while True:
+                  time.sleep(2)
+                  server.send('save-all flush'); server.wait_for('Saved the game', 600)
+                  if len(oracle.full_chunks(region, set(pts))) == len(pts): break
+              print(step, 'full after', time.time() - t, flush=True)
+              server.send('forceload remove all')
+              time.sleep(5)
+              server.send('save-all flush'); server.wait_for('Saved the game', 600)
+              by = collections.Counter(); dist = collections.defaultdict(collections.Counter); n = 0; ids = collections.Counter()
+              t = time.time()
+              for cx, cz, nbt in oracle.region_chunks(region):
+                  if not (base - 40 <= cx <= base + 6 * step + 40): continue
+                  n += 1
+                  st = nbt.get('Status'); by[st] += 1
+                  d = min(max(abs(cx - a), abs(cz - b)) for a, b in pts)
+                  dist[d][st] += 1
+                  for k, s in ((nbt.get('structures') or {}).get('starts') or {}).items(): ids[(k, s.get('id') == 'INVALID')] += 1
+              print(step, 'read', n, time.time() - t, dict(by)); print({k: dict(v) for k, v in sorted(dist.items())}); print(ids, flush=True)
+          server.stop()
+          PYEOF
+          cp /tmp/probe.py ./probe_w1.py && python3 probe_w1.py
