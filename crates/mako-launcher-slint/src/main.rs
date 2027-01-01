@@ -76,10 +76,10 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
-    // The Finder of some macOS versions adds its own `-psn_…` argument.
-    let list: Vec<String> = std::env::args()
+    let list: Vec<String> = args
+        .iter()
         .skip(1)
-        .filter(|arg| !(cfg!(target_os = "macos") && arg.starts_with("-psn_")))
+        .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
     if let Some(theme) = studio_window::parse(&list)? {
         if !studio_window::AVAILABLE {
@@ -88,9 +88,26 @@ fn main() -> Result<()> {
         select_backend()?;
         return studio_window::run(theme);
     }
-    match parse_args(list.into_iter())? {
-        Some(args) => screenshot::run(&args),
-        None => run_window(),
+    if list.iter().any(|arg| arg == "--screenshot")
+        && let Some(args) = parse_args(list.into_iter())?
+    {
+        return screenshot::run(&args);
+    }
+    // Arguments we don't know must not stop the start: a player's own shortcut can have some, the installer passes on
+    // those of the launcher it replaced, and the Finder of some macOS versions adds `-psn_…`.
+    run_window().inspect_err(show_start_error)
+}
+
+/// A Windows program has no console, so a launcher that cannot start would just not appear.
+fn show_start_error(error: &anyhow::Error) {
+    if cfg!(all(windows, not(debug_assertions))) {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Mako Launcher")
+            .set_description(format!(
+                "Mako Launcher could not start.\n\n{error:#}\n\nInstalling it again from makoclient.com/download keeps your accounts and settings."
+            ))
+            .show();
     }
 }
 
@@ -110,11 +127,14 @@ fn run_window() -> Result<()> {
     let shower = app.as_weak();
     let primary = match single_instance::acquire(move |Message::Show| {
         let _ = shower.upgrade_in_event_loop(|app| pages::show_window(&app));
-    })
-    .context("check for a running launcher")?
-    {
-        Outcome::First(primary) => primary,
-        Outcome::Second => return Ok(()),
+    }) {
+        Ok(Outcome::First(primary)) => Some(primary),
+        Ok(Outcome::Second) => return Ok(()),
+        // Two open launchers are better than none.
+        Err(error) => {
+            eprintln!("Could not check for a running launcher: {error}");
+            None
+        }
     };
     let folders = launcher::Folders::for_user()?;
     startup::open_log(&folders.logs);
