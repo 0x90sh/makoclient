@@ -5,6 +5,7 @@ use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_world_v774::AIR;
 
 use super::super::explosion::blast_resistance;
+use super::super::goals::TARGET_DELAY;
 use super::super::packets::CREEPER_SWELL_INDEX;
 use super::*;
 

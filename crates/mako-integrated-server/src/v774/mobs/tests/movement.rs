@@ -1,3 +1,4 @@
+use super::super::goals::TARGET_DELAY;
 use super::*;
 
 #[test]
