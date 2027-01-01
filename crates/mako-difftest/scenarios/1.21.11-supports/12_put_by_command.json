@@ -1,0 +1,40 @@
+{
+ "name": "put_by_command",
+ "loose": true,
+ "creative": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-14, 3, -6], "to": [24, 24, 24], "state": "minecraft:air"},
+  {"from": [-14, 3, -6], "to": [24, 3, 24], "state": "minecraft:stone"},
+  {"from": [-13, 4, 6], "to": [-13, 4, 6], "state": "minecraft:stone"},
+  {"from": [-13, 5, 5], "to": [-13, 5, 5], "state": "minecraft:stone"},
+  {"from": [-9, 4, 5], "to": [-9, 4, 5], "state": "minecraft:oak_fence"},
+  {"from": [-6, 4, 5], "to": [-6, 4, 5], "state": "minecraft:oak_stairs[facing=west]"},
+  {"from": [0, 4, 5], "to": [0, 4, 5], "state": "minecraft:snow_block"},
+  {"from": [3, 4, 5], "to": [3, 4, 5], "state": "minecraft:chest[facing=north]"},
+  {"from": [9, 4, 5], "to": [9, 4, 5], "state": "minecraft:dirt"}
+ ],
+ "block_log": {
+  "box": [-14, 3, 4, 13, 9, 13],
+  "ticks": 25,
+  "updates": false,
+  "random_tick_speed": 0,
+  "at": [
+   {"tick": 5, "commands": ["setblock -12 4 6 wall_torch[facing=west]", "setblock -13 4 5 torch", "setblock -8 4 5 oak_fence", "setblock -6 4 6 oak_stairs[facing=north]", "setblock 0 3 5 grass_block", "setblock 4 4 5 chest[facing=north,type=right]", "setblock 6 4 5 oak_door[half=lower]", "setblock 9 5 5 oak_door[half=upper]"]},
+   {"tick": 10, "commands": ["fill -12 4 10 -9 4 12 oak_fence", "fill -5 4 10 -3 6 10 cobblestone_wall", "fill 0 4 10 3 4 10 torch", "fill 0 5 10 3 5 10 wall_torch", "fill 6 4 10 8 4 10 glass_pane", "fill 10 4 10 12 4 10 oak_fence strict"]},
+   {"tick": 15, "commands": ["setblock 11 4 11 stone"]},
+   {"tick": 20, "commands": ["setblock -12 4 6 wall_torch[facing=east] strict", "setblock -12 5 6 stone", "setblock 3 7 5 snow", "setblock 3 8 5 poppy"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 30, "keys": ""}
+ ]
+}

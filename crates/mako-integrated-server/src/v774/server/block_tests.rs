@@ -90,7 +90,8 @@ fn corner(at: &Value) -> [i32; 3] {
 }
 
 pub(super) fn config() -> ServerConfig {
-    let items: Map<String, Value> = ITEMS
+    let names = ITEMS.iter().chain(super::support_tests::DROPS);
+    let items: Map<String, Value> = names
         .map(|name| {
             let shown = json!({"translate": format!("block.minecraft.{name}")});
             let components = json!({"minecraft:item_name": shown});
@@ -99,7 +100,6 @@ pub(super) fn config() -> ServerConfig {
                 json!({"components": components}),
             )
         })
-        .into_iter()
         .collect();
     let items = ItemRegistry::from_items_report(json!(items).to_string().as_bytes()).unwrap();
     let blocks = game_blocks::game().unwrap().registry;

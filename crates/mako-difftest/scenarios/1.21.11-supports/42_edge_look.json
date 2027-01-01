@@ -1,0 +1,30 @@
+{
+ "name": "edge_look",
+ "loose": true,
+ "creative": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {"from": [-3, 3, -3], "to": [3, 3, 3], "state": "minecraft:stone"}
+ ],
+ "block_log": {
+  "box": [480, 3, 0, 623, 6, 15],
+  "ticks": 80,
+  "updates": false,
+  "random_tick_speed": 0,
+  "at": [
+   {"tick": 2, "commands": ["forceload add 480 0 639 15"]},
+   {"tick": 60, "commands": ["execute positioned 496 5 2 if entity @e[type=item,distance=..4] run setblock 496 4 14 gold_block", "execute positioned 512 5 2 if entity @e[type=item,distance=..4] run setblock 512 4 14 gold_block", "execute positioned 528 5 2 if entity @e[type=item,distance=..4] run setblock 528 4 14 gold_block", "execute positioned 544 5 2 if entity @e[type=item,distance=..4] run setblock 544 4 14 gold_block", "execute positioned 560 5 2 if entity @e[type=item,distance=..4] run setblock 560 4 14 gold_block", "execute positioned 576 5 2 if entity @e[type=item,distance=..4] run setblock 576 4 14 gold_block", "execute positioned 592 5 2 if entity @e[type=item,distance=..4] run setblock 592 4 14 gold_block", "execute positioned 608 5 2 if entity @e[type=item,distance=..4] run setblock 608 4 14 gold_block"]}
+  ]
+ },
+ "cleanup": ["forceload remove all"],
+ "steps": [
+  {"ticks": 85, "keys": ""}
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "name": "edge_build",
+ "loose": true,
+ "creative": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {"from": [-3, 3, -3], "to": [3, 3, 3], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 20, "commands": ["forceload add 448 0 639 15"]},
+  {"tick": 160, "commands": ["fill 480 3 0 639 3 15 stone", "setblock 495 5 2 stone", "setblock 496 5 2 wall_torch[facing=east]", "setblock 495 5 5 oak_fence", "setblock 496 5 5 oak_fence", "setblock 511 5 2 stone", "setblock 512 5 2 wall_torch[facing=east]", "setblock 511 5 5 oak_fence", "setblock 512 5 5 oak_fence", "setblock 527 5 2 stone", "setblock 528 5 2 wall_torch[facing=east]", "setblock 527 5 5 oak_fence", "setblock 528 5 5 oak_fence", "setblock 543 5 2 stone", "setblock 544 5 2 wall_torch[facing=east]", "setblock 543 5 5 oak_fence", "setblock 544 5 5 oak_fence", "setblock 559 5 2 stone", "setblock 560 5 2 wall_torch[facing=east]", "setblock 559 5 5 oak_fence", "setblock 560 5 5 oak_fence", "setblock 575 5 2 stone", "setblock 576 5 2 wall_torch[facing=east]", "setblock 575 5 5 oak_fence", "setblock 576 5 5 oak_fence", "setblock 591 5 2 stone", "setblock 592 5 2 wall_torch[facing=east]", "setblock 591 5 5 oak_fence", "setblock 592 5 5 oak_fence", "setblock 607 5 2 stone", "setblock 608 5 2 wall_torch[facing=east]", "setblock 607 5 5 oak_fence", "setblock 608 5 5 oak_fence"]},
+  {"tick": 200, "commands": ["forceload remove 496 0 639 15", "forceload remove 448 0 479 15"]}
+ ],
+ "steps": [
+  {"ticks": 1500, "keys": ""}
+ ]
+}
