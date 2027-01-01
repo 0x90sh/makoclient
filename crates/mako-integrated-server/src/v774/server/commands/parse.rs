@@ -5,37 +5,12 @@
 use mako_protocol::v774::play::CommandProperties;
 
 use super::super::State;
-use super::block::TypedBlock;
-use super::node::{Node, argument, leaves, message, parser, players, word};
-use super::place::Place;
-use super::setblock::Instead;
+use super::node::{Node, message, players, word};
 use super::who::Who;
-use super::words::{Parsed, Words, unknown_word, wrong};
-
-/// Which blocks of its box `/fill` sets.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Shape {
-    #[default]
-    Full,
-    /// The outer ones; inside is air afterwards.
-    Hollow,
-    /// The outer ones; the others stay.
-    Outline,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Fill {
-    pub corners: [Place; 2],
-    pub block: TypedBlock,
-    pub instead: Instead,
-    pub shape: Shape,
-    /// Only blocks like this one are replaced.
-    pub only: Option<TypedBlock>,
-}
+use super::words::{Parsed, Words, wrong};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    Fill(Fill),
     Say(String),
     Me(String),
     /// `/msg`, `/tell` and `/w`.
@@ -63,37 +38,10 @@ pub fn parse(typed: &str, state: &State, full_rights: bool) -> Parsed<Command> {
         }
         _ if !full_rights => return Err(wrong("command.unknown.command", Vec::new(), 0)),
         "say" => return Ok(Command::Say(words.rest()?.into())),
-        "fill" => Command::Fill(fill(&mut words, state)?),
         _ => return Err(wrong("command.unknown.command", Vec::new(), 0)),
     };
     words.finish()?;
     Ok(command)
-}
-
-fn fill(words: &mut Words<'_>, state: &State) -> Parsed<Fill> {
-    let mut fill = Fill {
-        corners: [words.place(true)?, words.place(true)?],
-        block: words.block(&state.config.blocks)?,
-        instead: Instead::Replace,
-        shape: Shape::Full,
-        only: None,
-    };
-    let mut how = words.take();
-    if let Some((_, "replace")) = how {
-        if words.peek().is_some() {
-            fill.only = Some(words.block(&state.config.blocks)?);
-        }
-        how = words.take();
-    }
-    match how {
-        None | Some((_, "strict")) => {}
-        Some((_, "destroy")) => fill.instead = Instead::Destroy,
-        Some((_, "hollow")) => fill.shape = Shape::Hollow,
-        Some((_, "outline")) => fill.shape = Shape::Outline,
-        Some((_, "keep")) if fill.only.is_none() => fill.instead = Instead::Keep,
-        Some((at, _)) => return unknown_word(at),
-    }
-    Ok(fill)
 }
 
 pub(super) fn words(full_rights: bool) -> Vec<Node> {
@@ -112,24 +60,6 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
     if !full_rights {
         return list;
     }
-    let corner = |name, children| argument(name, parser::BLOCK_POS, P::None, false, vec![children]);
-    let fill = || {
-        let ways = ["destroy", "hollow", "outline", "strict"];
-        let only = argument(
-            "filter",
-            parser::BLOCK_PREDICATE,
-            P::None,
-            true,
-            leaves(&ways),
-        );
-        let mut modes = leaves(&["destroy", "hollow", "keep", "outline", "strict"]);
-        modes.push(word("replace", true, vec![only]));
-        let block = argument("block", parser::BLOCK_STATE, P::None, true, modes);
-        vec![corner("from", corner("to", block))]
-    };
-    list.extend([
-        word("fill", false, fill()),
-        word("say", false, vec![message("message")]),
-    ]);
+    list.extend([word("say", false, vec![message("message")])]);
     list
 }

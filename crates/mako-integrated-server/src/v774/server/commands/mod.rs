@@ -38,6 +38,7 @@ type Answer = Result<Vec<Nbt>, Refusal>;
 const GROUPS: &[&[Entry]] = &[
     entities::ENTRIES,
     experience::ENTRIES,
+    fill::ENTRIES,
     info::ENTRIES,
     items::ENTRIES,
     mode::ENTRIES,
@@ -157,7 +158,6 @@ impl State {
         out: &mut Output,
     ) -> Result<Answer, SessionError> {
         match command {
-            Command::Fill(fill) => self.fill(source, &fill, out),
             Command::Say(text) => {
                 self.tell_everybody(Way::Say, &said(source, &text, out));
                 Ok(Ok(Vec::new()))
