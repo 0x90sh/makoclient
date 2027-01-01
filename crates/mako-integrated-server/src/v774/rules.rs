@@ -32,6 +32,21 @@ pub enum Heading {
     Updates,
 }
 
+impl Heading {
+    /// As in the keys of the language file, `gamerule.category.chat`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Chat => "chat",
+            Self::Drops => "drops",
+            Self::Misc => "misc",
+            Self::Mobs => "mobs",
+            Self::Player => "player",
+            Self::Spawning => "spawning",
+            Self::Updates => "updates",
+        }
+    }
+}
+
 struct Entry {
     rule: Rule,
     full_name: &'static str,

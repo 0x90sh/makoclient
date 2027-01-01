@@ -9,13 +9,16 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use mako_integrated_server::GameMode;
-use mako_integrated_server::v774::{SavesV774, WorldEntryV774, WorldMetaV774, WorldTypeV774};
+use mako_integrated_server::v774::{
+    Rules, SavesV774, WorldEntryV774, WorldMetaV774, WorldTypeV774,
+};
 use mako_render::{Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
 use crate::v774_chat::{FlatSpan, MARK_ITALIC, wrap_spans};
 use crate::v774_containers::{ContainerTextures, Sprite};
 use crate::v774_frames::{self, Behind};
+use crate::v774_game_rules::{Answer, RulesPage};
 use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, shadowed};
 use crate::v774_server_hud::draw_span;
@@ -120,6 +123,7 @@ struct Draft {
     /// Whether commands are allowed, once the player has chosen.
     commands: Option<bool>,
     world_type: usize,
+    rules: Box<Rules>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -175,6 +179,8 @@ pub struct WorldScreen {
     /// The slot of the picture of a world without one of its own in the icon sheet.
     icon_slot: Option<u16>,
     page: Page,
+    /// The game rules of the world that is made, while they are open over its page.
+    rules: Option<RulesPage>,
     message: Option<String>,
     last_click: Option<(usize, Instant)>,
     opened: Instant,
@@ -193,6 +199,7 @@ impl WorldScreen {
             searching: true,
             icon_slot: None,
             page: Page::List,
+            rules: None,
             message: None,
             last_click: None,
             opened: Instant::now(),
@@ -214,12 +221,14 @@ impl WorldScreen {
             difficulty: 2,
             commands: None,
             world_type: 0,
+            rules: Box::default(),
         })
     }
 
     pub fn show_error(&mut self, message: String) {
         self.refresh();
         self.page = Page::List;
+        self.rules = None;
         self.message = Some(message);
     }
 
@@ -358,7 +367,6 @@ impl WorldScreen {
                 Button::Customize
                 | Button::Structures
                 | Button::BonusChest
-                | Button::GameRules
                 | Button::Experiments
                 | Button::DataPacks,
             ) => false,
@@ -366,7 +374,21 @@ impl WorldScreen {
         }
     }
 
+    fn answered(&mut self, answer: Answer) -> WorldAction {
+        match (answer, &mut self.page) {
+            (Answer::Stay, _) => return WorldAction::None,
+            (Answer::Done(rules), Page::Create(draft)) => draft.rules = rules,
+            _ => {}
+        }
+        self.rules = None;
+        WorldAction::None
+    }
+
     pub fn press(&mut self, cursor: (f32, f32), size: (f32, f32)) -> WorldAction {
+        if let Some(rules) = &mut self.rules {
+            let answer = rules.press(cursor, size);
+            return self.answered(answer);
+        }
         if let Some((button, _)) = self
             .buttons(size)
             .into_iter()
@@ -494,6 +516,10 @@ impl WorldScreen {
                 draft.world_type = (draft.world_type + 1) % WORLD_TYPES.len();
                 WorldAction::None
             }
+            (Page::Create(draft), Button::GameRules) => {
+                self.rules = Some(RulesPage::new(&draft.rules));
+                WorldAction::None
+            }
             (Page::Create(_), Button::Confirm) => self.create(),
             (_, Button::Cancel) => {
                 self.refresh();
@@ -548,7 +574,7 @@ impl WorldScreen {
             GameMode::Survival
         };
         let (difficulty, hardcore) = (draft.difficulty, draft.mode == Mode::Hardcore);
-        let commands = draft.allows_commands();
+        let (commands, rules) = (draft.allows_commands(), draft.rules.clone());
         let created = self.saves.create(
             draft.name.trim(),
             seed_of(&draft.seed),
@@ -564,6 +590,7 @@ impl WorldScreen {
                     .set_difficulty(&folder, difficulty)
                     .and_then(|()| self.saves.set_commands(&folder, commands))
             };
+            let marked = marked.and_then(|()| self.saves.set_rules(&folder, &rules));
             // A world that is not what was asked for does not stay in the list.
             marked.inspect_err(|_| drop(self.saves.delete(&folder)))?;
             Ok(folder)
@@ -578,6 +605,10 @@ impl WorldScreen {
 
     /// Keyboard on the world screen; `text` is what the key typed.
     pub fn key(&mut self, code: KeyCode, text: Option<&str>, height: f32) -> WorldAction {
+        if let Some(rules) = &mut self.rules {
+            let answer = rules.key(code, text, height);
+            return self.answered(answer);
+        }
         match &mut self.page {
             Page::Create(draft) => match code {
                 KeyCode::Backspace => {
@@ -659,6 +690,9 @@ impl WorldScreen {
     /// Half an entry a notch (measured with 5, 7 and 40 worlds, run 51050914126; the same frames
     /// give the scroll bar thumb: view squared over content, cut to whole pixels, at least 32).
     pub fn scroll(&mut self, notches: f32, height: f32) {
+        if let Some(rules) = &mut self.rules {
+            return rules.scroll(notches, height);
+        }
         let next = self.scroll - notches * ENTRY_H / 2.0;
         self.scroll = next.clamp(0.0, self.max_scroll(height));
     }
@@ -680,6 +714,9 @@ impl WorldScreen {
 
     /// The pointer moved with the button down on the scroll bar.
     pub fn drag(&mut self, cursor: (f32, f32), size: (f32, f32)) {
+        if let Some(rules) = &mut self.rules {
+            return rules.drag(cursor, size);
+        }
         if let Some(held) = self.bar_held
             && let Some((track, _, thumb)) = self.bar(size)
         {
@@ -690,6 +727,9 @@ impl WorldScreen {
 
     pub fn release(&mut self) {
         self.bar_held = None;
+        if let Some(rules) = &mut self.rules {
+            rules.release();
+        }
     }
 
     /// How long the screen has been up, which turns the panorama behind it.
@@ -713,10 +753,13 @@ impl WorldScreen {
                 (rgba(0x1a2433, 1.0), rgba(0x0b0f16, 1.0)),
                 0.0,
             );
-        } else if matches!(self.page, Page::Create(_)) {
+        } else if matches!(self.page, Page::Create(_)) && self.rules.is_none() {
             v774_frames::menu_below(ui, Behind::Title, TABS_H);
         } else {
             v774_frames::menu(ui, Behind::Title);
+        }
+        if let Some(rules) = &self.rules {
+            return rules.draw(ui, cursor, lang);
         }
         match &self.page {
             Page::List => {
@@ -1098,6 +1141,7 @@ impl Draft {
             difficulty: meta.difficulty.min(3),
             commands: Some(meta.allows_commands()),
             world_type,
+            rules: Box::new(meta.rules.rules),
         }
     }
 

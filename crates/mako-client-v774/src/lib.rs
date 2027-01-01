@@ -64,6 +64,7 @@ mod v774_focus;
 pub mod v774_frames;
 pub mod v774_game;
 pub mod v774_game_events;
+mod v774_game_rules;
 pub mod v774_glint_sprites;
 pub mod v774_gui_stand;
 pub mod v774_hand;
