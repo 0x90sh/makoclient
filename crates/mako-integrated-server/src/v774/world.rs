@@ -146,6 +146,10 @@ impl FlatWorld {
         (offset < self.dimension.height).then_some((offset / 16) as usize)
     }
 
+    fn loaded(&self, cx: i32, cz: i32) -> Option<&[Section]> {
+        self.chunks.get(&(cx, cz)).map(Vec::as_slice)
+    }
+
     pub(super) fn column(&mut self, cx: i32, cz: i32) -> &[Section] {
         if !self.chunks.contains_key(&(cx, cz)) {
             self.column_mut(cx, cz);
@@ -819,6 +823,14 @@ impl ServerWorld {
         match &mut self.ground {
             Ground::Flat(world) => world.block(x, y, z),
             Ground::Generated(world) => world.block(x, y, z),
+        }
+    }
+
+    /// The sections of a chunk, which is not made for this when nobody asked for it before.
+    pub(super) fn loaded(&self, cx: i32, cz: i32) -> Option<&[Section]> {
+        match &self.ground {
+            Ground::Flat(world) => world.loaded(cx, cz),
+            Ground::Generated(world) => world.loaded(cx, cz),
         }
     }
 

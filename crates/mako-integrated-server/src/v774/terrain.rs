@@ -762,6 +762,11 @@ impl TerrainWorld {
         (offset < self.dimension.height).then_some((offset / 16) as usize)
     }
 
+    /// The sections of a chunk that is there already.
+    pub(super) fn loaded(&self, cx: i32, cz: i32) -> Option<&[Section]> {
+        self.chunks.get(&(cx, cz)).map(Vec::as_slice)
+    }
+
     pub(super) fn column(&mut self, cx: i32, cz: i32) -> &[Section] {
         if !self.chunks.contains_key(&(cx, cz)) {
             self.column_mut(cx, cz);

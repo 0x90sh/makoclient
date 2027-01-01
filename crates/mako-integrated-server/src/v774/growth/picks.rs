@@ -1,0 +1,257 @@
+//! Which cells get a random tick: in every tick of the game each section of the chunks around the
+//! players gets as many picks as the game rule says, any of its cells each time.
+
+use std::time::{Duration, Instant};
+
+use mako_world_v774::{AIR, BlockState};
+
+use super::super::items::Rng;
+use super::super::session::ServerConfig;
+use super::super::world::ServerWorld;
+use super::{Cell, Ground, GrowthBlocks, random_tick};
+
+const SECTION_BLOCKS: f64 = 4096.0;
+/// The game rule can ask for two thousand million picks. After this time the rest of the sections
+/// waits for the next tick.
+const TIME: Duration = Duration::from_millis(40);
+const PICKS_PER_LOOK_AT_THE_CLOCK: u32 = 32;
+
+pub struct Growth {
+    blocks: GrowthBlocks,
+    rng: Rng,
+    /// The chunks the players are in.
+    centres: Vec<(i32, i32)>,
+    /// Where to begin: after the section in which the time of the last tick was over.
+    begin: usize,
+    /// The cells that changed in the last tick, some of them more than once.
+    pub changed: Vec<Cell>,
+}
+
+struct Loaded<'a> {
+    world: &'a mut ServerWorld,
+    changed: &'a mut Vec<Cell>,
+}
+
+impl Ground for Loaded<'_> {
+    fn block(&mut self, at: Cell) -> Option<BlockState> {
+        let low = self.world.dimension().min_y;
+        let column = self.world.loaded(at.x >> 4, at.z >> 4)?;
+        let section = usize::try_from((at.y - low) >> 4).ok();
+        let section = section.and_then(|section| column.get(section));
+        Some(section.map_or(AIR, |section| {
+            let [x, y, z] = [at.x, at.y - low, at.z].map(|v| (v & 15) as usize);
+            section.get(x, y, z)
+        }))
+    }
+
+    /// Every block that grows or withers goes through here. None of them holds anything and none is
+    /// half a chest, so this is all there is to do.
+    fn set(&mut self, at: Cell, state: BlockState) {
+        let before = self.block(at);
+        if before.is_some_and(|before| before != state)
+            && self.world.set_block(at.x, at.y, at.z, state)
+        {
+            self.changed.push(at);
+        }
+    }
+}
+
+impl Growth {
+    pub fn new(config: &ServerConfig, seed: u64) -> Self {
+        Self {
+            blocks: GrowthBlocks::new(&config.blocks),
+            rng: Rng::new(seed),
+            centres: Vec::new(),
+            begin: 0,
+            changed: Vec::new(),
+        }
+    }
+
+    /// Around whom the blocks get random ticks from now on.
+    pub fn surround(&mut self, players: impl Iterator<Item = [f64; 3]>) {
+        self.centres.clear();
+        let chunk = |v: f64| v.floor() as i32 >> 4;
+        self.centres
+            .extend(players.map(|[x, _, z]| (chunk(x), chunk(z))));
+    }
+
+    /// One tick for the chunks up to `radius` chunks away from the players. Only looks at those
+    /// that are loaded.
+    pub fn tick(&mut self, world: &mut ServerWorld, speed: u32, radius: i32) {
+        self.changed.clear();
+        let begun = Instant::now();
+        let radius = radius.max(0);
+        let side = radius as usize * 2 + 1;
+        let sections = world.dimension().sections();
+        let chunks = self.centres.len() * side * side;
+        if speed == 0 || chunks == 0 {
+            return;
+        }
+        let begin = std::mem::take(&mut self.begin);
+        let (first, mut section) = (begin / sections % chunks, begin % sections);
+        for index in (first..chunks).chain(0..first) {
+            let (player, place) = (index / (side * side), index % (side * side));
+            let (x, z) = self.centres[player];
+            let chunk = (
+                x - radius + (place % side) as i32,
+                z - radius + (place / side) as i32,
+            );
+            let had_by = |&(x, z): &(i32, i32)| {
+                (chunk.0 - x).abs() <= radius && (chunk.1 - z).abs() <= radius
+            };
+            if self.centres[..player].iter().any(had_by) {
+                continue;
+            }
+            while let Some(found) = self.next_section(world, chunk, section) {
+                section = found + 1;
+                if !self.tick_section(world, chunk, found, speed, begun) {
+                    self.begin = index * sections + section;
+                    return;
+                }
+            }
+            section = 0;
+        }
+    }
+
+    /// The first section of a chunk, from the one at `from` on, in which something can happen.
+    fn next_section(
+        &self,
+        world: &ServerWorld,
+        (cx, cz): (i32, i32),
+        from: usize,
+    ) -> Option<usize> {
+        let column = world.loaded(cx, cz)?;
+        (from..column.len()).find(|&index| self.blocks.may_react(&column[index]))
+    }
+
+    /// Whether there is time left.
+    fn tick_section(
+        &mut self,
+        world: &mut ServerWorld,
+        (cx, cz): (i32, i32),
+        section: usize,
+        speed: u32,
+        begun: Instant,
+    ) -> bool {
+        let low = world.dimension().min_y + section as i32 * 16;
+        let mut ground = Loaded {
+            world,
+            changed: &mut self.changed,
+        };
+        for pick in 1..=speed {
+            let cell = (self.rng.unit() * SECTION_BLOCKS) as i32;
+            let at = Cell {
+                x: cx * 16 + (cell & 15),
+                y: low + (cell >> 8),
+                z: cz * 16 + (cell >> 4 & 15),
+            };
+            if let Some(state) = ground.block(at)
+                && self.blocks.reacts(state)
+            {
+                random_tick(&self.blocks, &mut ground, at, state);
+            }
+            if pick.is_multiple_of(PICKS_PER_LOOK_AT_THE_CLOCK) && begun.elapsed() > TIME {
+                return false;
+            }
+        }
+        begun.elapsed() <= TIME
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use mako_world_v774::Dimension;
+
+    use super::super::plots::{blocks, state};
+    use super::*;
+    use crate::v774::world::FlatBlocks;
+
+    /// A flat world in which `chunks` are loaded, with cane on the whole ground.
+    fn field(chunks: impl Iterator<Item = (i32, i32)>) -> ServerWorld {
+        let ground = FlatBlocks::from_registry(blocks());
+        let mut world = ServerWorld::flat(Dimension::OVERWORLD, ground);
+        let (cane, y) = (state("sugar_cane"), world.surface_y());
+        for (cx, cz) in chunks {
+            for cell in 0..256 {
+                world.set_block(cx * 16 + (cell & 15), y, cz * 16 + (cell >> 4), cane);
+            }
+        }
+        world
+    }
+
+    fn growth(seed: u64) -> Growth {
+        let config = ServerConfig {
+            blocks: Arc::new(blocks().clone()),
+            ..ServerConfig::default()
+        };
+        Growth::new(&config, seed)
+    }
+
+    fn square(radius: i32) -> impl Iterator<Item = (i32, i32)> {
+        (-radius..=radius).flat_map(move |x| (-radius..=radius).map(move |z| (x, z)))
+    }
+
+    /// How many random ticks the cane of a chunk has had.
+    fn ticks_in(world: &mut ServerWorld, (cx, cz): (i32, i32)) -> u32 {
+        let y = world.surface_y();
+        let cells = (0..256).map(|cell| (cx * 16 + (cell & 15), cz * 16 + (cell >> 4)));
+        let ages = cells.map(|(x, z)| world.block(x, y, z).unwrap() - state("sugar_cane"));
+        ages.sum()
+    }
+
+    #[test]
+    fn each_section_gets_as_many_picks_as_the_rule_says() {
+        let mut world = field(square(1));
+        let mut growth = growth(5);
+        // Two players in one chunk do not make it grow twice as fast.
+        growth.surround([[3.0, 80.0, 3.0], [9.5, 0.0, 1.0]].into_iter());
+        growth.tick(&mut world, 0, 1);
+        assert_eq!(square(1).map(|at| ticks_in(&mut world, at)).sum::<u32>(), 0);
+        let (ticks, speed) = (400, 20);
+        for _ in 0..ticks {
+            growth.tick(&mut world, speed, 1);
+        }
+        for chunk in square(1) {
+            let wanted = f64::from(ticks * speed) * 256.0 / SECTION_BLOCKS;
+            let found = f64::from(ticks_in(&mut world, chunk));
+            assert!(
+                (found - wanted).abs() < 5.0 * wanted.sqrt(),
+                "{found} instead of {wanted}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_loaded_chunks_around_the_players_get_random_ticks() {
+        // Chunk 2, 2 is beyond the distance, 1, 1 is not loaded.
+        let mut world = field([(0, 0), (1, 0), (2, 2)].into_iter());
+        let mut growth = growth(6);
+        growth.surround([[0.0; 3]].into_iter());
+        for _ in 0..100 {
+            growth.tick(&mut world, 100, 1);
+        }
+        let mut ticks = |chunk| ticks_in(&mut world, chunk);
+        assert!(ticks((0, 0)) > 0 && ticks((1, 0)) > 0);
+        assert_eq!(ticks((2, 2)), 0);
+        assert_eq!(world.loaded_chunks(), 3);
+    }
+
+    #[test]
+    fn a_huge_speed_holds_no_tick_up_and_every_section_gets_its_turn() {
+        let mut world = field(square(1));
+        let mut growth = growth(7);
+        growth.surround([[0.0; 3]].into_iter());
+        // A section gets little done while other tests take the processor, but it gets its turn.
+        let mut still = square(1).collect::<Vec<_>>();
+        for _ in 0..100 {
+            let begun = Instant::now();
+            growth.tick(&mut world, i32::MAX as u32, 1);
+            assert!(begun.elapsed() < Duration::from_secs(2));
+            let grew = |cell: &Cell, (cx, cz)| (cell.x >> 4, cell.z >> 4) == (cx, cz);
+            still.retain(|&chunk| !growth.changed.iter().any(|cell| grew(cell, chunk)));
+        }
+        assert_eq!(still, []);
+    }
+}

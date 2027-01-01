@@ -23,6 +23,7 @@ use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 #[cfg(test)]
 mod chat_tests;
 mod farm;
+mod growth;
 #[cfg(test)]
 mod hostile_tests;
 mod lids;
@@ -40,6 +41,7 @@ use self::line::{Entrance, Outlet, Queue};
 use super::chests::ChestStore;
 use super::doubled;
 use super::falling::{Around, FallingBlocks, MAX_FALLING};
+use super::growth::Growth;
 use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
 use super::item_data::{Budget, to_saved};
 use super::items::{ItemDrop, ItemEntities};
@@ -462,6 +464,7 @@ struct State {
     lids: lids::Lids,
     pressed: BTreeMap<(i32, i32, i32), u64>,
     falling: FallingBlocks,
+    growth: Growth,
 }
 
 impl State {
@@ -1457,6 +1460,7 @@ impl State {
         self.tick_entities();
         self.tell_bodies();
         self.tick_falling();
+        self.tick_growth();
         self.tick_items();
         self.tick_mobs();
         self.tell_pings();
@@ -1723,6 +1727,7 @@ fn thread_main(
         config.maps = Arc::new(Mutex::new(MapStore::load(target.dir())));
     }
     let physics = mako_physics_v774::BlockPhysicsTable::new(&config.blocks);
+    let growth = Growth::new(&config, now_ms() as u64);
     let mut state = State {
         config,
         world,
@@ -1741,6 +1746,7 @@ fn thread_main(
         lids: lids::Lids::new(),
         pressed: BTreeMap::new(),
         falling: FallingBlocks::default(),
+        growth,
     };
     state.mobs.set_spawn_lists(state.config.spawns.clone());
     state.mobs.set_entity_ids(state.config.entity_ids());
@@ -1804,6 +1810,7 @@ mod tests {
 
     pub(super) fn state_with(config: ServerConfig, world: ServerWorld) -> State {
         State {
+            growth: Growth::new(&config, 1),
             items: ItemEntities::new(),
             mobs: Mobs::new(1),
             physics: mako_physics_v774::BlockPhysicsTable::new(&config.blocks),

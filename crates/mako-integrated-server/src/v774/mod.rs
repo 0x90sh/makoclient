@@ -11,6 +11,7 @@ mod environment;
 mod falling;
 mod furnace;
 mod game_data;
+mod growth;
 mod guests;
 mod item_data;
 mod items;
