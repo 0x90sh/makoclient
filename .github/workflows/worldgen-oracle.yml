@@ -7,7 +7,7 @@ name: Worldgen oracle
 
 on:
   push:
-    branches: [main]
+    branches: [main, rec/w1-wgen]
     paths:
       - 'crates/mako-integrated-server/src/v774/worldgen/**'
       - 'crates/mako-difftest/tests/worldgen_1211.rs'
