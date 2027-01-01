@@ -56,6 +56,15 @@ const STATIONS: &[u8] = br#"{
         {"id": 206, "properties": {"facing": "south"}}]},
     "minecraft:cartography_table": {"states": [{"id": 207, "default": true}]},
     "minecraft:enchanting_table": {"states": [{"id": 240, "default": true}]},
+    "minecraft:anvil": {"states": [
+        {"id": 250, "default": true, "properties": {"facing": "north"}},
+        {"id": 251, "properties": {"facing": "east"}}]},
+    "minecraft:chipped_anvil": {"states": [
+        {"id": 252, "default": true, "properties": {"facing": "north"}},
+        {"id": 253, "properties": {"facing": "east"}}]},
+    "minecraft:damaged_anvil": {"states": [
+        {"id": 254, "default": true, "properties": {"facing": "north"}},
+        {"id": 255, "properties": {"facing": "east"}}]},
     "minecraft:dispenser": {"states": [
         {"id": 210, "default": true, "properties": {"facing": "north", "triggered": "false"}},
         {"id": 211, "properties": {"facing": "up", "triggered": "false"}}]},
@@ -83,6 +92,10 @@ const GRINDSTONE: u32 = 203;
 const LOOM: u32 = 205;
 const CARTOGRAPHY: u32 = 207;
 const ENCHANTING: u32 = 240;
+/// All three look east.
+const ANVIL: u32 = 251;
+const CHIPPED: u32 = 253;
+const DAMAGED: u32 = 255;
 
 /// Files as the jar has them, in an order that is not the game's: the stonecutter lists its cuts by
 /// the names of the files.
@@ -525,12 +538,13 @@ impl Seat {
 
 /// One block per kind of window, with the menu's number, the key of its title, how many slots it has
 /// before the player's and the numbers it starts with (answers of the real server, scene `open`).
-const WINDOWS: [(u32, i32, &str, usize, &[i16]); 6] = [
+const WINDOWS: [(u32, i32, &str, usize, &[i16]); 7] = [
     (STONECUTTER, 24, "container.stonecutter", 2, &[0]),
     (SMITHING, 21, "container.upgrade", 4, &[0]),
     (GRINDSTONE, 15, "container.grindstone_title", 3, &[]),
     (LOOM, 18, "container.loom", 4, &[0]),
     (CARTOGRAPHY, 23, "container.cartography_table", 3, &[]),
+    (ANVIL, 8, "container.repair", 3, &[0]),
     // The seed of a new player is 0 until the first enchantment.
     (
         ENCHANTING,
@@ -553,6 +567,7 @@ fn filling(seat: &Seat, block: u32) -> Vec<Slot> {
         ],
         GRINDSTONE => vec![worn(40), worn(50)],
         ENCHANTING => vec![worn(40), seat.stack("lapis_lazuli", 5)],
+        ANVIL => vec![worn(40), seat.stack("iron_ingot", 5)],
         LOOM => vec![
             seat.stack("white_banner", 3),
             seat.stack("red_dye", 4),

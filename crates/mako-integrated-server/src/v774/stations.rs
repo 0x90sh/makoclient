@@ -1,6 +1,7 @@
 //! What the blocks with a window for work make of the items in it. Clicks, drags and shift clicks are
 //! the same for all of them and lie in `crafting.rs`; a station only works out its result.
 
+mod anvil;
 mod cartography;
 mod enchanting;
 mod grindstone;
@@ -57,6 +58,8 @@ pub(super) struct Taken {
     pub levels: i32,
     /// What the player's next offers of an enchanting table come from.
     pub seed: Option<i32>,
+    /// It was an anvil, which wears.
+    pub anvil: bool,
 }
 
 /// Who works at a station, and what stands around it.
@@ -103,6 +106,14 @@ pub(super) trait Station: Debug + Send {
     ) {
     }
 
+    /// A new text in the window's name field. It is the client's and can be anything.
+    fn rename(&mut self, _bench: &mut Bench, _config: &ServerConfig, _name: &str) {}
+
+    /// Whether the player may have the result that is shown.
+    fn may_take(&self, _bench: &Bench) -> bool {
+        true
+    }
+
     /// One `result` leaves the window: uses up what it was made of, here one item of each slot before
     /// the result. [`Self::follow`] comes after it.
     fn take(
@@ -120,6 +131,7 @@ pub(super) trait Station: Debug + Send {
 /// The station a block is, by the block's name.
 pub(super) fn station(block: &str) -> Option<Box<dyn Station>> {
     Some(match block {
+        "anvil" | "chipped_anvil" | "damaged_anvil" => Box::new(anvil::Anvil::default()),
         "enchanting_table" => Box::new(enchanting::EnchantingTable::default()),
         "stonecutter" => Box::new(stonecutter::Stonecutter),
         "smithing_table" => Box::new(smithing::Smithing),

@@ -1,12 +1,13 @@
 //! Nothing that lies at a station or is clicked there gets lost or doubled.
 
-use mako_protocol::v774::play::serverbound::ContainerButtonClick;
+use mako_protocol::v774::play::serverbound::{ContainerButtonClick, NameItem};
 use mako_world_v774::menu_click::MODE_QUICK_CRAFT;
 use mako_world_v774::menu_results::banner_layers;
 
 use super::super::super::super::guests::Guest as Known;
 use super::super::super::super::items::Rng;
 use super::super::super::hostile_tests::Guest;
+use super::anvil::{RESULT, USED};
 use super::enchanting::at_a_table;
 use super::*;
 
@@ -16,6 +17,13 @@ const CLICKS: usize = 150;
 const NOWHERE: i16 = -999;
 /// The buttons that begin a drag with the left button, add a slot and end it.
 const DRAG: [i8; 3] = [0, 1, 2];
+const NAMES: [&str; 5] = [
+    "",
+    "Mine",
+    "Yours",
+    "\u{a7}cMine",
+    "a name that is longer than the fifty letters an anvil takes",
+];
 
 /// What is made of something is worth as much as that, so the sum only changes when something is
 /// lost or doubled.
@@ -38,7 +46,8 @@ fn worth(seat: &Seat, stack: &Slot) -> i64 {
         "netherite_sword" => 1_001_001_000,
         "iron_sword" => SWORD,
         "enchanted_book" | "book" => 1,
-        "golden_sword" => SWORD,
+        "golden_sword" | "iron_axe" => SWORD,
+        "iron_ingot" => 1_000_000,
         "lapis_lazuli" => LAPIS,
         // A dye is in the banner afterwards.
         "red_dye" | "blue_dye" => 1,
@@ -68,6 +77,7 @@ fn some(seat: &Seat, item: &str) -> Slot {
     let (most, added) = match item {
         "diamond_sword" | "golden_sword" => (1, vec![]),
         "iron_sword" => (1, vec![DataComponent::Enchantments(sharp)]),
+        "iron_axe" => (1, vec![DataComponent::Damage(200)]),
         "enchanted_book" => (1, vec![DataComponent::StoredEnchantments(sharp)]),
         "white_banner" => (16, vec![]),
         "filled_map" => (64, vec![DataComponent::MapId(0)]),
@@ -108,6 +118,7 @@ fn experience(seat: &Seat) -> i32 {
 /// The player and the window before a click.
 struct Before {
     slots: Vec<Slot>,
+    price: i32,
     experience: i32,
     level: i32,
 }
@@ -116,6 +127,7 @@ impl Before {
     fn of(seat: &Seat) -> Self {
         Self {
             slots: seat.slots.clone(),
+            price: seat.numbers.get(&0).copied().unwrap_or_default().into(),
             experience: experience(seat),
             level: seat.server.session(OWNER).experience().0,
         }
@@ -145,6 +157,17 @@ fn used_up(before: &Before, seat: &Seat, what: &str) -> i64 {
         assert!((1..=3).contains(&paid), "{what}: {paid} levels");
         return i64::from(paid) * LAPIS;
     }
+    // An anvil takes its price, the first item and what it needs of the second.
+    if told(&|told| matches!(told, Told::Event(USED, _))) {
+        assert_eq!(paid, before.price, "{what}");
+        assert!(now.slots[0].is_empty(), "{what}");
+        let second = [&before.slots[1], &now.slots[1]].map(|slot| match slot.is_empty() {
+            true => 0,
+            false => worth(seat, slot),
+        });
+        assert!(second[1] <= second[0], "{what}");
+        return second[0] - second[1];
+    }
     assert_eq!((points, paid), (0, 0), "{what}");
     0
 }
@@ -171,6 +194,7 @@ fn random_clicks_neither_lose_nor_double_anything() {
     let changed = ["filled_map", "paper", "glass_pane", "stone"];
     let copied = ["filled_map", "map", "filled_map", "stone"];
     let enchanted = ["golden_sword", "book", "lapis_lazuli", "lapis_lazuli"];
+    let mended = ["iron_axe", "iron_axe", "iron_ingot", "enchanted_book"];
     for (block, own, result, items) in [
         (STONECUTTER, 2, 1, cut),
         (SMITHING, 4, 3, smithed),
@@ -181,9 +205,11 @@ fn random_clicks_neither_lose_nor_double_anything() {
         (CARTOGRAPHY, 3, 2, copied),
         // It has no result.
         (ENCHANTING, 2, 2, enchanted),
+        (ANVIL, 3, 2, mended),
     ] {
         let mut seat = match block {
             ENCHANTING => at_a_table(15),
+            ANVIL => Seat::at_an_anvil(ANVIL),
             _ => Seat::at(block),
         };
         // The map 0.
@@ -213,6 +239,12 @@ fn random_clicks_neither_lose_nor_double_anything() {
             seat.ask();
             let mut all = everything(&seat, own, result);
             for step in 0..CLICKS {
+                if block == ANVIL {
+                    // It would break.
+                    let (x, z) = AT;
+                    let y = seat.server.y;
+                    seat.server.state.world.set_block(x, y, z, ANVIL);
+                }
                 let before = Before::of(&seat);
                 seat.told.clear();
                 let what = match below(20) {
@@ -232,6 +264,11 @@ fn random_clicks_neither_lose_nor_double_anything() {
                     2 => {
                         seat.open();
                         "open".into()
+                    }
+                    3 => {
+                        let name = NAMES[below(NAMES.len())];
+                        seat.send(&NameItem { name: name.into() });
+                        format!("name {name}")
                     }
                     _ => {
                         let slot = match below(12) {
@@ -411,6 +448,71 @@ fn two_players_at_a_station_do_not_share_it() {
         assert!(content.items.iter().all(Slot::is_empty), "{block}");
         assert_eq!(hotbar_of(&mut seat), back, "{block}");
     }
+}
+
+/// An anvil that gets worse stays open. When it breaks, both players have their things back.
+#[test]
+fn nobody_loses_anything_when_an_anvil_breaks() {
+    let mut seat = Seat::at_an_anvil(ANVIL);
+    let (x, z) = AT;
+    let y = seat.server.y;
+    let known = Known::new("Guest".into(), None);
+    let server = &mut seat.server;
+    let guest = server.guest_known(known, GUEST, PlayerMode::Survival, false);
+    seat.order(&format!("tp Guest 1.5 {y} 0.5"));
+    seat.order("clear Guest");
+    seat.order("give Guest iron_ingot 3");
+    seat.server.send(GUEST, &use_on(x, y, z));
+    let last = |guest: &Guest| {
+        let content = guest.rx.try_iter();
+        let content = content.filter_map(|p| ContainerSetContent::decode(&p).ok());
+        content.last()
+    };
+    let ingots = seat.stack("iron_ingot", 3);
+    let content = last(&guest).unwrap();
+    let held = content.items.iter().position(|slot| *slot == ingots);
+    let click = ContainerClick {
+        container_id: content.container_id,
+        state_id: content.state_id,
+        slot: held.unwrap() as i16,
+        button: LEFT,
+        mode: MODE_QUICK_MOVE,
+        changed_slots: Vec::new(),
+        cursor: None,
+    };
+    seat.server.send(GUEST, &click);
+
+    let (mut worse, mut broke) = (0, false);
+    for _ in 0..2_000 {
+        seat.open();
+        let before = seat.anvil_block();
+        let sword = seat.with("iron_sword", 1, vec![DataComponent::Damage(200)]);
+        let more = seat.stack("iron_ingot", 8);
+        seat.put_in(sword, more);
+        seat.order("xp set @s 30 levels");
+        seat.click(RESULT, LEFT, MODE_PICKUP);
+        let now = seat.anvil_block();
+        broke = now == 0;
+        if broke {
+            break;
+        }
+        worse += usize::from(now != before);
+        seat.ask();
+        assert_ne!(seat.window, 0, "the anvil {before} became {now}");
+        assert_eq!((seat.cursor.count, seat.slots[1].count), (1, 4));
+        seat.close();
+        seat.order("clear @s");
+    }
+    assert_eq!((worse, broke), (2, true));
+    let back = hotbar_of(&mut seat);
+    let back: Vec<_> = named(&seat, &back);
+    let (sword, ingot) = ("minecraft:iron_sword", "minecraft:iron_ingot");
+    assert_eq!(back, [(sword.to_owned(), 1), (ingot.to_owned(), 4)]);
+    assert!(seat.on_the_ground().is_empty());
+    let content = last(&guest).unwrap();
+    assert_eq!(content.container_id, 0);
+    let back = content.items.iter().filter(|slot| !slot.is_empty());
+    assert_eq!(back.collect::<Vec<_>>(), [&ingots]);
 }
 
 /// The own menu has more slots than a station.

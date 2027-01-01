@@ -8,29 +8,14 @@ use mako_world_v774::menu_click::{MODE_SWAP, MODE_THROW};
 
 use super::*;
 
-const BLOCK_IDS: &[u8] = br#"{
-    "minecraft:anvil": {"states": [
-        {"id": 250, "default": true, "properties": {"facing": "north"}},
-        {"id": 251, "properties": {"facing": "east"}}]},
-    "minecraft:chipped_anvil": {"states": [
-        {"id": 252, "default": true, "properties": {"facing": "north"}},
-        {"id": 253, "properties": {"facing": "east"}}]},
-    "minecraft:damaged_anvil": {"states": [
-        {"id": 254, "default": true, "properties": {"facing": "north"}},
-        {"id": 255, "properties": {"facing": "east"}}]}
-}"#;
-/// All three look east.
-const ANVIL: u32 = 251;
-const CHIPPED: u32 = 253;
-const DAMAGED: u32 = 255;
-const USED: i32 = 1030;
+pub(super) const USED: i32 = 1030;
 const BROKEN: i32 = 1029;
-const RESULT: i16 = 2;
+pub(super) const RESULT: i16 = 2;
 
 /// The game's items with their durability and its enchantments with their rules.
 fn anvil_config() -> ServerConfig {
     let mut blocks: Map<String, Value> = serde_json::from_slice(BLOCKS).unwrap();
-    blocks.extend(serde_json::from_slice::<Map<String, Value>>(BLOCK_IDS).unwrap());
+    blocks.extend(serde_json::from_slice::<Map<String, Value>>(STATIONS).unwrap());
     let blocks = serde_json::to_vec(&blocks).unwrap();
     let durability = recording("fixtures/item-durability-1211.json");
     let list = recording("traces/1.21.11-crafting/items.json");
@@ -125,11 +110,11 @@ fn plain(slot: &Slot) -> (i32, i32, Vec<String>) {
 }
 
 impl Seat {
-    fn at_an_anvil(block: u32) -> Self {
+    pub(super) fn at_an_anvil(block: u32) -> Self {
         Self::with_config(block, anvil_config())
     }
 
-    fn put_in(&mut self, first: Slot, second: Slot) {
+    pub(super) fn put_in(&mut self, first: Slot, second: Slot) {
         self.put_in_as("survival", first, second);
     }
 
@@ -141,11 +126,11 @@ impl Seat {
         self.click(1, 1, MODE_SWAP);
     }
 
-    fn rename(&mut self, name: &str) {
+    pub(super) fn rename(&mut self, name: &str) {
         self.send(&NameItem { name: name.into() });
     }
 
-    fn anvil_block(&mut self) -> u32 {
+    pub(super) fn anvil_block(&mut self) -> u32 {
         let (x, z) = AT;
         let y = self.server.y;
         self.server.state.world.block(x, y, z).unwrap()

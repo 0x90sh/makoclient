@@ -370,6 +370,8 @@ pub struct Output {
     pub bed: Option<BlockPos>,
     /// A block the player broke; others may have its window open.
     pub broken: Option<BlockPos>,
+    /// An anvil the player used, and whether it gets worse.
+    pub anvil: Option<(BlockPos, bool)>,
     /// Something hurt a sleeping player, who has to get up.
     pub woken: bool,
 }
@@ -1966,6 +1968,7 @@ impl Session {
                 PlayerAction::ID
                     | ContainerClick::ID
                     | play_sb::ContainerButtonClick::ID
+                    | play_sb::NameItem::ID
                     | play_sb::PlaceRecipe::ID
                     | play_sb::SignUpdate::ID
                     | EditBook::ID
@@ -2095,6 +2098,14 @@ impl Session {
                 if !self.vitals.dead {
                     self.meet_station(world);
                     self.press_button(&click, out)?;
+                }
+                Ok(())
+            }
+            play_sb::NameItem::ID => {
+                let item = play_sb::NameItem::decode(payload)?;
+                if !self.vitals.dead && self.chest.is_none() {
+                    self.meet_station(world);
+                    self.name_item(&item.name, out)?;
                 }
                 Ok(())
             }

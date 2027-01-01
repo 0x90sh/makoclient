@@ -1,3 +1,4 @@
+mod anvils;
 mod chat;
 mod commands;
 mod fill;
@@ -1130,6 +1131,7 @@ impl State {
                 self.broadcast_except(id, &out.others);
                 self.spawn_drops(std::mem::take(&mut out.drops));
                 self.drop_experience(std::mem::take(&mut out.orbs));
+                let anvil = out.anvil.take();
                 if let Some(peer) = self.peers.get(&id) {
                     for payload in out.own {
                         if peer.tx.send(payload).is_err() {
@@ -1137,6 +1139,9 @@ impl State {
                             return;
                         }
                     }
+                }
+                if let Some((pos, wears)) = anvil {
+                    self.use_anvil(pos, wears);
                 }
                 if entered {
                     self.announce_join(id);
@@ -1153,6 +1158,11 @@ impl State {
     /// block takes its place; a chest that only turns keeps it (`1.21.11-setblock-contents`).
     fn set_block(&mut self, pos: BlockPos, state: u32) -> Vec<Slot> {
         let before = self.world.block(pos.x, pos.y, pos.z);
+        self.put_block(pos, state);
+        self.block_changed(pos, before, state)
+    }
+
+    fn put_block(&mut self, pos: BlockPos, state: u32) {
         if self.world.set_block(pos.x, pos.y, pos.z, state)
             && let Ok(payload) = (BlockUpdate {
                 location: pos,
@@ -1162,7 +1172,6 @@ impl State {
         {
             self.broadcast(&[payload]);
         }
-        self.block_changed(pos, before, state)
     }
 
     /// What follows from a new block at `pos` for what was there.

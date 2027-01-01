@@ -25,6 +25,7 @@ use super::{
     CHEST_STORAGE_END, CHEST_STORAGE_FIRST, EYE_HEIGHT, HOTBAR_MENU_FIRST, Output, PlayerMode,
     Session, SessionError,
 };
+use crate::v774::anvil::WEAR_CHANCE;
 use crate::v774::chests::{BlockKey, Storage};
 use crate::v774::enchanting;
 use crate::v774::furnace::{Cooker, STOVE_SLOTS};
@@ -282,10 +283,26 @@ impl Session {
         let button = i32::from(click.button);
         let changed = self.crafting.press(&self.config, button, &mut self.luck);
         self.show_taken(out)?;
+        self.tell_station(changed, &numbers, out)
+    }
+
+    /// A new text in the name field of an anvil.
+    pub(super) fn name_item(&mut self, name: &str, out: &mut Output) -> Result<(), SessionError> {
+        let numbers = self.crafting.numbers().to_vec();
+        let changed = self.crafting.rename(&self.config, name);
+        self.tell_station(changed, &numbers, out)
+    }
+
+    fn tell_station(
+        &mut self,
+        changed: Vec<usize>,
+        numbers: &[i16],
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
         if !changed.is_empty() {
             self.send_menu_changes(changed, out)?;
         }
-        self.send_numbers(&numbers, out)
+        self.send_numbers(numbers, out)
     }
 
     /// Tells the numbers of a station's window that are not as in `told`.
@@ -354,6 +371,7 @@ impl Session {
             pitch,
             levels,
             seed,
+            anvil,
             ..
         } = self.crafting.take_taken();
         if levels > 0 {
@@ -363,6 +381,10 @@ impl Session {
         let Some((x, y, z)) = self.crafting.table() else {
             return Ok(());
         };
+        if anvil {
+            let wears = self.mode != PlayerMode::Creative && self.luck.unit() < WEAR_CHANCE;
+            out.anvil = Some((BlockPos { x, y, z }, wears));
+        }
         let middle = [x, y, z].map(|low| f64::from(low) + 0.5);
         if experience > 0 {
             out.orbs.push((middle, experience));

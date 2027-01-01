@@ -684,6 +684,26 @@ fn remainder_of(items: &ItemRegistry, item_id: i32) -> Option<i32> {
     items.use_remainder(id).map(i32::from)
 }
 
+/// Lets the open station change its window, and returns the slots that are new.
+fn at_station(
+    table: &mut Option<Table>,
+    change: impl FnOnce(&mut dyn Station, &mut Bench),
+) -> Vec<usize> {
+    let Some(Table {
+        bench,
+        station: Some(station),
+        ..
+    }) = table
+    else {
+        return Vec::new();
+    };
+    let before = bench.slots.clone();
+    change(station.as_mut(), bench);
+    (0..before.len())
+        .filter(|&slot| before[slot] != bench.slots[slot])
+        .collect()
+}
+
 impl Crafting {
     fn menu<'a>(&'a mut self, inventory: &'a mut InventoryState) -> Menu<'a> {
         Menu {
@@ -844,19 +864,17 @@ impl Crafting {
         button: i32,
         rng: &mut Rng,
     ) -> Vec<usize> {
-        let Some(Table {
-            bench,
-            station: Some(station),
-            ..
-        }) = &mut self.table
-        else {
-            return Vec::new();
-        };
-        let before = bench.slots.clone();
-        station.button(bench, config, button, rng, &mut self.taken);
-        (0..before.len())
-            .filter(|&slot| before[slot] != bench.slots[slot])
-            .collect()
+        let taken = &mut self.taken;
+        at_station(&mut self.table, |station, bench| {
+            station.button(bench, config, button, rng, taken);
+        })
+    }
+
+    /// A new text in the name field of the open window. Returns the menu slots that changed.
+    pub(super) fn rename(&mut self, config: &ServerConfig, name: &str) -> Vec<usize> {
+        at_station(&mut self.table, |station, bench| {
+            station.rename(bench, config, name);
+        })
     }
 
     /// Takes the result as the click asks for and returns the menu slots that changed. Only the
@@ -869,6 +887,15 @@ impl Crafting {
         button: i8,
         mode: i32,
     ) -> Vec<usize> {
+        if let Some(Table {
+            bench,
+            station: Some(station),
+            ..
+        }) = &self.table
+            && !station.may_take(bench)
+        {
+            return Vec::new();
+        }
         let mut menu = self.menu(inventory);
         let Some(result) = menu.result() else {
             return Vec::new();

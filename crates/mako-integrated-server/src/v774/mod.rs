@@ -1,4 +1,5 @@
 mod announce;
+mod anvil;
 mod around;
 mod block_data;
 mod block_entities;
