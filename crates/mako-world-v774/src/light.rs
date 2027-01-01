@@ -834,7 +834,7 @@ mod tests {
                 lighter.light(table, &columns, lamps, 0..4, |section, levels| {
                     whole[section] = *levels;
                 });
-                for section in 0..4 {
+                for (section, whole) in whole.iter().enumerate() {
                     let mut alone = [0; CELLS];
                     lighter.light(
                         table,
@@ -846,7 +846,7 @@ mod tests {
                             alone = *levels;
                         },
                     );
-                    assert!(alone == whole[section], "section {section} alone");
+                    assert!(alone == *whole, "section {section} alone");
                 }
             }
             for (section, levels) in lit.iter().enumerate() {
