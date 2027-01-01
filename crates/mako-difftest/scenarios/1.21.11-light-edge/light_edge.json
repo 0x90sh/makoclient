@@ -23,19 +23,6 @@
     16
    ],
    "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    4992,
-    3,
-    0
-   ],
-   "to": [
-    5008,
-    3,
-    16
-   ],
-   "state": "minecraft:stone"
   }
  ],
  "light_boxes": [
