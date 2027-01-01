@@ -3,10 +3,13 @@
 use mako_protocol::Packet;
 use mako_protocol::v774::play::clientbound::SectionBlocksUpdate;
 use mako_protocol::v774::play::{SectionBlockChange, SectionPos};
+use mako_protocol::v774::slot::Slot;
 
 use super::State;
 use crate::v774::commands::Sky;
+use crate::v774::drops::harvest_drop;
 use crate::v774::growth::{Cell, darkening};
+use crate::v774::items::{BLOCK_PICKUP_DELAY, ItemDrop};
 use crate::v774::session::{Output, Phase};
 
 const PLAYER_WIDTH: f64 = 0.6;
@@ -51,6 +54,7 @@ impl State {
         }
         self.broadcast(&updates);
         self.lift();
+        self.drop_broken();
     }
 
     /// Nobody sinks into what was farmland. The real server was recorded to do this for a player in
@@ -81,6 +85,25 @@ impl State {
         }
         self.broadcast(&shown);
     }
+
+    fn drop_broken(&mut self) {
+        let drops = self.growth.broken.iter().filter_map(|&(at, state)| {
+            let (item, count) = harvest_drop(self.config.blocks.short_name(state)?)?;
+            let stack = Slot {
+                count,
+                item_id: i32::from(self.config.items.index(&item)?),
+                ..Slot::empty()
+            };
+            Some(ItemDrop {
+                stack,
+                position: [at.x, at.y, at.z].map(|v| f64::from(v) + 0.5),
+                velocity: [0.0, 0.2, 0.0],
+                pickup_delay: BLOCK_PICKUP_DELAY,
+            })
+        });
+        let drops = drops.collect();
+        self.spawn_drops(drops);
+    }
 }
 
 #[cfg(test)]
@@ -89,6 +112,7 @@ mod tests {
 
     use mako_protocol::packet::packet_id;
     use mako_protocol::v774::play::clientbound::SyncPosition;
+    use mako_world_v774::ItemRegistry;
 
     use super::super::hostile_tests::{OWNER, Server};
     use super::*;
@@ -221,5 +245,31 @@ mod tests {
             let found = cell.lifts(feet, PLAYER_WIDTH);
             assert_eq!(found, lifted.then_some(-60.0), "{feet:?}");
         }
+    }
+
+    #[test]
+    fn a_cactus_that_finds_no_room_becomes_an_item() {
+        let items = br#"{"minecraft:air": {}, "minecraft:cactus": {"components": {"minecraft:max_stack_size": 64}}}"#;
+        let mut server = Server::new(ServerConfig {
+            blocks: Arc::new(blocks().clone()),
+            items: Arc::new(ItemRegistry::from_items_report(items).unwrap()),
+            view_distance: 2,
+            // One pick at most can hit it in a tick.
+            random_tick_speed: 1,
+            ..ServerConfig::default()
+        });
+        let y = server.y + 20;
+        let state = |text| crate::v774::growth::plots::state(text);
+        let world = &mut server.state.world;
+        world.set_block(20, y, 20, state("cactus[age=15]"));
+        world.set_block(21, y + 1, 20, state("stone"));
+        let before = server.state.items.len();
+        while server.state.items.len() == before {
+            server.state.tick_growth();
+        }
+        assert_eq!(server.state.items.len(), before + 1);
+        let world = &mut server.state.world;
+        assert_eq!(world.block(20, y, 20), Some(state("cactus[age=0]")));
+        assert_eq!(world.block(20, y + 1, 20), Some(0));
     }
 }

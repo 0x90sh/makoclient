@@ -12,10 +12,13 @@ mod picks;
 #[cfg(test)]
 pub(super) mod plots;
 
-use mako_physics_v774::{BlockPhysicsTable, is_tagged, is_wet, stops_rain};
+use mako_physics_v774::{
+    BlockPhysicsTable, Direction, is_covered, is_solid, is_tagged, is_wet, stops_rain,
+};
 use mako_world_v774::light::LightTable;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, RegistryLookups, Section};
 
+use climbers::{BambooLooks, CEILING, Vines};
 use crops::{Crop, Fruit, TALL_PITCHER};
 use farmland::Soil;
 use grass::Cover;
@@ -69,6 +72,8 @@ pub(super) trait Ground {
     /// Whether rain falls into the cell right now.
     fn rain_on(&mut self, at: Cell) -> bool;
     fn set(&mut self, at: Cell, state: BlockState);
+    /// The block goes and drops what it drops by hand.
+    fn break_naturally(&mut self, at: Cell);
 }
 
 /// Evenly spread numbers from 0 up to 1, which is never one of them.
@@ -79,6 +84,14 @@ enum Rule {
     #[default]
     None,
     Cane,
+    Cactus,
+    Bamboo,
+    Kelp,
+    TwistingVines,
+    WeepingVines,
+    CaveVines,
+    Vine,
+    Propagule,
     Crop,
     Fruit,
     Berries,
@@ -95,6 +108,7 @@ enum Rule {
 struct Traits {
     rule: Rule,
     air: bool,
+    water: bool,
     /// It is water or holds some.
     wet: bool,
     /// The same with lava.
@@ -103,6 +117,8 @@ struct Traits {
     snow: bool,
     smothers_grass: bool,
     smothers_nylium: bool,
+    /// No cactus stands beside it.
+    hurts_cactus: bool,
     stops_rain: bool,
     /// In the block tag `dirt`.
     dirt: bool,
@@ -111,8 +127,15 @@ struct Traits {
     soil: Soil,
     crop: Option<Crop>,
     age: u8,
-    /// What it becomes with the next step.
+    /// The faces of a vine, and the faces of vines around it that it carries.
+    faces: u8,
+    holds_vines: u8,
+    /// What it becomes with the next step. Kelp and its like grow a new end: this one.
     next: BlockState,
+    /// The new end with glow berries.
+    berried: BlockState,
+    /// What kelp and its like leave behind.
+    stem: BlockState,
 }
 
 impl Traits {
@@ -132,8 +155,36 @@ impl Traits {
         let with = |key: &str, value: u8| registry.with_property(state, key, &value.to_string());
         let older = with("age", age + 1);
         let block = |name: &str| registry.default_state(name);
+        let younger = || with("age", 0);
+        let on = |key: &str| registry.property(state, key) == Some("true");
+        let mut stem = None;
+        let mut berried = None;
+        let mut moves_on = |rule: Rule, left_behind: &str| {
+            let left_behind = block(left_behind);
+            stem = left_behind.and_then(|stem| match registry.property(state, "berries") {
+                Some(berries) => registry.with_property(stem, "berries", berries),
+                None => Some(stem),
+            });
+            (rule, older.filter(|_| stem.is_some()))
+        };
         let (rule, next) = match name {
-            "sugar_cane" => (Rule::Cane, older.or_else(|| with("age", 0))),
+            "sugar_cane" => (Rule::Cane, older.or_else(younger)),
+            "cactus" => (Rule::Cactus, older.or_else(younger)),
+            "bamboo_sapling" => (Rule::Bamboo, Some(state)),
+            "bamboo" if registry.property(state, "stage") == Some("0") => {
+                (Rule::Bamboo, Some(state))
+            }
+            "kelp" => moves_on(Rule::Kelp, "kelp_plant"),
+            "twisting_vines" => moves_on(Rule::TwistingVines, "twisting_vines_plant"),
+            "weeping_vines" => moves_on(Rule::WeepingVines, "weeping_vines_plant"),
+            "cave_vines" => {
+                let (rule, end) = moves_on(Rule::CaveVines, "cave_vines_plant");
+                let end = |berries| registry.with_property(end?, "berries", berries);
+                berried = end("true");
+                (rule, end("false"))
+            }
+            "vine" => (Rule::Vine, Some(state)),
+            "mangrove_propagule" if on("hanging") => (Rule::Propagule, older),
             "grass_block" if grass.is_some() => (Rule::Grass, block("dirt")),
             "mycelium" if grass.is_some() => (Rule::Mycelium, block("dirt")),
             "crimson_nylium" | "warped_nylium" if grass.is_some() => {
@@ -159,15 +210,29 @@ impl Traits {
         let wet = is_wet(registry, state);
         let air = registry.is_air(state);
         let cover = grass.map_or_else(Cover::default, |grass| Cover::of(registry, grass, state));
+        let carries = [
+            Direction::South,
+            Direction::West,
+            Direction::North,
+            Direction::East,
+            Direction::Down,
+        ]
+        .map(|face| !air && is_covered(registry, state, face));
+        let bits = |faces: [bool; 5]| {
+            let bits = faces.into_iter().zip(0..);
+            bits.fold(0, |bits, (face, bit)| bits | u8::from(face) << bit)
+        };
         Self {
             // Without the state it would become, a block stays as it is.
             rule: next.map_or(Rule::None, |_| rule),
             air,
+            water: name == "water",
             wet,
             fluid: wet || name == "lava",
             snow: name == "snow",
             smothers_grass: cover.smothers_grass,
             smothers_nylium: cover.smothers_nylium,
+            hurts_cactus: !air && is_solid(registry, state) || name == "lava",
             stops_rain: stops_rain(registry, physics, state),
             dirt: is_tagged(registry, tags, state, "dirt"),
             keeps_farmland: is_tagged(registry, tags, state, "maintains_farmland"),
@@ -178,7 +243,24 @@ impl Traits {
             },
             crop: Crop::named(name),
             age,
+            faces: if name == "vine" {
+                bits(
+                    [
+                        WALL_NAMES[0],
+                        WALL_NAMES[1],
+                        WALL_NAMES[2],
+                        WALL_NAMES[3],
+                        "up",
+                    ]
+                    .map(on),
+                )
+            } else {
+                0
+            },
+            holds_vines: bits(carries),
             next: next.unwrap_or(state),
+            berried: berried.unwrap_or(state),
+            stem: stem.unwrap_or(state),
         }
     }
 }
@@ -194,6 +276,9 @@ pub(super) struct GrowthBlocks {
     fruits: [Fruit; 2],
     /// Grass and mycelium, bare and below snow.
     turf: [[BlockState; 2]; 2],
+    cactus_flower: BlockState,
+    bamboo: BambooLooks,
+    vines: Vines,
 }
 
 impl GrowthBlocks {
@@ -232,6 +317,21 @@ impl GrowthBlocks {
             }),
             turf: ["grass_block", "mycelium"]
                 .map(|name| [false, true].map(|snowy| state(name, &[("snowy", flag(snowy))]))),
+            cactus_flower: state("cactus_flower", &[]),
+            bamboo: ["0", "1"].map(|age| {
+                ["none", "small", "large"].map(|leaves| {
+                    ["0", "1"].map(|stage| {
+                        let looks = [("age", age), ("leaves", leaves), ("stage", stage)];
+                        state("bamboo", &looks)
+                    })
+                })
+            }),
+            vines: std::array::from_fn(|faces| {
+                let face = |bit: usize| flag(faces >> bit & 1 == 1);
+                let walls = [0, 1, 2, 3].map(|bit| (WALL_NAMES[bit], face(bit)));
+                let [north, east, south, west] = walls;
+                state("vine", &[north, east, south, west, ("up", face(CEILING))])
+            }),
         }
     }
 
@@ -268,6 +368,16 @@ pub(super) fn random_tick(
     let _ = match here.rule {
         Rule::None => None,
         Rule::Cane => climbers::cane(blocks, ground, at, here),
+        Rule::Cactus => climbers::cactus(blocks, ground, at, here, random),
+        Rule::Bamboo => climbers::bamboo(blocks, ground, at, random),
+        Rule::Kelp | Rule::TwistingVines | Rule::WeepingVines | Rule::CaveVines => {
+            climbers::tip(blocks, ground, at, here, random)
+        }
+        Rule::Vine => climbers::vine(blocks, ground, at, here, random),
+        Rule::Propagule => {
+            ground.set(at, here.next);
+            Some(())
+        }
         Rule::Crop => crops::crop(blocks, ground, at, here, random),
         Rule::Fruit => crops::fruit(blocks, ground, at, here, random),
         Rule::Berries => crops::berries(ground, at, here, random),
