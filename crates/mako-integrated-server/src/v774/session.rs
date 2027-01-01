@@ -572,6 +572,8 @@ impl Session {
                     Some(Hazard::InWall) => "death.attack.inWall",
                     Some(Hazard::Void) => "death.attack.outOfWorld",
                     None if cause == super::mobs::DAMAGE_GENERIC_KILL => "death.attack.genericKill",
+                    None if cause == effects::DAMAGE_MAGIC => "death.attack.magic",
+                    None if cause == effects::DAMAGE_WITHER => "death.attack.wither",
                     None => "death.attack.generic",
                 };
                 (key.to_string(), false)

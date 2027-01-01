@@ -1,14 +1,14 @@
 //! The status effects of a player: who hears of them, how their time goes by and how they come back
 //! with the world. How they stack is in `effects/mod.rs`.
 
-use mako_protocol::v774::entities::clientbound::{RemoveMobEffect, UpdateMobEffect};
+use mako_protocol::v774::entities::clientbound::{HurtAnimation, RemoveMobEffect, UpdateMobEffect};
 use mako_protocol::v774::hud::clientbound::DamageEvent;
 use mako_protocol::v774::metadata::{Particle, ParticleData};
 
 use super::{Output, SOUND_CATEGORY_PLAYERS, Session, SessionError};
 use crate::v774::damage_types::DamageTypes;
 use crate::v774::effects::{Active, Effect, Given, Kind, Look, Passed, absorption};
-use crate::v774::mobs::named_sound_payload;
+use crate::v774::mobs::{hit_knockback, named_sound_payload};
 use crate::v774::save::{PlayerDataV774, SavedEffectV774};
 use crate::v774::vitals::{Breath, HURT_MOTION, Shield};
 
@@ -18,8 +18,10 @@ const ENTITY_EFFECT: i32 = 21;
 const OPAQUE: u32 = 0xff;
 const AMBIENT_ALPHA: u32 = 0x26;
 const DAMAGE_INDIRECT_MAGIC: i32 = 23;
-const DAMAGE_MAGIC: i32 = 27;
-const DAMAGE_WITHER: i32 = 48;
+pub(super) const DAMAGE_MAGIC: i32 = 27;
+pub(super) const DAMAGE_WITHER: i32 = 48;
+/// What a harming drink pushes the drinker with: as much as a blow.
+const DRINK_PUSH: f64 = 0.4;
 const HUNGER_EXHAUSTION: f32 = 0.005;
 
 impl Session {
@@ -168,7 +170,22 @@ impl Session {
             source_direct_id: drinker,
             source_position: None,
         };
-        self.take_blow(amount, false, Some(event), Some(HURT_MOTION), out)
+        if drinker.is_none() {
+            return self.take_blow(amount, false, Some(event), Some(HURT_MOTION), out);
+        }
+        // Scenes `eat_potion_strong_harming` and `eat_potion_poison_healing`: a push to any side, and
+        // the camera of the drinker tilts.
+        let hurt = self.vulnerable() && self.vitals.invulnerable <= 0;
+        let (z, x) = (self.rng.unit() * std::f64::consts::TAU).sin_cos();
+        let push = hit_knockback([x, z], DRINK_PUSH, self.on_ground);
+        self.take_blow(amount, false, Some(event), Some(push), out)?;
+        if !hurt {
+            return Ok(());
+        }
+        out.send(&HurtAnimation {
+            entity_id: self.entity_id,
+            yaw: 0.0,
+        })
     }
 
     /// The time goes by in every game mode, and for the dead too, but to them the effects do
@@ -251,18 +268,20 @@ mod tests {
     use std::sync::Arc;
 
     use mako_protocol::packet::{Packet, packet_id};
-    use mako_protocol::v774::hud::SoundHolder;
-    use mako_protocol::v774::hud::clientbound::Sound;
     use mako_protocol::v774::entities::clientbound::SetEntityMotion;
+    use mako_protocol::v774::hud::SoundHolder;
+    use mako_protocol::v774::hud::clientbound::{PlayerCombatKill, Sound};
     use mako_protocol::v774::metadata::EntityDataValue;
     use mako_protocol::v774::metadata::clientbound::SetEntityData;
+    use mako_protocol::v774::nbt::Nbt;
     use mako_protocol::v774::play::clientbound::SetHealth;
-    use mako_protocol::v774::slot::Slot;
+    use mako_protocol::v774::slot::{DataComponent, PotionContents, Slot};
     use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry};
 
     use super::super::{Phase, PlayerMode, ServerConfig};
     use super::*;
-    use crate::v774::effects::FOREVER;
+    use crate::v774::effects::{FOREVER, effects_of};
+    use crate::v774::vitals::Vitals;
     use crate::v774::world::{FlatBlocks, ServerWorld};
 
     fn told<P: Packet>(payloads: &[Vec<u8>]) -> Vec<P> {
@@ -395,6 +414,92 @@ mod tests {
             (blows[0].source_cause_id, blows[0].source_direct_id),
             (drinker, drinker)
         );
+    }
+
+    /// Health before and after: scenes `eat_potion_healing_hurt`, `eat_potion_strong_harming`,
+    /// `instant_health_1`, `instant_damage_0` and, for a strength that tells doubling from adding,
+    /// `instant_health_2`.
+    #[test]
+    fn healing_and_harming_double_with_every_level() {
+        let brewed = |potion: i32| {
+            let contents = PotionContents {
+                potion_id: Some(potion),
+                custom_color: None,
+                custom_effects: Vec::new(),
+                custom_name: None,
+            };
+            effects_of(&Slot {
+                count: 1,
+                item_id: 1,
+                added: vec![DataComponent::PotionContents(Box::new(contents))],
+                removed: Vec::new(),
+            })
+        };
+        for (effects, before, after) in [
+            (brewed(24), 8.0, 12.0),
+            (brewed(25), 1.0, 9.0),
+            (brewed(26), 20.0, 14.0),
+            (brewed(27), 20.0, 8.0),
+            (vec![Effect::new(Kind::InstantHealth, 2, 1)], 1.0, 17.0),
+        ] {
+            let mut session = playing(PlayerMode::Survival);
+            session.vitals.health = before;
+            assert_eq!(effects.len(), 1);
+            for effect in effects {
+                let out = &mut Output::default();
+                session.drink_effect(effect, out).unwrap();
+            }
+            assert_eq!(session.vitals.health, after);
+        }
+    }
+
+    /// Scene `eat_potion_strong_harming`, ticks 52 and 53.
+    #[test]
+    fn a_harming_drink_pushes_and_tilts_the_camera() {
+        let mut sides = Vec::new();
+        let mut session = playing(PlayerMode::Survival);
+        session.on_ground = true;
+        for _ in 0..8 {
+            session.vitals = Vitals::new();
+            let harming = Effect::new(Kind::InstantDamage, 1, 1);
+            let mut out = Output::default();
+            session.drink_effect(harming, &mut out).unwrap();
+            let pushes = told::<SetEntityMotion>(&out.own);
+            assert_eq!(pushes.len(), 1);
+            let [x, y, z] = pushes[0].velocity.0;
+            assert!((x.hypot(z) - 0.2184).abs() < 1.0e-3 && (y - 0.27516).abs() < 1.0e-3);
+            sides.push(z.atan2(x));
+            assert_eq!(told::<HurtAnimation>(&out.own).len(), 1);
+            assert!(told::<HurtAnimation>(&out.broadcast).is_empty());
+            // Within the cooldown nothing of it.
+            let more = Effect::new(Kind::InstantDamage, 0, 1);
+            let mut out = Output::default();
+            session.drink_effect(more, &mut out).unwrap();
+            assert!(out.own.is_empty());
+        }
+        sides.dedup();
+        assert!(sides.len() > 4, "{sides:?}");
+    }
+
+    /// Run 53169258267: `tick_wither_kills`, and `instant_damage_2` from a command.
+    #[test]
+    fn poison_and_wither_have_their_own_death_messages() {
+        for (kind, amplifier, key) in [
+            (Kind::Wither, 9, "death.attack.wither"),
+            (Kind::InstantDamage, 2, "death.attack.magic"),
+        ] {
+            let mut session = playing(PlayerMode::Survival);
+            session.vitals.health = 1.0;
+            give(&mut session, kind, amplifier, 100);
+            let mut out = Output::default();
+            session.tick(&mut out).unwrap();
+            let killed = told::<PlayerCombatKill>(&out.own);
+            assert_eq!(killed.len(), 1);
+            let Nbt::Compound(parts) = &killed[0].message else {
+                panic!("{killed:?}");
+            };
+            assert_eq!(parts[0], ("translate".into(), Nbt::String(key.into())));
+        }
     }
 
     /// Scene `mode_creative`.
