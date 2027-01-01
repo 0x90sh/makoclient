@@ -66,7 +66,14 @@ impl Station for Loom {
         choose(bench, &rules, number.unwrap_or(NOTHING_CHOSEN));
     }
 
-    fn button(&mut self, bench: &mut Bench, config: &ServerConfig, button: i32) {
+    fn button(
+        &mut self,
+        bench: &mut Bench,
+        config: &ServerConfig,
+        button: i32,
+        _: &mut Rng,
+        _: &mut Taken,
+    ) {
         let rules = Rules {
             items: &config.items,
             lookups: &config.lookups(),

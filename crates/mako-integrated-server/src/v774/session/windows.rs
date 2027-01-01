@@ -1,5 +1,7 @@
 //! Clicks in the window of a container, and what a furnace window shows while it works.
 
+use std::cell::RefCell;
+
 use mako_protocol::v774::containers::clientbound::DeclareRecipes;
 use mako_protocol::v774::containers::{PropertySet, SlotDisplay, StonecutterRecipe};
 use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen};
@@ -24,11 +26,13 @@ use super::{
     Session, SessionError,
 };
 use crate::v774::chests::{BlockKey, Storage};
+use crate::v774::enchanting;
 use crate::v774::furnace::{Cooker, STOVE_SLOTS};
 use crate::v774::mob_sounds::SOUND_CATEGORY_BLOCKS;
 use crate::v774::mobs::named_sound_payload;
 use crate::v774::recipes::Cut;
-use crate::v774::stations::{Station, Taken};
+use crate::v774::stations::{Station, Taken, Visit};
+use crate::v774::world::ServerWorld;
 
 const STOVE_INPUT: usize = 0;
 /// How far a window's block may be from the eye: the real server closes it between 8.47 and 8.52
@@ -251,7 +255,7 @@ impl Session {
             let changed = self.crafting.take_result(
                 &mut self.inventory,
                 &self.config,
-                &mut self.rng,
+                &mut self.luck,
                 click.button,
                 click.mode,
             );
@@ -275,7 +279,9 @@ impl Session {
             return Ok(());
         }
         let numbers = self.crafting.numbers().to_vec();
-        let changed = self.crafting.press(&self.config, i32::from(click.button));
+        let button = i32::from(click.button);
+        let changed = self.crafting.press(&self.config, button, &mut self.luck);
+        self.show_taken(out)?;
         if !changed.is_empty() {
             self.send_menu_changes(changed, out)?;
         }
@@ -296,14 +302,64 @@ impl Session {
         Ok(())
     }
 
-    /// Lets everybody near hear and see that the player took a station's result.
+    /// Tells the open station who works at it and what stands around it.
+    pub(super) fn meet_station(&mut self, world: &mut ServerWorld) {
+        let Some(at) = self.crafting.table() else {
+            return;
+        };
+        let shelves = match self.crafting.kind() {
+            Some(MenuKind::Enchantment) => self.shelves_around(at, world),
+            _ => 0,
+        };
+        let (level, _) = self.experience();
+        self.crafting.meet(&Visit {
+            creative: self.mode == PlayerMode::Creative,
+            level,
+            seed: self.enchanting_seed,
+            shelves,
+        });
+    }
+
+    fn shelves_around(&self, (x, y, z): BlockKey, world: &mut ServerWorld) -> i32 {
+        let lookups = self.config.lookups();
+        let world = RefCell::new(world);
+        let tagged = |tag: &str, (dx, dy, dz): (i32, i32, i32)| {
+            let state = world.borrow_mut().block(x + dx, y + dy, z + dz);
+            let block = state.and_then(|state| self.config.blocks.block_protocol_id(state));
+            block.is_some_and(|block| lookups.block_in_tag(tag, block))
+        };
+        enchanting::shelves(
+            |x, y, z| tagged("minecraft:enchantment_power_provider", (x, y, z)),
+            |x, y, z| tagged("minecraft:enchantment_power_transmitter", (x, y, z)),
+        )
+    }
+
+    /// Takes levels; the bar between two levels stays as full as it is. Who has too few ends with
+    /// nothing.
+    fn pay_levels(&mut self, levels: i32, out: &mut Output) -> Result<(), SessionError> {
+        let (level, _) = self.experience();
+        if level < levels {
+            return self.change_points(-self.xp_total, out);
+        }
+        self.set_level(level - levels, out)
+    }
+
+    /// Lets everybody near hear and see that the player took a station's result, and has the player
+    /// pay for it.
     pub(super) fn show_taken(&mut self, out: &mut Output) -> Result<(), SessionError> {
         let Taken {
             sound,
             event,
             experience,
+            pitch,
+            levels,
+            seed,
             ..
         } = self.crafting.take_taken();
+        if levels > 0 {
+            self.pay_levels(levels, out)?;
+        }
+        self.enchanting_seed = seed.unwrap_or(self.enchanting_seed);
         let Some((x, y, z)) = self.crafting.table() else {
             return Ok(());
         };
@@ -317,7 +373,7 @@ impl Session {
                 SOUND_CATEGORY_BLOCKS,
                 middle,
                 1.0,
-                1.0,
+                pitch.unwrap_or(1.0),
                 self.rng.seed(),
             ));
         }
@@ -377,6 +433,7 @@ impl Session {
         &mut self,
         pos: BlockPos,
         station: Option<Box<dyn Station>>,
+        world: &mut ServerWorld,
         out: &mut Output,
     ) -> Result<(), SessionError> {
         self.shut_window(out)?;
@@ -386,6 +443,7 @@ impl Session {
                 (station.kind(), station.title())
             });
         let container_id = self.crafting.open_table((pos.x, pos.y, pos.z), station);
+        self.meet_station(world);
         out.send(&OpenScreen {
             container_id,
             kind: kind.id(),
@@ -484,7 +542,7 @@ mod tests {
     use super::super::ServerConfig;
     use super::*;
     use crate::v774::recipes::RecipeBook;
-    use crate::v774::world::{FlatBlocks, ServerWorld};
+    use crate::v774::world::FlatBlocks;
 
     #[test]
     fn a_shift_click_puts_ore_and_coal_into_their_furnace_slots() {

@@ -49,7 +49,14 @@ impl Station for Stonecutter {
         bench.slots[RESULT] = chosen.map_or_else(Slot::empty, |cut| cut.result.clone());
     }
 
-    fn button(&mut self, bench: &mut Bench, config: &ServerConfig, button: i32) {
+    fn button(
+        &mut self,
+        bench: &mut Bench,
+        config: &ServerConfig,
+        button: i32,
+        _: &mut Rng,
+        _: &mut Taken,
+    ) {
         if let Some(cut) = cut(bench, config, button)
             && let Ok(number) = i16::try_from(button)
         {

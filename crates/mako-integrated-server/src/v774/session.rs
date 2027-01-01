@@ -493,6 +493,8 @@ pub struct Session {
     chest: Option<(i32, Storage)>,
     window_kind: i32,
     drag: Option<(i8, Vec<usize>)>,
+    /// What the offers of enchanting tables come from, until the next enchantment.
+    enchanting_seed: i32,
     /// The sign whose editor the player has open.
     sign: Option<BlockPos>,
     vitals: Vitals,
@@ -511,6 +513,9 @@ pub struct Session {
     digging: Option<(BlockPos, u64)>,
     eating: Option<food::Eating>,
     rng: Rng,
+    /// Decides what work at a station gives and costs, so it must not begin anew with every visit as
+    /// `rng` does, which spreads sounds and thrown items.
+    luck: Rng,
 }
 
 impl Session {
@@ -772,7 +777,9 @@ impl Session {
             eating: None,
             window_kind: 0,
             drag: None,
+            enchanting_seed: 0,
             rng: Rng::new(0),
+            luck: Rng::fresh(),
         }
     }
 
@@ -898,6 +905,10 @@ impl Session {
 
     pub fn score(&self) -> i32 {
         self.score
+    }
+
+    pub fn enchanting_seed(&self) -> i32 {
+        self.enchanting_seed
     }
 
     pub fn experience_total(&self) -> i32 {
@@ -1327,6 +1338,9 @@ impl Session {
         }
         self.xp_total = data.experience.clamp(0, MAX_EXPERIENCE);
         self.score = data.score.max(0);
+        // A new player keeps 0 for the first visit (run 53178996359, part `seeds`).
+        let seed = data.enchanting_seed.filter(|&seed| seed != 0);
+        self.enchanting_seed = seed.unwrap_or_else(|| self.luck.seed() as i32);
         self.bed_spawn = data.bed;
         for slot in &data.inventory {
             let Ok(slot_index) = i32::try_from(slot.slot) else {
@@ -2071,6 +2085,7 @@ impl Session {
             ContainerClick::ID => {
                 let click = ContainerClick::decode(payload)?;
                 if !self.vitals.dead {
+                    self.meet_station(world);
                     self.click_container(&click, out)?;
                 }
                 Ok(())
@@ -2078,6 +2093,7 @@ impl Session {
             play_sb::ContainerButtonClick::ID => {
                 let click = play_sb::ContainerButtonClick::decode(payload)?;
                 if !self.vitals.dead {
+                    self.meet_station(world);
                     self.press_button(&click, out)?;
                 }
                 Ok(())
@@ -2228,6 +2244,7 @@ impl Session {
         let held = self.inventory.cursor.clone();
         let numbers = self.crafting.numbers().to_vec();
         let mut changed = self.play_crafting_click(click, out);
+        self.show_taken(out)?;
         let awarded = self.crafting.take_awarded();
         // What the client believes to have changed is told too, so that no wrong guess stays.
         for &(slot, _) in &click.changed_slots {
@@ -2255,7 +2272,6 @@ impl Session {
             })?;
             self.send_numbers(&numbers, out)?;
         }
-        self.show_taken(out)?;
         for id in self.crafting.take_made_maps() {
             self.send_map(id, out)?;
         }

@@ -262,6 +262,9 @@ pub struct PlayerDataV774 {
     /// The unlocked recipes (`minecraft:stick`); `None` in worlds saved before unlocks.
     #[serde(default)]
     pub recipes: Option<Vec<String>>,
+    /// What the next offers of enchanting tables come from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enchanting_seed: Option<i32>,
 }
 
 impl Default for PlayerDataV774 {
@@ -285,6 +288,7 @@ impl PlayerDataV774 {
             score: 0,
             bed: None,
             recipes: None,
+            enchanting_seed: None,
         }
     }
 

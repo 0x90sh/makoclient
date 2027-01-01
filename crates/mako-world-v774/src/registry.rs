@@ -1359,8 +1359,12 @@ fn jukebox_song(data: &Nbt) -> Option<JukeboxSong> {
 #[derive(Debug, Clone, Default)]
 struct EnchantmentRule {
     anvil_cost: i32,
+    weight: i32,
     min_cost: LevelCost,
+    max_cost: LevelCost,
     supported_items: Members,
+    /// What an enchanting table puts it on, where that is less.
+    primary_items: Option<Members>,
     exclusive_set: Members,
 }
 
@@ -1369,12 +1373,18 @@ impl EnchantmentRule {
         let members = |key: &str| data.get(key).map(Members::read).unwrap_or_default();
         Self {
             anvil_cost: data.get("anvil_cost").and_then(whole).unwrap_or(0),
+            weight: data.get("weight").and_then(whole).unwrap_or(0),
             min_cost: LevelCost::read(data.get("min_cost")),
+            max_cost: LevelCost::read(data.get("max_cost")),
             supported_items: members("supported_items"),
+            primary_items: data.get("primary_items").map(Members::read),
             exclusive_set: members("exclusive_set"),
         }
     }
 }
+
+/// Above it no level is looked at.
+const MAX_ENCHANTMENT_LEVEL: i32 = 255;
 
 /// A whole number that grows evenly with the level.
 #[derive(Debug, Clone, Copy, Default)]
@@ -1955,6 +1965,29 @@ impl RegistryLookups {
     pub fn enchantment_min_cost(&self, id: i32, level: i32) -> i32 {
         self.enchantment_rule(id)
             .map_or(0, |rule| rule.min_cost.at(level))
+    }
+
+    /// The highest level that this power gives the enchantment.
+    pub fn enchantment_level_at(&self, id: i32, power: i32) -> Option<i32> {
+        let rule = self.enchantment_rule(id)?;
+        let gives =
+            |&level: &i32| (rule.min_cost.at(level)..=rule.max_cost.at(level)).contains(&power);
+        let most = self.enchantment_max_level(id)?.min(MAX_ENCHANTMENT_LEVEL);
+        (1..=most).rev().find(gives)
+    }
+
+    /// Its share among the enchantments that could come.
+    pub fn enchantment_weight(&self, id: i32) -> i32 {
+        self.enchantment_rule(id)
+            .map_or(0, |rule| rule.weight.max(0))
+    }
+
+    /// Whether an enchanting table puts the enchantment on the item.
+    pub fn enchantment_is_for(&self, id: i32, item: i32) -> bool {
+        self.enchantment_rule(id).is_some_and(|rule| {
+            let items = rule.primary_items.as_ref().unwrap_or(&rule.supported_items);
+            self.is_member("minecraft:item", items, item)
+        })
     }
 
     /// Whether the enchantment goes on the item.

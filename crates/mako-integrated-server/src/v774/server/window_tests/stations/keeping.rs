@@ -7,6 +7,7 @@ use mako_world_v774::menu_results::banner_layers;
 use super::super::super::super::guests::Guest as Known;
 use super::super::super::super::items::Rng;
 use super::super::super::hostile_tests::Guest;
+use super::enchanting::at_a_table;
 use super::*;
 
 const GUEST: u64 = 2;
@@ -37,6 +38,8 @@ fn worth(seat: &Seat, stack: &Slot) -> i64 {
         "netherite_sword" => 1_001_001_000,
         "iron_sword" => SWORD,
         "enchanted_book" | "book" => 1,
+        "golden_sword" => SWORD,
+        "lapis_lazuli" => LAPIS,
         // A dye is in the banner afterwards.
         "red_dye" | "blue_dye" => 1,
         "white_banner" => 1_000_000 + banner_layers(stack) as i64,
@@ -55,6 +58,7 @@ fn worth(seat: &Seat, stack: &Slot) -> i64 {
 }
 
 const SWORD: i64 = 1_000;
+const LAPIS: i64 = 1_000_000;
 /// `min_cost` of Sharpness III.
 const SHARPNESS_COST: i32 = 23;
 
@@ -62,7 +66,7 @@ const SHARPNESS_COST: i32 = 23;
 fn some(seat: &Seat, item: &str) -> Slot {
     let sharp = vec![(33, 3)];
     let (most, added) = match item {
-        "diamond_sword" => (1, vec![]),
+        "diamond_sword" | "golden_sword" => (1, vec![]),
         "iron_sword" => (1, vec![DataComponent::Enchantments(sharp)]),
         "enchanted_book" => (1, vec![DataComponent::StoredEnchantments(sharp)]),
         "white_banner" => (16, vec![]),
@@ -105,6 +109,7 @@ fn experience(seat: &Seat) -> i32 {
 struct Before {
     slots: Vec<Slot>,
     experience: i32,
+    level: i32,
 }
 
 impl Before {
@@ -112,14 +117,17 @@ impl Before {
         Self {
             slots: seat.slots.clone(),
             experience: experience(seat),
+            level: seat.server.session(OWNER).experience().0,
         }
     }
 }
 
-/// The worth that the last click used up for good. Checks that the player got the experience for it,
-/// and none without it.
+/// The worth that the last click used up for good. Checks that the player got or paid the
+/// experience for it, and none without it.
 fn used_up(before: &Before, seat: &Seat, what: &str) -> i64 {
-    let points = Before::of(seat).experience - before.experience;
+    let now = Before::of(seat);
+    let points = now.experience - before.experience;
+    let paid = before.level - now.level;
     let told = |wanted: &dyn Fn(&Told) -> bool| seat.told.iter().any(wanted);
     // Of two swords the grindstone makes one, and the enchantments of both become experience.
     if told(&|told| matches!(told, Told::Event(1042, _))) {
@@ -131,7 +139,13 @@ fn used_up(before: &Before, seat: &Seat, what: &str) -> i64 {
         assert!(range.contains(&points), "{what}: {points} points");
         return if inputs.count() == 2 { SWORD } else { 0 };
     }
-    assert_eq!(points, 0, "{what}");
+    // An enchantment takes as much lapis as levels.
+    let enchants = "minecraft:block.enchantment_table.use";
+    if told(&|told| matches!(told, Told::Sound { name, .. } if name == enchants)) {
+        assert!((1..=3).contains(&paid), "{what}: {paid} levels");
+        return i64::from(paid) * LAPIS;
+    }
+    assert_eq!((points, paid), (0, 0), "{what}");
     0
 }
 
@@ -156,6 +170,7 @@ fn random_clicks_neither_lose_nor_double_anything() {
     ];
     let changed = ["filled_map", "paper", "glass_pane", "stone"];
     let copied = ["filled_map", "map", "filled_map", "stone"];
+    let enchanted = ["golden_sword", "book", "lapis_lazuli", "lapis_lazuli"];
     for (block, own, result, items) in [
         (STONECUTTER, 2, 1, cut),
         (SMITHING, 4, 3, smithed),
@@ -164,8 +179,13 @@ fn random_clicks_neither_lose_nor_double_anything() {
         (LOOM, 4, 3, woven),
         (CARTOGRAPHY, 3, 2, changed),
         (CARTOGRAPHY, 3, 2, copied),
+        // It has no result.
+        (ENCHANTING, 2, 2, enchanted),
     ] {
-        let mut seat = Seat::at(block);
+        let mut seat = match block {
+            ENCHANTING => at_a_table(15),
+            _ => Seat::at(block),
+        };
         // The map 0.
         seat.server.state.config.maps.lock().unwrap().zoom_out(-1);
         let mut rng = Rng::new(block.into());
@@ -188,6 +208,7 @@ fn random_clicks_neither_lose_nor_double_anything() {
                 stacks.push((slot, stack));
             }
             seat.give(stacks);
+            seat.order("xp set @s 60 levels");
             seat.open();
             seat.ask();
             let mut all = everything(&seat, own, result);

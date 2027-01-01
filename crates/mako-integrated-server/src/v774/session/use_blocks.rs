@@ -60,7 +60,7 @@ impl Session {
         let name = self.config.blocks.short_name(state).unwrap_or_default();
         let station = station(name);
         if station.is_some() || name == CRAFTING_TABLE {
-            self.open_table(pos, station, out)?;
+            self.open_table(pos, station, world, out)?;
             return Ok(true);
         }
         let pitch = HINGE_PITCH + 0.1 * self.rng.unit() as f32;

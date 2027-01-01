@@ -54,6 +54,7 @@ const STATIONS: &[u8] = br#"{
         {"id": 205, "default": true, "properties": {"facing": "north"}},
         {"id": 206, "properties": {"facing": "south"}}]},
     "minecraft:cartography_table": {"states": [{"id": 207, "default": true}]},
+    "minecraft:enchanting_table": {"states": [{"id": 240, "default": true}]},
     "minecraft:dispenser": {"states": [
         {"id": 210, "default": true, "properties": {"facing": "north", "triggered": "false"}},
         {"id": 211, "properties": {"facing": "up", "triggered": "false"}}]},
@@ -80,6 +81,7 @@ const SMITHING: u32 = 202;
 const GRINDSTONE: u32 = 203;
 const LOOM: u32 = 205;
 const CARTOGRAPHY: u32 = 207;
+const ENCHANTING: u32 = 240;
 
 /// Files as the jar has them, in an order that is not the game's: the stonecutter lists its cuts by
 /// the names of the files.
@@ -522,12 +524,20 @@ impl Seat {
 
 /// One block per kind of window, with the menu's number, the key of its title, how many slots it has
 /// before the player's and the numbers it starts with (answers of the real server, scene `open`).
-const WINDOWS: [(u32, i32, &str, usize, usize); 5] = [
-    (STONECUTTER, 24, "container.stonecutter", 2, 1),
-    (SMITHING, 21, "container.upgrade", 4, 1),
-    (GRINDSTONE, 15, "container.grindstone_title", 3, 0),
-    (LOOM, 18, "container.loom", 4, 1),
-    (CARTOGRAPHY, 23, "container.cartography_table", 3, 0),
+const WINDOWS: [(u32, i32, &str, usize, &[i16]); 6] = [
+    (STONECUTTER, 24, "container.stonecutter", 2, &[0]),
+    (SMITHING, 21, "container.upgrade", 4, &[0]),
+    (GRINDSTONE, 15, "container.grindstone_title", 3, &[]),
+    (LOOM, 18, "container.loom", 4, &[0]),
+    (CARTOGRAPHY, 23, "container.cartography_table", 3, &[]),
+    // The seed of a new player is 0 until the first enchantment.
+    (
+        ENCHANTING,
+        13,
+        "container.enchant",
+        2,
+        &[0, 0, 0, 0, -1, -1, -1, -1, -1, -1],
+    ),
 ];
 
 /// What goes into the inputs of a station, from the first slot on.
@@ -541,6 +551,7 @@ fn filling(seat: &Seat, block: u32) -> Vec<Slot> {
             seat.stack("netherite_ingot", 3),
         ],
         GRINDSTONE => vec![worn(40), worn(50)],
+        ENCHANTING => vec![worn(40), seat.stack("lapis_lazuli", 5)],
         LOOM => vec![
             seat.stack("white_banner", 3),
             seat.stack("red_dye", 4),
@@ -590,7 +601,7 @@ mod windows {
 
     #[test]
     fn a_station_opens_like_the_real_one() {
-        let table = (CRAFTING_TABLE, 12, "container.crafting", 10, 0);
+        let table = (CRAFTING_TABLE, 12, "container.crafting", 10, &[][..]);
         for (block, kind, title, own, numbers) in WINDOWS.into_iter().chain([table]) {
             let mut seat = Seat::at(block);
             let stone = seat.stack("stone", 3);
@@ -598,7 +609,8 @@ mod windows {
             seat.open();
             let title = Nbt::Compound(vec![("translate".into(), Nbt::String(title.into()))]);
             let mut told = vec![Told::Open(kind, title), Told::Content];
-            told.extend((0..numbers as i16).map(|index| Told::Number(index, 0)));
+            let numbers = (0..).zip(numbers);
+            told.extend(numbers.map(|(index, &value)| Told::Number(index, value)));
             assert_eq!(seat.told, told, "{block}");
             assert_eq!(seat.state, 1);
             assert_eq!(seat.slots.len(), own + 36);

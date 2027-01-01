@@ -4,6 +4,7 @@
 //! 6000 ticks, plus the packets that show them to clients.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasher, Hasher, RandomState};
 
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::entities::LpVec3;
@@ -57,6 +58,11 @@ impl Rng {
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         Self((z ^ (z >> 31)) | 1)
+    }
+
+    /// Another series of numbers after every start.
+    pub fn fresh() -> Self {
+        Self::new(RandomState::new().build_hasher().finish())
     }
 
     fn next(&mut self) -> u64 {

@@ -7,7 +7,6 @@ mod commands;
 mod crafting;
 mod doubled;
 mod drops;
-#[cfg(test)]
 mod enchanting;
 mod environment;
 mod experience;

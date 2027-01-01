@@ -8,7 +8,6 @@ use mako_world_v774::menu_click::MODE_SWAP;
 use super::*;
 
 const SHELF: u32 = 241;
-const ENCHANTING: u32 = 240;
 const GRASS: u32 = 242;
 const TORCH: u32 = 243;
 const HOLDS: &[u8] = br#"{
@@ -151,7 +150,7 @@ const LAPIS: i16 = 1;
 const SEED: i16 = 3;
 
 /// A player at a table with this many shelves around it, in the order of [`ring`].
-fn at_a_table(shelves: usize) -> Seat {
+pub(super) fn at_a_table(shelves: usize) -> Seat {
     let recording = recording("traces/1.21.11-enchanting/own.json");
     let mut seat = Seat::with_config(ENCHANTING, own_config(&recording));
     let (x, z) = AT;

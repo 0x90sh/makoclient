@@ -2,6 +2,7 @@
 //! the same for all of them and lie in `crafting.rs`; a station only works out its result.
 
 mod cartography;
+mod enchanting;
 mod grindstone;
 mod loom;
 pub(super) mod smithing;
@@ -50,6 +51,22 @@ pub(super) struct Taken {
     pub map: Option<i32>,
     /// Points that come out of the block.
     pub experience: i32,
+    /// How high the sound is, where that is not always the same.
+    pub pitch: Option<f32>,
+    /// Levels the player pays.
+    pub levels: i32,
+    /// What the player's next offers of an enchanting table come from.
+    pub seed: Option<i32>,
+}
+
+/// Who works at a station, and what stands around it.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Visit {
+    pub creative: bool,
+    pub level: i32,
+    pub seed: i32,
+    /// The bookshelves that count, for an enchanting table.
+    pub shelves: i32,
 }
 
 pub(super) trait Station: Debug + Send {
@@ -68,12 +85,23 @@ pub(super) trait Station: Debug + Send {
         self.kind().container_slots().checked_sub(1)
     }
 
+    /// Comes when the window opens and before everything the player does in it.
+    fn meet(&mut self, _bench: &mut Bench, _visit: &Visit) {}
+
     /// The slots were `before` and may have changed: works out the result slot, whatever lies in it
     /// now, and the numbers.
     fn follow(&mut self, bench: &mut Bench, config: &ServerConfig, before: &[Slot]);
 
     /// A button of the window. The number is the client's and can be anything.
-    fn button(&mut self, _bench: &mut Bench, _config: &ServerConfig, _button: i32) {}
+    fn button(
+        &mut self,
+        _bench: &mut Bench,
+        _config: &ServerConfig,
+        _button: i32,
+        _rng: &mut Rng,
+        _taken: &mut Taken,
+    ) {
+    }
 
     /// One `result` leaves the window: uses up what it was made of, here one item of each slot before
     /// the result. [`Self::follow`] comes after it.
@@ -92,6 +120,7 @@ pub(super) trait Station: Debug + Send {
 /// The station a block is, by the block's name.
 pub(super) fn station(block: &str) -> Option<Box<dyn Station>> {
     Some(match block {
+        "enchanting_table" => Box::new(enchanting::EnchantingTable::default()),
         "stonecutter" => Box::new(stonecutter::Stonecutter),
         "smithing_table" => Box::new(smithing::Smithing),
         "grindstone" => Box::new(grindstone::Grindstone),
@@ -143,7 +172,14 @@ mod tests {
             };
         }
 
-        fn button(&mut self, bench: &mut Bench, config: &ServerConfig, button: i32) {
+        fn button(
+            &mut self,
+            bench: &mut Bench,
+            config: &ServerConfig,
+            button: i32,
+            _: &mut Rng,
+            _: &mut Taken,
+        ) {
             bench.numbers[0] = button as i16;
             self.follow(bench, config, &[]);
         }
@@ -207,6 +243,11 @@ mod tests {
             self.crafting.contents(&self.inventory)
         }
 
+        fn press(&mut self, button: i32) -> Vec<usize> {
+            let mut rng = Rng::new(1);
+            self.crafting.press(&self.config, button, &mut rng)
+        }
+
         fn take(&mut self, button: i8, mode: i32) -> Vec<usize> {
             let mut changed = self.crafting.take_result(
                 &mut self.inventory,
@@ -266,19 +307,16 @@ mod tests {
     #[test]
     fn a_button_changes_slots_and_numbers_and_the_result_never_comes_back() {
         let mut work = Work::new();
-        assert_eq!(work.crafting.press(&work.config, 4), [1]);
+        assert_eq!(work.press(4), [1]);
         assert_eq!(work.crafting.numbers(), [4]);
         assert_eq!(work.slots()[1], stack(SLAB, 4));
-        assert!(
-            work.crafting.press(&work.config, 4).is_empty(),
-            "the same again"
-        );
+        assert!(work.press(4).is_empty(), "the same again");
         let rest = work.crafting.close(&mut work.inventory, &work.config.items);
         assert!(rest.is_empty());
         let kept = work.inventory.player_slots.iter();
         let kept: Vec<&Slot> = kept.filter(|slot| !slot.is_empty()).collect();
         assert_eq!(kept, [&stack(STONE, 5)]);
         assert!(work.crafting.numbers().is_empty() && work.crafting.table().is_none());
-        assert!(work.crafting.press(&work.config, 4).is_empty());
+        assert!(work.press(4).is_empty());
     }
 }

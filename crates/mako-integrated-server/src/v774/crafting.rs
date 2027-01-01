@@ -24,7 +24,7 @@ use super::items::Rng;
 use super::maps::MapStore;
 use super::recipes::{GridFill, RecipeBook};
 use super::session::ServerConfig;
-use super::stations::{Bench, Station, Taken};
+use super::stations::{Bench, Station, Taken, Visit};
 
 pub const MODE_PICKUP: i32 = 0;
 pub const MODE_QUICK_MOVE: i32 = 1;
@@ -791,6 +791,11 @@ impl Crafting {
         table.map_or(&[], |table| &table.bench.numbers)
     }
 
+    /// What kind of window is open, but for the own menu.
+    pub fn kind(&self) -> Option<MenuKind> {
+        self.table.as_ref().map(Table::kind)
+    }
+
     /// The block of the open table.
     pub fn table(&self) -> Option<BlockKey> {
         self.table.as_ref().map(|table| table.at)
@@ -820,8 +825,25 @@ impl Crafting {
         id
     }
 
+    /// Tells the open station who works at it. Comes before everything the player does there.
+    pub(super) fn meet(&mut self, visit: &Visit) {
+        if let Some(Table {
+            bench,
+            station: Some(station),
+            ..
+        }) = &mut self.table
+        {
+            station.meet(bench, visit);
+        }
+    }
+
     /// A button of the open window. Returns the menu slots that changed.
-    pub(super) fn press(&mut self, config: &ServerConfig, button: i32) -> Vec<usize> {
+    pub(super) fn press(
+        &mut self,
+        config: &ServerConfig,
+        button: i32,
+        rng: &mut Rng,
+    ) -> Vec<usize> {
         let Some(Table {
             bench,
             station: Some(station),
@@ -831,7 +853,7 @@ impl Crafting {
             return Vec::new();
         };
         let before = bench.slots.clone();
-        station.button(bench, config, button);
+        station.button(bench, config, button, rng, &mut self.taken);
         (0..before.len())
             .filter(|&slot| before[slot] != bench.slots[slot])
             .collect()

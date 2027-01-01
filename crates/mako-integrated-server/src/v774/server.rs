@@ -424,6 +424,7 @@ fn player_data(target: &SaveTarget, session: &Session) -> PlayerDataV774 {
         pitch: session.pitch(),
     });
     data.experience = session.experience_total();
+    data.enchanting_seed = Some(session.enchanting_seed());
     data.selected = i64::from(session.inventory().held_slot);
     data.recipes = session.unlocked_recipe_names();
     let mut budget = Budget::player();
