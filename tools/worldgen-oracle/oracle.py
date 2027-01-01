@@ -14,8 +14,11 @@ Stage B0 keeps the vanilla multi-noise biome source (every other stage pins one 
 only the biomes. Stage T0 is S0 with the vanilla surface rule and biome source. --reports DIR also runs the server jar's data generator (`--reports`), which
 writes reports/biome_parameters/minecraft/overworld.json there; that file is never committed.
 
+The SP_* stages are probes of the surface rules (surface_probes.py). With --places, the chunks
+around the nearest biome of each given name are used instead of --center (stage T0).
+
 Usage: oracle.py --work DIR --out DIR [--seeds 0 1 -1 mako] [--stages S0 P_NOCAVE] [--radius 8]
-       [--center CX CZ] [--preset normal|large_biomes|amplified]
+       [--center CX CZ] [--preset normal|large_biomes|amplified] [--places swamp badlands]
 
 Formats are from the Minecraft Wiki pages "Region file format", "Chunk format" and "NBT format".
 """
@@ -27,6 +30,7 @@ import io
 import json
 import os
 import queue
+import re
 import shutil
 import struct
 import subprocess
@@ -37,11 +41,14 @@ import urllib.request
 import zipfile
 import zlib
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import surface_probes  # noqa: E402
+
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 MIN_SECTION = -4
 SECTIONS = 24
 # S0: terrain shape only. P_*: probes on top of S0 that isolate one part of the density.
-STAGES = ("B0", "S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "P_SC2", "P_3DLOW", "T0", "FULL")
+STAGES = ("B0", "S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "P_SC2", "P_3DLOW", "T0", "FULL", *surface_probes.PROBES)
 # The cave branch is a range_choice on sloped_cheese (overworld/ or overworld_amplified/, ...).
 SLOPED_SUFFIX = "/sloped_cheese"
 # World preset -> noise settings file it uses.
@@ -153,7 +160,10 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
                 "result_state": dict(settings["default_block"]),
             }
         df = "data/minecraft/worldgen/density_function/"
-        if stage not in ("S0", "T0"):
+        biome = "minecraft:plains"
+        if stage in surface_probes.PROBES:
+            biome = surface_probes.apply(stage, settings, files)
+        elif stage not in ("S0", "T0"):
             router = settings["noise_router"]
             router["final_density"] = strip_caves(
                 router["final_density"],
@@ -215,7 +225,7 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
             overworld = world_preset["dimensions"]["minecraft:overworld"]
             overworld["generator"]["biome_source"] = {
                 "type": "minecraft:fixed",
-                "biome": "minecraft:plains",
+                "biome": biome,
             }
             files[preset_file] = world_preset
         shape_files = dict(files)
@@ -319,7 +329,17 @@ def run_reports(server_jar, dest):
         raise SystemExit(f"data generator wrote no {path}")
 
 
-def run_world(server_jar, client_jar, seed, stage, chunks, root, export, preset):
+def find_place(server, biome):
+    """The chunk of the nearest biome of this name, or None. The server says where it is."""
+    server.send(f"locate biome minecraft:{biome}")
+    line = server.wait_for(f"minecraft:{biome}", 300)
+    found = re.search(r"\[(-?\d+), (?:-?\d+|~), (-?\d+)\]", line)
+    print(f"  {line.strip()}", flush=True)
+    return (int(found[1]) >> 4, int(found[2]) >> 4) if found else None
+
+
+def run_world(server_jar, client_jar, seed, stage, chunks, root, export, preset, places=None, radius=0):
+    """Returns the world folder and the chunk lists to write, by name ("" without places)."""
     if os.path.exists(root):
         shutil.rmtree(root)
     world = os.path.join(root, "world")
@@ -346,7 +366,11 @@ def run_world(server_jar, client_jar, seed, stage, chunks, root, export, preset)
     server = Server(server_jar, root)
     try:
         server.wait_for("Done (", 900)
-        want = set(chunks)
+        groups = {"": chunks}
+        if places:
+            centers = {p: find_place(server, p) for p in places}
+            groups = {f"-near_{p}": area(c, radius) for p, c in centers.items() if c}
+        want = {c for group in groups.values() for c in group}
         # forceload takes at most 256 chunks per command: 16 x 16 blocks of chunks.
         tiles = {(cx >> 4, cz >> 4) for cx, cz in want}
         for tx, tz in sorted(tiles):
@@ -368,7 +392,7 @@ def run_world(server_jar, client_jar, seed, stage, chunks, root, export, preset)
                 raise SystemExit("chunks never reached full status")
     finally:
         server.stop()
-    return world
+    return world, groups
 
 
 # ---------------------------------------------------------------- NBT and regions
@@ -628,6 +652,7 @@ def main():
     ap.add_argument("--radius", type=int, default=8)
     ap.add_argument("--center", type=int, nargs=2, default=[0, 0], metavar=("CX", "CZ"))
     ap.add_argument("--preset", default="normal", choices=sorted(SETTINGS))
+    ap.add_argument("--places", nargs="+", help="biome names; their surroundings replace --center")
     ap.add_argument("--reports", help="run the data generator and write its reports here")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
@@ -642,8 +667,11 @@ def main():
             name = f"{seed}-{stage}{suffix}"
             print(f"seed {seed}, stage {stage}, preset {args.preset}", flush=True)
             root = os.path.join(args.work, f"run-{name}")
-            world = run_world(server_jar, client_jar, seed, stage, chunks, root, export, args.preset)
-            dump(world, seed, stage, chunks, args.out, name, args.preset)
+            world, groups = run_world(
+                server_jar, client_jar, seed, stage, chunks, root, export, args.preset, args.places, args.radius
+            )
+            for place, group in groups.items():
+                dump(world, seed, stage, group, args.out, name + place, args.preset)
             shutil.copy(os.path.join(root, "server.log"), os.path.join(args.out, f"{name}.server.log"))
             shutil.rmtree(root)
 
