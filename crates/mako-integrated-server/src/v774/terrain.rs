@@ -5,10 +5,11 @@ use mako_protocol::v774::chunk::{ChunkData, SECTION_BLOCKS};
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::cell_light::Land;
 use super::registries::BIOME_NAMES;
 use super::terrain_v2::V2;
 use super::terrain_vanilla::{Vanilla, VanillaFiles};
-use super::world::{LightOpacity, LitChunks, encode_chunk_biomes, encode_chunk_cells, opacity_of};
+use super::world::{LightOpacity, encode_chunk_biomes, encode_chunk_cells, opacity_of};
 
 pub const SEA_LEVEL: i32 = 62;
 const STONE_LINE: i32 = 90;
@@ -226,7 +227,6 @@ pub struct TerrainWorld {
     /// Columns changed since the last [`Self::take_unsaved`].
     unsaved: FxHashSet<(i32, i32)>,
     opacity: Option<LightOpacity>,
-    lit: LitChunks,
     continental: Noise,
     detail: Noise,
     patch: Noise,
@@ -262,7 +262,6 @@ impl TerrainWorld {
             dirty: HashSet::new(),
             unsaved: FxHashSet::default(),
             opacity: None,
-            lit: LitChunks::default(),
             continental: Noise::new(seed as u64, 1),
             detail: Noise::new(seed as u64, 2),
             patch: Noise::new(seed as u64, 3),
@@ -764,11 +763,6 @@ impl TerrainWorld {
         if !self.chunks.contains_key(&(cx, cz)) {
             self.column_mut(cx, cz);
         }
-        self.made_column(cx, cz)
-    }
-
-    /// A column that is there already; any other one has no sections.
-    pub(super) fn made_column(&self, cx: i32, cz: i32) -> &[Section] {
         self.chunks
             .get(&(cx, cz))
             .map(Vec::as_slice)
@@ -800,30 +794,12 @@ impl TerrainWorld {
         match column.get_mut(index) {
             Some(section) => {
                 section.set((x & 15) as usize, local_y, (z & 15) as usize, state);
-                self.lit.forget(key);
                 self.dirty.insert(key);
                 self.unsaved.insert(key);
                 true
             }
             None => false,
         }
-    }
-
-    /// Sky light in a cell, 0 to 15; above the world it is 15.
-    pub fn sky_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
-        let Some(height) = self
-            .section_index(y)
-            .map(|_| (y - self.dimension.min_y) as usize)
-        else {
-            return if y < self.dimension.min_y { 0 } else { 15 };
-        };
-        self.column_mut(x >> 4, z >> 4);
-        let table = self.opacity.as_ref();
-        let filters = self.filters();
-        let sections = &self.chunks[&(x >> 4, z >> 4)];
-        self.lit.level(x, height, z, sections, &|state| {
-            opacity_of(table, &filters, state)
-        })
     }
 
     /// States that dim sky light by one level when there is no opacity table.
@@ -903,6 +879,10 @@ impl TerrainWorld {
         self.chunks.keys().copied()
     }
 
+    pub(super) fn land(&self) -> &Land {
+        &self.chunks
+    }
+
     pub(super) fn evict_unedited(&mut self, near: &dyn Fn((i32, i32)) -> bool) {
         self.chunks
             .retain(|key, _| near(*key) || self.dirty.contains(key));
@@ -934,7 +914,6 @@ impl TerrainWorld {
         {
             return false;
         }
-        self.lit.forget((cx, cz));
         let fresh = !self.chunks.contains_key(&(cx, cz));
         let column = self.column_mut(cx, cz);
         // A column that will diff to exactly what was loaded needs no new diff at the next save.

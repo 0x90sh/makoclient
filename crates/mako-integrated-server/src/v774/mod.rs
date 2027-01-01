@@ -2,6 +2,7 @@ mod announce;
 mod around;
 mod block_data;
 mod block_entities;
+mod cell_light;
 mod chests;
 mod commands;
 mod crafting;

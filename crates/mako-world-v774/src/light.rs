@@ -3,6 +3,7 @@
 //! that 1.21.11 has faces that stop light by their shape, and sky sections the server never sent.
 
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::sync::OnceLock;
 
 use rustc_hash::FxHashMap;
@@ -101,6 +102,51 @@ impl LightTable {
                 dampening: MAX,
                 faces: [0; 6],
             })
+    }
+
+    /// A table for blocks of another registry: how much light each state takes away. None of them
+    /// shines or has a shape.
+    pub fn plain(dampening: impl IntoIterator<Item = u8>) -> Self {
+        let profile = |dampening| LightProfile {
+            emission: 0,
+            dampening,
+            faces: [0; 6],
+        };
+        Self {
+            shapes: Vec::new(),
+            profiles: (0..=MAX).map(profile).collect(),
+            states: dampening.into_iter().map(|d| d.min(MAX)).collect(),
+        }
+    }
+
+    /// Whether a section can hold a lamp; looks at its palette only.
+    fn may_shine(&self, section: &Section) -> bool {
+        let shines = |state: &BlockState| self.profile(*state).emission > 0;
+        match section {
+            Section::Uniform(state) => shines(state),
+            Section::Palette { palette, .. } => palette.iter().any(shines),
+            Section::Direct(_) => true,
+        }
+    }
+
+    /// From which cell up a place of a column is open to the sky, as in [`OpenSky`]. Above `top`,
+    /// counted the same way, there is only air.
+    pub fn open_sky(&self, sections: &[Section], x: usize, z: usize, top: usize) -> u16 {
+        let mut above = self.profile(crate::AIR);
+        for cell in (16..top).rev() {
+            let Some(section) = sections.get(cell / 16 - 1) else {
+                continue;
+            };
+            let here = self.profile(section.get(x, cell & 15, z));
+            if here.dampening != 0 || self.sealed(above, here, DOWN) {
+                return cell as u16 + 1;
+            }
+            above = here;
+        }
+        if self.sealed(above, self.profile(crate::AIR), DOWN) {
+            return 16;
+        }
+        0
     }
 
     /// Whether this is a table for a registry of `count` block states.
@@ -423,53 +469,126 @@ fn store(world: &mut World, layer: Layer, sections: &[Box<Cached>], dirty: &mut 
 const AREA: usize = 48;
 const AREA_LAYER: usize = AREA * AREA;
 
+/// For each place of a column (x first, then z) from which cell up it is open to the sky, counted
+/// from the bottom of the lowest light section.
+pub type OpenSky = [u16; 256];
+
+/// What gives light to [`ChunkLighter`].
+#[derive(Clone, Copy)]
+pub enum Lamps<'a> {
+    Blocks,
+    /// The sky over the nine columns: its light falls down a place without loss until something
+    /// stops it, and goes on from there like that of any lamp.
+    Sky(&'a [&'a OpenSky; 9]),
+}
+
 /// The fewest steps from a row of cells across [`AREA`] to the middle chunk.
 fn steps_to_middle(at: usize) -> u8 {
     (16usize.saturating_sub(at)).max(at.saturating_sub(31)) as u8
 }
 
-/// Works out the block light of whole chunks from their blocks, for a server that sends them:
-/// [`Relight`] only follows changes in a world that is lit already. Keeps its memory from one chunk
-/// to the next.
+/// Works out the light of whole sections from the blocks alone, for a server: [`Relight`] only
+/// follows changes in a world that is lit already. Keeps its memory from one time to the next.
 #[derive(Default)]
 pub struct ChunkLighter {
-    /// The level of each cell of the nine columns, x first, then z, then y from the lowest light
-    /// section up.
+    /// The level of each cell of the nine columns, x first, then z, then y from the lowest section
+    /// that matters up.
     levels: Vec<u8>,
     /// The cells whose light is still to spread, by its level.
     waiting: [Vec<u32>; MAX as usize + 1],
+    /// Which layers of `levels` are asked for.
+    wanted: Range<usize>,
 }
 
 impl ChunkLighter {
     /// Gives `lit` the number and the levels of every light section of the middle column that is
-    /// not dark, lowest first. The nine columns come x first, then z; light from farther away does
-    /// not reach the middle one.
-    pub fn light(&mut self, columns: &[&[Section]; 9], mut lit: impl FnMut(usize, &[u8; CELLS])) {
+    /// in `wanted` and not dark, lowest first. The nine columns come x first, then z; light from
+    /// farther away does not reach the middle one.
+    pub fn light(
+        &mut self,
+        table: &LightTable,
+        columns: &[&[Section]; 9],
+        lamps: Lamps,
+        wanted: Range<usize>,
+        mut lit: impl FnMut(usize, &[u8; CELLS]),
+    ) {
         for waiting in &mut self.waiting {
             waiting.clear();
         }
-        let table = LightTable::get();
         let sections = columns[4].len() + 2;
-        self.levels.clear();
-        self.levels.resize(sections * 16 * AREA_LAYER, 0);
-        for (at, column) in columns.iter().enumerate() {
-            let corner = at / 3 * 16 * AREA + at % 3 * 16;
-            for (section, blocks) in column.iter().take(sections - 2).enumerate() {
-                self.place_lamps(table, blocks, (section + 1) * 16 * AREA_LAYER + corner);
-            }
-        }
-        if self.waiting.iter().all(Vec::is_empty) {
+        let wanted = wanted.start..wanted.end.min(sections);
+        if wanted.is_empty() {
             return;
         }
-        self.spread(table, columns);
+        // Light from farther up or down is gone before it is there.
+        let low = wanted.start.saturating_sub(1);
+        let count = (wanted.end + 1).min(sections) - low;
+        self.wanted = (wanted.start - low) * 16..(wanted.end - low) * 16;
+        match lamps {
+            Lamps::Blocks => {
+                // The lowest light section has no blocks.
+                let blocks = |column: usize| {
+                    let sections = columns[column].iter().enumerate();
+                    sections
+                        .skip(low.saturating_sub(1))
+                        .take_while(move |(i, _)| i + 1 < low + count)
+                };
+                if !(0..9).any(|column| blocks(column).any(|(_, s)| table.may_shine(s))) {
+                    return;
+                }
+                self.levels.clear();
+                self.levels.resize(count * 16 * AREA_LAYER, 0);
+                for column in 0..9 {
+                    let corner = column / 3 * 16 * AREA + column % 3 * 16;
+                    for (i, section) in blocks(column) {
+                        self.place_lamps(table, section, (i + 1 - low) * 16 * AREA_LAYER + corner);
+                    }
+                }
+            }
+            Lamps::Sky(open) => self.open_sky(open, low * 16, count * 16),
+        }
+        self.spread(table, columns, low);
         let mut levels = [0; CELLS];
-        for section in 0..sections {
+        for section in wanted {
             for (row, out) in levels.as_chunks_mut::<16>().0.iter_mut().enumerate() {
-                let (y, z) = (section * 16 + row / 16, 16 + row % 16);
+                let (y, z) = ((section - low) * 16 + row / 16, 16 + row % 16);
                 out.copy_from_slice(&self.levels[y * AREA_LAYER + z * AREA + 16..][..16]);
             }
             if levels != [0; CELLS] {
                 lit(section, &levels);
+            }
+        }
+    }
+
+    /// Lights every cell that is open to the sky. Only those beside or above one that is not can
+    /// give light on.
+    fn open_sky(&mut self, open: &[&OpenSky; 9], bottom: usize, height: usize) {
+        let mut from = [0u16; AREA_LAYER];
+        for (i, from) in from.iter_mut().enumerate() {
+            let (x, z) = (i % AREA, i / AREA);
+            let cell = usize::from(open[z / 16 * 3 + x / 16][(z & 15) << 4 | (x & 15)]);
+            *from = cell.saturating_sub(bottom).min(height) as u16;
+        }
+        self.levels.clear();
+        for y in 0..height as u16 {
+            let layer = from.iter().map(|&from| if y >= from { MAX } else { 0 });
+            self.levels.extend(layer);
+        }
+        for z in 0..AREA {
+            for x in 0..AREA {
+                let at = z * AREA + x;
+                let beside = [
+                    (x > 0).then(|| at - 1),
+                    (x + 1 < AREA).then_some(at + 1),
+                    z.checked_sub(1).map(|_| at - AREA),
+                    (z + 1 < AREA).then_some(at + AREA),
+                ];
+                let highest = beside.into_iter().flatten().map(|at| from[at]).max();
+                let first = usize::from(from[at]);
+                let end = usize::from(highest.unwrap_or(0)).max(first + 1).min(height);
+                for y in first..end {
+                    self.raise(y * AREA_LAYER + at, MAX);
+                }
             }
         }
     }
@@ -515,20 +634,22 @@ impl ChunkLighter {
         }
     }
 
-    /// Lights a cell, unless its light is gone before the middle chunk. So no light comes to the
-    /// edge of the nine columns.
+    /// Lights a cell, unless its light is gone before the sections that are asked for. So no light
+    /// comes to the edge of the nine columns.
     fn raise(&mut self, cell: usize, level: u8) {
-        let (x, z) = (cell % AREA, cell / AREA % AREA);
-        if level > steps_to_middle(x) + steps_to_middle(z) {
+        let (x, z, y) = (cell % AREA, cell / AREA % AREA, cell / AREA_LAYER);
+        let Range { start, end } = self.wanted;
+        let up = start.saturating_sub(y).max((y + 1).saturating_sub(end)) as u8;
+        if level > steps_to_middle(x) + steps_to_middle(z) + up {
             self.levels[cell] = level;
             self.waiting[usize::from(level)].push(cell as u32);
         }
     }
 
-    fn spread(&mut self, table: &LightTable, columns: &[&[Section]; 9]) {
+    fn spread(&mut self, table: &LightTable, columns: &[&[Section]; 9], low: usize) {
         let profile = |cell: usize| {
             let (x, z, y) = (cell % AREA, cell / AREA % AREA, cell / AREA_LAYER);
-            let section = (y / 16)
+            let section = (low + y / 16)
                 .checked_sub(1)
                 .and_then(|section| columns[z / 16 * 3 + x / 16].get(section));
             // Above and below the world there is only air.
@@ -702,7 +823,32 @@ mod tests {
         let mut lighter = ChunkLighter::default();
         for _ in 0..2 {
             let mut lit = vec![[0; CELLS]; dimension.light_sections()];
-            lighter.light(&columns, |section, levels| lit[section] = *levels);
+            lighter.light(table, &columns, Lamps::Blocks, 0..4, |section, levels| {
+                lit[section] = *levels;
+            });
+            let open = columns
+                .map(|column| std::array::from_fn(|i| table.open_sky(column, i & 15, i >> 4, 48)));
+            let open: [&OpenSky; 9] = std::array::from_fn(|at| &open[at]);
+            for lamps in [Lamps::Blocks, Lamps::Sky(&open)] {
+                let mut whole = [[0; CELLS]; 4];
+                lighter.light(table, &columns, lamps, 0..4, |section, levels| {
+                    whole[section] = *levels;
+                });
+                for section in 0..4 {
+                    let mut alone = [0; CELLS];
+                    lighter.light(
+                        table,
+                        &columns,
+                        lamps,
+                        section..section + 1,
+                        |at, levels| {
+                            assert_eq!(at, section);
+                            alone = *levels;
+                        },
+                    );
+                    assert!(alone == whole[section], "section {section} alone");
+                }
+            }
             for (section, levels) in lit.iter().enumerate() {
                 assert!(levels.iter().any(|&level| level > 0), "{section} is dark");
                 for (i, &level) in levels.iter().enumerate() {

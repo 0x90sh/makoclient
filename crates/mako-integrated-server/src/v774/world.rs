@@ -6,12 +6,13 @@ use std::sync::{Arc, OnceLock};
 use mako_protocol::codec::{write_i16, write_i64, write_u8, write_var_int};
 use mako_protocol::v774::chunk::{ChunkData, LIGHT_ARRAY_BYTES, LightData, SECTION_BLOCKS};
 use mako_protocol::v774::nbt::Nbt;
-use mako_world_v774::light::{ChunkLighter, LightTable};
+use mako_world_v774::light::LightTable;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, Dimension, Section};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::block_data::{BlockDataStore, COMMAND_BLOCK, kind_of};
 use super::block_entities::BlockEntities;
+use super::cell_light::{CellLight, Land, around};
 use super::chests::BlockKey;
 use super::registries::BIOME_NAMES;
 use super::terrain_vanilla::VanillaFiles;
@@ -69,7 +70,6 @@ pub struct FlatWorld {
     layers: Vec<(BlockState, u32)>,
     chunks: FxHashMap<(i32, i32), Vec<Section>>,
     opacity: Option<LightOpacity>,
-    lit: LitChunks,
     /// Columns that differ, or once differed, from the generator: never dropped.
     edited: FxHashSet<(i32, i32)>,
     /// Columns changed since the last [`Self::take_unsaved`].
@@ -83,7 +83,6 @@ impl FlatWorld {
             layers,
             chunks: FxHashMap::default(),
             opacity: None,
-            lit: LitChunks::default(),
             edited: FxHashSet::default(),
             unsaved: FxHashSet::default(),
         }
@@ -150,11 +149,6 @@ impl FlatWorld {
         if !self.chunks.contains_key(&(cx, cz)) {
             self.column_mut(cx, cz);
         }
-        self.made_column(cx, cz)
-    }
-
-    /// A column that is there already; any other one has no sections.
-    pub(super) fn made_column(&self, cx: i32, cz: i32) -> &[Section] {
         self.chunks
             .get(&(cx, cz))
             .map(Vec::as_slice)
@@ -181,7 +175,6 @@ impl FlatWorld {
             return false;
         };
         let local_y = (y - self.dimension.min_y) as usize & 15;
-        self.lit.forget((x >> 4, z >> 4));
         self.unsaved.insert((x >> 4, z >> 4));
         self.edited.insert((x >> 4, z >> 4));
         let column = self.column_mut(x >> 4, z >> 4);
@@ -206,22 +199,6 @@ impl FlatWorld {
 
     pub fn set_light_opacity(&mut self, opacity: LightOpacity) {
         self.opacity = Some(opacity);
-    }
-
-    /// Sky light in a cell, 0 to 15; above the world it is 15.
-    pub fn sky_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
-        let Some(height) = self
-            .section_index(y)
-            .map(|_| (y - self.dimension.min_y) as usize)
-        else {
-            return if y < self.dimension.min_y { 0 } else { 15 };
-        };
-        self.column_mut(x >> 4, z >> 4);
-        let table = self.opacity.as_ref();
-        let sections = &self.chunks[&(x >> 4, z >> 4)];
-        self.lit.level(x, height, z, sections, &|state| {
-            opacity_of(table, &[], state)
-        })
     }
 
     pub fn chunk_positions(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
@@ -256,7 +233,6 @@ impl FlatWorld {
         {
             return false;
         }
-        self.lit.forget((cx, cz));
         let fresh = !self.chunks.contains_key(&(cx, cz));
         let column = self.column_mut(cx, cz);
         // A column that will diff to exactly what was loaded needs no new diff at the next save.
@@ -490,62 +466,6 @@ pub(super) fn opacity_of(
     }
 }
 
-/// Sky light of chunks already asked about, so that a block change is all that costs another run.
-#[derive(Debug, Default)]
-pub(super) struct LitChunks(FxHashMap<(i32, i32), Vec<LitSection>>);
-
-/// One section's light nibbles, kept as one byte when they are all the same (open sky, deep
-/// underground).
-#[derive(Debug)]
-enum LitSection {
-    Uniform(u8),
-    Cells(Box<[u8]>),
-}
-
-impl LitSection {
-    fn new(pairs: Vec<u8>) -> Self {
-        match pairs.first() {
-            Some(&first) if pairs.iter().all(|&pair| pair == first) => Self::Uniform(first),
-            _ => Self::Cells(pairs.into_boxed_slice()),
-        }
-    }
-}
-
-const LIT_CHUNKS: usize = 256;
-
-impl LitChunks {
-    pub(super) fn forget(&mut self, chunk: (i32, i32)) {
-        self.0.remove(&chunk);
-    }
-
-    /// The level `height` blocks above the bottom of the world.
-    pub(super) fn level(
-        &mut self,
-        x: i32,
-        height: usize,
-        z: i32,
-        sections: &[Section],
-        opacity: &dyn Fn(BlockState) -> u8,
-    ) -> u8 {
-        let key = (x >> 4, z >> 4);
-        if self.0.len() >= LIT_CHUNKS && !self.0.contains_key(&key) {
-            self.0.clear();
-        }
-        let lit = self.0.entry(key).or_insert_with(|| {
-            sky_arrays(sections, opacity)
-                .into_iter()
-                .map(LitSection::new)
-                .collect()
-        });
-        let cell = (height & 15) << 8 | ((z & 15) << 4 | (x & 15)) as usize;
-        let pair = lit.get(height >> 4).and_then(|section| match section {
-            LitSection::Uniform(pair) => Some(*pair),
-            LitSection::Cells(cells) => cells.get(cell / 2).copied(),
-        });
-        pair.map_or(15, |pair| pair >> (cell % 2 * 4) & 15)
-    }
-}
-
 /// Whether light stops between two blocks by their shape, in a direction of [`LightTable::seals`].
 fn sealed(from: (BlockState, u8), to: (BlockState, u8), dir: usize) -> bool {
     (from.1 | to.1) & SHAPED != 0 && LightTable::get().seals(from.0, to.0, dir)
@@ -666,8 +586,7 @@ fn evicts() -> bool {
 
 pub struct ServerWorld {
     ground: Ground,
-    /// `None` when the light table is not for the blocks of this world.
-    lighter: Option<ChunkLighter>,
+    light: CellLight,
     block_data: BlockDataStore,
     registry: Option<Arc<BlockRegistry>>,
     block_entities: BlockEntities,
@@ -683,11 +602,20 @@ enum Ground {
     Generated(super::terrain::TerrainWorld),
 }
 
+impl Ground {
+    fn land(&self) -> &Land {
+        match self {
+            Self::Flat(world) => &world.chunks,
+            Self::Generated(world) => world.land(),
+        }
+    }
+}
+
 impl From<Ground> for ServerWorld {
     fn from(ground: Ground) -> Self {
         Self {
             ground,
-            lighter: None,
+            light: CellLight::new(&[0]),
             block_data: BlockDataStore::default(),
             registry: None,
             block_entities: BlockEntities::default(),
@@ -739,8 +667,7 @@ impl ServerWorld {
     }
 
     pub fn set_light_opacity(&mut self, opacity: LightOpacity) {
-        let known = LightTable::get().covers(opacity.len());
-        self.lighter = known.then(ChunkLighter::default);
+        self.light = CellLight::new(&opacity);
         match &mut self.ground {
             Ground::Flat(world) => world.set_light_opacity(opacity),
             Ground::Generated(world) => world.set_light_opacity(opacity),
@@ -805,6 +732,14 @@ impl ServerWorld {
             Ground::Flat(world) => world.block(x, y, z),
             Ground::Generated(world) => world.block(x, y, z),
         }
+    }
+
+    /// A block of the land that is there.
+    fn block_there(&self, x: i32, y: i32, z: i32) -> Option<BlockState> {
+        let column = self.ground.land().get(&(x >> 4, z >> 4))?;
+        let height = usize::try_from(y.checked_sub(self.dimension().min_y)?).ok()?;
+        let section = column.get(height / 16)?;
+        Some(section.get((x & 15) as usize, height & 15, (z & 15) as usize))
     }
 
     fn column(&mut self, cx: i32, cz: i32) -> &[Section] {
@@ -889,11 +824,17 @@ impl ServerWorld {
     }
 
     pub fn set_block(&mut self, x: i32, y: i32, z: i32, state: BlockState) -> bool {
+        let before = self.block_there(x, y, z);
         let set = match &mut self.ground {
             Ground::Flat(world) => world.set_block(x, y, z, state),
             Ground::Generated(world) => world.set_block(x, y, z, state),
         };
         if set {
+            if let Some(before) = before {
+                let (dimension, land) = (self.dimension(), self.ground.land());
+                self.light
+                    .changed(land, dimension, [x, y, z], before, state);
+            }
             let block = self.registry.as_ref().and_then(|r| r.short_name(state));
             self.block_data.block_changed((x, y, z), block);
             self.changed.push((x, y, z));
@@ -960,21 +901,36 @@ impl ServerWorld {
 
     /// 0 to 15. `None` where the land, or a chunk beside it, is not loaded; none is made for this.
     pub fn sky_light(&mut self, x: i32, y: i32, z: i32) -> Option<u8> {
-        Some(match &mut self.ground {
-            Ground::Flat(world) => world.sky_light(x, y, z),
-            Ground::Generated(world) => world.sky_light(x, y, z),
-        })
+        let dimension = self.dimension();
+        self.light.sky(self.ground.land(), dimension, [x, y, z])
     }
 
     /// The same for the light of lamps.
-    pub fn block_light(&mut self, _x: i32, _y: i32, _z: i32) -> Option<u8> {
-        Some(0)
+    pub fn block_light(&mut self, x: i32, y: i32, z: i32) -> Option<u8> {
+        let dimension = self.dimension();
+        self.light.block(self.ground.land(), dimension, [x, y, z])
     }
 
     /// The brighter of the two, with the sky `darkening` levels darker than it is.
     pub fn light(&mut self, x: i32, y: i32, z: i32, darkening: u8) -> Option<u8> {
         let sky = self.sky_light(x, y, z)?.saturating_sub(darkening);
+        if sky == 15 {
+            return Some(sky);
+        }
         Some(sky.max(self.block_light(x, y, z)?))
+    }
+
+    #[cfg(test)]
+    pub(super) fn known_sections(&self) -> usize {
+        self.light.known_sections()
+    }
+
+    /// The highest block of a place that is not air, just below the world where there is none.
+    /// `None` where the land is not loaded; none is made for this.
+    pub fn highest_block(&mut self, x: i32, z: i32) -> Option<i32> {
+        let dimension = self.dimension();
+        self.light
+            .highest_block(self.ground.land(), dimension, [x, z])
     }
 
     pub fn chunk_packet(&mut self, cx: i32, cz: i32) -> ChunkData {
@@ -1003,25 +959,17 @@ impl ServerWorld {
     /// Fills in the block light, also of the lamps in the chunks around, which are made for it: what
     /// a chunk is sent with must not depend on what was there before.
     fn add_block_light(&mut self, chunk: &mut ChunkData) {
-        if self.lighter.is_none() {
+        if !self.light.knows_lamps() {
             return;
         }
-        let around: [(i32, i32); 9] = std::array::from_fn(|i| {
-            let (dx, dz) = (i as i32 % 3 - 1, i as i32 / 3 - 1);
-            (chunk.x + dx, chunk.z + dz)
-        });
-        for (x, z) in around {
+        let at = (chunk.x, chunk.z);
+        for (x, z) in around(at) {
             self.column(x, z);
         }
-        let columns = around.map(|(x, z)| match &self.ground {
-            Ground::Flat(world) => world.made_column(x, z),
-            Ground::Generated(world) => world.made_column(x, z),
-        });
-        let Some(lighter) = &mut self.lighter else {
-            return;
-        };
+        let dimension = self.dimension();
         let light = &mut chunk.light;
-        lighter.light(&columns, |section, levels| {
+        let land = self.ground.land();
+        self.light.lamps_of(land, dimension, at, |section, levels| {
             let (word, bit) = (section / 64, 1i64 << (section % 64));
             if let (Some(lit), Some(dark)) = (
                 light.block_mask.get_mut(word),
@@ -1056,6 +1004,7 @@ impl ServerWorld {
             Ground::Flat(world) => world.evict_unedited(&near),
             Ground::Generated(world) => world.evict_unedited(&near),
         }
+        self.light.keep_only(self.ground.land());
     }
 
     /// The columns whose difference from the generator may have changed since the last call;
@@ -1075,6 +1024,7 @@ impl ServerWorld {
     }
 
     pub fn apply_chunk(&mut self, cx: i32, cz: i32, sections: &[(u8, Section)]) -> bool {
+        self.light.replaced((cx, cz));
         match &mut self.ground {
             Ground::Flat(world) => world.apply_chunk(cx, cz, sections),
             Ground::Generated(world) => world.apply_chunk(cx, cz, sections),

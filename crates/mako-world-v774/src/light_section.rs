@@ -106,7 +106,7 @@ impl LightSection {
     }
 
     /// A section from one level (0 to 15) a cell.
-    pub(crate) fn from_levels(levels: &[u8; SECTION_BLOCKS]) -> Self {
+    pub fn from_levels(levels: &[u8; SECTION_BLOCKS]) -> Self {
         let mut array = [0; LIGHT_ARRAY_BYTES];
         for (byte, [low, high]) in array.iter_mut().zip(levels.as_chunks::<2>().0) {
             *byte = (low & 15) | (high << 4);
