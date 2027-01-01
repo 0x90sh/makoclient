@@ -2,13 +2,14 @@
 //! and holds, and its swings. What goes out when is what a real host sent (Oracle traces runs
 //! 52830430334 and 52835020315).
 
-use mako_physics_v774::{BlockPhysicsTable, Pose};
+use mako_physics_v774::{BlockPhysicsTable, Dimensions, Pose};
 use mako_protocol::v774::configuration::serverbound::ClientInformation;
 use mako_protocol::v774::hud::clientbound::Animate;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::slot::Slot;
+use mako_world_v774::InventoryState;
 
 use super::{Output, PlayerMode, Session, SessionError};
 use crate::v774::environment::{touches_water, water_above};
@@ -115,6 +116,9 @@ pub(super) struct Body {
     swimming: bool,
     gliding: bool,
     pose: Pose,
+    /// The pose the last tick ended with: what the body is in goes by it. None for a body that has
+    /// not had a tick yet.
+    felt: Option<Pose>,
     /// The tick of the last swing that was shown, and how many there were in it.
     swung: Option<(u64, u8)>,
     told: Shown,
@@ -127,6 +131,7 @@ impl Default for Body {
             swimming: false,
             gliding: false,
             pose: Pose::Standing,
+            felt: None,
             swung: None,
             told: Shown {
                 health: super::super::vitals::MAX_HEALTH,
@@ -134,6 +139,15 @@ impl Default for Body {
             },
         }
     }
+}
+
+fn held_menu_slot(inventory: &InventoryState) -> usize {
+    HOTBAR + usize::from(inventory.held_slot).min(8)
+}
+
+pub(super) fn equipment_of(inventory: &InventoryState) -> [&Slot; 6] {
+    let slots = &inventory.player_slots;
+    [held_menu_slot(inventory), OFF_HAND, 8, 7, CHEST, 5].map(|slot| &slots[slot])
 }
 
 impl Session {
@@ -179,34 +193,31 @@ impl Session {
         self.body.told = self.shown();
     }
 
-    /// Tells everybody, the player too, what changed about the body.
+    /// Tells everybody, the player too, what changed about the body and the attributes.
     pub fn tell_body(&mut self, out: &mut Output) -> Result<(), SessionError> {
         let now = self.shown();
         let entries = now.entries(&self.body.told);
-        if entries.is_empty() {
-            return Ok(());
+        let changed = !entries.is_empty();
+        if changed {
+            self.body.told = now;
+            let entity_id = self.entity_id;
+            out.send_all(&SetEntityData { entity_id, entries })?;
         }
-        self.body.told = now;
-        let entity_id = self.entity_id;
-        out.send_all(&SetEntityData { entity_id, entries })
+        self.tell_wear(out)?;
+        self.tell_attributes(changed, out)
     }
 
     /// What the player holds in both hands and wears, in the order of Set Equipment: main hand, off
     /// hand, feet, legs, chest and head.
     pub fn equipment(&self) -> [&Slot; 6] {
-        let slots = &self.inventory.player_slots;
-        [self.held_menu_slot(), OFF_HAND, 8, 7, CHEST, 5].map(|slot| &slots[slot])
-    }
-
-    fn held_menu_slot(&self) -> usize {
-        HOTBAR + usize::from(self.inventory.held_slot).min(8)
+        equipment_of(&self.inventory)
     }
 
     pub(super) fn swap_hands(&mut self, out: &mut Output) -> Result<(), SessionError> {
         if self.is_spectator() {
             return Ok(());
         }
-        let held = self.held_menu_slot();
+        let held = held_menu_slot(&self.inventory);
         self.inventory.player_slots.swap(held, OFF_HAND);
         self.inventory.bump_state_id();
         self.send_slot_update(held, out)?;
@@ -251,6 +262,11 @@ impl Session {
         self.body.gliding = self.can_glide() && !wet;
     }
 
+    /// How big the player is for the blocks around it.
+    pub(super) fn size(&self) -> Dimensions {
+        self.body.felt.unwrap_or(self.body.pose).dimensions()
+    }
+
     fn can_glide(&self) -> bool {
         let worn = &self.inventory.player_slots[CHEST];
         let name = u16::try_from(worn.item_id)
@@ -265,6 +281,7 @@ impl Session {
         if self.vitals.dead {
             return;
         }
+        let before = self.body.pose;
         self.body.flying &= self.mode == PlayerMode::Creative;
         let flying = self.flying();
         let blocks = self.config.blocks.clone();
@@ -301,6 +318,8 @@ impl Session {
                 Pose::Swimming
             };
         }
+        // Who joins where nobody can stand has crawled there before.
+        self.body.felt = Some(self.body.felt.map_or(self.body.pose, |_| before));
     }
 
     /// A new life begins on both feet.

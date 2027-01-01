@@ -28,6 +28,11 @@ impl Session {
         self.sprinting = sprints;
     }
 
+    /// As if the player had just joined where the scene begins.
+    pub(in crate::v774) fn join_recorded(&mut self) {
+        self.new_body();
+    }
+
     /// `piece` counts from the feet.
     pub(in crate::v774) fn wear_recorded(&mut self, piece: usize, item: &str) {
         let id = self.config.items.index(item).unwrap();
