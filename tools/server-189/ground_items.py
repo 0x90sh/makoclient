@@ -126,8 +126,8 @@ class Bot:
             self.send(0x00, body)
         elif number == 0x08:
             x, y, z, yaw, pitch, flags = struct.unpack(">dddffB", body[:33])
-            if flags:
-                raise SystemExit("relative moves are not handled")
+            old = self.place or (0.0,) * 5
+            x, y, z, yaw, pitch = (v + o if flags >> i & 1 else v for i, (v, o) in enumerate(zip((x, y, z, yaw, pitch), old)))
             self.place = (x, y, z, yaw, pitch)
             self.send(0x06, struct.pack(">dddff?", x, y, z, yaw, pitch, False))
         elif number == 0x21:
@@ -169,7 +169,7 @@ class Server(oracle.Server):
         while time.time() < end:
             line = self.lines.get(timeout=60)
             line = line.split("]: ", 1)[-1].rstrip("\n")
-            if line.startswith("Time is ") and len(out) and out[-1] is not None and self.last(commands, out):
+            if line.startswith("Time is ") and self.last(commands, out):
                 return out
             out.append(line)
         raise SystemExit("no answer from the server")
@@ -266,6 +266,11 @@ def orb(x, y, z, value, age=0):
     return f"summon XPOrb {x} {y} {z} {{Value:{value}s,Age:{age}s}}"
 
 
+def write_properties(root, props):
+    with open(os.path.join(root, "server.properties"), "w") as f:
+        f.writelines(f"{k}={v}\n" for k, v in props.items())
+
+
 def start(jar, root):
     server = Server(jar, root)
     server.wait_for("Done (", 300)
@@ -302,8 +307,7 @@ def main():
         "gamemode": "1",
         "difficulty": "0",
     }
-    with open(os.path.join(root, "server.properties"), "w") as f:
-        f.writelines(f"{k}={v}\n" for k, v in props.items())
+    write_properties(root, props)
     world = os.path.join(root, "world")
     result = {"version": "1.8.9", "view_distance": VIEW, "parts": {}}
     server = start(jar, root)
@@ -314,13 +318,21 @@ def main():
         # Who ticks: a row of items on the ground through the loaded land and past its edge.
         server.send(f"tp {NAME} 4008.5 4 8.5")
         time.sleep(6)
-        for d in range(-136, 137, 4):
+        result["columns_sent"] = sorted(bot.columns)
+        for d in range(-104, 103, 2):
             server.send(item(4008.5 + d, 4, 8.5, "stone"))
+        for d in range(64, 84):
+            server.send(item(4008.5 + d, 4, 8.5 + d, "dirt"))
+            server.send(item(4008.5, 4, 8.5 + d, "sand"))
+        # Flies out of the land where things move, and waits at the edge until the player comes closer.
+        server.send(item(4070.5, 200, 40.5, "planks", motion=(1.0, 0.0, 0.0)))
         time.sleep(1)
         log.look("edge first")
         time.sleep(5)
         log.look("edge second")
-        result["columns_sent"] = sorted(bot.columns)
+        result["columns_after"] = sorted(bot.columns)
+        log.look("edge closer", f"tp {NAME} 4056.5 4 8.5")
+        log.watch("edge moves", 4)
         result["parts"]["edge"], log.shots = log.shots, []
 
         # Unload, wait, come back.
@@ -376,7 +388,7 @@ def main():
             server.send(line)
         time.sleep(1)
         log.look("death", f"kill {NAME}")
-        time.sleep(1)
+        log.watch("dying", 3)
         log.look("dead")
         bot.respawn()
         time.sleep(1)
@@ -387,6 +399,25 @@ def main():
         log.watch("found", 3)
         result["parts"]["death"], log.shots = log.shots, []
         result["bot"] = {"alive": bot.alive, "why": bot.why}
+
+        # The smallest render distance.
+        bot.leave()
+        time.sleep(1)
+        server.stop()
+        write_properties(root, {**props, "view-distance": "2"})
+        server = start(jar, root)
+        log.server = server
+        bot = Bot()
+        server.send(f"tp {NAME} 16008.5 4 8.5")
+        time.sleep(6)
+        result["columns_view_2"] = sorted(bot.columns)
+        for d in range(-56, 55, 2):
+            server.send(item(16008.5 + d, 4, 8.5, "stone"))
+        time.sleep(1)
+        log.look("first")
+        time.sleep(3)
+        log.look("second")
+        result["parts"]["view 2"], log.shots = log.shots, []
     finally:
         server.stop()
         shutil.copy(os.path.join(root, "server.log"), os.path.join(args.out, "server.log"))
