@@ -171,7 +171,8 @@ mod tests {
     }
 
     fn session(menu: usize, held: &[i32]) -> Session {
-        let items = br#"{"minecraft:air": {}, "minecraft:bundle": {}, "minecraft:dirt": {}}"#;
+        let items = br#"{"minecraft:air": {}, "minecraft:bundle": {"components":
+            {"minecraft:max_stack_size": 1}}, "minecraft:dirt": {}}"#;
         let items = ItemRegistry::from_items_report(items).unwrap();
         let bundle = i32::from(items.index("minecraft:bundle").unwrap());
         let mut session = Session::new(ServerConfig {
@@ -237,6 +238,33 @@ mod tests {
             assert_eq!(flags(&out), told);
             assert!(out.drops.is_empty() && out.own.is_empty());
         }
+    }
+
+    /// Between `bundle_taken` and `bundle_colour` the hand is empty for more than 30 ticks. The flags
+    /// come one tick after another item.
+    #[test]
+    fn a_bundle_that_is_taken_away_stays_in_use_until_another_item_comes() {
+        let mut session = session(HOTBAR_MENU_FIRST, &[2, 2, 2]);
+        session
+            .use_bundle(MAIN_HAND, &mut Output::default())
+            .unwrap();
+        let bundle = std::mem::replace(
+            &mut session.inventory.player_slots[HOTBAR_MENU_FIRST],
+            Slot::empty(),
+        );
+        let mut out = Output::default();
+        for _ in 0..30 {
+            session.tick_emptying(&mut out).unwrap();
+        }
+        assert!(flags(&out).is_empty() && out.drops.is_empty());
+        session.inventory.player_slots[HOTBAR_MENU_FIRST] = stack(2);
+        for _ in 0..30 {
+            session.tick_emptying(&mut out).unwrap();
+        }
+        assert_eq!(flags(&out), [0]);
+        session.inventory.player_slots[HOTBAR_MENU_FIRST] = bundle;
+        session.use_bundle(MAIN_HAND, &mut out).unwrap();
+        assert_eq!((flags(&out), out.drops.len()), (vec![0, 1], 1));
     }
 
     #[test]

@@ -6,19 +6,22 @@ mod own_player;
 
 use std::time::{Duration, Instant};
 
+use mako_protocol::v774::entities::clientbound::SpawnEntity;
 use mako_protocol::v774::entities::serverbound::{PlayerAction, UseItem};
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::hud::clientbound::Sound;
 use mako_protocol::v774::play::BlockPos;
+use mako_protocol::v774::play::serverbound::PlayerInput;
 use mako_protocol::v774::slot::serverbound::SelectBundleItem;
 use mako_protocol::v774::slot::{DataComponent, Slot};
-use own_player::{AT, HOTBAR, OFF_HAND, Place, Player, all, ground};
+use own_player::{AT, HOTBAR, OFF_HAND, Place, Player, all, ground, packet, recorded};
 
 const RELEASE_USE: i32 = 5;
 const DROP_CONTENTS: i32 = 235;
 const PLAYERS: i32 = 7;
 const MENU_FIRST: i16 = 9;
 const RIGHT: i8 = 1;
+const SNEAK: u8 = 0x20;
 /// The eight stacks of the scene `bundle_hold`, the one put in last first.
 const HELD: [&str; 8] = [
     "stone", "dirt", "sand", "gravel", "clay", "bricks", "ice", "glass",
@@ -109,6 +112,46 @@ fn a_bundle_in_use_throws_out_what_it_holds() {
     }
 }
 
+/// How far above the feet each stack of a recorded scene came into the world. The player stood at 4.
+fn recorded_heights(scene: &str) -> Vec<f64> {
+    let trace = recorded(&format!("1.21.11-bundle-use/{scene}.json"));
+    let ticks = trace["ticks"].as_array().unwrap();
+    let packets = ticks.iter().filter_map(|tick| tick["packets"].as_array());
+    let thrown = packets
+        .flatten()
+        .filter(|packet| packet["type"] == "recv_add_entity");
+    thrown
+        .map(|thrown| packet::<SpawnEntity>(thrown["wire"].as_str().unwrap()).position[1] - 4.0)
+        .collect()
+}
+
+/// Scenes `bundle_hold` and `bundle_sneak`.
+#[test]
+fn the_stacks_leave_lower_while_the_player_sneaks() {
+    for (scene, inputs) in [("bundle_hold", 0), ("bundle_sneak", SNEAK)] {
+        let heights = recorded_heights(scene);
+        assert_eq!(heights.len(), 8, "{scene}");
+        let place = Place::new(&[]);
+        let server = place.open();
+        let player = Player::join(&server, 1);
+        player.put(HOTBAR, &bundle(&place, &[place.item("stone", 1)]));
+        player.run("gamemode survival");
+        player.send(&PlayerInput { inputs });
+        use_item(&player, 0);
+        let came = all::<SpawnEntity>(&player.rest());
+        assert_eq!(came.len(), 1, "{scene}");
+        let height = came[0].position[1] + 60.0;
+        for recorded in heights {
+            assert!(
+                (height - recorded).abs() < 1e-6,
+                "{scene}: {height}, not {recorded}"
+            );
+        }
+        drop(player);
+        server.shutdown().unwrap();
+    }
+}
+
 /// Scenes `bundle_clicks` and `bundle_short`: one click, one stack. Creative loses them too
 /// (`bundle_creative`).
 #[test]
@@ -168,23 +211,29 @@ fn a_bundle_that_leaves_the_hand_throws_no_more() {
 }
 
 /// Scenes `90_bundle_wheel_own` and `91_bundle_wheel_chest`: the wheel chooses, the right click takes.
+/// At a crafting table it is the same menu one slot further on, which is not recorded.
 #[test]
 fn the_right_click_takes_what_the_wheel_chose() {
     const CHEST: &str = "chest[facing=north,type=single,waterlogged=false]";
-    for chest in [false, true] {
-        let place = Place::new(&[CHEST]);
+    for (block, first) in [
+        (None, MENU_FIRST),
+        (Some("chest"), 27),
+        (Some("crafting_table"), 10),
+    ] {
+        let place = Place::new(&[CHEST, "crafting_table"]);
         let server = place.open();
         let player = Player::join(&server, 1);
-        player.run("setblock 0 -60 2 chest");
         let held = [("stone", 3), ("dirt", 4), ("apple", 5)];
         let [stone, dirt, apple] = held.map(|(name, count)| place.item(name, count));
         player.put(
             MENU_FIRST,
             &bundle(&place, &[stone.clone(), dirt.clone(), apple.clone()]),
         );
+        if let Some(block) = block {
+            player.run(&format!("setblock 0 -60 2 {block}"));
+        }
         player.run("gamemode survival");
-        let first = if chest { 27 } else { MENU_FIRST };
-        if chest {
+        if block.is_some() {
             player.click_block(AT);
         }
         // The stack that is chosen last, what the click takes, where it is put.
@@ -201,12 +250,12 @@ fn the_right_click_takes_what_the_wheel_chose() {
             }
             player.click(first, RIGHT, 0);
             player.click(first + to, 0, 0);
-            if chest {
+            if block.is_some() {
                 player.close();
                 player.click_block(AT);
             }
             let found = player.own((MENU_FIRST + to) as usize);
-            assert_eq!(&found, takes, "chest {chest}");
+            assert_eq!(&found, takes, "{block:?}");
         }
         player.close();
         assert!(contents(&player.own(MENU_FIRST as usize)).is_empty());
