@@ -1327,6 +1327,7 @@ impl Session {
         if let Some(vitals) = &data.vitals {
             self.vitals = Vitals::from_saved(vitals, data.dead);
         }
+        self.restore_effects(&data);
         self.xp_total = data.experience.clamp(0, MAX_EXPERIENCE);
         self.score = data.score.max(0);
         self.bed_spawn = data.bed;
@@ -1571,7 +1572,6 @@ impl Session {
             }
             self.send_experience(out)?;
         }
-        self.send_inventory(out)?;
         out.send(&play_cb::SetDefaultSpawnPosition {
             global_pos: GlobalPos {
                 dimension: registries::OVERWORLD.into(),
@@ -1602,6 +1602,8 @@ impl Session {
         out.send(&play_cb::SetChunkCacheRadius {
             view_distance: self.radius,
         })?;
+        self.send_effects(out)?;
+        self.send_inventory(out)?;
         self.stream_chunks(world, out)
     }
 

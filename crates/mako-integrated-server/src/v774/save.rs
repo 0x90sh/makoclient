@@ -6,7 +6,8 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 use mako_protocol::v774::chunk::SECTION_BLOCKS;
 use mako_world_v774::{BlockRegistry, BlockState, ItemRegistry, Section};
@@ -232,6 +233,39 @@ pub struct SavedSlotV774 {
     pub stack: SavedItemV774,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedEffectV774 {
+    pub id: String,
+    pub amplifier: u8,
+    /// Ticks left, or -1 for ever.
+    pub duration: i32,
+    pub ambient: bool,
+    pub show_particles: bool,
+    pub show_icon: bool,
+    /// The one of the same kind that comes up when this one ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<Box<SavedEffectV774>>,
+}
+
+/// What cannot be read of the effects costs only the effects.
+fn readable_effects<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<SavedEffectV774>, D::Error> {
+    let effects = match Value::deserialize(from)? {
+        Value::Array(effects) => effects,
+        _ => Vec::new(),
+    };
+    let effects = effects.into_iter().map(serde_json::from_value);
+    Ok(effects.filter_map(Result::ok).collect())
+}
+
+fn readable_absorption<'de, D: Deserializer<'de>>(from: D) -> Result<f32, D::Error> {
+    let points = Value::deserialize(from)?.as_f64().unwrap_or(0.0) as f32;
+    Ok(if points.is_finite() {
+        points.max(0.0)
+    } else {
+        0.0
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayerDataV774 {
     pub format: u32,
@@ -262,6 +296,16 @@ pub struct PlayerDataV774 {
     /// The unlocked recipes (`minecraft:stick`); `None` in worlds saved before unlocks.
     #[serde(default)]
     pub recipes: Option<Vec<String>>,
+    /// An older Mako opens the file without these two and drops them when it saves.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "readable_effects"
+    )]
+    pub effects: Vec<SavedEffectV774>,
+    /// Golden hearts, in points.
+    #[serde(default, deserialize_with = "readable_absorption")]
+    pub absorption: f32,
 }
 
 impl Default for PlayerDataV774 {
@@ -285,6 +329,8 @@ impl PlayerDataV774 {
             score: 0,
             bed: None,
             recipes: None,
+            effects: Vec::new(),
+            absorption: 0.0,
         }
     }
 
@@ -1851,6 +1897,81 @@ mod tests {
         assert_eq!(
             std::fs::read(file.with_extension("json.damaged")).expect("kept"),
             b"not json"
+        );
+    }
+
+    #[test]
+    fn effects_that_cannot_be_read_do_not_cost_the_player() {
+        let (_guard, saves) = saves();
+        let (folder, _) = saves
+            .create("Effects", 1, GameMode::Survival, WorldTypeV774::Flat, 100)
+            .expect("create");
+        let dir = saves.dir(&folder).expect("dir");
+        let file = player_path(&dir, 5);
+        let speed = SavedEffectV774 {
+            id: "minecraft:speed".into(),
+            amplifier: 1,
+            duration: 60,
+            ambient: false,
+            show_particles: true,
+            show_icon: true,
+            hidden: None,
+        };
+        let mut data = PlayerDataV774::new();
+        data.selected = 7;
+        write_player(&dir, 5, &data).expect("write");
+        let written = fs::read_to_string(&file).expect("text");
+        assert!(!written.contains("effects"), "{written}");
+
+        data.absorption = 3.5;
+        data.effects = vec![SavedEffectV774 {
+            hidden: Some(Box::new(speed.clone())),
+            ..speed.clone()
+        }];
+        write_player(&dir, 5, &data).expect("write");
+        assert_eq!(read_player(&dir, 5).expect("read"), Some(data.clone()));
+
+        let good = serde_json::to_value(&speed).expect("value");
+        let broken = |field: &str, value: serde_json::Value| {
+            let mut effect = good.clone();
+            effect[field] = value;
+            effect
+        };
+        let list = serde_json::json!([
+            null,
+            "minecraft:haste",
+            broken("amplifier", 256.into()),
+            broken("duration", 1e12.into()),
+            broken("id", 3.into()),
+            good.clone(),
+            broken("hidden", 1.into()),
+        ]);
+        let mut whole = serde_json::to_value(&data).expect("value");
+        for (effects, absorption, kept, points) in [
+            (list, serde_json::json!("many"), vec![speed], 0.0),
+            (serde_json::json!(5), serde_json::json!(-3), Vec::new(), 0.0),
+            (
+                serde_json::json!(null),
+                serde_json::json!(1e300),
+                Vec::new(),
+                0.0,
+            ),
+            (serde_json::json!({}), serde_json::json!(2), Vec::new(), 2.0),
+        ] {
+            whole["effects"] = effects;
+            whole["absorption"] = absorption;
+            fs::write(&file, whole.to_string()).expect("write");
+            let read = read_player(&dir, 5).expect("read").expect("a player");
+            assert_eq!((read.effects, read.absorption), (kept, points));
+            assert_eq!(read.selected, 7);
+        }
+
+        // From before.
+        fs::write(&file, r#"{"format": 1, "selected": 4}"#).expect("write");
+        let old = read_player(&dir, 5).expect("read").expect("a player");
+        assert_eq!(
+            (old.selected, old.effects.len(), old.absorption),
+            (4, 0, 0.0)
         );
     }
 

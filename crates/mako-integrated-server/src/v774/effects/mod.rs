@@ -10,6 +10,8 @@ mod potions;
 pub use kinds::{Kind, Look};
 pub use potions::effects_of;
 
+use super::save::SavedEffectV774;
+
 /// The time of an effect that never ends.
 pub const FOREVER: i32 = -1;
 /// Our limit, the game's is not known.
@@ -140,6 +142,40 @@ impl Effect {
             None => Passed::Ended,
         }
     }
+
+    fn to_saved(&self, depth: usize) -> SavedEffectV774 {
+        let hidden = self.hidden.as_ref().filter(|_| depth > 0);
+        SavedEffectV774 {
+            id: self.kind.name().into(),
+            amplifier: self.amplifier,
+            duration: self.left,
+            ambient: self.ambient,
+            show_particles: self.show_particles,
+            show_icon: self.show_icon,
+            hidden: hidden.map(|below| Box::new(below.to_saved(depth - 1))),
+        }
+    }
+
+    /// `None` when any part of it makes no sense.
+    fn from_saved(saved: &SavedEffectV774, depth: usize) -> Option<Self> {
+        let kind = Kind::from_name(&saved.id)?;
+        let hidden = match &saved.hidden {
+            Some(below) => {
+                let below = Self::from_saved(below, depth.checked_sub(1)?)?;
+                Some(Box::new((below.kind == kind).then_some(below)?))
+            }
+            None => None,
+        };
+        (saved.duration == FOREVER || saved.duration > 0).then_some(Self {
+            kind,
+            amplifier: saved.amplifier,
+            left: saved.duration,
+            ambient: saved.ambient,
+            show_particles: saved.show_particles,
+            show_icon: saved.show_icon,
+            hidden,
+        })
+    }
 }
 
 /// The effects of one player or mob.
@@ -240,6 +276,27 @@ impl Active {
         self.changed();
         self.ambient = false;
     }
+
+    pub fn to_saved(&self) -> Vec<SavedEffectV774> {
+        let effects = self.list.iter();
+        effects.map(|effect| effect.to_saved(MAX_HIDDEN)).collect()
+    }
+
+    /// Without those that make no sense: the player is worth more than an effect.
+    pub fn from_saved(saved: &[SavedEffectV774]) -> Self {
+        let mut active = Self::default();
+        for saved in saved {
+            if let Some(effect) = Effect::from_saved(saved, MAX_HIDDEN)
+                && !active.has(effect.kind)
+            {
+                active.give(effect);
+            }
+        }
+        if active.len() < saved.len() {
+            log::warn!("{} saved effects are left out", saved.len() - active.len());
+        }
+        active
+    }
 }
 
 /// The points of golden hearts that Absorption of this strength gives.
@@ -265,6 +322,7 @@ mod tests {
         for id in 0..40 {
             let kind = Kind::from_id(id).expect("a kind");
             assert_eq!(kind.id(), id);
+            assert_eq!(Kind::from_name(kind.name()), Some(kind));
         }
         assert_eq!(Kind::BreathOfTheNautilus.id(), 39);
         assert_eq!([-1, 40].map(Kind::from_id), [None, None]);
@@ -292,6 +350,39 @@ mod tests {
         }
         let haste = active.get(Kind::Haste).expect("haste");
         assert_eq!((haste.amplifier, depth(haste)), (255, MAX_HIDDEN));
+        assert_eq!(Active::from_saved(&active.to_saved()).list, active.list);
+        let mut deep = Effect::new(Kind::Haste, 0, 100);
+        for _ in 0..500 {
+            deep.hidden = Some(Box::new(deep.clone()));
+        }
+        let saved = serde_json::to_string(&deep.to_saved(MAX_HIDDEN)).expect("text");
+        assert!(serde_json::from_str::<SavedEffectV774>(&saved).is_ok());
+    }
+
+    #[test]
+    fn saved_effects_that_make_no_sense_are_left_out() {
+        let good = Effect::new(Kind::Luck, 2, 40).to_saved(MAX_HIDDEN);
+        let with = |id: &str, duration: i32, hidden: Option<SavedEffectV774>| SavedEffectV774 {
+            id: id.into(),
+            duration,
+            hidden: hidden.map(Box::new),
+            ..good.clone()
+        };
+        let mut deep = with("minecraft:speed", 9, None);
+        for _ in 0..=MAX_HIDDEN {
+            deep = with("minecraft:speed", 9, Some(deep));
+        }
+        let haste = with("minecraft:haste", 9, None);
+        let saved = [
+            with("minecraft:nothing", 9, None),
+            with("minecraft:poison", 0, None),
+            with("minecraft:wither", -2, None),
+            with("minecraft:jump_boost", 9, Some(haste)),
+            deep,
+            good.clone(),
+            with("minecraft:luck", 7, None),
+        ];
+        assert_eq!(Active::from_saved(&saved).to_saved(), [good]);
     }
 
     /// A guest in Creative sends the stacks it makes, with any numbers in them.
