@@ -295,6 +295,13 @@ def doors(y):
         y.hand(item)
         y.act(f"{lib.ITEMS[item]} on tnt", lambda: y.bot.use_on(T), wait=0.5)
         y.server.send("kill @e[type=PrimedTnt]")
+    pitches = {259: [], 385: []}
+    for item in pitches:
+        for _ in range(40):
+            y.clear()
+            y.set(T, "stone")
+            y.hand(item)
+            pitches[item] += [round(e["pitch"] * 63) for e in y.bot.act(lambda: y.bot.use_on(T)) if e["kind"] == "sound"]
     y.hand()
     y.clear()
     y.set(T, "netherrack")
@@ -332,7 +339,7 @@ def doors(y):
         y.bot.send(0x0D, b"\1")
         y.bot.send(0x0D, b"\2")
         y.act(name + " closed", lambda: y.bot.send(0x0D, b"\3"), wait=0.8)
-    return {"cases": y.take_rows()}
+    return {"cases": y.take_rows(), "pitches of fire in 63rds": {lib.ITEMS[k]: sorted(v) for k, v in pitches.items()}}
 
 
 def heads(y):
@@ -1447,8 +1454,9 @@ def part_maps(server, out):
         lanes.append(["up and down", h])
     for d in range(1, 16):
         x = x0 + 4 * len(lanes)
+        # Two blocks of water between walls, all with the surface at 18.
         s.send(f"fill {x} 3 {z0} {x + 3} 18 {z0 + 100} stone")
-        s.send(f"fill {x} {19 - d} {z0 + 2} {x + 3} 18 {z0 + 98} water")
+        s.send(f"fill {x + 1} {19 - d} {z0 + 2} {x + 2} 18 {z0 + 98} water")
         lanes.append(["water", d])
     bot.fence(4)
     fill_map(0, 30)
