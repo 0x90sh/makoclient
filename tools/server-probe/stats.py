@@ -445,6 +445,7 @@ SCENES = {
     "mined_tool": give("diamond_pickaxe") + put(FAR, "stone") + S + dig(FAR, 7) + S + put(FAR, "dandelion") + S
     + [["action", 0, FAR]] + S + put(FAR, "dirt") + S + dig(FAR, 16) + S,
     "mined_wrong_tool": give("wooden_sword") + put(FAR, "dirt") + S + dig(FAR, 16) + S,
+    "mined_for_nothing": give("wooden_sword") + put(FAR, "stone") + S + dig(FAR, 155) + S + [["is", FAR, "air"]],
     "mined_with_block": give("stone", 3) + put(FAR, "dirt") + S + dig(FAR, 16) + S,
     "mined_creative": [["cmd", "gamemode creative @s"]] + put(FAR, "dirt") + S + [["action", 0, FAR]] + S
     + give("diamond_pickaxe") + put(FAR, "stone") + S + [["action", 0, FAR]] + S,
@@ -679,6 +680,8 @@ SCENES = {
     ) for step in used_up(item)],
     "used_at_window": give("stone", 3) + put(AHEAD, "chest") + S + [["use_on", AHEAD, 4]] + S + [["close"], ["input", 0x20],
     ["use_on", AHEAD, 4], ["input", 0]] + S,
+    "used_sneaking": give("stone", 3) + put([2, -60, 0], "chest") + [["input", 0x20]] + S + [["use_on", [2, -60, 0], 1]] + S
+    + [["input", 0], ["is", [2, -59, 0], "stone"], ["have", "stone"]],
     "used_lever": give("stone", 3) + put(AHEAD, "lever[face=floor]") + S + [["use_on", AHEAD, 4]] + S,
     "used_over_grass": give("stone", 3) + put([2, -60, 0], "short_grass") + S + [["use_on", [2, -60, 0], 1]] + S,
     "used_slab_twice": give("oak_slab", 3) + S + [["use_on", [2, GRASS, 0], 1], ["use_on", [2, -60, 0], 1]] + S,
