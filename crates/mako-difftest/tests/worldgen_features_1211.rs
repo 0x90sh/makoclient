@@ -55,6 +55,27 @@ fn read_golden(path: &Path) -> Golden {
     }
 }
 
+/// The biome names of every chunk, from the file beside the blocks. Which biome a cell has is
+/// checked by `worldgen_1211.rs`; one other cell would hide here whether the features are right.
+fn read_biomes(blocks: &Path) -> Option<HashMap<Chunk, Vec<String>>> {
+    let name = blocks.to_string_lossy().replace(".blocks.gz", ".biomes.gz");
+    let path = PathBuf::from(name);
+    path.is_file().then(|| {
+        let golden = read_golden(&path);
+        let cells = golden.blocks.len() / golden.chunks.len();
+        let names = |cells: &[u8]| {
+            let name = |&cell: &u8| golden.palette[usize::from(cell)].clone();
+            cells.iter().map(name).collect()
+        };
+        golden
+            .chunks
+            .iter()
+            .copied()
+            .zip(golden.blocks.chunks(cells).map(names))
+            .collect()
+    })
+}
+
 fn places_nothing(data: &FeatureData, placed: &str) -> bool {
     let feature = &data.placed[placed]["feature"];
     let feature = feature.as_str().map_or(feature, |id| &data.configured[id]);
@@ -78,7 +99,13 @@ struct World {
 }
 
 impl World {
-    fn new(jar: &Path, golden: &Golden, pack: &Path, report: Option<&str>) -> Self {
+    fn new(
+        jar: &Path,
+        golden: &Golden,
+        pack: &Path,
+        report: Option<&str>,
+        server_biomes: Option<HashMap<Chunk, Vec<String>>>,
+    ) -> Self {
         let seed = seed_from_text(&golden.seed_text).unwrap_or(0);
         let mut terrain_data = WorldgenData::from_jar(jar).expect("terrain data");
         terrain_data.overlay_dir(pack).expect("terrain pack");
@@ -155,7 +182,8 @@ impl World {
         );
         let cells = shape.column_len() / 64;
         let mut eval = source.as_ref().map(BiomeSource::new_eval);
-        let terrain = shapes
+        let mut other_biomes = 0;
+        let terrain: Vec<_> = shapes
             .into_inner()
             .expect("shapes")
             .into_iter()
@@ -165,9 +193,21 @@ impl World {
                 if let (Some(source), Some(eval)) = (&source, &mut eval) {
                     source.fill_chunk(eval, cx, cz, &mut biomes);
                 }
+                let recorded = server_biomes.as_ref().and_then(|b| b.get(&(cx, cz)));
+                if let (Some(source), Some(recorded)) = (&source, recorded) {
+                    for (ours, theirs) in biomes.iter_mut().zip(recorded) {
+                        let theirs = source.names().iter().position(|name| name == theirs);
+                        let theirs = theirs.expect("known biome") as u16;
+                        other_biomes += usize::from(*ours != theirs);
+                        *ours = theirs;
+                    }
+                }
                 (states, biomes)
             })
             .collect();
+        if other_biomes > 0 {
+            println!("    {other_biomes} biome cells differ, the server's are used here");
+        }
         Self {
             blocks,
             decorator,
@@ -351,7 +391,7 @@ fn who_came_first(world: &World, golden: &Golden) -> Vec<Before> {
     found
 }
 
-fn reaches(after: &HashMap<Chunk, Vec<Chunk>>, from: Chunk, to: Chunk) -> bool {
+fn reaches(after: &Links, from: Chunk, to: Chunk) -> bool {
     let mut open = vec![from];
     let mut seen = HashSet::new();
     while let Some(at) = open.pop() {
@@ -367,8 +407,8 @@ fn reaches(after: &HashMap<Chunk, Vec<Chunk>>, from: Chunk, to: Chunk) -> bool {
 
 /// The chunks in an order that keeps as many of the pairs as possible, the surest ones first,
 /// and the pairs it keeps.
-fn order_of(world: &World, pairs: &[Before]) -> (Vec<Chunk>, HashMap<Chunk, Vec<Chunk>>) {
-    let mut after: HashMap<Chunk, Vec<Chunk>> = HashMap::new();
+fn order_of(world: &World, pairs: &[Before]) -> (Vec<Chunk>, Links) {
+    let mut after = Links::new();
     let mut waits: HashMap<Chunk, usize> = HashMap::new();
     for pair in pairs {
         if !reaches(&after, pair.then, pair.first) {
@@ -403,7 +443,7 @@ fn pulled_forward(
     order: &[Chunk],
     early: usize,
     late: usize,
-    after: Option<&HashMap<Chunk, Vec<Chunk>>>,
+    after: Option<&Links>,
 ) -> Option<Vec<Chunk>> {
     let mut moving = vec![order[late]];
     let mut staying = Vec::new();
@@ -445,12 +485,18 @@ fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
         wrong.len(),
     );
     for _ in 0..MOST_MOVES {
-        let mut places: Vec<Chunk> = wrong.iter().map(|m| (m.x >> 4, m.z >> 4)).collect();
+        let mut places: Vec<Chunk> = wrong
+            .iter()
+            .filter(|miss| !flowed(world, golden, miss))
+            .map(|m| (m.x >> 4, m.z >> 4))
+            .collect();
         places.sort_unstable();
         places.dedup();
-        let better = places
-            .into_iter()
-            .find_map(|at| better_order(world, golden, &order, &after, at, wrong.len()));
+        let better = [1, 3].into_iter().find_map(|reach| {
+            places
+                .iter()
+                .find_map(|&at| better_order(world, golden, &order, &after, at, wrong.len(), reach))
+        });
         let Some((moved, left)) = better else {
             break;
         };
@@ -460,35 +506,68 @@ fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
     order
 }
 
+type Links = HashMap<Chunk, Vec<Chunk>>;
+
+/// The orders that differ from `order` by moving one of two chunks past the other.
+fn moves(order: &[Chunk], after: &Links, before: &Links, pair: (usize, usize)) -> Vec<Vec<Chunk>> {
+    let (early, late) = pair;
+    let last = order.len() - 1;
+    let backwards: Vec<Chunk> = order.iter().rev().copied().collect();
+    let mut found = Vec::new();
+    for free in [false, true] {
+        found.extend(pulled_forward(order, early, late, (!free).then_some(after)));
+        let links = (!free).then_some(before);
+        let pushed = pulled_forward(&backwards, last - late, last - early, links);
+        found.extend(pushed.map(|order| order.into_iter().rev().collect::<Vec<_>>()));
+    }
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
 fn better_order(
     world: &World,
     golden: &Golden,
     order: &[Chunk],
-    after: &HashMap<Chunk, Vec<Chunk>>,
+    after: &Links,
     (cx, cz): Chunk,
     wrong: usize,
+    reach: i32,
 ) -> Option<(Vec<Chunk>, Vec<Miss>)> {
-    let near: Vec<usize> = order
-        .iter()
-        .enumerate()
-        .filter(|(_, at)| (at.0 - cx).abs() <= 1 && (at.1 - cz).abs() <= 1)
-        .map(|(place, _)| place)
-        .collect();
-    let mut best: Option<(Vec<Chunk>, Vec<Miss>)> = None;
-    for (i, &early) in near.iter().enumerate() {
-        for &late in &near[i + 1..] {
-            for kept in [Some(after), None] {
-                let Some(moved) = pulled_forward(order, early, late, kept) else {
-                    continue;
-                };
-                let left = misses(world, golden, &world.decorate(&moved));
-                if left.len() < best.as_ref().map_or(wrong, |(_, left)| left.len()) {
-                    best = Some((moved, left));
-                }
+    let mut before = Links::new();
+    for (&first, then) in after {
+        for &then in then {
+            before.entry(then).or_default().push(first);
+        }
+    }
+    let apart = |a: Chunk, b: Chunk| (a.0 - b.0).abs().max((a.1 - b.1).abs());
+    let near = |at: Chunk, reach: i32| apart(at, (cx, cz)) <= reach;
+    let mut tries = Vec::new();
+    for late in 0..order.len() {
+        for early in 0..late {
+            let (a, b) = (order[early], order[late]);
+            let wanted = near(a, reach) && near(b, reach) && (near(a, 1) || near(b, 1));
+            if wanted && apart(a, b) <= 2 {
+                tries.extend(moves(order, after, &before, (early, late)));
             }
         }
     }
-    best
+    let next = AtomicUsize::new(0);
+    let best: Mutex<Option<(Vec<Chunk>, Vec<Miss>)>> = Mutex::new(None);
+    std::thread::scope(|scope| {
+        for _ in 0..std::thread::available_parallelism().map_or(1, usize::from) {
+            scope.spawn(|| {
+                while let Some(moved) = tries.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let left = misses(world, golden, &world.decorate(moved));
+                    let mut best = best.lock().expect("best order");
+                    if left.len() < best.as_ref().map_or(wrong, |(_, left)| left.len()) {
+                        *best = Some((moved.clone(), left));
+                    }
+                }
+            });
+        }
+    });
+    best.into_inner().expect("best order")
 }
 
 struct Miss {
@@ -540,6 +619,17 @@ fn misses(world: &World, golden: &Golden, region: &Region) -> Vec<Miss> {
         }
     }
     found
+}
+
+/// Features place still water and lava only. Where the server has flowing fluid and we have
+/// air, a fluid next to it has moved after the decoration.
+fn flowed(world: &World, golden: &Golden, miss: &Miss) -> bool {
+    let want = golden.palette[usize::from(miss.want)].as_str();
+    let moving = ["minecraft:water[level=", "minecraft:lava[level="]
+        .iter()
+        .any(|fluid| want.starts_with(fluid))
+        && !want.ends_with("[level=0]");
+    moving && world.blocks.is_air(miss.got)
 }
 
 fn print_misses(world: &World, golden: &Golden, wrong: &[Miss]) {
@@ -644,7 +734,13 @@ fn decoration_matches_vanilla() {
         });
         let pack = Path::new(&dir).join(format!("{}.datapack", golden.stage));
         assert!(pack.is_dir(), "no data pack for stage {}", golden.stage);
-        let world = World::new(Path::new(&jar), &golden, &pack, report.as_deref());
+        let world = World::new(
+            Path::new(&jar),
+            &golden,
+            &pack,
+            report.as_deref(),
+            report.as_ref().and(read_biomes(&file)),
+        );
         println!("stage {} seed {}:", golden.stage, golden.seed_text);
         let started = Instant::now();
         let order = recovered_order(&world, &golden);
@@ -655,8 +751,13 @@ fn decoration_matches_vanilla() {
             "    decoration takes {:.2} ms per chunk",
             millis(started) / order.len() as f64
         );
-        let wrong = misses(&world, &golden, &region);
-        report_same("the recovered order", &golden, wrong.len());
+        let (moved, wrong): (Vec<Miss>, Vec<Miss>) = misses(&world, &golden, &region)
+            .into_iter()
+            .partition(|miss| flowed(&world, &golden, miss));
+        for miss in &moved {
+            println!("    fluid flowed to ({}, {}, {})", miss.x, miss.y, miss.z);
+        }
+        report_same("the recovered order", &golden, wrong.len() + moved.len());
         print_misses(&world, &golden, &wrong);
         let changed = changed_blocks(&world, &golden);
         println!("    the features changed {changed} blocks");
