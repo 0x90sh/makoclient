@@ -157,7 +157,7 @@ impl Client {
                 return stacks(&content.items[..content.items.len() - OWN_SLOTS], items);
             }
         }
-        panic!("no window opens at {at:?}");
+        json!("no window opens")
     }
 }
 
