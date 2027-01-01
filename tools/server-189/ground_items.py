@@ -350,6 +350,7 @@ def main():
         time.sleep(3)
         result["numbers"] = list(bot.spawned)
         print(result["numbers"], flush=True)
+    finally:
         server.stop()
         shutil.copy(os.path.join(root, "server.log"), os.path.join(args.out, "server.log"))
         with open(os.path.join(args.out, "ground-items.json"), "w") as f:
