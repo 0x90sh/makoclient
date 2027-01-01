@@ -215,7 +215,7 @@ jobs:
               extra+=("-PoracleAccounts=http://127.0.0.1:25590")
               case "$SCENARIOS" in *-offline) extra+=("-PoracleNoAccount=true") ;; esac
               guests=tools/lan-guest.py
-              case "$SCENARIOS" in *-chat) guests=tools/lan-chat.py ;; *-looks) guests=tools/lan-looks.py ;; esac
+              case "$SCENARIOS" in *-chat) guests=tools/lan-chat.py ;; *-looks) guests=tools/lan-looks.py ;; *-ends) guests=tools/lan-ends.py ;; esac
               python3 -I "$guests" --port 25571 --accounts 25590 --out "$out/guests.json" > "$out/guests.log" 2>&1 &
               ;;
           esac
