@@ -1,11 +1,12 @@
 # Runs beside the recorder. After the first backup nothing can be written to the folder for backups, so the
-# next one fails (a file in its place ends the game). The last scene creates a world, which the recorder cannot follow: this lists the worlds and ends the run.
+# next one fails (a file in its place ends the game). The last scene creates a world, which the recorder cannot follow: this lists the
+# worlds and ends the run.
 out=$1
 run=tools/oracle-1211/run
 until [ -f "$out/d1_backup.json" ]; do sleep 0.2; done
 ls "$run/backups"
 chmod 555 "$run/backups"
-until [ -f "$out/screenshots/z_create-01_empty.png" ]; do sleep 1; done
+until [ -f "$out/screenshots/z_create-01_seed.png" ]; do sleep 1; done
 sleep 30
 python3 -I - "$run/saves" <<'PY'
 import gzip, pathlib, struct, sys
