@@ -1,0 +1,957 @@
+{
+ "name": "blocks_bush_fine_45",
+ "received_wire": true,
+ "all_packets": true,
+ "loose": true,
+ "fall": true,
+ "food": 10,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -45.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -5,
+    3,
+    -5
+   ],
+   "to": [
+    5,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    3,
+    -2
+   ],
+   "to": [
+    9,
+    3,
+    9
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -2
+   ],
+   "to": [
+    9,
+    4,
+    9
+   ],
+   "state": "minecraft:sweet_berry_bush[age=3]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect clear @a minecraft:fire_resistance"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "attribute @a[limit=1] minecraft:max_health base set 1000",
+    "effect give @a minecraft:instant_health 1 20 true"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00599490"
+   ]
+  },
+  {
+   "tick": 27,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00596492"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00593510"
+   ]
+  },
+  {
+   "tick": 71,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00590542"
+   ]
+  },
+  {
+   "tick": 93,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00587590"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00584652"
+   ]
+  },
+  {
+   "tick": 137,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00581728"
+   ]
+  },
+  {
+   "tick": 159,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00578820"
+   ]
+  },
+  {
+   "tick": 181,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00575926"
+   ]
+  },
+  {
+   "tick": 203,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00573046"
+   ]
+  },
+  {
+   "tick": 225,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00570181"
+   ]
+  },
+  {
+   "tick": 247,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00567330"
+   ]
+  },
+  {
+   "tick": 269,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00564493"
+   ]
+  },
+  {
+   "tick": 291,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00561671"
+   ]
+  },
+  {
+   "tick": 313,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00558862"
+   ]
+  },
+  {
+   "tick": 335,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00556068"
+   ]
+  },
+  {
+   "tick": 357,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00553288"
+   ]
+  },
+  {
+   "tick": 379,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00550521"
+   ]
+  },
+  {
+   "tick": 401,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00547769"
+   ]
+  },
+  {
+   "tick": 423,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00545030"
+   ]
+  },
+  {
+   "tick": 445,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00542305"
+   ]
+  },
+  {
+   "tick": 467,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00539593"
+   ]
+  },
+  {
+   "tick": 489,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00536895"
+   ]
+  },
+  {
+   "tick": 511,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00534211"
+   ]
+  },
+  {
+   "tick": 533,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00531540"
+   ]
+  },
+  {
+   "tick": 555,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00528882"
+   ]
+  },
+  {
+   "tick": 577,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00526238"
+   ]
+  },
+  {
+   "tick": 599,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00523606"
+   ]
+  },
+  {
+   "tick": 621,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00520988"
+   ]
+  },
+  {
+   "tick": 643,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00518383"
+   ]
+  },
+  {
+   "tick": 665,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00515792"
+   ]
+  },
+  {
+   "tick": 687,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00513213"
+   ]
+  },
+  {
+   "tick": 709,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00510647"
+   ]
+  },
+  {
+   "tick": 731,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00508093"
+   ]
+  },
+  {
+   "tick": 753,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00505553"
+   ]
+  },
+  {
+   "tick": 775,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00503025"
+   ]
+  },
+  {
+   "tick": 797,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00500510"
+   ]
+  },
+  {
+   "tick": 819,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00498007"
+   ]
+  },
+  {
+   "tick": 841,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00495517"
+   ]
+  },
+  {
+   "tick": 863,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00493040"
+   ]
+  },
+  {
+   "tick": 885,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00490575"
+   ]
+  },
+  {
+   "tick": 907,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00488122"
+   ]
+  },
+  {
+   "tick": 929,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00485681"
+   ]
+  },
+  {
+   "tick": 951,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00483253"
+   ]
+  },
+  {
+   "tick": 973,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00480836"
+   ]
+  },
+  {
+   "tick": 995,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00478432"
+   ]
+  },
+  {
+   "tick": 1017,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00476040"
+   ]
+  },
+  {
+   "tick": 1039,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00473660"
+   ]
+  },
+  {
+   "tick": 1061,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00471292"
+   ]
+  },
+  {
+   "tick": 1083,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00468935"
+   ]
+  },
+  {
+   "tick": 1105,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00466590"
+   ]
+  },
+  {
+   "tick": 1127,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00464257"
+   ]
+  },
+  {
+   "tick": 1149,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00461936"
+   ]
+  },
+  {
+   "tick": 1171,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00459627"
+   ]
+  },
+  {
+   "tick": 1193,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00457328"
+   ]
+  },
+  {
+   "tick": 1215,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00455042"
+   ]
+  },
+  {
+   "tick": 1237,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00452767"
+   ]
+  },
+  {
+   "tick": 1259,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00450503"
+   ]
+  },
+  {
+   "tick": 1281,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00448250"
+   ]
+  },
+  {
+   "tick": 1303,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00446009"
+   ]
+  },
+  {
+   "tick": 1325,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00443779"
+   ]
+  },
+  {
+   "tick": 1347,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00441560"
+   ]
+  },
+  {
+   "tick": 1369,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00439352"
+   ]
+  },
+  {
+   "tick": 1391,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00437155"
+   ]
+  },
+  {
+   "tick": 1413,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00434970"
+   ]
+  },
+  {
+   "tick": 1435,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00432795"
+   ]
+  },
+  {
+   "tick": 1457,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00430631"
+   ]
+  },
+  {
+   "tick": 1479,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00428478"
+   ]
+  },
+  {
+   "tick": 1501,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00426335"
+   ]
+  },
+  {
+   "tick": 1523,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00424204"
+   ]
+  },
+  {
+   "tick": 1545,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00422083"
+   ]
+  },
+  {
+   "tick": 1567,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00419972"
+   ]
+  },
+  {
+   "tick": 1589,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00417872"
+   ]
+  },
+  {
+   "tick": 1611,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00415783"
+   ]
+  },
+  {
+   "tick": 1633,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00413704"
+   ]
+  },
+  {
+   "tick": 1655,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00411636"
+   ]
+  },
+  {
+   "tick": 1677,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00409577"
+   ]
+  },
+  {
+   "tick": 1699,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00407529"
+   ]
+  },
+  {
+   "tick": 1721,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00405492"
+   ]
+  },
+  {
+   "tick": 1743,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00403464"
+   ]
+  },
+  {
+   "tick": 1765,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00401447"
+   ]
+  },
+  {
+   "tick": 1787,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00399440"
+   ]
+  },
+  {
+   "tick": 1809,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00397443"
+   ]
+  },
+  {
+   "tick": 1831,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00395455"
+   ]
+  },
+  {
+   "tick": 1853,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00393478"
+   ]
+  },
+  {
+   "tick": 1875,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00391511"
+   ]
+  },
+  {
+   "tick": 1897,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00389553"
+   ]
+  },
+  {
+   "tick": 1919,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00387605"
+   ]
+  },
+  {
+   "tick": 1941,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00385667"
+   ]
+  },
+  {
+   "tick": 1963,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00383739"
+   ]
+  },
+  {
+   "tick": 1985,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00381820"
+   ]
+  },
+  {
+   "tick": 2007,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00379911"
+   ]
+  },
+  {
+   "tick": 2029,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00378012"
+   ]
+  },
+  {
+   "tick": 2051,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00376122"
+   ]
+  },
+  {
+   "tick": 2073,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00374241"
+   ]
+  },
+  {
+   "tick": 2095,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00372370"
+   ]
+  },
+  {
+   "tick": 2117,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00370508"
+   ]
+  },
+  {
+   "tick": 2139,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00368655"
+   ]
+  },
+  {
+   "tick": 2161,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00366812"
+   ]
+  },
+  {
+   "tick": 2183,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00364978"
+   ]
+  },
+  {
+   "tick": 2205,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00363153"
+   ]
+  },
+  {
+   "tick": 2227,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00361337"
+   ]
+  },
+  {
+   "tick": 2249,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00359531"
+   ]
+  },
+  {
+   "tick": 2271,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00357733"
+   ]
+  },
+  {
+   "tick": 2293,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00355944"
+   ]
+  },
+  {
+   "tick": 2315,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00354165"
+   ]
+  },
+  {
+   "tick": 2337,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00352394"
+   ]
+  },
+  {
+   "tick": 2359,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00350632"
+   ]
+  },
+  {
+   "tick": 2381,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00348879"
+   ]
+  },
+  {
+   "tick": 2403,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00347134"
+   ]
+  },
+  {
+   "tick": 2425,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00345399"
+   ]
+  },
+  {
+   "tick": 2447,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00343672"
+   ]
+  },
+  {
+   "tick": 2469,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00341953"
+   ]
+  },
+  {
+   "tick": 2491,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00340244"
+   ]
+  },
+  {
+   "tick": 2513,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00338542"
+   ]
+  },
+  {
+   "tick": 2535,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00336850"
+   ]
+  },
+  {
+   "tick": 2557,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00335165"
+   ]
+  },
+  {
+   "tick": 2579,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00333490"
+   ]
+  },
+  {
+   "tick": 2601,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00331822"
+   ]
+  },
+  {
+   "tick": 2623,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00330163"
+   ]
+  },
+  {
+   "tick": 2645,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00328512"
+   ]
+  },
+  {
+   "tick": 2667,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00326870"
+   ]
+  },
+  {
+   "tick": 2689,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00325235"
+   ]
+  },
+  {
+   "tick": 2711,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00323609"
+   ]
+  },
+  {
+   "tick": 2733,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00321991"
+   ]
+  },
+  {
+   "tick": 2755,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00320381"
+   ]
+  },
+  {
+   "tick": 2777,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00318779"
+   ]
+  },
+  {
+   "tick": 2799,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00317185"
+   ]
+  },
+  {
+   "tick": 2821,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00315599"
+   ]
+  },
+  {
+   "tick": 2843,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00314021"
+   ]
+  },
+  {
+   "tick": 2865,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00312451"
+   ]
+  },
+  {
+   "tick": 2887,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00310889"
+   ]
+  },
+  {
+   "tick": 2909,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00309335"
+   ]
+  },
+  {
+   "tick": 2931,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00307788"
+   ]
+  },
+  {
+   "tick": 2953,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00306249"
+   ]
+  },
+  {
+   "tick": 2975,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00304718"
+   ]
+  },
+  {
+   "tick": 2997,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00303194"
+   ]
+  },
+  {
+   "tick": 3019,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00301678"
+   ]
+  },
+  {
+   "tick": 3041,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00300170"
+   ]
+  },
+  {
+   "tick": 3063,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00298669"
+   ]
+  },
+  {
+   "tick": 3085,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00297176"
+   ]
+  },
+  {
+   "tick": 3107,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00295690"
+   ]
+  },
+  {
+   "tick": 3129,
+   "commands": [
+    "attribute @a[limit=1] minecraft:movement_speed base set 0.00294211"
+   ]
+  },
+  {
+   "tick": 3166,
+   "respawn": true
+  },
+  {
+   "tick": 3180,
+   "respawn": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 3146,
+   "keys": "W"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "fill -14 3 -14 14 20 14 air",
+  "kill @e[type=!minecraft:player]",
+  "attribute @a[limit=1] minecraft:max_health base set 20",
+  "attribute @a[limit=1] minecraft:movement_speed base set 0.1"
+ ]
+}
