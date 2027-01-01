@@ -97,7 +97,7 @@ fn typed_differently(scene: &str, until: i64) -> Vec<String> {
     let mut screen = open(dir.path(), &events[0]["ui"]["worlds"]);
     let mut differences = Vec::new();
     let mut events = events[1..].iter().peekable();
-    let (mut shown, mut copied) = (None, None);
+    let (mut shown, mut copied) = (None, None::<String>);
     let mut ticks = trace["ticks"].as_array().unwrap().iter().peekable();
     for tick in 0..until {
         let mut done = Value::Null;
@@ -113,7 +113,9 @@ fn typed_differently(scene: &str, until: i64) -> Vec<String> {
                     (field["value"].as_str().unwrap().to_owned(), caret)
                 });
             }
-            copied = real["clipboard"].as_str().or(copied);
+            if let Some(text) = real["clipboard"].as_str() {
+                copied = Some(text.to_owned());
+            }
         }
         if done.is_null() {
             continue;
@@ -123,10 +125,10 @@ fn typed_differently(scene: &str, until: i64) -> Vec<String> {
             differences.push(format!("{tick} {done}: {ours:?}, real {shown:?}"));
         }
         if let Some(text) = done["clipboard"].as_str() {
-            copied = Some(text);
+            copied = Some(text.to_owned());
         }
         let ours = clipboard(None);
-        if copied.is_some_and(|copied| copied != ours) {
+        if copied.as_ref().is_some_and(|copied| *copied != ours) {
             differences.push(format!("{tick} {done}: copied {ours:?}, real {copied:?}"));
         }
     }
