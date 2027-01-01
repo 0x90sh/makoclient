@@ -24,6 +24,7 @@ use mako_protocol::v774::entities::serverbound::{
 };
 use mako_protocol::v774::hud::clientbound::Statistics;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
+use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::serverbound as play_sb;
@@ -153,12 +154,19 @@ fn states(fields: &[&str]) -> Value {
     json!({ "states": states.collect::<Vec<_>>() })
 }
 
-/// A pickaxe that digs stone in the time the scene gives it.
+/// What the scenes need of the item components in the player's jar. The numbers of the pickaxe and
+/// the apple are in the Minecraft Wiki, pages "Pickaxe" and "Apple".
 fn components(name: &str) -> Map<String, Value> {
     let components = match name {
         "minecraft:diamond_pickaxe" => json!({"minecraft:tool": {"rules": [
             {"blocks": "#minecraft:mineable/pickaxe", "speed": 8.0, "correct_for_drops": true}
         ]}}),
+        "minecraft:wooden_sword" => json!({"minecraft:tool": {"rules": []}}),
+        "minecraft:iron_helmet" => json!({"minecraft:equippable": {"slot": "head"}}),
+        "minecraft:apple" => json!({
+            "minecraft:consumable": {},
+            "minecraft:food": {"nutrition": 4, "saturation": 2.4}
+        }),
         _ => json!({}),
     };
     components.as_object().unwrap().clone()
@@ -251,6 +259,7 @@ struct Player {
     answer: Option<Counts>,
     /// The age of the world, once a second.
     age: Option<i64>,
+    said: Vec<Nbt>,
     counted: Counts,
     next: Instant,
 }
@@ -266,6 +275,7 @@ impl Player {
             sequence: 0,
             answer: None,
             age: None,
+            said: Vec::new(),
             counted: Counts::new(),
             next: Instant::now(),
         };
@@ -356,6 +366,10 @@ impl Player {
                     self.state_id = set.state_id;
                 }
             }
+            play_cb::SystemChat::ID => {
+                let line = play_cb::SystemChat::decode(payload).unwrap();
+                self.said.push(line.content);
+            }
             play_cb::UpdateTime::ID => {
                 self.age = Some(play_cb::UpdateTime::decode(payload).unwrap().world_age);
             }
@@ -424,6 +438,33 @@ impl Player {
             (name, value - before)
         });
         Some(grown.filter(|(_, value)| *value != 0).collect())
+    }
+
+    fn count(&mut self, item: &str) -> i64 {
+        self.said.clear();
+        let command = format!("clear @s minecraft:{item} 0");
+        self.step(&json!(["cmd", command]));
+        let end = Instant::now() + WAIT;
+        loop {
+            for line in &self.said {
+                let key = line.get("translate").and_then(Nbt::as_str).unwrap_or("");
+                if key.starts_with("commands.clear.test") {
+                    let Some(Nbt::List(with)) = line.get("with") else {
+                        panic!("{line:?}");
+                    };
+                    let count = with[0].get("").unwrap_or(&with[0]);
+                    let Nbt::Int(count) = count else {
+                        panic!("{line:?}");
+                    };
+                    return i64::from(*count);
+                }
+                if format!("{line:?}").contains("clear.failed") {
+                    return 0;
+                }
+            }
+            assert!(Instant::now() < end, "no answer to a command");
+            self.tick(1);
+        }
     }
 
     /// An answer, and the age of the world at that time.
@@ -662,7 +703,8 @@ fn play(scene: &str) -> Vec<String> {
             "stats" => {
                 player.tick(3);
                 let Some(mut ours) = player.counted_since() else {
-                    return vec![format!("{scene}: no answer to the request")];
+                    wrong.push(format!("{scene}: no answer to the request"));
+                    continue;
                 };
                 ours.retain(|name, _| compared(name));
                 let real: Counts = step[1]
@@ -689,7 +731,11 @@ fn play(scene: &str) -> Vec<String> {
                     "{scene}: {step} is {name:?}"
                 );
             }
-            "have" => {}
+            "have" => {
+                let item = step[1].as_str().unwrap();
+                let has = player.count(item);
+                assert_eq!(Some(has), step[2].as_i64(), "{scene}: {step}");
+            }
             _ => player.step(&step),
         }
     }
@@ -882,4 +928,93 @@ fn a_damaged_statistics_file_is_kept_aside() {
     assert_eq!(aside, b"{\"stats\": [");
     let kept = read_player(&dir, UUID).unwrap().unwrap();
     assert_eq!(kept.inventory, player_with_a_stone().inventory);
+}
+
+#[test]
+fn jumps() {
+    play_all(&[
+        "jump",
+        "jump_low",
+        "jump_on_ground",
+        "jump_still",
+        "jump_key",
+        "jump_air",
+        "jump_sprint",
+        "jump_with_look",
+        "jump_creative",
+        "jump_spectator",
+    ]);
+}
+
+/// Only what the player gets something for, or could, and never in Creative.
+#[test]
+fn blocks_that_are_mined() {
+    play_all(&[
+        "mined",
+        "mined_plant",
+        "mined_early",
+        "mined_tool",
+        "mined_wrong_tool",
+        "mined_with_block",
+        "mined_creative",
+        "mined_adventure",
+        "mined_door",
+        "mined_under",
+    ]);
+}
+
+#[test]
+fn items_that_are_used() {
+    play_all(&[
+        "used_block",
+        "used_block_in_the_way",
+        "used_block_creative",
+        "used_block_adventure",
+        "used_torch",
+        "used_door",
+        "used_sign",
+        "used_bed",
+        "used_on_nothing",
+        "used_last_one",
+        "used_at_window",
+        "used_lever",
+        "used_slab_twice",
+        "used_food_creative",
+        "used_armour",
+    ]);
+}
+
+#[test]
+fn items_that_are_crafted() {
+    play_all(&[
+        "crafted",
+        "crafted_all",
+        "crafted_key",
+        "crafted_throw",
+        "crafted_twice",
+        "crafted_table",
+        "crafted_creative",
+        "crafted_full",
+        "crafted_little_room",
+    ]);
+}
+
+#[test]
+fn items_that_are_dropped_and_picked_up() {
+    play_all(&[
+        "dropped_key",
+        "dropped_empty",
+        "dropped_window",
+        "dropped_slot",
+        "dropped_close",
+        "dropped_close_full",
+        "dropped_creative",
+        "dropped_different",
+        "given",
+    ]);
+}
+
+#[test]
+fn deaths() {
+    play_all(&["death_kill", "death_creative", "death_fall"]);
 }
