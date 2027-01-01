@@ -2,6 +2,7 @@
 //! what the real client sent in recordings of `mako-difftest`, the other tests repeat what
 //! `tools/server-probe/stations.py` asked the real server.
 
+mod brewing;
 mod grinding;
 mod loom;
 mod mapping;
@@ -31,6 +32,7 @@ use serde_json::{Map, Value, json};
 use super::super::super::game_data::{BUILT_IN, EntityIds, GameData};
 use super::super::super::recipes::RecipeBook;
 use super::super::super::registries::REGISTRY_ENTITY_TYPE;
+use super::super::super::save::{read_containers, write_containers};
 use super::super::hostile_tests::BLOCKS;
 use super::*;
 
@@ -479,6 +481,16 @@ impl Seat {
             self.window
         );
         self.told = told;
+    }
+
+    /// What the blocks hold goes through the files of a save.
+    fn save_and_load_containers(&mut self) {
+        let config = &self.server.state.config;
+        let dir = tempfile::tempdir().unwrap();
+        let mut chests = config.chests.lock().unwrap();
+        write_containers(dir.path(), &chests.to_saved(&config.items)).unwrap();
+        let saved = read_containers(dir.path()).unwrap();
+        *chests = ChestStore::restore(&saved, &config.items);
     }
 
     /// Item and count of every stack on the ground.
