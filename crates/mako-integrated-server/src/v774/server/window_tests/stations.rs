@@ -2,6 +2,9 @@
 //! what the real client sent in recordings of `mako-difftest`, the other tests repeat what
 //! `tools/server-probe/stations.py` asked the real server.
 
+mod grinding;
+mod loom;
+mod mapping;
 mod replay;
 mod smithing;
 mod stonecutter;
@@ -17,6 +20,7 @@ use mako_protocol::v774::entities::serverbound as ent_sb;
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::hud::clientbound::{LevelEvent, Sound};
 use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::clientbound::MapItemData;
 use mako_protocol::v774::play::serverbound as play_sb;
 use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::clientbound::{ContainerSetData, SetCursorItem};
@@ -302,6 +306,7 @@ struct Seat {
     numbers: BTreeMap<i16, i16>,
     told: Vec<Told>,
     recipes: Option<DeclareRecipes>,
+    maps: Vec<MapItemData>,
 }
 
 impl Seat {
@@ -318,6 +323,7 @@ impl Seat {
             numbers: BTreeMap::new(),
             told: Vec::new(),
             recipes: None,
+            maps: Vec::new(),
         };
         seat.order(&format!("tp @s 0.5 {} 0.5", seat.server.y));
         seat.order("clear @s");
@@ -367,6 +373,8 @@ impl Seat {
                 });
             } else if let Ok(recipes) = DeclareRecipes::decode(&payload) {
                 self.recipes = Some(recipes);
+            } else if let Ok(map) = MapItemData::decode(&payload) {
+                self.maps.push(map);
             } else if let Ok(event) = LevelEvent::decode(&payload) {
                 self.told.push(Told::Event(event.event, event.location));
             }
