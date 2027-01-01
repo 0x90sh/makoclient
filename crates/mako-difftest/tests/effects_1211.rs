@@ -27,7 +27,9 @@ use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataValue, ParticleData};
 use mako_protocol::v774::play::clientbound::SetHealth;
 use mako_protocol::v774::play::serverbound::{MovePlayerPos, SetHeldSlot};
-use mako_protocol::v774::slot::{DataComponent, EffectDetails, PotionContents, PotionEffect, Slot};
+use mako_protocol::v774::slot::{
+    DataComponent, EffectDetails, PotionContents, PotionEffect, Slot, SuspiciousStewEffect,
+};
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry};
 use serde_json::{Value, json};
 

@@ -87,11 +87,11 @@ jobs:
         if: github.event_name == 'push' || inputs.clippy
         run: cargo clippy $SCOPE --all-targets
       - uses: taiki-e/install-action@v2
-        if: github.event_name == 'push' || inputs.tests
+        if: always() && (github.event_name == 'push' || inputs.tests)
         with:
           tool: cargo-nextest
       - name: Minecraft 1.8.9 client jar from Mojang (tests read its language file; never committed)
-        if: github.event_name == 'push' || inputs.tests
+        if: always() && (github.event_name == 'push' || inputs.tests)
         run: |
           set -euo pipefail
           dir="$HOME/.minecraft/versions/1.8.9"
@@ -102,7 +102,7 @@ jobs:
           curl -fsSL "$url" -o "$dir/1.8.9.jar"
           echo "$sha  $dir/1.8.9.jar" | sha1sum -c -
       - name: Tests
-        if: github.event_name == 'push' || inputs.tests
+        if: always() && (github.event_name == 'push' || inputs.tests)
         shell: bash
         run: |
           set -euo pipefail
