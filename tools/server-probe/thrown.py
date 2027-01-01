@@ -300,7 +300,7 @@ class World:
 
     def count(self, who):
         answer = self.rcon(f"execute if entity {who}")
-        found = re.search(r"count: (\d+)", answer)
+        found = re.search(r"Count: (\d+)", answer)
         return int(found.group(1)) if found else 0
 
     def clear(self):
@@ -1062,7 +1062,7 @@ def packets(world, bot):
 
 def more(world, bot):
     """What the first questions left open."""
-    out = {"ages": [], "critical": [], "own": [], "infinity": [], "multishot": [], "sounds": {}, "skeleton": []}
+    out = {"ages": [], "critical": [], "infinity": [], "sounds": {}, "skeleton": []}
     settle(world, bot, (0.5, GROUND, -20.5))
     y = GROUND + 20
     for kind in ("arrow", "snowball"):
@@ -1100,17 +1100,6 @@ def more(world, bot):
     world.clear()
     uuid = world.data("Bot", "UUID")[0]
     world("gamemode survival Bot")
-    for kind in ("arrow", "snowball"):
-        for speed in (0.5, 1.0):
-            for number in range(0, 60):
-                away = 0.2 + 0.05 * number
-                settle(world, bot, (0.5, GROUND + 30, 0.5))
-                world("summon {} 0.5 {} {} {{NoGravity:1b,Tags:[\"p\"],Motion:[0d,0d,{}d],Owner:[I;{},{},{},{}]}}".format(
-                    kind, GROUND + 31, 0.5 - 0.3 - away, speed, *uuid
-                ))
-                world.step(int((away + 1.5) / speed) + 2)
-                out["own"].append([kind, speed, round(away, 3), world.count("@e[tag=p]") == 0])
-                world.clear()
     settle(world, bot)
     for item, slots in (
         ("bow[enchantments={infinity:1}]", {"container.9": "arrow"}),
@@ -1175,22 +1164,6 @@ def more(world, bot):
     time.sleep(0.2)
     bot.keep = False
     out["sounds"]["hit"] = [b[:40].hex() for _, n, b in bot.log if n == 0x73]
-    world("gamerule spawn_mobs true")
-    world("gamemode creative Bot")
-    world("difficulty normal")
-    mites = count = 0
-    for _ in range(100):
-        settle(world, bot, (0.5, GROUND, 0.5))
-        for number in range(40):
-            world("summon ender_pearl {} {} 12.5 {{Owner:[I;{},{},{},{}],Motion:[0d,-0.5d,0d]}}".format(number * 0.4 - 8, GROUND + 1, *uuid))
-        world.step(4)
-        count += 40 - world.count("@e[type=ender_pearl]")
-        mites += world.count("@e[type=endermite]")
-        if mites and "mite" not in out:
-            out["mite"] = world.data("@e[type=endermite,limit=1]")
-        world.clear()
-    out["mites"] = {"pearls": count, "endermites": mites}
-    world("gamerule spawn_mobs false")
     world("gamemode survival Bot")
     for boots in ("", "[enchantments={feather_falling:4}]"):
         time.sleep(3.5)
@@ -1232,6 +1205,41 @@ def more(world, bot):
             break
     world("tick freeze")
     world.clear()
+    return out
+
+
+def rest(world, bot):
+    """When a thing may hit its thrower, and endermites."""
+    out = {"own": []}
+    uuid = world.data("Bot", "UUID")[0]
+    for kind in ("arrow", "snowball"):
+        for speed in (0.5, 1.0):
+            for number in range(0, 60):
+                away = 0.2 + 0.05 * number
+                settle(world, bot, (0.5, GROUND + 30, 0.5))
+                world("summon {} 0.5 {} {} {{NoGravity:1b,Tags:[\"p\"],Motion:[0d,0d,{}d],Owner:[I;{},{},{},{}]}}".format(
+                    kind, GROUND + 31, 0.5 - 0.3 - away, speed, *uuid
+                ))
+                world.step(int((away + 1.5) / speed) + 2)
+                out["own"].append([kind, speed, round(away, 3), world.count("@e[tag=p]") == 0])
+                world.clear()
+    world("gamerule spawn_mobs true")
+    world("gamemode creative Bot")
+    world("difficulty normal")
+    mites = count = 0
+    for _ in range(100):
+        settle(world, bot, (0.5, GROUND, 0.5))
+        for number in range(40):
+            world("summon ender_pearl {} {} 12.5 {{Owner:[I;{},{},{},{}],Motion:[0d,-0.5d,0d]}}".format(number * 0.4 - 8, GROUND + 1, *uuid))
+        world.step(4)
+        count += 40 - world.count("@e[type=ender_pearl]")
+        mites += world.count("@e[type=endermite]")
+        if mites and "mite" not in out:
+            out["mite"] = world.data("@e[type=endermite,limit=1]")
+        world.clear()
+    out["mites"] = {"pearls": count, "endermites": mites}
+    world("gamerule spawn_mobs false")
+    world("gamemode survival Bot")
     return out
 
 
@@ -1361,7 +1369,7 @@ def shooter(world, bot):
 SECTIONS = {
     "start": start, "draw": draw, "crossbow": crossbow, "ammunition": ammunition, "flight": flight, "hits": hits,
     "stuck": stuck, "bursts": bursts, "pearl": pearl, "chorus": chorus, "packets": packets, "shooter": shooter,
-    "more": more, "places": places,
+    "more": more, "places": places, "rest": rest,
 }
 
 
