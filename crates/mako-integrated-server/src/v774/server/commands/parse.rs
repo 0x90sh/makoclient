@@ -7,8 +7,8 @@ use mako_protocol::v774::play::CommandProperties;
 
 use super::super::State;
 use super::block::TypedBlock;
-use super::node::{Node, ONE, argument, leaves, message, parser, players, word};
-use super::place::{Coordinate, Place};
+use super::node::{Node, argument, leaves, message, parser, players, word};
+use super::place::Place;
 use super::who::Who;
 use super::words::{Parsed, Words, full, unknown_word, wrong};
 use crate::v774::mobs::MobKind;
@@ -47,8 +47,6 @@ pub struct Fill {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    Teleport(Who, Place, Option<[Coordinate; 2]>),
-    TeleportTo(Who, Who),
     Kill(Who),
     SetBlock(Place, TypedBlock, Instead),
     Fill(Fill),
@@ -78,7 +76,6 @@ pub fn parse(typed: &str, state: &State, full_rights: bool) -> Parsed<Command> {
         }
         _ if !full_rights => return Err(wrong("command.unknown.command", Vec::new(), 0)),
         "say" => return Ok(Command::Say(words.rest()?.into())),
-        "tp" | "teleport" => teleport(&mut words)?,
         "kill" => Command::Kill(words.who_or_self()?),
         "setblock" => {
             let place = words.place(true)?;
@@ -141,31 +138,6 @@ fn fill(words: &mut Words<'_>, state: &State) -> Parsed<Fill> {
     Ok(fill)
 }
 
-fn teleport(words: &mut Words<'_>) -> Parsed<Command> {
-    let place_next = |words: &Words<'_>| {
-        words
-            .peek()
-            .is_some_and(|word| word.starts_with(|c: char| c.is_ascii_digit() || "~-.".contains(c)))
-    };
-    if place_next(words) {
-        let place = words.place(false)?;
-        return Ok(Command::Teleport(Who::Own, place, None));
-    }
-    let who = words.who()?;
-    if words.peek().is_none() {
-        return Ok(Command::TeleportTo(Who::Own, who));
-    }
-    if !place_next(words) {
-        return Ok(Command::TeleportTo(who, words.who()?));
-    }
-    let place = words.place(false)?;
-    let look = match words.peek() {
-        Some(_) => Some([words.coordinate(false)?, words.coordinate(false)?]),
-        None => None,
-    };
-    Ok(Command::Teleport(who, place, look))
-}
-
 pub(super) fn words(full_rights: bool) -> Vec<Node> {
     use CommandProperties as P;
     let mut list = vec![word("me", false, vec![message("action")])];
@@ -182,23 +154,8 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
     if !full_rights {
         return list;
     }
-    let location = |children| argument("location", parser::VEC3, P::None, true, children);
-    let rotation = || argument("rotation", parser::ROTATION, P::None, true, Vec::new());
-    let one = || {
-        argument(
-            "destination",
-            parser::ENTITY,
-            P::Entity(ONE),
-            true,
-            Vec::new(),
-        )
-    };
     let entities =
         |runs, children| argument("targets", parser::ENTITY, P::Entity(0), runs, children);
-    let tp = || {
-        let targets = vec![one(), location(vec![rotation()])];
-        vec![one(), location(Vec::new()), entities(false, targets)]
-    };
     let corner = |name, children| argument(name, parser::BLOCK_POS, P::None, false, vec![children]);
     let fill = || {
         let ways = ["destroy", "hollow", "outline", "strict"];
@@ -215,8 +172,6 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
         vec![corner("from", corner("to", block))]
     };
     list.extend([
-        word("tp", false, tp()),
-        word("teleport", false, tp()),
         word("kill", true, vec![entities(true, Vec::new())]),
         word(
             "setblock",
