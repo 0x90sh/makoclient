@@ -101,7 +101,7 @@ fn a_second_hit_takes_what_armour_leaves_of_the_difference() {
     let scene: Value = serde_json::from_str(SCENE).unwrap();
     let mut scene = Scene::new(&scene, &tables());
     scene.dress("iron");
-    let [mut taken, mut told] = [Vec::new(), Vec::new()];
+    let (mut taken, mut told) = (Vec::new(), Vec::new());
     for amount in [8.0, 20.0] {
         let before = scene.server.session(PROBE).vitals().health;
         scene.hurt(amount, DAMAGE_MOB_ATTACK);
