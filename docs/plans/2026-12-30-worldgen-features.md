@@ -118,4 +118,12 @@ cubiomes is MIT, see `THIRD_PARTY_NOTICES.md`. Field names and values are read a
 
 ## State
 
-The two blocks of seed `mako` that matched in none of the eight orders, (-18, 35, 16) and (-17, 35, 16), were such a case and no missing rule. In the order of that run all 25,165,824 blocks are the same, for seed `0` as well (workflow run 53170848992).
+The two blocks of seed `mako` that matched in none of the eight orders, (-18, 35, 16) and (-17, 35, 16), were no missing rule: the eight orders could not express the order of that run.
+
+Five seeds in three areas (around chunks 0 0, 12000 -9000 and -310 470) are exact in every inner chunk, apart from one block of water that flowed. Each time it is one single order for the whole area.
+
+Open:
+
+- Worlds made with the switch before this change get other blocks where nothing was built. The generator has to be pinned for each world first (G1).
+- A lone chunk needs the terrain of up to about 90 chunks. For the 17x17 chunks around a new player that is about twice the terrain of before. Walking on costs the same as before.
+- Biome ties, icebergs and flowing fluid, see above.
