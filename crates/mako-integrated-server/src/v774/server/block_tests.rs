@@ -89,6 +89,7 @@ pub(super) fn config() -> ServerConfig {
     ServerConfig {
         game_mode: GameMode::Creative,
         commands: true,
+        one_player: true,
         item_blocks: item_blocks(&items, &blocks),
         items: Arc::new(items),
         blocks: Arc::new(blocks),
@@ -102,6 +103,7 @@ impl Stage {
         let trace = difftest().join("traces").join(folder);
         let text = read(trace.join(format!("{scene}.block-log.json")));
         let recorded = BlockLog::parse(&text).unwrap();
+        recorded.check().unwrap();
         let lines = serde_json::from_str::<Value>(&text).unwrap()["log"].clone();
         let scene = scene_file(folder, scene);
         let config = config();
