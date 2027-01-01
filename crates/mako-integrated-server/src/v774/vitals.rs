@@ -334,12 +334,18 @@ impl Vitals {
     /// Hunger, health regeneration and starvation (the Minecraft Wiki's Hunger page; the order
     /// and the cost of the fast heal fit `1.21.11-survival-loop`). `difficulty` is 0 to 3.
     pub fn tick(&mut self, difficulty: u8) -> VitalsChange {
+        self.tick_healing(difficulty, true)
+    }
+
+    /// `tick`, where `heals` is the game rule `natural_health_regeneration`. Without it Peaceful
+    /// gives nothing either, no health, food or saturation (run 53175092314).
+    pub fn tick_healing(&mut self, difficulty: u8, heals: bool) -> VitalsChange {
         let mut change = VitalsChange::NONE;
         if self.dead {
             return change;
         }
         self.invulnerable = (self.invulnerable - 1).max(0);
-        if difficulty == 0 {
+        if heals && difficulty == 0 {
             change.vitals_changed = self.peace();
         }
         if self.exhaustion > EXHAUSTION_CAP {
@@ -351,7 +357,7 @@ impl Vitals {
             }
             change.vitals_changed = true;
         }
-        let hurt = self.health < MAX_HEALTH;
+        let hurt = heals && self.health < MAX_HEALTH;
         if hurt && self.food >= MAX_FOOD && self.saturation > 0.0 {
             self.food_timer += 1;
             if self.food_timer >= BOOST_TICKS {

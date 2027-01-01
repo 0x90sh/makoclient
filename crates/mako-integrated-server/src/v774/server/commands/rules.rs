@@ -1,7 +1,10 @@
 //! `/gamerule` (`1.21.11-game-rules`, run 53168376797).
 
+use mako_protocol::Packet;
+use mako_protocol::v774::entities::clientbound::EntityEvent;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::CommandProperties;
+use mako_protocol::v774::play::clientbound::GameEvent;
 
 use super::super::State;
 use super::node::{Node, argument, parser, word};
@@ -9,6 +12,12 @@ use super::words::{Parsed, Words, unknown_word};
 use super::{Entry, Ready, one};
 use crate::v774::commands::{string, tr};
 use crate::v774::rules::{Kind, Rule};
+use crate::v774::session::Phase;
+
+const EVENT_IMMEDIATE_RESPAWN: u8 = 11;
+const EVENT_LIMITED_CRAFTING: u8 = 12;
+const EVENT_REDUCED_DEBUG_INFO: i8 = 22;
+const EVENT_FULL_DEBUG_INFO: i8 = 23;
 
 pub(super) const ENTRIES: &[Entry] = &[Entry {
     names: &["gamerule"],
@@ -74,11 +83,46 @@ impl State {
         if let Some(target) = &mut self.save {
             target.meta.rules.rules = rules;
         }
+        self.tell_rule(rule, value);
+    }
+
+    /// Clients hear of the rules they act by, also when one is set to what it was. Who comes later
+    /// gets them with the Login packet.
+    fn tell_rule(&mut self, rule: Rule, value: i32) {
+        let reason = match rule {
+            Rule::ImmediateRespawn => EVENT_IMMEDIATE_RESPAWN,
+            Rule::LimitedCrafting => EVENT_LIMITED_CRAFTING,
+            Rule::ReducedDebugInfo => return self.tell_debug_info(value != 0),
+            _ => return,
+        };
+        let value = value as f32;
+        if let Ok(payload) = (GameEvent { reason, value }).encode() {
+            self.broadcast(&[payload]);
+        }
+    }
+
+    fn tell_debug_info(&self, reduced: bool) {
+        let status = if reduced {
+            EVENT_REDUCED_DEBUG_INFO
+        } else {
+            EVENT_FULL_DEBUG_INFO
+        };
+        let players = self.peers.values();
+        for peer in players.filter(|peer| peer.session.phase() == Phase::Play) {
+            let entity_id = peer.session.entity_id();
+            if let Ok(payload) = (EntityEvent { entity_id, status }).encode() {
+                let _ = peer.tx.send(payload);
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::packet::packet_id;
+    use mako_protocol::v774::entities::serverbound::ContainerClick;
+    use mako_protocol::v774::play::clientbound::Login;
+
     use super::super::super::hostile_tests::{OWNER, Server, command, config};
     use super::*;
     use crate::v774::guests::Guest;
@@ -97,5 +141,75 @@ mod tests {
             server.send(OWNER, &command("gamerule raids false"));
             assert!(!server.state.config.rules.truth(Rule::Raids));
         }
+    }
+
+    fn all<P: Packet>(came: impl Iterator<Item = Vec<u8>>) -> Vec<P> {
+        came.filter(|payload| packet_id(payload).is_ok_and(|id| id == P::ID))
+            .map(|payload| P::decode(&payload).unwrap())
+            .collect()
+    }
+
+    /// As the real server tells its players (run 53168376797).
+    #[test]
+    fn a_guest_of_an_open_world_gets_the_rules_with_the_login() {
+        let mut server = Server::new(config());
+        for rule in [
+            "immediate_respawn",
+            "reduced_debug_info",
+            "limited_crafting",
+        ] {
+            server.send(OWNER, &command(&format!("gamerule {rule} true")));
+        }
+        let known = Guest::new("Guest".into(), None);
+        let guest = server.guest_known(known, GUEST, PlayerMode::Survival, false);
+        let login = all::<Login>(guest.rx.try_iter()).remove(0);
+        assert!(!login.respawn_screen && login.reduced_debug_info && login.limited_crafting);
+    }
+
+    /// Recorded: the air goes down to -20, starts again at 0, and everybody hears the gasp.
+    #[test]
+    fn the_air_runs_out_without_drowning_damage() {
+        const GASP: i8 = 67;
+        let mut server = Server::new(config());
+        let y = server.y;
+        server.send(OWNER, &command("gamerule drowning_damage false"));
+        let water = format!("fill 0 {y} 0 0 {} 0 water", y + 2);
+        server.send(OWNER, &command(&water));
+        server.send(OWNER, &command(&format!("tp 0.5 {y} 0.5")));
+        server.owner.try_iter().for_each(drop);
+        for _ in 0..330 {
+            server.state.tick();
+        }
+        let events = all::<EntityEvent>(server.owner.try_iter());
+        let own = server.session(OWNER).entity_id();
+        let gasps = events
+            .iter()
+            .filter(|event| (event.entity_id, event.status) == (own, GASP));
+        assert_eq!(gasps.count(), 1);
+        let vitals = server.session(OWNER).vitals();
+        assert_eq!((vitals.health, vitals.air), (20.0, -10));
+    }
+
+    #[test]
+    fn a_stack_on_the_cursor_is_kept_through_a_death() {
+        let mut server = Server::new(config());
+        server.send(OWNER, &command("gamerule keep_inventory true"));
+        server.send(OWNER, &command("give @s stone 5"));
+        let pick_up = ContainerClick {
+            container_id: 0,
+            state_id: server.session(OWNER).inventory().player_state_id,
+            slot: 36,
+            button: 0,
+            mode: 0,
+            changed_slots: Vec::new(),
+            cursor: None,
+        };
+        server.send(OWNER, &pick_up);
+        assert_eq!(server.session(OWNER).inventory().cursor.count, 5);
+        server.send(OWNER, &command("kill @s"));
+        let inventory = server.session(OWNER).inventory();
+        let held: i32 = inventory.player_slots.iter().map(|slot| slot.count).sum();
+        assert_eq!((held, inventory.cursor.count), (5, 0));
+        assert_eq!(server.state.items.len(), 0);
     }
 }

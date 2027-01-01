@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mako_integrated_server::v774::{
     FlatBlocks, LocalConnection, LocalServer, SavesV774, ServerConfig, WorldTypeV774,
@@ -11,6 +11,7 @@ use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
 use mako_protocol::v774::PROTOCOL;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
+use mako_protocol::v774::entities::clientbound::SpawnEntity;
 use mako_protocol::v774::hud::clientbound::PongResponse;
 use mako_protocol::v774::hud::serverbound::PingRequest;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
@@ -23,6 +24,8 @@ use serde_json::Value;
 const WAIT: Duration = Duration::from_secs(10);
 pub const NAME: &str = "Typer";
 pub const UUID: u128 = 7;
+/// Where a player stands on the flat land, and the middle of the block they start in.
+pub const FLOOR: i32 = -60;
 /// The world rules of a folder are in this file, under `rules`.
 const META: &str = "world.json";
 
@@ -182,6 +185,16 @@ impl Client {
         });
         self.answers()
     }
+
+    /// Everything that comes within this time.
+    pub fn wait(&self, seconds: f32) -> Vec<Vec<u8>> {
+        let end = Instant::now() + Duration::from_secs_f32(seconds);
+        let mut came = Vec::new();
+        while let Some(left) = end.checked_duration_since(Instant::now()) {
+            came.extend(self.connection.recv_timeout(left).ok());
+        }
+        came
+    }
 }
 
 pub fn all<P: Packet>(came: &[Vec<u8>]) -> Vec<P> {
@@ -217,4 +230,9 @@ pub fn plain(nbt: &Nbt) -> String {
         Nbt::List(list) => format!("{:?}", list.iter().map(plain).collect::<Vec<_>>()),
         other => format!("{other:?}"),
     }
+}
+
+pub fn came_in(came: &[Vec<u8>], kind: i32) -> usize {
+    let spawned = all::<SpawnEntity>(came);
+    spawned.iter().filter(|entity| entity.kind == kind).count()
 }
