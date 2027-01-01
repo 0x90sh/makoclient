@@ -1,0 +1,446 @@
+give @s minecraft:stone
+give @s diamond 5
+give @s stone 100
+give @s stone 6500
+give @p apple 0
+give @s nothing
+clear @s minecraft:stone 1
+clear
+xp add @s 10
+xp add @s 3 levels
+xp set @s 5 levels
+xp query @s levels
+xp query @s points
+experience add @s 1 points
+enchant @s sharpness 1
+gamemode creative
+gamemode survival
+gamemode spectator
+gamemode adventure
+gamemode survival @s
+gamemode nothing
+gamemode
+defaultgamemode creative
+gamemode creative @a
+gamerule keep_inventory
+gamerule keep_inventory true
+gamerule advance_time false
+gamerule random_tick_speed 5
+gamerule keepInventory true
+gamerule random_tick_speed x
+gamerule nothing
+gamerule spawn_mobs false
+gamerule spawn_mobs true
+effect give @s speed 10 1
+effect clear @s
+time set day
+time set 13000
+time add 100
+time query daytime
+time query gametime
+time query day
+time set 1d
+time set night
+weather rain
+weather thunder 100
+weather clear
+weather rain 5s
+difficulty
+difficulty hard
+difficulty normal
+seed
+tp 2 5 2
+tp ~ ~1 ~
+tp @s 0.5 4 0.5
+tp @s 0.5 4 0.5 90 10
+teleport nobody
+setblock 3 4 3 minecraft:gold_block
+fill 3 4 4 4 4 5 dirt
+summon minecraft:pig 3 4 0
+summon cow
+summon nothing
+kill @e[type=minecraft:pig]
+spawnpoint
+setworldspawn 0 4 0
+say hello there
+me waves
+list
+notacommand
+tp
+kill
+setblock 3 4 3 minecraft:chest
+setblock 3 4 3 minecraft:air
+setblock 3 4 3 minecraft:stone replace
+setblock 3 4 3 minecraft:air destroy
+setblock 3 4 3 minecraft:stone
+setblock 3 4 3 minecraft:gold_block destroy
+setblock 3 4 3 minecraft:stone keep
+setblock 4 4 3 minecraft:stone keep
+setblock 4 4 3 minecraft:dirt keep
+setblock 3 4 3 minecraft:chest[facing=east]
+setblock 3 4 3 minecraft:trapped_chest
+setblock 3 4 3 minecraft:air strict
+time set 99999999999
+time set 2147483647
+time add 1000
+time set -1
+time set 0
+setblock 3 4 3 minecraft:chest[facing=east] destroy
+setblock 3 4 3 minecraft:chest destroy
+setblock 3 4 3 minecraft:stone destroy
+fill 3 4 3 4 5 4 stone
+fill 3 4 3 5 6 5 gold_block hollow
+fill 3 4 3 5 6 5 dirt outline
+fill 3 4 3 5 6 5 stone keep
+fill 3 4 3 5 6 5 air destroy
+fill 3 4 3 5 6 5 dirt replace
+fill 3 4 3 5 6 5 stone replace dirt
+fill 3 4 3 5 6 5 dirt strict
+fill 0 4 0 40 60 40 stone
+fill 3 4 3 5 6 5 nothing
+fill 3 4 3 5 6 5
+fill 3 4 3
+fill 3 400 3 4 401 4 stone
+fill 3000 4 0 3001 4 0 stone
+fill ~3 ~ ~3 ~4 ~ ~4 stone
+fill 3 4 3 5 6 5 stone sideways
+fill 3 4 3 5 6 5 dirt replace nothing
+fill
+fill 5 6 5 3 4 3 air
+setblock 3 4 3 oak_stairs
+setblock 3 4 3 oak_stairs[facing=east]
+setblock 3 4 3 oak_stairs[half=top]
+setblock 3 4 3 oak_stairs[half=top,facing=north]
+setblock 3 4 3 oak_stairs[waterlogged=false,shape=straight,half=top,facing=south]
+setblock 3 4 3 oak_stairs[facing=south,half=top,shape=straight,waterlogged=false]
+setblock 3 4 3 oak_stairs[]
+setblock 3 4 3 oak_stairs[ ]
+setblock 3 4 3 oak_stairs[ facing = west , half = top ]
+setblock 3 4 3 oak_stairs[facing=east,]
+setblock 3 4 3 oak_stairs[facing=east, ]
+setblock 3 4 3 minecraft:oak_stairs[facing=south]
+setblock 3 4 3 stone[]
+setblock 3 4 3 chest[facing=west]
+setblock 3 4 3 chest[waterlogged=false,facing=west]
+setblock 3 4 3 chest[facing=west,type=single,waterlogged=false]
+setblock 3 4 3 snow[layers=8]
+setblock 3 4 3 snow
+setblock 3 4 3 oak_trapdoor[open=true]
+setblock 3 4 3 oak_trapdoor[powered=true,half=top]
+setblock 3 4 3 oak_log[axis=x]
+setblock 3 4 3 oak_stairs[half=top] keep
+setblock 3 4 3 oak_stairs[half=top] destroy
+setblock 3 4 3 oak_stairs[half=top,facing=north] destroy
+setblock 3 4 3 oak_stairs[facing=east] replace
+setblock 3 4 3 oak_stairs[facing=west] strict
+setblock 3 4 3 air
+setblock 3 4 3 stone
+setblock 3 4 3 chest[waterlogged=true]
+setblock 3 4 3 chest[facing=north]
+setblock 3 4 3 oak_stairs[facing=x]
+setblock 3 4 3 oak_stairs[facing=x
+setblock 3 4 3 oak_stairs[facing=]
+setblock 3 4 3 oak_stairs[facing=
+setblock 3 4 3 oak_stairs[facing]
+setblock 3 4 3 oak_stairs[facing
+setblock 3 4 3 oak_stairs[facing=east
+setblock 3 4 3 oak_stairs[facing=east,
+setblock 3 4 3 oak_stairs[
+setblock 3 4 3 oak_stairs[,]
+setblock 3 4 3 oak_stairs[,facing=east]
+setblock 3 4 3 oak_stairs[facing=east,,half=top]
+setblock 3 4 3 oak_stairs[facing=east half=top]
+setblock 3 4 3 oak_stairs[facing=east,facing=east]
+setblock 3 4 3 oak_stairs[facing=east,facing=west]
+setblock 3 4 3 oak_stairs[facing=east,facing=x]
+setblock 3 4 3 oak_stairs[facing=x,foo=bar]
+setblock 3 4 3 oak_stairs[foo=bar]
+setblock 3 4 3 oak_stairs[foo]
+setblock 3 4 3 oak_stairs[foo
+setblock 3 4 3 oak_stairs[=east]
+setblock 3 4 3 oak_stairs[FACING=east]
+setblock 3 4 3 oak_stairs[facing=EAST]
+setblock 3 4 3 oak_stairs[facing==east]
+setblock 3 4 3 oak_stairs["facing"="west"]
+setblock 3 4 3 oak_stairs['facing'=west]
+setblock 3 4 3 oak_stairs[facing=east]x
+setblock 3 4 3 oak_stairs[facing=east]]
+setblock 3 4 3 oak_stairs]
+setblock 3 4 3 oak_stairs [facing=east]
+setblock 3 4 3 oak_stairs[facing=east][half=top]
+setblock 3 4 3 oak_stairs[ facing = x ]
+setblock 3 4 3 oak_stairs[ foo = bar ]
+setblock 3 4 3 oak_stairs[facing=east, facing=west]
+setblock 3 4 3 oak_stairs[facing=east,half=middle]
+setblock 3 4 3 oak_stairs[facing=east;half=top]
+setblock 3 4 3 oak_stairs[facing=east] sideways
+setblock 3 4 3 oak_stairs[facing=x] sideways
+setblock 3 4 3 stone[a=b]
+setblock 3 4 3 stone[
+setblock 3 4 3 nothing[facing=east]
+setblock 3 4 3 nothing[
+setblock 3 4 3 snow[layers=9]
+setblock 3 4 3 snow[layers=08]
+setblock 3 4 3 snow[layers=1.5]
+setblock 3 4 3 snow[layers=]
+setblock 3 4 3 snow[layers=-1]
+fill 3 4 3 3 5 3 oak_stairs[half=top,facing=east]
+fill 3 4 3 3 5 3 oak_stairs[facing=east,half=top]
+fill 3 4 3 3 5 3 oak_stairs[]
+fill 3 4 3 3 5 3 oak_stairs[ facing = west ]
+fill 3 4 3 3 5 3 oak_stairs[facing=x]
+fill 3 4 3 3 5 3 oak_stairs[foo=bar]
+fill 3 4 3 3 5 3 oak_stairs[facing=east,facing=west]
+fill 3 4 3 3 5 3 oak_stairs[facing=east
+fill 3 4 3 3 5 3 oak_stairs[facing]
+fill 3 4 3 3 5 3 oak_stairs[facing=south,] destroy
+fill 3 4 3 3 5 3 chest[facing=east] hollow
+fill 3 4 3 3 5 3 oak_stairs[facing=east] sideways
+fill 3 4 3 3 5 3 air
+setblock 5 4 3 oak_stairs[facing=east,half=top]
+setblock 7 4 3 oak_stairs[facing=west]
+fill 3 4 3 7 4 3 stone replace oak_stairs[half=top]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east]
+fill 3 4 3 7 4 3 stone replace oak_stairs[half=bottom,facing=east]
+fill 3 4 3 7 4 3 stone replace oak_stairs[]
+fill 3 4 3 7 4 3 stone replace oak_stairs
+fill 3 4 3 7 4 3 stone replace oak_stairs[ facing = west ]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=west,]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=north]
+fill 3 4 3 7 4 3 stone replace oak_stairs[waterlogged=true]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east] destroy
+fill 3 4 3 7 4 3 stone replace oak_stairs[waterlogged=false,shape=straight,half=top,facing=east] strict
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east] keep
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east] sideways
+fill 3 4 3 7 4 3 oak_stairs[facing=south] replace oak_stairs[half=top]
+fill 3 4 3 7 4 3 oak_stairs[facing=south] replace oak_stairs[facing=south]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=x]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=x
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east,
+fill 3 4 3 7 4 3 stone replace oak_stairs[
+fill 3 4 3 7 4 3 stone replace oak_stairs[,]
+fill 3 4 3 7 4 3 stone replace oak_stairs[,facing=east]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east,,half=top]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east half=top]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east,facing=east]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east,facing=west]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east,facing=x]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=x,foo=bar]
+fill 3 4 3 7 4 3 stone replace oak_stairs[foo=bar]
+fill 3 4 3 7 4 3 stone replace oak_stairs[foo]
+fill 3 4 3 7 4 3 stone replace oak_stairs[foo
+fill 3 4 3 7 4 3 stone replace oak_stairs[=east]
+fill 3 4 3 7 4 3 stone replace oak_stairs[FACING=east]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=EAST]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing==east]
+fill 3 4 3 7 4 3 stone replace oak_stairs["facing"="west"]
+fill 3 4 3 7 4 3 stone replace oak_stairs['facing'=west]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east]x
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east]]
+fill 3 4 3 7 4 3 stone replace oak_stairs]
+fill 3 4 3 7 4 3 stone replace oak_stairs [facing=east]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east][half=top]
+fill 3 4 3 7 4 3 stone replace oak_stairs[ facing = x ]
+fill 3 4 3 7 4 3 stone replace oak_stairs[ foo = bar ]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east, facing=west]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east,half=middle]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=east;half=top]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=x] sideways
+fill 3 4 3 7 4 3 stone replace stone[a=b]
+fill 3 4 3 7 4 3 stone replace stone[
+fill 3 4 3 7 4 3 stone replace nothing[facing=east]
+fill 3 4 3 7 4 3 stone replace nothing[
+fill 3 4 3 7 4 3 stone replace snow[layers=9]
+setblock 3 4 3 oak_stairs["facing=west]
+setblock 3 4 3 oak_stairs[facing="west]
+setblock 3 4 3 oak_stairs['facing=west]
+setblock 3 4 3 oak_stairs["foo"=west]
+setblock 3 4 3 oak_stairs[facing="x"]
+setblock 3 4 3 oak_stairs["facing"]
+setblock 3 4 3 oak_stairs["facing"=west,facing=x]
+setblock 3 4 3 oak_stairs[""=west]
+setblock 3 4 3 oak_stairs[facing=""]
+setblock 3 4 3 oak_stairs[facing="wes\"t"]
+setblock 3 4 3 oak_stairs["fac\ing"=west]
+setblock 3 4 3 oak_stairs["facing"west]
+setblock 3 4 3 oak_stairs[facing="west"half=top]
+setblock 3 4 3 oak_stairs[ "facing" = "west" , 'half' = 'top' ]
+setblock 3 4 3 oak_stairs[facing =south]
+setblock 3 4 3 oak_stairs[facing= south]
+setblock 3 4 3 oak_stairs[facing=south ]
+setblock 3 4 3 oak_stairs[fac-ing=x]
+setblock 3 4 3 oak_stairs[fac.ing=x]
+setblock 3 4 3 oak_stairs[fac+ing=x]
+setblock 3 4 3 oak_stairs[fac_ing=x]
+setblock 3 4 3 oak_stairs[fac:ing=x]
+setblock 3 4 3 oak_stairs[facing=minecraft:east]
+setblock 3 4 3 oak_stairs[facing=ea$t]
+setblock 3 4 3 oak_stairs[facing=ést]
+setblock 3 4 3 oak_stairs[é=x]
+setblock 3 4 3 oak_stairs[waterlogged=TRUE]
+setblock 3 4 3 oak_stairs[waterlogged=1]
+setblock 3 4 3 oak_stairs[facing=east, half=top
+setblock 3 4 3 oak_stairs[facing=east,half
+setblock 3 4 3 oak_stairs[facing=east,half=
+setblock 3 4 3 oak_stairs[facing=east,foo=bar]
+setblock 3 4 3 oak_stairs[facing=east=west]
+setblock 3 4 3 Oak_Stairs[facing=east]
+setblock 3 4 3 minecraft:stone[a=b]
+setblock 3 4 3 minecraft:nothing[a=b]
+setblock 3 4 3 snow[layers="8"]
+setblock 3 4 3 snow[layers=+7]
+setblock 3 4 3 snow[layers=006]
+setblock 3 4 3 snow[layers=8.0]
+setblock 3 4 3 snow[layers=0]
+setblock 3 4 3 snow[layers=99999999999]
+setblock 3 4 3 oak_stairs[facing=west]
+setblock 5 4 3 snow[layers=8]
+setblock 7 4 3 chest[facing=east]
+fill 3 4 3 7 4 3 stone replace snow[layers=7]
+fill 3 4 3 7 4 3 stone replace snow[layers=08]
+fill 3 4 3 7 4 3 stone replace chest[type=left]
+fill 3 4 3 7 4 3 stone replace chest[type=single]
+fill 3 4 3 7 4 3 stone replace oak_stairs[waterlogged=TRUE]
+fill 3 4 3 7 4 3 stone replace oak_stairs["facing=west]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing="x"]
+fill 3 4 3 7 4 3 stone replace oak_stairs[facing=west,foo=bar]
+fill 3 4 3 7 4 3 stone replace Oak_Stairs[facing=west]
+fill 3 4 3 7 4 3 stone replace oak_stairs["facing"='west']
+list x
+seed x
+say
+say 
+me
+me 
+msg Guest hi you
+tell Owner hi
+w @a hello
+msg Nobody hi
+msg @e hi
+msg
+msg Guest
+teammsg hi
+tm hi
+tm
+teammsg 
+ 
+  list
+nothing
+nothing at all
+gamemode creative Guest
+gamemode survival @a
+gamemode x
+gamemode spectator @e
+gamemode survival Nobody
+gamemode survival @s x
+defaultgamemode survival
+defaultgamemode adventure x
+difficulty x
+difficulty normal x
+time set 5
+time set 5d
+time set noon
+time set midnight
+time add 2s
+time add x
+time query x
+time
+time x
+time set 1x
+time set 1.5d
+time set noon x
+weather clear 0
+weather x
+weather clear 5 x
+give @s stone
+give @a stone 65
+give Guest diamond 6400
+give @s stone 6401
+give @s stone 0
+give @s stone x
+give @e stone
+give @s
+give @s stone 1 x
+give Nobody stone
+clear @s stone 0
+clear @a stone 3
+clear @s *
+clear @s * 2
+clear @a
+clear Guest apple
+xp add @s 5
+xp add @a 5 levels
+xp set @s 3 points
+xp set @s 9999 points
+xp set @a 2 levels
+xp query @a levels
+xp query Guest x
+xp add @s -3 points
+experience add Guest 7 points
+xp
+xp x
+xp set @s -1
+xp add @e 1
+tp 5 ~ 5
+tp @s 1 2 3
+tp @s 1.5 ~ ~-3 90 10
+tp @a ~ ~ ~
+tp Guest
+tp Guest Owner
+tp @e @s
+tp @s @e
+tp @e[type=cow] ~ ~1 ~ ~ ~
+tp @s 1 2
+tp x y z
+tp 99999999 0 0
+tp @s ~ ~ ~ 5
+teleport @e[type=sheep] Owner
+teleport @s @e[type=cow]
+summon minecraft:pig 1 2 3
+summon x
+summon
+summon zombie ~ ~ ~
+summon pig ~ ~
+difficulty peaceful
+summon zombie
+difficulty easy
+summon zombie ~1 ~ ~1
+summon cow ~ ~ ~ x
+kill @e[type=cow]
+kill @e[type=pig]
+kill @e[type=dragon]
+kill @x
+kill @e[foo=1]
+kill @
+kill Nobody
+kill Guest
+kill @e[type=sheep
+kill @e[type=!sheep]
+kill a!
+kill @s x
+setblock ~ ~ ~2 chest
+setblock ~ ~ ~2 chest destroy
+setblock ~ ~ ~2 air keep
+setblock ~ 999 ~ stone
+setblock 1.5 2 3 stone
+setblock ~1.5 ~ ~ stone strict
+setblock ~ ~ ~
+setblock 1 2
+fill ~ ~ ~ ~2 ~2 ~2 stone hollow
+fill ~ ~ ~ ~2 ~2 ~2 dirt outline
+fill ~ ~ ~ ~99 ~99 ~99 stone
+fill ~ ~ ~ ~9999 ~ ~ stone
+fill ~ ~ ~ ~2 ~2 ~2 air destroy
+fill ~ ~ ~ ~2 999 ~2 air
+fill ~ ~ ~ ~2 ~2 ~2 stone replace air outline
+fill ~ ~ ~ ~2 ~2 ~2 stone replace stone
+fill ~ ~ ~ ~2 ~2 ~2 stone replace
+fill ~ ~ ~ ~2 ~2 ~2 stone keep
+fill 1 2 3 4 5
+kill @a
+kill @e
