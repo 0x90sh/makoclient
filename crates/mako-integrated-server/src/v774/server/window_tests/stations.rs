@@ -2,6 +2,7 @@
 //! what the real client sent in recordings of `mako-difftest`, the other tests repeat what
 //! `tools/server-probe/stations.py` asked the real server.
 
+mod anvil;
 mod enchanting;
 mod grinding;
 mod loom;
