@@ -318,7 +318,7 @@ fn terrain_shape_matches_vanilla() {
             .map(|e| e.path())
             .filter(|p| {
                 let s = p.to_string_lossy();
-                s.ends_with(".blocks.gz") && !s.contains("-T0")
+                s.ends_with(".blocks.gz") && !s.contains("-T0") && !s.contains("-SP_")
             })
             .collect();
         files.sort();

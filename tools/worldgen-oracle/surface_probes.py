@@ -129,6 +129,12 @@ PROBES = {
         **rule("stone_depth", **{**FLOOR, "secondary_depth_range": 100}),
     },
     "SP_HOLE": {"density": line(200.5), **rule("hole")},
+    # The same with a surface noise three times as strong, for depths below 0.
+    "SP_HOLE_STRONG": {
+        "density": line(200.5),
+        "noises": {"surface": noise(-6, 3.0, 3.0, 3.0)},
+        **rule("hole"),
+    },
     "SP_Y_ABOVE": {
         "density": line(200.5),
         **rule(

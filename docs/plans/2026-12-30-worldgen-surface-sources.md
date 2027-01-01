@@ -1,28 +1,58 @@
 # 1.21.11 surface rules: sources and state
 
-Code: `crates/mako-integrated-server/src/v774/worldgen/surface.rs`, entry point `Surface::apply`. No Mojang code was read and no game data is committed.
+Code: `crates/mako-integrated-server/src/v774/worldgen/surface.rs` (rules) and `badlands.rs` (bands and pillars), entry point `Surface::apply`. No Mojang code was read and no game data is committed. Nothing in the game calls it yet, and vanilla world generation stays off by default.
 
 ## Sources
 
 | Fact | Source |
 | --- | --- |
-| Rule and condition types, surface depth formula, secondary depth map, vertical gradient probability, meaning of each condition | Minecraft Wiki "Material rule" (CC BY-NC-SA 3.0, facts only) |
+| Rule and condition types, form of the surface depth, vertical gradient probability, meaning of each condition | Minecraft Wiki "Material rule" (CC BY-NC-SA 3.0, facts only) |
 | Temperature falls by 0.00125 per block above Y 80, snow below 0.15 | Minecraft Wiki "Biome" |
 | Router entry `preliminary_surface_level` | Minecraft Wiki "Noise router" |
-| Terracotta bands exist, table not published | Minecraft Wiki "Badlands" |
 | Rule tree and field names, noise and biome values | Player's own jar, read at run time |
 | Block position hash | `crates/mako-render/src/mesher.rs` |
 | Positional random seeding | Same scheme as the named noises (`worldgen/rng.rs`), confirmed by bedrock and deepslate in the oracle |
+| Everything below | Measured, see the probes |
 
-The wiki pages were read at their latest revision on 2026-12-30.
+## Probes
 
-## Measured with the oracle (stage T0, run 52794666570)
+One data pack per question (`tools/worldgen-oracle/surface_probes.py`): one biome, flat or vanilla terrain, and a surface rule with one condition that places white wool. The real server makes the chunks; the region files show the answer. `tests/worldgen_surface_1211.rs` runs our code with the same packs and allows no wrong block. Run 53168133634 in `0x90sh/makoclient` unless noted.
 
-Preliminary surface margin of -8 plus the surface depth, steep height difference of 4, stone depth counted from 1, water and `y_above` shifts of 0. Each is a field of `Tuning`, and the test prints how other values compare.
+| Probe | Result |
+| --- | --- |
+| `SP_FLOOR`, `SP_WATER_DEPTH` | The stone depth from above is a count that only air restarts. Water and lava leave it as it is. This was the wrong dirt, gravel and sand: our count restarted under cave water (27007, 74251 and 5505 wrong blocks in three worlds, 0 now) |
+| `SP_CEILING` | The stone depth from below restarts at every block that is not stone |
+| `SP_WATER` | The water height is one above the highest fluid block since the last air |
+| `SP_DEPTH`, `SP_HOLE` | Surface depth is the noise `surface` times 2.75, plus 3, plus the column's random times 0.25, rounded down |
+| `SP_SECONDARY` | `secondary_depth_range` is multiplied by half of (noise `surface_secondary` + 1) and rounded down |
+| `SP_LEVEL_100`, `_FRACTION`, `_NEGATIVE` | `above_preliminary_surface` starts at the level, rounded down, minus 8, plus the surface depth |
+| `SP_LEVEL_WAVES` | The level is taken at every 16th block, rounded down there, and straight between. Cells of 1, 2, 4, 8 and 32 do not fit, nor do corners that are not rounded |
+| `SP_LEVEL_VANILLA` | The vanilla level: 0 of 327680 columns wrong in 5 worlds, so it was not the cause |
+| `SP_TOP_*` | `find_top_surface` steps down on multiples of `cell_height` counted from Y 0 |
+| `SP_STEEP` | South at least 4 higher than north, or west at least 4 higher than east. Height is the highest block that is not air; the neighbours stay inside the chunk. The only one of 196 rules without a wrong column |
+| `SP_BANDS_PLAIN` | With the offset noise off, every column is the same and repeats every 192 blocks. Entry 0, at Y 0, is white in all 32 seeds |
+| `SP_BANDS`, `SP_BANDS_SLOPE` | The table moves by four times the noise `clay_bands_offset`, rounded (shifts from -34 to 34) |
+| `SP_PILLARS_*` | See below |
+
+## Terracotta band table
+
+The tables of 32 seeds were saved first (`worldgen/testdata/band_tables.txt`). Each step was then searched over all of them, and at each step exactly one rule had no wrong block:
+
+1. Orange: 159 random sources (the world's random, and randoms named after every part of a noise file name) with steps of 0 to 3 plus up to 7. Only `minecraft:clay_bands` with steps of 2 to 6 fits; the loop ends at entry 191.
+2. Yellow, brown, red, in this order: number of bands 0 to 12 plus up to 16, length 0 to 3 plus up to 6, length or start drawn first. Found: 6 to 15 bands; 1 to 3, 2 to 4 and 1 to 3 high; length first; cut off at the end of the table.
+3. White with light gray: 1152 orders, bits and edge rules. Found: 9 to 15 whites, 4 to 19 apart, one bit for light gray below, one for above, then the step.
+
+## Pillars of eroded badlands
+
+- The top is an absolute height; the ground does not change it. Ground under water gets no pillar.
+- Without the noise `badlands_surface` or `badlands_pillar` there is no pillar; without `badlands_pillar_roof` none is higher than 88.
+- Height above 64 is the smallest of A times the surface noise squared, B times the pillar noise squared (read at 0.2 of the position, only where positive), and 24 plus the roof noise (read at 0.75, without its sign) times C, rounded up. The blocks allow only A from 170.15611 to 170.15679, B from 562.4944 to 562.5024 and C from 74.9961 to 75.0058. The code has 2.5 * 8.25^2, 2.5 * 15^2 and 75.
+
+## Known before measuring
+
+The AI that did this work wrote down before the first probe what it seemed to remember: the corners 16 apart with the margin of 8, the steep difference of 4 (both were in the branch already), a band table of about 192 entries from a random named `clay_bands` with orange first and white with light gray last, a rounded band offset, and the three noises of the pillars with a square and a cap. Each of these was then left open in the search or read from the measured tables, and the searches included values around it.
 
 ## Not matching yet
 
-- Terracotta bands (`bandlands` places plain terracotta).
-- Eroded badlands pillars and frozen ocean icebergs.
-- Some dirt, gravel and sand below the surface where vanilla keeps stone or deepslate, mostly in amplified worlds.
-- `steep` was only exercised in some areas, and the noise in the biome temperature is left out.
+- Icebergs of frozen oceans.
+- The noise in the biome temperature is left out.
