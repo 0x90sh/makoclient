@@ -137,3 +137,20 @@ Names: every key and word of the noise settings file (barrier, continents, depth
 preliminary_surface_level, ridges, temperature, vegetation, vein_..., aquifers_enabled, default_block, default_fluid,
 ore_veins_enabled, sea_level, surface_rule, spawn_target, noise, noise_router), whole and in parts, with and without a
 last "s", with "minecraft:" or nothing in front. First the second generator's way to take the position (world r1_modern).
+
+## 2027-01-01 21:40 R1, step 4: the second generator, and a seed never used (run 53193754635, job r1m)
+
+- At (0, 0, 0) twelve names, chains of 0 to 3 steps (two longs as new seed, or one long through the seed mixing): one fits:
+  the generator of the name on main, its first two longs (lo, hi); first float of Xoroshiro(lo, hi).
+- Joins tried: lo xor h, hi xor h, both, lo plus h, hi plus h; top bits of h by sign, by zero, or cut to 32 bits. Only
+  **lo xor h with the sign kept (arithmetic shift)** has 0 of 6,160,384 draws wrong, for all twelve names.
+- Seed -987654321012345 and names never used before: 0 wrong of 2 x 3,276,800 (second generator) and 2 x 3,276,800 (Java's).
+**R1 is done:** h = (42317861 l^2 + 11 l) >> 16 (signed, 64 bit), l = int32(3129871 x) xor 116129781 z xor y;
+second generator: Xoroshiro(lo xor h, hi). Java's: Random(h xor seed).
+
+## 2027-01-01 21:40 A1, the draws of the centres
+
+Search as planned (146 names, 0 to 2 forks, 54 places, draws 0 to 5, three uses, n 2 to 64), 374 centres, seed 20270101.
+**One fit:** name "minecraft:aquifer" (a word of the settings key aquifers_enabled), one fork, position = index of the box
+(floor of x/16, y/12, z/16); draw 0 below 10 is x, draw 1 below 9 is y, draw 2 below 10 is z, as whole numbers. 0 of 1,122 wrong.
+Not seen yet: boxes below y 0 and other seeds (they follow with the next probes).
