@@ -727,7 +727,7 @@ fn recorded(scene: &str) -> Vec<Value> {
     scene["steps"].as_array().unwrap().clone()
 }
 
-/// A `/setblock` that names a block state, which our command does not understand.
+/// A `/setblock` that names only some properties of a block. Our command wants all of them.
 fn set_state(server: &LocalServer, command: &str) {
     let words: Vec<&str> = command.split(' ').collect();
     let (name, properties) = words[4].trim_end_matches(']').split_once('[').unwrap();
