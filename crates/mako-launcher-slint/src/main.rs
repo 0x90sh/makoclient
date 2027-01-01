@@ -18,6 +18,7 @@ mod release_notes;
 mod rows;
 mod screenshot;
 mod snap;
+mod startup;
 mod studio_compare;
 mod studio_window;
 mod theme_art;
@@ -102,6 +103,7 @@ fn select_backend() -> Result<()> {
 }
 
 fn run_window() -> Result<()> {
+    startup::begin();
     select_backend()?;
     let app = new_app()?;
     // A second launcher asks the first one to show its window, also when it is hidden for the game.
@@ -115,6 +117,7 @@ fn run_window() -> Result<()> {
         Outcome::Second => return Ok(()),
     };
     let folders = launcher::Folders::for_user()?;
+    startup::open_log(&folders.logs);
     let boot = updates::boot(&folders.config)?;
     match boot.start {
         updates::Start::Run => {}
@@ -155,9 +158,13 @@ fn run_window() -> Result<()> {
     // The start animation (`ui/intro.slint`), once per start and only for people who want things to move.
     if !preferences.light_launcher && mako_sysmem::motion::animations_wanted() {
         app.global::<ui::Intro>().set_playing(true);
+        startup::note("start animation on");
     }
     placement::attach(&app);
+    startup::watch(&app);
     app.show().context("show the launcher window")?;
+    startup::note("window shown");
+    startup::settle();
     // The installer has started this launcher, not the player, so Windows would leave it behind other windows.
     if updated {
         front::raise(&app);
