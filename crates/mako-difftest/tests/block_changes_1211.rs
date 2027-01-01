@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 mod block_log;
-use block_log::{AIR, BlockLog, Entry, Pos, Result, Timer, What, put, recording, state_at};
+use block_log::{AIR, BlockLog, Entry, Pos, Result, Set, Timer, What, put, recording, state_at};
 
 fn folder(kind: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -42,12 +42,7 @@ fn every_scene_has_its_recording() -> Result {
             log.updates,
             "{name}"
         );
-        assert!(
-            log.entries
-                .iter()
-                .all(|e| (1..=log.ticks).contains(&e.tick)),
-            "{name}"
-        );
+        assert!(log.entries.iter().all(|e| e.tick <= log.ticks), "{name}");
     }
     let wanted: BTreeSet<String> = scenes.into_iter().map(|(name, _)| name).collect();
     let mut recorded = BTreeSet::new();
@@ -211,13 +206,22 @@ fn every_scene_shows_what_it_is_for() -> Result {
     }
     assert!(changed(&repeaters, [4, 4, 5], on).is_empty());
 
-    for clock in ["torch_clock", "torch_burnout"] {
-        let log = recording(clock)?;
-        assert!(
-            changed(&log, [1, 4, 4], |state| state.contains("lit=true")).len() > 3,
-            "{clock}"
-        );
-    }
+    let torch = [1, 4, 4];
+    let lit = |state: &str| state.contains("lit=true");
+    let dark = |state: &str| state.contains("lit=false");
+    let clock = recording("torch_clock")?;
+    assert!(changed(&clock, torch, lit).len() > 3);
+
+    let burnout = recording("torch_burnout")?;
+    assert_eq!(changed(&burnout, torch, lit).last(), Some(&33));
+    assert_eq!(changed(&burnout, torch, dark).last(), Some(&35));
+    let burnt = burnout
+        .entries
+        .iter()
+        .filter(|e| matches!(e.what, What::LevelEvent { pos, kind: 1502, .. } if pos == torch));
+    assert_eq!(burnt.map(|e| e.tick).collect::<Vec<_>>(), [35]);
+    assert_eq!(burnout.ticks, 240);
+    assert!(dark(state_at(&burnout.end, torch)));
 
     let piston = recording("piston_push")?;
     assert_eq!(state_at(&piston.blocks_after(24), [-3, 4, 6]), "stone");
@@ -254,7 +258,28 @@ fn every_scene_shows_what_it_is_for() -> Result {
                 .any(|e| matches!(e.what, What::Random(_))),
             "{scene}"
         );
+        assert!(log.changes().count() > 0, "{scene}");
     }
+    let grass = recording("random_ticks_natural")?;
+    let spread = |set: &Set| set.old == "dirt" && set.new.starts_with("grass_block");
+    assert!(grass.changes().any(|(_, set)| spread(set)));
+    Ok(())
+}
+
+#[test]
+fn a_log_that_does_not_fit_its_blocks_is_an_error() -> Result {
+    let log = |line: &str| {
+        BlockLog::parse(&format!(
+            r#"{{"version":"1.21.11","box":[0,0,0,1,1,1],"ticks":1,"updates":false,"clock":0,"start":{{}},"end":{{"stone":["0 0 0"]}},"log":["@0","{line}"]}}"#
+        ))
+    };
+    log("0 set 0 0 0 air stone 3")?.check()?;
+    assert!(log("0 set 0 0 0 dirt stone 3")?.check().is_err());
+    assert!(log("0 set 0 0 0 air dirt 3")?.check().is_err());
+    assert!(log("0 set 0 0 0 air stone 3 refused")?.check().is_err());
+    let outside = log("0 set 9 0 0 air stone 3")?;
+    assert_eq!(outside.entries.len(), 1);
+    assert_eq!(outside.changes().count(), 0);
     Ok(())
 }
 

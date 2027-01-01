@@ -259,12 +259,14 @@ to `<scenario>.block-log.json`. Without the field nothing of it runs. Scenes:
 - `ticks`: the log begins with the first step and lasts this many ticks of the server. The client and the server
   tick on their own, so give the steps a few ticks more.
 - `updates`: also the neighbour and shape updates that changed nothing. Without it a long scene of water stays small.
-- `random_tick_speed`: the game rule from the setup of the scene to the end of the log, 0 when it is missing. So
-  nothing grows by chance. With a number the random ticks are in the log, but fall on other blocks in every run.
+- `random_tick_speed`: the game rule while the log runs, 0 when it is missing, so nothing grows by chance. While the
+  scene is set up it is always 0. With a number the random ticks are in the log, but fall on other blocks in every run.
 - `at`: what happens right after a tick of the server (1 to `ticks` - 1), for a timing that is the same in every
-  run. `commands` run as the console. `random_tick` gives the block at `pos` that many random ticks, with a random
+  run. `commands` run as the console; a mistyped one looks in the log like one that did nothing. `random_tick` gives the block at `pos` that many random ticks, with a random
   source of its own that starts from `seed`, so they end the same in every run.
   `events` and the player's own clicks work too, but a tick earlier or later from run to run.
+- `settle`: give the scene enough time before the log. What still waits when it begins is not in it, so its `run`
+  comes without an `ask`.
 
 The file has the fields above, `clock` (the world's age when the log began), `start` and `end` (every state in the
 box but air, with its cells as `x y z` or `x0..x1 y z`) and `log`, a list of lines. To read one:
@@ -275,7 +277,8 @@ python3 -c "import json,sys; print(*json.load(open(sys.argv[1]))['log'],sep='\n'
 
 `@5` says that the following lines belong to tick 5. Every other line begins with its depth: a line of depth 2
 happened inside the last line of depth 1 before it, which is how the log shows causes. Lines outside `tick` came
-after that tick, from a command or the player. So with every line, something asked for at `@5` with a delay of 2
+after that tick, from a command or the player; `@0` is what came before the first tick. A line about a cell outside
+the box is there only as the cause of something inside. So with every line, something asked for at `@5` with a delay of 2
 runs at `@7`. Names have no `minecraft:`.
 
 | Line | Meaning |
@@ -295,8 +298,10 @@ runs at `@7`. Names have no `minecraft:`.
 | `level_event x y z type data` | a level event, for example 2001, a block that breaks |
 | `! ...` | the recorder missed something: the recording is not usable |
 
-After every tick the recorder compares the whole box with its log and writes `! missed` when they disagree. The
-line of a change is written when the change is asked for, so what the change leads to comes after it.
+After every tick the recorder compares the whole box with its log and writes `! missed` when they disagree, and
+at once when the server refuses a change that happened all the same. A change that goes past both `Level.setBlock`
+and the chunk and is undone in the same tick leaves no trace.
+The line of a change is written when the change is asked for, so what the change leads to comes after it.
 Not in the log: sounds, what block entities hold, and what a comparator reads.
 
 ## Block pick probe
