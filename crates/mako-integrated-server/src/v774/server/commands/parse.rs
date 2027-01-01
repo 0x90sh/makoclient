@@ -3,10 +3,7 @@
 //! (`1.21.11-own-commands`, run 52155847355; `/fill` in `1.21.11-own-worlds`, run 52883437756).
 
 use mako_protocol::v774::nbt::Nbt;
-use mako_protocol::v774::play::clientbound::Commands;
-use mako_protocol::v774::play::{
-    COMMAND_NODE_ARGUMENT, COMMAND_NODE_LITERAL, COMMAND_NODE_ROOT, CommandNode, CommandProperties,
-};
+use mako_protocol::v774::play::CommandProperties;
 
 use super::super::State;
 use super::block::TypedBlock;
@@ -91,14 +88,12 @@ pub enum Command {
     SetBlock(Place, TypedBlock, Instead),
     Fill(Fill),
     Summon(MobKind, Option<Place>),
-    Seed,
     Say(String),
     Me(String),
     /// `/msg`, `/tell` and `/w`.
     Whisper(Who, String),
     /// `/teammsg` and `/tm`.
     TellTeam,
-    List,
 }
 
 impl Words<'_> {
@@ -118,7 +113,6 @@ pub fn parse(typed: &str, state: &State, full_rights: bool) -> Parsed<Command> {
     let (_, name) = words.take().unwrap_or((0, ""));
     let command = match name {
         "me" => return Ok(Command::Me(words.rest()?.into())),
-        "list" => Command::List,
         "msg" | "tell" | "w" => {
             let who = words.players()?;
             return Ok(Command::Whisper(who, words.rest()?.into()));
@@ -248,7 +242,6 @@ pub fn parse(typed: &str, state: &State, full_rights: bool) -> Parsed<Command> {
             };
             Command::Summon(kind, place)
         }
-        "seed" => Command::Seed,
         _ => return Err(wrong("command.unknown.command", Vec::new(), 0)),
     };
     words.finish()?;
@@ -346,12 +339,9 @@ fn teleport(words: &mut Words<'_>) -> Parsed<Command> {
     Ok(Command::Teleport(who, place, look))
 }
 
-fn words(full_rights: bool) -> Vec<Node> {
+pub(super) fn words(full_rights: bool) -> Vec<Node> {
     use CommandProperties as P;
-    let mut list = vec![
-        word("list", true, Vec::new()),
-        word("me", false, vec![message("action")]),
-    ];
+    let mut list = vec![word("me", false, vec![message("action")])];
     for name in ["msg", "tell", "w"] {
         list.push(word(
             name,
@@ -515,55 +505,7 @@ fn words(full_rights: bool) -> Vec<Node> {
                 vec![argument("pos", parser::VEC3, P::None, true, Vec::new())],
             )],
         ),
-        word("seed", true, Vec::new()),
         word("say", false, vec![message("message")]),
     ]);
     list
-}
-
-/// The tree of all commands, for the client's colours, suggestions and its question which text
-/// it signs.
-pub fn tree(full_rights: bool) -> Commands {
-    fn add(nodes: &mut Vec<CommandNode>, node: Node) -> i32 {
-        let children = node
-            .children
-            .into_iter()
-            .map(|child| add(nodes, child))
-            .collect();
-        let (parser, properties) = node.parser.unzip();
-        nodes.push(CommandNode {
-            kind: if parser.is_some() {
-                COMMAND_NODE_ARGUMENT
-            } else {
-                COMMAND_NODE_LITERAL
-            },
-            executable: node.runs,
-            restricted: false,
-            children,
-            redirect: None,
-            name: Some(node.name.into()),
-            parser,
-            properties: properties.unwrap_or(CommandProperties::None),
-            suggestion: None,
-        });
-        nodes.len() as i32 - 1
-    }
-    let mut nodes = Vec::new();
-    let children = words(full_rights)
-        .into_iter()
-        .map(|node| add(&mut nodes, node))
-        .collect();
-    nodes.push(CommandNode {
-        kind: COMMAND_NODE_ROOT,
-        executable: false,
-        restricted: false,
-        children,
-        redirect: None,
-        name: None,
-        parser: None,
-        properties: CommandProperties::None,
-        suggestion: None,
-    });
-    let root = nodes.len() as i32 - 1;
-    Commands { nodes, root }
 }
