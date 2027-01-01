@@ -9,7 +9,7 @@ use super::super::State;
 use super::node::{Node, argument, leaves, parser, players, word};
 use super::who::{Target, Who, find};
 use super::words::{Parsed, Words, unknown_word, wrong};
-use super::{Answer, Entry, Ready, Source, one, refuse};
+use super::{Answer, Entry, Ready, Source, change, changes, one, refuse};
 use crate::save::GameMode;
 use crate::v774::commands::tr;
 use crate::v774::mobs::Difficulty;
@@ -143,7 +143,7 @@ impl State {
                 tr("commands.gamemode.success.other", with)
             }
         };
-        Ok(Ok(changed.iter().map(line).collect()))
+        changes(changed.iter().map(line).collect())
     }
 
     fn default_mode(&mut self, mode: PlayerMode) -> Result<Answer, SessionError> {
@@ -155,7 +155,7 @@ impl State {
             };
         }
         let with = vec![mode_name(mode)];
-        one(tr("commands.defaultgamemode.success", with))
+        change(tr("commands.defaultgamemode.success", with))
     }
 
     fn which_difficulty(&self) -> Result<Answer, SessionError> {
@@ -170,6 +170,6 @@ impl State {
         }
         self.set_difficulty(level);
         let with = vec![difficulty_name(level)];
-        one(tr("commands.difficulty.success", with))
+        change(tr("commands.difficulty.success", with))
     }
 }

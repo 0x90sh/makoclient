@@ -14,7 +14,7 @@ use super::node::{Node, argument, leaves, parser, word};
 use super::place::Place;
 use super::setblock::Instead;
 use super::words::{Parsed, Words, unknown_word};
-use super::{Answer, Entry, Ready, Source, done, refuse};
+use super::{Answer, Entry, Ready, Source, change, refuse};
 use crate::v774::commands::tr;
 use crate::v774::rules::Rule;
 use crate::v774::session::{Output, Phase, SessionError};
@@ -192,7 +192,7 @@ impl State {
             return Ok(Err(refuse("commands.fill.failed", Vec::new())));
         }
         let with = vec![Nbt::Int(changed)];
-        done(vec![tr("commands.fill.success", with)])
+        change(tr("commands.fill.success", with))
     }
 }
 

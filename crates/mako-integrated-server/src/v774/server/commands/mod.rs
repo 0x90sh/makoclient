@@ -2,6 +2,7 @@
 //! Which words there are, and what they may be followed by, is the game's own command report; every
 //! answer is recorded (`1.21.11-own-commands`, run 52155847355).
 
+use mako_protocol::Packet;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::{
@@ -29,9 +30,9 @@ mod words;
 use self::node::Node;
 use self::words::{Parsed, Refusal, Words, refusal_lines, wrong};
 use super::State;
-use crate::v774::commands::tr;
+use crate::v774::commands::{compound, string, tr};
 use crate::v774::rules::Rule;
-use crate::v774::session::{Output, SessionError};
+use crate::v774::session::{Output, Phase, SessionError};
 
 const GROUPS: &[&[Entry]] = &[
     entities::ENTRIES,
@@ -60,7 +61,13 @@ struct Entry {
 /// An understood command, which can run more than once.
 type Ready = Box<dyn Fn(&mut State, &Source, &mut Output) -> Result<Answer, SessionError> + Send>;
 
-type Answer = Result<Vec<Nbt>, Refusal>;
+type Answer = Result<Reply, Refusal>;
+
+struct Reply {
+    lines: Vec<Nbt>,
+    /// Others who may use commands hear of it as well.
+    changed: bool,
+}
 
 /// Who runs a command.
 struct Source {
@@ -84,11 +91,21 @@ impl Source {
 }
 
 fn done(lines: Vec<Nbt>) -> Result<Answer, SessionError> {
-    Ok(Ok(lines))
+    let changed = false;
+    Ok(Ok(Reply { lines, changed }))
 }
 
 fn one(line: Nbt) -> Result<Answer, SessionError> {
     done(vec![line])
+}
+
+fn changes(lines: Vec<Nbt>) -> Result<Answer, SessionError> {
+    let changed = true;
+    Ok(Ok(Reply { lines, changed }))
+}
+
+fn change(line: Nbt) -> Result<Answer, SessionError> {
+    changes(vec![line])
 }
 
 fn refuse(key: &str, with: Vec<Nbt>) -> Refusal {
@@ -118,7 +135,12 @@ impl State {
         };
         let lines = match answer {
             Ok(_) if !self.config.rules.truth(Rule::SendCommandFeedback) => return Ok(()),
-            Ok(lines) => lines,
+            Ok(reply) => {
+                if reply.changed {
+                    self.tell_others(id, &reply.lines);
+                }
+                reply.lines
+            }
             Err(refusal) => refusal_lines(typed, &refusal),
         };
         for content in lines {
@@ -128,6 +150,40 @@ impl State {
             })?;
         }
         Ok(())
+    }
+
+    /// Everybody else who may use commands hears what somebody changed (run 53175092314).
+    fn tell_others(&self, id: u64, lines: &[Nbt]) {
+        let Some(who) = self.peers.get(&id) else {
+            return;
+        };
+        let others = self.peers.iter().filter(|(other, peer)| {
+            **other != id && peer.session.phase() == Phase::Play && peer.session.may_command()
+        });
+        let others: Vec<_> = others.map(|(_, peer)| peer).collect();
+        if others.is_empty() {
+            return;
+        }
+        for line in lines {
+            let with = vec![who.session.chat_name(), line.clone()];
+            let content = compound(vec![
+                ("translate", string("chat.type.admin")),
+                ("with", Nbt::List(with)),
+                ("color", string("gray")),
+                ("italic", Nbt::Byte(1)),
+            ]);
+            let action_bar = false;
+            if let Ok(payload) = (play_cb::SystemChat {
+                content,
+                action_bar,
+            })
+            .encode()
+            {
+                for peer in &others {
+                    let _ = peer.tx.send(payload.clone());
+                }
+            }
+        }
     }
 
     /// Understands a typed command, without its slash.

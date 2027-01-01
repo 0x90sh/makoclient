@@ -8,7 +8,7 @@ use mako_protocol::v774::play::clientbound as play_cb;
 use super::super::State;
 use super::node::{Node, argument, leaves, parser, word};
 use super::words::{Parsed, TICKS_PER_DAY, Words, unknown_word};
-use super::{Answer, Entry, Ready, one};
+use super::{Answer, Entry, Ready, change, one};
 use crate::v774::commands::{Sky, tr};
 use crate::v774::session::SessionError;
 
@@ -127,14 +127,14 @@ impl State {
     fn new_time(&mut self, time: i64) -> Result<Answer, SessionError> {
         self.put_clock(time);
         let shown = Nbt::Int(time.min(i64::from(i32::MAX)) as i32);
-        one(tr("commands.time.set", vec![shown]))
+        change(tr("commands.time.set", vec![shown]))
     }
 
     fn more_time(&mut self, ticks: i64) -> Result<Answer, SessionError> {
         self.put_clock(self.time_of_day.saturating_add(ticks));
         // The answer is the time of the day here, not the whole time (recorded).
         let shown = Nbt::Int((self.time_of_day % TICKS_PER_DAY) as i32);
-        one(tr("commands.time.set", vec![shown]))
+        change(tr("commands.time.set", vec![shown]))
     }
 
     fn what_time(&self, clock: Clock) -> Result<Answer, SessionError> {
@@ -154,6 +154,6 @@ impl State {
             Sky::Rain => "rain",
             Sky::Thunder => "thunder",
         };
-        one(tr(&format!("commands.weather.set.{name}"), Vec::new()))
+        change(tr(&format!("commands.weather.set.{name}"), Vec::new()))
     }
 }

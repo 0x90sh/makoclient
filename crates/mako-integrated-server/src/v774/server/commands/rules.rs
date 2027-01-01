@@ -6,7 +6,7 @@ use mako_protocol::v774::play::CommandProperties;
 use super::super::State;
 use super::node::{Node, argument, parser, word};
 use super::words::{Parsed, Words, unknown_word};
-use super::{Entry, Ready, one};
+use super::{Entry, Ready, change, one};
 use crate::v774::commands::{string, tr};
 use crate::v774::rules::{Kind, Rule};
 
@@ -53,7 +53,7 @@ fn read(words: &mut Words<'_>, _: &State) -> Parsed<Ready> {
     };
     Ok(Box::new(move |state, _, _| {
         state.set_rule(rule, value);
-        one(line("set", rule, value))
+        change(line("set", rule, value))
     }))
 }
 

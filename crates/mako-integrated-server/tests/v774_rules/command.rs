@@ -195,3 +195,40 @@ fn one_command_changes_as_many_blocks_as_the_rule_allows() {
         assert!(one[0].contains("commands.setblock.success"), "{one:?}");
     });
 }
+
+/// The one who typed gets the plain answer; others who may use commands get it grey and italic
+/// with the name in front, and only when something was changed (29 commands in run 53175092314).
+#[test]
+fn others_with_commands_hear_what_was_changed() {
+    with_rules(&[], |server, client| {
+        let other = Client::join(server, "Other", 8);
+        for (typed, heard) in [
+            ("gamerule pvp false", true),
+            ("gamerule pvp", false),
+            ("weather clear", true),
+            ("time set 1000", true),
+            ("time query gametime", false),
+            ("give @s stone", true),
+            ("gamemode survival", false),
+            ("gamemode creative", true),
+            ("difficulty", false),
+            ("difficulty hard", true),
+            ("difficulty hard", false),
+            ("setblock 3 -60 3 stone", true),
+            ("setblock 3 -60 3 stone", false),
+            ("seed", false),
+            ("gamerule nothing", false),
+        ] {
+            client.run(typed);
+            let lines = chat(&other.answers());
+            assert_eq!(lines.len(), usize::from(heard), "/{typed}: {lines:?}");
+            for line in lines {
+                let parts = ["chat.type.admin", "gray", "italic", NAME];
+                assert!(parts.iter().all(|part| line.contains(part)), "{line}");
+            }
+        }
+        client.run("gamerule send_command_feedback false");
+        client.run("gamerule pvp true");
+        assert!(chat(&other.answers()).is_empty());
+    });
+}
