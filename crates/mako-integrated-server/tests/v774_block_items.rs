@@ -47,7 +47,7 @@ const STATES: [&str; 36] = [
     "bee_nest[facing=north,honey_level=3]",
     "beehive[facing=north,honey_level=0]",
     "beehive[facing=north,honey_level=3]",
-    "decorated_pot[cracked=false,facing=north,waterlogged=false]",
+    "decorated_pot[cracked=false,facing=south,waterlogged=false]",
     "copper_golem_statue[copper_golem_pose=standing,facing=north,waterlogged=false]",
     "copper_golem_statue[copper_golem_pose=sitting,facing=north,waterlogged=false]",
 ];
