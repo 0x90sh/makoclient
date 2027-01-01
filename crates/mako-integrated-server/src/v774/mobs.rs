@@ -3730,12 +3730,12 @@ impl Mobs {
         false
     }
 
-    /// Sky light in a cell, 0 to 15. Open sky needs no light run.
-    fn sky_light(ctx: &mut World, x: i32, y: i32, z: i32) -> i32 {
+    /// Sky light in a cell, 0 to 15, if it is known. Open sky needs no light run.
+    fn sky_light(ctx: &mut World, x: i32, y: i32, z: i32) -> Option<i32> {
         if Self::sky_exposed(ctx, x, y - 1, z) {
-            return 15;
+            return Some(15);
         }
-        i32::from(ctx.world.sky_light(x, y, z))
+        ctx.world.sky_light(x, y, z).map(i32::from)
     }
 
     /// Light above 12 where a monster stands: open sky by day, or a strong lamp.
@@ -3782,7 +3782,9 @@ impl Mobs {
             }
             // Two random thresholds (behaviour notes): the raw sky light, then the sky light
             // as the hour dims it. Any block light at all forbids a monster.
-            let sky = Self::sky_light(ctx, x, y, z);
+            let Some(sky) = Self::sky_light(ctx, x, y, z) else {
+                return false;
+            };
             if sky > (self.rng().unit() * 32.0) as i32 || Self::lit(ctx, x, y, z, 1) {
                 return false;
             }
@@ -3790,7 +3792,7 @@ impl Mobs {
             dimmed <= (self.rng().unit() * 8.0) as i32
         } else {
             ctx.blocks.short_name(below) == Some("grass_block")
-                && (Self::sky_light(ctx, x, y, z) >= ANIMAL_LIGHT
+                && (Self::sky_light(ctx, x, y, z) >= Some(ANIMAL_LIGHT)
                     || Self::lit(ctx, x, y, z, ANIMAL_LIGHT))
         }
     }
@@ -4576,7 +4578,7 @@ mod tests {
             physics: &fx.physics,
         };
         ctx.world.set_block(8, ground + 3, 8, 1);
-        assert!(Mobs::sky_light(&mut ctx, 8, ground, 8) >= 13);
+        assert!(Mobs::sky_light(&mut ctx, 8, ground, 8) >= Some(13));
         let at = [8.5, f64::from(ground), 8.5];
         for _ in 0..200 {
             assert!(!mobs.can_spawn(&mut ctx, MobKind::Zombie, at, Some(6000)));
@@ -4591,7 +4593,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(Mobs::sky_light(&mut ctx, 8, ground, 8), 0);
+        assert_eq!(Mobs::sky_light(&mut ctx, 8, ground, 8), Some(0));
         assert!(mobs.can_spawn(&mut ctx, MobKind::Zombie, at, Some(6000)));
     }
 

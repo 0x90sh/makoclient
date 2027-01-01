@@ -958,11 +958,23 @@ impl ServerWorld {
         self.block_data.save(dir)
     }
 
-    pub fn sky_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
-        match &mut self.ground {
+    /// 0 to 15. `None` where the land, or a chunk beside it, is not loaded; none is made for this.
+    pub fn sky_light(&mut self, x: i32, y: i32, z: i32) -> Option<u8> {
+        Some(match &mut self.ground {
             Ground::Flat(world) => world.sky_light(x, y, z),
             Ground::Generated(world) => world.sky_light(x, y, z),
-        }
+        })
+    }
+
+    /// The same for the light of lamps.
+    pub fn block_light(&mut self, _x: i32, _y: i32, _z: i32) -> Option<u8> {
+        Some(0)
+    }
+
+    /// The brighter of the two, with the sky `darkening` levels darker than it is.
+    pub fn light(&mut self, x: i32, y: i32, z: i32, darkening: u8) -> Option<u8> {
+        let sky = self.sky_light(x, y, z)?.saturating_sub(darkening);
+        Some(sky.max(self.block_light(x, y, z)?))
     }
 
     pub fn chunk_packet(&mut self, cx: i32, cz: i32) -> ChunkData {

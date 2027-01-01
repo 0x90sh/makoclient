@@ -3003,8 +3003,9 @@ impl Session {
                 registry: &self.config.blocks,
                 tags: None,
                 at: [target.x, target.y, target.z],
-                // Only the sky's light is known here, lamps may add to it.
-                light: world.sky_light(target.x, target.y, target.z)..=15,
+                // Only the sky's light is asked here, lamps may add to it. A click is not refused
+                // where the light is not known.
+                light: world.sky_light(target.x, target.y, target.z).unwrap_or(0)..=15,
                 block_at: |x, y, z| world.block(x, y, z),
                 face,
             }
