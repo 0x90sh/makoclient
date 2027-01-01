@@ -12,7 +12,6 @@ use super::tests::state_with;
 use super::*;
 use crate::save::GameMode;
 
-
 struct Play {
     state: State,
     rx: Receiver<Vec<u8>>,
@@ -64,7 +63,8 @@ impl Play {
             face: 1,
             sequence: 1,
         };
-        self.state.handle(Inbound::Packet(OWNER, dig.encode().unwrap()));
+        self.state
+            .handle(Inbound::Packet(OWNER, dig.encode().unwrap()));
     }
 
     fn lying(&self, item: &str) -> i32 {
@@ -109,7 +109,10 @@ fn b1w_a_blast_does_not_double_a_torch() {
         let there = i32::from(play.name((3, -59, 0)).contains("torch"));
         *left.entry(there + play.lying("torch")).or_insert(0) += 1;
     }
-    assert!(!left.contains_key(&2), "torches after the blast and how often: {left:?}");
+    assert!(
+        !left.contains_key(&2),
+        "torches after the blast and how often: {left:?}"
+    );
 }
 
 /// A plain copper chest beside a full waxed one: both become one chest, and what was in it stays in.
@@ -118,15 +121,29 @@ fn b1w_a_joined_copper_chest_keeps_what_it_held() {
     let mut play = Play::new(GameMode::Creative);
     play.put((1, -60, 3), "waxed_copper_chest[facing=north,type=single]");
     let stone = i32::from(play.state.config.items.index("minecraft:stone").unwrap());
-    let stack = Slot { count: 5, item_id: stone, ..Slot::empty() };
+    let stack = Slot {
+        count: 5,
+        item_id: stone,
+        ..Slot::empty()
+    };
     let chests = play.state.config.chests.clone();
     chests.lock().unwrap().set((1, -60, 3), &[stack]);
-    let item = play.state.config.items.index("minecraft:copper_chest").unwrap();
+    let item = play
+        .state
+        .config
+        .items
+        .index("minecraft:copper_chest")
+        .unwrap();
     let hold = SetCreativeModeSlot {
         slot: 36,
-        item: Slot { count: 1, item_id: i32::from(item), ..Slot::empty() },
+        item: Slot {
+            count: 1,
+            item_id: i32::from(item),
+            ..Slot::empty()
+        },
     };
-    play.state.handle(Inbound::Packet(OWNER, hold.encode().unwrap()));
+    play.state
+        .handle(Inbound::Packet(OWNER, hold.encode().unwrap()));
     let click = UseItemOn {
         hand: 0,
         location: BlockPos { x: 2, y: -61, z: 3 },
@@ -136,11 +153,24 @@ fn b1w_a_joined_copper_chest_keeps_what_it_held() {
         world_border_hit: false,
         sequence: 1,
     };
-    play.state.handle(Inbound::Packet(OWNER, click.encode().unwrap()));
+    play.state
+        .handle(Inbound::Packet(OWNER, click.encode().unwrap()));
     let names = [play.name((1, -60, 3)), play.name((2, -60, 3))];
-    let inside: i32 = chests.lock().unwrap().slots((1, -60, 3)).iter().map(|s| s.count).sum();
-    let text = format!("{names:?}: {inside} inside, {} on the ground", play.lying("stone"));
-    assert!(names[0].contains(":copper_chest[") && !names[0].contains("single"), "{text}");
+    let inside: i32 = chests
+        .lock()
+        .unwrap()
+        .slots((1, -60, 3))
+        .iter()
+        .map(|s| s.count)
+        .sum();
+    let text = format!(
+        "{names:?}: {inside} inside, {} on the ground",
+        play.lying("stone")
+    );
+    assert!(
+        names[0].contains(":copper_chest[") && !names[0].contains("single"),
+        "{text}"
+    );
     assert_eq!((inside, play.lying("stone")), (5, 0), "{text}");
 }
 
@@ -149,7 +179,12 @@ fn b1w_fill_with_destroy_takes_water_away() {
     let mut play = Play::new(GameMode::Creative);
     let mut text = String::new();
     let mut good = true;
-    for (x, name) in [(2, "water"), (4, "water[level=3]"), (6, "kelp"), (8, "oak_slab[waterlogged=true]")] {
+    for (x, name) in [
+        (2, "water"),
+        (4, "water[level=3]"),
+        (6, "kelp"),
+        (8, "oak_slab[waterlogged=true]"),
+    ] {
         play.put((x, -60, 3), name);
         play.run(&format!("fill {x} -60 3 {x} -60 3 air destroy"));
         let now = play.name((x, -60, 3));
@@ -167,7 +202,11 @@ fn b1w_times() {
     for round in 0..2 {
         let (stone, lamp, lit) = {
             let b = &play.state.config.blocks;
-            (state_of(b, "stone"), state_of(b, "redstone_lamp"), state_of(b, "redstone_lamp[lit=true]"))
+            (
+                state_of(b, "stone"),
+                state_of(b, "redstone_lamp"),
+                state_of(b, "redstone_lamp[lit=true]"),
+            )
         };
         play.state.world.set_block(2, -60, 2, stone);
         let begun = Instant::now();
@@ -178,14 +217,26 @@ fn b1w_times() {
         let _ = write!(text, "\n{round} dig {:?} each", begun.elapsed() / 500);
         let begun = Instant::now();
         for i in 0..20_000 {
-            let _ = play.state.set_block(BlockPos { x: 3, y: -58, z: 3 }, if i % 2 == 0 { lit } else { lamp });
+            let _ = play.state.set_block(
+                BlockPos { x: 3, y: -58, z: 3 },
+                if i % 2 == 0 { lit } else { lamp },
+            );
         }
-        let _ = write!(text, "\n{round} a block that changes its state {:?} each", begun.elapsed() / 20_000);
+        let _ = write!(
+            text,
+            "\n{round} a block that changes its state {:?} each",
+            begun.elapsed() / 20_000
+        );
         let mut took = std::time::Duration::ZERO;
         for i in 0..40 {
             for y in -64..-54 {
                 for cell in 0..256 {
-                    play.state.world.set_block(cell & 15, y, cell >> 4, if y < -60 { stone } else { AIR });
+                    play.state.world.set_block(
+                        cell & 15,
+                        y,
+                        cell >> 4,
+                        if y < -60 { stone } else { AIR },
+                    );
                 }
             }
             let _ = i;
@@ -196,7 +247,10 @@ fn b1w_times() {
         let _ = write!(text, "\n{round} blast {:?} each", took / 40);
         for (what, typed) in [
             ("fill 32768 torches", "fill 0 -59 0 31 -28 31 torch"),
-            ("fill the lowest 1024 with air", "fill 0 -59 0 31 -59 31 air"),
+            (
+                "fill the lowest 1024 with air",
+                "fill 0 -59 0 31 -59 31 air",
+            ),
             ("fill the rest with air", "fill 0 -59 0 31 -28 31 air"),
         ] {
             play.state.items = super::super::items::ItemEntities::new();
@@ -212,7 +266,12 @@ fn b1w_times() {
             let items = play.state.items.stacks().len();
             let begun = Instant::now();
             play.state.tick();
-            let _ = write!(text, "\n{round} {what}: {took:?}, {packets} packets, {bytes} bytes, {items} items, {} torches; next tick {:?}", play.lying("torch"), begun.elapsed());
+            let _ = write!(
+                text,
+                "\n{round} {what}: {took:?}, {packets} packets, {bytes} bytes, {items} items, {} torches; next tick {:?}",
+                play.lying("torch"),
+                begun.elapsed()
+            );
         }
     }
     panic!("{text}");
