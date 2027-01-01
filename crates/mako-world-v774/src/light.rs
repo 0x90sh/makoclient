@@ -639,8 +639,8 @@ mod tests {
         assert!(sections(15, 0, 15).contains(&[1, -1, 1]));
     }
 
-    /// Blocks of every kind strewn over nine chunks: lit as a whole and lit lamp by lamp, as the
-    /// client does it, the middle one comes out the same.
+    /// Blocks of every kind strewn over nine chunks, with one section of nothing but a lamp: lit as
+    /// a whole and lit lamp by lamp, as the client does it, the middle one comes out the same.
     #[test]
     fn whole_chunks_get_the_light_that_changes_bring() {
         let table = LightTable::get();
@@ -650,6 +650,9 @@ mod tests {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             (seed >> 8) as usize % below
         };
+        let bright = (0..table.states.len() as BlockState)
+            .find(|&state| table.profile(state).emission == MAX)
+            .unwrap();
         let mut world = World::new(dimension);
         let mut lamps = Vec::new();
         let mut columns: Vec<Vec<Section>> = Vec::new();
@@ -662,6 +665,9 @@ mod tests {
                     if random(5) < 2 {
                         *state = random(table.states.len()) as BlockState;
                     }
+                }
+                if (x, y, z) == (0, 1, 1) {
+                    states.fill(bright);
                 }
                 sections.push(Section::from_states(&states));
                 for (i, state) in states.iter_mut().enumerate() {
