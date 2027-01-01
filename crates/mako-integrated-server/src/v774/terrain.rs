@@ -275,7 +275,7 @@ impl TerrainWorld {
         }
     }
 
-    pub(super) fn vanilla(
+    pub fn vanilla(
         dimension: Dimension,
         files: &VanillaFiles,
         registry: &BlockRegistry,
