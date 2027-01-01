@@ -145,6 +145,7 @@ class Bot:
     def __init__(self, name="probe", port=PORT):
         self.events, self.columns, self.at = [], {}, [0.0, 0.0, 0.0, 0.0, 0.0]
         self.now, self.chats, self.alive, self.health, self.window = 0, queue.Queue(), True, None, None
+        self.ground = True
         self.ready, self.lock, self.slots = threading.Event(), threading.Lock(), {}
         self.s = socket.create_connection(("127.0.0.1", port))
         self.raw = self.s.makefile("rb")
@@ -186,9 +187,9 @@ class Bot:
             n += 1
             try:
                 if n % 20:
-                    self.send(3, b"\x01")
+                    self.send(3, b"\x01" if self.ground else b"\0")
                 else:
-                    self.send(6, struct.pack(">dddffb", *self.at, 1))
+                    self.send(6, struct.pack(">dddff?", *self.at, self.ground))
             except OSError:
                 return
 
@@ -335,7 +336,7 @@ class Bot:
         self.send(6, struct.pack(">dddffb", *self.at, 1))
 
     def move(self, x, y, z, ground=True):
-        self.at[:3] = [x, y, z]
+        self.at[:3], self.ground = [x, y, z], ground
         self.send(4, struct.pack(">ddd?", x, y, z, ground))
 
     def hold(self, item, count=1, damage=0, tag_slot=36):
@@ -397,7 +398,7 @@ class Lab:
         props = {
             "server-port": PORT, "online-mode": "false", "level-type": "FLAT", "generator-settings": self.preset,
             "generate-structures": "false", "spawn-protection": "0", "allow-flight": "true", "gamemode": "1",
-            "view-distance": self.view, "spawn-monsters": "false", "spawn-animals": "false", "spawn-npcs": "false",
+            "view-distance": self.view, "spawn-monsters": "true", "spawn-animals": "true", "spawn-npcs": "true",
             "difficulty": "2", "network-compression-threshold": "-1", "enable-command-block": "true",
             "level-name": self.world, "max-tick-time": "-1", "use-native-transport": "false", "level-seed": "1",
         }

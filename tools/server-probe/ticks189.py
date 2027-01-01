@@ -6,9 +6,11 @@
   growth     how often plants grow and spread, what lava lights, what melts
   winter     freezing water and falling snow in a cold biome
   hands      bone meal, landing on farmland, redstone ore, ice, note blocks, jukeboxes, trapped chests
+  trample    who breaks farmland by landing on it, and from how high
+  more       mushrooms, vines, lava fires and bone meal with many tries
   saved      which waiting block ticks are in a saved chunk and how they go on after a restart or an unload
 
-Usage: ticks189.py --work DIR --out DIR [--only supports circuits growth winter hands saved]
+Usage: ticks189.py --work DIR --out DIR [--only supports circuits growth winter hands trample more saved]
 Needs Java 8. Writes one JSON file per part; `crates/mako-difftest/traces/1.8.9-block-ticks` keeps reduced ones.
 """
 
@@ -891,6 +893,12 @@ def winter(lab):
     out["tops after"] = [[lab.bot.block(-60 + i * 4, 4, j * 2) for j in range(4)] for i in range(len(tops))]
     out["light"] = [lab.bot.block(x, 4, 30) for x in range(-16, 17)]
     lab.write("winter.json", out)
+    clear(lab)
+    lab.run("weather clear 999999", "fill -64 3 -64 63 3 63 stone", settle=100)
+    rows = range(-60, 60, 4)
+    lab.run(*[f"fill -12 3 {z} 12 3 {z} water" for z in rows], *[put([0, 4, z], (89, 0)) for z in rows], *[f"fill 20 3 {z} 44 3 {z} stone" for z in rows], *[put([32, 4, z], (89, 0)) for z in rows])
+    lab.run("weather rain 999999", settle=5000)
+    lab.write("winter-light.json", {"ice": [[lab.bot.block(x, 3, z)[0] for x in range(-12, 13)] for z in rows], "snow": [[lab.bot.block(x, 4, z)[0] for x in range(20, 45)] for z in rows]})
 
 
 # ------------------------------------------------------------------ what a player's hand does
@@ -958,36 +966,6 @@ def hands(lab):
         used[name] = counts
     out["meal used up"] = used
     lab.run("gamemode 1 probe", "clear probe")
-
-    # Landing on farmland.
-    for rule in ("true", "false"):
-        lab.run(f"gamerule mobGriefing {rule}")
-        for height in ((0.5, 0.6, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0) if rule == "true" else (3.0,)):
-            clear(lab)
-            lab.run("fill -50 3 -50 50 3 50 farmland 7", settle=3)
-            spots = [[x, 4, z] for x in range(-45, 46, 10) for z in range(-45, 46, 10)]
-            lab.run("gamemode 0 probe")
-            hits = 0
-            for x, y, z in spots:
-                lab.run(f"tp probe {x + 0.5} {3.9375 + height} {z + 0.5}", settle=1)
-                steps = 4
-                for i in range(1, steps + 1):
-                    bot.move(x + 0.5, 3.9375 + height * (1 - i / steps), z + 0.5, i == steps)
-                    lab.wait(1)
-                lab.wait(1)
-                hits += bot.block(x, 3, z)[0] == 3
-            out[f"player lands from {height}, mobGriefing {rule}"] = [hits, len(spots)]
-        for mob in ("Pig", "Zombie", "Chicken", "Item", "ArmorStand", "Cow"):
-            for height in (0.9, 1.5, 2.5):
-                clear(lab)
-                lab.run("fill -50 3 -50 50 3 50 farmland 7", settle=3)
-                spots = [[x, 4, z] for x in range(-45, 46, 10) for z in range(-45, 46, 10)]
-                tag = ' {Item:{id:"stone",Count:1b}}' if mob == "Item" else ""
-                lab.run(*[f"summon {mob} {x + 0.5} {3.9375 + height} {z + 0.5}{tag}" for x, y, z in spots], settle=16)
-                lab.run("kill @e[type=!Player]")
-                out[f"{mob} lands from {height}, mobGriefing {rule}"] = [sum(bot.block(x + dx, 3, z + dz)[0] == 3 for x, y, z in spots for dx in (-1, 0, 1) for dz in (-1, 0, 1)), len(spots)]
-        lab.write("hands.json", out)
-    lab.run("gamerule mobGriefing true", "gamemode 1 probe")
 
     # Redstone ore, ice, fire charges, note blocks, jukeboxes, sensors, chests.
     bot.hold(None)
@@ -1058,6 +1036,97 @@ def hands(lab):
           lambda at, n: (bot.hold(359 if n else None), lab.wait(4), bot.hit(at)), 30)
     bot.hold(None)
     lab.write("hands.json", out)
+
+
+def trample(lab):
+    quiet(lab)
+    out, bot = {}, lab.bot
+    lab.run("effect probe 11 99999 4")
+    # Landing on farmland.
+    for rule in ("true", "false"):
+        lab.run(f"gamerule mobGriefing {rule}")
+        for height in ((0.5, 0.6, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0) if rule == "true" else (3.0,)):
+            clear(lab)
+            lab.run("fill -50 3 -50 50 3 50 farmland 7", settle=3)
+            spots = [[x, 4, z] for x in range(-45, 46, 10) for z in range(-45, 46, 10)]
+            lab.run("gamemode 0 probe")
+            hits = 0
+            for x, y, z in spots:
+                lab.run(f"tp probe {x + 0.5} {3.9375 + height} {z + 0.5}", settle=1)
+                steps = 4
+                for i in range(1, steps + 1):
+                    bot.move(x + 0.5, 3.9375 + height * (1 - i / steps), z + 0.5, i == steps)
+                    lab.wait(1)
+                lab.wait(1)
+                hits += bot.block(x, 3, z)[0] == 3
+            out[f"player lands from {height}, mobGriefing {rule}"] = [hits, len(spots)]
+        for mob in ("Pig", "Zombie", "Chicken", "Item", "ArmorStand", "Cow"):
+            for height in (0.9, 1.5, 2.5):
+                clear(lab)
+                lab.run("fill -50 3 -50 50 3 50 farmland 7", settle=3)
+                spots = [[x, 4, z] for x in range(-45, 46, 10) for z in range(-45, 46, 10)]
+                tag = ' {Item:{id:"stone",Count:1b}}' if mob == "Item" else ""
+                lab.run(*[f"summon {mob} {x + 0.5} {3.9375 + height} {z + 0.5}{tag}" for x, y, z in spots], settle=16)
+                lab.run("kill @e[type=!Player]")
+                out[f"{mob} lands from {height}, mobGriefing {rule}"] = [sum(bot.block(x + dx, 3, z + dz)[0] == 3 for x, y, z in spots for dx in (-1, 0, 1) for dz in (-1, 0, 1)), len(spots)]
+        lab.write("trample.json", out)
+
+
+def more(lab):
+    """Questions of `growth` that need many more tries."""
+    quiet(lab)
+    out = {}
+    done = lambda name, value: (out.__setitem__(name, value), print(name, value["ticks"], len(value["changes"]), flush=True), lab.write("more.json", out))
+    # One plank somewhere around a lava source that stands in glass.
+    places = [(x, y, z) for y in (-1, 0, 1, 2, 3, 4) for x in range(0, 4) for z in range(0, x + 1) if (x, y, z) not in ((0, 0, 0), (0, -1, 0), (1, 0, 0))]
+    basin = [((0, -1, 0), (20, 0))] + [(d, (20, 0)) for d in AROUND[2:]]
+    done("one plank near lava", {**rounds(lab, 225, lambda n: [basin + [(places[n % len(places)], (5, 0))], [((0, 0, 0), (11, 0))]], 4096, 10, 14, 8, keep=lambda a, b: b == 51), "places": places})
+    done("planks all around lava", rounds(lab, 64, [basin + [((x, y, z), (5, 0)) for x in range(-3, 4) for z in range(-3, 4) for y in (-1, 4)], [((0, 0, 0), (11, 0))]], 4096, 3, 20, 14, keep=lambda a, b: b == 51))
+    lab.run("gamerule doFireTick false")
+    done("one plank near lava, doFireTick false", {**rounds(lab, 225, lambda n: [basin + [(places[n % len(places)], (5, 0))], [((0, 0, 0), (11, 0))]], 4096, 10, 2, 8, keep=lambda a, b: b == 51), "places": places})
+    lab.run("gamerule doFireTick true")
+
+    def hall(seeds, ticks, times):
+        changes, span = [], 0
+        for i in range(times):
+            clear(lab)
+            lab.run(*[f"fill {x} 9 {z} {x + 31} 9 {z + 31} stone" for x in range(-64, 64, 32) for z in range(-64, 64, 32)],
+                    "fill -64 4 -64 -64 8 63 stone", "fill 63 4 -64 63 8 63 stone", "fill -64 4 -64 63 8 -64 stone", "fill -64 4 63 63 8 63 stone", settle=10)
+            lab.run(*[put([x, 4, z], (39, 0)) for x, z in seeds], settle=3)
+            took, events = watch(lab, 4096, ticks)
+            span += took
+            changes += [[i, t, at, b] for t, _, at, a, am, b, bm in events]
+        return {"ticks": span, "rounds": times, "speed": 4096, "seeds": seeds, "changes": changes}
+
+    done("mushroom spreads", hall([[x, z] for x in range(-54, 55, 12) for z in range(-54, 55, 12)], 5, 30))
+    heap = [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1)]
+    done("mushroom heaps of 1 to 6", hall([[x + dx, z + dz] for i, x in enumerate(range(-50, 51, 20)) for z in range(-50, 51, 20) for dx, dz in heap[: i + 1]], 5, 30))
+    apart = [[x + dx, z] for i, x in enumerate(range(-50, 51, 20)) for z in range(-50, 51, 20) for dx in ([0, 1, 2, 3, 4] if i == 0 else [-i, 0, i, -i - 1, i + 1])]
+    done("mushroom rows of 5", {**hall(apart, 5, 20), "apart": "column 0: 0 to 4; column i: 0 and plus and minus i, i+1"})
+    wall = [((x, y, 1), STONE) for x in range(-5, 6) for y in range(0, 9)]
+    shapes = [[(0, 4)], [(0, 4), (1, 4)], [(0, 4), (1, 4), (-1, 4)], [(0, 4), (1, 4), (-1, 4), (0, 5)], [(0, 4), (1, 4), (-1, 4), (0, 5), (1, 5)], [(0, 4), (4, 4), (-4, 4), (4, 5)], [(0, 4), (4, 4), (-4, 4), (4, 5), (-4, 5)], [(0, 4), (5, 4), (-5, 4), (5, 5), (-5, 5)]]
+    done("vine heaps", {**rounds(lab, 81, lambda n: [wall, [((x, y, 0), (106, 1)) for x, y in shapes[n % 8]]], 2048, 1, 40, 14), "shapes": shapes})
+    done("vine on a wall", rounds(lab, 64, [wall, [((0, 4, 0), (106, 1))]], 2048, 1, 40, 14))
+    done("vine hangs free", rounds(lab, 64, [[((0, 6, 1), STONE)], [((0, 6, 0), (106, 1))]], 2048, 1, 40, 14))
+    done("vine low above a floor", rounds(lab, 64, [[((0, 1, 1), STONE)], [((0, 1, 0), (106, 1))]], 2048, 4, 10, 14))
+    big = lambda n: [[((0, -1, 0), (110, 0))], [((0, 0, 0), (39 + n % 2, 0))]]
+    bot, tries = lab.bot, {"mushroom": [0, 0], "sapling": [0, 0], "second stage": [0, 0]}
+    meal = (351, 64, 15)
+    bot.hold(*meal)
+    for name, ground, block, spacing, times in (("sapling", (3, 0), (6, 2), 6, 3), ("second stage", (3, 0), (6, 10), 12, 5), ("mushroom", (110, 0), (39, 0), 12, 7)):
+        for _ in range(times):
+            clear(lab)
+            spots = [[x, 4, z] for x in range(-54, 54, spacing) for z in range(-54, 54, spacing)]
+            lab.run(*[put(add(at, (0, -1, 0)), ground) for at in spots], *[put(at, block) for at in spots])
+            for at in spots:
+                lab.run(f"tp probe {at[0] + 0.5} {at[1] + 3} {at[2] + 0.5}", settle=1)
+                bot.use(at, 1, meal)
+                lab.wait(2)
+                tries[name][0] += bot.block(*at) != block
+                tries[name][1] += 1
+    del big
+    out["bone meal worked, of"] = tries
+    lab.write("more.json", out)
 
 
 # ------------------------------------------------------------------ saved ticks
@@ -1187,7 +1256,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--only", nargs="+", default=["supports", "circuits", "growth", "winter", "hands", "saved"])
+    ap.add_argument("--only", nargs="+", default=["supports", "circuits", "growth", "winter", "hands", "trample", "more", "saved"])
     args = ap.parse_args()
     for part in args.only:
         preset = "3;7,2*1,1;12;" if part == "winter" else "3;7,2*1,1;1;"
