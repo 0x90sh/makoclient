@@ -3,9 +3,12 @@
 
   supports   which neighbour every attached block needs, which blocks hold it, when it breaks and what it drops
   circuits   pistons, delays, comparators on containers, tripwire, note blocks, daylight sensors, random circuits
+  growth     how often plants grow and spread, what lava lights, what melts
+  winter     freezing water and falling snow in a cold biome
+  hands      bone meal, landing on farmland, redstone ore, ice, note blocks, jukeboxes, trapped chests
   saved      which waiting block ticks are in a saved chunk and how they go on after a restart or an unload
 
-Usage: ticks189.py --work DIR --out DIR [--only supports circuits saved]
+Usage: ticks189.py --work DIR --out DIR [--only supports circuits growth winter hands saved]
 Needs Java 8. Writes one JSON file per part; `crates/mako-difftest/traces/1.8.9-block-ticks` keeps reduced ones.
 """
 
@@ -695,6 +698,350 @@ def pushes(lab):
     lab.write("pushes.json", out)
 
 
+# ------------------------------------------------------------------ growth
+
+WATER = (9, 0)
+
+
+def watch(lab, speed, ticks, *kinds):
+    """Lets random ticks run for a while. Answers how long it was and what happened."""
+    lab.bot.events.clear()
+    lab.run(f"gamerule randomTickSpeed {speed}", settle=0)
+    zero = lab.bot.now
+    lab.wait(ticks)
+    lab.run("gamerule randomTickSpeed 0", settle=0)
+    end = lab.bot.now
+    lab.wait(3)
+    return end - zero, [[e[0] - zero, *e[1:]] for e in lab.since(0, *(kinds or ("block",)))]
+
+
+def rounds(lab, plots, lay, speed, ticks, times, spacing, reset=True, keep=None):
+    """Lays the same plot out on many spots, several times, and collects every change around the plot's middle."""
+    half = 60
+    spots = [[x + spacing // 2, 4, z + spacing // 2] for x in range(-half, half - spacing + 1, spacing) for z in range(-half, half - spacing + 1, spacing)][:plots]
+    changes, span, last = [], 0, []
+    for i in range(times):
+        if reset or i == 0:
+            clear(lab)
+            parts = lay if callable(lay) else lambda n: lay
+            layers = [parts(n) for n in range(len(spots))]
+            for depth in range(max(len(p) for p in layers)):
+                lab.run(*[put(add(at, b[0]), b[1], *b[2:]) for at, p in zip(spots, layers) if depth < len(p) for b in p[depth]], settle=6)
+        took, events = watch(lab, speed, ticks)
+        span += took
+        for t, _, at, a, am, b, bm in events:
+            n = min(range(len(spots)), key=lambda k: abs(spots[k][0] - at[0]) + abs(spots[k][2] - at[2]))
+            if keep is None or keep(a, b):
+                changes.append([i, n, t, [p - q for p, q in zip(at, spots[n])], a, am, b, bm])
+    for at in spots:
+        last.append(lab.bot.block(*at))
+    return {"plots": len(spots), "ticks": span, "rounds": times, "speed": speed, "changes": changes, "last": last}
+
+
+def stem_plot(kind, age, around, moist=7):
+    ground = [((0, -1, 0), (60, moist)), ((3, -1, 0), WATER)]
+    for d in AROUND[2:] + [(1, 0, 1), (1, 0, -1), (-1, 0, 1), (-1, 0, -1)]:
+        block = around.get(d)
+        if block:
+            ground.append(((d[0], -1, d[2]), block))
+    return [ground, [((0, 0, 0), (kind, age))]]
+
+
+def growth(lab):
+    quiet(lab)
+    sides = AROUND[2:]
+    corners = [(1, 0, 1), (1, 0, -1), (-1, 0, 1), (-1, 0, -1)]
+    wet = {d: (60, 7) for d in sides + corners}
+    dry = (60, 0)
+    out = {}
+    done = lambda name, value: (out.__setitem__(name, value), print(name, value["ticks"], len(value["changes"]), flush=True), lab.write("growth.json", out))
+    speed = 400
+    only = lambda *ids: (lambda a, b: a in ids or b in ids)
+    done("lit ore", rounds(lab, 225, [[((0, 0, 0), (74, 0))]], speed, 20, 2, 8))
+    done("dry farmland", rounds(lab, 225, [[((0, -1, 0), (60, 7))]], speed, 40, 1, 8))
+    for name, kind, fruit in (("pumpkin", 104, 86), ("melon", 105, 103)):
+        keep = only(kind, fruit)
+        done(f"{name} stem alone", rounds(lab, 225, stem_plot(kind, 0, {}), speed, 120, 2, 8, keep=keep))
+        done(f"{name} stem in a wet field", rounds(lab, 225, stem_plot(kind, 0, wet), speed, 60, 2, 8, keep=keep))
+        done(f"{name} ripe, four dirt", rounds(lab, 225, stem_plot(kind, 7, {d: (3, 0) for d in sides}), speed, 60, 2, 8, keep=keep))
+        done(f"{name} ripe, one dirt", rounds(lab, 225, stem_plot(kind, 7, {sides[0]: (3, 0)}), speed, 120, 2, 8, keep=keep))
+        done(f"{name} ripe, one dirt, wet field", rounds(lab, 225, stem_plot(kind, 7, {**wet, sides[0]: (3, 0)}), speed, 60, 1, 8, keep=keep))
+    grounds = [(2, 0), (3, 0), (3, 1), (3, 2), (60, 7), (12, 0), (110, 0), (1, 0), (88, 0), (13, 0), (82, 0), (87, 0), (5, 0), (121, 0), (24, 0)]
+    done("pumpkin on other grounds", {**rounds(lab, 225, lambda n: stem_plot(104, 7, {d: grounds[n % 15] for d in sides}), speed, 120, 1, 8, keep=only(86)), "grounds": grounds})
+    above = [(0, 0), (31, 1), (50, 5), (78, 0), (20, 0), (171, 0), (9, 0)]
+    done("pumpkin with something in its place", {**rounds(lab, 224, lambda n: [stem_plot(104, 7, {d: (3, 0) for d in sides})[0], [((0, 0, 0), (104, 7)), *[(d, above[n % 7]) for d in sides if n % 7]]], speed, 60, 1, 8, keep=only(86)), "above": above})
+    lab.run("time set 18000")
+    done("pumpkin at night", rounds(lab, 225, stem_plot(104, 3, wet), speed, 60, 1, 8, keep=only(104, 86)))
+    done("wart at night", rounds(lab, 400, [[((0, -1, 0), (88, 0))], [((0, 0, 0), (115, 0))]], speed, 60, 1, 6))
+    lab.run("time set 6000")
+    done("wart by day", rounds(lab, 400, [[((0, -1, 0), (88, 0))], [((0, 0, 0), (115, 0))]], speed, 100, 2, 6))
+    done("cocoa", rounds(lab, 225, [[((0, 1, 1), (17, 3)), ((0, 1, -1), (17, 3))], [((0, 1, 0), (127, 0))]], speed, 80, 2, 8))
+    done("reeds without water", rounds(lab, 225, [[((0, -1, 0), (3, 0))], [((0, 0, 0), (83, 0)), ((0, 1, 0), (83, 0))]], speed, 20, 1, 8))
+    done("cactus and reeds grow", rounds(lab, 224, lambda n: [[((0, -1, 0), (12, 0)), ((1, -1, 0), WATER if n % 2 else STONE)], [((0, 0, 0), (83 if n % 2 else 81, 0))]], speed, 200, 1, 8))
+    done("crops alone", rounds(lab, 224, lambda n: stem_plot((59, 141, 142)[n % 3], 0, {}), speed, 120, 2, 8, keep=only(59, 141, 142)))
+
+    field = [((x, -1, z), (3, 0)) for x in range(-3, 4) for z in range(-3, 4)] + [((x, 0, z), (3, 0)) for x in (-1, 1) for z in (-1, 0, 1)] + [((x, -2, z), (3, 0)) for x in range(-2, 3) for z in range(-2, 3)]
+    for name, block in (("mycelium", (110, 0)), ("grass", (2, 0))):
+        hole = [((1, -1, z), AIR) for z in (-1, 0, 1)] + [((1, 0, z), AIR) for z in (-1, 0, 1)]
+        done(f"{name} spreads", rounds(lab, 100, [field, hole, [((0, -1, 0), block)]], 200, 12, 12, 12))
+    covers = [(1, 0), (20, 0), (44, 0), (44, 8), (18, 4), (9, 0), (8, 0), (79, 0), (60, 0), (53, 0), (78, 0), (78, 7), (171, 0), (85, 0), (30, 0)]
+    done("mycelium under a cover", {**rounds(lab, 150, lambda n: [[((0, -1, 0), (110, 0))], [((0, 0, 0), covers[n % 15])]], speed, 30, 1, 10, keep=only(110)), "covers": covers})
+    done("mycelium under a cover at night", {**night(lab, lambda: rounds(lab, 150, lambda n: [[((0, -1, 0), (110, 0))], [((0, 0, 0), covers[n % 15])]], speed, 30, 1, 10, keep=only(110))), "covers": covers})
+
+    # Mushrooms in a dark hall.
+    def hall(lab_, seeds, ticks, times, floor_=(1, 0)):
+        changes, span = [], 0
+        for i in range(times):
+            clear(lab_)
+            lab_.run(*[f"fill {x} 9 {z} {x + 31} 9 {z + 31} stone" for x in range(-64, 64, 32) for z in range(-64, 64, 32)],
+                     "fill -64 4 -64 -64 8 63 stone", "fill 63 4 -64 63 8 63 stone", "fill -64 4 -64 63 8 -64 stone", "fill -64 4 63 63 8 63 stone", settle=10)
+            lab_.run(*[put([x, 4, z], (39, 0)) for x, z in seeds], settle=3)
+            took, events = watch(lab_, 400, ticks)
+            span += took
+            changes += [[i, t, at, b] for t, _, at, a, am, b, bm in events]
+        return {"ticks": span, "rounds": times, "speed": 400, "seeds": seeds, "changes": changes}
+
+    lone = [[x, z] for x in range(-50, 51, 20) for z in range(-50, 51, 20)]
+    done("mushroom spreads", hall(lab, lone, 12, 12))
+    heaps = [[x + dx, z + dz] for i, x in enumerate(range(-50, 51, 20)) for z in range(-50, 51, 20) for dx, dz in [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1)][: i + 1]]
+    done("mushroom heaps of 1 to 6", hall(lab, heaps, 12, 6))
+    far = [[x + dx, z] for i, x in enumerate(range(-50, 51, 20)) for z in range(-50, 51, 20) for dx in ([0, -1, 1, -2, 2] if i == 0 else [0, i + 1, -i - 1, i + 2, -i - 2])]
+    done("mushroom heaps further apart", {**hall(lab, far, 12, 4), "apart": "column i holds 5 in a row: 0 and plus and minus i+1, i+2"})
+
+    wall = [[((x, y, 1), STONE) for x in range(-3, 4) for y in range(0, 9)], [((0, 4, 0), (106, 1))]]
+    done("vine on a wall", rounds(lab, 64, wall, 200, 10, 14, 14))
+    free = [[((0, 6, 1), STONE)], [((0, 6, 0), (106, 1))]]
+    done("vine hangs free", rounds(lab, 64, free, 200, 30, 4, 14))
+    edge = [[((x, y, 1), STONE) for x in range(-3, 1) for y in range(0, 9)] + [((1, y, z), STONE) for y in range(0, 9) for z in range(-3, 1)], [((0, 4, 0), (106, 1))]]
+    done("vine in a corner", rounds(lab, 64, edge, 200, 10, 10, 14))
+    out_edge = [[((0, y, 1), STONE) for y in range(0, 9)] + [((0, y, 2), STONE) for y in range(0, 9)], [((0, 4, 0), (106, 1))]]
+    done("vine at the end of a wall", rounds(lab, 64, out_edge, 200, 10, 10, 14))
+    under = [[((x, 5, z), STONE) for x in range(-3, 4) for z in range(-3, 4)], [((0, 4, 1), STONE)], [((0, 4, 0), (106, 1))]]
+    done("vine under a ceiling", rounds(lab, 64, under, 200, 10, 10, 14))
+    many = lambda n: [wall[0], [((x, y, 0), (106, 1)) for x, y in [(0, 4), (1, 4), (-1, 4), (0, 5), (1, 5), (-1, 5), (0, 3)][: 1 + n % 7]]]
+    done("vine heaps of 1 to 7", rounds(lab, 63, many, 200, 10, 10, 14))
+
+    # Lava beside wood.
+    shell = [((x, -1, z), (5, 0)) for x in range(-4, 5) for z in range(-4, 5)] + [((0, -1, 0), STONE)] + [((x, 5, z), (5, 0)) for x in range(-4, 5) for z in range(-4, 5)]
+    for name, lava in (("still", (11, 0)), ("flowing", (10, 0))):
+        basin = [(d, (20, 0)) for d in sides]
+        for what, parts in (("between planks", [shell, basin, [((0, 0, 0), lava)]]), ("planks above only", [shell[-81:], basin, [((0, 0, 0), lava)]]), ("planks below only", [shell[:82], basin, [((0, 0, 0), lava)]])):
+            done(f"{name} lava {what}", rounds(lab, 64, parts, 300, 8, 8, 14, keep=lambda a, b: b == 51))
+    done("lava under a stone", rounds(lab, 64, [shell, [(d, (20, 0)) for d in sides] + [((0, 1, 0), STONE)], [((0, 0, 0), (11, 0))]], 300, 8, 4, 14, keep=lambda a, b: b == 51))
+
+    # Ice and snow beside a light, in a closed corridor.
+    clear(lab)
+    lab.run("fill -2 5 -4 18 12 30 stone")
+    for i, block in enumerate([(79, 0), (78, 0), (78, 7), (80, 0), (174, 0), (79, 0)]):
+        z = i * 4
+        lab.run(f"fill 1 8 {z} 15 8 {z} air", put([0, 8, z], (89 if i < 5 else 50, 0 if i < 5 else 1)), *([put([-1, 8, z], STONE)] if i == 5 else []))
+        lab.run(*[put([x, 8 if block[0] == 78 else 7, z], block) for x in range(1, 16)])
+    took, events = watch(lab, 4000, 40)
+    out["melting"] = {"ticks": took, "rows": {f"{i}": [lab.bot.block(x, 8 if i in (1, 2) else 7, i * 4) for x in range(1, 16)] for i in range(6)}, "first": events[:60]}
+    spruce = [[((x, -1, z), (3, 0)) for x in (0, 1) for z in (0, 1)], [((x, 0, z), (6, 1)) for x in (0, 1) for z in (0, 1)]]
+    done("four spruce saplings", rounds(lab, 16, spruce, 400, 200, 1, 30, keep=lambda a, b: b in (17, 3)))
+    for name, kind in (("one spruce sapling", 1),):
+        done(name, rounds(lab, 25, [[((0, -1, 0), (3, 0))], [((0, 0, 0), (6, kind))]], 400, 200, 1, 20, keep=lambda a, b: b == 17))
+    lab.write("growth.json", out)
+
+
+def night(lab, call):
+    lab.run("time set 18000")
+    value = call()
+    lab.run("time set 6000")
+    return value
+
+
+def winter(lab):
+    """A cold world in the snow: what freezes, where snow lies and how fast. The world's biome is Ice Plains."""
+    quiet(lab)
+    clear(lab)
+    out = {}
+    pool = lambda x0, z0, n: [((x0 + x, 3, z0 + z), WATER) for x in range(n) for z in range(n)]
+    parts = [*pool(-60, -60, 9), *pool(-40, -60, 5), *pool(-30, -60, 3), *pool(-60, -40, 9)]
+    for i in range(30):
+        parts.append(((-20 + i * 3, 3, -60), WATER))
+    roofed = [((x, 8, z), (20, 0)) for x in range(-62, -50) for z in range(-42, -30)]
+    grounds = [(1, 0), (18, 4), (20, 0), (44, 0), (44, 8), (53, 0), (60, 0), (79, 0), (174, 0), (85, 0), (2, 0), (12, 0), (78, 0), (89, 0), (169, 0), (54, 2), (33, 1), (154, 0), (118, 0), (102, 0), (5, 0), (35, 0), (80, 0), (46, 0), (161, 0), (151, 0), (88, 0), (116, 0), (145, 0), (120, 0)]
+    rows = [((-60 + i * 4, 4, -20 + j * 2), b) for i, b in enumerate(grounds) for j in range(4)]
+    tops = [(31, 1), (37, 0), (50, 5), (55, 0), (66, 0), (171, 0), (78, 3), (65, 2)]
+    top = [((-60 + i * 4, 4, 0 + j * 2), b) for i, b in enumerate(tops) for j in range(4)]
+    lamps = [((0, 4, 30), (89, 0)), ((40, 4, 30), (50, 5))] + [((x, 3, z), WATER) for x in range(-16, 17) if x for z in (26,)]
+    for group in (parts, roofed, rows, top, lamps):
+        for i in range(0, len(group), 400):
+            lab.run(*[put(at, b) for at, b in group[i : i + 400]])
+    lab.run(put([-60, 4, 20], (8, 0)), *[put([-20 + i * 4, 4, 20], (118, 0)) for i in range(8)], settle=60)
+    lab.bot.events.clear()
+    lab.run("weather rain 999999", settle=0)
+    zero = lab.bot.now
+    lab.wait(5000)
+    out["changes"] = [[e[0] - zero, *e[2:]] for e in lab.since(0, "block")]
+    out["ticks"] = lab.bot.now - zero
+    out["grounds"], out["tops"] = grounds, tops
+    out["rows"] = [[lab.bot.block(-60 + i * 4, 5, -20 + j * 2) for j in range(4)] for i in range(len(grounds))]
+    out["tops after"] = [[lab.bot.block(-60 + i * 4, 4, j * 2) for j in range(4)] for i in range(len(tops))]
+    out["light"] = [lab.bot.block(x, 4, 30) for x in range(-16, 17)]
+    lab.write("winter.json", out)
+
+
+# ------------------------------------------------------------------ what a player's hand does
+
+
+def hands(lab):
+    quiet(lab)
+    out = {}
+    bot = lab.bot
+
+    def click(name, times, build, act, pause=3, spacing=6, per=100, kinds=("block", "item", "effect", "sound", "action")):
+        """Builds `times` plots, stands beside each and acts once. The changes count from the plot."""
+        found = []
+        for start in range(0, times, per):
+            clear(lab)
+            spots = [[x, 4, z] for x in range(-54, 54, spacing) for z in range(-54, 54, spacing)][: min(per, times - start)]
+            layers = [build(start + n) for n in range(len(spots))]
+            for depth in range(max(len(p) for p in layers)):
+                lab.run(*[put(add(at, b[0]), b[1], *b[2:]) for at, p in zip(spots, layers) if depth < len(p) for b in p[depth]], settle=4)
+            lab.run("gamerule doTileDrops true", settle=1)
+            for n, at in enumerate(spots):
+                lab.run(f"tp probe {at[0] + 0.5} {at[1] + 3} {at[2] + 0.5} 0 90", settle=1)
+                bot.events.clear()
+                zero = bot.now
+                act(at, start + n)
+                lab.wait(pause)
+                found.append([[e[0] - zero, e[1], *([[round(p - q, 2) for p, q in zip(e[2], at)], *e[3:]] if e[1] in ("block", "action") else e[2:])] for e in lab.since(0, *kinds)])
+        out[name] = found
+        lab.write("hands.json", out)
+        print(name, len(found), flush=True)
+
+    meal = (351, 64, 15)
+    bot.hold(*meal)
+    feed = lambda at, n: bot.use(at, 1, meal)
+    plant = lambda ground, block: (lambda n: [[((0, -1, 0), ground)], [((0, 0, 0), block)]])
+    for name, ground, block, times in (
+        ("wheat 0", (60, 7), (59, 0), 200), ("wheat 5", (60, 7), (59, 5), 60), ("wheat 7", (60, 7), (59, 7), 10), ("carrots 0", (60, 7), (141, 0), 100),
+        ("potatoes 0", (60, 7), (142, 0), 60), ("pumpkin stem 0", (60, 7), (104, 0), 100), ("melon stem 0", (60, 7), (105, 0), 60), ("pumpkin stem 7", (60, 7), (104, 7), 10),
+        ("oak sapling", (3, 0), (6, 0), 200), ("oak sapling, second stage", (3, 0), (6, 8), 60), ("tall grass", (2, 0), (31, 1), 20), ("fern", (2, 0), (31, 2), 20), ("dead bush", (12, 0), (32, 0), 10),
+        ("dandelion", (2, 0), (37, 0), 10), ("poppy", (2, 0), (38, 0), 10), ("wart", (88, 0), (115, 0), 10), ("cactus", (12, 0), (81, 0), 10),
+        ("brown mushroom", (110, 0), (39, 0), 100), ("red mushroom", (110, 0), (40, 0), 60), ("lone shrub", (2, 0), (31, 0), 20)):
+        click(f"meal on {name}", times, plant(ground, block), feed, spacing=6 if "mushroom" not in name and "sapling" not in name else 12, per=100 if "mushroom" not in name and "sapling" not in name else 81)
+    for meta in range(6):
+        click(f"meal on double plant {meta}", 12, lambda n, meta=meta: [[((0, -1, 0), (2, 0))], [((0, 0, 0), (175, meta)), ((0, 1, 0), (175, 8))]], feed)
+        click(f"meal on the top of double plant {meta}", 4, lambda n, meta=meta: [[((0, -1, 0), (2, 0))], [((0, 0, 0), (175, meta)), ((0, 1, 0), (175, 8))]], lambda at, n: bot.use(add(at, (0, 1, 0)), 1, meal))
+    click("meal on cocoa", 60, lambda n: [[((0, 0, 1), (17, 3))], [((0, 0, 0), (127, 0))]], feed)
+    click("meal on vines and reeds", 4, lambda n: [[((0, 0, 1), STONE), ((0, -1, 0), (2, 0)), ((1, -1, 0), WATER)], [((0, 0, 0), (106, 1) if n % 2 else (83, 0))]], feed)
+    lawn = [[((x, -1, z), (2, 0)) for x in range(-9, 10) for z in range(-9, 10)]]
+    click("meal on grass", 100, lambda n: lawn, lambda at, n: bot.use(add(at, (0, -1, 0)), 1, meal), spacing=20, per=25)
+    click("meal on mycelium", 4, lambda n: [[((0, -1, 0), (110, 0))]], lambda at, n: bot.use(add(at, (0, -1, 0)), 1, meal))
+
+    # In survival: is the meal used up when nothing happens?
+    lab.run("gamemode 0 probe", "effect probe 11 99999 4", "give probe dye 64 15")
+    used = {}
+    for name, ground, block in (("wheat 0", (60, 7), (59, 0)), ("wheat 7", (60, 7), (59, 7)), ("oak sapling", (3, 0), (6, 0)), ("dandelion", (2, 0), (37, 0)), ("wart", (88, 0), (115, 0)), ("brown mushroom", (1, 0), (39, 0))):
+        clear(lab)
+        at = [0, 4, 0]
+        lab.run(put(add(at, (0, -1, 0)), ground), put(at, block), "clear probe", "tp probe 0.5 4 1.9", settle=4)
+        lab.run("give probe dye 64 15", settle=4)
+        counts = []
+        for _ in range(8):
+            bot.use(at, 1, meal)
+            lab.wait(4)
+            counts.append([bot.slots.get((0, 36)), bot.block(*at)])
+        used[name] = counts
+    out["meal used up"] = used
+    lab.run("gamemode 1 probe", "clear probe")
+
+    # Landing on farmland.
+    for rule in ("true", "false"):
+        lab.run(f"gamerule mobGriefing {rule}")
+        for height in ((0.5, 0.6, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0) if rule == "true" else (3.0,)):
+            clear(lab)
+            lab.run("fill -50 3 -50 50 3 50 farmland 7", settle=3)
+            spots = [[x, 4, z] for x in range(-45, 46, 10) for z in range(-45, 46, 10)]
+            lab.run("gamemode 0 probe")
+            hits = 0
+            for x, y, z in spots:
+                lab.run(f"tp probe {x + 0.5} {3.9375 + height} {z + 0.5}", settle=1)
+                steps = 4
+                for i in range(1, steps + 1):
+                    bot.move(x + 0.5, 3.9375 + height * (1 - i / steps), z + 0.5, i == steps)
+                    lab.wait(1)
+                lab.wait(1)
+                hits += bot.block(x, 3, z)[0] == 3
+            out[f"player lands from {height}, mobGriefing {rule}"] = [hits, len(spots)]
+        for mob in ("Pig", "Zombie", "Chicken", "Item", "ArmorStand", "Cow"):
+            for height in (0.9, 1.5, 2.5):
+                clear(lab)
+                lab.run("fill -50 3 -50 50 3 50 farmland 7", settle=3)
+                spots = [[x, 4, z] for x in range(-45, 46, 10) for z in range(-45, 46, 10)]
+                tag = ' {Item:{id:"stone",Count:1b}}' if mob == "Item" else ""
+                lab.run(*[f"summon {mob} {x + 0.5} {3.9375 + height} {z + 0.5}{tag}" for x, y, z in spots], settle=16)
+                lab.run("kill @e[type=!Player]")
+                out[f"{mob} lands from {height}, mobGriefing {rule}"] = [sum(bot.block(x + dx, 3, z + dz)[0] == 3 for x, y, z in spots for dx in (-1, 0, 1) for dz in (-1, 0, 1)), len(spots)]
+        lab.write("hands.json", out)
+    lab.run("gamerule mobGriefing true", "gamemode 1 probe")
+
+    # Redstone ore, ice, fire charges, note blocks, jukeboxes, sensors, chests.
+    bot.hold(None)
+    lab.run("clear probe")
+    click("use redstone ore", 4, lambda n: [[((0, 0, 0), (73, 0))]], lambda at, n: bot.use(at, 1, None))
+    lab.run("gamemode 0 probe")
+    click("hit redstone ore", 4, lambda n: [[((0, 0, 0), (73, 0))]], lambda at, n: bot.hit(at))
+
+    def step(at, n):
+        bot.move(at[0] + 0.5, at[1] + 1.0, at[2] + 0.5, True)
+        lab.wait(2)
+        bot.move(at[0] + 0.7, at[1] + 1.0, at[2] + 0.5, True)
+
+    click("walk over redstone ore", 4, lambda n: [[((0, 0, 0), (73, 0))]], step, 8)
+    lab.run("gamemode 1 probe")
+    click("summon a pig on redstone ore", 4, lambda n: [[((0, 0, 0), (73, 0))]], lambda at, n: lab.type(f"summon Pig {at[0] + 0.5} {at[1] + 1.2} {at[2] + 0.5}"), 20)
+    beds = [STONE, AIR, WATER, (20, 0), (78, 3), (37, 0), (85, 0), (10, 0)]
+    ice = lambda n: [[((0, -2, 0), STONE), ((0, -1, 0), beds[n % 8])], [((0, 0, 0), (79, 0))]]
+    click("creative breaks ice", 8, ice, lambda at, n: bot.hit(at))
+
+    def mine(at, n):
+        lab.run("gamemode 0 probe", "clear probe", "give probe diamond_pickaxe 1 0" + (" {ench:[{id:33,lvl:1}]}" if n >= 8 else ""), "effect probe 3 9999 9", settle=3)
+        bot.move(at[0] + 0.5, at[1] + 1, at[2] + 0.5)
+        lab.wait(4)
+        bot.hit(at)
+        lab.wait(12)
+        bot.send(7, b"\x02" + __import__("server189").position(at) + b"\x01")
+        lab.wait(6)
+
+    click("survival breaks ice, then with silk touch", 16, ice, mine)
+    lab.run("gamemode 1 probe", "clear probe")
+    grounds = [STONE, (5, 0), (87, 0), (2, 0), (20, 0), (46, 0), (35, 0), (12, 0)]
+    for item, name in ((385, "fire charge"), (259, "flint and steel")):
+        bot.hold(item)
+        click(f"{name} on the ground", 8, lambda n: [[((0, -1, 0), grounds[n])]], lambda at, n: bot.use(add(at, (0, -1, 0)), 1, (item, 1, 0)))
+        click(f"{name} against a wall", 2, lambda n: [[((0, 0, 1), (5, 0) if n else STONE)]], lambda at, n: bot.use(add(at, (0, 0, 1)), 2, (item, 1, 0)))
+    bot.hold(None)
+    click("use a note block 26 times", 1, lambda n: [[((0, 0, 0), (25, 0))]], lambda at, n: [(bot.use(at, 1, None), lab.wait(2)) for _ in range(26)], 4)
+    click("use a covered note block", 1, lambda n: [[((0, 0, 0), (25, 0)), ((0, 1, 0), STONE)]], lambda at, n: bot.use(at, 2, None), 4)
+    click("hit a note block in creative", 1, lambda n: [[((0, 0, 0), (25, 0))]], lambda at, n: bot.hit(at), 4)
+    lab.run("gamemode 0 probe")
+    click("hit a note block in survival", 1, lambda n: [[((0, 0, 0), (25, 0))]], lambda at, n: bot.hit(at), 4)
+    lab.run("gamemode 1 probe")
+    for record in (2256, 2258, 2267):
+        bot.hold(record)
+        click(f"record {record} into a jukebox and out again", 1, lambda n: [[((0, 0, 0), (84, 0))]], lambda at, n: (bot.use(at, 1, (record, 1, 0)), lab.wait(5), bot.use(at, 1, (record, 1, 0)), lab.wait(5), bot.use(at, 1, (record, 1, 0)), lab.wait(5), lab.run(put(at, AIR))), 20)
+        click(f"record {record}, then broken by hand", 1, lambda n: [[((0, 0, 0), (84, 0))]], lambda at, n: (bot.use(at, 1, (record, 1, 0)), lab.wait(5), bot.hit(at)), 20)
+    bot.hold(None)
+    click("use a daylight sensor twice", 1, lambda n: [[((0, 0, 0), (151, 0)), ((1, 0, 0), DUST)]], lambda at, n: (lab.wait(30), bot.use(at, 1, None), lab.wait(30), bot.use(at, 1, None)), 30)
+
+    def open_chest(at, n):
+        bot.use(at, 1, None)
+        lab.wait(30)
+        bot.send(0x0D, bytes([bot.window[0]]))
+
+    chest = lambda n: [[((0, 0, 0), (146, 3)), ((1, 0, 0), DUST), ((0, -1, 1), DUST), ((-1, 0, 0), STONE)], [((-2, 0, 0), DUST), ((1, -1, 1), DUST)]]
+    click("open a trapped chest", 1, chest, open_chest, 30)
+    click("string is cut by hand and by shears", 2, lambda n: [[((-2, 0, 0), STONE), ((4, 0, 0), STONE)], [((3, 0, 0), (131, 1)), *[((i, 0, 0), (132, 0)) for i in (0, 1, 2)]], [((-1, 0, 0), (131, 3))], [((-2, 1, 0), DUST)]],
+          lambda at, n: (bot.hold(359 if n else None), lab.wait(4), bot.hit(at)), 30)
+    bot.hold(None)
+    lab.write("hands.json", out)
+
+
 # ------------------------------------------------------------------ saved ticks
 
 FAR = 2000
@@ -822,10 +1169,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--only", nargs="+", default=["supports", "saved", "circuits"])
+    ap.add_argument("--only", nargs="+", default=["supports", "circuits", "growth", "winter", "hands", "saved"])
     args = ap.parse_args()
     for part in args.only:
-        lab = Lab(args.work, os.path.abspath(args.out), world=part)
+        preset = "3;7,2*1,1;12;" if part == "winter" else "3;7,2*1,1;1;"
+        lab = Lab(args.work, os.path.abspath(args.out), preset=preset, world=part)
         try:
             lab.clock()
             globals()[part](lab)
