@@ -441,13 +441,15 @@ fn carried(came: &[Vec<u8>]) -> i32 {
 #[test]
 fn keep_inventory_keeps_items_and_experience_through_a_death() {
     for (rule, kept) in [
-        ("keep_inventory true", true),
         ("keep_inventory false", false),
+        ("keep_inventory true", true),
     ] {
         with_rules(&[rule], |_, client| {
             client.run("give @s stone 64");
             client.run("give @s diamond 3");
             client.run("xp set @s 12 levels");
+            // So far away that nobody gets the orbs after the respawn.
+            client.run("tp 40.5 -60 40.5");
             let mut came = client.run("kill @s");
             came.extend(client.wait(0.3));
             let ids = EntityIds::default();
