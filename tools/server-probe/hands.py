@@ -41,11 +41,11 @@ X, Y, Z = 0, 100, 2
 DOWN, UP, NORTH, SOUTH, WEST, EAST = range(6)
 # Where a face is hit when nothing else is said.
 CURSOR = {DOWN: (0.5, 0, 0.5), UP: (0.5, 1, 0.5), NORTH: (0.5, 0.75, 0), SOUTH: (0.5, 0.75, 1), WEST: (0, 0.75, 0.5), EAST: (1, 0.75, 0.5)}
-# The eyes are 1.62 above the feet: 39 degrees down meets the floor where the clicked block stands.
-PITCH = 39.0
+# From three blocks away and 1.62 above the floor this looks at the middle of the floor below the clicked block.
+PITCH = 28.37
 QUIET = {
     0x2B, 0x6F, 0x2F, 0x2C, 0x25, 0x0B, 0x0C, 0x0D, 0x44, 0x43, 0x33, 0x34, 0x35, 0x36, 0x23, 0x51, 0x5C, 0x66, 0x65, 0x81,
-    0x82, 0x4C, 0x7D, 0x7E, 0x48, 0x49, 0x4A, 0x80, 0x00,
+    0x82, 0x4C, 0x7D, 0x7E, 0x48, 0x49, 0x4A, 0x80, 0x00, 0x21,
 }
 
 
@@ -253,6 +253,9 @@ class Player:
     def use(self, hand, yaw, pitch):
         self.guest.send(0x40, lan.varint(hand) + self.next() + struct.pack(">ff", yaw, pitch))
 
+    def use_entity(self, hand, entity):
+        self.guest.send(0x19, lan.varint(entity) + lan.varint(0) + lan.varint(hand) + b"\x00")
+
     def hit(self, place, face):
         self.guest.send(0x28, lan.varint(0) + pack_place(*place) + bytes([face]) + self.next())
 
@@ -261,7 +264,7 @@ class Probe:
     def __init__(self, server, names, out, shard):
         self.server, self.names, self.out = server, names, out
         self.marks = self.asked = self.clicks = self.silent = 0
-        self.shard, self.turn = shard, 0
+        self.shard, self.turn, self.world = shard, 0, None
         self.a, self.b = Player("Alice", 1), Player("Bob", 2)
 
     def console(self, *commands):
@@ -305,8 +308,23 @@ class Probe:
         found = [self.names.read(number, body) for number, body in player.packets[start:end]]
         return [packet for packet in found if packet and not (packet[0] == "text" and "mark-" in str(packet[1]))]
 
+    def within(self, command):
+        return f"execute in {self.world} run {command}" if self.world else command
+
+    def newest(self):
+        """The entity that appeared last."""
+        found = [body for number, body in self.a.packets if number == 0x01]
+        return lan.read_varint(found[-1], 0)[0] if found else 0
+
+    def move(self, *commands):
+        """Lets both players arrive where the commands put them."""
+        self.console(*commands)
+        for _ in range(20):
+            self.settle(0, 0)
+        time.sleep(1)
+
     def click(self, case):
-        """`case`: `blocks` by cell, `item`, `off`, `hand`, `face`, `cursor`, `how` (on, item, both, hit), `mode`, `yaw`,
+        """`case`: `blocks` by cell, `at` (the clicked cell), `item`, `off`, `hand`, `face`, `cursor`, `how` (on, item, both, hit, entity), `mode`, `yaw`,
         `pitch`, `sneak`, `before` and `after` (commands), `ticks` to wait, `ask` (commands whose answers are kept)."""
         self.turn += 1
         if self.turn % self.shard[1] != self.shard[0]:
@@ -318,13 +336,16 @@ class Probe:
         with b.heard:
             b.packets.clear()
         mode = case.get("mode", "survival")
-        setup = ["kill @e[type=!player]", "fill -2 100 -1 3 105 6 air strict", "clear Alice"]
+        setup = [
+            "kill @e[type=!player]", self.within("fill -9 100 -8 9 104 11 air strict"),
+            self.within(f"fill -1 {Y - 1} {Z - 1} 1 {Y - 1} {Z + 1} bedrock strict"), "clear Alice",
+        ]
         if mode != getattr(self, "mode", None):
             setup.insert(0, f"gamemode {mode} Alice")
             self.mode = mode
-        for cell, state in case.get("blocks", {}).items():
+        for cell, state in {"0 -1 0": "grass_block", **case.get("blocks", {})}.items():
             dx, dy, dz = map(int, cell.split())
-            setup.append(f"setblock {X + dx} {Y + dy} {Z + dz} {state} strict")
+            setup.append(self.within(f"setblock {X + dx} {Y + dy} {Z + dz} {state} strict"))
         if case.get("item"):
             setup.append(f"item replace entity Alice weapon.mainhand with {case['item']}")
         if case.get("off"):
@@ -332,17 +353,20 @@ class Probe:
         self.console(*setup, *case.get("before", []))
         if case.get("sneak"):
             a.guest.send(0x2A, bytes([0x20]))
-        at_a, at_b = self.settle(0, 0)
+        at_a, at_b = self.settle(*self.settle(0, 0))
+        place = tuple(map(sum, zip((X, Y, Z), case.get("at", (0, 0, 0)))))
         hand, how, face = case.get("hand", 0), case.get("how", "on"), case.get("face", UP)
         for _ in range(case.get("times", 1)):
             if how in ("on", "both"):
-                a.use_on(hand, (X, Y, Z), face, case.get("cursor", CURSOR[face]), case.get("inside", False))
+                a.use_on(hand, place, face, case.get("cursor", CURSOR[face]), case.get("inside", False))
             if how in ("item", "both"):
                 a.use(hand, case.get("yaw", 0.0), case.get("pitch", PITCH))
             if how == "hit":
-                a.hit((X, Y, Z), face)
+                a.hit(place, face)
+            if how == "entity":
+                a.use_entity(hand, self.newest())
         last = a.sequence
-        answered = a.wait(at_a, lambda number, body: number == 0x04 and lan.read_varint(body, 0)[0] >= last, 5)
+        answered = at_a if how == "entity" else a.wait(at_a, lambda number, body: number == 0x04 and lan.read_varint(body, 0)[0] >= last, 5)
         end_a, end_b = self.settle(answered or at_a, at_b)
         now_a, now_b = self.read(a, at_a, end_a), self.read(b, at_b, end_b)
         entry = {"case": {key: value for key, value in case.items() if key not in ("before", "after")}}
@@ -372,7 +396,7 @@ class Probe:
             self.console(*case["after"])
         if case.get("sneak"):
             a.guest.send(0x2A, bytes([0]))
-        quiet = all(packet[0] in ("ack", "block", "swing") for packet in now_a) and not [p for p in now_b if p[0] != "swing"]
+        quiet = all(packet[0] in ("ack", "block", "swing") for packet in now_a) and not [p for p in now_b if p[0] not in ("swing", "equipment")]
         # The server sends the clicked cell and the one beside it again, whatever happens.
         asked = {cell: state for cell, state in case.get("blocks", {}).items()}
         for packet in now_a:
@@ -391,6 +415,7 @@ class Probe:
 
 # ---------------------------------------------------------------- what is asked
 
+PARTS = {}
 AXE, HOE, SHOVEL, SHEARS, FLINT = "iron_axe", "iron_hoe", "iron_shovel", "shears", "flint_and_steel"
 TOOLS = [AXE, HOE, SHOVEL, SHEARS, FLINT, "fire_charge 3", "honeycomb 3"]
 HELD = [
@@ -405,33 +430,277 @@ def all_blocks(probe):
     return [name[10:] for name in probe.names.blocks]
 
 
-def smoke(probe):
-    for item, block in [(AXE, "oak_log[axis=x]"), (HOE, "grass_block"), (SHOVEL, "grass_block"), (SHEARS, "pumpkin"), ("honeycomb 3", "copper_block"), (FLINT, "stone"), (None, "stone"), (None, "note_block"), (None, "sweet_berry_bush[age=3]")]:
-        probe.click({"blocks": {"0 0 0": block}, "item": item, "ticks": 2, "keep": True})
-    for item in ("bucket 3", "water_bucket", "glass_bottle 3"):
-        for block in ("water", "oak_slab[waterlogged=true]", "oak_slab", "air"):
-            probe.click({"blocks": {"0 0 0": block}, "item": item, "how": "item", "ticks": 2, "keep": True})
+def part(function):
+    PARTS[function.__name__] = function
+    return function
 
 
+def states(probe, name):
+    return [probe.names.states[state["id"]] for state in probe.names.blocks[f"minecraft:{name}"]["states"]]
+
+
+@part
 def tools(probe):
+    probe.ask("tick freeze")
     for item in TOOLS:
         for block in all_blocks(probe):
             probe.click({"blocks": {"0 0 0": block}, "item": item})
 
 
+@part
 def held(probe):
     for item in HELD:
         for block in all_blocks(probe):
             probe.click({"blocks": {"0 0 0": block}, "item": item})
 
 
+@part
 def fluids(probe):
+    probe.ask("tick freeze")
     for item in FLUIDS:
         for block in all_blocks(probe):
             probe.click({"blocks": {"0 0 0": block}, "item": item, "how": "item"})
 
 
-PARTS = {name: value for name, value in list(globals().items()) if name in ("smoke", "tools", "held", "fluids")}
+@part
+def each_state(probe):
+    """Every state of the blocks a tool changes."""
+    probe.ask("tick freeze")
+    asked = [
+        (r"_log$|_wood$|_stem$|_hyphae$|bamboo_block$", [AXE]), ("copper|lightning_rod", [AXE, "honeycomb 3"]),
+        ("campfire$", [SHOVEL, FLINT, "fire_charge 3"]), ("candle$|candle_cake$", [None, FLINT, "fire_charge 3"]),
+        ("^(kelp|cave_vines|weeping_vines|twisting_vines)$", [SHEARS]), ("^(beehive|bee_nest)$", [SHEARS, "glass_bottle 3"]),
+        ("^(grass_block|podzol|mycelium|farmland)$", [HOE, SHOVEL]),
+    ]
+    for pattern, items in asked:
+        for name in all_blocks(probe):
+            if not re.search(pattern, name) or name.startswith("stripped_") or name.endswith("_ore"):
+                continue
+            for item in items:
+                for state in states(probe, name):
+                    probe.click({"blocks": {"0 0 0": state}, "item": item})
+
+
+@part
+def answers(probe):
+    """Blocks that answer a click by themselves: every state (at most 64) with an empty hand and a stone."""
+    names = [
+        "repeater", "comparator", "note_block", "daylight_detector", "redstone_wire", "jukebox", "lectern", "dragon_egg", "sweet_berry_bush",
+        "composter", "cake", "respawn_anchor", "lever", "stone_button", "oak_button", "oak_door", "oak_trapdoor",
+        "oak_fence_gate", "copper_door", "copper_trapdoor", "decorated_pot", "copper_golem_statue", "end_portal_frame", "tnt", "glow_lichen",
+    ]
+    choose = random.Random(774)
+    for name in names:
+        chosen = states(probe, name)
+        if len(chosen) > 64:
+            chosen = choose.sample(chosen, 64)
+        for state in chosen:
+            for item in (None, "stone 3"):
+                probe.click({"blocks": {"0 0 0": state}, "item": item, "keep": True, "ticks": 2})
+    for name in ("cave_vines", "cave_vines_plant"):
+        for state in states(probe, name):
+            for item in (None, "stone 3"):
+                probe.click({"blocks": {"0 0 0": state, "0 1 0": "stone"}, "item": item, "face": NORTH, "keep": True, "ticks": 2})
+    for state in states(probe, "bell"):
+        for face in range(6):
+            for height in (0.3, 0.8, 0.82, 0.9):
+                cursor = list(CURSOR[face])
+                cursor[1] = cursor[1] if face < 2 else height
+                probe.click({"blocks": {"0 0 0": state}, "item": "stone 3", "face": face, "cursor": cursor, "ticks": 2, "keep": True})
+    for name in ("oak_shelf", "chiseled_bookshelf"):
+        for face in range(6):
+            for item in (None, "stone 3", "book 3"):
+                probe.click({"blocks": {"0 0 0": name}, "item": item, "face": face, "keep": True})
+    for above in ("air", "stone", "glass", "torch", "oak_slab[type=top]", "white_wool", "skeleton_skull", "creeper_head", "player_head", "water", "short_grass"):
+        probe.click({"blocks": {"0 0 0": "note_block", "0 1 0": above}, "item": None, "ticks": 2, "keep": True})
+        probe.click({"blocks": {"0 0 0": "note_block[note=5]", "0 1 0": above}, "item": None, "how": "hit", "ticks": 2, "keep": True})
+    for head in ("skeleton_skull 3", "creeper_head 3", "player_head 3", "stone 3"):
+        for face in (UP, NORTH):
+            probe.click({"blocks": {"0 0 0": "note_block"}, "item": head, "face": face, "ticks": 2, "keep": True})
+    for instrument in ("harp", "basedrum", "snare", "hat", "bass", "flute", "bell", "guitar", "chime", "xylophone", "iron_xylophone", "cow_bell", "didgeridoo", "bit", "banjo", "pling", "zombie", "skeleton", "creeper", "dragon", "wither_skeleton", "piglin", "custom_head"):
+        for note in (0, 12):
+            probe.click({"blocks": {"0 0 0": f"note_block[instrument={instrument},note={note}]"}, "item": None, "ticks": 2, "keep": True})
+
+
+@part
+def sneaking(probe):
+    """The same clicks with the sneak key, in the other game modes and with the other hand."""
+    pairs = [
+        (AXE, "oak_log"), (HOE, "grass_block"), (SHOVEL, "grass_block"), (SHOVEL, "campfire"), (SHEARS, "pumpkin"), (SHEARS, "beehive[honey_level=5]"),
+        ("honeycomb 3", "copper_block"), (AXE, "waxed_copper_block"), (AXE, "exposed_copper"), (FLINT, "stone"), ("fire_charge 3", "stone"),
+        (FLINT, "campfire[lit=false]"), (FLINT, "candle"), (FLINT, "tnt"), ("glass_bottle 3", "beehive[honey_level=5]"), ("water_bucket", "stone"),
+        ("powder_snow_bucket", "stone"), ("bucket", "water"), ("bucket 3", "lava"), ("bucket 3", "powder_snow"), ("lava_bucket", "stone"),
+        ("glass_bottle 3", "water"), ("cod_bucket", "stone"), ("lily_pad 3", "water"), ("glass_bottle", "water"), ("glass_bottle", "beehive[honey_level=5]"),
+        *((item, block) for block in (
+            "note_block", "repeater", "comparator", "daylight_detector", "redstone_wire", "lectern", "jukebox", "sweet_berry_bush[age=3]",
+            "cave_vines[berries=true]", "oak_door", "anvil", "loom", "enchanting_table", "dispenser", "ender_chest", "beacon", "flower_pot",
+            "candle[lit=true]", "potted_poppy", "oak_trapdoor", "barrel", "bell",
+        ) for item in (None, "stone 3")),
+    ]
+    for item, block in pairs:
+        how = "both" if item and re.search("bucket|bottle|lily", item) and "beehive" not in block else "on"
+        case = {"blocks": {"0 0 0": block}, "item": item, "how": how, "keep": True, "ticks": 1}
+        for more in ({}, {"sneak": True}, {"mode": "creative"}, {"mode": "adventure"}, {"mode": "spectator"}, {"mode": "creative", "sneak": True}):
+            probe.click({**case, **more})
+        if item:
+            probe.click({**case, "item": None, "off": item, "hand": 1})
+            probe.click({**case, "item": "stick", "off": item, "hand": 1})
+            probe.click({**case, "item": None, "off": item, "hand": 1, "sneak": True})
+    for off in ("shield", "stone", "totem_of_undying"):
+        for item, block in ((AXE, "oak_log"), (AXE, "oxidized_copper"), (HOE, "dirt"), (SHOVEL, "dirt"), (SHEARS, "pumpkin")):
+            for sneak in (False, True):
+                probe.click({"blocks": {"0 0 0": block}, "item": item, "off": off, "sneak": sneak, "keep": True})
+    for name, most in (("iron_axe", 250), ("iron_hoe", 250), ("iron_shovel", 250), ("shears", 238), ("flint_and_steel", 64)):
+        block = {"iron_axe": "oak_log", "shears": "pumpkin", "flint_and_steel": "stone"}.get(name, "grass_block")
+        for damage in (most - 2, most - 1):
+            probe.click({"blocks": {"0 0 0": block}, "item": f"{name}[damage={damage}]", "keep": True})
+
+
+@part
+def places(probe):
+    """Which face is clicked, what is above the block, and where fire can stand."""
+    for item in (HOE, SHOVEL):
+        for block in ("grass_block", "dirt", "dirt_path", "coarse_dirt", "rooted_dirt", "podzol", "mycelium", "farmland", "mud", "campfire"):
+            for face in range(6):
+                probe.click({"blocks": {"0 0 0": block}, "item": item, "face": face, "keep": True})
+            for above in ("stone", "short_grass", "snow", "water", "torch", "oak_slab[type=top]", "glass", "cave_air", "light", "moss_carpet", "chest", "oak_leaves", "fire", "structure_void"):
+                probe.click({"blocks": {"0 0 0": block, "0 1 0": above}, "item": item, "keep": True})
+    for name in ("wooden", "stone", "golden", "copper", "diamond", "netherite"):
+        for tool, block in (("axe", "oak_log"), ("hoe", "dirt"), ("shovel", "dirt")):
+            probe.click({"blocks": {"0 0 0": block}, "item": f"{name}_{tool}", "keep": True})
+    for block, item in (("pumpkin", SHEARS), ("rooted_dirt", HOE)):
+        for face in range(6):
+            for yaw in (0, 50, 90, 180, 270):
+                probe.console(f"tp Alice 0.5 100 -0.5 {yaw} 30")
+                probe.settle(0, 0)
+                probe.click({"blocks": {"0 0 0": block}, "item": item, "face": face, "yaw": yaw, "keep": True})
+    probe.move("tp Alice 0.5 100 -0.5 0 0")
+    for item in (FLINT, "fire_charge 3"):
+        for block in ("stone", "oak_planks", "soul_sand", "soul_soil", "netherrack", "glass", "oak_slab", "oak_slab[type=top]", "oak_leaves", "white_wool", "ice", "sand", "magma_block", "bedrock", "oak_fence", "chest", "oak_log", "farmland", "dirt_path", "cactus", "hay_block"):
+            for face in range(6):
+                probe.click({"blocks": {"0 0 0": block}, "item": item, "face": face, "keep": True, "ticks": 3})
+                if face != UP:
+                    probe.click({"blocks": {"0 1 0": block, "0 0 0": "air"}, "item": item, "face": face, "at": [0, 1, 0], "keep": True, "ticks": 3})
+        for beside in ("water", "water[level=3]", "lava", "short_grass", "snow", "torch", "fire", "cave_air", "oak_slab", "light", "vine[south=true]", "powder_snow", "structure_void", "seagrass"):
+            probe.click({"blocks": {"0 0 0": "stone", "0 1 0": beside}, "item": item, "keep": True})
+        for block in ("short_grass", "fern", "dead_bush", "snow", "snow[layers=3]", "vine[north=true]", "fire", "soul_fire", "torch", "water", "glow_lichen[down=true]", "crimson_roots"):
+            for face in (UP, NORTH):
+                probe.click({"blocks": {"0 0 0": block}, "item": item, "face": face, "keep": True})
+        for around in ({"1 1 0": "oak_planks"}, {"-1 1 0": "oak_planks"}, {"0 1 1": "oak_planks"}, {"0 1 -1": "oak_planks"}, {"0 2 0": "oak_planks"}, {"1 1 0": "oak_planks", "0 2 0": "oak_planks"}):
+            for base in ("stone", "glass", "oak_planks", "oak_slab", "soul_sand"):
+                probe.click({"blocks": {"0 0 0": base, **around}, "item": item, "keep": True})
+    for pair in (("waxed_copper_chest[facing=north,type=left]", "waxed_copper_chest[facing=north,type=right]"), ("copper_chest[facing=north,type=left]", "copper_chest[facing=north,type=right]"), ("exposed_copper_chest[facing=north,type=left]", "exposed_copper_chest[facing=north,type=right]")):
+        for item in (AXE, "honeycomb 3"):
+            for sneak in (False, True):
+                probe.click({"blocks": {"0 0 0": pair[0], "1 0 0": pair[1]}, "item": item, "sneak": sneak, "keep": True})
+                probe.click({"blocks": {"0 0 0": pair[0], "-1 0 0": pair[1]}, "item": item, "sneak": sneak, "keep": True})
+    for kind in ("waxed_copper_door", "copper_door", "exposed_copper_door"):
+        for item in (AXE, "honeycomb 3"):
+            probe.click({"blocks": {"0 0 0": f"{kind}[half=lower]", "0 1 0": f"{kind}[half=upper]"}, "item": item, "keep": True, "sneak": True})
+            probe.click({"blocks": {"0 -1 0": f"{kind}[half=lower]", "0 0 0": f"{kind}[half=upper]"}, "item": item, "keep": True, "sneak": True})
+
+
+@part
+def samples(probe):
+    """What is left to chance: where things fly, how many there are and how high a sound is."""
+    probe.ask("tick freeze")
+    often = [
+        ("pumpkin", SHEARS, NORTH, 120), ("pumpkin", SHEARS, EAST, 60), ("pumpkin", SHEARS, UP, 120), ("sweet_berry_bush[age=2]", None, UP, 200), ("sweet_berry_bush[age=3]", None, UP, 300),
+        ("cave_vines[berries=true]", None, UP, 200), ("cave_vines_plant[berries=true]", None, UP, 60), ("beehive[honey_level=5]", SHEARS, NORTH, 120), ("rooted_dirt", HOE, UP, 120),
+        ("rooted_dirt", HOE, NORTH, 60), ("stone", FLINT, UP, 200), ("stone", "fire_charge 3", UP, 200), ("campfire[lit=false]", FLINT, UP, 100), ("campfire[lit=false]", "fire_charge 3", UP, 100),
+        ("candle", FLINT, UP, 60), ("oak_log", AXE, UP, 20), ("repeater", None, UP, 20), ("comparator", None, UP, 20), ("daylight_detector", None, UP, 20), ("flower_pot", "poppy 3", UP, 20),
+        ("beehive[honey_level=5]", "glass_bottle 3", NORTH, 20), ("campfire", SHOVEL, UP, 20), ("dragon_egg", None, UP, 400), ('jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_cat",count:1}}', None, UP, 200),
+        ("redstone_wire", None, UP, 5), ("honey_block", None, UP, 2),
+    ]
+    for block, item, face, count in often:
+        for _ in range(count):
+            probe.click({"blocks": {"0 0 0": block}, "item": item, "face": face, "keep": True})
+    for block, item in (("water", "bucket"), ("lava", "bucket"), ("powder_snow", "bucket"), ("stone", "water_bucket"), ("stone", "lava_bucket"), ("water", "glass_bottle")):
+        for _ in range(20):
+            probe.click({"blocks": {"0 0 0": block}, "item": item, "how": "item", "keep": True})
+
+
+FISH = ["cod_bucket", "salmon_bucket", "pufferfish_bucket", "tropical_fish_bucket", "axolotl_bucket", "tadpole_bucket"]
+
+
+def pouring(probe):
+    """Buckets and bottles by the look of the player: which cell is filled or emptied."""
+    for item in ("water_bucket", "lava_bucket", *FISH):
+        for block in ("stone", "oak_slab", "oak_slab[type=top]", "oak_fence", "short_grass", "torch", "oak_sapling", "snow", "water[level=3]", "lava[level=3]", "air", "chest[facing=north]", "kelp", "oak_leaves", "sugar_cane", "redstone_wire", "rail", "light"):
+            probe.click({"blocks": {"0 0 0": block}, "item": item, "how": "item", "keep": True, "ask": ["execute as @e[type=!player] run data get entity @s"]})
+        probe.click({"blocks": {"0 0 0": "stone"}, "item": item, "keep": True})
+
+
+@part
+def pour(probe):
+    look = ["execute as @e[type=!player] run data get entity @s"]
+    probe.ask("tick freeze")
+    pouring(probe)
+    for item in ("water_bucket", "cod_bucket"):
+        for sneak in (False, True):
+            for block in ("oak_slab", "oak_fence", "chest[facing=north]", "cauldron", "stone", "barrier"):
+                probe.click({"blocks": {"0 0 0": block}, "item": item, "how": "item", "sneak": sneak, "keep": True})
+    for wide in (0.0, 90.0, 180.0, -90.0):
+        for pitch in (0.0, 20.0, 89.0, -89.0):
+            box = {f"{x} {y} {z}": "stone" for x in (-2, 0, 2) for y in (0, 1, 2) for z in (-5, -3, -1) if (x, z) != (0, -3)}
+            box["0 3 -3"] = "stone"
+            probe.click({"blocks": box, "item": "water_bucket", "how": "item", "yaw": wide, "pitch": pitch, "keep": True})
+    for named in ('cod_bucket[bucket_entity_data={Health:2.0f,NoAI:1b},custom_name="Fred"]', 'tropical_fish_bucket[tropical_fish/pattern="clayfish",tropical_fish/base_color="red",tropical_fish/pattern_color="blue"]', 'salmon_bucket[salmon/size="large"]', 'axolotl_bucket[axolotl/variant="blue",bucket_entity_data={Age:-500,HuntingCooldown:20L}]', "pufferfish_bucket[bucket_entity_data={PuffState:2}]", "tadpole_bucket[bucket_entity_data={Age:70}]"):
+        probe.click({"blocks": {"0 0 0": "stone"}, "item": named, "how": "item", "keep": True, "ask": look})
+    for _ in range(60):
+        probe.click({"blocks": {"0 0 0": "stone"}, "item": "tropical_fish_bucket", "how": "item", "keep": True, "ask": look})
+        probe.click({"blocks": {"0 0 0": "stone"}, "item": "salmon_bucket", "how": "item", "keep": True, "ask": look})
+    for kind in ("cod", "salmon", "pufferfish", "tropical_fish", "axolotl", "tadpole"):
+        for item in ("water_bucket", "bucket", "lava_bucket", "cod_bucket"):
+            probe.click({"blocks": {"0 0 0": "water"}, "item": item, "how": "entity", "before": [f"summon {kind} 0.5 100 1.5"], "keep": True})
+        probe.click({"blocks": {"0 0 0": "water"}, "item": "water_bucket", "how": "entity", "before": [f'summon {kind} 0.5 100 1.5 {{CustomName:"Fred",Health:1.0f,NoGravity:1b}}'], "keep": True})
+        probe.click({"blocks": {"0 0 0": "water"}, "item": "water_bucket", "how": "entity", "mode": "creative", "before": [f"summon {kind} 0.5 100 1.5"], "keep": True})
+    full = [f"item replace entity Alice container.{slot} with dirt 64" for slot in range(1, 36)]
+    for mode in ("survival", "creative"):
+        for item, block in (("bucket 3", "water"), ("bucket", "water"), ("glass_bottle 3", "water"), ("bucket 3", "powder_snow"), ("bucket 3", "lava"), ("water_bucket", "stone")):
+            probe.click({"blocks": {"0 0 0": block}, "item": item, "how": "item", "mode": mode, "before": full, "keep": True})
+            probe.click({"blocks": {"0 0 0": block}, "item": item, "how": "item", "mode": mode, "before": ["item replace entity Alice container.5 with water_bucket", 'item replace entity Alice container.6 with potion[potion_contents={potion:"minecraft:water"}]'], "keep": True})
+    for how_far in range(0, 24):
+        place = 2 - 4.5 + (how_far - 12) * 0.01
+        probe.console(f"tp Alice 0.5 99.88 {place} 0 0")
+        probe.settle(0, 0)
+        for mode in ("survival", "creative"):
+            shift = 0 if mode == "survival" else -0.5
+            probe.console(f"tp Alice 0.5 99.88 {place + shift} 0 0")
+            probe.click({"blocks": {"0 1 0": "stone"}, "item": "water_bucket", "how": "item", "pitch": 0.0, "mode": mode, "keep": True, "z": place + shift})
+    probe.move("tp Alice 0.5 100 -0.5 0 0")
+    for item in ("lily_pad 3", "frogspawn 3"):
+        for block in ("water", "water[level=3]", "ice", "frosted_ice", "oak_slab[type=top,waterlogged=true]", "oak_slab[waterlogged=true]", "lava", "stone", "seagrass", "kelp", "bubble_column", "packed_ice"):
+            for above in ("air", "short_grass", "stone", "snow", "lily_pad"):
+                for how in ("item", "on"):
+                    probe.click({"blocks": {"0 0 0": block, "0 1 0": above}, "item": item, "how": how, "keep": True})
+    probe.ask("tick unfreeze")
+    for item in ("water_bucket", "lava_bucket"):
+        for block in ("stone", "oak_slab", "air"):
+            probe.click({"blocks": {"0 0 0": block}, "item": item, "how": "item", "keep": True, "ticks": 40})
+
+
+@part
+def nether(probe):
+    """Water in the Nether."""
+    probe.world = "minecraft:the_nether"
+    probe.move(
+        "execute in minecraft:the_nether run forceload add -16 -16 15 15", "execute in minecraft:the_nether run fill -12 97 -12 12 99 14 bedrock",
+        "execute in minecraft:the_nether run fill -12 100 -12 12 112 14 air", "execute in minecraft:the_nether run tp Alice 0.5 100 -0.5 0 0",
+        "execute in minecraft:the_nether run tp Bob 0.5 100 -5.5 0 0",
+    )
+    probe.ask("tick freeze")
+    pouring(probe)
+    for _ in range(40):
+        probe.click({"blocks": {"0 0 0": "stone"}, "item": "water_bucket", "how": "item", "keep": True})
+    for block in ("water", "lava", "oak_slab[waterlogged=true]"):
+        for item in ("bucket 3", "glass_bottle 3"):
+            probe.click({"blocks": {"0 0 0": block}, "item": item, "how": "item", "keep": True})
+    probe.click({"blocks": {"0 0 0": "stone"}, "item": "powder_snow_bucket", "keep": True})
+    for mode in ("survival", "creative"):
+        probe.click({"blocks": {"0 0 0": "stone"}, "item": "water_bucket", "how": "item", "mode": mode, "keep": True})
+    for block in ("stone", "soul_sand", "netherrack", "oak_planks"):
+        probe.click({"blocks": {"0 0 0": block}, "item": FLINT, "keep": True})
 
 
 def start(args):
@@ -466,7 +735,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--work", required=True)
     parser.add_argument("--out", required=True)
-    parser.add_argument("--part", required=True, choices=sorted(PARTS))
+    parser.add_argument("--part", required=True, help="one or more of " + ", ".join(sorted(PARTS)) + ", joined by +")
     parser.add_argument("--shard", default="0/1")
     args = parser.parse_args()
     shard = tuple(map(int, args.shard.split("/")))
@@ -474,17 +743,20 @@ def main():
     try:
         with open(args.out, "w") as out:
             probe = Probe(server, names, out, shard)
-            rules = ["random_tick_speed 0", "advance_time false", "advance_weather false", "spawn_mobs false", "fire_spread_radius_around_player 0"]
+            rules = ["random_tick_speed 0", "advance_time false", "advance_weather false", "spawn_mobs false", "fire_spread_radius_around_player 0", "show_advancement_messages false"]
             first = probe.ask(
-                *(f"gamerule {rule}" for rule in rules), "time set noon", "fill -6 99 -6 6 99 8 bedrock", "forceload add -16 -16 15 15",
-                "tp Alice 0.5 100 0.5 0 0", "tp Bob 0.5 100 -3.5 0 0", "effect give @a resistance infinite 255 true",
-                "effect give @a fire_resistance infinite 0 true", "tick rate 400",
+                *(f"gamerule {rule}" for rule in rules), "time set noon", "fill -12 99 -12 12 99 14 bedrock", "forceload add -16 -16 15 15",
+                "tp Alice 0.5 100 -0.5 0 0", "tp Bob 0.5 100 -5.5 0 0", "effect give @a resistance infinite 255 true",
+                "effect give @a fire_resistance infinite 0 true", "tick rate 300",
             )
             print("\n".join(first), flush=True)
-            began = time.time()
-            PARTS[args.part](probe)
-            out.write(json.dumps({"clicks": probe.clicks, "silent": probe.silent}) + "\n")
-            print(f"{args.part}: {probe.clicks} clicks, {probe.silent} without an effect, {time.time() - began:.0f} s", flush=True)
+            for name in args.part.split("+"):
+                began, probe.clicks, probe.silent = time.time(), 0, 0
+                probe.ask("tick unfreeze")
+                out.write(json.dumps({"part": name}) + "\n")
+                PARTS[name](probe)
+                out.write(json.dumps({"clicks": probe.clicks, "silent": probe.silent}) + "\n")
+                print(f"{name}: {probe.clicks} clicks, {probe.silent} without an effect, {time.time() - began:.0f} s", flush=True)
     finally:
         server.stop()
         shutil.copy(os.path.join(root, "server.log"), args.out + ".log")
