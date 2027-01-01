@@ -1,0 +1,5 @@
+[
+  {"name": "draws", "probes": "probes/draws.json", "seeds": "0 1 -1 12345678901234567"},
+  {"name": "ores", "probes": "probes/ores.json probes/scattered.json", "seeds": "0 1"},
+  {"name": "air-lakes", "probes": "probes/air.json probes/lakes.json", "seeds": "0 1"}
+]

@@ -1,0 +1,54 @@
+name: Ore and lake probe
+
+# Runs the probes of tools/worldgen-oracle/measured/ores on the real server. Only for the branch measure/ores.
+
+on:
+  push:
+    branches: ['measure/ores']
+    paths: ['tools/worldgen-oracle/measured/ores/run.json']
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      jobs: ${{ steps.read.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: read
+        run: echo "jobs=$(python3 -c 'import json; print(json.dumps(json.load(open("tools/worldgen-oracle/measured/ores/run.json"))))')" >> "$GITHUB_OUTPUT"
+  probe:
+    name: ${{ matrix.job.name }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Ask the real server
+        env:
+          PROBES: ${{ matrix.job.probes }}
+          SEEDS: ${{ matrix.job.seeds }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" -q install numpy==2.2.4
+          cd tools/worldgen-oracle/measured/ores
+          for seed in $SEEDS; do
+            "$RUNNER_TEMP/venv/bin/python" probe.py --work "$RUNNER_TEMP/wg" --out "$GITHUB_WORKSPACE/out" --seed "$seed" $PROBES
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ores-${{ matrix.job.name }}-${{ github.run_id }}
+          path: out/
+          retention-days: 7
