@@ -1,5 +1,6 @@
 mod chat;
 mod commands;
+mod crushes;
 mod fill;
 
 use std::collections::BTreeMap;
@@ -41,7 +42,7 @@ mod window_tests;
 use self::line::{Entrance, Outlet, Queue};
 use super::chests::ChestStore;
 use super::doubled;
-use super::falling::{Around, FallingBlocks, MAX_FALLING};
+use super::falling::{Around, Fallen, FallingBlocks, MAX_FALLING};
 use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
 use super::item_data::{Budget, to_saved};
 use super::items::{ItemDrop, ItemEntities};
@@ -54,7 +55,6 @@ use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774, VANILLA_GENERATOR};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
 use super::session::{Output, Phase, PlayerMode, ServerConfig, Session, SleepConditions};
 use super::terrain::TerrainBlocks;
-use super::vitals::fall_reset_states;
 use super::weather::Weather;
 use super::world::{FlatBlocks, ServerWorld};
 use crate::error::ServerError;
@@ -262,7 +262,6 @@ impl LocalServer {
         // Kept on its own from now on: the game mode of the world can change.
         target.meta.commands = Some(target.meta.allows_commands());
         config.commands = config.one_player && target.meta.allows_commands();
-        config.fall_reset_states = fall_reset_states(&target.blocks).into();
         config.item_blocks = item_blocks(&target.items, &target.blocks);
         config.items = target.items.clone();
         config.blocks = target.blocks.clone();
@@ -608,12 +607,16 @@ impl State {
     }
 
     fn tick_falling(&mut self) {
-        let drops = self.fall(MAX_FALLING);
-        self.spawn_drops(drops);
+        let fallen = self.fall(MAX_FALLING);
+        self.spawn_drops(fallen.drops);
+        for crush in &fallen.crushes {
+            self.crush(crush);
+        }
     }
 
-    /// Lets blocks fall for a tick, `most` of them at once, and hands back what became items.
-    fn fall(&mut self, most: usize) -> Vec<ItemDrop> {
+    /// Lets blocks fall for a tick, `most` of them at once, and hands back what became items and what
+    /// landed on somebody.
+    fn fall(&mut self, most: usize) -> Fallen {
         let mut around = Around {
             world: &mut self.world,
             blocks: &self.config.blocks,
@@ -623,15 +626,16 @@ impl State {
         };
         let fallen = self.falling.tick(&mut around, most);
         self.broadcast(&fallen.payloads);
-        fallen.drops
+        fallen
     }
 
-    /// Lets everything come down that would fall if the world stayed open.
+    /// Lets everything come down that would fall if the world stayed open. It hurts nobody: whoever
+    /// plays is about to leave.
     fn settle(&mut self) {
         let mut drops = Vec::new();
         for _ in 0..MAX_FALL_TICKS {
             let rested = self.falling.at_rest();
-            drops.extend(self.fall(MAX_FALLING));
+            drops.extend(self.fall(MAX_FALLING).drops);
             // What landed last can have taken the hold of something else.
             if rested && self.falling.at_rest() {
                 break;
@@ -827,15 +831,9 @@ impl State {
                 hit.attacker
                     .map(|(_, kind)| kind.name().trim_start_matches("minecraft:")),
             );
-            let amount = if super::mobs::armour_applies(hit.damage_type) {
-                let (points, toughness) = peer.session.armour();
-                super::mobs::armour_reduction(hit.amount, points, toughness)
-            } else {
-                hit.amount
-            };
             if peer
                 .session
-                .take_damage(amount, Some(event), knockback, &mut reply)
+                .take_hit(hit.amount, event, knockback, &mut reply)
                 .is_err()
             {
                 continue;
@@ -951,11 +949,27 @@ impl State {
         };
         peer.last_attack = tick;
         peer.session.attacked();
-        let (_, out) =
+        let (hurt, out) =
             self.mobs
                 .player_attack(interact.target, attacker, base, speed, &self.config.items);
         self.apply_mob_output(out);
+        if hurt && let Some(peer) = self.peers.get_mut(&id) {
+            let mut reply = Output::default();
+            if peer.session.wear_by_blow(&mut reply).is_ok() {
+                self.reply(id, reply);
+            }
+        }
         true
+    }
+
+    /// Sends what came of something a player did: first what everybody hears, then its own part.
+    fn reply(&mut self, id: u64, reply: Output) {
+        self.broadcast(&reply.broadcast);
+        if let Some(peer) = self.peers.get(&id) {
+            for payload in reply.own {
+                let _ = peer.tx.send(payload);
+            }
+        }
     }
 
     /// The player file for a guest that logs in. Nobody gets in as the player whose world it is;
@@ -1240,11 +1254,11 @@ impl State {
 
     /// Saves everything. What fails is tried again by the next save.
     fn save_all(&mut self) {
-        // The files know no falling blocks, so these come down before. The ones that still wait to
-        // fall are part of the world.
+        // The files know no falling blocks, so these come down before, and hurt nobody. The ones that
+        // still wait to fall are part of the world.
         let mut drops = Vec::new();
         while self.falling.in_the_air() {
-            drops.extend(self.fall(0));
+            drops.extend(self.fall(0).drops);
         }
         self.spawn_drops(drops);
         self.save_error = self.save_world().err();
@@ -1487,7 +1501,7 @@ impl State {
                     .is_err()
                 || peer
                     .session
-                    .environment_tick(&mut self.world, raining, &mut out)
+                    .environment_tick(&mut self.world, &self.physics, raining, &mut out)
                     .is_err()
                 || (!peer.session.is_guest()
                     && peer

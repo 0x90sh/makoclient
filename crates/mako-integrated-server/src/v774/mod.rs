@@ -63,7 +63,5 @@ pub use session::{
 pub use tcp::{DEFAULT_PORT, HostConfig, LanDoor, TcpHost};
 pub use terrain::{SEA_LEVEL, TerrainBlocks, TerrainWorld};
 pub use terrain_vanilla::VanillaFiles;
-pub use vitals::{
-    HURT_MOTION, Vitals, VitalsChange, fall_damage_scale, fall_reset_states, resets_fall,
-};
+pub use vitals::{HURT_MOTION, Vitals, VitalsChange, fall_damage_scale, resets_fall};
 pub use world::{FlatBlocks, FlatWorld, LightOpacity, ServerWorld, encode_chunk, light_opacity};

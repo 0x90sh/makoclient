@@ -94,6 +94,8 @@ pub const DAMAGE_MOB_PROJECTILE: i32 = 30;
 pub const DAMAGE_ON_FIRE: i32 = 31;
 pub const DAMAGE_PLAYER_ATTACK: i32 = 34;
 pub const DAMAGE_FALL: i32 = 10;
+pub const DAMAGE_FALLING_ANVIL: i32 = 11;
+pub const DAMAGE_FALLING_STALACTITE: i32 = 13;
 pub const DAMAGE_GENERIC_KILL: i32 = 19;
 
 /// Ticks a day has; night for monsters runs from 13000 to 23000.
@@ -485,8 +487,8 @@ pub fn armour_piece(name: &str) -> (f32, f32) {
     (points, toughness)
 }
 
-/// Whether armour softens this kind of damage: blows, arrows, explosions and lightning do; falls
-/// and fire do not.
+/// Whether armour softens this kind of damage: blows, arrows, explosions, lightning and falling
+/// things do; falls and fire do not.
 pub fn armour_applies(damage_type: i32) -> bool {
     matches!(
         damage_type,
@@ -495,6 +497,8 @@ pub fn armour_applies(damage_type: i32) -> bool {
             | DAMAGE_MOB_PROJECTILE
             | DAMAGE_EXPLOSION
             | DAMAGE_LIGHTNING
+            | DAMAGE_FALLING_ANVIL
+            | DAMAGE_FALLING_STALACTITE
     )
 }
 
