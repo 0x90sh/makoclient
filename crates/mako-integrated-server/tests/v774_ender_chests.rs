@@ -6,6 +6,7 @@ mod own_player;
 
 use std::time::Duration;
 
+use mako_integrated_server::v774::read_ender_chest;
 use mako_protocol::v774::entities::clientbound::OpenScreen;
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::hud::clientbound::{BlockEvent, Sound};
@@ -13,7 +14,9 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::serverbound::ClientCommand;
 use mako_protocol::v774::slot::clientbound::ContainerSetContent;
-use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_protocol::v774::slot::{
+    DataComponent, FilterableNbt, FilterableString, Slot, WrittenBookContent,
+};
 use own_player::{AT, HOTBAR, Place, Player, all, ground, recorded};
 use serde_json::Value;
 
@@ -176,6 +179,97 @@ fn a_player_of_an_old_world_has_an_empty_one() {
     let server = place.open();
     let player = Player::join(&server, 1);
     assert_eq!(open(&player, AT).unwrap()[0], place.item("apple", 5));
+    drop(player);
+    server.shutdown().unwrap();
+}
+
+/// 100 pages of 1,024 characters.
+fn book(place: &Place, letter: &str, number: usize) -> Slot {
+    let page = FilterableNbt {
+        raw: Nbt::String(letter.repeat(1024)),
+        filtered: None,
+    };
+    let content = WrittenBookContent {
+        title: FilterableString {
+            raw: format!("T{number}"),
+            filtered: None,
+        },
+        author: "P".into(),
+        generation: 0,
+        pages: vec![page; 100],
+        resolved: true,
+    };
+    Slot {
+        added: vec![DataComponent::WrittenBookContent(Box::new(content))],
+        ..place.item("written_book", 1)
+    }
+}
+
+/// Letters of two and of three bytes.
+#[test]
+fn an_ender_chest_full_of_books_keeps_every_page() {
+    for letter in ["\u{436}", "\u{4e2d}"] {
+        let place = Place::new(&[CHEST]);
+        let server = place.open();
+        let player = Player::join(&server, 1);
+        player.run("setblock 0 -60 2 ender_chest");
+        for number in 0..27 {
+            player.put(HOTBAR, &book(&place, letter, number));
+            player.click_block(AT);
+            player.click(HAND_IN_CHEST, 0, SHIFT);
+            player.close();
+        }
+        drop(player);
+        server.shutdown().unwrap();
+        let books = read_ender_chest(&place.dir(), 1).unwrap();
+        let whole = books.iter().filter(|book| book.stack.patch.data.is_some());
+        assert_eq!((books.len(), whole.count()), (27, 27), "{letter}");
+
+        let server = place.open();
+        let player = Player::join(&server, 1);
+        player.click_block(AT);
+        player.click(26, 0, SHIFT);
+        player.close();
+        let taken = (9..=44).map(|slot| player.own(slot));
+        let taken: Vec<Slot> = taken.filter(|stack| !stack.is_empty()).collect();
+        assert!(taken == [book(&place, letter, 26)], "{letter}");
+        drop(player);
+        server.shutdown().unwrap();
+    }
+}
+
+/// What a player moves between the chest and the inventory is in two files. When the first cannot be
+/// written, the second stays as it is, too.
+#[test]
+fn a_player_keeps_everything_when_the_ender_file_cannot_be_written() {
+    let place = Place::new(&[CHEST]);
+    let server = place.open();
+    let player = Player::join(&server, 1);
+    player.run("setblock 0 -60 2 ender_chest");
+    player.put(HOTBAR, &place.item("diamond", 9));
+    drop(player);
+    server.shutdown().unwrap();
+
+    let server = place.open();
+    let player = Player::join(&server, 1);
+    assert!(open(&player, AT).is_some());
+    let folder = place.dir().join("ender");
+    std::fs::write(&folder, b"x").unwrap();
+    player.click(HAND_IN_CHEST, 0, SHIFT);
+    player.close();
+    assert!(player.own(HOTBAR as usize).is_empty());
+    drop(player);
+    assert!(server.shutdown().is_err());
+
+    std::fs::remove_file(folder).unwrap();
+    let server = place.open();
+    let player = Player::join(&server, 1);
+    assert_eq!(
+        player.own(HOTBAR as usize),
+        place.item("diamond", 9),
+        "they are in neither file"
+    );
+    assert_eq!(open(&player, AT), Some(vec![Slot::empty(); 27]));
     drop(player);
     server.shutdown().unwrap();
 }
