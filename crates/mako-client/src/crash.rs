@@ -61,6 +61,16 @@ fn device_lost(message: &str) {
     std::process::exit(DEVICE_LOST_EXIT);
 }
 
+#[cfg(test)]
+pub fn test_device_lost(message: &str) {
+    device_lost(message);
+}
+
+#[cfg(test)]
+pub fn test_install(dir: PathBuf) {
+    install_in(Some(dir));
+}
+
 static SOFTWARE_RENDERER: AtomicBool = AtomicBool::new(false);
 
 pub fn note_software_renderer() {

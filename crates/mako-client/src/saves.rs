@@ -676,4 +676,131 @@ mod tests {
             }
         }
     }
+
+    /// Nobody can write `file` while a folder has the name of its temporary file.
+    fn block(dir: &std::path::Path, file: &str) -> PathBuf {
+        let blocked = dir.join(format!("{file}.tmp"));
+        std::fs::create_dir(&blocked).expect("block");
+        blocked
+    }
+
+    fn holds_the_diamond(dir: &std::path::Path) -> bool {
+        read_player(dir).is_ok_and(|player| player.inventory.iter().any(|s| s.stack.item == 264))
+    }
+
+    #[test]
+    fn a_save_that_failed_is_tried_again_without_a_new_change() {
+        let (_guard, saves, folder, mut save, mut world) = world_with_saves();
+        let dir = saves.dir(&folder).expect("dir");
+        let blocked = block(&dir, "player.json");
+        save_everything(&mut save, &mut world, 2_000);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while read_tiles(&dir).is_ok_and(|tiles| tiles.chests.is_empty()) {
+            assert!(Instant::now() < deadline, "the other files never came");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        std::fs::remove_dir(&blocked).expect("unblock");
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !holds_the_diamond(&dir) {
+            assert!(Instant::now() < deadline, "the save was never tried again");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        save.close().wait();
+    }
+
+    #[test]
+    fn the_last_save_waits_for_a_file_that_is_held_for_a_moment() {
+        let (_guard, saves, folder, mut save, mut world) = world_with_saves();
+        let dir = saves.dir(&folder).expect("dir");
+        let blocked = FILES.map(|file| block(&dir, file));
+        save_everything(&mut save, &mut world, 2_000);
+        let flush = save.close();
+        std::thread::sleep(Duration::from_millis(1_500));
+        for blocked in blocked {
+            std::fs::remove_dir(blocked).expect("unblock");
+        }
+        flush.wait();
+        let (meta, store) = saves.open(&folder).expect("open");
+        assert_eq!(meta.last_played, 2_000, "the last save is lost");
+        assert_eq!(store.len(), 1);
+        assert!(holds_the_diamond(&dir));
+        assert_eq!(read_tiles(&dir).expect("tiles").chests.len(), 1);
+    }
+
+    /// Runs in a process of its own: hands a large save over and ends the way `how` says.
+    fn end_while_saving(how: &str, root: &std::path::Path) -> ! {
+        let saves = Saves::new(Some(root.join("singleplayer")));
+        let (folder, meta) = saves
+            .create("Test", SEED, GameMode::Survival, 1_000)
+            .expect("create");
+        let dir = saves.dir(&folder).expect("dir");
+        let mut save = WorldSave::start(dir, meta, ChunkStore::default(), None, Instant::now())
+            .expect("start");
+        let glass = mako_world::Section::pack(&[BlockState::new(20, 0); 4096]);
+        let sections: Vec<_> = (0..16).map(|y| (y, glass.clone())).collect();
+        let chunk = SavedChunk { sections };
+        let mut mirror = ChunkStore::default();
+        let mut carry = Carry::new(true, &mut mirror);
+        carry.evicted = (0..1_500).map(|cx| (cx, 0, chunk.clone())).collect();
+        let state = (PlayerData::default(), SavedTiles::default());
+        save.capture(
+            &mut World::new(),
+            sample(),
+            state,
+            9_000,
+            Instant::now(),
+            carry,
+        );
+        match how {
+            "device" => {
+                crate::crash::test_device_lost("test");
+                save.close().wait();
+            }
+            _ => {
+                crate::crash::test_install(root.join("crash-reports"));
+                let _ = std::panic::catch_unwind(|| {
+                    panic!("test");
+                });
+            }
+        }
+        std::process::exit(101);
+    }
+
+    fn a_save_in_hand_survives(how: &str, test: &str) {
+        const HOW: &str = "MAKO_TEST_END_WHILE_SAVING";
+        if std::env::var(HOW).is_ok_and(|asked| asked == how) {
+            let root = std::env::var_os("MAKO_CONFIG_DIR").expect("the folder");
+            end_while_saving(how, std::path::Path::new(&root));
+        }
+        let root = tempfile::tempdir().expect("temp dir");
+        let output = std::process::Command::new(std::env::current_exe().expect("this test"))
+            .args(["--exact", test, "--nocapture"])
+            .env(HOW, how)
+            .env("MAKO_CONFIG_DIR", root.path())
+            .output()
+            .expect("the child");
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(101), "{log}");
+        let saves = Saves::new(Some(root.path().join("singleplayer")));
+        let (meta, store) = saves.open("Test").expect("open");
+        assert_eq!(
+            (meta.last_played, store.len()),
+            (9_000, 1_500),
+            "the save that was handed over is lost"
+        );
+    }
+
+    #[test]
+    fn a_lost_graphics_device_lets_a_running_save_finish() {
+        a_save_in_hand_survives(
+            "device",
+            "saves::tests::a_lost_graphics_device_lets_a_running_save_finish",
+        );
+    }
+
+    #[test]
+    fn a_crash_lets_a_running_save_finish() {
+        a_save_in_hand_survives("panic", "saves::tests::a_crash_lets_a_running_save_finish");
+    }
 }

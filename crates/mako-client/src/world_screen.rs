@@ -192,6 +192,11 @@ impl WorldScreen {
     }
 
     #[cfg(test)]
+    pub fn message(&self) -> Option<String> {
+        self.message.as_ref().map(Fitted::text)
+    }
+
+    #[cfg(test)]
     pub fn button_rect(&self, size: (f32, f32), label: &str) -> Rect {
         self.items(size)
             .into_iter()

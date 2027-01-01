@@ -1234,6 +1234,11 @@ impl Menu {
         self.worlds.is_some()
     }
 
+    #[cfg(test)]
+    pub fn world_message(&self) -> Option<String> {
+        self.worlds.as_ref()?.message()
+    }
+
     /// Clicks a button of the world screen, if it shows one with this label.
     #[cfg(test)]
     pub fn click_world_button(&mut self, label: &str) -> Option<Option<MenuEvent>> {

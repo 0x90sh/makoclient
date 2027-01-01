@@ -13427,6 +13427,85 @@ mod tests {
         (folder, dir)
     }
 
+    fn step_until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done(app) {
+            assert!(Instant::now() < deadline, "{what}");
+            app.step_logic(Instant::now());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_failed_save_is_told_once_in_the_chat_and_so_is_the_next_good_one() {
+        let root = tempfile::tempdir().unwrap();
+        let saves = Saves::new(Some(root.path().to_path_buf()));
+        let (folder, dir) = played_world(&saves);
+        let mut app = zoom_app();
+        app.enter_world_in(&saves, &folder);
+        let lines = |app: &App, part: &str| {
+            let texts = app.hud.chat_message_texts();
+            texts.iter().filter(|text| text.contains(part)).count()
+        };
+        const FAILED: &str = "[Mako] This world could not be saved: ";
+        const AGAIN: &str = "[Mako] This world is saved again.";
+        let blocked = dir.join("player.json.tmp");
+        std::fs::create_dir(&blocked).unwrap();
+        app.save_world(true);
+        step_until(&mut app, "the player is never told", |app| {
+            lines(app, FAILED) > 0
+        });
+        app.save_world(true);
+        app.save_world(true);
+        for _ in 0..200 {
+            app.step_logic(Instant::now());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(lines(&app, FAILED), 1, "told more than once");
+        assert_eq!(lines(&app, AGAIN), 0);
+        std::fs::remove_dir(&blocked).unwrap();
+        step_until(&mut app, "the good save is never told", |app| {
+            lines(app, AGAIN) > 0
+        });
+        assert_eq!(lines(&app, AGAIN), 1);
+        app.leave_game(Page::Title);
+        app.wait_for_saves();
+    }
+
+    #[test]
+    fn a_last_save_that_fails_is_told_in_the_world_list_and_goes_on_trying() {
+        let root = tempfile::tempdir().unwrap();
+        let saves = Saves::new(Some(root.path().to_path_buf()));
+        let (folder, dir) = played_world(&saves);
+        let mut app = zoom_app();
+        app.menu.set_worlds_root(Some(root.path().to_path_buf()));
+        app.enter_world_in(&saves, &folder);
+        app.world
+            .inventory
+            .set_slot(37, Some(mako_world::ItemStack::new(266, 5, 0)));
+        let blocked = dir.join("player.json.tmp");
+        std::fs::create_dir(&blocked).unwrap();
+        app.leave_game(Page::Title);
+        let says = |app: &App, part: &str| {
+            app.menu
+                .world_message()
+                .is_some_and(|message| message.contains(part))
+        };
+        step_until(&mut app, "the player is never told", |app| {
+            says(app, "'Played' could not be saved: ")
+        });
+        std::fs::remove_dir(&blocked).unwrap();
+        step_until(&mut app, "the good save is never told", |app| {
+            says(app, "'Played' is saved now.")
+        });
+        app.wait_for_saves();
+        let player = read_player(&dir).unwrap();
+        assert!(
+            player.inventory.iter().any(|slot| slot.stack.item == 266),
+            "what was collected last is gone"
+        );
+    }
+
     #[test]
     fn a_damaged_file_asks_and_then_the_world_opens_with_the_older_copy() {
         for file in ["player.json", "tiles.json", "chunks.bin"] {
