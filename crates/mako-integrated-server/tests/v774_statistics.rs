@@ -118,7 +118,7 @@ impl Game {
             let size = i32::try_from(item["max"].as_i64().unwrap()).unwrap();
             (name.clone(), size, components(name))
         });
-        let items = Arc::new(ItemRegistry::from_listing(listing.collect()));
+        let items = Arc::new(ItemRegistry::from_listing(listing));
         let recipes = Arc::new(recipes(&items));
         let data = Arc::new(game_data(&block_names, &item_names));
         Self {
