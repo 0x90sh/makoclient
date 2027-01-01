@@ -14,18 +14,19 @@ mod fill;
 mod node;
 mod parse;
 mod place;
+mod who;
 mod words;
 
 pub(in crate::v774) use self::parse::tree;
-use self::parse::{Clock, Command, Instead, Names, Who, parse};
+use self::parse::{Clock, Command, Instead, Names, parse};
+use self::who::{Target, find};
 use self::words::{Refusal, TICKS_PER_DAY, refusal_lines};
+use super::State;
 use super::chat::{Said, Way};
-use super::{Peer, State};
 use crate::save::GameMode;
-use crate::v774::commands::{Sky, compound, string, text, tr, who_it_is};
+use crate::v774::commands::{Sky, compound, string, text, tr};
 use crate::v774::mobs::{Difficulty, Mob};
-use crate::v774::session::{Output, Phase, PlayerMode, Session, SessionError};
-use crate::v774::world::ServerWorld;
+use crate::v774::session::{Output, Phase, PlayerMode, SessionError};
 
 /// `/give` hands over at most this many full stacks (recorded: 6400 of stone).
 const MAX_GIVEN_STACKS: i32 = 100;
@@ -78,21 +79,6 @@ fn difficulty_name(difficulty: Difficulty) -> Nbt {
     tr(&key, Vec::new())
 }
 
-fn mob_name(mob: &Mob) -> Nbt {
-    let kind = mob.kind.name();
-    let key = format!("entity.{}", kind.replace(':', "."));
-    let uuid = format!("{:032x}", mob.uuid());
-    let parts = [0..8, 8..12, 12..16, 16..20, 20..32].map(|part| &uuid[part]);
-    compound(vec![
-        ("translate", string(&key)),
-        ("insertion", string(&parts.join("-"))),
-        (
-            "hover_event",
-            who_it_is(kind, tr(&key, Vec::new()), mob.uuid()),
-        ),
-    ])
-}
-
 fn item_name(item: &ItemEntry) -> Nbt {
     let key = item
         .components
@@ -108,23 +94,6 @@ fn said<'a>(source: &Source, text: &'a str, out: &Output) -> Said<'a> {
         text,
         bare: out.bare_command,
     }
-}
-
-/// Whom `$who` means, or the answer that there is nobody.
-macro_rules! find {
-    ($state:expr, $source:expr, $who:expr) => {
-        match $state.found($source, $who) {
-            Ok(found) => found,
-            Err(refusal) => return Ok(Err(refusal)),
-        }
-    };
-}
-
-/// Whom a command found.
-#[derive(Clone, Copy, PartialEq)]
-enum Target {
-    Player(u64),
-    Mob(i32),
 }
 
 impl State {
@@ -173,103 +142,6 @@ impl State {
             })?;
         }
         Ok(())
-    }
-
-    fn found(&self, source: &Source, who: &Who) -> Result<Vec<Target>, Refusal> {
-        let playing = |peer: &Peer| peer.session.phase() == Phase::Play;
-        let players = || {
-            self.peers
-                .iter()
-                .filter(|(_, peer)| playing(peer))
-                .map(|(id, _)| Target::Player(*id))
-        };
-        let (found, key): (Vec<Target>, _) = match who {
-            Who::Own => (vec![Target::Player(source.player)], ""),
-            Who::AllPlayers => (players().collect(), "argument.entity.notfound.player"),
-            Who::Named(name) => {
-                let named = self.peers.iter().filter(|(_, peer)| {
-                    playing(peer) && peer.session.name().eq_ignore_ascii_case(name)
-                });
-                (
-                    named.map(|(id, _)| Target::Player(*id)).collect(),
-                    "argument.entity.notfound.entity",
-                )
-            }
-            Who::Entities(kind) => {
-                let wanted = |name: &str| kind.as_deref().is_none_or(|kind| kind == name);
-                let mobs = self
-                    .mobs
-                    .iter()
-                    .filter(|mob| !mob.is_dead() && wanted(mob.kind.name()))
-                    .map(|mob| Target::Mob(mob.id));
-                let players = players().filter(|_| wanted("minecraft:player"));
-                (
-                    players.chain(mobs).collect(),
-                    "argument.entity.notfound.entity",
-                )
-            }
-        };
-        if found.is_empty() {
-            return Err(refuse(key, Vec::new()));
-        }
-        Ok(found)
-    }
-
-    fn name_of(&self, target: Target) -> Nbt {
-        match target {
-            Target::Player(id) => self
-                .peers
-                .get(&id)
-                .map_or_else(|| text(""), |peer| peer.session.chat_name()),
-            Target::Mob(id) => self.mobs.get(id).map_or_else(|| text(""), mob_name),
-        }
-    }
-
-    /// Does something to every player found. The one who typed gets the packets together with
-    /// the answer, the others at once.
-    fn each_player(
-        &mut self,
-        source: &Source,
-        found: &[Target],
-        out: &mut Output,
-        mut act: impl FnMut(&mut Session, &mut ServerWorld, &mut Output) -> Result<bool, SessionError>,
-    ) -> Result<Vec<Target>, SessionError> {
-        let mut done = Vec::new();
-        for target in found {
-            let Target::Player(who) = *target else {
-                continue;
-            };
-            let Some(peer) = self.peers.get_mut(&who) else {
-                continue;
-            };
-            if who == source.player {
-                if act(&mut peer.session, &mut self.world, out)? {
-                    done.push(*target);
-                }
-                continue;
-            }
-            let mut other = Output::default();
-            if act(&mut peer.session, &mut self.world, &mut other)? {
-                done.push(*target);
-            }
-            for payload in other.own {
-                let _ = peer.tx.send(payload);
-            }
-            out.broadcast.extend(other.broadcast);
-            out.drops.extend(other.drops);
-        }
-        Ok(done)
-    }
-
-    /// The answer about one target or several: `<key>.single` with its name, `<key>.multiple`
-    /// with how many.
-    fn about(&self, key: &str, mut with: Vec<Nbt>, targets: &[Target]) -> Nbt {
-        if let [one] = targets {
-            with.push(self.name_of(*one));
-            return tr(&format!("{key}.single"), with);
-        }
-        with.push(Nbt::Int(targets.len() as i32));
-        tr(&format!("{key}.multiple"), with)
     }
 
     fn execute(
