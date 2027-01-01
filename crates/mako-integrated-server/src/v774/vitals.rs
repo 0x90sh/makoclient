@@ -99,6 +99,9 @@ pub enum Hazard {
     Cactus,
     InWall,
     Void,
+    HotFloor,
+    Campfire,
+    BerryBush,
 }
 
 impl Hazard {
@@ -106,28 +109,41 @@ impl Hazard {
     pub fn damage_type(self) -> i32 {
         match self {
             Self::Cactus => 2,
+            Self::Campfire => 3,
             Self::Drown => 6,
             Self::Fall => 10,
+            Self::HotFloor => 20,
             Self::InFire => 21,
             Self::InWall => 22,
             Self::Lava => 24,
             Self::OnFire => 31,
             Self::Void => 32,
             Self::Starve => 40,
+            Self::BerryBush => 42,
         }
     }
 
     fn exhaustion(self) -> f32 {
-        match self {
-            Self::Lava | Self::InFire | Self::Cactus => 0.1,
-            _ => 0.0,
-        }
+        if self.armoured() { 0.1 } else { 0.0 }
     }
 
     /// Whether armour takes its share.
     pub fn armoured(self) -> bool {
-        matches!(self, Self::Lava | Self::InFire | Self::Cactus)
+        matches!(
+            self,
+            Self::Lava
+                | Self::InFire
+                | Self::Cactus
+                | Self::HotFloor
+                | Self::Campfire
+                | Self::BerryBush
+        )
     }
+}
+
+/// What fire and a campfire take, and the two of souls.
+fn flame(of_souls: bool) -> f32 {
+    if of_souls { 2.0 } else { 1.0 }
 }
 
 /// What a player's body is in, as the server finds it each tick.
@@ -138,9 +154,28 @@ pub struct Surroundings {
     pub rained_on: bool,
     pub in_lava: bool,
     pub in_fire: bool,
+    /// Then `in_fire` is true as well.
+    pub in_soul_fire: bool,
+    pub on_campfire: bool,
+    pub on_soul_campfire: bool,
+    pub on_magma: bool,
+    /// In a berry bush and moving.
+    pub in_bush: bool,
     pub on_cactus: bool,
     pub in_wall: bool,
     pub below_world: bool,
+}
+
+impl Surroundings {
+    /// The body is in the cell of this block.
+    pub fn campfire(&mut self, blocks: &BlockRegistry, state: u32) {
+        let lit = || blocks.property(state, "lit") == Some("true");
+        match blocks.short_name(state) {
+            Some("campfire") => self.on_campfire |= lit(),
+            Some("soul_campfire") => self.on_soul_campfire |= lit(),
+            _ => {}
+        }
+    }
 }
 
 /// What a tick in the surroundings did.
@@ -150,6 +185,8 @@ pub struct EnvironmentTick {
     pub air_changed: bool,
     /// Water or rain put a burning player out.
     pub extinguished: bool,
+    /// What armour softens, and how much of it counted before armour.
+    pub armoured: Option<(Hazard, f32)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,6 +226,8 @@ pub struct Vitals {
     /// Ticks of the hurt cooldown left, and the damage that started it.
     pub invulnerable: i32,
     pub last_damage: f32,
+    /// The same before armour, by which armour wears.
+    last_hit: f32,
     pub air: i32,
     /// Ticks left burning, or minus the contact ticks still to go before catching fire.
     pub fire: i32,
@@ -208,6 +247,7 @@ impl Vitals {
             dead: false,
             invulnerable: 0,
             last_damage: 0.0,
+            last_hit: 0.0,
             air: MAX_AIR,
             fire: -FIRE_CONTACT_TICKS,
             fire_step: false,
@@ -226,6 +266,7 @@ impl Vitals {
             dead,
             invulnerable: 0,
             last_damage: 0.0,
+            last_hit: 0.0,
             air: saved.air,
             fire: saved.fire,
             fire_step: false,
@@ -283,6 +324,21 @@ impl Vitals {
         self.exhaustion += amount;
     }
 
+    /// What counts of a hit that is this strong before armour: while the player can't be hurt again,
+    /// only what it is stronger by than the last one.
+    pub fn counted(&self, amount: f32) -> f32 {
+        if self.invulnerable > 0 {
+            (amount - self.last_hit).max(0.0)
+        } else {
+            amount
+        }
+    }
+
+    /// Armour took its share of the last hit, which had this strength before.
+    pub fn hit_before_armour(&mut self, amount: f32) {
+        self.last_hit = self.last_hit.max(amount);
+    }
+
     pub fn damage(&mut self, amount: f32) -> VitalsChange {
         if self.dead || amount <= 0.0 {
             return VitalsChange::NONE;
@@ -294,8 +350,10 @@ impl Vitals {
             amount - self.last_damage
         } else {
             self.invulnerable = HURT_COOLDOWN;
+            self.last_hit = 0.0;
             amount
         };
+        self.last_hit = self.last_hit.max(amount);
         self.last_damage = amount;
         self.health = (self.health - dealt).max(0.0);
         self.dead = self.health == 0.0;
@@ -399,13 +457,19 @@ impl Vitals {
             damage: None,
             air_changed: false,
             extinguished: false,
+            armoured: None,
         };
         if self.dead {
             return out;
         }
         let air = self.air;
         let mut hit = |vitals: &mut Self, hazard: Hazard, amount: f32| {
+            let counted = vitals.counted(amount);
             let change = vitals.hazard(hazard, armour(hazard, amount));
+            vitals.hit_before_armour(amount);
+            if hazard.armoured() && counted > 0.0 {
+                out.armoured = Some((hazard, counted));
+            }
             if change.damaged && out.damage.is_none() {
                 out.damage = Some((hazard, change));
             }
@@ -431,6 +495,9 @@ impl Vitals {
                 self.fire = -FIRE_CONTACT_TICKS;
             }
         }
+        if around.on_magma {
+            hit(self, Hazard::HotFloor, 1.0);
+        }
         if around.in_lava {
             self.fire = self.fire.max(LAVA_FIRE_TICKS);
             hit(self, Hazard::Lava, 4.0);
@@ -440,9 +507,15 @@ impl Vitals {
         }
         if around.in_fire {
             self.touch_fire();
-            hit(self, Hazard::InFire, 1.0);
+            hit(self, Hazard::InFire, flame(around.in_soul_fire));
         } else if self.fire < 0 {
             self.fire = -FIRE_CONTACT_TICKS;
+        }
+        if around.on_campfire || around.on_soul_campfire {
+            hit(self, Hazard::Campfire, flame(around.on_soul_campfire));
+        }
+        if around.in_bush {
+            hit(self, Hazard::BerryBush, 1.0);
         }
         if around.on_cactus {
             hit(self, Hazard::Cactus, 1.0);

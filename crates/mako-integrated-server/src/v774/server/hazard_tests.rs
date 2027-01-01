@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 use super::hostile_tests::{OWNER, Server, config};
 use super::*;
 
+mod blocks;
+mod ceilings;
 mod landings;
 
 const NOON: i64 = 6000;
@@ -186,7 +188,6 @@ impl Scene {
     fn play_with(&self, prepare: impl FnOnce(&mut Session)) -> Played {
         let (blocks, ids) = registry(&[self]);
         let mut server = Server::new(ServerConfig {
-            fall_reset_states: fall_reset_states(&blocks).into(),
             blocks: Arc::new(blocks),
             items: Arc::new(items()),
             ..config()
