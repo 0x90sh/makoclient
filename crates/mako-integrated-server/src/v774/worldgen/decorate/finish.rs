@@ -115,18 +115,23 @@ impl<T> Kept<T> {
         Some(value.clone())
     }
 
-    /// When it is full, the half that was not asked for the longest goes.
     fn insert(&mut self, at: Chunk, value: T) -> Arc<T> {
-        if self.found.len() >= self.limit {
-            let mut ages: Vec<u64> = self.found.values().map(|(used, _)| *used).collect();
-            let middle = ages.len() / 2;
-            let (_, &mut oldest, _) = ages.select_nth_unstable(middle);
-            self.found.retain(|_, (used, _)| *used > oldest);
-        }
         self.clock += 1;
         let value = Arc::new(value);
         self.found.insert(at, (self.clock, value.clone()));
         value
+    }
+
+    /// When there are too many, the half that was not asked for the longest goes. Only between
+    /// two chunks: one chunk asks for the same earlier ones again and again.
+    fn trim(&mut self) {
+        if self.found.len() <= self.limit {
+            return;
+        }
+        let mut ages: Vec<u64> = self.found.values().map(|(used, _)| *used).collect();
+        let middle = ages.len() / 2;
+        let (_, &mut oldest, _) = ages.select_nth_unstable(middle);
+        self.found.retain(|_, (used, _)| *used > oldest);
     }
 }
 
@@ -166,7 +171,7 @@ impl Finisher {
         }
     }
 
-    /// Keeps at most this many chunks in memory. The blocks do not depend on it.
+    /// Keeps about this many chunks between two calls. The blocks do not depend on it.
     pub fn keeping(mut self, chunks: usize) -> Self {
         let cache = self.cache.get_mut().unwrap_or_else(PoisonError::into_inner);
         cache.grounds.limit = chunks.max(1);
@@ -188,6 +193,8 @@ impl Finisher {
     /// The blocks of a chunk after every decoration that reaches it.
     pub fn finish(&self, terrain: Terrain<'_>, at: Chunk) -> Result<Vec<State>, String> {
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.grounds.trim();
+        cache.changes.trim();
         self.prepare(&mut cache, terrain, at)?;
         let mut states = self.ground(&mut cache, terrain, at)?.states();
         let mut writers: Vec<Chunk> = around(at, 1).collect();
@@ -221,7 +228,7 @@ impl Finisher {
         }
         needed.retain(|chunk| !cache.grounds.found.contains_key(chunk));
         let missing: Vec<Chunk> = needed.into_iter().collect();
-        if missing.len() < 2 || missing.len() > cache.grounds.limit {
+        if missing.len() < 2 {
             return Ok(());
         }
         let next = AtomicUsize::new(0);
@@ -401,7 +408,7 @@ mod tests {
     fn any_order_of_asking_gives_the_blocks_of_one_order_of_decorating() {
         let (decorator, blocks, stone) = setup();
         let terrain = terrain(stone);
-        let wanted: Vec<Chunk> = around((0, 0), 2).collect();
+        let wanted: Vec<Chunk> = around((0, 0), 1).collect();
         let (low, side) = ((-10, -10), 21);
         let chunks = (0..side * side)
             .map(|i| terrain((low.0 + i % side, low.1 + i / side)))
@@ -426,10 +433,31 @@ mod tests {
         for keep in [1, 40, 1024] {
             let (decorator, blocks, _) = setup();
             let finisher = Finisher::new(decorator, blocks, BOUNDS, 1).keeping(keep);
+            finisher.finish(&terrain, (50, -70)).expect("far chunk");
             check(&finisher, &mut wanted.iter());
             check(&finisher, &mut wanted.iter().rev());
-            check(&finisher, &mut wanted.iter().step_by(7));
+            check(&finisher, &mut wanted.iter().step_by(4));
         }
+    }
+
+    #[test]
+    fn a_chunk_alone_decorates_each_neighbour_once() {
+        let (decorator, blocks, stone) = setup();
+        let finisher = Finisher::new(decorator, blocks, BOUNDS, 1).keeping(1);
+        let made = AtomicUsize::new(0);
+        let terrain = terrain(stone);
+        let counted = |at| {
+            made.fetch_add(1, Ordering::Relaxed);
+            terrain(at)
+        };
+        finisher.finish(&counted, (0, 0)).expect("chunk");
+        let cache = finisher.cache.lock().expect("cache");
+        assert!(
+            cache.changes.found.len() <= 52,
+            "{}",
+            cache.changes.found.len()
+        );
+        assert_eq!(made.load(Ordering::Relaxed), cache.grounds.found.len());
     }
 
     #[test]

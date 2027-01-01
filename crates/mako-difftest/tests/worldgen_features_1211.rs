@@ -365,20 +365,16 @@ fn reaches(after: &HashMap<Chunk, Vec<Chunk>>, from: Chunk, to: Chunk) -> bool {
     false
 }
 
-/// The chunks in an order that keeps `firm` and as many of the pairs as possible, the surest
-/// ones first, and the pairs that had to be left out.
-fn order_of(world: &World, firm: &[(Chunk, Chunk)], pairs: &[Before]) -> (Vec<Chunk>, usize) {
+/// The chunks in an order that keeps as many of the pairs as possible, the surest ones first,
+/// and the pairs it keeps.
+fn order_of(world: &World, pairs: &[Before]) -> (Vec<Chunk>, HashMap<Chunk, Vec<Chunk>>) {
     let mut after: HashMap<Chunk, Vec<Chunk>> = HashMap::new();
     let mut waits: HashMap<Chunk, usize> = HashMap::new();
-    let mut left_out = 0;
-    let firm = firm.iter().copied();
-    for (first, then) in firm.chain(pairs.iter().map(|p| (p.first, p.then))) {
-        if reaches(&after, then, first) {
-            left_out += 1;
-            continue;
+    for pair in pairs {
+        if !reaches(&after, pair.then, pair.first) {
+            after.entry(pair.first).or_default().push(pair.then);
+            *waits.entry(pair.then).or_default() += 1;
         }
-        after.entry(first).or_default().push(then);
-        *waits.entry(then).or_default() += 1;
     }
     let all = decorated_chunks(world);
     let mut ready: Vec<Chunk> = all
@@ -398,66 +394,101 @@ fn order_of(world: &World, firm: &[(Chunk, Chunk)], pairs: &[Before]) -> (Vec<Ch
         }
     }
     assert_eq!(order.len(), all.len());
-    (order, left_out)
+    (order, after)
 }
 
-const MOST_TURNS: usize = 20;
+/// `order` with the chunk at `late` right before the one at `early`, and nothing else changed.
+/// With `after`, chunks in between that have to come before it move along.
+fn pulled_forward(
+    order: &[Chunk],
+    early: usize,
+    late: usize,
+    after: Option<&HashMap<Chunk, Vec<Chunk>>>,
+) -> Option<Vec<Chunk>> {
+    let mut moving = vec![order[late]];
+    let mut staying = Vec::new();
+    for &at in order[early..late].iter().rev() {
+        let needed = after
+            .and_then(|after| after.get(&at))
+            .is_some_and(|then| then.iter().any(|then| moving.contains(then)));
+        if needed {
+            moving.push(at);
+        } else {
+            staying.push(at);
+        }
+    }
+    if moving.contains(&order[early]) {
+        return None;
+    }
+    let mut new = order[..early].to_vec();
+    new.extend(moving.iter().rev());
+    new.extend(staying.iter().rev());
+    new.extend(&order[late + 1..]);
+    Some(new)
+}
 
-/// The order in which the server decorated its chunks. Votes can mislead where several chunks
-/// meet. So while blocks are wrong, the pairs around the first of them are turned around one
-/// at a time, and a turn that leaves fewer wrong blocks stays.
+const MOST_MOVES: usize = 40;
+
+/// The order in which the server decorated its chunks. Two chunks that put the same ore into the
+/// same place leave no trace of who was first, but the second one draws fewer random numbers,
+/// and all its later veins move. So while blocks are wrong, chunks around them are moved within
+/// the order one at a time, and a move that leaves fewer wrong blocks stays.
 fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
     let pairs = who_came_first(world, golden);
-    let mut firm: Vec<(Chunk, Chunk)> = Vec::new();
-    let (mut order, left_out) = order_of(world, &firm, &pairs);
+    let (mut order, after) = order_of(world, &pairs);
     let mut wrong = misses(world, golden, &world.decorate(&order));
     println!(
-        "    {} chunk pairs, {} of them only from blocks of three chunks, {left_out} contradict the others, {} wrong blocks at first",
+        "    {} chunk pairs, {} of them only from blocks of three chunks, {} kept, {} wrong blocks at first",
         pairs.len(),
         pairs.iter().filter(|p| p.touched_by_others).count(),
+        after.values().map(Vec::len).sum::<usize>(),
         wrong.len(),
     );
-    let inside: HashSet<Chunk> = order.iter().copied().collect();
-    for _ in 0..MOST_TURNS {
-        let Some(Miss { x, z, .. }) = wrong.first() else {
+    for _ in 0..MOST_MOVES {
+        let mut places: Vec<Chunk> = wrong.iter().map(|m| (m.x >> 4, m.z >> 4)).collect();
+        places.sort_unstable();
+        places.dedup();
+        let better = places
+            .into_iter()
+            .find_map(|at| better_order(world, golden, &order, &after, at, wrong.len()));
+        let Some((moved, left)) = better else {
             break;
         };
-        let near: Vec<Chunk> = (-1..=1)
-            .flat_map(|dz| (-1..=1).map(move |dx| ((x >> 4) + dx, (z >> 4) + dz)))
-            .filter(|at| inside.contains(at))
-            .collect();
-        let mut best = None;
-        for &first in &near {
-            for &then in near.iter().filter(|&&then| then != first) {
-                let place = |at| order.iter().position(|&other| other == at);
-                if place(first) < place(then) {
+        (order, wrong) = (moved, left);
+        println!("    a chunk moved: {} wrong blocks left", wrong.len());
+    }
+    order
+}
+
+fn better_order(
+    world: &World,
+    golden: &Golden,
+    order: &[Chunk],
+    after: &HashMap<Chunk, Vec<Chunk>>,
+    (cx, cz): Chunk,
+    wrong: usize,
+) -> Option<(Vec<Chunk>, Vec<Miss>)> {
+    let near: Vec<usize> = order
+        .iter()
+        .enumerate()
+        .filter(|(_, at)| (at.0 - cx).abs() <= 1 && (at.1 - cz).abs() <= 1)
+        .map(|(place, _)| place)
+        .collect();
+    let mut best: Option<(Vec<Chunk>, Vec<Miss>)> = None;
+    for (i, &early) in near.iter().enumerate() {
+        for &late in &near[i + 1..] {
+            for kept in [Some(after), None] {
+                let Some(moved) = pulled_forward(order, early, late, kept) else {
                     continue;
-                }
-                let mut turned = vec![(first, then)];
-                turned.extend(firm.iter().filter(|&&pair| pair != (then, first)));
-                let (tried, _) = order_of(world, &turned, &pairs);
-                let left = misses(world, golden, &world.decorate(&tried));
-                if left.len()
-                    < best
-                        .as_ref()
-                        .map_or(wrong.len(), |(_, _, left): &(_, _, Vec<Miss>)| left.len())
-                {
-                    best = Some((turned, tried, left));
+                };
+                let left = misses(world, golden, &world.decorate(&moved));
+                if left.len() < best.as_ref().map_or(wrong, |(_, left)| left.len()) {
+                    best = Some((moved, left));
                 }
             }
         }
-        let Some(better) = best else {
-            break;
-        };
-        (firm, order, wrong) = better;
-        println!(
-            "    {:?} before {:?}: {} wrong blocks left",
-            firm[0].0,
-            firm[0].1,
-            wrong.len()
-        );
     }
-    order
+    best
 }
 
 struct Miss {
@@ -526,6 +557,11 @@ fn print_misses(world: &World, golden: &Golden, wrong: &[Miss]) {
     for (kind, count) in kinds {
         println!("    {count} times {kind}");
     }
+    let mut chunks: BTreeMap<Chunk, usize> = BTreeMap::new();
+    for miss in wrong {
+        *chunks.entry((miss.x >> 4, miss.z >> 4)).or_default() += 1;
+    }
+    println!("    by chunk: {chunks:?}");
     for miss in wrong.iter().take(20) {
         println!("    ({}, {}, {}) {}", miss.x, miss.y, miss.z, names(miss));
     }
