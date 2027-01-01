@@ -452,6 +452,47 @@ mod tests {
         assert_eq!(session.inventory.player_slots[CHEST], new);
     }
 
+    /// The body refuses the lava, so there is nothing for armour to soften.
+    #[test]
+    fn control_armour_wears_in_lava_without_it() {
+        const CHEST: usize = 6;
+        let blocks = br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:lava": {"states": [{"id": 1, "default": true, "properties": {"level": "0"}}]}}"#;
+        let items = br#"{"minecraft:air": {}, "minecraft:iron_chestplate": {"components": {
+            "minecraft:max_stack_size": 1, "minecraft:max_damage": 240, "minecraft:damage": 0,
+            "minecraft:equippable": {"slot": "chest"}}}}"#;
+        let blocks = Arc::new(BlockRegistry::from_blocks_report(blocks).unwrap());
+        let items = Arc::new(ItemRegistry::from_items_report(items).unwrap());
+        let mut world = ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::from_registry(&blocks));
+        let mut session = Session::new(ServerConfig {
+            blocks,
+            items: items.clone(),
+            ..ServerConfig::default()
+        });
+        session.phase = Phase::Play;
+        session.mode = PlayerMode::Survival;
+        session.position = [0.5, 100.0, 0.5];
+        for y in 100..102 {
+            assert!(world.set_block(0, y, 0, 1));
+        }
+        let plate = items.index("minecraft:iron_chestplate").unwrap();
+        session.inventory.player_slots[CHEST] = Slot {
+            count: 1,
+            item_id: plate.into(),
+            ..Slot::empty()
+        };
+        let new = session.inventory.player_slots[CHEST].clone();
+        for _ in 0..100 {
+            let out = &mut Output::default();
+            session.vitals.health = 20.0;
+            session.tell_body(out).unwrap();
+            session.tick(out).unwrap();
+            session.environment_tick(&mut world, false, out).unwrap();
+        }
+        assert!(session.vitals.fire > 0, "the player stands in lava");
+        assert_ne!(session.inventory.player_slots[CHEST], new);
+    }
+
     /// Scene `dead_waits` of run 53172094533.
     #[test]
     fn the_dead_feel_nothing_while_the_time_goes_by() {
