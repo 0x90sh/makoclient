@@ -1,0 +1,35 @@
+{
+ "name": "dust_click",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-7, 3, -7], "to": [7, 10, 5], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-2, 3, 1], "to": [2, 3, 4], "state": "minecraft:stone"},
+  {"from": [0, 3, 2], "to": [0, 3, 2], "state": "minecraft:redstone_block"},
+  {"from": [0, 4, 2], "to": [0, 4, 2], "state": "minecraft:redstone_wire"},
+  {"from": [-1, 4, 2], "to": [-1, 4, 2], "state": "minecraft:redstone_lamp"},
+  {"from": [1, 4, 2], "to": [1, 4, 2], "state": "minecraft:redstone_lamp"},
+  {"from": [0, 4, 3], "to": [0, 4, 3], "state": "minecraft:redstone_lamp"}
+ ],
+ "block_log": {
+  "box": [-3, 2, 0, 3, 5, 5],
+  "ticks": 50,
+  "updates": true
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 10, "keys": "", "yaw": 0.0, "pitch": 38.0},
+  {"ticks": 1, "keys": "V"},
+  {"ticks": 15, "keys": ""},
+  {"ticks": 1, "keys": "V"},
+  {"ticks": 28, "keys": ""}
+ ]
+}

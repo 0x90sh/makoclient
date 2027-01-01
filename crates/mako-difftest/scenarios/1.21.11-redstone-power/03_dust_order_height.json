@@ -1,0 +1,58 @@
+{
+ "name": "dust_order_height",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": -16.0,
+  "z": 60.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-29, -37, 53], "to": [29, -7, 70], "state": "minecraft:air"},
+  {"from": [-3, -17, 56], "to": [3, -17, 61], "state": "minecraft:stone"},
+  {"from": [-28, -37, 69], "to": [-28, -37, 69], "state": "minecraft:stone"},
+  {"from": [-28, -36, 69], "to": [-28, -36, 69], "state": "minecraft:redstone_wire"},
+  {"from": [-24, -35, 69], "to": [-24, -35, 69], "state": "minecraft:stone"},
+  {"from": [-24, -34, 69], "to": [-24, -34, 69], "state": "minecraft:redstone_wire"},
+  {"from": [-20, -33, 69], "to": [-20, -33, 69], "state": "minecraft:stone"},
+  {"from": [-20, -32, 69], "to": [-20, -32, 69], "state": "minecraft:redstone_wire"},
+  {"from": [-16, -31, 69], "to": [-16, -31, 69], "state": "minecraft:stone"},
+  {"from": [-16, -30, 69], "to": [-16, -30, 69], "state": "minecraft:redstone_wire"},
+  {"from": [-12, -29, 69], "to": [-12, -29, 69], "state": "minecraft:stone"},
+  {"from": [-12, -28, 69], "to": [-12, -28, 69], "state": "minecraft:redstone_wire"},
+  {"from": [-8, -27, 69], "to": [-8, -27, 69], "state": "minecraft:stone"},
+  {"from": [-8, -26, 69], "to": [-8, -26, 69], "state": "minecraft:redstone_wire"},
+  {"from": [-4, -25, 69], "to": [-4, -25, 69], "state": "minecraft:stone"},
+  {"from": [-4, -24, 69], "to": [-4, -24, 69], "state": "minecraft:redstone_wire"},
+  {"from": [0, -23, 69], "to": [0, -23, 69], "state": "minecraft:stone"},
+  {"from": [0, -22, 69], "to": [0, -22, 69], "state": "minecraft:redstone_wire"},
+  {"from": [4, -21, 69], "to": [4, -21, 69], "state": "minecraft:stone"},
+  {"from": [4, -20, 69], "to": [4, -20, 69], "state": "minecraft:redstone_wire"},
+  {"from": [8, -19, 69], "to": [8, -19, 69], "state": "minecraft:stone"},
+  {"from": [8, -18, 69], "to": [8, -18, 69], "state": "minecraft:redstone_wire"},
+  {"from": [12, -17, 69], "to": [12, -17, 69], "state": "minecraft:stone"},
+  {"from": [12, -16, 69], "to": [12, -16, 69], "state": "minecraft:redstone_wire"},
+  {"from": [16, -15, 69], "to": [16, -15, 69], "state": "minecraft:stone"},
+  {"from": [16, -14, 69], "to": [16, -14, 69], "state": "minecraft:redstone_wire"},
+  {"from": [20, -13, 69], "to": [20, -13, 69], "state": "minecraft:stone"},
+  {"from": [20, -12, 69], "to": [20, -12, 69], "state": "minecraft:redstone_wire"},
+  {"from": [24, -11, 69], "to": [24, -11, 69], "state": "minecraft:stone"},
+  {"from": [24, -10, 69], "to": [24, -10, 69], "state": "minecraft:redstone_wire"},
+  {"from": [28, -9, 69], "to": [28, -9, 69], "state": "minecraft:stone"},
+  {"from": [28, -8, 69], "to": [28, -8, 69], "state": "minecraft:redstone_wire"}
+ ],
+ "block_log": {
+  "box": [-29, -38, 68, 29, -7, 70],
+  "ticks": 14,
+  "updates": true,
+  "at": [
+   {"tick": 5, "commands": ["setblock -28 -37 69 minecraft:redstone_block", "setblock -24 -35 69 minecraft:redstone_block", "setblock -20 -33 69 minecraft:redstone_block", "setblock -16 -31 69 minecraft:redstone_block", "setblock -12 -29 69 minecraft:redstone_block", "setblock -8 -27 69 minecraft:redstone_block", "setblock -4 -25 69 minecraft:redstone_block", "setblock 0 -23 69 minecraft:redstone_block", "setblock 4 -21 69 minecraft:redstone_block", "setblock 8 -19 69 minecraft:redstone_block", "setblock 12 -17 69 minecraft:redstone_block", "setblock 16 -15 69 minecraft:redstone_block", "setblock 20 -13 69 minecraft:redstone_block", "setblock 24 -11 69 minecraft:redstone_block", "setblock 28 -9 69 minecraft:redstone_block"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 19, "keys": ""}
+ ]
+}

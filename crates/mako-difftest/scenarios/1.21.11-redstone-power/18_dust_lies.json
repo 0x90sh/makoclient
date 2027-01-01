@@ -1,0 +1,44 @@
+{
+ "name": "dust_lies",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-13, 3, -7], "to": [13, 10, 10], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-12, 3, 4], "to": [12, 3, 9], "state": "minecraft:stone"},
+  {"from": [-9, 4, 6], "to": [-9, 4, 6], "state": "minecraft:stone"},
+  {"from": [-7, 4, 6], "to": [-7, 4, 6], "state": "minecraft:redstone_lamp"},
+  {"from": [-8, 4, 5], "to": [-8, 4, 5], "state": "minecraft:redstone_lamp"},
+  {"from": [-8, 4, 7], "to": [-8, 4, 7], "state": "minecraft:redstone_lamp"},
+  {"from": [-1, 4, 6], "to": [-1, 4, 6], "state": "minecraft:stone"},
+  {"from": [1, 4, 6], "to": [1, 4, 6], "state": "minecraft:redstone_lamp"},
+  {"from": [0, 4, 5], "to": [0, 4, 5], "state": "minecraft:redstone_lamp"},
+  {"from": [0, 4, 7], "to": [0, 4, 7], "state": "minecraft:redstone_lamp"},
+  {"from": [7, 4, 6], "to": [7, 4, 6], "state": "minecraft:stone"},
+  {"from": [9, 4, 6], "to": [9, 4, 6], "state": "minecraft:redstone_lamp"},
+  {"from": [8, 4, 5], "to": [8, 4, 5], "state": "minecraft:redstone_lamp"},
+  {"from": [8, 4, 7], "to": [8, 4, 7], "state": "minecraft:redstone_lamp"}
+ ],
+ "block_log": {
+  "box": [-13, 2, 3, 13, 5, 10],
+  "ticks": 40,
+  "at": [
+   {"tick": 3, "commands": ["setblock -8 4 6 minecraft:redstone_wire[east=none,north=none,power=0,south=none,west=none] strict", "setblock 0 4 6 minecraft:redstone_wire[east=none,north=side,power=0,south=side,west=none] strict", "setblock 8 4 6 minecraft:redstone_wire[east=side,north=none,power=0,south=none,west=side] strict"]},
+   {"tick": 8, "commands": ["setblock -8 3 6 minecraft:redstone_block", "setblock 0 3 6 minecraft:redstone_block", "setblock 8 3 6 minecraft:redstone_block"]},
+   {"tick": 16, "commands": ["setblock -9 4 6 minecraft:redstone_block", "setblock -1 4 6 minecraft:redstone_block", "setblock 7 4 6 minecraft:redstone_block"]},
+   {"tick": 24, "commands": ["setblock -8 3 6 minecraft:stone", "setblock 0 3 6 minecraft:stone", "setblock 8 3 6 minecraft:stone"]},
+   {"tick": 32, "commands": ["setblock -9 4 6 minecraft:air", "setblock -1 4 6 minecraft:air", "setblock 7 4 6 minecraft:air"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 45, "keys": ""}
+ ]
+}

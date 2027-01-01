@@ -1,0 +1,63 @@
+{
+ "name": "dust_roof",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-23, 3, -7], "to": [23, 10, 11], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-22, 3, 4], "to": [22, 3, 10], "state": "minecraft:stone"},
+  {"from": [-20, 4, 6], "to": [-20, 4, 6], "state": "minecraft:redstone_wire"},
+  {"from": [-20, 4, 7], "to": [-20, 4, 7], "state": "minecraft:stone"},
+  {"from": [-20, 5, 7], "to": [-20, 5, 7], "state": "minecraft:redstone_wire"},
+  {"from": [-16, 4, 6], "to": [-16, 4, 6], "state": "minecraft:redstone_wire"},
+  {"from": [-16, 4, 7], "to": [-16, 4, 7], "state": "minecraft:stone"},
+  {"from": [-16, 5, 7], "to": [-16, 5, 7], "state": "minecraft:redstone_wire"},
+  {"from": [-12, 4, 6], "to": [-12, 4, 6], "state": "minecraft:redstone_wire"},
+  {"from": [-12, 4, 7], "to": [-12, 4, 7], "state": "minecraft:stone"},
+  {"from": [-12, 5, 7], "to": [-12, 5, 7], "state": "minecraft:redstone_wire"},
+  {"from": [-8, 4, 6], "to": [-8, 4, 6], "state": "minecraft:redstone_wire"},
+  {"from": [-8, 4, 7], "to": [-8, 4, 7], "state": "minecraft:stone"},
+  {"from": [-8, 5, 7], "to": [-8, 5, 7], "state": "minecraft:redstone_wire"},
+  {"from": [-4, 4, 6], "to": [-4, 4, 6], "state": "minecraft:redstone_wire"},
+  {"from": [-4, 4, 7], "to": [-4, 4, 7], "state": "minecraft:stone"},
+  {"from": [-4, 5, 7], "to": [-4, 5, 7], "state": "minecraft:redstone_wire"},
+  {"from": [0, 4, 6], "to": [0, 4, 6], "state": "minecraft:redstone_wire"},
+  {"from": [0, 4, 7], "to": [0, 4, 7], "state": "minecraft:stone"},
+  {"from": [0, 5, 7], "to": [0, 5, 7], "state": "minecraft:redstone_wire"},
+  {"from": [4, 4, 6], "to": [4, 4, 6], "state": "minecraft:redstone_wire"},
+  {"from": [4, 4, 7], "to": [4, 4, 7], "state": "minecraft:stone"},
+  {"from": [4, 5, 7], "to": [4, 5, 7], "state": "minecraft:redstone_wire"},
+  {"from": [8, 4, 6], "to": [8, 4, 6], "state": "minecraft:redstone_wire"},
+  {"from": [8, 4, 7], "to": [8, 4, 7], "state": "minecraft:stone"},
+  {"from": [8, 5, 7], "to": [8, 5, 7], "state": "minecraft:redstone_wire"},
+  {"from": [12, 4, 6], "to": [12, 4, 6], "state": "minecraft:redstone_wire"},
+  {"from": [12, 4, 7], "to": [12, 4, 7], "state": "minecraft:stone"},
+  {"from": [12, 5, 7], "to": [12, 5, 7], "state": "minecraft:redstone_wire"},
+  {"from": [16, 4, 6], "to": [16, 4, 6], "state": "minecraft:redstone_wire"},
+  {"from": [16, 4, 7], "to": [16, 4, 7], "state": "minecraft:stone"},
+  {"from": [16, 5, 7], "to": [16, 5, 7], "state": "minecraft:redstone_wire"}
+ ],
+ "block_log": {
+  "box": [-23, 2, 3, 23, 7, 11],
+  "ticks": 40,
+  "at": [
+   {"tick": 3, "commands": ["setblock -20 5 6 minecraft:stone", "setblock -16 5 6 minecraft:glass", "setblock -12 5 6 minecraft:redstone_lamp", "setblock -8 5 6 minecraft:oak_slab[type=top,waterlogged=false]", "setblock -4 5 6 minecraft:oak_slab[type=double,waterlogged=false]", "setblock 0 5 6 minecraft:glowstone", "setblock 4 5 6 minecraft:tinted_glass", "setblock 8 5 6 minecraft:sea_lantern", "setblock 12 5 6 minecraft:obsidian", "setblock 16 5 6 minecraft:bricks"]},
+   {"tick": 8, "commands": ["setblock -20 4 5 minecraft:redstone_block", "setblock -16 4 5 minecraft:redstone_block", "setblock -12 4 5 minecraft:redstone_block", "setblock -8 4 5 minecraft:redstone_block", "setblock -4 4 5 minecraft:redstone_block", "setblock 0 4 5 minecraft:redstone_block", "setblock 4 4 5 minecraft:redstone_block", "setblock 8 4 5 minecraft:redstone_block", "setblock 12 4 5 minecraft:redstone_block", "setblock 16 4 5 minecraft:redstone_block"]},
+   {"tick": 16, "commands": ["setblock -20 4 5 minecraft:air", "setblock -16 4 5 minecraft:air", "setblock -12 4 5 minecraft:air", "setblock -8 4 5 minecraft:air", "setblock -4 4 5 minecraft:air", "setblock 0 4 5 minecraft:air", "setblock 4 4 5 minecraft:air", "setblock 8 4 5 minecraft:air", "setblock 12 4 5 minecraft:air", "setblock 16 4 5 minecraft:air"]},
+   {"tick": 22, "commands": ["setblock -20 6 7 minecraft:redstone_block", "setblock -16 6 7 minecraft:redstone_block", "setblock -12 6 7 minecraft:redstone_block", "setblock -8 6 7 minecraft:redstone_block", "setblock -4 6 7 minecraft:redstone_block", "setblock 0 6 7 minecraft:redstone_block", "setblock 4 6 7 minecraft:redstone_block", "setblock 8 6 7 minecraft:redstone_block", "setblock 12 6 7 minecraft:redstone_block", "setblock 16 6 7 minecraft:redstone_block"]},
+   {"tick": 30, "commands": ["setblock -20 6 7 minecraft:air", "setblock -16 6 7 minecraft:air", "setblock -12 6 7 minecraft:air", "setblock -8 6 7 minecraft:air", "setblock -4 6 7 minecraft:air", "setblock 0 6 7 minecraft:air", "setblock 4 6 7 minecraft:air", "setblock 8 6 7 minecraft:air", "setblock 12 6 7 minecraft:air", "setblock 16 6 7 minecraft:air"]},
+   {"tick": 36, "commands": ["setblock -20 5 6 minecraft:air", "setblock -16 5 6 minecraft:air", "setblock -12 5 6 minecraft:air", "setblock -8 5 6 minecraft:air", "setblock -4 5 6 minecraft:air", "setblock 0 5 6 minecraft:air", "setblock 4 5 6 minecraft:air", "setblock 8 5 6 minecraft:air", "setblock 12 5 6 minecraft:air", "setblock 16 5 6 minecraft:air"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 45, "keys": ""}
+ ]
+}

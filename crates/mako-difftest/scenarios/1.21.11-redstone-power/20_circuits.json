@@ -1,0 +1,70 @@
+{
+ "name": "circuits",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-26, 3, -7], "to": [26, 14, 17], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-25, 3, 4], "to": [25, 3, 16], "state": "minecraft:stone"},
+  {"from": [-20, 4, 6], "to": [-20, 4, 6], "state": "minecraft:stone"},
+  {"from": [-19, 4, 6], "to": [-19, 4, 6], "state": "minecraft:redstone_wall_torch[facing=east]"},
+  {"from": [-18, 4, 6], "to": [-18, 4, 6], "state": "minecraft:redstone_wire"},
+  {"from": [-17, 4, 6], "to": [-17, 4, 6], "state": "minecraft:stone"},
+  {"from": [-17, 4, 7], "to": [-17, 4, 7], "state": "minecraft:redstone_wall_torch[facing=south]"},
+  {"from": [-17, 4, 8], "to": [-17, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-17, 4, 9], "to": [-17, 4, 9], "state": "minecraft:stone"},
+  {"from": [-18, 4, 9], "to": [-18, 4, 9], "state": "minecraft:redstone_wall_torch[facing=west]"},
+  {"from": [-19, 4, 9], "to": [-19, 4, 9], "state": "minecraft:redstone_wire"},
+  {"from": [-20, 4, 9], "to": [-20, 4, 9], "state": "minecraft:redstone_wire"},
+  {"from": [-20, 4, 8], "to": [-20, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [8, 4, 8], "to": [8, 4, 8], "state": "minecraft:stone"},
+  {"from": [10, 4, 8], "to": [10, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [10, 4, 9], "to": [10, 4, 9], "state": "minecraft:redstone_wire"},
+  {"from": [10, 4, 10], "to": [10, 4, 10], "state": "minecraft:stone"},
+  {"from": [8, 4, 10], "to": [8, 4, 10], "state": "minecraft:redstone_wire"},
+  {"from": [8, 4, 9], "to": [8, 4, 9], "state": "minecraft:redstone_wire"},
+  {"from": [7, 4, 8], "to": [7, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [11, 4, 10], "to": [11, 4, 10], "state": "minecraft:redstone_wire"},
+  {"from": [18, 4, 8], "to": [18, 4, 8], "state": "minecraft:stone"},
+  {"from": [18, 5, 8], "to": [18, 5, 8], "state": "minecraft:redstone_torch[lit=true]"},
+  {"from": [18, 6, 8], "to": [18, 6, 8], "state": "minecraft:stone"},
+  {"from": [18, 7, 8], "to": [18, 7, 8], "state": "minecraft:redstone_torch[lit=false]"},
+  {"from": [18, 8, 8], "to": [18, 8, 8], "state": "minecraft:stone"},
+  {"from": [18, 9, 8], "to": [18, 9, 8], "state": "minecraft:redstone_torch[lit=true]"},
+  {"from": [18, 10, 8], "to": [18, 10, 8], "state": "minecraft:stone"},
+  {"from": [18, 11, 8], "to": [18, 11, 8], "state": "minecraft:redstone_torch[lit=false]"},
+  {"from": [18, 12, 8], "to": [18, 12, 8], "state": "minecraft:stone"},
+  {"from": [18, 13, 8], "to": [18, 13, 8], "state": "minecraft:redstone_wire"},
+  {"from": [17, 4, 8], "to": [17, 4, 8], "state": "minecraft:redstone_wire"}
+ ],
+ "block_log": {
+  "box": [-26, 2, 3, 26, 14, 17],
+  "ticks": 160,
+  "at": [
+   {"tick": 3, "commands": ["setblock 9 4 8 minecraft:redstone_wall_torch[facing=east,lit=true]"]},
+   {"tick": 5, "commands": ["setblock -20 4 7 minecraft:redstone_wire"]},
+   {"tick": 10, "commands": ["setblock 9 4 10 minecraft:redstone_wall_torch[facing=west,lit=true]"]},
+   {"tick": 20, "commands": ["setblock 12 4 10 minecraft:redstone_block", "setblock 16 4 8 minecraft:redstone_block"]},
+   {"tick": 26, "commands": ["setblock 12 4 10 minecraft:air"]},
+   {"tick": 50, "commands": ["setblock 6 4 8 minecraft:redstone_block", "setblock 16 4 8 minecraft:air"]},
+   {"tick": 56, "commands": ["setblock 6 4 8 minecraft:air"]},
+   {"tick": 80, "commands": ["setblock 12 4 10 minecraft:redstone_block", "setblock 16 4 8 minecraft:redstone_block"]},
+   {"tick": 83, "commands": ["setblock 16 4 8 minecraft:air"]},
+   {"tick": 86, "commands": ["setblock 12 4 10 minecraft:air"]},
+   {"tick": 110, "commands": ["setblock 6 4 8 minecraft:redstone_block"]},
+   {"tick": 116, "commands": ["setblock 6 4 8 minecraft:air"]},
+   {"tick": 130, "commands": ["setblock -20 4 8 minecraft:air"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 165, "keys": ""}
+ ]
+}

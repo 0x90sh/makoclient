@@ -1,0 +1,33 @@
+{
+ "name": "dust_two_sources",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-11, 3, -7], "to": [11, 10, 9], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-10, 3, 4], "to": [10, 3, 8], "state": "minecraft:stone"},
+  {"from": [-9, 4, 6], "to": [9, 4, 6], "state": "minecraft:redstone_wire"}
+ ],
+ "block_log": {
+  "box": [-11, 2, 3, 11, 5, 9],
+  "ticks": 60,
+  "updates": true,
+  "at": [
+   {"tick": 5, "commands": ["setblock -10 4 6 minecraft:redstone_block"]},
+   {"tick": 15, "commands": ["setblock 10 4 6 minecraft:redstone_block"]},
+   {"tick": 25, "commands": ["setblock -10 4 6 minecraft:air"]},
+   {"tick": 40, "commands": ["setblock 10 4 6 minecraft:air"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 65, "keys": ""}
+ ]
+}
