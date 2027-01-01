@@ -1,0 +1,251 @@
+//! Whole structures against the real 1.21.11 server, block by block.
+//!
+//! `tools/worldgen-oracle/structures.py` records the same box with and without the structure. We
+//! set ours into the box without it; then every block must be the one the server has.
+//!
+//! Needs `MAKO_WORLDGEN_JAR` and `MAKO_STRUCTURES_GOLDEN`; skipped without them.
+
+#![allow(clippy::expect_used)]
+
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use base64::Engine;
+use mako_integrated_server::v774::worldgen::seed_from_text;
+use mako_integrated_server::v774::worldgen::structure::igloo::Igloo;
+use mako_integrated_server::v774::worldgen::structure::{Piece, Rotation, Site, StructureData};
+use serde_json::Value;
+
+fn int(value: &Value) -> i32 {
+    value.as_i64().expect("number") as i32
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().expect("text")
+}
+
+fn list(value: &Value) -> &[Value] {
+    value.as_array().expect("list")
+}
+
+fn rotation_name(rotation: Rotation) -> &'static str {
+    match rotation {
+        Rotation::None => "NONE",
+        Rotation::Clockwise90 => "CLOCKWISE_90",
+        Rotation::Clockwise180 => "CLOCKWISE_180",
+        Rotation::CounterClockwise90 => "COUNTERCLOCKWISE_90",
+    }
+}
+
+#[derive(Clone)]
+struct Blocks {
+    low: [i32; 3],
+    size: [usize; 3],
+    states: Vec<String>,
+}
+
+impl Blocks {
+    fn read(corners: &Value, grid: &Value) -> Self {
+        let low = [0, 1, 2].map(|i| int(&corners[i]));
+        let size = [0, 1, 2].map(|i| (int(&corners[i + 3]) - low[i] + 1) as usize);
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(text(&grid["cells"]))
+            .expect("base64");
+        let palette = list(&grid["palette"]);
+        let states: Vec<String> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| text(&palette[usize::from(u16::from_le_bytes(*b))]).to_owned())
+            .collect();
+        assert_eq!(states.len(), size.iter().product::<usize>());
+        Self { low, size, states }
+    }
+
+    fn index(&self, at: [i32; 3]) -> Option<usize> {
+        let mut local = [0; 3];
+        for i in 0..3 {
+            local[i] = usize::try_from(at[i] - self.low[i]).ok()?;
+            if local[i] >= self.size[i] {
+                return None;
+            }
+        }
+        Some((local[1] * self.size[2] + local[2]) * self.size[0] + local[0])
+    }
+
+    fn position(&self, index: usize) -> [i32; 3] {
+        let [sx, _, sz] = self.size;
+        [
+            self.low[0] + (index % sx) as i32,
+            self.low[1] + (index / sx / sz) as i32,
+            self.low[2] + (index / sx % sz) as i32,
+        ]
+    }
+
+    /// First free block above everything solid or liquid in the box.
+    fn surface(&self, x: i32, z: i32) -> i32 {
+        (0..self.size[1] as i32)
+            .rev()
+            .map(|y| self.low[1] + y)
+            .find(|&y| {
+                self.index([x, y, z])
+                    .is_some_and(|i| self.states[i] != "minecraft:air")
+            })
+            .map_or(self.low[1], |y| y + 1)
+    }
+}
+
+struct Recorded {
+    blocks: Blocks,
+    loot: BTreeMap<[i32; 3], (String, i64)>,
+}
+
+impl Site for Recorded {
+    fn block(&self, at: [i32; 3]) -> Option<&str> {
+        Some(&self.blocks.states[self.blocks.index(at)?])
+    }
+
+    fn set(&mut self, at: [i32; 3], state: &str) {
+        let index = self
+            .blocks
+            .index(at)
+            .expect("block outside the recorded box");
+        self.blocks.states[index] = state.to_owned();
+    }
+
+    fn loot(&mut self, at: [i32; 3], table: &str, seed: i64) {
+        self.loot.insert(at, (table.to_owned(), seed));
+    }
+}
+
+fn real_loot(sample: &Value) -> BTreeMap<[i32; 3], (String, i64)> {
+    list(&sample["block_entities"])
+        .iter()
+        .filter_map(|e| {
+            let table = e["LootTable"].as_str()?.to_owned();
+            let seed = e["LootTableSeed"].as_i64().unwrap_or(0);
+            Some((["x", "y", "z"].map(|k| int(&e[k])), (table, seed)))
+        })
+        .collect()
+}
+
+#[derive(Default)]
+struct Tally {
+    structures: u32,
+    pieces: u32,
+    chests: usize,
+    chests_equal: usize,
+    blocks: usize,
+    equal: usize,
+    ticked: usize,
+    wrong: BTreeMap<String, u32>,
+}
+
+fn same_pieces(ours: &[Piece], sample: &Value) -> bool {
+    let real = list(&sample["children"]);
+    real.len() == ours.len()
+        && real.iter().zip(ours).all(|(r, o)| {
+            r["Template"].as_str() == Some(o.template.as_str())
+                && r["Rot"].as_str() == Some(rotation_name(o.rotation))
+                && [int(&r["TPX"]), int(&r["TPZ"])] == [o.position[0], o.position[2]]
+        })
+}
+
+/// The server ticks the loaded chunks for some seconds before we save them: covered grass dies
+/// and open water freezes.
+fn ticked(ours: &str, real: &str) -> bool {
+    (ours.starts_with("minecraft:grass_block") && real == "minecraft:dirt")
+        || (ours == "minecraft:water[level=0]" && real == "minecraft:ice")
+}
+
+#[test]
+fn structure_blocks_match_vanilla() {
+    let (Ok(jar), Ok(dir)) = (
+        std::env::var("MAKO_WORLDGEN_JAR"),
+        std::env::var("MAKO_STRUCTURES_GOLDEN"),
+    ) else {
+        eprintln!("structure oracle variables not set; skipping");
+        return;
+    };
+    let data = StructureData::from_jar(Path::new(&jar)).expect("structure data");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .expect("golden dir")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.to_string_lossy().ends_with(".structures.json.gz"))
+        .collect();
+    files.sort();
+    assert!(files.len() >= 3, "only {} seeds recorded", files.len());
+
+    let mut tallies: BTreeMap<String, Tally> = BTreeMap::new();
+    for file in files {
+        let mut json = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(&file).expect("golden file"))
+            .read_to_string(&mut json)
+            .expect("gzip");
+        let golden: Value = serde_json::from_str(&json).expect("json");
+        let seed = seed_from_text(text(&golden["seed"])).unwrap_or(0);
+        for sample in list(&golden["samples"]) {
+            let id = text(&sample["id"]);
+            if id != "minecraft:igloo" {
+                continue;
+            }
+            let (cx, cz) = (int(&sample["cx"]), int(&sample["cz"]));
+            let after = Blocks::read(&sample["box"], &sample["after"]);
+            let before = Blocks::read(&sample["box"], &sample["before"]);
+            let mut site = Recorded {
+                blocks: before.clone(),
+                loot: BTreeMap::new(),
+            };
+            let igloo = Igloo::new(seed, cx, cz, |x, z| before.surface(x, z));
+            igloo.build(&data, &mut site).expect("igloo");
+            let tally = tallies.entry(id.to_owned()).or_default();
+            tally.pieces += u32::from(same_pieces(&igloo.pieces, sample));
+            tally.structures += 1;
+            let chests = real_loot(sample);
+            tally.chests += chests.len();
+            tally.chests_equal += chests
+                .iter()
+                .filter(|(at, loot)| site.loot.get(*at) == Some(loot))
+                .count();
+            assert!(
+                site.loot.len() <= chests.len(),
+                "{id} {cx} {cz}: extra loot"
+            );
+            for (i, (real, mine)) in after.states.iter().zip(&site.blocks.states).enumerate() {
+                tally.blocks += 1;
+                if real == mine {
+                    tally.equal += 1;
+                    continue;
+                }
+                if ticked(mine, real) {
+                    tally.ticked += 1;
+                    continue;
+                }
+                let what = format!("real {real}, ours {mine}");
+                if tally.wrong.values().sum::<u32>() < 20 {
+                    println!("{id} {cx} {cz}: {:?} {what}", after.position(i));
+                }
+                *tally.wrong.entry(what).or_default() += 1;
+            }
+        }
+    }
+    for (id, t) in &tallies {
+        println!(
+            "{id}: {} structures, {} with the same pieces, {} of {} blocks equal, {} ticked, {} of {} chests",
+            t.structures, t.pieces, t.equal, t.blocks, t.ticked, t.chests_equal, t.chests
+        );
+        let mut wrong: Vec<_> = t.wrong.iter().collect();
+        wrong.sort_by(|a, b| b.1.cmp(a.1));
+        for (what, n) in wrong.iter().take(30) {
+            println!("  {n} x {what}");
+        }
+    }
+    let t = tallies.get("minecraft:igloo").expect("no igloo recorded");
+    assert!(t.structures >= 10, "only {} igloos", t.structures);
+    assert_eq!(t.pieces, t.structures, "pieces differ");
+    assert_eq!(t.equal + t.ticked, t.blocks, "blocks differ");
+    assert!(t.chests > 0 && t.chests_equal == t.chests, "chests differ");
+    assert!(t.ticked * 1000 < t.blocks, "{} blocks ticked", t.ticked);
+}
