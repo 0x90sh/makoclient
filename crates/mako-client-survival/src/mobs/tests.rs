@@ -1196,3 +1196,18 @@ fn everything_an_own_world_makes_has_a_number_of_its_own() {
     assert_eq!(made, 12);
     assert_eq!(rig.world.entities.len(), made);
 }
+
+#[test]
+fn an_orb_does_not_take_the_place_of_a_thrown_potion_or_a_hook() {
+    let mut rig = Rig::new(stone_ground(), NOON);
+    rig.mobs.set_spawning(false);
+    rig.survival
+        .award_experience(&mut rig.world, [12.5, 64.0, 12.5], 1);
+    let potion = ItemStack::new(373, 1, 16_453);
+    rig.survival
+        .throw_potion(&mut rig.world, &rig.player, &potion);
+    let rod = ItemStack::new(346, 1, 0);
+    rig.survival.use_rod(&mut rig.world, &rig.player, &rod);
+    assert_eq!(orb_places(&rig.world).len(), 1);
+    assert_eq!(rig.world.entities.len(), 3);
+}
