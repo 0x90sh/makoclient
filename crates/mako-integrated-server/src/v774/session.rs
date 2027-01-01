@@ -55,7 +55,7 @@ use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_world_v774::inventory::{OpenContainer, PLAYER_MENU_SLOTS, stack_limit};
 use mako_world_v774::menu_click::MODE_CLONE;
 use mako_world_v774::{
-    AIR, BlockRegistry, Dimension, InventoryState, ItemRegistry,
+    AIR, BlockRegistry, Dimension, InventoryState, ItemRegistry, RegistryLookups,
     player_inventory_slot_to_menu_index,
 };
 use thiserror::Error;
@@ -291,6 +291,12 @@ impl ServerConfig {
         data.map_or_else(EntityIds::default, |data| data.entity_ids)
     }
 
+    /// What the game's own rules are looked up in. Empty without the game's data.
+    pub(super) fn lookups(&self) -> Arc<RegistryLookups> {
+        let data = self.data.as_ref();
+        data.map(|data| data.lookups.clone()).unwrap_or_default()
+    }
+
     pub(super) fn view(&self) -> i32 {
         let live = self.distances.as_ref();
         live.map_or(self.view_distance, |d| d.view.load(Ordering::Relaxed))
@@ -350,6 +356,8 @@ pub struct Output {
     pub pressed: Option<(BlockPos, u64)>,
     /// Items the player's actions put into the world.
     pub drops: Vec<ItemDrop>,
+    /// Experience that comes out of something: where, and how many points.
+    pub orbs: Vec<([f64; 3], i32)>,
     /// What the player typed after a slash; the server runs it.
     pub command: Option<String>,
     /// The command came in the packet that has no room for signatures.
@@ -2254,21 +2262,20 @@ impl Session {
         self.send_unlocked(awarded, out)
     }
 
-    /// The data of a map this world made: its scale, with no picture.
+    /// The data of a map this world made: its scale and its lock, with no picture.
     fn send_map(&mut self, map_id: i32, out: &mut Output) -> Result<(), SessionError> {
-        let scale = self
-            .config
-            .maps
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .scale(map_id);
+        let (scale, locked) = {
+            let maps = self.config.maps.lock();
+            let maps = maps.unwrap_or_else(std::sync::PoisonError::into_inner);
+            (maps.scale(map_id), maps.is_locked(map_id))
+        };
         let Some(scale) = scale else {
             return Ok(());
         };
         out.send(&MapItemData {
             map_id,
             scale,
-            locked: false,
+            locked,
             icons: None,
             patch: None,
         })

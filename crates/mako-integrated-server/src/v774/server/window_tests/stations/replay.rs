@@ -5,6 +5,7 @@
 use mako_protocol::codec::read_var_int;
 use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::play::serverbound::{ContainerButtonClick, ContainerSlotStateChanged};
+use mako_protocol::v774::slot::{BannerPatternLayer, RegistryHolder};
 
 use super::*;
 
@@ -14,6 +15,8 @@ const GROUND_STACK: [u8; 2] = [8, 7];
 /// A switch of the crafter comes back this many ticks after the click at most.
 const ANSWER_TICKS: i64 = 3;
 const MOST_LINES: usize = 12;
+/// Among the colours of a banner's layers.
+const RED: i32 = 14;
 /// The whole scene: nothing thrown in it is picked up.
 pub(super) const TO_THE_END: i64 = i64::MAX;
 
@@ -107,17 +110,38 @@ fn stack_of(seat: &Seat, spec: &Value) -> Slot {
     seat.with(item, spec["count"].as_i64().unwrap_or(1) as i32, added)
 }
 
+/// A component as the commands of the scenes write it.
+fn component(seat: &Seat, data: &str) -> DataComponent {
+    let (key, value) = data.split_once('=').unwrap();
+    match short(key) {
+        "map_id" => DataComponent::MapId(value.parse().unwrap()),
+        "custom_name" => DataComponent::CustomName(Nbt::String(value.trim_matches('"').into())),
+        "banner_patterns" => {
+            let lookups = seat.server.state.config.lookups();
+            let layers = value.split("{pattern:\"").skip(1).map(|layer| {
+                let (pattern, color) = layer.split_once("\",color:\"").unwrap();
+                assert!(color.starts_with("red\""));
+                let pattern = lookups.id("minecraft:banner_pattern", pattern).unwrap();
+                BannerPatternLayer {
+                    pattern: RegistryHolder::Registry(pattern as i32),
+                    color: RED,
+                }
+            });
+            DataComponent::BannerPatterns(layers.collect())
+        }
+        other => panic!("the scenes have no {other}"),
+    }
+}
+
 /// The commands of the scenes: they fill the inventory anew while the window is open.
 fn order(seat: &mut Seat, line: &str) {
     if let Some(rest) = line.strip_prefix("item replace entity @p container.") {
         let (place, item) = rest.split_once(" with ").unwrap();
         let place: usize = place.parse().unwrap();
         let (item, count) = item.rsplit_once(' ').unwrap();
-        let (item, map) = match item.split_once("[map_id=") {
-            Some((item, map)) => (item, map.trim_end_matches(']').parse().ok()),
-            None => (item, None),
-        };
-        let added = map.map(DataComponent::MapId).into_iter().collect();
+        let (item, data) = item.split_once('[').unwrap_or((item, ""));
+        let added = data.strip_suffix(']').map(|data| component(seat, data));
+        let added = added.into_iter().collect();
         let stack = seat.with(short(item), count.parse().unwrap(), added);
         let slot = if place < FIRST_OWN {
             HOTBAR + place
@@ -193,8 +217,10 @@ pub(super) fn replay(block: u32, name: &str, until: i64) -> Vec<String> {
     let trace = recording(&format!("traces/{SET}/{name}.json"));
     let ticks = trace["ticks"].as_array().unwrap();
     let mut seat = Seat::at(block);
-    // The map 0 of the scenes.
-    seat.server.state.config.maps.lock().unwrap().zoom_out(-1);
+    for _ in scene["maps"].as_array().into_iter().flatten() {
+        // The map 0. Without it the world does not know the map of the scene.
+        seat.server.state.config.maps.lock().unwrap().zoom_out(-1);
+    }
     let mut stacks = Vec::new();
     for (list, first) in [("inventory", FIRST_OWN), ("hotbar", HOTBAR)] {
         for spec in scene[list].as_array().into_iter().flatten() {

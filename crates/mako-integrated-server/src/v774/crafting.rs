@@ -370,6 +370,7 @@ impl Menu<'_> {
         let before = bench.slots.clone();
         station.take(bench, config, &mut result, rng, self.taken);
         self.awarded.extend(self.taken.recipe.take());
+        self.made_maps.extend(self.taken.map.take());
         // The client has emptied the slot.
         changes.extend(station.result().filter(|slot| !changes.contains(slot)));
         self.follow(&before, config, changes);

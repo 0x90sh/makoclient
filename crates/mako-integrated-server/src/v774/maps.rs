@@ -1,7 +1,7 @@
 //! Map ids of a world. A map that is zoomed out on a crafting table is a new map with a new id,
 //! one scale up. The integrated server draws no map pictures, so a map is only its scale here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -19,6 +19,9 @@ const MAX_SCALE: i8 = 4;
 pub struct MapStore {
     next_id: i32,
     scales: BTreeMap<i32, i8>,
+    /// A locked map never changes again.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    locked: BTreeSet<i32>,
     #[serde(skip)]
     full_logged: bool,
 }
@@ -31,20 +34,39 @@ impl MapStore {
 
     /// The id of a new map one scale larger than `from`.
     pub fn zoom_out(&mut self, from: i32) -> i32 {
-        let scale = self
-            .scale(from)
-            .unwrap_or(0)
-            .saturating_add(1)
-            .min(MAX_SCALE);
+        let scale = self.scale(from).unwrap_or(0).saturating_add(1);
+        self.add(scale.min(MAX_SCALE))
+    }
+
+    /// The id of a new map that shows what `from` does and never changes.
+    pub fn lock(&mut self, from: i32) -> i32 {
+        let id = self.add(self.scale(from).unwrap_or(0));
+        // Without its scale it is not kept either.
+        if self.scales.contains_key(&id) {
+            self.locked.insert(id);
+        }
+        id
+    }
+
+    fn add(&mut self, scale: i8) -> i32 {
         let id = self.next_id;
         self.next_id = id.saturating_add(1);
         if self.scales.len() < MAX_MAPS {
             self.scales.insert(id, scale);
         } else if !self.full_logged {
             self.full_logged = true;
-            log::warn!("over {MAX_MAPS} zoomed maps: the scale of further ones is not kept");
+            log::warn!("over {MAX_MAPS} changed maps: the scale of further ones is not kept");
         }
         id
+    }
+
+    /// Whether this world has a map with this id.
+    pub fn knows(&self, id: i32) -> bool {
+        (0..self.next_id).contains(&id) || self.scales.contains_key(&id)
+    }
+
+    pub fn is_locked(&self, id: i32) -> bool {
+        self.locked.contains(&id)
     }
 
     pub fn scale(&self, id: i32) -> Option<i8> {
@@ -76,6 +98,7 @@ impl MapStore {
     fn is_valid(&self) -> bool {
         self.next_id >= 0
             && self.scales.len() <= MAX_MAPS
+            && self.locked.len() <= MAX_MAPS
             && self.scales.values().all(|s| (0..=MAX_SCALE).contains(s))
     }
 

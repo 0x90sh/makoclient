@@ -1709,6 +1709,11 @@ impl Mobs {
         self.orbs.len()
     }
 
+    #[cfg(test)]
+    pub(super) fn orb_points(&self) -> i32 {
+        self.orbs.iter().map(|orb| orb.value).sum()
+    }
+
     pub fn arrow_count(&self) -> usize {
         self.arrows.len()
     }

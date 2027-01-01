@@ -1,6 +1,9 @@
 //! What the blocks with a window for work make of the items in it. Clicks, drags and shift clicks are
 //! the same for all of them and lie in `crafting.rs`; a station only works out its result.
 
+mod cartography;
+mod grindstone;
+mod loom;
 pub(super) mod smithing;
 mod stonecutter;
 
@@ -43,6 +46,10 @@ pub(super) struct Taken {
     pub event: Option<i32>,
     /// The recipe the player knows from now on.
     pub recipe: Option<usize>,
+    /// The number of a new map.
+    pub map: Option<i32>,
+    /// Points that come out of the block.
+    pub experience: i32,
 }
 
 pub(super) trait Station: Debug + Send {
@@ -84,53 +91,14 @@ pub(super) trait Station: Debug + Send {
 
 /// The station a block is, by the block's name.
 pub(super) fn station(block: &str) -> Option<Box<dyn Station>> {
-    let idle = |kind, title, numbers| {
-        Some(Box::new(Idle {
-            kind,
-            title,
-            numbers,
-        }) as Box<dyn Station>)
-    };
-    match block {
-        "stonecutter" => Some(Box::new(stonecutter::Stonecutter)),
-        "smithing_table" => Some(Box::new(smithing::Smithing)),
-        "grindstone" => idle(MenuKind::Grindstone, "container.grindstone_title", &[]),
-        "loom" => idle(MenuKind::Loom, "container.loom", &[0]),
-        "cartography_table" => idle(
-            MenuKind::CartographyTable,
-            "container.cartography_table",
-            &[],
-        ),
-        _ => None,
-    }
-}
-
-/// A station that takes items and gives them back, but makes nothing yet.
-#[derive(Debug)]
-struct Idle {
-    kind: MenuKind,
-    title: &'static str,
-    numbers: &'static [i16],
-}
-
-impl Station for Idle {
-    fn kind(&self) -> MenuKind {
-        self.kind
-    }
-
-    fn title(&self) -> &'static str {
-        self.title
-    }
-
-    fn numbers(&self) -> &'static [i16] {
-        self.numbers
-    }
-
-    fn follow(&mut self, bench: &mut Bench, _: &ServerConfig, _: &[Slot]) {
-        if let Some(result) = self.result().and_then(|slot| bench.slots.get_mut(slot)) {
-            *result = Slot::empty();
-        }
-    }
+    Some(match block {
+        "stonecutter" => Box::new(stonecutter::Stonecutter),
+        "smithing_table" => Box::new(smithing::Smithing),
+        "grindstone" => Box::new(grindstone::Grindstone),
+        "loom" => Box::new(loom::Loom),
+        "cartography_table" => Box::new(cartography::CartographyTable),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

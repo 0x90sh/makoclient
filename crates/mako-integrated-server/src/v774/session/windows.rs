@@ -11,12 +11,12 @@ use mako_protocol::v774::play::serverbound::{ContainerButtonClick, PlaceRecipe};
 use mako_protocol::v774::recipe_book::clientbound::PlaceGhostRecipe;
 use mako_protocol::v774::slot::clientbound::ContainerSetData;
 use mako_protocol::v774::slot::{HolderSet, Slot};
+use mako_world_v774::MenuKind;
 use mako_world_v774::inventory::{same_kind, stack_limit};
 use mako_world_v774::menu_click::{
     Layout, MODE_CLONE, MODE_PICKUP, MODE_QUICK_CRAFT, MODE_QUICK_MOVE, MODE_SWAP, MODE_THROW,
     MenuCopy,
 };
-use mako_world_v774::{MenuKind, RegistryLookups};
 
 use super::held::BINDING_CURSE;
 use super::{
@@ -188,7 +188,7 @@ impl Session {
         let layout = Layout::of(&self.inventory)?;
         self.inventory.binding_curse = Some(BINDING_CURSE);
         let items = self.config.items.clone();
-        let lookups = RegistryLookups::default();
+        let lookups = self.config.lookups();
         let mut menu = MenuCopy::of(&self.inventory, layout, &items, &lookups);
         let before = menu.slots.clone();
         if click.mode == MODE_QUICK_CRAFT {
@@ -298,12 +298,20 @@ impl Session {
 
     /// Lets everybody near hear and see that the player took a station's result.
     pub(super) fn show_taken(&mut self, out: &mut Output) -> Result<(), SessionError> {
-        let Taken { sound, event, .. } = self.crafting.take_taken();
+        let Taken {
+            sound,
+            event,
+            experience,
+            ..
+        } = self.crafting.take_taken();
         let Some((x, y, z)) = self.crafting.table() else {
             return Ok(());
         };
+        let middle = [x, y, z].map(|low| f64::from(low) + 0.5);
+        if experience > 0 {
+            out.orbs.push((middle, experience));
+        }
         if let Some(sound) = sound {
-            let middle = [x, y, z].map(|low| f64::from(low) + 0.5);
             out.broadcast.extend(named_sound_payload(
                 sound,
                 SOUND_CATEGORY_BLOCKS,

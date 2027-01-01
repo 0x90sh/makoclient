@@ -1359,6 +1359,7 @@ fn jukebox_song(data: &Nbt) -> Option<JukeboxSong> {
 #[derive(Debug, Clone, Default)]
 struct EnchantmentRule {
     anvil_cost: i32,
+    min_cost: LevelCost,
     supported_items: Members,
     exclusive_set: Members,
 }
@@ -1368,9 +1369,34 @@ impl EnchantmentRule {
         let members = |key: &str| data.get(key).map(Members::read).unwrap_or_default();
         Self {
             anvil_cost: data.get("anvil_cost").and_then(whole).unwrap_or(0),
+            min_cost: LevelCost::read(data.get("min_cost")),
             supported_items: members("supported_items"),
             exclusive_set: members("exclusive_set"),
         }
+    }
+}
+
+/// A whole number that grows evenly with the level.
+#[derive(Debug, Clone, Copy, Default)]
+struct LevelCost {
+    base: i32,
+    per_level_above_first: i32,
+}
+
+impl LevelCost {
+    fn read(value: Option<&Nbt>) -> Self {
+        let number = |key: &str| value?.get(key).and_then(whole);
+        Self {
+            base: number("base").unwrap_or(0),
+            per_level_above_first: number("per_level_above_first").unwrap_or(0),
+        }
+    }
+
+    fn at(self, level: i32) -> i32 {
+        let more = self
+            .per_level_above_first
+            .saturating_mul(level.saturating_sub(1));
+        self.base.saturating_add(more)
     }
 }
 
@@ -1923,6 +1949,12 @@ impl RegistryLookups {
     /// Levels an anvil asks for one level of the enchantment.
     pub fn enchantment_anvil_cost(&self, id: i32) -> i32 {
         self.enchantment_rule(id).map_or(0, |rule| rule.anvil_cost)
+    }
+
+    /// The least power that gives the enchantment at this level.
+    pub fn enchantment_min_cost(&self, id: i32, level: i32) -> i32 {
+        self.enchantment_rule(id)
+            .map_or(0, |rule| rule.min_cost.at(level))
     }
 
     /// Whether the enchantment goes on the item.

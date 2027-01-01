@@ -8,6 +8,7 @@ mod crafting;
 mod doubled;
 mod drops;
 mod environment;
+mod experience;
 mod falling;
 mod furnace;
 mod game_data;

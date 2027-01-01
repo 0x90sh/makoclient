@@ -39,6 +39,7 @@ mod window_tests;
 use self::line::{Entrance, Outlet, Queue};
 use super::chests::ChestStore;
 use super::doubled;
+use super::experience::split;
 use super::falling::{Around, FallingBlocks, MAX_FALLING};
 use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
 use super::item_data::{Budget, to_saved};
@@ -605,6 +606,15 @@ impl State {
         }
     }
 
+    fn drop_experience(&mut self, left: Vec<([f64; 3], i32)>) {
+        for (position, points) in left {
+            for value in split(points) {
+                let payloads = self.mobs.spawn_orb(position, value);
+                self.broadcast(&payloads);
+            }
+        }
+    }
+
     fn tick_falling(&mut self) {
         let drops = self.fall(MAX_FALLING);
         self.spawn_drops(drops);
@@ -1118,6 +1128,7 @@ impl State {
                 self.broadcast(&out.broadcast);
                 self.broadcast_except(id, &out.others);
                 self.spawn_drops(std::mem::take(&mut out.drops));
+                self.drop_experience(std::mem::take(&mut out.orbs));
                 if let Some(peer) = self.peers.get(&id) {
                     for payload in out.own {
                         if peer.tx.send(payload).is_err() {

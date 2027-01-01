@@ -2,6 +2,7 @@
 
 use mako_protocol::v774::play::serverbound::ContainerButtonClick;
 use mako_world_v774::menu_click::MODE_QUICK_CRAFT;
+use mako_world_v774::menu_results::banner_layers;
 
 use super::super::super::super::guests::Guest as Known;
 use super::super::super::super::items::Rng;
@@ -17,8 +18,15 @@ const DRAG: [i8; 3] = [0, 1, 2];
 
 /// What is made of something is worth as much as that, so the sum only changes when something is
 /// lost or doubled.
-fn worth(item: &str) -> i64 {
-    match short(item) {
+fn worth(seat: &Seat, stack: &Slot) -> i64 {
+    let config = &seat.server.state.config;
+    let map = |id| {
+        let maps = config.maps.lock().unwrap();
+        let locked = if maps.is_locked(id) { 1_000 } else { 0 };
+        1_000_000 + i64::from(maps.scale(id).unwrap()) + locked
+    };
+    let item = config.items.name(stack.item_id as u16).unwrap();
+    let one = match short(item) {
         "stone" | "andesite" | "copper_block" | "oak_planks" => 4,
         "stone_button" | "oak_button" | "stone_brick_stairs" | "chiseled_stone_bricks" => 4,
         "stone_slab" | "stone_brick_slab" | "andesite_slab" => 2,
@@ -27,8 +35,41 @@ fn worth(item: &str) -> i64 {
         "diamond_sword" => 1_000_000,
         "netherite_ingot" => 1_000_000_000,
         "netherite_sword" => 1_001_001_000,
+        "iron_sword" => SWORD,
+        "enchanted_book" | "book" => 1,
+        // A dye is in the banner afterwards.
+        "red_dye" | "blue_dye" => 1,
+        "white_banner" => 1_000_000 + banner_layers(stack) as i64,
+        "creeper_banner_pattern" => 1_000_000_000,
+        // So are paper and glass in a map. The empty one only comes to the map 0.
+        "paper" => 1,
+        "glass_pane" => 1_000,
+        "map" => map(0),
+        "filled_map" => match stack.added.first() {
+            Some(&DataComponent::MapId(id)) => map(id),
+            _ => panic!("{stack:?} has no number"),
+        },
         other => panic!("{other} has no worth"),
-    }
+    };
+    one * i64::from(stack.count)
+}
+
+const SWORD: i64 = 1_000;
+/// `min_cost` of Sharpness III.
+const SHARPNESS_COST: i32 = 23;
+
+/// The largest stack of an item for the random play.
+fn some(seat: &Seat, item: &str) -> Slot {
+    let sharp = vec![(33, 3)];
+    let (most, added) = match item {
+        "diamond_sword" => (1, vec![]),
+        "iron_sword" => (1, vec![DataComponent::Enchantments(sharp)]),
+        "enchanted_book" => (1, vec![DataComponent::StoredEnchantments(sharp)]),
+        "white_banner" => (16, vec![]),
+        "filled_map" => (64, vec![DataComponent::MapId(0)]),
+        _ => (64, vec![]),
+    };
+    seat.with(item, most, added)
 }
 
 /// The worth of all there is: at the player, on the cursor, at the station but for its result, and
@@ -44,18 +85,54 @@ fn everything(seat: &Seat, own: usize, result: usize) -> i64 {
     let put_in = (0..own).filter(|&slot| slot != result);
     let put_in = put_in.map(|slot| &seat.slots[slot]);
     let carried = inventory.player_slots[5..].iter();
-    let items = &seat.server.state.config.items;
-    let held = carried
-        .chain([&inventory.cursor])
-        .chain(put_in)
+    let ground = seat.server.state.items.iter().map(|item| &item.stack);
+    let all = carried.chain([&inventory.cursor]).chain(put_in);
+    all.chain(ground)
         .filter(|slot| !slot.is_empty())
         .map(|slot| {
             assert!(slot.count > 0);
-            worth(items.name(slot.item_id as u16).unwrap()) * i64::from(slot.count)
-        });
-    let ground = seat.on_the_ground();
-    let ground = ground.iter().map(|(item, count)| worth(item) * count);
-    held.sum::<i64>() + ground.sum::<i64>()
+            worth(seat, slot)
+        })
+        .sum()
+}
+
+/// The points the player has and those that lie around.
+fn experience(seat: &Seat) -> i32 {
+    seat.server.session(OWNER).experience_total() + seat.server.state.mobs.orb_points()
+}
+
+/// The player and the window before a click.
+struct Before {
+    slots: Vec<Slot>,
+    experience: i32,
+}
+
+impl Before {
+    fn of(seat: &Seat) -> Self {
+        Self {
+            slots: seat.slots.clone(),
+            experience: experience(seat),
+        }
+    }
+}
+
+/// The worth that the last click used up for good. Checks that the player got the experience for it,
+/// and none without it.
+fn used_up(before: &Before, seat: &Seat, what: &str) -> i64 {
+    let points = Before::of(seat).experience - before.experience;
+    let told = |wanted: &dyn Fn(&Told) -> bool| seat.told.iter().any(wanted);
+    // Of two swords the grindstone makes one, and the enchantments of both become experience.
+    if told(&|told| matches!(told, Told::Event(1042, _))) {
+        let inputs = before.slots[..2].iter().filter(|slot| !slot.is_empty());
+        let enchanted = inputs.clone().filter(|slot| !slot.added.is_empty()).count();
+        let cost = SHARPNESS_COST * enchanted as i32;
+        let half = cost / 2 + cost % 2;
+        let range = half..=(2 * half - 1).max(0);
+        assert!(range.contains(&points), "{what}: {points} points");
+        return if inputs.count() == 2 { SWORD } else { 0 };
+    }
+    assert_eq!(points, 0, "{what}");
+    0
 }
 
 /// Every kind of click with many buttons on any slot, also on ones that are not there, buttons of the
@@ -70,18 +147,34 @@ fn random_clicks_neither_lose_nor_double_anything() {
         "stone",
     ];
     let crafted = ["stone", "oak_planks", "andesite", "stone_slab"];
+    let ground = ["iron_sword", "iron_sword", "enchanted_book", "stone"];
+    let woven = [
+        "white_banner",
+        "red_dye",
+        "blue_dye",
+        "creeper_banner_pattern",
+    ];
+    let changed = ["filled_map", "paper", "glass_pane", "stone"];
+    let copied = ["filled_map", "map", "filled_map", "stone"];
     for (block, own, result, items) in [
         (STONECUTTER, 2, 1, cut),
         (SMITHING, 4, 3, smithed),
         (CRAFTING_TABLE, 10, 0, crafted),
+        (GRINDSTONE, 3, 2, ground),
+        (LOOM, 4, 3, woven),
+        (CARTOGRAPHY, 3, 2, changed),
+        (CARTOGRAPHY, 3, 2, copied),
     ] {
         let mut seat = Seat::at(block);
+        // The map 0.
+        seat.server.state.config.maps.lock().unwrap().zoom_out(-1);
         let mut rng = Rng::new(block.into());
         let mut below = move |end: usize| (rng.unit() * end as f64) as usize;
         for round in 0..ROUNDS {
             seat.close();
             seat.order("clear @s");
             seat.server.state.items = ItemEntities::new();
+            collect_orbs(&mut seat);
             // Every other round the inventory is full.
             let most = if round % 2 == 0 {
                 9
@@ -90,16 +183,17 @@ fn random_clicks_neither_lose_nor_double_anything() {
             };
             let mut stacks = Vec::new();
             for slot in FIRST_OWN..FIRST_OWN + most {
-                let item = items[below(items.len())];
-                let single = item == "diamond_sword";
-                let count = if single { 1 } else { 1 + below(64) };
-                stacks.push((slot, seat.stack(item, count as i32)));
+                let mut stack = some(&seat, items[below(items.len())]);
+                stack.count = 1 + below(stack.count as usize) as i32;
+                stacks.push((slot, stack));
             }
             seat.give(stacks);
             seat.open();
             seat.ask();
-            let all = everything(&seat, own, result);
+            let mut all = everything(&seat, own, result);
             for step in 0..CLICKS {
+                let before = Before::of(&seat);
+                seat.told.clear();
                 let what = match below(20) {
                     0 => {
                         let button = below(9) as i8 - 2;
@@ -147,10 +241,23 @@ fn random_clicks_neither_lose_nor_double_anything() {
                 assert_eq!(seat.slots, slots, "{what}");
                 assert_eq!(seat.cursor, cursor, "{what}");
                 assert_eq!(seat.numbers, numbers, "{what}");
+                all -= used_up(&before, &seat, &what);
                 assert_eq!(everything(&seat, own, result), all, "{what}");
             }
         }
     }
+}
+
+/// Waits until the player has every orb.
+fn collect_orbs(seat: &mut Seat) {
+    for _ in 0..400 {
+        if seat.server.state.mobs.orb_count() == 0 {
+            break;
+        }
+        seat.server.state.tick();
+    }
+    assert_eq!(seat.server.state.mobs.orb_count(), 0);
+    seat.read();
 }
 
 /// How many there are of each item.

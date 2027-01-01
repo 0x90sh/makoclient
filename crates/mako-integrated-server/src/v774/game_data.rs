@@ -3,8 +3,11 @@
 //! registries as names only (recorded: `traces/1.21.11-sound/join.json`, `update-tags-1211.hex`).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use mako_protocol::v774::configuration::{Registry, RegistryEntry, RegistryTags, TagSet};
+use mako_protocol::v774::nbt::Nbt;
+use mako_world_v774::RegistryLookups;
 use serde_json::Value;
 
 use super::mobs::MobKind;
@@ -16,6 +19,8 @@ use super::registries::{
 /// Where the game's own data pack lies in its jar.
 pub const DATA_DIR: &str = "data/minecraft/";
 const TAG_DIR: &str = "data/minecraft/tags/";
+const ENCHANTMENT: &str = "minecraft:enchantment";
+const ENCHANTMENT_DIR: &str = "data/minecraft/enchantment/";
 const SUFFIX: &str = ".json";
 
 /// The registries a real host sends, in its order.
@@ -138,21 +143,26 @@ impl Default for EntityIds {
     }
 }
 
-/// The part of the game's own data that a host sends.
-#[derive(Debug, Clone, PartialEq)]
+/// The part of the game's own data that a host sends, and what its own rules need of it.
+#[derive(Debug, Clone)]
 pub struct GameData {
     pub(super) registries: Vec<Registry>,
     pub(super) tags: Vec<RegistryTags>,
     pub(super) entity_ids: EntityIds,
+    /// The same numbers and tags to look things up in, with what the files say of the enchantments.
+    pub(super) lookups: Arc<RegistryLookups>,
 }
 
 impl GameData {
     /// The files whose contents [`GameData::read`] wants, out of all names in the jar.
     pub fn wants(path: &str) -> bool {
-        let tag = path
-            .strip_prefix(TAG_DIR)
-            .filter(|_| path.ends_with(SUFFIX));
-        tag.is_some_and(|tag| {
+        if !path.ends_with(SUFFIX) {
+            return false;
+        }
+        if path.starts_with(ENCHANTMENT_DIR) {
+            return true;
+        }
+        path.strip_prefix(TAG_DIR).is_some_and(|tag| {
             TAGGED.iter().any(|registry| {
                 let name = tag.strip_prefix(path_of(registry));
                 name.is_some_and(|name| name.starts_with('/'))
@@ -160,12 +170,12 @@ impl GameData {
         })
     }
 
-    /// `names` are the jar's entries below [`DATA_DIR`], `tags` the wanted files among them, and
+    /// `names` are the jar's entries below [`DATA_DIR`], `files` the wanted ones among them, and
     /// `built_in` the names of each of [`BUILT_IN`] in the order of their numbers. `None` when
     /// something is missing: half of the data would only confuse a client.
     pub fn read(
         names: &[String],
-        tags: &HashMap<String, Vec<u8>>,
+        files: &HashMap<String, Vec<u8>>,
         built_in: &[Vec<String>],
     ) -> Option<Self> {
         let registries: Vec<Registry> = SENT
@@ -198,21 +208,52 @@ impl GameData {
         }
         let entities = numbers.get(REGISTRY_ENTITY_TYPE)?;
         let entity_ids = EntityIds::named(|name| entities.get(name).copied())?;
-        let tags = TAGGED
+        let tags: Vec<RegistryTags> = TAGGED
             .iter()
             .map(|registry| {
                 Some(RegistryTags {
                     registry: (*registry).to_owned(),
-                    tags: tags_of(registry, tags, numbers.get(registry)?)?,
+                    tags: tags_of(registry, files, numbers.get(registry)?)?,
                 })
             })
             .collect::<Option<_>>()?;
+        let lookups = lookups(&registries, &tags, files, built_in)?;
         Some(Self {
             registries,
             tags,
             entity_ids,
+            lookups: Arc::new(lookups),
         })
     }
+}
+
+fn lookups(
+    sent: &[Registry],
+    tags: &[RegistryTags],
+    files: &HashMap<String, Vec<u8>>,
+    built_in: &[Vec<String>],
+) -> Option<RegistryLookups> {
+    let mut registries = sent.to_vec();
+    let enchantments = registries.iter_mut().find(|of| of.id == ENCHANTMENT)?;
+    for entry in &mut enchantments.entries {
+        let path = format!("{ENCHANTMENT_DIR}{}{SUFFIX}", path_of(&entry.id));
+        if let Some(file) = files.get(&path) {
+            entry.data = Nbt::from_json(&serde_json::from_slice(file).ok()?);
+        }
+    }
+    registries.extend(BUILT_IN.iter().zip(built_in).map(|(registry, names)| {
+        Registry {
+            id: (*registry).to_owned(),
+            entries: names
+                .iter()
+                .map(|name| RegistryEntry {
+                    id: name.clone(),
+                    data: None,
+                })
+                .collect(),
+        }
+    }));
+    RegistryLookups::from_registries(&registries, tags).ok()
 }
 
 fn numbered<'a>(names: impl Iterator<Item = &'a str>) -> HashMap<&'a str, i32> {
@@ -394,29 +435,40 @@ mod tests {
             GameData::read(&names[1..], &tags, &built_in).is_some(),
             "biomes are ours"
         );
-        assert_eq!(GameData::read(&names[2..], &tags, &built_in), None);
-        assert_eq!(GameData::read(&names, &tags, &built_in[1..]), None);
+        assert!(GameData::read(&names[2..], &tags, &built_in).is_none());
+        assert!(GameData::read(&names, &tags, &built_in[1..]).is_none());
 
         let bad = |path: &str, text: &str| {
-            let mut tags = tags.clone();
-            tags.insert(format!("{TAG_DIR}{path}.json"), text.as_bytes().to_vec());
-            GameData::read(&names, &tags, &built_in)
+            let mut files = tags.clone();
+            files.insert(format!("{DATA_DIR}{path}.json"), text.as_bytes().to_vec());
+            GameData::read(&names, &files, &built_in).is_none()
         };
-        assert_eq!(bad("item/x", "{"), None);
-        assert_eq!(bad("item/x", r##"{"values":["minecraft:nothing"]}"##), None);
-        assert_eq!(
-            bad("item/x", r##"{"values":["#minecraft:nothing"]}"##),
-            None
-        );
-        assert_eq!(
-            bad("item/x", r##"{"values":["#minecraft:x"]}"##),
-            None,
+        assert!(bad("tags/item/x", "{"));
+        assert!(bad("tags/item/x", r##"{"values":["minecraft:nothing"]}"##));
+        assert!(bad("tags/item/x", r##"{"values":["#minecraft:nothing"]}"##));
+        assert!(
+            bad("tags/item/x", r##"{"values":["#minecraft:x"]}"##),
             "names itself"
         );
+        assert!(bad("enchantment/one", "{"));
     }
 
     #[test]
-    fn only_the_tags_of_sent_registries_are_read() {
+    fn our_rules_know_the_enchantments_and_clients_get_only_their_names() {
+        let (names, mut files, built_in) = files();
+        let file = br##"{"anvil_cost":4,"supported_items":"#minecraft:planks"}"##;
+        files.insert(format!("{ENCHANTMENT_DIR}one.json"), file.to_vec());
+        let data = GameData::read(&names, &files, &built_in).unwrap();
+        assert_eq!(data.lookups.enchantment_anvil_cost(0), 4);
+        assert_eq!(data.lookups.item_name(1), Some("minecraft:stone"));
+        assert!(data.lookups.enchantment_supports(0, 1));
+        assert!(!data.lookups.enchantment_supports(0, 2));
+        let mut sent = data.registries.iter().flat_map(|of| &of.entries);
+        assert!(sent.all(|entry| entry.data.is_none()));
+    }
+
+    #[test]
+    fn only_the_tags_of_sent_registries_and_enchantments_are_read() {
         assert!(GameData::wants("data/minecraft/tags/item/planks.json"));
         assert!(GameData::wants(
             "data/minecraft/tags/worldgen/biome/is_ocean.json"
@@ -425,6 +477,7 @@ mod tests {
             "data/minecraft/tags/worldgen/structure/village.json"
         ));
         assert!(!GameData::wants("data/minecraft/tags/item/planks.txt"));
+        assert!(GameData::wants("data/minecraft/enchantment/mending.json"));
         assert!(!GameData::wants("data/minecraft/recipe/chest.json"));
     }
 }
