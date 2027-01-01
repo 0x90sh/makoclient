@@ -387,7 +387,7 @@ pub fn run(config: &Config) -> Result<()> {
                 }
             }
             if let Some(attached) = changes.vehicle {
-                vehicle = change_vehicle(&world.entities, vehicle, attached, None, &mut sim.player);
+                vehicle = change_vehicle(&world.entities, vehicle, attached, &mut sim.player);
             }
             if changes.health.is_some_and(|health| health <= 0.0) && death_screen.is_none() {
                 death_screen = Some(0);

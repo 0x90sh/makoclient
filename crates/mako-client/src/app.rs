@@ -627,12 +627,11 @@ pub(crate) fn change_vehicle(
     entities: &mako_world::Entities,
     current: Option<i32>,
     attached: i32,
-    flown: Option<[f64; 3]>,
     player: &mut mako_physics::Player,
 ) -> Option<i32> {
     let next = attached_vehicle(attached).filter(|id| entities.get(*id).is_some());
     if next.is_none()
-        && let Some(top) = current.and_then(|old| vehicle_top(entities, old, flown))
+        && let Some(top) = current.and_then(|old| vehicle_top(entities, old))
     {
         player.set_position(top[0], top[1], top[2]);
     }
@@ -658,26 +657,31 @@ pub(crate) fn mount_of(entities: &mako_world::Entities, id: i32) -> Option<Mount
     })
 }
 
+/// Seats the player on `vehicle` for the coming ticks.
+fn board(
+    sim: &mut Sim,
+    projectiles: &mut Projectiles,
+    entities: &mako_world::Entities,
+    vehicle: Option<i32>,
+) {
+    sim.ride = vehicle.and_then(|id| mount_of(entities, id));
+    sim.ride_anchor = vehicle.and_then(|id| projectiles.ridden_position(id));
+    projectiles.ride(vehicle);
+}
+
 /// Where a rider stands after leaving `vehicle`: its centre, on top of its box.
 ///
-/// A dropped item is the exception: the real client leaves its rider at the seat, where the
-/// client-side flight of the item put him (AstralMC's join check measures that spot).
-fn vehicle_top(
-    entities: &mako_world::Entities,
-    vehicle: i32,
-    flown: Option<[f64; 3]>,
-) -> Option<[f64; 3]> {
+/// Dropped items and projectiles are the exception: the real client leaves its rider at the seat,
+/// where the client-side flight of the vehicle put him (AstralMC's join check measures that spot
+/// on an item, `1.8.9-ride-projectile/pearl_ride_detach` on a pearl).
+fn vehicle_top(entities: &mako_world::Entities, vehicle: i32) -> Option<[f64; 3]> {
     let entity = entities.get(vehicle)?;
-    if matches!(
-        entity.kind,
-        mako_world::EntityKind::Object {
-            kind: OBJECT_DROPPED_ITEM,
-            ..
-        }
-    ) {
+    if let mako_world::EntityKind::Object { kind, .. } = entity.kind
+        && (kind == OBJECT_DROPPED_ITEM || mako_physics::ProjectileKind::of_object(kind).is_some())
+    {
         return None;
     }
-    let [x, y, z] = flown.unwrap_or_else(|| entity.smoothed_position().into());
+    let (x, y, z) = entity.smoothed_position();
     let (_, height) = crate::debug_screen::hitbox_size(entity);
     Some([x, y + f64::from(height), z])
 }
@@ -3804,7 +3808,6 @@ impl App {
                 &self.world.entities,
                 self.vehicle,
                 vehicle,
-                self.vehicle.and_then(|id| self.projectiles.position(id)),
                 &mut self.sim.player,
             );
             if self.vehicle.is_none() && next.is_some() && !changes.respawned {
@@ -4515,15 +4518,15 @@ impl App {
         let adventure_mode = self.gamemode == 2;
         let block_ticks = &mut self.block_ticks;
         let local = self.sandbox.is_some();
-        let projectiles = &self.projectiles;
         let held = self.attack_held && !camera_captured;
         let vehicle = self.vehicle;
-        self.sim.ride = self
-            .vehicle
-            .and_then(|id| mount_of(&self.world.entities, id));
-        self.sim.ride_anchor = self
-            .vehicle
-            .and_then(|id| self.projectiles.ridden_position(id));
+        board(
+            &mut self.sim,
+            &mut self.projectiles,
+            &self.world.entities,
+            vehicle,
+        );
+        let projectiles = &mut self.projectiles;
         self.world
             .entities
             .set_driven(self.sim.ride.filter(|m| m.boat).map(|m| m.vehicle));
@@ -4958,6 +4961,12 @@ impl App {
                             using_item: tick_input.using_item,
                             ..mako_physics::Input::default()
                         };
+                    }
+                    Ok(())
+                }
+                Phase::Vehicle(anchor, world) => {
+                    if let Some(at) = projectiles.tick_ridden(world) {
+                        *anchor = Some(at);
                     }
                     Ok(())
                 }
@@ -12595,54 +12604,109 @@ mod tests {
         };
         let boat = mako_world::EntityKind::Object { kind: 1, data: 0 };
         entities.spawn(7, mako_world::Entity::new(boat, pos, 0, 0));
-        let top = vehicle_top(&entities, 7, None).unwrap();
+        let top = vehicle_top(&entities, 7).unwrap();
         assert!(top[1] > 7.625);
         // AstralMC's join check rides the player on a dropped item: he stays at the seat.
         let item = mako_world::EntityKind::Object { kind: 2, data: 1 };
         entities.spawn(9, mako_world::Entity::new(item, pos, 0, 0));
-        assert_eq!(vehicle_top(&entities, 9, None), None);
-        assert_eq!(vehicle_top(&entities, 8, None), None);
+        assert_eq!(vehicle_top(&entities, 9), None);
+        assert_eq!(vehicle_top(&entities, 8), None);
     }
 
+    const RIDE_TRACES: [&str; 4] = [
+        include_str!("../../mako-difftest/traces/1.8.9-ride-projectile/pearl_ride.json"),
+        include_str!("../../mako-difftest/traces/1.8.9-ride-projectile/pearl_ride_moved.json"),
+        include_str!("../../mako-difftest/traces/1.8.9-ride-projectile/pearl_ride_detach.json"),
+        include_str!("../../mako-difftest/traces/1.8.9-ride-projectile/arrow_ride.json"),
+    ];
+
+    /// Rides on a thrown pearl and an arrow tick for tick as the real 1.8.9 client made them,
+    /// from the packets it was given: flight alone, a server move, a dismount and the removal.
     #[test]
-    fn a_rider_follows_its_ender_pearl_between_the_server_updates() {
-        use mako_physics::Input;
-        const PEARL: i32 = 7;
-        let mut world = mako_world::World::new();
-        world.insert_column(
-            mako_world::ColumnPos { x: 0, z: 0 },
-            mako_world::Column::empty(),
-        );
-        let pos = mako_world::FixedPos {
-            x: 3 * 32,
-            y: 100 * 32,
-            z: 3 * 32,
-        };
-        let kind = mako_world::EntityKind::Object { kind: 65, data: 0 };
-        let mut pearl = mako_world::Entity::new(kind, pos, 0, 0);
-        pearl.velocity = [0, 4000, 8000];
-        pearl.velocity_updates = 1;
-        world.entities.spawn(PEARL, pearl);
-        let mut sim = Sim::new();
-        sim.spawn(3.0, 100.0, 3.0, 0.0, 0.0);
-        sim.ride = mount_of(&world.entities, PEARL);
-        let mut projectiles = Projectiles::default();
-        for _ in 0..5 {
-            projectiles.sync(&world.entities);
-            projectiles.advance(TICK_SECONDS as f32, &world, None, None);
-            sim.ride_anchor = projectiles.ridden_position(PEARL);
-            sim.advance(&mut world, TICK_SECONDS as f32, &Input::default(), |_| {
-                Ok(())
-            })
-            .unwrap();
+    fn riders_of_projectiles_are_where_the_189_client_puts_them() {
+        for text in RIDE_TRACES {
+            replay_ride(&serde_json::from_str(text).unwrap());
         }
-        let [x, y, z] = projectiles.position(PEARL).unwrap();
-        assert!(z > 7.0, "z {z}");
-        assert!((sim.player.x - x).abs() < 1e-9);
-        assert!((sim.player.y - (y + 0.1875 - 0.35)).abs() < 1e-9);
-        assert!((sim.player.z - z).abs() < 1e-9);
-        let top = vehicle_top(&world.entities, PEARL, Some([x, y, z])).unwrap();
-        assert_eq!(top, [x, y + 0.25, z]);
+    }
+
+    fn replay_ride(trace: &serde_json::Value) {
+        use mako_physics::Input;
+        use mako_protocol::play::clientbound::SpawnObject;
+        let name = trace["scenario"].as_str().unwrap();
+        let ticks = trace["ticks"].as_array().unwrap();
+        let player = i32::try_from(ticks[0]["entity_id"].as_i64().unwrap()).unwrap();
+        let (mut net, mut server) = crate::net::tests::Server::connect(player);
+        let mut world = mako_world::World::new();
+        for x in -1..=0 {
+            for z in -1..=3 {
+                world.insert_column(mako_world::ColumnPos { x, z }, mako_world::Column::empty());
+            }
+        }
+        for x in -8..=8 {
+            for z in -8..=60 {
+                world.set_block(x, 3, z, mako_world::BlockState::new(1, 0));
+            }
+        }
+        let mut sim = Sim::new();
+        sim.spawn(0.5, 4.0, 0.5, 0.0, 0.0);
+        let mut projectiles = Projectiles::default();
+        let mut vehicle = None;
+        let mut ridden = 0;
+        for (number, state) in ticks.iter().skip(1).enumerate() {
+            for received in state["received"].as_array().into_iter().flatten() {
+                let mut packet = vec![u8::try_from(received["id"].as_u64().unwrap()).unwrap()];
+                packet.extend(hex(received["wire"].as_str().unwrap()));
+                server.send_raw(&packet);
+            }
+            let marker = 1_000_000 + i32::try_from(number).unwrap();
+            server.send(&SpawnObject {
+                entity_id: marker,
+                kind: 78,
+                pos: mako_world::FixedPos { x: 0, y: 0, z: 0 },
+                pitch: 0,
+                yaw: 0,
+                data: 0,
+                velocity: None,
+            });
+            let start = std::time::Instant::now();
+            let mut attached = None;
+            while world.entities.get(marker).is_none() {
+                assert!(
+                    start.elapsed() < Duration::from_secs(5),
+                    "{name}: no packets"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+                attached = net.poll(&mut world).unwrap().vehicle.or(attached);
+            }
+            projectiles.sync(&world.entities);
+            if let Some(attached) = attached {
+                vehicle = change_vehicle(&world.entities, vehicle, attached, &mut sim.player);
+            }
+            vehicle = vehicle.filter(|id| world.entities.get(*id).is_some());
+            board(&mut sim, &mut projectiles, &world.entities, vehicle);
+            ridden += usize::from(sim.ride.is_some());
+            sim.advance(
+                &mut world,
+                TICK_SECONDS as f32,
+                &Input::default(),
+                |phase| {
+                    if let crate::sim::Phase::Vehicle(anchor, world) = phase
+                        && let Some(at) = projectiles.tick_ridden(world)
+                    {
+                        *anchor = Some(at);
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap();
+            projectiles.advance(TICK_SECONDS as f32, &world, None, None);
+            let ours = [sim.player.x, sim.player.y, sim.player.z];
+            let java = ["x", "y", "z"].map(|key| {
+                f64::from_bits(u64::from_str_radix(state[key].as_str().unwrap(), 16).unwrap())
+            });
+            assert_eq!(ours, java, "{name} tick {}", state["tick"]);
+        }
+        assert!(ridden > 10, "{name}: rode for {ridden} ticks");
     }
 
     /// The server packets of AstralMC's join check at 2965 ms to 4103 ms of the recording
@@ -12746,7 +12810,7 @@ mod tests {
         let vehicle = poll_until(&mut net, &mut world, |_, v| v.is_some()).unwrap();
         assert_eq!(vehicle, None);
         // The app's dismount: the rider stays at the seat of a dropped item.
-        assert_eq!(vehicle_top(&world.entities, ASTRAL_ITEM, None), None);
+        assert_eq!(vehicle_top(&world.entities, ASTRAL_ITEM), None);
         sim.ride = None;
         sim.ride_anchor = None;
         let first = tick(&mut sim, &mut world, &mut projectiles);
