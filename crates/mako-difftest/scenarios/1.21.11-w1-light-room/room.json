@@ -1,0 +1,37 @@
+{
+ "name": "room",
+ "harness_generated": {
+  "seed": 26,
+  "radius": 3
+ },
+ "harness_hold_player": true,
+ "start": {
+  "x": 0.5,
+  "y": 20.0,
+  "z": -4.5,
+  "yaw": 0.0,
+  "pitch": 22.0
+ },
+ "blocks": [
+  {
+   "from": [
+    0,
+    19,
+    -5
+   ],
+   "to": [
+    0,
+    19,
+    -5
+   ],
+   "state": "minecraft:stone_bricks"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": "",
+   "screenshot": "view"
+  }
+ ]
+}
