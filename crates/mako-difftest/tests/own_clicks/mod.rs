@@ -11,6 +11,7 @@ use mako_integrated_server::GameMode;
 use mako_integrated_server::v774::{
     FlatBlocks, Output, PlayerMode, ServerConfig, ServerWorld, Session, item_blocks,
 };
+use mako_physics_v774::Direction;
 use mako_protocol::Packet;
 use mako_protocol::packet::{Handshake, NextState, packet_id};
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
@@ -43,6 +44,15 @@ const SNEAK: u8 = 0x20;
 const FIRST_CARRIED: usize = 9;
 const MAIN_HAND: usize = 36;
 const OFF_HAND: usize = 45;
+/// Where a face is hit when the record does not say.
+const CURSOR: [[f32; 3]; 6] = [
+    [0.5, 0.0, 0.5],
+    [0.5, 1.0, 0.5],
+    [0.5, 0.75, 0.0],
+    [0.5, 0.75, 1.0],
+    [0.0, 0.75, 0.5],
+    [1.0, 0.75, 0.5],
+];
 /// Looks at the middle of the floor below the clicked block, standing and sneaking.
 const PITCH: f64 = 28.37;
 const SNEAK_PITCH: f64 = 22.95;
@@ -129,6 +139,9 @@ pub struct Outcome {
     pub drops: Vec<Thrown>,
     /// The cells of which the one who clicked was told, with the state told last.
     pub told: BTreeMap<[i32; 3], String>,
+    /// The clicked cell or the one beside it, when the one who clicked was not told what is there.
+    /// The real server tells both after every Use Item On, whatever happened.
+    pub untold: Vec<[i32; 3]>,
     /// The answer to the click came, and nothing after it.
     pub answered_last: bool,
 }
@@ -312,32 +325,20 @@ impl OwnWorld {
             inputs: if sneaks { SNEAK } else { 0 },
         })?;
         let hand = case["hand"].as_i64().unwrap_or(0) as i32;
-        self.sequence += 1;
-        let sequence = self.sequence;
-        let out = if case["how"] == "item" {
-            self.send(&UseItem {
-                hand,
-                sequence,
-                yaw,
-                pitch,
-            })?
-        } else {
-            let [x, y, z] = case["at"].as_array().map_or([0, 0, 0], |at| {
-                std::array::from_fn(|i| at[i].as_i64().unwrap_or(0) as i32)
-            });
-            let face = case["face"].as_i64().unwrap_or(1) as i32;
-            let cursor = [
-                [0.5, 0.0, 0.5],
-                [0.5, 1.0, 0.5],
-                [0.5, 0.75, 0.0],
-                [0.5, 0.75, 1.0],
-                [0.0, 0.75, 0.5],
-                [1.0, 0.75, 0.5],
-            ][face as usize];
-            let cursor = case["cursor"].as_array().map_or(cursor, |given| {
-                std::array::from_fn(|i| given[i].as_f64().unwrap_or(0.0) as f32)
-            });
-            self.send(&UseItemOn {
+        let [x, y, z] = case["at"].as_array().map_or([0, 0, 0], |at| {
+            std::array::from_fn(|i| at[i].as_i64().unwrap_or(0) as i32)
+        });
+        let face = case["face"].as_i64().unwrap_or(1) as i32;
+        let how = case["how"].as_str().unwrap_or("on");
+        let mut out = Output::default();
+        if how != "item" {
+            let cursor = case["cursor"]
+                .as_array()
+                .map_or(CURSOR[usize::try_from(face)?], |given| {
+                    std::array::from_fn(|i| given[i].as_f64().unwrap_or(0.0) as f32)
+                });
+            self.sequence += 1;
+            out = self.send(&UseItemOn {
                 hand,
                 location: BlockPos {
                     x: AT[0] + x,
@@ -348,10 +349,33 @@ impl OwnWorld {
                 cursor,
                 inside_block: false,
                 world_border_hit: false,
-                sequence,
-            })?
-        };
-        let found = self.outcome(&before, &out, sequence)?;
+                sequence: self.sequence,
+            })?;
+        }
+        if how != "on" {
+            self.sequence += 1;
+            let then = self.send(&UseItem {
+                hand,
+                sequence: self.sequence,
+                yaw,
+                pitch,
+            })?;
+            out.own.extend(then.own);
+            out.broadcast.extend(then.broadcast);
+            out.others.extend(then.others);
+            out.drops.extend(then.drops);
+        }
+        let sequence = self.sequence;
+        let mut found = self.outcome(&before, &out, sequence)?;
+        if how != "item" {
+            let (dx, dy, dz) = Direction::from_id(face).ok_or("face")?.offset();
+            for at in [[x, y, z], [x + dx, y + dy, z + dz]] {
+                let now = self.block(at);
+                if found.told.get(&at) != Some(&self.name_of(now)) {
+                    found.untold.push(at);
+                }
+            }
+        }
         // The next click starts with an empty field.
         self.filled = before.keys().chain(found.changes.keys()).copied().collect();
         Ok(found)
@@ -601,6 +625,12 @@ fn missed(found: &Outcome, changes: &Value, record: &Value) -> Result<Vec<String
             missed.push(format!("told {:?} about {at:?}", found.told.get(at)));
         }
     }
+    missed.extend(
+        found
+            .untold
+            .iter()
+            .map(|at| format!("not told about {at:?}")),
+    );
     if !found.answered_last {
         missed.push("the answer is not the last packet".into());
     }
