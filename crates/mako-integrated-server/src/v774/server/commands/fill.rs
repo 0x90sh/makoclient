@@ -8,10 +8,12 @@ use mako_protocol::v774::play::clientbound::SectionBlocksUpdate;
 use mako_protocol::v774::play::{BlockPos, SectionBlockChange, SectionPos};
 use mako_world_v774::AIR;
 
-use super::super::commands::{Fill, Instead, Shape, TypedBlock, tr};
-use super::super::session::{Output, Phase, SessionError};
-use super::State;
-use super::commands::{Answer, refuse};
+use super::super::State;
+use super::block::TypedBlock;
+use super::parse::{Fill, Instead, Shape};
+use super::{Answer, refuse};
+use crate::v774::commands::tr;
+use crate::v774::session::{Output, Phase, SessionError};
 
 /// What the game rule for it is in a new world.
 const MOST_BLOCKS: i64 = 32_768;
@@ -129,8 +131,8 @@ impl State {
 mod tests {
     use std::collections::HashMap;
 
-    use super::super::BlockUpdate;
-    use super::super::hostile_tests::{OWNER, Server, command, config};
+    use super::super::super::BlockUpdate;
+    use super::super::super::hostile_tests::{OWNER, Server, command, config};
     use super::*;
 
     /// Half a chest without the other becomes a whole one while the fill goes on.
