@@ -487,3 +487,8 @@ is enclosed much closer than with constants. Table `bar2.npz`: group (D2 - D1, y
 was stone and the smallest that was not. Questions: (g1) is the strength a product of a part from D2 - D1 and a part from height and levels? (g2) the
 first part against D2 - D1, kinds: straight, square, root, with the end at 24, 24.5, 25, ...; (g3) the second part against the height for each pair of
 levels: steps, straight pieces; does it depend on the levels only through their difference and mean? (g4) which of the two is the nearer one: any effect?
+
+## 2027-01-02 00:21 Table `bar2.npz` (run 53213445661), before any formula
+
+Six scenes, 30 worlds each: for 10.8 million blocks the largest |density| that was stone and the smallest that was not. No block contradicts itself, no stone
+at blocks with D2 - D1 > 30 and D3 - D1 > 60.
