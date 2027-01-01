@@ -1,0 +1,198 @@
+{
+ "name": "weights",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {
+   "from": [
+    -33,
+    3,
+    -6
+   ],
+   "to": [
+    32,
+    45,
+    42
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -33,
+    46,
+    -6
+   ],
+   "to": [
+    32,
+    101,
+    42
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "block_log": {
+  "box": [
+   -1,
+   5,
+   8,
+   0,
+   100,
+   41
+  ],
+  "ticks": 20,
+  "updates": true,
+  "at": [
+   {
+    "tick": 5,
+    "commands": [
+     "fill -32 5 10 31 5 41 rail strict",
+     "fill -32 6 10 31 6 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 7 10 31 7 41 rail strict",
+     "fill -32 8 10 31 8 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 9 10 31 9 41 rail strict",
+     "fill -32 10 10 31 10 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 11 10 31 11 41 rail strict",
+     "fill -32 12 10 31 12 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 13 10 31 13 41 rail strict",
+     "fill -32 14 10 31 14 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 15 10 31 15 41 rail strict",
+     "fill -32 16 10 31 16 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 17 10 31 17 41 rail strict",
+     "fill -32 18 10 31 18 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 19 10 31 19 41 rail strict",
+     "fill -32 20 10 31 20 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 21 10 31 21 41 rail strict",
+     "fill -32 22 10 31 22 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 23 10 31 23 41 rail strict",
+     "fill -32 24 10 31 24 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 25 10 31 25 41 rail strict",
+     "fill -32 26 10 31 26 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 27 10 31 27 41 rail strict",
+     "fill -32 28 10 31 28 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 29 10 31 29 41 rail strict",
+     "fill -32 30 10 31 30 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 31 10 31 31 41 rail strict",
+     "fill -32 32 10 31 32 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 33 10 31 33 41 rail strict",
+     "fill -32 34 10 31 34 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 35 10 31 35 41 rail strict",
+     "fill -32 36 10 31 36 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 37 10 31 37 41 rail strict",
+     "fill -32 38 10 31 38 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 39 10 31 39 41 rail strict",
+     "fill -32 40 10 31 40 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 41 10 31 41 41 rail strict",
+     "fill -32 42 10 31 42 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 43 10 31 43 41 rail strict",
+     "fill -32 44 10 31 44 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 45 10 31 45 41 rail strict",
+     "fill -32 46 10 31 46 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 47 10 31 47 41 rail strict",
+     "fill -32 48 10 31 48 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 49 10 31 49 41 rail strict",
+     "fill -32 50 10 31 50 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 51 10 31 51 41 rail strict",
+     "fill -32 52 10 31 52 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 53 10 31 53 41 rail strict",
+     "fill -32 54 10 31 54 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 55 10 31 55 41 rail strict",
+     "fill -32 56 10 31 56 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 57 10 31 57 41 rail strict",
+     "fill -32 58 10 31 58 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 59 10 31 59 41 rail strict",
+     "fill -32 60 10 31 60 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 61 10 31 61 41 rail strict",
+     "fill -32 62 10 31 62 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 63 10 31 63 41 rail strict",
+     "fill -32 64 10 31 64 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 65 10 31 65 41 rail strict",
+     "fill -32 66 10 31 66 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 67 10 31 67 41 rail strict",
+     "fill -32 68 10 31 68 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 69 10 31 69 41 rail strict",
+     "fill -32 70 10 31 70 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 71 10 31 71 41 rail strict",
+     "fill -32 72 10 31 72 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 73 10 31 73 41 rail strict",
+     "fill -32 74 10 31 74 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 75 10 31 75 41 rail strict",
+     "fill -32 76 10 31 76 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 77 10 31 77 41 rail strict",
+     "fill -32 78 10 31 78 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 79 10 31 79 41 rail strict",
+     "fill -32 80 10 31 80 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 81 10 31 81 41 rail strict",
+     "fill -32 82 10 31 82 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 83 10 31 83 41 rail strict",
+     "fill -32 84 10 31 84 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 85 10 31 85 41 rail strict",
+     "fill -32 86 10 31 86 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 87 10 31 87 41 rail strict",
+     "fill -32 88 10 31 88 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 89 10 31 89 41 rail strict",
+     "fill -32 90 10 31 90 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 91 10 31 91 41 rail strict",
+     "fill -32 92 10 31 92 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 93 10 31 93 41 rail strict",
+     "fill -32 94 10 31 94 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 95 10 31 95 41 rail strict",
+     "fill -32 96 10 31 96 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 97 10 31 97 41 rail strict",
+     "fill -32 98 10 31 98 41 lever[face=floor,facing=north,powered=true] strict",
+     "fill -32 99 10 31 99 41 rail strict",
+     "fill -32 100 10 31 100 41 lever[face=floor,facing=north,powered=true] strict"
+    ]
+   },
+   {
+    "tick": 10,
+    "commands": [
+     "gamerule block_drops false",
+     "gamerule doTileDrops false",
+     "setblock -32 5 10 air"
+    ]
+   },
+   {
+    "tick": 15,
+    "commands": [
+     "fill -32 5 10 31 20 41 air strict",
+     "fill -32 21 10 31 36 41 air strict",
+     "fill -32 37 10 31 52 41 air strict",
+     "fill -32 53 10 31 68 41 air strict",
+     "fill -32 69 10 31 84 41 air strict",
+     "fill -32 85 10 31 100 41 air strict",
+     "gamerule block_drops true",
+     "gamerule doTileDrops true"
+    ]
+   }
+  ]
+ },
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 25,
+   "keys": ""
+  }
+ ]
+}
