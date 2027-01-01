@@ -1,6 +1,7 @@
 //! The windows of work stations against the real 1.21.11 server. The tests repeat what
 //! `tools/server-probe/stations.py` asked the real server.
 
+mod brewing;
 mod shared;
 
 use std::collections::{BTreeMap, HashMap};
@@ -314,6 +315,12 @@ impl Seat {
             numbers: BTreeMap::new(),
             told: Vec::new(),
         };
+        // Sheep eat grass, and monsters come at night.
+        let ids = seat.server.state.config.entity_ids();
+        let mobs = &mut seat.server.state.mobs;
+        *mobs = Mobs::new(0);
+        mobs.set_entity_ids(ids);
+        mobs.set_spawning(false);
         seat.order(&format!("tp @s 0.5 {} 0.5", seat.server.y));
         seat.order("clear @s");
         seat
