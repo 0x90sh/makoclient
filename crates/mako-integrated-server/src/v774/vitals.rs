@@ -1,5 +1,6 @@
 use mako_world_v774::BlockRegistry;
 
+use super::damage_types::DamageTypes;
 use super::save::SavedVitalsV774;
 
 pub const MAX_HEALTH: f32 = 20.0;
@@ -87,12 +88,6 @@ pub fn fall_reset_states(registry: &BlockRegistry) -> Vec<u32> {
     out
 }
 
-/// What Fire Resistance keeps away, as far as our worlds have it: campfire, hot floor, in fire, lava
-/// and on fire (scene `damage_fire_resistance` of `1.21.11-own-effects`).
-const BURNS: [i32; 5] = [3, 20, 21, 24, 31];
-/// What Resistance does nothing against: generic kill, out of world and starve (the scenes
-/// `damage_resistance_*`).
-const UNRESISTED: [i32; 3] = [19, 32, 40];
 /// Resistance takes five of these parts of a blow with every level.
 const RESISTED_PARTS: i32 = 25;
 
@@ -101,7 +96,10 @@ const RESISTED_PARTS: i32 = 25;
 pub struct Shield {
     /// The level of Resistance, 0 without.
     pub resistance: i32,
-    pub fireproof: bool,
+    /// What Resistance does nothing against.
+    pub unresisted: DamageTypes,
+    /// What is as if it never came.
+    pub refused: DamageTypes,
     pub breath: Breath,
 }
 
@@ -342,7 +340,7 @@ impl Vitals {
     /// Whether damage of this type is as if it never came. Not the same as a blow of which nothing is
     /// left: that one landed, and armour that took all of it has worn. Ask before armour does.
     pub fn refuses(&self, damage_type: i32) -> bool {
-        self.shield.fireproof && BURNS.contains(&damage_type)
+        self.shield.refused.contains(damage_type)
     }
 
     /// A blow of this damage type; `amount` is what is left after armour. Within the cooldown only
@@ -362,7 +360,7 @@ impl Vitals {
             amount
         };
         self.last_damage = amount;
-        let dealt = if UNRESISTED.contains(&damage_type) {
+        let dealt = if self.shield.unresisted.contains(damage_type) {
             dealt
         } else {
             self.shield.lets_through(dealt)
@@ -926,7 +924,7 @@ mod tests {
     fn the_fireproof_burn_without_harm() {
         let mut plain = Vitals::new();
         let mut fireproof = Vitals::new();
-        fireproof.shield.fireproof = true;
+        fireproof.shield.refused = DamageTypes::fire(None);
         for tick in 0..200 {
             let around = Surroundings {
                 in_fire: tick < 30,
@@ -963,7 +961,7 @@ mod tests {
         let mut vitals = Vitals::new();
         vitals.environment(around, armour);
         assert_eq!(asked.take(), [Hazard::Lava, Hazard::InFire, Hazard::Cactus]);
-        vitals.shield.fireproof = true;
+        vitals.shield.refused = DamageTypes::fire(None);
         vitals.fire = 200;
         vitals.environment(around, armour);
         assert_eq!(asked.take(), [Hazard::Cactus]);
