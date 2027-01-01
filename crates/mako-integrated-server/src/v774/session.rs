@@ -1794,9 +1794,17 @@ impl Session {
         })
     }
 
+    /// Whether the player has been sent the land there. Without it a client does not move, and a guest
+    /// that says it does must not have new land made with every packet.
+    fn has_land(&self, at: [f64; 3]) -> bool {
+        let chunk = [at[0], at[2]].map(|v| v.floor() as i32 >> 4);
+        self.loaded.contains(&chunk.into())
+    }
+
     /// What ends the fall within this step. Who stands, walks on a level or goes up does not fall.
     fn caught(&self, world: &mut ServerWorld, from: [f64; 3], to: [f64; 3]) -> Option<Caught> {
-        if self.vitals.fall_distance == 0.0 && to[1] >= from[1] {
+        let falls = self.vitals.fall_distance > 0.0 || to[1] < from[1];
+        if !falls || !self.has_land(to) {
             return None;
         }
         let height = self.size().height.into();
@@ -1806,7 +1814,8 @@ impl Session {
     /// Whether the player's body touches water there.
     fn in_water(&self, world: &mut ServerWorld, at: [f64; 3]) -> bool {
         let height = self.size().height.into();
-        super::environment::touches_water(world, &self.config.blocks, at, height)
+        self.has_land(at)
+            && super::environment::touches_water(world, &self.config.blocks, at, height)
     }
 
     /// What the player lands on: the block under the feet.
