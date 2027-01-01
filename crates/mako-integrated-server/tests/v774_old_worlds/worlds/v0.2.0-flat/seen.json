@@ -1,0 +1,105 @@
+{
+  "blocks": {
+    "-1 -60 3": "minecraft:chest[facing=north,type=left]",
+    "-1000 100 2000": "minecraft:water[level=0]",
+    "-2 -60 -2": "minecraft:command_block[conditional=false,facing=up]",
+    "-3 -60 2": "minecraft:barrel[facing=up,open=false]",
+    "-4 -60 -1": "minecraft:red_bed[facing=north,occupied=false,part=head]",
+    "-4 -60 0": "minecraft:red_bed[facing=north,occupied=false,part=foot]",
+    "0 -60 3": "minecraft:chest[facing=north,type=right]",
+    "1 -60 -2": "minecraft:oak_sign[rotation=0,waterlogged=false]",
+    "1000000 0 -1000000": "minecraft:gold_ore",
+    "3 -60 -2": "minecraft:furnace[facing=south,lit=true]",
+    "3 -60 2": "minecraft:chest[facing=north,type=single]",
+    "5 -60 5": "minecraft:oak_log[axis=x]",
+    "5 319 5": "minecraft:stone",
+    "6 -61 6": "minecraft:air",
+    "6 -64 6": "minecraft:diamond_ore"
+  },
+  "commands": {
+    "-2 -60 -2": {
+      "Command": "say old times",
+      "SuccessCount": 0,
+      "TrackOutput": 1,
+      "UpdateLastExecution": 1,
+      "auto": 1,
+      "conditionMet": 0,
+      "powered": 0
+    }
+  },
+  "land": "4acc33e4060197d5",
+  "player": {
+    "experience": 160,
+    "food": 15,
+    "hardcore": false,
+    "health": 13.5,
+    "held": 4,
+    "inventory": [
+      "5 minecraft:iron_helmet 1",
+      "9 minecraft:oak_log 33",
+      "35 minecraft:iron_ingot 64",
+      "36 minecraft:bow 1 01010200030c0608000a4f6c6420667269656e64",
+      "44 minecraft:bread 9",
+      "45 minecraft:shield 1"
+    ],
+    "mode": 0,
+    "position": [
+      0.5,
+      -60.0,
+      0.5
+    ],
+    "saturation": 2.5
+  },
+  "raining": true,
+  "texts": {
+    "1 -60 -2": {
+      "back_text": {
+        "color": "black",
+        "has_glowing_text": 0,
+        "messages": [
+          "Home",
+          "sweet",
+          "",
+          "ä😀"
+        ]
+      },
+      "front_text": {
+        "color": "black",
+        "has_glowing_text": 0,
+        "messages": [
+          "Home",
+          "sweet",
+          "",
+          "ä😀"
+        ]
+      },
+      "is_waxed": 0
+    }
+  },
+  "time_of_day": 5024,
+  "windows": {
+    "-1 -60 3": [
+      "0 minecraft:dirt 1",
+      "26 minecraft:coal 2",
+      "27 minecraft:apple 3",
+      "53 minecraft:bread 4"
+    ],
+    "-3 -60 2": [
+      "13 minecraft:diamond 5"
+    ],
+    "0 -60 3": [
+      "0 minecraft:dirt 1",
+      "26 minecraft:coal 2",
+      "27 minecraft:apple 3",
+      "53 minecraft:bread 4"
+    ],
+    "3 -60 -2": [
+      "1 minecraft:coal 5",
+      "2 minecraft:iron_ingot 2"
+    ],
+    "3 -60 2": [
+      "0 minecraft:stone 64",
+      "26 minecraft:bow 1 01010200030c0608000a4f6c6420667269656e64"
+    ]
+  }
+}
