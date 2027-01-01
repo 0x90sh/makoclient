@@ -26,12 +26,9 @@ pub const SOON: Duration = Duration::from_millis(1500);
 pub const TICK: Duration = Duration::from_millis(50);
 pub const ALPHA: u128 = 11;
 pub const BETA: u128 = 22;
-pub const AIR: u32 = 0;
 pub const STONE: u32 = 1;
 /// Where the player's feet are, on the grass of the flat world.
 pub const FLOOR: i32 = -60;
-/// The place of the first hotbar slot in the player's own window.
-pub const HOTBAR: i16 = 36;
 
 const RELEASE: i32 = 5;
 const ENTITY_TYPES: &str = "minecraft:entity_type";

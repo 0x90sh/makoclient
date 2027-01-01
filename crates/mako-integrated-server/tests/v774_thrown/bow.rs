@@ -137,9 +137,12 @@ fn an_arrow_shot_in_creative_mode_gives_nobody_in_survival_one() {
 #[test]
 fn an_arrow_hurts_a_mob_in_its_way() {
     let (_world, server, client) = alone(BOW);
+    // The bow is drawn before the cow comes, so that it has no time to walk away.
+    client.use_item(0.0, 12.0);
+    std::thread::sleep(FULL);
     client.command("summon cow 0.5 -60 4.5");
     let cow = client.appears("cow").entity_id;
-    client.draw(0.0, 12.0, FULL);
+    client.release();
     let arrow = client.appears("arrow").entity_id;
     let mut gone = false;
     let hurt = client.find(SOON, |payload| {
@@ -191,6 +194,7 @@ fn a_crossbow_is_loaded_first_and_shoots_with_the_next_click() {
 #[test]
 fn an_arrow_of_a_skeleton_stays_where_it_lands() {
     let (_world, server, client) = alone(&[]);
+    client.command("time set midnight");
     client.command("summon skeleton 0.5 -60 9.5");
     let skeleton = client.appears("skeleton").entity_id;
     let arrow = client.packet(WAIT, |spawn: &SpawnEntity| client.kind_of(spawn) == "arrow");
