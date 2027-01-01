@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use mako_sysmem::quit;
 use mako_sysmem::raw_mouse::{RawMouse, hook};
 use winit::application::ApplicationHandler;
 use winit::error::EventLoopError;
@@ -21,9 +22,12 @@ impl GameLoop {
     pub fn new() -> Result<Self, EventLoopError> {
         let mut builder = EventLoop::builder();
         let mouse = batches_allowed().then(Rc::<RawMouse>::default);
-        if let Some(mouse) = &mouse {
-            builder.with_msg_hook(hook(Rc::clone(mouse)));
-        }
+        let mut movement = mouse.as_ref().map(|mouse| hook(Rc::clone(mouse)));
+        let mut request = quit::hook();
+        builder.with_msg_hook(move |message| {
+            request(message);
+            movement.as_mut().is_some_and(|read| read(message))
+        });
         Ok(Self {
             events: builder.build()?,
             mouse,

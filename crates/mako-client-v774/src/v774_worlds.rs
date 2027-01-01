@@ -233,6 +233,15 @@ impl WorldScreen {
         }
     }
 
+    /// Back to the list, which asks whether to quit without a world that is not saved.
+    pub fn show_list(&mut self) {
+        if self.page != Page::List {
+            self.refresh();
+            self.page = Page::List;
+        }
+        self.follow_saves();
+    }
+
     /// Lets go of what the player has seen: worlds that are saved by now or never will be.
     fn saw_saves(&mut self) {
         self.unsaved.retain(|world| {

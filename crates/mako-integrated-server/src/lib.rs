@@ -22,8 +22,9 @@ pub use chunk::{ArenaGrid, BlockPos, BlockSink, BlockView, ChunkColumn, restore_
 pub use combat::{ModernHit, attack_scale, knockback_121, knockback_189};
 pub use error::ServerError;
 pub use failed_saves::{
-    FIRST_RETRY, LastSave, NEXT_RETRY, SAVED_AGAIN, StillSaving, UnsavedWorld, failed_line,
-    forget_ended, next_pause, save_reason, told, unsaved_worlds,
+    FIRST_RETRY, LastSave, NEXT_RETRY, SAVED_AGAIN, StillSaving, UnsavedWorld, WAIT_AT_END,
+    ask_before_quit, failed_line, forget_ended, next_pause, save_reason, saves_go_on, told,
+    unsaved_worlds, wait_for_unsaved,
 };
 pub use flat::{CLASSIC_FLAT, FLAT_PRESETS, FlatTerrain};
 pub use kits::kit_hotbar;

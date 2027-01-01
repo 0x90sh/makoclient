@@ -3,7 +3,7 @@
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use crate::save::SaveError;
@@ -15,6 +15,8 @@ pub const NEXT_RETRY: Duration = Duration::from_secs(5);
 const LONGEST_PAUSE: Duration = Duration::from_secs(45);
 /// What nobody notices: one tick.
 const SHORT_TRY: Duration = Duration::from_millis(50);
+/// How long the end of the process waits for worlds that are not saved yet.
+pub const WAIT_AT_END: Duration = Duration::from_secs(10);
 
 pub(crate) const TOO_LARGE: &str = "it would be too large";
 
@@ -92,6 +94,8 @@ pub struct UnsavedWorld {
     pub dir: PathBuf,
     pub reason: String,
     pub state: LastSave,
+    /// The player was asked whether to quit without it.
+    asked: bool,
 }
 
 impl UnsavedWorld {
@@ -100,6 +104,9 @@ impl UnsavedWorld {
         let Self { name, reason, .. } = self;
         match self.state {
             LastSave::Saved => format!("'{name}' is saved now."),
+            _ if self.asked => {
+                format!("'{name}' is not saved: {reason}. Close again to quit anyway.")
+            }
             LastSave::Trying => {
                 format!("'{name}' could not be saved: {reason}. Mako keeps trying.")
             }
@@ -115,12 +122,23 @@ impl UnsavedWorld {
 struct List {
     worlds: Vec<UnsavedWorld>,
     next_id: u64,
+    /// The process ends as soon as everything is saved.
+    hurry: bool,
+}
+
+impl List {
+    fn tries(&self) -> bool {
+        let mut worlds = self.worlds.iter();
+        worlds.any(|world| world.state == LastSave::Trying)
+    }
 }
 
 static LIST: Mutex<List> = Mutex::new(List {
     worlds: Vec::new(),
     next_id: 0,
+    hurry: false,
 });
+static CHANGED: Condvar = Condvar::new();
 
 fn list() -> MutexGuard<'static, List> {
     LIST.lock().unwrap_or_else(PoisonError::into_inner)
@@ -146,14 +164,24 @@ impl StillSaving {
             dir: dir.to_owned(),
             reason: save_reason(error),
             state: LastSave::Trying,
+            asked: false,
         });
         Self { id, ended: false }
+    }
+
+    /// Sleeps until the next try. Somebody who waits in [`wait_for_unsaved`] cuts it short.
+    pub fn wait(&self, time: Duration) {
+        let list = list();
+        let hurry = list.hurry;
+        let time = if hurry { time.min(FIRST_RETRY) } else { time };
+        drop(CHANGED.wait_timeout_while(list, time, |list| list.hurry == hurry));
     }
 
     fn change(&self, change: impl FnOnce(&mut UnsavedWorld)) {
         if let Some(world) = list().worlds.iter_mut().find(|world| world.id == self.id) {
             change(world);
         }
+        CHANGED.notify_all();
     }
 
     pub fn failed(&self, error: &SaveError) {
@@ -164,7 +192,12 @@ impl StillSaving {
     /// Call it when the world can be opened again.
     pub fn end(mut self, state: LastSave) {
         self.ended = true;
-        self.change(|world| world.state = state);
+        self.change(|world| {
+            world.state = state;
+            if state == LastSave::Overtaken {
+                world.reason = "something else changed or deleted it".into();
+            }
+        });
     }
 }
 
@@ -172,6 +205,7 @@ impl Drop for StillSaving {
     fn drop(&mut self) {
         if !self.ended {
             list().worlds.retain(|world| world.id != self.id);
+            CHANGED.notify_all();
         }
     }
 }
@@ -191,6 +225,43 @@ pub fn told(world: &UnsavedWorld) {
 pub fn forget_ended(dir: &Path) {
     let ended = |world: &UnsavedWorld| world.dir == dir && world.state != LastSave::Trying;
     list().worlds.retain(|world| !ended(world));
+}
+
+/// Whether the end of the process has to wait for a world.
+pub fn saves_go_on() -> bool {
+    list().tries()
+}
+
+/// A world that would not be saved if the game ended now. Asks only once: who quits again knows.
+pub fn ask_before_quit() -> Option<UnsavedWorld> {
+    let mut list = list();
+    let unsaved = |world: &&mut UnsavedWorld| world.state != LastSave::Saved && !world.asked;
+    let mut first = None;
+    for world in list.worlds.iter_mut().filter(unsaved) {
+        world.asked = true;
+        first.get_or_insert_with(|| world.clone());
+    }
+    first
+}
+
+/// Waits at most `time` until every closed world is saved, before the process ends and with it all
+/// that is not. True when nothing is lost.
+pub fn wait_for_unsaved(time: Duration) -> bool {
+    let mut list = list();
+    if !list.tries() {
+        return true;
+    }
+    list.hurry = true;
+    CHANGED.notify_all();
+    let (mut list, _) = CHANGED
+        .wait_timeout_while(list, time, |list| list.tries())
+        .unwrap_or_else(PoisonError::into_inner);
+    list.hurry = false;
+    let trying = list.worlds.iter().filter(|w| w.state == LastSave::Trying);
+    for world in trying {
+        log::error!("the world {} is not saved: {}", world.name, world.reason);
+    }
+    !list.tries()
 }
 
 #[cfg(test)]

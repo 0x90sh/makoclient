@@ -1243,6 +1243,11 @@ impl Menu {
         }
     }
 
+    #[cfg(test)]
+    pub fn world_message(&self) -> Option<&str> {
+        self.worlds.as_ref()?.message()
+    }
+
     pub fn show_world_error(&mut self, message: String) {
         if self.worlds.is_none() {
             self.open_worlds();

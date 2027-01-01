@@ -346,7 +346,7 @@ pub(super) fn close(
     let mut wait = FIRST_RETRY;
     let mut state = LastSave::Saved;
     while unsaved.can_work() {
-        std::thread::sleep(wait);
+        world.wait(wait);
         wait = NEXT_RETRY;
         let tried = unsaved
             .is_ours(&dir, meta.created)

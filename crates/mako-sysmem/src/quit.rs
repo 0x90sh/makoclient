@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static ASKED: AtomicBool = AtomicBool::new(false);
 
-/// Whether this process was asked to quit since [`listen`]. Never on Windows, where the request reaches the window as
-/// a click on its X.
+/// Whether this process was asked to quit since [`listen`]. On Windows the request reaches the window as a click on its
+/// X, and only a program that shows its messages to [`hook`] knows better.
 pub fn asked() -> bool {
     ASKED.load(Ordering::Relaxed)
 }
@@ -30,6 +30,25 @@ pub fn listen() {
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn listen() {}
+
+/// What tells the message of [`ask`] from a click on the X.
+#[cfg(windows)]
+const ASKS: usize = 0x4d41_4b4f;
+
+/// Notes the request of [`ask`] among the messages of winit's event loop. It reads the message behind the pointer it is
+/// given, so call it from `with_msg_hook` and from nowhere else.
+#[cfg(windows)]
+pub fn hook() -> impl FnMut(*const std::ffi::c_void) + 'static {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, WM_CLOSE};
+    |message: *const std::ffi::c_void| {
+        // SAFETY: winit passes a pointer to the `MSG` that PeekMessageW filled, or nothing at all, and it stays valid
+        // and unchanged during this call.
+        let message = unsafe { message.cast::<MSG>().as_ref() };
+        if message.is_some_and(|message| message.message == WM_CLOSE && message.wParam == ASKS) {
+            ASKED.store(true, Ordering::Relaxed);
+        }
+    }
+}
 
 /// Asks another process to quit. False when it could not be asked. The caller must still hold the process, so that
 /// the number belongs to no other one.
@@ -68,7 +87,7 @@ pub fn ask(process: u32) -> bool {
                 && GetWindow(window, GW_OWNER).is_null()
                 && GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW == 0
             {
-                search.asked |= PostMessageW(window, WM_CLOSE, 0, 0) != 0;
+                search.asked |= PostMessageW(window, WM_CLOSE, ASKS, 0) != 0;
             }
         }
         1
@@ -88,6 +107,27 @@ pub fn ask(process: u32) -> bool {
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn ask(_: u32) -> bool {
     false
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, WM_CLOSE};
+
+    use super::*;
+
+    #[test]
+    fn a_click_on_the_x_is_no_request() {
+        // SAFETY: a zeroed `MSG` is a valid message without a window.
+        let mut message: MSG = unsafe { std::mem::zeroed() };
+        message.message = WM_CLOSE;
+        let mut read = hook();
+        read(std::ptr::null());
+        read((&raw const message).cast());
+        assert!(!asked());
+        message.wParam = ASKS;
+        read((&raw const message).cast());
+        assert!(asked());
+    }
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

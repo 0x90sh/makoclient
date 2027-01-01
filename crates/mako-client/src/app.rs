@@ -3487,6 +3487,44 @@ impl App {
         }
     }
 
+    fn open_modern_worlds(&mut self) {
+        match Target::parse("127.0.0.1", &self.options.name) {
+            Ok(player) => {
+                let player = self.connect_target(player);
+                if let Some(shell) = &mut self.modern {
+                    shell.open_worlds(player);
+                }
+            }
+            Err(error) => log::warn!("cannot open the 1.21.11 worlds: {error:#}"),
+        }
+    }
+
+    /// The window is to close. False the first time when a world would be lost with it: the list of
+    /// worlds says so, and closing again quits.
+    fn may_close(&mut self) -> bool {
+        if mako_sysmem::quit::asked() {
+            return true;
+        }
+        let Some(world) = mako_integrated_server::ask_before_quit() else {
+            return true;
+        };
+        if self.modern.is_some() {
+            self.open_modern_worlds();
+        } else {
+            if self.in_game {
+                self.leave_game(Page::Title);
+            }
+            self.menu.show_world_error(world.notice());
+        }
+        false
+    }
+
+    fn close_window(&mut self, event_loop: &ActiveEventLoop) {
+        if self.may_close() {
+            event_loop.exit();
+        }
+    }
+
     fn menu_event(&mut self, event: MenuEvent, event_loop: &ActiveEventLoop) {
         match event {
             MenuEvent::Connect(target) => {
@@ -3497,20 +3535,12 @@ impl App {
                 }
                 self.join(target);
             }
-            MenuEvent::Singleplayer => match Target::parse("127.0.0.1", &self.options.name) {
-                Ok(player) => {
-                    let player = self.connect_target(player);
-                    if let Some(shell) = &mut self.modern {
-                        shell.open_worlds(player);
-                    }
-                }
-                Err(error) => log::warn!("cannot open the 1.21.11 worlds: {error:#}"),
-            },
+            MenuEvent::Singleplayer => self.open_modern_worlds(),
             MenuEvent::PlayWorld(folder) => self.enter_world(&folder),
             MenuEvent::Copy(text) => {
                 mako_inventory::text_edit::Clipboard::set(&mut self.clipboard, &text);
             }
-            MenuEvent::Quit => event_loop.exit(),
+            MenuEvent::Quit => self.close_window(event_loop),
             MenuEvent::CancelConnect => {
                 if let Some(shell) = &mut self.modern {
                     shell.cancel();
@@ -11551,6 +11581,8 @@ impl ApplicationHandler for App {
         mako_mods::settle_all();
         self.cosmetics_sync.finish();
         self.report_exit();
+        // Last of all: whoever ends the process meanwhile cuts off nothing else.
+        crate::v774_host::wait_for_saves(self.gfx.as_ref().map(|gfx| &*gfx.window));
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -11667,7 +11699,7 @@ impl ApplicationHandler for App {
             return;
         }
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => self.close_window(event_loop),
             WindowEvent::Resized(size) => {
                 self.pack_icons_dirty = true;
                 self.quality.interrupt();
@@ -12997,6 +13029,42 @@ mod tests {
         app.sim.spawn(SPAWN.0, SPAWN.1, SPAWN.2, SPAWN.3, SPAWN.4);
         app.sim.sync_camera(&mut app.camera);
         app
+    }
+
+    /// The world is one of 1.21.11, and the title screen has changed to 1.8.9 since.
+    #[test]
+    fn closing_asks_once_about_a_world_that_is_not_saved() {
+        use mako_integrated_server::{SaveError, StillSaving};
+        let mut app = zoom_app();
+        assert!(app.may_close());
+        let source = std::io::ErrorKind::StorageFull.into();
+        let error = SaveError::Io {
+            what: "world file",
+            source,
+        };
+        let saving = StillSaving::new("Home", std::path::Path::new("Home"), &error);
+        assert!(!app.may_close());
+        assert!(!app.in_game);
+        assert_eq!(
+            app.menu.world_message(),
+            Some("'Home' is not saved: the disk is full. Close again to quit anyway.")
+        );
+        assert!(app.may_close(), "asked once");
+        drop(saving);
+
+        // The title screen of 1.21.11 opens its own list, once its files are loaded or missing.
+        let mut app = new_app(true);
+        let saving = StillSaving::new("Home", std::path::Path::new("Home"), &error);
+        assert!(!app.may_close());
+        assert!(!app.menu.worlds_open());
+        let begun = Instant::now();
+        let shell = app.modern.as_mut().unwrap();
+        while shell.poll().is_none() {
+            assert!(begun.elapsed() < Duration::from_secs(60), "no list opens");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(app.may_close(), "asked once");
+        drop(saving);
     }
 
     #[test]
