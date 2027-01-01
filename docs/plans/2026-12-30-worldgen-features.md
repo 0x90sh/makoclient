@@ -2,7 +2,21 @@
 
 Companion to [2026-12-10-vanilla-worldgen.md](2026-12-10-vanilla-worldgen.md). It covers the order of features, their seeds, the placement modifiers, and the first feature types: ores, disks, springs, lakes and single blocks. Code: `crates/mako-integrated-server/src/v774/worldgen/decorate/`. The code has no comments, so the sources and measurements are here.
 
-The engine is not used by the game yet. The caller must give it finished chunks (terrain, surface, carvers).
+The game uses it for worlds of the vanilla generator (`MAKO_VANILLA_WORLDGEN=1`, `v774/terrain_vanilla.rs`). Today it gets the bare terrain: no surface rules and no carvers. Disks look for dirt, sand or clay, so there are none until the surface stage is there.
+
+## Neighbour chunks
+
+A feature writes into the 3x3 chunks around its own and reads what earlier ones left there. So the blocks depend on the order in which chunks are decorated. In the real server the order comes from its threads, and two runs with one seed differ. We need one answer: a chunk that is made again after it was dropped, or to find out what a player changed, must be the same as before.
+
+`decorate/finish.rs` gives every chunk a turn from its position alone:
+
+- Chunks up to two apart can touch the same blocks, so they have different turns. The pattern is four kinds of 2x2 squares and repeats every four chunks.
+- The decoration of a chunk starts from the bare terrain of its 3x3 chunks. What the chunks with an earlier turn wrote there is played again first, in the order of the turns. What the chunk itself writes is kept as a list.
+- A finished chunk is the bare terrain plus the lists of its 3x3 chunks.
+
+So each list follows from the seed and the position only, and it does not matter which chunk is asked for first or what the memory (1024 chunks) has dropped. The result is exactly what decorating all chunks one after the other by their turn gives, which is an order that the real server could take too. One chunk alone needs up to 52 decorations; in an area the lists are shared, so it is one or two per chunk.
+
+A feature must not read outside the 3x3 chunks: there it sees air.
 
 ## Add a feature type
 
