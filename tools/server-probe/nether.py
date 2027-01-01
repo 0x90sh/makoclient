@@ -26,6 +26,7 @@ import random
 import shutil
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -97,6 +98,18 @@ class Rcon:
         raise SystemExit("rcon is gone")
 
 
+class Server(oracle.Server):
+    """The same with more memory: every chunk that is kept loaded brings a wide ring of half-made ones."""
+
+    def __init__(self, jar, root):
+        popen = subprocess.Popen
+        try:
+            subprocess.Popen = lambda args, **more: popen([a.replace("-Xmx3G", "-Xmx12G") for a in args], **more)
+            super().__init__(jar, root)
+        finally:
+            subprocess.Popen = popen
+
+
 class Probe:
     def __init__(self, work, out):
         self.work, self.out = work, out
@@ -151,7 +164,7 @@ class Probe:
         }
         with open(os.path.join(self.root, "server.properties"), "w") as f:
             f.writelines(f"{k}={v}\n" for k, v in properties.items())
-        self.server = oracle.Server(os.path.abspath(self.jars[0]), self.root)
+        self.server = Server(os.path.abspath(self.jars[0]), self.root)
         self.server.wait_for("Done (", 600)
         for _ in range(60):
             try:
@@ -526,6 +539,50 @@ def log_of(probe, cases):
     return out
 
 
+def in_batches(probe, name, cases, ticks, look=None, size=80):
+    """Each case has `build` and `go` (commands) and `near` (chunks by dimension). Only some are loaded at a time."""
+    steps = []
+    for start in range(0, len(cases), size):
+        batch = cases[start : start + size]
+        near = {OVER: set(), NETHER: set()}
+        for case in batch:
+            for dimension, chunks in case.pop("near").items():
+                near[dimension] |= chunks
+        lines = [line for case in batch for line in case.pop("build")]
+        steps.append((
+            batch, near,
+            probe.loader(f"{name}{start}", near),
+            probe.groups(f"{name}{start}_build", lines),
+            probe.groups(f"{name}{start}_go", [case.pop("go") for case in batch]),
+        ))
+
+    def measure():
+        rest = {}
+        for batch, near, load, build, go in steps:
+            load()
+            for function in build:
+                probe.call(function)
+            probe.ticks(5)
+            if look:
+                look(batch, near, "before")
+            for function in go:
+                probe.call(function)
+            probe.ticks(ticks)
+            if look:
+                look(batch, near, "after")
+            for number, notes in log_of(probe, cases).items():
+                if number is None or number >= len(cases):
+                    rest[number] = notes
+            probe.run("kill @e[tag=w]")
+            for dimension in (OVER, NETHER):
+                probe.unload(dimension)
+            probe.ticks(40)
+            print(f"{name}: {len(batch)} done, {sum('notes' in case for case in batch)} with notes", flush=True)
+        return rest
+
+    return measure
+
+
 def portal_commands(dimension, x, y, z, axis="x", w=2, h=3):
     """A lit portal whose lowest portal block is at x y z."""
     a = w if axis == "x" else 0
@@ -585,7 +642,7 @@ def summon(dimension, x, y, z, kind, number, data="", letter="o", tags=()):
 
 def travel(probe):
     """Source portals in the Overworld every 1024 blocks, one on the other side for each."""
-    cases, build, go, chunks, far = [], [], [], set(), set()
+    cases = []
     gap = 128
 
     def add(name, kind, data="", offset=(1.0, 0.0, 0.5), here=("x", 2, 3), there=("x", 2, 3), every=False, back=False):
@@ -593,12 +650,11 @@ def travel(probe):
         nx, nz = (number % 24) * gap, (number // 24) * gap + 1024
         source, target = ((nx, 64, nz), (nx * 8, 70, nz * 8)) if back else ((nx * 8, 70, nz * 8), (nx, 64, nz))
         one, two = (NETHER, OVER) if back else (OVER, NETHER)
-        build.extend(portal_commands(one, *source, *here) + portal_commands(two, *target, *there))
-        (far if back else chunks).update(around(source[0], source[2]))
-        (chunks if back else far).update(around(target[0], target[2]))
         place = [round(a + b, 4) for a, b in zip(source, offset)]
-        go.append(summon(one, *place, kind, number, data, "n" if back else "o", ("every",) if every else ()))
         cases.append({
+            "build": portal_commands(one, *source, *here) + portal_commands(two, *target, *there),
+            "near": {one: around(source[0], source[2]), two: around(target[0], target[2])},
+            "go": summon(one, *place, kind, number, data, "n" if back else "o", ("every",) if every else ()),
             "name": name, "kind": kind, "data": data, "from": one, "source": source, "source_portal": here,
             "target": target, "target_portal": there, "placed": place,
         })
@@ -623,27 +679,13 @@ def travel(probe):
         for there in (("x", 2, 3), ("z", 2, 3)):
             add(f"turned {yaw}", "pig", f"NoGravity:1b,NoAI:1b,Rotation:[{yaw}f,20f]", there=there)
             add(f"moving {yaw}", "item", f"{stone},Motion:[0.01,0.002,0.004],Rotation:[{yaw}f,20f]", there=there, every=True)
-    build, go = probe.groups("travel_build", build), probe.groups("travel_go", go)
-    load = probe.loader("travel", {OVER: chunks, NETHER: far})
+    run = in_batches(probe, "travel", cases, 1000)
 
     def measure():
-        load()
-        for function in build:
-            probe.call(function)
-        probe.ticks(5)
-        probe.run("tick freeze")
-        began = probe.now()
-        for function in go:
-            probe.call(function)
-        probe.run("tick unfreeze")
-        probe.ticks(1400)
-        rest = log_of(probe, cases)
+        rest = run()
         for number in (901, 902, 903):
             cases.append({"name": f"passenger {number}", "notes": rest.get(number, [])})
-        probe.write("travel", {"began": began, "cases": cases})
-        probe.run("kill @e[tag=w]")
-        probe.unload(OVER)
-        probe.unload(NETHER)
+        probe.write("travel", cases)
 
     return measure
 
@@ -693,12 +735,12 @@ def search_cases():
 
 
 def search(probe):
-    cases, build, go = [], [], []
-    near = {OVER: set(), NETHER: set()}
+    cases = []
     stone = 'Item:{id:"minecraft:stone",count:1},NoGravity:1b'
     counts = {"n": 0, "o": 0}
     for letter, y, candidates in search_cases():
         number = len(cases)
+        near = {OVER: set(), NETHER: set()}
         i = counts[letter]
         counts[letter] += 1
         gap = 96 if letter == "n" else 56
@@ -706,7 +748,7 @@ def search(probe):
         one, two = (OVER, NETHER) if letter == "n" else (NETHER, OVER)
         source = (nx * 8 + i % 8, y, nz * 8 + i // 8 % 8) if letter == "n" else (nx, y, nz)
         target = (nx, y, nz) if letter == "n" else (nx * 8, y, nz * 8)
-        build += portal_commands(one, *source)
+        build = portal_commands(one, *source)
         near[one] |= around(source[0], source[2])
         for dx, cy, dz, axis, kind in candidates:
             x, z = target[0] + dx, target[2] + dz
@@ -722,24 +764,15 @@ def search(probe):
                     x, z = (x + 1, z) if axis == "x" else (x, z + 1)
                     build.append(f"{into} setblock {x} {cy} {z} minecraft:nether_portal[axis={axis}] strict")
         place = (source[0] + 0.5, source[1], source[2] + 0.5)
-        go.append(summon(one, *place, "item", number, stone, "o" if letter == "n" else "n"))
-        cases.append({"to": two, "source": source, "placed": place, "target": target, "candidates": candidates})
-    build, go = probe.groups("search_build", build), probe.groups("search_go", go)
-    load = probe.loader("search", near)
+        cases.append({
+            "to": two, "source": source, "placed": place, "target": target, "candidates": candidates,
+            "build": build, "near": near, "go": summon(one, *place, "item", number, stone, "o" if letter == "n" else "n"),
+        })
+    run = in_batches(probe, "search", cases, 100)
 
     def measure():
-        load()
-        for function in build:
-            probe.call(function)
-        probe.ticks(5)
-        for function in go:
-            probe.call(function)
-        probe.ticks(200)
-        log_of(probe, cases)
+        run()
         probe.write("search", cases)
-        probe.run("kill @e[tag=w]")
-        for dimension in (OVER, NETHER):
-            probe.unload(dimension)
 
     return measure
 
@@ -796,8 +829,7 @@ def create_cases():
 
 
 def create(probe):
-    cases, build, go = [], [], []
-    near = {OVER: set(), NETHER: set()}
+    cases = []
     stone = 'Item:{id:"minecraft:stone",count:1},NoGravity:1b'
     counts = {"n": 0, "o": 0}
     for letter, (dx, dz), y, axis, boxes, name in create_cases():
@@ -810,9 +842,7 @@ def create(probe):
             source, target = (nx * 8 + dx, y, nz * 8 + dz), (nx, y, nz)
         else:
             source, target = (nx + dx, y, nz + dz), ((nx + dx) * 8, y, (nz + dz) * 8)
-        build += portal_commands(one, *source, axis)
-        near[one] |= around(source[0], source[2])
-        near[two] |= around(target[0], target[2], 32)
+        build = portal_commands(one, *source, axis)
         # Fluids have to stay where they are put.
         for x0, y0, z0, x1, y1, z1, state in boxes:
             build.append(
@@ -820,40 +850,31 @@ def create(probe):
                 f" minecraft:{state} strict"
             )
         place = (source[0] + 0.5, source[1], source[2] + 0.5)
-        go.append(summon(one, *place, "item", number, stone, "o" if letter == "n" else "n"))
-        cases.append({"name": name, "to": two, "source": source, "axis": axis, "placed": place, "target": target, "boxes": boxes})
-    build, go = probe.groups("create_build", build), probe.groups("create_go", go)
-    load = probe.loader("create", near)
+        cases.append({
+            "name": name, "to": two, "source": source, "axis": axis, "placed": place, "target": target, "boxes": boxes,
+            "build": build, "near": {one: around(source[0], source[2]), two: around(target[0], target[2], 32)},
+            "go": summon(one, *place, "item", number, stone, "o" if letter == "n" else "n"),
+        })
+
+    def look(batch, near, key):
+        found = {dimension: probe.blocks(dimension, near[dimension]) for dimension in (OVER, NETHER)}
+        for case in batch:
+            x, _, z = case["target"]
+            low, high = (x - 32, -64, z - 32), (x + 32, 319, z + 32)
+            case[key] = {(a - x, b, c - z): s for (a, b, c), s in non_air(found[case["to"]], low, high).items()}
+            if key == "after":
+                before, after = case.pop("before"), case.pop("after")
+                case["changed"] = {
+                    " ".join(map(str, at)): after.get(at, AIR)
+                    for at in sorted(before.keys() | after.keys())
+                    if before.get(at, AIR) != after.get(at, AIR)
+                }
+
+    run = in_batches(probe, "create", cases, 30, look)
 
     def measure():
-        load()
-        for function in build:
-            probe.call(function)
-
-        def look(key):
-            found = {dimension: probe.blocks(dimension, near[dimension]) for dimension in (OVER, NETHER)}
-            for case in cases:
-                x, _, z = case["target"]
-                low, high = (x - 32, -64, z - 32), (x + 32, 319, z + 32)
-                case[key] = {(a - x, b, c - z): s for (a, b, c), s in non_air(found[case["to"]], low, high).items()}
-
-        look("before")
-        for function in go:
-            probe.call(function)
-        probe.ticks(60)
-        look("after")
-        log_of(probe, cases)
-        for case in cases:
-            before, after = case.pop("before"), case.pop("after")
-            case["changed"] = {
-                " ".join(map(str, at)): after.get(at, AIR)
-                for at in sorted(before.keys() | after.keys())
-                if before.get(at, AIR) != after.get(at, AIR)
-            }
+        run()
         probe.write("create", cases)
-        probe.run("kill @e[tag=w]")
-        for dimension in (OVER, NETHER):
-            probe.unload(dimension)
 
     return measure
 
