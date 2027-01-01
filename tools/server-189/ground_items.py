@@ -340,16 +340,14 @@ def main():
         result["parts"]["step"], log.shots = log.shots, []
 
         # Every entity has a number of its own.
-        server.send(f"tp {NAME} 8008.5 4 8.5")
-        time.sleep(4)
         bot.spawned.clear()
         print(bot.counts, bot.alive, bot.why, bot.place, len(bot.columns), flush=True)
         for round_ in range(3):
-            server.send(f"summon Cow {8010 + round_}.5 4 20.5")
-            server.send(orb(8010.5 + round_, 4, 24.5, 1))
-            server.send(item(8010.5 + round_, 4, 28.5, "stone"))
-            server.send(f"summon PrimedTnt {8010 + round_}.5 4 32.5 {{Fuse:80}}")
-            server.send(f"summon Arrow {8010 + round_}.5 9 36.5")
+            server.send(f"summon Cow {3994 + round_}.5 4 20.5")
+            server.send(orb(3994.5 + round_, 4, 24.5, 1))
+            server.send(item(3994.5 + round_, 4, 28.5, "stone"))
+            server.send(f"summon PrimedTnt {3994 + round_}.5 4 32.5 {{Fuse:80}}")
+            server.send(f"summon Arrow {3994 + round_}.5 9 36.5")
         time.sleep(3)
         result["numbers"] = list(bot.spawned)
         print(result["numbers"], bot.counts, bot.alive, bot.why, flush=True)
