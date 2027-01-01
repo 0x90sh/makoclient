@@ -2,9 +2,10 @@
 """What blocks of Minecraft 1.8.9 do by themselves, asked from a real server (see server189.py).
 
   supports   which neighbour every attached block needs, which blocks hold it, when it breaks and what it drops
+  circuits   pistons, delays, comparators on containers, tripwire, note blocks, daylight sensors, random circuits
   saved      which waiting block ticks are in a saved chunk and how they go on after a restart or an unload
 
-Usage: ticks189.py --work DIR --out DIR [--only supports saved]
+Usage: ticks189.py --work DIR --out DIR [--only supports circuits saved]
 Needs Java 8. Writes one JSON file per part; `crates/mako-difftest/traces/1.8.9-block-ticks` keeps reduced ones.
 """
 
@@ -301,6 +302,12 @@ def play(lab, scenes, spacing=16, half=64, y=8):
                 spot, rest = e[4], [e[2], e[3], e[5], e[6]]
             elif e[1] == "item" and e[2] in ids:
                 spot, rest = ids[e[2]], e[2:]
+            elif e[1] in ("moved", "teleported", "velocity") and e[2] in ids:
+                if e[1] == "moved":
+                    ids[e[2]] = add(ids[e[2]], e[3])
+                elif e[1] == "teleported":
+                    ids[e[2]] = e[3]
+                spot, rest = ids[e[2]], [e[2], *(e[3:] if e[1] == "velocity" else [])]
             if spot is None:
                 continue
             if e[1] == "spawn":
@@ -387,6 +394,271 @@ def supports(lab):
     lab.write("supports-buckets.json", buckets(lab))
 
 
+# ------------------------------------------------------------------ circuits
+
+STONE, AIR, POWER, DUST, LAMP = (1, 0), (0, 0), (152, 0), (55, 0), (123, 0)
+# Repeaters and comparators that take their input from the west.
+REPEATER, COMPARATOR = lambda delay: (93, 1 | (delay - 1) << 2), (149, 1)
+
+
+def command(text):
+    return (137, 0), '{Command:"%s"}' % text
+
+
+def floor(x0, x1, z0=-1, z1=1, y=-1):
+    return [((x, y, z), STONE) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)]
+
+
+def pulse(length, target):
+    """Sets a redstone block at `target` for so many ticks after power comes to (-7, 0, 6): two command blocks,
+    one of them behind a repeater. A command block waits one tick, for both alike."""
+    x, y, z = target
+    far = {2: 1, 4: 2, 6: 3, 8: 4}[length]
+    place = lambda at, what: f"setblock ~{x - at[0]} ~{y - at[1]} ~{z - at[2]} {what}"
+    a, b = (-7, 0, 5), (-5, 0, 6)
+    return [(a, *command(place(a, "redstone_block"))), ((-6, 0, 6), REPEATER(far)), (b, *command(place(b, "air")))]
+
+
+def circuit_scenes():
+    on = lambda at=(-1, 0, 0): [(at, POWER)]
+    off = lambda at=(-1, 0, 0): [(at, AIR)]
+    row = floor(-2, 7)
+    out = []
+    for name, base in (("plain", 33), ("sticky", 29)):
+        out.append(Scene(f"{name} piston pushes a stone and goes back", [row, [((0, 0, 0), (base, 5)), ((1, 0, 0), STONE)]], [on(), off()], 12))
+        out.append(Scene(f"{name} piston pushes nothing and goes back", [row, [((0, 0, 0), (base, 5))]], [on(), off()], 12))
+        out.append(Scene(f"{name} piston power comes and goes in one tick", [row, [((0, 0, 0), (base, 5)), ((1, 0, 0), STONE)]], [on() + off()], 20))
+        for length in (2, 4, 6):
+            out.append(Scene(f"{name} piston pulse of {length}", [row + floor(-7, -5, 5, 7), [((0, 0, 0), (base, 5)), ((1, 0, 0), STONE), *pulse(length, (-1, 0, 0))]], [[((-7, 0, 6), POWER)]], 30))
+        out.append(Scene(f"{name} piston pushes 12", [[((0, 0, 0), (base, 1)), *[((0, i, 0), STONE) for i in range(1, 13)]]], [on(), off()], 12))
+        out.append(Scene(f"{name} piston pushes 13", [[((0, 0, 0), (base, 1)), *[((0, i, 0), STONE) for i in range(1, 14)]]], [on()], 12))
+        out.append(Scene(f"{name} piston loses its head", [row, [((0, 0, 0), (base, 5))], on()], [[((1, 0, 0), AIR)]], 10))
+        out.append(Scene(f"{name} piston loses its base", [row, [((0, 0, 0), (base, 5))], on()], [[((0, 0, 0), AIR)]], 10))
+        out.append(Scene(f"{name} piston in front of a stand", [row, [((0, 0, 0), (base, 5))]], [[lambda at: f"summon ArmorStand {at[0] + 1.3} {at[1]} {at[2] + 0.5}"], [], on(), off()], 20))
+        out.append(Scene(f"{name} piston pushes a stone at a stand", [row, [((0, 0, 0), (base, 5)), ((1, 0, 0), STONE)]], [[lambda at: f"summon ArmorStand {at[0] + 2.3} {at[1]} {at[2] + 0.5}"], [], on(), off()], 20))
+        out.append(Scene(f"{name} piston lifts a stand on a stone", [[((0, 0, 0), (base, 1)), ((0, 1, 0), STONE)]], [[lambda at: f"summon ArmorStand {at[0] + 0.5} {at[1] + 2} {at[2] + 0.5}"], [], on(), off()], 20))
+        out.append(Scene(f"{name} piston lifts a stand on slime", [[((0, 0, 0), (base, 1)), ((0, 1, 0), (165, 0))]], [[lambda at: f"summon ArmorStand {at[0] + 0.5} {at[1] + 2} {at[2] + 0.5}"], [], on(), off()], 30))
+        sides = [((1, 1, 0), (1, 1)), ((1, 0, 1), (1, 2)), ((1, 0, -1), (1, 3)), ((1, -1, 0), (1, 4)), ((2, 0, 0), (1, 5))]
+        out.append(Scene(f"{name} piston pushes slime with stone on five sides", [[((0, 0, 0), (base, 5)), ((1, 0, 0), (165, 0)), *sides]], [on(), off()], 12))
+        out.append(Scene(f"{name} piston slime next to obsidian", [[((0, 0, 0), (base, 5)), ((1, 0, 0), (165, 0)), ((1, 0, 1), (49, 0)), ((1, 1, 0), STONE)]], [on(), off()], 12))
+        out.append(Scene(f"{name} piston slime, its stone runs against obsidian", [[((0, 0, 0), (base, 5)), ((1, 0, 0), (165, 0)), ((1, 1, 0), STONE), ((2, 1, 0), (49, 0))]], [on(), off()], 12))
+        out.append(Scene(f"{name} piston slime, its stone pushes another", [[((0, 0, 0), (base, 5)), ((1, 0, 0), (165, 0)), ((1, 1, 0), STONE), ((2, 1, 0), (4, 0)), ((3, 1, 0), (5, 0))]], [on(), off()], 12))
+        out.append(Scene(f"{name} piston slime chain", [[((0, 0, 0), (base, 5)), ((1, 0, 0), (165, 0)), ((1, 1, 0), (165, 0)), ((1, 2, 0), (165, 0)), ((1, 2, 1), (4, 0)), ((0, 2, 0), (5, 0))]], [on(), off()], 12))
+        out.append(Scene(f"{name} piston slime with a torch and a flower pot beside", [[((0, 0, 0), (base, 5)), ((1, -1, 0), STONE), ((1, -1, 1), (49, 0)), ((1, 0, 0), (165, 0))], [((1, 0, 1), (50, 5))]], [on(), off()], 12))
+        for count in (11, 12):
+            cells_ = [((1, i, 0), (165, 0)) for i in range(6)] + [((1, i, 1), STONE) for i in range(6)] + [((2, 0, 0), STONE)]
+            cells_ = cells_[: count + 1]
+            out.append(Scene(f"{name} piston slime tower with {len(cells_)} blocks", [[((0, 0, 0), (base, 5)), *cells_]], [on(), off()], 12))
+        out.append(Scene(f"{name} piston pulls slime with a stone beside", [[((0, 0, 0), (base, 5)), ((2, 0, 0), (165, 0)), ((2, 1, 0), STONE), ((3, 0, 0), (4, 0))]], [on((-1, 0, 0)), off()], 12))
+        out.append(Scene(f"{name} piston with power above its side", [row, [((0, 0, 0), (base, 5))]], [[((-1, 1, 0), POWER)], [((0, 0, 1), STONE)], [((-1, 1, 0), AIR)], [((0, 0, 1), AIR)]], 10))
+        out.append(Scene(f"{name} piston with power two above", [row, [((0, 0, 0), (base, 5))]], [[((0, 2, 0), POWER)], [((0, 0, 1), STONE)], [((0, 2, 0), AIR)], [((0, 0, 1), AIR)]], 10))
+        out.append(Scene(f"{name} piston with power above its side and a change two away", [row, [((0, 0, 0), (base, 5))]], [[((-1, 1, 0), POWER)], [((0, 0, 2), STONE)], [((0, 2, 0), STONE)], [((-2, 0, 0), STONE)]], 10))
+        out.append(Scene(f"{name} piston up with power in front of it", [row, [((0, 0, 0), (base, 5))]], [[((1, 0, 0), POWER)], [((0, 0, 1), STONE)]], 10))
+    out.append(Scene("lever above the side of a piston", [row, [((0, 0, 0), (33, 5)), ((-1, 1, 0), (69, 5))]], [[((-1, 1, 0), (69, 13))], [((0, 0, 1), STONE)]], 10))
+    out.append(Scene("dust above the side of a piston", [row, [((0, 0, 0), (33, 5)), ((-1, 0, 0), STONE)], [((-1, 1, 0), DUST), ((-2, 0, 0), STONE)]], [[((-2, 1, 0), POWER)], [((-2, 1, 0), AIR)]], 10))
+    for delay in (1, 2, 3, 4):
+        out.append(Scene(f"repeater {delay}", [row, [((1, 0, 0), REPEATER(delay)), ((2, 0, 0), LAMP)]], [on((0, 0, 0)), off((0, 0, 0))], 20))
+        for length in (2, 4, 6):
+            out.append(Scene(f"repeater {delay} gets a pulse of {length}", [row + floor(-7, -5, 5, 7), [((1, 0, 0), REPEATER(delay)), ((2, 0, 0), DUST), *pulse(length, (0, 0, 0))]], [[((-7, 0, 6), POWER)]], 40))
+    for length in (2, 4):
+        out.append(Scene(f"comparator gets a pulse of {length}", [row + floor(-7, -5, 5, 7), [((1, 0, 0), COMPARATOR), ((2, 0, 0), DUST), *pulse(length, (0, 0, 0))]], [[((-7, 0, 6), POWER)]], 30))
+        out.append(Scene(f"torch gets a pulse of {length}", [row + floor(-7, -5, 5, 7), [((1, 0, 0), STONE), *pulse(length, (0, 0, 0))], [((2, 0, 0), (76, 1))], [((3, 0, 0), DUST)]], [[((-7, 0, 6), POWER)]], 30))
+        out.append(Scene(f"lamp gets a pulse of {length}", [row + floor(-7, -5, 5, 7), [((1, 0, 0), LAMP), *pulse(length, (0, 0, 0))]], [[((-7, 0, 6), POWER)]], 30))
+    out.append(Scene("comparator", [row, [((1, 0, 0), COMPARATOR), ((2, 0, 0), LAMP)]], [on((0, 0, 0)), off((0, 0, 0))], 12))
+    out.append(Scene("torch on a stone", [row, [((1, 0, 0), STONE)], [((2, 0, 0), (76, 1)), ((1, 1, 0), (76, 5))], [((3, 0, 0), DUST)]], [on((0, 0, 0)), off((0, 0, 0))], 12))
+    out.append(Scene("lamp", [row, [((1, 0, 0), LAMP)]], [on((0, 0, 0)), off((0, 0, 0))], 12))
+    out.append(Scene("repeater locked from the side", [row, [((1, 0, 0), REPEATER(1)), ((1, 0, 1), (93, 0)), ((2, 0, 0), DUST)]], [on((0, 0, 0)), [((1, 0, 2), POWER)], off((0, 0, 0)), [((1, 0, 2), AIR)]], 12))
+    out.append(Scene("torch that burns out", [floor(-1, 4, -1, 2), [((1, 0, 0), STONE)], [((1, 1, 0), DUST), ((2, 0, 0), DUST), ((2, 1, 0), AIR)]], [[((0, 0, 0), (76, 2))], [((1, 1, 0), DUST), ((0, 1, 0), STONE)]], 100))
+    out.append(Scene("torch under its own dust", [[((0, 0, 0), STONE), ((1, 0, 0), STONE), ((0, 2, 0), STONE), ((1, 1, 0), STONE)], [((0, 1, 1), AIR), ((0, 1, 0), DUST)]], [[((0, 0, 1), (76, 3)), ((0, 1, 1), STONE)], [((0, 1, 1), AIR)]], 60))
+    for name, button in (("stone", 77), ("wooden", 143)):
+        out.append(Scene(f"{name} button pressed by setblock", [row, [((0, 0, 0), (button, 5))]], [[((0, 0, 0), (button, 13))]], 50))
+    for name, plate in (("stone", 70), ("wooden", 72), ("gold", 147), ("iron", 148)):
+        for what in ("ArmorStand", "Item"):
+            tag = ' {Item:{id:"stone",Count:1b},PickupDelay:32767s}' if what == "Item" else ""
+            call = lambda at, what=what, tag=tag: f"summon {what} {at[0] + 0.5} {at[1] + 0.2} {at[2] + 0.5}{tag}"
+            gone = lambda at, what=what: f"kill @e[type={what},x={at[0]},y={at[1]},z={at[2]},r=2]"
+            out.append(Scene(f"{name} plate with {what}", [row, [((0, 0, 0), (plate, 0)), ((1, 0, 0), DUST)]], [[call], [gone]], 40))
+            out.append(Scene(f"{name} plate with 3 {what}", [row, [((0, 0, 0), (plate, 0)), ((1, 0, 0), DUST)]], [[call, call, call], [gone]], 40))
+    for name, block, top in (("wooden door", (64, 0), (64, 8)), ("iron door", (71, 0), (71, 8))):
+        out.append(Scene(name, [row, [((1, 0, 0), block), ((1, 1, 0), top)]], [on((0, 0, 0)), off((0, 0, 0))], 8))
+    for name, block in (("trapdoor", (96, 0)), ("iron trapdoor", (167, 0)), ("gate", (107, 0)), ("spruce gate", (183, 0))):
+        out.append(Scene(name, [row, [((1, 0, 1), STONE), ((1, 0, 0), block)]], [on((0, 0, 0)), off((0, 0, 0))], 8))
+    return out
+
+
+def holds(items, slots=1):
+    """A chest's tag with so many stones in it."""
+    parts, left, i = [], items, 0
+    while left > 0:
+        parts.append('{Slot:%db,id:"stone",Count:%db,Damage:0s}' % (i, min(left, 64)))
+        left, i = left - 64, i + 1
+    return "{Items:[%s]}" % ",".join(parts)
+
+
+def container_scenes():
+    row, out = floor(-2, 4), []
+    boxes = (("chest", (54, 3), 27), ("trapped chest", (146, 3), 27), ("furnace", (61, 3), 3), ("hopper", (154, 8), 5), ("dispenser", (23, 3), 9), ("dropper", (158, 3), 9))
+
+    def reads(name, first, tag="", through=False, steps=([],)):
+        shift = 1 if through else 0
+        build = [row, [((0, 0, 0), first, tag) if tag else ((0, 0, 0), first), *([((1, 0, 0), STONE)] if through else []), ((2 + shift, 0, 0), DUST)], [((1 + shift, 0, 0), COMPARATOR)]]
+        out.append(Scene(name, build, list(steps), 6))
+
+    for name, block, slots in boxes:
+        full = slots * 64
+        for items in sorted({0, 1, 2, full // 15, full // 14, full // 14 + 1, full // 2, full - 1, full}):
+            reads(f"{name} with {items}", block, holds(items))
+        reads(f"{name} with {full // 2} behind a stone", block, holds(full // 2), True)
+    reads("chest with an egg stack", (54, 3), '{Items:[{Slot:0b,id:"egg",Count:16b}]}')
+    reads("chest with 5 swords", (54, 3), "{Items:[%s]}" % ",".join('{Slot:%db,id:"iron_sword",Count:1b}' % i for i in range(5)))
+    for i in range(7):
+        reads(f"cake {i}", (92, i))
+    for i in range(4):
+        reads(f"cauldron {i}", (118, i))
+    for i in (0, 4):
+        reads(f"end frame {i}", (120, i))
+    for i, record in enumerate(["13", "cat", "blocks", "chirp", "far", "mall", "mellohi", "stal", "strad", "ward", "11", "wait"]):
+        reads(f"jukebox {record}", (84, 1), '{RecordItem:{id:"record_%s",Count:1b}}' % record)
+    for i in (0, 1, 7, 20):
+        reads(f"command block {i}", (137, 0), "{SuccessCount:%d}" % i)
+    reads("brewing stand full", (117, 0), '{Items:[{Slot:0b,id:"potion",Count:1b},{Slot:1b,id:"potion",Count:1b},{Slot:2b,id:"potion",Count:1b},{Slot:3b,id:"nether_wart",Count:64b}]}')
+    reads("brewing stand with wart", (117, 0), '{Items:[{Slot:3b,id:"nether_wart",Count:64b}]}')
+    for turn in range(8):
+        frame = lambda at, turn=turn: 'summon ItemFrame %d %d %d {TileX:%d,TileY:%d,TileZ:%d,Facing:1b,Item:{id:"stone",Count:1b},ItemRotation:%db}' % (*at, *at, turn)
+        reads(f"item frame turned {turn}", AIR, "", True, steps=([frame], [((3, 0, 1), STONE)], [((2, 1, 0), STONE)]))
+    fill = lambda slot, count: (lambda at: f"replaceitem block {at[0]} {at[1]} {at[2]} slot.container.{slot} stone {count}")
+    reads("chest is filled while the comparator watches", (54, 3), "", steps=([fill(0, 64)], [fill(1, 64)], [fill(0, 0)]))
+    reads("chest is filled behind a stone", (54, 3), "", True, steps=([fill(0, 64)], [fill(1, 64)], [fill(0, 0)]))
+    reads("cake is eaten while the comparator watches", (92, 0), steps=([((0, 0, 0), (92, 3))], [((0, 0, 0), AIR)]))
+    reads("cauldron is filled while the comparator watches", (118, 0), steps=([((0, 0, 0), (118, 3))], [((0, 0, 0), (118, 1))]))
+    return out
+
+
+def device_scenes():
+    out = []
+    wire = [[((-1, 0, 0), STONE), ((5, 0, 0), STONE), *floor(-1, 5, 0, 1)], [((0, 0, 0), (131, 3)), ((4, 0, 0), (131, 1)), *[((i, 0, 0), (132, 0)) for i in (1, 2, 3)]]]
+    stand = lambda at: f"summon ArmorStand {at[0] + 2.5} {at[1]} {at[2] + 0.5}"
+    item = lambda at: f'summon Item {at[0] + 2.5} {at[1] + 0.1} {at[2] + 0.5} {{Item:{{id:"stone",Count:1b}},PickupDelay:32767s}}'
+    gone = lambda at: f"kill @e[type=!Player,x={at[0] + 2},y={at[1]},z={at[2]},r=3]"
+    out.append(Scene("tripwire laid last in the middle", [wire[0], wire[1][:-2] + wire[1][-1:]], [[((2, 0, 0), (132, 0))]], 20))
+    out.append(Scene("tripwire laid, then the hook", [wire[0], wire[1][1:]], [[((0, 0, 0), (131, 3))]], 20))
+    full = [wire[0], [((4, 0, 0), (131, 1)), *[((i, 0, 0), (132, 0)) for i in (1, 2, 3)]], [((0, 0, 0), (131, 3))], [((-1, 1, 0), DUST), ((-1, 0, 1), DUST), ((1, 1, 0), AIR)]]
+    out.append(Scene("tripwire with a stand", full, [[stand], [gone]], 40))
+    out.append(Scene("tripwire with an item", full, [[item], [gone]], 40))
+    out.append(Scene("tripwire cut by a command", full, [[((2, 0, 0), AIR)]], 40))
+    out.append(Scene("tripwire loses a hook", full, [[((4, 0, 0), AIR)]], 40))
+    notes = [0, 1, 5, 12, 13, 24]
+    for n in notes:
+        out.append(Scene(f"note {n}", [[((0, -1, 0), (2, 0)), ((0, 0, 0), (25, 0), "{note:%db}" % n)]], [[((1, 0, 0), POWER)], [((0, 0, 1), STONE)], [((1, 0, 0), AIR)], [((1, 0, 0), POWER)]], 8))
+    for under in (0, 1, 2, 3, 4, 5, 12, 13, 17, 20, 24, 35, 42, 45, 46, 47, 49, 79, 82, 86, 87, 88, 89, 95, 103, 121, 152, 155, 165, 169, 170, 171, 54, 58, 85, 145, 7, 173, 133, 19, 18, 130, 23, 61, 84, 25, 99, 159, 174, 65):
+        out.append(Scene(f"note on {under}", [[((0, -1, 0), (under, 0)), ((0, 0, 0), (25, 0), "{note:3b}")]], [[((1, 0, 0), POWER)]], 8))
+    for over in (1, 20, 50, 171, 9, 44):
+        out.append(Scene(f"note under {over}", [[((0, -1, 0), STONE), ((0, 0, 0), (25, 0), "{note:3b}"), ((0, 1, 0), (over, 5 if over == 50 else 0))]], [[((1, 0, 0), POWER)]], 8))
+    return out
+
+
+RANDOM_PARTS = [
+    *[(55, 0)] * 9, *[(93, m) for m in range(8)], *[(149, m) for m in (0, 1, 2, 3, 4, 5, 6, 7)], (1, 0), (1, 0), (1, 0), (1, 0), (1, 0),
+    (123, 0), (123, 0), (76, 5), (76, 5), (76, 1), (76, 2), (76, 3), (76, 4), (20, 0), (44, 8), (152, 0), (96, 0), (107, 0),
+]
+
+
+def random_scenes(count=110, seed=189):
+    """Small heaps of redstone parts with two levers that are thrown again and again."""
+    import random
+
+    dice, out = random.Random(seed), []
+    for n in range(count):
+        base = floor(-3, 3, -3, 3)
+        spots = [(x, 0, z) for x in range(-2, 3) for z in range(-2, 3)]
+        dice.shuffle(spots)
+        levers, lay = spots[:2], {}
+        for spot in spots[2 : 2 + dice.randint(8, 20)]:
+            lay[spot] = dice.choice(RANDOM_PARTS)
+        solid = [s for s, b in lay.items() if b == STONE]
+        upper = {(x, 1, z): dice.choice([(55, 0), (55, 0), (76, 5), (93, dice.randint(0, 3))]) for x, _, z in solid if dice.random() < 0.6}
+        walls = {50, 75, 76}
+        keep = {}
+        for (x, y, z), block in lay.items():
+            if block[0] in walls and block[1] != 5:
+                dx, dz = {1: (-1, 0), 2: (1, 0), 3: (0, -1), 4: (0, 1)}[block[1]]
+                if lay.get((x + dx, y, z + dz)) != STONE:
+                    block = (55, 0)
+            if block[0] == 96 and lay.get((x, y, z + 1)) != STONE:
+                block = (55, 0)
+            keep[(x, y, z)] = block
+        first = [(s, b) for s, b in keep.items() if b[0] in (1, 20, 44, 123, 152)]
+        then = [(s, b) for s, b in keep.items() if b[0] not in (1, 20, 44, 123, 152)] + [(s, (69, 5)) for s in levers]
+        steps = [[(levers[i % 2], (69, 13 if i % 4 < 2 else 5))] for i in range(6)]
+        scene = Scene(f"random {n}", [base, first, then, list(upper.items())], steps, 24)
+        out.append(scene)
+    return out
+
+
+def written(scenes):
+    """The builds as plain data, so that a test can lay them out again."""
+    plain = lambda part: [[list(b[0]), *b[1], *b[2:]] if not callable(b) else b([0, 0, 0]) for b in part]
+    return {s.name: {"build": [plain(p) for p in s.build], "steps": [plain(p) for p in s.steps], "ticks": s.ticks} for s in scenes}
+
+
+def quiet(lab, speed=0):
+    lab.run(f"gamerule randomTickSpeed {speed}", "gamerule doDaylightCycle false", "gamerule doMobSpawning false", "time set 6000", "weather clear 999999")
+
+
+def circuits(lab):
+    quiet(lab)
+    for name, scenes in (("circuits", circuit_scenes()), ("containers", container_scenes()), ("devices", device_scenes()), ("random", random_scenes())):
+        lab.write(f"{name}-builds.json", written(scenes))
+        lab.write(f"{name}.json", play(lab, scenes))
+    daylight(lab)
+    pushes(lab)
+
+
+def daylight(lab):
+    """What a daylight sensor gives at each time of the day, and in which tick it changes."""
+    clear(lab)
+    spots = {"open": [0, 8, 0], "glass above": [4, 8, 0], "two leaves above": [8, 8, 0], "stone above": [12, 8, 0], "open, turned over": [16, 8, 0], "water above": [20, 8, 0]}
+    lab.run(*[put(at, (178 if "turned" in name else 151, 0)) for name, at in spots.items()],
+            put([4, 10, 0], (20, 0)), put([8, 10, 0], (18, 4)), put([8, 11, 0], (18, 4)), put([12, 10, 0], STONE),
+            put([20, 9, 0], (9, 0)), *[put([20 + d[0], 9, d[2]], STONE) for d in AROUND[2:]])
+    out = {"table": {}, "changes": []}
+    for sky in ("clear", "rain", "thunder"):
+        lab.run(f"weather {sky} 999999", settle=110 if sky != "clear" else 30)
+        for time_ in range(0, 24000, 250 if sky == "clear" else 1000):
+            lab.run(f"time set {time_}", settle=24)
+            out["table"][f"{sky} {time_}"] = {name: lab.bot.block(*at)[1] for name, at in spots.items()}
+    out["changes"] = [[e[0], e[2], *e[3:]] for e in lab.since(0, "block") if e[3] in (151, 178)][-400:]
+    lab.write("daylight.json", out)
+
+
+def pushes(lab):
+    """Every block in front of a piston: pushed, pulled back, broken or in the way."""
+    lab.run("weather clear 999999", "time set 6000")
+    blocks = [(i, m) for i in range(1, 198) if i not in (36, 119, 90) for m in ([0, 8] if i in (29, 33) else SHAPES.get(i, [0])[:1])]
+    spots, out = cells(8, 64), {}
+    for start in range(0, len(blocks), len(spots)):
+        clear(lab)
+        part = list(zip(blocks[start:], spots))
+        lab.run("gamerule doTileDrops true", *[c for _, at in part for c in (put(add(at, (0, -1, 0)), STONE), put(add(at, (1, -1, 0)), STONE), put(add(at, (2, -1, 0)), STONE), put(at, (29, 5)))])
+        lab.run(*[put(add(at, (1, 0, 0)), b) for b, at in part], settle=1)
+        begin, zero = len(lab.bot.events), lab.bot.now
+        lab.run(*[put(add(at, (-1, 0, 0)), POWER) for _, at in part], settle=8)
+        for b, at in part:
+            out[f"{b[0]}:{b[1]}"] = {"out": [lab.bot.block(*add(at, (i, 0, 0))) for i in range(3)]}
+        lab.run(*[put(add(at, (-1, 0, 0)), AIR) for _, at in part], settle=8)
+        for b, at in part:
+            out[f"{b[0]}:{b[1]}"]["back"] = [lab.bot.block(*add(at, (i, 0, 0))) for i in range(3)]
+            out[f"{b[0]}:{b[1]}"]["items"] = []
+        where = {}
+        for e in lab.bot.events[begin:]:
+            if e[1] == "spawn" and e[3] == 2:
+                where[e[2]] = min(part, key=lambda p: sum((a - b) ** 2 for a, b in zip(p[1], e[4])))[0]
+            elif e[1] == "item" and e[2] in where:
+                b = where[e[2]]
+                out[f"{b[0]}:{b[1]}"]["items"].append([e[0] - zero, e[3]])
+    lab.write("pushes.json", out)
+
+
 # ------------------------------------------------------------------ saved ticks
 
 FAR = 2000
@@ -446,7 +718,7 @@ def saved(lab):
         """Starts everything that waits: a wooden button, a lamp going out, lava and water that flow, sand."""
         at = near((16, 4, 1))
         lab.run(
-            put(at, (143, 3)), put(near((20, 4, 10)), (11, 0)), put(near((20, 4, -20)), (9, 0)),
+            put(at, (143, 3)), put(near((20, 4, 10)), (10, 0)), put(near((20, 4, -20)), (8, 0)),
             put(near((26, 4, 1)), (152, 0)), put(near((30, 4, 0)), (12, 0)), settle=1)
         lab.run(f"tp probe {FAR + 16.5} 4 {FAR + 3.5}", settle=6)
         lab.bot.use(at, 3, None)
@@ -455,14 +727,13 @@ def saved(lab):
 
     def part(name, leave, back):
         press()
-        begin, zero = len(lab.bot.events), lab.bot.now
+        zero = lab.bot.now
         start = leave()
         out[name + " left"] = {"at": start - zero, "events": far_events(lab, 0, zero)}
         first = back()
         lab.wait(160)
         loaded = lab.bot.now if first is None else first
-        events = lab.bot.events
-        out[name + " back"] = {"events": far_events(lab, 0 if name == "restart" else begin, loaded), "zero": loaded}
+        out[name + " back"] = {"events": [e for e in far_events(lab, 0, loaded) if e[0] >= 0], "zero": loaded}
 
     def walk_off():
         t = lab.bot.now
@@ -475,9 +746,9 @@ def saved(lab):
         return t
 
     def walk_back():
-        lab.bot.events.clear()
+        print("chunks around the player", len(lab.bot.columns), lab.bot.at, flush=True)
         t = lab.bot.now
-        lab.run(f"tp probe {FAR + 0.5} 20 {FAR + 0.5}", settle=0)
+        lab.go(FAR + 0.5, 20, FAR + 0.5)
         return t
 
     part("walk", walk_off, walk_back)
@@ -515,7 +786,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--only", nargs="+", default=["supports", "saved"])
+    ap.add_argument("--only", nargs="+", default=["supports", "saved", "circuits"])
     args = ap.parse_args()
     for part in args.only:
         lab = Lab(args.work, os.path.abspath(args.out), world=part)
