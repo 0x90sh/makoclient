@@ -474,13 +474,14 @@ def start(work, folder, port, **more):
         "view-distance": "4",
         "server-port": str(port),
         "spawn-monsters": "false",
-        "spawn-animals": "false",
+        "spawn-animals": "true",
         "spawn-npcs": "false",
         "allow-flight": "true",
         "spawn-protection": "0",
         "gamemode": "0",
         "difficulty": "2",
         "max-players": "60",
+        "max-tick-time": "-1",
         "network-compression-threshold": "1024",
     }
     props.update({k.replace("_", "-"): str(v) for k, v in more.items()})
