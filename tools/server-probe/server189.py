@@ -226,6 +226,11 @@ class Bot:
             data = r.one("i")
             v = r.f("hhh") if data else (0, 0, 0)
             self.note("spawn", eid, what, [x / 32, y / 32, z / 32], data, [c / 8000 for c in v])
+        elif kind == 0x0F:
+            eid, what = r.varint(), r.one("B")
+            x, y, z = r.f("iii")
+            r.f("bbb")
+            self.note("spawn", eid, 1000 + what, [x / 32, y / 32, z / 32], 0, [c / 8000 for c in r.f("hhh")])
         elif kind == 0x13:
             self.note("gone", [r.varint() for _ in range(r.varint())])
         elif kind == 0x12:
@@ -401,10 +406,15 @@ class Lab:
         self.type(f"tp probe {x} {y} {z}")
         here, end = (int(x // 16), int(z // 16)), time.time() + 60
         near = [(here[0] + dx, here[1] + dz) for dx in range(-7, 8) for dz in range(-7, 8)]
+        begin = time.time()
         while not all(c in self.bot.columns for c in near):
             time.sleep(0.05)
+            if time.time() > begin + 3 and int((time.time() - begin) * 20) % 20 == 0:
+                self.bot.move(x + 0.3, y, z)
             if time.time() > end:
-                raise SystemExit("the chunks never came")
+                raise SystemExit(f"the chunks never came: {sum(c in self.bot.columns for c in near)} of {len(near)}, player at {self.bot.at}")
+        if time.time() > begin + 3:
+            print(f"chunks took {time.time() - begin:.1f} s", flush=True)
 
     def run(self, *commands, settle=2, timeout=300):
         """Types the commands and returns when they ran and `settle` more ticks passed."""
