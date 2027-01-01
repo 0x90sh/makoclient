@@ -26,8 +26,7 @@ use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::{
-    AcknowledgeBlockChange, AttributeModifier, EntityAttribute, EntityEvent, OpenScreen,
-    SetEntityMotion, UpdateAttributes,
+    AcknowledgeBlockChange, EntityEvent, OpenScreen, SetEntityMotion,
 };
 use mako_protocol::v774::entities::serverbound::{
     COMMAND_START_SPRINTING, COMMAND_STOP_SPRINTING, CloseContainer, ContainerClick, PlayerAction,
@@ -104,6 +103,7 @@ const ACTION_PERFORM_RESPAWN: i32 = 0;
 const ACTION_RELEASE_USE_ITEM: i32 = 5;
 /// Player Abilities (minecraft.wiki/w/Java_Edition_protocol).
 const ABILITY_FLYING: i8 = 0x02;
+mod attributes;
 mod books;
 #[cfg(test)]
 mod command_block_tests;
@@ -114,6 +114,7 @@ mod held;
 mod sign_tests;
 mod signs;
 mod use_blocks;
+mod wear;
 mod windows;
 
 /// The sneak key in Player Input (minecraft.wiki/w/Java_Edition_protocol).
@@ -152,9 +153,7 @@ const CRAFTING_TITLE: &str = "Crafting";
 const FREEZE_TICKS: i32 = 140;
 const FREEZE_DAMAGE_PERIOD: u64 = 40;
 const FROZEN_TICKS_INDEX: u8 = 7;
-/// The 1.21.11 registry ids of the `movement_speed` attribute and the `freeze` damage type, as
-/// in the real server's packets.
-const MOVEMENT_SPEED_ATTRIBUTE: i32 = 22;
+/// The 1.21.11 registry id of the `freeze` damage type, as in the real server's packets.
 const DAMAGE_FREEZE: i32 = 17;
 
 #[derive(Debug, Error)]
@@ -509,6 +508,9 @@ pub struct Session {
     ticks: u64,
     /// Ticks spent freezing in powder snow, 0 to 140 (entity data 7).
     frozen: i32,
+    attributes: attributes::Attributes,
+    /// The slots of armour that wore and that the player has not been told of.
+    worn_out: Vec<usize>,
     digging: Option<(BlockPos, u64)>,
     eating: Option<food::Eating>,
     rng: Rng,
@@ -666,6 +668,9 @@ impl Session {
         if tick.extinguished {
             self.play_sound(SOUND_EXTINGUISH, 0.7, 1.6, out);
         }
+        if let Some((hazard, amount)) = tick.armoured {
+            self.wear_armour(amount, hazard.damage_type(), out)?;
+        }
         let Some((hazard, change)) = tick.damage else {
             return Ok(());
         };
@@ -785,6 +790,8 @@ impl Session {
             time_of_day: 1000,
             ticks: 0,
             frozen: 0,
+            attributes: Default::default(),
+            worn_out: Vec::new(),
             digging: None,
             eating: None,
             window_kind: 0,
@@ -919,6 +926,28 @@ impl Session {
 
     pub fn experience_total(&self) -> i32 {
         self.xp_total
+    }
+
+    /// Hurts the player as a mob or a blast does: `amount` is the damage before armour, which takes
+    /// its share and wears.
+    pub(super) fn take_hit(
+        &mut self,
+        amount: f32,
+        event: hud_cb::DamageEvent,
+        knockback: Option<[f64; 3]>,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        let damage_type = event.source_type_id;
+        if !self.vulnerable() || !super::mobs::armour_applies(damage_type) {
+            return self.take_damage(amount, Some(event), knockback, out);
+        }
+        let (points, toughness) = self.armour();
+        let left = super::mobs::armour_reduction(amount, points, toughness);
+        let counted = self.vitals.counted(amount);
+        self.wear_armour(counted, damage_type, out)?;
+        self.take_damage(left, Some(event), knockback, out)?;
+        self.vitals.hit_before_armour(amount);
+        Ok(())
     }
 
     /// Hurts the player. `event` is the damage event for everyone, `knockback` the motion the
@@ -1082,7 +1111,7 @@ impl Session {
         Ok(())
     }
 
-    fn send_frozen(&self, out: &mut Output) -> Result<(), SessionError> {
+    fn send_frozen(&mut self, out: &mut Output) -> Result<(), SessionError> {
         out.send(&SetEntityData {
             entity_id: self.entity_id,
             entries: vec![EntityDataEntry {
@@ -1090,22 +1119,7 @@ impl Session {
                 value: EntityDataValue::Int(self.frozen),
             }],
         })?;
-        let modifiers = (self.frozen > 0)
-            .then(|| AttributeModifier {
-                id: "minecraft:powder_snow".into(),
-                amount: f64::from(-0.05f32 * (self.frozen as f32 / FREEZE_TICKS as f32)),
-                operation: 0,
-            })
-            .into_iter()
-            .collect();
-        out.send(&UpdateAttributes {
-            entity_id: self.entity_id,
-            attributes: vec![EntityAttribute {
-                id: MOVEMENT_SPEED_ATTRIBUTE,
-                base: f64::from(0.1f32),
-                modifiers,
-            }],
-        })
+        self.tell_attributes(true, out)
     }
 
     fn wears_leather(&self) -> bool {
@@ -1709,6 +1723,7 @@ impl Session {
             self.mode = PlayerMode::Spectator;
         }
         self.frozen = 0;
+        self.attributes.begin();
         self.new_body();
         if !self.rule(Rule::KeepInventory) {
             self.xp_total = 0;
@@ -2596,6 +2611,7 @@ impl Session {
         match state.flatten() {
             Some(state) if state != AIR => {
                 let other = doubled::other_half(&self.config.blocks, world, pos, state);
+                let dug = self.wear_by_digging(state, out)?;
                 self.change_block(pos, AIR, world, out)?;
                 if let Some(other) = other {
                     self.change_block(other, AIR, world, out)?;
@@ -2613,10 +2629,11 @@ impl Session {
                 }
                 if self.mode.mortal() {
                     self.vitals.broke_block();
-                    if self.harvests(state) {
+                    if self.harvests(&dug.tool, state) {
                         self.drop_block_items(state, pos, out);
                     }
                 }
+                self.send_slot_updates(dug.worn.as_slice(), out)?;
             }
             _ => self.resend_block(pos, world, out)?,
         }
@@ -2715,9 +2732,9 @@ impl Session {
         dig::destroy_progress(tool, &block, None, &state)
     }
 
-    /// Whether breaking `state` with the held item yields drops: blocks that
+    /// Whether breaking `state` with `held` yields drops: blocks that
     /// need a tool (stone, ores) drop nothing when dug by hand.
-    fn harvests(&self, state: u32) -> bool {
+    fn harvests(&self, held: &Slot, state: u32) -> bool {
         let Some(name) = self.config.blocks.block_name(state) else {
             return true;
         };
@@ -2725,7 +2742,6 @@ impl Session {
         if !block.hardness.requires_tool {
             return true;
         }
-        let held = self.inventory.held_item();
         let tool = (!held.is_empty())
             .then(|| u16::try_from(held.item_id).ok())
             .flatten()
@@ -3113,6 +3129,7 @@ impl Session {
 mod tests {
     use super::*;
     use mako_protocol::v774::chunk::ChunkData;
+    use mako_protocol::v774::entities::clientbound::UpdateAttributes;
     use mako_world_v774::World;
     use mako_world_v774::inventory::{CLICK_LEFT, CLICK_RIGHT};
 
