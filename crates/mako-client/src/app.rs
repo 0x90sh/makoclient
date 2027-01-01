@@ -13515,6 +13515,225 @@ mod tests {
         assert_eq!(again.stored_command(at).unwrap().command, "gamemode 0");
     }
 
+    /// One column at y 200: a ring of four repeaters, a pressed wooden button, a comparator that
+    /// gives 3, and water and lava that flow along their own channels.
+    fn waiting_world(saves: &Saves, name: &str) -> (App, String, [i32; 3]) {
+        let settings = mako_integrated_server::WorldSettings {
+            game_mode: GameMode::Creative,
+            world_type: mako_integrated_server::WorldType::Flat,
+            generator_options: mako_integrated_server::CLASSIC_FLAT.into(),
+            ..Default::default()
+        };
+        let (folder, _) = saves.create(name, 5, settings, 0).unwrap();
+        let mut app = zoom_app();
+        app.enter_world_in(saves, &folder);
+        let p = &app.sim.player;
+        let base = [(p.x.floor() as i32) & !15, 200, (p.z.floor() as i32) & !15];
+        let set = |app: &mut App, x: i32, z: i32, id: u16, meta: u8| {
+            let state = BlockState::new(id, meta);
+            app.world
+                .set_block(base[0] + x, base[1], base[2] + z, state);
+        };
+        for x in 0..16 {
+            for z in 0..16 {
+                app.world
+                    .set_block(base[0] + x, base[1] - 1, base[2] + z, BlockState::new(1, 0));
+                if (8..13).contains(&z) && (z % 2 == 0 || x == 0 || x == 15) {
+                    set(&mut app, x, z, 1, 0);
+                }
+            }
+        }
+        for (x, z, id, meta) in [
+            (2, 1, 93, 13),
+            (3, 1, 55, 0),
+            (4, 1, 93, 13),
+            (5, 1, 55, 0),
+            (5, 2, 55, 0),
+            (5, 3, 55, 0),
+            (4, 3, 93, 15),
+            (3, 3, 55, 0),
+            (2, 3, 93, 15),
+            (1, 3, 55, 0),
+            (1, 2, 55, 0),
+            (1, 1, 55, 0),
+            (8, 1, 152, 0),
+            (9, 1, 149, 5),
+            (10, 1, 55, 0),
+            (9, 2, 55, 0),
+            (9, 3, 55, 0),
+            (9, 4, 55, 0),
+            (9, 5, 55, 0),
+            (9, 6, 152, 0),
+        ] {
+            set(&mut app, x, z, id, meta);
+        }
+        pass(&mut app, 10);
+        set(&mut app, 1, 0, 152, 0);
+        pass(&mut app, 4);
+        set(&mut app, 1, 0, 0, 0);
+        pass(&mut app, 40);
+        for (x, z, id, meta) in [(13, 2, 143, 13), (7, 9, 8, 0), (7, 11, 10, 0)] {
+            set(&mut app, x, z, id, meta);
+        }
+        pass(&mut app, 7);
+        (app, folder, base)
+    }
+
+    fn pass(app: &mut App, ticks: u32) {
+        for _ in 0..ticks {
+            app.run_physics(0.05).unwrap();
+        }
+    }
+
+    /// What stands in the column tick by tick.
+    fn watched(app: &mut App, base: [i32; 3], ticks: u32) -> Vec<Vec<BlockState>> {
+        (0..ticks)
+            .map(|_| {
+                pass(app, 1);
+                layer(app, base)
+            })
+            .collect()
+    }
+
+    fn layer(app: &App, [x, y, z]: [i32; 3]) -> Vec<BlockState> {
+        (0..256)
+            .map(|i| app.world.block(x + i % 16, y, z + i / 16))
+            .collect()
+    }
+
+    fn assert_same_course(seen: &[Vec<BlockState>], wanted: &[Vec<BlockState>]) {
+        for (tick, (seen, wanted)) in seen.iter().zip(wanted).enumerate() {
+            for (i, (seen, wanted)) in seen.iter().zip(wanted).enumerate() {
+                assert_eq!(
+                    (seen.id(), seen.meta()),
+                    (wanted.id(), wanted.meta()),
+                    "{} ticks later at {} {}",
+                    tick + 1,
+                    i % 16,
+                    i / 16
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn what_waits_goes_on_after_the_world_is_opened_again() {
+        let root = tempfile::tempdir().unwrap();
+        let saves = Saves::new(Some(root.path().to_path_buf()));
+        let (mut left, folder, base) = waiting_world(&saves, "Left");
+        let (mut stayed, _, same) = waiting_world(&saves, "Stayed");
+        assert_eq!(base, same);
+        assert!(layer(&left, base) == layer(&stayed, base));
+        let before = layer(&left, base);
+        left.leave_game(Page::Title);
+        left.wait_for_saves();
+        let mut again = zoom_app();
+        again.enter_world_in(&saves, &folder);
+        assert!(layer(&again, base) == before);
+        let wanted = watched(&mut stayed, base, 200);
+        assert!(wanted[0] != wanted[199], "nothing was waiting");
+        assert_same_course(&watched(&mut again, base, 200), &wanted);
+    }
+
+    #[test]
+    fn what_waits_stands_still_while_its_land_is_gone_and_goes_on_after_that() {
+        let root = tempfile::tempdir().unwrap();
+        let saves = Saves::new(Some(root.path().to_path_buf()));
+        let (mut app, _, base) = waiting_world(&saves, "Walked");
+        let (mut stayed, _, _) = waiting_world(&saves, "Stayed");
+        let column = mako_world::ColumnPos {
+            x: base[0] >> 4,
+            z: base[2] >> 4,
+        };
+        let before = layer(&app, base);
+        let home = [app.sim.player.x, app.sim.player.y, app.sim.player.z];
+        let go = |app: &mut App, x: f64, there: bool| {
+            app.sim.spawn(x, home[1], home[2], 0.0, 0.0);
+            app.sim.sync_camera(&mut app.camera);
+            let under = mako_world::ColumnPos {
+                x: (x.floor() as i32) >> 4,
+                z: column.z,
+            };
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while app.world.column(under).is_none() || app.world.column(column).is_some() != there {
+                assert!(Instant::now() < deadline, "the land does not change");
+                app.poll_practice(false);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let clock = |app: &App| app.survival.as_ref().unwrap().total_ticks();
+        go(&mut app, home[0] + 3000.0, false);
+        let left = clock(&app);
+        pass(&mut app, 300);
+        assert_eq!(clock(&app), left + 300, "no time passed");
+        go(&mut app, home[0], true);
+        assert!(layer(&app, base) == before, "it went on without its land");
+        let wanted = watched(&mut stayed, base, 200);
+        assert_same_course(&watched(&mut app, base, 200), &wanted);
+    }
+
+    #[test]
+    fn a_comparator_gives_its_weak_signal_from_the_first_tick_after_opening() {
+        let root = tempfile::tempdir().unwrap();
+        let saves = Saves::new(Some(root.path().to_path_buf()));
+        let (mut app, folder, base) = waiting_world(&saves, "Weak");
+        let dust = [base[0] + 10, base[1], base[2] + 1];
+        assert_eq!(app.world.block(dust[0], dust[1], dust[2]).meta(), 3);
+        app.leave_game(Page::Title);
+        app.wait_for_saves();
+        let mut again = zoom_app();
+        again.enter_world_in(&saves, &folder);
+        again
+            .world
+            .set_block(dust[0] + 1, dust[1], dust[2], BlockState::new(1, 0));
+        for tick in 1..=10 {
+            pass(&mut again, 1);
+            let level = again.world.block(dust[0], dust[1], dust[2]).meta();
+            assert_eq!(level, 3, "{tick} ticks after opening");
+        }
+    }
+
+    #[test]
+    fn worlds_without_waiting_ticks_or_with_nonsense_in_their_place_open_unchanged() {
+        let root = tempfile::tempdir().unwrap();
+        let saves = Saves::new(Some(root.path().to_path_buf()));
+        let (mut app, folder, base) = waiting_world(&saves, "Old");
+        let before = layer(&app, base);
+        app.leave_game(Page::Title);
+        app.wait_for_saves();
+        let dir = saves.dir(&folder).unwrap();
+        let land = std::fs::read(dir.join("chunks.bin")).unwrap();
+        let old = r#"{"signs":[{"position":[1,70,1],"lines":["a","b","c","d"]}]}"#;
+        let broken = format!(
+            r#"{{"signs":[{{"position":[1,70,1],"lines":["a","b","c","d"]}}],
+                "ticks":[{{"position":[0,-5,0],"block":8,"wait":1}},
+                    {{"position":[2147483647,300,-2147483648],"block":8,"wait":1}},
+                    {{"position":[{x},{y},{z}],"block":143,"wait":1}},
+                    {{"position":[{x},{y},{z}],"block":65535,"wait":-9223372036854775808}},
+                    {{"position":[5,5,5],"block":1,"wait":9223372036854775807,"priority":-128}}],
+                "comparators":[{{"position":[{x},{y},{z}],"output":15}},
+                    {{"position":[0,-1,0],"output":255}}]}}"#,
+            x = base[0] + 14,
+            y = base[1],
+            z = base[2] + 14,
+        );
+        for text in [old, &broken] {
+            std::fs::write(dir.join("chunks.bin"), &land).unwrap();
+            std::fs::write(dir.join("tiles.json"), text).unwrap();
+            let mut again = zoom_app();
+            again.enter_world_in(&saves, &folder);
+            assert!(again.world_save.is_some(), "it does not open");
+            assert!(layer(&again, base) == before);
+            let sign = again.survival.as_ref().unwrap().saved_tiles().signs;
+            assert_eq!(sign.len(), 1);
+            pass(&mut again, 60);
+            let corner = again.world.block(base[0] + 14, base[1], base[2] + 14);
+            assert!(corner.is_air());
+            again.leave_game(Page::Title);
+            again.wait_for_saves();
+        }
+    }
+
     #[test]
     fn local_commands_follow_the_cheats_setting_and_change_the_world() {
         let root = tempfile::tempdir().unwrap();
