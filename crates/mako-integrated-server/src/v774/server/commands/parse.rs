@@ -7,9 +7,10 @@ use mako_protocol::v774::play::clientbound::Commands;
 use mako_protocol::v774::play::{
     COMMAND_NODE_ARGUMENT, COMMAND_NODE_LITERAL, COMMAND_NODE_ROOT, CommandNode, CommandProperties,
 };
-use mako_world_v774::BlockRegistry;
 
+use super::super::State;
 use super::block::TypedBlock;
+use super::item::item;
 use super::node::{
     Node, ONE, PLAYERS, argument, count, least, leaves, message, parser, players, word,
 };
@@ -100,12 +101,6 @@ pub enum Command {
     List,
 }
 
-/// The items and blocks there are, as a command names them.
-pub struct Names<'a> {
-    pub item: &'a dyn Fn(&str) -> bool,
-    pub blocks: &'a BlockRegistry,
-}
-
 impl Words<'_> {
     fn mode(&mut self) -> Parsed<PlayerMode> {
         let (_, word) = self.need()?;
@@ -118,7 +113,7 @@ impl Words<'_> {
 
 /// Understands a typed command, without its slash. `full_rights` is false where the world does
 /// not allow commands: then only the ones for everybody exist.
-pub fn parse(typed: &str, names: &Names<'_>, full_rights: bool) -> Parsed<Command> {
+pub fn parse(typed: &str, state: &State, full_rights: bool) -> Parsed<Command> {
     let mut words = Words::new(typed, full_rights);
     let (_, name) = words.take().unwrap_or((0, ""));
     let command = match name {
@@ -195,7 +190,7 @@ pub fn parse(typed: &str, names: &Names<'_>, full_rights: bool) -> Parsed<Comman
         }
         "give" => {
             let who = words.players()?;
-            let item = item(&mut words, names)?;
+            let item = item(&mut words, state)?;
             let count = match words.peek() {
                 Some(_) => words.whole(1)?,
                 None => 1,
@@ -212,7 +207,7 @@ pub fn parse(typed: &str, names: &Names<'_>, full_rights: bool) -> Parsed<Comman
                     words.take();
                     None
                 }
-                Some(_) => Some(item(&mut words, names)?),
+                Some(_) => Some(item(&mut words, state)?),
                 None => None,
             };
             let most = match words.peek() {
@@ -226,7 +221,7 @@ pub fn parse(typed: &str, names: &Names<'_>, full_rights: bool) -> Parsed<Comman
         "kill" => Command::Kill(words.who_or_self()?),
         "setblock" => {
             let place = words.place(true)?;
-            let block = words.block(names.blocks)?;
+            let block = words.block(&state.config.blocks)?;
             let instead = match words.take() {
                 None | Some((_, "replace" | "strict")) => Instead::Replace,
                 Some((_, "destroy")) => Instead::Destroy,
@@ -235,7 +230,7 @@ pub fn parse(typed: &str, names: &Names<'_>, full_rights: bool) -> Parsed<Comman
             };
             Command::SetBlock(place, block, instead)
         }
-        "fill" => Command::Fill(fill(&mut words, names)?),
+        "fill" => Command::Fill(fill(&mut words, state)?),
         "summon" => {
             let (_, word) = words.need()?;
             let name = full(word);
@@ -260,21 +255,10 @@ pub fn parse(typed: &str, names: &Names<'_>, full_rights: bool) -> Parsed<Comman
     Ok(command)
 }
 
-fn item(words: &mut Words<'_>, names: &Names<'_>) -> Parsed<String> {
-    let (at, word) = words.need()?;
-    let name = full(word);
-    if (names.item)(&name) {
-        Ok(name)
-    } else {
-        let with = vec![Nbt::String(name)];
-        Err(wrong("argument.item.id.invalid", with, at))
-    }
-}
-
-fn fill(words: &mut Words<'_>, names: &Names<'_>) -> Parsed<Fill> {
+fn fill(words: &mut Words<'_>, state: &State) -> Parsed<Fill> {
     let mut fill = Fill {
         corners: [words.place(true)?, words.place(true)?],
-        block: words.block(names.blocks)?,
+        block: words.block(&state.config.blocks)?,
         instead: Instead::Replace,
         shape: Shape::Full,
         only: None,
@@ -282,7 +266,7 @@ fn fill(words: &mut Words<'_>, names: &Names<'_>) -> Parsed<Fill> {
     let mut how = words.take();
     if let Some((_, "replace")) = how {
         if words.peek().is_some() {
-            fill.only = Some(words.block(names.blocks)?);
+            fill.only = Some(words.block(&state.config.blocks)?);
         }
         how = words.take();
     }
