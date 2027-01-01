@@ -210,8 +210,15 @@ impl Stage {
     }
 
     /// Where our log leaves the recorded one, with the lines before it.
-    pub(super) fn check(mut self, hands: &[(u32, Hand)]) {
-        let ours = self.play(hands);
+    pub(super) fn check(self, hands: &[(u32, Hand)]) {
+        self.check_lines(hands, |_| true);
+    }
+
+    /// The same, but only with the lines that `counts` takes.
+    pub(super) fn check_lines(mut self, hands: &[(u32, Hand)], counts: fn(&str) -> bool) {
+        let mut ours = self.play(hands);
+        ours.retain(|line| counts(line));
+        self.lines.retain(|line| counts(line));
         if ours == self.lines {
             return;
         }
