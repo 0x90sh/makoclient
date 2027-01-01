@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -71,7 +72,7 @@ use super::mobs::SpawnLists;
 use super::placement;
 use super::recipes::{RecipeBook, UnlockEvent};
 use super::registries;
-use super::rules::Rules;
+use super::rules::{Rule, Rules};
 use super::save::SaveTarget;
 use super::vitals::{Hazard, Vitals, VitalsChange};
 use super::world::ServerWorld;
@@ -341,6 +342,7 @@ mod body;
 mod mode;
 mod orders;
 mod ping;
+mod rules;
 
 pub use body::Looks;
 pub use mode::PlayerMode;
@@ -592,7 +594,12 @@ impl Session {
     }
 
     fn send_death(&mut self, cause: i32, fall: f64, out: &mut Output) -> Result<(), SessionError> {
-        let message = self.death_message(cause, fall);
+        let shown = self.rule(Rule::ShowDeathMessages);
+        let message = if shown {
+            self.death_message(cause, fall)
+        } else {
+            Nbt::String(String::new())
+        };
         out.send_all(&mako_protocol::v774::entities::clientbound::EntityEvent {
             entity_id: self.entity_id,
             status: EVENT_DEATH,
@@ -601,10 +608,12 @@ impl Session {
             player_id: self.entity_id,
             message: message.clone(),
         })?;
-        out.send_all(&play_cb::SystemChat {
-            content: message,
-            action_bar: false,
-        })?;
+        if shown {
+            out.send_all(&play_cb::SystemChat {
+                content: message,
+                action_bar: false,
+            })?;
+        }
         self.attacker = None;
         Ok(())
     }
@@ -636,8 +645,13 @@ impl Session {
         let around =
             super::environment::surroundings(world, &self.config.blocks, self.position, raining);
         let (points, toughness) = self.armour();
+        let rules = self.config.rules;
+        let gasped = Cell::new(false);
         let tick = self.vitals.environment(around, |hazard, amount| {
-            if hazard.armoured() {
+            if !rules::hurts(&rules, hazard) {
+                gasped.set(gasped.get() || hazard == Hazard::Drown);
+                0.0
+            } else if hazard.armoured() {
                 super::mobs::armour_reduction(amount, points, toughness)
             } else {
                 amount
@@ -645,6 +659,9 @@ impl Session {
         });
         if tick.air_changed {
             self.send_data(DATA_AIR, EntityDataValue::Int(self.vitals.air), out)?;
+        }
+        if gasped.get() {
+            self.send_gasp(out)?;
         }
         if tick.extinguished {
             self.play_sound(SOUND_EXTINGUISH, 0.7, 1.6, out);
@@ -661,10 +678,6 @@ impl Session {
 
     pub fn set_difficulty(&mut self, difficulty: u8) {
         self.difficulty = difficulty.min(3);
-    }
-
-    pub(super) fn set_rules(&mut self, rules: Rules) {
-        self.config.rules = rules;
     }
 
     /// Somebody who joined the open world of another player.
@@ -1020,7 +1033,8 @@ impl Session {
         if self.phase != Phase::Play || !self.mode.mortal() {
             return Ok(());
         }
-        let change = self.vitals.tick(self.difficulty);
+        let heals = self.rule(Rule::NaturalHealthRegeneration);
+        let change = self.vitals.tick_healing(self.difficulty, heals);
         if change.damaged {
             self.send_hurt(Hazard::Starve, change, 0.0, out)
         } else if change.vitals_changed {
@@ -1042,7 +1056,8 @@ impl Session {
         if self.phase != Phase::Play || self.vitals.dead {
             return Ok(());
         }
-        let frozen = if !self.wears_leather() && self.touches_powder_snow(world) {
+        let freezes = self.rule(Rule::FreezeDamage) && !self.wears_leather();
+        let frozen = if freezes && self.touches_powder_snow(world) {
             (self.frozen + 1).min(FREEZE_TICKS)
         } else {
             (self.frozen - 2).max(0)
@@ -1383,9 +1398,9 @@ impl Session {
             max_players: 20,
             view_distance: self.radius,
             simulation_distance: self.simulation,
-            reduced_debug_info: false,
-            respawn_screen: true,
-            limited_crafting: false,
+            reduced_debug_info: self.rule(Rule::ReducedDebugInfo),
+            respawn_screen: !self.rule(Rule::ImmediateRespawn),
+            limited_crafting: self.rule(Rule::LimitedCrafting),
             spawn: self.spawn_info(world),
             enforces_secure_chat: false,
         })?;
@@ -1673,10 +1688,7 @@ impl Session {
                 velocity: LpVec3(velocity),
             })?;
         } else {
-            out.send_all(&EntityEvent {
-                entity_id: self.entity_id,
-                status: EVENT_DROWN,
-            })?;
+            self.send_gasp(out)?;
         }
         self.send_health(out)?;
         if change.died {
@@ -1698,7 +1710,9 @@ impl Session {
         }
         self.frozen = 0;
         self.new_body();
-        self.xp_total = 0;
+        if !self.rule(Rule::KeepInventory) {
+            self.xp_total = 0;
+        }
         self.score = 0;
         self.attacker = None;
         (self.position, self.yaw) = self.respawn_place(world, out)?;
@@ -1866,6 +1880,9 @@ impl Session {
 
     /// The fall damage scale of the block the player lands on (the one under the feet).
     fn landing_scale(&self, world: &mut ServerWorld, position: [f64; 3]) -> f32 {
+        if !rules::hurts(&self.config.rules, Hazard::Fall) {
+            return 0.0;
+        }
         let x = position[0].floor() as i32;
         let y = (position[1] - 0.2).floor() as i32;
         let z = position[2].floor() as i32;
@@ -2825,6 +2842,11 @@ impl Session {
 
     /// Death in survival scatters everything the player carries.
     fn drop_inventory(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        if self.rule(Rule::KeepInventory) {
+            // What lies in an open window or on the cursor is the player's as well.
+            self.put_away(out);
+            return Ok(());
+        }
         let points = Self::death_experience(self.xp_total);
         if points > 0 {
             self.pending_orb = Some((
