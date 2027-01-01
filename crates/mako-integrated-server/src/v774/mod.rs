@@ -20,6 +20,7 @@ mod mob_path;
 mod mob_sounds;
 mod mobs;
 mod placement;
+pub mod portal;
 mod powered;
 mod recipes;
 mod registries;
