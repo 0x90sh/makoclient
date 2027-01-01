@@ -778,4 +778,21 @@ mod tests {
         assert_eq!(at(21), "test:fluid");
         assert_eq!(at(22), "minecraft:air");
     }
+
+    /// Oracle probe `SP_FLOOR`: the ground under cave water is no new surface.
+    #[test]
+    fn only_air_starts_a_new_surface() {
+        let surface = surface();
+        let top_under = |gap: u8| {
+            let mut shape = vec![AIR; 32 * 256];
+            shape[..20 * 256].fill(SOLID);
+            shape[10 * 256..12 * 256].fill(gap);
+            let mut out = vec![0u16; shape.len()];
+            surface.apply(&mut surface.new_eval(), 0, 0, &mut shape, &mut out);
+            surface.states()[usize::from(out[9 * 256 + 17])].clone()
+        };
+        assert_eq!(top_under(AIR), "test:top");
+        assert_eq!(top_under(FLUID), "test:rock");
+        assert_eq!(top_under(LAVA), "test:rock");
+    }
 }
