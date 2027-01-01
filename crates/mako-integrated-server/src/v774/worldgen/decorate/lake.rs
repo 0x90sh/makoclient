@@ -41,9 +41,10 @@ impl Shape {
             let size_x = cx.random.next_double() * 6.0 + 3.0;
             let size_y = cx.random.next_double() * 4.0 + 2.0;
             let size_z = cx.random.next_double() * 6.0 + 3.0;
-            let mid_x = cx.random.next_double() * (16.0 - size_x - 2.0) + 1.0 + size_x / 2.0;
-            let mid_y = cx.random.next_double() * (8.0 - size_y - 4.0) + 2.0 + size_y / 2.0;
-            let mid_z = cx.random.next_double() * (16.0 - size_z - 2.0) + 1.0 + size_z / 2.0;
+            let m = super::mutant() == 1;
+            let mid_x = if m { 1.0 + size_x / 2.0 + cx.random.next_double() * (14.0 - size_x) } else { cx.random.next_double() * (16.0 - size_x - 2.0) + 1.0 + size_x / 2.0 };
+            let mid_y = if m { 2.0 + size_y / 2.0 + cx.random.next_double() * (4.0 - size_y) } else { cx.random.next_double() * (8.0 - size_y - 4.0) + 2.0 + size_y / 2.0 };
+            let mid_z = if m { 1.0 + size_z / 2.0 + cx.random.next_double() * (14.0 - size_z) } else { cx.random.next_double() * (16.0 - size_z - 2.0) + 1.0 + size_z / 2.0 };
             for x in 1..WIDTH - 1 {
                 for z in 1..WIDTH - 1 {
                     for y in 1..TALL - 1 {
@@ -82,7 +83,7 @@ fn fits(cx: &Context<'_>, shape: &Shape, corner: Pos, fluid: super::blocks::Stat
         .all(|(x, y, z)| {
             let state = cx.level.state(corner.offset(x as i32, y as i32, z as i32));
             if y >= FILLED {
-                !cx.blocks.is_liquid(state)
+                super::mutant() == 8 || !cx.blocks.is_liquid(state)
             } else {
                 cx.blocks.is_solid(state) || state == fluid
             }

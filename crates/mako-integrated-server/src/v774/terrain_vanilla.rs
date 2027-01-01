@@ -128,6 +128,9 @@ impl Vanilla {
     }
 
     fn blocks(&self, cx: i32, cz: i32) -> Vec<State> {
+        if super::worldgen::decorate::mutant() == 100 {
+            return self.terrain((cx, cz)).states;
+        }
         self.features
             .finish(&|at| self.terrain(at), (cx, cz))
             .unwrap_or_else(|error| {

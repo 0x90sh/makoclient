@@ -29,6 +29,11 @@ use self::place::Modifier;
 use self::random::{FeatureRandom, PatchNoise, population_seed};
 use super::data::full_id;
 
+pub fn mutant() -> u32 {
+    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *M.get_or_init(|| std::env::var("RV_MUTANT").ok().and_then(|m| m.parse().ok()).unwrap_or(0))
+}
+
 pub trait Feature: Send + Sync {
     fn place(&self, cx: &mut Context<'_>, at: Pos) -> bool;
 }
@@ -407,5 +412,44 @@ mod tests {
     fn a_biome_gets_only_its_own_features() {
         assert!(ores(0) > 3);
         assert_eq!(ores(1), 0);
+    }
+
+    #[test]
+    fn rv_hostile() {
+        let huge = i32::MAX;
+        let wide = json!({"type": "uniform", "min_inclusive": i32::MIN, "max_inclusive": huge});
+        let disk = |radius: Value, half: i32| json!({"type": "disk", "config": {"half_height": half, "radius": radius,
+            "state_provider": {"fallback": {"type": "simple_state_provider", "state": {"Name": "test:disk"}}, "rules": []},
+            "target": {"type": "true"}}});
+        let ore = json!({"type": "ore", "config": {"size": 9, "discard_chance_on_air_exposure": 0.0, "targets": [{
+            "target": {"predicate_type": "always_true"}, "state": {"Name": "test:ore"}}]}});
+        let at = |y: Value| json!({"type": "height_range", "height": {"type": "uniform", "min_inclusive": y, "max_inclusive": y}});
+        let cases = [
+            ("count", ore.clone(), vec![json!({"type": "count", "count": huge}), at(json!({"absolute": 5}))]),
+            ("radius", disk(json!(huge), 1), vec![at(json!({"absolute": 5}))]),
+            ("radius 3000", disk(json!(3000), 1), vec![at(json!({"absolute": 5}))]),
+            ("half height", disk(json!(1), huge), vec![at(json!({"absolute": 5}))]),
+            ("offset", ore.clone(), vec![json!({"type": "random_offset", "xz_spread": wide, "y_spread": wide})]),
+            ("height", ore.clone(), vec![at(json!({"above_bottom": huge}))]),
+        ];
+        for (name, feature, placement) in cases {
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let mut data = FeatureData::default();
+                data.configured.insert("test:x".into(), feature);
+                data.placed.insert("test:x".into(), json!({"feature": "test:x", "placement": placement}));
+                data.biomes.insert("test:here".into(), vec![vec!["test:x".into()]]);
+                let mut blocks = Blocks::new(HashMap::new());
+                let stone = blocks.intern("minecraft:stone");
+                let names = ["test:here".to_owned()];
+                let decorator = Decorator::new(&data, &mut blocks, 7, &names, &names).expect("decorator");
+                let chunks = (0..9).map(|_| RegionChunk { states: vec![stone; 32 * 256], biomes: vec![0; 8 * 16] }).collect();
+                let mut region = Region::new((-1, -1), (3, 3), (0, 32), 1, &blocks, chunks).expect("region");
+                let started = std::time::Instant::now();
+                decorator.decorate(&mut region, &blocks, 0, 0);
+                let _ = tx.send(started.elapsed());
+            });
+            println!("RV hostile {name}: refused or {:?}", rx.recv_timeout(std::time::Duration::from_secs(30)));
+        }
     }
 }

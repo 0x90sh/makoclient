@@ -35,7 +35,7 @@ impl Feature for Spring {
     fn place(&self, cx: &mut Context<'_>, at: Pos) -> bool {
         let valid = |spot: Pos| self.valid.contains(cx.blocks, cx.level.state(spot));
         let empty = |spot: Pos| cx.blocks.is_air(cx.level.state(spot));
-        if !valid(at.offset(0, 1, 0)) || (self.needs_floor && !valid(at.offset(0, -1, 0))) {
+        if !valid(at.offset(0, 1, 0)) || (self.needs_floor && super::mutant() != 9 && !valid(at.offset(0, -1, 0))) {
             return false;
         }
         if !empty(at) && !valid(at) {

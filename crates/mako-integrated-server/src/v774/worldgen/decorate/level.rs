@@ -234,6 +234,9 @@ impl Region {
 
     pub fn start_chunk(&mut self, blocks: &Blocks, cx: i32, cz: i32) {
         self.center = (cx, cz);
+        if super::mutant() == 3 {
+            return;
+        }
         let Some(index) = self.column_index(cx, cz) else {
             return;
         };
@@ -273,7 +276,8 @@ impl Region {
     fn writable(&self, at: Pos) -> Option<usize> {
         let (cx, cz) = (at.x >> 4, at.z >> 4);
         let near = (cx - self.center.0).abs() <= 1 && (cz - self.center.1).abs() <= 1;
-        if !near || !self.contains_y(at.y) {
+        let corner = super::mutant() == 11 && cx != self.center.0 && cz != self.center.1;
+        if corner || !near || !self.contains_y(at.y) {
             return None;
         }
         self.column_index(cx, cz)

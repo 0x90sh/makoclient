@@ -50,7 +50,7 @@ impl Config {
             return true;
         }
         !at.sides()
-            .any(|side| cx.blocks.is_air(cx.level.state(side)))
+            .any(|side| !(super::mutant() == 5 && (side.x >> 4 != at.x >> 4 || side.z >> 4 != at.z >> 4)) && cx.blocks.is_air(cx.level.state(side)))
     }
 }
 
@@ -80,7 +80,7 @@ impl Line {
         let angle = f64::from(cx.random.next_float() * std::f32::consts::PI);
         let reach = f64::from(size as f32 / 8.0);
         let (x, y, z) = (f64::from(at.x), f64::from(at.y), f64::from(at.z));
-        let (dx, dz) = (angle.sin() * reach, angle.cos() * reach);
+        let (dx, dz) = if super::mutant() == 13 { (f64::from(math::sin(angle as f32)) * reach, f64::from(math::cos(angle as f32)) * reach) } else { (angle.sin() * reach, angle.cos() * reach) };
         let y_from = y + f64::from(cx.random.next_int(3) - 2);
         let y_to = y + f64::from(cx.random.next_int(3) - 2);
         Self {
@@ -95,11 +95,11 @@ fn balls(cx: &mut Context<'_>, size: i32, line: &Line) -> Vec<Ball> {
         .map(|i| {
             let t = i as f32 / size as f32;
             let scale = cx.random.next_double() * f64::from(size) / 16.0;
-            let bulge = f64::from(math::sin(std::f32::consts::PI * t) + 1.0);
+            let bulge = if super::mutant() == 12 { (std::f64::consts::PI * f64::from(t)).sin() + 1.0 } else { f64::from(math::sin(std::f32::consts::PI * t) + 1.0) };
             let t = f64::from(t);
             Ball {
                 center: std::array::from_fn(|k| along(t, line.from[k], line.to[k])),
-                radius: (bulge * scale + 1.0) / 2.0,
+                radius: if super::mutant() == 1 { bulge * scale / 2.0 + 0.5 } else { (bulge * scale + 1.0) / 2.0 },
             }
         })
         .collect();
@@ -132,13 +132,17 @@ impl Feature for Ore {
     fn place(&self, cx: &mut Context<'_>, at: Pos) -> bool {
         let size = self.0.size;
         let line = Line::draw(cx, size, at);
-        let widest = (size as f32 / 16.0 * 2.0 + 1.0) / 2.0;
+        let widest = if super::mutant() == 1 { size as f32 / 16.0 + 0.5 } else { (size as f32 / 16.0 * 2.0 + 1.0) / 2.0 };
         let margin = widest.ceil() as i32;
         let reach = (size as f32 / 8.0).ceil() as i32 + margin;
         let bottom = at.y - 2 - margin;
         let grounded = (at.x - reach..=at.x + reach).any(|x| {
             (at.z - reach..=at.z + reach)
-                .any(|z| bottom <= cx.level.surface(Heightmap::OceanFloorWg, x, z))
+                .any(|z| match super::mutant() {
+                    4 => bottom <= cx.level.surface(Heightmap::OceanFloor, x, z),
+                    7 => bottom < cx.level.surface(Heightmap::OceanFloorWg, x, z),
+                    _ => bottom <= cx.level.surface(Heightmap::OceanFloorWg, x, z),
+                })
         });
         if !grounded {
             return false;
@@ -172,7 +176,7 @@ impl Feature for Ore {
                         }
                         let spot = Pos::new(x, y, z);
                         if let Some(state) = self.0.replacement(cx, spot) {
-                            placed |= cx.set_below_heightmaps(spot, state);
+                            placed |= if super::mutant() == 15 { cx.set(spot, state) } else { cx.set_below_heightmaps(spot, state) };
                         }
                     }
                 }
@@ -196,7 +200,7 @@ pub fn build_scattered(
 impl Feature for ScatteredOre {
     fn place(&self, cx: &mut Context<'_>, at: Pos) -> bool {
         for i in 0..cx.random.next_int(self.0.size + 1) {
-            let spread = i.min(SCATTER_LIMIT) as f32;
+            let spread = i.min(if super::mutant() == 6 { 6 } else { SCATTER_LIMIT }) as f32;
             let mut shift = || {
                 let difference = cx.random.next_float() - cx.random.next_float();
                 (difference * spread + 0.5).floor() as i32

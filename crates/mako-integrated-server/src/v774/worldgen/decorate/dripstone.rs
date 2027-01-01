@@ -75,7 +75,7 @@ impl Pointed {
 
     fn widen(&self, cx: &mut Context<'_>, base: Pos) {
         self.harden(cx, base);
-        for (x, z) in SPREAD {
+        for (x, z) in if super::mutant() == 10 { [(0, -1), (0, 1), (1, 0), (-1, 0)] } else { SPREAD } {
             if cx.random.next_float() >= self.spread {
                 continue;
             }

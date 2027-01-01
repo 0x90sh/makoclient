@@ -199,7 +199,9 @@ impl World {
                         let theirs = source.names().iter().position(|name| name == theirs);
                         let theirs = theirs.expect("known biome") as u16;
                         other_biomes += usize::from(*ours != theirs);
-                        *ours = theirs;
+                        if mako_integrated_server::v774::worldgen::decorate::mutant() != 18 {
+                            *ours = theirs;
+                        }
                     }
                 }
                 (states, biomes)
@@ -484,7 +486,10 @@ fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
         after.values().map(Vec::len).sum::<usize>(),
         wrong.len(),
     );
+    println!("    RV first inner {}", wrong.iter().filter(|m| !flowed(world, golden, m) && !on_the_edge(world, m)).count());
+    let rv_begun = Instant::now();
     for _ in 0..MOST_MOVES {
+        if rv_begun.elapsed().as_secs() > 90 { println!("    RV out of time"); break; }
         let mut places: Vec<Chunk> = wrong
             .iter()
             .filter(|miss| !flowed(world, golden, miss))
@@ -495,6 +500,7 @@ fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
         let better = [1, 3].into_iter().find_map(|reach| {
             places
                 .iter()
+                .take_while(|_| rv_begun.elapsed().as_secs() <= 90)
                 .find_map(|&at| better_order(world, golden, &order, &after, at, wrong.len(), reach))
         });
         let Some((moved, left)) = better else {
@@ -767,6 +773,7 @@ fn decoration_matches_vanilla() {
         }
         report_same("the recovered order", &golden, wrong.len() + moved.len());
         print_misses(&world, &golden, &wrong);
+        println!("RV mutant {} {} {} : {} inner {} edge {} flowed", mako_integrated_server::v774::worldgen::decorate::mutant(), golden.stage, golden.seed_text, wrong.iter().filter(|m| !on_the_edge(&world, m)).count(), wrong.iter().filter(|m| on_the_edge(&world, m)).count(), moved.len());
         let (edge, wrong): (Vec<Miss>, Vec<Miss>) = wrong
             .into_iter()
             .partition(|miss| on_the_edge(&world, miss));
