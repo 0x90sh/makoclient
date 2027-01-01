@@ -1,0 +1,33 @@
+name: Structure run
+on:
+  push:
+    branches: ['rec/w1-structs-data']
+permissions:
+  contents: read
+jobs:
+  data:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          cat > d.py <<'P'
+          import sys, json, zipfile, gzip, os, collections
+          sys.path.insert(0, 'tools/worldgen-oracle')
+          import oracle
+          w = os.environ['RUNNER_TEMP'] + '/wg'
+          _, c = oracle.fetch_jars('1.21.11', w)
+          out = {}
+          with zipfile.ZipFile(c) as z:
+              for n in z.namelist():
+                  if n.startswith('data/minecraft/worldgen/structure/') and any(k in n for k in ('ruined_portal', 'igloo', 'shipwreck', 'mansion', 'mineshaft', 'pyramid', 'village_plains', 'trail', 'swamp_hut')):
+                      out[n] = json.loads(z.read(n))
+                  if n.startswith('data/minecraft/structure/') and any(k in n for k in ('ruined_portal/', 'igloo/', 'shipwreck/')):
+                      t = oracle.read_nbt(gzip.decompress(z.read(n)))
+                      pals = t.get('palettes') or [t['palette']]
+                      count = collections.Counter(oracle.state_string(pals[0][b['state']]) for b in t['blocks'])
+                      out[n] = {'size': t['size'], 'palettes': len(pals), 'entities': len(t.get('entities', [])), 'names': count, 'nbt': [(b['pos'], b['nbt']) for b in t['blocks'] if 'nbt' in b]}
+          json.dump(out, open('data.json', 'w'), default=str)
+          P
+          python3 d.py
+      - uses: actions/upload-artifact@v7
+        with: {name: data, path: data.json, retention-days: 1}
