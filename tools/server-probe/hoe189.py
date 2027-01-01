@@ -1617,7 +1617,52 @@ def part_maps(server, out):
     y.mode(0)
 
 
+def part_rest(server, out):
+    """Colours of blocks that need a neighbour or a second half, each alone on grass."""
+    y = Yard(server)
+    s, bot = server, y.bot
+    s.send("gamerule randomTickSpeed 0")
+    y.mode(1)
+    s.send("tp Probe 0.5 60 0.5")
+    bot.fence(4)
+    time.sleep(5)
+    things = {
+        "70:0": [(0, 4, 0, "stone_pressure_plate 0")], "72:0": [(0, 4, 0, "wooden_pressure_plate 0")],
+        "39:0": [(0, 3, 0, "mycelium"), (0, 4, 0, "brown_mushroom")], "40:0": [(0, 3, 0, "mycelium"), (0, 4, 0, "red_mushroom")],
+        "83:0": [(0, 3, 1, "water"), (0, 4, 0, "reeds")], "127:0": [(0, 4, 1, "log 3"), (0, 4, 0, "cocoa 0")],
+        "106:1": [(0, 4, 1, "stone"), (0, 4, 0, "vine 1")], "65:2": [(0, 4, 1, "stone"), (0, 4, 0, "ladder 2")],
+        "26:0": [(0, 4, 0, "bed 0"), (0, 4, 1, "bed 8")], "92:0": [(0, 4, 0, "cake")], "140:0": [(0, 4, 0, "flower_pot")],
+        "144:1": [(0, 4, 0, "skull 1")], "55:0": [(0, 4, 0, "redstone_wire")], "78:0": [(0, 4, 0, "snow_layer")],
+        "63:0": [(0, 4, 0, "standing_sign")], "119:0": [(0, 4, 0, "end_portal")], "90:1": [(0, 4, 0, "portal 1")], "34:1": [(0, 4, 0, "piston_head 1")],
+    }
+    for number, name in ((64, "wooden_door"), (71, "iron_door"), (193, "spruce_door"), (194, "birch_door"), (195, "jungle_door"), (196, "acacia_door"), (197, "dark_oak_door")):
+        things[f"{number}:8"] = [(0, 4, 0, f"{name} 0"), (0, 5, 0, f"{name} 8")]
+    for meta in range(6):
+        things[f"175:8 on {meta}"] = [(0, 4, 0, f"double_plant {meta}"), (0, 5, 0, "double_plant 8")]
+    for i, blocks in enumerate(things.values()):
+        x, z = -40 + 4 * (i % 20), -40 + 6 * (i // 20)
+        for dx, yy, dz, block in blocks:
+            s.send(f"setblock {x + dx} {yy} {z + dz} {block}")
+    bot.fence(3)
+    y.hand(395, 1)
+    bot.fence()
+    bot.use()
+    time.sleep(5)
+    s.send("save-all")
+    time.sleep(2)
+    with open(os.path.join(s.folder, "world", "data", "map_0.dat"), "rb") as f:
+        colours = lib.oracle.read_nbt(gzip.decompress(f.read()))["data"]["colors"]
+    found = {}
+    for i, name in enumerate(things):
+        x, z = -40 + 4 * (i % 20), -40 + 6 * (i // 20)
+        at = (z + 64) * 128 + x + 64
+        found[name] = {"colour": colours[at] >> 2, "shade": colours[at] & 3, "stands": s.ask(f"blockdata {x} {things[name][-1][1]} {z} {{}}", f"testforblock {x} {max(b[1] for b in things[name])} {z} air")}
+    lib.write(os.path.join(out, "rest.json"), found)
+    print(found, flush=True)
+
+
 PARTS = {
+    "rest": part_rest,
     "blocks": part_blocks, "maps": part_maps, "armour": part_armour, "weapons": part_weapons,
     "looting": part_looting, "drops": part_drops, "fortune": part_fortune,
 }
