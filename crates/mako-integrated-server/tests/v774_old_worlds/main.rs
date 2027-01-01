@@ -424,6 +424,8 @@ fn each_known_generator_makes_its_own_land() {
         ("v0.2.0-generated", 1, None, FIRST, 1),
         ("v0.2.0-generated", 1, Some("1"), FIRST, 1),
         ("v0.2.0-generated", 1, Some("2"), SECOND, 2),
+        ("v0.2.0-generated", 2, Some("2"), SECOND, 2),
+        ("v0.2.0-generated", 1, Some("3"), VANILLA, 3),
         ("v0.2.0-generated", 3, Some("3"), VANILLA, 3),
         ("v0.2.0-flat", 1, None, FLAT, 1),
         ("v0.2.0-flat", 1, Some("1"), FLAT, 1),
@@ -468,6 +470,7 @@ fn an_unknown_generator_is_refused_and_the_world_stays_as_it_is() {
         ("v0.2.0-generated", 1, "\"3\"", DAMAGED),
         ("v0.2.0-generated", 1, "null", DAMAGED),
         ("v0.2.0-flat", 1, "0", UNKNOWN),
+        ("v0.2.0-flat", 1, "3", UNKNOWN),
         ("v0.2.0-flat", 1, "4", NEWER),
         ("v0.2.0-flat", 3, "4294967295", NEWER),
     ] {

@@ -175,10 +175,12 @@ impl WorldMetaV774 {
             (WorldTypeV774::Generated, 1) => Ok(Land::First),
             (WorldTypeV774::Generated, 2) => Ok(Land::Second),
             (WorldTypeV774::Generated, VANILLA_GENERATOR) => Ok(Land::Vanilla),
-            (_, 0) => Err(SaveError::Unknown {
-                what: "terrain",
-                found: 0,
-            }),
+            (_, found @ 0) | (WorldTypeV774::Flat, found @ VANILLA_GENERATOR) => {
+                Err(SaveError::Unknown {
+                    what: "terrain",
+                    found,
+                })
+            }
             (_, found) => Err(SaveError::NewerTerrain { found }),
         }
     }
