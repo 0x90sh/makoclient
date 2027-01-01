@@ -63,6 +63,7 @@ class Bot:
         self.place = None
         self.columns = set()
         self.spawned = []
+        self.counts = {}
         self.alive = True
         self.why = None
         self.send(0x00, varint(47) + text("127.0.0.1") + struct.pack(">H", PORT) + varint(2))
@@ -115,6 +116,7 @@ class Bot:
         self.alive = False
 
     def handle(self, number, body):
+        self.counts[number] = self.counts.get(number, 0) + 1
         if not self.play:
             if number == 0x03:
                 self.limit = take_varint(body)[0]
@@ -341,6 +343,7 @@ def main():
         server.send(f"tp {NAME} 8008.5 4 8.5")
         time.sleep(4)
         bot.spawned.clear()
+        print(bot.counts, bot.alive, bot.why, bot.place, len(bot.columns), flush=True)
         for round_ in range(3):
             server.send(f"summon Cow {8010 + round_}.5 4 20.5")
             server.send(orb(8010.5 + round_, 4, 24.5, 1))
@@ -349,7 +352,7 @@ def main():
             server.send(f"summon Arrow {8010 + round_}.5 9 36.5")
         time.sleep(3)
         result["numbers"] = list(bot.spawned)
-        print(result["numbers"], flush=True)
+        print(result["numbers"], bot.counts, bot.alive, bot.why, flush=True)
     finally:
         server.stop()
         shutil.copy(os.path.join(root, "server.log"), os.path.join(args.out, "server.log"))
