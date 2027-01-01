@@ -272,6 +272,14 @@ EXACT_LINES = [
     ("second", 18, 0.146875),
     ("second", 18, 0.14687500000000003),
 ]
+EXACT_LINES_2 = [
+    ("first", 40, 0.10000000000000009),
+    ("first", 40, 0.1000000000000001),
+    ("first", 40, 0.10000000000000109),
+    ("second", 40, 0.5250000000000001),
+    ("second", 40, 0.5250000000000002),
+    ("second", 40, 0.5250000000000011),
+]
 EXACT_SPREAD = [0.3, 0.6, 1.2, -2.1, 2.4, -2.7, 3.3, -4.2, 4.8, -5.4, 6.6, -6.9, 8.1, -8.4, -9.3, 9.6]
 
 
@@ -290,6 +298,16 @@ def exact():
     de, df = 0.9, 0.8999999761581421
     for name, e, d in (("0", er, 1.0), ("1", -0.22500000000000003, 1.0), ("2", -0.224999997, 1.0), ("3", ef, 1.0), ("4", -1.0, de), ("5", -1.0, 0.9000000000000001), ("6", -1.0, 0.899999988), ("7", -1.0, df)):
         add(f"xc{name}", floodedness=10.0, erosion=e, depth=d)
+    return {"w1": {"seed": SEED, "dims": dims, "batch": 16, "freeze": False}}
+
+
+def exact2():
+    """The ways of writing that were left: values from both sides."""
+    dims, add = builder(square(0, 0, 4))
+    for i, (_, d, v) in enumerate(EXACT_LINES_2):
+        add(f"xm{i}", floodedness=v, preliminary=float(20 + d))
+    for i, k in enumerate((-17, -14, -9, -7, -4, 1, 2, 4, 7, 8, 9, 11, 14)):
+        add(f"xt{i}", sea=-1000, y=(-512, 640), floodedness=0.6, spread=round(0.3 * k, 10))
     return {"w1": {"seed": SEED, "dims": dims, "batch": 16, "freeze": False}}
 
 
@@ -394,4 +412,4 @@ def r1_modern():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 4}, "check": {"seed": -987654321012345, "dims": check, "batch": 4}}
 
 
-JOBS = {"exact": exact, "check2": check2, "lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
+JOBS = {"exact2": exact2, "exact": exact, "check2": check2, "lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}

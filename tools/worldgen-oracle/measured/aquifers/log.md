@@ -354,3 +354,16 @@ for the spread (4 ways); values exactly on 0.4, 0.8, 0.3, -0.225 and 0.9, as dou
 looked at before the ways are fixed.
 
 ## 2027-01-01 22:44 Table of job exact (run 53202541854): `states_run53202541854.npz`, before the comparison with the ways of writing. Job check2 not opened.
+
+## 2027-01-01 22:45 Values on a border (run 53202541854, `exact.py`)
+
+- Lines: 42 values, each chosen where the ten ways to write the line give different last digits. All 42 were "not over". Ways without a wrong
+  one: -0.8 + u (0.4 - -0.8) and -0.3 + u (0.8 - -0.3) with u = (d + 8) / 64, as double, compared with "value > border"; three other
+  ways starting from the lower end are not told apart yet. Starting from the upper end, both ends weighted, and float: 7 to 21 wrong. Deep down it is the same formula with u = 1: the value
+  0.4000000000000001 is still empty, as -0.8 + 1.2000000000000002 is 0.40000000000000013.
+- Spread: 3 floor(x * 10 / 3) 0 wrong; x / 0.3 and x * (10 / 3) 2 wrong, 10 (x / 3) 5 wrong (six values that could be seen).
+- Lava: 0.3 and -0.3 are not lava, the next double is. Floodedness 0.8 is not over, the next double is.
+- Erosion: empty at -0.224999997, not at -0.22499999403953552, which is the float nearest to -0.225; depth: empty at 0.899999988, not
+  at 0.8999999761581421, the float nearest to 0.9. So both are compared with the **float** constants: erosion < -0.225f, depth > 0.9f.
+The model uses these now. Job exact2 separates the last ways. Now job check2 is opened (seeds 987654321987, -31337, 20260606; settings a and b, and c and d
+around the lava level; 256 chunks each).
