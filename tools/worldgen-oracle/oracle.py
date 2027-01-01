@@ -14,11 +14,18 @@ Stage B0 keeps the vanilla multi-noise biome source (every other stage pins one 
 only the biomes. --reports DIR also runs the server jar's data generator (`--reports`), which
 writes reports/biome_parameters/minecraft/overworld.json there; that file is never committed.
 
+The SP_* stages are probes of the surface rules (surface_probes.py). With --places, the chunks
+around the nearest biome of each given name are used instead of --center; the stage must have the
+vanilla biomes. A name the server cannot find is an error.
+
 Usage: oracle.py --work DIR --out DIR [--seeds 0 1 -1 mako] [--stages S0 P_NOCAVE] [--radius 8]
-       [--center CX CZ] [--preset normal|large_biomes|amplified] [--runs JSON] [--reuse] [--key]
+       [--center CX CZ] [--preset normal|large_biomes|amplified] [--places swamp badlands]
+       [--runs JSON] [--reuse] [--key]
 
 --runs takes several areas at once, [{"preset": "normal", "center": "0 0", "radius": 8}], and gives
-each its own folder in OUT. --reuse starts no server for a world that is already in OUT. --key only
+each its own folder in OUT. An area can have "places" in place of "center", and its own "stages" and
+"seeds"; all three are separated by spaces. Every folder gets a file worlds.txt with the names of the
+worlds it must have, so that the tests notice a missing one. --reuse starts no server for a world that is already in OUT. --key only
 prints a name for the worlds the other arguments ask for; it changes with the jars and this file.
 
 Formats are from the Minecraft Wiki pages "Region file format", "Chunk format" and "NBT format".
@@ -31,6 +38,7 @@ import io
 import json
 import os
 import queue
+import re
 import shutil
 import struct
 import subprocess
@@ -41,11 +49,16 @@ import urllib.request
 import zipfile
 import zlib
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import surface_probes  # noqa: E402
+
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 MIN_SECTION = -4
 SECTIONS = 24
 # S0: terrain shape only. P_*: probes on top of S0 that isolate one part of the density.
-STAGES = ("B0", "S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "P_SC2", "P_3DLOW", "FULL")
+STAGES = ("B0", "S0", "P_NOCAVE", "P_NO3D", "P_3D", "P_3DRAW", "P_NONOODLE", "P_NOODLE", "P_CAVE_IN", "P_CAVE_OUT", "P_SC2", "P_3DLOW", "FULL", *surface_probes.PROBES)
+# Stages with the vanilla biomes. Every other stage has the one biome of its probe.
+VANILLA_BIOMES = ("B0", "FULL")
 # The cave branch is a range_choice on sloped_cheese (overworld/ or overworld_amplified/, ...).
 SLOPED_SUFFIX = "/sloped_cheese"
 # World preset -> noise settings file it uses.
@@ -159,7 +172,10 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
             "result_state": dict(settings["default_block"]),
         }
         df = "data/minecraft/worldgen/density_function/"
-        if stage != "S0":
+        biome_source = {"type": "minecraft:fixed", "biome": "minecraft:plains"}
+        if stage in surface_probes.PROBES:
+            biome_source = surface_probes.apply(stage, settings, files)
+        elif stage != "S0":
             router = settings["noise_router"]
             router["final_density"] = strip_caves(
                 router["final_density"],
@@ -215,14 +231,11 @@ def build_datapack(client_jar, stage, world, export=None, preset="normal"):
         # surface step that the surface rule does not control (seen at chunk 12000, -9000 in run
         # 48788881170). Biomes do not feed the noise router, so the shape is unchanged. B0 checks
         # the biomes themselves, so it keeps the vanilla multi-noise source.
-        if stage != "B0":
+        if stage not in VANILLA_BIOMES:
             preset_file = f"data/minecraft/worldgen/world_preset/{preset}.json"
             world_preset = json.loads(jar.read(preset_file))
             overworld = world_preset["dimensions"]["minecraft:overworld"]
-            overworld["generator"]["biome_source"] = {
-                "type": "minecraft:fixed",
-                "biome": "minecraft:plains",
-            }
+            overworld["generator"]["biome_source"] = biome_source
             files[preset_file] = world_preset
         shape_files = dict(files)
         for name in jar.namelist():
@@ -325,7 +338,20 @@ def run_reports(server_jar, dest):
         raise SystemExit(f"data generator wrote no {path}")
 
 
-def run_world(server_jar, client_jar, seed, stage, chunks, root, export, preset):
+def find_place(server, biome):
+    """The chunk of the nearest biome of this name; the server says where it is."""
+    server.send(f"locate biome minecraft:{biome}")
+    line = server.wait_for(f"minecraft:{biome}", 300).strip()
+    print(f"  {line}", flush=True)
+    found = re.search(r"\[(-?\d+), (?:-?\d+|~), (-?\d+)\]", line)
+    if not found:
+        raise SystemExit(f"the server found no {biome}: {line}")
+    return int(found[1]) >> 4, int(found[2]) >> 4
+
+
+def run_world(server_jar, client_jar, seed, stage, run, root, export):
+    """Returns the world folder and the chunks to write: {ending of the file name: chunks}."""
+    preset = run["preset"]
     if os.path.exists(root):
         shutil.rmtree(root)
     world = os.path.join(root, "world")
@@ -352,7 +378,11 @@ def run_world(server_jar, client_jar, seed, stage, chunks, root, export, preset)
     server = Server(server_jar, root)
     try:
         server.wait_for("Done (", 900)
-        want = set(chunks)
+        if run["places"]:
+            groups = {f"-near_{p}": area(find_place(server, p), run["radius"]) for p in run["places"]}
+        else:
+            groups = {"": area(run["center"], run["radius"])}
+        want = {c for chunks in groups.values() for c in chunks}
         # forceload takes at most 256 chunks per command: 16 x 16 blocks of chunks.
         tiles = {(cx >> 4, cz >> 4) for cx, cz in want}
         for tx, tz in sorted(tiles):
@@ -374,7 +404,7 @@ def run_world(server_jar, client_jar, seed, stage, chunks, root, export, preset)
                 raise SystemExit("chunks never reached full status")
     finally:
         server.stop()
-    return world
+    return world, groups
 
 
 # ---------------------------------------------------------------- NBT and regions
@@ -624,25 +654,51 @@ def dump(world, seed, stage, want, out, name, preset):
     print(f"  {seed} {stage}: block counts {json.dumps(counts)}", flush=True)
 
 
-def parse_runs(text):
-    """--runs as (folder, preset, center, radius)."""
+def parse_runs(args):
+    """The areas to make, one dict each. Without --runs there is one, straight in OUT."""
+    if args.runs:
+        listed = json.loads(args.runs)
+    else:
+        center = "{} {}".format(*args.center)
+        listed = [{"preset": args.preset, "center": center, "radius": args.radius, "places": args.places}]
     runs = []
-    for run in json.loads(text):
-        preset = run["preset"]
-        cx, cz = (int(v) for v in run["center"].split())
-        radius = int(run["radius"])
-        if preset not in SETTINGS or radius < 1:
+    for run in listed:
+        words = {k: run[k].split() if isinstance(run.get(k), str) else run.get(k) for k in ("places", "stages", "seeds")}
+        run = {
+            "preset": run["preset"],
+            "radius": int(run["radius"]),
+            "center": None if words["places"] else [int(v) for v in run["center"].split()],
+            "places": words["places"] or [],
+            "stages": words["stages"] or args.stages,
+            "seeds": words["seeds"] or args.seeds,
+        }
+        where = "near" if run["places"] else "{}_{}".format(*run["center"])
+        run["folder"] = f"{run['preset']}_{where}_{run['radius']}" if args.runs else ""
+        if run["folder"] in [other["folder"] for other in runs]:
+            run["folder"] += f"_{len(runs)}"
+        unknown = set(run["stages"]) - set(STAGES)
+        pinned = run["places"] and set(run["stages"]) - set(VANILLA_BIOMES)
+        if run["preset"] not in SETTINGS or run["radius"] < 1 or unknown or pinned:
             raise SystemExit(f"bad run {run}")
-        runs.append((f"{preset}_{cx}_{cz}_{radius}", preset, (cx, cz), radius))
+        runs.append(run)
     if not runs:
         raise SystemExit("--runs is empty")
     return runs
 
 
-def cache_key(version, seeds, stages, runs):
+def cache_key(version, runs):
     jars = downloads(version)
-    parts = [jars["server"]["sha1"], jars["client"]["sha1"], file_sha1(__file__), seeds, stages, runs]
+    scripts = [file_sha1(__file__), file_sha1(surface_probes.__file__)]
+    parts = [jars["server"]["sha1"], jars["client"]["sha1"], scripts, runs]
     return f"worldgen-{version}-{hashlib.sha256(json.dumps(parts).encode()).hexdigest()}"
+
+
+def world_name(run, stage, seed):
+    return f"{seed}-{stage}" + ("" if run["preset"] == "normal" else f"-{run['preset']}")
+
+
+def world_names(run, stage, seed):
+    return [world_name(run, stage, seed) + place for place in [f"-near_{p}" for p in run["places"]] or [""]]
 
 
 def world_files(out, name, stage):
@@ -660,39 +716,43 @@ def main():
     ap.add_argument("--radius", type=int, default=8)
     ap.add_argument("--center", type=int, nargs=2, default=[0, 0], metavar=("CX", "CZ"))
     ap.add_argument("--preset", default="normal", choices=sorted(SETTINGS))
+    ap.add_argument("--places", nargs="+", help="biome names; their surroundings replace --center")
     ap.add_argument("--reports", help="run the data generator and write its reports here")
     ap.add_argument("--runs", help="JSON list of areas, in place of --preset, --center and --radius")
     ap.add_argument("--reuse", action="store_true", help="keep the worlds that OUT already has")
     ap.add_argument("--key", action="store_true", help="print a cache key and stop")
     args = ap.parse_args()
-    runs = parse_runs(args.runs) if args.runs else [("", args.preset, tuple(args.center), args.radius)]
+    runs = parse_runs(args)
     if args.key:
-        print(cache_key(args.version, args.seeds, args.stages, runs))
+        print(cache_key(args.version, runs))
         return
     if not args.work or not args.out:
         ap.error("--work and --out are required")
     server_jar, client_jar = fetch_jars(args.version, args.work)
     if args.reports:
         run_reports(server_jar, args.reports)
-    for folder, preset, center, radius in runs:
-        out = os.path.join(args.out, folder)
+    for run in runs:
+        out = os.path.join(args.out, run["folder"])
         os.makedirs(out, exist_ok=True)
-        chunks = area(center, radius)
-        suffix = "" if preset == "normal" else f"-{preset}"
-        for stage in args.stages:
+        worlds = [(stage, seed) for stage in run["stages"] for seed in run["seeds"]]
+        with open(os.path.join(out, "worlds.txt"), "w") as f:
+            f.writelines(f"{name}\n" for world in worlds for name in world_names(run, *world))
+        for stage, seed in worlds:
+            name = world_name(run, stage, seed)
+            suffix = name.removeprefix(f"{seed}-{stage}")
             export = os.path.join(out, f"{stage}{suffix}.datapack")
-            for seed in args.seeds:
-                name = f"{seed}-{stage}{suffix}"
-                print(f"seed {seed}, stage {stage}, preset {preset}, center {center}", flush=True)
-                root = os.path.join(args.work, f"run-{name}")
-                if args.reuse and all(os.path.exists(f) for f in world_files(out, name, stage)):
-                    print("  already there", flush=True)
-                    build_datapack(client_jar, stage, root, export, preset)
-                else:
-                    world = run_world(server_jar, client_jar, seed, stage, chunks, root, export, preset)
-                    dump(world, seed, stage, chunks, out, name, preset)
-                    shutil.copy(os.path.join(root, "server.log"), os.path.join(out, f"{name}.server.log"))
-                shutil.rmtree(root, ignore_errors=True)
+            print(f"{run['folder']}: seed {seed}, stage {stage}", flush=True)
+            root = os.path.join(args.work, f"run-{name}")
+            files = [f for n in world_names(run, stage, seed) for f in world_files(out, n, stage)]
+            if args.reuse and all(os.path.exists(f) for f in files):
+                print("  already there", flush=True)
+                build_datapack(client_jar, stage, root, export, run["preset"])
+            else:
+                world, groups = run_world(server_jar, client_jar, seed, stage, run, root, export)
+                for place, chunks in groups.items():
+                    dump(world, seed, stage, chunks, out, name + place, run["preset"])
+                shutil.copy(os.path.join(root, "server.log"), os.path.join(out, f"{name}.server.log"))
+            shutil.rmtree(root, ignore_errors=True)
 
 
 if __name__ == "__main__":
