@@ -1,0 +1,24 @@
+name: Structure run
+on:
+  push:
+    branches: ['rec/w1-structs-fit']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rec-structs-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd fit_w1 && cp -r ../tools . && gh run download 53170116238 -R 0x90sh/makoclient -p 'structures-golden-*' -D golden
+          python3 fitall.py | tee out.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: fit, path: fit_w1/out.txt, retention-days: 3}
