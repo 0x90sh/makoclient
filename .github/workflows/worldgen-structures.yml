@@ -17,7 +17,7 @@ on:
     inputs:
       runs:
         description: JSON list of {seed, center}; one job each
-        default: '[{"seed":"0","center":"0 0"},{"seed":"mako","center":"300 -700"},{"seed":"7489375462958107353","center":"-1200 900"}]'
+        default: '[{"seed":"0","center":"0 0"},{"seed":"mako","center":"300 -700"},{"seed":"7489375462958107353","center":"-1200 900"},{"seed":"2027","center":"-500 -300"}]'
 
 permissions:
   contents: read
@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: ${{ fromJSON(inputs.runs || '[{"seed":"0","center":"0 0"},{"seed":"mako","center":"300 -700"},{"seed":"7489375462958107353","center":"-1200 900"}]') }}
+        run: ${{ fromJSON(inputs.runs || '[{"seed":"0","center":"0 0"},{"seed":"mako","center":"300 -700"},{"seed":"7489375462958107353","center":"-1200 900"},{"seed":"2027","center":"-500 -300"}]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v4

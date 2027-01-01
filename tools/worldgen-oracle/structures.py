@@ -82,17 +82,17 @@ RING_POINTS = [
     )
 ]
 STEP = 25
-# Structure: how many to sample, and the blocks around the piece boxes to keep.
+# Structure: how many to sample, and the blocks beside and above the piece boxes to keep.
 SAMPLES = {
-    "igloo": (8, 2),
-    "shipwreck": (20, 2),
-    "shipwreck_beached": (12, 2),
-    "ruined_portal": (8, 16),
-    "ruined_portal_desert": (5, 16),
-    "ruined_portal_jungle": (5, 16),
-    "ruined_portal_mountain": (8, 16),
-    "ruined_portal_ocean": (5, 16),
-    "ruined_portal_swamp": (5, 16),
+    "igloo": (8, 2, 2),
+    "shipwreck": (20, 20, 32),
+    "shipwreck_beached": (12, 20, 32),
+    "ruined_portal": (8, 16, 16),
+    "ruined_portal_desert": (5, 16, 16),
+    "ruined_portal_jungle": (5, 16, 16),
+    "ruined_portal_mountain": (8, 16, 16),
+    "ruined_portal_ocean": (5, 16, 16),
+    "ruined_portal_swamp": (5, 16, 16),
 }
 LOCATED = ("igloo", "shipwreck", "shipwreck_beached")
 MAX_PIECES = 24
@@ -303,7 +303,7 @@ def box_chunks(box):
 
 def sample_places(result, starts):
     places = {}
-    for structure, (wanted, _) in SAMPLES.items():
+    for structure, (wanted, *_) in SAMPLES.items():
         found = {(s["cx"], s["cz"]) for s in starts if s["id"] == f"minecraft:{structure}"}
         found |= {
             (q["found"][0] >> 4, q["found"][1] >> 4)
@@ -324,7 +324,8 @@ def take_samples(server_jar, client_jar, seed, work, places):
     world = os.path.join(root, "world")
     try:
         for structure, chunks in places.items():
-            margin = SAMPLES[structure][1]
+            _, side, height = SAMPLES[structure]
+            margin = (side, height, side)
             for at in chunks:
                 load(server, world, [at])
                 start = next(
@@ -334,8 +335,8 @@ def take_samples(server_jar, client_jar, seed, work, places):
                 if start is None:
                     raise SystemExit(f"{structure} {at} is missing in the plain world")
                 pieces = [c["BB"] for c in start["children"]]
-                box = [min(b[i] for b in pieces) - margin for i in range(3)]
-                box += [max(b[i] for b in pieces) + margin for i in range(3, 6)]
+                box = [min(b[i] for b in pieces) - margin[i] for i in range(3)]
+                box += [max(b[i] for b in pieces) + margin[i - 3] for i in range(3, 6)]
                 around = load(server, world, box_chunks(box))
                 # The pieces are saved again once the structure stands; only then its height is final.
                 start = next(
