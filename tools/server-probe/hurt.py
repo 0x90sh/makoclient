@@ -195,6 +195,14 @@ def blocks():
     creep = [run(5 + i * 24, f"attribute @a[limit=1] minecraft:movement_speed base set {0.1 * share:.5f}")
              for i, share in enumerate((0.1, 0.07, 0.05, 0.04, 0.03, 0.025, 0.02, 0.015, 0.01, 0.005))]
     scene("bush_creep", field, [(245, "W")], creep, cleanup=["attribute @a[limit=1] minecraft:movement_speed base set 0.1"])
+    # The same in steps of half a percent: along z, along x, and askew, where a side and the whole
+    # way differ. A walk settles at 0.784 blocks a tick for each point of speed.
+    thicket = [box((-2, 3, -2), (9, 3, 9), "grass_block"), box((-2, 4, -2), (9, 4, 9), "sweet_berry_bush[age=3]")]
+    for name, yaw, top in (("z", 0.0, 0.0032), ("x", -90.0, 0.0032), ("45", -45.0, 0.0047), ("20", -20.0, 0.0036)):
+        ways = [top * 0.995**i for i in range(200) if top * 0.995**i > 0.0023]
+        walk = [run(5 + i * 22, f"attribute @a[limit=1] minecraft:movement_speed base set {way / 0.784:.8f}") for i, way in enumerate(ways)]
+        scene(f"bush_fine_{name}", thicket, [(20, ""), (len(ways) * 22, "W")], [*HUGE, *walk], yaw=yaw,
+              cleanup=SMALL + ["attribute @a[limit=1] minecraft:movement_speed base set 0.1"])
     scene("bush_death", bush(3), [(60, "W")], [hurt(19)])
 
     rose = [box((-1, 3, -5), (1, 3, 9), "grass_block")]
