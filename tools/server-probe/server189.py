@@ -358,6 +358,7 @@ class Bot:
 
     def close(self):
         self.alive = False
+        self.s.shutdown(socket.SHUT_RDWR)
         self.s.close()
 
 

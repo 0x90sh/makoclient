@@ -599,7 +599,7 @@ def device_scenes():
     for n in notes:
         out.append(Scene(f"note {n}", [[((0, -1, 0), (2, 0)), ((0, 0, 0), (25, 0), "{note:%db}" % n)]], [[((1, 0, 0), POWER)], [((0, 0, 1), STONE)], [((1, 0, 0), AIR)], [((1, 0, 0), POWER)]], 8))
     for under in (0, 1, 2, 3, 4, 5, 12, 13, 17, 20, 24, 35, 42, 45, 46, 47, 49, 79, 82, 86, 87, 88, 89, 95, 103, 121, 152, 155, 165, 169, 170, 171, 54, 58, 85, 145, 7, 173, 133, 19, 18, 130, 23, 61, 84, 25, 99, 159, 174, 65):
-        out.append(Scene(f"note on {under}", [[((0, -1, 0), (under, 0)), ((0, 0, 0), (25, 0), "{note:3b}")]], [[((1, 0, 0), POWER)]], 8))
+        out.append(Scene(f"note on {under}", [[((0, -2, 0), STONE), ((0, -1, 0), (under, 0)), ((0, 0, 0), (25, 0), "{note:3b}")]], [[((1, 0, 0), POWER)]], 8))
     for over in (1, 20, 50, 171, 9, 44):
         out.append(Scene(f"note under {over}", [[((0, -1, 0), STONE), ((0, 0, 0), (25, 0), "{note:3b}"), ((0, 1, 0), (over, 5 if over == 50 else 0))]], [[((1, 0, 0), POWER)]], 8))
     return out

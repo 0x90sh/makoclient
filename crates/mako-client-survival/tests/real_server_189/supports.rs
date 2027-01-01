@@ -1,10 +1,8 @@
 //! Attached blocks of 1.8.9 against a real server: what holds them, when they break and what they drop.
 
-mod common;
-
 use std::collections::BTreeMap;
 
-use common::{Field, MIDDLE, Pos, add, block, int, pos, record};
+use super::common::{Field, MIDDLE, Pos, add, block, int, pos, record};
 use mako_client_survival::survival::{Mode, Survival};
 use mako_world::BlockState;
 use mako_world::entities::SLOT_HELD;
@@ -241,6 +239,65 @@ fn dropped(state: BlockState) -> Items {
         }
     }
     out
+}
+
+/// A closed corridor with a glowstone at its end: the light falls from 14 to 0.
+#[test]
+fn mushrooms_break_in_the_light_and_crops_in_the_dark() {
+    let mut wrong = Vec::new();
+    for (name, kept) in record("support-light.json") {
+        let Some(plant) = name.strip_prefix("poke ") else {
+            continue;
+        };
+        let plant: u16 = plant.parse().unwrap();
+        let ground = match plant {
+            39 | 40 => STONE,
+            59 | 104 | 105 | 141 | 142 => BlockState::new(60, 7),
+            115 => BlockState::new(88, 0),
+            32 => BlockState::new(12, 0),
+            _ => BlockState::new(3, 0),
+        };
+        let mut field = Field::new(2);
+        for x in -1..=16 {
+            for y in 68..=72 {
+                for z in -1..=1 {
+                    field.set([x, y, z], STONE);
+                }
+            }
+        }
+        for x in 1..=15 {
+            field.set([x, 70, 0], BlockState::AIR);
+            field.set([x, 69, 0], ground);
+            if plant == 175 {
+                field.set([x, 71, 0], BlockState::AIR);
+            }
+        }
+        field.set([0, 70, 0], BlockState::new(89, 0));
+        for x in 1..=15 {
+            field.set([x, 70, 0], BlockState::new(plant, 0));
+            if plant == 175 {
+                field.set([x, 71, 0], BlockState::new(175, 8));
+            }
+        }
+        for x in 1..=15 {
+            assert_eq!(15 - x, i32::from(field.world.block_light_at(x, 70, 0)));
+            field.set([x, 70, 1], BlockState::new(4, 0));
+        }
+        field.pass(1);
+        let seen: String = (1..=15)
+            .map(|x| {
+                if field.get([x, 70, 0]).id() == plant {
+                    '1'
+                } else {
+                    '0'
+                }
+            })
+            .collect();
+        if seen != kept.as_str().unwrap() {
+            wrong.push(format!("{plant}: {seen}, in the real game {kept}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]

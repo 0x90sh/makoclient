@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Reduces the answers of ticks189.py to the records the tests replay.
 
-Usage: ticks189_traces.py supports|circuits DIR   (DIR holds the JSON files of one run)
+Usage: ticks189_traces.py supports|circuits|growth DIR   (DIR holds the JSON files of one run)
 """
 
 import json
+import math
 import os
 import sys
 
@@ -53,11 +54,49 @@ def supports(folder):
             counts[name] = counts.get(name, 0) + item[1]
         found.setdefault(key, []).append(counts)
     write("support-drops", found)
+    # One sign per cell, the light falls from 14 to 0.
+    light = load(folder, "supports-light")
+    write("support-light", {k: "".join("1" if b[0] == int(k.split()[-1]) else "0" for b in row) for k, row in light.items()})
 
 
 def circuits(folder):
     for name in ("circuits", "random", "containers", "devices"):
         write(name, scenes(folder, name, name + "-builds"))
+
+
+def chance(run, hit, plots=None):
+    """Chance per random tick that `hit` happens in a plot, from the plots where it did at least once. A block
+    gets speed / 4096 random ticks per tick on average, so the number of them in a plot is a Poisson number."""
+    seen = {(c[0], c[1]) for c in run["changes"] if hit(c) and (plots is None or plots(c[1]))}
+    count = sum(1 for n in range(run["plots"]) if plots is None or plots(n)) * run["rounds"]
+    share, each = len(seen) / count, run["ticks"] * run["speed"] / 4096 / run["rounds"]
+    if share == 1:
+        raise SystemExit("every plot was hit, the run was too long")
+    return {"chance": round(-math.log(1 - share) / each, 5), "error": round(math.sqrt(share * (1 - share) / count) / (1 - share) / each, 5), "plots": count, "hit": len(seen)}
+
+
+def growth(folder):
+    run = load(folder, "growth")
+    step = lambda block: lambda c: c[4] == block
+    grown = lambda *blocks: lambda c: c[6] in blocks
+    rows = {}
+    for name, stem, fruit in (("pumpkin", 104, 86), ("melon", 105, 103)):
+        rows[f"{name} stem alone"] = chance(run[f"{name} stem alone"], step(stem))
+        rows[f"{name} stem in a wet field"] = chance(run[f"{name} stem in a wet field"], step(stem))
+        for around in ("four dirt", "one dirt", "one dirt, wet field"):
+            rows[f"{name} ripe, {around}"] = chance(run[f"{name} ripe, {around}"], grown(fruit))
+    rows["nether wart"] = chance(run["wart by day"], step(115))
+    rows["nether wart at night"] = chance(run["wart at night"], step(115))
+    rows["cocoa"] = chance(run["cocoa"], step(127))
+    rows["lit redstone ore"] = chance(run["lit ore"], step(74))
+    for block, name in ((110, "mycelium"), (2, "grass")):
+        rows[f"{name} spreads to dirt beside, one of three"] = {
+            side: chance(run[f"{name} spreads"], lambda c, side=side: c[6] == block and c[3][0] == at[side][0] and c[3][1] == at[side][1])
+            for at in [{"level": (-1, 0), "two lower": (1, -2)}] for side in at}
+    other = run["pumpkin on other grounds"]
+    rows["fruit lies on"] = sorted({tuple(other["grounds"][c[1] % len(other["grounds"])]) for c in other["changes"]})
+    rows["fruit does not lie on"] = sorted({tuple(g) for g in other["grounds"]} - set(rows["fruit lies on"]))
+    write("growth", rows)
 
 
 if __name__ == "__main__":
