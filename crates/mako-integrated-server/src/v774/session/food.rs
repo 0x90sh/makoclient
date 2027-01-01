@@ -233,11 +233,16 @@ impl Session {
         } else {
             Vec::new()
         };
+        let mut healed = false;
         for effect in effects {
-            self.give_effect(effect, out)?;
+            healed |= self.drink_effect(effect, out)?;
         }
         if !self.mode.mortal() {
-            return Ok(());
+            return if healed {
+                self.send_health(out)
+            } else {
+                Ok(())
+            };
         }
         self.send_slot_updates(&changed, out)?;
         self.send_health(out)
@@ -276,6 +281,7 @@ mod tests {
     use std::sync::Arc;
 
     use mako_protocol::v774::entities::serverbound::UseItem;
+    use mako_protocol::v774::slot::{DataComponent, PotionContents};
     use mako_world_v774::ItemRegistry;
 
     use super::super::{HOTBAR_MENU_FIRST, ServerConfig};
@@ -393,6 +399,29 @@ mod tests {
             Some("minecraft:glass_bottle")
         );
         assert_eq!(session.vitals.food, 10);
+    }
+
+    #[test]
+    fn who_dies_of_a_drink_has_emptied_the_bottle() {
+        let mut session = eater("minecraft:potion", 1);
+        session.phase = super::super::Phase::Play;
+        let harming = PotionContents {
+            potion_id: Some(27),
+            custom_color: None,
+            custom_effects: Vec::new(),
+            custom_name: None,
+        };
+        session.inventory.player_slots[HOTBAR_MENU_FIRST].added =
+            vec![DataComponent::PotionContents(Box::new(harming))];
+        session.vitals.health = 12.0;
+        session.start_eating(0, &mut Output::default()).unwrap();
+        ticks(&mut session, 31);
+        let mut out = Output::default();
+        session.tick_eating(&mut out).unwrap();
+        assert!(session.vitals.dead);
+        let bottle = session.config.items.index("minecraft:glass_bottle");
+        let dropped: Vec<i32> = out.drops.iter().map(|drop| drop.stack.item_id).collect();
+        assert_eq!(dropped, [i32::from(bottle.unwrap())]);
     }
 
     #[test]

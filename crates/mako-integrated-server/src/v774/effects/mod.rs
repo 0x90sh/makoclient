@@ -143,6 +143,21 @@ impl Effect {
         }
     }
 
+    /// Whether it does something in this tick, looked at before its time goes down. `age` are the
+    /// ticks of this life, this one included.
+    fn acts(&self, age: i32) -> bool {
+        let period: i32 = match self.kind {
+            Kind::Regeneration => 50,
+            Kind::Poison => 25,
+            Kind::Wither => 40,
+            Kind::Hunger | Kind::Saturation | Kind::InstantHealth | Kind::InstantDamage => 1,
+            _ => return false,
+        };
+        let period = period.checked_shr(self.amplifier.into()).unwrap_or(0);
+        let time = if self.left == FOREVER { age } else { self.left };
+        period <= 1 || time % period == 0
+    }
+
     fn to_saved(&self, depth: usize) -> SavedEffectV774 {
         let hidden = self.hidden.as_ref().filter(|_| depth > 0);
         SavedEffectV774 {
@@ -183,6 +198,8 @@ impl Effect {
 pub struct Active {
     /// By number, one of each kind.
     list: Vec<Effect>,
+    /// Ticks of this life.
+    age: i32,
     /// Ambient effects only, or none that is seen. It stays when the last effect goes.
     ambient: bool,
     /// Grows with every change that others can see; never 0 after the first one.
@@ -250,6 +267,27 @@ impl Active {
         given
     }
 
+    /// Before the effects of a tick.
+    pub fn grow_older(&mut self) {
+        self.age = self.age.wrapping_add(1);
+    }
+
+    /// What the effect at this place does in this tick, and how strongly.
+    pub fn acting(&self, at: usize) -> Option<(Kind, u8)> {
+        let effect = self.list.get(at).filter(|effect| effect.acts(self.age))?;
+        Some((effect.kind, effect.amplifier))
+    }
+
+    /// Takes one with all that is hidden below it.
+    pub fn take(&mut self, kind: Kind) -> bool {
+        let Ok(at) = self.list.binary_search_by_key(&kind, |effect| effect.kind) else {
+            return false;
+        };
+        self.list.remove(at);
+        self.changed();
+        true
+    }
+
     /// A tick goes by for the effect at this place.
     pub fn pass(&mut self, at: usize) -> Option<(Kind, Passed)> {
         let effect = self.list.get_mut(at)?;
@@ -273,6 +311,7 @@ impl Active {
     /// For a new life.
     pub fn reset(&mut self) {
         self.list.clear();
+        self.age = 0;
         self.changed();
         self.ambient = false;
     }

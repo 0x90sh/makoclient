@@ -87,6 +87,43 @@ pub fn fall_reset_states(registry: &BlockRegistry) -> Vec<u32> {
     out
 }
 
+/// What Fire Resistance keeps away, as far as our worlds have it: campfire, hot floor, in fire, lava
+/// and on fire (scene `damage_fire_resistance` of `1.21.11-own-effects`).
+const BURNS: [i32; 5] = [3, 20, 21, 24, 31];
+/// What Resistance does nothing against: generic kill, out of world and starve (the scenes
+/// `damage_resistance_*`).
+const UNRESISTED: [i32; 3] = [19, 32, 40];
+/// Resistance takes five of these parts of a blow with every level.
+const RESISTED_PARTS: i32 = 25;
+
+/// What the effects of a player do for its body.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Shield {
+    /// The level of Resistance, 0 without.
+    pub resistance: i32,
+    pub fireproof: bool,
+    pub breath: Breath,
+}
+
+/// What becomes of the air under water.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Breath {
+    #[default]
+    Runs,
+    Holds,
+    Fills,
+}
+
+impl Shield {
+    fn lets_through(self, damage: f32) -> f32 {
+        if self.resistance == 0 {
+            return damage;
+        }
+        let parts = (RESISTED_PARTS - 5 * self.resistance).max(0);
+        damage * parts as f32 / RESISTED_PARTS as f32
+    }
+}
+
 /// What hurts a player, apart from mobs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hazard {
@@ -155,7 +192,10 @@ pub struct EnvironmentTick {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VitalsChange {
     pub vitals_changed: bool,
+    /// A blow landed, also when nothing of it reached the health.
     pub damaged: bool,
+    /// It was the first one, not a bigger one within the hurt cooldown.
+    pub fresh: bool,
     pub died: bool,
 }
 
@@ -163,6 +203,7 @@ impl VitalsChange {
     pub const NONE: Self = Self {
         vitals_changed: false,
         damaged: false,
+        fresh: false,
         died: false,
     };
 }
@@ -171,6 +212,7 @@ impl std::ops::BitOrAssign for VitalsChange {
     fn bitor_assign(&mut self, other: Self) {
         self.vitals_changed |= other.vitals_changed;
         self.damaged |= other.damaged;
+        self.fresh |= other.fresh;
         self.died |= other.died;
     }
 }
@@ -180,6 +222,7 @@ pub struct Vitals {
     pub health: f32,
     /// Golden hearts, in points.
     pub absorption: f32,
+    pub shield: Shield,
     pub food: i32,
     pub saturation: f32,
     pub exhaustion: f32,
@@ -203,6 +246,7 @@ impl Vitals {
         Self {
             health: MAX_HEALTH,
             absorption: 0.0,
+            shield: Shield::default(),
             food: MAX_FOOD,
             saturation: DEFAULT_SATURATION,
             exhaustion: 0.0,
@@ -222,6 +266,7 @@ impl Vitals {
         Self {
             health: saved.health,
             absorption: 0.0,
+            shield: Shield::default(),
             food: saved.food as i32,
             saturation: saved.saturation,
             exhaustion: saved.exhaustion,
@@ -283,14 +328,25 @@ impl Vitals {
         self.saturation = (self.saturation + saturation).clamp(0.0, self.food as f32);
     }
 
-    fn add_exhaustion(&mut self, amount: f32) {
+    /// False when there is nothing to heal.
+    pub fn heal(&mut self, amount: f32) -> bool {
+        let hurt = self.health < MAX_HEALTH;
+        self.health = (self.health + amount).min(MAX_HEALTH);
+        hurt
+    }
+
+    pub(super) fn add_exhaustion(&mut self, amount: f32) {
         self.exhaustion += amount;
     }
 
-    pub fn damage(&mut self, amount: f32) -> VitalsChange {
-        if self.dead || amount <= 0.0 {
+    /// A blow of this damage type; `amount` is what is left after armour. Within the cooldown only
+    /// what it has over the last one counts, then Resistance takes its share, then golden hearts.
+    pub fn damage(&mut self, damage_type: i32, amount: f32) -> VitalsChange {
+        let harmless = self.shield.fireproof && BURNS.contains(&damage_type);
+        if self.dead || amount <= 0.0 || harmless {
             return VitalsChange::NONE;
         }
+        let fresh = self.invulnerable <= 0;
         let dealt = if self.invulnerable > 0 {
             if amount <= self.last_damage {
                 return VitalsChange::NONE;
@@ -301,11 +357,20 @@ impl Vitals {
             amount
         };
         self.last_damage = amount;
-        self.health = (self.health - dealt).max(0.0);
+        let dealt = if UNRESISTED.contains(&damage_type) {
+            dealt
+        } else {
+            self.shield.lets_through(dealt)
+        };
+        let golden = dealt.min(self.absorption);
+        self.absorption -= golden;
+        let lost = dealt - golden;
+        self.health = (self.health - lost).max(0.0);
         self.dead = self.health == 0.0;
         VitalsChange {
-            vitals_changed: true,
+            vitals_changed: lost > 0.0,
             damaged: true,
+            fresh,
             died: self.dead,
         }
     }
@@ -328,8 +393,8 @@ impl Vitals {
 
     /// Hurts with a hazard's exhaustion; `amount` is what is left after armour.
     pub fn hazard(&mut self, hazard: Hazard, amount: f32) -> VitalsChange {
-        let change = self.damage(amount);
-        if change.damaged {
+        let change = self.damage(hazard.damage_type(), amount);
+        if change.vitals_changed {
             self.add_exhaustion(hazard.exhaustion());
         }
         change
@@ -417,13 +482,14 @@ impl Vitals {
         if around.in_wall {
             hit(self, Hazard::InWall, 1.0);
         }
-        if around.eyes_in_water {
+        let under_water = around.eyes_in_water;
+        if under_water && self.shield.breath == Breath::Runs {
             self.air -= 1;
             if self.air <= DROWN_AIR {
                 self.air = 0;
                 hit(self, Hazard::Drown, 2.0);
             }
-        } else if self.air < MAX_AIR {
+        } else if self.air < MAX_AIR && !(under_water && self.shield.breath == Breath::Holds) {
             self.air = (self.air + AIR_REFILL).min(MAX_AIR);
         }
         if self.fire > 0 {
@@ -514,7 +580,7 @@ impl Vitals {
                 .max(0.0) as f32;
             self.fall_distance = 0.0;
             if damage > 0.0 {
-                change |= self.damage(damage);
+                change |= self.damage(Hazard::Fall.damage_type(), damage);
             }
         }
         if on_ground {
@@ -842,6 +908,31 @@ mod tests {
         assert_eq!(v.exhaustion, 0.05);
         v.jumped(true);
         assert!((v.exhaustion - 0.25).abs() < 1.0e-6);
+    }
+
+    /// The scenes `burn_*` of `tools/server-probe/effects.py` (run 53169258267).
+    #[test]
+    fn the_fireproof_burn_without_harm() {
+        let mut plain = Vitals::new();
+        let mut fireproof = Vitals::new();
+        fireproof.shield.fireproof = true;
+        for tick in 0..200 {
+            let around = Surroundings {
+                in_fire: tick < 30,
+                in_lava: (40..45).contains(&tick),
+                ..Surroundings::default()
+            };
+            plain.health = MAX_HEALTH;
+            for vitals in [&mut plain, &mut fireproof] {
+                vitals.tick(2);
+            }
+            plain.environment(around, |_, amount| amount);
+            let felt = fireproof.environment(around, |_, amount| amount);
+            assert_eq!(felt.damage, None, "tick {tick}");
+            assert_eq!(fireproof.fire, plain.fire, "tick {tick}");
+        }
+        assert!(fireproof.fire > 0);
+        assert_eq!((fireproof.health, fireproof.invulnerable), (MAX_HEALTH, 0));
     }
 
     #[test]
