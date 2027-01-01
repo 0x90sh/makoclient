@@ -1087,7 +1087,6 @@ impl Viewport {
 pub struct Outcome {
     pub click: bool,
     pub closed: bool,
-    pub save_settings: bool,
     pub kill_sound: bool,
 }
 
@@ -2638,7 +2637,8 @@ impl ModMenu {
     }
 
     /// Offers only the mods `has` names, their settings, the profiles, the HUD editor and the
-    /// general options these read, plus the Cosmetics page: no store, theme or import pages.
+    /// general options these read, plus the Cosmetics and Store pages: no Peakstone, theme or
+    /// import pages.
     pub fn limit_to(&mut self, has: fn(&str) -> bool) {
         self.only = Some(has);
     }
@@ -3118,9 +3118,10 @@ impl ModMenu {
     fn hub_blocks(&self, view: Viewport) -> bool {
         let menu = view.menu_scale();
         let size = (view.width as f32 / menu, view.height as f32 / menu);
-        let Some(&(button, _)) = editor_hub_buttons(size).iter().find(|(rect, hit)| {
-            (self.only.is_none() || *hit != Hit::Shop) && rect.contains(self.menu_point(view))
-        }) else {
+        let Some(&(button, _)) = editor_hub_buttons(size)
+            .iter()
+            .find(|(rect, _)| rect.contains(self.menu_point(view)))
+        else {
             return false;
         };
         let point = self.gui_point(view);
@@ -3906,7 +3907,7 @@ impl ModMenu {
                         cape
                     };
                     crate::cosmetics::set(next);
-                    outcome.save_settings = true;
+                    self.pending_save = true;
                 } else if let Some(hat) = i
                     .checked_sub(items.len())
                     .and_then(|at| crate::model_cosmetics::items().get(at).cloned())
@@ -3916,7 +3917,7 @@ impl ModMenu {
                 {
                     let worn = crate::model_cosmetics::hat().is_some_and(|now| now == hat.item);
                     crate::model_cosmetics::set_hat(if worn { None } else { Some(&*hat.item) });
-                    outcome.save_settings = true;
+                    self.pending_save = true;
                 }
             }
             Hit::ClaimSend => self.claim_code(),
@@ -4428,8 +4429,7 @@ impl ModMenu {
             ),
         ] {
             let back = hit == Hit::TabMods && self.page == Page::Locker && !self.locker_only;
-            if (self.only.is_some()
-                && !matches!(hit, Hit::TabMods | Hit::TabLocker | Hit::TabSettings))
+            if (self.only.is_some() && hit == Hit::TabPeakstone)
                 || (self.themes_only && hit != Hit::TabSettings)
                 || (self.shop_frame() && !back && !matches!(hit, Hit::TabLocker | Hit::TabStore))
             {
@@ -6839,8 +6839,7 @@ impl ModMenu {
             (Hit::Shop, shop, draw_shop),
             (Hit::Locker, locker, cosmetics_icon),
         ];
-        let sides = &sides[usize::from(self.only.is_some())..];
-        for &(hit, side, draw) in sides {
+        for (hit, side, draw) in sides {
             let hovered = self.is_hovered(hit);
             if hovered {
                 ui.rect(side.x, side.y, side.w, side.h, glass(0.42), round);
@@ -7350,14 +7349,12 @@ mod tests {
         draw(&mut menu, &mods, &fixture);
         let has = |menu: &ModMenu, hit| menu.hits.iter().any(|&(_, h)| h == hit);
         assert!(has(&menu, Hit::EditorMods));
-        assert!(!has(&menu, Hit::Shop) && has(&menu, Hit::Locker));
+        assert!(has(&menu, Hit::Shop) && has(&menu, Hit::Locker));
         assert!(menu.elements.iter().any(|(id, ..)| *id == mako_mods::FPS));
         click(&mut menu, &mut mods, &fixture, Hit::EditorMods);
         draw(&mut menu, &mods, &fixture);
         assert!(has(&menu, Hit::TabMods) && has(&menu, Hit::TabLocker));
-        for hit in [Hit::TabStore, Hit::TabPeakstone] {
-            assert!(!has(&menu, hit), "{hit:?}");
-        }
+        assert!(has(&menu, Hit::TabStore) && !has(&menu, Hit::TabPeakstone));
         assert!(has(&menu, Hit::Profile(profiles::ProfileHit::Chip)));
         assert!(
             menu.visible
@@ -7396,8 +7393,14 @@ mod tests {
                         assert!(slot < limited_rows(SECTIONS[i].0).len());
                     }
                     search::Target::Mod(i, _) => assert!(menu.offers(BUILTIN[i].id)),
-                    search::Target::Place(place) => assert_eq!(place, search::Place::Locker),
-                    search::Target::LockerTab(_) => {}
+                    search::Target::Place(place) => assert!(matches!(
+                        place,
+                        search::Place::Locker | search::Place::Store(_)
+                    )),
+                    search::Target::LockerTab(_)
+                    | search::Target::Store(_)
+                    | search::Target::Collection(_)
+                    | search::Target::Creator(_) => {}
                     other => panic!("{other:?}"),
                 }
             }
@@ -9560,13 +9563,38 @@ mod tests {
             click(&mut menu, &mut mods, &fixture, Hit::TabLocker);
             assert_eq!(menu.page, Page::Locker);
             assert!(menu.locker_preview().is_some());
-            assert_eq!(has(&menu, Hit::Redeem), !limited);
+            assert!(has(&menu, Hit::Redeem));
             click(&mut menu, &mut mods, &fixture, Hit::TabMods);
             assert_eq!(menu.page, Page::Mods);
             click(&mut menu, &mut mods, &fixture, Hit::TabLocker);
             assert!(!menu.key(KeyCode::Escape, None, false, &mut mods).closed);
             assert_eq!(menu.page, Page::Mods);
         }
+    }
+
+    #[test]
+    fn the_store_of_1_21_11_opens_from_the_editor_and_the_tabs() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.limit_to(crate::v774_mod_menu::has);
+        menu.open(Page::HudEditor);
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::Shop);
+        assert_eq!(menu.page, Page::Store);
+        assert!(!menu.key(KeyCode::Escape, None, false, &mut mods).closed);
+        assert_eq!(menu.page, Page::HudEditor);
+        menu.show(Page::Mods);
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::TabStore);
+        assert_eq!(menu.page, Page::Store);
+        assert!(!menu.key(KeyCode::Escape, None, false, &mut mods).closed);
+        assert_eq!(menu.page, Page::Mods);
+        menu.set_search_query("mako coins");
+        assert!(menu.search.found().iter().any(|target| matches!(
+            target,
+            search::Target::Place(search::Place::Store(StoreView::Coins))
+        )));
     }
 
     #[test]
