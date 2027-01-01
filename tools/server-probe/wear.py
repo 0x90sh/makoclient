@@ -28,7 +28,7 @@ import oracle  # noqa: E402
 
 PORT = 25598
 PROTOCOL = 774
-STATS, SPAWN, BLOCK, SLOT, CONTENT, OWN_SLOT = 0x03, 0x01, 0x08, 0x14, 0x12, 0x6A
+STATS, SPAWN, BLOCK, SECTION, SLOT = 0x03, 0x01, 0x08, 0x52, 0x14
 # Chunks, light, time, chat, moves of mobs, recipes and the like say nothing about wear.
 NOISE = {
     0x0B, 0x0C, 0x0D, 0x10, 0x18, 0x23, 0x25, 0x2B, 0x2C, 0x2F, 0x33, 0x34, 0x36, 0x44, 0x48, 0x4A, 0x51, 0x5C, 0x5D,
@@ -166,6 +166,17 @@ class Player:
                 self.spawned.append(read_varint(body, 0)[0])
             elif packet == BLOCK:
                 self.blocks[body[:8]] = read_varint(body, 8)[0]
+            elif packet == SECTION:
+                section = struct.unpack(">q", body[:8])[0]
+                x, z, y = section >> 42, (section << 22) % (1 << 64), section % (1 << 20)
+                z = (z - (1 << 64) if z >> 63 else z) >> 42
+                y = y - (1 << 20) if y >> 19 else y
+                count, i = read_varint(body, 8)
+                for _ in range(count):
+                    low, i = read_varint(body, i)
+                    cell = low & 0xFFF
+                    key = position(x * 16 + (cell >> 8), y * 16 + (cell & 15), z * 16 + (cell >> 4 & 15))
+                    self.blocks[key] = (low & 0xFFFFFFFF) >> 12
             elif packet == SLOT:
                 window, i = read_varint(body, 0)
                 _, i = read_varint(body, i)
@@ -273,8 +284,24 @@ class World:
             self.server.send(command)
 
     def ask(self, command, text, seconds=10):
+        """The line of the console with `text` in it that `command` brings."""
+        time.sleep(0.06)
+        while not self.server.lines.empty():
+            self.server.lines.get()
         self.server.send(command)
         return self.server.wait_for(text, seconds)
+
+    def damage(self, player, path):
+        """The damage of an item as the server has it: None for none, "gone" without an item."""
+        line = self.ask(f"data get entity {player.name} {path}", "")
+        for _ in range(20):
+            if "has the following entity data" in line or "Found no elements" in line:
+                break
+            line = self.server.wait_for("", 5)
+        if "Found no elements" in line:
+            return "gone"
+        found = re.search(r'"minecraft:damage": (\d+)', line)
+        return int(found[1]) if found else None
 
     def join(self, name, x, z):
         player = Player(name, self.log)
@@ -350,16 +377,31 @@ def give(world, player, item, place="weapon.mainhand", slot=36):
 
 
 def blocks(world, player, log):
+    """Every block against a tool and against shears. Nothing may be left of the block before, above all no water."""
     prepare(world, player)
-    names = list(world.report("blocks"))
-    for number, name in enumerate(names):
-        if number % 100 == 0:
-            give(world, player, "air")
-            give(world, player, "iron_pickaxe")
-        before = player.wear(36)
-        found = dig(world, player, name)
-        log.write(found="block", block=short(name), before=before, after=player.wear(36), **found)
-        world.run("kill @e[type=item]")
+    at, key = (2, -60, 0), position(2, -60, 0)
+    for item in ("iron_pickaxe", "shears"):
+        for number, (name, states) in enumerate(world.report("blocks").items()):
+            if number % 100 == 0:
+                give(world, player, "air")
+                give(world, player, item)
+            dry = "[waterlogged=false]" if "waterlogged" in states.get("properties", {}) else ""
+            world.run("fill 0 -60 -2 4 -58 2 air", "kill @e[type=item]")
+            player.sync()
+            player.blocks.pop(key, None)
+            world.run(f"setblock 2 -60 0 {name}{dry}")
+            if not player.wait(lambda: key in player.blocks, 1.0):
+                log.write(found="block", item=item, block=short(name), placed=False)
+                continue
+            before = player.wear(36)
+            player.act(f"start {name}", player.dig(0, at), SWING)
+            start, left = player.wear(36), player.blocks.get(key)
+            stop = start
+            if start == before and left:
+                time.sleep(0.4)
+                player.act(f"stop {name}", player.dig(2, at))
+                stop, left = player.wear(36), player.blocks.get(key)
+            log.write(found="block", item=item, block=short(name), before=before, start=start, stop=stop, left=left)
 
 
 DUG = ("stone", "dirt", "oak_log", "cobweb", "oak_leaves", "obsidian", "glass", "short_grass", "slime_block")
@@ -390,18 +432,18 @@ def items(world, player, log):
         turn += 1
         log.write(found="hit", item=short(name), before=before, after=player.wear(36))
     for item in VARIANTS:
-        give(world, player, "air")
-        give(world, player, item)
-        for state in ("stone", "short_grass"):
-            before = player.wear(36)
-            found = dig(world, player, state)
-            log.write(found="dig", item=item, block=state, before=before, after=player.wear(36), **found)
-        before = player.wear(36)
-        player.act(f"hit with {item}", attack(cows[turn % len(cows)]), SWING)
-        turn += 1
-        log.write(found="hit", item=item, before=before, after=player.wear(36))
-        line = world.ask(f"data get entity {player.name} SelectedItem", player.name + " ") if player.wear(36) != "gone" else ""
-        log.write(found="left", item=item, data=line.split("data: ")[-1].strip())
+        after = []
+        for what in ("stone", "short_grass", "hit"):
+            give(world, player, "air")
+            give(world, player, item)
+            before = world.damage(player, "SelectedItem")
+            if what == "hit":
+                player.act(f"hit with {item}", attack(cows[turn % len(cows)]), SWING)
+                turn += 1
+            else:
+                dig(world, player, what)
+            after.append([what, before, world.damage(player, "SelectedItem")])
+        log.write(found="variant", item=item, after=after)
 
 
 VARIANTS = (
@@ -416,6 +458,7 @@ VARIANTS = (
     "stick[max_damage=100,max_stack_size=1,damage=0,weapon={item_damage_per_attack:0}]",
     "stick[max_damage=100,max_stack_size=1,damage=0,weapon={item_damage_per_attack:7}]",
     "stick[max_damage=100,max_stack_size=1,weapon={item_damage_per_attack:7},tool={rules:[],damage_per_block:7}]",
+    "shears[!tool]", "shears[tool={rules:[],damage_per_block:3}]", "shears[unbreakable={}]", "shears[weapon={item_damage_per_attack:3}]",
     "iron_pickaxe[enchantments={unbreaking:3}]", "stick", "stone 5",
 )
 
@@ -537,6 +580,12 @@ def armour(world, player, log):
         for amount in amounts:
             dress(world, player, material)
             note("amount", hurt(world, player, amount, "mob_attack"), material=material, amount=amount)
+    for kind in ("falling_anvil", "falling_block"):
+        for amount in (1, 4, 5, 6, 8, 10, 11, 12, 16, 22):
+            dress(world, player, "iron")
+            note("falls on", hurt(world, player, amount, kind), kind=kind, amount=amount)
+            dress(world, player, "iron", ("chestplate", "leggings", "boots"))
+            note("falls on, no helmet", hurt(world, player, amount, kind), kind=kind, amount=amount)
     for names in (("helmet",), ("chestplate",), ("leggings",), ("boots",), ("helmet", "boots")):
         for amount in (3, 12, 20):
             dress(world, player, "iron", names)
@@ -585,12 +634,14 @@ def armour(world, player, log):
         for kind in ("mob_attack", "in_fire", "falling_anvil"):
             dress(world, player, "iron", ())
             give(world, player, item, f"armor.{place}", PLACES[place])
-            note("item", hurt(world, player, 20, kind), item=item, kind=kind)
+            before = world.damage(player, f"equipment.{place}")
+            hurt(world, player, 20, kind)
+            log.write(found="armour", case="item", item=item, kind=kind, before=before, after=world.damage(player, f"equipment.{place}"))
     dress(world, player, "iron", ())
     for item in ("shield", "iron_chestplate"):
         give(world, player, item, "weapon.offhand", 45)
         hurt(world, player, 20, "mob_attack")
-        log.write(found="armour", case="off hand", item=item, after=player.wear(45))
+        log.write(found="armour", case="off hand", item=item, after=world.damage(player, "equipment.offhand"))
     give(world, player, "air", "weapon.offhand", 45)
 
 
@@ -622,6 +673,9 @@ def sequences(world, player, log):
         dig_slowly("too early", "stone", 0.1, "iron_pickaxe")
         dig_slowly("golden shovel on snow, at once", "snow", 0.1, "golden_shovel")
         dig_slowly("bare", "dirt", 0.9, "air")
+    world.order(player, "gamerule block_drops true")
+    dig_slowly("last use, with drops", "stone", 0.6, "iron_pickaxe[damage=249]")
+    world.order(player, "gamerule block_drops false", "kill @e[type=item]", "clear Probe")
     world.order(player, f"setblock {at[0]} {at[1]} {at[2]} stone", "item replace entity Probe hotbar.0 with iron_pickaxe",
                 "item replace entity Probe hotbar.1 with iron_pickaxe")
     player.act("change while digging: start", player.dig(0, at), SWING, wait=0.3)
@@ -663,9 +717,12 @@ def scenes(world, player):
     """Everything here is a packet of the player, commands too, so that it can be sent to another server."""
     ids = {short(name): entry["protocol_id"] for name, entry in world.report("registries")["minecraft:item"]["entries"].items()}
 
+    used = {}
+
     def put(slot, item=None, damage=None):
         stack = b"\0"
         if item:
+            used[item] = ids[item]
             stack = varint(1) + varint(ids[item])
             stack += b"\0\0" if damage is None else b"\x01\0\x03" + varint(len(varint(damage))) + varint(damage)
         return 0x37, struct.pack(">h", slot) + stack
@@ -732,6 +789,7 @@ def scenes(world, player):
     dig("no item", "dirt", 8, 1.2)
     act("creative for the last time", command("gamemode creative"))
     dig("a pickaxe in Creative Mode", "stone", 3, 0.2)
+    world.log.write(found="items", items=used)
 
 
 # ---------------------------------------------------------------- attributes
