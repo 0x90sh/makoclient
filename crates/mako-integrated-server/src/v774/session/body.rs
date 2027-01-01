@@ -120,6 +120,8 @@ pub(super) struct Body {
     /// not had a tick yet.
     felt: Option<Pose>,
     pub(super) moves: Moves,
+    /// The block the player climbed last, if it has not stood on the ground since.
+    pub(super) climbed: Option<[i32; 3]>,
     /// The tick of the last swing that was shown, and how many there were in it.
     swung: Option<(u64, u8)>,
     told: Shown,
@@ -134,6 +136,7 @@ impl Default for Body {
             pose: Pose::Standing,
             felt: None,
             moves: Moves::default(),
+            climbed: None,
             swung: None,
             told: Shown {
                 health: super::super::vitals::MAX_HEALTH,

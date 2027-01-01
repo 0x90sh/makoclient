@@ -107,6 +107,7 @@ mod books;
 #[cfg(test)]
 mod command_block_tests;
 mod command_blocks;
+mod deaths;
 mod food;
 mod held;
 #[cfg(test)]
@@ -139,10 +140,6 @@ const DATA_SCORE: u8 = 18;
 /// Entity event of a drowning hit (the recording), with its bubbles.
 const EVENT_DROWN: i8 = 67;
 const SOUND_CATEGORY_PLAYERS: i32 = 7;
-/// A mob is credited with a death for this long after it last hurt the player.
-const KILL_CREDIT_TICKS: u64 = 100;
-/// Falls longer than this are "fell from a high place" (the Wiki's death messages).
-const LONG_FALL: f64 = 5.0;
 const CRAFTING_TABLE: &str = "crafting_table";
 const CRAFTING_TITLE: &str = "Crafting";
 
@@ -447,6 +444,8 @@ pub struct Session {
     difficulty: u8,
     /// The mob that last hurt the player (entity type name, such as `zombie`) and when.
     attacker: Option<(&'static str, u64)>,
+    /// When anything last hurt the player.
+    wounded: Option<u64>,
     score: i32,
     sleep: Option<beds::Sleep>,
     /// The world's game mode, or the one a command or a hardcore death gave the player.
@@ -513,107 +512,6 @@ pub struct Session {
 }
 
 impl Session {
-    /// Names the mob behind the damage that follows, for the death message.
-    pub fn set_killer(&mut self, killer: Option<&'static str>) {
-        if let Some(name) = killer {
-            self.attacker = Some((name, self.ticks));
-        }
-    }
-
-    /// The message of the death screen (the language file resolves the keys). A mob that hurt
-    /// the player in the last five seconds is named even when something else kills.
-    fn death_message(&self, cause: i32, fall: f64) -> Nbt {
-        use super::mobs::{
-            DAMAGE_EXPLOSION, DAMAGE_LIGHTNING, DAMAGE_MOB_ATTACK, DAMAGE_MOB_PROJECTILE,
-        };
-        let victim = self.chat_name();
-        let killer = self
-            .attacker
-            .filter(|&(_, at)| self.ticks.saturating_sub(at) <= KILL_CREDIT_TICKS)
-            .map(|(name, _)| {
-                Nbt::Compound(vec![(
-                    "translate".into(),
-                    Nbt::String(format!("entity.minecraft.{name}")),
-                )])
-            });
-        let hazard = [
-            Hazard::Fall,
-            Hazard::Drown,
-            Hazard::Lava,
-            Hazard::InFire,
-            Hazard::OnFire,
-            Hazard::Starve,
-            Hazard::Cactus,
-            Hazard::InWall,
-            Hazard::Void,
-            Hazard::HotFloor,
-            Hazard::Campfire,
-            Hazard::BerryBush,
-        ]
-        .into_iter()
-        .find(|hazard| hazard.damage_type() == cause);
-        let (mut key, mob_cause) = match cause {
-            DAMAGE_MOB_ATTACK => ("death.attack.mob".to_string(), true),
-            DAMAGE_MOB_PROJECTILE => ("death.attack.arrow".to_string(), true),
-            DAMAGE_EXPLOSION if killer.is_some() => {
-                ("death.attack.explosion.player".to_string(), true)
-            }
-            DAMAGE_EXPLOSION => ("death.attack.explosion".to_string(), false),
-            DAMAGE_LIGHTNING => ("death.attack.lightningBolt".to_string(), false),
-            _ => {
-                let key = match hazard {
-                    Some(Hazard::Fall) if fall > LONG_FALL => "death.fell.accident.generic",
-                    Some(Hazard::Fall) => "death.attack.fall",
-                    Some(Hazard::Drown) => "death.attack.drown",
-                    Some(Hazard::Lava) => "death.attack.lava",
-                    Some(Hazard::InFire | Hazard::Campfire) => "death.attack.inFire",
-                    Some(Hazard::HotFloor) => "death.attack.hotFloor",
-                    Some(Hazard::BerryBush) => "death.attack.sweetBerryBush",
-                    Some(Hazard::OnFire) => "death.attack.onFire",
-                    Some(Hazard::Starve) => "death.attack.starve",
-                    Some(Hazard::Cactus) => "death.attack.cactus",
-                    Some(Hazard::InWall) => "death.attack.inWall",
-                    Some(Hazard::Void) => "death.attack.outOfWorld",
-                    None if cause == super::mobs::DAMAGE_GENERIC_KILL => "death.attack.genericKill",
-                    None => "death.attack.generic",
-                };
-                (key.to_string(), false)
-            }
-        };
-        let mut with = vec![victim];
-        if let Some(killer) = killer {
-            if !mob_cause {
-                key = match key.as_str() {
-                    "death.fell.accident.generic" => "death.fell.assist".to_string(),
-                    _ => format!("{key}.player"),
-                };
-            }
-            with.push(killer);
-        }
-        Nbt::Compound(vec![
-            ("translate".into(), Nbt::String(key)),
-            ("with".into(), Nbt::List(with)),
-        ])
-    }
-
-    fn send_death(&mut self, cause: i32, fall: f64, out: &mut Output) -> Result<(), SessionError> {
-        let message = self.death_message(cause, fall);
-        out.send_all(&mako_protocol::v774::entities::clientbound::EntityEvent {
-            entity_id: self.entity_id,
-            status: EVENT_DEATH,
-        })?;
-        out.send(&mako_protocol::v774::hud::clientbound::PlayerCombatKill {
-            player_id: self.entity_id,
-            message: message.clone(),
-        })?;
-        out.send_all(&play_cb::SystemChat {
-            content: message,
-            action_bar: false,
-        })?;
-        self.attacker = None;
-        Ok(())
-    }
-
     /// The player's air (index 1) and score (index 18). `body.rs` has what others see.
     fn send_data(
         &mut self,
@@ -668,7 +566,7 @@ impl Session {
                 let pitch = 2.0 + self.rng.unit() as f32 * 0.4;
                 self.play_sound(SOUND_BURN, 0.4, pitch, out);
             }
-            self.send_hurt(hit.hazard, hit.change, 0.0, out)?;
+            self.send_hurt(hit.hazard, hit.change, None, out)?;
         }
         Ok(())
     }
@@ -737,6 +635,7 @@ impl Session {
             config,
             difficulty: 2,
             attacker: None,
+            wounded: None,
             score: 0,
             sleep: None,
             mode,
@@ -985,8 +884,10 @@ impl Session {
             self.send_health(out)?;
         }
         if change.died {
-            self.send_death(cause, 0.0, out)?;
+            self.send_death(cause, None, out)?;
             self.drop_inventory(out)?;
+        } else {
+            self.wounded = Some(self.ticks);
         }
         Ok(())
     }
@@ -1067,7 +968,7 @@ impl Session {
         }
         let change = self.vitals.tick(self.difficulty);
         if change.damaged {
-            self.send_hurt(Hazard::Starve, change, 0.0, out)
+            self.send_hurt(Hazard::Starve, change, None, out)
         } else if change.vitals_changed {
             self.send_health(out)
         } else {
@@ -1679,7 +1580,7 @@ impl Session {
         &mut self,
         hazard: Hazard,
         change: VitalsChange,
-        fall: f64,
+        fall: Option<&'static str>,
         out: &mut Output,
     ) -> Result<(), SessionError> {
         if change.fresh {
@@ -1689,6 +1590,8 @@ impl Session {
         if change.died {
             self.send_death(hazard.damage_type(), fall, out)?;
             self.drop_inventory(out)?;
+        } else {
+            self.wounded = Some(self.ticks);
         }
         Ok(())
     }
@@ -1739,6 +1642,7 @@ impl Session {
         self.xp_total = 0;
         self.score = 0;
         self.attacker = None;
+        self.wounded = None;
         (self.position, self.yaw) = self.respawn_place(world, out)?;
         self.pitch = 0.0;
         self.center = (
@@ -1965,8 +1869,13 @@ impl Session {
                 if let Some(travel) = travel {
                     self.vitals.travelled(from, position, travel);
                 }
+                self.climbs(world, from, position);
                 if change.damaged {
-                    self.send_hurt(Hazard::Fall, change, fall, out)?;
+                    let name = self.name_of_fall(world, fall);
+                    self.send_hurt(Hazard::Fall, change, Some(name), out)?;
+                }
+                if on_ground {
+                    self.body.climbed = None;
                 }
             }
             self.last_move = Some(position);
@@ -2214,6 +2123,7 @@ impl Session {
                 play_sb::ConfirmTeleport::decode(payload)?;
                 self.last_move = None;
                 self.vitals.reset_fall();
+                self.body.climbed = None;
                 Ok(())
             }
             play_sb::ChunkBatchReceived::ID => {

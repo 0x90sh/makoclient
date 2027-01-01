@@ -250,7 +250,7 @@ impl Session {
             source_direct_id: None,
             source_position: None,
         })?;
-        self.send_death(DAMAGE_GENERIC_KILL, 0.0, out)?;
+        self.send_death(DAMAGE_GENERIC_KILL, None, out)?;
         self.send_health(out)?;
         self.drop_inventory(out)
     }

@@ -112,11 +112,21 @@ fn fluid_height(
 
 fn full_cube(blocks: &BlockRegistry, state: BlockState) -> bool {
     use mako_world_v774::BlockRenderClass;
-    // Only plain opaque cubes: a head in a slab or a stair is left alone.
+    // Only plain opaque cubes: a head in a slab or a stair is left alone. In powder snow a player
+    // freezes and does not suffocate (`die_frozen` of `1.21.11-hazards`).
     blocks.render_class(state) == BlockRenderClass::Opaque
         && blocks.short_name(state).is_some_and(|name| {
             ![
-                "slab", "stairs", "fence", "wall", "door", "path", "farmland", "chest", "bed",
+                "slab",
+                "stairs",
+                "fence",
+                "wall",
+                "door",
+                "path",
+                "farmland",
+                "chest",
+                "bed",
+                "powder_snow",
             ]
             .iter()
             .any(|part| name.contains(part))
