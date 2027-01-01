@@ -1,0 +1,60 @@
+{
+ "name": "comparator_inputs",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-29, 3, -7], "to": [29, 10, 13], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-28, 3, 4], "to": [28, 3, 12], "state": "minecraft:stone"},
+  {"from": [-26, 4, 7], "to": [-26, 4, 7], "state": "minecraft:comparator[facing=north,mode=subtract]"},
+  {"from": [-26, 4, 8], "to": [-26, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-26, 4, 6], "to": [-26, 4, 6], "state": "minecraft:redstone_block"},
+  {"from": [-22, 4, 7], "to": [-22, 4, 7], "state": "minecraft:comparator[facing=north,mode=subtract]"},
+  {"from": [-22, 4, 8], "to": [-22, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-22, 4, 6], "to": [-22, 4, 6], "state": "minecraft:redstone_block"},
+  {"from": [-18, 4, 7], "to": [-18, 4, 7], "state": "minecraft:comparator[facing=north,mode=subtract]"},
+  {"from": [-18, 4, 8], "to": [-18, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-18, 4, 6], "to": [-18, 4, 6], "state": "minecraft:redstone_block"},
+  {"from": [-14, 4, 7], "to": [-14, 4, 7], "state": "minecraft:comparator[facing=north,mode=subtract]"},
+  {"from": [-14, 4, 8], "to": [-14, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-14, 4, 6], "to": [-14, 4, 6], "state": "minecraft:redstone_block"},
+  {"from": [-10, 4, 7], "to": [-10, 4, 7], "state": "minecraft:comparator[facing=north,mode=subtract]"},
+  {"from": [-10, 4, 8], "to": [-10, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-10, 4, 6], "to": [-10, 4, 6], "state": "minecraft:redstone_block"},
+  {"from": [-6, 4, 7], "to": [-6, 4, 7], "state": "minecraft:comparator[facing=north,mode=subtract]"},
+  {"from": [-6, 4, 8], "to": [-6, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-6, 4, 6], "to": [-6, 4, 6], "state": "minecraft:redstone_block"},
+  {"from": [-2, 4, 7], "to": [-2, 4, 7], "state": "minecraft:comparator[facing=north,mode=subtract]"},
+  {"from": [-2, 4, 8], "to": [-2, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-2, 4, 6], "to": [-2, 4, 6], "state": "minecraft:redstone_block"},
+  {"from": [2, 4, 7], "to": [2, 4, 7], "state": "minecraft:comparator[facing=north,mode=subtract]"},
+  {"from": [2, 4, 8], "to": [2, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [2, 4, 6], "to": [2, 4, 6], "state": "minecraft:redstone_block"},
+  {"from": [6, 4, 7], "to": [6, 4, 7], "state": "minecraft:comparator[facing=north,mode=subtract]"},
+  {"from": [6, 4, 8], "to": [6, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [6, 4, 6], "to": [6, 4, 6], "state": "minecraft:redstone_block"},
+  {"from": [10, 4, 7], "to": [10, 4, 7], "state": "minecraft:comparator[facing=north,mode=subtract]"},
+  {"from": [10, 4, 8], "to": [10, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [10, 4, 6], "to": [10, 4, 6], "state": "minecraft:redstone_block"}
+ ],
+ "block_log": {
+  "box": [-29, 2, 3, 29, 6, 13],
+  "ticks": 40,
+  "at": [
+   {"tick": 5, "commands": ["setblock -27 4 7 minecraft:redstone_wire strict", "setblock -23 4 7 minecraft:redstone_block strict", "setblock -19 4 7 minecraft:redstone_torch strict", "setblock -15 4 7 minecraft:lever[face=floor,facing=north,powered=true] strict", "setblock -11 4 7 minecraft:stone_button[face=floor,facing=north,powered=true] strict", "setblock -7 4 7 minecraft:repeater[delay=1,facing=west,locked=false,powered=true] strict", "setblock -3 4 7 minecraft:repeater[delay=1,facing=east,locked=false,powered=true] strict", "setblock 1 4 7 minecraft:comparator[facing=west,mode=compare,powered=false] strict", "setblock 5 4 7 minecraft:stone strict", "setblock 9 4 7 minecraft:redstone_lamp[lit=true] strict"]},
+   {"tick": 8, "commands": ["setblock -26 5 7 minecraft:glass", "setblock -22 5 7 minecraft:glass", "setblock -18 5 7 minecraft:glass", "setblock -14 5 7 minecraft:glass", "setblock -10 5 7 minecraft:glass", "setblock -6 5 7 minecraft:glass", "setblock -2 5 7 minecraft:glass", "setblock 2 5 7 minecraft:glass", "setblock 6 5 7 minecraft:glass", "setblock 10 5 7 minecraft:glass"]},
+   {"tick": 25, "commands": ["setblock -27 4 7 minecraft:air", "setblock -23 4 7 minecraft:air", "setblock -19 4 7 minecraft:air", "setblock -15 4 7 minecraft:air", "setblock -11 4 7 minecraft:air", "setblock -7 4 7 minecraft:air", "setblock -3 4 7 minecraft:air", "setblock 1 4 7 minecraft:air", "setblock 5 4 7 minecraft:air", "setblock 9 4 7 minecraft:air"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 45, "keys": ""}
+ ]
+}

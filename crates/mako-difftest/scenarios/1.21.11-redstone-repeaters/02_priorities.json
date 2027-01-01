@@ -1,0 +1,65 @@
+{
+ "name": "priorities",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-29, 3, -7], "to": [29, 10, 13], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-28, 3, 4], "to": [28, 3, 12], "state": "minecraft:stone"},
+  {"from": [-26, 4, 6], "to": [-26, 4, 6], "state": "minecraft:repeater[facing=north]"},
+  {"from": [-26, 4, 7], "to": [-26, 4, 7], "state": "minecraft:repeater[facing=north]"},
+  {"from": [-26, 4, 8], "to": [-26, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-22, 4, 6], "to": [-22, 4, 6], "state": "minecraft:repeater[facing=north]"},
+  {"from": [-22, 4, 7], "to": [-22, 4, 7], "state": "minecraft:repeater[facing=east]"},
+  {"from": [-22, 4, 8], "to": [-22, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-18, 4, 6], "to": [-18, 4, 6], "state": "minecraft:repeater[facing=north]"},
+  {"from": [-18, 4, 7], "to": [-18, 4, 7], "state": "minecraft:repeater[facing=south]"},
+  {"from": [-18, 4, 8], "to": [-18, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-14, 4, 6], "to": [-14, 4, 6], "state": "minecraft:repeater[facing=north]"},
+  {"from": [-14, 4, 7], "to": [-14, 4, 7], "state": "minecraft:comparator[facing=north]"},
+  {"from": [-14, 4, 8], "to": [-14, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-10, 4, 6], "to": [-10, 4, 6], "state": "minecraft:repeater[facing=north]"},
+  {"from": [-10, 4, 7], "to": [-10, 4, 7], "state": "minecraft:comparator[facing=east]"},
+  {"from": [-10, 4, 8], "to": [-10, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-6, 4, 6], "to": [-6, 4, 6], "state": "minecraft:comparator[facing=north]"},
+  {"from": [-6, 4, 7], "to": [-6, 4, 7], "state": "minecraft:repeater[facing=north]"},
+  {"from": [-6, 4, 8], "to": [-6, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-2, 4, 6], "to": [-2, 4, 6], "state": "minecraft:comparator[facing=north]"},
+  {"from": [-2, 4, 7], "to": [-2, 4, 7], "state": "minecraft:repeater[facing=east]"},
+  {"from": [-2, 4, 8], "to": [-2, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [2, 4, 6], "to": [2, 4, 6], "state": "minecraft:comparator[facing=north]"},
+  {"from": [2, 4, 7], "to": [2, 4, 7], "state": "minecraft:comparator[facing=north]"},
+  {"from": [2, 4, 8], "to": [2, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [6, 4, 6], "to": [6, 4, 6], "state": "minecraft:comparator[facing=north]"},
+  {"from": [6, 4, 7], "to": [6, 4, 7], "state": "minecraft:redstone_wire"},
+  {"from": [6, 4, 8], "to": [6, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [10, 4, 6], "to": [10, 4, 6], "state": "minecraft:repeater[facing=north]"},
+  {"from": [10, 4, 7], "to": [10, 4, 7], "state": "minecraft:redstone_wire"},
+  {"from": [10, 4, 8], "to": [10, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [14, 4, 6], "to": [14, 4, 6], "state": "minecraft:comparator[facing=north]"},
+  {"from": [14, 4, 7], "to": [14, 4, 7], "state": "minecraft:stone"},
+  {"from": [14, 4, 8], "to": [14, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [18, 4, 6], "to": [18, 4, 6], "state": "minecraft:repeater[facing=north]"},
+  {"from": [18, 4, 7], "to": [18, 4, 7], "state": "minecraft:stone"},
+  {"from": [18, 4, 8], "to": [18, 4, 8], "state": "minecraft:redstone_wire"}
+ ],
+ "block_log": {
+  "box": [-29, 2, 3, 29, 5, 13],
+  "ticks": 40,
+  "at": [
+   {"tick": 5, "commands": ["setblock -26 4 5 minecraft:redstone_block", "setblock -22 4 5 minecraft:redstone_block", "setblock -18 4 5 minecraft:redstone_block", "setblock -14 4 5 minecraft:redstone_block", "setblock -10 4 5 minecraft:redstone_block", "setblock -6 4 5 minecraft:redstone_block", "setblock -2 4 5 minecraft:redstone_block", "setblock 2 4 5 minecraft:redstone_block", "setblock 6 4 5 minecraft:redstone_block", "setblock 10 4 5 minecraft:redstone_block", "setblock 14 4 5 minecraft:redstone_block", "setblock 18 4 5 minecraft:redstone_block"]},
+   {"tick": 20, "commands": ["setblock -26 4 5 minecraft:air", "setblock -22 4 5 minecraft:air", "setblock -18 4 5 minecraft:air", "setblock -14 4 5 minecraft:air", "setblock -10 4 5 minecraft:air", "setblock -6 4 5 minecraft:air", "setblock -2 4 5 minecraft:air", "setblock 2 4 5 minecraft:air", "setblock 6 4 5 minecraft:air", "setblock 10 4 5 minecraft:air", "setblock 14 4 5 minecraft:air", "setblock 18 4 5 minecraft:air"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 45, "keys": ""}
+ ]
+}

@@ -1,0 +1,68 @@
+{
+ "name": "reading_times",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-29, 3, -7], "to": [29, 10, 10], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-28, 3, 4], "to": [28, 3, 9], "state": "minecraft:stone"},
+  {"from": [-26, 4, 6], "to": [-26, 4, 6], "state": "minecraft:comparator[facing=north]"},
+  {"from": [-26, 4, 7], "to": [-26, 4, 7], "state": "minecraft:redstone_wire"},
+  {"from": [-22, 4, 6], "to": [-22, 4, 6], "state": "minecraft:stone"},
+  {"from": [-22, 4, 7], "to": [-22, 4, 7], "state": "minecraft:comparator[facing=north]"},
+  {"from": [-22, 4, 8], "to": [-22, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-18, 4, 6], "to": [-18, 4, 6], "state": "minecraft:comparator[facing=north]"},
+  {"from": [-18, 4, 7], "to": [-18, 4, 7], "state": "minecraft:redstone_wire"},
+  {"from": [-14, 4, 6], "to": [-14, 4, 6], "state": "minecraft:stone"},
+  {"from": [-14, 4, 7], "to": [-14, 4, 7], "state": "minecraft:comparator[facing=north]"},
+  {"from": [-14, 4, 8], "to": [-14, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-10, 4, 6], "to": [-10, 4, 6], "state": "minecraft:comparator[facing=north]"},
+  {"from": [-10, 4, 7], "to": [-10, 4, 7], "state": "minecraft:redstone_wire"},
+  {"from": [-6, 4, 6], "to": [-6, 4, 6], "state": "minecraft:stone"},
+  {"from": [-6, 4, 7], "to": [-6, 4, 7], "state": "minecraft:comparator[facing=north]"},
+  {"from": [-6, 4, 8], "to": [-6, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-2, 4, 6], "to": [-2, 4, 6], "state": "minecraft:comparator[facing=north]"},
+  {"from": [-2, 4, 7], "to": [-2, 4, 7], "state": "minecraft:redstone_wire"},
+  {"from": [2, 4, 6], "to": [2, 4, 6], "state": "minecraft:stone"},
+  {"from": [2, 4, 7], "to": [2, 4, 7], "state": "minecraft:comparator[facing=north]"},
+  {"from": [2, 4, 8], "to": [2, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [6, 4, 6], "to": [6, 4, 6], "state": "minecraft:comparator[facing=north]"},
+  {"from": [6, 4, 7], "to": [6, 4, 7], "state": "minecraft:redstone_wire"},
+  {"from": [10, 4, 6], "to": [10, 4, 6], "state": "minecraft:stone"},
+  {"from": [10, 4, 7], "to": [10, 4, 7], "state": "minecraft:comparator[facing=north]"},
+  {"from": [10, 4, 8], "to": [10, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [14, 4, 6], "to": [14, 4, 6], "state": "minecraft:comparator[facing=north]"},
+  {"from": [14, 4, 7], "to": [14, 4, 7], "state": "minecraft:redstone_wire"},
+  {"from": [18, 4, 6], "to": [18, 4, 6], "state": "minecraft:stone"},
+  {"from": [18, 4, 7], "to": [18, 4, 7], "state": "minecraft:comparator[facing=north]"},
+  {"from": [18, 4, 8], "to": [18, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [22, 4, 6], "to": [22, 4, 6], "state": "minecraft:comparator[facing=north]"},
+  {"from": [22, 4, 7], "to": [22, 4, 7], "state": "minecraft:redstone_wire"},
+  {"from": [26, 4, 6], "to": [26, 4, 6], "state": "minecraft:stone"},
+  {"from": [26, 4, 7], "to": [26, 4, 7], "state": "minecraft:comparator[facing=north]"},
+  {"from": [26, 4, 8], "to": [26, 4, 8], "state": "minecraft:redstone_wire"}
+ ],
+ "block_log": {
+  "box": [-29, 2, 3, 29, 5, 10],
+  "ticks": 60,
+  "at": [
+   {"tick": 5, "commands": ["setblock -26 4 5 minecraft:cake", "setblock -22 4 5 minecraft:cake", "setblock -18 4 5 minecraft:water_cauldron[level=3]", "setblock -14 4 5 minecraft:water_cauldron[level=3]", "setblock -10 4 5 minecraft:composter[level=4]", "setblock -6 4 5 minecraft:composter[level=4]", "setblock -2 4 5 minecraft:beehive[facing=north,honey_level=5]", "setblock 2 4 5 minecraft:beehive[facing=north,honey_level=5]", "setblock 6 4 5 minecraft:respawn_anchor[charges=1]", "setblock 10 4 5 minecraft:respawn_anchor[charges=1]", "setblock 14 4 5 minecraft:end_portal_frame", "setblock 18 4 5 minecraft:end_portal_frame", "setblock 22 4 5 minecraft:copper_bulb", "setblock 26 4 5 minecraft:copper_bulb"]},
+   {"tick": 15, "commands": ["setblock -26 4 5 minecraft:cake[bites=3]", "setblock -22 4 5 minecraft:cake[bites=3]", "setblock -18 4 5 minecraft:water_cauldron[level=1]", "setblock -14 4 5 minecraft:water_cauldron[level=1]", "setblock -10 4 5 minecraft:composter[level=5]", "setblock -6 4 5 minecraft:composter[level=5]", "setblock -2 4 5 minecraft:beehive", "setblock 2 4 5 minecraft:beehive", "setblock 6 4 5 minecraft:respawn_anchor[charges=4]", "setblock 10 4 5 minecraft:respawn_anchor[charges=4]", "setblock 14 4 5 minecraft:end_portal_frame[eye=true,facing=north]", "setblock 18 4 5 minecraft:end_portal_frame[eye=true,facing=north]", "setblock 22 4 5 minecraft:waxed_copper_bulb", "setblock 26 4 5 minecraft:waxed_copper_bulb"]},
+   {"tick": 25, "commands": ["setblock -26 4 5 minecraft:cake[bites=6]", "setblock -22 4 5 minecraft:cake[bites=6]", "setblock -18 4 5 minecraft:cauldron", "setblock -14 4 5 minecraft:cauldron", "setblock -10 4 5 minecraft:composter[level=6]", "setblock -6 4 5 minecraft:composter[level=6]", "setblock -2 4 5 minecraft:bee_nest[facing=north,honey_level=2]", "setblock 2 4 5 minecraft:bee_nest[facing=north,honey_level=2]", "setblock 6 4 5 minecraft:respawn_anchor", "setblock 10 4 5 minecraft:respawn_anchor", "setblock 14 4 5 minecraft:stone", "setblock 18 4 5 minecraft:stone", "setblock 22 4 5 minecraft:air", "setblock 26 4 5 minecraft:air"]},
+   {"tick": 35, "commands": ["setblock -26 4 5 minecraft:air", "setblock -22 4 5 minecraft:air", "setblock -18 4 5 minecraft:powder_snow_cauldron[level=2]", "setblock -14 4 5 minecraft:powder_snow_cauldron[level=2]", "setblock -10 4 5 minecraft:composter", "setblock -6 4 5 minecraft:composter", "setblock -2 4 5 minecraft:stone", "setblock 2 4 5 minecraft:stone", "setblock 6 4 5 minecraft:air", "setblock 10 4 5 minecraft:air", "setblock 14 4 5 minecraft:end_portal_frame[eye=true,facing=north]", "setblock 18 4 5 minecraft:end_portal_frame[eye=true,facing=north]", "setblock 22 4 5 minecraft:stone", "setblock 26 4 5 minecraft:stone"]},
+   {"tick": 46, "commands": ["setblock -26 4 5 minecraft:cake", "setblock -22 4 5 minecraft:cake", "setblock -18 4 5 minecraft:water_cauldron[level=3]", "setblock -14 4 5 minecraft:water_cauldron[level=3]", "setblock -10 4 5 minecraft:composter[level=4]", "setblock -6 4 5 minecraft:composter[level=4]", "setblock -2 4 5 minecraft:beehive[facing=north,honey_level=5]", "setblock 2 4 5 minecraft:beehive[facing=north,honey_level=5]", "setblock 6 4 5 minecraft:respawn_anchor[charges=1]", "setblock 10 4 5 minecraft:respawn_anchor[charges=1]", "setblock 14 4 5 minecraft:end_portal_frame", "setblock 18 4 5 minecraft:end_portal_frame", "setblock 22 4 5 minecraft:copper_bulb", "setblock 26 4 5 minecraft:copper_bulb"]},
+   {"tick": 47, "commands": ["setblock -26 4 5 minecraft:cake[bites=3]", "setblock -22 4 5 minecraft:cake[bites=3]", "setblock -18 4 5 minecraft:water_cauldron[level=1]", "setblock -14 4 5 minecraft:water_cauldron[level=1]", "setblock -10 4 5 minecraft:composter[level=5]", "setblock -6 4 5 minecraft:composter[level=5]", "setblock -2 4 5 minecraft:beehive", "setblock 2 4 5 minecraft:beehive", "setblock 6 4 5 minecraft:respawn_anchor[charges=4]", "setblock 10 4 5 minecraft:respawn_anchor[charges=4]", "setblock 14 4 5 minecraft:end_portal_frame[eye=true,facing=north]", "setblock 18 4 5 minecraft:end_portal_frame[eye=true,facing=north]", "setblock 22 4 5 minecraft:waxed_copper_bulb", "setblock 26 4 5 minecraft:waxed_copper_bulb"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 65, "keys": ""}
+ ]
+}
