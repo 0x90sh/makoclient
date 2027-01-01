@@ -53,17 +53,19 @@ fn tile_texel(tile: Tile, texel: vec2<f32>, level: f32) -> vec4<f32> {
     let far = ceil(level);
     let far_edge = 0.5 * exp2(far);
     let at = clamp(texel, tile.first + far_edge, tile.end - far_edge);
-    // Away from the tile's border the sampler blends both copies in one read.
-    if all(at == texel) || level == far {
-        return textureSampleLevel(atlas, atlas_sampler, at * tile.size, level);
-    }
+    // Away from the tile's border the sampler blends both copies in one read, and the second read
+    // counts for nothing. A branch around it would make the reads of a pixel wait for each other.
+    let whole = all(at == texel) || level == far;
     let near_edge = 0.5 * far_edge;
     let near_at = clamp(texel, tile.first + near_edge, tile.end - near_edge);
-    return mix(
-        textureSampleLevel(atlas, atlas_sampler, near_at * tile.size, far - 1.0),
-        textureSampleLevel(atlas, atlas_sampler, at * tile.size, far),
-        level - far + 1.0,
+    let first_read = textureSampleLevel(
+        atlas,
+        atlas_sampler,
+        select(near_at, at, whole) * tile.size,
+        select(far - 1.0, level, whole),
     );
+    let far_read = textureSampleLevel(atlas, atlas_sampler, at * tile.size, far);
+    return mix(first_read, far_read, select(level - far + 1.0, 0.0, whole));
 }
 
 // Texture Filtering "RGSS", fitted to the real client (oracle run 52304325572): four smooth reads
