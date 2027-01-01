@@ -38,7 +38,11 @@ export default {
       url.pathname = url.pathname.slice(0, -".html".length);
       return env.ASSETS.fetch(new Request(url, request));
     }
-    const response = await env.ASSETS.fetch(request);
+    const asset = await env.ASSETS.fetch(request);
+    if (asset.status === 307) {
+      return new Response(null, { status: 301, headers: asset.headers });
+    }
+    const response = url.pathname.startsWith("/assets/") ? withAssetCache(asset) : asset;
     if (!url.pathname.endsWith(".mp4")) {
       return response;
     }
@@ -156,6 +160,13 @@ async function releaseFile(pattern) {
     }
   } catch {}
   return null;
+}
+
+function withAssetCache(response) {
+  if (response.status !== 200 && response.status !== 304) return response;
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "public, max-age=86400");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 function withAcceptRanges(response) {
