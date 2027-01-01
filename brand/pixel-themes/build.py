@@ -93,6 +93,6 @@ for n, (key, (item, label, hint, about, tags)) in enumerate(CAPES.items()):
     info = PngInfo()
     info.add_text("frame_ms", "1000")
     im.convert("RGBA").save(d / "hd.png", pnginfo=info, optimize=True)
-    cape = dict(item=item, label=label, hint=hint, locked="Not out yet", about=about, order=100 + 10 * n, category="cape",
-                tags=tags, added="2026-12-30", creator=None, collection=None, source="private", price_coins=None)
+    cape = dict(item=item, label=label, hint=hint, locked="Buy it in the Store", about=about, order=100 + 10 * n, category="cape",
+                tags=tags, added="2026-12-30", creator=None, collection=None, source="coins", price_coins=800)
     (d / "cape.json").write_text(json.dumps(cape, indent=2) + "\n", encoding="utf-8", newline="\n")

@@ -40,13 +40,17 @@ python build.py raw .
 
 ## Publish the capes
 
-At release time, from the repository root in PowerShell, as described in [../capes/README.md](../capes/README.md):
+The capes are sold for Mako Coins. The price is not fixed yet, `cape.json` says 800.
 
-```
-tools\publish-cosmetics.ps1 brand\pixel-themes\capes\moonlit_lake
-tools\publish-cosmetics.ps1 brand\pixel-themes\capes\sakura_lake
-tools\publish-cosmetics.ps1 brand\pixel-themes\capes\autumn_river
-tools\publish-cosmetics.ps1 brand\pixel-themes\capes\winter_cabin
-```
+Players get them from the Mako server, through the admin dashboard. No client update is needed.
 
-Each `cape.json` has `source: private`: only players who own the cape see it. The capes are earned as a reward, not free; the condition is not decided.
+1. In PowerShell 7, from the repository root, pack the four folders:
+   ```
+   Compress-Archive -Path brand\pixel-themes\capes\moonlit_lake, brand\pixel-themes\capes\sakura_lake, brand\pixel-themes\capes\autumn_river, brand\pixel-themes\capes\winter_cabin -DestinationPath $env:TEMP\theme-capes.zip -Force
+   ```
+2. Open `https://admin.makoclient.com`, page Cosmetics, Upload, and choose the zip. The four capes appear as drafts with the price from `cape.json`.
+3. Open each cape, check the picture and the price, and choose Publish.
+
+Players see them in the Store of the game after the next start of the game.
+
+`tools/publish-cosmetics.ps1` writes the old list on `updates.makoclient.com`. Only versions up to 0.1.35 read it, and they cannot buy these capes, so do not use it for them.
