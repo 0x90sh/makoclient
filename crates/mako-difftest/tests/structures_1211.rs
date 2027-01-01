@@ -136,6 +136,43 @@ fn compare_grid(finder: &StartFinder, seed: &str, golden: &Value, report: &mut R
     }
 }
 
+fn compare_portals(finder: &StartFinder, seed: &str, golden: &Value, report: &mut Report) {
+    let mut worker = finder.new_worker();
+    for start in list(&golden["grid"]["starts"]) {
+        let piece = &start["children"][0];
+        if piece["VerticalPlacement"].is_null() {
+            continue;
+        }
+        let key = (
+            text(&start["id"]).to_owned(),
+            int(&start["cx"]),
+            int(&start["cz"]),
+        );
+        let ours = finder
+            .data()
+            .structures
+            .get(&key.0)
+            .and_then(|s| finder.portal_start(s, key.1, key.2, &mut worker));
+        let mirror = piece["Mirror"].as_str() == Some("FRONT_BACK");
+        let air_pocket = int(&piece["Properties"]["air_pocket"]) == 1;
+        let position = ["TPX", "TPY", "TPZ"].map(|k| int(&piece[k]));
+        let [same, high] = [false, true].map(|height| {
+            ours.as_ref().is_some_and(|o| {
+                piece["Template"].as_str() == Some(o.piece.template.as_str())
+                    && piece["Rotation"].as_str() == Some(rotation_name(o.piece.rotation))
+                    && mirror == o.piece.mirrored
+                    && air_pocket == o.air_pocket
+                    && (!height || position == o.piece.position)
+            })
+        });
+        if !high {
+            println!("{key:?}: ours {ours:?}, real {piece}");
+        }
+        report.note(seed, "first piece", &key, same);
+        report.note(seed, "height", &key, high);
+    }
+}
+
 fn compare_jigsaw(finder: &StartFinder, seed: &str, golden: &Value, report: &mut Report) {
     let mut worker = finder.new_worker();
     for start in list(&golden["grid"]["starts"]) {
@@ -208,6 +245,7 @@ fn structure_starts_match_vanilla() {
         compare_locate(&finder, &seed, &golden, &mut report);
         compare_grid(&finder, &seed, &golden, &mut report);
         compare_jigsaw(&finder, &seed, &golden, &mut report);
+        compare_portals(&finder, &seed, &golden, &mut report);
         seeds.insert(seed);
     }
 

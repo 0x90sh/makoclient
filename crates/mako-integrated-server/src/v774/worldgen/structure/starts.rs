@@ -5,6 +5,11 @@
 //!   and 3 in the set file give its `nextInt(5) >= 2`); trying the rest of the list after a failed
 //!   biome check: Minecraft Wiki "Structure set" (oldid 3850209);
 //! - the biome sample point of each kind: `isViableStructurePos` and `getVariant`;
+//! - temples need dry corners: `isViableStructureTerrain` has the sizes; the height was measured in
+//!   run 53170116238: 8 temples the real game leaves out have a corner whose top block is below sea
+//!   level, 8 it places have none;
+//! - the first jigsaw piece lies one block below the drawn or projected height, and its start
+//!   jigsaw goes on that height: 584 starts of the same run;
 //! - the biome preference of rings: `locateBiome` (quart cells, radius 112 blocks, reservoir
 //!   choice).
 //!
@@ -23,11 +28,15 @@ use super::super::density::{Eval, Options};
 use super::super::noise::PerlinRandom;
 use super::data::{Placement, Structure, StructureData, StructureSet};
 use super::placement::{is_placement_chunk, large_feature_random, ring_chunks};
+use super::portal::{Ground, PortalStart, portal_start};
 use super::template::Rotation;
 
 const RING_SEARCH_QUARTS: i32 = 112 >> 2;
 const MONUMENT_RADIUS: i32 = 29;
 const MONUMENT_FLOOR_Y: i32 = 36;
+const MANSION_LOWEST: i32 = 60;
+const DESERT_PYRAMID: (i32, i32) = (21, 21);
+const JUNGLE_TEMPLE: (i32, i32) = (12, 15);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Start {
@@ -58,6 +67,33 @@ pub struct StartWorker {
     biome: BiomeEval,
     eval: Eval,
     column: Vec<f64>,
+    chunk: Option<(i32, i32)>,
+    at: Option<(i32, i32)>,
+}
+
+struct Terrain<'a> {
+    finder: &'a StartFinder,
+    worker: &'a mut StartWorker,
+}
+
+impl Ground for Terrain<'_> {
+    fn free(&mut self, x: i32, z: i32, water_counts: bool) -> i32 {
+        let surface = if water_counts {
+            Surface::World
+        } else {
+            Surface::OceanFloor
+        };
+        self.finder.height(x, z, surface, self.worker)
+    }
+
+    fn filled(&mut self, [x, y, z]: [i32; 3], water_counts: bool) -> bool {
+        self.finder.load_column(x, z, self.worker);
+        let solid = usize::try_from(y - self.finder.shape.min_y)
+            .ok()
+            .and_then(|i| self.worker.column.get(i))
+            .is_some_and(|d| *d > 0.0);
+        solid || (water_counts && y < self.finder.shape.sea_level)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -109,6 +145,8 @@ impl StartFinder {
             biome: self.biomes.new_eval(),
             eval: self.shape.new_eval(),
             column: vec![0.0; self.shape.height as usize],
+            chunk: None,
+            at: None,
         }
     }
 
@@ -221,11 +259,22 @@ impl StartFinder {
             .collect()
     }
 
-    fn height(&self, x: i32, z: i32, surface: Surface, worker: &mut StartWorker) -> i32 {
+    fn load_column(&self, x: i32, z: i32, worker: &mut StartWorker) {
+        if worker.at == Some((x, z)) {
+            return;
+        }
         let (cx, cz) = (x >> 4, z >> 4);
-        self.shape.prepare_chunk(cx, cz, &mut worker.eval);
+        if worker.chunk != Some((cx, cz)) {
+            self.shape.prepare_chunk(cx, cz, &mut worker.eval);
+            worker.chunk = Some((cx, cz));
+        }
         self.shape
             .column_density(cx, cz, x & 15, z & 15, &mut worker.eval, &mut worker.column);
+        worker.at = Some((x, z));
+    }
+
+    fn height(&self, x: i32, z: i32, surface: Surface, worker: &mut StartWorker) -> i32 {
+        self.load_column(x, z, worker);
         let solid = worker
             .column
             .iter()
@@ -256,6 +305,26 @@ impl StartFinder {
                 Some(start) => start.center,
                 None => return false,
             },
+            "minecraft:ruined_portal" => match self.portal_start(structure, cx, cz, worker) {
+                Some(start) => start.center.into(),
+                None => return false,
+            },
+            "minecraft:desert_pyramid" => {
+                if !self.dry_corners(cx, cz, DESERT_PYRAMID, worker) {
+                    return false;
+                }
+                (x, self.height(x, z, Surface::World, worker), z)
+            }
+            "minecraft:jungle_temple" => {
+                if !self.dry_corners(cx, cz, JUNGLE_TEMPLE, worker) {
+                    return false;
+                }
+                (x, self.height(x, z, Surface::World, worker), z)
+            }
+            "minecraft:woodland_mansion" => match self.mansion_center(cx, cz, worker) {
+                Some(point) => point,
+                None => return false,
+            },
             "minecraft:ocean_monument" => return self.monument_allows(structure, x, z, worker),
             "minecraft:ocean_ruin" | "minecraft:buried_treasure" => {
                 (x, self.height(x, z, Surface::OceanFloor, worker), z)
@@ -273,6 +342,51 @@ impl StartFinder {
         };
         let biome = self.biome_at(x, y, z, worker);
         structure.biomes.contains(biome)
+    }
+
+    /// The top block of each corner column must lie at sea level or above.
+    fn dry_corners(&self, cx: i32, cz: i32, size: (i32, i32), worker: &mut StartWorker) -> bool {
+        let (x, z) = (cx * 16, cz * 16);
+        [(0, 0), (size.0, 0), (0, size.1), size]
+            .iter()
+            .all(|&(dx, dz)| {
+                let free = self.height(x + dx, z + dz, Surface::World, worker);
+                free > self.shape.sea_level
+            })
+    }
+
+    fn mansion_center(
+        &self,
+        cx: i32,
+        cz: i32,
+        worker: &mut StartWorker,
+    ) -> Option<(i32, i32, i32)> {
+        let (x, z) = (cx * 16 + 7, cz * 16 + 7);
+        let (dx, dz) = match large_feature_random(self.seed, cx, cz).next_int(4) {
+            0 => (-5, 5),
+            1 => (-5, -5),
+            2 => (5, -5),
+            _ => (5, 5),
+        };
+        let y = [(0, 0), (dx, 0), (0, dz), (dx, dz)]
+            .iter()
+            .map(|&(dx, dz)| self.height(x + dx, z + dz, Surface::World, worker))
+            .min()?;
+        (y >= MANSION_LOWEST).then_some((x, y, z))
+    }
+
+    pub fn portal_start(
+        &self,
+        structure: &Structure,
+        cx: i32,
+        cz: i32,
+        worker: &mut StartWorker,
+    ) -> Option<PortalStart> {
+        let mut ground = Terrain {
+            finder: self,
+            worker,
+        };
+        portal_start(&self.data, structure, self.seed, (cx, cz), &mut ground)
     }
 
     fn monument_allows(
@@ -372,7 +486,7 @@ impl StartFinder {
         Some(JigsawStart {
             template: full_id(location),
             rotation,
-            position: [cx * 16 - moved[0], y, cz * 16 - moved[2]],
+            position: [cx * 16 - moved[0], y - 1 - moved[1], cz * 16 - moved[2]],
             center: (x, y, z),
         })
     }

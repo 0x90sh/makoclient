@@ -9,10 +9,14 @@
 //! - Template NBT layout: Minecraft Wiki "Structure file". See [`template`].
 
 pub mod data;
+pub mod piece;
 pub mod placement;
+pub mod portal;
 pub mod starts;
 pub mod template;
 
 pub use data::{Placement, Reduction, Structure, StructureData, StructureSet};
+pub use piece::Piece;
+pub use portal::{PortalPlace, PortalStart};
 pub use starts::{JigsawStart, Start, StartFinder, StartWorker};
 pub use template::{Rotation, Template};
