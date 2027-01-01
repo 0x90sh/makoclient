@@ -664,6 +664,45 @@ fn accounts_scene(
     }
 }
 
+/// A world with a damaged player file, one that lost its chunk file, and one whose damaged chunk file
+/// has no older copy.
+fn damaged_world(
+    menu: &mut crate::menu::Menu,
+    saves: &mako_integrated_server::Saves,
+    name: &str,
+) -> Result<()> {
+    use mako_integrated_server as server;
+    let now = server::now_ms();
+    let (folder, _) = saves.create("Castle", 4, server::GameMode::Survival, now)?;
+    let dir = saves.dir(&folder)?;
+    let mut store = server::ChunkStore::default();
+    let sections = Vec::new();
+    store.insert(0, 0, server::SavedChunk { sections });
+    server::write_chunks(&dir, &store)?;
+    server::write_player(&dir, &server::PlayerData::default())?;
+    server::copy_at_closing(&dir);
+    match name {
+        "worlds-damaged" => std::fs::write(dir.join("player.json"), "{ cut")?,
+        "worlds-missing" => std::fs::remove_file(dir.join("chunks.bin"))?,
+        _ => {
+            std::fs::write(dir.join("chunks.bin"), "{ cut")?;
+            std::fs::remove_file(dir.join("chunks.bin.old"))?;
+        }
+    }
+    let opened = saves.open(&folder).map(drop);
+    let error = opened
+        .and_then(|()| server::read_player(&dir).map(drop))
+        .err()
+        .context("the world is not damaged")?;
+    let damage = saves.damage(&folder, &error).context("not damage")?;
+    if damage.has_a_way_out() {
+        menu.ask_about_damage(&folder, damage);
+    } else {
+        menu.show_world_error(damage.no_way_out().into());
+    }
+    Ok(())
+}
+
 fn worlds_scene(
     menu: &mut crate::menu::Menu,
     name: &str,
@@ -691,6 +730,7 @@ fn worlds_scene(
     match name {
         "worlds-create" => click(menu, w / 2.0 + 6.0, h - 50.0),
         "worlds-delete" => click(menu, w / 2.0 - 74.0, h - 26.0),
+        "worlds-damaged" | "worlds-missing" | "worlds-closed" => damaged_world(menu, &saves, name)?,
         _ => {}
     }
     Ok(guard)
@@ -4989,6 +5029,9 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         | "worlds"
         | "worlds-create"
         | "worlds-delete"
+        | "worlds-damaged"
+        | "worlds-missing"
+        | "worlds-closed"
         | "accounts"
         | "accounts-remove"
         | "accounts-adding"
@@ -5094,9 +5137,13 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             .unwrap_or(mako_mods::DEFAULT_ACCENT);
         let opened = std::time::Instant::now();
         let lang = Arc::new(Translations::default());
-        let notice = matches!(name, "title-coins" | "title-unlocked");
+        let notice = matches!(
+            name,
+            "title-coins" | "title-unlocked" | "worlds-damaged" | "worlds-missing"
+        );
         if notice {
-            // The notice starts with the first picture and has faded in one second later.
+            // The notice starts with the first picture and has faded in one second later. The buttons
+            // of a question work half a second after it was first seen.
             title.draw(ui, &font, opened, accent, &lang);
             ui.discard();
         }
