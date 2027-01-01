@@ -15,6 +15,7 @@ use winit::keyboard::KeyCode;
 
 use crate::v774_chat::{FlatSpan, MARK_ITALIC, wrap_spans};
 use crate::v774_containers::{ContainerTextures, Sprite};
+use crate::v774_edit::Mods;
 use crate::v774_frames::{self, Behind};
 use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, shadowed};
@@ -226,6 +227,22 @@ impl WorldScreen {
     #[cfg(test)]
     pub fn message(&self) -> Option<&str> {
         self.message.as_deref()
+    }
+
+    /// What the text box of the page holds and where its cursor is.
+    #[cfg(test)]
+    fn typed(&self) -> Option<(String, usize)> {
+        let text = match &self.page {
+            Page::List => &self.search,
+            Page::Edit(name) => name,
+            Page::Create(draft) => match draft.tab {
+                Tab::Game => &draft.name,
+                Tab::World => &draft.seed,
+                Tab::More => return None,
+            },
+            Page::Delete => return None,
+        };
+        Some((text.clone(), text.chars().count()))
     }
 
     fn refresh(&mut self) {
@@ -577,7 +594,13 @@ impl WorldScreen {
     }
 
     /// Keyboard on the world screen; `text` is what the key typed.
-    pub fn key(&mut self, code: KeyCode, text: Option<&str>, height: f32) -> WorldAction {
+    pub fn key(
+        &mut self,
+        code: KeyCode,
+        text: Option<&str>,
+        _mods: Mods,
+        (_, height): (f32, f32),
+    ) -> WorldAction {
         match &mut self.page {
             Page::Create(draft) => match code {
                 KeyCode::Backspace => {
@@ -1320,6 +1343,10 @@ fn centred(ui: &mut Ui, width: f32, y: f32, text: &str, color: u32) {
 }
 
 #[cfg(test)]
+#[path = "v774_worlds_tests.rs"]
+mod recorded;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1362,14 +1389,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut screen = screen(dir.path());
         for _ in 0.."New World".len() {
-            screen.key(KeyCode::Backspace, None, SIZE.1);
+            screen.key(KeyCode::Backspace, None, Mods::default(), SIZE);
         }
-        screen.key(KeyCode::KeyA, Some("Base"), SIZE.1);
+        screen.key(KeyCode::KeyA, Some("Base"), Mods::default(), SIZE);
         screen.press(centre_of(&screen, Button::Mode), SIZE);
         screen.press(centre_of(&screen, Button::Mode), SIZE);
         screen.press(tab_centre(1), SIZE);
         screen.press(centre_of(&screen, Button::Type), SIZE);
-        let action = screen.key(KeyCode::Enter, None, SIZE.1);
+        let action = screen.key(KeyCode::Enter, None, Mods::default(), SIZE);
         assert!(matches!(action, WorldAction::Play(_)));
         let worlds = SavesV774::new(Some(dir.path().join("saves-1.21.11"))).list();
         let meta = worlds[0].meta.as_ref().unwrap();
@@ -1389,7 +1416,7 @@ mod tests {
         assert_eq!(screen.page, Page::List);
         // Nothing is picked until a world is.
         assert!(!screen.enabled(Button::Play) && !screen.enabled(Button::Delete));
-        screen.key(KeyCode::ArrowDown, None, SIZE.1);
+        screen.key(KeyCode::ArrowDown, None, Mods::default(), SIZE);
         assert_eq!(
             screen.press(centre_of(&screen, Button::Play), SIZE),
             WorldAction::Play(folder)
@@ -1414,17 +1441,17 @@ mod tests {
             .unwrap();
         let mut screen = screen(dir.path());
         assert!(!screen.enabled(Button::Edit) && !screen.enabled(Button::Recreate));
-        screen.key(KeyCode::ArrowDown, None, SIZE.1);
+        screen.key(KeyCode::ArrowDown, None, Mods::default(), SIZE);
         screen.press(centre_of(&screen, Button::Edit), SIZE);
         assert_eq!(screen.page, Page::Edit("Old".into()));
-        screen.key(KeyCode::KeyA, Some(" two"), SIZE.1);
+        screen.key(KeyCode::KeyA, Some(" two"), Mods::default(), SIZE);
         screen.press(centre_of(&screen, Button::Save), SIZE);
         assert_eq!(screen.page, Page::List);
         let worlds = saves.list();
         assert_eq!(worlds[0].folder, folder);
         assert_eq!(worlds[0].meta.as_ref().unwrap().name, "Old two");
 
-        screen.key(KeyCode::ArrowDown, None, SIZE.1);
+        screen.key(KeyCode::ArrowDown, None, Mods::default(), SIZE);
         screen.press(centre_of(&screen, Button::Recreate), SIZE);
         let Page::Create(draft) = &screen.page else {
             panic!("expected the create screen, got {:?}", screen.page);
@@ -1458,13 +1485,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut screen = screen(dir.path());
         for _ in 0..20 {
-            screen.key(KeyCode::Backspace, None, SIZE.1);
+            screen.key(KeyCode::Backspace, None, Mods::default(), SIZE);
         }
         assert_eq!(
             screen.press(centre_of(&screen, Button::Confirm), SIZE),
             WorldAction::None
         );
-        assert_eq!(screen.key(KeyCode::Enter, None, SIZE.1), WorldAction::None);
+        assert_eq!(
+            screen.key(KeyCode::Enter, None, Mods::default(), SIZE),
+            WorldAction::None
+        );
     }
 
     #[test]
@@ -1477,11 +1507,11 @@ mod tests {
                 .unwrap();
         }
         let mut screen = screen(dir.path());
-        screen.key(KeyCode::KeyB, Some("bet"), SIZE.1);
+        screen.key(KeyCode::KeyB, Some("bet"), Mods::default(), SIZE);
         assert_eq!(screen.shown().count(), 1);
         let row = screen.entry_rect(SIZE.0, 0);
         screen.press((row.x + 100.0, row.y + 5.0), SIZE);
-        screen.key(KeyCode::KeyZ, Some("z"), SIZE.1);
+        screen.key(KeyCode::KeyZ, Some("z"), Mods::default(), SIZE);
         assert_eq!(screen.shown().count(), 1);
         let picture = icon_rect(screen.entry_rect(SIZE.0, 0));
         assert!(matches!(
@@ -1521,7 +1551,7 @@ mod tests {
         let mut screen = screen(dir.path());
         screen.press(centre_of(&screen, Button::Mode), SIZE);
         assert!(matches!(
-            screen.key(KeyCode::Enter, None, SIZE.1),
+            screen.key(KeyCode::Enter, None, Mods::default(), SIZE),
             WorldAction::Play(_)
         ));
         let worlds = SavesV774::new(Some(dir.path().join("saves-1.21.11"))).list();
@@ -1547,7 +1577,7 @@ mod tests {
                 .unwrap();
         }
         let mut screen = screen(dir.path());
-        screen.key(KeyCode::KeyW, Some("world"), SIZE.1);
+        screen.key(KeyCode::KeyW, Some("world"), Mods::default(), SIZE);
         let max = screen.max_scroll(SIZE.1);
         assert!(max > 0.0);
         let (track, _, _) = screen.bar(SIZE).unwrap();
@@ -1569,9 +1599,9 @@ mod tests {
         screen.press(tab_centre(1), SIZE);
         let field = seed_field(SIZE);
         screen.press((field.x + 5.0, field.y + 5.0), SIZE);
-        screen.key(KeyCode::KeyG, Some("glacier"), SIZE.1);
+        screen.key(KeyCode::KeyG, Some("glacier"), Mods::default(), SIZE);
         assert!(matches!(
-            screen.key(KeyCode::Enter, None, SIZE.1),
+            screen.key(KeyCode::Enter, None, Mods::default(), SIZE),
             WorldAction::Play(_)
         ));
         let worlds = SavesV774::new(Some(dir.path().join("saves-1.21.11"))).list();
@@ -1592,7 +1622,10 @@ mod tests {
         screen.press(centre_of(&screen, Button::Type), SIZE);
         screen.press(centre_of(&screen, Button::Type), SIZE);
         assert!(!screen.enabled(Button::Confirm));
-        assert_eq!(screen.key(KeyCode::Enter, None, SIZE.1), WorldAction::None);
+        assert_eq!(
+            screen.key(KeyCode::Enter, None, Mods::default(), SIZE),
+            WorldAction::None
+        );
     }
 
     #[test]
@@ -1610,12 +1643,12 @@ mod tests {
             rect.y >= LIST_TOP && rect.y + rect.h <= SIZE.1 - LIST_FOOT
         };
         for _ in 0..6 {
-            screen.key(KeyCode::ArrowDown, None, SIZE.1);
+            screen.key(KeyCode::ArrowDown, None, Mods::default(), SIZE);
             assert!(in_view(&screen), "scroll {}", screen.scroll);
         }
         assert!(screen.scroll > 0.0);
         for _ in 0..6 {
-            screen.key(KeyCode::ArrowUp, None, SIZE.1);
+            screen.key(KeyCode::ArrowUp, None, Mods::default(), SIZE);
             assert!(in_view(&screen), "scroll {}", screen.scroll);
         }
         assert_eq!(screen.scroll, 0.0);

@@ -8,6 +8,7 @@ use mako_inventory::text_edit::{Clipboard, EditKey, TextEdit};
 use mako_render::{Ui, rgb};
 use winit::keyboard::KeyCode;
 
+#[cfg(not(test))]
 use crate::clipboard::SystemClipboard;
 use crate::text_field::{blink, edit_key};
 use crate::v774_containers::{TEXT_SIZE, label};
@@ -17,6 +18,22 @@ use crate::v774_containers::{TEXT_SIZE, label};
 pub struct Mods {
     pub ctrl: bool,
     pub shift: bool,
+}
+
+/// The tests leave the clipboard of the computer alone.
+#[cfg(test)]
+type SystemClipboard = Board;
+
+/// What the tests find on the clipboard, or `text` put there first.
+#[cfg(test)]
+pub(crate) fn clipboard(text: Option<&str>) -> String {
+    CLIPBOARD.with_borrow_mut(|board| {
+        let board = board.get_or_insert_with(Board::new);
+        if let Some(text) = text {
+            board.set(text);
+        }
+        board.0.clone()
+    })
 }
 
 thread_local! {
@@ -194,6 +211,13 @@ impl Field {
 /// A clipboard for the keys that never reach the system's.
 #[derive(Default)]
 struct Board(String);
+
+#[cfg(test)]
+impl Board {
+    fn new() -> Self {
+        Self::default()
+    }
+}
 
 impl Clipboard for Board {
     fn get(&mut self) -> Option<String> {

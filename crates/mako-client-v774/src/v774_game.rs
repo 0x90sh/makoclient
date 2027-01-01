@@ -11258,10 +11258,10 @@ impl Game {
                     worlds.release();
                 }
             }
-            for (code, text, _) in &frame.keys {
+            for (code, text, mods) in &frame.keys {
                 let (size, _) = self.gui_geometry();
                 if let Some(worlds) = &mut self.worlds {
-                    worlds.key(*code, text.as_deref(), size.1);
+                    worlds.key(*code, text.as_deref(), *mods, size);
                 }
             }
         }
@@ -13788,7 +13788,11 @@ impl Game {
                 let (size, _) = self.gui_geometry();
                 if let Some(worlds) = &mut self.worlds {
                     if pressed {
-                        let action = worlds.key(code, event.text.as_deref(), size.1);
+                        let mods = Mods {
+                            ctrl: self.ctrl,
+                            shift: self.shift,
+                        };
+                        let action = worlds.key(code, event.text.as_deref(), mods, size);
                         self.world_action(action, event_loop);
                     }
                     return;
