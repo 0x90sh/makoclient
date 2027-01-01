@@ -7,6 +7,19 @@ use crate::v774::session::{Output, Phase};
 
 impl State {
     pub(super) fn tick_stoves(&mut self) {
+        self.work_stoves();
+        for peer in self.peers.values_mut() {
+            let mut out = Output::default();
+            if let Err(error) = peer.session.sync_stove(&mut out) {
+                log::warn!("cannot show what a block does: {error}");
+            }
+            for payload in out.own {
+                let _ = peer.tx.send(payload);
+            }
+        }
+    }
+
+    fn work_stoves(&mut self) {
         let keys = self
             .config
             .chests
@@ -52,15 +65,6 @@ impl State {
                 if let Ok(light) = self.world.light_update(x >> 4, z >> 4).encode() {
                     self.broadcast(&[light]);
                 }
-            }
-        }
-        for peer in self.peers.values_mut() {
-            let mut out = Output::default();
-            if let Err(error) = peer.session.sync_stove(&mut out) {
-                log::warn!("cannot show a furnace: {error}");
-            }
-            for payload in out.own {
-                let _ = peer.tx.send(payload);
             }
         }
     }

@@ -1,6 +1,8 @@
 //! The windows of work stations against the real 1.21.11 server. The tests repeat what
 //! `tools/server-probe/stations.py` asked the real server.
 
+mod shared;
+
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Cursor;
@@ -11,6 +13,7 @@ use mako_protocol::v774::entities::serverbound as ent_sb;
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::hud::clientbound::{LevelEvent, Sound};
 use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::serverbound as play_sb;
 use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::clientbound::{ContainerSetData, SetCursorItem};
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
@@ -20,6 +23,7 @@ use serde_json::{Map, Value, json};
 use super::super::super::game_data::{BUILT_IN, EntityIds, GameData};
 use super::super::super::recipes::RecipeBook;
 use super::super::super::registries::REGISTRY_ENTITY_TYPE;
+use super::super::super::save::{read_containers, write_containers};
 use super::super::hostile_tests::BLOCKS;
 use super::*;
 
@@ -28,6 +32,7 @@ const AT: (i32, i32) = (0, 2);
 const FIRST_OWN: usize = 9;
 const HOTBAR: usize = 36;
 const OFF_HAND: usize = 45;
+const OUTSIDE: i16 = -999;
 
 const STATIONS: &[u8] = br#"{
     "minecraft:stonecutter": {"states": [
@@ -451,6 +456,16 @@ impl Seat {
             self.window
         );
         self.told = told;
+    }
+
+    /// What the blocks hold goes through the files of a save.
+    fn save_and_load_containers(&mut self) {
+        let config = &self.server.state.config;
+        let dir = tempfile::tempdir().unwrap();
+        let mut chests = config.chests.lock().unwrap();
+        write_containers(dir.path(), &chests.to_saved(&config.items)).unwrap();
+        let saved = read_containers(dir.path()).unwrap();
+        *chests = ChestStore::restore(&saved, &config.items);
     }
 
     /// Item and count of every stack on the ground.

@@ -2431,7 +2431,7 @@ impl Session {
             id,
             kind,
             title: title.clone(),
-            state_id: 0,
+            state_id: 1,
             slots: Vec::new(),
             properties: Default::default(),
             mount: None,
@@ -2448,14 +2448,10 @@ impl Session {
     /// Reloads the chest rows (another player may have changed them) and
     /// sends the whole menu.
     fn send_chest(&mut self, storage: Storage, out: &mut Output) -> Result<(), SessionError> {
-        let stored = self.stored(storage);
-        let Some(open) = &mut self.inventory.open_container else {
+        self.load_window(storage);
+        let Some(open) = &self.inventory.open_container else {
             return Ok(());
         };
-        open.slots = stored;
-        open.slots.extend_from_slice(
-            &self.inventory.player_slots[CHEST_STORAGE_FIRST..CHEST_STORAGE_END],
-        );
         out.send_window(ContainerSetContent {
             container_id: open.id,
             state_id: open.state_id,
@@ -2470,21 +2466,27 @@ impl Session {
         storage: Storage,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        let stored = self.stored(storage);
+        // What changed in the block since is told first. Once loaded, it would count as known.
+        self.sync_stove(out)?;
+        self.load_window(storage);
+        let keeps = {
+            let chests = self.chests();
+            storage.keys().all(|key| chests.has_room(key))
+        };
         let Some(open) = &mut self.inventory.open_container else {
             return Ok(());
         };
         let stale = click.state_id != open.state_id;
         let dragging = windows::still_dragging(click);
-        open.slots = stored;
-        open.slots.extend_from_slice(
-            &self.inventory.player_slots[CHEST_STORAGE_FIRST..CHEST_STORAGE_END],
-        );
-        if dragging && !stale {
+        if dragging && !stale && keeps {
             return self.apply_window_click(click, storage, out);
         }
         open.state_id = open.state_id.wrapping_add(1);
-        self.apply_window_click(click, storage, out)?;
+        if keeps {
+            self.apply_window_click(click, storage, out)?;
+        } else {
+            self.drag = None;
+        }
         if stale && let Some(open) = &mut self.inventory.open_container {
             // All numbers are told anew.
             open.properties.clear();

@@ -107,6 +107,9 @@ impl Session {
         let Some((accepted, display)) = recipes.cooking_placement(cooker, place.recipe) else {
             return Ok(());
         };
+        if !self.chests().has_room(storage.first) {
+            return Ok(());
+        }
         let fits =
             |stack: &Slot| !stack.is_empty() && accepted.binary_search(&stack.item_id).is_ok();
         let mut rows = self.chests().slots(storage.first);
@@ -412,11 +415,35 @@ impl Session {
         dx * dx + dy * dy + dz * dz < WINDOW_REACH * WINDOW_REACH
     }
 
+    /// The slots of the open window: those of the block, which another player may have changed, then
+    /// the player's.
+    pub(super) fn load_window(&mut self, storage: Storage) {
+        let mut slots = self.stored(storage);
+        slots.extend_from_slice(
+            &self.inventory.player_slots[CHEST_STORAGE_FIRST..CHEST_STORAGE_END],
+        );
+        if let Some(open) = &mut self.inventory.open_container {
+            open.slots = slots;
+        }
+    }
+
+    /// The numbers of the open window. Only a block that has some changes while nobody clicks.
+    fn window_numbers(&self, key: BlockKey) -> Vec<i16> {
+        if self.stove_window() {
+            let progress = self.chests().stove(key).progress();
+            let shown = |value: i32| value.clamp(0, i32::from(i16::MAX)) as i16;
+            return progress.map(shown).to_vec();
+        }
+        Vec::new()
+    }
+
+    /// Shows what changed in an open window with numbers since the player was last told.
     pub(crate) fn sync_stove(&mut self, out: &mut Output) -> Result<(), SessionError> {
         let Some((id, storage)) = self.chest else {
             return Ok(());
         };
-        if !self.stove_window() {
+        let numbers = self.window_numbers(storage.first);
+        if numbers.is_empty() {
             return Ok(());
         }
         let stored = self.stored(storage);
@@ -424,13 +451,11 @@ impl Session {
             .inventory
             .open_container
             .as_ref()
-            .is_some_and(|open| open.slots.get(..STOVE_SLOTS) != Some(stored.as_slice()));
+            .is_some_and(|open| open.slots.get(..stored.len()) != Some(stored.as_slice()));
         if changed {
             self.send_chest(storage, out)?;
         }
-        let progress = self.chests().stove(storage.first).progress();
-        for (property, value) in (0i16..).zip(progress) {
-            let value = value.clamp(0, i32::from(i16::MAX)) as i16;
+        for (property, value) in (0i16..).zip(numbers) {
             let Some(open) = &mut self.inventory.open_container else {
                 break;
             };

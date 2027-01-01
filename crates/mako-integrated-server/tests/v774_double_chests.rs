@@ -122,7 +122,7 @@ impl Place {
                     },
                 })
                 .to_vec(),
-            furnace: None,
+            ..SavedContainerV774::default()
         };
         let halves = [
             half(RIGHT, ("stone", 1), ("dirt", 2)),

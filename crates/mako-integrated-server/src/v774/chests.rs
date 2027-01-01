@@ -95,12 +95,25 @@ impl ChestStore {
             self.chests.remove(&key);
             return;
         }
-        if !self.chests.contains_key(&key) && self.chests.len() >= MAX_CONTAINERS {
+        if !self.has_room(key) {
             return;
         }
         let mut stored = slots.to_vec();
         stored.resize(CHEST_SLOTS, Slot::empty());
         self.chests.insert(key, stored);
+    }
+
+    /// Every block that has something to keep.
+    fn keys(&self) -> BTreeSet<BlockKey> {
+        let all = self.chests.keys().chain(self.stoves.keys());
+        all.copied().collect()
+    }
+
+    /// Whether the block at `key` can keep something. A save takes no more than `MAX_CONTAINERS`.
+    pub fn has_room(&self, key: BlockKey) -> bool {
+        let known = self.chests.contains_key(&key) || self.stoves.contains_key(&key);
+        let most = self.chests.len() + self.stoves.len();
+        known || most < MAX_CONTAINERS || self.keys().len() < MAX_CONTAINERS
     }
 
     /// Empties the block at `key` (broken): returns the stacks to drop.
@@ -119,7 +132,7 @@ impl ChestStore {
     }
 
     pub(super) fn wake_stove(&mut self, key: BlockKey) {
-        if self.stoves.contains_key(&key) || self.stoves.len() < MAX_CONTAINERS {
+        if self.has_room(key) {
             self.stoves.entry(key).or_default();
         }
     }
@@ -169,13 +182,8 @@ impl ChestStore {
 
     pub fn to_saved(&self, items: &ItemRegistry) -> Vec<SavedContainerV774> {
         let mut budget = Budget::containers();
-        let keys: BTreeSet<BlockKey> = self
-            .chests
-            .keys()
-            .chain(self.stoves.keys())
-            .copied()
-            .collect();
-        keys.into_iter()
+        self.keys()
+            .into_iter()
             .map(|key| {
                 budget.next_block();
                 let (x, y, z) = key;
@@ -369,6 +377,33 @@ mod tests {
         store.stoves.insert((4, 5, 6), stove);
         let restored = ChestStore::restore(&store.to_saved(&items), &items);
         assert_eq!(restored.stove((4, 5, 6)), stove);
+    }
+
+    /// The reader takes no more containers than that, so there must not be more, whatever they keep.
+    #[test]
+    fn a_full_store_takes_nothing_new() {
+        let dirt = [Slot {
+            count: 1,
+            item_id: 1,
+            ..Slot::empty()
+        }];
+        let mut store = ChestStore::new();
+        for x in 0..MAX_CONTAINERS as i32 {
+            if x % 2 == 0 {
+                store.set((x, 0, 0), &dirt);
+            } else {
+                store.wake_stove((x, 0, 0));
+            }
+        }
+        // More of a block that is known already.
+        store.wake_stove((0, 0, 0));
+        store.set((1, 0, 0), &dirt);
+        assert!(store.has_room((1, 0, 0)) && !store.has_room((1, 1, 0)));
+        store.set((1, 1, 0), &dirt);
+        store.wake_stove((1, 1, 0));
+        assert_eq!(store.keys().len(), MAX_CONTAINERS);
+        store.take((2, 0, 0));
+        assert!(store.has_room((1, 1, 0)));
     }
 
     #[test]

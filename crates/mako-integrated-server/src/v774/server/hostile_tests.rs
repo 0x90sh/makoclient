@@ -106,10 +106,12 @@ pub(super) struct Guest {
 
 impl Guest {
     /// Takes all packets, as its connection does.
-    fn read(&self) {
-        for payload in self.rx.try_iter() {
-            line::taken(&self.unread, &payload);
+    pub(super) fn read(&self) -> Vec<Vec<u8>> {
+        let payloads: Vec<Vec<u8>> = self.rx.try_iter().collect();
+        for payload in &payloads {
+            line::taken(&self.unread, payload);
         }
+        payloads
     }
 }
 

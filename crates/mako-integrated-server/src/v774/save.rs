@@ -407,7 +407,7 @@ pub struct SavedStoveV774 {
 }
 
 /// The stored items of one container block.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedContainerV774 {
     pub position: [i32; 3],
     pub items: Vec<SavedSlotV774>,
