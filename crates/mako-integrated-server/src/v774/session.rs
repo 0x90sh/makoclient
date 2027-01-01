@@ -3710,7 +3710,7 @@ mod tests {
         assert_eq!(update.location, pos(2, -60, 0));
         assert_eq!(update.block_state, 1);
         assert_eq!(
-            AcknowledgeBlockChange::decode(&out.own[0])
+            AcknowledgeBlockChange::decode(out.own.last().unwrap())
                 .unwrap()
                 .sequence,
             9
@@ -3754,9 +3754,14 @@ mod tests {
         let out = place(&mut session, &mut world, pos(2, -61, 0), 0, 11);
         assert!(out.broadcast.is_empty());
         assert_eq!(world.block(2, -62, 0), Some(FlatBlocks::default().dirt));
+        // The clicked cell and the one beside it, as the real server answers every click.
         assert_eq!(
             ids(&out),
-            [play_cb::BlockUpdate::ID, AcknowledgeBlockChange::ID]
+            [
+                play_cb::BlockUpdate::ID,
+                play_cb::BlockUpdate::ID,
+                AcknowledgeBlockChange::ID
+            ]
         );
     }
 
