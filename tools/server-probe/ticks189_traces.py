@@ -75,8 +75,8 @@ def chance(run, hit, plots=None):
     return {"chance": round(-math.log(1 - share) / each, 5), "error": round(math.sqrt(share * (1 - share) / count) / (1 - share) / each, 5), "plots": count, "hit": len(seen)}
 
 
-def growth(folder):
-    run = load(folder, "growth")
+def growth(folder, more_folder):
+    run, more = load(folder, "growth"), load(more_folder, "more")
     step = lambda block: lambda c: c[4] == block
     grown = lambda *blocks: lambda c: c[6] in blocks
     rows = {}
@@ -93,6 +93,17 @@ def growth(folder):
         rows[f"{name} spreads to dirt beside, one of three"] = {
             side: chance(run[f"{name} spreads"], lambda c, side=side: c[6] == block and c[3][0] == at[side][0] and c[3][1] == at[side][1])
             for at in [{"level": (-1, 0), "two lower": (1, -2)}] for side in at}
+    rows["vine on a wall gets another"] = chance(more["vine on a wall"], grown(106))
+    spread = more["mushroom spreads"]
+    tries = len(spread["seeds"]) * spread["ticks"] * spread["speed"] / 4096
+    rows["mushroom"] = {"chance": round(len(spread["changes"]) / tries, 5), "error": round(math.sqrt(len(spread["changes"])) / tries, 5)}
+    lava, seen, each = more["one plank near lava"], {}, 0
+    each = lava["ticks"] * lava["speed"] / 4096 / lava["rounds"]
+    for n, place in enumerate(lava["places"]):
+        mine = lambda plot, n=n: plot % len(lava["places"]) == n
+        rate = chance(lava, lambda c: True, mine)
+        seen[",".join(map(str, place))] = {"chance": rate["chance"], "error": max(rate["error"], round(1 / rate["plots"] / each, 5))}
+    write("lava-fires", seen)
     other = run["pumpkin on other grounds"]
     rows["fruit lies on"] = sorted({tuple(other["grounds"][c[1] % len(other["grounds"])]) for c in other["changes"]})
     rows["fruit does not lie on"] = sorted({tuple(g) for g in other["grounds"]} - set(rows["fruit lies on"]))

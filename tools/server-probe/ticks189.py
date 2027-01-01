@@ -544,11 +544,13 @@ def holds(items, slots=1):
 
 
 def container_scenes():
+    """A comparator laid by command looks only when a neighbour changes, so the first step puts a stone on it."""
     row, out = floor(-2, 4), []
     boxes = (("chest", (54, 3), 27), ("trapped chest", (146, 3), 27), ("furnace", (61, 3), 3), ("hopper", (154, 8), 5), ("dispenser", (23, 3), 9), ("dropper", (158, 3), 9))
 
-    def reads(name, first, tag="", through=False, steps=([],)):
+    def reads(name, first, tag="", through=False, steps=()):
         shift = 1 if through else 0
+        steps = ([((1 + shift, 1, 0), STONE)], *steps)
         build = [row, [((0, 0, 0), first, tag) if tag else ((0, 0, 0), first), *([((1, 0, 0), STONE)] if through else []), ((2 + shift, 0, 0), DUST)], [((1 + shift, 0, 0), COMPARATOR)]]
         out.append(Scene(name, build, list(steps), 6))
 
@@ -649,17 +651,24 @@ def written(scenes):
     return {s.name: {"build": [plain(p) for p in s.build], "steps": [plain(p) for p in s.steps], "ticks": s.ticks} for s in scenes}
 
 
+def containers(lab):
+    quiet(lab)
+    lab.write("containers-builds.json", written(container_scenes()))
+    lab.write("containers.json", play(lab, container_scenes()))
+
+
 def quiet(lab, speed=0):
     lab.run(f"gamerule randomTickSpeed {speed}", "gamerule doDaylightCycle false", "gamerule doMobSpawning false", "time set 6000", "weather clear 999999")
 
 
 def circuits(lab):
     quiet(lab)
-    for name, scenes in (("circuits", circuit_scenes()), ("containers", container_scenes()), ("devices", device_scenes()), ("random", random_scenes())):
+    for name, scenes in (("circuits", circuit_scenes()), ("devices", device_scenes()), ("random", random_scenes())):
         lab.write(f"{name}-builds.json", written(scenes))
         near = name == "devices"  # sounds and note block packets reach only so far
         lab.go(0.5, 14 if near else 40, 0.5)
         lab.write(f"{name}.json", play(lab, scenes, half=32 if near else 64))
+    containers(lab)
     daylight(lab)
     pushes(lab)
 
