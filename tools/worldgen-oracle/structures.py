@@ -6,8 +6,9 @@ For each seed the vanilla server runs three times:
      `structures.starts` entry of a wide square. One force-loaded chunk makes the game save the
      starts of all chunks up to 12 away (measured, run 53168761060), so a point every 25 chunks
      covers the square;
-  2. with the features of all biomes removed by a data pack: the blocks in and around sampled
-     template structures, without ores, trees and grass on top;
+  2. with a data pack that removes the features of all biomes and every structure we don't sample,
+     and with time frozen: the blocks in and around sampled template structures, without ores,
+     trees, other buildings and flowing water;
   3. as 2 but with structures off: the same blocks as they were before the structure.
 
 Output: OUT/<seed>.structures.json.gz (CI only, never committed).
@@ -94,6 +95,7 @@ SAMPLES = {
     "ruined_portal_ocean": (5, 16, 16),
     "ruined_portal_swamp": (5, 16, 16),
 }
+SAMPLED_SETS = ("igloos.json", "ruined_portals.json", "shipwrecks.json")
 LOCATED = ("igloo", "shipwreck", "shipwreck_beached")
 MAX_PIECES = 24
 EXTRA_ORIGINS = [(x, z) for x in range(-12000, 12001, 6000) for z in range(-9000, 9001, 6000)]
@@ -101,18 +103,27 @@ REPLY = re.compile(r"is at \[(-?\d+), [^,]+, (-?\d+)\]|Could not|no structure")
 
 
 def write_plain_pack(client_jar, world):
-    """A data pack with every biome of the jar, but without its features."""
+    """The jar's biomes without features, and its structure sets that we don't sample turned off.
+    The structures themselves stay: their place in the list is part of the random seed."""
     pack = os.path.join(world, "datapacks", "plain")
     with zipfile.ZipFile(client_jar) as jar:
         version = json.loads(jar.read("version.json"))["pack_version"]
         for name in jar.namelist():
-            if name.startswith("data/minecraft/worldgen/biome/") and name.endswith(".json"):
-                biome = json.loads(jar.read(name))
-                biome["features"] = []
-                path = os.path.join(pack, name)
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(path, "w") as f:
-                    json.dump(biome, f)
+            if not name.startswith("data/minecraft/worldgen/") or not name.endswith(".json"):
+                continue
+            kind, _, rest = name.removeprefix("data/minecraft/worldgen/").partition("/")
+            if kind == "biome":
+                value = json.loads(jar.read(name))
+                value["features"] = []
+            elif kind == "structure_set" and rest not in SAMPLED_SETS:
+                value = json.loads(jar.read(name))
+                value["placement"]["frequency"] = 0.0
+            else:
+                continue
+            path = os.path.join(pack, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                json.dump(value, f)
     major, minor = version["data_major"], version.get("data_minor", 0)
     meta = {
         "description": "mako structure oracle",
@@ -152,6 +163,8 @@ def start_server(server_jar, seed, root, structures=True, plain_from=None):
             f.write(f"{k}={v}\n")
     server = oracle.Server(server_jar, root)
     server.wait_for("Done (", 900)
+    if plain_from:
+        server.send("tick freeze")
     return server
 
 
