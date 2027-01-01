@@ -63,3 +63,8 @@ Search plan:
 - `flood_*`: floodedness constant at 26 values from -1.25 to 1.25, preliminary surface 2000, 0 and -2000.
 - `spread_*`: spread at 26 values, floodedness 0 and 0.5. `lava_*`: lava at 26 values.
 The result is a table: which block at which height for which value.
+
+## 2027-01-01 20:55 Runs
+
+53182231582 cancelled (an empty server would have paused), 53183492363 failed (no numpy), 53185743101 has all worlds in
+one job and is slow; the same worlds are started again as four jobs, without any change to a probe.

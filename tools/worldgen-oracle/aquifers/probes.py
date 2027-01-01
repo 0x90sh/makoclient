@@ -127,4 +127,18 @@ def first():
     }
 
 
-JOBS = {"first": first}
+def part(*prefixes):
+    """The worlds of `first`, with only the dimensions whose name starts with one of the prefixes."""
+
+    def worlds():
+        out = {}
+        for name, world in first().items():
+            dims = {k: v for k, v in world["dims"].items() if k.startswith(prefixes)}
+            if dims:
+                out[name] = dict(world, dims=dims)
+        return out
+
+    return worlds
+
+
+JOBS = {"first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
