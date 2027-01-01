@@ -9,7 +9,9 @@ first sign of the last row is (along the frame, height).
 """
 
 import argparse
+import itertools
 import json
+import math
 import os
 
 
@@ -153,7 +155,8 @@ def came_out(case, to):
 
 
 def links(cases):
-    """Which portal was taken. `portals`: corner, axis, width, height; `taken` counts them from 0."""
+    """Which portal was taken. `portals`: corner, axis, width, height; `taken` counts them from 0. Two numbers where
+    both are as near, as high and in the same chunk: nothing was seen that decides between them."""
     out = []
     for case in cases:
         to = "n" if case["to"].endswith("nether") else "o"
@@ -163,7 +166,18 @@ def links(cases):
         taken = [i for i, p in enumerate(portals) if inside(place, p[:3], p[3], p[4:])]
         if len(taken) > 1:
             raise SystemExit(f"two portals at one place: {case}")
-        out.append({"to": to, "place": whole(case["placed"]), "portals": portals, "taken": taken[0] if taken else None})
+        if taken:
+            scale = 1 / 8 if to == "n" else 8
+            aim = [math.floor(v * s) for v, s in zip(case["placed"], (scale, 1, scale))]
+            ranks = []
+            for i, (px, py, pz, axis, w, h) in enumerate(portals):
+                for a, up in itertools.product(range(w), range(h)):
+                    at = (px + a * (axis == "x"), py + up, pz + a * (axis == "z"))
+                    far = sum((p - q) ** 2 for p, q in zip(at, aim))
+                    ranks.append(((far, at[1], at[2] >> 4, at[0] >> 4), i))
+            own = min(rank for rank, i in ranks if i == taken[0])
+            taken += sorted({i for rank, i in ranks if rank == own} - set(taken))
+        out.append({"to": to, "place": whole(case["placed"]), "portals": portals, "taken": taken})
     return out
 
 
@@ -222,7 +236,7 @@ def arrivals(cases):
             continue
         a, w2, h2 = case["target_portal"]
         out.append({
-            "size": WIDE[case["kind"]], "place": whole(case["placed"]), "from": [*case["source"], axis, w, h],
+            "size": WIDE[case["kind"]], "centred": case["kind"] != "item", "place": whole(case["placed"]), "from": [*case["source"], axis, w, h],
             "to": [*case["target"], a, w2, h2], "out": note["p"], "turned": axis != a,
         })
     return out

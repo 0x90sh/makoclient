@@ -95,8 +95,8 @@ fn none_wrong(wrong: &[String], of: usize) {
     );
 }
 
-/// One to four portals on the other side: at the edge of the reach, at all heights, far and near, and many
-/// at the same distance.
+/// Up to four portals on the other side: at the edge of the reach, at all heights, far and near, and many
+/// at the same distance. Where nothing in the recordings decides between two, both are right.
 #[test]
 fn the_portal_the_real_server_takes_is_taken() -> Result {
     let cases = record("links.json")?;
@@ -115,8 +115,14 @@ fn the_portal_the_real_server_takes_is_taken() -> Result {
             let mut of = portals.iter();
             of.position(|portal| blocks_of(*portal).any(|other| other == block))
         });
-        let wanted = case["taken"].as_u64().map(usize::try_from).transpose()?;
-        if taken != wanted || found.is_some() != wanted.is_some() {
+        let wanted = case["taken"]
+            .as_array()
+            .ok_or("nothing about what is taken")?;
+        let right = match taken {
+            Some(taken) => wanted.iter().any(|one| one.as_u64() == Some(taken as u64)),
+            None => wanted.is_empty() && found.is_none(),
+        };
+        if !right {
             wrong.push(format!("{case} gives {found:?}"));
         }
     }
@@ -173,7 +179,8 @@ fn travellers_come_out_where_the_real_ones_do() -> Result {
     for case in &cases {
         let size = [number(&case["size"][0])?, number(&case["size"][1])?];
         let (from, to) = (opening(&case["from"])?, opening(&case["to"])?);
-        let (out, turned) = arrival(place(&case["place"])?, size, from, to);
+        let centred = case["centred"].as_bool().ok_or("centred or not")?;
+        let (out, turned) = arrival(place(&case["place"])?, size, centred, from, to);
         let wanted = place(&case["out"])?;
         let off = out.iter().zip(wanted).any(|(a, b)| (a - b).abs() > EXACT);
         if off || Some(turned) != case["turned"].as_bool() {

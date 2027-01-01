@@ -51,10 +51,11 @@ pub fn site(
 }
 
 /// The place where somebody of `size` (width and height) comes out of `to`, and whether it turns
-/// by 90 degrees.
+/// by 90 degrees. `centred`: it comes out in the middle between front and back.
 pub fn arrival(
     _place: [f64; 3],
     _size: [f64; 2],
+    _centred: bool,
     _from: Opening,
     _to: Opening,
 ) -> ([f64; 3], bool) {

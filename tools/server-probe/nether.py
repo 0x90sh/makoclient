@@ -240,7 +240,15 @@ class Probe:
         self.run("save-all flush")
         wanted = set(chunks)
         out = {}
-        for cx, cz, nbt in oracle.region_chunks(os.path.join(self.world, FOLDERS[dimension])):
+        # Only the region files that hold them: there are hundreds after a while.
+        few = os.path.join(self.work, "regions")
+        shutil.rmtree(few, ignore_errors=True)
+        os.makedirs(few)
+        for name in {f"r.{cx >> 5}.{cz >> 5}.mca" for cx, cz in wanted}:
+            path = os.path.join(self.world, FOLDERS[dimension], name)
+            if os.path.exists(path):
+                os.symlink(os.path.abspath(path), os.path.join(few, name))
+        for cx, cz, nbt in oracle.region_chunks(few):
             if (cx, cz) not in wanted:
                 continue
             sections = {}
@@ -535,7 +543,8 @@ def log_of(probe, cases):
     probe.run("data remove storage p:log l")
     for number, notes in out.items():
         if number is not None and number < len(cases):
-            cases[number]["notes"] = notes
+            # A tick between reading and removing leaves a few for the next time.
+            cases[number].setdefault("notes", []).extend(notes)
     return out
 
 
@@ -577,6 +586,8 @@ def in_batches(probe, name, cases, ticks, look=None, size=80):
             for dimension in (OVER, NETHER):
                 probe.unload(dimension)
             probe.ticks(40)
+            # What is there so far, should the time run out.
+            probe.write(name, [case for case in cases if "build" not in case and ("notes" in case or "changed" in case)])
             print(f"{name}: {len(batch)} done, {sum('notes' in case for case in batch)} with notes", flush=True)
         return rest
 
