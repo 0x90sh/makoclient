@@ -5,6 +5,8 @@ name: Agent check
 #   gh workflow run agent-check.yml --ref <branch> -f packages="mako-client" -f filter="test(/vehicle/)"
 
 on:
+  push:
+    branches: ['rec/w1-ground-check']
   workflow_dispatch:
     inputs:
       packages:
@@ -43,8 +45,8 @@ jobs:
       CARGO_PROFILE_DEV_OPT_LEVEL: '1'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_INCREMENTAL: '0'
-      PACKAGES: ${{ inputs.packages }}
-      FILTER: ${{ inputs.filter }}
+      PACKAGES: mako-integrated-server
+      FILTER: 'test(/ground_tests/)'
     steps:
       - name: Validate inputs
         shell: bash
@@ -82,14 +84,14 @@ jobs:
           java-version: '17'
       - run: cargo fmt --all --check
       - name: Clippy
-        if: inputs.clippy
+        if: always()
         run: cargo clippy $SCOPE --all-targets
       - uses: taiki-e/install-action@v2
-        if: inputs.tests
+        if: always()
         with:
           tool: cargo-nextest
       - name: Minecraft 1.8.9 client jar from Mojang (tests read its language file; never committed)
-        if: inputs.tests
+        if: always()
         run: |
           set -euo pipefail
           dir="$HOME/.minecraft/versions/1.8.9"
@@ -100,7 +102,7 @@ jobs:
           curl -fsSL "$url" -o "$dir/1.8.9.jar"
           echo "$sha  $dir/1.8.9.jar" | sha1sum -c -
       - name: Tests
-        if: inputs.tests
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
@@ -109,3 +111,6 @@ jobs:
           else
             cargo nextest run $SCOPE --no-tests=pass --no-fail-fast
           fi
+      - name: Cost
+        if: always()
+        run: cargo test --release -p mako-integrated-server --lib full_world -- --ignored --nocapture
