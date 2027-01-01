@@ -3771,7 +3771,12 @@ mod tests {
         let rgba: Vec<u8> = (1..=4).flat_map(|i| [i; 4]).collect();
         let mut out = vec![9; 128];
         ring(&mut out, 2, &rgba);
-        let texels: Vec<u8> = out.chunks_exact(4).map(|texel| texel[0]).collect();
+        let texels: Vec<u8> = out
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|texel| texel[0])
+            .collect();
         assert_eq!(texels, [1, 1, 2, 2, 1, 1, 2, 2, 3, 3, 4, 4, 3, 3, 4, 4]);
     }
 
