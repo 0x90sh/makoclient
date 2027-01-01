@@ -215,10 +215,15 @@ impl Stage {
     }
 
     /// The same, but only with the lines that `counts` takes.
-    pub(super) fn check_lines(mut self, hands: &[(u32, Hand)], counts: fn(&str) -> bool) {
-        let mut ours = self.play(hands);
-        ours.retain(|line| counts(line));
-        self.lines.retain(|line| counts(line));
+    pub(super) fn check_lines(self, hands: &[(u32, Hand)], counts: fn(&str) -> bool) {
+        self.check_as(hands, |line| counts(line).then(|| line.into()));
+    }
+
+    /// The same for the lines that `line` picks, in its words: what chance decides is left out.
+    pub(super) fn check_as(mut self, hands: &[(u32, Hand)], line: impl Fn(&str) -> Option<String>) {
+        let ours = self.play(hands);
+        let ours: Vec<String> = ours.iter().filter_map(|text| line(text)).collect();
+        self.lines = self.lines.iter().filter_map(|text| line(text)).collect();
         if ours == self.lines {
             return;
         }
@@ -243,10 +248,36 @@ impl Stage {
 
 const CHANGES: &str = "1.21.11-block-changes";
 const BASE: &str = "1.21.11-block-base";
+const ORDER: &str = "1.21.11-block-order";
 
 #[test]
 fn a_torch_breaks_in_the_moment_its_block_goes() {
     Stage::set(CHANGES, "torch_support").check(&[]);
+}
+
+/// Where a step of a chain causes more steps, those come before all that waits (`branches`), change by change
+/// (`two_changes`).
+#[test]
+fn what_a_step_causes_comes_before_what_waits() {
+    Stage::set(BASE, "branches").check(&[]);
+    Stage::set(ORDER, "two_changes").check(&[]);
+}
+
+/// 513 in a row vanish: the first change and 512 shape updates, one behind the other. A change that an update
+/// causes begins the count again, and updates have no such end.
+#[test]
+fn a_row_of_shape_updates_ends_and_a_row_of_updates_does_not() {
+    Stage::set(BASE, "chain").check(&[]);
+    for scene in ["snake", "one_rail", "snake_rails", "rails"] {
+        Stage::set(ORDER, scene).check(&[]);
+    }
+}
+
+/// So many blocks go that no new steps are taken into the line any more. What waits in it still runs, and the
+/// next chain begins anew.
+#[test]
+fn the_longest_chain_stops_asking_where_the_real_one_does() {
+    Stage::set(ORDER, "million").check(&[]);
 }
 
 #[test]

@@ -1,0 +1,124 @@
+{
+ "name": "check",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -6
+   ],
+   "to": [
+    18,
+    45,
+    24
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    3,
+    13
+   ],
+   "to": [
+    9,
+    3,
+    22
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "block_log": {
+  "box": [
+   -9,
+   3,
+   13,
+   9,
+   9,
+   22
+  ],
+  "ticks": 40,
+  "updates": true,
+  "at": [
+   {
+    "tick": 5,
+    "commands": [
+     "fill -8 4 14 -4 4 18 redstone_wire",
+     "fill -2 4 16 2 7 16 nether_portal[axis=x] strict",
+     "setblock 3 4 16 rail strict",
+     "setblock 3 3 16 air strict",
+     "fill 4 4 16 7 6 16 nether_portal[axis=x] strict",
+     "fill -2 4 20 2 4 21 water strict",
+     "setblock 0 4 20 sponge strict",
+     "setblock -3 4 16 note_block",
+     "setblock 5 4 20 stone",
+     "setblock 5 5 20 oak_door[half=lower] strict",
+     "setblock 5 6 20 oak_door[half=upper] strict",
+     "setblock 6 4 20 sand strict",
+     "setblock 6 5 20 torch strict"
+    ]
+   },
+   {
+    "tick": 10,
+    "commands": [
+     "setblock -9 4 16 redstone_block"
+    ]
+   },
+   {
+    "tick": 15,
+    "commands": [
+     "setblock -9 4 16 air"
+    ]
+   },
+   {
+    "tick": 20,
+    "commands": [
+     "setblock 2 5 16 air"
+    ]
+   },
+   {
+    "tick": 25,
+    "commands": [
+     "setblock 0 5 20 stone"
+    ]
+   },
+   {
+    "tick": 30,
+    "commands": [
+     "setblock 5 4 20 air"
+    ]
+   }
+  ]
+ },
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 45,
+   "keys": ""
+  }
+ ]
+}

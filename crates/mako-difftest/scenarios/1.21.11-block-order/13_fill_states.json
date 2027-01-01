@@ -1,0 +1,292 @@
+{
+ "name": "fill_states",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -6
+   ],
+   "to": [
+    21,
+    8,
+    45
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -16,
+    3,
+    13
+   ],
+   "to": [
+    21,
+    3,
+    45
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "block_log": {
+  "box": [
+   -16,
+   3,
+   13,
+   21,
+   6,
+   45
+  ],
+  "ticks": 40,
+  "updates": true,
+  "at": [
+   {
+    "tick": 5,
+    "commands": [
+     "setblock -15 4 15 stone strict",
+     "setblock -13 4 15 stone strict",
+     "setblock -12 4 15 stone strict",
+     "setblock -9 4 15 stone strict",
+     "setblock -6 4 15 stone strict",
+     "setblock -5 4 16 stone strict",
+     "setblock 0 4 15 stone strict",
+     "setblock 2 4 15 stone strict",
+     "setblock 1 4 15 oak_fence[east=true,west=true] strict",
+     "setblock 3 4 15 stone strict",
+     "setblock 5 4 15 stone strict",
+     "setblock 4 4 15 oak_fence[east=true,west=true] strict",
+     "setblock 6 4 15 stone strict",
+     "setblock 8 4 15 stone strict",
+     "setblock 7 4 15 oak_fence[east=true,west=true] strict",
+     "setblock 9 4 15 stone strict",
+     "setblock 11 4 15 stone strict",
+     "setblock 10 4 15 oak_fence[east=true,west=true] strict",
+     "setblock 12 4 15 stone strict",
+     "setblock 14 4 15 stone strict",
+     "setblock 13 4 15 oak_fence[east=true,west=true] strict",
+     "setblock 15 4 15 stone strict",
+     "setblock 17 4 15 stone strict",
+     "setblock 16 4 15 oak_fence strict",
+     "setblock 18 4 15 stone strict",
+     "setblock 20 4 15 stone strict",
+     "setblock 19 4 15 oak_fence strict",
+     "setblock -15 4 18 stone strict",
+     "setblock -13 4 18 stone strict",
+     "setblock -14 4 18 oak_fence[east=true,west=true] strict",
+     "setblock -12 4 18 stone strict",
+     "setblock -10 4 18 stone strict",
+     "setblock -11 4 18 oak_fence[east=true,west=true] strict",
+     "setblock -8 4 18 oak_fence strict",
+     "setblock -5 4 18 oak_fence[north=true] strict",
+     "setblock -2 4 18 oak_fence strict",
+     "setblock 1 4 17 stone strict",
+     "setblock 4 4 17 stone strict",
+     "setblock 7 4 17 stone strict",
+     "setblock 7 4 18 glass_pane[north=true] strict",
+     "setblock 9 4 18 stone strict",
+     "setblock 11 4 18 stone strict",
+     "setblock 12 4 18 stone strict",
+     "setblock 15 4 18 stone strict",
+     "setblock 17 4 18 stone strict",
+     "setblock 16 4 18 cobblestone_wall[east=low,west=low,up=false] strict",
+     "setblock 20 4 18 oak_stairs[facing=north] strict",
+     "setblock -13 4 21 oak_stairs[facing=north] strict",
+     "setblock -9 4 21 redstone_wire strict",
+     "setblock -3 4 21 redstone_wire strict",
+     "setblock 4 4 21 stone strict",
+     "setblock 10 5 21 oak_door[half=upper,open=false] strict",
+     "setblock 13 4 21 oak_door[half=lower] strict",
+     "setblock 16 5 21 oak_door[half=upper,open=false] strict",
+     "setblock 16 4 21 oak_door[half=lower,open=false] strict",
+     "setblock 19 5 21 oak_door[half=upper,open=false] strict",
+     "setblock 19 4 21 oak_door[half=lower,open=false] strict",
+     "setblock -14 3 24 air strict",
+     "setblock -11 3 24 air strict",
+     "setblock -11 4 24 stone strict",
+     "setblock -8 3 24 air strict",
+     "setblock -8 4 24 torch strict",
+     "setblock -2 4 24 wall_torch[facing=south] strict",
+     "setblock 1 4 24 dirt strict",
+     "setblock 6 4 24 chest[type=left] strict",
+     "setblock 11 4 24 chest[type=right] strict",
+     "setblock 13 4 24 chest strict",
+     "setblock 19 5 24 snow strict",
+     "setblock 19 4 24 grass_block[snowy=true] strict",
+     "setblock -14 5 27 snow strict",
+     "setblock -14 4 27 grass_block[snowy=true] strict",
+     "setblock -11 4 27 grass_block strict",
+     "setblock -8 3 27 air strict",
+     "setblock -8 4 27 torch strict",
+     "setblock -5 4 27 stone strict",
+     "setblock -3 4 27 stone strict",
+     "setblock -1 4 27 stone strict",
+     "setblock 0 4 27 stone strict",
+     "setblock 3 4 27 stone strict",
+     "setblock 5 4 27 stone strict",
+     "setblock 4 4 27 oak_fence[east=true,west=true] strict",
+     "setblock 6 4 27 stone strict",
+     "setblock 8 4 27 stone strict",
+     "setblock 7 4 27 oak_fence[east=true,west=true] strict",
+     "setblock 9 4 27 stone strict",
+     "setblock 11 4 27 stone strict",
+     "setblock 10 4 27 oak_fence strict",
+     "setblock 12 4 27 stone strict",
+     "setblock 14 4 27 stone strict",
+     "setblock 13 4 27 oak_fence strict",
+     "setblock 19 4 27 stone strict",
+     "setblock -14 3 30 air strict",
+     "setblock -14 4 30 stone strict",
+     "setblock -11 3 30 air strict",
+     "setblock -11 4 30 torch strict",
+     "setblock -6 4 30 stone strict",
+     "setblock -4 4 30 stone strict",
+     "setblock -3 4 30 stone strict",
+     "setblock -1 4 30 stone strict",
+     "setblock -2 4 30 oak_fence[east=true,west=true] strict",
+     "setblock 1 4 30 stone strict",
+     "setblock 4 3 30 air strict",
+     "setblock 4 4 30 torch strict",
+     "setblock 6 4 30 stone strict",
+     "setblock -9 4 43 stone strict",
+     "setblock -1 4 43 stone strict"
+    ]
+   },
+   {
+    "tick": 10,
+    "commands": [
+     "fill -14 4 15 -14 4 15 oak_fence",
+     "fill -11 4 15 -11 4 15 oak_fence[north=true]",
+     "fill -8 4 15 -8 4 15 oak_fence[west=false]",
+     "fill -5 4 15 -5 4 15 oak_fence[north=true,south=false,west=true]",
+     "fill -2 4 15 -2 4 15 oak_fence[north=true]",
+     "fill 1 4 15 1 4 15 oak_fence",
+     "fill 4 4 15 4 4 15 oak_fence[waterlogged=false]",
+     "fill 7 4 15 7 4 15 oak_fence[west=false]",
+     "fill 10 4 15 10 4 15 oak_fence[west=true]",
+     "fill 13 4 15 13 4 15 oak_fence[east=true,west=true]",
+     "fill 16 4 15 16 4 15 oak_fence",
+     "fill 19 4 15 19 4 15 oak_fence[east=false,west=false]"
+    ]
+   },
+   {
+    "tick": 12,
+    "commands": [
+     "fill -14 4 18 -14 4 18 oak_fence[north=true]",
+     "fill -11 4 18 -11 4 18 oak_fence[east=false,north=true]",
+     "fill -8 4 18 -8 4 18 oak_fence",
+     "fill -5 4 18 -5 4 18 oak_fence[north=true]",
+     "fill -2 4 18 -2 4 18 oak_fence[north=true]",
+     "fill 1 4 18 1 4 18 glass_pane",
+     "fill 4 4 18 4 4 18 glass_pane[east=true]",
+     "fill 7 4 18 7 4 18 glass_pane[north=false]",
+     "fill 10 4 18 10 4 18 cobblestone_wall",
+     "fill 13 4 18 13 4 18 cobblestone_wall[north=tall,up=false]",
+     "fill 16 4 18 16 4 18 cobblestone_wall[up=true]",
+     "fill 19 4 18 19 4 18 oak_stairs[facing=east]"
+    ]
+   },
+   {
+    "tick": 14,
+    "commands": [
+     "fill -14 4 21 -14 4 21 oak_stairs[facing=east,shape=straight]",
+     "fill -11 4 21 -11 4 21 oak_stairs[shape=inner_left]",
+     "fill -8 4 21 -8 4 21 redstone_wire",
+     "fill -5 4 21 -5 4 21 redstone_wire[power=5]",
+     "fill -2 4 21 -2 4 21 redstone_wire[north=side,power=3]",
+     "fill 1 4 21 1 4 21 oak_door",
+     "fill 4 4 21 4 4 21 oak_door",
+     "fill 7 4 21 7 4 21 oak_door[half=upper,open=true]",
+     "fill 10 4 21 10 4 21 oak_door[half=lower,open=true]",
+     "fill 13 4 21 13 4 21 oak_door[half=lower]",
+     "fill 16 4 21 16 4 21 oak_door[half=lower,open=true]",
+     "fill 19 4 21 19 4 21 oak_door[half=lower,hinge=right,open=true]"
+    ]
+   },
+   {
+    "tick": 16,
+    "commands": [
+     "fill -14 4 24 -14 4 24 torch",
+     "fill -11 4 24 -11 4 24 torch",
+     "fill -8 4 24 -8 4 24 torch",
+     "fill -5 4 24 -5 4 24 wall_torch[facing=east]",
+     "fill -2 4 24 -2 4 24 wall_torch[facing=east]",
+     "fill 1 4 24 1 4 24 ladder[facing=north]",
+     "fill 4 4 24 4 4 24 chest[type=left]",
+     "fill 7 4 24 7 4 24 chest",
+     "fill 10 4 24 10 4 24 chest[type=single]",
+     "fill 13 4 24 13 4 24 chest[type=left]",
+     "fill 16 4 24 16 4 24 grass_block[snowy=true]",
+     "fill 19 4 24 19 4 24 grass_block[snowy=false]"
+    ]
+   },
+   {
+    "tick": 18,
+    "commands": [
+     "fill -14 4 27 -14 4 27 grass_block",
+     "fill -11 4 27 -11 4 27 grass_block[snowy=true]",
+     "fill -8 4 27 -8 4 27 air",
+     "fill -5 4 27 -5 4 27 stone",
+     "fill -2 4 27 -2 4 27 oak_fence strict",
+     "fill 1 4 27 1 4 27 oak_fence[north=true] strict",
+     "fill 4 4 27 4 4 27 oak_fence strict",
+     "fill 7 4 27 7 4 27 oak_fence[west=false] strict",
+     "fill 10 4 27 10 4 27 oak_fence strict",
+     "fill 13 4 27 13 4 27 oak_fence[east=false,west=false] strict",
+     "fill 16 4 27 16 4 27 oak_door strict",
+     "fill 19 4 27 19 4 27 oak_door strict"
+    ]
+   },
+   {
+    "tick": 20,
+    "commands": [
+     "fill -14 4 30 -14 4 30 torch strict",
+     "fill -11 4 30 -11 4 30 torch strict",
+     "fill -8 4 30 -8 4 30 grass_block[snowy=true] strict",
+     "fill -5 4 30 -5 4 30 oak_fence destroy",
+     "fill -2 4 30 -2 4 30 oak_fence destroy",
+     "fill 1 4 30 1 4 30 oak_door destroy",
+     "fill 4 4 30 4 4 30 torch destroy",
+     "fill 7 4 30 7 4 30 oak_fence[north=true] keep"
+    ]
+   },
+   {
+    "tick": 30,
+    "commands": [
+     "fill -14 4 43 -10 4 43 oak_fence",
+     "fill -6 4 43 -2 4 43 oak_fence[north=true]"
+    ]
+   }
+  ]
+ },
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 45,
+   "keys": ""
+  }
+ ]
+}

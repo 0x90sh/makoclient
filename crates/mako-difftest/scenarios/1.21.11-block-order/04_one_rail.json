@@ -1,0 +1,137 @@
+{
+ "name": "one_rail",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -6
+   ],
+   "to": [
+    18,
+    45,
+    24
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    3,
+    13
+   ],
+   "to": [
+    18,
+    45,
+    15
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "block_log": {
+  "box": [
+   -10,
+   4,
+   14,
+   18,
+   42,
+   14
+  ],
+  "ticks": 20,
+  "updates": true,
+  "at": [
+   {
+    "tick": 5,
+    "commands": [
+     "fill -10 4 14 9 4 14 nether_portal[axis=x] strict",
+     "fill 10 4 14 10 4 14 rail[shape=east_west] strict",
+     "fill 11 4 14 18 4 14 nether_portal[axis=x] strict",
+     "fill 18 5 14 18 5 14 nether_portal[axis=x] strict",
+     "fill -10 6 14 18 6 14 nether_portal[axis=x] strict",
+     "fill -10 7 14 -10 7 14 nether_portal[axis=x] strict",
+     "fill -10 8 14 18 8 14 nether_portal[axis=x] strict",
+     "fill 18 9 14 18 9 14 nether_portal[axis=x] strict",
+     "fill -10 10 14 18 10 14 nether_portal[axis=x] strict",
+     "fill -10 11 14 -10 11 14 nether_portal[axis=x] strict",
+     "fill -10 12 14 18 12 14 nether_portal[axis=x] strict",
+     "fill 18 13 14 18 13 14 nether_portal[axis=x] strict",
+     "fill -10 14 14 18 14 14 nether_portal[axis=x] strict",
+     "fill -10 15 14 -10 15 14 nether_portal[axis=x] strict",
+     "fill -10 16 14 18 16 14 nether_portal[axis=x] strict",
+     "fill 18 17 14 18 17 14 nether_portal[axis=x] strict",
+     "fill -10 18 14 18 18 14 nether_portal[axis=x] strict",
+     "fill -10 19 14 -10 19 14 nether_portal[axis=x] strict",
+     "fill -10 20 14 18 20 14 nether_portal[axis=x] strict",
+     "fill 18 21 14 18 21 14 nether_portal[axis=x] strict",
+     "fill -10 22 14 18 22 14 nether_portal[axis=x] strict",
+     "fill -10 23 14 -10 23 14 nether_portal[axis=x] strict",
+     "fill -10 24 14 18 24 14 nether_portal[axis=x] strict",
+     "fill 18 25 14 18 25 14 nether_portal[axis=x] strict",
+     "fill -10 26 14 18 26 14 nether_portal[axis=x] strict",
+     "fill -10 27 14 -10 27 14 nether_portal[axis=x] strict",
+     "fill -10 28 14 18 28 14 nether_portal[axis=x] strict",
+     "fill 18 29 14 18 29 14 nether_portal[axis=x] strict",
+     "fill -10 30 14 18 30 14 nether_portal[axis=x] strict",
+     "fill -10 31 14 -10 31 14 nether_portal[axis=x] strict",
+     "fill -10 32 14 18 32 14 nether_portal[axis=x] strict",
+     "fill 18 33 14 18 33 14 nether_portal[axis=x] strict",
+     "fill -10 34 14 18 34 14 nether_portal[axis=x] strict",
+     "fill -10 35 14 -10 35 14 nether_portal[axis=x] strict",
+     "fill -10 36 14 18 36 14 nether_portal[axis=x] strict",
+     "fill 18 37 14 18 37 14 nether_portal[axis=x] strict",
+     "fill -10 38 14 18 38 14 nether_portal[axis=x] strict",
+     "fill -10 39 14 -10 39 14 nether_portal[axis=x] strict",
+     "fill -10 40 14 18 40 14 nether_portal[axis=x] strict",
+     "fill 18 41 14 18 41 14 nether_portal[axis=x] strict",
+     "fill -10 42 14 18 42 14 nether_portal[axis=x] strict"
+    ]
+   },
+   {
+    "tick": 10,
+    "commands": [
+     "gamerule block_drops false",
+     "gamerule doTileDrops false",
+     "setblock -10 4 14 air"
+    ]
+   },
+   {
+    "tick": 15,
+    "commands": [
+     "gamerule block_drops true",
+     "gamerule doTileDrops true"
+    ]
+   }
+  ]
+ },
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 25,
+   "keys": ""
+  }
+ ]
+}

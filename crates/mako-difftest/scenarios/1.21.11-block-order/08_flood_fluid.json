@@ -1,0 +1,107 @@
+{
+ "name": "flood_fluid",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {
+   "from": [
+    -33,
+    3,
+    -6
+   ],
+   "to": [
+    32,
+    45,
+    42
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -33,
+    3,
+    7
+   ],
+   "to": [
+    32,
+    3,
+    42
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -7,
+    5,
+    7
+   ],
+   "to": [
+    7,
+    5,
+    7
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "block_log": {
+  "box": [
+   -7,
+   3,
+   6,
+   7,
+   8,
+   8
+  ],
+  "ticks": 30,
+  "at": [
+   {
+    "tick": 5,
+    "commands": [
+     "fill -6 4 7 6 4 7 water",
+     "fill -32 4 10 31 19 41 water",
+     "fill -32 20 10 31 34 41 water",
+     "fill -32 35 10 30 35 41 water",
+     "fill 31 35 10 31 35 25 water",
+     "fill -6 6 7 6 6 7 water"
+    ]
+   },
+   {
+    "tick": 12,
+    "commands": [
+     "fill -33 4 9 32 17 42 air strict",
+     "fill -33 18 9 32 31 42 air strict",
+     "fill -33 32 9 32 40 42 air strict"
+    ]
+   }
+  ]
+ },
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 35,
+   "keys": ""
+  }
+ ]
+}
