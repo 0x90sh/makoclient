@@ -944,11 +944,12 @@ impl Session {
             self.vitals.hurt_exhausts();
         }
         out.woken |= self.sleep.is_some();
-        // Nobody hears of a bigger blow within the cooldown (scene `damage_resisted_cooldown`).
+        // A bigger blow within the cooldown is not shown and does not push (scene
+        // `damage_resisted_cooldown`).
         if let Some(event) = event.filter(|_| change.fresh) {
             out.send_all(&event)?;
         }
-        if let Some(velocity) = knockback {
+        if let Some(velocity) = knockback.filter(|_| change.fresh) {
             out.send(&SetEntityMotion {
                 entity_id: self.entity_id,
                 velocity: LpVec3(velocity),

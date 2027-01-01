@@ -5,6 +5,7 @@ mod block_entities;
 mod chests;
 mod commands;
 mod crafting;
+mod damage_types;
 mod doubled;
 mod drops;
 mod effects;

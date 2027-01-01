@@ -6,6 +6,7 @@ use mako_protocol::v774::hud::clientbound::DamageEvent;
 use mako_protocol::v774::metadata::{Particle, ParticleData};
 
 use super::{Output, SOUND_CATEGORY_PLAYERS, Session, SessionError};
+use crate::v774::damage_types::DamageTypes;
 use crate::v774::effects::{Active, Effect, Given, Kind, Look, Passed, absorption};
 use crate::v774::mobs::named_sound_payload;
 use crate::v774::save::{PlayerDataV774, SavedEffectV774};
@@ -104,9 +105,15 @@ impl Session {
         self.vitals.absorption = self.vitals.absorption.min(most);
         let resistance = self.effects.get(Kind::Resistance);
         let has = |kind: Kind| self.effects.has(kind);
+        let data = self.config.data.as_deref();
         self.vitals.shield = Shield {
             resistance: resistance.map_or(0, |effect| i32::from(effect.amplifier) + 1),
-            fireproof: has(Kind::FireResistance),
+            unresisted: DamageTypes::unresisted(data),
+            refused: if has(Kind::FireResistance) {
+                DamageTypes::fire(data)
+            } else {
+                DamageTypes::default()
+            },
             breath: if has(Kind::WaterBreathing) || has(Kind::ConduitPower) {
                 Breath::Fills
             } else if has(Kind::BreathOfTheNautilus) {
@@ -246,6 +253,7 @@ mod tests {
     use mako_protocol::packet::{Packet, packet_id};
     use mako_protocol::v774::hud::SoundHolder;
     use mako_protocol::v774::hud::clientbound::Sound;
+    use mako_protocol::v774::entities::clientbound::SetEntityMotion;
     use mako_protocol::v774::metadata::EntityDataValue;
     use mako_protocol::v774::metadata::clientbound::SetEntityData;
     use mako_protocol::v774::play::clientbound::SetHealth;
@@ -410,6 +418,29 @@ mod tests {
         let healths: Vec<f32> = healths.iter().map(|told| told.health).collect();
         assert_eq!(healths, [11.0, 12.0, 13.0]);
         assert_eq!(session.effects.len(), 0);
+    }
+
+    /// Scene `damage_resisted_cooldown`, tick 15: the bigger blow is felt, and that is all.
+    #[test]
+    fn a_bigger_blow_within_the_cooldown_neither_shows_nor_pushes() {
+        let mut session = playing(PlayerMode::Survival);
+        let blow = DamageEvent {
+            entity_id: session.entity_id,
+            source_type_id: 18,
+            source_cause_id: None,
+            source_direct_id: None,
+            source_position: None,
+        };
+        for (amount, health, shown) in [(5.0, 15.0, 1), (4.0, 15.0, 0), (8.0, 12.0, 0)] {
+            let mut out = Output::default();
+            let push = Some(HURT_MOTION);
+            session
+                .take_damage(amount, Some(blow), push, &mut out)
+                .unwrap();
+            assert_eq!(session.vitals.health, health);
+            assert_eq!(told::<DamageEvent>(&out.broadcast).len(), shown);
+            assert_eq!(told::<SetEntityMotion>(&out.own).len(), shown);
+        }
     }
 
     /// The body refuses the lava, so there is nothing for armour to soften.
