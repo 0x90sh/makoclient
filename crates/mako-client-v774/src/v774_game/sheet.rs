@@ -37,7 +37,6 @@ macro_rules! areas {
 
 areas! {
     Skins: entities::SKIN_RING_SLOTS, 1;
-    MainHand: 1, 1;
     Items: item_cells::ITEM_CELLS, 1;
     Armour: armour::ARMOUR_CELLS, 1;
     Projectiles: entities::PROJECTILE_CELLS, 1;
@@ -46,7 +45,6 @@ areas! {
     Fire: 2, 1;
     Hanging: hanging::CELLS, 1;
     Banners: banners::RING_SLOTS, 1;
-    OffHand: 1, 1;
     /// Whole rows, for textures of all sizes.
     Pool: sheet_pool::POOL_CELLS, COLUMNS;
     Maps: maps::CELLS, 1;

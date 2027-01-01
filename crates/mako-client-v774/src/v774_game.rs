@@ -11,6 +11,7 @@ use mako_assets::{
     read_with_trims,
 };
 use mako_client_base::auto_quality::Quality;
+use mako_client_base::gpu_start::{self, GraphicsStart, WindowOpening};
 use mako_client_base::hardware::{FirstStart, Machine};
 use mako_client_base::late_input::LateInput;
 use mako_client_base::quality_control::{GameFrame, QualityControl};
@@ -54,7 +55,7 @@ use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
 use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, block_tint, tint_rgb};
 use mako_render::{
-    Camera, CloudSettings, DayClock, EarlyGpu, NamedFonts, Renderer, SkyState, TerrainSettings,
+    Camera, CloudSettings, DayClock, NamedFonts, OpenedGpu, Renderer, SkyState, TerrainSettings,
     TextureFilter, WeatherView,
 };
 use mako_world::SectionPos;
@@ -78,7 +79,7 @@ use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 use crate::environment;
 use crate::framestats::{
     ENTITIES, EVENTS, Entry, FrameStats, LABELS, Lap, MOUSE_COUNTS_PER_EVENT, NETWORK,
-    RECORD_STAGES, SlowInput, StageRecord,
+    PacketCounter, RECORD_STAGES, SlowInput, StageRecord,
 };
 use crate::game_options::{Clouds, GameOptions, SmoothLighting};
 use crate::health_tag;
@@ -212,7 +213,7 @@ pub mod mouse_look;
 pub(crate) mod near;
 pub(crate) mod picture;
 mod sheet;
-mod sheet_pool;
+pub(crate) mod sheet_pool;
 mod signs;
 mod skulls;
 use chunks::{ChunkDecoder, GameMessage, PendingChunk};
@@ -500,6 +501,8 @@ pub struct PerfView {
     pub gui_open: bool,
     pub entities: u32,
     pub render_distance: u8,
+    pub chunks_loaded: u32,
+    pub mesh_pending: u32,
 }
 
 /// Starts the reason of an [`Exit::Menu`] whose screen has the title of a failed transfer.
@@ -1360,8 +1363,10 @@ pub struct Game {
     ends_in_worlds: bool,
     /// Off when the client was started with `--no-vsync`, whatever the option says.
     vsync_allowed: bool,
-    /// The graphics device, opening while the assets load.
-    early_gpu: Option<EarlyGpu>,
+    /// The graphics, opening while the assets load.
+    early_graphics: Option<GraphicsStart>,
+    /// The window whose graphics are still opening.
+    opening: Option<Box<WindowOpening>>,
     exit: Option<Exit>,
     /// The MAKO_FRAME_STATS harness, shared with the 1.8.9 path. None in normal play.
     frame_stats: Option<FrameStats>,
@@ -1394,6 +1399,8 @@ pub struct Game {
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
     record: StageRecord,
+    packets: PacketCounter<PlayEvent>,
+    meshed: u32,
     slow_input: Option<SlowInput>,
     listed_modes: Option<MonitorHandle>,
     first_start: Option<FirstStart>,
@@ -1418,16 +1425,15 @@ pub fn run_with(
     cosmetics: CosmeticsSync,
 ) -> Result<()> {
     let stats = stats.or_else(FrameStats::from_env);
-    mako_render::request_gpu_timing(stats.is_some());
-    let early_gpu = open_early_gpu();
+    let graphics = open_early_graphics();
     let game = Game::new(start, freecam, load_assets()?, stats)?;
-    play(game, early_gpu, cosmetics)
+    play(game, graphics, cosmetics)
 }
 
 /// Joins a server where there is no title screen to come back to: the world list tells why the join
 /// failed or the connection ended.
 pub fn run_join(target: Target, cosmetics: CosmeticsSync) -> Result<()> {
-    let early_gpu = open_early_gpu();
+    let graphics = open_early_graphics();
     let assets = load_assets()?;
     let (start, failed) = match connect_saved(&target, Cancel::default()) {
         Ok(net) => (Start::Connected(target, net), None),
@@ -1446,16 +1452,15 @@ pub fn run_join(target: Target, cosmetics: CosmeticsSync) -> Result<()> {
     {
         worlds.show_error(reason);
     }
-    play(game, early_gpu, cosmetics)
+    play(game, graphics, cosmetics)
 }
 
-fn open_early_gpu() -> Option<EarlyGpu> {
-    let backends = mako_render::backend_candidates();
-    backends.first().copied().and_then(EarlyGpu::start)
+fn open_early_graphics() -> GraphicsStart {
+    GraphicsStart::early(&gpu_start::candidates())
 }
 
-fn play(mut game: Game, early_gpu: Option<EarlyGpu>, cosmetics: CosmeticsSync) -> Result<()> {
-    game.early_gpu = early_gpu;
+fn play(mut game: Game, graphics: GraphicsStart, cosmetics: CosmeticsSync) -> Result<()> {
+    game.early_graphics = Some(graphics);
     game.lend_cosmetics(cosmetics);
     let event_loop = mako_client_base::platform_input::GameLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
@@ -1809,6 +1814,8 @@ impl Game {
             shot_strafe: [false; 3],
             stats_live: false,
             record: StageRecord::default(),
+            packets: PacketCounter::default(),
+            meshed: 0,
             slow_input: None,
             listed_modes: None,
             first_start,
@@ -1816,7 +1823,8 @@ impl Game {
             shell: false,
             ends_in_worlds: false,
             vsync_allowed: true,
-            early_gpu: None,
+            early_graphics: None,
+            opening: None,
             exit: None,
         };
         game.chat
@@ -3236,19 +3244,68 @@ fn refresh_millihertz(window: &Window) -> Option<u32> {
 }
 
 impl Game {
-    fn open_graphics(&mut self, event_loop: &ActiveEventLoop) -> Result<Gfx> {
+    fn open_game_window(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let pixels = self.frame_stats.as_ref().and_then(|stats| stats.window);
         #[cfg(feature = "dev")]
         let pixels = self.shots.as_ref().map(|shots| shots.window).or(pixels);
+        let title = format!("Mako Client {VERSION_ID} - {}", self.target_name);
         let window = Arc::new(
             event_loop
                 .create_window(mako_client_base::platform_input::window_attributes(
-                    format!("Mako Client {VERSION_ID} - {}", self.target_name),
+                    title.clone(),
                     pixels,
                 ))
                 .context("cannot create window")?,
         );
-        let mut renderer = self.open_renderer(&window)?;
+        let start = self
+            .early_graphics
+            .take()
+            .unwrap_or_else(|| GraphicsStart::new(&gpu_start::candidates()));
+        self.opening = Some(Box::new(WindowOpening::new(
+            window,
+            title,
+            start,
+            self.options.vsync,
+            self.options.low_latency,
+        )));
+        Ok(())
+    }
+
+    fn poll_opening(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(mut opening) = self.opening.take() else {
+            return;
+        };
+        let Some(opened) = opening.poll() else {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(WindowOpening::next_poll()));
+            self.opening = Some(opening);
+            return;
+        };
+        let gpu_start::Opened { window, held, .. } = opening.into_window();
+        let window_id = window.id();
+        event_loop.set_control_flow(ControlFlow::Poll);
+        match opened
+            .map_err(anyhow::Error::new)
+            .and_then(|gpu| self.open_graphics(window, gpu))
+        {
+            Ok(gfx) => {
+                self.gfx = Some(gfx);
+                mark("1.21.11 window and graphics ready");
+                for event in held {
+                    self.window_event(event_loop, window_id, event);
+                }
+            }
+            Err(error) => self.fail_start(event_loop, error),
+        }
+    }
+
+    fn fail_start(&mut self, event_loop: &ActiveEventLoop, error: anyhow::Error) {
+        gpu_start::clean_exit();
+        self.failure = Some(error);
+        event_loop.exit();
+    }
+
+    fn open_graphics(&mut self, window: Arc<Window>, gpu: OpenedGpu) -> Result<Gfx> {
+        let mut renderer = Renderer::from_opened(gpu, &self.assets.atlas)?;
         self.fit_first_start(&renderer, &window);
         // The title screen's renderer comes with the render scale already set.
         if !self.quality.is_measured() {
@@ -3271,75 +3328,6 @@ impl Game {
         if self.options != before {
             self.apply_options(false);
         }
-    }
-
-    /// Opens the GPU on the first backend that starts, with the 1.21.11
-    /// block atlas.
-    fn open_renderer(&mut self, window: &Arc<Window>) -> Result<Renderer> {
-        let size = window.inner_size();
-        let mut failure = None;
-        let mut opened = None;
-        let mut early_error = None;
-        if let Some(early) = self.early_gpu.take() {
-            match early.attach(
-                window.clone(),
-                (size.width, size.height),
-                self.options.vsync,
-                self.options.low_latency,
-                refresh_millihertz(window),
-            ) {
-                Ok(gpu) => return Ok(Renderer::from_opened(gpu, &self.assets.atlas)?),
-                Err(error) => {
-                    log::warn!("the early graphics device cannot be used: {error}");
-                    early_error = Some(error);
-                }
-            }
-        }
-        for backends in mako_render::backend_candidates() {
-            if !EarlyGpu::worth_retrying(backends, early_error.as_ref()) {
-                continue;
-            }
-            let instance = wgpu::Instance::new(
-                wgpu::InstanceDescriptor {
-                    backends,
-                    flags: mako_render::instance_flags(),
-                    ..wgpu::InstanceDescriptor::new_with_display_handle(Box::new(window.clone()))
-                }
-                .with_env(),
-            );
-            let surface = match instance.create_surface(window.clone()) {
-                Ok(surface) => surface,
-                Err(error) => {
-                    log::warn!("cannot create a {backends:?} surface: {error}");
-                    failure = Some(anyhow::Error::new(error));
-                    continue;
-                }
-            };
-            match pollster::block_on(Renderer::connect(
-                &instance,
-                surface,
-                (size.width, size.height),
-                self.options.vsync,
-                self.options.low_latency,
-                refresh_millihertz(window),
-            )) {
-                Ok(gpu) => {
-                    opened = Some(gpu);
-                    break;
-                }
-                Err(error) => {
-                    log::warn!("cannot start the {backends:?} renderer: {error}");
-                    failure = Some(error.into());
-                }
-            }
-        }
-        let failure = failure.or_else(|| early_error.map(anyhow::Error::new));
-        let gpu = match (opened, failure) {
-            (Some(gpu), _) => gpu,
-            (None, Some(error)) => return Err(error),
-            (None, None) => bail!("no graphics backend is available"),
-        };
-        Ok(Renderer::from_opened(gpu, &self.assets.atlas)?)
     }
 
     /// Uploads everything the 1.21.11 world, HUD and screens draw with.
@@ -3455,6 +3443,7 @@ impl Game {
         if let Some(fire) = &mut self.assets.fire {
             fire.reset();
         }
+        self.hand.forget_items(self.entities.hand_sheet());
         if let Some(mask) = &self.assets.cloud_mask {
             if !renderer.set_cloud_texture(mask) {
                 log::warn!("the cloud texture is not 256x256, clouds are not drawn");
@@ -4058,6 +4047,7 @@ impl Game {
                 Ok(GameMessage::Net(message)) => Ok(message),
                 Ok(GameMessage::Chunk(chunk)) => {
                     self.debug.frames.count_rx();
+                    self.packets.count_named("Chunk");
                     self.insert_chunk(&chunk);
                     continue;
                 }
@@ -4066,6 +4056,7 @@ impl Game {
             match message {
                 Ok(NetMessage::Event(event)) => {
                     self.debug.frames.count_rx();
+                    self.packets.count(&event);
                     // The shot harness builds the oracle's world on the client only; our hosted
                     // server has air there and would take the dug block away at the first click.
                     #[cfg(feature = "dev")]
@@ -6149,10 +6140,12 @@ impl Game {
         renderer.remember_empty_sections();
         let begun = Instant::now();
         let (registry, models) = (&self.assets.registry, &self.assets.models);
+        let meshed = &mut self.meshed;
         let Some(pool) = &mut self.pool else {
             while let Some(pos) = self.dirty.pop() {
                 let mesh = self.mesher.mesh_section(&self.world, registry, models, pos);
                 renderer.update_section(pos, mesh);
+                *meshed += 1;
                 if begun.elapsed() >= MESH_BUDGET {
                     break;
                 }
@@ -6167,6 +6160,7 @@ impl Game {
                 pool.supersede(pos);
                 let mesh = self.mesher.mesh_section(&self.world, registry, models, pos);
                 renderer.update_section(pos, mesh);
+                *meshed += 1;
             }
         }
         let budget = if self.loading.is_open() {
@@ -6185,6 +6179,7 @@ impl Game {
         };
         pool.pump(&mut self.dirty, &scene, budget, &mut |pos, mesh| {
             renderer.update_section(pos, mesh);
+            *meshed += 1;
         });
     }
 
@@ -7393,8 +7388,10 @@ impl Game {
                 let files = &self.assets.files;
                 let bake = |name: &str| {
                     files.packed(|jar| match crate::v774_dynamic_icons::frame_model(name) {
-                        Some(model) => jar.held_model_v774(&model, mako_assets::ICON),
-                        None => crate::v774_special_items::held_item(jar, name, mako_assets::ICON),
+                        Some(model) => jar.held_model_v774(&model, v774_hand::HAND_FINEST),
+                        None => {
+                            crate::v774_special_items::held_item(jar, name, v774_hand::HAND_FINEST)
+                        }
                     })
                 };
                 let [main_skull, off_skull] =
@@ -7447,10 +7444,10 @@ impl Game {
                     })
                     .flatten();
                 let uploads = if let Some(id) = held_map {
-                    let (matrix, off_upload) = self.hand.fill_map(
+                    let (matrix, off_uploads) = self.hand.fill_map(
                         &scene,
                         scene.off.name.is_none(),
-                        entities::offhand_item_slot(),
+                        self.entities.hand_sheet(),
                         bake,
                         gfx.renderer.hand_v774_mut(),
                     );
@@ -7465,21 +7462,17 @@ impl Game {
                         gfx.renderer.hand_v774_mut(),
                         &mut |path| files.packed(|jar| jar.read(path).ok()),
                     );
-                    [None, off_upload]
+                    off_uploads
                 } else {
                     self.hand.fill(
                         &scene,
-                        [entities::held_item_slot(), entities::offhand_item_slot()],
+                        self.entities.hand_sheet(),
                         bake,
                         gfx.renderer.hand_v774_mut(),
                     )
                 };
-                for upload in uploads.into_iter().flatten() {
-                    if !gfx.renderer.write_entity_v774_texture(
-                        upload.slot,
-                        upload.size,
-                        &upload.rgba,
-                    ) {
+                for (at, image) in uploads {
+                    if !gfx.renderer.write_entity_v774_region(at, &image) {
                         log::warn!("held item texture rejected");
                     }
                 }
@@ -7577,6 +7570,9 @@ impl Game {
             );
             self.entities
                 .set_view_options(self.options.entity_shadows, draw_range);
+            let chosen = u32::from(v774_settings::render_distance(&self.options));
+            self.entities
+                .set_chosen_distance(chosen.min(self.server_distance));
             self.entities.set_sky_lost(sky_lost);
             self.entities
                 .set_world_age(self.shot_game_time.unwrap_or(self.game_ticks) as i64);
@@ -9307,20 +9303,30 @@ impl Game {
                 && self.end_roll.is_none()
                 && TabList::shows(&self.world, self.singleplayer)
             {
+                let cosmetics = &self.entities.cosmetics;
+                let badge = |uuid: u128| {
+                    let own = self.net.as_ref().is_some_and(|net| net.uuid == uuid);
+                    cosmetics.badge(uuid, own)
+                };
                 let source = TabSource {
                     world: &self.world,
                     lang: self.chat.lang(),
                     heads: &self.server_hud.heads,
                     faces: self.singleplayer
                         || (self.net.as_ref()).is_none_or(|net| net.sender.is_encrypted()),
+                    badge: &badge,
+                    badges: cosmetics.badge_key(),
                 };
-                let entities = &mut self.entities;
+                let mut faceless = Vec::new();
                 let style = self.ui_style.tab;
                 self.server_hud
                     .tab
                     .sync(ui, &source, style, &mut |uuid, properties| {
-                        entities.request_skin(uuid, properties);
+                        faceless.push((uuid, properties.to_vec()));
                     });
+                for (uuid, properties) in faceless {
+                    self.entities.request_skin(uuid, &properties);
+                }
                 self.server_hud.tab.draw(ui, style);
             }
             let cursor = (
@@ -9615,6 +9621,7 @@ impl Game {
             crate::v774_chat::end_tooltips();
             let rendered = gfx.renderer.render(&self.view_cam);
             if rendered {
+                gpu_start::first_frame();
                 let timings = gfx.renderer.last_timings();
                 for (stage, spent) in render_stages(&timings) {
                     self.record.add(stage, spent);
@@ -9986,7 +9993,7 @@ impl Game {
         crate::v774_item_looks::use_definitions(&self.assets.item_definitions, &self.assets.items);
         // The workers still build from the old models. The caller marks the world again.
         self.forget_meshes();
-        self.hand.forget_items();
+        self.hand.forget_items(self.entities.hand_sheet());
         self.entities.forget_hanging_pictures();
         self.entities.forget_passive_textures();
         self.entities.forget_items();
@@ -11786,7 +11793,29 @@ impl Game {
             gui_open: !self.grabbed,
             entities: u32::try_from(self.world.entities.len()).unwrap_or(u32::MAX),
             render_distance: u8::try_from(self.render_distance).unwrap_or(u8::MAX),
+            chunks_loaded: u32::try_from(self.world.column_count()).unwrap_or(u32::MAX),
+            mesh_pending: u32::try_from(
+                self.dirty.len() + self.pool.as_ref().map_or(0, MeshPool::pending),
+            )
+            .unwrap_or(u32::MAX),
         }
+    }
+
+    pub fn player_count(&self) -> u32 {
+        let players =
+            self.world.entities.iter().filter(|entity| {
+                self.world.entity_kind_name(entity.kind) == Some("minecraft:player")
+            });
+        u32::try_from(players.count()).unwrap_or(u32::MAX)
+    }
+
+    /// The sections meshed since the last call.
+    pub fn take_meshes(&mut self) -> u32 {
+        std::mem::take(&mut self.meshed)
+    }
+
+    pub fn packets_mut(&mut self) -> &mut PacketCounter<PlayEvent> {
+        &mut self.packets
     }
 
     pub fn options(&self) -> &GameOptions {
@@ -11795,6 +11824,7 @@ impl Game {
 
     pub fn set_recording(&mut self, on: bool) {
         self.record.set_on(on);
+        self.packets.set_enabled(on);
     }
 
     pub fn take_stages(&mut self) -> Option<[Duration; RECORD_STAGES]> {
@@ -13999,27 +14029,30 @@ impl Game {
 
 impl ApplicationHandler for Game {
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        match self.opening.take() {
+            Some(opening) => opening.quit(),
+            None => gpu_start::clean_exit(),
+        }
         mako_mods::settle_all();
         self.take_cosmetics().finish();
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.gfx.is_some() {
+        if self.gfx.is_some() || self.opening.is_some() {
             return;
         }
-        match self.open_graphics(event_loop) {
-            Ok(gfx) => {
-                self.gfx = Some(gfx);
-                mark("1.21.11 window and graphics ready");
-            }
-            Err(error) => {
-                self.failure = Some(error);
-                event_loop.exit();
-            }
+        if let Err(error) = self.open_game_window(event_loop) {
+            self.fail_start(event_loop, error);
         }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if let Some(opening) = &mut self.opening {
+            if opening.hold(event) {
+                event_loop.exit();
+            }
+            return;
+        }
         let event = self.platform.event(event, self.grabbed);
         if let Some((dx, dy)) = self.platform.slow_motion() {
             self.look.add(dx, dy);
@@ -14043,6 +14076,10 @@ impl ApplicationHandler for Game {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.opening.is_some() {
+            self.poll_opening(event_loop);
+            return;
+        }
         self.sync_platform();
         let now = Instant::now();
         self.poll_screenshot_copy(now);

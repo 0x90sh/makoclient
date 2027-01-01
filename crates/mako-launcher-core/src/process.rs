@@ -57,8 +57,8 @@ pub struct Session {
     pub crash: Option<String>,
 }
 
-/// Tells the game where the launcher program is (`mako-launcher --theme-studio`).
-pub const LAUNCHER_EXE_ENV: &str = "MAKO_LAUNCHER_EXE";
+/// Tells the game which program opens the Theme Studio (`--theme-studio`).
+pub const STUDIO_EXE_ENV: &str = "MAKO_THEME_STUDIO_EXE";
 
 /// This launcher as a program the game can start: the AppImage file when it runs from one (the mounted copy
 /// goes away with this process), else this program.
@@ -83,6 +83,8 @@ pub struct ClientProcess {
     ended: Option<Session>,
     /// The game was asked to quit by "Stop game" and has not ended yet.
     stopping: bool,
+    /// This launcher has the Theme Studio.
+    theme_studio: bool,
 }
 
 const EXIT_NOTE: &str = "last-exit";
@@ -183,6 +185,12 @@ impl ClientProcess {
 
     pub fn with_exit_notes(mut self, dir: Option<PathBuf>) -> Self {
         self.exit_note_dir = dir;
+        self
+    }
+
+    /// For a launcher that has the Theme Studio: the game is told to open it with this program.
+    pub fn with_theme_studio(mut self) -> Self {
+        self.theme_studio = true;
         self
     }
 
@@ -338,8 +346,10 @@ impl ClientProcess {
             command.env("MAKO_MINECRAFT_DIR", dir);
         }
         // The game's "Edit theme" starts the launcher's Theme Studio window with this program.
-        if let Some(launcher) = launcher_exe() {
-            command.env(LAUNCHER_EXE_ENV, launcher);
+        if self.theme_studio
+            && let Some(launcher) = launcher_exe()
+        {
+            command.env(STUDIO_EXE_ENV, launcher);
         }
         std::thread::spawn(move || client_log::pump(reader, sink));
         #[cfg(windows)]
@@ -375,18 +385,27 @@ impl ClientProcess {
     pub fn stop(&mut self) -> Result<Session> {
         self.status()?;
         if let Some(child) = &mut self.child {
+            // It was asked to quit and is still there: it hangs.
+            let hung = self.stopping;
             child.kill().context("Could not stop the client.")?;
             child
                 .wait()
                 .context("Could not collect the client exit status.")?;
             self.stopped();
+            // Counted like a crash, so a game that hangs at every start reaches safe mode too.
+            if hung {
+                self.ended = Some(Session {
+                    failed: true,
+                    ..Session::default()
+                });
+            }
         }
         self.crash_report = None;
         self.session = Session::default();
         Ok(self.session.clone())
     }
 
-    /// The player ended this run from the launcher, so however it ended is no crash.
+    /// The player ended this run from the launcher, so how it exited says nothing.
     fn stopped(&mut self) {
         self.child = None;
         self.stopping = false;
@@ -514,6 +533,27 @@ mod tests {
         client.start(&mut fixture("sleep")?, None, None)?;
         client.stop()?;
         assert_eq!(note(), "exit=stopped\n");
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_game_that_does_not_answer_the_request_to_quit_counts_as_failed() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let ready = dir.path().join("ready");
+        let mut client = ClientProcess::default();
+        let mut game = Command::new("/bin/sh");
+        game.arg("-c")
+            .arg("trap '' TERM; : > \"$0\"; while :; do sleep 0.01; done")
+            .arg(&ready);
+        client.start(&mut game, None, None)?;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !ready.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(client.ask_to_quit()?);
+        assert!(!client.stop()?.failed, "the page says stopped");
+        assert!(client.take_ended()?.is_some_and(|session| session.failed));
         Ok(())
     }
 
