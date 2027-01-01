@@ -1235,6 +1235,71 @@ def more(world, bot):
     return out
 
 
+def places(world, bot):
+    """Where chicks and orbs appear, and who is hit in which mode and difficulty."""
+    out = {"bursts": [], "players": []}
+    settle(world, bot, (0.5, GROUND, -20.5))
+    world.fill((-30, GROUND, 40), (30, GROUND + 8, 40), "stone")
+    world.fill((-30, GROUND + 8, 20), (30, GROUND + 8, 39), "stone")
+    for kind, child, count in (("egg", "chicken", 120), ("experience_bottle", "experience_orb", 3)):
+        for name, at, motion in (
+            ("ground", (3.3, 30.5), (0.05, -0.4, 0.2)), ("wall", (3.3, 37.2), (0.1, 0.1, 1.1)), ("ceiling", (5.1, 30.5), (0.1, 0.9, 0.05)),
+            ("west", (3.3, 30.5), (-1.3, 0.1, 0.02)),
+        ):
+            world.clear()
+            if name == "west":
+                world.fill((-1, GROUND, 25), (-1, GROUND + 6, 35), "stone")
+            for number in range(count):
+                x = 0.5 if kind == "egg" else number * 18 - 17.5
+                world("summon {} {} {} {} {{Tags:[\"p\"],Motion:[{}d,{}d,{}d]}}".format(kind, x + 2, GROUND + at[0], at[1], *motion))
+            seen = []
+            for _ in range(20):
+                world.step()
+                things, children = world.data("@e[tag=p,limit=1]", "Pos"), world.data(f"@e[type={child}]")
+                if children:
+                    seen.append([{k: e.get(k) for k in ("Pos", "Motion", "Rotation", "Value", "Age")} for e in children])
+                    break
+                seen.append(things)
+            out["bursts"].append({"kind": kind, "case": name, "ticks": seen})
+            world.fill((-1, GROUND, 25), (-1, GROUND + 6, 35), "air")
+    world.clear()
+    world("attribute Bot max_health base set 1000")
+    world("summon zombie 20.5 {} 30.5 {{NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[\"z\"],equipment:{{head:{{id:\"stone\",count:1}}}}}}".format(GROUND))
+    owners = {"nobody": None, "zombie": world.data("@e[tag=z]", "UUID")[0]}
+    for mode in ("survival", "creative", "spectator", "adventure"):
+        for difficulty in ("easy", "normal", "hard", "peaceful"):
+            for who, uuid in list(owners.items()):
+                if mode != "survival" and (difficulty != "normal" or who == "zombie"):
+                    continue
+                if difficulty == "peaceful" and who == "zombie":
+                    continue
+                world(f"difficulty {difficulty}")
+                world("gamemode survival Bot")
+                world("effect give Bot instant_health 1 10 true")
+                time.sleep(1.2)
+                settle(world, bot, (0.5, GROUND + 30, 0.5))
+                world(f"gamemode {mode} Bot")
+                more = ",Owner:[I;{},{},{},{}]".format(*uuid) if uuid else ""
+                before = world.data("Bot", "Health")
+                world("summon arrow 0.5 {} -2.25 {{NoGravity:1b,Tags:[\"p\"],Motion:[0d,0d,2d]{}}}".format(GROUND + 31, more))
+                world.step(4)
+                time.sleep(0.1)
+                out["players"].append({
+                    "mode": mode, "difficulty": difficulty, "owner": who, "before": before, "after": world.data("Bot", "Health"),
+                    "left": world.data("@e[tag=p]", "Pos") + world.data("@e[tag=p]", "Motion"),
+                })
+                world("kill @e[tag=p]")
+                if difficulty == "peaceful":
+                    world("difficulty normal")
+                    world("summon zombie 20.5 {} 30.5 {{NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[\"z\"],equipment:{{head:{{id:\"stone\",count:1}}}}}}".format(GROUND))
+                    owners["zombie"] = world.data("@e[tag=z]", "UUID")[0]
+    world("gamemode survival Bot")
+    world("difficulty normal")
+    world("attribute Bot max_health base set 20")
+    world.clear()
+    return out
+
+
 def shooter(world, bot):
     """A player who is hit: by their own things, by others, and how often."""
     out = {"own": [], "struck": [], "skeleton": []}
@@ -1296,7 +1361,7 @@ def shooter(world, bot):
 SECTIONS = {
     "start": start, "draw": draw, "crossbow": crossbow, "ammunition": ammunition, "flight": flight, "hits": hits,
     "stuck": stuck, "bursts": bursts, "pearl": pearl, "chorus": chorus, "packets": packets, "shooter": shooter,
-    "more": more,
+    "more": more, "places": places,
 }
 
 
