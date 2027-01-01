@@ -237,9 +237,10 @@ impl BiomeTable {
     }
 
     /// The biome at `p`, or `None` if another biome is exactly as close, so that the cells looked
-    /// up before this one decide.
-    pub fn search_settled(&self, p: &ClimatePoint) -> Option<u16> {
-        let entry = self.search_entry(p, &mut None) as usize;
+    /// up before this one decide. `hint` only makes it faster: where it could change the result,
+    /// the answer is `None`.
+    pub fn search_settled(&self, p: &ClimatePoint, hint: &mut Option<u32>) -> Option<u16> {
+        let entry = self.search_entry(p, hint) as usize;
         let biome = self.biome[entry];
         let best = self.distance(p, entry);
         (!self.reaches_other(p, self.root as usize, best, biome)).then_some(biome)
@@ -299,10 +300,11 @@ mod tests {
     #[test]
     fn settled_means_no_other_biome_is_as_close() {
         let table = grid();
+        let mut hint = None;
         for t in (-10_000..=10_000).step_by(1250) {
             for h in (-10_000..=10_000).step_by(1250) {
                 let p = [t, h, 0, 0, 0, 0, 0];
-                let settled = table.search_settled(&p);
+                let settled = table.search_settled(&p, &mut hint);
                 assert_eq!(settled.is_none(), table.is_tie(&p), "{p:?}");
                 assert!(settled.is_none_or(|b| b == table.search_brute(&p)), "{p:?}");
             }
