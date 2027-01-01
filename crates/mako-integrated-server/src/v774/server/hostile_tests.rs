@@ -220,7 +220,7 @@ impl Server {
         self.give(id, packet.encode().unwrap());
     }
 
-    fn join(&mut self, id: u64, name: &str, uuid: u128) {
+    pub(super) fn join(&mut self, id: u64, name: &str, uuid: u128) {
         for payload in joining(name, uuid) {
             self.give(id, payload);
         }
