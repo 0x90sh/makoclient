@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reduces the answers of ticks189.py to the records the tests replay.
 
-Usage: ticks189_traces.py supports DIR   (DIR holds the JSON files of one run)
+Usage: ticks189_traces.py supports|circuits DIR   (DIR holds the JSON files of one run)
 """
 
 import json
@@ -47,11 +47,17 @@ def supports(folder):
     for row in load(folder, "supports-drops"):
         key = f"{row['block'][0]}:{row['block'][1]}"
         counts = {}
-        for _, item, _, _ in row["items"]:
+        once = {tuple(at): item for _, item, at, _ in reversed(row["items"])}
+        for item in once.values():
             name = f"{item[0]}:{item[2]}"
             counts[name] = counts.get(name, 0) + item[1]
         found.setdefault(key, []).append(counts)
     write("support-drops", found)
+
+
+def circuits(folder):
+    for name in ("circuits", "random", "containers", "devices"):
+        write(name, scenes(folder, name, name + "-builds"))
 
 
 if __name__ == "__main__":
