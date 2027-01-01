@@ -107,7 +107,9 @@ impl Progress {
         };
         let all = self.all.clone();
         for having in &all.having_items {
-            if self.entries[having.entry].met[having.criterion].is_some() {
+            let state = &self.entries[having.entry];
+            // The rest of a finished entry is neither told nor saved (run 53168052459).
+            if state.done || state.met[having.criterion].is_some() {
                 continue;
             }
             let counts = match having.conditions.as_slice() {
