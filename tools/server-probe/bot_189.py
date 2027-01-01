@@ -27,6 +27,12 @@ with open(os.path.join(HERE, "..", "..", "crates", "mako-client-base", "src", "i
             name, number = line.split()
             ITEMS[int(number)] = name
 
+# The names of the blocks in the order of their numbers, from our own table.
+with open(os.path.join(HERE, "..", "..", "crates", "mako-world", "src", "blocks.rs"), encoding="utf-8") as f:
+    TABLE = f.read()
+TABLE = TABLE[TABLE.index("BLOCKS: ") :]
+BLOCKS = re.findall(r'\b\w+\(\s*"([a-z_0-9]+)"', TABLE[: TABLE.index("\n];")])
+
 
 def varint(n):
     n &= 0xFFFFFFFF

@@ -1253,7 +1253,7 @@ def part_drops(server, out):
                 d.bot.fence(2)
                 d.bot.take()
                 for spot, (n, m) in zip(spots, batch):
-                    d.server.send(f"setblock {spot[0]} {spot[1]} {spot[2]} {n} {m}")
+                    d.server.send(f"setblock {spot[0]} {spot[1]} {spot[2]} {lib.BLOCKS[n]} {m}")
                 d.bot.fence(2)
                 there = {}
                 for e in d.bot.take():
@@ -1328,11 +1328,11 @@ def part_fortune(server, out, samples=4000):
                 elif n == 175:
                     some = [x for x in cells if (x[0] + x[2]) % 2 == 0]
                     for x, y, z in some:
-                        server.send(f"setblock {x} 4 {z} 175 {m}")
-                        server.send(f"setblock {x} 5 {z} 175 8")
+                        server.send(f"setblock {x} 4 {z} double_plant {m}")
+                        server.send(f"setblock {x} 5 {z} double_plant 8")
                     left = d.dig(some)
                 else:
-                    server.send(f"fill {box} {n} {m}")
+                    server.send(f"fill {box} {lib.BLOCKS[n]} {m}")
                     left = d.dig(cells)
                 idle = 0 if left else idle + 1
                 total += len(left)
@@ -1395,7 +1395,7 @@ def part_maps(server, out):
         bot.fence()
         bot.take()
         for i, (n, m) in enumerate(part):
-            s.send(f"setblock {cx - 10 + i % 20} 70 {cz - 10 + i // 20} {n} {m}")
+            s.send(f"setblock {cx - 10 + i % 20} 70 {cz - 10 + i // 20} {lib.BLOCKS[n]} {m}")
         bot.fence(3)
         seen = {}
         for e in bot.take():
@@ -1425,7 +1425,7 @@ def part_maps(server, out):
             s.send(f"fill {x} 4 {z0 - 1} {x + 31} 7 {z0 + 127} air")
         for i, (n, m) in enumerate(part):
             x, z = x0 + 4 * (i % 32), z0 + 4 * (i // 32)
-            s.send(f"fill {x} 4 {z} {x + 3} 4 {z + 3} {n} {m}")
+            s.send(f"fill {x} 4 {z} {x + 3} 4 {z + 3} {lib.BLOCKS[n]} {m}")
         bot.fence(4)
         # The server walks over the columns of a map; give it time for all of them, twice.
         fill_map(0, 30)
@@ -1477,6 +1477,29 @@ def part_maps(server, out):
     data = read(number)
     result["reach"] = {"center": [data["xCenter"], data["zCenter"]], "player": bot.place, "rows": ["".join("#" if v > 3 else "." for v in data["colors"][z * 128 : z * 128 + 128]) for z in range(128)]}
     lib.write(os.path.join(out, "maps.json"), result)
+    # How soon a change of the land shows: the packets after a wide floor of gold, then of iron while the map is put away.
+    for held, floor in ((True, "gold_block"), (False, "iron_block")):
+        if not held:
+            bot.hold(5)
+            bot.fence()
+        bot.take()
+        changed = time.monotonic()
+        for x in range(x0, x0 + 128, 32):
+            s.send(f"fill {x} 3 {z0} {x + 31} 3 {z0 + 127} {floor}")
+        time.sleep(4)
+        quiet = [e for e in bot.take() if e["kind"] == "map"]
+        if not held:
+            bot.hold(0)
+            changed = time.monotonic()
+            time.sleep(4)
+            quiet = quiet + [{"at": changed, "icons": "held again", "patch": None}] + [e for e in bot.take() if e["kind"] == "map"]
+        wanted = 30 if held else 6
+        result.setdefault("changes", []).append([
+            [round(e["at"] - changed, 3), e["icons"], e["patch"] and [e["patch"]["x"], e["patch"]["columns"], e["patch"]["z"], e["patch"]["rows"]],
+             e["patch"] and [e["patch"]["x"] + c for c in range(e["patch"]["columns"]) if e["patch"]["data"][c] >> 2 == wanted]]
+            for e in quiet
+        ])
+        lib.write(os.path.join(out, "maps.json"), result)
     for spot in ((cx + 40.5, cz + 0.5), (cx + 300.5, cz + 0.5), (cx - 63.5, cz - 63.5)):
         y.hand(395, 1)
         s.send(f"tp Probe {spot[0]} 60 {spot[1]}")
