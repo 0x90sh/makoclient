@@ -144,3 +144,26 @@ fn a_middle_click_at_a_crafting_table_copies_a_stack_in_creative_only() {
         assert_eq!(told.item, session.inventory.cursor, "{mode:?}");
     }
 }
+
+/// The store of all containers can take no more: whatever the player clicks, the stack stays theirs.
+#[test]
+fn a_full_store_gives_every_stack_back() {
+    const STICKS: i32 = 7;
+    for (slot, mode) in [(HOTBAR_IN_CHEST, MODE_QUICK_MOVE), (0, MODE_SWAP)] {
+        let (mut session, mut world) = at_an_open_chest();
+        let stick = item(&session, "minecraft:stick");
+        session.inventory.player_slots[36] = stack(stick, STICKS);
+        session.chests().fill_up();
+        let before = session.inventory.player_slots.clone();
+        let out = chest_click(&mut session, &mut world, slot, mode);
+        assert_eq!(session.inventory.player_slots, before, "{mode}");
+        assert!(session.inventory.cursor.is_empty());
+        assert_eq!((in_the_chest(&session), thrown(&out)), (20, 0), "{mode}");
+        // The player is told how it is.
+        let window = ContainerSetContent::decode(out.own.last().unwrap()).unwrap();
+        assert_eq!(window.items[HOTBAR_IN_CHEST as usize], stack(stick, STICKS));
+        // What was in there can still be taken.
+        chest_click(&mut session, &mut world, CHEST_ROW_SLOT, MODE_QUICK_MOVE);
+        assert_eq!(in_the_chest(&session), 0);
+    }
+}

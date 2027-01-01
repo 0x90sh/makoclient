@@ -26,8 +26,8 @@ impl Session {
         if !is_box(self.block_name(state)) {
             return Some(Slot::empty());
         }
-        let plain = held.added.is_empty() && held.removed.is_empty();
-        let room = plain || self.chests().has_room((at.x, at.y, at.z));
+        let key = (at.x, at.y, at.z);
+        let room = self.chests().has_room(key, held, &self.config.items);
         room.then(|| held.clone())
     }
 

@@ -135,7 +135,28 @@ fn containers() -> Vec<SavedContainerV774> {
         item: Some(patch(vec![DataComponent::CustomName(Nbt::String(
             "Lunch".into(),
         ))])),
-        ..container([-3, GROUND, 0], vec![(7, bow()), (26, stack("apple", 5))])
+        ..container(
+            [-3, GROUND, 0],
+            (0..27)
+                .map(|slot| match slot {
+                    7 => (slot, bow()),
+                    _ => (slot, stack("apple", slot + 1)),
+                })
+                .collect(),
+        )
+    };
+    // The same as an item.
+    let apples = |count| Slot {
+        count,
+        item_id: 1,
+        ..Slot::empty()
+    };
+    let boxed = SavedItemV774 {
+        patch: patch(vec![
+            DataComponent::CustomName(Nbt::String("Lunch".into())),
+            DataComponent::Container((1..=27).map(apples).collect()),
+        ]),
+        ..stack("shulker_box", 1)
     };
     vec![
         named,
@@ -148,7 +169,10 @@ fn containers() -> Vec<SavedContainerV774> {
             [-1, GROUND, 3],
             vec![(0, stack("apple", 3)), (26, stack("bread", 4))],
         ),
-        container([-3, GROUND, 2], vec![(13, stack("diamond", 99))]),
+        container(
+            [-3, GROUND, 2],
+            vec![(0, boxed), (13, stack("diamond", 99))],
+        ),
         stove,
     ]
 }

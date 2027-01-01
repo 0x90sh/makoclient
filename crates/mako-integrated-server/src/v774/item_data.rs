@@ -22,13 +22,20 @@ pub struct Budget {
 }
 
 /// Room for 27 books with 100 pages of 1024 characters, each up to three bytes and a third more as
-/// text. A single chest must not take the room of all others.
-const MAX_BLOCK_DATA: usize = 12 * 1024 * 1024;
+/// text. A single chest must not take the room of all others. The owner of the world can carry as
+/// much.
+pub(super) const MAX_BLOCK_DATA: usize = 12 * 1024 * 1024;
+const MAX_GUEST_DATA: usize = 4 * 1024 * 1024;
 
 impl Budget {
-    /// For the inventory of a player; the file may have 1 MiB.
-    pub fn player() -> Self {
-        Self::of(768 * 1024)
+    /// For the inventory of a player; the file may have 16 MiB. There can be many guests. An older
+    /// Mako takes a file over 1 MiB for damaged and puts it aside.
+    pub fn player(guest: bool) -> Self {
+        Self::of(if guest {
+            MAX_GUEST_DATA
+        } else {
+            MAX_BLOCK_DATA
+        })
     }
 
     /// For the items on the ground or on the mobs of a world; each file may have 8 MiB.
@@ -230,11 +237,12 @@ mod tests {
         let items = items();
         let huge = "n".repeat(60_000);
         let fitted = |mut budget: Budget| {
-            (0..100)
+            (0..200)
                 .map(|_| to_saved(&bow(&huge), &items, &mut budget).unwrap())
                 .filter(|saved| saved.patch.data.is_some())
                 .count()
         };
-        assert_eq!([fitted(Budget::player()), fitted(Budget::world())], [9, 65]);
+        let budgets = [Budget::player(false), Budget::player(true), Budget::world()];
+        assert_eq!(budgets.map(fitted), [157, 52, 65]);
     }
 }

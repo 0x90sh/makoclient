@@ -104,6 +104,7 @@ impl Session {
         };
         let fits =
             |stack: &Slot| !stack.is_empty() && accepted.binary_search(&stack.item_id).is_ok();
+        let carried = self.inventory.clone();
         let mut rows = self.chests().slots(storage.first);
         let input = std::mem::replace(&mut rows[STOVE_INPUT], Slot::empty());
         let before = if fits(&input) { input.count } else { 0 };
@@ -140,10 +141,14 @@ impl Session {
                 placed = true;
             }
         }
-        {
+        let kept = {
             let mut chests = self.chests();
-            chests.set(storage.first, &rows);
+            let kept = chests.set(storage.first, &rows);
             chests.wake_stove(storage.first);
+            kept
+        };
+        if !kept {
+            self.inventory = carried;
         }
         self.send_chest(storage, out)?;
         if !placed {
@@ -246,6 +251,7 @@ impl Session {
         storage: Storage,
         out: &mut Output,
     ) -> Result<(), SessionError> {
+        let (inventory, drops) = (self.inventory.clone(), out.drops.len());
         let Some(before) = self.play_click(click, out) else {
             return Ok(());
         };
@@ -261,8 +267,13 @@ impl Session {
             && rows > 0
         {
             let mut chests = self.chests();
-            for (key, kept) in storage.keys().zip(open.slots.chunks(rows)) {
-                chests.set(key, kept);
+            let halves: Vec<_> = storage.keys().zip(open.slots.chunks(rows)).collect();
+            if !chests.set_all(&halves) {
+                // The click did nothing.
+                drop(chests);
+                self.inventory = inventory;
+                out.drops.truncate(drops);
+                return Ok(());
             }
             // A furnace with nothing to do is forgotten, so what is put in has to start it.
             if stove {

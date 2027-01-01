@@ -3048,7 +3048,7 @@ impl Session {
             }
             if !kept.is_empty() {
                 let key = (target.x, target.y, target.z);
-                self.chests().place(key, &kept);
+                self.chests().place(key, &kept, &self.config.items);
             }
             self.consume_held(out)?;
         } else {

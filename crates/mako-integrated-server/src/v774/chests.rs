@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_world_v774::inventory::stack_limit;
 use mako_world_v774::{ItemRegistry, MenuKind};
 
 use super::boxes::{self, is_box};
@@ -14,6 +15,7 @@ use super::furnace::{Cooker, STOVE_SLOTS, Stove};
 use super::item_data::{Budget, from_patch, from_saved, patch_of, to_saved};
 use super::recipes::RecipeBook;
 use super::save::{SavedContainerV774, SavedSlotV774, SavedStoveV774};
+use super::session::data_size;
 
 pub const CHEST_SLOTS: usize = 27;
 pub const MAX_CONTAINERS: usize = 65_536;
@@ -75,13 +77,84 @@ pub fn menu_of(block: &str, double: bool) -> i32 {
     kind.id()
 }
 
+/// How large the blocks may get in the file of the world. It may have 128 MiB, or it would not open
+/// any more. What is left is for furnaces, which go on without anybody who could be told.
+const MAX_STORE_BYTES: usize = 108 * 1024 * 1024;
+/// A block and a slot in that file without the data of items, rounded up.
+const BLOCK_BYTES: usize = 128;
+const SLOT_BYTES: usize = 128;
+
+/// One slot or the item of a block, as `item_data.rs` writes it.
+fn saved_bytes(slot: &Slot) -> usize {
+    if slot.added.is_empty() && slot.removed.is_empty() {
+        return SLOT_BYTES;
+    }
+    // Base64. What cannot be written is saved without its data.
+    SLOT_BYTES + data_size(slot).map_or(0, |bytes| bytes.div_ceil(3) * 4)
+}
+
+#[derive(Debug)]
+struct Stored {
+    /// None at all stand for empty ones.
+    slots: Vec<Slot>,
+    /// The item the block was placed from, if it was more than its kind, without what lay in it.
+    placed: Option<Slot>,
+    /// In the file of the world.
+    bytes: usize,
+}
+
+impl Stored {
+    fn new(slots: &[Slot], placed: Option<Slot>) -> Self {
+        let slots = if slots.iter().all(Slot::is_empty) {
+            Vec::new()
+        } else {
+            let mut slots = slots.to_vec();
+            slots.resize(CHEST_SLOTS, Slot::empty());
+            slots
+        };
+        let filled = slots.iter().filter(|slot| !slot.is_empty());
+        let bytes = BLOCK_BYTES + filled.chain(&placed).map(saved_bytes).sum::<usize>();
+        Self {
+            slots,
+            placed,
+            bytes,
+        }
+    }
+
+    /// A block placed from `item`, with what lay in that. No stack is larger than it may be.
+    fn of(item: &Slot, items: &ItemRegistry) -> Self {
+        let mut held = Vec::new();
+        let mut placed = Slot {
+            count: 1,
+            ..item.clone()
+        };
+        placed.added.retain_mut(|component| match component {
+            DataComponent::Container(slots) => {
+                held = std::mem::take(slots);
+                false
+            }
+            _ => true,
+        });
+        let container = DataComponent::Container(Vec::new()).id();
+        placed.removed.retain(|&id| id != container);
+        for slot in &mut held {
+            slot.count = slot.count.min(stack_limit(items, slot));
+        }
+        let plain = placed.added.is_empty() && placed.removed.is_empty();
+        Self::new(&held, (!plain).then_some(placed))
+    }
+
+    fn is_plain(&self) -> bool {
+        self.slots.is_empty() && self.placed.is_none()
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct ChestStore {
-    /// No slots at all stand for empty ones.
-    chests: HashMap<BlockKey, Vec<Slot>>,
-    /// The item a block was placed from, if it was more than its kind, without what lay in it. Each
-    /// of these blocks is in `chests` too.
-    placed: HashMap<BlockKey, Slot>,
+    /// Without the blocks that have nothing to keep.
+    chests: HashMap<BlockKey, Stored>,
+    /// The sum of `chests`.
+    bytes: usize,
     stoves: HashMap<BlockKey, Stove>,
 }
 
@@ -92,68 +165,93 @@ impl ChestStore {
 
     /// The 27 slots of the block at `key`, empty for a new chest.
     pub fn slots(&self, key: BlockKey) -> Vec<Slot> {
-        let mut slots = self.chests.get(&key).cloned().unwrap_or_default();
+        let stored = self.chests.get(&key);
+        let mut slots = stored.map_or_else(Vec::new, |stored| stored.slots.clone());
         slots.resize(CHEST_SLOTS, Slot::empty());
         slots
     }
 
-    pub fn set(&mut self, key: BlockKey, slots: &[Slot]) {
-        if slots.iter().all(Slot::is_empty) {
-            if let Some(stored) = self.chests.get_mut(&key)
-                && self.placed.contains_key(&key)
-            {
-                stored.clear();
-            } else {
-                self.chests.remove(&key);
-            }
-            return;
-        }
-        if !self.chests.contains_key(&key) && self.chests.len() >= MAX_CONTAINERS {
-            return;
-        }
-        let mut stored = slots.to_vec();
-        stored.resize(CHEST_SLOTS, Slot::empty());
-        self.chests.insert(key, stored);
+    /// Whether the store took them: it has limits, because its file has some.
+    pub fn set(&mut self, key: BlockKey, slots: &[Slot]) -> bool {
+        self.set_all(&[(key, slots)])
     }
 
-    /// Whether the store can take what one more block was placed with.
-    pub fn has_room(&self, key: BlockKey) -> bool {
-        self.chests.contains_key(&key) || self.chests.len() < MAX_CONTAINERS
+    /// All of these blocks, or none of them.
+    pub fn set_all(&mut self, blocks: &[(BlockKey, &[Slot])]) -> bool {
+        let blocks: Vec<(BlockKey, Stored)> = blocks
+            .iter()
+            .map(|&(key, slots)| (key, self.refilled(key, slots)))
+            .collect();
+        if !self.fits(&blocks) {
+            return false;
+        }
+        for (key, stored) in blocks {
+            self.insert(key, stored);
+        }
+        true
+    }
+
+    fn refilled(&self, key: BlockKey, slots: &[Slot]) -> Stored {
+        let placed = self.chests.get(&key).and_then(|old| old.placed.clone());
+        Stored::new(slots, placed)
+    }
+
+    /// Whether the file can still be written with these blocks in it. Less than before always fits.
+    fn fits(&self, blocks: &[(BlockKey, Stored)]) -> bool {
+        let (mut bytes, mut more) = (self.bytes, 0);
+        for (key, stored) in blocks.iter().filter(|(_, stored)| !stored.is_plain()) {
+            bytes += stored.bytes;
+            more += usize::from(!self.chests.contains_key(key) && !self.stoves.contains_key(key));
+        }
+        let before = blocks.iter().filter_map(|(key, _)| self.chests.get(key));
+        bytes -= before.map(|stored| stored.bytes).sum::<usize>();
+        (bytes <= MAX_STORE_BYTES || bytes <= self.bytes)
+            && (more == 0 || self.blocks() + more <= MAX_CONTAINERS)
+    }
+
+    /// All that the file has an entry for.
+    fn blocks(&self) -> usize {
+        let stoves = self.stoves.keys();
+        let alone = stoves.filter(|key| !self.chests.contains_key(key));
+        self.chests.len() + alone.count()
+    }
+
+    fn insert(&mut self, key: BlockKey, stored: Stored) {
+        self.remove(key);
+        if !stored.is_plain() {
+            self.bytes += stored.bytes;
+            self.chests.insert(key, stored);
+        }
+    }
+
+    fn remove(&mut self, key: BlockKey) -> Option<Stored> {
+        let stored = self.chests.remove(&key)?;
+        self.bytes -= stored.bytes;
+        Some(stored)
+    }
+
+    /// Whether the store can take what a block at `key` is placed with.
+    pub fn has_room(&self, key: BlockKey, item: &Slot, items: &ItemRegistry) -> bool {
+        self.fits(&[(key, Stored::of(item, items))])
     }
 
     /// The block at `key` was placed from `item` and has what lay in it.
-    pub fn place(&mut self, key: BlockKey, item: &Slot) {
-        let mut held = Vec::new();
-        for component in &item.added {
-            if let DataComponent::Container(slots) = component {
-                held.clone_from(slots);
-            }
-        }
-        self.placed.remove(&key);
-        self.set(key, &held);
-        self.keep(key, item);
+    pub fn place(&mut self, key: BlockKey, item: &Slot, items: &ItemRegistry) {
+        self.insert(key, Stored::of(item, items));
     }
 
-    fn keep(&mut self, key: BlockKey, item: &Slot) {
-        let mut item = Slot {
-            count: 1,
-            ..item.clone()
-        };
-        item.added
-            .retain(|component| !matches!(component, DataComponent::Container(_)));
-        let container = DataComponent::Container(Vec::new()).id();
-        item.removed.retain(|&id| id != container);
-        if (item.added.is_empty() && item.removed.is_empty()) || !self.has_room(key) {
-            return;
-        }
-        self.chests.entry(key).or_default();
-        self.placed.insert(key, item);
+    fn component<T>(
+        &self,
+        key: BlockKey,
+        find: impl Fn(&DataComponent) -> Option<&T>,
+    ) -> Option<&T> {
+        let placed = self.chests.get(&key)?.placed.as_ref()?;
+        placed.added.iter().find_map(find)
     }
 
     /// The name the block at `key` was given on an anvil.
     pub fn name(&self, key: BlockKey) -> Option<&Nbt> {
-        let mut added = self.placed.get(&key)?.added.iter();
-        added.find_map(|component| match component {
+        self.component(key, |component| match component {
             DataComponent::CustomName(name) => Some(name),
             _ => None,
         })
@@ -161,8 +259,7 @@ impl ChestStore {
 
     /// What somebody has to hold to open the block at `key`.
     pub fn lock(&self, key: BlockKey) -> Option<&Nbt> {
-        let mut added = self.placed.get(&key)?.added.iter();
-        added.find_map(|component| match component {
+        self.component(key, |component| match component {
             DataComponent::Lock(lock) => Some(lock),
             _ => None,
         })
@@ -178,8 +275,9 @@ impl ChestStore {
         items: &ItemRegistry,
     ) -> Vec<Slot> {
         self.stoves.remove(&key);
-        let placed = self.placed.remove(&key);
-        let mut held = self.chests.remove(&key).unwrap_or_default();
+        let (mut held, placed) = self
+            .remove(key)
+            .map_or_else(Default::default, |stored| (stored.slots, stored.placed));
         if is_box(block) {
             return boxes::broken(block, held, placed, creative, items);
         }
@@ -192,7 +290,8 @@ impl ChestStore {
     }
 
     pub(super) fn wake_stove(&mut self, key: BlockKey) {
-        if self.stoves.contains_key(&key) || self.stoves.len() < MAX_CONTAINERS {
+        let known = self.stoves.contains_key(&key) || self.chests.contains_key(&key);
+        if known || self.blocks() < MAX_CONTAINERS {
             self.stoves.entry(key).or_default();
         }
     }
@@ -222,7 +321,8 @@ impl ChestStore {
         stove.tick(cooker, &mut slots, recipes, items);
         if rows[..STOVE_SLOTS] != slots {
             rows[..STOVE_SLOTS].clone_from_slice(&slots);
-            self.set(key, &rows);
+            // Nobody is there who could be told that there is no room.
+            self.insert(key, self.refilled(key, &rows));
         }
         if stove.is_idle() {
             self.stoves.remove(&key);
@@ -234,6 +334,12 @@ impl ChestStore {
 
     pub fn len(&self) -> usize {
         self.chests.len()
+    }
+
+    /// No room for anything more.
+    #[cfg(test)]
+    pub fn fill_up(&mut self) {
+        self.bytes = MAX_STORE_BYTES;
     }
 
     pub fn is_empty(&self) -> bool {
@@ -252,15 +358,14 @@ impl ChestStore {
             .map(|key| {
                 budget.next_block();
                 let (x, y, z) = key;
-                let item = self.placed.get(&key);
+                let stored = self.chests.get(&key);
+                let item = stored.and_then(|stored| stored.placed.as_ref());
                 let item = item.map(|item| patch_of(item, &mut budget));
                 SavedContainerV774 {
                     position: [x, y, z],
-                    items: self
-                        .chests
-                        .get(&key)
+                    items: stored
                         .into_iter()
-                        .flatten()
+                        .flat_map(|stored| &stored.slots)
                         .enumerate()
                         .filter_map(|(index, slot)| {
                             Some(SavedSlotV774 {
@@ -305,13 +410,14 @@ impl ChestStore {
                 }
             }
             let [x, y, z] = container.position;
-            store.set((x, y, z), &slots);
-            if let Some(patch) = &container.item {
-                match from_patch(patch) {
-                    Some(item) => store.keep((x, y, z), &item),
-                    None => log::warn!("what the block at {x} {y} {z} was placed from is lost"),
+            let placed = container.item.as_ref().and_then(|patch| {
+                let item = from_patch(patch);
+                if item.is_none() {
+                    log::warn!("what the block at {x} {y} {z} was placed from is lost");
                 }
-            }
+                Stored::of(&item?, items).placed
+            });
+            store.insert((x, y, z), Stored::new(&slots, placed));
             if let Some(furnace) = &container.furnace {
                 let value = |value: i32| value.clamp(0, MAX_STOVE_VALUE);
                 let experience = furnace.experience_hundredths.clamp(0, MAX_STOVE_EXPERIENCE);
@@ -341,7 +447,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::v774::save::{read_containers, write_containers};
+    use crate::v774::save::{MAX_CONTAINER_BYTES, read_containers, write_containers};
 
     fn items() -> ItemRegistry {
         ItemRegistry::from_items_report(br#"{"minecraft:stone": {}, "minecraft:dirt": {}}"#)
@@ -390,7 +496,7 @@ mod tests {
             ..Slot::empty()
         };
         let (at, mut store) = ((1, 2, 3), ChestStore::new());
-        store.place(at, &stack("minecraft:shulker_box", 1));
+        store.place(at, &stack("minecraft:shulker_box", 1), &items);
         assert!(store.is_empty(), "a plain one has nothing to keep");
 
         let full = Slot {
@@ -400,7 +506,7 @@ mod tests {
             ],
             ..stack("minecraft:shulker_box", 1)
         };
-        store.place(at, &full);
+        store.place(at, &full, &items);
         assert_eq!(store.slots(at)[1], stack("minecraft:dirt", 9));
         // Emptied and filled again, and through the save each time.
         let rows = store.slots(at);
@@ -422,18 +528,126 @@ mod tests {
 
     #[test]
     fn a_full_store_says_so() {
+        let items = items();
         let mut store = ChestStore::new();
         let dirt = Slot {
             count: 1,
             item_id: 1,
             ..Slot::empty()
         };
-        for x in 0..MAX_CONTAINERS as i32 {
-            assert!(store.has_room((x, 0, 0)));
-            store.set((x, 0, 0), std::slice::from_ref(&dirt));
+        let one = std::slice::from_ref(&dirt);
+        for x in 0..MAX_CONTAINERS as i32 - 1 {
+            assert!(store.set((x, 0, 0), one));
         }
-        assert!(store.has_room((5, 0, 0)));
-        assert!(!store.has_room((5, 1, 0)));
+        // A burning furnace has its place in the file too.
+        store.wake_stove((1, 1, 0));
+        store.wake_stove((2, 1, 0));
+        assert_eq!(store.stove_keys(), [(1, 1, 0)]);
+        assert!(!store.set((5, 1, 0), one));
+        assert!(!store.set_all(&[((5, 0, 0), &[]), ((5, 1, 0), one), ((6, 1, 0), one)]));
+        assert_eq!(store.slots((5, 0, 0))[0], dirt, "all or nothing");
+        assert!(store.set((5, 0, 0), &[dirt.clone(), dirt.clone()]));
+        assert!(store.set((1, 1, 0), one));
+
+        // So large that its file could not be written with more in it.
+        let named = Slot {
+            added: vec![
+                DataComponent::CustomName(Nbt::String("Mine".into())),
+                DataComponent::Container(vec![dirt.clone()]),
+            ],
+            ..dirt.clone()
+        };
+        let mut store = ChestStore::new();
+        assert!(store.set((0, 0, 0), &[dirt.clone(), dirt.clone()]));
+        store.fill_up();
+        assert!(!store.set((1, 0, 0), one));
+        assert!(!store.has_room((1, 0, 0), &named, &items));
+        assert!(store.has_room((1, 0, 0), &dirt, &items), "nothing to keep");
+        assert!(store.set((0, 0, 0), one), "there is less than before");
+        assert!(store.set((1, 0, 0), &[]));
+    }
+
+    /// The store counts at least what the file takes, and furnaces that go on have room as well.
+    #[test]
+    fn the_file_of_a_full_store_can_be_written() {
+        let listing = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-creative-clicks/items.json"
+        );
+        let listing = std::fs::read(listing).unwrap();
+        let listing: serde_json::Value = serde_json::from_slice(&listing).unwrap();
+        let names = listing.as_array().unwrap().iter();
+        let names = names.map(|item| item["name"].as_str().unwrap());
+        let longest = names.max_by_key(|name| name.len()).unwrap();
+        let report = format!(r#"{{"minecraft:air": {{}}, "{longest}": {{}}}}"#);
+        let items = ItemRegistry::from_items_report(report.as_bytes()).unwrap();
+        let named = Slot {
+            count: 99,
+            item_id: 1,
+            added: vec![DataComponent::CustomName(Nbt::String("n".repeat(1000)))],
+            removed: vec![5],
+        };
+        let plain = Slot {
+            added: Vec::new(),
+            removed: Vec::new(),
+            ..named.clone()
+        };
+        let far = (-29_999_999, -64, -29_999_999);
+        let stove = Stove {
+            lit_left: MAX_STOVE_VALUE,
+            lit_total: MAX_STOVE_VALUE,
+            cook: MAX_STOVE_VALUE,
+            cook_total: MAX_STOVE_VALUE,
+            experience: 1_000_000.0,
+            input: 1,
+        };
+        let size = |store: &ChestStore| {
+            let saved = store.to_saved(&items);
+            assert_eq!(saved.len(), 1);
+            serde_json::to_vec(&saved).unwrap().len()
+        };
+        let mut store = ChestStore::new();
+        for slot in [&plain, &named] {
+            store.place(far, &named, &items);
+            assert!(store.set(far, &vec![slot.clone(); CHEST_SLOTS]));
+            assert!(
+                size(&store) <= store.bytes,
+                "{} {}",
+                size(&store),
+                store.bytes
+            );
+        }
+        let mut store = ChestStore::new();
+        store.stoves.insert(far, stove);
+        let furnaces = (size(&store) + SLOT_BYTES) * MAX_CONTAINERS;
+        assert!(MAX_STORE_BYTES + furnaces <= MAX_CONTAINER_BYTES as usize);
+    }
+
+    #[test]
+    fn no_stack_is_placed_larger_than_it_may_be() {
+        let items = items();
+        let stone = i32::from(items.index("minecraft:stone").unwrap());
+        let stack = |count: i32, added: Vec<DataComponent>| Slot {
+            count,
+            item_id: stone,
+            added,
+            removed: Vec::new(),
+        };
+        let held = vec![
+            stack(1_000_000, Vec::new()),
+            stack(-3, Vec::new()),
+            stack(7, Vec::new()),
+        ];
+        let item = stack(1, vec![DataComponent::Container(held)]);
+        let mut store = ChestStore::new();
+        store.place((0, 0, 0), &item, &items);
+        let counts: Vec<i32> = store
+            .slots((0, 0, 0))
+            .iter()
+            .map(|slot| slot.count)
+            .collect();
+        assert_eq!(counts[0], stack_limit(&items, &stack(1, Vec::new())));
+        assert_eq!(counts[2], 7);
     }
 
     #[test]

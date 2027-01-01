@@ -6,7 +6,9 @@ mod own_player;
 
 use std::time::{Duration, Instant};
 
-use mako_protocol::v774::entities::clientbound::{CloseContainer as ServerCloses, OpenScreen};
+use mako_protocol::v774::entities::clientbound::{
+    CloseContainer as ServerCloses, OpenScreen, SpawnEntity,
+};
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::hud::clientbound::{BlockEvent, Sound};
 use mako_protocol::v774::nbt::Nbt;
@@ -122,6 +124,13 @@ fn round_trip(name: &str, trip: &Value) {
             .map(|wire| sorted(&stack(wire.as_str().unwrap())))
             .collect();
         assert_eq!(ground(&came), real, "{name}, broken {} times", round + 1);
+        if !real.is_empty() {
+            let middle = [0.5, -59.5, 2.5];
+            let centred = all::<SpawnEntity>(&came)
+                .iter()
+                .all(|item| item.position == middle);
+            assert_eq!(centred, recorded["centred"].as_bool().unwrap(), "{name}");
+        }
     }
     drop(player);
     server.shutdown().unwrap();
@@ -201,6 +210,44 @@ fn a_creeper_throws_a_box_out_whole() {
         .filter(|stack| boxes.contains(&stack.item_id))
         .collect();
     assert_eq!(found, [sorted(&lunch(&place))]);
+    drop(player);
+    server.shutdown().unwrap();
+}
+
+/// One of three blocks in a blast drops. Of a box that would be a second one, so there are enough of
+/// them here to see it.
+#[test]
+fn every_box_in_a_blast_comes_out_once() {
+    let place = Place::new(&[BOXES[1]]);
+    let server = place.open();
+    let player = Player::join(&server, 1);
+    player.run("fill -3 -60 1 -2 -59 5 red_shulker_box");
+    player.run("fill 2 -60 1 3 -59 5 red_shulker_box");
+    player.run("gamemode survival");
+    let standing = || {
+        let cells = [-3, -2, 2, 3].into_iter().flat_map(|x| {
+            (-60..=-59).flat_map(move |y| (1..=5).map(move |z| BlockPos { x, y, z }))
+        });
+        cells
+            .filter(|&at| place.block_name(&server, at) == "red_shulker_box")
+            .count()
+    };
+    let all = standing();
+    assert_eq!(all, 40);
+    player.run("summon creeper 0.5 -60 3.5");
+    let until = Instant::now() + Duration::from_secs(15);
+    let mut came = Vec::new();
+    while standing() == all && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+        came.extend(player.rest());
+    }
+    came.extend(player.rest());
+    let gone = all - standing();
+    assert!(gone >= 15, "{gone} boxes were in the blast");
+    let kind = place.item("red_shulker_box", 1).item_id;
+    let found = ground(&came);
+    let found = found.iter().filter(|stack| stack.item_id == kind);
+    assert_eq!(found.count(), gone);
     drop(player);
     server.shutdown().unwrap();
 }
@@ -484,6 +531,77 @@ fn a_box_too_large_for_an_item_loses_nothing() {
     server.shutdown().unwrap();
 }
 
+/// Ours: what a player carries has a limit in the file, but not one that a few boxes reach.
+#[test]
+fn boxes_full_of_books_stay_with_a_player() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD_NO_PAD;
+    for (boxes, books, letters) in [(2, 14, 250), (6, 5, 1024)] {
+        let place = Place::new(&BOXES);
+        let page = FilterableNbt {
+            raw: Nbt::String("x".repeat(letters)),
+            filtered: None,
+        };
+        let book = |title: String| {
+            let content = WrittenBookContent {
+                title: FilterableString {
+                    raw: title,
+                    filtered: None,
+                },
+                author: "Writer".into(),
+                generation: 0,
+                pages: vec![page.clone(); 100],
+                resolved: true,
+            };
+            Slot {
+                added: vec![DataComponent::WrittenBookContent(Box::new(content))],
+                ..place.item("written_book", 1)
+            }
+        };
+        let carried: Vec<Slot> = (0..boxes)
+            .map(|number| {
+                let held = (0..books).map(|index| book(format!("{number} {index}")));
+                Slot {
+                    added: vec![DataComponent::Container(held.collect())],
+                    ..place.item("red_shulker_box", 1)
+                }
+            })
+            .collect();
+        let server = place.open();
+        let player = Player::join(&server, 1);
+        for (slot, item) in (HOTBAR..).zip(&carried) {
+            player.put(slot, item);
+        }
+        player.run("gamemode survival");
+        drop(player);
+        server.shutdown().unwrap();
+        for time in ["once", "twice"] {
+            let data = place.player_file(1);
+            let saved: Vec<Slot> = data
+                .inventory
+                .iter()
+                .map(|slot| {
+                    let bytes = slot
+                        .stack
+                        .patch
+                        .data
+                        .as_ref()
+                        .expect("a box has its content");
+                    let bytes = STANDARD_NO_PAD.decode(bytes).unwrap();
+                    Slot::read(&mut bytes.as_slice()).unwrap()
+                })
+                .collect();
+            assert!(
+                saved == carried,
+                "{boxes} boxes of {books} books, saved {time}"
+            );
+            let server = place.open();
+            drop(Player::join(&server, 1));
+            server.shutdown().unwrap();
+        }
+    }
+}
+
 /// Ours: whatever two players and the closing world do to a box, its apples are there once.
 #[test]
 fn a_box_is_never_there_twice() {
@@ -579,7 +697,7 @@ fn a_box_is_not_dragged_into_a_box() {
     server.shutdown().unwrap();
 }
 
-/// Scene `23_box_locked`: with the stick it opens, with anything else there is a sound.
+/// Scene `23_box_locked`: with the stick it opens, with anything else there is a sound (tick 14).
 #[test]
 fn a_locked_box_opens_only_for_its_item() {
     const LOCKED: i32 = 328;
@@ -598,7 +716,8 @@ fn a_locked_box_opens_only_for_its_item() {
         player.put(HOTBAR, &held);
         let came = player.click_block(AT);
         assert_eq!(all::<OpenScreen>(&came).len(), usize::from(opens));
-        let locked = sounds(&came).iter().any(|(id, ..)| *id == LOCKED);
+        let middle = [4, -60 * 8 + 4, 2 * 8 + 4];
+        let locked = sounds(&came).contains(&(LOCKED, 4, middle));
         assert_eq!(locked, !opens);
     }
     player.close();

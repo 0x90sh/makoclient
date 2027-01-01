@@ -42,11 +42,13 @@ pub const CONTAINER_FORMAT: u32 = 1;
 const MAX_SAVED_CONTAINERS: usize = 65_536;
 const MAX_ENTITY_BYTES: u64 = 8 * 1024 * 1024;
 /// 48 MiB for what the items hold (`item_data.rs`) and room for some 30,000 full chests.
-const MAX_CONTAINER_BYTES: u64 = 128 * 1024 * 1024;
+pub(super) const MAX_CONTAINER_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_SAVED_ITEM_ENTITIES: usize = 4096;
 const MAGIC: &[u8; 4] = b"M774";
 const MAX_META_BYTES: u64 = 64 * 1024;
-const MAX_PLAYER_BYTES: u64 = 1024 * 1024;
+/// The data of the items, and as much again as all the rest of it can be: the slots, the names of
+/// recipes and whatever else a player has. v0.2.0 takes a file over 1 MiB for damaged.
+const MAX_PLAYER_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_CHUNK_COUNT: usize = 70_000;
 /// What a chunk takes at least, as only those with a section are saved.
 const MIN_CHUNK_BYTES: usize = 9 + 5 + 2 * SECTION_BLOCKS;
@@ -423,7 +425,7 @@ impl SavedContainerV774 {
     fn is_valid(&self) -> bool {
         self.position.iter().all(|v| v.abs() < 30_000_000)
             && self.items.len() <= MAX_INVENTORY_SLOTS
-            && self.items.iter().all(|slot| slot.stack.is_valid())
+            && !(self.items.is_empty() && self.furnace.is_none() && self.item.is_none())
     }
 }
 
@@ -1154,6 +1156,10 @@ pub fn write_player(dir: &Path, uuid: u128, data: &PlayerDataV774) -> Result<(),
     fs::create_dir_all(&players).map_err(SaveError::io("player folder"))?;
     let bytes = serde_json::to_vec(data)
         .map_err(|_| SaveError::damaged("player file", "it cannot be written"))?;
+    // It would be taken for damaged when the player comes back.
+    if bytes.len() as u64 > MAX_PLAYER_BYTES {
+        return Err(SaveError::damaged("player file", "it would be too large"));
+    }
     write_atomic(&player_path(dir, uuid), &bytes, "player file")
 }
 
@@ -1298,6 +1304,18 @@ pub fn read_containers(dir: &Path) -> Result<Vec<SavedContainerV774>, SaveError>
         return Err(SaveError::damaged(WHAT, "too many containers"));
     }
     let mut containers = file.containers;
+    for container in &mut containers {
+        // One bad stack does not cost the others in the block.
+        let all = container.items.len();
+        container.items.retain(|slot| slot.stack.is_valid());
+        if container.items.len() < all {
+            log::warn!(
+                "{} stacks in the block at {:?} cannot be read",
+                all - container.items.len(),
+                container.position
+            );
+        }
+    }
     containers.retain(SavedContainerV774::is_valid);
     Ok(containers)
 }
@@ -1355,6 +1373,7 @@ pub fn write_chunks(
 
 #[cfg(test)]
 mod tests {
+    use super::super::item_data::MAX_BLOCK_DATA;
     use super::*;
 
     const BLOCKS_REPORT: &[u8] = br#"{
@@ -1819,6 +1838,41 @@ mod tests {
         assert_eq!(read_player(&dir, 43).expect("missing"), None);
     }
 
+    /// All the data the items of a player may have, and much more of everything else than there is.
+    #[test]
+    fn the_largest_file_of_a_player_opens_again() {
+        const SLOTS: usize = 41;
+        const ADVANCEMENTS: usize = 128 * 1024;
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let slot = |index: usize, bytes: usize| SavedSlotV774 {
+            slot: index as i64,
+            stack: SavedItemV774 {
+                item: format!("minecraft:{}", "n".repeat(100)),
+                count: 99,
+                patch: ItemPatch {
+                    // The data is text without any letter that JSON would write longer.
+                    data: Some("A".repeat(bytes)),
+                    ..ItemPatch::default()
+                },
+            },
+        };
+        let mut data = PlayerDataV774::new();
+        let each = MAX_BLOCK_DATA.div_ceil(SLOTS);
+        data.inventory = (0..SLOTS).map(|index| slot(index, each)).collect();
+        data.recipes = Some(vec![format!("minecraft:{}", "r".repeat(100)); 5000]);
+        write_player(dir, 7, &data).unwrap();
+        let size = fs::metadata(player_path(dir, 7)).unwrap().len();
+        assert!(size + ADVANCEMENTS as u64 <= MAX_PLAYER_BYTES, "{size}");
+        assert_eq!(read_player(dir, 7).unwrap(), Some(data.clone()));
+
+        // One that could not be read is not written over it.
+        let mut larger = data.clone();
+        larger.inventory[0] = slot(0, MAX_PLAYER_BYTES as usize);
+        assert!(write_player(dir, 7, &larger).is_err());
+        assert_eq!(read_player(dir, 7).unwrap(), Some(data));
+    }
+
     #[test]
     fn a_damaged_player_file_is_kept_aside_not_overwritten() {
         let (_guard, saves) = saves();
@@ -2091,10 +2145,26 @@ mod tests {
             }),
             item: None,
         };
-        let mut bad = chest.clone();
+        let mut bad = SavedContainerV774 {
+            position: [2, -60, 2],
+            furnace: None,
+            ..chest.clone()
+        };
         bad.items[0].stack.count = 500;
-        write_containers(&dir, &[chest.clone(), bad]).unwrap();
-        assert_eq!(read_containers(&dir).unwrap(), vec![chest]);
+        let mut far = chest.clone();
+        far.position[0] = 30_000_000;
+        write_containers(&dir, &[chest.clone(), bad.clone(), far]).unwrap();
+        assert_eq!(read_containers(&dir).unwrap(), vec![chest.clone()]);
+        // What lies beside a bad stack stays.
+        for count in [1_000_000, 0, -1] {
+            bad.items[0].stack.count = count;
+            bad.items.truncate(1);
+            bad.items.push(chest.items[0].clone());
+            write_containers(&dir, std::slice::from_ref(&bad)).unwrap();
+            let read = read_containers(&dir).unwrap();
+            assert_eq!(read.len(), 1, "{count}");
+            assert_eq!(read[0].items, chest.items, "{count}");
+        }
         fs::write(
             dir.join(CONTAINER_FILE),
             br#"{"format": 9, "containers": []}"#,
