@@ -558,7 +558,7 @@ fn nsis_quote(arg: &str) -> String {
     out
 }
 
-pub fn nsis_arguments(restart_args: &[String]) -> String {
+pub fn nsis_arguments(restart_args: &[String], install_dir: Option<&Path>) -> String {
     let mut parts = vec![
         "/P".to_string(),
         "/UPDATE".into(),
@@ -566,6 +566,9 @@ pub fn nsis_arguments(restart_args: &[String]) -> String {
         "/ARGS".into(),
     ];
     parts.extend(restart_args.iter().map(|arg| nsis_quote(arg)));
+    if let Some(dir) = install_dir.and_then(Path::to_str) {
+        parts.push(format!("/D={dir}"));
+    }
     parts.join(" ")
 }
 
@@ -629,9 +632,10 @@ fn run_installer(version: &str, bytes: &[u8]) -> Result<(), FeedError> {
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
+    let exe = std::env::current_exe()?;
     Command::new(&installer)
         .current_dir(&dir)
-        .raw_arg(nsis_arguments(&restart_args))
+        .raw_arg(nsis_arguments(&restart_args, exe.parent()))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

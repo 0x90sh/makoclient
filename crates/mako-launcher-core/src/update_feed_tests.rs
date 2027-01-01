@@ -635,7 +635,12 @@ fn a_signed_file_of_the_wrong_kind_is_refused() {
 
 #[test]
 fn nsis_arguments_match_the_passive_restart_form_of_the_plugin() {
-    assert_eq!(nsis_arguments(&[]), "/P /UPDATE /R /ARGS");
+    assert_eq!(nsis_arguments(&[], None), "/P /UPDATE /R /ARGS");
+    let folder = Path::new(r"C:\Games\Mako Launcher");
+    assert_eq!(
+        nsis_arguments(&["--flag".to_string()], Some(folder)),
+        r"/P /UPDATE /R /ARGS --flag /D=C:\Games\Mako Launcher"
+    );
     let args = [
         "--flag".to_string(),
         r"C:\Program Files\x y".into(),
@@ -645,7 +650,7 @@ fn nsis_arguments_match_the_passive_restart_form_of_the_plugin() {
         r#"say "hi""#.into(),
     ];
     assert_eq!(
-        nsis_arguments(&args),
+        nsis_arguments(&args, None),
         [
             "/P /UPDATE /R /ARGS --flag",
             r#""C:\Program Files\x y""#,

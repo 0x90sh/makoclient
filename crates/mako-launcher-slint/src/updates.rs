@@ -288,8 +288,12 @@ fn settings() -> Option<update::Settings> {
 /// finished update, finish or undo an interrupted delta update, and detect how this install can update itself.
 pub fn boot(config_dir: &Path) -> Result<Boot> {
     let version = crate::VERSION.to_owned();
-    let updated_to =
-        update::take_install_confirmation(&config_dir.join(update::INSTALL_MARKER), &version);
+    let marker = config_dir.join(update::INSTALL_MARKER);
+    let updated_to = update::take_install_confirmation(&marker, &version);
+    let failed_install = update::failed_install(&marker, &version);
+    if let Some(target) = &failed_install {
+        crate::startup::note(&format!("the update to {target} did not install"));
+    }
     let kind = InstallKind::detect();
     let appimage = std::env::var_os("APPIMAGE")
         .is_some_and(|image| update::appimage_replaceable(image.as_ref()));
@@ -323,6 +327,7 @@ pub fn boot(config_dir: &Path) -> Result<Boot> {
     let updates = Updates::new(settings(), can_self_update, version).with_delta_dir(delta_dir);
     #[cfg(target_os = "macos")]
     let updates = resume_app(updates, &mut start);
+    let updates = updates.with_failed_install(failed_install);
     Ok(Boot {
         updates: Arc::new(updates),
         updated_to,
