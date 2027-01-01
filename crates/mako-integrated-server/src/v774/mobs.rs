@@ -32,6 +32,10 @@ mod sounds;
 mod spawn_lists;
 mod spawning;
 mod tick;
+#[cfg(test)]
+mod zz_cost;
+#[allow(warnings, clippy::all)]
+mod zz_flags;
 
 pub(super) use collision::fits;
 pub use combat::{Attacker, armour_applies, armour_piece, armour_reduction, hit_knockback, weapon};

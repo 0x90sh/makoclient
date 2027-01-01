@@ -183,6 +183,7 @@ impl Mobs {
     /// Notes where everybody is before the first mob moves. Mobs farther from every player than `reach` have
     /// no turn: a push would stay with them until somebody comes.
     pub(super) fn gather(&mut self, players: &[PlayerRef], reach: f64) {
+        let _p = super::zz_flags::part(0);
         self.crowd.meet(players);
         let Crowd { places, slots, .. } = &mut self.crowd;
         places.clear();
@@ -208,6 +209,7 @@ impl Mobs {
         ctx: &mut World,
         out: &mut MobOutput,
     ) {
+        let _p = super::zz_flags::part(1);
         let Crowd {
             places,
             slots,
@@ -224,6 +226,7 @@ impl Mobs {
                 return;
             }
             others += 1;
+            super::zz_flags::count(6, 1);
             if let Some([x, z]) = push(mob.position, other.position) {
                 other.shove([x, z]);
                 if !mob.is_dead() && !own.climbs(ctx) {

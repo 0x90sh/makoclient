@@ -102,3 +102,9 @@ incremental = true
 inherits = "release"
 debug = "line-tables-only"
 strip = false
+
+[profile.test]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+codegen-units = 1

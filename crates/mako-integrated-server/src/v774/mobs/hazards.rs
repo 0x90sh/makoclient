@@ -166,6 +166,9 @@ impl Mobs {
                 self.harm(mob, 1.0, DAMAGE_ON_FIRE, out);
             }
         }
+        if !*super::zz_flags::HARM {
+            return;
+        }
         let (stuck, under_water) = mob.head_in(ctx);
         if stuck {
             self.harm(mob, 1.0, DAMAGE_IN_WALL, out);

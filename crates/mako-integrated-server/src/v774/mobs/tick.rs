@@ -57,7 +57,9 @@ impl Mobs {
         if !self.no_spawning && self.ticks.is_multiple_of(SPAWN_EVERY) {
             self.spawn_cycle(ctx, players, time_of_day, out);
         }
-        self.gather(players, reach);
+        if *super::zz_flags::ON {
+            self.gather(players, reach);
+        }
         let sunny = shade::sun_burns(time_of_day, self.sky);
         let mut dead_ids = Vec::new();
         let mut index = 0;
@@ -78,7 +80,7 @@ impl Mobs {
                 remove = true;
             } else if near_distance <= reach || mob.is_dead() {
                 remove = self.step_mob(&mut mob, ctx, players, time_of_day, out);
-                if !remove {
+                if !remove && *super::zz_flags::ON {
                     self.push_others(&mut mob, index, ctx, out);
                 }
             }
@@ -99,17 +101,22 @@ impl Mobs {
             if remove {
                 dead_ids.push(mob.id);
                 self.list.swap_remove(index);
-                self.crowd.removed(index);
+                if *super::zz_flags::ON {
+                    self.crowd.removed(index);
+                }
                 // `swap_remove` moved the last element into `index`; it is visited next.
                 continue;
             }
             if (self.ticks + mob.id as u64).is_multiple_of(SYNC_INTERVAL) {
+                let _p = super::zz_flags::part(3);
                 out.broadcast.extend(mob.sync_payloads());
             }
             self.list[index] = mob;
             index += 1;
         }
-        self.players_push(ctx);
+        if *super::zz_flags::ON {
+            self.players_push(ctx);
+        }
         self.seat_riders(out);
         if !dead_ids.is_empty()
             && let Ok(payload) = (RemoveEntities {
@@ -241,7 +248,9 @@ impl Mobs {
                 return false;
             }
         }
-        self.scorch(mob, ctx, wet, out);
+        if *super::zz_flags::HARM {
+            self.scorch(mob, ctx, wet, out);
+        }
         if mob.is_dead() {
             return false;
         }

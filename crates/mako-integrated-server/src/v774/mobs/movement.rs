@@ -87,6 +87,7 @@ impl Mobs {
     /// Moves the mob one tick in the order the real game uses: the jump and the walking push
     /// first, then the move, then gravity and friction on the speed it keeps.
     pub(super) fn physics(mob: &mut Mob, ctx: &mut World, intent: Intent) {
+        let _p = super::zz_flags::part(2);
         let size = mob.size();
         let [x, y, z] = mob.position;
         let (fx, fz) = (x.floor() as i32, z.floor() as i32);
@@ -102,7 +103,7 @@ impl Mobs {
         } else {
             FRICTION_AIR
         };
-        if !in_water {
+        if !in_water && *super::zz_flags::ON {
             for axis in [0, 2] {
                 if mob.velocity[axis].abs() < STILL {
                     mob.velocity[axis] = 0.0;
