@@ -20,6 +20,7 @@ use crate::v774_frames::{self, Behind};
 use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, shadowed};
 use crate::v774_server_hud::draw_span;
+use crate::v774_toasts::{ToastSounds, Toasts};
 use crate::widgets::Rect;
 
 const TEXT_SIZE: f32 = 8.0;
@@ -821,6 +822,19 @@ impl WorldScreen {
         self.draw_tooltip(ui, cursor, lang);
     }
 
+    /// A frame of the world screens, with what lies over them.
+    pub fn draw_frame(
+        &self,
+        ui: &mut Ui,
+        cursor: (f32, f32),
+        (lang, textures): (&Lang, &ContainerTextures),
+        backdrop: bool,
+        _toasts: (&mut Toasts, Instant, f32),
+    ) -> ToastSounds {
+        self.draw(ui, cursor, lang, textures, backdrop);
+        ToastSounds::default()
+    }
+
     fn draw_create(&self, ui: &mut Ui, draft: &Draft, lang: &Lang, cursor: (f32, f32)) {
         let (w, h) = ui.size();
         let centre = (w / 2.0).floor();
@@ -1395,6 +1409,56 @@ mod tests {
         assert_eq!(meta.name, "New World");
         assert_eq!(meta.game_mode, GameMode::Survival);
         assert_eq!(meta.world_type, WorldTypeV774::Generated);
+    }
+
+    /// `c1_backup` of `1.21.11-worlds-keys` (run 53165702962): the toast slides in over the world
+    /// screens and leaves after 5.6 seconds.
+    #[test]
+    fn the_toast_of_a_backup_lies_over_the_world_screens() {
+        let dir = tempfile::tempdir().unwrap();
+        let screen = screen(dir.path());
+        let textures = ContainerTextures::empty();
+        let lang = Lang::new();
+        let t0 = Instant::now();
+        let frame = |toasts: &mut Toasts, ms: u64| {
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            let over = (toasts, t0 + Duration::from_millis(ms), 1.0);
+            let sounds = screen.draw_frame(&mut ui, (0.0, 0.0), (&lang, &textures), false, over);
+            (ui.vertex_count(), sounds)
+        };
+        let (bare, _) = frame(&mut Toasts::default(), 0);
+        let mut toasts = Toasts::default();
+        toasts.failure("Backed up: mako-beta".into(), "size: 1 MB".into());
+        assert!(frame(&mut toasts, 0).1.appears, "the sound");
+        assert!(frame(&mut toasts, 700).0 > bare, "the toast is drawn");
+        assert!(frame(&mut toasts, 5500).0 > bare);
+        assert!(frame(&mut toasts, 5650).1.leaves);
+        frame(&mut toasts, 6300);
+        assert!(toasts.is_empty());
+    }
+
+    /// `c1_backup`: the list is back at once, with the world still picked.
+    #[test]
+    fn make_backup_goes_back_to_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        for (name, played) in [("Alpha", 2), ("Beta", 1)] {
+            saves
+                .create(name, 1, GameMode::Creative, WorldTypeV774::Flat, played)
+                .unwrap();
+        }
+        let mut screen = screen(dir.path());
+        screen.key(KeyCode::ArrowDown, None, SIZE.1);
+        screen.key(KeyCode::ArrowDown, None, SIZE.1);
+        screen.press(centre_of(&screen, Button::Edit), SIZE);
+        assert_eq!(screen.page, Page::Edit("Beta".into()));
+        assert_eq!(
+            screen.press(centre_of(&screen, Button::Backup), SIZE),
+            WorldAction::Backup(saves.dir("Beta").unwrap())
+        );
+        assert_eq!(screen.page, Page::List);
+        assert_eq!(screen.selected_folder().as_deref(), Some("Beta"));
     }
 
     #[test]
