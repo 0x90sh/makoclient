@@ -3,4 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod common;
+mod growth;
+mod melting;
+mod redstone;
 mod supports;
