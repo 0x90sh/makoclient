@@ -670,7 +670,7 @@ mod tests {
         let mut inventory = Inventory::default();
         for (x, count) in [(15.8, 3), (16.2, 5)] {
             let at = [x, 70.0, 8.5];
-            assert!(field.spawn(&mut world.entities, stack(4, count), at, [0.0; 3], 0));
+            assert!(field.spawn(&mut world.entities, stack(4, count), at, [0.0; 3], 300));
         }
         let mut run = |world: &mut World, player: f64, ticks: u32| {
             let ground = Ground::around([player, 8.5], 6);
@@ -682,14 +682,20 @@ mod tests {
             let mut left: Vec<_> = field
                 .by_id
                 .values()
-                .map(|item| (item.stack.count, item.age))
+                .map(|item| (item.stack.count, item.age, item.delay))
                 .collect();
             left.sort_unstable();
             left
         };
-        assert_eq!(run(&mut world, -56.5, 100), vec![(3, 100), (5, 0)]);
-        assert_eq!(run(&mut world, -500.0, 100), vec![(3, 100), (5, 0)]);
-        assert_eq!(run(&mut world, -40.5, 80), vec![(8, 80)]);
+        assert_eq!(
+            run(&mut world, -56.5, 100),
+            vec![(3, 100, 200), (5, 0, 300)]
+        );
+        assert_eq!(
+            run(&mut world, -500.0, 100),
+            vec![(3, 100, 200), (5, 0, 300)]
+        );
+        assert_eq!(run(&mut world, -40.5, 80), vec![(8, 80, 220)]);
         assert_eq!(world.entities.len(), 1);
     }
 }

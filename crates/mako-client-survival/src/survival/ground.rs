@@ -57,6 +57,9 @@ mod tests {
 
     use super::*;
 
+    const TRACE: &str =
+        include_str!("../../../mako-difftest/traces/1.8.9-server-items/unloaded_land.json");
+
     fn land(radius: i32) -> World {
         let mut world = World::new();
         for x in -radius..=radius {
@@ -75,10 +78,24 @@ mod tests {
 
     #[test]
     fn the_distance_is_that_of_the_real_server() {
-        let world = land(39);
-        let at = |view| farthest(Ground::around([8.5, 8.5], view), &world);
-        assert_eq!(at(6), Some(4));
-        assert_eq!(at(2), Some(1));
+        let world = land(8);
+        let trace: serde_json::Value = serde_json::from_str(TRACE).unwrap();
+        for (view, rows) in [(6, 16), (2, 7)] {
+            let part = &trace["distance"][format!("view_{view}")];
+            let moved: Vec<[i32; 3]> = serde_json::from_value(part["moved"].clone()).unwrap();
+            assert_eq!(moved.len(), rows);
+            let ground = Ground::around([8.5, 8.5], view);
+            for [x, z, ticks] in moved {
+                let at = [x, z].map(|column| f64::from(column * 16) + 8.5);
+                let real = i64::from(ticks) == part["ticks"].as_i64().unwrap();
+                assert!(real || ticks == 0);
+                assert_eq!(
+                    ground.ticks(&world, [at[0], 4.0, at[1]]),
+                    real,
+                    "{x} {z} at view distance {view}"
+                );
+            }
+        }
         assert_eq!(farthest(Ground::default(), &world), None);
     }
 

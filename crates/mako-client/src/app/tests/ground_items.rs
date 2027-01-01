@@ -486,3 +486,45 @@ fn teleports_and_new_render_distances_neither_lose_nor_double_anything() {
     }
     assert!(items.iter().all(|(item, _)| rig.age(*item) > Some(50)));
 }
+
+#[test]
+fn with_far_terrain_the_exact_distance_counts() {
+    let mut rig = Rig::new();
+    rig.app.game_options.render_distance = 2;
+    rig.app.game_options.exact_distance = 6;
+    rig.app.game_options.far_distance = 32;
+    rig.go(HOME);
+    let at = |x: f64| [0.0, HOME[0] + x, 4.0, 8.5, 0.0, 0.0, 0.0];
+    rig.put(vec![drop(DIRT, &at(64.0)), drop(STONE, &at(80.0))]);
+    rig.ticks(10);
+    assert_eq!(rig.age(DIRT), Some(10));
+    assert_eq!(rig.age(STONE), Some(0));
+}
+
+#[test]
+fn on_a_server_items_and_orbs_move_without_any_land() {
+    let mut app = zoom_app();
+    assert!(app.sandbox.is_none());
+    let pos = mako_world::FixedPos {
+        x: 9000 * 32,
+        y: 80 * 32,
+        z: 16,
+    };
+    let item = mako_world::EntityKind::Object {
+        kind: mako_world::OBJECT_ITEM,
+        data: 1,
+    };
+    for (id, kind) in [(1, item), (2, mako_world::EntityKind::XpOrb { count: 3 })] {
+        let entity = mako_world::Entity::new(kind, pos, 0, 0);
+        assert!(app.world.entities.spawn(id, entity));
+    }
+    app.projectiles.sync(&app.world.entities);
+    for _ in 0..3 {
+        let before = [1, 2].map(|id| app.projectiles.dropped_position(id).unwrap()[1]);
+        app.advance_loose(0.05);
+        for (id, before) in [1, 2].into_iter().zip(before) {
+            let now = app.projectiles.dropped_position(id).unwrap()[1];
+            assert!(now < before, "entity {id} stands still at {now}");
+        }
+    }
+}
