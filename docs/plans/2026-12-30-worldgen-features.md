@@ -98,7 +98,7 @@ Frozen oceans cannot be compared yet: the real server puts icebergs there in the
 | Pointed dripstone: the base turns into dripstone first, then the sides north, east, south, west. Each side has its chance; after it one step in one of six directions, and then one more, each with its own chance | Measured PD |
 | Pointed dripstone: the draw for the second block comes last, also when there is no room. Tips that meet stay tips | Measured PD |
 
-How the dripstone rules were found: in run 53171266924 each setting had its own room, and every outcome was compared with the first 41 draws of the feature, read as a float, a bool or a whole number. For each rule one draw agrees with all 1,152 samples. The order of the sides and of the six directions was searched on seed `0` only and then checked on seed `mako`.
+How the dripstone rules were found: in run 53171266924 each setting had its own room, and every outcome was compared with the first 41 draws of the feature, read as a float, a bool or a whole number. For each rule one draw agrees with all 1,152 samples. The order of the sides and of the six directions was searched on seed `0` only and then checked on seed `mako`. The full list of the biome, with its scan for a floor or a ceiling, is compared in two dripstone caves (RF around chunks -58 76, seed `0`, and 0 28, seed `mako`).
 
 Not measured, written from the field descriptions only: `fixed_placement`, `environment_scan` upwards, `allowed_search_condition`, lakes next to other liquids. `count_on_every_layer`, the `random` rule tests and the Nether and End are not supported.
 
