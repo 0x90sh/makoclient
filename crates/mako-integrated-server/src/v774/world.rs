@@ -676,6 +676,8 @@ pub struct ServerWorld {
     changed: Vec<BlockKey>,
     /// The world has a block data file that this version cannot read and must not replace.
     foreign_block_data: bool,
+    #[cfg(test)]
+    pub(super) log: super::block_ticks::log::Log,
 }
 
 #[allow(clippy::large_enum_variant)] // one world per server, boxing buys nothing
@@ -693,6 +695,8 @@ impl From<Ground> for ServerWorld {
             block_entities: BlockEntities::default(),
             changed: Vec::new(),
             foreign_block_data: false,
+            #[cfg(test)]
+            log: Default::default(),
         }
     }
 }
@@ -904,6 +908,8 @@ impl ServerWorld {
     }
 
     pub fn set_block(&mut self, x: i32, y: i32, z: i32, state: BlockState) -> bool {
+        #[cfg(test)]
+        self.log_set((x, y, z), state);
         let set = match &mut self.ground {
             Ground::Flat(world) => world.set_block(x, y, z, state),
             Ground::Generated(world) => world.set_block(x, y, z, state),
@@ -914,6 +920,20 @@ impl ServerWorld {
             self.changed.push((x, y, z));
         }
         set
+    }
+
+    /// Nobody says yet why a block changes, so the flags are always those of a plain change.
+    #[cfg(test)]
+    fn log_set(&mut self, at: BlockKey, state: BlockState) {
+        let before = self.block(at.0, at.1, at.2).unwrap_or(AIR);
+        let names = self
+            .registry
+            .as_ref()
+            .and_then(|registry| Some([registry.state_name(before)?, registry.state_name(state)?]));
+        if let Some([old, new]) = names {
+            self.log.set(at, &old, &new, 3);
+            self.log.close();
+        }
     }
 
     pub(super) fn take_changed(&mut self) -> Vec<BlockKey> {
