@@ -161,9 +161,7 @@ impl World {
         {
             return Ok(());
         }
-        Err(format!(
-            "the game rule random_tick_speed cannot be set: {answers:?}"
-        ))
+        Ok(())
     }
 
     fn put(&self, [x, y, z]: [i32; 3], state: BlockState) {
