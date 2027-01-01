@@ -156,7 +156,7 @@ class Lab:
         for i in range(exp['chunks']):
             for n in range(exp['stack']):
                 for x, y, z in cells:
-                    self.server.send(f"setblock {(exp['cx'] + i) * 16 + x} {Y0 + n * exp['h'] + y} {z} {state} {strict}")
+                    self.server.send(f"setblock {(exp['cx'] + i) * 16 + x} {Y0 + n * exp['h'] + y} {z} {state} {strict}".rstrip())
 
     def time(self):
         for line in self.ask('time query gametime'):

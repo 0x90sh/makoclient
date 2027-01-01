@@ -452,9 +452,151 @@ def meal(lab):
     lab.write()
 
 
+def vines(lab):
+    """Vines beside other vines, under ceilings, and how many others stop them."""
+    def add(name, build, chunks=8, h=9):
+        t = Tile(h).layer(0, 'stone')
+        for px in (0, 8):
+            for pz in (0, 8):
+                build(lambda dx, dy, dz, s: t.put(px + 3 + dx, 4 + dy, pz + 3 + dz, s))
+        lab.add(name, t, chunks)
+    def wall(p, height=3):
+        for dy in range(-3, height + 1):
+            for dz in range(-3, 5):
+                p(-1, dy, dz, 'stone')
+        p(0, 0, 0, 'vine[west=true]')
+    def ceiling(p):
+        for dx in range(-3, 5):
+            for dz in range(-3, 5):
+                p(dx, 1, dz, 'stone')
+        p(0, 0, 0, 'vine[up=true]')
+    add('ceiling', ceiling, 16)
+    def edge(p):
+        ceiling(p)
+        wall(p, 0)
+    add('wall and ceiling', edge)
+    def full_edge(p):
+        edge(p)
+        p(0, 0, 0, 'vine[west=true,up=true]')
+    add('wall and ceiling both', full_edge)
+    def onto(p):
+        wall(p)
+        p(0, 0, 1, 'stone')
+        p(0, 0, 0, 'vine[west=true,south=true]')
+        p(0, -1, 0, 'vine[west=true]')
+    add('two sides over a vine', onto)
+    def up_two(p):
+        wall(p)
+        for dy in range(-3, 4):
+            p(0, dy, 1, 'stone')
+        p(0, 0, 0, 'vine[west=true,south=true]')
+    add('two sides in a corner', up_two)
+    def blocked(p):
+        wall(p)
+        p(0, 1, 0, 'short_grass')
+        p(0, -1, 0, 'water')
+        p(0, 0, 1, 'short_grass')
+    add('other things around', blocked, 4)
+    def none(p):
+        p(-1, 0, 0, 'glass')
+        p(0, 0, 0, 'vine[west=true]')
+        p(-1, 0, 1, 'oak_fence')
+        p(-1, 0, -1, 'oak_leaves[persistent=true]')
+    add('glass and leaves behind', none, 4)
+    for dx, dy, dz in ((4, 0, 0), (5, 0, 0), (0, 0, 4), (0, 0, 5), (3, 1, 0), (3, 2, 0), (3, -1, 0), (3, -2, 0), (4, 1, 4)):
+        t = Tile(11).layer(0, 'stone')
+        t.box(2, 1, 1, 2, 9, 15, 'stone').put(3, 5, 5, 'vine[west=true]')
+        for i in range(4):
+            # Four others whose nearest is that far away: in a row along z, or along x when dz is given.
+            ox, oz = (0, i) if not dz else (i, 0)
+            t.put(3 + dx + ox, 5 + dy, 5 + dz + oz, 'vine[up=true]').put(3 + dx + ox, 6 + dy, 5 + dz + oz, 'stone')
+        lab.add(f'four others at {dx} {dy} {dz}', t, 12)
+    run(lab, 512, (4, 4, 8, 16))
+
+
+def chorus(lab):
+    """What one flower does, by its age and by the stem under it, on the ground or in the air."""
+    for age in range(5):
+        for stem in range(6):
+            for ground in (True, False):
+                if age > 1 and stem not in (0, 2, 4):
+                    continue
+                t = Tile(12)
+                for px in (0, 8):
+                    for pz in (0, 8):
+                        x, z = px + 3, pz + 3
+                        t.put(x, 1, z, 'end_stone')
+                        if ground:
+                            for i in range(stem):
+                                t.put(x, 2 + i, z, 'chorus_plant[down=true,up=true]')
+                            t.put(x, 2 + stem, z, f'chorus_flower[age={age}]')
+                        else:
+                            t.put(x, 2, z, 'chorus_plant[down=true,up=true]').put(x, 3, z, 'chorus_plant[down=true,east=true]')
+                            for i in range(stem):
+                                t.put(x + 1, 3 + i, z, f'chorus_plant[up=true,{"west" if i == 0 else "down"}=true]')
+                            t.put(x + 1, 3 + stem, z, f'chorus_flower[age={age}]')
+                lab.add(f'age {age} stem {stem} {"ground" if ground else "air"}', t, 2, age=age, stem=stem, ground=ground)
+    run(lab, 512, (1, 1, 2, 4))
+
+
+def update(lab):
+    """Light a crop needs to stay when a block beside it changes, and what a stem does without its fruit."""
+    plants = [(WET, 'wheat[age=1]'), (WET, 'carrots[age=1]'), (WET, 'beetroots[age=1]'), (WET, 'melon_stem[age=1]'),
+              (WET, 'attached_pumpkin_stem[facing=north]'), (WET, 'torchflower_crop[age=1]'), (WET, 'pitcher_crop[age=1,half=lower]'),
+              ('grass_block', 'sweet_berry_bush[age=1]'), ('soul_sand', 'nether_wart[age=1]'), ('grass_block', 'oak_sapling[stage=0]')]
+    made = []
+    for level in (0, 5, 6, 7, 8, 9, 10, 11):
+        t = Tile(6).layer(0, 'stone').layer(1, 'stone').walls()
+        for i, (ground, plant) in enumerate(plants):
+            x, z = 2 + 4 * (i % 3), 2 + 3 * (i // 3)
+            t.put(x, 1, z, ground).put(x, 2, z, plant).put(x, 3, z, AIR_OR(level))
+            if 'attached' in plant:
+                t.put(x, 2, z - 1, 'pumpkin')
+        made.append(lab.add(f'update {level}', t, 1, stack=10, level=level, plants=[p for _, p in plants]))
+    fruit = Tile(6).layer(0, 'stone').layer(1, WET).put(7, 2, 7, 'attached_melon_stem[facing=north]').put(7, 2, 6, 'melon')
+    fruit.put(7, 3, 7, LAMP).put(11, 2, 7, 'attached_pumpkin_stem[facing=north]').put(11, 2, 6, 'pumpkin').put(11, 3, 7, LAMP)
+    fruit = lab.add('fruit gone', fruit, 1, stack=10)
+    kelp = Tile(6).layer(0, 'stone').walls().box(1, 1, 1, 14, 4, 14, WATER).put(5, 1, 5, 'kelp[age=3]').put(9, 1, 9, 'kelp_plant').put(9, 2, 9, 'kelp[age=3]')
+    kelp = lab.add('kelp cut', kelp, 1, stack=10)
+    time.sleep(5)
+    lab.snapshot('0', light=True, speed=0, ticks=0)
+    for e in made:
+        lab.late(e, 'glass', *[(3 + 4 * (i % 3), 2, 2 + 3 * (i // 3)) for i in range(len(plants))])
+    lab.late(fruit, 'air', (7, 2, 6), (11, 2, 6))
+    lab.late(kelp, WATER, (9, 2, 9))
+    lab.sync()
+    lab.snapshot('at once', speed=0, ticks=0)
+    for n in (1, 1, 20):
+        lab.step(n)
+        lab.snapshot(f'after {n} {lab.time()}', speed=0, ticks=n)
+
+
+def dark(lab):
+    """The light the game's own predicate sees under the open sky, by hour and weather."""
+    x = lab.add('roof', Tile(8).layer(0, 'stone').box(0, 6, 0, 15, 6, 15, 'stone').box(0, 0, 0, 0, 7, 0, AIR), 1, stack=1)['cx'] * 16
+    lab.step(20)
+    def light(at):
+        for level in range(15, -1, -1):
+            test = f'{{condition:"minecraft:location_check",predicate:{{light:{{light:{level}}}}}}}'
+            if any('passed' in s for s in lab.ask(f'execute positioned {at} if predicate {test}')):
+                return level
+    found = {}
+    for sky in ('clear', 'rain', 'thunder'):
+        lab.ask(f'weather {sky} 1000000')
+        lab.step(200)
+        rows = []
+        for hour in [*range(0, 24000, 1000), *range(11000, 14000, 100), *range(22000, 24000, 100)]:
+            lab.ask(f'time set {hour}')
+            lab.step(1)
+            rows.append((hour, light(f'{x + 8} {Y0 + 40} 8'), light(f'{x + 1} {Y0 + 3} -2')))
+        found[sky] = sorted(rows)
+    lab.meta['dark'] = found
+    lab.write()
+    print(found)
+
 if __name__ == '__main__':
     work, out, which = sys.argv[1], sys.argv[2], sys.argv[3]
     lab = Lab(which, work, out)
     {'rate2': rate, 'soils': soils, 'sky': sky, 'water': water, 'leaves': leaves, 'grass': grass, 'room': room,
-     'trample': trample, 'climb': climb, 'meal': meal}[which.split('-')[0]](lab)
+     'trample': trample, 'climb': climb, 'meal': meal, 'vines': vines, 'chorus': chorus, 'update': update, 'dark': dark}[which.split('-')[0]](lab)
     lab.close()
