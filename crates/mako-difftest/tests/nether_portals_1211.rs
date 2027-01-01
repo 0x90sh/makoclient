@@ -173,9 +173,8 @@ fn portal_blocks_go_when_the_real_ones_go() -> Result {
             let at = numbers(&Value::Array(list(act)?[..3].to_vec()))?;
             let at = spot(axis, at[0], at[1], at[2]);
             cells.insert(at, cell_of(sign.ok_or("no block")?, axis)?);
-            for gone in gone_after(&mut look(&cells), at) {
-                cells.insert(gone, Cell::Free);
-            }
+            let gone = gone_after(&mut look(&cells), at);
+            cells.extend(gone.into_iter().map(|at| (at, Cell::Free)));
         }
         let wanted = drawn(scene, "after")?;
         if wanted.iter().any(|(at, cell)| cells.get(at) != Some(cell)) {
