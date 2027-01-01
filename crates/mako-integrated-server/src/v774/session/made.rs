@@ -146,10 +146,14 @@ mod tests {
         }])
     }
 
+    /// Three stones and a sword: a command put more into this bundle than a hand can
+    /// (`1.21.11-hotbar-file`), and the client only passed it on.
+    const TOO_FULL: &str = "0024018c080100300c020301000001a80701000305";
+
     #[test]
     fn everything_the_real_client_made_passes() {
         let guest = guest();
-        let mut made = 0;
+        let (mut made, mut refused) = (0, Vec::new());
         for set in [
             "bundle-tooltip",
             "creative-big-stacks",
@@ -175,12 +179,15 @@ mod tests {
                             .map(|at| u8::from_str_radix(&wire[at..at + 2], 16).unwrap()),
                     );
                     let set = SetCreativeModeSlot::decode(&bytes).unwrap();
-                    assert!(guest.may_make(&set.item), "{wire}");
                     made += 1;
+                    if !guest.may_make(&set.item) {
+                        refused.push(wire.to_owned());
+                    }
                 }
             }
         }
         assert!(made > 2000, "{made}");
+        assert_eq!(refused, [TOO_FULL]);
     }
 
     #[test]
