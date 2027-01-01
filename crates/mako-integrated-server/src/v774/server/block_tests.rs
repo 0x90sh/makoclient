@@ -54,9 +54,12 @@ fn read(path: PathBuf) -> String {
 /// The scene file is named with a number in front.
 fn scene_file(folder: &str, scene: &str) -> Value {
     let files = std::fs::read_dir(difftest().join("scenarios").join(folder)).unwrap();
-    let end = format!("_{scene}.json");
+    let wanted = format!("{scene}.json");
     let mut paths = files.map(|file| file.unwrap().path());
-    let path = paths.find(|path| path.to_str().unwrap().ends_with(&end));
+    let path = paths.find(|path| {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        name.split_once('_').is_some_and(|(_, name)| name == wanted)
+    });
     serde_json::from_str(&read(path.unwrap())).unwrap()
 }
 
