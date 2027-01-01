@@ -155,6 +155,7 @@ class Phase:
         self.name, self.ticks, self.settle = name, ticks, settle
         self.blocks, self.at, self.notes = [], {}, []
         self.count = 0
+        self.listener = (0.5, -30.0, 0.5)
 
     def fill(self, a, b, state):
         self.blocks.append("fill %d %d %d %d %d %d %s" % (*a, *b, state))
@@ -501,7 +502,109 @@ def life():
     return p
 
 
-PHASES = {"move": move, "buried": buried, "merge": merge, "harm": harm, "blast": blast, "life": life}
+def passing():
+    """When an item on the move looks for others, and what one search takes."""
+    p = Phase("passing", 80, settle=20)
+    spots = iter((-60 + 10 * (n % 12), -60 + 4 * (n // 12)) for n in range(12 * 30))
+    floats = ",NoGravity:1b"
+    for speed in (0.07, 0.15, 0.2, 0.3, 0.45):
+        for start in (0.05, 0.25, 0.45, 0.65, 0.85):
+            for way in (1, -1):
+                x, z = next(spots)
+                p.item(f"flies {speed} {start} {way}", (x + start, GROUND + 3, z + 0.5), (way * speed, 0, 0), extra=floats)
+                p.item("waits", (x + start + way * 12 * speed, GROUND + 3, z + 0.5), extra=floats, count=2)
+    for height in (1, 2, 3, 4.5, 6):
+        for d in (0.1, 0.6):
+            x, z = next(spots)
+            p.item(f"fall together {height}", (x + 0.2, GROUND + height, z + 0.5))
+            p.item("b", (x + 0.2 + d, GROUND + height, z + 0.5))
+    for speed in (0.1, 0.2, 0.3, 0.4):
+        x, z = next(spots)
+        p.item(f"thrown together {speed}", (x + 0.5, GROUND + 1.3, z + 0.5), (speed, 0.1, 0))
+        p.item("b", (x + 0.3, GROUND + 1.3, z + 0.5), (speed, 0.1, 0))
+    for big in (0, 1, 2):
+        for count in (1, 3):
+            x, z = next(spots)
+            for k in range(3):
+                place = (x + 0.5 + 0.7 * [0, -1, 1][k], GROUND, z + 0.5)
+                p.item(f"both sides {big} {count}", place, count=10 if k == big else count)
+    return p
+
+
+def burning():
+    """Sounds, smoke and water: near enough to the listener to hear."""
+    p = Phase("burning", 200, settle=60)
+    p.listener = (0.5, GROUND + 3.0, 0.5)
+    spots = iter((-12 + 4 * (n % 7), -12 + 4 * (n // 7)) for n in range(49) if n != 24)
+    for state, below in (("fire", "netherrack"), ("lava", "stone"), ("cactus", "sand"), ("soul_fire", "soul_soil")):
+        for health in (5, 30000):
+            x, z = next(spots)
+            if state != "cactus":
+                p.fill((x - 1, GROUND, z - 1), (x + 1, GROUND + 1, z + 1), "glass")
+                p.fill((x, GROUND, z), (x, GROUND + 1, z), "air")
+            p.block(x, GROUND - 1, z, below)
+            p.block(x, GROUND, z, state)
+            p.item(f"{state} {health}", (x + 0.5, GROUND + 1.3, z + 0.5), extra=f",Health:{health}s", tick=5)
+    # More than one burning block at once.
+    for state, below in (("fire", "netherrack"), ("lava", "stone"), ("soul_fire", "soul_soil"), ("cactus", "sand")):
+        x, z = next(spots)
+        p.fill((x - 1, GROUND - 1, z), (x, GROUND - 1, z), below)
+        p.fill((x - 2, GROUND, z - 1), (x + 1, GROUND + 1, z + 1), "glass")
+        p.fill((x - 1, GROUND, z), (x, GROUND + 1, z), "air")
+        if state == "cactus":
+            p.fill((x - 2, GROUND, z - 1), (x + 1, GROUND + 1, z + 1), "air")
+            p.item("two cactus", (x + 0.5, GROUND, z + 0.5), extra=",Health:30000s")
+            p.block(x, GROUND - 1, z, "stone")
+            p.block(x - 1, GROUND, z, state)
+            p.block(x + 1, GROUND - 1, z, below)
+            p.block(x + 1, GROUND, z, state)
+        else:
+            p.fill((x - 1, GROUND, z), (x, GROUND, z), state)
+            p.item(f"two {state}", (x + 0.02, GROUND + 0.6, z + 0.5), extra=",Health:30000s")
+    # Burning things and water, in different ways; the lower half of each pair is dry.
+    wet = ("water", "oak_slab[type=bottom,waterlogged=true]", "water_cauldron[level=3]", "powder_snow", "air")
+    for state in wet:
+        x, z = next(spots)
+        p.fill((x - 1, GROUND, z - 1), (x + 1, GROUND, z + 1), "glass")
+        p.block(x, GROUND, z, state)
+        p.item(f"put out by {state}", (x + 0.5, GROUND + 1.5, z + 0.5), extra=",Fire:100s,Health:30000s")
+    for roof in (False, True):
+        x, z = next(spots)
+        if roof:
+            p.block(x, GROUND + 3, z, "stone")
+        p.item(f"rain, roof {roof}", (x + 0.5, GROUND, z + 0.5), extra=",Fire:300s,Health:30000s")
+    p.run("weather rain 1000", 60)
+    for item in ("cobblestone", "nether_star", "netherite_ingot"):
+        x, z = next(spots)
+        p.item(f"blast {item}", (x + 0.5, GROUND, z + 0.5), item=item)
+        p.run(f"summon tnt {x + 2.0} {GROUND} {z + 0.5} {{fuse:2,explosion_power:1.0f}}", 150)
+    for age in (5950,):
+        x, z = next(spots)
+        p.item(f"age {age}", (x + 0.5, GROUND, z + 0.5), extra=f",Age:{age}s")
+    return p
+
+
+def far():
+    """Where things live around a player, and what is said in a long time."""
+    p = Phase("far", 1300, settle=20)
+    for cx in range(0, 8):
+        for cz in range(0, 8):
+            p.item(f"chunk {cx} {cz}", (16 * cx + 8.5, GROUND + 6, 16 * cz + 8.5))
+    for n in range(4):
+        p.item(f"chunk {-4 - n}", (-16 * (4 + n) + 8.5, GROUND + 6, 8.5))
+    p.fill((-20, GROUND, -20), (-16, GROUND + 3, -16), "glass")
+    p.fill((-19, GROUND, -19), (-17, GROUND + 2, -17), "water")
+    p.item("long swim", (-17.5, GROUND + 3, -17.5))
+    p.fill((-30, GROUND, -20), (-26, GROUND, -16), "glass")
+    p.fill((-29, GROUND, -19), (-27, GROUND, -17), "air")
+    p.block(-29, GROUND, -19, "water")
+    p.item("long stream", (-28.5, GROUND + 1, -18.5))
+    p.item("long drift", (-40.5, GROUND + 20, -18.5), (0.01, 0, 0.0), extra=",NoGravity:1b")
+    return p
+
+
+PHASES = {"move": move, "buried": buried, "merge": merge, "harm": harm, "blast": blast, "life": life,
+          "passing": passing, "burning": burning, "far": far}
 
 
 # ---------------------------------------------------------------- the server
@@ -599,7 +702,7 @@ def run(phase, args, server_jar, client_jar):
         listener = Listener()
         if not listener.joined.wait(60):
             raise SystemExit("the listener could not join")
-        server.send("tp @a 0.5 -30 0.5")
+        server.send("tp @a %s %s %s" % phase.listener)
         time.sleep(8)
         server.send(f"function probe:{phase.name}_build")
         time.sleep(1)
