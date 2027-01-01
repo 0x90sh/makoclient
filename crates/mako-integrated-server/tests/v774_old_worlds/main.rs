@@ -386,10 +386,10 @@ fn a_generator_makes_the_land_it_always_made() {
         [
             (1, 4, "017e9bed5f88d373"),
             (2, 25, "adecbf74a05512d1"),
-            (3, 2, "?"),
+            (3, 2, "4be7e8a2f83fe21d"),
             (1, 4, "94c4bf9d8f28cbfd"),
             (2, 25, "0834b91a58dea146"),
-            (3, 2, "?"),
+            (3, 2, "0f329eeb68edc59d"),
         ]
         .map(|(number, biomes, land)| (number, biomes, land.to_string()))
     );
