@@ -12465,6 +12465,8 @@ fn outgoing_chat(text: &str) -> Option<&str> {
 mod hoe_tests;
 #[cfg(test)]
 mod own_hand;
+#[cfg(test)]
+mod weapon_tests;
 
 #[cfg(test)]
 mod tests {
