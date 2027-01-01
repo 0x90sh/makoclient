@@ -185,6 +185,8 @@ pub struct EnvironmentTick {
     pub air_changed: bool,
     /// Water or rain put a burning player out.
     pub extinguished: bool,
+    /// What armour softens, and how much of it counted before armour.
+    pub armoured: Option<(Hazard, f32)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -232,6 +234,8 @@ pub struct Vitals {
     /// Ticks of the hurt cooldown left, and the damage that started it.
     pub invulnerable: i32,
     pub last_damage: f32,
+    /// The same before armour, by which armour wears.
+    last_hit: f32,
     pub air: i32,
     /// Ticks left burning, or minus the contact ticks still to go before catching fire.
     pub fire: i32,
@@ -253,6 +257,7 @@ impl Vitals {
             dead: false,
             invulnerable: 0,
             last_damage: 0.0,
+            last_hit: 0.0,
             air: MAX_AIR,
             fire: -FIRE_CONTACT_TICKS,
             fire_step: false,
@@ -273,6 +278,7 @@ impl Vitals {
             dead,
             invulnerable: 0,
             last_damage: 0.0,
+            last_hit: 0.0,
             air: saved.air,
             fire: saved.fire,
             fire_step: false,
@@ -337,6 +343,21 @@ impl Vitals {
         self.exhaustion += amount;
     }
 
+    /// What counts of a hit that is this strong before armour: while the player can't be hurt again,
+    /// only what it is stronger by than the last one.
+    pub fn counted(&self, amount: f32) -> f32 {
+        if self.invulnerable > 0 {
+            (amount - self.last_hit).max(0.0)
+        } else {
+            amount
+        }
+    }
+
+    /// Armour took its share of the last hit, which had this strength before.
+    pub fn hit_before_armour(&mut self, amount: f32) {
+        self.last_hit = self.last_hit.max(amount);
+    }
+
     /// Whether damage of this type is as if it never came. Not the same as a blow of which nothing is
     /// left: that one landed, and armour that took all of it has worn. Ask before armour does.
     pub fn refuses(&self, damage_type: i32) -> bool {
@@ -357,8 +378,10 @@ impl Vitals {
             amount - self.last_damage
         } else {
             self.invulnerable = HURT_COOLDOWN;
+            self.last_hit = 0.0;
             amount
         };
+        self.last_hit = self.last_hit.max(amount);
         self.last_damage = amount;
         let dealt = if self.shield.unresisted.contains(damage_type) {
             dealt
@@ -471,13 +494,19 @@ impl Vitals {
             damage: None,
             air_changed: false,
             extinguished: false,
+            armoured: None,
         };
         if self.dead {
             return out;
         }
         let air = self.air;
         let mut hit = |vitals: &mut Self, hazard: Hazard, amount: f32| {
+            let counted = vitals.counted(amount);
             let change = vitals.hazard(hazard, armour(hazard, amount));
+            vitals.hit_before_armour(amount);
+            if hazard.armoured() && counted > 0.0 {
+                out.armoured = Some((hazard, counted));
+            }
             if change.damaged && out.damage.is_none() {
                 out.damage = Some((hazard, change));
             }
