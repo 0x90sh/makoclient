@@ -4,12 +4,14 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::{ItemRegistry, MenuKind};
 
+use super::boxes::{self, is_box};
 use super::doubled::is_chest;
 use super::furnace::{Cooker, STOVE_SLOTS, Stove};
-use super::item_data::{Budget, from_saved, to_saved};
+use super::item_data::{Budget, from_patch, from_saved, patch_of, to_saved};
 use super::recipes::RecipeBook;
 use super::save::{SavedContainerV774, SavedSlotV774, SavedStoveV774};
 
@@ -41,6 +43,7 @@ impl Storage {
             "furnace" => "container.furnace",
             "blast_furnace" => "container.blast_furnace",
             "smoker" => "container.smoker",
+            _ if is_box(block) => "container.shulkerBox",
             _ if self.second.is_some() => "container.chestDouble",
             _ => "container.chest",
         }
@@ -54,7 +57,7 @@ pub fn stores_items(block: &str) -> bool {
 
 /// Whether the block sounds and moves when it is looked into.
 pub fn has_lid(block: &str) -> bool {
-    block == "barrel" || is_chest(block)
+    block == "barrel" || is_box(block) || is_chest(block)
 }
 
 /// The `minecraft:menu` number of the window of a block.
@@ -64,6 +67,7 @@ pub fn menu_of(block: &str, double: bool) -> i32 {
         Some(Cooker::BlastFurnace) => MenuKind::BlastFurnace,
         Some(Cooker::Smoker) => MenuKind::Smoker,
         None if block == "hopper" => MenuKind::Hopper,
+        None if is_box(block) => MenuKind::ShulkerBox,
         None => MenuKind::Generic {
             rows: if double { 6 } else { 3 },
         },
@@ -73,7 +77,11 @@ pub fn menu_of(block: &str, double: bool) -> i32 {
 
 #[derive(Debug, Default)]
 pub struct ChestStore {
+    /// No slots at all stand for empty ones.
     chests: HashMap<BlockKey, Vec<Slot>>,
+    /// The item a block was placed from, if it was more than its kind, without what lay in it. Each
+    /// of these blocks is in `chests` too.
+    placed: HashMap<BlockKey, Slot>,
     stoves: HashMap<BlockKey, Stove>,
 }
 
@@ -84,15 +92,20 @@ impl ChestStore {
 
     /// The 27 slots of the block at `key`, empty for a new chest.
     pub fn slots(&self, key: BlockKey) -> Vec<Slot> {
-        self.chests
-            .get(&key)
-            .cloned()
-            .unwrap_or_else(|| vec![Slot::empty(); CHEST_SLOTS])
+        let mut slots = self.chests.get(&key).cloned().unwrap_or_default();
+        slots.resize(CHEST_SLOTS, Slot::empty());
+        slots
     }
 
     pub fn set(&mut self, key: BlockKey, slots: &[Slot]) {
         if slots.iter().all(Slot::is_empty) {
-            self.chests.remove(&key);
+            if let Some(stored) = self.chests.get_mut(&key)
+                && self.placed.contains_key(&key)
+            {
+                stored.clear();
+            } else {
+                self.chests.remove(&key);
+            }
             return;
         }
         if !self.chests.contains_key(&key) && self.chests.len() >= MAX_CONTAINERS {
@@ -103,15 +116,75 @@ impl ChestStore {
         self.chests.insert(key, stored);
     }
 
-    /// Empties the block at `key` (broken): returns the stacks to drop.
-    pub fn take(&mut self, key: BlockKey) -> Vec<Slot> {
+    /// Whether the store can take what one more block was placed with.
+    pub fn has_room(&self, key: BlockKey) -> bool {
+        self.chests.contains_key(&key) || self.chests.len() < MAX_CONTAINERS
+    }
+
+    /// The block at `key` was placed from `item` and has what lay in it.
+    pub fn place(&mut self, key: BlockKey, item: &Slot) {
+        let mut held = Vec::new();
+        for component in &item.added {
+            if let DataComponent::Container(slots) = component {
+                held.clone_from(slots);
+            }
+        }
+        self.placed.remove(&key);
+        self.set(key, &held);
+        self.keep(key, item);
+    }
+
+    fn keep(&mut self, key: BlockKey, item: &Slot) {
+        let mut item = Slot {
+            count: 1,
+            ..item.clone()
+        };
+        item.added
+            .retain(|component| !matches!(component, DataComponent::Container(_)));
+        let container = DataComponent::Container(Vec::new()).id();
+        item.removed.retain(|&id| id != container);
+        if (item.added.is_empty() && item.removed.is_empty()) || !self.has_room(key) {
+            return;
+        }
+        self.chests.entry(key).or_default();
+        self.placed.insert(key, item);
+    }
+
+    /// The name the block at `key` was given on an anvil.
+    pub fn name(&self, key: BlockKey) -> Option<&Nbt> {
+        let mut added = self.placed.get(&key)?.added.iter();
+        added.find_map(|component| match component {
+            DataComponent::CustomName(name) => Some(name),
+            _ => None,
+        })
+    }
+
+    /// What somebody has to hold to open the block at `key`.
+    pub fn lock(&self, key: BlockKey) -> Option<&Nbt> {
+        let mut added = self.placed.get(&key)?.added.iter();
+        added.find_map(|component| match component {
+            DataComponent::Lock(lock) => Some(lock),
+            _ => None,
+        })
+    }
+
+    /// `block` at `key` is gone: returns the stacks to drop. A shulker box is one of them itself;
+    /// any other block is not. `creative`: a player in Creative broke it.
+    pub fn take(
+        &mut self,
+        key: BlockKey,
+        block: &str,
+        creative: bool,
+        items: &ItemRegistry,
+    ) -> Vec<Slot> {
         self.stoves.remove(&key);
-        self.chests
-            .remove(&key)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|slot| !slot.is_empty())
-            .collect()
+        let placed = self.placed.remove(&key);
+        let mut held = self.chests.remove(&key).unwrap_or_default();
+        if is_box(block) {
+            return boxes::broken(block, held, placed, creative, items);
+        }
+        held.retain(|slot| !slot.is_empty());
+        held
     }
 
     pub(super) fn stove(&self, key: BlockKey) -> Stove {
@@ -179,6 +252,8 @@ impl ChestStore {
             .map(|key| {
                 budget.next_block();
                 let (x, y, z) = key;
+                let item = self.placed.get(&key);
+                let item = item.map(|item| patch_of(item, &mut budget));
                 SavedContainerV774 {
                     position: [x, y, z],
                     items: self
@@ -206,9 +281,14 @@ impl ChestStore {
                             experience_hundredths: (f64::from(stove.experience) * 100.0).round()
                                 as i64,
                         }),
+                    item: item.filter(|patch| patch.data.is_some()),
                 }
             })
-            .filter(|container| !container.items.is_empty() || container.furnace.is_some())
+            .filter(|container| {
+                !container.items.is_empty()
+                    || container.furnace.is_some()
+                    || container.item.is_some()
+            })
             .collect()
     }
 
@@ -226,6 +306,12 @@ impl ChestStore {
             }
             let [x, y, z] = container.position;
             store.set((x, y, z), &slots);
+            if let Some(patch) = &container.item {
+                match from_patch(patch) {
+                    Some(item) => store.keep((x, y, z), &item),
+                    None => log::warn!("what the block at {x} {y} {z} was placed from is lost"),
+                }
+            }
             if let Some(furnace) = &container.furnace {
                 let value = |value: i32| value.clamp(0, MAX_STOVE_VALUE);
                 let experience = furnace.experience_hundredths.clamp(0, MAX_STOVE_EXPERIENCE);
@@ -286,9 +372,68 @@ mod tests {
         let restored = ChestStore::restore(&saved, &items);
         assert_eq!(restored.slots((1, 2, 3)), slots);
 
-        assert_eq!(store.take((1, 2, 3)).len(), 1);
+        let mut take = || store.take((1, 2, 3), "chest", false, &items);
+        assert_eq!(take().len(), 1);
+        assert!(take().is_empty());
         assert!(store.is_empty());
-        assert!(store.take((1, 2, 3)).is_empty());
+    }
+
+    #[test]
+    fn a_block_keeps_its_item_until_it_is_taken() {
+        let items = ItemRegistry::from_items_report(
+            br#"{"minecraft:air": {}, "minecraft:dirt": {}, "minecraft:shulker_box": {}}"#,
+        )
+        .unwrap();
+        let stack = |name: &str, count: i32| Slot {
+            count,
+            item_id: i32::from(items.index(name).unwrap()),
+            ..Slot::empty()
+        };
+        let (at, mut store) = ((1, 2, 3), ChestStore::new());
+        store.place(at, &stack("minecraft:shulker_box", 1));
+        assert!(store.is_empty(), "a plain one has nothing to keep");
+
+        let full = Slot {
+            added: vec![
+                DataComponent::CustomName(Nbt::String("Mine".into())),
+                DataComponent::Container(vec![Slot::empty(), stack("minecraft:dirt", 9)]),
+            ],
+            ..stack("minecraft:shulker_box", 1)
+        };
+        store.place(at, &full);
+        assert_eq!(store.slots(at)[1], stack("minecraft:dirt", 9));
+        // Emptied and filled again, and through the save each time.
+        let rows = store.slots(at);
+        for rows in [vec![Slot::empty(); CHEST_SLOTS], rows] {
+            store.set(at, &rows);
+            let text = serde_json::to_string(&store.to_saved(&items)).unwrap();
+            let saved: Vec<SavedContainerV774> = serde_json::from_str(&text).unwrap();
+            store = ChestStore::restore(&saved, &items);
+            assert_eq!(store.slots(at), rows);
+            assert_eq!(store.name(at), Some(&Nbt::String("Mine".into())));
+            assert_eq!(store.len(), 1);
+        }
+        assert_eq!(store.take(at, "shulker_box", false, &items), [full]);
+        assert!(store.is_empty() && store.name(at).is_none());
+        // The next box at this place has nothing of it.
+        let plain = store.take(at, "shulker_box", false, &items);
+        assert_eq!(plain, [stack("minecraft:shulker_box", 1)]);
+    }
+
+    #[test]
+    fn a_full_store_says_so() {
+        let mut store = ChestStore::new();
+        let dirt = Slot {
+            count: 1,
+            item_id: 1,
+            ..Slot::empty()
+        };
+        for x in 0..MAX_CONTAINERS as i32 {
+            assert!(store.has_room((x, 0, 0)));
+            store.set((x, 0, 0), std::slice::from_ref(&dirt));
+        }
+        assert!(store.has_room((5, 0, 0)));
+        assert!(!store.has_room((5, 1, 0)));
     }
 
     #[test]

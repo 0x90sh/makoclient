@@ -104,23 +104,31 @@ pub fn to_saved(slot: &Slot, items: &ItemRegistry, budget: &mut Budget) -> Optio
     Some(SavedItemV774 {
         item: name.to_string(),
         count: i64::from(slot.count),
-        patch: ItemPatch {
-            data: data_of(slot).and_then(|data| budget.take(data)),
-            ..ItemPatch::default()
-        },
+        patch: patch_of(slot, budget),
     })
+}
+
+/// What the item has beside its kind and count.
+pub fn patch_of(slot: &Slot, budget: &mut Budget) -> ItemPatch {
+    ItemPatch {
+        data: data_of(slot).and_then(|data| budget.take(data)),
+        ..ItemPatch::default()
+    }
+}
+
+/// One of the items the data was written for.
+pub fn from_patch(patch: &ItemPatch) -> Option<Slot> {
+    let bytes = STANDARD_NO_PAD.decode(patch.data.as_ref()?).ok()?;
+    let mut rest = bytes.as_slice();
+    let slot = Slot::read(&mut rest).ok()?;
+    rest.is_empty().then_some(slot)
 }
 
 /// The stack a saved item was; without its data when that cannot be read.
 pub fn from_saved(saved: &SavedItemV774, items: &ItemRegistry) -> Option<Slot> {
     let item_id = i32::from(items.index(&saved.item)?);
     let count = i32::try_from(saved.count).ok()?;
-    let data = saved.patch.data.as_ref().and_then(|data| {
-        let bytes = STANDARD_NO_PAD.decode(data).ok()?;
-        let mut rest = bytes.as_slice();
-        let slot = Slot::read(&mut rest).ok()?;
-        rest.is_empty().then_some(slot)
-    });
+    let data = from_patch(&saved.patch);
     if data.is_none() && saved.patch.data.is_some() {
         log::warn!("the data of a saved {} cannot be read", saved.item);
     }

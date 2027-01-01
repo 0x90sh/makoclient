@@ -379,6 +379,7 @@ fn with_chest<T>(play: impl FnOnce(&LocalServer, &Client) -> T) -> (usize, T) {
         position: [3, -60, 3],
         items: vec![stones],
         furnace: None,
+        item: None,
     };
     write_containers(&dir, &[chest]).unwrap();
     let server = start();

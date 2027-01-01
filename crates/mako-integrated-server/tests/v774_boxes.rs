@@ -431,24 +431,28 @@ fn a_box_too_large_for_an_item_loses_nothing() {
         raw: Nbt::String("x".repeat(1024)),
         filtered: None,
     };
-    let content = WrittenBookContent {
-        title: FilterableString {
-            raw: "Long".into(),
-            filtered: None,
-        },
-        author: "Writer".into(),
-        generation: 0,
-        pages: vec![page; 100],
-        resolved: true,
-    };
-    let book = Slot {
-        added: vec![DataComponent::WrittenBookContent(Box::new(content))],
-        ..place.item("written_book", 1)
+    // Each has its own title, because 16 of the same book are one stack.
+    let book = |number: usize| {
+        let content = WrittenBookContent {
+            title: FilterableString {
+                raw: format!("Long {number}"),
+                filtered: None,
+            },
+            author: "Writer".into(),
+            generation: 0,
+            pages: vec![page.clone(); 100],
+            resolved: true,
+        };
+        Slot {
+            added: vec![DataComponent::WrittenBookContent(Box::new(content))],
+            ..place.item("written_book", 1)
+        }
     };
     player.run("setblock 0 -60 2 red_shulker_box");
     const BOOKS: usize = 20;
-    for _ in 0..BOOKS {
-        player.put(HOTBAR, &book);
+    let library: Vec<Slot> = (0..BOOKS).map(book).collect();
+    for book in &library {
+        player.put(HOTBAR, book);
         player.click_block(AT);
         player.click(27 + 27, LEFT, SHIFT);
         player.close();
@@ -463,19 +467,141 @@ fn a_box_too_large_for_an_item_loses_nothing() {
             out.len()
         };
         assert!(bytes <= 512 * 1024, "{bytes} bytes in one item");
-        if slot.item_id == book.item_id {
-            assert!(slot == book, "a book keeps its pages");
+        if slot.item_id == library[0].item_id {
+            assert!(library.contains(&slot), "a book keeps its pages");
             books += 1;
             continue;
         }
         boxes += 1;
         for component in &slot.added {
             if let DataComponent::Container(held) = component {
-                books += held.iter().filter(|held| **held == book).count();
+                books += held.iter().filter(|held| library.contains(held)).count();
             }
         }
     }
     assert_eq!((boxes, books), (1, BOOKS));
+    drop(player);
+    server.shutdown().unwrap();
+}
+
+/// Ours: whatever two players and the closing world do to a box, its apples are there once.
+#[test]
+fn a_box_is_never_there_twice() {
+    let place = Place::new(&BOXES);
+    let server = place.open();
+    let one = Player::join(&server, 1);
+    let two = Player::join(&server, 2);
+    one.put(HOTBAR, &lunch(&place));
+    one.place();
+    // Both take the same stack, the second without having heard of the first.
+    one.click_block(AT);
+    two.click_block(AT);
+    one.click(3, LEFT, PICKUP);
+    two.click(3, LEFT, PICKUP);
+    two.close();
+    let apple = apples(&place).item_id;
+    let has = |player: &Player| {
+        player.rest();
+        let slots = (9..46).map(|slot| player.own(slot));
+        slots
+            .filter(|slot| slot.item_id == apple)
+            .map(|slot| slot.count)
+            .sum::<i32>()
+    };
+    assert_eq!(has(&two), 0);
+    one.click(3, LEFT, PICKUP);
+    one.close();
+    assert_eq!(has(&one), 0);
+
+    // A click in the window of a box that is gone puts nothing back.
+    two.click_block(AT);
+    let came = one.break_block(AT);
+    assert_eq!(ground(&came), [sorted(&lunch(&place))]);
+    two.click(3, LEFT, PICKUP);
+    two.click(4, LEFT, PICKUP);
+    one.put(HOTBAR, &place.item("red_shulker_box", 1));
+    one.place();
+    let content = &all::<ContainerSetContent>(&one.click_block(AT))[0];
+    assert!(content.items[..27].iter().all(Slot::is_empty));
+    one.close();
+
+    // The world closes while the stack hangs on the cursor.
+    one.run("setblock 0 -60 2 air");
+    one.put(HOTBAR, &lunch(&place));
+    one.put(HOTBAR, &lunch(&place));
+    one.place();
+    one.put(HOTBAR, &Slot::empty());
+    one.click_block(AT);
+    one.click(3, LEFT, PICKUP);
+    // Both came in as the owner and share one file, so only one of them is there at the end. Guests
+    // with files of their own: `server/box_tests.rs`.
+    drop(two);
+    server.shutdown().unwrap();
+    drop(one);
+    let saved = place.player_file(1);
+    let held = saved
+        .inventory
+        .iter()
+        .filter(|slot| slot.stack.item == "minecraft:apple");
+    assert_eq!(held.map(|slot| slot.stack.count).sum::<i64>(), 5);
+    let server = place.open();
+    let player = Player::join(&server, 1);
+    let content = &all::<ContainerSetContent>(&player.click_block(AT))[0];
+    assert!(content.items[..27].iter().all(Slot::is_empty));
+    drop(player);
+    server.shutdown().unwrap();
+}
+
+/// Scene `19_box_in_box`, by the clicks that are not in it: drag and double click.
+#[test]
+fn a_box_is_not_dragged_into_a_box() {
+    const DRAG: i32 = 5;
+    const DOUBLE: i32 = 6;
+    let place = Place::new(&BOXES);
+    let server = place.open();
+    let player = Player::join(&server, 1);
+    player.run("setblock 0 -60 2 blue_shulker_box");
+    player.put(THIRD, &lunch(&place));
+    player.click_block(AT);
+    player.click(THIRD_IN_BOX, LEFT, PICKUP);
+    for (slot, button) in [(-999, 0), (4, 1), (5, 1), (-999, 2)] {
+        player.click(slot, button, DRAG);
+    }
+    let came = player.click(6, LEFT, DOUBLE);
+    let content = all::<ContainerSetContent>(&came);
+    let content = content.last().expect("the window answers");
+    assert!(content.items[..27].iter().all(Slot::is_empty));
+    assert_eq!(sorted(&content.carried_item), sorted(&lunch(&place)));
+    player.close();
+    let boxes = (9..46).filter(|&slot| sorted(&player.own(slot)) == sorted(&lunch(&place)));
+    assert_eq!(boxes.count(), 1);
+    drop(player);
+    server.shutdown().unwrap();
+}
+
+/// Scene `23_box_locked`: with the stick it opens, with anything else there is a sound.
+#[test]
+fn a_locked_box_opens_only_for_its_item() {
+    const LOCKED: i32 = 328;
+    let answers = recorded(ANSWERS);
+    let place = Place::new(&BOXES);
+    let server = place.open();
+    let player = Player::join(&server, 1);
+    let item = stack(answers["broken"]["box_locked"]["item"].as_str().unwrap());
+    player.put(HOTBAR, &item);
+    player.place();
+    for (held, opens) in [
+        (Slot::empty(), false),
+        (apples(&place), false),
+        (place.item("stick", 1), true),
+    ] {
+        player.put(HOTBAR, &held);
+        let came = player.click_block(AT);
+        assert_eq!(all::<OpenScreen>(&came).len(), usize::from(opens));
+        let locked = sounds(&came).iter().any(|(id, ..)| *id == LOCKED);
+        assert_eq!(locked, !opens);
+    }
+    player.close();
     drop(player);
     server.shutdown().unwrap();
 }
