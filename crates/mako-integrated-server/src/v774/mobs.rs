@@ -2979,6 +2979,12 @@ impl Mobs {
 
     /// A creeper's blast: rays through the blocks that wear off with their resistance, damage to
     /// players by distance (the Wiki's explosion damage with full exposure).
+    #[cfg(test)]
+    pub(super) fn blast_for_test(&mut self, at: [f64; 3], ctx: &mut World, out: &mut MobOutput) {
+        let creeper = Mob::new(1, MobKind::Creeper, at, 0.0, 1);
+        self.explode(&creeper, ctx, &[], out);
+    }
+
     fn explode(&mut self, mob: &Mob, ctx: &mut World, players: &[PlayerRef], out: &mut MobOutput) {
         let centre = mob.centre();
         let power = CREEPER_POWER;

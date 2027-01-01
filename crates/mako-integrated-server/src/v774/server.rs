@@ -21,6 +21,8 @@ use mako_world_v774::block_sounds::use_event;
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
 #[cfg(test)]
+mod b1w_tests;
+#[cfg(test)]
 mod block_tests;
 #[cfg(test)]
 mod chat_tests;

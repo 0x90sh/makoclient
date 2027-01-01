@@ -24,7 +24,7 @@ mod game_blocks;
 
 use block_log::BlockLog;
 
-const ITEMS: [&str; 6] = ["stone", "dirt", "sand", "gravel", "torch", "oak_door"];
+const ITEMS: [&str; 7] = ["copper_chest", "stone", "dirt", "sand", "gravel", "torch", "oak_door"];
 /// The ticks that pass before the log begins, so that nothing waits any more.
 const SETTLE: u32 = 20;
 
