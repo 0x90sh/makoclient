@@ -12595,13 +12595,13 @@ mod tests {
         };
         let boat = mako_world::EntityKind::Object { kind: 1, data: 0 };
         entities.spawn(7, mako_world::Entity::new(boat, pos, 0, 0));
-        let top = vehicle_top(&entities, 7).unwrap();
+        let top = vehicle_top(&entities, 7, None).unwrap();
         assert!(top[1] > 7.625);
         // AstralMC's join check rides the player on a dropped item: he stays at the seat.
         let item = mako_world::EntityKind::Object { kind: 2, data: 1 };
         entities.spawn(9, mako_world::Entity::new(item, pos, 0, 0));
-        assert_eq!(vehicle_top(&entities, 9), None);
-        assert_eq!(vehicle_top(&entities, 8), None);
+        assert_eq!(vehicle_top(&entities, 9, None), None);
+        assert_eq!(vehicle_top(&entities, 8, None), None);
     }
 
     #[test]
