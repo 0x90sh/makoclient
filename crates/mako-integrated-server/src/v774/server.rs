@@ -54,7 +54,6 @@ use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774, VANILLA_GENERATOR};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
 use super::session::{Output, Phase, PlayerMode, ServerConfig, Session, SleepConditions};
 use super::terrain::TerrainBlocks;
-use super::vitals::fall_reset_states;
 use super::weather::Weather;
 use super::world::{FlatBlocks, ServerWorld};
 use crate::error::ServerError;
@@ -262,7 +261,6 @@ impl LocalServer {
         // Kept on its own from now on: the game mode of the world can change.
         target.meta.commands = Some(target.meta.allows_commands());
         config.commands = config.one_player && target.meta.allows_commands();
-        config.fall_reset_states = fall_reset_states(&target.blocks).into();
         config.item_blocks = item_blocks(&target.items, &target.blocks);
         config.items = target.items.clone();
         config.blocks = target.blocks.clone();
@@ -827,15 +825,9 @@ impl State {
                 hit.attacker
                     .map(|(_, kind)| kind.name().trim_start_matches("minecraft:")),
             );
-            let amount = if super::mobs::armour_applies(hit.damage_type) {
-                let (points, toughness) = peer.session.armour();
-                super::mobs::armour_reduction(hit.amount, points, toughness)
-            } else {
-                hit.amount
-            };
             if peer
                 .session
-                .take_damage(amount, Some(event), knockback, &mut reply)
+                .take_hit(hit.amount, event, knockback, &mut reply)
                 .is_err()
             {
                 continue;
@@ -951,11 +943,27 @@ impl State {
         };
         peer.last_attack = tick;
         peer.session.attacked();
-        let (_, out) =
+        let (hurt, out) =
             self.mobs
                 .player_attack(interact.target, attacker, base, speed, &self.config.items);
         self.apply_mob_output(out);
+        if hurt && let Some(peer) = self.peers.get_mut(&id) {
+            let mut reply = Output::default();
+            if peer.session.wear_by_blow(&mut reply).is_ok() {
+                self.reply(id, reply);
+            }
+        }
         true
+    }
+
+    /// Sends what came of something a player did: first what everybody hears, then its own part.
+    fn reply(&mut self, id: u64, reply: Output) {
+        self.broadcast(&reply.broadcast);
+        if let Some(peer) = self.peers.get(&id) {
+            for payload in reply.own {
+                let _ = peer.tx.send(payload);
+            }
+        }
     }
 
     /// The player file for a guest that logs in. Nobody gets in as the player whose world it is;
@@ -1487,7 +1495,7 @@ impl State {
                     .is_err()
                 || peer
                     .session
-                    .environment_tick(&mut self.world, raining, &mut out)
+                    .environment_tick(&mut self.world, &self.physics, raining, &mut out)
                     .is_err()
                 || (!peer.session.is_guest()
                     && peer
