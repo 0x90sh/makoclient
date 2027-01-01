@@ -13,7 +13,7 @@ use own_clicks::{OwnWorld, Result, differences, report};
 
 const CLICKS: &str = include_str!("../traces/1.21.11-lighting/clicks.jsonl");
 /// The probe had these stand where they cannot, so they broke under the fire.
-const BROKE: [&str; 12] = [
+const BROKE: [&str; 14] = [
     "glow_lichen",
     "hanging_roots",
     "large_fern",
@@ -25,7 +25,9 @@ const BROKE: [&str; 12] = [
     "small_dripleaf",
     "spore_blossom",
     "sunflower",
+    "tall_grass",
     "vault",
+    "vine",
 ];
 
 #[test]
