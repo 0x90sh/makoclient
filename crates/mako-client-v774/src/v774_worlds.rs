@@ -1444,6 +1444,110 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
     }
 
+    fn files(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+        let mut all: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|file| {
+                let path = file.unwrap().path();
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                (name, std::fs::read(path).unwrap())
+            })
+            .collect();
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn review_nothing_on_edit_writes_into_a_refused_world() {
+        for text in [
+            Some("{\"format\": 99}"),
+            Some("{ cut"),
+            Some(""),
+            Some("\u{0}\u{0}\u{0}"),
+            None,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+            let (folder, _) = saves
+                .create("Bad", 7, GameMode::Creative, WorldTypeV774::Flat, 1)
+                .unwrap();
+            let world = saves.dir(&folder).unwrap();
+            std::fs::write(world.join("chunks.bin"), "some").unwrap();
+            match text {
+                Some(text) => std::fs::write(world.join("world.json"), text).unwrap(),
+                None => std::fs::remove_file(world.join("world.json")).unwrap(),
+            }
+            let before = files(&world);
+            let mut screen = screen(dir.path());
+            for button in [
+                Button::ResetIcon,
+                Button::Folder,
+                Button::Backup,
+                Button::BackupsFolder,
+                Button::Optimize,
+                Button::Save,
+                Button::Cancel,
+            ] {
+                screen.refresh();
+                screen.page = Page::List;
+                screen.key(KeyCode::ArrowDown, None, SIZE.1);
+                screen.press(centre_of(&screen, Button::Edit), SIZE);
+                assert!(matches!(screen.page, Page::Edit(_)), "{text:?}");
+                screen.key(KeyCode::KeyA, Some("x"), SIZE.1);
+                let did = screen.press(centre_of(&screen, button), SIZE);
+                assert!(!matches!(did, WorldAction::Play(_)));
+                if matches!(screen.page, Page::Edit(_)) {
+                    screen.key(KeyCode::Enter, None, SIZE.1);
+                    assert_eq!(screen.page, Page::List);
+                }
+                assert!(files(&world) == before, "{text:?} {button:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn review_a_world_that_gets_newer_while_edit_is_open_is_not_renamed() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        let (folder, _) = saves
+            .create("Good", 7, GameMode::Creative, WorldTypeV774::Flat, 1)
+            .unwrap();
+        let file = saves.dir(&folder).unwrap().join("world.json");
+        let mut screen = screen(dir.path());
+        screen.key(KeyCode::ArrowDown, None, SIZE.1);
+        screen.press(centre_of(&screen, Button::Edit), SIZE);
+        let text = std::fs::read_to_string(&file).unwrap();
+        let text = text.replace("\"format\": 1", "\"format\": 99");
+        std::fs::write(&file, &text).unwrap();
+        screen.press(centre_of(&screen, Button::Save), SIZE);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        assert!(screen.message().unwrap().contains("Cannot rename"));
+    }
+
+    #[test]
+    fn review_backup_of_a_refused_world() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        let (folder, _) = saves
+            .create("Bad", 7, GameMode::Creative, WorldTypeV774::Flat, 1)
+            .unwrap();
+        let world = saves.dir(&folder).unwrap();
+        std::fs::write(world.join("world.json"), "{ cut").unwrap();
+        let to = crate::v774_world_backup::folder(world.parent().unwrap());
+        let names = |dir: &std::path::Path| -> Vec<String> {
+            files(dir).into_iter().map(|(name, _)| name).collect()
+        };
+        println!("WORLD before {:?}", names(&world));
+        let made = crate::v774_world_backup::make(&world, &to, "now");
+        println!("BACKUP {made:?}, world {:?}", names(&world));
+        let held = mako_integrated_server::v774::SaveLock::acquire(&world).unwrap();
+        let made = crate::v774_world_backup::make(&world, &to, "later");
+        println!("LOCKED {made:?}, backups {:?}", names(&to));
+        drop(held);
+        assert_eq!(std::fs::read(world.join("world.json")).unwrap(), b"{ cut");
+        panic!("only to show the answers");
+    }
+
     #[test]
     fn edit_renames_and_re_create_keeps_the_worlds_settings() {
         let dir = tempfile::tempdir().unwrap();
