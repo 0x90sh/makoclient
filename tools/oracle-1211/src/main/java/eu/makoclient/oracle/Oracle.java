@@ -697,6 +697,13 @@ public final class Oracle {
 						state.put("widgets", widgets);
 						lastWidgets = widgets;
 					}
+					if (lastClipboard != null) {
+						String clipboard = org.lwjgl.glfw.GLFW.glfwGetClipboardString(windowHandle(mc));
+						if (!lastClipboard.equals(clipboard)) {
+							state.put("clipboard", clipboard);
+							lastClipboard = clipboard;
+						}
+					}
 				}
 				if (scenario.allPackets) {
 					// The loading and death screens are screens of their own: the tick they close is data.
@@ -4342,6 +4349,11 @@ public final class Oracle {
 			}
 			return;
 		}
+		if (action.clipboard != null) {
+			org.lwjgl.glfw.GLFW.glfwSetClipboardString(windowHandle(mc), action.clipboard);
+			lastClipboard = action.clipboard;
+			return;
+		}
 		if ("inventory".equals(action.open)) {
 			KeyMapping.click(mc.options.keyInventory.getDefaultKey());
 			return;
@@ -4786,6 +4798,9 @@ public final class Oracle {
 	private int rulesFor = -1;
 
 	private List<Map<String, Object>> lastWidgets = List.of();
+
+	/** What is on the clipboard, once a scene has put something there. */
+	private String lastClipboard;
 
 	/** The buttons and boxes of the open screen, in its order: where they stand, what they say and their state. */
 	private static List<Map<String, Object>> widgets(Screen screen) {

@@ -666,6 +666,8 @@ final class Scenario {
 		Double scroll;
 		/** Characters typed into the open screen one by one (the real charTyped path), for sign and book editors. */
 		String text;
+		/** Text another program put on the clipboard; with widgets the trace then says what is on it. */
+		String clipboard;
 		/** GLFW key codes pressed, in order, through the real keyboard handler; they stay down. */
 		List<Integer> press = new ArrayList<>();
 		/** GLFW key codes let go of through the real keyboard handler, after the presses. */
