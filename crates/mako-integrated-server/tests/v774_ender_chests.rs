@@ -70,7 +70,7 @@ fn everybody_finds_their_own_things_in_every_ender_chest() {
     assert_eq!(open(&one, OTHER), Some(kept(&place)));
     // Both look into the same chest, and see different things.
     let empty = vec![Slot::empty(); 27];
-    assert_eq!(open(&two, OTHER), Some(empty.clone()));
+    assert_eq!(open(&two, OTHER), Some(empty));
     two.close();
     one.close();
     // Nothing comes out when one is broken, in whatever way.
@@ -78,16 +78,16 @@ fn everybody_finds_their_own_things_in_every_ender_chest() {
     one.run("setblock 0 -60 2 air");
     one.run("setblock 0 -60 2 ender_chest");
     assert_eq!(open(&one, AT), Some(kept(&place)));
-    drop((one, two));
+    // Both came in as the owner and share one file, so the other has to leave first. The file of a
+    // guest: `the_ender_chest_of_a_guest_is_saved_as_its_own`.
+    drop((two, one));
     server.shutdown().unwrap();
 
     // Also in the next session.
     let server = place.open();
     let one = Player::join(&server, 1);
-    let two = Player::join(&server, 2);
     assert_eq!(open(&one, AT), Some(kept(&place)));
-    assert_eq!(open(&two, AT), Some(empty));
-    drop((one, two));
+    drop(one);
     server.shutdown().unwrap();
 }
 
