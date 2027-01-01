@@ -12,8 +12,7 @@ use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::{
     EntityEvent, MoveEntityPos, RemoveEntities, SpawnEntity, TeleportEntity,
 };
-use mako_protocol::v774::hud::clientbound::{Animate, DamageEvent, TakeItemEntity};
-use mako_protocol::v774::metadata::clientbound::SetEntityData;
+use mako_protocol::v774::hud::clientbound::{Animate, DamageEvent};
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
@@ -27,6 +26,7 @@ mod kinds;
 mod lightning;
 mod loot;
 mod movement;
+mod orbs;
 mod packets;
 mod shade;
 mod sounds;
@@ -48,12 +48,13 @@ use super::mob_sounds as snd;
 use super::save::{MAX_SAVED_MOBS, SavedMobV774, SavedMobsV774};
 use super::server::{MAX_QUANTIZED_DELTA, angle_byte, quantized};
 use super::world::ServerWorld;
-use collision::{EPSILON, clear_line, clip, is_solid, is_water, slide, solid_at, water_at};
+use collision::{EPSILON, clear_line, clip, is_solid, is_water, solid_at, water_at};
 use gear::Gear;
 use jockey::Jockey;
 pub use loot::ENCHANTMENT as LOOTING;
 use mako_physics_v774::BlockPhysicsTable;
 use movement::{approach, yaw_to};
+use orbs::{MAX_ORBS, Orb};
 use packets::CREEPER_SWELL_INDEX;
 use sounds::{AMBIENT_QUIET, SOURCE_HOSTILE, SOURCE_NEUTRAL, STRIDE, SoundEvent};
 
@@ -69,7 +70,6 @@ const HURT_INVULNERABLE: u32 = 20;
 const DEATH_TICKS: u32 = 20;
 const POSE_INDEX: u8 = 6;
 const POSE_DYING: i32 = 7;
-const ORB_VALUE_INDEX: u8 = 8;
 /// Entity event 3: the entity died. 60: the poof of its removal.
 const EVENT_DEATH: i8 = 3;
 const EVENT_POOF: i8 = 60;
@@ -110,7 +110,6 @@ const ANIMALS_STAY: i32 = 10;
 /// With this many in a world, no more come with new land. The rest of the file is for those the
 /// players breed and for monsters.
 const MOST_KEPT: usize = MAX_SAVED_MOBS - 1024;
-const MAX_ORBS: usize = 256;
 /// Ticks after spawning before a hunter picks a target.
 const TARGET_DELAY: u32 = 22;
 /// A skeleton with a bow draws on its second tick (traces/1.21.11-mobs-ai2).
@@ -514,54 +513,6 @@ impl Mob {
     }
 }
 
-/// An experience orb on the ground that flies to a nearby player.
-#[derive(Debug, Clone)]
-struct Orb {
-    id: i32,
-    position: [f64; 3],
-    velocity: [f64; 3],
-    value: i32,
-    age: u32,
-    sent: [f64; 3],
-}
-
-const ORB_SIZE: (f64, f64) = (0.5, 0.5);
-const ORB_LIFETIME: u32 = 6000;
-const ORB_PULL_RANGE: f64 = 8.0;
-const ORB_PICKUP_RANGE: f64 = 1.0;
-
-impl Orb {
-    fn uuid(&self) -> u128 {
-        UUID_PREFIX | (1u128 << 40) | self.id as u128
-    }
-
-    fn spawn_payloads(&self, ids: &EntityIds) -> Vec<Vec<u8>> {
-        let spawn = (SpawnEntity {
-            entity_id: self.id,
-            uuid: self.uuid(),
-            kind: ids.experience_orb,
-            position: self.sent,
-            velocity: LpVec3(self.velocity),
-            pitch: 0,
-            yaw: 0,
-            head_yaw: 0,
-            data: 0,
-        })
-        .encode()
-        .ok();
-        let data = (SetEntityData {
-            entity_id: self.id,
-            entries: vec![EntityDataEntry {
-                index: ORB_VALUE_INDEX,
-                value: EntityDataValue::Int(self.value),
-            }],
-        })
-        .encode()
-        .ok();
-        spawn.into_iter().chain(data).collect()
-    }
-}
-
 /// An arrow in flight.
 #[derive(Debug, Clone)]
 struct Arrow {
@@ -841,24 +792,6 @@ impl Mobs {
         mob.persistent = persistent;
         let payloads = mob.spawn_payloads(&self.entity_ids);
         self.list.push(mob);
-        payloads
-    }
-
-    /// Drops experience as one orb (a dead player's points) and returns its packets.
-    pub fn spawn_orb(&mut self, position: [f64; 3], value: i32) -> Vec<Vec<u8>> {
-        if value <= 0 || self.orbs.len() >= MAX_ORBS {
-            return Vec::new();
-        }
-        let orb = Orb {
-            id: self.allocate(),
-            position,
-            velocity: [0.0, 0.1, 0.0],
-            value,
-            age: 0,
-            sent: position,
-        };
-        let payloads = orb.spawn_payloads(&self.entity_ids);
-        self.orbs.push(orb);
         payloads
     }
 
@@ -2234,112 +2167,6 @@ impl Mobs {
         if self.orbs.len() < MAX_ORBS {
             out.broadcast.extend(orb.spawn_payloads(&self.entity_ids));
             self.orbs.push(orb);
-        }
-    }
-
-    fn tick_orbs(&mut self, ctx: &mut World, players: &[PlayerRef], out: &mut MobOutput) {
-        let mut gone = Vec::new();
-        let mut collected: Vec<(i32, u64, i32, i32)> = Vec::new();
-        for orb in &mut self.orbs {
-            orb.age += 1;
-            let near = players
-                .iter()
-                .map(|player| {
-                    let dx = player.position[0] - orb.position[0];
-                    let dy = player.position[1] + PLAYER_HEIGHT / 2.0 - orb.position[1];
-                    let dz = player.position[2] - orb.position[2];
-                    (player, (dx * dx + dy * dy + dz * dz).sqrt(), [dx, dy, dz])
-                })
-                .filter(|(player, ..)| player.targetable)
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((player, distance, delta)) = near {
-                if distance < ORB_PICKUP_RANGE {
-                    collected.push((orb.id, player.peer, player.entity_id, orb.value));
-                    gone.push(orb.id);
-                    continue;
-                }
-                if distance < ORB_PULL_RANGE {
-                    let pull = (1.0 - distance / ORB_PULL_RANGE).powi(2) * 0.1;
-                    for (v, d) in orb.velocity.iter_mut().zip(delta) {
-                        *v += d / distance * pull;
-                    }
-                }
-            }
-            orb.velocity[1] -= 0.03;
-            let moved = slide(
-                ctx.world,
-                ctx.blocks,
-                ctx.physics,
-                orb.position,
-                ORB_SIZE,
-                orb.velocity,
-            );
-            orb.position = moved.position;
-            for axis in 0..3 {
-                if moved.hit[axis] {
-                    orb.velocity[axis] = 0.0;
-                }
-            }
-            let friction = if moved.hit[1] { 0.6 * 0.98 } else { 0.98 };
-            orb.velocity[0] *= friction;
-            orb.velocity[2] *= friction;
-            orb.velocity[1] *= 0.98;
-            if orb.age >= ORB_LIFETIME
-                || orb.position[1] < f64::from(ctx.world.dimension().min_y) - VOID_DEPTH
-            {
-                gone.push(orb.id);
-                continue;
-            }
-            let before = quantized(orb.sent);
-            let after = quantized(orb.position);
-            if before != after && orb.age.is_multiple_of(SYNC_INTERVAL as u32) {
-                let overflow = after
-                    .iter()
-                    .zip(before)
-                    .any(|(a, b)| (a - b).abs() > MAX_QUANTIZED_DELTA);
-                let payload = if overflow {
-                    (TeleportEntity {
-                        entity_id: orb.id,
-                        position: orb.position,
-                        motion: orb.velocity,
-                        yaw: 0.0,
-                        pitch: 0.0,
-                        relative: 0,
-                        on_ground: false,
-                    })
-                    .encode()
-                    .ok()
-                } else {
-                    (MoveEntityPos {
-                        entity_id: orb.id,
-                        dx: (after[0] - before[0]) as i16,
-                        dy: (after[1] - before[1]) as i16,
-                        dz: (after[2] - before[2]) as i16,
-                        on_ground: moved.hit[1],
-                    })
-                    .encode()
-                    .ok()
-                };
-                orb.sent = orb.position;
-                out.broadcast.extend(payload);
-            }
-        }
-        for (id, peer, collector, value) in collected {
-            out.broadcast.extend(
-                (TakeItemEntity {
-                    item_entity_id: id,
-                    collector_id: collector,
-                    amount: 1,
-                })
-                .encode()
-                .ok(),
-            );
-            out.experience.push((peer, value));
-        }
-        if !gone.is_empty() {
-            self.orbs.retain(|orb| !gone.contains(&orb.id));
-            out.broadcast
-                .extend((RemoveEntities { entity_ids: gone }).encode().ok());
         }
     }
 }
