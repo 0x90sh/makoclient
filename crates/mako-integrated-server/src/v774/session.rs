@@ -660,17 +660,17 @@ impl Session {
         if tick.extinguished {
             self.play_sound(SOUND_EXTINGUISH, 0.7, 1.6, out);
         }
-        if let Some((hazard, amount)) = tick.armoured {
-            self.wear_armour(amount, hazard.damage_type(), out)?;
+        for hit in tick.hits.into_iter().flatten() {
+            if hit.hazard.armoured() {
+                self.wear_armour(hit.counted, hit.hazard.damage_type(), out)?;
+            }
+            if hit.hazard == Hazard::Lava && hit.change.fresh {
+                let pitch = 2.0 + self.rng.unit() as f32 * 0.4;
+                self.play_sound(SOUND_BURN, 0.4, pitch, out);
+            }
+            self.send_hurt(hit.hazard, hit.change, 0.0, out)?;
         }
-        let Some((hazard, change)) = tick.damage else {
-            return Ok(());
-        };
-        if matches!(hazard, Hazard::Lava) {
-            let pitch = 2.0 + self.rng.unit() as f32 * 0.4;
-            self.play_sound(SOUND_BURN, 0.4, pitch, out);
-        }
-        self.send_hurt(hazard, change, 0.0, out)
+        Ok(())
     }
 
     pub fn set_difficulty(&mut self, difficulty: u8) {
@@ -933,17 +933,14 @@ impl Session {
         if !self.vulnerable() || !super::mobs::armour_applies(damage_type) {
             return self.take_damage(amount, Some(event), knockback, out);
         }
-        let (points, toughness) = self.armour();
-        let left = super::mobs::armour_reduction(amount, points, toughness);
+        let armour = self.armour();
         let counted = self.vitals.counted(amount);
         self.wear_armour(counted, damage_type, out)?;
-        self.take_damage(left, Some(event), knockback, out)?;
-        self.vitals.hit_before_armour(amount);
-        Ok(())
+        self.strike(amount, armour, Some(event), knockback, out)
     }
 
-    /// Hurts the player. `event` is the damage event for everyone, `knockback` the motion the
-    /// player receives.
+    /// Hurts the player past the armour. `event` is the damage event for everyone, `knockback` the
+    /// motion the player receives.
     pub fn take_damage(
         &mut self,
         amount: f32,
@@ -951,20 +948,34 @@ impl Session {
         knockback: Option<[f64; 3]>,
         out: &mut Output,
     ) -> Result<(), SessionError> {
+        self.strike(amount, (0.0, 0.0), event, knockback, out)
+    }
+
+    /// `armour` is what the player wears of it against this hit: points and toughness.
+    fn strike(
+        &mut self,
+        amount: f32,
+        (points, toughness): (f32, f32),
+        event: Option<hud_cb::DamageEvent>,
+        knockback: Option<[f64; 3]>,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
         if !self.vulnerable() {
             return Ok(());
         }
-        let change = self.vitals.damage(amount);
+        let change = self.vitals.soften(amount, |counted| {
+            super::mobs::armour_reduction(counted, points, toughness)
+        });
         if !change.damaged {
             return Ok(());
         }
         self.vitals.hurt_exhausts();
         out.woken |= self.sleep.is_some();
         let cause = event.map_or(super::mobs::DAMAGE_GENERIC, |e| e.source_type_id);
-        if let Some(event) = event {
+        if let Some(event) = event.filter(|_| change.fresh) {
             out.send_all(&event)?;
         }
-        if let Some(velocity) = knockback {
+        if let Some(velocity) = knockback.filter(|_| change.fresh) {
             out.send(&SetEntityMotion {
                 entity_id: self.entity_id,
                 velocity: LpVec3(velocity),
@@ -1671,6 +1682,18 @@ impl Session {
         fall: f64,
         out: &mut Output,
     ) -> Result<(), SessionError> {
+        if change.fresh {
+            self.tell_hurt(hazard, out)?;
+        }
+        self.send_health(out)?;
+        if change.died {
+            self.send_death(hazard.damage_type(), fall, out)?;
+            self.drop_inventory(out)?;
+        }
+        Ok(())
+    }
+
+    fn tell_hurt(&mut self, hazard: Hazard, out: &mut Output) -> Result<(), SessionError> {
         out.send_all(&hud_cb::DamageEvent {
             entity_id: self.entity_id,
             source_type_id: hazard.damage_type(),
@@ -1696,11 +1719,6 @@ impl Session {
                 entity_id: self.entity_id,
                 status: EVENT_DROWN,
             })?;
-        }
-        self.send_health(out)?;
-        if change.died {
-            self.send_death(hazard.damage_type(), fall, out)?;
-            self.drop_inventory(out)?;
         }
         Ok(())
     }

@@ -94,6 +94,29 @@ fn a_second_hit_wears_armour_by_the_difference() {
     wrong.end();
 }
 
+/// After 8 a hit of 20 took 7.68 from a player in full iron: what armour leaves of the difference of
+/// 12. Nobody was told of it (runs 53168766407 and 53174682349).
+#[test]
+fn a_second_hit_takes_what_armour_leaves_of_the_difference() {
+    let scene: Value = serde_json::from_str(SCENE).unwrap();
+    let mut scene = Scene::new(&scene, &tables());
+    scene.dress("iron");
+    let [mut taken, mut told] = [Vec::new(), Vec::new()];
+    for amount in [8.0, 20.0] {
+        let before = scene.server.session(PROBE).vitals().health;
+        scene.hurt(amount, DAMAGE_MOB_ATTACK);
+        taken.push(before - scene.server.session(PROBE).vitals().health);
+        let [own, _] = scene.sent();
+        told.push(
+            own.iter()
+                .filter(|p| DamageEvent::decode(p).is_ok())
+                .count(),
+        );
+    }
+    assert!((taken[1] - 7.68).abs() < 1e-3, "{taken:?}");
+    assert_eq!(told, [1, 0]);
+}
+
 /// When the player can be hurt again, nothing is left of the hits before.
 #[test]
 fn a_pause_makes_a_weak_hit_count_again() {

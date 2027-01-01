@@ -196,18 +196,31 @@ impl Surroundings {
 /// What a tick in the surroundings did.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EnvironmentTick {
-    pub damage: Option<(Hazard, VitalsChange)>,
+    pub hits: [Option<Hit>; MOST_HITS],
     pub air_changed: bool,
     /// Water or rain put a burning player out.
     pub extinguished: bool,
-    /// What armour softens, and how much of it counted before armour.
-    pub armoured: Option<(Hazard, f32)>,
 }
+
+/// A hit that landed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hit {
+    pub hazard: Hazard,
+    pub change: VitalsChange,
+    /// How much of it counted, before armour.
+    pub counted: f32,
+}
+
+/// Each further hit of a tick has to be stronger than the last one, and hazards take 1, 2 or 4.
+const MOST_HITS: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VitalsChange {
     pub vitals_changed: bool,
     pub damaged: bool,
+    /// The hit began the hurt cooldown. Nobody is told of a stronger one that comes within it, only
+    /// the health of the player changes (`1.21.11-hazards/two.json`).
+    pub fresh: bool,
     pub died: bool,
 }
 
@@ -215,6 +228,7 @@ impl VitalsChange {
     pub const NONE: Self = Self {
         vitals_changed: false,
         damaged: false,
+        fresh: false,
         died: false,
     };
 }
@@ -223,6 +237,7 @@ impl std::ops::BitOrAssign for VitalsChange {
     fn bitor_assign(&mut self, other: Self) {
         self.vitals_changed |= other.vitals_changed;
         self.damaged |= other.damaged;
+        self.fresh |= other.fresh;
         self.died |= other.died;
     }
 }
@@ -238,11 +253,9 @@ pub struct Vitals {
     /// out just under 10 and costs a hp too little.
     pub fall_distance: f64,
     pub dead: bool,
-    /// Ticks of the hurt cooldown left, and the damage that started it.
+    /// Ticks of the hurt cooldown left, and the strongest hit of it, before armour.
     pub invulnerable: i32,
     pub last_damage: f32,
-    /// The same before armour, by which armour wears.
-    last_hit: f32,
     pub air: i32,
     /// Ticks left burning, or minus the contact ticks still to go before catching fire.
     pub fire: i32,
@@ -262,7 +275,6 @@ impl Vitals {
             dead: false,
             invulnerable: 0,
             last_damage: 0.0,
-            last_hit: 0.0,
             air: MAX_AIR,
             fire: -FIRE_CONTACT_TICKS,
             fire_step: false,
@@ -281,7 +293,6 @@ impl Vitals {
             dead,
             invulnerable: 0,
             last_damage: 0.0,
-            last_hit: 0.0,
             air: saved.air,
             fire: saved.fire,
             fire_step: false,
@@ -343,38 +354,38 @@ impl Vitals {
     /// only what it is stronger by than the last one.
     pub fn counted(&self, amount: f32) -> f32 {
         if self.invulnerable > 0 {
-            (amount - self.last_hit).max(0.0)
+            (amount - self.last_damage).max(0.0)
         } else {
             amount
         }
-    }
-
-    /// Armour took its share of the last hit, which had this strength before.
-    pub fn hit_before_armour(&mut self, amount: f32) {
-        self.last_hit = self.last_hit.max(amount);
     }
 
     pub fn damage(&mut self, amount: f32) -> VitalsChange {
+        self.soften(amount, |counted| counted)
+    }
+
+    /// A hit of this strength. `armour` gets what counts of it and gives what it lets through: after
+    /// a hit of 8 one of 20 took 7.68 from a player in full iron, which is its share of 12 (runs
+    /// 53168766407 and 53174682349).
+    pub fn soften(&mut self, amount: f32, armour: impl FnOnce(f32) -> f32) -> VitalsChange {
         if self.dead || amount <= 0.0 {
             return VitalsChange::NONE;
         }
-        let dealt = if self.invulnerable > 0 {
-            if amount <= self.last_damage {
-                return VitalsChange::NONE;
-            }
-            amount - self.last_damage
-        } else {
+        let counted = self.counted(amount);
+        if counted <= 0.0 {
+            return VitalsChange::NONE;
+        }
+        let fresh = self.invulnerable <= 0;
+        if fresh {
             self.invulnerable = HURT_COOLDOWN;
-            self.last_hit = 0.0;
-            amount
-        };
-        self.last_hit = self.last_hit.max(amount);
+        }
         self.last_damage = amount;
-        self.health = (self.health - dealt).max(0.0);
+        self.health = (self.health - armour(counted)).max(0.0);
         self.dead = self.health == 0.0;
         VitalsChange {
             vitals_changed: true,
             damaged: true,
+            fresh,
             died: self.dead,
         }
     }
@@ -395,9 +406,14 @@ impl Vitals {
         changed
     }
 
-    /// Hurts with a hazard's exhaustion; `amount` is what is left after armour.
-    pub fn hazard(&mut self, hazard: Hazard, amount: f32) -> VitalsChange {
-        let change = self.damage(amount);
+    /// Hurts with a hazard's exhaustion.
+    fn hazard(
+        &mut self,
+        hazard: Hazard,
+        amount: f32,
+        armour: impl FnOnce(f32) -> f32,
+    ) -> VitalsChange {
+        let change = self.soften(amount, armour);
         if change.damaged {
             self.add_exhaustion(hazard.exhaustion());
         }
@@ -452,7 +468,7 @@ impl Vitals {
                     _ => 0.0,
                 };
                 if self.health > floor {
-                    change |= self.hazard(Hazard::Starve, 1.0);
+                    change |= self.hazard(Hazard::Starve, 1.0, |counted| counted);
                 }
             }
         } else {
@@ -462,17 +478,17 @@ impl Vitals {
     }
 
     /// Air, fire and the blocks the body is in. `armour` turns a hazard's damage into what
-    /// gets through.
+    /// gets through. The order of a wall, burning, magma, fire and lava is the real server's
+    /// (`1.21.11-hazards/two.json`), the others were not measured.
     pub fn environment(
         &mut self,
         around: Surroundings,
         armour: impl Fn(Hazard, f32) -> f32,
     ) -> EnvironmentTick {
         let mut out = EnvironmentTick {
-            damage: None,
+            hits: [None; MOST_HITS],
             air_changed: false,
             extinguished: false,
-            armoured: None,
         };
         if self.dead {
             return out;
@@ -480,13 +496,16 @@ impl Vitals {
         let air = self.air;
         let mut hit = |vitals: &mut Self, hazard: Hazard, amount: f32| {
             let counted = vitals.counted(amount);
-            let change = vitals.hazard(hazard, armour(hazard, amount));
-            vitals.hit_before_armour(amount);
-            if hazard.armoured() && counted > 0.0 {
-                out.armoured = Some((hazard, counted));
-            }
-            if change.damaged && out.damage.is_none() {
-                out.damage = Some((hazard, change));
+            let change = vitals.hazard(hazard, amount, |left| armour(hazard, left));
+            let free = out.hits.iter_mut().find(|hit| hit.is_none());
+            if change.damaged
+                && let Some(free) = free
+            {
+                *free = Some(Hit {
+                    hazard,
+                    change,
+                    counted,
+                });
             }
         };
         if around.in_wall {
@@ -513,14 +532,6 @@ impl Vitals {
         if around.on_magma {
             hit(self, Hazard::HotFloor, 1.0);
         }
-        if around.in_lava {
-            self.fire = self.fire.max(LAVA_FIRE_TICKS);
-            self.fall_distance /= 2.0;
-            hit(self, Hazard::Lava, 4.0);
-        }
-        if around.below_world {
-            hit(self, Hazard::Void, 4.0);
-        }
         if around.in_fire {
             self.touch_fire();
             hit(self, Hazard::InFire, flame(around.in_soul_fire));
@@ -532,6 +543,14 @@ impl Vitals {
         }
         if around.in_bush {
             hit(self, Hazard::BerryBush, 1.0);
+        }
+        if around.in_lava {
+            self.fire = self.fire.max(LAVA_FIRE_TICKS);
+            self.fall_distance /= 2.0;
+            hit(self, Hazard::Lava, 4.0);
+        }
+        if around.below_world {
+            hit(self, Hazard::Void, 4.0);
         }
         if around.on_cactus {
             hit(self, Hazard::Cactus, 1.0);
@@ -980,7 +999,8 @@ mod recorded {
             // The player is kept alive: only the rhythm is compared.
             vitals.health = MAX_HEALTH;
             vitals.tick(2);
-            if let Some((hazard, _)) = vitals.environment(around(tick), |_, amount| amount).damage {
+            let felt = vitals.environment(around(tick), |_, amount| amount);
+            if let Some(Hit { hazard, .. }) = felt.hits[0] {
                 out.push((tick, hazard.damage_type()));
             }
         }
@@ -1042,7 +1062,8 @@ mod recorded {
                 in_fire: (5..5 + ticks).contains(&tick),
                 ..Surroundings::default()
             };
-            if let Some((hazard, _)) = vitals.environment(around, |_, amount| amount).damage {
+            let felt = vitals.environment(around, |_, amount| amount);
+            if let Some(Hit { hazard, .. }) = felt.hits[0] {
                 ours.push((tick, hazard.damage_type()));
             }
             if vitals.fire > 0 {
