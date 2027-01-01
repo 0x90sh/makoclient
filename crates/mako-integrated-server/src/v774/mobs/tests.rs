@@ -1,3 +1,4 @@
+use mako_protocol::packet::Packet;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 
