@@ -14,7 +14,10 @@ use super::persist::{finite_in_range, restored_stack, saved_stack};
 
 pub const PICKUP_DELAY: u32 = 10;
 pub const DEATH_PICKUP_DELAY: u32 = 40;
-const MAX_SAVED_DROPS: usize = 256;
+const MAX_SAVED_DROPS: usize = 4096;
+/// A player file over 16 MiB does not open. Beyond so many items the data of written books counts.
+const ALWAYS_SAVED_DROPS: usize = 256;
+const MAX_SAVED_TAGS: usize = 8 * 1024 * 1024;
 const MAX_MOTION: f64 = 3.9;
 const DESPAWN_TICKS: u32 = 6000;
 const FIRST_ID: i32 = 0x4000_0000;
@@ -167,10 +170,17 @@ impl DropField {
             })
             .collect();
         found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut tags = 0;
         found
             .into_iter()
             .take(MAX_SAVED_DROPS)
             .map(|(_, _, drop)| drop)
+            .enumerate()
+            .take_while(|(index, drop)| {
+                tags += drop.stack.tag.as_ref().map_or(0, String::len);
+                *index < ALWAYS_SAVED_DROPS || tags <= MAX_SAVED_TAGS
+            })
+            .map(|(_, drop)| drop)
             .collect()
     }
 
@@ -621,6 +631,31 @@ mod tests {
         assert_eq!(flights.len(), 1);
         assert!(matches!(flights[0], Pickup::Item { count: 3, .. }));
         assert!(field.take_pickups().is_empty());
+    }
+
+    #[test]
+    fn a_save_holds_many_items_but_never_more_than_can_be_opened() {
+        let saved = |tag: usize| {
+            let mut field = DropField::default();
+            let mut entities = Entities::default();
+            for x in 0..MAX_SAVED_DROPS + 1 {
+                let mut book = stack(387, 1);
+                book.raw_tag = (tag > 0).then(|| vec![7; tag].into_boxed_slice());
+                let at = [x as f64, 70.0, 0.5];
+                assert!(field.spawn(&mut entities, book, at, [0.0; 3], 0));
+            }
+            field.saved(&entities, [0.0; 3], |_| None)
+        };
+        let plain = saved(0);
+        assert_eq!(plain.len(), MAX_SAVED_DROPS);
+        let mut entities = Entities::default();
+        DropField::default().restore(&mut entities, &plain);
+        assert_eq!(entities.len(), MAX_SAVED_DROPS);
+        for tag in [2_000, 32 * 1024] {
+            let books = saved(tag);
+            assert!((ALWAYS_SAVED_DROPS..MAX_SAVED_DROPS).contains(&books.len()));
+            assert!(serde_json::to_vec(&books).unwrap().len() < 14 * 1024 * 1024);
+        }
     }
 
     #[test]

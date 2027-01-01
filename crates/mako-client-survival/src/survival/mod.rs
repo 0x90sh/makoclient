@@ -498,7 +498,7 @@ impl Survival {
     /// is after its last tick.
     pub fn settle_ground(
         &mut self,
-        world: &World,
+        world: &mut World,
         ground: &Ground,
         place_of: impl Fn(i32) -> Option<[f64; 3]>,
     ) {
