@@ -61,9 +61,9 @@ R1_CHUNKS = (
 )
 
 
-def r1(name, legacy):
+def r1(name, legacy, chunks=None):
     return {
-        "chunks": R1_CHUNKS,
+        "chunks": chunks or R1_CHUNKS,
         "y": (-64, 256),
         "router": {"final_density": 1.0},
         "settings": {"aquifers_enabled": False, "legacy_random_source": legacy, "surface_rule": gradient_tree(name, -64, 447)},
@@ -141,4 +141,12 @@ def part(*prefixes):
     return worlds
 
 
-JOBS = {"first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
+def r1_modern():
+    """Xoroshiro names at few places, then a seed that no search has used."""
+    few = [(0, 0), (-3, 2), (4097, -260), (-99999, 77777)]
+    dims = {f"r1_modern_{i}": r1(f"mako:r{i}", False, few) for i in range(12)}
+    check = {f"r1_{kind}_{i}": r1(f"mako:check_{i}", kind == "legacy", [(-5, 7), (54321, 1234)]) for kind in ("legacy", "modern") for i in range(2)}
+    return {"w1": {"seed": SEED, "dims": dims, "batch": 4}, "check": {"seed": -987654321012345, "dims": check, "batch": 4}}
+
+
+JOBS = {"r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}

@@ -234,11 +234,11 @@ def run_world(jars, work, out, name, world):
                                 f"execute in {NS}:{dim} run forceload add {xs[0] * 16} {cz * 16} {xs[n - 1] * 16 + 15} {cz * 16 + 15}"
                             )
                             xs = xs[n:]
-                end = time.time() + 1500
+                end = time.time() + 5400
                 while open_dims:
                     time.sleep(3)
                     server.send("save-all flush")
-                    server.wait_for("Saved the game", 900)
+                    server.wait_for("Saved the game", 5400)
                     for dim in list(open_dims):
                         if quick_full(region_dir(world_dir, dim), open_dims[dim]) == open_dims[dim]:
                             del open_dims[dim]
@@ -247,7 +247,7 @@ def run_world(jars, work, out, name, world):
                 time.sleep(world.get("linger", 0))
                 if world.get("linger"):
                     server.send("save-all flush")
-                    server.wait_for("Saved the game", 900)
+                    server.wait_for("Saved the game", 5400)
                 jobs = []
                 for dim, spec in batch:
                     low, height = spec.get("y", (-64, 384))
