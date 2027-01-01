@@ -245,6 +245,19 @@ impl WorldScreen {
         Some((text.clone(), text.chars().count()))
     }
 
+    /// What the keyboard is on: a button, the text box, the bar with the tabs or the list.
+    #[cfg(test)]
+    fn focused(&self) -> String {
+        match &self.page {
+            Page::List if self.searching => "box",
+            Page::List => "list",
+            Page::Create(draft) if draft.typing => "box",
+            Page::Edit(_) => "box",
+            Page::Create(_) | Page::Delete => "none",
+        }
+        .to_owned()
+    }
+
     fn refresh(&mut self) {
         self.worlds = self.saves.list();
         self.dates = self

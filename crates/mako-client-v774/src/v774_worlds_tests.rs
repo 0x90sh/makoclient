@@ -192,3 +192,267 @@ fn a_click_into_the_seed_puts_the_cursor_before_the_letter_under_it() {
     screen.press((x, y), SIZE);
     assert_eq!(screen.typed(), Some(("one two three".into(), 2)));
 }
+
+const PLAIN: Mods = Mods {
+    ctrl: false,
+    shift: false,
+};
+const CTRL: Mods = Mods {
+    ctrl: true,
+    shift: false,
+};
+const SHIFT: Mods = Mods {
+    ctrl: false,
+    shift: true,
+};
+
+/// Two worlds, the second one picked by the mouse.
+fn two_worlds(dir: &Path) -> WorldScreen {
+    let worlds = serde_json::json!([
+        {"folder": "mako-alpha", "name": "Mako Alpha", "played": 1766000000000_i64, "mode": 0},
+        {"folder": "mako-beta", "name": "Mako Beta", "played": 1765913600000_i64, "mode": 1},
+    ]);
+    let mut screen = open(dir, &worlds);
+    let row = screen.entry_rect(SIZE.0, 1);
+    screen.press((row.x + 100.0, row.y + 5.0), SIZE);
+    screen
+}
+
+fn click(screen: &mut WorldScreen, button: Button) -> WorldAction {
+    let places = screen.buttons(SIZE);
+    let (_, rect) = places.iter().find(|(b, _)| *b == button).unwrap();
+    screen.press((rect.x + 5.0, rect.y + 5.0), SIZE)
+}
+
+fn click_tab(screen: &mut WorldScreen, index: usize) {
+    let rect = tab_rect(SIZE.0, index);
+    screen.press((rect.x + 5.0, rect.y + 5.0), SIZE);
+}
+
+fn key(screen: &mut WorldScreen, code: KeyCode) -> WorldAction {
+    screen.key(code, None, PLAIN, SIZE)
+}
+
+/// Presses every key and compares where the keyboard is after it.
+fn walk(screen: &mut WorldScreen, mods: Mods, way: &[(KeyCode, &str)]) {
+    let ours: Vec<String> = way
+        .iter()
+        .map(|(code, _)| {
+            screen.key(*code, None, mods, SIZE);
+            screen.focused()
+        })
+        .collect();
+    let real: Vec<&str> = way.iter().map(|(_, real)| *real).collect();
+    assert_eq!(ours, real);
+}
+
+fn tab_shown(screen: &WorldScreen) -> Tab {
+    let Page::Create(draft) = &screen.page else {
+        panic!("not the create screen: {:?}", screen.page);
+    };
+    draft.tab
+}
+
+/// `b1_game`, `b2_world` and `b3_more`. What we cannot do yet is grey here and left out.
+#[test]
+fn tab_walks_the_create_screen() {
+    use KeyCode::Tab as T;
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = open(dir.path(), &Value::Array(Vec::new()));
+    assert_eq!(screen.focused(), "box");
+    let game = [
+        "Mode",
+        "Difficulty",
+        "Commands",
+        "Confirm",
+        "Cancel",
+        "tabs",
+    ];
+    walk(&mut screen, PLAIN, &game.map(|spot| (T, spot)));
+    walk(
+        &mut screen,
+        PLAIN,
+        &[(T, "box"), (T, "Mode"), (T, "Difficulty")],
+    );
+    walk(&mut screen, SHIFT, &[(T, "Mode"), (T, "box"), (T, "tabs")]);
+    walk(&mut screen, PLAIN, &[(T, "box")]);
+    click_tab(&mut screen, 1);
+    assert_eq!(screen.focused(), "none");
+    let world = ["tabs", "Type", "box", "Confirm", "Cancel", "tabs", "Type"];
+    walk(&mut screen, PLAIN, &world.map(|spot| (T, spot)));
+    click_tab(&mut screen, 2);
+    assert_eq!(screen.focused(), "none");
+    walk(
+        &mut screen,
+        PLAIN,
+        &["tabs", "Confirm", "Cancel", "tabs"].map(|spot| (T, spot)),
+    );
+}
+
+/// `b1_game` and `b2_world`.
+#[test]
+fn the_arrows_walk_the_create_screen_and_turn_its_tabs() {
+    use KeyCode::{ArrowDown as D, ArrowLeft as L, ArrowRight as R, ArrowUp as U};
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = open(dir.path(), &Value::Array(Vec::new()));
+    let down = ["Mode", "Difficulty", "Commands", "Confirm", "Confirm"];
+    walk(&mut screen, PLAIN, &down.map(|spot| (D, spot)));
+    walk(&mut screen, PLAIN, &[(R, "Cancel"), (L, "Confirm")]);
+    let up = ["Commands", "Difficulty", "Mode", "box", "tabs", "tabs"];
+    walk(&mut screen, PLAIN, &up.map(|spot| (U, spot)));
+    let turned = [R, R, R, L, L].map(|code| {
+        key(&mut screen, code);
+        (tab_shown(&screen), screen.focused())
+    });
+    let real = [Tab::World, Tab::More, Tab::More, Tab::World, Tab::Game];
+    assert_eq!(turned, real.map(|tab| (tab, "tabs".to_owned())));
+    click_tab(&mut screen, 1);
+    let field = seed_field(SIZE);
+    screen.press((field.x + 50.0, field.y + 5.0), SIZE);
+    walk(&mut screen, PLAIN, &[(U, "Type"), (U, "tabs")]);
+}
+
+/// `b4_switch`.
+#[test]
+fn ctrl_with_tab_or_a_number_turns_the_tabs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = open(dir.path(), &Value::Array(Vec::new()));
+    let back = Mods {
+        ctrl: true,
+        shift: true,
+    };
+    let steps = [
+        (KeyCode::Digit1, CTRL, Tab::Game, "box"),
+        (KeyCode::Tab, CTRL, Tab::World, "none"),
+        (KeyCode::Tab, CTRL, Tab::More, "none"),
+        (KeyCode::Tab, CTRL, Tab::Game, "none"),
+        (KeyCode::Tab, back, Tab::More, "none"),
+        (KeyCode::Digit1, CTRL, Tab::Game, "none"),
+        (KeyCode::Digit2, CTRL, Tab::World, "none"),
+        (KeyCode::Digit3, CTRL, Tab::More, "none"),
+        (KeyCode::Digit4, CTRL, Tab::More, "none"),
+    ];
+    for (code, mods, tab, focus) in steps {
+        screen.key(code, None, mods, SIZE);
+        let ours = (tab_shown(&screen), screen.focused());
+        assert_eq!(ours, (tab, focus.to_owned()), "{code:?} {mods:?}");
+    }
+}
+
+/// `b4_switch`, and `b6_delete` for the Enter on a button that is not Create New World.
+#[test]
+fn enter_and_space_press_the_button_the_keyboard_is_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = two_worlds(dir.path());
+    click(&mut screen, Button::Create);
+    click(&mut screen, Button::Mode);
+    let keys = [
+        KeyCode::Enter,
+        KeyCode::Space,
+        KeyCode::Tab,
+        KeyCode::Enter,
+        KeyCode::Space,
+        KeyCode::Tab,
+        KeyCode::Enter,
+    ];
+    let ours = keys.map(|code| {
+        assert_eq!(key(&mut screen, code), WorldAction::None, "{code:?}");
+        let Page::Create(draft) = &screen.page else {
+            panic!("{:?}", screen.page);
+        };
+        (draft.mode, draft.difficulty, draft.allows_commands())
+    });
+    let real = [
+        (Mode::Creative, 2, true),
+        (Mode::Survival, 2, false),
+        (Mode::Survival, 2, false),
+        (Mode::Survival, 3, false),
+        (Mode::Survival, 0, false),
+        (Mode::Survival, 0, false),
+        (Mode::Survival, 0, true),
+    ];
+    assert_eq!(ours, real);
+    walk(
+        &mut screen,
+        PLAIN,
+        &[(KeyCode::Tab, "Confirm"), (KeyCode::Tab, "Cancel")],
+    );
+    assert_eq!(key(&mut screen, KeyCode::Enter), WorldAction::None);
+    assert_eq!(screen.page, Page::List);
+    assert_eq!(screen.saves.list().len(), 2, "no world was made");
+}
+
+/// `b5_edit`: Save and Cancel are 98 wide, which also decides where Down leads.
+#[test]
+fn the_keys_walk_the_edit_screen() {
+    use KeyCode::{ArrowDown as D, ArrowLeft as L, ArrowRight as R, ArrowUp as U, Tab as T};
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = two_worlds(dir.path());
+    click(&mut screen, Button::Edit);
+    let places = screen.buttons(SIZE);
+    let width = |button| places.iter().find(|(b, _)| *b == button).unwrap().1.w;
+    assert_eq!([Button::Save, Button::Cancel].map(width), [98.0, 98.0]);
+    let tab = ["Folder", "Backup", "BackupsFolder", "Save", "Cancel", "box"];
+    walk(&mut screen, PLAIN, &tab.map(|spot| (T, spot)));
+    walk(&mut screen, SHIFT, &[(T, "Cancel"), (T, "Save")]);
+    walk(&mut screen, PLAIN, &[(T, "Cancel"), (T, "box")]);
+    let down = ["Folder", "Backup", "BackupsFolder", "Save", "Save"];
+    walk(&mut screen, PLAIN, &down.map(|spot| (D, spot)));
+    walk(&mut screen, PLAIN, &[(R, "Cancel"), (L, "Save")]);
+    let up = ["BackupsFolder", "Backup", "Folder", "box", "box"];
+    walk(&mut screen, PLAIN, &up.map(|spot| (U, spot)));
+}
+
+/// `b6_delete`: nothing is chosen before a key is, so Enter alone deletes nothing by mistake.
+#[test]
+fn the_keys_walk_the_question_before_a_world_is_deleted() {
+    use KeyCode::{ArrowDown as D, ArrowLeft as L, ArrowRight as R, ArrowUp as U, Tab as T};
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = two_worlds(dir.path());
+    click(&mut screen, Button::Delete);
+    assert_eq!(screen.focused(), "none");
+    walk(
+        &mut screen,
+        PLAIN,
+        &[
+            (T, "Confirm"),
+            (T, "Cancel"),
+            (T, "Confirm"),
+            (R, "Cancel"),
+            (L, "Confirm"),
+            (L, "Confirm"),
+            (D, "Confirm"),
+            (U, "Confirm"),
+        ],
+    );
+    key(&mut screen, KeyCode::Escape);
+    assert_eq!(screen.page, Page::List);
+    assert_eq!(screen.saves.list().len(), 2);
+    click(&mut screen, Button::Delete);
+    walk(&mut screen, PLAIN, &[(T, "Confirm")]);
+    key(&mut screen, KeyCode::Enter);
+    assert_eq!(screen.page, Page::List);
+    let left: Vec<String> = screen.saves.list().into_iter().map(|w| w.folder).collect();
+    assert_eq!(left, ["mako-alpha"]);
+    assert_eq!(screen.selected_folder(), None);
+}
+
+/// `b5_edit`, `b6_delete` and `b8_back`.
+#[test]
+fn escape_and_save_go_back_to_the_list_with_the_world_still_picked() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = two_worlds(dir.path());
+    for button in [Button::Edit, Button::Delete, Button::Create] {
+        click(&mut screen, button);
+        assert_eq!(key(&mut screen, KeyCode::Escape), WorldAction::None);
+        assert_eq!(screen.page, Page::List, "{button:?}");
+        let picked = screen.selected_folder();
+        assert_eq!(picked.as_deref(), Some("mako-beta"), "{button:?}");
+    }
+    click(&mut screen, Button::Edit);
+    screen.key(KeyCode::KeyQ, Some(" two"), PLAIN, SIZE);
+    key(&mut screen, KeyCode::Enter);
+    assert_eq!(screen.page, Page::List);
+    assert_eq!(screen.selected_folder().as_deref(), Some("mako-beta"));
+    assert_eq!(screen.selected_meta().unwrap().name, "Mako Beta two");
+}
