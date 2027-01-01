@@ -1,7 +1,11 @@
 //! What a smithing table makes, and what the piece keeps.
 
+use mako_protocol::v774::containers::SlotDisplay;
+use mako_protocol::v774::recipe_book::{RecipeBookEntry, RecipeDisplay};
 use mako_protocol::v774::slot::{ArmorTrim, RegistryHolder};
+use mako_world_v774::menu_click::MODE_SWAP;
 
+use super::super::super::super::stations::smithing::with_patterns;
 use super::replay::{TO_THE_END, plays_like_the_real_one};
 use super::*;
 
@@ -218,4 +222,77 @@ fn a_client_is_told_what_the_slots_take() {
         wanted.sort_unstable();
         assert_eq!(sent, wanted, "{name}");
     }
+}
+
+/// Nothing is used up for a piece that has no place, and it can still be taken with the cursor.
+#[test]
+fn a_piece_that_finds_no_room_stays_at_the_table() {
+    let mut seat = Seat::at(SMITHING);
+    let sword = seat.stack("diamond_sword", 1);
+    let made = smith(
+        &mut seat,
+        "netherite_upgrade_smithing_template",
+        &sword,
+        "netherite_ingot",
+    );
+    let dirt = seat.stack("dirt", 64);
+    seat.give((FIRST_OWN..OFF_HAND).map(|slot| (slot, dirt.clone())));
+    seat.ask();
+    let before = seat.slots.clone();
+    seat.told.clear();
+    for (button, mode) in [(LEFT, MODE_QUICK_MOVE), (3, MODE_SWAP)] {
+        seat.click(3, button, mode);
+        seat.ask();
+        assert_eq!(seat.slots, before, "mode {mode}");
+        assert!(
+            seat.told
+                .iter()
+                .all(|told| !matches!(told, Told::Event(..)))
+        );
+    }
+    seat.click(3, LEFT, MODE_PICKUP);
+    // The client had not heard yet that the table is empty.
+    let (container_id, state_id) = (seat.window, seat.state - 1);
+    seat.send(&ent_sb::ContainerClick {
+        container_id,
+        state_id,
+        slot: 3,
+        button: LEFT,
+        mode: MODE_PICKUP,
+        changed_slots: Vec::new(),
+        cursor: None,
+    });
+    assert_eq!(seat.cursor, made, "once");
+    assert!(seat.slots[1].is_empty() && seat.slots[3].is_empty());
+}
+
+/// The recipes name the pattern of a trim; the client needs its number.
+#[test]
+fn the_recipe_book_shows_trims_by_the_number_of_their_pattern() {
+    let seat = Seat::at(SMITHING);
+    let config = &seat.server.state.config;
+    let patterns = |config: &ServerConfig| {
+        let entries = with_patterns(config.recipes.entries(0), config);
+        let pattern = |entry: &RecipeBookEntry| match &entry.display {
+            RecipeDisplay::Smithing {
+                result: SlotDisplay::SmithingTrim { pattern, .. },
+                ..
+            } => Some(pattern.clone()),
+            _ => None,
+        };
+        (
+            entries.len(),
+            entries.iter().filter_map(pattern).collect::<Vec<_>>(),
+        )
+    };
+    let all = config.recipes.len();
+    assert_eq!(
+        patterns(config),
+        (all, vec![RegistryHolder::Registry(COAST)])
+    );
+    let without = ServerConfig {
+        data: None,
+        ..ServerConfig::clone(config)
+    };
+    assert_eq!(patterns(&without), (all - 1, Vec::new()));
 }
