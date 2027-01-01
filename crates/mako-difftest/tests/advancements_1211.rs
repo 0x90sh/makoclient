@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
@@ -134,9 +134,10 @@ fn every_entry_has_the_place_the_real_server_gives_it() {
 struct Client(BTreeSet<String>);
 
 impl Client {
-    fn hear(&mut self, progress: &mut Progress) {
+    /// Gives back the entries whose progress came.
+    fn hear(&mut self, progress: &mut Progress) -> BTreeSet<String> {
         let Some(update) = progress.update() else {
-            return;
+            return BTreeSet::new();
         };
         if update.reset {
             self.0.clear();
@@ -152,6 +153,8 @@ impl Client {
         for entry in &update.progress {
             assert!(self.0.contains(&entry.id), "{} is not there", entry.id);
         }
+        let told = update.progress.into_iter().map(|entry| entry.id);
+        told.collect()
     }
 }
 
@@ -185,13 +188,14 @@ fn the_client_sees_the_entries_the_real_server_shows() {
             for id in next.difference(&done) {
                 progress.grant(id, None, NOW);
             }
+            let shown = set(&entries, &row[1]);
+            let mut news: BTreeSet<String> = shown.difference(&client.0).cloned().collect();
+            news.extend(next.symmetric_difference(&done).cloned());
+            news.retain(|id| shown.contains(id));
             done = next;
-            client.hear(&mut progress);
-            assert_eq!(
-                client.0,
-                set(&entries, &row[1]),
-                "tree {number} step {step}"
-            );
+            let told = client.hear(&mut progress);
+            assert_eq!(client.0, shown, "tree {number} step {step}");
+            assert_eq!(told, news, "tree {number} step {step}: new or changed");
         }
     }
     let rows = recorded("vanilla");
@@ -288,6 +292,51 @@ fn a_tag_stands_for_its_items() {
         menu[9].count = 1;
         assert_eq!(progress.inventory_changed(&menu, 9, NOW).len(), count);
     }
+}
+
+/// The iron boots after the iron helmet gave no update, and the saved file held only the helmet
+/// (`base/First.jsonl`, lines 135 to 145). A command still meets every criterion.
+#[test]
+fn a_finished_entry_counts_no_more() {
+    let has = |item: &str| {
+        json!({
+            "trigger": "minecraft:inventory_changed",
+            "conditions": {"items": [{"items": item}]}
+        })
+    };
+    let pieces = ["minecraft:iron_helmet", "minecraft:iron_boots"];
+    let id = "minecraft:story/obtain_armor";
+    let file = json!({
+        "criteria": {"helmet": has(pieces[0]), "boots": has(pieces[1])},
+        "requirements": [["helmet", "boots"]],
+        "display": display(false)
+    });
+    let all = read(&[(id.to_owned(), file)]);
+    let mut progress = Progress::new(all.clone(), Default::default());
+    progress.update();
+    let items = items();
+    let mut menu = vec![Slot::empty(); 46];
+    for (at, piece) in (36..).zip(pieces) {
+        menu[at].item_id = i32::from(items.index(piece).unwrap());
+        menu[at].count = 1;
+    }
+    assert_eq!(progress.inventory_changed(&menu, 36, NOW).len(), 1);
+    assert!(progress.update().is_some());
+    assert!(progress.inventory_changed(&menu, 37, NOW).is_empty());
+    assert!(progress.update().is_none());
+    let helmet: BTreeMap<String, i64> = [("helmet".to_owned(), NOW)].into();
+    assert_eq!(progress.saved()[id], helmet);
+
+    let mut progress = Progress::new(all, progress.saved());
+    progress.update();
+    for at in [36, 37] {
+        assert!(progress.inventory_changed(&menu, at, NOW).is_empty());
+    }
+    assert_eq!(progress.saved()[id], helmet, "nor at the next visit");
+    assert!(progress.update().is_none());
+    assert!(progress.grant(id, None, NOW).is_none());
+    assert_eq!(progress.saved()[id].len(), 2);
+    assert!(progress.update().is_some());
 }
 
 fn packet(what: &str) -> Cursor<Vec<u8>> {
