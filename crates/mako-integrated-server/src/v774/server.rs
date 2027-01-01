@@ -32,6 +32,8 @@ mod line;
 #[cfg(test)]
 mod looks_tests;
 #[cfg(test)]
+mod openers_tests;
+#[cfg(test)]
 mod pause_tests;
 mod players;
 #[cfg(test)]
