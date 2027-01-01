@@ -693,7 +693,8 @@ fn joins_the_made_up_game() {
     assert!(first.reset && first.added.is_empty());
 
     let mut item = Slot::empty();
-    (item.item_id, item.count) = (1, 1);
+    // The items report is read in the order of the names.
+    (item.item_id, item.count) = (4, 1);
     session
         .send(&SetCreativeModeSlot { slot: 36, item })
         .unwrap();
