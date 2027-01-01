@@ -56,6 +56,8 @@ struct Held {
     used: u64,
     /// How near its nearest user is in that frame: 0 is the nearest.
     rank: u32,
+    /// It stays until it is removed, whether or not a frame asks for it.
+    pinned: bool,
 }
 
 /// A texture on the sheet: the cell it starts in, where in that cell, and its size.
@@ -101,6 +103,37 @@ impl SheetPool {
         })
     }
 
+    /// The first cell of the pool.
+    pub fn first(&self) -> u16 {
+        self.first
+    }
+
+    /// Where a pinned texture starts on the sheet.
+    pub fn pinned_at(&self, key: &str) -> Option<[u32; 2]> {
+        let held = self.held.get(key).filter(|held| held.pinned)?;
+        Some(self.pixel(held.block))
+    }
+
+    /// Gives a texture a place that it keeps until [`Self::remove`]: the pixel it starts at, and
+    /// whether the sheet has to be written there. It may be a frame of one texel wider than
+    /// [`LARGEST`].
+    pub fn pin(&mut self, key: &str, size: [u32; 2]) -> Option<([u32; 2], bool)> {
+        if let Some(held) = self.held.get(key)
+            && held.pinned
+            && held.size == size
+        {
+            return Some((self.pixel(held.block), false));
+        }
+        let frame = self.frame;
+        let at = self.place(key, size, 0, LARGEST + 2, |held| {
+            !held.pinned && (held.used < frame || held.rank > 0)
+        })?;
+        if let Some(held) = self.held.get_mut(key) {
+            held.pinned = true;
+        }
+        Some((at, true))
+    }
+
     /// Marks a texture as in use; false when it has no place.
     pub fn touch(&mut self, key: &str, rank: u32) -> bool {
         let Some(held) = self.held.get_mut(key) else {
@@ -125,8 +158,8 @@ impl SheetPool {
     /// sheet it starts. `None` when nearer ones leave no room for it; then nothing has moved.
     pub fn insert(&mut self, key: &str, size: [u32; 2], rank: u32) -> Option<[u32; 2]> {
         let frame = self.frame;
-        self.place(key, size, rank, |held| {
-            held.used < frame || held.rank > rank
+        self.place(key, size, rank, LARGEST, |held| {
+            !held.pinned && (held.used < frame || held.rank > rank)
         })
     }
 
@@ -139,7 +172,9 @@ impl SheetPool {
         idle: u64,
     ) -> Option<[u32; 2]> {
         let frame = self.frame;
-        self.place(key, size, rank, |held| held.used + idle < frame)
+        self.place(key, size, rank, LARGEST, |held| {
+            !held.pinned && held.used + idle < frame
+        })
     }
 
     fn place(
@@ -147,9 +182,10 @@ impl SheetPool {
         key: &str,
         size: [u32; 2],
         rank: u32,
+        largest: u32,
         may_go: impl Fn(&Held) -> bool,
     ) -> Option<[u32; 2]> {
-        if size.iter().any(|&side| side == 0 || side > LARGEST) {
+        if size.iter().any(|&side| side == 0 || side > largest) {
             return None;
         }
         let tiles = size.map(|side| side.div_ceil(TILE));
@@ -189,6 +225,7 @@ impl SheetPool {
             size,
             used,
             rank,
+            pinned: false,
         };
         self.held.insert(key.into(), held);
         self.rows.fill(0);
@@ -219,7 +256,9 @@ fn free(taken: &[u64], size: [u32; 2]) -> Option<Block> {
         let large = across.max(down) > 2;
         let step = if large { steps - 1 - step } else { step };
         let y = step * down as usize;
-        let rows = &taken[y..y + size[1] as usize];
+        let Some(rows) = taken.get(y..y + size[1] as usize) else {
+            continue;
+        };
         let mut free = !rows.iter().fold(0, |taken, row| taken | row);
         for _ in 1..size[0] {
             free &= free >> 1;
@@ -312,6 +351,23 @@ mod tests {
             assert!(pool.insert(&key(n), [64, 64], 0).is_some());
         }
         assert!(pool.get(&key(30)).is_some());
+    }
+
+    #[test]
+    fn a_pinned_texture_keeps_its_place_until_it_is_removed() {
+        let mut pool = SheetPool::new(0, 3 * COLUMNS);
+        pool.begin();
+        let (at, new) = pool.pin("hand", [258, 258]).unwrap();
+        assert!(new);
+        assert_eq!(pool.pin("hand", [258, 258]), Some((at, false)));
+        for n in 0..400 {
+            pool.begin();
+            pool.insert(&key(n), [64, 64], 0);
+        }
+        assert_eq!(pool.pinned_at("hand"), Some(at));
+        pool.remove("hand");
+        assert_eq!(pool.pinned_at("hand"), None);
+        assert_eq!(pool.pin("hand", [259, 16]), None);
     }
 
     #[test]
