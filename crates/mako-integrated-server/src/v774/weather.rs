@@ -101,8 +101,7 @@ impl Weather {
         self.saved.thunder_ticks = ticks;
     }
 
-    /// One tick; the events every player is told.
-    pub fn tick(&mut self) -> Vec<GameEvent> {
+    fn count_down(&mut self) {
         let saved = &mut self.saved;
         saved.rain_ticks = saved.rain_ticks.saturating_sub(1);
         if saved.rain_ticks == 0 {
@@ -123,6 +122,15 @@ impl Weather {
                 CLEAR_TICKS
             };
             saved.thunder_ticks = Self::duration(&mut self.rng, range);
+        }
+    }
+
+    /// One tick; the events every player is told. `runs` is the game rule `advance_weather`: without
+    /// it what there is stays, and only the levels still go where they were going
+    /// (`1.21.11-game-rules`, run 53168376797).
+    pub fn tick(&mut self, runs: bool) -> Vec<GameEvent> {
+        if runs {
+            self.count_down();
         }
         let was_raining = self.raining();
         let step = |level: f32, on: bool| (level + if on { STEP } else { -STEP }).clamp(0.0, 1.0);
@@ -177,7 +185,7 @@ mod tests {
         );
         let mut started = None;
         for tick in 1..=30 {
-            let events = weather.tick();
+            let events = weather.tick(true);
             assert_eq!(events[0].reason, RAIN_LEVEL);
             assert!((events[0].value - tick as f32 * STEP).abs() < 1.0e-4);
             if events.iter().any(|event| event.reason == BEGIN_RAIN) {
@@ -220,7 +228,7 @@ mod tests {
                 weather.saved.thundering = true;
                 weather.saved.thunder_ticks = 100_000;
             }
-            for event in weather.tick() {
+            for event in weather.tick(true) {
                 let wire: String = event
                     .encode()
                     .unwrap()

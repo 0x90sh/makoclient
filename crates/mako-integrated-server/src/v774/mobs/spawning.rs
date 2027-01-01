@@ -7,6 +7,7 @@ use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass};
 
 use super::collision::{EPSILON, clip, is_solid, is_water, solid_at, water_at};
 use super::{Difficulty, Husbandry, Mob, MobKind, MobOutput, Mobs, PlayerRef, World, spawn_lists};
+use crate::v774::rules::Rule;
 use crate::v774::save::MAX_SAVED_MOBS;
 
 pub(super) const SPAWN_MIN_DISTANCE: f64 = 24.0;
@@ -408,6 +409,7 @@ impl Mobs {
             if hostile < HOSTILE_CAP
                 && self.has_room(true)
                 && self.difficulty != Difficulty::Peaceful
+                && self.rules.truth(Rule::SpawnMonsters)
             {
                 for _ in 0..PACK_ATTEMPTS {
                     let angle = self.rng().unit() * std::f64::consts::TAU;

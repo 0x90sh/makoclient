@@ -52,10 +52,12 @@ impl Mobs {
             .iter()
             .map(|p| f64::from(p.radius.max(2) + 1) * 16.0)
             .fold(0.0, f64::max);
-        if !self.no_spawning {
+        // Without the rule a chunk waits for its animals until it is on again.
+        let spawns = self.rules.truth(Rule::SpawnMobs);
+        if spawns {
             self.populate_chunks(ctx, players, out);
         }
-        if !self.no_spawning && self.ticks.is_multiple_of(SPAWN_EVERY) {
+        if spawns && self.ticks.is_multiple_of(SPAWN_EVERY) {
             self.spawn_cycle(ctx, players, time_of_day, out);
         }
         let sunny = shade::sun_burns(time_of_day, self.sky);

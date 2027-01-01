@@ -10,6 +10,7 @@ use super::node::{Node, argument, leaves, parser, word};
 use super::words::{Parsed, TICKS_PER_DAY, Words, unknown_word};
 use super::{Answer, Entry, Ready, one};
 use crate::v774::commands::{Sky, tr};
+use crate::v774::rules::Rule;
 use crate::v774::session::SessionError;
 
 const CLOCK_WRAP: i64 = 1 << 31;
@@ -116,7 +117,7 @@ impl State {
         if let Ok(payload) = (play_cb::UpdateTime {
             world_age: self.world_age,
             time_of_day: self.time_of_day,
-            tick_day_time: true,
+            tick_day_time: self.config.rules.truth(Rule::AdvanceTime),
         })
         .encode()
         {

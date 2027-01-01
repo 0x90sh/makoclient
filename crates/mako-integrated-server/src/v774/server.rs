@@ -31,6 +31,7 @@ mod looks_tests;
 #[cfg(test)]
 mod pause_tests;
 mod players;
+mod sleep;
 mod stoves;
 #[cfg(test)]
 mod window_tests;
@@ -463,6 +464,7 @@ struct State {
     lids: lids::Lids,
     pressed: BTreeMap<(i32, i32, i32), u64>,
     falling: FallingBlocks,
+    sleepers: sleep::Sleepers,
 }
 
 impl State {
@@ -1426,10 +1428,12 @@ impl State {
         self.release_buttons(false);
         self.tick_stoves();
         self.world_age += 1;
-        self.time_of_day += 1;
+        let time_runs = self.config.rules.truth(Rule::AdvanceTime);
+        let weather_runs = self.config.rules.truth(Rule::AdvanceWeather);
+        self.time_of_day += i64::from(time_runs);
         let events: Vec<Vec<u8>> = self
             .weather
-            .tick()
+            .tick(weather_runs)
             .iter()
             .filter_map(|event| event.encode().ok())
             .collect();
@@ -1442,7 +1446,7 @@ impl State {
             && let Ok(payload) = (play_cb::UpdateTime {
                 world_age: self.world_age,
                 time_of_day: self.time_of_day,
-                tick_day_time: true,
+                tick_day_time: time_runs,
             })
             .encode()
         {
@@ -1522,18 +1526,22 @@ impl State {
         }
         self.spawn_drops(drops);
         if slept {
-            self.time_of_day = SleepConditions {
-                time_of_day: self.time_of_day,
-                raining,
-                thundering: false,
-                monsters_near: false,
+            if time_runs {
+                self.time_of_day = SleepConditions {
+                    time_of_day: self.time_of_day,
+                    raining,
+                    thundering: false,
+                    monsters_near: false,
+                }
+                .morning();
             }
-            .morning();
-            self.weather.clear();
+            if weather_runs {
+                self.weather.clear();
+            }
             if let Ok(payload) = (play_cb::UpdateTime {
                 world_age: self.world_age,
                 time_of_day: self.time_of_day,
-                tick_day_time: true,
+                tick_day_time: time_runs,
             })
             .encode()
             {
@@ -1576,20 +1584,6 @@ impl State {
                 }
             }
         }
-    }
-
-    /// Whether the night ends: everybody who plays has slept long enough.
-    fn sleep_tick(&mut self) -> bool {
-        let (mut anybody, mut everybody) = (false, true);
-        for peer in self.peers.values_mut() {
-            if peer.session.phase() != Phase::Play || peer.session.is_spectator() {
-                continue;
-            }
-            let rested = peer.session.sleep_tick();
-            anybody |= rested;
-            everybody &= rested;
-        }
-        anybody && everybody
     }
 
     fn evict_chunks(&mut self) {
@@ -1745,6 +1739,7 @@ fn thread_main(
         lids: lids::Lids::new(),
         pressed: BTreeMap::new(),
         falling: FallingBlocks::default(),
+        sleepers: Default::default(),
     };
     state.mobs.set_spawn_lists(state.config.spawns.clone());
     state.mobs.set_entity_ids(state.config.entity_ids());
@@ -1826,6 +1821,7 @@ mod tests {
             lids: lids::Lids::new(),
             pressed: BTreeMap::new(),
             falling: FallingBlocks::default(),
+            sleepers: Default::default(),
         }
     }
 

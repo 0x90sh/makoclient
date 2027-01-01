@@ -1590,7 +1590,7 @@ impl Session {
         out.send(&play_cb::UpdateTime {
             world_age: self.world_age,
             time_of_day: self.time_of_day,
-            tick_day_time: true,
+            tick_day_time: self.config.rules.truth(Rule::AdvanceTime),
         })?;
         self.send_position(out)?;
         out.send(&play_cb::GameEvent {
