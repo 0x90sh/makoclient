@@ -15,8 +15,7 @@ use super::place::{Coordinate, Place};
 use super::who::Who;
 use super::words::{Parsed, Words, full, unknown_word, wrong};
 use crate::v774::commands::Sky;
-use crate::v774::mobs::{Difficulty, MobKind};
-use crate::v774::session::PlayerMode;
+use crate::v774::mobs::MobKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Clock {
@@ -59,9 +58,6 @@ pub struct Fill {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    GameMode(PlayerMode, Who),
-    DefaultGameMode(PlayerMode),
-    Difficulty(Option<Difficulty>),
     TimeSet(i64),
     TimeAdd(i64),
     TimeQuery(Clock),
@@ -96,15 +92,7 @@ pub enum Command {
     TellTeam,
 }
 
-impl Words<'_> {
-    fn mode(&mut self) -> Parsed<PlayerMode> {
-        let (_, word) = self.need()?;
-        PlayerMode::from_name(word).ok_or_else(|| {
-            let with = vec![Nbt::String(word.into())];
-            wrong("argument.gamemode.invalid", with, self.end)
-        })
-    }
-}
+impl Words<'_> {}
 
 /// Understands a typed command, without its slash. `full_rights` is false where the world does
 /// not allow commands: then only the ones for everybody exist.
@@ -123,26 +111,6 @@ pub fn parse(typed: &str, state: &State, full_rights: bool) -> Parsed<Command> {
         }
         _ if !full_rights => return Err(wrong("command.unknown.command", Vec::new(), 0)),
         "say" => return Ok(Command::Say(words.rest()?.into())),
-        "gamemode" => {
-            let mode = words.mode()?;
-            let who = if words.peek().is_some() {
-                words.players()?
-            } else {
-                Who::Own
-            };
-            Command::GameMode(mode, who)
-        }
-        "defaultgamemode" => Command::DefaultGameMode(words.mode()?),
-        "difficulty" => {
-            let level = match words.take() {
-                None => None,
-                Some((at, word)) => match Difficulty::from_name(word) {
-                    None => return unknown_word(at),
-                    level => level,
-                },
-            };
-            Command::Difficulty(level)
-        }
         "time" => match words.need()? {
             (_, "set") => {
                 let named = match words.peek() {
@@ -355,7 +323,6 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
     if !full_rights {
         return list;
     }
-    let mode = |children| argument("gamemode", parser::GAME_MODE, P::None, true, children);
     let time = |name, low| argument(name, parser::TIME, P::Time(low), true, Vec::new());
     let amount = |properties| {
         let units = leaves(&["levels", "points"]);
@@ -418,17 +385,6 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
     let mut set = leaves(&["day", "midnight", "night", "noon"]);
     set.push(time("time", 0));
     list.extend([
-        word(
-            "gamemode",
-            false,
-            vec![mode(vec![players(true, Vec::new())])],
-        ),
-        word("defaultgamemode", false, vec![mode(Vec::new())]),
-        word(
-            "difficulty",
-            true,
-            leaves(&["peaceful", "easy", "normal", "hard"]),
-        ),
         word(
             "time",
             false,
