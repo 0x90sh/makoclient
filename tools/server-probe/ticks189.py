@@ -498,6 +498,8 @@ def circuit_scenes():
         out.append(Scene(f"{name} piston with power two above", [row, [((0, 0, 0), (base, 5))]], [[((0, 2, 0), POWER)], [((0, 0, 1), STONE)], [((0, 2, 0), AIR)], [((0, 0, 1), AIR)]], 10))
         out.append(Scene(f"{name} piston with power above its side and a change two away", [row, [((0, 0, 0), (base, 5))]], [[((-1, 1, 0), POWER)], [((0, 0, 2), STONE)], [((0, 2, 0), STONE)], [((-2, 0, 0), STONE)]], 10))
         out.append(Scene(f"{name} piston up with power in front of it", [row, [((0, 0, 0), (base, 5))]], [[((1, 0, 0), POWER)], [((0, 0, 1), STONE)]], 10))
+    for lid in (96, 167):
+        out.append(Scene(f"trapdoor {lid} in front of a piston", [[((0, 0, 0), (29, 5)), ((1, 0, 1), (49, 0)), ((2, 0, 1), (49, 0))], [((1, 0, 0), (lid, 0))]], [on(), off()], 12))
     out.append(Scene("lever above the side of a piston", [row, [((0, 0, 0), (33, 5)), ((-1, 1, 0), (69, 5))]], [[((-1, 1, 0), (69, 13))], [((0, 0, 1), STONE)]], 10))
     out.append(Scene("dust above the side of a piston", [row, [((0, 0, 0), (33, 5)), ((-1, 0, 0), STONE)], [((-1, 1, 0), DUST), ((-2, 0, 0), STONE)]], [[((-2, 1, 0), POWER)], [((-2, 1, 0), AIR)]], 10))
     for delay in (1, 2, 3, 4):
@@ -653,7 +655,9 @@ def circuits(lab):
     quiet(lab)
     for name, scenes in (("circuits", circuit_scenes()), ("containers", container_scenes()), ("devices", device_scenes()), ("random", random_scenes())):
         lab.write(f"{name}-builds.json", written(scenes))
-        lab.write(f"{name}.json", play(lab, scenes))
+        near = name == "devices"  # sounds and note block packets reach only so far
+        lab.go(0.5, 14 if near else 40, 0.5)
+        lab.write(f"{name}.json", play(lab, scenes, half=32 if near else 64))
     daylight(lab)
     pushes(lab)
 
