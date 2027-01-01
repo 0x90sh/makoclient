@@ -44,6 +44,8 @@ const SNEAK: u8 = 0x20;
 const FIRST_CARRIED: usize = 9;
 const MAIN_HAND: usize = 36;
 const OFF_HAND: usize = 45;
+/// The upper face is clicked when the record does not say.
+const UP: i64 = 1;
 /// Where a face is hit when the record does not say.
 const CURSOR: [[f32; 3]; 6] = [
     [0.5, 0.0, 0.5],
@@ -104,6 +106,12 @@ fn items(blocks: &BlockRegistry) -> ItemRegistry {
         };
         (format!("minecraft:{name}"), most, components)
     }))
+}
+
+fn clicked_cell(case: &Value) -> [i32; 3] {
+    case["at"].as_array().map_or([0, 0, 0], |at| {
+        std::array::from_fn(|i| at[i].as_i64().unwrap_or(0) as i32)
+    })
 }
 
 /// A cell counted from the clicked block.
@@ -196,7 +204,7 @@ impl OwnWorld {
         own.send(&cfg_sb::ClientInformation::default())?;
         own.send(&cfg_sb::KnownPacks { packs: Vec::new() })?;
         own.send(&cfg_sb::AcknowledgeFinishConfiguration)?;
-        own.look(0.0, 0.0)?;
+        own.look(FEET, 0.0, 0.0)?;
         Ok(own)
     }
 
@@ -207,11 +215,11 @@ impl OwnWorld {
         Ok(out)
     }
 
-    fn look(&mut self, yaw: f32, pitch: f32) -> Result {
+    fn look(&mut self, [x, y, z]: [f64; 3], yaw: f32, pitch: f32) -> Result {
         self.send(&play_sb::MovePlayerPosRot {
-            x: FEET[0],
-            y: FEET[1],
-            z: FEET[2],
+            x,
+            y,
+            z,
             yaw,
             pitch,
             flags: 1,
@@ -299,19 +307,18 @@ impl OwnWorld {
         Ok(())
     }
 
-    /// Plays a click as the probe wrote it down.
-    pub fn click(&mut self, case: &Value) -> Result<Outcome> {
+    pub fn held_item(&self) -> String {
+        self.item_name(&self.session.inventory().player_slots[MAIN_HAND])
+    }
+
+    /// Sends the click of `case` to the world and hands back the answer.
+    pub fn answer(&mut self, case: &Value) -> Result<Output> {
         for at in std::mem::take(&mut self.filled) {
             self.set(at, AIR);
         }
-        let mut before = BTreeMap::new();
-        let ground = [0, -1, 0];
-        before.insert(ground, self.state("grass_block")?);
-        for (at, name) in case["blocks"].as_object().ok_or("blocks")? {
-            before.insert(cell(at)?, self.state(name.as_str().ok_or("state")?)?);
-        }
-        for (&at, &state) in &before {
+        for (at, state) in self.field(case)? {
             self.set(at, state);
+            self.filled.push(at);
         }
         self.hold(
             case["item"].as_str(),
@@ -324,15 +331,16 @@ impl OwnWorld {
         let pitch = if sneaks { SNEAK_PITCH } else { PITCH };
         let pitch = case["pitch"].as_f64().unwrap_or(pitch) as f32;
         let yaw = case["yaw"].as_f64().unwrap_or(0.0) as f32;
-        self.look(yaw, pitch)?;
+        let feet = case["feet"].as_array().map_or(FEET, |given| {
+            std::array::from_fn(|i| given[i].as_f64().unwrap_or(FEET[i]))
+        });
+        self.look(feet, yaw, pitch)?;
         self.send(&play_sb::PlayerInput {
             inputs: if sneaks { SNEAK } else { 0 },
         })?;
         let hand = case["hand"].as_i64().unwrap_or(0) as i32;
-        let [x, y, z] = case["at"].as_array().map_or([0, 0, 0], |at| {
-            std::array::from_fn(|i| at[i].as_i64().unwrap_or(0) as i32)
-        });
-        let face = case["face"].as_i64().unwrap_or(1) as i32;
+        let [x, y, z] = clicked_cell(case);
+        let face = case["face"].as_i64().unwrap_or(UP) as i32;
         let how = case["how"].as_str().unwrap_or("on");
         let mut out = Output::default();
         if how != "item" {
@@ -369,9 +377,25 @@ impl OwnWorld {
             out.others.extend(then.others);
             out.drops.extend(then.drops);
         }
-        let sequence = self.sequence;
-        let mut found = self.outcome(&before, &out, sequence)?;
-        if how != "item" {
+        Ok(out)
+    }
+
+    /// The blocks that stand there before the click.
+    fn field(&self, case: &Value) -> Result<BTreeMap<[i32; 3], BlockState>> {
+        let mut field = BTreeMap::from([([0, -1, 0], self.state("grass_block")?)]);
+        for (at, name) in case["blocks"].as_object().ok_or("blocks")? {
+            field.insert(cell(at)?, self.state(name.as_str().ok_or("state")?)?);
+        }
+        Ok(field)
+    }
+
+    /// Plays a click as the probe wrote it down.
+    pub fn click(&mut self, case: &Value) -> Result<Outcome> {
+        let out = self.answer(case)?;
+        let mut found = self.outcome(&self.field(case)?, &out, self.sequence)?;
+        if case["how"] != "item" {
+            let [x, y, z] = clicked_cell(case);
+            let face = case["face"].as_i64().unwrap_or(UP) as i32;
             let (dx, dy, dz) = Direction::from_id(face).ok_or("face")?.offset();
             for at in [[x, y, z], [x + dx, y + dy, z + dz]] {
                 let now = self.block(at);
@@ -381,7 +405,7 @@ impl OwnWorld {
             }
         }
         // The next click starts with an empty field.
-        self.filled = before.keys().chain(found.changes.keys()).copied().collect();
+        self.filled.extend(found.changes.keys());
         Ok(found)
     }
 
@@ -486,6 +510,10 @@ fn heard(payload: &[u8]) -> Result<Option<Value>> {
     Ok(match packet_id(payload)? {
         Sound::ID => {
             let sound = Sound::decode(payload)?;
+            // What placed blocks sound like for the others is not asked here.
+            if event_name(&sound.sound).ends_with(".place") {
+                return Ok(None);
+            }
             let at = [sound.x, sound.y, sound.z].map(|v| f64::from(v) / 8.0);
             let at: [f64; 3] = std::array::from_fn(|i| at[i] - f64::from(AT[i]));
             Some(json!([
