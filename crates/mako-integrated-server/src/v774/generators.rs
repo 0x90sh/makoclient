@@ -90,7 +90,10 @@ pub const GENERATORS: [Generator; 4] = [
     },
 ];
 
-/// What new worlds get. 1.8.9 counts its own generators (`overworld::GENERATOR_VERSION`).
+/// What flat worlds say, whose layers are always the same. Those of Mako 0.1.28 say 1.
+pub(super) const FLAT: u32 = 2;
+
+/// What new generated worlds get. 1.8.9 counts its own generators (`overworld::GENERATOR_VERSION`).
 pub(super) const NEW: u32 = 2;
 
 /// The generator with this number, which has to be known exactly.
@@ -101,13 +104,15 @@ pub(super) fn find(number: u32) -> Result<Generator, SaveError> {
         .ok_or_else(|| unknown(number))
 }
 
-pub(super) fn unknown(number: u32) -> SaveError {
-    match number {
-        0 => SaveError::Unknown {
+/// Why a world with this number does not open. Only a number after the last one is a newer one.
+pub(super) fn unknown(found: u32) -> SaveError {
+    if GENERATORS.iter().any(|known| found <= known.number) {
+        SaveError::Unknown {
             what: "terrain",
-            found: 0,
-        },
-        found => SaveError::NewerTerrain { found },
+            found,
+        }
+    } else {
+        SaveError::NewerTerrain { found }
     }
 }
 

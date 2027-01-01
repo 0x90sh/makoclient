@@ -26,8 +26,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use mako_integrated_server::GameMode;
 use mako_integrated_server::v774::{
-    FlatBlocks, GENERATORS, LocalServer, SavesV774, ServerConfig, TerrainWorld, read_chunks,
+    FlatBlocks, GENERATORS, LocalServer, SavesV774, ServerConfig, TerrainWorld, WorldTypeV774,
+    read_chunks,
 };
 use mako_world_v774::Dimension;
 use serde_json::{Value, json};
@@ -430,6 +432,8 @@ fn each_known_generator_makes_its_own_land() {
         ("v0.2.0-generated", 1, None, FIRST, 1),
         ("v0.2.0-generated", 1, Some("1"), FIRST, 1),
         ("v0.2.0-generated", 1, Some("2"), SECOND, 2),
+        ("v0.2.0-generated", 2, Some("2"), SECOND, 2),
+        ("v0.2.0-generated", 1, Some("3"), VANILLA, 3),
         ("v0.2.0-generated", 3, Some("3"), VANILLA, 3),
         ("v0.2.0-flat", 1, None, FLAT, 1),
         ("v0.2.0-flat", 1, Some("1"), FLAT, 1),
@@ -494,7 +498,9 @@ fn an_unknown_generator_is_refused_and_the_world_stays_as_it_is() {
         ("v0.2.0-generated", 1, "\"3\"", DAMAGED),
         ("v0.2.0-generated", 1, "null", DAMAGED),
         ("v0.2.0-flat", 1, "0", UNKNOWN),
-        ("v0.2.0-flat", 1, "4", NEWER),
+        ("v0.2.0-flat", 1, "3", UNKNOWN),
+        ("v0.2.0-flat", 1, "4", UNKNOWN),
+        ("v0.2.0-flat", 1, "5", NEWER),
         ("v0.2.0-flat", 3, "4294967295", NEWER),
     ] {
         let temp = tempfile::tempdir().unwrap();
@@ -548,6 +554,31 @@ fn a_write_protected_world_is_listed_as_any_other() {
         }
         assert!(contents(&dir) == before);
         assert!(!dir.join("session.lock").exists());
+    }
+}
+
+#[test]
+fn a_new_world_of_each_kind_opens() {
+    for switch in [false, true] {
+        for kind in [WorldTypeV774::Flat, WorldTypeV774::Generated] {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path().join("saves");
+            let saves = SavesV774::new(Some(root)).with_unfinished_terrain(switch);
+            let (folder, made) = saves
+                .create("New", 774, GameMode::Survival, kind, 1)
+                .unwrap();
+            let blocks = game::blocks();
+            let flat = FlatBlocks::from_registry(&blocks);
+            let mut target = saves.open_locked(&folder, blocks, game::items()).unwrap();
+            assert_eq!(target.meta, made);
+            target.vanilla = Some(land::files(temp.path()));
+            let server = LocalServer::spawn_saved(ServerConfig::default(), flat, target).unwrap();
+            server.shutdown().unwrap();
+            assert_eq!(
+                saves.list()[0].meta.as_ref().unwrap().generator,
+                made.generator
+            );
+        }
     }
 }
 

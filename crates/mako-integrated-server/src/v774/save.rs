@@ -15,7 +15,7 @@ pub use crate::save::SaveLock;
 use crate::save::write_atomic;
 use crate::save::{GameMode, PlayerState, SaveError, clean_name, folder_name, valid_folder};
 
-use super::generators::{self, Generator, Makes};
+use super::generators::{self, Makes};
 use super::terrain_vanilla::VanillaFiles;
 use super::world::first_use_order;
 
@@ -135,7 +135,7 @@ impl WorldMetaV774 {
         world_type: WorldTypeV774,
         now_ms: i64,
     ) -> Result<Self, SaveError> {
-        Ok(Self {
+        let mut meta = Self {
             format: FORMAT_VERSION,
             name: clean_name(name)?,
             seed,
@@ -145,19 +145,22 @@ impl WorldMetaV774 {
             world_type,
             time_of_day: 6000,
             difficulty: normal_difficulty(),
-            generator: generators::NEW,
+            generator: generators::FLAT,
             weather: Default::default(),
             hardcore: false,
             commands: None,
             over: false,
             player: None,
-        })
+        };
+        meta.use_generator(generators::NEW);
+        Ok(meta)
     }
 
-    fn use_generator(&mut self, generator: Generator) {
+    /// Flat worlds have no generator to choose.
+    fn use_generator(&mut self, number: u32) {
         if self.world_type == WorldTypeV774::Generated {
-            self.generator = generator.number;
-            self.format = match generator.number {
+            self.generator = number;
+            self.format = match number {
                 1 | 2 => FORMAT_VERSION,
                 3 => VANILLA_FORMAT,
                 _ => TERRAIN_FORMAT,
@@ -999,7 +1002,7 @@ impl SavesV774 {
         let root = self.root.as_ref().ok_or(SaveError::NoRoot)?;
         let mut meta = WorldMetaV774::new(name, seed, game_mode, world_type, now)?;
         if let Some(generator) = generators::unfinished().filter(|_| self.unfinished) {
-            meta.use_generator(generator);
+            meta.use_generator(generator.number);
         }
         fs::create_dir_all(root).map_err(SaveError::io("worlds folder"))?;
         let base = folder_name(&meta.name);
