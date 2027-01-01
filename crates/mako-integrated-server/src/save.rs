@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -5,10 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mako_world::{BlockState, Section};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::flat::FlatTerrain;
+use crate::older_copy;
 use crate::overworld::{GENERATOR_VERSION, Terrain};
 
 pub const FORMAT_VERSION: u32 = 1;
@@ -16,6 +19,10 @@ pub const MAX_NAME_CHARS: usize = 32;
 pub const SECTION_BLOCKS: usize = 4096;
 pub const SECTIONS_PER_CHUNK: usize = 16;
 
+const META: &str = "world file";
+const CHUNKS: &str = "chunk file";
+const TILES: &str = "tile file";
+const PLAYER: &str = "player file";
 const META_FILE: &str = "world.json";
 const CHUNK_FILE: &str = "chunks.bin";
 const MAGIC: &[u8; 4] = b"MSVC";
@@ -478,13 +485,10 @@ impl WorldMeta {
 
     fn validate(&self) -> Result<(), SaveError> {
         if clean_name(&self.name).is_err() {
-            return Err(SaveError::damaged("world file", "the name is not valid"));
+            return Err(SaveError::damaged(META, "the name is not valid"));
         }
         if self.player.is_some_and(|player| !player.is_valid()) {
-            return Err(SaveError::damaged(
-                "world file",
-                "the player position is not valid",
-            ));
+            return Err(SaveError::damaged(META, "the player position is not valid"));
         }
         Ok(())
     }
@@ -616,7 +620,7 @@ impl ChunkStore {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SaveError> {
-        const WHAT: &str = "chunk file";
+        const WHAT: &str = CHUNKS;
         if bytes.len() < 10 || &bytes[..4] != MAGIC {
             return Err(SaveError::damaged(WHAT, "it is not a world chunk file"));
         }
@@ -645,7 +649,7 @@ impl ChunkStore {
     }
 
     fn parse(raw: &[u8]) -> Result<Self, SaveError> {
-        const WHAT: &str = "chunk file";
+        const WHAT: &str = CHUNKS;
         let mut cursor = Cursor { bytes: raw, at: 0 };
         let count = cursor.u32()?;
         if u64::from(count) > most_chunks(raw.len() as u64) {
@@ -704,7 +708,7 @@ impl<'a> Cursor<'a> {
             .at
             .checked_add(len)
             .filter(|end| *end <= self.bytes.len())
-            .ok_or(SaveError::damaged("chunk file", "it is cut short"))?;
+            .ok_or(SaveError::damaged(CHUNKS, "it is cut short"))?;
         let slice = &self.bytes[self.at..end];
         self.at = end;
         Ok(slice)
@@ -745,6 +749,102 @@ impl SaveLock {
         file.set_len(0).map_err(SaveError::io("lock file"))?;
         write!(file, "{}", now_ms()).map_err(SaveError::io("lock file"))?;
         Ok(Self { _file: file })
+    }
+}
+
+/// The files of a world that have an older copy.
+#[derive(Debug, Clone, Copy)]
+enum WorldFile {
+    Meta,
+    Chunks,
+    Tiles,
+    Player,
+}
+
+impl WorldFile {
+    const ALL: [Self; 4] = [Self::Meta, Self::Chunks, Self::Tiles, Self::Player];
+
+    fn what(self) -> &'static str {
+        match self {
+            Self::Meta => META,
+            Self::Chunks => CHUNKS,
+            Self::Tiles => TILES,
+            Self::Player => PLAYER,
+        }
+    }
+
+    fn path(self, dir: &Path) -> PathBuf {
+        dir.join(match self {
+            Self::Meta => META_FILE,
+            Self::Chunks => CHUNK_FILE,
+            Self::Tiles => TILES_FILE,
+            Self::Player => PLAYER_FILE,
+        })
+    }
+
+    /// What the file says when there is nothing to keep.
+    fn empty(self) -> Vec<u8> {
+        match self {
+            Self::Chunks => ChunkStore::default().encode(),
+            _ => b"{}".to_vec(),
+        }
+    }
+
+    fn write(self, dir: &Path, bytes: &[u8]) -> Result<(), SaveError> {
+        let path = self.path(dir);
+        older_copy::write_in_its_room(
+            &path,
+            |path| self.check(path),
+            || write_atomic(&path, bytes, self.what()),
+        )
+    }
+
+    fn remove(self, dir: &Path) -> Result<(), SaveError> {
+        older_copy::remove(&self.path(dir), self.what(), &self.empty())
+    }
+
+    /// Reads the file or its copy, which has to be there, the way a world that opens does.
+    fn check(self, path: &Path) -> Result<(), SaveError> {
+        let there = match self {
+            Self::Meta => meta_at(path)?.is_some(),
+            Self::Chunks => chunks_at(path)?.is_some(),
+            Self::Tiles => tiles_at(path)?.is_some(),
+            Self::Player => player_at(path)?.is_some(),
+        };
+        if there {
+            Ok(())
+        } else {
+            Err(SaveError::io(self.what())(io::ErrorKind::NotFound.into()))
+        }
+    }
+}
+
+/// For a world that was just read and is not written yet: makes the copies it does not have.
+pub fn copy_at_opening(dir: &Path) {
+    copy_changed_files(dir, |_, _| Ok(()));
+}
+
+/// After the last write, for the files that have changed. Each has to open again before it replaces
+/// the copy from before.
+pub fn copy_at_closing(dir: &Path) {
+    copy_changed_files(dir, WorldFile::check);
+}
+
+fn copy_changed_files(dir: &Path, check: impl Fn(WorldFile, &Path) -> Result<(), SaveError>) {
+    let size = |file: WorldFile| fs::metadata(file.path(dir)).map_or(0, |data| data.len());
+    let world = WorldFile::ALL.into_iter().map(size).sum();
+    for file in WorldFile::ALL {
+        let path = file.path(dir);
+        if older_copy::is_up_to_date(&path) {
+            continue;
+        }
+        if !older_copy::leaves_room(mako_sysmem::disk::free_room(dir), size(file), world) {
+            log::warn!("no room for an older copy of the {}", file.what());
+            continue;
+        }
+        if let Err(error) = older_copy::keep(&path, file.what(), |copy| check(file, copy)) {
+            log::warn!("no new older copy of the {}: {error}", file.what());
+        }
     }
 }
 
@@ -948,10 +1048,24 @@ pub(crate) fn folder_name(name: &str) -> String {
     folder
 }
 
+fn open_file(path: &Path, what: &'static str) -> Result<Option<fs::File>, SaveError> {
+    match fs::File::open(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(SaveError::io(what)(error)),
+    }
+}
+
 pub fn read_meta(dir: &Path) -> Result<WorldMeta, SaveError> {
-    const WHAT: &str = "world file";
     let path = dir.join(META_FILE);
-    let file = fs::File::open(&path).map_err(SaveError::io(WHAT))?;
+    meta_at(&path)?.ok_or_else(|| SaveError::io(META)(io::ErrorKind::NotFound.into()))
+}
+
+fn meta_at(path: &Path) -> Result<Option<WorldMeta>, SaveError> {
+    const WHAT: &str = META;
+    let Some(file) = open_file(path, WHAT)? else {
+        return Ok(None);
+    };
     let mut text = String::new();
     file.take(MAX_META_BYTES + 1)
         .read_to_string(&mut text)
@@ -995,31 +1109,42 @@ pub fn read_meta(dir: &Path) -> Result<WorldMeta, SaveError> {
         });
     }
     meta.validate()?;
-    Ok(meta)
+    Ok(Some(meta))
 }
 
 pub fn write_meta(dir: &Path, meta: &WorldMeta) -> Result<(), SaveError> {
     meta.validate()?;
     let text = serde_json::to_vec_pretty(meta)
-        .map_err(|_| SaveError::damaged("world file", "it cannot be written"))?;
-    write_atomic(&dir.join(META_FILE), &text, "world file")
+        .map_err(|_| SaveError::damaged(META, "it cannot be written"))?;
+    WorldFile::Meta.write(dir, &text)
 }
 
 pub fn read_player(dir: &Path) -> Result<PlayerData, SaveError> {
-    const WHAT: &str = "player file";
-    let file = match fs::File::open(dir.join(PLAYER_FILE)) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(PlayerData::default()),
-        Err(error) => return Err(SaveError::io(WHAT)(error)),
+    Ok(player_at(&dir.join(PLAYER_FILE))?.unwrap_or_default())
+}
+
+fn player_at(path: &Path) -> Result<Option<PlayerData>, SaveError> {
+    json_at(path, MAX_PLAYER_BYTES, PLAYER)
+}
+
+fn json_at<T: DeserializeOwned>(
+    path: &Path,
+    most: u64,
+    what: &'static str,
+) -> Result<Option<T>, SaveError> {
+    let Some(file) = open_file(path, what)? else {
+        return Ok(None);
     };
     let mut bytes = Vec::new();
-    file.take(MAX_PLAYER_BYTES + 1)
+    file.take(most + 1)
         .read_to_end(&mut bytes)
-        .map_err(SaveError::io(WHAT))?;
-    if bytes.len() as u64 > MAX_PLAYER_BYTES {
-        return Err(SaveError::damaged(WHAT, "it is too large"));
+        .map_err(SaveError::io(what))?;
+    if bytes.len() as u64 > most {
+        return Err(SaveError::damaged(what, "it is too large"));
     }
-    serde_json::from_slice(&bytes).map_err(|_| SaveError::damaged(WHAT, "it cannot be read"))
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|_| SaveError::damaged(what, "it cannot be read"))
 }
 
 pub fn write_player(dir: &Path, player: &PlayerData) -> Result<(), SaveError> {
@@ -1031,12 +1156,62 @@ pub struct PlayerBytes(Vec<u8>);
 
 impl PlayerBytes {
     pub fn new(player: &PlayerData) -> Result<Self, SaveError> {
-        json_bytes(player, MAX_PLAYER_BYTES, "player file").map(Self)
+        json_bytes(readable_player(player).as_ref(), MAX_PLAYER_BYTES, PLAYER).map(Self)
     }
 
     pub fn write(&self, dir: &Path) -> Result<(), SaveError> {
-        write_atomic(&dir.join(PLAYER_FILE), &self.0, "player file")
+        WorldFile::Player.write(dir, &self.0)
     }
+}
+
+/// JSON has no infinite numbers: they are written as `null`, and then the whole file cannot be read.
+fn finite(numbers: &[f64]) -> bool {
+    numbers.iter().all(|number| number.is_finite())
+}
+
+/// The player without what has such a number. Of the experience only the bar is lost.
+fn readable_player(player: &PlayerData) -> Cow<'_, PlayerData> {
+    let vitals = |v: &SavedVitals| finite(&[v.health, v.saturation, v.exhaustion]);
+    let spawn = |spawn: &[f64; 3]| finite(spawn);
+    let drop = |drop: &SavedDrop| finite(&drop.position) && finite(&drop.motion);
+    let mob = |mob: &SavedMob| finite(&mob.position) && finite(&[mob.yaw, mob.health]);
+    let bar = |experience: &SavedExperience| experience.bar.is_finite();
+    let mobs = player.mobs.as_ref().map_or(&[][..], |saved| &saved.mobs);
+    if player.vitals.as_ref().is_none_or(vitals)
+        && player.spawn.as_ref().is_none_or(spawn)
+        && player.drops.iter().all(drop)
+        && mobs.iter().all(mob)
+        && player.experience.as_ref().is_none_or(bar)
+    {
+        return Cow::Borrowed(player);
+    }
+    log::warn!("the player file is saved without things that have impossible numbers");
+    let mut kept = player.clone();
+    kept.vitals = kept.vitals.filter(vitals);
+    kept.spawn = kept.spawn.filter(spawn);
+    kept.drops.retain(drop);
+    if let Some(saved) = &mut kept.mobs {
+        saved.mobs.retain(mob);
+    }
+    if let Some(experience) = kept.experience.as_mut().filter(|e| !e.bar.is_finite()) {
+        experience.bar = 0.0;
+    }
+    Cow::Owned(kept)
+}
+
+/// The same for the furnaces, which keep what is in them.
+fn readable_tiles(tiles: &SavedTiles) -> Cow<'_, SavedTiles> {
+    if tiles.furnaces.iter().all(|f| f.experience.is_finite()) {
+        return Cow::Borrowed(tiles);
+    }
+    log::warn!("a furnace is saved without its experience, which is an impossible number");
+    let mut kept = tiles.clone();
+    for furnace in &mut kept.furnaces {
+        if !furnace.experience.is_finite() {
+            furnace.experience = 0.0;
+        }
+    }
+    Cow::Owned(kept)
 }
 
 fn json_bytes(value: &impl Serialize, most: u64, what: &'static str) -> Result<Vec<u8>, SaveError> {
@@ -1049,20 +1224,11 @@ fn json_bytes(value: &impl Serialize, most: u64, what: &'static str) -> Result<V
 }
 
 pub fn read_tiles(dir: &Path) -> Result<SavedTiles, SaveError> {
-    const WHAT: &str = "tile file";
-    let file = match fs::File::open(dir.join(TILES_FILE)) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(SavedTiles::default()),
-        Err(error) => return Err(SaveError::io(WHAT)(error)),
-    };
-    let mut bytes = Vec::new();
-    file.take(MAX_TILES_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(SaveError::io(WHAT))?;
-    if bytes.len() as u64 > MAX_TILES_BYTES {
-        return Err(SaveError::damaged(WHAT, "it is too large"));
-    }
-    serde_json::from_slice(&bytes).map_err(|_| SaveError::damaged(WHAT, "it cannot be read"))
+    Ok(tiles_at(&dir.join(TILES_FILE))?.unwrap_or_default())
+}
+
+fn tiles_at(path: &Path) -> Result<Option<SavedTiles>, SaveError> {
+    json_at(path, MAX_TILES_BYTES, TILES)
 }
 
 pub fn write_tiles(dir: &Path, tiles: &SavedTiles) -> Result<(), SaveError> {
@@ -1077,43 +1243,38 @@ impl TileBytes {
         if *tiles == SavedTiles::default() {
             return Ok(Self(None));
         }
-        json_bytes(tiles, MAX_TILES_BYTES, "tile file").map(|bytes| Self(Some(bytes)))
+        json_bytes(readable_tiles(tiles).as_ref(), MAX_TILES_BYTES, TILES)
+            .map(|bytes| Self(Some(bytes)))
     }
 
     pub fn write(&self, dir: &Path) -> Result<(), SaveError> {
-        let path = dir.join(TILES_FILE);
         match &self.0 {
-            Some(bytes) => write_atomic(&path, bytes, "tile file"),
-            None => remove_if_there(&path, "tile file"),
+            Some(bytes) => WorldFile::Tiles.write(dir, bytes),
+            None => WorldFile::Tiles.remove(dir),
         }
     }
 }
 
-fn remove_if_there(path: &Path, what: &'static str) -> Result<(), SaveError> {
-    match fs::remove_file(path) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(SaveError::io(what)(error)),
-        _ => Ok(()),
-    }
+pub fn read_chunks(dir: &Path) -> Result<ChunkStore, SaveError> {
+    Ok(chunks_at(&dir.join(CHUNK_FILE))?.unwrap_or_default())
 }
 
-pub fn read_chunks(dir: &Path) -> Result<ChunkStore, SaveError> {
-    let path = dir.join(CHUNK_FILE);
-    match fs::read(&path) {
-        Ok(bytes) => ChunkStore::decode(&bytes),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(ChunkStore::default()),
-        Err(error) => Err(SaveError::io("chunk file")(error)),
+fn chunks_at(path: &Path) -> Result<Option<ChunkStore>, SaveError> {
+    match fs::read(path) {
+        Ok(bytes) => ChunkStore::decode(&bytes).map(Some),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(SaveError::io(CHUNKS)(error)),
     }
 }
 
 pub fn write_chunks(dir: &Path, store: &ChunkStore) -> Result<(), SaveError> {
-    let path = dir.join(CHUNK_FILE);
     if store.is_empty() {
-        return remove_if_there(&path, "chunk file");
+        return WorldFile::Chunks.remove(dir);
     }
     if !store.fits_the_file() {
-        return Err(SaveError::damaged("chunk file", "it would be too large"));
+        return Err(SaveError::damaged(CHUNKS, "it would be too large"));
     }
-    write_atomic(&path, &store.encode(), "chunk file")
+    WorldFile::Chunks.write(dir, &store.encode())
 }
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8], what: &'static str) -> Result<(), SaveError> {
@@ -2016,5 +2177,275 @@ mod tests {
                 || read_meta(dir.path()),
             );
         }
+    }
+
+    #[test]
+    fn a_world_emptied_by_the_player_has_no_older_copy_that_could_come_back() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        for file in [TILES_FILE, CHUNK_FILE] {
+            fs::write(dir.path().join(format!("{file}.old")), b"older").expect("write");
+        }
+        write_tiles(dir.path(), &SavedTiles::default()).expect("clear");
+        write_chunks(dir.path(), &ChunkStore::default()).expect("clear");
+        assert!(read_tiles(dir.path()).expect("empty") == SavedTiles::default());
+        assert!(read_chunks(dir.path()).expect("empty").is_empty());
+    }
+
+    const FILES: [&str; 4] = [META_FILE, CHUNK_FILE, TILES_FILE, PLAYER_FILE];
+
+    /// A world with all four files and their copies. The copies are from an earlier moment.
+    fn world_with_copies() -> (tempfile::TempDir, Saves, String, PathBuf) {
+        let (guard, saves) = saves();
+        let (folder, mut meta) = saves
+            .create("Kept", 1, GameMode::Survival, 1_000)
+            .expect("create");
+        let dir = saves.dir(&folder).expect("dir");
+        write_chunks(&dir, &world_of(1, 1)).expect("chunks");
+        write_tiles(&dir, &tiles_with(1)).expect("tiles");
+        write_player(&dir, &player_with(1)).expect("player");
+        copy_at_closing(&dir);
+        meta.last_played = 2_000;
+        write_meta(&dir, &meta).expect("meta");
+        write_chunks(&dir, &world_of(2, 1)).expect("chunks");
+        write_tiles(&dir, &tiles_with(2)).expect("tiles");
+        write_player(&dir, &player_with(2)).expect("player");
+        (guard, saves, folder, dir)
+    }
+
+    fn bytes(dir: &Path, name: &str) -> Vec<u8> {
+        fs::read(dir.join(name)).unwrap_or_else(|error| panic!("{name}: {error}"))
+    }
+
+    fn old(name: &str) -> String {
+        format!("{name}.old")
+    }
+
+    /// Runs `work` again and again in new worlds, and stops it before its first step on the disk,
+    /// before its second and so on, as if the power went off. Returns how many steps there are.
+    fn stop_at_every_step(
+        prepare: impl Fn() -> (tempfile::TempDir, Saves, String, PathBuf),
+        work: impl Fn(&Saves, &str, &Path),
+        check: impl Fn(&Saves, &str, &Path, u32),
+    ) -> u32 {
+        for steps in 0..100 {
+            let (_guard, saves, folder, dir) = prepare();
+            older_copy::stop_after(Some(steps));
+            let run = std::panic::AssertUnwindSafe(|| work(&saves, &folder, &dir));
+            let done = std::panic::catch_unwind(run).is_ok();
+            older_copy::stop_after(None);
+            check(&saves, &folder, &dir, steps);
+            if done {
+                return steps;
+            }
+        }
+        panic!("it never ends");
+    }
+
+    #[test]
+    fn a_stop_while_the_copies_are_made_leaves_every_file_and_a_copy_of_it() {
+        let steps = stop_at_every_step(
+            world_with_copies,
+            |_, _, dir| copy_at_closing(dir),
+            |_, _, dir, steps| {
+                for file in WorldFile::ALL {
+                    file.check(&file.path(dir)).expect("the file");
+                    file.check(&dir.join(old(FILES[file as usize])))
+                        .unwrap_or_else(|error| panic!("{file:?} after {steps} steps: {error}"));
+                }
+            },
+        );
+        assert!(steps >= 12, "{steps}");
+    }
+
+    #[test]
+    fn a_stop_while_a_world_is_emptied_never_looks_like_a_lost_file() {
+        let steps = stop_at_every_step(
+            world_with_copies,
+            |_, _, dir| {
+                write_chunks(dir, &ChunkStore::default()).expect("chunks");
+                write_tiles(dir, &SavedTiles::default()).expect("tiles");
+            },
+            |_, _, dir, steps| {
+                for name in [CHUNK_FILE, TILES_FILE] {
+                    let lost = !dir.join(name).exists() && dir.join(old(name)).exists();
+                    assert!(!lost, "{name} after {steps} steps");
+                }
+                read_chunks(dir).expect("the land");
+                read_tiles(dir).expect("the chests");
+            },
+        );
+        assert_eq!(steps, 4);
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_written_leaves_the_one_from_before() {
+        let (_guard, _, _, dir) = world_with_copies();
+        let before = bytes(&dir, "chunks.bin.old");
+        fs::create_dir(dir.join("chunks.bin.old.tmp")).expect("block");
+        copy_at_closing(&dir);
+        assert!(bytes(&dir, "chunks.bin.old") == before);
+        for name in [META_FILE, TILES_FILE, PLAYER_FILE] {
+            assert!(bytes(&dir, &old(name)) == bytes(&dir, name), "{name}");
+        }
+        fs::remove_dir(dir.join("chunks.bin.old.tmp")).expect("unblock");
+        copy_at_closing(&dir);
+        assert!(bytes(&dir, "chunks.bin.old") == bytes(&dir, CHUNK_FILE));
+    }
+
+    #[test]
+    fn a_damaged_file_never_becomes_the_copy_and_leaves_no_rubbish_behind() {
+        let (_guard, _, _, dir) = world_with_copies();
+        for name in FILES {
+            let before = bytes(&dir, &old(name));
+            fs::write(dir.join(name), b"rubbish").expect("damage");
+            copy_at_closing(&dir);
+            assert!(bytes(&dir, &old(name)) == before, "{name}");
+            assert!(!dir.join(format!("{name}.old.tmp")).exists(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_world_that_opens_makes_only_the_copies_that_are_not_up_to_date() {
+        let (_guard, _, _, dir) = world_with_copies();
+        copy_at_closing(&dir);
+        // Same length and same time, so it would stay if nothing is done.
+        let path = dir.join(old(TILES_FILE));
+        let time = fs::metadata(&path)
+            .and_then(|data| data.modified())
+            .expect("time");
+        let marked = vec![b' '; bytes(&dir, TILES_FILE).len()];
+        fs::write(&path, &marked).expect("mark");
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("open");
+        file.set_modified(time).expect("time");
+        drop(file);
+        fs::remove_file(dir.join(old(CHUNK_FILE))).expect("remove");
+        write_player(&dir, &player_with(1)).expect("player");
+        copy_at_opening(&dir);
+        assert!(bytes(&dir, &old(TILES_FILE)) == marked);
+        for name in [META_FILE, CHUNK_FILE, PLAYER_FILE] {
+            assert!(bytes(&dir, &old(name)) == bytes(&dir, name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_copy_is_up_to_date_only_with_the_length_and_the_time_of_the_file() {
+        let (_guard, _, _, dir) = world_with_copies();
+        copy_at_closing(&dir);
+        let (path, copy) = (dir.join(TILES_FILE), dir.join(old(TILES_FILE)));
+        let time = fs::metadata(&path)
+            .and_then(|data| data.modified())
+            .expect("time");
+        let set_time = |time| {
+            let file = fs::OpenOptions::new()
+                .write(true)
+                .open(&copy)
+                .expect("open");
+            file.set_modified(time).expect("time");
+        };
+        assert!(older_copy::is_up_to_date(&path));
+        set_time(time - std::time::Duration::from_secs(10));
+        assert!(!older_copy::is_up_to_date(&path), "another time");
+        fs::write(&copy, b"short").expect("write");
+        set_time(time);
+        assert!(!older_copy::is_up_to_date(&path), "another length");
+    }
+
+    #[test]
+    fn a_visit_without_changes_to_the_land_does_not_touch_its_copy() {
+        let (_guard, _, _, dir) = world_with_copies();
+        copy_at_closing(&dir);
+        fs::create_dir(dir.join("chunks.bin.old.tmp")).expect("a new copy would take this name");
+        let copy = bytes(&dir, &old(CHUNK_FILE));
+        write_player(&dir, &player_with(1)).expect("player");
+        copy_at_closing(&dir);
+        assert!(bytes(&dir, &old(CHUNK_FILE)) == copy);
+        assert!(bytes(&dir, &old(PLAYER_FILE)) == bytes(&dir, PLAYER_FILE));
+        assert!(dir.join("chunks.bin.old.tmp").exists());
+    }
+
+    #[test]
+    fn what_the_player_emptied_stays_empty_when_its_copy_cannot_go() {
+        let (_guard, saves, folder, dir) = world_with_copies();
+        for name in [CHUNK_FILE, TILES_FILE] {
+            // A folder cannot be removed like a file.
+            fs::remove_file(dir.join(old(name))).expect("remove");
+            fs::create_dir(dir.join(old(name))).expect("block");
+        }
+        write_chunks(&dir, &ChunkStore::default()).expect("chunks");
+        write_tiles(&dir, &SavedTiles::default()).expect("tiles");
+        assert!(saves.open(&folder).expect("open").1.is_empty());
+        assert!(read_tiles(&dir).expect("tiles") == SavedTiles::default());
+        for name in [CHUNK_FILE, TILES_FILE] {
+            fs::remove_dir(dir.join(old(name))).expect("unblock");
+        }
+        write_chunks(&dir, &ChunkStore::default()).expect("chunks");
+        write_tiles(&dir, &SavedTiles::default()).expect("tiles");
+        assert!(!dir.join(CHUNK_FILE).exists() && !dir.join(TILES_FILE).exists());
+    }
+
+    #[test]
+    fn impossible_numbers_are_left_out_and_the_rest_opens_again() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let at = |x| SavedDrop {
+            position: [x, 64.0, 0.0],
+            ..SavedDrop::default()
+        };
+        let cow = |health| SavedMob {
+            kind: 92,
+            health,
+            ..SavedMob::default()
+        };
+        let player = PlayerData {
+            selected: 4,
+            spawn: Some([0.0, f64::NEG_INFINITY, 0.0]),
+            drops: vec![at(1.0), at(f64::NAN), at(2.0)],
+            mobs: Some(SavedMobs {
+                mobs: vec![cow(f64::NAN), cow(10.0)],
+                ..SavedMobs::default()
+            }),
+            experience: Some(SavedExperience {
+                level: 30,
+                bar: f64::INFINITY,
+                ..SavedExperience::default()
+            }),
+            ..player_with(1)
+        };
+        write_player(dir.path(), &player).expect("write");
+        let read = read_player(dir.path()).expect("the player opens");
+        assert_eq!(read.inventory, player.inventory);
+        assert_eq!((read.selected, read.spawn), (4, None));
+        assert_eq!(read.drops, [at(1.0), at(2.0)]);
+        assert_eq!(read.mobs.expect("mobs").mobs, [cow(10.0)]);
+        let experience = read.experience.expect("experience");
+        assert_eq!((experience.level, experience.bar), (30, 0.0));
+
+        let furnace = |experience| SavedFurnace {
+            burn_left: 7,
+            experience,
+            ..SavedFurnace::default()
+        };
+        let tiles = SavedTiles {
+            furnaces: vec![furnace(f64::INFINITY), furnace(0.5)],
+            ..tiles_with(1)
+        };
+        write_tiles(dir.path(), &tiles).expect("write");
+        let read = read_tiles(dir.path()).expect("the chests open");
+        assert_eq!(read.furnaces, [furnace(0.0), furnace(0.5)]);
+        assert_eq!(read.chests, tiles.chests);
+    }
+
+    #[test]
+    fn seventy_thousand_chunks_without_a_section_are_the_most() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let most = world_of(70_000, 0);
+        write_chunks(dir.path(), &most).expect("write");
+        assert!(read_chunks(dir.path()).expect("read") == most);
+        let more = world_of(70_100, 0);
+        assert!(write_chunks(dir.path(), &more).is_err());
+        assert!(read_chunks(dir.path()).expect("read") == most);
+        assert!(ChunkStore::decode(&more.encode()).is_err());
     }
 }

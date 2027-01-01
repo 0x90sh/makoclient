@@ -3,6 +3,7 @@ pub mod cache_groups;
 pub mod cores;
 #[cfg(windows)]
 pub mod desktop;
+pub mod disk;
 #[allow(unsafe_code)]
 pub mod helpers;
 pub mod keyboard;

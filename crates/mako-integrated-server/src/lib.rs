@@ -8,6 +8,7 @@ mod flat;
 mod kits;
 mod legacy_terrain;
 mod messages;
+mod older_copy;
 mod overworld;
 mod physics;
 mod save;
@@ -34,9 +35,9 @@ pub use save::{
     PlayerData, PlayerState, SECTION_BLOCKS, SECTIONS_PER_CHUNK, SaveError, SaveLock, SavedChunk,
     SavedCommand, SavedContainer, SavedDrop, SavedEnchantment, SavedExperience, SavedFurnace,
     SavedMob, SavedMobs, SavedRegion, SavedSign, SavedSlot, SavedStack, SavedTiles, SavedVitals,
-    Saves, TileBytes, WorldEntry, WorldMeta, WorldSettings, WorldType, now_ms, random_seed,
-    read_meta, read_player, read_tiles, seed_from_text, write_chunks, write_meta, write_player,
-    write_tiles,
+    Saves, TileBytes, WorldEntry, WorldMeta, WorldSettings, WorldType, copy_at_closing,
+    copy_at_opening, now_ms, random_seed, read_meta, read_player, read_tiles, seed_from_text,
+    write_chunks, write_meta, write_player, write_tiles,
 };
 pub use server::IntegratedServerHandle;
 pub use worldgen::trees::{AXIS_Y, TreePart, TreeShape, build as grow_tree};

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use mako_integrated_server::{
     ChunkStore, PlayerBytes, PlayerData, PlayerState, SaveLock, SavedChunk, SavedTiles, Terrain,
-    TileBytes, WorldMeta, write_chunks, write_meta,
+    TileBytes, WorldMeta, copy_at_closing, copy_at_opening, write_chunks, write_meta,
 };
 use mako_world::{Column, World};
 
@@ -139,12 +139,16 @@ impl WorldSave {
             .spawn(move || {
                 // Given back after the last write, not when the player leaves.
                 let _lock = lock;
+                copy_at_opening(&writer.dir);
                 while let Ok(job) = receiver.recv() {
                     writer.write(job);
                 }
                 if writer.unsaved {
                     log::error!("the world closed with chunk edits that could not be saved");
                 }
+                // The files are read back for it, so the chunks in memory have to go first.
+                let Writer { dir, .. } = writer;
+                copy_at_closing(&dir);
             })?;
         Ok(Self {
             dir,
@@ -555,5 +559,121 @@ mod tests {
             moments.contains(&(player, tiles)),
             "the player and the chests are from different moments"
         );
+    }
+
+    const FILES: [&str; 4] = ["world.json", "chunks.bin", "tiles.json", "player.json"];
+
+    fn older(dir: &std::path::Path, file: &str) -> PathBuf {
+        dir.join(format!("{file}.old"))
+    }
+
+    /// A block, an item and a chest, so that the world has all four files.
+    fn save_everything(save: &mut WorldSave, world: &mut World, now_ms: i64) {
+        let (x, z) = corner(world);
+        world.set_block(x, 120, z, BlockState::new(20, 0));
+        let slot = SavedSlot {
+            slot: 9,
+            stack: SavedStack {
+                item: 264,
+                count: 1,
+                ..SavedStack::default()
+            },
+        };
+        let player = PlayerData {
+            inventory: vec![slot.clone()],
+            ..PlayerData::default()
+        };
+        let tiles = SavedTiles {
+            chests: vec![SavedContainer {
+                position: [x, 64, z],
+                slots: vec![slot],
+            }],
+            ..SavedTiles::default()
+        };
+        save.capture(
+            world,
+            sample(),
+            (player, tiles),
+            now_ms,
+            Instant::now(),
+            Carry::new(true, &mut ChunkStore::default()),
+        );
+    }
+
+    fn start_again(saves: &Saves, folder: &str) -> WorldSave {
+        let (meta, store) = saves.open(folder).expect("open");
+        let lock = saves.lock(folder).expect("lock");
+        let dir = saves.dir(folder).expect("dir");
+        WorldSave::start(dir, meta, store, lock, Instant::now()).expect("start")
+    }
+
+    #[test]
+    fn closing_a_world_leaves_an_older_copy_of_every_file() {
+        let (_guard, saves, folder, mut save, mut world) = world_with_saves();
+        save_everything(&mut save, &mut world, 2_000);
+        save.close().wait();
+        let dir = saves.dir(&folder).expect("dir");
+        for file in FILES {
+            let copy = std::fs::read(older(&dir, file))
+                .unwrap_or_else(|error| panic!("no older copy of {file}: {error}"));
+            let now = std::fs::read(dir.join(file)).expect("the file");
+            assert!(copy == now, "{file}");
+        }
+    }
+
+    #[test]
+    fn a_world_from_before_the_copies_gets_them_when_it_is_opened() {
+        let (_guard, saves, folder, mut save, mut world) = world_with_saves();
+        save_everything(&mut save, &mut world, 2_000);
+        save.close().wait();
+        let dir = saves.dir(&folder).expect("dir");
+        for file in FILES {
+            let _ = std::fs::remove_file(older(&dir, file));
+        }
+        let before = FILES.map(|file| std::fs::read(dir.join(file)).expect("the file"));
+        let save = start_again(&saves, &folder);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while FILES.iter().any(|file| !older(&dir, file).exists()) {
+            assert!(
+                Instant::now() < deadline,
+                "a world that is open has no older copy"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        save.close().wait();
+        for (file, before) in FILES.iter().zip(before) {
+            let copy = std::fs::read(older(&dir, file)).expect("the copy");
+            assert!(copy == before, "{file}");
+        }
+    }
+
+    #[test]
+    fn a_file_damaged_while_the_world_is_open_never_replaces_the_good_copy() {
+        for damaged in FILES {
+            let (_guard, saves, folder, mut save, mut world) = world_with_saves();
+            save_everything(&mut save, &mut world, 2_000);
+            save.close().wait();
+            let dir = saves.dir(&folder).expect("dir");
+            let good = std::fs::read(older(&dir, damaged))
+                .unwrap_or_else(|error| panic!("no older copy of {damaged}: {error}"));
+
+            let mut save = start_again(&saves, &folder);
+            save_everything(&mut save, &mut world, 3_000);
+            let written = || {
+                mako_integrated_server::read_meta(&dir).is_ok_and(|meta| meta.last_played == 3_000)
+            };
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !written() {
+                assert!(Instant::now() < deadline, "the save never came");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            std::fs::write(dir.join(damaged), b"rubbish").expect("damage");
+            save.close().wait();
+            let copy = std::fs::read(older(&dir, damaged)).expect("the copy");
+            assert!(copy != b"rubbish", "{damaged}");
+            if damaged != "world.json" {
+                assert!(copy == good, "{damaged}");
+            }
+        }
     }
 }
