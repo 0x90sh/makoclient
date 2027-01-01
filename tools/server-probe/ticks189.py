@@ -16,6 +16,7 @@ import argparse
 import os
 import re
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from server189 import Lab  # noqa: E402
@@ -257,7 +258,9 @@ def drops(lab, repeat=12):
                 where[e[2]] = (near_cell([at for _, at in part], e[4]), e[4], e[6], e[0])
             elif e[1] == "item" and e[2] in where:
                 cell, at, motion, t = where[e[2]]
-                found[tuple(cell)].append([t, e[3], [round(a - b, 3) for a, b in zip(at, cell)], [round(m, 3) for m in motion]])
+                if any(item[4] == e[2] for item in found[tuple(cell)]):
+                    continue
+                found[tuple(cell)].append([t, e[3], [round(a - b, 3) for a, b in zip(at, cell)], [round(m, 3) for m in motion], e[2]])
             elif e[1] == "block":
                 when.setdefault(tuple(e[2]), []).append([e[0], *e[3:]])
         for (block, offset, good), at in part:
@@ -266,7 +269,7 @@ def drops(lab, repeat=12):
             out.append({
                 "block": block, "good": good,
                 "ticks": own[0][0] - pulled if own and pulled else None,
-                "items": [[t - pulled if pulled else None, item, at_, motion] for t, item, at_, motion in found[tuple(at)]],
+                "items": [[t - pulled if pulled else None, item, at_, motion] for t, item, at_, motion, _ in found[tuple(at)]],
             })
     return out
 
@@ -388,8 +391,9 @@ def light_rows(lab):
         lab.run("gamerule randomTickSpeed 0", "gamerule doTileDrops false", "fill -2 5 -4 18 12 56 stone")
         for i, (plant, ground) in enumerate(plants):
             z = i * 4
-            lab.run(f"fill 1 7 {z} 15 7 {z} {NAMES[ground[0]]} {ground[1]}", f"fill 1 8 {z} 15 {8 + (plant[0] == 175)} {z} air", put([0, 8, z], (89, 0)))
-            lab.run(*[put([x, 8, z], plant) for x in range(1, 16)], *([put([x, 9, z], (175, 8)) for x in range(1, 16)] if plant[0] == 175 else []))
+            tall = plant[0] == 175
+            lab.run(f"fill 1 8 {z} 15 {8 + tall} {z} air", put([0, 8, z], (89, 0)), f"fill 1 7 {z} 15 7 {z} {NAMES[ground[0]]} {ground[1]}")
+            lab.run(*[c for x in range(1, 16) for c in (put([x, 8, z], plant), *([put([x, 9, z], (175, 8))] if tall else []))])
         lab.wait(4)
         if how == "poke":
             lab.run(*[put([x, 8, i * 4 + 1], (4, 0)) for i in range(len(plants)) for x in range(1, 16)], settle=4)
@@ -995,6 +999,15 @@ def hands(lab):
     click("walk over redstone ore", 4, lambda n: [[((0, 0, 0), (73, 0))]], step, 8)
     lab.run("gamemode 1 probe")
     click("summon a pig on redstone ore", 4, lambda n: [[((0, 0, 0), (73, 0))]], lambda at, n: lab.type(f"summon Pig {at[0] + 0.5} {at[1] + 1.2} {at[2] + 0.5}"), 20)
+    held = [
+        [[((0, 0, 0), STONE)], [((0, 1, 0), (50, 5)), ((1, 0, 0), (50, 2))]],
+        [[((0, -1, 0), STONE)], [((0, 0, 0), (64, 0)), ((0, 1, 0), (64, 8))]],
+        [[((0, 0, 0), STONE)], [((0, 1, 0), (64, 0)), ((0, 2, 0), (64, 8))]],
+        [[((0, -1, 0), (2, 0))], [((0, 0, 0), (175, 0)), ((0, 1, 0), (175, 8))]],
+        [[((0, 0, 0), (2, 0))], [((0, 1, 0), (175, 4)), ((0, 2, 0), (175, 8))]],
+        [[((0, -1, 0), STONE), ((0, -1, 1), STONE)], [((0, 0, 0), (26, 0)), ((0, 0, 1), (26, 8))]],
+    ]
+    click("creative breaks a holder or one half", 6, lambda n: held[n], lambda at, n: bot.hit(at), 8)
     beds = [STONE, AIR, WATER, (20, 0), (78, 3), (37, 0), (85, 0), (10, 0)]
     ice = lambda n: [[((0, -2, 0), STONE), ((0, -1, 0), beds[n % 8])], [((0, 0, 0), (79, 0))]]
     click("creative breaks ice", 8, ice, lambda at, n: bot.hit(at))
@@ -1119,20 +1132,21 @@ def saved(lab):
         out[name + " back"] = {"events": [e for e in far_events(lab, 0, loaded) if e[0] >= 0], "zero": loaded}
 
     def walk_off():
+        """The player leaves the game: nobody is near any more, and the chunk unloads while the server runs on."""
         t = lab.bot.now
-        lab.run(f"tp probe {FAR + 1500.5} 20 {FAR + 0.5}", settle=0)
-        lab.wait(300)
+        lab.bot.close()
+        time.sleep(15)
         lab.save()
         out["walk saved"] = waiting(lab)
-        lab.wait(300)
+        time.sleep(15)
+        lab.save()
         out["walk saved later"] = waiting(lab)
         return t
 
     def walk_back():
-        print("chunks around the player", len(lab.bot.columns), lab.bot.at, flush=True)
-        t = lab.bot.now
-        lab.go(FAR + 0.5, 20, FAR + 0.5)
-        return t
+        lab.join()
+        time.sleep(2)
+        return next(e[0] for e in lab.bot.events if e[1] == "tick")
 
     part("walk", walk_off, walk_back)
     out["walk snapshot"] = far_view(lab)
@@ -1146,8 +1160,7 @@ def saved(lab):
     def again():
         lab.start()
         end = lab.bot.now
-        import time as clock
-        clock.sleep(2)
+        time.sleep(2)
         lab.ticking = lab.bot.now > end
         out["clock runs on after the restart"] = lab.ticking
         if not lab.ticking:
