@@ -221,10 +221,6 @@ impl StartFinder {
             .collect()
     }
 
-    pub fn surface_height(&self, x: i32, z: i32, worker: &mut StartWorker) -> i32 {
-        self.height(x, z, Surface::World, worker)
-    }
-
     fn height(&self, x: i32, z: i32, surface: Surface, worker: &mut StartWorker) -> i32 {
         let (cx, cz) = (x >> 4, z >> 4);
         self.shape.prepare_chunk(cx, cz, &mut worker.eval);

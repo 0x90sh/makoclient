@@ -1,4 +1,4 @@
-//! Structure starts and single-template pieces for 1.21.11.
+//! Structure starts for 1.21.11.
 //!
 //! Sources:
 //! - Structure sets, structures, biome tags, template pools and templates are read at runtime from
@@ -9,7 +9,6 @@
 //! - Template NBT layout: Minecraft Wiki "Structure file". See [`template`].
 
 pub mod data;
-pub mod igloo;
 pub mod placement;
 pub mod starts;
 pub mod template;
