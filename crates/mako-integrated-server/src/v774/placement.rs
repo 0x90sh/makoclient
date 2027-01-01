@@ -448,6 +448,27 @@ fn stair_shape(
     "straight"
 }
 
+/// The stairs `state` at `at` with the corner that the blocks around them ask for; as they are where one of
+/// these is not known.
+pub(super) fn turned_corner(
+    registry: &BlockRegistry,
+    look: &mut dyn FnMut(BlockPos) -> Option<BlockState>,
+    (at, state): (BlockPos, BlockState),
+) -> BlockState {
+    let Some((facing, half)) = stairs_facing_half(registry, state) else {
+        return state;
+    };
+    let mut unknown = false;
+    let mut cell = |at| {
+        let there = look(at);
+        unknown |= there.is_none();
+        there
+    };
+    let shape = stair_shape(registry, &mut cell, at, facing, half);
+    let turned = registry.with_property(state, "shape", shape);
+    turned.filter(|_| !unknown).unwrap_or(state)
+}
+
 fn stairs(
     registry: &BlockRegistry,
     world: &mut dyn PlacementWorld,

@@ -3,7 +3,7 @@ use mako_protocol::v774::play::BlockPos;
 use mako_world_v774::BlockState;
 
 use super::{Cell, Ground, Kind, supports};
-use crate::v774::joined::{Joined, updated};
+use crate::v774::joined::{self, Joined};
 
 /// Fences, walls, half chests and the like look at the neighbour that changed (`1.21.11-supports`).
 impl Kind for Joined {
@@ -28,7 +28,7 @@ impl Kind for Joined {
         let (x, y, z) = at;
         let there = (BlockPos { x, y, z }, state);
         let registry = ground.registry();
-        let wanted = updated(*self, registry, None, look, there, &[side], &mut boxes);
+        let wanted = joined::after_shape(*self, registry, None, look, there, side, &mut boxes);
         ground.world.ticks.boxes = boxes;
         wanted
     }

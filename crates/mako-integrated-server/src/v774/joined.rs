@@ -14,7 +14,7 @@ use mako_world_v774::position::outline_offset;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, RegistryLookups};
 
 use super::doubled::{is_chest, partner_of};
-use super::placement::{PlacementWorld, beside};
+use super::placement::{PlacementWorld, beside, turned_corner};
 
 const SIDES: [(Direction, &str); 4] = [
     (Direction::North, "north"),
@@ -43,6 +43,7 @@ pub(super) enum Joined {
     Chest,
     Gate,
     Carpet,
+    Stairs,
     Dripstone,
 }
 
@@ -60,6 +61,7 @@ impl Joined {
             _ if name.ends_with("glass_pane") || name.ends_with("_bars") => Self::Pane,
             _ if name.ends_with("_wall") => Self::Wall,
             _ if name.ends_with("_fence_gate") => Self::Gate,
+            _ if name.ends_with("_stairs") => Self::Stairs,
             _ if is_chest(name) => Self::Chest,
             _ => return None,
         })
@@ -316,6 +318,99 @@ fn known(
         .or_else(|| world.block(at.x, at.y, at.z))
 }
 
+/// What the real server makes of `state` at `at`, which is an `own`, after the block at `side` changed
+/// (`1.21.11-supports`). For gates, stairs and carpets that is more than the client expects of them when a
+/// player places something (`updated`).
+pub(super) fn after_shape(
+    own: Joined,
+    registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
+    look: Look<'_>,
+    (at, state): (BlockPos, BlockState),
+    side: Direction,
+    boxes: &mut Vec<Aabb>,
+) -> BlockState {
+    match own {
+        Joined::Gate => gate(registry, look, (at, state), side),
+        Joined::Stairs if SIDES.iter().any(|(s, _)| *s == side) => {
+            turned_corner(registry, look, (at, state))
+        }
+        Joined::Stairs => state,
+        Joined::Carpet => climbing(registry, look, (at, state), boxes),
+        _ => updated(own, registry, tags, look, (at, state), &[side], boxes),
+    }
+}
+
+/// The two sides at the ends of a gate.
+fn ends(registry: &BlockRegistry, gate: BlockState) -> [Direction; 2] {
+    match registry.property(gate, "facing") {
+        Some("north" | "south") => [Direction::East, Direction::West],
+        _ => [Direction::North, Direction::South],
+    }
+}
+
+/// A wall at one end is enough to make a gate lower.
+fn gate(
+    registry: &BlockRegistry,
+    look: Look<'_>,
+    (at, state): (BlockPos, BlockState),
+    side: Direction,
+) -> BlockState {
+    let ends = ends(registry, state);
+    if !ends.contains(&side) {
+        return state;
+    }
+    let there = ends.map(|side| look(beside(at, side)));
+    let is_wall =
+        |there: BlockState| registry.short_name(there).and_then(Joined::of) == Some(Joined::Wall);
+    let value = if there.into_iter().flatten().any(is_wall) {
+        "true"
+    } else if there.contains(&None) {
+        return state;
+    } else {
+        "false"
+    };
+    registry
+        .with_property(state, "in_wall", value)
+        .unwrap_or(state)
+}
+
+/// A pale moss carpet on the ground looks at all four sides again at every change. Its side is tall only
+/// under an upper part. That one only loses sides, and is gone with the last one.
+///
+/// Not recorded: whether a low side becomes tall when an upper part comes. It stays low here.
+fn climbing(
+    registry: &BlockRegistry,
+    look: Look<'_>,
+    (at, state): (BlockPos, BlockState),
+    boxes: &mut Vec<Aabb>,
+) -> BlockState {
+    let is_upper = |state| registry.property(state, "bottom") == Some("false");
+    let above = look(beside(at, Direction::Up)).unwrap_or(AIR);
+    let climbs_on = |key: &str| {
+        registry.short_name(above) == registry.short_name(state)
+            && is_upper(above)
+            && is_joined(registry, above, key)
+    };
+    let mut left = state;
+    for (side, key) in SIDES {
+        let Some(other) = look(beside(at, side)) else {
+            continue;
+        };
+        let now = registry.property(state, key);
+        let value = if !climbed(registry, other, side.opposite(), boxes) {
+            "none"
+        } else if is_upper(state) || (now == Some("tall") && climbs_on(key)) {
+            continue;
+        } else {
+            "low"
+        };
+        left = registry.with_property(left, key, value).unwrap_or(left);
+    }
+    let bare = SIDES.iter().all(|(_, key)| !is_joined(registry, left, key));
+    if is_upper(state) && bare { AIR } else { left }
+}
+
 /// `state` at `at`, which is an `own`, after the blocks at `sides` changed: its arms reach to them. The
 /// block above shapes a wall in any case, and makes grass white. `boxes` is only room to work in.
 pub(super) fn updated(
@@ -353,11 +448,7 @@ pub(super) fn updated(
             if sides.len() == 1 {
                 return state;
             }
-            let across = match registry.property(state, "facing") {
-                Some("north" | "south") => [Direction::East, Direction::West],
-                _ => [Direction::North, Direction::South],
-            };
-            let walls = across.map(|side| {
+            let walls = ends(registry, state).map(|side| {
                 look(beside(at, side))
                     .and_then(|other| registry.short_name(other))
                     .and_then(Joined::of)
@@ -396,6 +487,8 @@ pub(super) fn updated(
             let smokes = registry.short_name(below) == Some("hay_block");
             with("signal_fire", if smokes { "true" } else { "false" })
         }
+        // Placing stairs works out the corners by itself.
+        Joined::Stairs => state,
         // A hanging dripstone ends where something else is put under it.
         Joined::Dripstone => {
             let ends = sides == [Direction::Down]

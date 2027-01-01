@@ -12,11 +12,14 @@ pub(super) const ALL: &[&dyn Kind] = &[
 
     // Supports
     &Joined::Campfire,
+    &Joined::Carpet,
     &Joined::Chest,
+    &Joined::Gate,
     &Joined::NetherBrickFence,
     &Joined::NoteBlock,
     &Joined::Pane,
     &Joined::Snowy,
+    &Joined::Stairs,
     &Joined::String,
     &Joined::Wall,
     &Joined::WoodenFence,
