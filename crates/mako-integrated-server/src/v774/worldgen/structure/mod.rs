@@ -15,5 +15,5 @@ pub mod starts;
 pub mod template;
 
 pub use data::{Placement, Reduction, Structure, StructureData, StructureSet};
-pub use starts::{Start, StartFinder, StartWorker};
+pub use starts::{JigsawStart, Start, StartFinder, StartWorker};
 pub use template::{Rotation, Template};

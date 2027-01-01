@@ -8,16 +8,22 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Mutex, PoisonError};
 
-use mako_integrated_server::v774::worldgen::structure::igloo::{BASE_Y, blocks, igloo};
-use mako_integrated_server::v774::worldgen::structure::placement::large_feature_random;
-use mako_integrated_server::v774::worldgen::structure::{
-    Rotation, StartFinder, StartWorker, StructureData,
-};
-use mako_integrated_server::v774::worldgen::{
-    BiomeTable, PerlinRandom, WorldgenData, seed_from_text,
-};
+use mako_integrated_server::v774::worldgen::structure::{Rotation, StartFinder, StructureData};
+use mako_integrated_server::v774::worldgen::{BiomeTable, WorldgenData, seed_from_text};
 use serde_json::Value;
+
+/// Differences we know about, as `seed|what|structure|cx|cz`. A new one fails the test, and so
+/// does one that is gone: take it off the list then.
+const KNOWN: &[&str] = &[];
+
+/// Every structure of the overworld must show up at least this often, so an empty recording
+/// can't pass.
+const LEAST_STARTS: u32 = 3;
+
+type Key = (String, i32, i32);
 
 fn read_json(path: &Path) -> Value {
     let file = std::fs::File::open(path).expect("golden file");
@@ -32,20 +38,12 @@ fn int(value: &Value) -> i32 {
     value.as_i64().expect("number") as i32
 }
 
-#[derive(Default)]
-struct Tally {
-    hit: u32,
-    missed: u32,
-    extra: u32,
-    examples: Vec<String>,
+fn text(value: &Value) -> &str {
+    value.as_str().expect("text")
 }
 
-impl Tally {
-    fn note(&mut self, text: String) {
-        if self.examples.len() < 8 {
-            self.examples.push(text);
-        }
-    }
+fn list(value: &Value) -> &[Value] {
+    value.as_array().expect("list")
 }
 
 fn rotation_name(rotation: Rotation) -> &'static str {
@@ -57,126 +55,118 @@ fn rotation_name(rotation: Rotation) -> &'static str {
     }
 }
 
-#[derive(Default)]
-struct Templates {
-    igloos: u32,
-    igloo_pieces: u32,
-    blocks: u64,
-    blocks_match: u64,
-    block_examples: Vec<String>,
-    height_fit: BTreeMap<(i32, i32, i32), u32>,
-    ships: u32,
-    ship_rotation: u32,
-    ship_index: BTreeMap<(String, u32), BTreeSet<String>>,
-}
-
-impl Templates {
-    fn igloo(&mut self, finder: &StartFinder, seed: i64, sample: &Value, worker: &mut StartWorker) {
-        let (cx, cz) = (int(&sample["cx"]), int(&sample["cz"]));
-        let built = igloo(seed, cx, cz);
-        let children = sample["children"].as_array().expect("children");
-        self.igloos += 1;
-        let same = children.len() == built.pieces.len()
-            && children.iter().zip(&built.pieces).all(|(c, p)| {
-                c["Template"].as_str() == Some(p.template)
-                    && c["Rot"].as_str() == Some(rotation_name(p.rotation))
-                    && [int(&c["TPX"]), int(&c["TPY"]), int(&c["TPZ"])] == p.position
-            });
-        if !same {
-            println!(
-                "igloo {cx} {cz} pieces differ: {:?} vs {children:?}",
-                built.pieces
-            );
-            return;
-        }
-        self.igloo_pieces += 1;
-        let top_piece = built.pieces.last().expect("top");
-        let Some(top) = children.last() else {
-            return;
-        };
-        let shift = int(&top["BB"][1]) - BASE_Y;
-        for dx in -1..8 {
-            for dz in -1..9 {
-                let [x, _, z] = top_piece.world([dx, 0, dz]);
-                let height = finder.surface_height(x, z, worker);
-                for offset in [-1, 0, 1, 2] {
-                    if height - BASE_Y - offset == shift {
-                        *self.height_fit.entry((dx, dz, offset)).or_default() += 1;
+fn starts_in(finder: &StartFinder, low: (i32, i32), high: (i32, i32)) -> BTreeSet<Key> {
+    let row = AtomicI32::new(low.1);
+    let out = Mutex::new(BTreeSet::new());
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                let mut worker = finder.new_worker();
+                let mut found = Vec::new();
+                loop {
+                    let cz = row.fetch_add(1, Ordering::Relaxed);
+                    if cz > high.1 {
+                        break;
+                    }
+                    for cx in low.0..=high.0 {
+                        found.extend(finder.starts_at(cx, cz, &mut worker));
                     }
                 }
-            }
-        }
-        let mut ours = BTreeMap::new();
-        for piece in &built.pieces {
-            let template = finder.data().template(piece.template).expect("template");
-            blocks(piece, &template, built.basement, |[x, y, z], state| {
-                ours.insert([x, y + shift, z], state);
+                let mut out = out.lock().unwrap_or_else(PoisonError::into_inner);
+                out.extend(found.into_iter().map(|s| (s.structure, s.cx, s.cz)));
             });
         }
-        let theirs: BTreeMap<[i32; 3], &str> = sample["blocks"]
-            .as_array()
-            .expect("blocks")
-            .iter()
-            .map(|b| {
-                (
-                    [int(&b[0]), int(&b[1]), int(&b[2])],
-                    b[3].as_str().expect("state"),
-                )
-            })
-            .collect();
-        for (pos, state) in &ours {
-            let Some(&vanilla) = theirs.get(pos) else {
-                continue;
-            };
-            self.blocks += 1;
-            if vanilla == state {
-                self.blocks_match += 1;
-            } else if self.block_examples.len() < 40 {
-                self.block_examples
-                    .push(format!("{pos:?} vanilla {vanilla} ours {state}"));
-            }
+    });
+    out.into_inner().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[derive(Default)]
+struct Report {
+    equal: BTreeMap<String, u32>,
+    wrong: BTreeMap<String, u32>,
+    differences: BTreeSet<String>,
+}
+
+impl Report {
+    fn note(&mut self, seed: &str, what: &str, key: &Key, equal: bool) {
+        let line = format!("{what} {}", key.0.trim_start_matches("minecraft:"));
+        if equal {
+            *self.equal.entry(line).or_default() += 1;
+        } else {
+            *self.wrong.entry(line).or_default() += 1;
+            let id = key.0.trim_start_matches("minecraft:");
+            self.differences
+                .insert(format!("{seed}|{what}|{id}|{}|{}", key.1, key.2));
         }
     }
+}
 
-    fn shipwreck(&mut self, seed: i64, sample: &Value) {
-        let (cx, cz) = (int(&sample["cx"]), int(&sample["cz"]));
-        let Some(child) = sample["children"].as_array().and_then(|c| c.first()) else {
-            return;
-        };
-        let kind = sample["id"].as_str().expect("id").to_owned();
-        let template = child["Template"].as_str().expect("template");
-        let mut random = large_feature_random(seed, cx, cz);
-        let rotation = Rotation::ALL[random.next_int(4) as usize];
-        self.ships += 1;
-        self.ship_rotation += u32::from(child["Rot"].as_str() == Some(rotation_name(rotation)));
-        let count = if kind == "minecraft:shipwreck" {
-            20
-        } else {
-            11
-        };
-        self.ship_index
-            .entry((kind, random.next_int(count)))
-            .or_default()
-            .insert(template.replace("minecraft:shipwreck/", ""));
+fn compare_locate(finder: &StartFinder, seed: &str, golden: &Value, report: &mut Report) {
+    let mut worker = finder.new_worker();
+    let found: BTreeSet<Key> = list(&golden["locate"])
+        .iter()
+        .filter_map(|query| {
+            let at = query["found"].as_array()?;
+            let id = format!("minecraft:{}", text(&query["structure"]));
+            Some((id, int(&at[0]) >> 4, int(&at[1]) >> 4))
+        })
+        .collect();
+    for key in found {
+        let ours = finder.starts_at(key.1, key.2, &mut worker);
+        let equal = ours.iter().any(|s| s.structure == key.0);
+        report.note(seed, "locate", &key, equal);
     }
+}
 
-    fn report(&self) -> Vec<String> {
-        let mut out = vec![format!(
-            "igloo: {} samples, {} with identical pieces, blocks {} of {} identical",
-            self.igloos, self.igloo_pieces, self.blocks_match, self.blocks
-        )];
-        out.extend(self.block_examples.iter().map(|e| format!("  {e}")));
-        let mut fits: Vec<_> = self.height_fit.iter().collect();
-        fits.sort_by(|a, b| b.1.cmp(a.1));
-        out.push(format!(
-            "igloo height (local x, z, offset) by samples matched: {:?}",
-            &fits[..fits.len().min(10)]
-        ));
-        out.push(format!(
-            "shipwreck: rotation {} of {}; template by second draw {:?}",
-            self.ship_rotation, self.ships, self.ship_index
-        ));
-        out
+fn compare_grid(finder: &StartFinder, seed: &str, golden: &Value, report: &mut Report) {
+    let grid = &golden["grid"];
+    let corner = |v: &Value| (int(&v[0]), int(&v[1]));
+    let ours = starts_in(finder, corner(&grid["low"]), corner(&grid["high"]));
+    let theirs: BTreeSet<Key> = list(&grid["starts"])
+        .iter()
+        .map(|s| (text(&s["id"]).to_owned(), int(&s["cx"]), int(&s["cz"])))
+        .collect();
+    for key in theirs.union(&ours) {
+        match (theirs.contains(key), ours.contains(key)) {
+            (true, true) => report.note(seed, "start", key, true),
+            (true, false) => report.note(seed, "start missing", key, false),
+            _ => report.note(seed, "start too many", key, false),
+        }
+    }
+}
+
+fn compare_jigsaw(finder: &StartFinder, seed: &str, golden: &Value, report: &mut Report) {
+    let mut worker = finder.new_worker();
+    for start in list(&golden["grid"]["starts"]) {
+        let piece = &start["children"][0];
+        if piece["id"].as_str() != Some("minecraft:jigsaw") {
+            continue;
+        }
+        let key = (
+            text(&start["id"]).to_owned(),
+            int(&start["cx"]),
+            int(&start["cz"]),
+        );
+        let ours = finder
+            .data()
+            .structures
+            .get(&key.0)
+            .and_then(|s| finder.jigsaw_start(s, key.1, key.2, &mut worker));
+        let position = ["PosX", "PosY", "PosZ"].map(|k| int(&piece[k]));
+        let location = &piece["pool_element"]["location"];
+        let equal = ours.as_ref().is_some_and(|o| {
+            location.as_str() == Some(o.template.as_str())
+                && piece["rotation"].as_str() == Some(rotation_name(o.rotation))
+                && o.position == position
+        });
+        if !equal {
+            println!(
+                "{key:?}: ours {ours:?}, real {location} {} {position:?}",
+                piece["rotation"]
+            );
+        }
+        report.note(seed, "first piece", &key, equal);
     }
 }
 
@@ -201,102 +191,73 @@ fn structure_starts_match_vanilla() {
         .filter(|p| p.to_string_lossy().ends_with(".structures.json.gz"))
         .collect();
     files.sort();
-    assert!(!files.is_empty(), "no structure golden files");
 
-    let mut located: BTreeMap<String, Tally> = BTreeMap::new();
-    let mut areas: BTreeMap<String, Tally> = BTreeMap::new();
-    let mut templates = Templates::default();
+    let mut report = Report::default();
+    let mut seeds = BTreeSet::new();
     for file in files {
         let golden = read_json(&file);
-        let seed_text = golden["seed"].as_str().expect("seed");
-        let seed = seed_from_text(seed_text).unwrap_or(0);
+        let seed = text(&golden["seed"]).to_owned();
         let finder = StartFinder::new(
             &worldgen,
             data.clone(),
             "minecraft:overworld",
-            seed,
+            seed_from_text(&seed).unwrap_or(0),
             table.clone(),
         )
         .expect("finder");
-        let mut worker = finder.new_worker();
+        compare_locate(&finder, &seed, &golden, &mut report);
+        compare_grid(&finder, &seed, &golden, &mut report);
+        compare_jigsaw(&finder, &seed, &golden, &mut report);
+        seeds.insert(seed);
+    }
 
-        for query in golden["locate"].as_array().expect("locate") {
-            let Some(found) = query["found"].as_array() else {
-                continue;
+    let lines: BTreeSet<&String> = report.equal.keys().chain(report.wrong.keys()).collect();
+    for line in lines {
+        let equal = report.equal.get(line).copied().unwrap_or(0);
+        let wrong = report.wrong.get(line).copied().unwrap_or(0);
+        println!("{line}: {equal} equal, {wrong} not");
+    }
+    let (equal, wrong) = ["start", "start missing", "start too many"]
+        .iter()
+        .map(|what| {
+            let sum = |map: &BTreeMap<String, u32>| -> u32 {
+                map.iter()
+                    .filter(|(line, _)| line.rsplit_once(' ').is_some_and(|(w, _)| w == *what))
+                    .map(|(_, n)| n)
+                    .sum()
             };
-            let id = format!("minecraft:{}", query["structure"].as_str().expect("name"));
-            let (cx, cz) = (int(&found[0]) >> 4, int(&found[1]) >> 4);
-            let tally = located.entry(id.clone()).or_default();
-            if finder
-                .starts_at(cx, cz, &mut worker)
-                .iter()
-                .any(|s| s.structure == id)
-            {
-                tally.hit += 1;
-            } else {
-                tally.missed += 1;
-                tally.note(format!("seed {seed_text} chunk {cx} {cz}"));
-            }
-        }
+            (sum(&report.equal), sum(&report.wrong))
+        })
+        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    println!(
+        "starts in the squares: {equal} of {} equal ({:.2} %)",
+        equal + wrong,
+        100.0 * f64::from(equal) / f64::from(equal + wrong)
+    );
 
-        for sample in golden["samples"].as_array().expect("samples") {
-            match sample["id"].as_str() {
-                Some("minecraft:igloo") => templates.igloo(&finder, seed, sample, &mut worker),
-                Some("minecraft:shipwreck" | "minecraft:shipwreck_beached") => {
-                    templates.shipwreck(seed, sample);
-                }
-                _ => {}
-            }
-        }
-
-        for area in golden["areas"].as_array().expect("areas") {
-            let center = (int(&area["center"][0]), int(&area["center"][1]));
-            let radius = int(&area["radius"]);
-            let theirs: BTreeSet<(String, i32, i32)> = area["starts"]
-                .as_array()
-                .expect("starts")
-                .iter()
-                .map(|s| {
-                    (
-                        s["id"].as_str().expect("id").to_owned(),
-                        int(&s["cx"]),
-                        int(&s["cz"]),
-                    )
-                })
-                .collect();
-            let mut ours = BTreeSet::new();
-            for cz in center.1 - radius..center.1 + radius {
-                for cx in center.0 - radius..center.0 + radius {
-                    for start in finder.starts_at(cx, cz, &mut worker) {
-                        ours.insert((start.structure, start.cx, start.cz));
-                    }
-                }
-            }
-            for key in theirs.union(&ours) {
-                let tally = areas.entry(key.0.clone()).or_default();
-                match (theirs.contains(key), ours.contains(key)) {
-                    (true, true) => tally.hit += 1,
-                    (true, false) => {
-                        tally.missed += 1;
-                        tally.note(format!("seed {seed_text} missed {} {}", key.1, key.2));
-                    }
-                    _ => {
-                        tally.extra += 1;
-                        tally.note(format!("seed {seed_text} extra {} {}", key.1, key.2));
-                    }
-                }
-            }
+    assert!(seeds.len() >= 3, "only {} seeds recorded", seeds.len());
+    for (id, structure) in &data.structures {
+        let everywhere = ["minecraft:stronghold"];
+        let name = id.trim_start_matches("minecraft:");
+        let seen: u32 = ["locate", "start"]
+            .iter()
+            .filter_map(|what| report.equal.get(&format!("{what} {name}")))
+            .sum();
+        let overworld = structure
+            .biomes
+            .iter()
+            .any(|b| b == "minecraft:plains" || b == "minecraft:deep_dark");
+        if overworld || everywhere.contains(&id.as_str()) {
+            assert!(seen >= LEAST_STARTS, "{id} was compared only {seen} times");
         }
     }
-    for line in templates.report() {
-        println!("{line}");
-    }
-    for (title, tallies) in [("locate", &located), ("areas", &areas)] {
-        for (id, t) in tallies {
-            println!(
-                "{title} {id}: {} match, {} missed, {} extra {:?}",
-                t.hit, t.missed, t.extra, t.examples
-            );
-        }
-    }
+    let known: BTreeSet<String> = KNOWN
+        .iter()
+        .filter(|k| k.split('|').next().is_some_and(|s| seeds.contains(s)))
+        .map(|k| (*k).to_owned())
+        .collect();
+    let new: Vec<_> = report.differences.difference(&known).collect();
+    let gone: Vec<_> = known.difference(&report.differences).collect();
+    assert!(new.is_empty(), "new differences: {new:#?}");
+    assert!(gone.is_empty(), "no longer different: {gone:#?}");
 }

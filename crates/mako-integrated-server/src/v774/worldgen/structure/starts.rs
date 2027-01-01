@@ -37,6 +37,14 @@ pub struct Start {
     pub cz: i32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JigsawStart {
+    pub template: String,
+    pub rotation: Rotation,
+    pub position: [i32; 3],
+    center: (i32, i32, i32),
+}
+
 pub struct StartFinder {
     seed: i64,
     data: StructureData,
@@ -248,8 +256,8 @@ impl StartFinder {
     ) -> bool {
         let (x, z) = (cx * 16 + 8, cz * 16 + 8);
         let (x, y, z) = match structure.kind.as_str() {
-            "minecraft:jigsaw" => match self.jigsaw_center(structure, cx, cz, worker) {
-                Some(point) => point,
+            "minecraft:jigsaw" => match self.jigsaw_start(structure, cx, cz, worker) {
+                Some(start) => start.center,
                 None => return false,
             },
             "minecraft:ocean_monument" => return self.monument_allows(structure, x, z, worker),
@@ -302,13 +310,13 @@ impl StartFinder {
         true
     }
 
-    fn jigsaw_center(
+    pub fn jigsaw_start(
         &self,
         structure: &Structure,
         cx: i32,
         cz: i32,
         worker: &mut StartWorker,
-    ) -> Option<(i32, i32, i32)> {
+    ) -> Option<JigsawStart> {
         let json = &structure.json;
         let mut random = large_feature_random(self.seed, cx, cz);
         let start = json.get("start_height")?;
@@ -365,6 +373,11 @@ impl StartFinder {
         if json.get("project_start_to_heightmap").is_some() {
             y += self.height(x, z, Surface::World, worker);
         }
-        Some((x, y, z))
+        Some(JigsawStart {
+            template: full_id(location),
+            rotation,
+            position: [cx * 16 - moved[0], y, cz * 16 - moved[2]],
+            center: (x, y, z),
+        })
     }
 }
