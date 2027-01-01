@@ -1,0 +1,260 @@
+{
+ "dims": {
+  "r0a": {
+   "carvers": [
+    {
+     "type": "minecraft:cave",
+     "config": {
+      "probability": 0.05,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -500
+       },
+       "max_inclusive": {
+        "absolute": 499
+       }
+      },
+      "yScale": 0.5,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "horizontal_radius_multiplier": 1.0,
+      "vertical_radius_multiplier": 1.0,
+      "floor_level": -1.0
+     }
+    }
+   ],
+   "range": [
+    -512,
+    1024
+   ],
+   "radius": 16
+  },
+  "r0b": {
+   "carvers": [
+    {
+     "type": "minecraft:cave",
+     "config": {
+      "probability": 0.05,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -500
+       },
+       "max_inclusive": {
+        "absolute": 499
+       }
+      },
+      "yScale": 0.5,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "horizontal_radius_multiplier": 1.0,
+      "vertical_radius_multiplier": 1.0,
+      "floor_level": -1.0
+     }
+    }
+   ],
+   "range": [
+    -512,
+    1024
+   ],
+   "radius": 16
+  },
+  "p0": {
+   "carvers": [
+    {
+     "type": "minecraft:cave",
+     "config": {
+      "probability": 0.01,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -500
+       },
+       "max_inclusive": {
+        "absolute": 499
+       }
+      },
+      "yScale": 0.5,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "horizontal_radius_multiplier": 1.0,
+      "vertical_radius_multiplier": 1.0,
+      "floor_level": -1.0
+     }
+    }
+   ],
+   "range": [
+    -512,
+    1024
+   ],
+   "radius": 8
+  },
+  "p1": {
+   "carvers": [
+    {
+     "type": "minecraft:cave",
+     "config": {
+      "probability": 0.03,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -500
+       },
+       "max_inclusive": {
+        "absolute": 499
+       }
+      },
+      "yScale": 0.5,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "horizontal_radius_multiplier": 1.0,
+      "vertical_radius_multiplier": 1.0,
+      "floor_level": -1.0
+     }
+    }
+   ],
+   "range": [
+    -512,
+    1024
+   ],
+   "radius": 8
+  },
+  "p2": {
+   "carvers": [
+    {
+     "type": "minecraft:cave",
+     "config": {
+      "probability": 0.1,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -500
+       },
+       "max_inclusive": {
+        "absolute": 499
+       }
+      },
+      "yScale": 0.5,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "horizontal_radius_multiplier": 1.0,
+      "vertical_radius_multiplier": 1.0,
+      "floor_level": -1.0
+     }
+    }
+   ],
+   "range": [
+    -512,
+    1024
+   ],
+   "radius": 8
+  },
+  "p3": {
+   "carvers": [
+    {
+     "type": "minecraft:cave",
+     "config": {
+      "probability": 0.3,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -500
+       },
+       "max_inclusive": {
+        "absolute": 499
+       }
+      },
+      "yScale": 0.5,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "horizontal_radius_multiplier": 1.0,
+      "vertical_radius_multiplier": 1.0,
+      "floor_level": -1.0
+     }
+    }
+   ],
+   "range": [
+    -512,
+    1024
+   ],
+   "radius": 8
+  },
+  "p4": {
+   "carvers": [
+    {
+     "type": "minecraft:cave",
+     "config": {
+      "probability": 0.6,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -500
+       },
+       "max_inclusive": {
+        "absolute": 499
+       }
+      },
+      "yScale": 0.5,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "horizontal_radius_multiplier": 1.0,
+      "vertical_radius_multiplier": 1.0,
+      "floor_level": -1.0
+     }
+    }
+   ],
+   "range": [
+    -512,
+    1024
+   ],
+   "radius": 8
+  },
+  "every": {
+   "carvers": [
+    {
+     "type": "minecraft:cave",
+     "config": {
+      "probability": 1.0,
+      "y": {
+       "type": "minecraft:uniform",
+       "min_inclusive": {
+        "absolute": -500
+       },
+       "max_inclusive": {
+        "absolute": 499
+       }
+      },
+      "yScale": 0.5,
+      "lava_level": {
+       "absolute": -200
+      },
+      "replaceable": "#minecraft:overworld_carver_replaceables",
+      "horizontal_radius_multiplier": 1.0,
+      "vertical_radius_multiplier": 1.0,
+      "floor_level": -1.0
+     }
+    }
+   ],
+   "range": [
+    -512,
+    1024
+   ],
+   "radius": 8
+  }
+ }
+}

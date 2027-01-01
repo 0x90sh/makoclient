@@ -349,6 +349,47 @@ def edges():
     save("edges", dims)
 
 
+def cave(p=1.0, y=None, ys=0.5, hr=1.0, vr=1.0, fl=-1.0, lava=None, rep="#minecraft:overworld_carver_replaceables", kind="cave"):
+    return {
+        "type": "minecraft:" + kind,
+        "config": {
+            "probability": p, "y": y or {"absolute": 100}, "yScale": ys, "lava_level": lava or ALL_AIR, "replaceable": rep,
+            "horizontal_radius_multiplier": hr, "vertical_radius_multiplier": vr, "floor_level": fl,
+        },
+    }
+
+
+# A world of 1024 blocks: shapes of one chunk lie at heights of their own.
+TALL = [-512, 1024]
+CAVE_LOW = -500
+
+
+def cave_first():
+    """R0, C1 and C8 for caves."""
+    spread = height(CAVE_LOW, CAVE_LOW + 999)
+    dims = {"r0a": dim(cave(p=0.05, y=spread), range=TALL, radius=16), "r0b": dim(cave(p=0.05, y=spread), range=TALL, radius=16)}
+    for i, p in enumerate((0.01, 0.03, 0.1, 0.3, 0.6)):
+        dims[f"p{i}"] = dim(cave(p=p, y=spread), range=TALL, radius=8)
+    dims["every"] = dim(cave(p=1.0, y=spread), range=TALL, radius=8)
+    save("cave_first", dims)
+
+
+def cave_states():
+    """C3: the height of each shape drawn from ranges that share no factor."""
+    save("cave_states", {f"m{n}": dim(cave(p=0.05, y=height(CAVE_LOW, CAVE_LOW + n - 1)), range=TALL, radius=16) for n in (512, 1000, 997, 991, 983, 977)})
+
+
+def cave_fields():
+    """C5 and C6: one field moved at a time."""
+    base = dict(p=0.03, y=height(CAVE_LOW, CAVE_LOW + 999))
+    moves = {"fl": (-0.7, -0.4, 0.0, 0.5), "ys": (0.1, 1.0, 2.0), "hr": (0.5, 2.0, 4.0), "vr": (0.5, 2.0, 4.0)}
+    dims = {"base": dim(cave(**base), range=TALL, radius=16)}
+    for field, values in moves.items():
+        for i, v in enumerate(values):
+            dims[f"{field}{i}"] = dim(cave(**dict(base, **{field: v})), range=TALL, radius=16)
+    save("cave_fields", dims)
+
+
 if __name__ == "__main__":
     os.makedirs(os.path.join(HERE, "probes"), exist_ok=True)
     first()
@@ -370,3 +411,6 @@ if __name__ == "__main__":
     skin()
     skin2()
     edges()
+    cave_first()
+    cave_states()
+    cave_fields()
