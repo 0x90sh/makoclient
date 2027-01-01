@@ -56,9 +56,13 @@ class Rcon:
     """https://minecraft.wiki/w/RCON"""
 
     def __init__(self, port, password):
-        self.sock = socket.create_connection(("127.0.0.1", port), timeout=600)
+        self.port, self.password = port, password
+        self.connect()
+
+    def connect(self):
+        self.sock = socket.create_connection(("127.0.0.1", self.port), timeout=600)
         self.number = 0
-        self.packet(3, password)
+        self.packet(3, self.password)
 
     def packet(self, kind, text):
         self.number += 1
@@ -81,6 +85,16 @@ class Rcon:
 
     def __call__(self, command):
         return self.packet(2, command)
+
+    def again(self, command):
+        """For commands that may run twice: the server sometimes closes the connection after thousands of them."""
+        for _ in range(3):
+            try:
+                return self(command)
+            except (SystemExit, OSError) as error:
+                print(f"rcon: {error}, connecting again", flush=True)
+                self.connect()
+        raise SystemExit("rcon is gone")
 
 
 class Probe:
@@ -165,18 +179,32 @@ class Probe:
         parts = [lines[i : i + GROUP] for i in range(0, len(lines), GROUP)] or [[]]
         return [self.function(f"{name}{i}", part) for i, part in enumerate(parts)]
 
-    def load(self, dimension, chunks):
-        chunks = sorted(set(chunks))
-        for cx, cz in chunks:
-            self.run(f"execute in {dimension} run forceload add {cx * 16} {cz * 16}")
-        for cx, cz in chunks:
-            for _ in range(6000):
-                answer = self.run(f"execute in {dimension} if loaded {cx * 16} 0 {cz * 16}")
-                if "passed" in answer:
-                    break
-                time.sleep(0.05)
-            else:
-                raise SystemExit(f"chunk {cx} {cz} of {dimension} does not load: {answer}")
+    def loader(self, name, wanted):
+        """Loads chunks ({dimension: {(cx, cz)}}) for as long as `unload` is not called."""
+        wanted = {dimension: sorted(set(chunks)) for dimension, chunks in wanted.items()}
+        add = self.groups(f"{name}_load", [
+            f"execute in {dimension} run forceload add {cx * 16} {cz * 16}"
+            for dimension, chunks in wanted.items() for cx, cz in chunks
+        ])
+        look = self.groups(f"{name}_wait", [
+            f"execute in {dimension} unless loaded {cx * 16} 0 {cz * 16} run scoreboard players add #miss n 1"
+            for dimension, chunks in wanted.items() for cx, cz in chunks
+        ])
+
+        def load():
+            for function in add:
+                self.call(function)
+            for _ in range(600):
+                self.run("scoreboard players set #miss n 0")
+                for function in look:
+                    self.call(function)
+                missing = self.score("#miss")
+                if not missing:
+                    return
+                time.sleep(1)
+            raise SystemExit(f"{missing} chunks do not load")
+
+        return load
 
     def unload(self, dimension):
         self.run(f"execute in {dimension} run forceload remove all")
@@ -189,7 +217,10 @@ class Probe:
             time.sleep(0.1)
 
     def now(self):
-        return int(self.run("scoreboard players get #t n").split(" has ")[1].split()[0])
+        return self.score("#t")
+
+    def score(self, name):
+        return int(self.run.again(f"scoreboard players get {name} n").split(" has ")[1].split()[0])
 
     def blocks(self, dimension, chunks):
         """{(cx, cz): {section y: (indices, palette)}} of the saved world, without empty sections."""
@@ -383,12 +414,12 @@ def break_scenes():
     return out
 
 
-def block_scenes(probe, name, scenes):
+def block_scenes(probe, name, scenes, height):
     """Builds all scenes without block updates, freezes the world, does what each says, and looks twice."""
     per_row = 32
     for i, one in enumerate(scenes):
         low = one.get("low", (-2, 0, -2))
-        one["at"] = ((i % per_row) * 48 + 16 - low[0], 100, (i // per_row) * 48 + 16 - low[2])
+        one["at"] = ((i % per_row) * 48 + 16 - low[0], height, (i // per_row) * 48 + 16 - low[2])
     build, act = [], []
     for one in scenes:
         x0, y0, z0 = one["at"]
@@ -413,6 +444,8 @@ def block_scenes(probe, name, scenes):
                 out |= set(itertools.product(range(low[0] >> 4, (high[0] >> 4) + 1), range(low[2] >> 4, (high[2] >> 4) + 1)))
         return out
 
+    load = probe.loader(name, {dimension: chunks(dimension) for dimension in (OVER, NETHER, END)})
+
     def look(key):
         for dimension in (OVER, NETHER, END):
             found = probe.blocks(dimension, chunks(dimension))
@@ -422,8 +455,7 @@ def block_scenes(probe, name, scenes):
                     one[key] = {f"{x - x0} {y - y0} {z - z0}": s for (x, y, z), s in non_air(found, *box(one)).items()}
 
     def measure():
-        for dimension in (OVER, NETHER, END):
-            probe.load(dimension, chunks(dimension))
+        load()
         probe.run("tick freeze")
         for function in build:
             probe.call(function)
@@ -592,10 +624,10 @@ def travel(probe):
             add(f"turned {yaw}", "pig", f"NoGravity:1b,NoAI:1b,Rotation:[{yaw}f,20f]", there=there)
             add(f"moving {yaw}", "item", f"{stone},Motion:[0.01,0.002,0.004],Rotation:[{yaw}f,20f]", there=there, every=True)
     build, go = probe.groups("travel_build", build), probe.groups("travel_go", go)
+    load = probe.loader("travel", {OVER: chunks, NETHER: far})
 
     def measure():
-        probe.load(OVER, chunks)
-        probe.load(NETHER, far)
+        load()
         for function in build:
             probe.call(function)
         probe.ticks(5)
@@ -693,10 +725,10 @@ def search(probe):
         go.append(summon(one, *place, "item", number, stone, "o" if letter == "n" else "n"))
         cases.append({"to": two, "source": source, "placed": place, "target": target, "candidates": candidates})
     build, go = probe.groups("search_build", build), probe.groups("search_go", go)
+    load = probe.loader("search", near)
 
     def measure():
-        for dimension in (OVER, NETHER):
-            probe.load(dimension, near[dimension])
+        load()
         for function in build:
             probe.call(function)
         probe.ticks(5)
@@ -791,10 +823,10 @@ def create(probe):
         go.append(summon(one, *place, "item", number, stone, "o" if letter == "n" else "n"))
         cases.append({"name": name, "to": two, "source": source, "axis": axis, "placed": place, "target": target, "boxes": boxes})
     build, go = probe.groups("create_build", build), probe.groups("create_go", go)
+    load = probe.loader("create", near)
 
     def measure():
-        for dimension in (OVER, NETHER):
-            probe.load(dimension, near[dimension])
+        load()
         for function in build:
             probe.call(function)
 
@@ -916,12 +948,15 @@ def player(probe):
             build.append(f"execute in {dimension} run fill {px - 6} 68 {pz - 6} {px + 6} 69 {pz + 6} minecraft:stone")
             build += portal_commands(dimension, px, y, pz, *shape)
     build = probe.groups("player_build", build)
+    near = {OVER: set(), NETHER: set()}
+    for x, _, z in spots:
+        near[OVER] |= around(x, z, 8)
+        near[NETHER] |= around(x // 8, z // 8, 8)
+    load = probe.loader("player", near)
 
     def measure():
         log = []
-        for i, (x, y, z) in enumerate(spots):
-            probe.load(OVER, around(x, z, 8))
-            probe.load(NETHER, around(x // 8, z // 8, 8))
+        load()
         for function in build:
             probe.call(function)
         probe.run("setworldspawn 0 70 4091")
@@ -939,10 +974,14 @@ def player(probe):
             answer = probe.run(text)
             log.append({"ms": int(time.monotonic() * 1000), "command": text, "answer": answer})
 
-        def into(name, i, offset=(1.0, 0.0, 0.5), yaw=0, pitch=0, dimension=OVER):
+        def into(name, i, offset=(1.0, 0.0, 0.5), yaw=0, pitch=0, dimension=OVER, wait=2):
             x, y, z = spots[i]
             if dimension == NETHER:
                 x, z = x // 8, z // 8
+            if name == "Anna" and wait:
+                # The pause after a journey has to be over.
+                act(f"execute in {dimension} run tp {name} {x + 1.0} {y + 0.0} {z - 3.0} {yaw} {pitch}")
+                time.sleep(wait)
             act(f"execute in {dimension} run tp {name} {x + offset[0]} {y + offset[1]} {z + offset[2]} {yaw} {pitch}")
 
         def mark(text):
@@ -957,7 +996,7 @@ def player(probe):
         act("gamemode spectator Ben")
         mark("survival, Ben watches the way in")
         into("Ben", 0, (4, 2, 3))
-        into("Anna", 0, (1.0, 0.0, -3.0))
+        into("Anna", 0, (1.0, 0.0, -3.0), wait=0)
         time.sleep(3)
         into("Anna", 0, yaw=30, pitch=10)
         time.sleep(8)
@@ -1019,7 +1058,7 @@ def player(probe):
         mark("from one portal to the next while it waits")
         into("Anna", 11)
         time.sleep(2)
-        into("Anna", 12)
+        into("Anna", 12, wait=0)
         time.sleep(7)
         mark("with effects, experience, a horse")
         act("effect give Anna minecraft:speed 600 1")
@@ -1030,12 +1069,15 @@ def player(probe):
         time.sleep(7)
         act("weather clear")
         x, y, z = spots[14]
-        act(f'execute in {OVER} run summon minecraft:horse {x + 1} {y} {z + 0.5} {{Tame:1b,NoAI:1b,Tags:["w","in_o","c0","every"]}}')
-        into("Anna", 14, (1.0, 0.0, -2.0))
+        act(f'execute in {OVER} run summon minecraft:horse {x + 1} {y} {z - 2.5} {{Tame:1b,NoAI:1b,Tags:["w","in_o","c0","every"]}}')
+        into("Anna", 14, (1.0, 0.0, -2.0), wait=0)
         time.sleep(1)
         act("ride Anna mount @e[type=minecraft:horse,limit=1]")
-        time.sleep(24)
+        time.sleep(1)
+        act(f"execute in {OVER} run tp @e[type=minecraft:horse] {x + 1.0} {y} {z + 0.5}")
+        time.sleep(10)
         act("ride Anna dismount")
+        act("kill @e[type=minecraft:horse]")
         mark("death in the Nether")
         act(f"execute in {NETHER} run tp Anna {spots[15][0] // 8 + 4} 70 {spots[15][2] // 8 + 4}")
         time.sleep(3)
@@ -1071,8 +1113,8 @@ def player(probe):
 
 
 PARTS = {
-    "frames": lambda probe: block_scenes(probe, "frames", frame_scenes()),
-    "break": lambda probe: block_scenes(probe, "break", break_scenes()),
+    "frames": lambda probe: block_scenes(probe, "frames", frame_scenes(), 100),
+    "break": lambda probe: block_scenes(probe, "break", break_scenes(), 50),
     "travel": travel,
     "search": search,
     "create": create,
