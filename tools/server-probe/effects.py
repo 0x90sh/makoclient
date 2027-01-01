@@ -12,6 +12,7 @@ OUT/scenes.jsonl has one line per scene: what was played, and `log`, a list of
 OUT/files.json has the player's saved file after it left with effects.
 
 Usage: effects.py --work DIR --out DIR [--only PREFIX ...]
+       effects.py --reduce DIR --out FILE    the scenes of crates/mako-difftest/tests/effects_1211.rs, small
 """
 
 import argparse
@@ -20,7 +21,7 @@ import gzip
 import importlib.util
 import json
 import os
-import queue
+import re
 import shutil
 import struct
 import sys
@@ -633,12 +634,174 @@ class World:
         return {**played, "fine": fine, "ids": ids, "log": logs[0], "seen": logs[1]}
 
 
+# ---------------------------------------------------------------- the trace for our own server
+
+KEPT = (
+    "each_", "stack_", "flags_", "tick_", "absorption_", "health_boost_", "damage_", "water_", "fall_", "totem_", "clear_all",
+    "eat_", "contents_", "mode_", "peaceful", "saturation_amount", "infinite_", "boost_", "partly_", "resisted_", "full_", "dead_waits",
+)  # fmt: skip
+# The same again, or nothing that our test asks for.
+LEFT_OUT = re.compile(
+    r"tick_\w+_6|tick_hunger_[24]|tick_saturation_.*|water_(none|out|water_breathing_late)|health_boost_1|absorption_[13]|"
+    r"eat_(chicken|rotten_flesh|poisonous_potato|apple_creative|.*_plain|.*_creative|potion_(water|awkward))"
+)
+
+
+class Body:
+    def __init__(self, text):
+        self.data, self.at = bytes.fromhex(text), 0
+
+    def varint(self):
+        value, self.at = guest.read_varint(self.data, self.at)
+        return value - (1 << 32) if value >= 1 << 31 else value
+
+    def string(self):
+        value, self.at = guest.read_string(self.data, self.at)
+        return value
+
+    def take(self, kind):
+        size = struct.calcsize(">" + kind)
+        self.at += size
+        return struct.unpack(">" + kind, self.data[self.at - size : self.at])[0]
+
+
+def told(packet, text, names, me):
+    """What a packet says about the player and its effects, or None."""
+    body = Body(text)
+    effect, attribute, particle = (names[kind] for kind in ("mob_effect", "attribute", "particle_type"))
+    if packet == 0x66:
+        return ["health", body.take("f"), body.varint(), body.take("f")]
+    if packet == 0x22:
+        event = [body.take("i"), body.take("b")]
+        return ["event", event[1]] if event[0] == me and event[1] in (3, 35) else None
+    if packet not in (0x82, 0x4C, 0x81, 0x61, 0x19) or body.varint() != me:
+        return None
+    if packet == 0x82:
+        return ["effect", effect[body.varint()], body.varint(), body.varint(), body.take("B")]
+    if packet == 0x4C:
+        return ["remove", effect[body.varint()]]
+    if packet == 0x19:
+        return ["damage", body.varint()]
+    if packet == 0x81:
+        out = []
+        for _ in range(body.varint()):
+            name, base = attribute[body.varint()], body.take("d")
+            modifiers = [[body.string(), body.take("d"), body.take("b")] for _ in range(body.varint())]
+            out.append([name, base, modifiers])
+        return ["attributes", sorted(out)]
+    out = {}
+    while body.at < len(body.data):
+        index = body.take("B")
+        if index == 255:
+            break
+        kind = body.varint()
+        if kind == 17:
+            shown = []
+            for _ in range(body.varint()):
+                name = particle[body.varint()]
+                shown.append([name, body.take("i")] if name == "entity_effect" else [name])
+            out["particles"] = sorted(shown, key=str)
+        elif kind in (0, 1, 3, 8):
+            value = {0: lambda: body.take("b"), 1: body.varint, 3: lambda: body.take("f"), 8: lambda: bool(body.take("B"))}[kind]()
+            name = {0: "flags", 11: "ambient", 17: "absorption"}.get(index)
+            if name:
+                out[name] = value
+        else:
+            break
+    return ["data", out] if out else None
+
+
+def step(command):
+    """A command of a scene in a few words, or None when our test cannot do it."""
+    found = re.fullmatch(r"effect give \S+ (\S+) (\S+) (\d+)( true)?", command)
+    if found:
+        name, seconds, amplifier, hidden = found.groups()
+        ticks = -1 if seconds == "infinite" else int(seconds) * (1 if name in ("instant_health", "instant_damage", "saturation") else 20)
+        return ["give", name, int(amplifier), ticks, 0 if hidden else 6]
+    if "area_effect_cloud" in command and "custom_effects" in command:
+        out = []
+        for one in re.findall(r"\{(id:[^{}]*)\}", command):
+            has = dict(part.split(":") for part in one.split(","))
+            shown = has.get("show_particles", "1b") == "1b"
+            icon = has.get("show_icon", "1b" if shown else "0b") == "1b"
+            flags = (has.get("ambient") == "1b") + 2 * shown + 4 * icon
+            out.append(["give", has["id"], int(has.get("amplifier", "0b")[:-1]), int(has["duration"]), flags])
+        return ["cloud", out]
+    found = re.fullmatch(r"damage \S+ ([\d.]+) (\w+)", command)
+    if found:
+        return ["hurt", float(found[1]), found[2]]
+    found = re.fullmatch(r"effect clear \S+( \w+)?", command)
+    if found:
+        return ["clear", (found[1] or " ")[1:]]
+    return ["command", command.replace(ME, "@s")]
+
+
+def reduce(source, target):
+    def only(name):
+        return glob.glob(os.path.join(source, "**", name), recursive=True)
+
+    with open(only("ids.json")[0]) as f:
+        ids = json.load(f)
+    names = {kind: {number: name for name, number in entries.items()} for kind, entries in ids.items()}
+    scenes = {}
+    for path in only("scenes.jsonl"):
+        with open(path) as f:
+            for played in map(json.loads, f):
+                if not played["name"].startswith(KEPT) or LEFT_OUT.fullmatch(played["name"]) or not played["fine"]:
+                    continue
+                steps, clouds = [], set()
+                for tick, commands in sorted(played["commands"].items(), key=lambda item: int(item[0])):
+                    for command in commands:
+                        done = step(command)
+                        if done[0] == "cloud":
+                            clouds.add(int(tick) + 4)
+                            steps += [[int(tick) + 4, *one] for one in done[1]]
+                        else:
+                            steps.append([int(tick), *done])
+                steps += [[int(tick), "act", *act] for tick, acts in played["acts"].items() for act in acts]
+                me = played["ids"][0]
+                heard, state, tick, last = [], [], None, None
+                for entry in played["log"]:
+                    if entry[0] == "t":
+                        tick = entry[1]
+                        now = [float(v.rstrip("sfd") or 0) for v in entry[2:8]]
+                        now = [int(v) if v == int(v) else v for v in now]
+                        if now != last:
+                            state.append([tick, *now])
+                        last = now
+                        continue
+                    said = told(entry[2], entry[3], names, me)
+                    if said:
+                        heard.append([tick, *said])
+                # A cloud gives after the entities were told about, a command before: as if a command did it.
+                for one in heard:
+                    if one[0] - 1 in clouds and one[1] in ("data", "attributes"):
+                        one[0] -= 1
+                scenes[played["name"]] = {"length": played["length"], "setup": [c.replace(ME, "@s") for c in played["setup"]],
+                    "steps": steps, "told": heard, "state": state}  # fmt: skip
+    kept = {
+        "effects": ids["mob_effect"],
+        "potions": ids["potion"],
+        "attributes": {k: v for k, v in ids["attribute"].items()},
+        "particles": {k: ids["particle_type"][k] for k in sorted({p[0] for s in scenes.values() for one in s["told"]
+            if one[1] == "data" for p in one[2].get("particles", [])})},
+    }  # fmt: skip
+    with open(target, "w", newline="\n") as f:
+        f.write("{" + ",\n".join(f"{json.dumps(k)}:{json.dumps(v, separators=(',', ':'))}" for k, v in kept.items()))
+        f.write(',\n"scenes":{\n')
+        f.write(",\n".join(f"{json.dumps(k)}:{json.dumps(v, separators=(',', ':'))}" for k, v in scenes.items()) + "}}\n")
+    print(f"{len(scenes)} scenes, {os.path.getsize(target)} bytes")
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--work", required=True)
+    parser.add_argument("--work")
+    parser.add_argument("--reduce")
     parser.add_argument("--out", required=True)
     parser.add_argument("--only", nargs="*", default=[])
     args = parser.parse_args()
+    if args.reduce:
+        return reduce(args.reduce, args.out)
     os.makedirs(args.out, exist_ok=True)
     os.makedirs(args.work, exist_ok=True)
     server_jar, _ = oracle.fetch_jars("1.21.11", args.work)
