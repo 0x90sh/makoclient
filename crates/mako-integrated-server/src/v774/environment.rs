@@ -1,13 +1,12 @@
 //! What a player's body is in: water, lava, fire, cactus, a wall, rain, the space under the world.
 
+use mako_physics_v774::Dimensions;
 use mako_world_v774::{BlockRegistry, BlockState};
 
 use super::vitals::Surroundings;
 use super::world::ServerWorld;
 
 const HALF_WIDTH: f64 = 0.3;
-const HEIGHT: f64 = 1.8;
-const EYE_HEIGHT: f64 = 1.62;
 /// Half the width of the box a head can be stuck in (the Wiki's Suffocation: 80 % of the hitbox).
 const HEAD_HALF_WIDTH: f64 = 0.24;
 const SKIN: f64 = 1.0e-5;
@@ -106,13 +105,16 @@ pub fn touches_water(
     })
 }
 
+/// `size` is the one of the pose the body is in.
 pub fn surroundings(
     world: &mut ServerWorld,
     blocks: &BlockRegistry,
     position: [f64; 3],
+    size: Dimensions,
     raining: bool,
 ) -> Surroundings {
     let [x, y, z] = position;
+    let (height, eye_height) = (f64::from(size.height), f64::from(size.eye_height));
     let mut around = Surroundings {
         below_world: y < f64::from(world.dimension().min_y - VOID_DEPTH),
         ..Surroundings::default()
@@ -120,7 +122,7 @@ pub fn surroundings(
     let from = [x - HALF_WIDTH + SKIN, y + SKIN, z - HALF_WIDTH + SKIN];
     let to = [
         x + HALF_WIDTH - SKIN,
-        y + HEIGHT - SKIN,
+        y + height - SKIN,
         z + HALF_WIDTH - SKIN,
     ];
     for cell in cells(from, to) {
@@ -143,8 +145,8 @@ pub fn surroundings(
             around.in_water = true;
         }
     }
-    let eye = y + EYE_HEIGHT;
-    around.eyes_in_water = water_above(world, blocks, position, EYE_HEIGHT);
+    let eye = y + eye_height;
+    around.eyes_in_water = water_above(world, blocks, position, eye_height);
     around.in_wall = cells(
         [x - HEAD_HALF_WIDTH, eye, z - HEAD_HALF_WIDTH],
         [x + HEAD_HALF_WIDTH, eye, z + HEAD_HALF_WIDTH],
@@ -156,7 +158,7 @@ pub fn surroundings(
     });
     let head = [
         x.floor() as i32,
-        (y + HEIGHT).floor() as i32,
+        (y + height).floor() as i32,
         z.floor() as i32,
     ];
     around.rained_on = raining && world.rains_at(head[0], head[2]) && open_to_sky(world, head);

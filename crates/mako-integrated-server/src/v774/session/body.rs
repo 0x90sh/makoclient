@@ -2,7 +2,7 @@
 //! and holds, and its swings. What goes out when is what a real host sent (Oracle traces runs
 //! 52830430334 and 52835020315).
 
-use mako_physics_v774::{BlockPhysicsTable, Pose};
+use mako_physics_v774::{BlockPhysicsTable, Dimensions, Pose};
 use mako_protocol::v774::configuration::serverbound::ClientInformation;
 use mako_protocol::v774::hud::clientbound::Animate;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
@@ -116,6 +116,9 @@ pub(super) struct Body {
     swimming: bool,
     gliding: bool,
     pose: Pose,
+    /// The pose the last tick ended with: what the body is in goes by it. None for a body that has
+    /// not had a tick yet.
+    felt: Option<Pose>,
     /// The tick of the last swing that was shown, and how many there were in it.
     swung: Option<(u64, u8)>,
     told: Shown,
@@ -128,6 +131,7 @@ impl Default for Body {
             swimming: false,
             gliding: false,
             pose: Pose::Standing,
+            felt: None,
             swung: None,
             told: Shown {
                 health: super::super::vitals::MAX_HEALTH,
@@ -258,6 +262,11 @@ impl Session {
         self.body.gliding = self.can_glide() && !wet;
     }
 
+    /// How big the player is for the blocks around it.
+    pub(super) fn size(&self) -> Dimensions {
+        self.body.felt.unwrap_or(self.body.pose).dimensions()
+    }
+
     fn can_glide(&self) -> bool {
         let worn = &self.inventory.player_slots[CHEST];
         let name = u16::try_from(worn.item_id)
@@ -272,6 +281,7 @@ impl Session {
         if self.vitals.dead {
             return;
         }
+        let before = self.body.pose;
         self.body.flying &= self.mode == PlayerMode::Creative;
         let flying = self.flying();
         let blocks = self.config.blocks.clone();
@@ -308,6 +318,8 @@ impl Session {
                 Pose::Swimming
             };
         }
+        // Who joins where nobody can stand has crawled there before.
+        self.body.felt = Some(self.body.felt.map_or(self.body.pose, |_| before));
     }
 
     /// A new life begins on both feet.

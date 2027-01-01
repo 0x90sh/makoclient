@@ -634,8 +634,8 @@ impl Session {
         if !self.vulnerable() {
             return Ok(());
         }
-        let around =
-            super::environment::surroundings(world, &self.config.blocks, self.position, raining);
+        let (blocks, size) = (&self.config.blocks, self.size());
+        let around = super::environment::surroundings(world, blocks, self.position, size, raining);
         let (points, toughness) = self.armour();
         let tick = self.vitals.environment(around, |hazard, amount| {
             if hazard.armoured() {
@@ -1115,12 +1115,12 @@ impl Session {
         })
     }
 
-    /// Whether the body (0.6 wide, 1.8 tall) is inside a powder snow block.
+    /// Whether the body (0.6 wide, as tall as its pose) is inside a powder snow block.
     fn touches_powder_snow(&self, world: &mut ServerWorld) -> bool {
         const EPS: f64 = 1.0e-5;
         let [x, y, z] = self.position;
         let span = |low: f64, high: f64| (low + EPS).floor() as i32..=(high - EPS).floor() as i32;
-        for by in span(y, y + 1.8) {
+        for by in span(y, y + f64::from(self.size().height)) {
             for bz in span(z - 0.3, z + 0.3) {
                 for bx in span(x - 0.3, x + 0.3) {
                     let name = world
