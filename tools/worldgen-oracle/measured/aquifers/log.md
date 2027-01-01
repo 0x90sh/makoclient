@@ -367,3 +367,29 @@ looked at before the ways are fixed.
   at 0.8999999761581421, the float nearest to 0.9. So both are compared with the **float** constants: erosion < -0.225f, depth > 0.9f.
 The model uses these now. Job exact2 separates the last ways. Now job check2 is opened (seeds 987654321987, -31337, 20260606; settings a and b, and c and d
 around the lava level; 256 chunks each).
+
+## 2027-01-01 22:47 Job check2 opened (run 53202541854)
+
+Settings a and b (sea level 63 and 150, surface 80 +- 60 and 150 +- 80) on three seeds never used: **0 wrong of 6 x 29,360,128 blocks.**
+Settings c and d (sea level -20 and -60, surface around -30 and -40, min_y -128): **wrong** (c: 805,489, 224,012, 403,469; d: 62,592, 53,713, 31,373 of 20,971,520).
+So the rules miss something when the surface or the sea level is near the lava level. First a table of these centres, then a search.
+
+Seen in the table (`low.py`, seed 987654321987, 432 and 53 wrong centres): with the sea level -60 all of them have a surface under -68 near
+them and hold lava up to -54; with -20 they hold the marker although the lava entry is strong, or air over -54 where the lowest surface is under -62.
+Supposed: rule 3a gives the centre what the world has at the height **P_i + 8** of the column that fires (lava up to -54 when P_i + 8 < min(-54, sea)),
+without the lava entry. When columns of both kinds fire, one of them must come first. Search for that: orders of the 13 columns, taken from
+the centres where both kinds fire, one column after the other (a column can be first only if no such centre speaks against it); also "the lowest", "the highest", "the nearest to the centre".
+
+## 2027-01-01 22:52 The order of the 13 columns, and a centre far over the surface (setting c, three seeds, 3,172 centres; `order.py` to `order3.py`)
+
+- One kind of column only: what the world has at P_i + 8, without the lava entry: 0 wrong of 6,625 centres (all settings).
+- Both kinds (567 centres): "the lowest" 452 wrong, "the highest" 115 wrong, and no fixed order of the 13 fits alone. The table of the own
+  column by its distance: it always decides while it lies up to 20 under the centre; from 21 on the centre has what the world has **at its
+  own height**. With that case put first, every distance from 4 to 39 was tried: **only 20** has an order without a wrong centre, and the
+  order follows step by step with one column possible each time:
+  own; z -16: x -32, -16, 0, 16; z 0: x -48, -32, -16, 16; z +16: x -32, -16, 0, 16. (Only (-16, 0) and (16, 0) could be swapped.)
+**Rule 3a, corrected:** go through the columns in this order. Own column: if cy - P_0 > 20, the centre has the world's state at cy. Any column: if
+P_i < cy + 4 and P_i + 8 < sea, the centre has the world's state at P_i + 8. First one that fits. The world's state at a height y: y < min(-54, sea):
+lava up to -54; else the default fluid up to the sea level. The lava entry is not asked.
+Whether "cy - P_0 > 20" also counts when no column is under the sea level cannot be seen without barriers (no block of such a centre can be wet).
+With it all twelve worlds of check2 and the three older seeds have 0 wrong. These seeds are used up now; the next check takes new ones.

@@ -351,6 +351,38 @@ def check2():
     return out
 
 
+def check3():
+    """The four settings of check2 and one more, on seeds that no search has used."""
+    worlds = check2()
+    out = {}
+    for seed, name in zip((5577006791947779410, -8674665223082153551, 31), list(worlds)):
+        dims, add = builder(square(-9, 20, 12))
+        add(
+            "ck_e",
+            sea=-54,
+            y=(-160, 320),
+            floodedness=(0.2, 2.0, -5),
+            spread=(0, 12.0, -1),
+            lava=(0, 1.0, -1),
+            erosion=(-0.2, 1.0, -4),
+            depth=(0.9, 1.5, -4),
+            preliminary=(-70.0, 60.0, -4, 1.0, 0.0),
+        )
+        add(
+            "ck_f",
+            sea=230,
+            y=(-64, 448),
+            floodedness=(0.0, 1.5, -5),
+            spread=(0, 12.0, -1),
+            lava=(0, 1.0, -1),
+            erosion=(-0.2, 1.0, -4),
+            depth=(0.9, 1.5, -4),
+            preliminary=(220.0, 120.0, -5, 1.0, 0.0),
+        )
+        out[name] = dict(worlds[name], seed=seed, dims={**worlds[name]["dims"], **dims}, batch=6)
+    return out
+
+
 def check():
     """Everything at once, on seeds that no search has used. Looked at only when the rules are written down."""
     out = {}
@@ -412,4 +444,4 @@ def r1_modern():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 4}, "check": {"seed": -987654321012345, "dims": check, "batch": 4}}
 
 
-JOBS = {"exact2": exact2, "exact": exact, "check2": check2, "lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
+JOBS = {"check3": check3, "exact2": exact2, "exact": exact, "check2": check2, "lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
