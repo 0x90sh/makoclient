@@ -242,7 +242,7 @@ def snbt(text):
             at += 1
             return out
         if token == "[":
-            if tokens[at + 1] == ";":
+            if tokens[at + 1 : at + 2] == [";"]:
                 at += 2
             out = []
             while tokens[at] != "]":
@@ -261,6 +261,9 @@ def snbt(text):
     return value()
 
 
+SCALARS = ("Health", "life", "Fire", "pickup")
+
+
 class World:
     def __init__(self, rcon):
         self.rcon = rcon
@@ -275,6 +278,9 @@ class World:
     def data(self, who, path=""):
         """One value per entity that `who` names."""
         answer = self.rcon(f"execute as {who} run data get entity @s {path}".rstrip())
+        if path in SCALARS:
+            # The answers stand one behind the other without anything between them.
+            return [float(number) for number in re.findall(r"entity data: (-?[0-9.]+(?:E-?[0-9]+)?)", answer)]
         parts = re.split(r"[^\s\"{}\[\]]+(?: [^\s\"{}\[\]]+)* has the following entity data: ", answer)
         return [snbt(part) for part in parts[1:]]
 
@@ -1054,6 +1060,181 @@ def packets(world, bot):
     return out
 
 
+def more(world, bot):
+    """What the first questions left open."""
+    out = {"ages": [], "critical": [], "own": [], "infinity": [], "multishot": [], "sounds": {}, "skeleton": []}
+    settle(world, bot, (0.5, GROUND, -20.5))
+    y = GROUND + 20
+    for kind in ("arrow", "snowball"):
+        for age in range(1, 13):
+            world.clear()
+            steps = sum(0.99**k for k in range(age)) * 0.5
+            offsets = [round(0.005 + 0.01 * k, 3) for k in range(36)]
+            for number, offset in enumerate(offsets):
+                x, z = (number % 6) * 8 - 20.5, (number // 6) * 12 + 20.5
+                targets(world, "cow", (x, y, z))
+                # Its way ends 0.05 behind the face of the cow in tick `age`, and 0.44 before it in the one before.
+                world(
+                    "summon {} {} {} {} {{NoGravity:1b,Tags:[\"p\",\"n{}\"],Motion:[0d,0d,0.5d]}}"
+                    .format(kind, x + 0.45 + offset, y + 0.5, z - 0.45 + 0.05 - steps, number)
+                )
+            world.step(age)
+            left = {tag for tags in world.data("@e[tag=p]", "Tags") for tag in tags}
+            out["ages"].append({
+                "kind": kind, "tick": age, "hit": [o for n, o in enumerate(offsets) if f"n{n}" not in left],
+            })
+    for speed, damage in ((3.0, 2.0), (1.5, 2.0), (3.15, 2.0), (3.0, 4.0)):
+        got = []
+        for _ in range(20):
+            world.clear()
+            for number in range(25):
+                x, z = (number % 5) * 8 - 20.5, (number // 5) * 12 + 20.5
+                targets(world, "cow", (x, y, z))
+                world(
+                    "summon arrow {} {} {} {{NoGravity:1b,crit:1b,damage:{}d,Motion:[0d,0d,{}d]}}"
+                    .format(x, y + 0.5, z - 1.5, damage, speed)
+                )
+            world.step(2)
+            got += [1000 - h for h in world.data("@e[tag=t]", "Health")]
+        out["critical"].append({"speed": speed, "value": damage, "lost": got})
+    world.clear()
+    uuid = world.data("Bot", "UUID")[0]
+    world("gamemode survival Bot")
+    for kind in ("arrow", "snowball"):
+        for speed in (0.5, 1.0):
+            for number in range(0, 60):
+                away = 0.2 + 0.05 * number
+                settle(world, bot, (0.5, GROUND + 30, 0.5))
+                world("summon {} 0.5 {} {} {{NoGravity:1b,Tags:[\"p\"],Motion:[0d,0d,{}d],Owner:[I;{},{},{},{}]}}".format(
+                    kind, GROUND + 31, 0.5 - 0.3 - away, speed, *uuid
+                ))
+                world.step(int((away + 1.5) / speed) + 2)
+                out["own"].append([kind, speed, round(away, 3), world.count("@e[tag=p]") == 0])
+                world.clear()
+    settle(world, bot)
+    for item, slots in (
+        ("bow[enchantments={infinity:1}]", {"container.9": "arrow"}),
+        ("crossbow[enchantments={multishot:1}]", {"container.9": "arrow"}),
+        ("crossbow", {"container.9": "spectral_arrow"}),
+    ):
+        world("clear Bot")
+        world("effect give Bot instant_health 1 10 true")
+        hold(world, item)
+        for slot, arrow in slots.items():
+            world(f"item replace entity Bot {slot} with {arrow} 5")
+        bot.use()
+        time.sleep(1.7)
+        bot.release()
+        time.sleep(0.1)
+        held = world.data("Bot", "SelectedItem")
+        if "crossbow" in item:
+            bot.use()
+            time.sleep(0.15)
+        out["infinity"].append({
+            "item": item, "loaded": held, "inventory": world.data("Bot", "Inventory"),
+            "arrows": world.data("@e[type=arrow]") + world.data("@e[type=spectral_arrow]"),
+        })
+        world.clear()
+    world("gamemode creative Bot")
+    bare = {"ender_pearl": "ender_pearl[!use_cooldown]"}
+    for kind in KINDS:
+        hold(world, bare.get(kind, kind), 16)
+        bot.log, bot.keep = [], True
+        for _ in range(3):
+            for _ in range(100):
+                bot.use()
+            time.sleep(0.5)
+            world.clear()
+        bot.keep = False
+        out["sounds"][kind] = [b[:40].hex() for _, n, b in bot.log if n == 0x73]
+    world("tick rate 100")
+    for name, pause in (("bow", 0.26), ("bow_weak", 0.1)):
+        hold(world, "bow")
+        bot.log, bot.keep = [], True
+        found = []
+        for _ in range(120):
+            bot.use()
+            time.sleep(pause)
+            bot.release()
+            wait(lambda: world.count("@e[type=arrow]") > 0, 0.3)
+            found += world.data("@e[type=arrow]", "Motion")
+            world.clear()
+        bot.keep = False
+        out["sounds"][name] = [[b[:40].hex() for _, n, b in bot.log if n == 0x73], found]
+    world("tick rate 20")
+    world("gamemode survival Bot")
+    world("clear Bot")
+    settle(world, bot)
+    world.fill((-10, GROUND, 20), (10, GROUND + 5, 20), "stone")
+    bot.log, bot.keep = [], True
+    for _ in range(5):
+        for number in range(40):
+            world("summon arrow {} {} 18.5 {{Motion:[0d,0d,1.5d]}}".format(number % 20 - 9.5, GROUND + 1 + number // 20))
+        world.step(4)
+        world.clear()
+    time.sleep(0.2)
+    bot.keep = False
+    out["sounds"]["hit"] = [b[:40].hex() for _, n, b in bot.log if n == 0x73]
+    world("gamerule spawn_mobs true")
+    world("gamemode creative Bot")
+    world("difficulty normal")
+    mites = count = 0
+    for _ in range(100):
+        settle(world, bot, (0.5, GROUND, 0.5))
+        for number in range(40):
+            world("summon ender_pearl {} {} 12.5 {{Owner:[I;{},{},{},{}],Motion:[0d,-0.5d,0d]}}".format(number * 0.4 - 8, GROUND + 1, *uuid))
+        world.step(4)
+        count += 40 - world.count("@e[type=ender_pearl]")
+        mites += world.count("@e[type=endermite]")
+        if mites and "mite" not in out:
+            out["mite"] = world.data("@e[type=endermite,limit=1]")
+        world.clear()
+    out["mites"] = {"pearls": count, "endermites": mites}
+    world("gamerule spawn_mobs false")
+    world("gamemode survival Bot")
+    for boots in ("", "[enchantments={feather_falling:4}]"):
+        time.sleep(3.5)
+        world("effect give Bot instant_health 1 10 true")
+        world(f"item replace entity Bot armor.feet with diamond_boots{boots}")
+        settle(world, bot)
+        world("summon ender_pearl 0.5 {} 10.5 {{Owner:[I;{},{},{},{}],Motion:[0d,-0.5d,0d]}}".format(GROUND + 1, *uuid))
+        world.step(4)
+        out.setdefault("boots", []).append([boots, world.data("Bot", "Health"), world.data("Bot", "equipment")])
+    world("clear Bot")
+    world("effect give Bot instant_health 1 10 true")
+    settle(world, bot, (0.5, GROUND, 0.5))
+    hold(world, "chorus_fruit", 5)
+    other = Bot("Other")
+    settle(world, other, (3.5, GROUND, 3.5))
+    for one in (bot, other):
+        one.log, one.keep = [], True
+    bot.use()
+    time.sleep(2.0)
+    bot.use()
+    time.sleep(0.6)
+    for one in (bot, other):
+        one.keep = False
+        out["chorus_" + one.name] = [[round(t - one.log[0][0], 3), n, b[:150].hex()] for t, n, b in one.log if n not in (0x25, 0x2C)]
+    other.close()
+    world("effect clear Bot")
+    world("effect give Bot instant_health 1 10 true")
+    world("time set midnight")
+    world("tick unfreeze")
+    world("summon skeleton 0.5 {} 10.5 {{PersistenceRequired:1b,equipment:{{mainhand:{{id:\"bow\",count:1}}}}}}".format(GROUND))
+    settle(world, bot, (0.5, GROUND, 0.5))
+    for _ in range(600):
+        found = world.data("@e[type=arrow]")
+        if found:
+            out["skeleton"].append(found[0])
+            world("kill @e[type=arrow]")
+        time.sleep(0.05)
+        if len(out["skeleton"]) >= 12:
+            break
+    world("tick freeze")
+    world.clear()
+    return out
+
+
 def shooter(world, bot):
     """A player who is hit: by their own things, by others, and how often."""
     out = {"own": [], "struck": [], "skeleton": []}
@@ -1115,6 +1296,7 @@ def shooter(world, bot):
 SECTIONS = {
     "start": start, "draw": draw, "crossbow": crossbow, "ammunition": ammunition, "flight": flight, "hits": hits,
     "stuck": stuck, "bursts": bursts, "pearl": pearl, "chorus": chorus, "packets": packets, "shooter": shooter,
+    "more": more,
 }
 
 
