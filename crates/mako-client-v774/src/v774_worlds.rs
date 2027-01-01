@@ -20,6 +20,7 @@ use crate::v774_frames::{self, Behind};
 use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, shadowed};
 use crate::v774_server_hud::draw_span;
+use crate::v774_toasts::{ToastSounds, Toasts};
 use crate::widgets::Rect;
 
 const TEXT_SIZE: f32 = 8.0;
@@ -263,6 +264,27 @@ impl WorldScreen {
     }
 
     fn refresh(&mut self) {
+        self.read_worlds();
+        self.selected = None;
+        self.scroll = 0.0;
+        self.searching = true;
+        self.search.clear();
+    }
+
+    /// The list again as it was left, with the same world picked and the same search.
+    fn back_to_list(&mut self) {
+        let picked = self.selected.and_then(|index| self.worlds.get(index));
+        let picked = picked.map(|entry| entry.folder.clone());
+        self.read_worlds();
+        let mut shown = self.shown();
+        let still = shown.find(|(_, entry)| Some(&entry.folder) == picked.as_ref());
+        let still = still.map(|(index, _)| index);
+        drop(shown);
+        self.selected = still;
+        self.page = Page::List;
+    }
+
+    fn read_worlds(&mut self) {
         self.worlds = self.saves.list();
         self.dates = self
             .worlds
@@ -274,10 +296,6 @@ impl WorldScreen {
                     .map_or_else(|_| String::new(), |meta| date(meta.last_played))
             })
             .collect();
-        self.selected = None;
-        self.scroll = 0.0;
-        self.searching = true;
-        self.search.clear();
     }
 
     /// Gives the default world picture its slot in the icon sheet, once. `resolve` takes the name
@@ -523,10 +541,13 @@ impl WorldScreen {
                 .selected_folder()
                 .and_then(|folder| self.saves.dir(&folder).ok())
                 .map_or(WorldAction::None, WorldAction::OpenFolder),
-            (Page::Edit(_), Button::Backup) => self
-                .selected_folder()
-                .and_then(|folder| self.saves.dir(&folder).ok())
-                .map_or(WorldAction::None, WorldAction::Backup),
+            (Page::Edit(_), Button::Backup) => {
+                let world = self.selected_folder();
+                self.back_to_list();
+                world
+                    .and_then(|folder| self.saves.dir(&folder).ok())
+                    .map_or(WorldAction::None, WorldAction::Backup)
+            }
             (Page::Edit(_), Button::BackupsFolder) => self
                 .selected_folder()
                 .and_then(|folder| self.saves.dir(&folder).ok())
@@ -763,7 +784,7 @@ impl WorldScreen {
     }
 
     /// `backdrop` says the renderer draws the panorama or the blurred world underneath.
-    pub fn draw(
+    fn draw(
         &self,
         ui: &mut Ui,
         cursor: (f32, f32),
@@ -848,6 +869,21 @@ impl WorldScreen {
             }
         }
         self.draw_tooltip(ui, cursor, lang);
+    }
+
+    /// A frame of the world screens with the toasts over them, and what those sound like.
+    pub fn draw_frame(
+        &self,
+        ui: &mut Ui,
+        cursor: (f32, f32),
+        (lang, textures): (&Lang, &ContainerTextures),
+        backdrop: bool,
+        (toasts, now, time): (&mut Toasts, Instant, f32),
+    ) -> ToastSounds {
+        self.draw(ui, cursor, lang, textures, backdrop);
+        let sounds = toasts.update(now, time);
+        toasts.draw(ui, now, textures);
+        sounds
     }
 
     fn draw_create(&self, ui: &mut Ui, draft: &Draft, lang: &Lang, cursor: (f32, f32)) {
@@ -1415,6 +1451,56 @@ mod tests {
         assert_eq!(meta.name, "New World");
         assert_eq!(meta.game_mode, GameMode::Survival);
         assert_eq!(meta.world_type, WorldTypeV774::Generated);
+    }
+
+    /// `c1_backup` of `1.21.11-worlds-keys` (run 53165702962): the toast slides in over the world
+    /// screens and leaves after 5.6 seconds.
+    #[test]
+    fn the_toast_of_a_backup_lies_over_the_world_screens() {
+        let dir = tempfile::tempdir().unwrap();
+        let screen = screen(dir.path());
+        let textures = ContainerTextures::empty();
+        let lang = Lang::new();
+        let t0 = Instant::now();
+        let frame = |toasts: &mut Toasts, ms: u64| {
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            let over = (toasts, t0 + Duration::from_millis(ms), 1.0);
+            let sounds = screen.draw_frame(&mut ui, (0.0, 0.0), (&lang, &textures), false, over);
+            (ui.vertex_count(), sounds)
+        };
+        let (bare, _) = frame(&mut Toasts::default(), 0);
+        let mut toasts = Toasts::default();
+        toasts.result("Backed up: mako-beta".into(), "size: 1 MB".into());
+        assert!(frame(&mut toasts, 0).1.appears, "the sound");
+        assert!(frame(&mut toasts, 700).0 > bare, "the toast is drawn");
+        assert!(frame(&mut toasts, 5500).0 > bare);
+        assert!(frame(&mut toasts, 5650).1.leaves);
+        frame(&mut toasts, 6300);
+        assert!(toasts.is_empty());
+    }
+
+    /// `c1_backup`: the list is back at once, with the world still picked.
+    #[test]
+    fn make_backup_goes_back_to_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        for (name, played) in [("Alpha", 2), ("Beta", 1)] {
+            saves
+                .create(name, 1, GameMode::Creative, WorldTypeV774::Flat, played)
+                .unwrap();
+        }
+        let mut screen = screen(dir.path());
+        screen.key(KeyCode::ArrowDown, None, Mods::default(), SIZE);
+        screen.key(KeyCode::ArrowDown, None, Mods::default(), SIZE);
+        screen.press(centre_of(&screen, Button::Edit), SIZE);
+        assert_eq!(screen.page, Page::Edit(text_box("Beta")));
+        assert_eq!(
+            screen.press(centre_of(&screen, Button::Backup), SIZE),
+            WorldAction::Backup(saves.dir("Beta").unwrap())
+        );
+        assert_eq!(screen.page, Page::List);
+        assert_eq!(screen.selected_folder().as_deref(), Some("Beta"));
     }
 
     #[test]

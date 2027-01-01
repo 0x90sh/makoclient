@@ -11,6 +11,7 @@ use mako_assets::{
     read_with_trims,
 };
 use mako_client_base::auto_quality::Quality;
+use mako_client_base::gpu_start::{self, GraphicsStart, WindowOpening};
 use mako_client_base::hardware::{FirstStart, Machine};
 use mako_client_base::late_input::LateInput;
 use mako_client_base::quality_control::{GameFrame, QualityControl};
@@ -54,7 +55,7 @@ use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
 use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, block_tint, tint_rgb};
 use mako_render::{
-    Camera, CloudSettings, DayClock, EarlyGpu, NamedFonts, Renderer, SkyState, TerrainSettings,
+    Camera, CloudSettings, DayClock, NamedFonts, OpenedGpu, Renderer, SkyState, TerrainSettings,
     TextureFilter, WeatherView,
 };
 use mako_world::SectionPos;
@@ -1362,8 +1363,10 @@ pub struct Game {
     ends_in_worlds: bool,
     /// Off when the client was started with `--no-vsync`, whatever the option says.
     vsync_allowed: bool,
-    /// The graphics device, opening while the assets load.
-    early_gpu: Option<EarlyGpu>,
+    /// The graphics, opening while the assets load.
+    early_graphics: Option<GraphicsStart>,
+    /// The window whose graphics are still opening.
+    opening: Option<Box<WindowOpening>>,
     exit: Option<Exit>,
     /// The MAKO_FRAME_STATS harness, shared with the 1.8.9 path. None in normal play.
     frame_stats: Option<FrameStats>,
@@ -1422,15 +1425,15 @@ pub fn run_with(
     cosmetics: CosmeticsSync,
 ) -> Result<()> {
     let stats = stats.or_else(FrameStats::from_env);
-    let early_gpu = open_early_gpu();
+    let graphics = open_early_graphics();
     let game = Game::new(start, freecam, load_assets()?, stats)?;
-    play(game, early_gpu, cosmetics)
+    play(game, graphics, cosmetics)
 }
 
 /// Joins a server where there is no title screen to come back to: the world list tells why the join
 /// failed or the connection ended.
 pub fn run_join(target: Target, cosmetics: CosmeticsSync) -> Result<()> {
-    let early_gpu = open_early_gpu();
+    let graphics = open_early_graphics();
     let assets = load_assets()?;
     let (start, failed) = match connect_saved(&target, Cancel::default()) {
         Ok(net) => (Start::Connected(target, net), None),
@@ -1449,16 +1452,15 @@ pub fn run_join(target: Target, cosmetics: CosmeticsSync) -> Result<()> {
     {
         worlds.show_error(reason);
     }
-    play(game, early_gpu, cosmetics)
+    play(game, graphics, cosmetics)
 }
 
-fn open_early_gpu() -> Option<EarlyGpu> {
-    let backends = mako_render::backend_candidates();
-    backends.first().copied().and_then(EarlyGpu::start)
+fn open_early_graphics() -> GraphicsStart {
+    GraphicsStart::early(&gpu_start::candidates())
 }
 
-fn play(mut game: Game, early_gpu: Option<EarlyGpu>, cosmetics: CosmeticsSync) -> Result<()> {
-    game.early_gpu = early_gpu;
+fn play(mut game: Game, graphics: GraphicsStart, cosmetics: CosmeticsSync) -> Result<()> {
+    game.early_graphics = Some(graphics);
     game.lend_cosmetics(cosmetics);
     let event_loop = mako_client_base::platform_input::GameLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
@@ -1821,7 +1823,8 @@ impl Game {
             shell: false,
             ends_in_worlds: false,
             vsync_allowed: true,
-            early_gpu: None,
+            early_graphics: None,
+            opening: None,
             exit: None,
         };
         game.chat
@@ -3241,19 +3244,68 @@ fn refresh_millihertz(window: &Window) -> Option<u32> {
 }
 
 impl Game {
-    fn open_graphics(&mut self, event_loop: &ActiveEventLoop) -> Result<Gfx> {
+    fn open_game_window(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let pixels = self.frame_stats.as_ref().and_then(|stats| stats.window);
         #[cfg(feature = "dev")]
         let pixels = self.shots.as_ref().map(|shots| shots.window).or(pixels);
+        let title = format!("Mako Client {VERSION_ID} - {}", self.target_name);
         let window = Arc::new(
             event_loop
                 .create_window(mako_client_base::platform_input::window_attributes(
-                    format!("Mako Client {VERSION_ID} - {}", self.target_name),
+                    title.clone(),
                     pixels,
                 ))
                 .context("cannot create window")?,
         );
-        let mut renderer = self.open_renderer(&window)?;
+        let start = self
+            .early_graphics
+            .take()
+            .unwrap_or_else(|| GraphicsStart::new(&gpu_start::candidates()));
+        self.opening = Some(Box::new(WindowOpening::new(
+            window,
+            title,
+            start,
+            self.options.vsync,
+            self.options.low_latency,
+        )));
+        Ok(())
+    }
+
+    fn poll_opening(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(mut opening) = self.opening.take() else {
+            return;
+        };
+        let Some(opened) = opening.poll() else {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(WindowOpening::next_poll()));
+            self.opening = Some(opening);
+            return;
+        };
+        let gpu_start::Opened { window, held, .. } = opening.into_window();
+        let window_id = window.id();
+        event_loop.set_control_flow(ControlFlow::Poll);
+        match opened
+            .map_err(anyhow::Error::new)
+            .and_then(|gpu| self.open_graphics(window, gpu))
+        {
+            Ok(gfx) => {
+                self.gfx = Some(gfx);
+                mark("1.21.11 window and graphics ready");
+                for event in held {
+                    self.window_event(event_loop, window_id, event);
+                }
+            }
+            Err(error) => self.fail_start(event_loop, error),
+        }
+    }
+
+    fn fail_start(&mut self, event_loop: &ActiveEventLoop, error: anyhow::Error) {
+        gpu_start::clean_exit();
+        self.failure = Some(error);
+        event_loop.exit();
+    }
+
+    fn open_graphics(&mut self, window: Arc<Window>, gpu: OpenedGpu) -> Result<Gfx> {
+        let mut renderer = Renderer::from_opened(gpu, &self.assets.atlas)?;
         self.fit_first_start(&renderer, &window);
         // The title screen's renderer comes with the render scale already set.
         if !self.quality.is_measured() {
@@ -3276,75 +3328,6 @@ impl Game {
         if self.options != before {
             self.apply_options(false);
         }
-    }
-
-    /// Opens the GPU on the first backend that starts, with the 1.21.11
-    /// block atlas.
-    fn open_renderer(&mut self, window: &Arc<Window>) -> Result<Renderer> {
-        let size = window.inner_size();
-        let mut failure = None;
-        let mut opened = None;
-        let mut early_error = None;
-        if let Some(early) = self.early_gpu.take() {
-            match early.attach(
-                window.clone(),
-                (size.width, size.height),
-                self.options.vsync,
-                self.options.low_latency,
-                refresh_millihertz(window),
-            ) {
-                Ok(gpu) => return Ok(Renderer::from_opened(gpu, &self.assets.atlas)?),
-                Err(error) => {
-                    log::warn!("the early graphics device cannot be used: {error}");
-                    early_error = Some(error);
-                }
-            }
-        }
-        for backends in mako_render::backend_candidates() {
-            if !EarlyGpu::worth_retrying(backends, early_error.as_ref()) {
-                continue;
-            }
-            let instance = wgpu::Instance::new(
-                wgpu::InstanceDescriptor {
-                    backends,
-                    flags: mako_render::instance_flags(),
-                    ..wgpu::InstanceDescriptor::new_with_display_handle(Box::new(window.clone()))
-                }
-                .with_env(),
-            );
-            let surface = match instance.create_surface(window.clone()) {
-                Ok(surface) => surface,
-                Err(error) => {
-                    log::warn!("cannot create a {backends:?} surface: {error}");
-                    failure = Some(anyhow::Error::new(error));
-                    continue;
-                }
-            };
-            match pollster::block_on(Renderer::connect(
-                &instance,
-                surface,
-                (size.width, size.height),
-                self.options.vsync,
-                self.options.low_latency,
-                refresh_millihertz(window),
-            )) {
-                Ok(gpu) => {
-                    opened = Some(gpu);
-                    break;
-                }
-                Err(error) => {
-                    log::warn!("cannot start the {backends:?} renderer: {error}");
-                    failure = Some(error.into());
-                }
-            }
-        }
-        let failure = failure.or_else(|| early_error.map(anyhow::Error::new));
-        let gpu = match (opened, failure) {
-            (Some(gpu), _) => gpu,
-            (None, Some(error)) => return Err(error),
-            (None, None) => bail!("no graphics backend is available"),
-        };
-        Ok(Renderer::from_opened(gpu, &self.assets.atlas)?)
     }
 
     /// Uploads everything the 1.21.11 world, HUD and screens draw with.
@@ -7587,6 +7570,9 @@ impl Game {
             );
             self.entities
                 .set_view_options(self.options.entity_shadows, draw_range);
+            let chosen = u32::from(v774_settings::render_distance(&self.options));
+            self.entities
+                .set_chosen_distance(chosen.min(self.server_distance));
             self.entities.set_sky_lost(sky_lost);
             self.entities
                 .set_world_age(self.shot_game_time.unwrap_or(self.game_ticks) as i64);
@@ -8666,13 +8652,15 @@ impl Game {
                 let in_world = self.local.is_positioned();
                 let panorama =
                     (!in_world && self.assets.panorama.is_some()).then(|| worlds.seconds());
-                worlds.draw(
+                let toast_time = self.options.modern.get(Setting::NotificationTime);
+                let sounds = worlds.draw_frame(
                     ui,
                     cursor,
-                    self.chat.lang(),
-                    &self.assets.containers,
+                    (self.chat.lang(), &self.assets.containers),
                     in_world || panorama.is_some(),
+                    (&mut self.advancements.toasts, toast_now, toast_time),
                 );
+                sounds.play(&self.sounds);
                 gfx.renderer.set_plain_panorama(panorama);
                 gfx.renderer.set_starfield_backdrop(false);
                 gfx.renderer.set_background_blur(in_world);
@@ -9435,15 +9423,7 @@ impl Game {
                     .toasts
                     .draw(ui, toast_now, &self.assets.containers);
             }
-            for (play, event) in [
-                (sounds.appears, "minecraft:ui.toast.in"),
-                (sounds.leaves, "minecraft:ui.toast.out"),
-                (sounds.challenge, "minecraft:ui.toast.challenge_complete"),
-            ] {
-                if play {
-                    self.sounds.play_ui(event);
-                }
-            }
+            sounds.play(&self.sounds);
             if let Some(screen) = &self.pack_screen {
                 screen.draw(ui, cursor, Some(&self.assets.containers));
             }
@@ -9634,6 +9614,7 @@ impl Game {
             crate::v774_chat::end_tooltips();
             let rendered = gfx.renderer.render(&self.view_cam);
             if rendered {
+                gpu_start::first_frame();
                 let timings = gfx.renderer.last_timings();
                 for (stage, spent) in render_stages(&timings) {
                     self.record.add(stage, spent);
@@ -10146,7 +10127,7 @@ impl Game {
             .get("pack.copyFailure")
             .map_or("Failed to copy packs", String::as_str)
             .to_owned();
-        self.advancements.toasts.failure(title, folder);
+        self.advancements.toasts.result(title, folder);
     }
 
     fn show_download(&mut self, (note, over): (DownloadNote, bool)) {
@@ -11273,10 +11254,15 @@ impl Game {
             for (x, y) in std::mem::take(&mut frame.clicks) {
                 let (size, _) = self.gui_geometry();
                 self.cursor = (x * scale, y * scale);
-                if let Some(worlds) = &mut self.worlds {
-                    if !(frame.click_shift && worlds.point_at((x, y), size, true)) {
-                        worlds.press((x, y), size);
+                let action = self.worlds.as_mut().map(|worlds| {
+                    if frame.click_shift && worlds.point_at((x, y), size, true) {
+                        WorldAction::None
+                    } else {
+                        worlds.press((x, y), size)
                     }
+                });
+                if let Some(WorldAction::Backup(world)) = action {
+                    self.back_up_world(&world);
                 }
             }
             for drag in std::mem::take(&mut frame.drags) {
@@ -11961,7 +11947,8 @@ impl Game {
         self.worlds = Some(WorldScreen::new(crate::v774_host::saves()));
     }
 
-    /// Make Backup: the toast names the file and its size, as the real one does.
+    /// Make Backup: the toast names the world's folder and the size of the file, as the real one
+    /// does.
     fn back_up_world(&mut self, world: &std::path::Path) {
         let text = |key: &str, english: &str, value: &str| {
             let pattern = self.assets.language.get(key);
@@ -11976,19 +11963,17 @@ impl Game {
             .and_then(|to| crate::v774_world_backup::make(world, &to, &time));
         match made {
             Ok(backup) => {
-                let title = text(
-                    "selectWorld.edit.backupCreated",
-                    "Backed up: %s",
-                    &backup.name,
-                );
+                log::info!("backed up a world as {}", backup.name);
+                let folder = world.file_name().unwrap_or_default().to_string_lossy();
+                let title = text("selectWorld.edit.backupCreated", "Backed up: %s", &folder);
                 let size = backup.megabytes().to_string();
                 let size = text("selectWorld.edit.backupSize", "size: %s MB", &size);
-                self.advancements.toasts.notice(title, size);
+                self.advancements.toasts.result(title, size);
             }
             Err(error) => {
                 log::warn!("cannot back up a world: {error}");
                 let title = text("selectWorld.edit.backupFailed", "Backup failed", "");
-                self.advancements.toasts.failure(title, error.to_string());
+                self.advancements.toasts.result(title, error.to_string());
             }
         }
     }
@@ -14062,27 +14047,30 @@ impl Game {
 
 impl ApplicationHandler for Game {
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        match self.opening.take() {
+            Some(opening) => opening.quit(),
+            None => gpu_start::clean_exit(),
+        }
         mako_mods::settle_all();
         self.take_cosmetics().finish();
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.gfx.is_some() {
+        if self.gfx.is_some() || self.opening.is_some() {
             return;
         }
-        match self.open_graphics(event_loop) {
-            Ok(gfx) => {
-                self.gfx = Some(gfx);
-                mark("1.21.11 window and graphics ready");
-            }
-            Err(error) => {
-                self.failure = Some(error);
-                event_loop.exit();
-            }
+        if let Err(error) = self.open_game_window(event_loop) {
+            self.fail_start(event_loop, error);
         }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if let Some(opening) = &mut self.opening {
+            if opening.hold(event) {
+                event_loop.exit();
+            }
+            return;
+        }
         let event = self.platform.event(event, self.grabbed);
         if let Some((dx, dy)) = self.platform.slow_motion() {
             self.look.add(dx, dy);
@@ -14106,6 +14094,10 @@ impl ApplicationHandler for Game {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.opening.is_some() {
+            self.poll_opening(event_loop);
+            return;
+        }
         self.sync_platform();
         let now = Instant::now();
         self.poll_screenshot_copy(now);
@@ -15127,6 +15119,32 @@ mod second_game_tests {
         assert!(game.singleplayer, "a world of the player's own comes next");
         assert!(game.waiting.is_none() && !game.loading.is_open());
         assert!(game.failure.is_none());
+    }
+
+    /// `c1_backup` and `d1_backup` (runs 53165702962 and 53168001826): the toast names the
+    /// world's folder, not the file, and has the looks and the time of the download toast.
+    #[test]
+    fn the_toast_of_a_backup_names_the_worlds_folder() {
+        use mako_integrated_server::GameMode;
+        use mako_integrated_server::v774::{SavesV774, WorldTypeV774};
+
+        let (_root, assets) = assets();
+        let player = Target::parse("127.0.0.1", "Steve").unwrap();
+        let mut game = Game::new(Start::Singleplayer(player), false, assets, None).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves")));
+        let (folder, _) = saves
+            .create("My World", 1, GameMode::Creative, WorldTypeV774::Flat, 1)
+            .unwrap();
+        game.back_up_world(&saves.dir(&folder).unwrap());
+        assert_eq!(
+            game.advancements.toasts.texts(),
+            [("Backed up: My World".to_owned(), "size: 1 MB".to_owned())]
+        );
+        let (t0, toasts) = (Instant::now(), &mut game.advancements.toasts);
+        toasts.update(t0, 1.0);
+        assert!(!toasts.update(t0 + Duration::from_millis(5500), 1.0).leaves);
+        assert!(toasts.update(t0 + Duration::from_millis(5650), 1.0).leaves);
     }
 
     /// Set in a process of its own: the settings folder comes from the environment, and safe mode
