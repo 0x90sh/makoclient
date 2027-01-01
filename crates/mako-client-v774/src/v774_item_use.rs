@@ -106,7 +106,10 @@ pub fn default_remainder(components: &Map<String, Value>) -> Option<(&str, i32)>
 /// The use of an item from its id and default components.
 pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
-    let action = if let Some(food) = components.get("minecraft:food") {
+    let consumable = components.contains_key("minecraft:consumable");
+    // A bucket with a fish has food values, but is poured out and not eaten.
+    let food = components.get("minecraft:food").filter(|_| consumable);
+    let action = if let Some(food) = food {
         UseAction::Consume {
             food: true,
             can_always_eat: food
@@ -114,7 +117,7 @@ pub fn default_use(name: &str, components: &Map<String, Value>) -> HeldUse {
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
         }
-    } else if components.contains_key("minecraft:consumable") {
+    } else if consumable {
         UseAction::Consume {
             food: false,
             can_always_eat: false,
@@ -419,6 +422,12 @@ mod tests {
             }
         );
         assert_eq!(beef.effects, UseEffects::DEFAULT);
+        // Nobody can eat it on the real server (run 53168905284).
+        let fish = default_use(
+            "minecraft:cod_bucket",
+            &components(json!({"minecraft:food": {"nutrition": 2, "saturation": 0.4}})),
+        );
+        assert_eq!(fish.action, UseAction::None);
         let apple = default_use(
             "minecraft:golden_apple",
             &components(
