@@ -13,6 +13,7 @@ pub mod igloo;
 pub mod piece;
 pub mod placement;
 pub mod portal;
+pub mod portal_build;
 pub mod random;
 pub mod shape;
 pub mod shipwreck;

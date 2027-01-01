@@ -15,16 +15,24 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use mako_integrated_server::v774::worldgen::seed_from_text;
 use mako_integrated_server::v774::worldgen::structure::igloo::Igloo;
+use mako_integrated_server::v774::worldgen::structure::portal::{Ground, portal_start};
+use mako_integrated_server::v774::worldgen::structure::portal_build::PortalBuild;
 use mako_integrated_server::v774::worldgen::structure::shipwreck::Shipwreck;
 use mako_integrated_server::v774::worldgen::structure::{Piece, Rotation, Site, StructureData};
 use mako_world_v774::BlockRegistry;
 use serde_json::Value;
 
 /// Structure and how many of them must be recorded at least.
-const STRUCTURES: [(&str, u32); 3] = [
+const STRUCTURES: [(&str, u32); 9] = [
     ("minecraft:igloo", 10),
     ("minecraft:shipwreck", 30),
     ("minecraft:shipwreck_beached", 15),
+    ("minecraft:ruined_portal", 10),
+    ("minecraft:ruined_portal_desert", 10),
+    ("minecraft:ruined_portal_jungle", 10),
+    ("minecraft:ruined_portal_mountain", 10),
+    ("minecraft:ruined_portal_ocean", 10),
+    ("minecraft:ruined_portal_swamp", 10),
 ];
 
 /// A ruined portal next to this ship throws netherrack into its box.
@@ -114,6 +122,18 @@ impl Blocks {
     }
 }
 
+struct Before<'a>(&'a Blocks);
+
+impl Ground for Before<'_> {
+    fn free(&mut self, x: i32, z: i32, water_counts: bool) -> i32 {
+        self.0.free(x, z, water_counts)
+    }
+
+    fn filled(&mut self, [x, y, z]: [i32; 3], water_counts: bool) -> bool {
+        y < self.0.free(x, z, water_counts)
+    }
+}
+
 struct Recorded {
     blocks: Blocks,
     loot: BTreeMap<[i32; 3], (String, i64)>,
@@ -130,6 +150,7 @@ impl Site for Recorded {
             .index(at)
             .expect("block outside the recorded box");
         self.blocks.states[index] = state.to_owned();
+        self.loot.remove(&at);
     }
 
     fn loot(&mut self, at: [i32; 3], table: &str, seed: i64) {
@@ -154,6 +175,7 @@ struct Tally {
     pieces: u32,
     chests: usize,
     chests_equal: usize,
+    chests_extra: usize,
     blocks: usize,
     equal: usize,
     ticked: usize,
@@ -165,16 +187,21 @@ fn same_pieces(ours: &[Piece], sample: &Value) -> bool {
     real.len() == ours.len()
         && real.iter().zip(ours).all(|(r, o)| {
             r["Template"].as_str() == Some(o.template.as_str())
-                && r["Rot"].as_str() == Some(rotation_name(o.rotation))
+                && r["Rot"].as_str().or(r["Rotation"].as_str()) == Some(rotation_name(o.rotation))
                 && [int(&r["TPX"]), int(&r["TPZ"])] == [o.position[0], o.position[2]]
         })
 }
 
 /// The server ticks the loaded chunks for some seconds before we save them: covered grass dies
-/// and open water freezes.
+/// and open water freezes. Water and lava also flow into the air a portal leaves.
 fn ticked(ours: &str, real: &str) -> bool {
     (ours.starts_with("minecraft:grass_block") && real == "minecraft:dirt")
         || (ours == "minecraft:water[level=0]" && real == "minecraft:ice")
+        || (ours == "minecraft:air"
+            && ["minecraft:water[", "minecraft:lava["]
+                .iter()
+                .any(|liquid| real.starts_with(liquid))
+            && !real.ends_with("[level=0]"))
 }
 
 #[test]
@@ -227,6 +254,22 @@ fn structure_blocks_match_vanilla() {
                     igloo.build(&data, &mut site).expect("igloo");
                     igloo.pieces
                 }
+                _ if id.starts_with("minecraft:ruined_portal") => {
+                    let structure = &data.structures[id];
+                    let mut ground = Before(&before);
+                    let mut start = portal_start(&data, structure, seed, (cx, cz), &mut ground)
+                        .expect("portal");
+                    // Whether the height is right is the business of structures_1211.rs.
+                    start.piece.position[1] = int(&sample["children"][0]["TPY"]);
+                    let cold = int(&sample["children"][0]["Properties"]["cold"]) == 1;
+                    PortalBuild::new(id, structure, &start, cold)
+                        .expect("portal setup")
+                        .build(&data, &registry, seed, &mut site, |x, z, water| {
+                            before.free(x, z, water)
+                        })
+                        .expect("portal");
+                    vec![start.piece]
+                }
                 _ => {
                     let beached = id.ends_with("beached");
                     let free = |x, z, water| before.free(x, z, water);
@@ -245,10 +288,11 @@ fn structure_blocks_match_vanilla() {
                 .iter()
                 .filter(|(at, loot)| site.loot.get(*at) == Some(loot))
                 .count();
-            assert!(
-                site.loot.len() <= chests.len(),
-                "{id} {cx} {cz}: extra loot"
-            );
+            tally.chests_extra += site
+                .loot
+                .keys()
+                .filter(|at| !chests.contains_key(*at))
+                .count();
             for (i, (real, mine)) in after.states.iter().zip(&site.blocks.states).enumerate() {
                 tally.blocks += 1;
                 if real == mine {
@@ -269,8 +313,15 @@ fn structure_blocks_match_vanilla() {
     }
     for (id, t) in &tallies {
         println!(
-            "{id}: {} structures, {} with the same pieces, {} of {} blocks equal, {} ticked, {} of {} chests",
-            t.structures, t.pieces, t.equal, t.blocks, t.ticked, t.chests_equal, t.chests
+            "{id}: {} structures, {} with the same pieces, {} of {} blocks equal, {} ticked, {} of {} chests, {} too many",
+            t.structures,
+            t.pieces,
+            t.equal,
+            t.blocks,
+            t.ticked,
+            t.chests_equal,
+            t.chests,
+            t.chests_extra
         );
         let mut wrong: Vec<_> = t.wrong.iter().collect();
         wrong.sort_by(|a, b| b.1.cmp(a.1));
@@ -284,7 +335,7 @@ fn structure_blocks_match_vanilla() {
         assert_eq!(t.pieces, t.structures, "{id}: pieces differ");
         assert_eq!(t.equal + t.ticked, t.blocks, "{id}: blocks differ");
         assert!(
-            t.chests > 0 && t.chests_equal == t.chests,
+            t.chests > 0 && t.chests_equal == t.chests && t.chests_extra == 0,
             "{id}: chests differ"
         );
         assert!(
