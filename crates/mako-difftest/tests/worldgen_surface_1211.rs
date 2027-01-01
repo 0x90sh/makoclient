@@ -97,7 +97,7 @@ fn compare(
         shape.generate(cx, cz, &mut e, &mut classes);
         stats.shape_time += start.elapsed();
         let start = Instant::now();
-        surface.apply(&mut se, cx, cz, &classes, &mut ours);
+        surface.apply(&mut se, cx, cz, &mut classes, &mut ours);
         stats.surface_time += start.elapsed();
         let theirs = &golden.blocks[i * column..(i + 1) * column];
         let mut wrong = 0;

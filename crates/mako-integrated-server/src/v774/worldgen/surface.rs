@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
+use super::badlands::{self, BANDS, Band, Pillars};
 use super::biome::BiomeTable;
 use super::chunk::{AIR, FLUID, LAVA, SOLID, state_string};
 use super::climate::{BiomeEval, BiomeSource};
@@ -24,6 +25,7 @@ const PRELIMINARY_CELL: i32 = 16;
 const PRELIMINARY_MARGIN: i32 = 8;
 /// Height difference of the two neighbours that makes a column steep (probe `SP_STEEP`).
 const STEEP: i32 = 4;
+const ERODED_BADLANDS: &str = "minecraft:eroded_badlands";
 /// Larger numbers in the rules are refused, so that sums of them stay far inside an `i32`.
 const LARGEST: i32 = 1_000_000;
 /// The largest world height (Minecraft Wiki "Noise settings").
@@ -31,6 +33,7 @@ const MAX_HEIGHT: i32 = 4064;
 
 enum Rule {
     Block(u16),
+    Bands,
     Sequence(Vec<Rule>),
     Condition(Condition, Box<Rule>),
 }
@@ -130,10 +133,17 @@ impl Builder<'_> {
         if let Some(&n) = self.noise_ids.get(&id) {
             return Ok(n);
         }
+        let noise = self.new_noise(&id)?;
+        self.noises.push(noise);
+        self.noise_ids.insert(id, self.noises.len() - 1);
+        Ok(self.noises.len() - 1)
+    }
+
+    fn new_noise(&self, id: &str) -> Result<NormalNoise, String> {
         let json = self
             .data
             .noises
-            .get(&id)
+            .get(id)
             .ok_or_else(|| format!("unknown noise {id}"))?;
         let first = int(json, "firstOctave")?;
         let amplitudes: Vec<f64> = field(json, "amplitudes")?
@@ -142,11 +152,8 @@ impl Builder<'_> {
             .iter()
             .filter_map(Value::as_f64)
             .collect();
-        let mut random = self.positional.from_hash_of(&id);
-        self.noises
-            .push(NormalNoise::new(&mut random, first, &amplitudes));
-        self.noise_ids.insert(id, self.noises.len() - 1);
-        Ok(self.noises.len() - 1)
+        let mut random = self.positional.from_hash_of(id);
+        Ok(NormalNoise::new(&mut random, first, &amplitudes))
     }
 
     fn anchor(&self, v: &Value) -> Result<i32, String> {
@@ -165,7 +172,7 @@ impl Builder<'_> {
                 let state = state_string(Some(field(v, "result_state")?));
                 Rule::Block(self.state(state))
             }
-            "bandlands" => Rule::Block(self.state("minecraft:terracotta".into())),
+            "bandlands" => Rule::Bands,
             "sequence" => Rule::Sequence(
                 field(v, "sequence")?
                     .as_array()
@@ -284,6 +291,8 @@ pub struct SurfaceEval {
     levels: HashMap<(i32, i32), i32>,
     /// Of the block being placed, once a condition has asked for it.
     block_biome: Option<usize>,
+    /// Of the column being placed, once a block has asked for it.
+    band_shift: Option<i32>,
 }
 
 pub struct Surface {
@@ -300,6 +309,10 @@ pub struct Surface {
     zoom_seed: i64,
     min_y: i32,
     height: i32,
+    bands: [u16; BANDS],
+    band_offset: usize,
+    pillars: Pillars,
+    eroded: Option<u16>,
 }
 
 impl Surface {
@@ -356,6 +369,25 @@ impl Surface {
         let surface_noise = builder.noise("minecraft:surface")?;
         let secondary_noise = builder.noise("minecraft:surface_secondary")?;
         let root = builder.rule(field(s, "surface_rule")?)?;
+        let band_offset = builder.noise("minecraft:clay_bands_offset")?;
+        let pillars = Pillars {
+            surface: builder.new_noise("minecraft:badlands_surface")?,
+            pillar: builder.new_noise("minecraft:badlands_pillar")?,
+            roof: builder.new_noise("minecraft:badlands_pillar_roof")?,
+        };
+        let band_states = Band::ALL.map(|(band, name)| (band, builder.state(name.into())));
+        let bands = badlands::bands(&mut builder.positional.from_hash_of("minecraft:clay_bands"))
+            .map(|band| {
+                band_states
+                    .iter()
+                    .find(|(known, _)| *known == band)
+                    .map_or(STATE_BLOCK, |(_, state)| *state)
+            });
+        let eroded = biomes
+            .names()
+            .iter()
+            .position(|name| name == ERODED_BADLANDS)
+            .map(|i| i as u16);
         let Builder { states, noises, .. } = builder;
         let mut world = Xoroshiro::from_seed(seed as u64);
         let random = (world.next_long(), world.next_long());
@@ -373,6 +405,10 @@ impl Surface {
             zoom_seed: zoom_seed(seed),
             min_y,
             height,
+            bands,
+            band_offset,
+            pillars,
+            eroded,
         })
     }
 
@@ -390,11 +426,12 @@ impl Surface {
             neighbour_cells: Vec::new(),
             levels: HashMap::new(),
             block_biome: None,
+            band_shift: None,
         }
     }
 
-    /// Writes the blocks of a chunk whose terrain is `shape`.
-    pub fn apply(&self, e: &mut SurfaceEval, cx: i32, cz: i32, shape: &[u8], out: &mut [u16]) {
+    /// Writes the blocks of a chunk whose terrain is `shape`. Pillars are added to `shape` too.
+    pub fn apply(&self, e: &mut SurfaceEval, cx: i32, cz: i32, shape: &mut [u8], out: &mut [u16]) {
         let height = self.height as usize;
         e.own.clear();
         e.own.resize(self.biomes.sections() * 64, 0);
@@ -418,6 +455,12 @@ impl Surface {
         for lz in 0..16usize {
             for lx in 0..16usize {
                 let i = lz * 16 + lx;
+                // Column by column: `steep` sees the pillars to the north and west, but not yet
+                // those to the south and east (probe `SP_PILLARS_STEEP`).
+                if let Some(eroded) = self.eroded {
+                    let (x, z) = (cx * 16 + lx as i32, cz * 16 + lz as i32);
+                    self.raise_pillar(e, x, z, eroded, shape, &mut tops[i]);
+                }
                 let mut run = 0;
                 for (ly, b) in below.iter_mut().enumerate() {
                     run = if shape[ly * 256 + i] == SOLID {
@@ -428,6 +471,7 @@ impl Surface {
                     *b = run;
                 }
                 let column = self.column(e, cx, cz, lx, lz, &tops);
+                e.band_shift = None;
                 let mut stone_above = 0;
                 let mut water_height = None;
                 for ly in (0..height).rev() {
@@ -465,6 +509,36 @@ impl Surface {
                 }
             }
         }
+    }
+
+    /// Fills the air under the top of this column's pillar, down to the ground. Columns with water
+    /// on top stay as they are (probe `SP_PILLARS_50`). The biome is that of the first air block
+    /// above the ground (probe `SP_PILLARS_BIOME`).
+    fn raise_pillar(
+        &self,
+        e: &mut SurfaceEval,
+        x: i32,
+        z: i32,
+        eroded: u16,
+        shape: &mut [u8],
+        top: &mut i32,
+    ) {
+        if self.biome(e, x, *top, z) != usize::from(eroded) {
+            return;
+        }
+        let Some(pillar) = self.pillars.top(f64::from(x), f64::from(z)) else {
+            return;
+        };
+        let pillar = pillar.min(self.min_y + self.height - 1);
+        let i = ((z & 15) * 16 + (x & 15)) as usize;
+        let at = |y: i32| (y - self.min_y) as usize * 256 + i;
+        if pillar < *top || (*top > self.min_y && shape[at(*top - 1)] != SOLID) {
+            return;
+        }
+        for y in *top..=pillar {
+            shape[at(y)] = SOLID;
+        }
+        *top = pillar + 1;
     }
 
     fn column(
@@ -581,6 +655,16 @@ impl Surface {
     fn run(&self, rule: &Rule, e: &mut SurfaceEval, column: &Column, block: &Block) -> Option<u16> {
         match rule {
             Rule::Block(state) => Some(*state),
+            Rule::Bands => {
+                let shift = *e.band_shift.get_or_insert_with(|| {
+                    badlands::band_shift(
+                        &self.noises[self.band_offset],
+                        f64::from(column.x),
+                        f64::from(column.z),
+                    )
+                });
+                Some(self.bands[badlands::band_index(block.y, shift)])
+            }
             Rule::Sequence(rules) => rules.iter().find_map(|r| self.run(r, e, column, block)),
             Rule::Condition(condition, then) => {
                 if self.test(condition, e, column, block) {
@@ -701,7 +785,14 @@ mod tests {
     fn build(min_y: i64, height: i64) -> Result<Surface, String> {
         let mut data = WorldgenData::default();
         let noise = json!({"firstOctave": -3, "amplitudes": [1.0]});
-        for id in ["minecraft:surface", "minecraft:surface_secondary"] {
+        for id in [
+            "minecraft:surface",
+            "minecraft:surface_secondary",
+            "minecraft:clay_bands_offset",
+            "minecraft:badlands_surface",
+            "minecraft:badlands_pillar",
+            "minecraft:badlands_pillar_roof",
+        ] {
             data.noises.insert(id.into(), noise.clone());
         }
         data.biomes
@@ -741,7 +832,7 @@ mod tests {
         shape[..20 * 256].fill(SOLID);
         shape[20 * 256..22 * 256].fill(FLUID);
         let mut out = vec![0u16; shape.len()];
-        surface.apply(&mut surface.new_eval(), 0, 0, &shape, &mut out);
+        surface.apply(&mut surface.new_eval(), 0, 0, &mut shape, &mut out);
         let at = |y: usize| surface.states()[usize::from(out[y * 256 + 17])].as_str();
         assert_eq!(at(0), "test:floor");
         assert_eq!(at(10), "test:rock");
@@ -759,7 +850,7 @@ mod tests {
             shape[..20 * 256].fill(SOLID);
             shape[10 * 256..12 * 256].fill(gap);
             let mut out = vec![0u16; shape.len()];
-            surface.apply(&mut surface.new_eval(), 0, 0, &shape, &mut out);
+            surface.apply(&mut surface.new_eval(), 0, 0, &mut shape, &mut out);
             surface.states()[usize::from(out[9 * 256 + 17])].clone()
         };
         assert_eq!(top_under(AIR), "test:top");

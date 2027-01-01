@@ -3,5 +3,5 @@
 # those that the surface rules placed. T0_NO_ICEBERGS: identical blocks, icebergs left out.
 S0 100
 B0 99.95
-T0 92.4
-T0_NO_ICEBERGS 95.8
+T0 98.7
+T0_NO_ICEBERGS 99.99
