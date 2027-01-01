@@ -1,19 +1,25 @@
-//! What a save could not write is kept here and tried again until it works.
+//! What a save could not write is kept here and tried again until it works, also after the world is
+//! closed.
 
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crossbeam_channel::Sender;
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound::SystemChat;
 
 use super::super::commands::{compound, string};
+use super::super::save::{SaveTarget, read_meta};
 use super::super::session::Phase;
 use super::State;
-use crate::failed_saves::{FIRST_RETRY, SAVED_AGAIN, TOO_LARGE, failed_line, next_pause};
-use crate::save::{SaveError, write_atomic};
+use crate::failed_saves::{
+    FIRST_RETRY, LastSave, NEXT_RETRY, SAVED_AGAIN, StillSaving, TOO_LARGE, failed_line,
+    forget_ended, next_pause,
+};
+use crate::save::{SaveError, SaveLock, write_atomic};
 
 /// A file of a world and what it is to hold.
 #[derive(Debug)]
@@ -22,6 +28,8 @@ pub(in crate::v774) struct WorldFile {
     what: &'static str,
     /// It lies in a folder of the world that may not be there yet.
     folder: Option<&'static str>,
+    /// In the world file, the time that tells this save from all others.
+    played: Option<i64>,
     content: Content,
 }
 
@@ -45,6 +53,7 @@ impl WorldFile {
             path,
             what,
             folder: None,
+            played: None,
             content,
         }
     }
@@ -54,6 +63,7 @@ impl WorldFile {
             path,
             what,
             folder: None,
+            played: None,
             content: Content::Nothing,
         }
     }
@@ -61,6 +71,13 @@ impl WorldFile {
     pub fn in_folder(self, what: &'static str) -> Self {
         Self {
             folder: Some(what),
+            ..self
+        }
+    }
+
+    pub fn played(self, last_played: i64) -> Self {
+        Self {
+            played: Some(last_played),
             ..self
         }
     }
@@ -124,10 +141,19 @@ pub(in crate::v774) struct Unsaved {
     failing: Option<Failing>,
     /// How long it waited last, or waits now.
     pause: Duration,
+    /// `last_played` in the world file as this game read or wrote it last.
+    played: Option<i64>,
 }
 
 impl Unsaved {
-    #[cfg(test)]
+    /// For a world that was opened with this `last_played` in its file.
+    pub fn of_world(last_played: i64) -> Self {
+        Self {
+            played: Some(last_played),
+            ..Self::default()
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
     }
@@ -144,10 +170,13 @@ impl Unsaved {
     /// Writes a file, in place of what was kept for it. Every save ends with [`Self::finish`].
     pub fn write(&mut self, file: WorldFile) {
         self.files.retain(|kept| kept.file.path != file.path);
-        if let Err(error) = file.write() {
-            self.error.get_or_insert(error);
-            let round = self.round;
-            self.files.push(Kept { file, round });
+        match file.write() {
+            Ok(()) => self.played = file.played.or(self.played),
+            Err(error) => {
+                self.error.get_or_insert(error);
+                let round = self.round;
+                self.files.push(Kept { file, round });
+            }
         }
     }
 
@@ -183,7 +212,7 @@ impl Unsaved {
         Some(error)
     }
 
-    /// Tries again when it is time, while the world waits for it.
+    /// Tries again while the world is open and waits for it.
     fn retry(&mut self) -> Option<SaveError> {
         let begun = Instant::now();
         let failed = self.finish();
@@ -195,11 +224,51 @@ impl Unsaved {
         failed
     }
 
+    /// Tries again when the world is closed. Before each file it looks whose save is in the folder:
+    /// meanwhile the drive can have been at another PC, or a backup was copied back.
+    fn retry_closed(&mut self, dir: &Path, created: i64) -> Result<(), Stopped> {
+        self.error = None;
+        let trying = self.files.iter().find_map(|kept| kept.file.played);
+        let mut files = std::mem::take(&mut self.files).into_iter();
+        while let Some(kept) = files.next() {
+            let ours = [self.played, trying];
+            let found = match whose(dir, created, ours) {
+                Ok(()) => kept.file.write(),
+                Err(stopped) => {
+                    self.files.push(kept);
+                    self.files.extend(files);
+                    return Err(stopped);
+                }
+            };
+            match found {
+                Ok(()) => self.played = kept.file.played.or(self.played),
+                Err(error) => {
+                    self.error.get_or_insert(error);
+                    self.files.push(kept);
+                }
+            }
+        }
+        self.error
+            .take()
+            .map_or(Ok(()), |error| Err(Stopped::Failed(error)))
+    }
+
+    /// Looks whether the folder still holds the world made at `created` as it was saved last.
+    fn is_ours(&self, dir: &Path, created: i64) -> Result<(), Stopped> {
+        let trying = self.files.iter().find_map(|kept| kept.file.played);
+        whose(dir, created, [self.played, trying])
+    }
+
     /// How long until the next try.
     #[cfg(test)]
     pub fn next_try(&self) -> Option<Duration> {
         let due = self.failing.as_ref()?.due;
         Some(due.saturating_duration_since(Instant::now()))
+    }
+
+    fn can_work(&self) -> bool {
+        let impossible = |kept: &Kept| matches!(kept.file.content, Content::Impossible(_));
+        !self.files.iter().all(impossible)
     }
 }
 
@@ -245,4 +314,89 @@ fn of_mako(line: &str) -> Nbt {
         ("text", string("")),
         ("extra", Nbt::List(vec![name, line])),
     ])
+}
+
+/// Answers how the last save of a closed world went. What it could not write lives on here, with
+/// the lock of the world, until it is written.
+pub(super) fn close(
+    save: Option<SaveTarget>,
+    error: Option<SaveError>,
+    answer: &Sender<Option<SaveError>>,
+) {
+    let Some(target) = save else {
+        let _ = answer.send(None);
+        return;
+    };
+    let Some(error) = error else {
+        forget_ended(target.dir());
+        drop(target);
+        let _ = answer.send(None);
+        return;
+    };
+    let (mut unsaved, mut lock, dir, meta) = target.into_unsaved();
+    let world = StillSaving::new(&meta.name, &dir, &error);
+    if !unsaved.can_work() {
+        drop(lock);
+        world.end(LastSave::GivenUp);
+        let _ = answer.send(Some(error));
+        return;
+    }
+    log::error!("the world {} is closed but not saved yet", meta.name);
+    let _ = answer.send(Some(error));
+    let mut wait = FIRST_RETRY;
+    let mut state = LastSave::Saved;
+    while unsaved.can_work() {
+        std::thread::sleep(wait);
+        wait = NEXT_RETRY;
+        let tried = unsaved
+            .is_ours(&dir, meta.created)
+            .and_then(|()| lock_again(&mut lock, &dir).map_err(Stopped::Failed))
+            .and_then(|()| unsaved.retry_closed(&dir, meta.created));
+        match tried {
+            Ok(()) => {}
+            Err(Stopped::Failed(error)) => world.failed(&error),
+            Err(Stopped::NotOurs) => {
+                log::error!("the world {} was changed or deleted meanwhile", meta.name);
+                state = LastSave::Overtaken;
+                break;
+            }
+        }
+    }
+    if state == LastSave::Saved && !unsaved.is_empty() {
+        state = LastSave::GivenUp;
+    }
+    drop(lock);
+    world.end(state);
+}
+
+enum Stopped {
+    Failed(SaveError),
+    /// The folder is gone or holds the save of somebody else. The old files must not get into it.
+    NotOurs,
+}
+
+/// `ours` are the times of the saves that this game made or is making. The clock of a PC can be set
+/// back, so whether another time is later says nothing.
+fn whose(dir: &Path, created: i64, ours: [Option<i64>; 2]) -> Result<(), Stopped> {
+    match read_meta(dir) {
+        Ok(meta) if meta.created == created && ours.contains(&Some(meta.last_played)) => Ok(()),
+        Err(error @ SaveError::Io { .. }) => {
+            let gone = matches!(&error, SaveError::Io { source, .. }
+                if source.kind() == ErrorKind::NotFound);
+            // A whole drive that is gone can come back.
+            if gone && dir.parent().is_some_and(Path::is_dir) {
+                return Err(Stopped::NotOurs);
+            }
+            Err(Stopped::Failed(error))
+        }
+        Ok(_) | Err(_) => Err(Stopped::NotOurs),
+    }
+}
+
+/// The lock of a drive that was pulled out is gone with it, and the world can be open elsewhere.
+fn lock_again(lock: &mut SaveLock, dir: &Path) -> Result<(), SaveError> {
+    if !lock.still_holds(dir) {
+        *lock = SaveLock::acquire(dir)?;
+    }
+    Ok(())
 }

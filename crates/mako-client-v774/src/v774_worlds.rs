@@ -8,8 +8,8 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use mako_integrated_server::GameMode;
 use mako_integrated_server::v774::{SavesV774, WorldEntryV774, WorldMetaV774, WorldTypeV774};
+use mako_integrated_server::{GameMode, LastSave, UnsavedWorld, told, unsaved_worlds};
 use mako_render::{Ui, Weight, rgb, rgba};
 use winit::keyboard::KeyCode;
 
@@ -176,6 +176,10 @@ pub struct WorldScreen {
     icon_slot: Option<u16>,
     page: Page,
     message: Option<String>,
+    /// The worlds of this list whose last save failed, until the player has seen how it ended.
+    unsaved: Vec<UnsavedWorld>,
+    /// The folder of the one the player wanted something from.
+    wanted: Option<PathBuf>,
     last_click: Option<(usize, Instant)>,
     opened: Instant,
 }
@@ -194,6 +198,8 @@ impl WorldScreen {
             icon_slot: None,
             page: Page::List,
             message: None,
+            unsaved: Vec::new(),
+            wanted: None,
             last_click: None,
             opened: Instant::now(),
         };
@@ -201,7 +207,62 @@ impl WorldScreen {
         if screen.worlds.is_empty() {
             screen.page = Self::create_page();
         }
+        screen.follow_saves();
         screen
+    }
+
+    /// Looks how the last saves of closed worlds go. Only in the list: what the player types on
+    /// another page is not disturbed.
+    pub fn follow_saves(&mut self) {
+        if self.page != Page::List {
+            return;
+        }
+        let mut worlds = unsaved_worlds();
+        worlds.retain(|world| {
+            let folder = world.dir.file_name().and_then(|name| name.to_str());
+            folder.is_some_and(|folder| self.saves.dir(folder).is_ok_and(|dir| dir == world.dir))
+        });
+        if worlds == self.unsaved {
+            return;
+        }
+        let saved = worlds.iter().any(|world| world.state == LastSave::Saved);
+        self.unsaved = worlds;
+        // The world has another date now.
+        if saved && self.selected.is_none() && self.search.is_empty() {
+            self.refresh();
+        }
+    }
+
+    /// Lets go of what the player has seen: worlds that are saved by now or never will be.
+    fn saw_saves(&mut self) {
+        self.unsaved.retain(|world| {
+            if world.state != LastSave::Trying {
+                told(world);
+            }
+            world.state == LastSave::Trying
+        });
+    }
+
+    /// The picked world is not saved yet, so nothing may happen to it. The list says why.
+    fn is_held(&mut self) -> bool {
+        let entry = self.selected.and_then(|index| self.worlds.get(index));
+        let dir = entry.and_then(|entry| self.saves.dir(&entry.folder).ok());
+        let holds = |world: &UnsavedWorld| {
+            world.state == LastSave::Trying && Some(&world.dir) == dir.as_ref()
+        };
+        let held = unsaved_worlds().iter().any(holds);
+        self.wanted = dir.filter(|_| held);
+        held
+    }
+
+    fn play(&mut self) -> WorldAction {
+        match self.selected_folder() {
+            Some(folder) if !self.is_held() => {
+                self.saw_saves();
+                WorldAction::Play(folder)
+            }
+            _ => WorldAction::None,
+        }
     }
 
     fn create_page() -> Page {
@@ -224,8 +285,30 @@ impl WorldScreen {
     }
 
     #[cfg(test)]
-    pub fn message(&self) -> Option<&str> {
-        self.message.as_deref()
+    pub fn message(&self) -> Option<String> {
+        let mut unsaved = self.unsaved.iter().map(UnsavedWorld::notice);
+        unsaved.next().or_else(|| self.message.clone())
+    }
+
+    /// What the list shows over its buttons. The notice about the world the player wanted comes
+    /// first, and each is shown whole or, without room, later. A server's reason can be too long.
+    fn message_lines(&self, ui: &mut Ui) -> Vec<String> {
+        let room = ui.size().0 - 20.0;
+        let mut lines = Vec::new();
+        let wanted = |world: &&UnsavedWorld| Some(&world.dir) == self.wanted.as_ref();
+        let first = self.unsaved.iter().filter(wanted);
+        let others = self.unsaved.iter().filter(|world| !wanted(world));
+        for world in first.chain(others) {
+            let notice = crate::v774_pack_screen::wrap_text(ui, &world.notice(), room);
+            if lines.is_empty() || lines.len() + notice.len() <= MESSAGE_LINES {
+                lines.extend(notice);
+            }
+        }
+        if let Some(message) = &self.message {
+            lines.extend(crate::v774_pack_screen::wrap_text(ui, message, room));
+        }
+        lines.truncate(MESSAGE_LINES);
+        lines
     }
 
     fn refresh(&mut self) {
@@ -422,20 +505,20 @@ impl WorldScreen {
         self.searching = false;
         self.last_click = Some((index, now));
         // The arrow drawn over the picture plays at once.
-        if (double || icon_rect(rect).contains(cursor))
-            && let Some(folder) = self.selected_folder()
-        {
-            return WorldAction::Play(folder);
+        if double || icon_rect(rect).contains(cursor) {
+            return self.play();
         }
         WorldAction::None
     }
 
     fn click(&mut self, button: Button) -> WorldAction {
         self.message = None;
+        self.saw_saves();
+        if matches!(button, Button::Edit | Button::Delete | Button::Recreate) && self.is_held() {
+            return WorldAction::None;
+        }
         match (&mut self.page, button) {
-            (Page::List, Button::Play) => self
-                .selected_folder()
-                .map_or(WorldAction::None, WorldAction::Play),
+            (Page::List, Button::Play) => self.play(),
             (Page::List, Button::Create) => {
                 self.page = Self::create_page();
                 WorldAction::None
@@ -606,11 +689,7 @@ impl WorldScreen {
                 KeyCode::Escape => return WorldAction::Quit,
                 KeyCode::ArrowUp => self.step(-1, height),
                 KeyCode::ArrowDown => self.step(1, height),
-                KeyCode::Enter | KeyCode::NumpadEnter => {
-                    if let Some(folder) = self.selected_folder() {
-                        return WorldAction::Play(folder);
-                    }
-                }
+                KeyCode::Enter | KeyCode::NumpadEnter => return self.play(),
                 KeyCode::Backspace if self.searching => {
                     self.search.pop();
                     self.searched();
@@ -769,12 +848,11 @@ impl WorldScreen {
             let hover = enabled && rect.contains(cursor);
             draw_button(ui, rect, &self.label(button, lang), enabled, hover, TEXT);
         }
-        if let Some(message) = &self.message {
-            // A server's reason for a kick can be long: its last line stays above the footer.
-            let mut lines = crate::v774_pack_screen::wrap_text(ui, message, w - 20.0);
-            lines.truncate(MESSAGE_LINES);
+        if self.message.is_some() || !self.unsaved.is_empty() {
+            // The last line stays above the footer.
+            let lines = self.message_lines(ui);
             let top = h - LIST_FOOT - 3.0 - LINE_H * lines.len() as f32;
-            if lines.len() > 1 {
+            if lines.len() > 1 || !self.unsaved.is_empty() {
                 let height = LINE_H * lines.len() as f32 + 3.0;
                 ui.rect(0.0, top - 3.0, w, height, [0.0, 0.0, 0.0, 0.8], 0.0);
             }
@@ -1434,6 +1512,149 @@ mod tests {
             ("Old two", "7", Mode::Creative)
         );
         assert_eq!(WORLD_TYPES[draft.world_type].2, Some(WorldTypeV774::Flat));
+    }
+
+    fn save_fails(dir: &std::path::Path) -> mako_integrated_server::StillSaving {
+        let source = std::io::ErrorKind::StorageFull.into();
+        let what = "world file";
+        let error = mako_integrated_server::SaveError::Io { what, source };
+        mako_integrated_server::StillSaving::new("Old", dir, &error)
+    }
+
+    const NOT_SAVED: &str = "'Old' could not be saved: the disk is full. Mako keeps trying.";
+
+    #[test]
+    fn a_world_that_is_not_saved_yet_is_left_alone_until_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        for (name, played) in [("Old", 2), ("Other", 1)] {
+            saves
+                .create(name, 1, GameMode::Creative, WorldTypeV774::Flat, played)
+                .unwrap();
+        }
+        let saving = save_fails(&saves.dir("Old").unwrap());
+        let mut screen = screen(dir.path());
+        assert_eq!(screen.message().as_deref(), Some(NOT_SAVED));
+        for button in [Button::Play, Button::Edit, Button::Delete, Button::Recreate] {
+            screen.selected = Some(0);
+            let action = screen.press(centre_of(&screen, button), SIZE);
+            assert_eq!(action, WorldAction::None, "{button:?}");
+            assert_eq!(screen.page, Page::List, "{button:?}");
+            assert_eq!(screen.message().as_deref(), Some(NOT_SAVED));
+        }
+        let entry = screen.entry_rect(SIZE.0, 0);
+        let picture = icon_rect(entry);
+        let on_picture = (picture.x + 1.0, picture.y + 1.0);
+        assert_eq!(screen.press(on_picture, SIZE), WorldAction::None);
+        let action = screen.key(KeyCode::Enter, None, SIZE.1);
+        assert_eq!(action, WorldAction::None);
+        screen.key(KeyCode::ArrowDown, None, SIZE.1);
+        let action = screen.key(KeyCode::Enter, None, SIZE.1);
+        assert_eq!(action, WorldAction::Play("Other".into()));
+
+        saving.end(LastSave::Saved);
+        screen.follow_saves();
+        assert_eq!(
+            screen.message().as_deref(),
+            Some("'Old' is saved now."),
+            "in the same place"
+        );
+        screen.selected = Some(0);
+        let action = screen.press(centre_of(&screen, Button::Play), SIZE);
+        assert_eq!(action, WorldAction::Play("Old".into()));
+        screen.follow_saves();
+        assert_eq!(screen.message(), None, "told once");
+    }
+
+    #[test]
+    fn a_notice_that_was_read_does_not_come_back_whatever_starts_the_world() {
+        for double_click in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+            saves
+                .create("Old", 1, GameMode::Creative, WorldTypeV774::Flat, 1)
+                .unwrap();
+            save_fails(&saves.dir("Old").unwrap()).end(LastSave::Saved);
+            let mut list = screen(dir.path());
+            assert_eq!(list.message().as_deref(), Some("'Old' is saved now."));
+            let action = if double_click {
+                let entry = list.entry_rect(SIZE.0, 0);
+                let name = (entry.x + entry.w - 4.0, entry.y + 4.0);
+                assert_eq!(list.press(name, SIZE), WorldAction::None);
+                list.press(name, SIZE)
+            } else {
+                list.key(KeyCode::ArrowDown, None, SIZE.1);
+                list.key(KeyCode::Enter, None, SIZE.1)
+            };
+            assert_eq!(action, WorldAction::Play("Old".into()));
+            assert_eq!(screen(dir.path()).message(), None);
+        }
+    }
+
+    #[test]
+    fn a_notice_is_never_cut_in_the_smallest_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        let name = "W".repeat(MAX_NAME);
+        let source = std::io::ErrorKind::PermissionDenied.into();
+        let what = "container file";
+        let error = mako_integrated_server::SaveError::Io { what, source };
+        let saving: Vec<_> = ["a", "b", "c"]
+            .iter()
+            .map(|folder| {
+                let (folder, _) = saves
+                    .create(folder, 1, GameMode::Creative, WorldTypeV774::Flat, 1)
+                    .unwrap();
+                let dir = saves.dir(&folder).unwrap();
+                let name = format!("{folder}{}", &name[1..]);
+                mako_integrated_server::StillSaving::new(&name, &dir, &error)
+            })
+            .collect();
+        let screen = screen(dir.path());
+        assert_eq!(screen.unsaved.len(), saving.len());
+        let mut ui = Ui::new();
+        ui.begin(640, 480, 2.0);
+        let lines = screen.message_lines(&mut ui);
+        let notice = screen.unsaved[0].notice();
+        assert!(lines.len() <= MESSAGE_LINES);
+        let shown = lines.join(" ");
+        assert!(shown.starts_with(&notice), "{shown}");
+        assert!(shown.ends_with(". Mako keeps trying."), "{shown}");
+        // The last one has no room until the player asks for it.
+        let mut screen = screen;
+        let last = screen.unsaved[2].dir.clone();
+        let notice = screen.unsaved[2].notice();
+        screen.selected = screen
+            .worlds
+            .iter()
+            .position(|world| last.ends_with(&world.folder));
+        assert_eq!(screen.play(), WorldAction::None);
+        let lines = screen.message_lines(&mut ui);
+        assert!(lines.join(" ").starts_with(&notice), "{lines:?}");
+        let top = ui.size().1 - LIST_FOOT - 6.0 - LINE_H * lines.len() as f32;
+        let search = search_rect(ui.size().0);
+        assert!(top > search.y + search.h, "over the search box");
+    }
+
+    #[test]
+    fn a_failed_save_does_not_disturb_who_types_a_new_world() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        let (folder, _) = saves
+            .create("Old", 1, GameMode::Creative, WorldTypeV774::Flat, 1)
+            .unwrap();
+        let mut screen = screen(dir.path());
+        screen.press(centre_of(&screen, Button::Create), SIZE);
+        let typed = screen.page.clone();
+        let saving = save_fails(&saves.dir(&folder).unwrap());
+        screen.follow_saves();
+        assert_eq!((&screen.page, screen.message()), (&typed, None));
+        screen.press(centre_of(&screen, Button::Cancel), SIZE);
+        screen.follow_saves();
+        assert_eq!(screen.message().as_deref(), Some(NOT_SAVED));
+        drop(saving);
+        screen.follow_saves();
+        assert_eq!(screen.message(), None, "nobody tries any more");
     }
 
     #[test]

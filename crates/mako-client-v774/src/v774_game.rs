@@ -8184,6 +8184,7 @@ impl Game {
                 });
             }
             if let Some(worlds) = &mut self.worlds {
+                worlds.follow_saves();
                 let icons = &mut self.assets.icons;
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
@@ -11906,13 +11907,22 @@ impl Game {
         }
     }
 
-    /// Leaves the singleplayer world: the server saves it while shutting down.
-    fn leave_world(&mut self) {
+    /// Whether "Save and Quit to Title" leads to the title screen. After a world of the player's own
+    /// the list of worlds comes instead when there is none, and when the world could not be saved.
+    fn may_leave(&mut self) -> bool {
+        if !self.singleplayer {
+            return true;
+        }
+        let saved = self.leave_world();
+        saved && self.shell
+    }
+
+    /// Leaves the singleplayer world: the server saves it while shutting down. False when that
+    /// failed, which the list of worlds tells.
+    fn leave_world(&mut self) -> bool {
         self.set_grab(false);
         let net = self.net.take();
-        if let Some(hosted) = self.hosted.take() {
-            drop(hosted);
-        }
+        let saved = self.hosted.take().is_none_or(|hosted| hosted.close());
         drop(net);
         self.pause.close();
         self.pause.set_owner(None);
@@ -11933,6 +11943,7 @@ impl Game {
         self.music.world_changed(&self.sounds);
         self.reset_world(Dimension::OVERWORLD);
         self.worlds = Some(WorldScreen::new(crate::v774_host::saves()));
+        saved
     }
 
     /// Make Backup: the toast names the file and its size, as the real one does.
@@ -12735,8 +12746,8 @@ impl Game {
                     self.screen_opened();
                 }
             }
-            PauseAction::Quit if self.singleplayer && !self.shell => self.leave_world(),
-            PauseAction::Quit => self.finish(event_loop, Exit::Menu(None)),
+            PauseAction::Quit if self.may_leave() => self.finish(event_loop, Exit::Menu(None)),
+            PauseAction::Quit => {}
             PauseAction::Options { save } => self.apply_options(save),
             PauseAction::Difficulty(level) => {
                 self.outgoing.push(Outgoing::Difficulty(
@@ -15095,7 +15106,7 @@ mod second_game_tests {
 
         game.show_lost_connection("Server closed".into());
         let shown = game.worlds.as_ref().and_then(WorldScreen::message);
-        assert_eq!(shown, Some("Server closed"));
+        assert_eq!(shown.as_deref(), Some("Server closed"));
         assert_eq!(game.activity(), 0);
         assert!(game.singleplayer, "a world of the player's own comes next");
         assert!(game.waiting.is_none() && !game.loading.is_open());
@@ -15168,6 +15179,111 @@ mod second_game_tests {
             assert_eq!(after == settings, mode == "safe", "{mode}: {after}");
             assert_eq!(std::fs::read(&mods).unwrap(), saved_mods);
         }
+    }
+
+    /// Runs the test `name` again in a process with a game folder of its own, where `play` is called.
+    fn in_own_folder(name: &str, play: fn()) {
+        const CHILD: &str = "MAKO_OWN_FOLDER_TEST";
+        if std::env::var_os(CHILD).is_some() {
+            return play();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture"])
+            .arg(format!("v774_game::second_game_tests::{name}"))
+            .env(CHILD, "1")
+            .env("MAKO_CONFIG_DIR", dir.path())
+            .env("MAKO_MINECRAFT_DIR", dir.path())
+            .env("RUST_MIN_STACK", "67108864")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{log}");
+        assert!(log.contains("1 passed"), "{log}");
+    }
+
+    /// A game at its list of worlds, and the folder of a new world in it.
+    fn game_with_a_world() -> (tempfile::TempDir, Game, String, std::path::PathBuf) {
+        use mako_integrated_server::GameMode;
+        use mako_integrated_server::v774::WorldTypeV774;
+        let (root, assets) = assets();
+        let player = Target::parse("127.0.0.1", "Steve").unwrap();
+        let saves = crate::v774_host::saves();
+        let (folder, _) = saves
+            .create("Home", 1, GameMode::Survival, WorldTypeV774::Flat, 1)
+            .unwrap();
+        let game = Game::new(Start::Singleplayer(player), false, assets, None).unwrap();
+        let dir = saves.dir(&folder).unwrap();
+        (root, game, folder, dir)
+    }
+
+    /// Opens the world in `folder` in the game.
+    fn host(game: &mut Game, folder: &str) {
+        use mako_integrated_server::v774::{Distances, HostConfig};
+        let hosted = crate::v774_host::open_world(
+            folder,
+            HostConfig::localhost(0),
+            None,
+            &game.assets.registry,
+            &game.assets.items,
+            Distances::new(2, 2),
+        );
+        game.hosted = Some(hosted.unwrap());
+        game.worlds = None;
+    }
+
+    /// Stands for a file that another program holds.
+    fn hold(dir: &std::path::Path) {
+        std::fs::create_dir_all(dir.join("world.json.tmp").join("held")).unwrap();
+    }
+
+    fn release(dir: &std::path::Path) {
+        std::fs::remove_dir_all(dir.join("world.json.tmp")).unwrap();
+    }
+
+    fn told(game: &Game) -> String {
+        let told = game.worlds.as_ref().and_then(WorldScreen::message);
+        told.expect("nobody hears that the last save failed")
+    }
+
+    #[test]
+    fn a_last_save_that_fails_is_told_in_the_world_list() {
+        in_own_folder("a_last_save_that_fails_is_told_in_the_world_list", || {
+            let (_root, mut game, folder, dir) = game_with_a_world();
+            host(&mut game, &folder);
+            hold(&dir);
+            game.leave_world();
+            let told = told(&game);
+            assert!(told.starts_with("'Home' could not be saved: "), "{told}");
+            assert!(told.ends_with(". Mako keeps trying."), "{told}");
+        });
+    }
+
+    #[test]
+    fn leaving_a_world_that_is_not_saved_leads_to_the_list_and_not_to_the_title_screen() {
+        const NAME: &str =
+            "leaving_a_world_that_is_not_saved_leads_to_the_list_and_not_to_the_title_screen";
+        in_own_folder(NAME, || {
+            let (_root, mut game, folder, dir) = game_with_a_world();
+            game.shell = true;
+            host(&mut game, &folder);
+            assert!(game.may_leave(), "it is saved");
+            host(&mut game, &folder);
+            hold(&dir);
+            assert!(!game.may_leave());
+            assert!(told(&game).starts_with("'Home' could not be saved: "));
+            release(&dir);
+            let begun = Instant::now();
+            while told(&game) != "'Home' is saved now." {
+                assert!(begun.elapsed() < Duration::from_secs(20), "{}", told(&game));
+                std::thread::sleep(Duration::from_millis(20));
+                if let Some(worlds) = &mut game.worlds {
+                    worlds.follow_saves();
+                }
+            }
+            host(&mut game, &folder);
+            assert!(game.may_leave(), "it opens and closes again");
+        });
     }
 
     #[test]

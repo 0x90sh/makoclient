@@ -1,7 +1,9 @@
-//! Worlds whose last save failed: the words for the player and the times between the
-//! tries. Both versions use it.
+//! Worlds whose last save failed: the words for the player, the times between the tries and the list
+//! of worlds that are closed but not saved yet. Both versions use it.
 
 use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use crate::save::SaveError;
@@ -70,6 +72,125 @@ pub fn failed_line(error: &SaveError) -> String {
         "This world could not be saved: {}.{goes_on}",
         save_reason(error)
     )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LastSave {
+    Trying,
+    Saved,
+    /// Trying again cannot help.
+    GivenUp,
+    /// The folder is gone or holds another save, which must not be replaced.
+    Overtaken,
+}
+
+/// A closed world whose last save failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsavedWorld {
+    id: u64,
+    pub name: String,
+    pub dir: PathBuf,
+    pub reason: String,
+    pub state: LastSave,
+}
+
+impl UnsavedWorld {
+    /// The line for the list of worlds.
+    pub fn notice(&self) -> String {
+        let Self { name, reason, .. } = self;
+        match self.state {
+            LastSave::Saved => format!("'{name}' is saved now."),
+            LastSave::Trying => {
+                format!("'{name}' could not be saved: {reason}. Mako keeps trying.")
+            }
+            LastSave::GivenUp => format!("'{name}' could not be saved: {reason}."),
+            LastSave::Overtaken => format!(
+                "'{name}' was changed or deleted by something else before it was saved. \
+                 Some or all of what was played here last is missing."
+            ),
+        }
+    }
+}
+
+struct List {
+    worlds: Vec<UnsavedWorld>,
+    next_id: u64,
+}
+
+static LIST: Mutex<List> = Mutex::new(List {
+    worlds: Vec::new(),
+    next_id: 0,
+});
+
+fn list() -> MutexGuard<'static, List> {
+    LIST.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The place in the list of a world that somebody still tries to save. It leaves the list with its
+/// owner, unless that said how it ended.
+#[derive(Debug)]
+pub struct StillSaving {
+    id: u64,
+    ended: bool,
+}
+
+impl StillSaving {
+    pub fn new(name: &str, dir: &Path, error: &SaveError) -> Self {
+        let mut list = list();
+        let id = list.next_id;
+        list.next_id += 1;
+        list.worlds.retain(|world| world.dir != dir);
+        list.worlds.push(UnsavedWorld {
+            id,
+            name: name.to_owned(),
+            dir: dir.to_owned(),
+            reason: save_reason(error),
+            state: LastSave::Trying,
+        });
+        Self { id, ended: false }
+    }
+
+    fn change(&self, change: impl FnOnce(&mut UnsavedWorld)) {
+        if let Some(world) = list().worlds.iter_mut().find(|world| world.id == self.id) {
+            change(world);
+        }
+    }
+
+    pub fn failed(&self, error: &SaveError) {
+        let reason = save_reason(error);
+        self.change(|world| world.reason = reason);
+    }
+
+    /// Call it when the world can be opened again.
+    pub fn end(mut self, state: LastSave) {
+        self.ended = true;
+        self.change(|world| world.state = state);
+    }
+}
+
+impl Drop for StillSaving {
+    fn drop(&mut self) {
+        if !self.ended {
+            list().worlds.retain(|world| world.id != self.id);
+        }
+    }
+}
+
+/// The closed worlds that are not saved, and those that no [`told`] came for.
+pub fn unsaved_worlds() -> Vec<UnsavedWorld> {
+    list().worlds.clone()
+}
+
+/// The player has seen how the save of `world` ended.
+pub fn told(world: &UnsavedWorld) {
+    let ended = |other: &UnsavedWorld| other.id == world.id && other.state != LastSave::Trying;
+    list().worlds.retain(|other| !ended(other));
+}
+
+/// The world in `dir` is open again or saved: how an earlier save of it ended counts no more.
+pub fn forget_ended(dir: &Path) {
+    let ended = |world: &UnsavedWorld| world.dir == dir && world.state != LastSave::Trying;
+    list().worlds.retain(|world| !ended(world));
 }
 
 #[cfg(test)]

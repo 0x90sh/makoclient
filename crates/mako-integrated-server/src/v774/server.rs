@@ -62,6 +62,7 @@ use super::vitals::fall_reset_states;
 use super::weather::Weather;
 use super::world::{FlatBlocks, ServerWorld};
 use crate::error::ServerError;
+use crate::failed_saves::forget_ended;
 use crate::overworld::GENERATOR_VERSION;
 use crate::save::{PlayerState, SaveError, now_ms};
 
@@ -238,7 +239,13 @@ impl Entry {
 
 pub struct LocalServer {
     entry: Entry,
-    thread: Option<JoinHandle<Option<SaveError>>>,
+    running: Option<Running>,
+}
+
+struct Running {
+    /// Goes on after the answer while the last save fails.
+    thread: JoinHandle<()>,
+    saved: Receiver<Option<SaveError>>,
 }
 
 impl LocalServer {
@@ -306,6 +313,7 @@ impl LocalServer {
         }
         world.set_registry(target.blocks.clone());
         world.load_block_data(target.dir());
+        forget_ended(target.dir());
         Self::spawn_inner(config, world, Some(target))
     }
 
@@ -319,16 +327,20 @@ impl LocalServer {
             world.set_registry(config.blocks.clone());
         }
         let (inbox, rx) = crossbeam_channel::unbounded();
+        let (answer, saved) = crossbeam_channel::bounded(1);
         let thread = std::thread::Builder::new()
             .name("mako-integrated-server-v774".into())
-            .spawn(move || thread_main(rx, config, world, save))
+            .spawn(move || {
+                let (save, error) = thread_main(rx, config, world, save);
+                unsaved::close(save, error, &answer);
+            })
             .map_err(ServerError::Spawn)?;
         Ok(Self {
             entry: Entry {
                 inbox,
                 next_peer: Arc::new(AtomicU64::new(1)),
             },
-            thread: Some(thread),
+            running: Some(Running { thread, saved }),
         })
     }
 
@@ -357,30 +369,31 @@ impl LocalServer {
             .map_err(|_| ServerError::Timeout)
     }
 
+    /// Saves the world and closes it. After an error the world stays locked and is tried again
+    /// until it is saved, which [`crate::unsaved_worlds`] tells.
     pub fn shutdown(mut self) -> Result<(), ServerError> {
         self.entry
             .inbox
             .send(Inbound::Shutdown)
             .map_err(|_| ServerError::Disconnected)?;
-        if let Some(thread) = self.thread.take() {
-            match thread.join() {
-                Ok(Some(error)) => return Err(ServerError::Save(error)),
-                Ok(None) => {}
-                Err(_) => return Err(ServerError::Join),
-            }
+        self.wait()
+    }
+
+    fn wait(&mut self) -> Result<(), ServerError> {
+        let Some(Running { thread, saved }) = self.running.take() else {
+            return Ok(());
+        };
+        match saved.recv() {
+            Ok(Some(error)) => Err(ServerError::Save(error)),
+            Ok(None) | Err(_) => thread.join().map_err(|_| ServerError::Join),
         }
-        Ok(())
     }
 }
 
 impl Drop for LocalServer {
     fn drop(&mut self) {
         let _ = self.entry.inbox.send(Inbound::Shutdown);
-        if let Some(thread) = self.thread.take()
-            && let Ok(Some(error)) = thread.join()
-        {
-            log::error!("the 1.21.11 world was not fully saved: {error}");
-        }
+        let _ = self.wait();
     }
 }
 
@@ -1303,7 +1316,7 @@ impl State {
         target.meta.time_of_day = self.time_of_day;
         target.meta.weather = self.weather.saved;
         target.meta.difficulty = self.mobs.difficulty().index();
-        target.meta.last_played = now_ms();
+        target.meta.play(now_ms());
         target.unsaved.write(meta_file(&dir, &target.meta));
         for peer in self.peers.values() {
             if peer.session.phase() == Phase::Play {
@@ -1699,7 +1712,7 @@ fn thread_main(
     mut config: ServerConfig,
     world: ServerWorld,
     save: Option<SaveTarget>,
-) -> Option<SaveError> {
+) -> (Option<SaveTarget>, Option<SaveError>) {
     let items = save.as_ref().map_or_else(ItemEntities::new, |target| {
         ItemEntities::restore(&target.item_entities, &config.items)
     });
@@ -1764,19 +1777,19 @@ fn thread_main(
             };
             // While every tick is late, this is the only time when anybody is listened to.
             if !read_inbox(&mut state, &rx, INBOX_TIME) {
-                return state.save_error;
+                return (state.save, state.save_error);
             }
             continue;
         }
         match rx.recv_timeout(next.saturating_duration_since(now)) {
             Ok(message) => {
                 if !state.handle(message) {
-                    return state.save_error;
+                    return (state.save, state.save_error);
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
-                return state.save_error;
+                return (state.save, state.save_error);
             }
         }
     }

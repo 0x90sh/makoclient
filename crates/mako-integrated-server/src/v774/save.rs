@@ -144,6 +144,16 @@ impl WorldMetaV774 {
         })
     }
 
+    /// Notes the time of a save. No two saves of a world in a row have the same one.
+    pub(super) fn play(&mut self, now: i64) {
+        let just_now = (0..1000).contains(&self.last_played.saturating_sub(now));
+        self.last_played = if just_now {
+            self.last_played.saturating_add(1)
+        } else {
+            now
+        };
+    }
+
     fn use_vanilla_generator(&mut self) {
         if self.world_type == WorldTypeV774::Generated {
             self.format = VANILLA_FORMAT;
@@ -832,6 +842,11 @@ impl SaveTarget {
     pub fn write_player(&self, uuid: u128, data: &PlayerDataV774) -> Result<(), SaveError> {
         write_player(&self.dir, uuid, data)
     }
+
+    /// What the closed world still needs to be saved: the files, its lock, its folder and its data.
+    pub(super) fn into_unsaved(self) -> (Unsaved, SaveLock, PathBuf, WorldMetaV774) {
+        (self.unsaved, self._lock, self.dir, self.meta)
+    }
 }
 
 /// What `path` holds. A damaged file is kept as `<name>.json.damaged` and the world goes on without
@@ -1006,6 +1021,7 @@ impl SavesV774 {
         let item_entities = keep_damaged_aside(&dir.join(ENTITY_FILE), read_item_entities(&dir))?;
         let mobs = keep_damaged_aside(&dir.join(MOB_FILE), read_mobs(&dir))?;
         let containers = keep_damaged_aside(&dir.join(CONTAINER_FILE), read_containers(&dir))?;
+        let unsaved = Unsaved::of_world(meta.last_played);
         Ok(SaveTarget {
             dir,
             meta,
@@ -1016,7 +1032,7 @@ impl SavesV774 {
             blocks,
             items,
             vanilla: None,
-            unsaved: Unsaved::default(),
+            unsaved,
             _lock: lock,
         })
     }
@@ -1074,6 +1090,7 @@ pub(super) fn meta_file(dir: &Path, meta: &WorldMetaV774) -> WorldFile {
     const WHAT: &str = "world file";
     let text = serde_json::to_vec_pretty(meta);
     WorldFile::new(dir.join(META_FILE), WHAT, text.map_err(unwritable(WHAT)))
+        .played(meta.last_played)
 }
 
 fn unwritable(what: &'static str) -> impl FnOnce(serde_json::Error) -> SaveError {

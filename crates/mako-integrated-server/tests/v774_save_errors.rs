@@ -4,15 +4,16 @@
 #![allow(clippy::unwrap_used)]
 
 use std::fs;
+use std::net::TcpStream;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mako_integrated_server::v774::{
-    FlatBlocks, LocalConnection, LocalServer, Pause, SaveTarget, SavesV774, ServerConfig,
-    WorldTypeV774, read_chunks, read_meta, read_player,
+    FlatBlocks, HostConfig, LocalConnection, LocalServer, Pause, SaveTarget, SavesV774,
+    ServerConfig, TcpHost, WorldTypeV774, read_chunks, read_meta, read_player,
 };
-use mako_integrated_server::{GameMode, SaveError};
+use mako_integrated_server::{GameMode, SaveError, ServerError};
 use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
 use mako_protocol::v774::PROTOCOL;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
@@ -271,4 +272,28 @@ fn a_player_who_left_while_the_file_was_held_is_saved_later() {
         read_player(&place.dir, PLAYER).unwrap().is_some()
     });
     server.shutdown().unwrap();
+}
+
+/// Closing hands back why the world is not saved. It stays locked and is written later.
+#[test]
+fn the_last_save_goes_on_until_it_works() {
+    let place = Place::new();
+    let host = TcpHost::start(place.open(), HostConfig::localhost(0)).unwrap();
+    let address = host.local_addr();
+    place.hold("chunks.bin");
+    host.server().unwrap().set_block(BUILT, STONE).unwrap();
+    let begun = Instant::now();
+    let closed = host.stop();
+    assert!(begun.elapsed() < WAIT, "the player waits for the file");
+    assert!(
+        matches!(closed, Err(ServerError::Save(SaveError::Io { .. }))),
+        "nobody hears that the last save failed: {closed:?}"
+    );
+    assert!(TcpStream::connect(address).is_err(), "nobody can join");
+    let open = place.target().map(|_| ());
+    assert!(matches!(open, Err(SaveError::Locked)), "{open:?}");
+
+    place.release("chunks.bin");
+    soon("the last save is given up", || place.target().is_ok());
+    assert!(place.has_built());
 }

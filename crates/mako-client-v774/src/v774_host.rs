@@ -4,6 +4,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use mako_assets::MinecraftDir;
 use mako_auth::Endpoints;
+use mako_integrated_server::ServerError;
 use mako_integrated_server::v774::{
     Distances, FlatBlocks, Guests, HostConfig, LanDoor, LocalServer, OpenWorld, Pause, PlayerMode,
     RecipeBook, SavesV774, ServerConfig, SpawnLists, TcpHost, VanillaFiles, item_blocks,
@@ -43,6 +44,17 @@ impl Hosted {
     /// What the world lets its owner do.
     pub fn owner(&self) -> Guests {
         self.owner
+    }
+
+    /// Closes the world. False when it is not saved (yet): `unsaved_worlds` tells how that goes on.
+    pub fn close(self) -> bool {
+        let Self { door, host, .. } = self;
+        drop(door);
+        let closed = host.stop();
+        if let Err(error) = &closed {
+            log::error!("the world did not close as it should: {error}");
+        }
+        !matches!(closed, Err(ServerError::Save(_)))
     }
 
     /// Lets others from the network in on `port`, where the list of LAN worlds shows this one as
