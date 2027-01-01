@@ -15,7 +15,7 @@ use own_player::{AT, Came, FLOOR, HOTBAR, OFF_HAND, Place, Player, all, ground};
 const SNEAK: u8 = 0x20;
 const STATES: [&str; 3] = [
     "torch",
-    "oak_sign[rotation=0,waterlogged=false]",
+    "oak_sign[rotation=8,waterlogged=false]",
     "chest[facing=north,type=single,waterlogged=false]",
 ];
 /// Three spots of the floor, as the recorded player looked ahead, to the right and to the left.
