@@ -409,3 +409,20 @@ Seeds 5577006791947779410, -8674665223082153551, 31, six settings each, 256 chun
 Setting e proves nothing over y -54: it has no fluid there at all. Settings a, b, c, d and f do (marker and lava over -54 in most of them).
 The order of (-16, 0) and (16, 0) is still not decided: no centre in six worlds of setting c can tell (`order4.py`). Job order: the same with
 a surface that changes faster (octaves -4, -3, -2).
+
+## 2027-01-01 23:19 The last open order (run 53206767399, job order, `order5.py`)
+
+Surface -25 +- 70 with octaves -4, -3, -2, sea level -20, seed 20270101: the rules have 0 wrong of 3 x 21,233,664 blocks; three centres can tell (-16, 0) from
+(16, 0), all three show **(-16, 0) first**. So the order of all 13 columns is known. Spec: `sources-aquifers/spec-centres.md`.
+
+## 2027-01-01 23:19 FROM MEMORY, late entries and how far memory may have shaped the searches
+
+Written after the fact; they should have been logged when they came up. During the work these also came to mind, before they were measured, and are
+missing in the first list: the list of the 13 offsets itself (-3..1 and -1..1 in chunks); that a surface counts through the fluid at P + 8; that the
+own column is compared with the centre's height minus 12 (the same as the "20" above); that the own level is not above the lowest surface.
+What was done against it: the columns come from a map over every offset (-96..96 by 4, then -160..160 by 16), the numbers 4, 8 and 20 from
+scans over every whole number in a range, the order from elimination. But **choosing which kind of rule to scan was sometimes quick, and memory can
+have helped there**: the chain for the named generators, "the same square for x, y and z", the limit by the surface, the world's state at P + 8, the own column as a case
+of its own, and testing the float constants. Nobody can prove the contrary, so whoever decides about the provenance should know it.
+Nearly all results equal the entries of the first list. Different or more exact than remembered: constants -0.225 and 0.9 as float, the
+order of the columns, the y window, ties, lava for centres under -54, and that the borders 0.4 / 0.8 are the lines at u = 1.
