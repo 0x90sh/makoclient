@@ -447,10 +447,10 @@ fn overworld() -> SpawnInfo {
 /// where that is.
 const STATISTICS_TEST: &str = "MAKO_STATISTICS_TEST";
 
-/// The real server sends after a respawn only what changed, and everything to a player who comes in
-/// (run 53172681441, scenes `death_kill` and `leave`).
+/// What the real client shows after a respawn, a second Login and a new configuration (run
+/// 53197793301).
 #[test]
-fn the_statistics_on_the_screen_last_until_the_next_join() {
+fn the_statistics_on_the_screen_last_until_the_next_configuration() {
     if std::env::var_os(STATISTICS_TEST).is_none() {
         let dir = tempfile::tempdir().unwrap();
         let reports = dir.path().join("versions").join(VERSION_ID).join("reports");
@@ -466,7 +466,7 @@ fn the_statistics_on_the_screen_last_until_the_next_join() {
         std::fs::write(reports.join("registries.json"), names).unwrap();
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "--nocapture"])
-            .arg("v774_game::screen_tests::the_statistics_on_the_screen_last_until_the_next_join")
+            .arg("v774_game::screen_tests::the_statistics_on_the_screen_last_until_the_next_configuration")
             .env(STATISTICS_TEST, "1")
             .env("MAKO_CONFIG_DIR", dir.path())
             .env("MAKO_MINECRAFT_DIR", dir.path())
@@ -499,7 +499,7 @@ fn the_statistics_on_the_screen_last_until_the_next_join() {
     })));
     assert_eq!(answer(game, &[(1, 95)]), ["3", "95"]);
 
-    game.apply(PlayEvent::Joined(Box::new(Login {
+    let login = Login {
         entity_id: 7,
         hardcore: false,
         world_names: vec!["minecraft:overworld".into()],
@@ -511,7 +511,13 @@ fn the_statistics_on_the_screen_last_until_the_next_join() {
         limited_crafting: false,
         spawn: overworld(),
         enforces_secure_chat: false,
-    })));
+    };
+    game.apply(PlayEvent::Joined(Box::new(login.clone())));
+    assert_eq!(answer(game, &[(0, 4)]), ["4", "95"]);
+
+    // The first event of every connection.
+    game.apply(PlayEvent::Reconfigured);
+    game.apply(PlayEvent::Joined(Box::new(login)));
     assert_eq!(answer(game, &[(1, 2)]), ["0", "2"]);
 }
 
