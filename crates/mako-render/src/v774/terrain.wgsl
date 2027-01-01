@@ -53,8 +53,25 @@ fn tile_texel(tile: Tile, texel: vec2<f32>, level: f32) -> vec4<f32> {
     let far = ceil(level);
     let far_edge = 0.5 * exp2(far);
     let at = clamp(texel, tile.first + far_edge, tile.end - far_edge);
-    // Away from the tile's border the sampler blends both copies in one read, and the second read
-    // counts for nothing. A branch around it would make the reads of a pixel wait for each other.
+    // Away from the tile's border the sampler blends both copies in one read.
+    if all(at == texel) || level == far {
+        return textureSampleLevel(atlas, atlas_sampler, at * tile.size, level);
+    }
+    let near_edge = 0.5 * far_edge;
+    let near_at = clamp(texel, tile.first + near_edge, tile.end - near_edge);
+    return mix(
+        textureSampleLevel(atlas, atlas_sampler, near_at * tile.size, far - 1.0),
+        textureSampleLevel(atlas, atlas_sampler, at * tile.size, far),
+        level - far + 1.0,
+    );
+}
+
+// The same for the reads of None and RGSS. Away from the border the second read counts for
+// nothing; a branch around it would make the reads of a pixel wait for each other.
+fn paired_texel(tile: Tile, texel: vec2<f32>, level: f32) -> vec4<f32> {
+    let far = ceil(level);
+    let far_edge = 0.5 * exp2(far);
+    let at = clamp(texel, tile.first + far_edge, tile.end - far_edge);
     let whole = all(at == texel) || level == far;
     let near_edge = 0.5 * far_edge;
     let near_at = clamp(texel, tile.first + near_edge, tile.end - near_edge);
@@ -72,10 +89,10 @@ fn tile_texel(tile: Tile, texel: vec2<f32>, level: f32) -> vec4<f32> {
 // at fixed places in the texture, not on the screen, from the copy between those that the two
 // directions of the screen ask for.
 fn four_texels(tile: Tile, texel: vec2<f32>, level: f32) -> vec4<f32> {
-    return 0.25 * (tile_texel(tile, texel + vec2<f32>(0.125, 0.375), level)
-        + tile_texel(tile, texel + vec2<f32>(-0.125, -0.375), level)
-        + tile_texel(tile, texel + vec2<f32>(0.375, -0.125), level)
-        + tile_texel(tile, texel + vec2<f32>(-0.375, 0.125), level));
+    return 0.25 * (paired_texel(tile, texel + vec2<f32>(0.125, 0.375), level)
+        + paired_texel(tile, texel + vec2<f32>(-0.125, -0.375), level)
+        + paired_texel(tile, texel + vec2<f32>(0.375, -0.125), level)
+        + paired_texel(tile, texel + vec2<f32>(-0.375, 0.125), level));
 }
 
 // Texture Filtering "Anisotropic": reads along the longer axis of what a pixel covers, from the
@@ -139,14 +156,14 @@ fn block_texel(texel: vec2<f32>, packed: vec2<u32>) -> vec4<f32> {
     }
     let level = clamp(0.5 * log2(longest), 0.0, last);
     if filter_mode == 0u || extent <= start {
-        return tile_texel(tile, sharp, level);
+        return paired_texel(tile, sharp, level);
     }
     let middle = clamp(0.25 * log2(max(steps.x * steps.y, 1e-12)), 0.0, last);
     let four = four_texels(tile, texel, middle);
     if extent >= 2.0 * start {
         return four;
     }
-    return mix(tile_texel(tile, sharp, level), four, smoothstep(start, 2.0 * start, extent));
+    return mix(paired_texel(tile, sharp, level), four, smoothstep(start, 2.0 * start, extent));
 }
 
 @fragment
