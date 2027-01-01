@@ -1,0 +1,47 @@
+name: Hands probe
+on:
+  push:
+    branches: ['rec/w1-hands']
+    paths: ['.github/workflows/hands-probe.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hands-probe-${{ github.ref }}
+  cancel-in-progress: true
+# run open questions
+jobs:
+  probe:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["open_questions 0/1"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Ask the server
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          read -r name shard <<< "$PART"
+          mkdir -p out
+          python3 -I tools/server-probe/hands.py --work "$RUNNER_TEMP/hands" --out "out/$name-${shard%/*}.jsonl" --part "$name" --shard "$shard"
+          ls -la out
+      - name: Name
+        if: always()
+        id: name
+        env:
+          PART: ${{ matrix.part }}
+        run: echo "name=$(echo "$PART" | tr ' /' '--')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: hands-${{ steps.name.outputs.name }}
+          path: out/
+          retention-days: 7
