@@ -13,6 +13,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::block_data::{BlockDataStore, COMMAND_BLOCK, kind_of};
 use super::block_entities::BlockEntities;
 use super::chests::BlockKey;
+use super::generators::Makes;
 use super::registries::BIOME_NAMES;
 use super::terrain_vanilla::VanillaFiles;
 use crate::save::SaveError;
@@ -717,13 +718,15 @@ impl ServerWorld {
         Ground::Generated(world).into()
     }
 
-    pub(super) fn generated_vanilla(
+    pub(super) fn made_by(
+        makes: Makes,
         dimension: Dimension,
-        files: &VanillaFiles,
         registry: &BlockRegistry,
+        files: Option<&VanillaFiles>,
         seed: i64,
     ) -> Result<Self, String> {
-        let world = super::terrain::TerrainWorld::vanilla(dimension, files, registry, seed)?;
+        use super::terrain::TerrainWorld;
+        let world = TerrainWorld::made_by(makes, dimension, registry, files, seed)?;
         Ok(Ground::Generated(world).into())
     }
 

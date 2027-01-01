@@ -4,6 +4,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use mako_protocol::v774::chunk::SECTION_BLOCKS;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
 
+use super::generators::Stages;
 use super::registries::BIOME_NAMES;
 use super::worldgen::{BiomeSource, BiomeTable, Options, ShapeGenerator, WorldgenData, zoom_seed};
 
@@ -40,7 +41,11 @@ impl Vanilla {
         dimension: Dimension,
         registry: &BlockRegistry,
         seed: i64,
+        stages: Stages,
     ) -> Result<Self, String> {
+        if let Some(stage) = stages.missing() {
+            return Err(format!("the stage {stage} is not built"));
+        }
         let data = WorldgenData::from_jar(&files.jar)?;
         let report = std::fs::read_to_string(&files.biome_parameters)
             .map_err(|error| format!("{}: {error}", files.biome_parameters.display()))?;

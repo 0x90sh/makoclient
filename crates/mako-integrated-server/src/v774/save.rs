@@ -11,11 +11,11 @@ use serde::{Deserialize, Serialize};
 use mako_protocol::v774::chunk::SECTION_BLOCKS;
 use mako_world_v774::{BlockRegistry, BlockState, ItemRegistry, Section};
 
-use crate::overworld::GENERATOR_VERSION;
 pub use crate::save::SaveLock;
 use crate::save::write_atomic;
 use crate::save::{GameMode, PlayerState, SaveError, clean_name, folder_name, valid_folder};
 
+use super::generators::{self, Makes};
 use super::terrain_vanilla::VanillaFiles;
 use super::world::first_use_order;
 
@@ -23,8 +23,12 @@ pub const FORMAT_VERSION: u32 = 1;
 /// The world file of a hardcore world. A version that knows only format 1 would play it as a
 /// normal one and write it back without the mark; this makes it refuse.
 const HARDCORE_FORMAT: u32 = 2;
+/// The world file of generator 3.
 const VANILLA_FORMAT: u32 = 3;
-pub(super) const VANILLA_GENERATOR: u32 = 3;
+/// The world file of every generator after 3. Mako 0.2.0 and 0.2.1 would open such a world with the
+/// land of 3; this makes them refuse. Later versions ask for the number itself.
+const TERRAIN_FORMAT: u32 = 4;
+/// Opens and makes worlds of the terrain that is still being built.
 const VANILLA_SWITCH: &str = "MAKO_VANILLA_WORLDGEN";
 pub const PLAYER_FORMAT: u32 = 1;
 pub const ENTITY_FORMAT: u32 = 1;
@@ -65,6 +69,13 @@ pub enum WorldTypeV774 {
     #[default]
     Flat,
     Generated,
+}
+
+/// What makes the land of a world.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Land {
+    Flat,
+    Generated(Makes),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -124,7 +135,7 @@ impl WorldMetaV774 {
         world_type: WorldTypeV774,
         now_ms: i64,
     ) -> Result<Self, SaveError> {
-        Ok(Self {
+        let mut meta = Self {
             format: FORMAT_VERSION,
             name: clean_name(name)?,
             seed,
@@ -134,19 +145,26 @@ impl WorldMetaV774 {
             world_type,
             time_of_day: 6000,
             difficulty: normal_difficulty(),
-            generator: GENERATOR_VERSION,
+            generator: generators::FLAT,
             weather: Default::default(),
             hardcore: false,
             commands: None,
             over: false,
             player: None,
-        })
+        };
+        meta.use_generator(generators::NEW);
+        Ok(meta)
     }
 
-    fn use_vanilla_generator(&mut self) {
+    /// Flat worlds have no generator to choose.
+    fn use_generator(&mut self, number: u32) {
         if self.world_type == WorldTypeV774::Generated {
-            self.format = VANILLA_FORMAT;
-            self.generator = VANILLA_GENERATOR;
+            self.generator = number;
+            self.format = match number {
+                1 | 2 => FORMAT_VERSION,
+                3 => VANILLA_FORMAT,
+                _ => TERRAIN_FORMAT,
+            };
         }
     }
 
@@ -154,7 +172,19 @@ impl WorldMetaV774 {
         if clean_name(&self.name).is_err() {
             return Err(SaveError::damaged("world file", "the name is not valid"));
         }
-        Ok(())
+        self.land().map(|_| ())
+    }
+
+    /// Only changed blocks are saved, so a world must never open with other land than its own:
+    /// a number that is not known here is an error.
+    pub(super) fn land(&self) -> Result<Land, SaveError> {
+        match (self.world_type, self.generator) {
+            (WorldTypeV774::Flat, 1 | 2) => Ok(Land::Flat),
+            (WorldTypeV774::Flat, number) => Err(generators::unknown(number)),
+            (WorldTypeV774::Generated, number) => {
+                Ok(Land::Generated(generators::find(number)?.makes))
+            }
+        }
     }
 }
 
@@ -881,11 +911,38 @@ fn keep_damaged_aside<T: Default>(path: &Path, read: Result<T, SaveError>) -> Re
 #[derive(Debug, Clone)]
 pub struct SavesV774 {
     root: Option<PathBuf>,
+    unfinished: bool,
 }
 
 impl SavesV774 {
     pub fn new(root: Option<PathBuf>) -> Self {
-        Self { root }
+        let switch = std::env::var_os(VANILLA_SWITCH).is_some_and(|value| value == "1");
+        Self {
+            root,
+            unfinished: switch,
+        }
+    }
+
+    /// Whether worlds of the terrain that is still being built open, and new ones get it.
+    pub fn with_unfinished_terrain(mut self, on: bool) -> Self {
+        self.unfinished = on;
+        self
+    }
+
+    fn read_meta(&self, dir: &Path) -> Result<WorldMetaV774, SaveError> {
+        let meta = read_meta(dir)?;
+        let unfinished = meta.world_type == WorldTypeV774::Generated
+            && generators::unfinished().is_some_and(|found| found.number == meta.generator);
+        if unfinished && !self.unfinished {
+            log::warn!(
+                "{}: terrain {} is still being built, this version of Mako opens it only with \
+                 {VANILLA_SWITCH}=1",
+                dir.display(),
+                meta.generator
+            );
+            return Err(SaveError::UnfinishedTerrain);
+        }
+        Ok(meta)
     }
 
     pub fn dir(&self, folder: &str) -> Result<PathBuf, SaveError> {
@@ -914,7 +971,9 @@ impl SavesV774 {
             if !kind.is_dir() || !valid_folder(&folder) {
                 continue;
             }
-            let meta = read_meta(&item.path()).map_err(|error| error.to_string());
+            let meta = self
+                .read_meta(&item.path())
+                .map_err(|error| error.to_string());
             entries.push(WorldEntryV774 { folder, meta });
             if entries.len() >= MAX_WORLDS {
                 break;
@@ -942,8 +1001,8 @@ impl SavesV774 {
     ) -> Result<(String, WorldMetaV774), SaveError> {
         let root = self.root.as_ref().ok_or(SaveError::NoRoot)?;
         let mut meta = WorldMetaV774::new(name, seed, game_mode, world_type, now)?;
-        if std::env::var_os(VANILLA_SWITCH).is_some_and(|value| value == "1") {
-            meta.use_vanilla_generator();
+        if let Some(generator) = generators::unfinished().filter(|_| self.unfinished) {
+            meta.use_generator(generator.number);
         }
         fs::create_dir_all(root).map_err(SaveError::io("worlds folder"))?;
         let base = folder_name(&meta.name);
@@ -971,14 +1030,14 @@ impl SavesV774 {
     /// 0 peaceful to 3 hard.
     pub fn set_difficulty(&self, folder: &str, difficulty: u8) -> Result<(), SaveError> {
         let dir = self.dir(folder)?;
-        let mut meta = read_meta(&dir)?;
+        let mut meta = self.read_meta(&dir)?;
         meta.difficulty = difficulty.min(3);
         write_meta(&dir, &meta)
     }
 
     pub fn set_commands(&self, folder: &str, commands: bool) -> Result<(), SaveError> {
         let dir = self.dir(folder)?;
-        let mut meta = read_meta(&dir)?;
+        let mut meta = self.read_meta(&dir)?;
         meta.commands = Some(commands);
         write_meta(&dir, &meta)
     }
@@ -986,7 +1045,7 @@ impl SavesV774 {
     /// Hardcore: always hard, and one life.
     pub fn set_hardcore(&self, folder: &str) -> Result<(), SaveError> {
         let dir = self.dir(folder)?;
-        let mut meta = read_meta(&dir)?;
+        let mut meta = self.read_meta(&dir)?;
         meta.format = meta.format.max(HARDCORE_FORMAT);
         meta.hardcore = true;
         meta.difficulty = 3;
@@ -997,7 +1056,7 @@ impl SavesV774 {
     pub fn rename(&self, folder: &str, name: &str) -> Result<(), SaveError> {
         let dir = self.dir(folder)?;
         let _lock = SaveLock::acquire(&dir)?;
-        let mut meta = read_meta(&dir)?;
+        let mut meta = self.read_meta(&dir)?;
         meta.name = clean_name(name)?;
         write_meta(&dir, &meta)
     }
@@ -1013,7 +1072,7 @@ impl SavesV774 {
         registry: &BlockRegistry,
     ) -> Result<(WorldMetaV774, ChunkStoreV774), SaveError> {
         let dir = self.dir(folder)?;
-        let meta = read_meta(&dir)?;
+        let meta = self.read_meta(&dir)?;
         let chunks = read_chunks(&dir, registry)?;
         Ok((meta, chunks))
     }
@@ -1027,7 +1086,7 @@ impl SavesV774 {
         let dir = self.dir(folder)?;
         // Before anything is read: another game may still be writing.
         let lock = SaveLock::acquire(&dir)?;
-        let meta = read_meta(&dir)?;
+        let meta = self.read_meta(&dir)?;
         let chunks = read_chunks(&dir, &blocks)?;
         let item_entities = keep_damaged_aside(&dir.join(ENTITY_FILE), read_item_entities(&dir))?;
         let mobs = keep_damaged_aside(&dir.join(MOB_FILE), read_mobs(&dir))?;
@@ -1071,7 +1130,7 @@ pub fn read_meta(dir: &Path) -> Result<WorldMetaV774, SaveError> {
     }
     let header: Header =
         serde_json::from_str(&text).map_err(|_| SaveError::damaged(WHAT, "it cannot be read"))?;
-    if header.format > VANILLA_FORMAT {
+    if header.format > TERRAIN_FORMAT {
         return Err(SaveError::Newer {
             what: WHAT,
             found: header.format,
@@ -1079,7 +1138,7 @@ pub fn read_meta(dir: &Path) -> Result<WorldMetaV774, SaveError> {
     }
     if !matches!(
         header.format,
-        FORMAT_VERSION | HARDCORE_FORMAT | VANILLA_FORMAT
+        FORMAT_VERSION | HARDCORE_FORMAT | VANILLA_FORMAT | TERRAIN_FORMAT
     ) {
         return Err(SaveError::Unknown {
             what: WHAT,
@@ -1601,6 +1660,7 @@ mod tests {
         assert_eq!(meta.seed, 42);
         assert_eq!(meta.game_mode, GameMode::Survival);
         assert_eq!(meta.time_of_day, 6000);
+        assert_eq!(meta.generator, 2);
         let (second, _) = saves
             .create("My World", 1, GameMode::Creative, WorldTypeV774::Flat, 2000)
             .expect("second");
@@ -1617,32 +1677,25 @@ mod tests {
     }
 
     #[test]
-    fn only_a_generated_world_takes_the_vanilla_generator() {
-        let root = tempfile::tempdir().expect("folder");
-        let saves = SavesV774::new(Some(root.path().to_path_buf()));
-        let new =
-            |kind| WorldMetaV774::new("Vanilla", 7, GameMode::Survival, kind, 500).expect("meta");
-        let mut flat = new(WorldTypeV774::Flat);
-        flat.use_vanilla_generator();
-        assert_eq!(flat.generator, GENERATOR_VERSION);
-        assert_eq!(flat.format, FORMAT_VERSION);
-        let (folder, _) = saves
-            .create(
-                "Vanilla",
-                7,
-                GameMode::Survival,
-                WorldTypeV774::Generated,
-                500,
-            )
-            .expect("world");
-        let dir = root.path().join(&folder);
-        let mut meta = read_meta(&dir).expect("read");
-        meta.use_vanilla_generator();
-        write_meta(&dir, &meta).expect("write");
-        saves.set_hardcore(&folder).expect("hardcore");
-        let meta = read_meta(&dir).expect("read");
-        assert_eq!(meta.generator, VANILLA_GENERATOR);
-        assert_eq!(meta.format, VANILLA_FORMAT);
+    fn only_generated_worlds_get_the_unfinished_terrain_and_only_with_the_switch() {
+        let (_guard, saves) = saves();
+        for (on, kind, generator, format) in [
+            (false, WorldTypeV774::Generated, 2, 1),
+            (false, WorldTypeV774::Flat, 2, 1),
+            (true, WorldTypeV774::Flat, 2, 1),
+            (true, WorldTypeV774::Generated, 4, 4),
+        ] {
+            let saves = saves.clone().with_unfinished_terrain(on);
+            let (folder, _) = saves
+                .create("Terrain", 7, GameMode::Survival, kind, 500)
+                .expect("world");
+            saves.rename(&folder, "Renamed").expect("rename");
+            let meta = read_meta(&saves.dir(&folder).expect("dir")).expect("read");
+            assert_eq!((meta.generator, meta.format), (generator, format));
+            saves.set_hardcore(&folder).expect("hardcore");
+            let meta = read_meta(&saves.dir(&folder).expect("dir")).expect("read");
+            assert_eq!(meta.format, format.max(HARDCORE_FORMAT));
+        }
     }
 
     #[test]
