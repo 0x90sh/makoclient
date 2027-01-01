@@ -764,6 +764,11 @@ impl TerrainWorld {
         if !self.chunks.contains_key(&(cx, cz)) {
             self.column_mut(cx, cz);
         }
+        self.made_column(cx, cz)
+    }
+
+    /// A column that is there already; any other one has no sections.
+    pub(super) fn made_column(&self, cx: i32, cz: i32) -> &[Section] {
         self.chunks
             .get(&(cx, cz))
             .map(Vec::as_slice)

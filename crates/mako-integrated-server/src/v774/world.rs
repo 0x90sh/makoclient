@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use mako_protocol::codec::{write_i16, write_i64, write_u8, write_var_int};
 use mako_protocol::v774::chunk::{ChunkData, LIGHT_ARRAY_BYTES, LightData, SECTION_BLOCKS};
 use mako_protocol::v774::nbt::Nbt;
-use mako_world_v774::light::LightTable;
+use mako_world_v774::light::{ChunkLighter, LightTable};
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, Dimension, Section};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -150,6 +150,11 @@ impl FlatWorld {
         if !self.chunks.contains_key(&(cx, cz)) {
             self.column_mut(cx, cz);
         }
+        self.made_column(cx, cz)
+    }
+
+    /// A column that is there already; any other one has no sections.
+    pub(super) fn made_column(&self, cx: i32, cz: i32) -> &[Section] {
         self.chunks
             .get(&(cx, cz))
             .map(Vec::as_slice)
@@ -583,11 +588,13 @@ fn sky_arrays(sections: &[Section], opacity: &dyn Fn(BlockState) -> u8) -> Vec<V
         .as_chunks::<SECTION_BLOCKS>()
         .0
         .iter()
-        .map(|cells| {
-            let pairs = cells.as_chunks::<2>().0;
-            pairs.iter().map(|[low, high]| low | high << 4).collect()
-        })
+        .map(nibbles)
         .collect()
+}
+
+fn nibbles(levels: &[u8; SECTION_BLOCKS]) -> Vec<u8> {
+    let pairs = levels.as_chunks::<2>().0;
+    pairs.iter().map(|[low, high]| low | high << 4).collect()
 }
 
 /// Lets light flow from each cell below `top` into darker neighbours, one level lost per block.
@@ -659,6 +666,8 @@ fn evicts() -> bool {
 
 pub struct ServerWorld {
     ground: Ground,
+    /// `None` when the light table is not for the blocks of this world.
+    lighter: Option<ChunkLighter>,
     block_data: BlockDataStore,
     registry: Option<Arc<BlockRegistry>>,
     block_entities: BlockEntities,
@@ -678,6 +687,7 @@ impl From<Ground> for ServerWorld {
     fn from(ground: Ground) -> Self {
         Self {
             ground,
+            lighter: None,
             block_data: BlockDataStore::default(),
             registry: None,
             block_entities: BlockEntities::default(),
@@ -729,6 +739,8 @@ impl ServerWorld {
     }
 
     pub fn set_light_opacity(&mut self, opacity: LightOpacity) {
+        let known = LightTable::get().covers(opacity.len());
+        self.lighter = known.then(ChunkLighter::default);
         match &mut self.ground {
             Ground::Flat(world) => world.set_light_opacity(opacity),
             Ground::Generated(world) => world.set_light_opacity(opacity),
@@ -958,6 +970,7 @@ impl ServerWorld {
             Ground::Flat(world) => world.chunk_packet(cx, cz),
             Ground::Generated(world) => world.chunk_packet(cx, cz),
         };
+        self.add_block_light(&mut chunk);
         let low = self.dimension().min_y;
         let column = match &mut self.ground {
             Ground::Flat(world) => world.column(cx, cz),
@@ -973,6 +986,40 @@ impl ServerWorld {
             }
         }
         chunk
+    }
+
+    /// Fills in the block light, also of the lamps in the chunks around, which are made for it: what
+    /// a chunk is sent with must not depend on what was there before.
+    fn add_block_light(&mut self, chunk: &mut ChunkData) {
+        if self.lighter.is_none() {
+            return;
+        }
+        let around: [(i32, i32); 9] = std::array::from_fn(|i| {
+            let (dx, dz) = (i as i32 % 3 - 1, i as i32 / 3 - 1);
+            (chunk.x + dx, chunk.z + dz)
+        });
+        for (x, z) in around {
+            self.column(x, z);
+        }
+        let columns = around.map(|(x, z)| match &self.ground {
+            Ground::Flat(world) => world.made_column(x, z),
+            Ground::Generated(world) => world.made_column(x, z),
+        });
+        let Some(lighter) = &mut self.lighter else {
+            return;
+        };
+        let light = &mut chunk.light;
+        lighter.light(&columns, |section, levels| {
+            let (word, bit) = (section / 64, 1i64 << (section % 64));
+            if let (Some(lit), Some(dark)) = (
+                light.block_mask.get_mut(word),
+                light.empty_block_mask.get_mut(word),
+            ) {
+                *lit |= bit;
+                *dark &= !bit;
+                light.block.push(nibbles(levels));
+            }
+        });
     }
 
     pub fn chunk_positions(&self) -> Vec<(i32, i32)> {
@@ -1248,6 +1295,32 @@ mod tests {
         kept.sort_unstable();
         assert_eq!(kept, [(0, 0), (20, 0)]);
         assert_eq!(world.block(320, -61, 0), Some(AIR));
+    }
+
+    #[test]
+    fn chunks_made_for_the_light_of_another_are_not_saved_and_can_go() {
+        let table = LightTable::get();
+        let states = (0..).find(|&count| table.covers(count)).unwrap() as BlockState;
+        let lamp = (0..states)
+            .find(|&state| table.profile(state).emission == 15)
+            .unwrap();
+        let mut world = ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::default());
+        world.set_light_opacity((0..states).map(|state| opacity_in(table, state)).collect());
+        assert!(world.set_block(31, -55, 8, lamp));
+        assert_eq!(world.take_unsaved(), [(1, 0)]);
+
+        let light = world.chunk_packet(2, 0).light;
+        // From the ground up to y -41: the two lowest sections with blocks.
+        assert_eq!(light.block_mask, [0b110]);
+        assert_eq!(light.empty_block_mask, [((1 << 26) - 1) & !0b110]);
+        assert_eq!(light.block.len(), 2);
+        // One step from the lamp: the low half of a byte holds the lower x.
+        assert_eq!(light.block[0][(9 << 8 | 8 << 4) / 2] & 15, 14);
+
+        assert_eq!(world.loaded_chunks(), 9);
+        assert!(world.take_unsaved().is_empty());
+        world.evict_far(&[(100, 0)], 4);
+        assert_eq!(world.chunk_positions(), [(1, 0)]);
     }
 
     #[test]

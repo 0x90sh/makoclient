@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 use rustc_hash::FxHashMap;
 
 use crate::light_section::repeat_layer;
+use crate::section::SMALL_PALETTE;
 use crate::{BlockState, LightSection, Section, World};
 
 const MAX: u8 = 15;
@@ -418,6 +419,160 @@ fn store(world: &mut World, layer: Layer, sections: &[Box<Cached>], dirty: &mut 
     }
 }
 
+/// A chunk and its eight neighbours, on each side.
+const AREA: usize = 48;
+const AREA_LAYER: usize = AREA * AREA;
+
+/// The fewest steps from a row of cells across [`AREA`] to the middle chunk.
+fn steps_to_middle(at: usize) -> u8 {
+    (16usize.saturating_sub(at)).max(at.saturating_sub(31)) as u8
+}
+
+/// Works out the block light of whole chunks from their blocks, for a server that sends them:
+/// [`Relight`] only follows changes in a world that is lit already. Keeps its memory from one chunk
+/// to the next.
+#[derive(Default)]
+pub struct ChunkLighter {
+    /// The level of each cell of the nine columns, x first, then z, then y from the lowest light
+    /// section up.
+    levels: Vec<u8>,
+    /// The cells whose light is still to spread, by its level.
+    waiting: [Vec<u32>; MAX as usize + 1],
+}
+
+impl ChunkLighter {
+    /// Gives `lit` the number and the levels of every light section of the middle column that is
+    /// not dark, lowest first. The nine columns come x first, then z; light from farther away does
+    /// not reach the middle one.
+    pub fn light(&mut self, columns: &[&[Section]; 9], mut lit: impl FnMut(usize, &[u8; CELLS])) {
+        for waiting in &mut self.waiting {
+            waiting.clear();
+        }
+        let table = LightTable::get();
+        let sections = columns[4].len() + 2;
+        self.levels.clear();
+        self.levels.resize(sections * 16 * AREA_LAYER, 0);
+        for (at, column) in columns.iter().enumerate() {
+            let corner = at / 3 * 16 * AREA + at % 3 * 16;
+            for (section, blocks) in column.iter().take(sections - 2).enumerate() {
+                self.place_lamps(table, blocks, (section + 1) * 16 * AREA_LAYER + corner);
+            }
+        }
+        if self.waiting.iter().all(Vec::is_empty) {
+            return;
+        }
+        self.spread(table, columns);
+        let mut levels = [0; CELLS];
+        for section in 0..sections {
+            for (row, out) in levels.as_chunks_mut::<16>().0.iter_mut().enumerate() {
+                let (y, z) = (section * 16 + row / 16, 16 + row % 16);
+                out.copy_from_slice(&self.levels[y * AREA_LAYER + z * AREA + 16..][..16]);
+            }
+            if levels != [0; CELLS] {
+                lit(section, &levels);
+            }
+        }
+    }
+
+    fn place_lamps(&mut self, table: &LightTable, blocks: &Section, first: usize) {
+        let emission = |state: BlockState| table.profile(state).emission.min(MAX);
+        match blocks {
+            Section::Uniform(state) => {
+                let level = emission(*state);
+                if level > 0 {
+                    (0..CELLS).for_each(|i| self.place(first, i, level));
+                }
+            }
+            Section::Palette { palette, cells } => {
+                let mut levels = [0; SMALL_PALETTE];
+                for (level, state) in levels.iter_mut().zip(palette) {
+                    *level = emission(*state);
+                }
+                if levels == [0; SMALL_PALETTE] {
+                    return;
+                }
+                let mut indices = [0; CELLS];
+                cells.unpack(&mut indices);
+                for (i, index) in indices.into_iter().enumerate() {
+                    self.place(first, i, levels[usize::from(index)]);
+                }
+            }
+            Section::Direct(states) => {
+                for (i, state) in states.iter().enumerate() {
+                    self.place(first, i, emission(*state));
+                }
+            }
+        }
+    }
+
+    /// Lights cell `i` of the section whose first cell is `first`.
+    fn place(&mut self, first: usize, i: usize, level: u8) {
+        if level > 0 {
+            self.raise(
+                first + (i >> 8) * AREA_LAYER + (i >> 4 & 15) * AREA + (i & 15),
+                level,
+            );
+        }
+    }
+
+    /// Lights a cell, unless its light is gone before the middle chunk. So no light comes to the
+    /// edge of the nine columns.
+    fn raise(&mut self, cell: usize, level: u8) {
+        let (x, z) = (cell % AREA, cell / AREA % AREA);
+        if level > steps_to_middle(x) + steps_to_middle(z) {
+            self.levels[cell] = level;
+            self.waiting[usize::from(level)].push(cell as u32);
+        }
+    }
+
+    fn spread(&mut self, table: &LightTable, columns: &[&[Section]; 9]) {
+        let profile = |cell: usize| {
+            let (x, z, y) = (cell % AREA, cell / AREA % AREA, cell / AREA_LAYER);
+            let section = (y / 16)
+                .checked_sub(1)
+                .and_then(|section| columns[z / 16 * 3 + x / 16].get(section));
+            // Above and below the world there is only air.
+            table.profile(section.map_or(crate::AIR, |section| {
+                section.at((y & 15) << 8 | (z & 15) << 4 | (x & 15))
+            }))
+        };
+        // Brightest first: what a cell gets is then never raised again after it has spread.
+        for level in (2..=MAX).rev() {
+            while let Some(cell) = self.waiting[usize::from(level)].pop() {
+                let cell = cell as usize;
+                if self.levels[cell] != level {
+                    continue;
+                }
+                let from = profile(cell);
+                let next = [
+                    cell.checked_sub(AREA_LAYER),
+                    Some(cell + AREA_LAYER),
+                    Some(cell - AREA),
+                    Some(cell + AREA),
+                    Some(cell - 1),
+                    Some(cell + 1),
+                ];
+                for (dir, next) in next.into_iter().enumerate() {
+                    let Some(next) = next else {
+                        continue;
+                    };
+                    let Some(&current) = self.levels.get(next) else {
+                        continue;
+                    };
+                    if current + 1 >= level {
+                        continue;
+                    }
+                    let to = profile(next);
+                    let target = level.saturating_sub(to.dampening.max(1));
+                    if target > current && !table.sealed(from, to, dir) {
+                        self.raise(next, target);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Whether light can come out different when block `old` becomes `new`.
 pub(crate) fn matters(old: BlockState, new: BlockState) -> bool {
     let table = LightTable::get();
@@ -482,5 +637,74 @@ mod tests {
         assert_eq!(sections(7, 7, 0), [[0, 0, -1], [0, 0, 0]]);
         assert_eq!(sections(15, 0, 15).len(), 8);
         assert!(sections(15, 0, 15).contains(&[1, -1, 1]));
+    }
+
+    /// Blocks of every kind strewn over nine chunks: lit as a whole and lit lamp by lamp, as the
+    /// client does it, the middle one comes out the same.
+    #[test]
+    fn whole_chunks_get_the_light_that_changes_bring() {
+        let table = LightTable::get();
+        let dimension = crate::Dimension::from_min_y_height(0, 32).unwrap();
+        let mut seed = 1u32;
+        let mut random = |below: usize| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as usize % below
+        };
+        let mut world = World::new(dimension);
+        let mut lamps = Vec::new();
+        let mut columns: Vec<Vec<Section>> = Vec::new();
+        for (x, z) in (0..9).map(|at| (at % 3, at / 3)) {
+            let mut sections = Vec::new();
+            let mut dark = Vec::new();
+            for y in 0..2 {
+                let mut states = [crate::AIR; CELLS];
+                for state in &mut states {
+                    if random(5) < 2 {
+                        *state = random(table.states.len()) as BlockState;
+                    }
+                }
+                sections.push(Section::from_states(&states));
+                for (i, state) in states.iter_mut().enumerate() {
+                    if table.profile(*state).emission > 0 {
+                        let i = i as i32;
+                        let at = [x * 16 + (i & 15), y * 16 + (i >> 8), z * 16 + (i >> 4 & 15)];
+                        lamps.push((at, std::mem::replace(state, crate::AIR)));
+                    }
+                }
+                dark.push(Section::from_states(&states));
+            }
+            columns.push(sections);
+            world.insert_column(
+                x,
+                z,
+                crate::Column {
+                    sections: dark,
+                    biomes: Vec::new(),
+                    sky_light: vec![LightSection::Uniform(0); 4],
+                    block_light: vec![LightSection::Uniform(0); 4],
+                    block_entities: FxHashMap::default(),
+                },
+            );
+        }
+        world.track_light_changes();
+        for ([x, y, z], state) in lamps {
+            assert!(world.set_block(x, y, z, state));
+        }
+        world.relight(&mut Vec::new());
+
+        let columns: [&[Section]; 9] = std::array::from_fn(|at| columns[at].as_slice());
+        let mut lighter = ChunkLighter::default();
+        for _ in 0..2 {
+            let mut lit = vec![[0; CELLS]; dimension.light_sections()];
+            lighter.light(&columns, |section, levels| lit[section] = *levels);
+            for (section, levels) in lit.iter().enumerate() {
+                assert!(levels.iter().any(|&level| level > 0), "{section} is dark");
+                for (i, &level) in levels.iter().enumerate() {
+                    let (x, y, z) = (i & 15, i >> 8, i >> 4 & 15);
+                    let (x, y, z) = (16 + x as i32, (section * 16 + y) as i32 - 16, 16 + z as i32);
+                    assert_eq!(world.block_light(x, y, z), Some(level), "{x} {y} {z}");
+                }
+            }
+        }
     }
 }
