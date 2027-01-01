@@ -107,14 +107,11 @@ pub(super) struct Column {
 impl Column {
     pub(super) fn new(
         blocks: &Blocks,
-        chunk: RegionChunk,
+        mut chunk: RegionChunk,
         (min_y, height): (i32, i32),
-    ) -> Result<Self, String> {
-        if chunk.states.len() != height as usize * 256
-            || chunk.biomes.len() != height as usize / 4 * 16
-        {
-            return Err("chunk with a wrong size".into());
-        }
+    ) -> Self {
+        chunk.states.resize(height as usize * 256, Blocks::AIR);
+        chunk.biomes.resize(height as usize / 4 * 16, 0);
         let top = chunk
             .states
             .iter()
@@ -125,12 +122,12 @@ impl Column {
                 .map(|cell| first_free(blocks, kind, &chunk.states, cell, top) + min_y)
                 .collect()
         });
-        Ok(Self {
+        Self {
             states: chunk.states,
             biomes: chunk.biomes,
             surfaces,
             top,
-        })
+        }
     }
 }
 
@@ -178,24 +175,25 @@ impl Region {
         blocks: &Blocks,
         chunks: Vec<RegionChunk>,
     ) -> Result<Self, String> {
+        if size.0 < 1 || size.1 < 1 || chunks.len() != (size.0 * size.1) as usize {
+            return Err("chunk count does not match the region".into());
+        }
         let columns = chunks
             .into_iter()
             .map(|chunk| Column::new(blocks, chunk, bounds))
-            .collect::<Result<_, _>>()?;
-        Self::of_columns(origin, size, bounds, zoom_seed, columns)
+            .collect();
+        Ok(Self::of_columns(origin, size, bounds, zoom_seed, columns))
     }
 
+    /// `columns` holds `size.0 * size.1` chunks, row by row.
     pub(super) fn of_columns(
         origin: (i32, i32),
         size: (i32, i32),
         (min_y, height): (i32, i32),
         zoom_seed: i64,
         columns: Vec<Column>,
-    ) -> Result<Self, String> {
-        if size.0 < 1 || size.1 < 1 || columns.len() != (size.0 * size.1) as usize {
-            return Err("chunk count does not match the region".into());
-        }
-        Ok(Self {
+    ) -> Self {
+        Self {
             origin,
             size,
             min_y,
@@ -204,7 +202,7 @@ impl Region {
             columns,
             center: origin,
             record: None,
-        })
+        }
     }
 
     pub(super) fn start_record(&mut self) {

@@ -195,17 +195,17 @@ impl Finisher {
     }
 
     /// The blocks of a chunk after every decoration that reaches it.
-    pub fn finish(&self, terrain: Terrain<'_>, at: Chunk) -> Result<Vec<State>, String> {
+    pub fn finish(&self, terrain: Terrain<'_>, at: Chunk) -> Vec<State> {
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         cache.grounds.trim();
         cache.changes.trim();
-        self.prepare(&mut cache, terrain, at)?;
-        let mut states = self.ground(&mut cache, terrain, at)?.states();
+        self.prepare(&mut cache, terrain, at);
+        let mut states = self.ground(&mut cache, terrain, at).states();
         let mut writers: Vec<Chunk> = around(at, 1).collect();
         writers.sort_by_key(|&chunk| turn(chunk));
         for writer in writers {
             let (dx, dz) = ((writer.0 - at.0) * 16, (writer.1 - at.1) * 16);
-            for change in self.changes(&mut cache, terrain, writer)?.iter() {
+            for change in self.changes(&mut cache, terrain, writer).iter() {
                 let (x, y, z) = change.spot();
                 let (x, z) = (x + dx, z + dz);
                 if (0..16).contains(&x) && (0..16).contains(&z) {
@@ -214,12 +214,12 @@ impl Finisher {
             }
         }
         cache.grounds.found.remove(&at);
-        Ok(states)
+        states
     }
 
     /// Makes the terrain that [`Self::finish`] will ask for: for a lone chunk that is a lot, and
     /// every chunk of it stands for itself.
-    fn prepare(&self, cache: &mut Cache, terrain: Terrain<'_>, at: Chunk) -> Result<(), String> {
+    fn prepare(&self, cache: &mut Cache, terrain: Terrain<'_>, at: Chunk) {
         let mut open: Vec<Chunk> = around(at, 1).collect();
         let mut seen: HashSet<Chunk> = open.iter().copied().collect();
         let mut needed: HashSet<Chunk> = HashSet::from([at]);
@@ -234,7 +234,7 @@ impl Finisher {
         needed.retain(|chunk| !cache.grounds.found.contains_key(chunk));
         let missing: Vec<Chunk> = needed.into_iter().collect();
         if missing.len() < 2 {
-            return Ok(());
+            return;
         }
         let next = AtomicUsize::new(0);
         let made = Mutex::new(Vec::with_capacity(missing.len()));
@@ -243,7 +243,7 @@ impl Finisher {
                 let column = Column::new(&self.blocks, terrain(chunk), self.bounds);
                 made.lock()
                     .unwrap_or_else(PoisonError::into_inner)
-                    .push((chunk, column.map(Ground::pack)));
+                    .push((chunk, Ground::pack(column)));
             }
         };
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
@@ -254,53 +254,42 @@ impl Finisher {
             work();
         });
         for (chunk, ground) in made.into_inner().unwrap_or_else(PoisonError::into_inner) {
-            cache.grounds.insert(chunk, ground?);
+            cache.grounds.insert(chunk, ground);
         }
-        Ok(())
     }
 
-    fn ground(
-        &self,
-        cache: &mut Cache,
-        terrain: Terrain<'_>,
-        at: Chunk,
-    ) -> Result<Arc<Ground>, String> {
+    fn ground(&self, cache: &mut Cache, terrain: Terrain<'_>, at: Chunk) -> Arc<Ground> {
         if let Some(known) = cache.grounds.get(at) {
-            return Ok(known);
+            return known;
         }
-        let column = Column::new(&self.blocks, terrain(at), self.bounds)?;
-        Ok(cache.grounds.insert(at, Ground::pack(column)))
+        let column = Column::new(&self.blocks, terrain(at), self.bounds);
+        cache.grounds.insert(at, Ground::pack(column))
     }
 
-    fn changes(
-        &self,
-        cache: &mut Cache,
-        terrain: Terrain<'_>,
-        at: Chunk,
-    ) -> Result<Arc<Box<[Change]>>, String> {
+    fn changes(&self, cache: &mut Cache, terrain: Terrain<'_>, at: Chunk) -> Arc<Box<[Change]>> {
         if let Some(known) = cache.changes.get(at) {
-            return Ok(known);
+            return known;
         }
         let mut earlier: Vec<Chunk> = around(at, 2)
             .filter(|&chunk| turn(chunk) < turn(at))
             .collect();
         earlier.sort_by_key(|&chunk| turn(chunk));
-        let earlier = earlier
+        let earlier: Vec<_> = earlier
             .into_iter()
-            .map(|chunk| Ok((chunk, self.changes(cache, terrain, chunk)?)))
-            .collect::<Result<Vec<_>, String>>()?;
+            .map(|chunk| (chunk, self.changes(cache, terrain, chunk)))
+            .collect();
         let columns = around(at, 1)
-            .map(|chunk| Ok(self.ground(cache, terrain, chunk)?.unpack()))
-            .collect::<Result<_, String>>()?;
+            .map(|chunk| self.ground(cache, terrain, chunk).unpack())
+            .collect();
         let low = (at.0 - 1, at.1 - 1);
-        let mut region = Region::of_columns(low, (3, 3), self.bounds, self.zoom_seed, columns)?;
+        let mut region = Region::of_columns(low, (3, 3), self.bounds, self.zoom_seed, columns);
         for (chunk, changes) in &earlier {
             region.replay(&self.blocks, *chunk, changes);
         }
         region.start_record();
         self.decorator
             .decorate(&mut region, &self.blocks, at.0, at.1);
-        Ok(cache.changes.insert(at, region.take_record().into()))
+        cache.changes.insert(at, region.take_record().into())
     }
 }
 
@@ -423,13 +412,13 @@ mod tests {
         }
         let check = |finisher: &Finisher, order: &mut dyn Iterator<Item = &Chunk>| {
             for &at in order {
-                let ours = finisher.finish(&terrain, at).expect("chunk");
+                let ours = finisher.finish(&terrain, at);
                 assert!(region.chunk(at.0, at.1) == Some(&ours[..]), "{at:?}");
             }
         };
         for most in [1, 40, 1024] {
             let finisher = finisher(most);
-            finisher.finish(&terrain, (50, -70)).expect("far chunk");
+            finisher.finish(&terrain, (50, -70));
             check(&finisher, &mut wanted.iter());
             finisher.forget_far(&|at| at.0 > 0);
             check(&finisher, &mut wanted.iter().rev());
@@ -455,7 +444,7 @@ mod tests {
             made.fetch_add(1, Ordering::Relaxed);
             terrain(at)
         };
-        finisher.finish(&counted, (0, 0)).expect("chunk");
+        finisher.finish(&counted, (0, 0));
         let cache = finisher.cache.lock().expect("cache");
         assert!(cache.changes.found.len() <= 52);
         assert_eq!(made.load(Ordering::Relaxed), cache.grounds.found.len() + 1);
@@ -478,7 +467,7 @@ mod tests {
         let (mut most, mut kept) = (0, 0);
         for step in 0..40 {
             for &(x, z) in chunks.iter().filter(|at| step == 0 || at.0 == VIEW) {
-                finisher.finish(&counted, (x + step, z)).expect("chunk");
+                finisher.finish(&counted, (x + step, z));
                 most = most.max(finisher.cache.lock().expect("cache").grounds.found.len());
             }
             finisher.forget_far(&|at| (at.0 - step).abs().max(at.1.abs()) <= VIEW + 4);

@@ -2,13 +2,11 @@
 
 //! The game's own way to a vanilla world (`TerrainWorld`), with the data of the player's jar.
 //! Needs `MAKO_WORLDGEN_JAR`, `MAKO_WORLDGEN_BIOME_PARAMS` and `MAKO_WORLDGEN_BLOCKS` (the
-//! `blocks.json` report of the data generator).
+//! `blocks.json` report of the data generator). `v774_old_worlds` has the same without the jar.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::Instant;
 
-use mako_integrated_server::v774::{TerrainWorld, VanillaFiles};
+use mako_integrated_server::v774::{GENERATORS, Generator, TerrainWorld, VanillaFiles};
 use mako_world_v774::{BlockRegistry, BlockState, Dimension};
 
 const SEED: i64 = 5;
@@ -26,8 +24,10 @@ fn files() -> Option<(VanillaFiles, BlockRegistry)> {
     Some((files, blocks))
 }
 
-fn open(files: &VanillaFiles, blocks: &BlockRegistry) -> TerrainWorld {
-    TerrainWorld::vanilla(Dimension::OVERWORLD, files, blocks, SEED).expect("vanilla world")
+fn open(files: &VanillaFiles, blocks: &BlockRegistry, number: u32) -> TerrainWorld {
+    let wanted = |known: &&Generator| known.number == number;
+    let makes = GENERATORS.iter().find(wanted).expect("generator").makes;
+    TerrainWorld::made_by(makes, Dimension::OVERWORLD, blocks, Some(files), SEED).expect("world")
 }
 
 fn chunk(world: &mut TerrainWorld, (cx, cz): (i32, i32)) -> Vec<BlockState> {
@@ -38,7 +38,7 @@ fn chunk(world: &mut TerrainWorld, (cx, cz): (i32, i32)) -> Vec<BlockState> {
 }
 
 #[test]
-fn a_vanilla_world_has_the_same_ores_in_any_order_of_visiting() {
+fn a_vanilla_world_has_the_same_features_in_any_order_of_visiting() {
     let Some((files, blocks)) = files() else {
         eprintln!("the game files are not set; skipping");
         return;
@@ -46,78 +46,27 @@ fn a_vanilla_world_has_the_same_ores_in_any_order_of_visiting() {
     let wanted: Vec<(i32, i32)> = (-3..3)
         .flat_map(|z| (20..26).map(move |x| (x, z)))
         .collect();
-    let started = Instant::now();
-    let mut first = open(&files, &blocks);
-    println!("opened in {} ms", started.elapsed().as_millis());
-    let started = Instant::now();
+    let mut bare = open(&files, &blocks, 3);
+    let mut first = open(&files, &blocks, 4);
     let seen: Vec<_> = wanted.iter().map(|&at| chunk(&mut first, at)).collect();
-    println!(
-        "{} chunks in {} ms",
-        wanted.len(),
-        started.elapsed().as_millis()
-    );
+    let placed: usize = wanted
+        .iter()
+        .zip(&seen)
+        .map(|(&at, seen)| {
+            let bare = chunk(&mut bare, at);
+            bare.iter().zip(seen).filter(|(a, b)| a != b).count()
+        })
+        .sum();
+    println!("{placed} blocks of features in {} chunks", wanted.len());
+    assert!(placed > 0);
 
-    let mut count: BTreeMap<&str, usize> = BTreeMap::new();
-    for state in seen.iter().flatten() {
-        *count
-            .entry(blocks.block_name(*state).expect("name"))
-            .or_default() += 1;
-    }
-    println!("{count:?}");
-    for ore in [
-        "coal", "iron", "copper", "gold", "redstone", "lapis", "diamond",
-    ] {
-        let ore = format!("minecraft:{ore}_ore");
-        assert!(count.contains_key(ore.as_str()), "no {ore}");
-    }
-
-    let mut second = open(&files, &blocks);
+    let mut second = open(&files, &blocks, 4);
     for (&at, seen) in wanted.iter().zip(&seen).rev() {
         assert!(chunk(&mut second, at) == *seen, "{at:?} is different");
     }
-    let mut third = open(&files, &blocks);
+    let mut third = open(&files, &blocks, 4);
     chunk(&mut third, (400, -300));
     assert!(chunk(&mut third, wanted[17]) == seen[17], "alone");
-}
-
-#[test]
-fn the_chunks_around_a_new_player() {
-    let Some((files, blocks)) = files() else {
-        eprintln!("the game files are not set; skipping");
-        return;
-    };
-    let mut world = open(&files, &blocks);
-    let started = Instant::now();
-    for z in -8..=8 {
-        for x in -8..=8 {
-            assert!(world.block(x * 16, 0, z * 16).is_some());
-        }
-    }
-    println!("17x17 chunks in {} ms", started.elapsed().as_millis());
-    let started = Instant::now();
-    for z in -8..=8 {
-        world.block(9 * 16, 0, z * 16);
-    }
-    println!("17 more in {} ms", started.elapsed().as_millis());
-}
-
-#[test]
-fn an_edit_is_the_only_difference_of_a_chunk() {
-    let Some((files, blocks)) = files() else {
-        eprintln!("the game files are not set; skipping");
-        return;
-    };
-    let mut world = open(&files, &blocks);
-    let gold = blocks.default_state("minecraft:gold_block").expect("gold");
-    let (x, y, z) = (330, -40, 5);
-    assert!(world.set_block(x, y, z, gold));
-    chunk(&mut world, (21, 0));
-    let changed = world.chunk_diff(x >> 4, z >> 4).expect("changed chunk");
-    assert_eq!(changed.len(), 1);
-
-    let mut again = open(&files, &blocks);
-    assert!(again.apply_chunk(x >> 4, z >> 4, &changed));
-    assert!(chunk(&mut again, (x >> 4, z >> 4)) == chunk(&mut world, (x >> 4, z >> 4)));
 }
 
 #[test]
@@ -126,14 +75,10 @@ fn the_player_starts_on_solid_ground() {
         eprintln!("the game files are not set; skipping");
         return;
     };
-    let mut world = open(&files, &blocks);
+    let mut world = open(&files, &blocks, 4);
     let (x, y, z) = world.spawn_block();
-    let name = |world: &mut TerrainWorld, y| {
-        let state = world.block(x, y, z).expect("block");
-        blocks.block_name(state).expect("name").to_owned()
-    };
-    let below = name(&mut world, y - 1);
-    assert!(!["minecraft:air", "minecraft:water", "minecraft:lava"].contains(&below.as_str()));
-    assert!(blocks.is_air(world.block(x, y, z).expect("block")));
-    assert!(blocks.is_air(world.block(x, y + 1, z).expect("block")));
+    let [below, feet, head] = [y - 1, y, y + 1].map(|y| world.block(x, y, z).expect("block"));
+    let ground = blocks.block_name(below).expect("name");
+    assert!(!blocks.is_air(below) && !["minecraft:water", "minecraft:lava"].contains(&ground));
+    assert!(blocks.is_air(feet) && blocks.is_air(head));
 }

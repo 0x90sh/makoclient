@@ -4,7 +4,9 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use mako_protocol::v774::chunk::SECTION_BLOCKS;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
 
+use super::generators::Stages;
 use super::registries::BIOME_NAMES;
+use super::terrain_features::Features;
 use super::worldgen::{BiomeSource, BiomeTable, Options, ShapeGenerator, WorldgenData, zoom_seed};
 
 const SETTINGS: &str = "minecraft:overworld";
@@ -25,6 +27,7 @@ pub(super) struct Vanilla {
     hashed_seed: i64,
     spawn: OnceLock<(i32, i32, i32)>,
     buffers: Mutex<Vec<u8>>,
+    features: Option<Features>,
 }
 
 fn state(registry: &BlockRegistry, name: &str) -> Result<BlockState, String> {
@@ -40,7 +43,11 @@ impl Vanilla {
         dimension: Dimension,
         registry: &BlockRegistry,
         seed: i64,
+        stages: Stages,
     ) -> Result<Self, String> {
+        if let Some(stage) = stages.missing() {
+            return Err(format!("the stage {stage} is not built"));
+        }
         let data = WorldgenData::from_jar(&files.jar)?;
         let report = std::fs::read_to_string(&files.biome_parameters)
             .map_err(|error| format!("{}: {error}", files.biome_parameters.display()))?;
@@ -67,6 +74,9 @@ impl Vanilla {
             state(registry, &shape.default_fluid)?,
             state(registry, "minecraft:lava[level=0]")?,
         ];
+        let features = (stages.features != 0)
+            .then(|| Features::load(files, &report, registry, seed, (&shape, &biomes)))
+            .transpose()?;
         Ok(Self {
             shape,
             biomes,
@@ -75,6 +85,7 @@ impl Vanilla {
             hashed_seed: zoom_seed(seed),
             spawn: OnceLock::new(),
             buffers: Mutex::new(Vec::new()),
+            features,
         })
     }
 
@@ -83,6 +94,9 @@ impl Vanilla {
     }
 
     pub(super) fn generate(&self, cx: i32, cz: i32) -> Vec<Section> {
+        if let Some(features) = &self.features {
+            return features.sections(&self.shape, &self.biomes, (cx, cz));
+        }
         let mut blocks = self.buffers.lock().unwrap_or_else(PoisonError::into_inner);
         blocks.resize(self.shape.column_len(), 0);
         let mut eval = self.shape.new_eval();
@@ -99,6 +113,12 @@ impl Vanilla {
                 Section::from_states(&cells)
             })
             .collect()
+    }
+
+    pub(super) fn forget_far(&self, near: &dyn Fn((i32, i32)) -> bool) {
+        if let Some(features) = &self.features {
+            features.forget_far(near);
+        }
     }
 
     fn id(&self, biome: u16) -> u8 {
@@ -133,7 +153,10 @@ impl Vanilla {
                 .column_density(cx, cz, 8, 8, &mut eval, &mut density);
             let top = density.iter().rposition(|&d| d > 0.0)?;
             let y = self.shape.min_y + top as i32;
-            (y >= self.shape.sea_level).then_some((cx * 16 + 8, y + 1, cz * 16 + 8))
+            let stands =
+                |features: &Features| features.stands(&self.shape, &self.biomes, (cx, cz), top);
+            let dry = y >= self.shape.sea_level && self.features.as_ref().is_none_or(stands);
+            dry.then_some((cx * 16 + 8, y + 1, cz * 16 + 8))
         };
         for ring in 0..=SPAWN_RINGS {
             let r = ring * SPAWN_STEP;

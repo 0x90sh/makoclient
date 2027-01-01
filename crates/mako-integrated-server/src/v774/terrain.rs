@@ -5,6 +5,7 @@ use mako_protocol::v774::chunk::{ChunkData, LightData, SECTION_BLOCKS};
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::generators::{Makes, Stages};
 use super::registries::BIOME_NAMES;
 use super::terrain_v2::V2;
 use super::terrain_vanilla::{Vanilla, VanillaFiles};
@@ -275,14 +276,37 @@ impl TerrainWorld {
         }
     }
 
-    pub(super) fn vanilla(
+    /// A world of one of the [`super::generators::GENERATORS`]. Only the vanilla ones need `files`.
+    pub fn made_by(
+        makes: Makes,
+        dimension: Dimension,
+        registry: &BlockRegistry,
+        files: Option<&VanillaFiles>,
+        seed: i64,
+    ) -> Result<Self, String> {
+        match makes {
+            Makes::First => {
+                let blocks = TerrainBlocks::from_registry(registry);
+                Ok(Self::new(dimension, blocks, seed))
+            }
+            Makes::Second => Ok(Self::current(dimension, registry, seed)),
+            Makes::Vanilla(stages) => {
+                let files = files.ok_or("the player's game files were not found")?;
+                Self::vanilla(dimension, files, registry, seed, stages)
+            }
+        }
+    }
+
+    fn vanilla(
         dimension: Dimension,
         files: &VanillaFiles,
         registry: &BlockRegistry,
         seed: i64,
+        stages: Stages,
     ) -> Result<Self, String> {
+        let vanilla = Vanilla::load(files, dimension, registry, seed, stages)?;
         Ok(Self {
-            vanilla: Some(Box::new(Vanilla::load(files, dimension, registry, seed)?)),
+            vanilla: Some(Box::new(vanilla)),
             ..Self::new(dimension, TerrainBlocks::from_registry(registry), seed)
         })
     }
@@ -912,6 +936,9 @@ impl TerrainWorld {
     }
 
     pub(super) fn evict_unedited(&mut self, near: &dyn Fn((i32, i32)) -> bool) {
+        if let Some(vanilla) = &self.vanilla {
+            vanilla.forget_far(near);
+        }
         self.chunks
             .retain(|key, _| near(*key) || self.dirty.contains(key));
     }
