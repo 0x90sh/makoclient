@@ -189,9 +189,13 @@ fn heard(scene: &mut Scene, ticks: usize, attribute: i32) -> Vec<Vec<(String, f6
 fn a_player_is_told_its_attributes_like_by_the_real_server() {
     let trace: Value = serde_json::from_str(TRACE).unwrap();
     let mut scene = Scene::new(&trace);
+    // Everything that differs, so that one failure shows the whole picture.
+    let mut wrong = Vec::new();
     let first: Vec<Told> = (0..4).flat_map(|_| scene.tick()[0].clone()).collect();
     let bases: Told = BASES.map(|(id, base)| (id, base, Vec::new())).to_vec();
-    assert_eq!(first, [bases], "when the player has joined");
+    if first != [bases] {
+        wrong.push(format!("after joining: {first:?}"));
+    }
 
     let who = i32::try_from(trace["who"].as_i64().unwrap()).unwrap();
     for step in trace["steps"].as_array().unwrap() {
@@ -205,7 +209,9 @@ fn a_player_is_told_its_attributes_like_by_the_real_server() {
         let mut ours: [Vec<Told>; 2] = Default::default();
         for tick in 1..=step["ticks"].as_u64().unwrap() {
             for (ours, new) in ours.iter_mut().zip(scene.tick()) {
-                assert!(new.is_empty() || tick <= 3, "{name}: late, in tick {tick}");
+                if !new.is_empty() && tick > 3 {
+                    wrong.push(format!("{name}: late, in tick {tick}"));
+                }
                 ours.extend(new);
             }
         }
@@ -219,9 +225,13 @@ fn a_player_is_told_its_attributes_like_by_the_real_server() {
             let mut ours = ours.clone();
             ours.dedup();
             real.dedup();
-            assert_eq!(ours, real, "{name}, as {listener} hears it");
+            if ours != real {
+                let what = format!("{name}, as {listener} hears it");
+                wrong.push(format!("{what}: {ours:?} instead of {real:?}"));
+            }
         }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
