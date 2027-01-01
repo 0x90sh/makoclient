@@ -199,6 +199,7 @@ def run_world(jars, work, out, name, world):
         "server-port": "25599",
         "enable-rcon": "false",
         "max-tick-time": "-1",
+        "pause-when-empty-seconds": "-1",
     }
     with open(os.path.join(root, "server.properties"), "w") as f:
         f.writelines(f"{k}={v}\n" for k, v in props.items())

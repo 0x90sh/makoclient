@@ -1,29 +1,20 @@
 name: Aquifer probe
 
 # Measures the real 1.21.11 server as a black box (tools/worldgen-oracle/aquifers). Starts when the
-# list of jobs changes on the measuring branch. The jars come from Mojang's public manifest at run
+# list of jobs below changes on the measuring branch. The jars come from Mojang's public manifest at run
 # time and are never committed.
 
 on:
   push:
     branches: ['measure/aquifers']
-    paths: ['tools/worldgen-oracle/aquifers/jobs.json']
+    paths: ['.github/workflows/aquifer-probe.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  list:
-    runs-on: ubuntu-24.04
-    outputs:
-      jobs: ${{ steps.read.outputs.jobs }}
-    steps:
-      - uses: actions/checkout@v7
-      - id: read
-        run: echo "jobs=$(tr -d '\n' < tools/worldgen-oracle/aquifers/jobs.json)" >> "$GITHUB_OUTPUT"
   probe:
-    needs: list
     name: probe ${{ matrix.job }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -31,7 +22,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        job: ${{ fromJSON(needs.list.outputs.jobs) }}
+        job: [first]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
