@@ -1,0 +1,1 @@
+{"name": "water_bucket", "sounds": true, "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 48.0}, "blocks": [{"from": [-6, 3, -6], "to": [6, 3, 6], "id": 1, "meta": 0}], "probe": [[0, 4, 2], [0, 5, 2], [0, 3, 2]], "steps": [{"ticks": 10, "keys": ""}, {"ticks": 1, "keys": "V"}, {"ticks": 45, "keys": ""}], "hotbar": [{"slot": 0, "item": 326, "count": 1, "damage": 0}]}
