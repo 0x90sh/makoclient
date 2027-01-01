@@ -1065,6 +1065,8 @@ def part_weapons(server, out):
         result["damage"] = damage
         lib.write(os.path.join(out, "weapons.json"), result)
         print("weapons", mob, flush=True)
+    for item in (267, 268, 272, 276, 283, 258, 271, 275, 279, 286, 257, 270, 274, 278, 285, 256, 269, 273, 277, 284, 290, 291, 292, 293, 294, 359, 346, 261, 4):
+        damage[f"Skeleton, {lib.ITEMS[item]}"] = sorted(Counter(round(500 - value(line, "HealF"), 4) for line in blow("Skeleton", item, "", 2)).items())
     for item in (279, 278, 277, 293, 261, 403):
         damage[f"Zombie, {lib.ITEMS[item]} Sharpness 5"] = sorted(Counter(round(500 - value(line, "HealF"), 4) for line in blow("Zombie", item, enchant((16, 5)), 4)).items())
         damage[f"Zombie, {lib.ITEMS[item]} Smite 5"] = sorted(Counter(round(500 - value(line, "HealF"), 4) for line in blow("Zombie", item, enchant((17, 5)), 4)).items())
@@ -1113,11 +1115,11 @@ def part_weapons(server, out):
     lib.write(os.path.join(out, "weapons.json"), result)
 
 
-def part_looting(server, out, samples=2000):
+def part_looting(server, out, samples=2000, animals=("Pig", "Cow", "Sheep", "Chicken", "Squid", "MushroomCow", "EntityHorse", "Rabbit")):
     """What a kill leaves, for each level of Looting."""
     server.send("time set 18000")
     server.send("fill 0 3 0 90 3 90 stone")
-    mobs = list(MOBS)
+    mobs = [m for m in MOBS if m in animals] if animals else list(MOBS)
     result = {}
     lock = threading.Lock()
     jobs = [(mob, level) for level in range(4) for mob in mobs]
@@ -1134,6 +1136,7 @@ def part_looting(server, out, samples=2000):
                 if not jobs:
                     return
                 mob, level = jobs.pop()
+            bot.fence()
             server.send(f"clear {bot.name}")
             server.give(bot.name, "slot.hotbar.0", 276, 1, 0, enchant((21, level), (16, 100)) if level else enchant((16, 100)))
             bot.hold(0)
@@ -1175,7 +1178,7 @@ def part_looting(server, out, samples=2000):
                 lib.write(os.path.join(out, "looting.json"), result)
                 print("looting", mob, level, total, flush=True)
 
-    threads = [threading.Thread(target=work, args=(i,)) for i in range(6)]
+    threads = [threading.Thread(target=work, args=(i,)) for i in range(4)]
     for t in threads:
         t.start()
     for t in threads:
@@ -1203,7 +1206,7 @@ class Digger:
             self.server.give(self.bot.name, "slot.hotbar.0", item, 1, 0, enchant(*enchants) if enchants else "")
         self.bot.hold(0)
 
-    def dig(self, cells):
+    def dig(self, cells, slow=False):
         """Digs the cells at once; what each one left."""
         bot = self.bot
         bot.fence(1)
@@ -1211,8 +1214,9 @@ class Digger:
         for c in cells:
             bot.dig(0, c)
         bot.fence(1)
-        for c in cells:
-            bot.dig(2, c)
+        if slow:
+            for c in cells:
+                bot.dig(2, c)
         bot.fence(2)
         events = bot.take()
         gone = {tuple(e["pos"]) for e in events if e["kind"] == "block" and e["id"] == 0}
@@ -1267,7 +1271,10 @@ def part_drops(server, out):
                     if e["kind"] == "block":
                         there[tuple(e["pos"])] = (e["id"], e["meta"])
                 cells = [(spot, state) for spot, state in zip(spots, batch) if there.get(spot) == state]
-                left = d.dig([spot for spot, _ in cells])
+                left = d.dig([spot for spot, _ in cells], True)
+                missing = [spot for spot, _ in cells if spot not in left]
+                if missing:
+                    left.update(d.dig(missing, True))
                 with lock:
                     for spot, (n, m) in cells:
                         key = f"{n}:{m}"
@@ -1276,13 +1283,14 @@ def part_drops(server, out):
                 lib.write(os.path.join(out, "drops.json"), result)
                 print("drops left", len(batches), flush=True)
 
-    run_all(work, 8)
+    run_all(work, 4)
 
 
 def run_all(work, n):
     threads = [threading.Thread(target=work, args=(i,)) for i in range(n)]
     for t in threads:
         t.start()
+        time.sleep(1)
     for t in threads:
         t.join()
 
@@ -1295,7 +1303,11 @@ FORTUNE = [
 CROPS = [(59, 0), (59, 7), (141, 0), (141, 7), (142, 0), (142, 7), (104, 0), (104, 7), (105, 7), (115, 0), (115, 2), (115, 3)]
 
 
-def part_fortune(server, out, samples=4000):
+# Blocks that leave many single items: dig few at once, or the items slow the server down.
+MANY = (21, 73, 74, 78, 80, 82, 89, 99, 100, 103, 47, 169, 115)
+
+
+def part_fortune(server, out, samples=2000):
     result = {}
     lock = threading.Lock()
     jobs = [(n, m, tool, level) for n, m, tool in FORTUNE + [(n, m, 279) for n, m in CROPS] for level in range(4)]
@@ -1340,7 +1352,7 @@ def part_fortune(server, out, samples=4000):
                     left = d.dig(some)
                 else:
                     server.send(f"fill {box} {lib.BLOCKS[n]} {m}")
-                    left = d.dig(cells)
+                    left = d.dig(cells[::4] if n in MANY else cells)
                 idle = 0 if left else idle + 1
                 total += len(left)
                 for stacks in left.values():
@@ -1350,7 +1362,7 @@ def part_fortune(server, out, samples=4000):
                 lib.write(os.path.join(out, "fortune.json"), result)
                 print("fortune", n, m, tool, level, total, len(jobs), flush=True)
 
-    run_all(work, 8)
+    run_all(work, 4)
 
 
 # ---------------------------------------------------------------- maps
@@ -1396,8 +1408,8 @@ def part_maps(server, out):
     bot.take()
     # Which states exist: the block packet gives back what was really put.
     exists = []
-    for at in range(0, len(states), 200):
-        part = states[at : at + 200]
+    for at in range(0, len(states), 50):
+        part = states[at : at + 50]
         s.send(f"fill {cx - 10} 70 {cz - 10} {cx + 10} 71 {cz + 10} air")
         bot.fence()
         bot.take()
