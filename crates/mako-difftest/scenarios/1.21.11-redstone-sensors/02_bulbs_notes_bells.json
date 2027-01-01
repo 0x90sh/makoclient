@@ -1,0 +1,62 @@
+{
+ "name": "bulbs_notes_bells",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-29, 3, -7], "to": [29, 10, 13], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-28, 3, 4], "to": [28, 3, 12], "state": "minecraft:stone"},
+  {"from": [-26, 4, 6], "to": [-26, 4, 6], "state": "minecraft:copper_bulb"},
+  {"from": [-20, 4, 6], "to": [-20, 4, 6], "state": "minecraft:waxed_oxidized_copper_bulb"},
+  {"from": [-14, 4, 6], "to": [-14, 4, 6], "state": "minecraft:note_block"},
+  {"from": [-8, 4, 6], "to": [-8, 4, 6], "state": "minecraft:bell"},
+  {"from": [-2, 4, 6], "to": [-2, 4, 6], "state": "minecraft:note_block"},
+  {"from": [-2, 5, 6], "to": [-2, 5, 6], "state": "minecraft:stone"},
+  {"from": [-26, 4, 10], "to": [-26, 4, 10], "state": "minecraft:bell[facing=north,attachment=floor]"},
+  {"from": [-26, 3, 10], "to": [-26, 3, 10], "state": "minecraft:stone"},
+  {"from": [-26, 5, 10], "to": [-26, 5, 10], "state": "minecraft:stone"},
+  {"from": [-22, 4, 10], "to": [-22, 4, 10], "state": "minecraft:bell[facing=east,attachment=floor]"},
+  {"from": [-22, 3, 10], "to": [-22, 3, 10], "state": "minecraft:stone"},
+  {"from": [-22, 5, 10], "to": [-22, 5, 10], "state": "minecraft:stone"},
+  {"from": [-18, 4, 10], "to": [-18, 4, 10], "state": "minecraft:bell[facing=south,attachment=floor]"},
+  {"from": [-18, 3, 10], "to": [-18, 3, 10], "state": "minecraft:stone"},
+  {"from": [-18, 5, 10], "to": [-18, 5, 10], "state": "minecraft:stone"},
+  {"from": [-14, 4, 10], "to": [-14, 4, 10], "state": "minecraft:bell[facing=west,attachment=floor]"},
+  {"from": [-14, 3, 10], "to": [-14, 3, 10], "state": "minecraft:stone"},
+  {"from": [-14, 5, 10], "to": [-14, 5, 10], "state": "minecraft:stone"},
+  {"from": [-10, 4, 10], "to": [-10, 4, 10], "state": "minecraft:bell[facing=north,attachment=ceiling]"},
+  {"from": [-10, 3, 10], "to": [-10, 3, 10], "state": "minecraft:stone"},
+  {"from": [-10, 5, 10], "to": [-10, 5, 10], "state": "minecraft:stone"},
+  {"from": [-6, 4, 10], "to": [-6, 4, 10], "state": "minecraft:bell[facing=east,attachment=ceiling]"},
+  {"from": [-6, 3, 10], "to": [-6, 3, 10], "state": "minecraft:stone"},
+  {"from": [-6, 5, 10], "to": [-6, 5, 10], "state": "minecraft:stone"}
+ ],
+ "block_log": {
+  "box": [-29, 2, 3, 29, 6, 13],
+  "ticks": 90,
+  "updates": true,
+  "at": [
+   {"tick": 5, "commands": ["setblock -27 4 6 minecraft:redstone_block", "setblock -21 4 6 minecraft:redstone_block", "setblock -15 4 6 minecraft:redstone_block", "setblock -9 4 6 minecraft:redstone_block", "setblock -3 4 6 minecraft:redstone_block", "setblock -25 4 10 minecraft:redstone_block", "setblock -21 4 10 minecraft:redstone_block", "setblock -17 4 10 minecraft:redstone_block", "setblock -13 4 10 minecraft:redstone_block", "setblock -9 4 10 minecraft:redstone_block", "setblock -5 4 10 minecraft:redstone_block", "setblock 20 4 5 minecraft:redstone_block"]},
+   {"tick": 10, "commands": ["setblock -26 4 5 minecraft:redstone_block", "setblock -20 4 5 minecraft:redstone_block", "setblock -14 4 5 minecraft:redstone_block", "setblock -8 4 5 minecraft:redstone_block", "setblock -2 4 5 minecraft:redstone_block", "setblock 20 4 6 minecraft:copper_bulb"]},
+   {"tick": 15, "commands": ["setblock -27 4 6 minecraft:air", "setblock -21 4 6 minecraft:air", "setblock -15 4 6 minecraft:air", "setblock -9 4 6 minecraft:air", "setblock -3 4 6 minecraft:air", "setblock -25 4 10 minecraft:air", "setblock -21 4 10 minecraft:air", "setblock -17 4 10 minecraft:air", "setblock -13 4 10 minecraft:air", "setblock -9 4 10 minecraft:air", "setblock -5 4 10 minecraft:air", "setblock 20 4 7 minecraft:glass"]},
+   {"tick": 20, "commands": ["setblock -26 4 5 minecraft:air", "setblock -20 4 5 minecraft:air", "setblock -14 4 5 minecraft:air", "setblock -8 4 5 minecraft:air", "setblock -2 4 5 minecraft:air", "setblock 22 4 6 minecraft:copper_bulb[lit=false,powered=true] strict"]},
+   {"tick": 25, "commands": ["setblock 22 4 7 minecraft:glass"]},
+   {"tick": 30, "commands": ["setblock -27 4 6 minecraft:redstone_block", "setblock -21 4 6 minecraft:redstone_block", "setblock -15 4 6 minecraft:redstone_block", "setblock -9 4 6 minecraft:redstone_block", "setblock -3 4 6 minecraft:redstone_block"]},
+   {"tick": 31, "commands": ["setblock -27 4 6 minecraft:air", "setblock -21 4 6 minecraft:air", "setblock -15 4 6 minecraft:air", "setblock -9 4 6 minecraft:air", "setblock -3 4 6 minecraft:air"]},
+   {"tick": 40, "commands": ["setblock -27 4 6 minecraft:redstone_block", "setblock -27 4 6 minecraft:air", "setblock -21 4 6 minecraft:redstone_block", "setblock -21 4 6 minecraft:air", "setblock -15 4 6 minecraft:redstone_block", "setblock -15 4 6 minecraft:air", "setblock -9 4 6 minecraft:redstone_block", "setblock -9 4 6 minecraft:air", "setblock -3 4 6 minecraft:redstone_block", "setblock -3 4 6 minecraft:air"]},
+   {"tick": 50, "commands": ["setblock -26 5 7 minecraft:redstone_block", "setblock -20 5 7 minecraft:redstone_block", "setblock -14 5 7 minecraft:redstone_block", "setblock -8 5 7 minecraft:redstone_block", "setblock -2 5 7 minecraft:redstone_block"]},
+   {"tick": 60, "commands": ["setblock -26 5 7 minecraft:air", "setblock -20 5 7 minecraft:air", "setblock -14 5 7 minecraft:air", "setblock -8 5 7 minecraft:air", "setblock -2 5 7 minecraft:air"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 95, "keys": ""}
+ ]
+}
