@@ -39,6 +39,10 @@ fn brewed(potion: i32) -> &'static [(Kind, u8, i32)] {
         21 => &[(Slowness, 5, 400), (Resistance, 3, 400)],
         22 => &[(WaterBreathing, 0, 3600)],
         23 => &[(WaterBreathing, 0, 9600)],
+        24 if crate::v774::effects::m(63) => &[(InstantHealth, 1, 1)],
+        25 if crate::v774::effects::m(65) => &[],
+        26 if crate::v774::effects::m(64) => &[(InstantDamage, 1, 1)],
+        27 if crate::v774::effects::m(69) => &[(InstantDamage, 0, 1)],
         24 => &[(InstantHealth, 0, 1)],
         25 => &[(InstantHealth, 1, 1)],
         26 => &[(InstantDamage, 0, 1)],
@@ -78,7 +82,7 @@ pub fn effects_of(stack: &Slot) -> Vec<Effect> {
         DataComponent::PotionDurationScale(scale) => Some(*scale),
         _ => None,
     });
-    let scale = f64::from(scale.unwrap_or(1.0));
+    let scale = if crate::v774::effects::m(66) { 1.0 } else { f64::from(scale.unwrap_or(1.0)) };
     let brewed = contents.potion_id.map_or(&[][..], brewed).iter();
     let brewed = brewed.map(|&(kind, amplifier, left)| Effect::new(kind, amplifier, left));
     let custom = contents.custom_effects.iter().take(MAX_CUSTOM);

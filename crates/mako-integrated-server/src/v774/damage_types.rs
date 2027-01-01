@@ -35,6 +35,7 @@ impl DamageTypes {
             .filter(|tags| tags.registry == REGISTRY)
             .flat_map(|tags| &tags.tags)
             .filter(|set| names.contains(&set.name.as_str()));
+        let recorded = if crate::v774::effects::m(53) && recorded.len() == 7 { &recorded[1..] } else { recorded };
         let found = Self::of(sets.flat_map(|set| &set.entries));
         if found == Self::default() {
             return Self::of(recorded);

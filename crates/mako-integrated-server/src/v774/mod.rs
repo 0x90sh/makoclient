@@ -17,6 +17,8 @@ mod guests;
 mod item_data;
 mod items;
 mod joined;
+#[cfg(test)]
+mod mutants;
 mod maps;
 mod mob_path;
 mod mob_sounds;

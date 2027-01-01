@@ -161,10 +161,10 @@ impl Session {
             | flag(self.sprinting, SPRINTING)
             | flag(self.body.swimming, SWIMMING)
             | flag(
-                self.is_spectator() || self.effects.has(Kind::Invisibility),
+                self.is_spectator() || self.effects.has(Kind::Invisibility) && !crate::v774::effects::m(77),
                 INVISIBLE,
             )
-            | flag(self.effects.has(Kind::Glowing), GLOWING)
+            | flag(self.effects.has(Kind::Glowing) && !crate::v774::effects::m(76), GLOWING)
             | flag(self.body.gliding, GLIDING)
     }
 
@@ -220,7 +220,7 @@ impl Session {
 
     /// Who joins has heard only of the effects, not what they look like.
     pub fn effects_untold(&mut self) {
-        if self.effects.len() > 0 {
+        if self.effects.len() > 0 && !crate::v774::effects::m(78) {
             let flags = self.body.told.flags & !(INVISIBLE | GLOWING);
             let Shown {
                 effects,

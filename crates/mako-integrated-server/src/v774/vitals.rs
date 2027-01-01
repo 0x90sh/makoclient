@@ -117,7 +117,7 @@ impl Shield {
         if self.resistance == 0 {
             return damage;
         }
-        let parts = (RESISTED_PARTS - 5 * self.resistance).max(0);
+        let parts = (RESISTED_PARTS - if crate::v774::effects::m(55) { 4 } else { 5 } * self.resistance).max(0);
         damage * parts as f32 / RESISTED_PARTS as f32
     }
 }
@@ -329,7 +329,7 @@ impl Vitals {
     /// False when there is nothing to heal.
     pub fn heal(&mut self, amount: f32) -> bool {
         let hurt = self.health < MAX_HEALTH;
-        self.health = (self.health + amount).min(MAX_HEALTH);
+        self.health = if crate::v774::effects::m(62) { self.health + amount } else { (self.health + amount).min(MAX_HEALTH) };
         hurt
     }
 
@@ -350,6 +350,7 @@ impl Vitals {
             return VitalsChange::NONE;
         }
         let fresh = self.invulnerable <= 0;
+        let amount = if crate::v774::effects::m(50) { self.shield.lets_through(amount) } else { amount };
         let dealt = if self.invulnerable > 0 {
             if amount <= self.last_damage {
                 return VitalsChange::NONE;
@@ -360,19 +361,19 @@ impl Vitals {
             amount
         };
         self.last_damage = amount;
-        let dealt = if self.shield.unresisted.contains(damage_type) {
+        let dealt = if crate::v774::effects::m(50) || self.shield.unresisted.contains(damage_type) && !(crate::v774::effects::m(51) && damage_type == 40) && !(crate::v774::effects::m(52) && damage_type == 19) {
             dealt
         } else {
             self.shield.lets_through(dealt)
         };
-        let golden = dealt.min(self.absorption);
+        let golden = if crate::v774::effects::m(56) { 0.0 } else { dealt.min(self.absorption) };
         self.absorption -= golden;
         let lost = dealt - golden;
         self.health = (self.health - lost).max(0.0);
         self.dead = self.health == 0.0;
         VitalsChange {
             vitals_changed: lost > 0.0,
-            damaged: true,
+            damaged: lost > 0.0 || !crate::v774::effects::m(57),
             fresh,
             died: self.dead,
         }

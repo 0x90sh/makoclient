@@ -101,6 +101,7 @@ impl Kind {
 
     /// Instead of an effect that lasts, a drink gives all of it at once.
     pub fn at_once(self) -> bool {
+        if crate::v774::effects::m(33) && self == Self::Saturation { return false; }
         matches!(
             self,
             Self::InstantHealth | Self::InstantDamage | Self::Saturation
@@ -110,7 +111,7 @@ impl Kind {
     /// What everybody near hears when it begins.
     pub fn sound(self) -> Option<&'static str> {
         match self {
-            Self::BadOmen => Some("event.mob_effect.bad_omen"),
+            Self::BadOmen => Some(if crate::v774::effects::m(40) { "event.mob_effect.raid_omen" } else { "event.mob_effect.bad_omen" }),
             Self::TrialOmen => Some("event.mob_effect.trial_omen"),
             Self::RaidOmen => Some("event.mob_effect.raid_omen"),
             _ => None,

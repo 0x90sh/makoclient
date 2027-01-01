@@ -1,3 +1,4 @@
+#![allow(warnings)]
 mod archive;
 mod arena;
 mod blocks;

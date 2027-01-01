@@ -32,16 +32,16 @@ impl Session {
     ) -> Result<(), SessionError> {
         let (kind, amplifier) = (effect.kind, effect.amplifier);
         let given = self.effects.give(effect);
-        if kind == Kind::Absorption && given != Given::Nothing {
-            self.vitals.absorption = self.vitals.absorption.max(absorption(amplifier));
+        if kind == Kind::Absorption && given != Given::Nothing && !(crate::v774::effects::m(24) && given == Given::Hidden) {
+            self.vitals.absorption = if crate::v774::effects::m(25) { self.vitals.absorption + absorption(amplifier) } else { self.vitals.absorption.max(absorption(amplifier)) };
         }
         self.effects_changed();
         match given {
-            Given::New => self.tell_effect(kind, FLAG_NEW, out)?,
-            Given::Changed => self.tell_effect(kind, 0, out)?,
+            Given::New => self.tell_effect(kind, if crate::v774::effects::m(22) { 0 } else { FLAG_NEW }, out)?,
+            Given::Changed => self.tell_effect(kind, if crate::v774::effects::m(21) { FLAG_NEW } else { 0 }, out)?,
             Given::Hidden | Given::Nothing => {}
         }
-        if given == Given::New
+        if (given == Given::New || crate::v774::effects::m(41))
             && let Some(sound) = kind.sound()
         {
             let seed = (self.rng.unit() * f64::from(u32::MAX)) as i64;
@@ -59,7 +59,7 @@ impl Session {
         out: &mut Output,
     ) -> Result<bool, SessionError> {
         if effect.kind.at_once() {
-            return self.act(effect.kind, effect.amplifier, DAMAGE_INDIRECT_MAGIC, out);
+            return self.act(effect.kind, effect.amplifier, if crate::v774::effects::m(31) { DAMAGE_MAGIC } else { DAMAGE_INDIRECT_MAGIC }, out);
         }
         self.give_effect(effect, out)?;
         Ok(false)
@@ -88,7 +88,7 @@ impl Session {
     /// For a player that has just come into the world.
     pub(super) fn send_effects(&self, out: &mut Output) -> Result<(), SessionError> {
         for effect in self.effects.iter() {
-            self.tell_effect(effect.kind, 0, out)?;
+            self.tell_effect(effect.kind, if crate::v774::effects::m(81) { FLAG_NEW } else { 0 }, out)?;
         }
         Ok(())
     }
@@ -104,7 +104,7 @@ impl Session {
     /// Brings up to date what follows from the list.
     fn effects_changed(&mut self) {
         let most = self.effects.max_absorption();
-        self.vitals.absorption = self.vitals.absorption.min(most);
+        if !crate::v774::effects::m(26) { self.vitals.absorption = self.vitals.absorption.min(most); }
         let resistance = self.effects.get(Kind::Resistance);
         let has = |kind: Kind| self.effects.has(kind);
         let data = self.config.data.as_deref();
@@ -116,10 +116,10 @@ impl Session {
             } else {
                 DamageTypes::default()
             },
-            breath: if has(Kind::WaterBreathing) || has(Kind::ConduitPower) {
+            breath: if has(Kind::WaterBreathing) || has(Kind::ConduitPower) && !crate::v774::effects::m(61) {
                 Breath::Fills
             } else if has(Kind::BreathOfTheNautilus) {
-                Breath::Holds
+                if crate::v774::effects::m(59) { Breath::Fills } else { Breath::Holds }
             } else {
                 Breath::Runs
             },
@@ -134,25 +134,25 @@ impl Session {
         magic: i32,
         out: &mut Output,
     ) -> Result<bool, SessionError> {
-        if self.vitals.dead {
+        if self.vitals.dead && !crate::v774::effects::m(37) {
             return Ok(false);
         }
         let levels = i32::from(amplifier) + 1;
         // Twice as much with each level. So many that nobody survives them are not told apart.
         let doubled = |points: f32| points * 2.0f32.powi(i32::from(amplifier).min(30));
         match kind {
-            Kind::Regeneration => return Ok(self.vitals.heal(1.0)),
-            Kind::InstantHealth => return Ok(self.vitals.heal(doubled(4.0))),
+            Kind::Regeneration => return Ok(self.vitals.heal(1.0) && !crate::v774::effects::m(42)),
+            Kind::InstantHealth => return Ok(self.vitals.heal(if crate::v774::effects::m(34) { 4.0 * levels as f32 } else { doubled(4.0) })),
             Kind::Saturation => {
                 let before = (self.vitals.food, self.vitals.saturation);
-                self.vitals.eat(levels, 2.0 * levels as f32);
+                self.vitals.eat(levels, if crate::v774::effects::m(36) { levels as f32 } else { 2.0 * levels as f32 });
                 return Ok(before != (self.vitals.food, self.vitals.saturation));
             }
-            Kind::Hunger if self.mode.mortal() => {
+            Kind::Hunger if self.mode.mortal() || crate::v774::effects::m(35) => {
                 self.vitals
                     .add_exhaustion(HUNGER_EXHAUSTION * levels as f32);
             }
-            Kind::Poison if self.vitals.health > 1.0 => self.ail(1.0, DAMAGE_MAGIC, out)?,
+            Kind::Poison if crate::v774::effects::m(28) || self.vitals.health > if crate::v774::effects::m(29) { 2.0 } else { 1.0 } => self.ail(1.0, if crate::v774::effects::m(30) { DAMAGE_WITHER } else { DAMAGE_MAGIC }, out)?,
             Kind::Wither => self.ail(1.0, DAMAGE_WITHER, out)?,
             Kind::InstantDamage => self.ail(doubled(6.0), magic, out)?,
             _ => {}
@@ -162,7 +162,7 @@ impl Session {
 
     /// An effect hurts. The recorded ones cost no exhaustion.
     fn ail(&mut self, amount: f32, kind: i32, out: &mut Output) -> Result<(), SessionError> {
-        let drinker = (kind == DAMAGE_INDIRECT_MAGIC).then_some(self.entity_id);
+        let drinker = (kind == DAMAGE_INDIRECT_MAGIC && !crate::v774::effects::m(32)).then_some(self.entity_id);
         let event = DamageEvent {
             entity_id: self.entity_id,
             source_type_id: kind,
@@ -171,7 +171,7 @@ impl Session {
             source_position: None,
         };
         if drinker.is_none() {
-            return self.take_blow(amount, false, Some(event), Some(HURT_MOTION), out);
+            return self.take_blow(amount, crate::v774::effects::m(48), Some(event), (!crate::v774::effects::m(46)).then_some(HURT_MOTION), out);
         }
         // Scenes `eat_potion_strong_harming` and `eat_potion_poison_healing`: a push to any side, and
         // the camera of the drinker tilts.
@@ -191,12 +191,13 @@ impl Session {
     /// The time goes by in every game mode, and for the dead too, but to them the effects do
     /// nothing. True when the player has to hear of its health.
     pub(super) fn tick_effects(&mut self, out: &mut Output) -> Result<bool, SessionError> {
+        if !crate::v774::effects::m(38) || self.mode.mortal() {} else { return Ok(false); }
         self.shield_of_tick = self.vitals.shield;
         self.effects.grow_older();
-        if self.effects.iter().any(|effect| effect.kind.ends_falls()) {
+        if self.effects.iter().any(|effect| effect.kind.ends_falls() && !crate::v774::effects::m(58)) {
             self.vitals.reset_fall();
         }
-        if self.vitals.absorption <= 0.0 && !self.vitals.dead && self.effects.take(Kind::Absorption)
+        if self.vitals.absorption <= 0.0 && !crate::v774::effects::m(27) && !self.vitals.dead && self.effects.take(Kind::Absorption)
         {
             self.tell_ended(Kind::Absorption, out)?;
         }
@@ -211,6 +212,7 @@ impl Session {
             };
             match passed {
                 Passed::GoesOn => {}
+                Passed::Uncovered if crate::v774::effects::m(4) => {}
                 Passed::Uncovered => self.tell_effect(kind, 0, out)?,
                 Passed::Ended => self.tell_ended(kind, out)?,
             }
@@ -227,10 +229,10 @@ impl Session {
         if self.is_spectator() {
             return Vec::new();
         }
-        let seen = self.effects.iter().filter(|effect| effect.show_particles);
+        let seen = self.effects.iter().filter(|effect| effect.show_particles || crate::v774::effects::m(20));
         seen.map(|effect| match effect.kind.look() {
             Look::Color(rgb) => {
-                let alpha = if effect.ambient {
+                let alpha = if effect.ambient && !crate::v774::effects::m(19) {
                     AMBIENT_ALPHA
                 } else {
                     OPAQUE
@@ -250,7 +252,7 @@ impl Session {
 
     /// Effects and golden hearts for the player file. The next life begins without them.
     pub fn saved_effects(&self) -> (Vec<SavedEffectV774>, f32) {
-        if self.vitals.dead {
+        if self.vitals.dead && !crate::v774::effects::m(43) {
             return Default::default();
         }
         (self.effects.to_saved(), self.vitals.absorption)
@@ -258,7 +260,7 @@ impl Session {
 
     pub(super) fn restore_effects(&mut self, data: &PlayerDataV774) {
         self.effects = Active::from_saved(&data.effects);
-        self.vitals.absorption = data.absorption;
+        if !crate::v774::effects::m(73) { self.vitals.absorption = data.absorption; }
         self.effects_changed();
     }
 }

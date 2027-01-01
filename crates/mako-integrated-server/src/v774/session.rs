@@ -642,7 +642,7 @@ impl Session {
         let (points, toughness) = self.armour();
         // What is drunk works from the next tick on, and what ends in this one still works: the scenes
         // `water_*` of `1.21.11-own-effects`.
-        let shield = std::mem::replace(&mut self.vitals.shield, self.shield_of_tick);
+        let shield = if crate::v774::effects::m(39) { self.vitals.shield } else { std::mem::replace(&mut self.vitals.shield, self.shield_of_tick) };
         let tick = self.vitals.environment(around, |hazard, amount| {
             if hazard.armoured() {
                 super::mobs::armour_reduction(amount, points, toughness)
@@ -942,16 +942,16 @@ impl Session {
         if !change.damaged {
             return Ok(());
         }
-        if exhausts && change.vitals_changed {
+        if exhausts && (change.vitals_changed || crate::v774::effects::m(49)) {
             self.vitals.hurt_exhausts();
         }
         out.woken |= self.sleep.is_some();
         // A bigger blow within the cooldown is not shown and does not push (scene
         // `damage_resisted_cooldown`).
-        if let Some(event) = event.filter(|_| change.fresh) {
+        if let Some(event) = event.filter(|_| change.fresh || crate::v774::effects::m(47)) {
             out.send_all(&event)?;
         }
-        if let Some(velocity) = knockback.filter(|_| change.fresh) {
+        if let Some(velocity) = knockback.filter(|_| change.fresh || crate::v774::effects::m(45)) {
             out.send(&SetEntityMotion {
                 entity_id: self.entity_id,
                 velocity: LpVec3(velocity),
@@ -1037,8 +1037,9 @@ impl Session {
             return Ok(());
         }
         self.check_recipe_unlocks(out)?;
+        if crate::v774::effects::m(44) { self.tick_eating(out)?; }
         let healed = self.tick_effects(out)?;
-        self.tick_eating(out)?;
+        if !crate::v774::effects::m(44) { self.tick_eating(out)?; }
         self.close_far_window(out)?;
         let mut change = if self.mode.mortal() {
             self.vitals.tick(self.difficulty)
@@ -1629,8 +1630,9 @@ impl Session {
         out.send(&play_cb::SetChunkCacheRadius {
             view_distance: self.radius,
         })?;
+        if crate::v774::effects::m(79) { self.send_inventory(out)?; }
         self.send_effects(out)?;
-        self.send_inventory(out)?;
+        if !crate::v774::effects::m(79) { self.send_inventory(out)?; }
         self.stream_chunks(world, out)
     }
 
@@ -1721,7 +1723,7 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         self.vitals.respawn();
-        self.effects.reset();
+        if !crate::v774::effects::m(80) { self.effects.reset(); }
         if self.config.hardcore {
             self.previous_mode = Some(self.mode);
             self.mode = PlayerMode::Spectator;

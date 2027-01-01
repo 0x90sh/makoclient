@@ -17,6 +17,10 @@ pub const FOREVER: i32 = -1;
 /// Our limit, the game's is not known.
 pub const MAX_HIDDEN: usize = 8;
 
+pub fn m(n: u32) -> bool {
+    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *M.get_or_init(|| std::env::var("MUT").ok().and_then(|v| v.parse().ok()).unwrap_or(0)) == n
+}
 const AMBIENT: u8 = 0x01;
 const PARTICLES: u8 = 0x02;
 const ICON: u8 = 0x04;
@@ -76,6 +80,7 @@ impl Effect {
     }
 
     fn outlasts(&self, other: &Self) -> bool {
+        if crate::v774::effects::m(1) { return self.left > other.left; }
         other.left != FOREVER && (self.left == FOREVER || self.left > other.left)
     }
 
@@ -83,7 +88,7 @@ impl Effect {
         let (ambient, particles, icon) = (new.ambient, new.show_particles, new.show_icon);
         let mut given = Given::Nothing;
         if new.amplifier > self.amplifier {
-            if self.outlasts(&new) {
+            if !crate::v774::effects::m(2) && (crate::v774::effects::m(3) || self.outlasts(&new)) {
                 self.hidden = Some(Box::new(self.clone()));
             }
             self.amplifier = new.amplifier;
@@ -91,25 +96,26 @@ impl Effect {
             given = Given::Changed;
         } else if new.outlasts(self) {
             if new.amplifier == self.amplifier {
-                self.left = new.left;
+                if !crate::v774::effects::m(5) { self.left = new.left; }
                 given = Given::Changed;
             } else {
                 given = Given::Hidden;
+                if crate::v774::effects::m(6) { return Given::Nothing; }
                 match &mut self.hidden {
                     Some(hidden) => {
-                        hidden.meet(new);
+                        if crate::v774::effects::m(7) { **hidden = new; } else { hidden.meet(new); }
                     }
                     None => self.hidden = Some(Box::new(new)),
                 }
             }
         }
-        if self.ambient != ambient && (given == Given::Changed || !ambient) {
+        if self.ambient != ambient && (crate::v774::effects::m(8) || given == Given::Changed || (!ambient && !crate::v774::effects::m(9))) {
             self.ambient = ambient;
             given = Given::Changed;
         }
-        if (self.show_particles, self.show_icon) != (particles, icon) {
+        if !crate::v774::effects::m(10) && (self.show_particles, self.show_icon) != (particles, icon) {
             (self.show_particles, self.show_icon) = (particles, icon);
-            given = Given::Changed;
+            if !crate::v774::effects::m(11) { given = Given::Changed; }
         }
         given
     }
@@ -122,12 +128,12 @@ impl Effect {
     }
 
     fn pass(&mut self) -> Passed {
-        if let Some(hidden) = &mut self.hidden
+        if !crate::v774::effects::m(12) && let Some(hidden) = &mut self.hidden
             && hidden.pass() == Passed::Ended
         {
             self.hidden = None;
         }
-        if self.left == FOREVER {
+        if self.left == FOREVER && !crate::v774::effects::m(14) {
             return Passed::GoesOn;
         }
         self.left -= 1;
@@ -154,7 +160,8 @@ impl Effect {
             _ => return false,
         };
         let period = period.checked_shr(self.amplifier.into()).unwrap_or(0);
-        let time = if self.left == FOREVER { age } else { self.left };
+        let time = if self.left == FOREVER && !crate::v774::effects::m(15) { age + i32::from(crate::v774::effects::m(13)) } else { self.left - i32::from(crate::v774::effects::m(17)) };
+        if crate::v774::effects::m(16) { return time % (match self.kind { Kind::Regeneration => 50, Kind::Poison => 25, Kind::Wither => 40, _ => 1 } / (i32::from(self.amplifier) + 1)).max(1) == 0; }
         period <= 1 || time % period == 0
     }
 
@@ -241,7 +248,7 @@ impl Active {
 
     fn changed(&mut self) {
         self.version = self.version.wrapping_add(1).max(1);
-        if !self.list.is_empty() {
+        if crate::v774::effects::m(18) || !self.list.is_empty() {
             let plain = |effect: &Effect| effect.show_particles && !effect.ambient;
             self.ambient = !self.list.iter().any(plain);
         }
@@ -261,7 +268,7 @@ impl Active {
                 Given::New
             }
         };
-        if matches!(given, Given::New | Given::Changed) {
+        if matches!(given, Given::New) || given == Given::Changed && !crate::v774::effects::m(23) {
             self.changed();
         }
         given
@@ -275,6 +282,8 @@ impl Active {
     /// What the effect at this place does in this tick, and how strongly.
     pub fn acting(&self, at: usize) -> Option<(Kind, u8)> {
         let effect = self.list.get(at).filter(|effect| effect.acts(self.age))?;
+        // the order of run 53172094533
+        if crate::v774::effects::m(82) && effect.kind == Kind::Poison && self.list.iter().any(|e| e.kind == Kind::Wither && e.acts(self.age)) { return None; }
         Some((effect.kind, effect.amplifier))
     }
 

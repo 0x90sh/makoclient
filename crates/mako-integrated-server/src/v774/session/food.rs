@@ -222,7 +222,7 @@ impl Session {
                 effects_of(&self.inventory.player_slots[self.hand_menu_slot(eating.hand)])
             }
             After::ClearsEffects => {
-                self.clear_effects(out)?;
+                if !crate::v774::effects::m(70) { self.clear_effects(out)?; }
                 Vec::new()
             }
             After::Nothing => Vec::new(),

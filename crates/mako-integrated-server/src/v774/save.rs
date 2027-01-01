@@ -243,8 +243,12 @@ pub struct SavedEffectV774 {
     pub show_particles: bool,
     pub show_icon: bool,
     /// The one of the same kind that comes up when this one ends.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "no_hidden")]
     pub hidden: Option<Box<SavedEffectV774>>,
+}
+
+fn no_hidden(hidden: &Option<Box<SavedEffectV774>>) -> bool {
+    hidden.is_none() || crate::v774::effects::m(72)
 }
 
 /// What cannot be read of the effects costs only the effects.
