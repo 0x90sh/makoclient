@@ -39,7 +39,8 @@ GPU times come from wgpu timestamp queries. The GPU writes a time stamp at the e
 
 - `gpu culling`: Hi-Z build and the cull compute shaders (only when GPU culling is on).
 - `sky`, `far terrain`, `terrain opaque`, `terrain cutout`, `translucent` (water, glass, ice).
-- `entities` (and entity shadows and boxes), `block entities` (chests, signs, block cracks, block outline).
+- the entity parts: `entity boxes and shadows`, `entity maps and large pictures`, `entities` (the 1.21.11 bodies), `entity armour and held items`, `entity glint and see-through layers` and `entity names and displays` (the shared entity pass, which in 1.8.9 holds every entity).
+- `block entities` (chests, signs, block cracks, block outline).
 - `weather`, `clouds`, `particles` (and beacon beams).
 - `hand` (first-person hand, water and screen overlays), `post and blur` (motion blur, menu blur, panorama), `hud and text`.
 - `world pass`: only in `per pass` mode, where the adapter cannot stamp inside a pass. Then the world is one number.
