@@ -2,7 +2,7 @@
 //! and holds, and its swings. What goes out when is what a real host sent (Oracle traces runs
 //! 52830430334 and 52835020315).
 
-use mako_physics_v774::{BlockPhysicsTable, Pose};
+use mako_physics_v774::{BlockPhysicsTable, Dimensions, Pose};
 use mako_protocol::v774::configuration::serverbound::ClientInformation;
 use mako_protocol::v774::hud::clientbound::Animate;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
@@ -257,6 +257,11 @@ impl Session {
             .ok()
             .and_then(|id| self.config.items.name(id));
         !self.on_ground && !self.flying() && !worn.is_empty() && name == Some("minecraft:elytra")
+    }
+
+    /// The body that takes experience from the ground.
+    pub fn collector(&self) -> Option<Dimensions> {
+        self.can_collect().then(|| self.shown().pose.dimensions())
     }
 
     /// Swimming, gliding and the pose for the next tick, by the rules of the player's own client

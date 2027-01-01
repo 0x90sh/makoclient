@@ -1,4 +1,5 @@
 use mako_protocol::packet::Packet;
+use mako_protocol::v774::entities::clientbound::RemoveEntities;
 use mako_protocol::v774::hud::clientbound::TakeItemEntity;
 
 use super::*;
@@ -45,6 +46,7 @@ fn the_oldest_orbs_are_left_out_when_there_are_too_many() {
             value: 3,
             count: 2,
             age,
+            health: 5,
         })
         .collect();
     let mut mobs = quiet();
@@ -107,6 +109,7 @@ fn an_orb_joins_the_oldest_of_its_group() {
         value: 3,
         count: 1,
         age: 50,
+        health: 5,
     };
     // Two of each group. The younger ones are nearer.
     for near in [0.3, 0.0] {
@@ -136,4 +139,124 @@ fn a_full_world_loses_no_points() {
     let mut back = quiet();
     back.restore(&saved, &items);
     assert_eq!(points(&back), 10_000);
+}
+
+/// An orb that lies on the ground.
+fn lying(ground: f64, x: f64, count: u32) -> SavedOrbV774 {
+    SavedOrbV774 {
+        position: [x, ground, 0.5],
+        velocity: [0.0; 3],
+        value: 3,
+        count,
+        age: 50,
+        health: 5,
+    }
+}
+
+/// An orb with a count of 6 was taken in ticks 0, 2, 4, 6, 8 and 10 of the real server, and two players
+/// at one place took one each in every second tick (run 53170707857).
+#[test]
+fn players_take_piece_after_piece() {
+    for players in [1, 2] {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        mobs.restore_orbs(&[lying(ground, 0.5, 6 * players as u32)]);
+        let all: Vec<PlayerRef> = (1..=players)
+            .map(|peer| PlayerRef {
+                peer,
+                entity_id: peer as i32,
+                // Who is in Creative takes them as well.
+                targetable: false,
+                ..player([0.5, ground, 0.5])
+            })
+            .collect();
+        for tick in 0..14 {
+            let mut out = MobOutput::default();
+            fx.tick(&mut mobs, &all, 6000, &mut out);
+            let real: Vec<(u64, i32)> = match tick {
+                0 | 2 | 4 | 6 | 8 | 10 => all.iter().map(|player| (player.peer, 3)).collect(),
+                _ => Vec::new(),
+            };
+            assert_eq!(out.experience, real, "tick {tick}");
+            let gone = ids(&out.broadcast).contains(&RemoveEntities::ID);
+            assert_eq!(gone, tick == 10, "tick {tick}");
+        }
+        assert_eq!(mobs.orb_count(), 0);
+    }
+}
+
+/// On the real server two orbs 0.95 apart joined and two 1.00 apart did not.
+#[test]
+fn orbs_near_each_other_join_in_their_first_tick() {
+    for (apart, left) in [(0.95, 1), (1.0, 2)] {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        mobs.restore_orbs(&[lying(ground, 0.5, 2)]);
+        mobs.next_id += 39;
+        let younger = SavedOrbV774 {
+            age: 7,
+            ..lying(ground, 0.5 + apart, 3)
+        };
+        mobs.restore_orbs(&[younger]);
+        let older = mobs.orbs[0].id;
+        let players = [player([40.5, ground, 0.5])];
+        fx.tick(&mut mobs, &players, 6000, &mut MobOutput::default());
+        assert_eq!(mobs.orb_count(), left, "{apart}");
+        assert_eq!(mobs.orbs[0].id, older);
+        assert_eq!(points(&mobs), 15);
+        let age = if left == 1 { 8 } else { 51 };
+        assert_eq!(mobs.orbs[0].age, age, "the smaller one, and a tick more");
+    }
+}
+
+/// Two heaps that drifted together were in reach from tick 14 and joined in tick 21 (run 53174494883).
+#[test]
+fn orbs_that_meet_later_join_when_they_look() {
+    let mut fx = Fixture::new();
+    let ground = fx.surface();
+    let mut mobs = quiet();
+    let rolling = SavedOrbV774 {
+        velocity: [0.12, 0.0, 0.0],
+        ..lying(ground, 0.5, 1)
+    };
+    mobs.restore_orbs(&[rolling]);
+    mobs.next_id += 39;
+    mobs.restore_orbs(&[lying(ground, 1.7, 1)]);
+    let players = [player([40.5, ground, 0.5])];
+    for tick in 1..=21 {
+        fx.tick(&mut mobs, &players, 6000, &mut MobOutput::default());
+        assert_eq!(
+            mobs.orb_count(),
+            if tick < 21 { 2 } else { 1 },
+            "tick {tick}"
+        );
+    }
+}
+
+/// With a simulation distance of 5 an orb 119 blocks away had not aged after 100 ticks, and one 72
+/// blocks away had (run 53168766877).
+#[test]
+fn an_orb_waits_where_nobody_is() {
+    let mut fx = Fixture::new();
+    let ground = fx.surface();
+    let mut mobs = quiet();
+    let [far, near] = [119.5, 72.5].map(|x| SavedOrbV774 {
+        velocity: [0.1, 0.2, 0.0],
+        ..lying(ground, x, 1)
+    });
+    mobs.restore_orbs(&[far, near]);
+    let players = [PlayerRef {
+        radius: 5,
+        ..player([0.5, ground, 0.5])
+    }];
+    let mut out = MobOutput::default();
+    for _ in 0..100 {
+        fx.tick(&mut mobs, &players, 6000, &mut out);
+    }
+    let items = &fx.items;
+    let orbs = mobs.to_saved(items).orbs;
+    assert_eq!(orbs[0], far);
+    assert_eq!(orbs[1].age, 150);
 }

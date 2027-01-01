@@ -172,6 +172,7 @@ fn mobs() -> SavedMobsV774 {
         value,
         count,
         age,
+        health: 5,
     };
     SavedMobsV774 {
         orbs: vec![orb(37, 1, 100), orb(7, 3, 2000)],

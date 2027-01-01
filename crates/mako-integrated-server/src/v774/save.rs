@@ -399,10 +399,16 @@ pub struct SavedOrbV774 {
     #[serde(default = "one")]
     pub count: u32,
     pub age: u32,
+    #[serde(default = "orb_health")]
+    pub health: i32,
 }
 
 const fn one() -> u32 {
     1
+}
+
+const fn orb_health() -> i32 {
+    mobs::ORB_HEALTH
 }
 
 impl SavedOrbV774 {
@@ -413,6 +419,7 @@ impl SavedOrbV774 {
             && within(&self.velocity, 100.0)
             && (1..=i32::from(i16::MAX)).contains(&self.value)
             && self.count > 0
+            && self.health > 0
             && self.age < mobs::ORB_LIFETIME
     }
 }

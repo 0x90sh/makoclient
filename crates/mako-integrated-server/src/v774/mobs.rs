@@ -42,7 +42,7 @@ pub(super) use file::{parse as parse_file, text as file_text};
 pub use husbandry::{Husbandry, ItemUse};
 pub use kinds::MobKind;
 pub(crate) use lightning::DAMAGE_LIGHTNING;
-pub(super) use orbs::ORB_LIFETIME;
+pub(super) use orbs::{ORB_HEALTH, ORB_LIFETIME};
 pub(super) use sounds::{named_sound_payload, sound_payload};
 pub use spawn_lists::SpawnLists;
 
@@ -57,7 +57,7 @@ use arrows::Arrow;
 use gear::Gear;
 use jockey::Jockey;
 pub use loot::ENCHANTMENT as LOOTING;
-use mako_physics_v774::BlockPhysicsTable;
+use mako_physics_v774::{BlockPhysicsTable, Dimensions};
 use orbs::Orb;
 use visited::Visited;
 
@@ -92,6 +92,8 @@ pub struct PlayerRef {
     pub position: [f64; 3],
     /// Survival and not dead: the only players mobs attack.
     pub targetable: bool,
+    /// The body of who takes orbs: everybody but spectators and the dead.
+    pub collects: Option<Dimensions>,
     /// Item ids in the main and off hand, 0 for an empty one.
     pub held: [i32; 2],
     /// The loaded area around the player, in chunks.
@@ -367,6 +369,9 @@ pub struct Mobs {
     /// The animals that nobody is near, by chunk. They wait there, and no player knows of them.
     parked: std::collections::BTreeMap<(i32, i32), Vec<Mob>>,
     orbs: Vec<Orb>,
+    orb_scratch: orbs::Scratch,
+    /// The players who took a piece of an orb a moment ago: connection and tick.
+    orb_takers: Vec<(u64, u64)>,
     arrows: Vec<Arrow>,
     next_id: i32,
     ticks: u64,

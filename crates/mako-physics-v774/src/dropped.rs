@@ -403,6 +403,10 @@ impl Orb {
         self.body.velocity
     }
 
+    pub fn on_ground(&self) -> bool {
+        self.body.on_ground
+    }
+
     /// See [`Dropped::sync`]. The way to the server's place is spread over three ticks, on top of
     /// the orb's own motion (`orbs_far`, tick 20).
     pub fn sync(&mut self, server: LooseState) {
@@ -451,6 +455,41 @@ impl Orb {
         if std::mem::take(&mut self.new) {
             return;
         }
+        let step = self.fly(world, players, scratch);
+        let body = &mut self.body;
+        if body.on_ground && step.fell < -ORB_GRAVITY {
+            body.velocity[1] = step.fell * ORB_BOUNCE;
+        } else {
+            body.velocity[1] *= step.side;
+        }
+    }
+
+    /// One tick of the server, whose orb moves in its first tick and stops dead when it lands
+    /// without a bounce (`1.21.11-experience/orbs.json`).
+    pub fn server_tick(
+        &mut self,
+        world: &impl CollisionWorld,
+        players: &[Collector],
+        scratch: &mut Vec<Aabb>,
+    ) {
+        self.body.previous = self.body.position;
+        let step = self.fly(world, players, scratch);
+        let body = &mut self.body;
+        body.velocity[1] = match body.on_ground {
+            true if step.fell < -ORB_GRAVITY => step.fell * ORB_BOUNCE,
+            true => 0.0,
+            false => step.fell * step.side,
+        };
+    }
+
+    /// The part of a tick that client and server share: all but the speed up and down after it.
+    fn fly(
+        &mut self,
+        world: &impl CollisionWorld,
+        players: &[Collector],
+        scratch: &mut Vec<Aabb>,
+    ) -> Step {
+        let body = &mut self.body;
         let water = fluid_around(world, false, &body.bounds());
         body.drift(water);
         let [x, y, z] = body.position;
@@ -466,11 +505,7 @@ impl Orb {
         let step = body.step(world, scratch);
         body.velocity[0] *= step.side;
         body.velocity[2] *= step.side;
-        if body.on_ground && step.fell < -ORB_GRAVITY {
-            body.velocity[1] = step.fell * ORB_BOUNCE;
-        } else {
-            body.velocity[1] *= step.side;
-        }
+        step
     }
 
     fn pull(&mut self, players: &[Collector]) {
@@ -610,5 +645,79 @@ mod tests {
         }
         let places = [item.position(), orb.position()];
         assert!(places.iter().flatten().all(|v| v.is_finite()), "{places:?}");
+    }
+
+    /// The flat ground at y 200 on which the real server's orbs were recorded, and its pool.
+    struct Recorded {
+        pool: bool,
+    }
+
+    impl CollisionWorld for Recorded {
+        fn is_loaded(&self, _x: i32, _z: i32) -> bool {
+            true
+        }
+
+        fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
+            if self.pool && y == 199 && x.abs() <= 6 && z.abs() <= 6 {
+                BlockPhysics {
+                    kind: BlockKind::Water,
+                    ..BlockPhysics::AIR
+                }
+            } else if y < 200 {
+                BlockPhysics::SOLID
+            } else {
+                BlockPhysics::AIR
+            }
+        }
+
+        fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+            push_block_boxes(self.block_physics(x, y, z), x, y, z, out);
+        }
+    }
+
+    /// Orbs of the real server tick by tick, to the last bit: thrown, rolling, flying to a player and
+    /// in water (`1.21.11-experience/orbs.json`, runs 53168766877 and 53170707857).
+    #[test]
+    fn the_orbs_of_the_server_fly_like_the_real_ones() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-experience/orbs.json"
+        );
+        let recording = std::fs::read(path).unwrap();
+        let recording: serde_json::Value = serde_json::from_slice(&recording).unwrap();
+        let player = Collector {
+            id: 1,
+            feet: [0, 1, 2].map(|axis| recording["player"][axis].as_f64().unwrap()),
+            eye_height: 1.62,
+        };
+        let mut scratch = Vec::new();
+        let (mut steps, mut wrong) = (0, Vec::new());
+        for (scene, players) in [("free", &[][..]), ("near", &[player]), ("water", &[])] {
+            let world = Recorded {
+                pool: scene == "water",
+            };
+            for orb in recording[scene].as_array().unwrap() {
+                let ticks: Vec<[f64; 6]> = serde_json::from_value(orb["ticks"].clone()).unwrap();
+                let halves = |line: &[f64; 6]| {
+                    let [x, y, z, vx, vy, vz] = *line;
+                    ([x, y, z], [vx, vy, vz])
+                };
+                let (place, motion) = halves(&ticks[0]);
+                let mut ours = Orb::new(at(place, motion));
+                for (tick, real) in ticks.iter().enumerate().skip(1) {
+                    ours.server_tick(&world, players, &mut scratch);
+                    steps += 1;
+                    if (ours.position(), ours.velocity()) != halves(real) {
+                        let value = &orb["value"];
+                        wrong.push(format!(
+                            "{scene} {value}, tick {tick}: {ours:?}, not {real:?}"
+                        ));
+                        break;
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert!(steps > 700, "{steps} steps");
     }
 }
