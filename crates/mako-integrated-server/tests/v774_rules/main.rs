@@ -5,4 +5,5 @@
 mod command;
 mod drops;
 mod harness;
+mod player;
 mod world;
