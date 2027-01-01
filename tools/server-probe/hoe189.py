@@ -1529,6 +1529,10 @@ def part_maps(server, out):
         s.send(f"fill {x} 3 {z0} {x + 3} 18 {z0 + 100} stone")
         s.send(f"fill {x + 1} {19 - d} {z0 + 2} {x + 2} 18 {z0 + 98} water")
         lanes.append(["water", d])
+    x = x0 + 4 * len(lanes)
+    s.send(f"fill {x} 3 {z0} {x + 3} 18 {z0 + 100} stone")
+    s.send(f"fill {x + 1} 18 {z0 + 2} {x + 2} 18 {z0 + 98} lava")
+    lanes.append(["lava", 1])
     bot.fence(4)
     fill_map(0, 30)
     data = read(0)
@@ -1579,6 +1583,19 @@ def part_maps(server, out):
             for e in quiet
         ])
         lib.write(os.path.join(out, "maps.json"), result)
+    # The arrow: where the player stands and looks.
+    arrows = []
+    for px, pz, yaw in [(0.5, 0.5, 11.25 * i - 180) for i in range(33)] + [(v, -v, 0) for v in (0, 0.2, 0.3, 1, 10.1, 10.3, 30.6, 62.9, 63, 63.5, 64, 64.5, 70, 127, 128, 200, 319, 320, 321, 400)] + [(-v, v, 0) for v in (0.2, 0.3, 10.1, 10.3, 63, 63.5, 64, 64.5, 65, 200, 320, 321)]:
+        s.send(f"tp Probe {cx + px} 60 {cz + pz} {yaw} 0")
+        bot.fence(3)
+        bot.take()
+        time.sleep(0.6)
+        seen = [e["icons"] for e in bot.take() if e["kind"] == "map"]
+        arrows.append([px, pz, yaw, seen[-1] if seen else None])
+    result["arrows"] = arrows
+    lib.write(os.path.join(out, "maps.json"), result)
+    s.send(f"tp Probe {cx + 0.5} 60 {cz + 0.5}")
+    bot.fence(4)
     for spot in ((cx + 40.5, cz + 0.5), (cx + 300.5, cz + 0.5), (cx - 63.5, cz - 63.5)):
         y.hand(395, 1)
         s.send(f"tp Probe {spot[0]} 60 {spot[1]}")
