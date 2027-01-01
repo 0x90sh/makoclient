@@ -6,11 +6,15 @@ use mako_protocol::v774::hud::clientbound::ChangeDifficulty;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
+use mako_protocol::v774::play::{
+    COMMAND_NODE_ARGUMENT, COMMAND_NODE_LITERAL, COMMAND_NODE_ROOT, CommandNode, CommandProperties,
+};
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::AIR;
 
 mod block;
 mod fill;
+mod info;
 mod item;
 mod node;
 mod parse;
@@ -19,22 +23,37 @@ mod who;
 mod words;
 
 use self::item::in_brackets;
-pub(in crate::v774) use self::parse::tree;
-use self::parse::{Clock, Command, Instead, parse};
+use self::node::Node;
+use self::parse::{Clock, Command, Instead, parse, words};
 use self::who::{Target, find};
-use self::words::{Refusal, TICKS_PER_DAY, refusal_lines};
+use self::words::{Parsed, Refusal, TICKS_PER_DAY, Words, refusal_lines};
 use super::State;
 use super::chat::{Said, Way};
 use crate::save::GameMode;
-use crate::v774::commands::{Sky, compound, string, text, tr};
+use crate::v774::commands::{Sky, text, tr};
 use crate::v774::mobs::Difficulty;
-use crate::v774::session::{Output, Phase, PlayerMode, SessionError};
+use crate::v774::session::{Output, PlayerMode, SessionError};
 
 /// `/give` hands over at most this many full stacks (recorded: 6400 of stone).
 const MAX_GIVEN_STACKS: i32 = 100;
 const CLOCK_WRAP: i64 = 1 << 31;
 
 type Answer = Result<Vec<Nbt>, Refusal>;
+
+const GROUPS: &[&[Entry]] = &[info::ENTRIES];
+
+struct Entry {
+    /// The command and its other names.
+    names: &'static [&'static str],
+    /// Whether it is there without the right to use commands.
+    everybody: bool,
+    tree: fn(&'static str) -> Node,
+    /// Understands what stands behind the name. It changes nothing.
+    read: fn(&mut Words<'_>, &State) -> Parsed<Ready>,
+}
+
+/// An understood command, which can run more than once.
+type Ready = Box<dyn Fn(&mut State, &Source, &mut Output) -> Result<Answer, SessionError> + Send>;
 
 /// Who runs a command.
 struct Source {
@@ -89,7 +108,53 @@ fn said<'a>(source: &Source, text: &'a str, out: &Output) -> Said<'a> {
     }
 }
 
+/// The commands there are; without the right to use commands only those for everybody.
+fn entries(full_rights: bool) -> impl Iterator<Item = &'static Entry> {
+    let all = GROUPS.iter().copied().flatten();
+    all.filter(move |entry| full_rights || entry.everybody)
+}
+
 impl State {
+    /// Runs a typed command and answers the player `id` in the chat.
+    pub(super) fn run_command(
+        &mut self,
+        id: u64,
+        typed: &str,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        let answer = match self.understand(id, typed) {
+            Ok(run) => run(self, &Source { player: id }, out)?,
+            Err(refusal) => Err(refusal),
+        };
+        let lines = answer.unwrap_or_else(|refusal| refusal_lines(typed, &refusal));
+        for content in lines {
+            out.send(&play_cb::SystemChat {
+                content,
+                action_bar: false,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Understands a typed command, without its slash.
+    fn understand(&self, id: u64, typed: &str) -> Parsed<Ready> {
+        let allowed = self
+            .peers
+            .get(&id)
+            .is_some_and(|peer| peer.session.may_command());
+        let mut words = Words::new(typed, allowed);
+        let (_, name) = words.take().unwrap_or((0, ""));
+        let Some(entry) = entries(allowed).find(|entry| entry.names.contains(&name)) else {
+            let command = parse(typed, self, allowed)?;
+            return Ok(Box::new(move |state, source, out| {
+                state.execute(source, command.clone(), out)
+            }));
+        };
+        let ready = (entry.read)(&mut words, self)?;
+        words.finish()?;
+        Ok(ready)
+    }
+
     pub(super) fn set_difficulty(&mut self, difficulty: Difficulty) {
         self.mobs.set_difficulty(difficulty);
         for peer in self.peers.values_mut() {
@@ -103,34 +168,6 @@ impl State {
         {
             self.broadcast(&[payload]);
         }
-    }
-
-    /// Runs a typed command and answers the player `id` in the chat.
-    pub(super) fn run_command(
-        &mut self,
-        id: u64,
-        typed: &str,
-        out: &mut Output,
-    ) -> Result<(), SessionError> {
-        let parsed = {
-            let allowed = self
-                .peers
-                .get(&id)
-                .is_some_and(|peer| peer.session.may_command());
-            parse(typed, self, allowed)
-        };
-        let answer = match parsed {
-            Ok(command) => self.execute(&Source { player: id }, command, out)?,
-            Err(refusal) => Err(refusal),
-        };
-        let lines = answer.unwrap_or_else(|refusal| refusal_lines(typed, &refusal));
-        for content in lines {
-            out.send(&play_cb::SystemChat {
-                content,
-                action_bar: false,
-            })?;
-        }
-        Ok(())
     }
 
     fn execute(
@@ -409,31 +446,6 @@ impl State {
                 let with = vec![self.name_of(Target::Mob(mob))];
                 one(tr("commands.summon.success", with))
             }
-            Command::Seed => {
-                let seed = self.save.as_ref().map_or(0, |target| target.meta.seed);
-                let seed = seed.to_string();
-                let number = compound(vec![
-                    ("text", string(&seed)),
-                    ("color", string("green")),
-                    ("insertion", string(&seed)),
-                    (
-                        "click_event",
-                        compound(vec![
-                            ("action", string("copy_to_clipboard")),
-                            ("value", string(&seed)),
-                        ]),
-                    ),
-                    (
-                        "hover_event",
-                        compound(vec![
-                            ("action", string("show_text")),
-                            ("value", tr("chat.copy.click", Vec::new())),
-                        ]),
-                    ),
-                ]);
-                let with = vec![tr("chat.square_brackets", vec![number])];
-                one(tr("commands.seed.success", with))
-            }
             Command::Say(text) => {
                 self.tell_everybody(Way::Say, &said(source, &text, out));
                 Ok(Ok(Vec::new()))
@@ -459,20 +471,6 @@ impl State {
             }
             // Nobody is on a team here.
             Command::TellTeam => Ok(Err(refuse("commands.teammsg.failed.noteam", Vec::new()))),
-            Command::List => {
-                let names: Vec<&str> = self
-                    .peers
-                    .values()
-                    .filter(|peer| peer.session.phase() == Phase::Play)
-                    .map(|peer| peer.session.name())
-                    .collect();
-                let with = vec![
-                    Nbt::Int(names.len() as i32),
-                    Nbt::Int(self.config.max_players as i32),
-                    text(&names.join(", ")),
-                ];
-                one(tr("commands.list.players", with))
-            }
         }
     }
 
@@ -555,4 +553,52 @@ impl State {
         let with = vec![Nbt::Int(count), shown];
         Ok(Ok(vec![self.about("commands.give.success", with, found)]))
     }
+}
+
+/// The tree of all commands, for the client's colours, suggestions and its question which text
+/// it signs.
+pub(in crate::v774) fn tree(full_rights: bool) -> play_cb::Commands {
+    fn add(nodes: &mut Vec<CommandNode>, node: Node) -> i32 {
+        let children = node
+            .children
+            .into_iter()
+            .map(|child| add(nodes, child))
+            .collect();
+        let (parser, properties) = node.parser.unzip();
+        nodes.push(CommandNode {
+            kind: if parser.is_some() {
+                COMMAND_NODE_ARGUMENT
+            } else {
+                COMMAND_NODE_LITERAL
+            },
+            executable: node.runs,
+            restricted: false,
+            children,
+            redirect: None,
+            name: Some(node.name.into()),
+            parser,
+            properties: properties.unwrap_or(CommandProperties::None),
+            suggestion: None,
+        });
+        nodes.len() as i32 - 1
+    }
+    let mut nodes = Vec::new();
+    let children = entries(full_rights)
+        .flat_map(|entry| entry.names.iter().map(|name| (entry.tree)(name)))
+        .chain(words(full_rights))
+        .map(|node| add(&mut nodes, node))
+        .collect();
+    nodes.push(CommandNode {
+        kind: COMMAND_NODE_ROOT,
+        executable: false,
+        restricted: false,
+        children,
+        redirect: None,
+        name: None,
+        parser: None,
+        properties: CommandProperties::None,
+        suggestion: None,
+    });
+    let root = nodes.len() as i32 - 1;
+    play_cb::Commands { nodes, root }
 }
