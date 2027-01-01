@@ -4521,7 +4521,6 @@ impl Game {
                 self.entities.forget_maps();
                 self.maps.clear();
                 self.map_draw.clear();
-                self.statistics = Default::default();
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
                 let own = self.net.as_ref().map(|net| net.uuid);
@@ -4678,6 +4677,9 @@ impl Game {
             }
             PlayEvent::StartConfiguration => self.leave_for(Label::Reconfiguring),
             PlayEvent::Reconfigured => {
+                // Every connection begins with this; a second Login alone does not forget them
+                // (`stat_kept_*`, run 53197793301).
+                self.statistics = Default::default();
                 self.hud.locator.clear();
                 self.mod_hud.leave_server();
                 self.restyle();
