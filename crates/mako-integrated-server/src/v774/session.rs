@@ -120,6 +120,7 @@ mod windows;
 const INPUT_SNEAK: u8 = 0x20;
 const HOTBAR_MENU_FIRST: usize = 36;
 const MAIN_HAND: i32 = 0;
+const OFF_HAND: i32 = 1;
 const EYE_HEIGHT: f64 = 1.62;
 const ITEM_HALF_HEIGHT: f64 = 0.125;
 const THROW_SPEED: f64 = 0.3;
@@ -2885,13 +2886,13 @@ impl Session {
     }
 
     fn held_state(&self, hand: i32) -> Option<u32> {
+        if !matches!(hand, MAIN_HAND | OFF_HAND) {
+            return None;
+        }
         if self.config.item_blocks.is_empty() {
             return (self.mode == PlayerMode::Creative).then_some(self.config.place_state);
         }
-        if hand != MAIN_HAND {
-            return None;
-        }
-        let held = self.inventory.held_item();
+        let held = &self.inventory.player_slots[self.hand_menu_slot(hand)];
         if held.is_empty() {
             return None;
         }
@@ -2910,7 +2911,11 @@ impl Session {
                 sequence: action.sequence,
             });
         }
-        let clicked = world.block(action.location.x, action.location.y, action.location.z);
+        // The client clicks with the off hand only where the main hand did nothing, so there is
+        // nothing to open then.
+        let clicked = world
+            .block(action.location.x, action.location.y, action.location.z)
+            .filter(|_| action.hand == MAIN_HAND);
         // With sneak, the click is one of the item in the hand, if there is one.
         let of_the_item = self.sneaking && self.held_ids() != [0, 0];
         let storage = clicked.filter(|&state| {
@@ -2948,7 +2953,6 @@ impl Session {
             name.is_some_and(signs::is_sign)
         });
         if let Some(state) = sign
-            && action.hand == MAIN_HAND
             && !(self.sneaking && self.held_ids() != [0, 0])
             && self.within_reach(action.location)
         {
@@ -2958,7 +2962,6 @@ impl Session {
             });
         }
         if let Some(state) = clicked
-            && action.hand == MAIN_HAND
             && !of_the_item
             && self.use_command_block(action.location, state, world, out)?
         {
@@ -3050,7 +3053,7 @@ impl Session {
                 let key = (target.x, target.y, target.z);
                 self.chests().place(key, &kept, &self.config.items);
             }
-            self.consume_held(out)?;
+            self.consume_held(action.hand, out)?;
         } else {
             self.resend_block(target, world, out)?;
         }
@@ -3083,20 +3086,11 @@ impl Session {
             && overlaps(z - HALF_WIDTH, z + HALF_WIDTH, target.z)
     }
 
-    fn consume_held(&mut self, out: &mut Output) -> Result<(), SessionError> {
-        if !self.mode.mortal() || self.config.item_blocks.is_empty() {
+    fn consume_held(&mut self, hand: i32, out: &mut Output) -> Result<(), SessionError> {
+        if self.config.item_blocks.is_empty() {
             return Ok(());
         }
-        let menu = HOTBAR_MENU_FIRST + usize::from(self.inventory.held_slot.min(8));
-        let slot = &mut self.inventory.player_slots[menu];
-        if slot.is_empty() {
-            return Ok(());
-        }
-        slot.count -= 1;
-        if slot.count <= 0 {
-            *slot = Slot::empty();
-        }
-        self.send_slot_updates(&[menu], out)
+        self.spend_held(hand, out)
     }
 }
 
