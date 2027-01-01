@@ -448,6 +448,19 @@ fn stair_shape(
     "straight"
 }
 
+/// The stairs `state` at `at` with the corner its neighbours give it.
+pub(super) fn stairs_among(
+    registry: &BlockRegistry,
+    world: &mut dyn PlacementWorld,
+    at: BlockPos,
+    state: BlockState,
+) -> Option<BlockState> {
+    let (facing, half) = stairs_facing_half(registry, state)?;
+    let mut read = |cell: BlockPos| world.block(cell.x, cell.y, cell.z);
+    let shape = stair_shape(registry, &mut read, at, facing, half);
+    state_with(registry, state, &[("shape", shape)])
+}
+
 fn stairs(
     registry: &BlockRegistry,
     world: &mut dyn PlacementWorld,

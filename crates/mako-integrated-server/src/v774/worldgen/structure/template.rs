@@ -137,7 +137,11 @@ fn palette(items: &[Nbt]) -> Result<Vec<TemplateState>, String> {
 impl Template {
     /// Every block with its state in the first palette.
     pub fn states(&self) -> impl Iterator<Item = ([i32; 3], &TemplateState)> {
-        let palette = self.palettes.first().map_or(&[][..], Vec::as_slice);
+        self.states_of(0)
+    }
+
+    pub fn states_of(&self, palette: usize) -> impl Iterator<Item = ([i32; 3], &TemplateState)> {
+        let palette = self.palettes.get(palette).map_or(&[][..], Vec::as_slice);
         self.blocks
             .iter()
             .filter_map(|block| Some((block.pos, palette.get(block.state)?)))

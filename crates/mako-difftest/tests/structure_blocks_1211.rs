@@ -3,7 +3,8 @@
 //! `tools/worldgen-oracle/structures.py` records the same box with and without the structure. We
 //! set ours into the box without it; then every block must be the one the server has.
 //!
-//! Needs `MAKO_WORLDGEN_JAR` and `MAKO_STRUCTURES_GOLDEN`; skipped without them.
+//! Needs `MAKO_WORLDGEN_JAR`, `MAKO_STRUCTURES_GOLDEN` and `MAKO_BLOCKS_REPORT` (`blocks.json` of
+//! the data generator); skipped without them.
 
 #![allow(clippy::expect_used)]
 
@@ -14,8 +15,20 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use mako_integrated_server::v774::worldgen::seed_from_text;
 use mako_integrated_server::v774::worldgen::structure::igloo::Igloo;
+use mako_integrated_server::v774::worldgen::structure::shipwreck::Shipwreck;
 use mako_integrated_server::v774::worldgen::structure::{Piece, Rotation, Site, StructureData};
+use mako_world_v774::BlockRegistry;
 use serde_json::Value;
+
+/// Structure and how many of them must be recorded at least.
+const STRUCTURES: [(&str, u32); 3] = [
+    ("minecraft:igloo", 10),
+    ("minecraft:shipwreck", 30),
+    ("minecraft:shipwreck_beached", 15),
+];
+
+/// A ruined portal next to this ship throws netherrack into its box.
+const LEFT_OUT: [(&str, i32, i32); 1] = [("7489375462958107353", 135, 219)];
 
 fn int(value: &Value) -> i32 {
     value.as_i64().expect("number") as i32
@@ -83,14 +96,19 @@ impl Blocks {
         ]
     }
 
-    /// First free block above everything solid or liquid in the box.
-    fn surface(&self, x: i32, z: i32) -> i32 {
+    /// First free block above the ground, or above the water too.
+    fn free(&self, x: i32, z: i32, water_counts: bool) -> i32 {
         (0..self.size[1] as i32)
             .rev()
             .map(|y| self.low[1] + y)
             .find(|&y| {
-                self.index([x, y, z])
-                    .is_some_and(|i| self.states[i] != "minecraft:air")
+                self.index([x, y, z]).is_some_and(|i| {
+                    let state = self.states[i].as_str();
+                    !state.ends_with("air")
+                        && (water_counts
+                            || !(state.starts_with("minecraft:water")
+                                || state.starts_with("minecraft:lava")))
+                })
             })
             .map_or(self.low[1], |y| y + 1)
     }
@@ -161,14 +179,16 @@ fn ticked(ours: &str, real: &str) -> bool {
 
 #[test]
 fn structure_blocks_match_vanilla() {
-    let (Ok(jar), Ok(dir)) = (
+    let (Ok(jar), Ok(dir), Ok(blocks)) = (
         std::env::var("MAKO_WORLDGEN_JAR"),
         std::env::var("MAKO_STRUCTURES_GOLDEN"),
+        std::env::var("MAKO_BLOCKS_REPORT"),
     ) else {
         eprintln!("structure oracle variables not set; skipping");
         return;
     };
     let data = StructureData::from_jar(Path::new(&jar)).expect("structure data");
+    let registry = BlockRegistry::from_file(Path::new(&blocks)).expect("block report");
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .expect("golden dir")
         .flatten()
@@ -188,20 +208,36 @@ fn structure_blocks_match_vanilla() {
         let seed = seed_from_text(text(&golden["seed"])).unwrap_or(0);
         for sample in list(&golden["samples"]) {
             let id = text(&sample["id"]);
-            if id != "minecraft:igloo" {
+            if !STRUCTURES.iter().any(|(known, _)| *known == id) {
                 continue;
             }
             let (cx, cz) = (int(&sample["cx"]), int(&sample["cz"]));
+            if LEFT_OUT.contains(&(text(&golden["seed"]), cx, cz)) {
+                continue;
+            }
             let after = Blocks::read(&sample["box"], &sample["after"]);
             let before = Blocks::read(&sample["box"], &sample["before"]);
             let mut site = Recorded {
                 blocks: before.clone(),
                 loot: BTreeMap::new(),
             };
-            let igloo = Igloo::new(seed, cx, cz, |x, z| before.surface(x, z));
-            igloo.build(&data, &mut site).expect("igloo");
+            let pieces = match id {
+                "minecraft:igloo" => {
+                    let igloo = Igloo::new(seed, cx, cz, |x, z| before.free(x, z, true));
+                    igloo.build(&data, &mut site).expect("igloo");
+                    igloo.pieces
+                }
+                _ => {
+                    let beached = id.ends_with("beached");
+                    let free = |x, z, water| before.free(x, z, water);
+                    let ship =
+                        Shipwreck::new(&data, seed, (cx, cz), beached, free).expect("shipwreck");
+                    ship.build(&data, &registry, &mut site).expect("shipwreck");
+                    vec![ship.piece]
+                }
+            };
             let tally = tallies.entry(id.to_owned()).or_default();
-            tally.pieces += u32::from(same_pieces(&igloo.pieces, sample));
+            tally.pieces += u32::from(same_pieces(&pieces, sample));
             tally.structures += 1;
             let chests = real_loot(sample);
             tally.chests += chests.len();
@@ -242,10 +278,19 @@ fn structure_blocks_match_vanilla() {
             println!("  {n} x {what}");
         }
     }
-    let t = tallies.get("minecraft:igloo").expect("no igloo recorded");
-    assert!(t.structures >= 10, "only {} igloos", t.structures);
-    assert_eq!(t.pieces, t.structures, "pieces differ");
-    assert_eq!(t.equal + t.ticked, t.blocks, "blocks differ");
-    assert!(t.chests > 0 && t.chests_equal == t.chests, "chests differ");
-    assert!(t.ticked * 1000 < t.blocks, "{} blocks ticked", t.ticked);
+    for (id, least) in STRUCTURES {
+        let t = tallies.get(id).expect("structure was not recorded");
+        assert!(t.structures >= least, "only {} of {id}", t.structures);
+        assert_eq!(t.pieces, t.structures, "{id}: pieces differ");
+        assert_eq!(t.equal + t.ticked, t.blocks, "{id}: blocks differ");
+        assert!(
+            t.chests > 0 && t.chests_equal == t.chests,
+            "{id}: chests differ"
+        );
+        assert!(
+            t.ticked * 1000 < t.blocks,
+            "{id}: {} blocks ticked",
+            t.ticked
+        );
+    }
 }

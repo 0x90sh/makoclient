@@ -95,5 +95,6 @@ jobs:
         env:
           MAKO_WORLDGEN_JAR: ${{ runner.temp }}/wg/client-1.21.11.jar
           MAKO_STRUCTURES_GOLDEN: ${{ github.workspace }}/golden
+          MAKO_BLOCKS_REPORT: ${{ runner.temp }}/wg/generated/reports/blocks.json
           MAKO_WORLDGEN_BIOME_PARAMS: ${{ runner.temp }}/wg/generated/reports/biome_parameters/minecraft/overworld.json
         run: cargo test --release -p mako-difftest --no-fail-fast --test structures_1211 --test structure_blocks_1211 -- --nocapture

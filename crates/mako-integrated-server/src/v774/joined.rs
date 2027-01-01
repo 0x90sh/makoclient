@@ -13,7 +13,7 @@ use mako_world_v774::position::outline_offset;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, RegistryLookups};
 
 use super::doubled::{is_chest, partner_of};
-use super::placement::{PlacementWorld, beside};
+use super::placement::{PlacementWorld, beside, stairs_among};
 
 const SIDES: [(Direction, &str); 4] = [
     (Direction::North, "north"),
@@ -383,6 +383,25 @@ fn updated(
         state = registry.with_property(state, key, value).unwrap_or(state);
     }
     state
+}
+
+/// The shape `state` at `at` has among the blocks that stand around it.
+pub(super) fn shaped(
+    registry: &BlockRegistry,
+    world: &mut dyn PlacementWorld,
+    at: BlockPos,
+    state: BlockState,
+) -> BlockState {
+    let state = stairs_among(registry, world, at, state).unwrap_or(state);
+    let sides = [
+        Direction::Up,
+        Direction::North,
+        Direction::East,
+        Direction::South,
+        Direction::West,
+        Direction::Down,
+    ];
+    updated(registry, None, world, &[], (at, state), &sides)
 }
 
 /// So many blocks answer to one placing at most, whatever a server has built there.
