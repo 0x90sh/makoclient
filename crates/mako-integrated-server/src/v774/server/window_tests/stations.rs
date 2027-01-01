@@ -157,11 +157,10 @@ fn short(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
-/// The registries and the tags of items, enchantments and banner patterns as the real host sends
-/// them, in the shape of the jar's files.
-fn game_data(items: &[String]) -> GameData {
+/// The names in the registries that the real host sends.
+fn registry_names() -> HashMap<String, Vec<String>> {
     let join = recording("traces/1.21.11-sound/join.json");
-    let mut names: HashMap<String, Vec<String>> = HashMap::new();
+    let mut names = HashMap::new();
     for packet in join["traffic"].as_array().unwrap() {
         if packet["name"] == "minecraft:registry_data" {
             let wire = from_hex(packet["wire"].as_str().unwrap());
@@ -170,14 +169,37 @@ fn game_data(items: &[String]) -> GameData {
             names.insert(sent.registry.id, entries.collect());
         }
     }
-    let paths: Vec<String> = names
+    names
+}
+
+/// The jar's files for these registries.
+fn paths_of(names: &HashMap<String, Vec<String>>) -> Vec<String> {
+    names
         .iter()
         .flat_map(|(registry, entries)| {
             let file =
                 |name: &String| format!("data/minecraft/{}/{}.json", short(registry), short(name));
             entries.iter().map(file).collect::<Vec<_>>()
         })
-        .collect();
+        .collect()
+}
+
+fn game_data(items: &[String]) -> GameData {
+    let costs = ENCHANTMENT_COSTS.map(|(name, base, per_level)| {
+        let cost = json!({"min_cost": {"base": base, "per_level_above_first": per_level}});
+        (name.to_owned(), cost)
+    });
+    game_data_with(items, costs)
+}
+
+/// The registries and the tags of items, enchantments and banner patterns as the real host sends
+/// them, in the shape of the jar's files, with the files of some enchantments.
+fn game_data_with(
+    items: &[String],
+    enchantments: impl IntoIterator<Item = (String, Value)>,
+) -> GameData {
+    let mut names = registry_names();
+    let paths = paths_of(&names);
     names.insert("minecraft:item".into(), items.to_vec());
     let sent = from_hex(&difftest("fixtures/update-tags-1211.hex"));
     let sent = UpdateTags::decode_body(&mut Cursor::new(sent)).unwrap();
@@ -205,11 +227,10 @@ fn game_data(items: &[String]) -> GameData {
             );
         }
     }
-    for (name, base, per_level) in ENCHANTMENT_COSTS {
-        let cost = json!({"min_cost": {"base": base, "per_level_above_first": per_level}});
+    for (name, file) in enchantments {
         files.insert(
             format!("data/minecraft/enchantment/{name}.json"),
-            serde_json::to_vec(&cost).unwrap(),
+            serde_json::to_vec(&file).unwrap(),
         );
     }
     let built_in = BUILT_IN.map(|registry| match registry {
@@ -297,7 +318,11 @@ struct Seat {
 
 impl Seat {
     fn at(block: u32) -> Self {
-        let mut server = Server::new(station_config());
+        Self::with_config(block, station_config())
+    }
+
+    fn with_config(block: u32, config: ServerConfig) -> Self {
+        let mut server = Server::new(config);
         let (x, z) = AT;
         assert!(server.state.world.set_block(x, server.y, z, block));
         let mut seat = Self {
