@@ -35,6 +35,7 @@ RUNS = {
     "c7-skin2": (SEVENTH, "skin2"),
     "k1-heights": (EIGHTH, "cave_states-s0 cave_states-s1"),
     "k2-draws": (EIGHTH, "cave_states-s0 cave_states-s1"),
+    "k3-starts": (EIGHTH, "cave_states-s0 cave_states-s1"),
 }
 
 
