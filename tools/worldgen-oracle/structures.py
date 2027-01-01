@@ -324,8 +324,20 @@ def sample_places(result, starts):
             if q["structure"] == structure and q["found"]
         }
         ordered = sorted(found)
-        places[structure] = ordered[:: max(1, len(ordered) // wanted)][:wanted]
+        spread = ordered[:: max(1, len(ordered) // wanted)][:wanted]
+        places[structure] = spread + [at for at in ordered if at not in spread]
     return places
+
+
+def alone(chunks):
+    """Whether only one structure reaches into these chunks."""
+    seen = set()
+    for nbt in chunks.values():
+        for name, starts in ((nbt.get("structures") or {}).get("References") or {}).items():
+            seen |= {(name, start) for start in starts}
+    if not seen:
+        raise SystemExit("a structure's own chunks don't refer to it")
+    return len(seen) == 1
 
 
 def take_samples(server_jar, client_jar, seed, work, places):
@@ -337,9 +349,11 @@ def take_samples(server_jar, client_jar, seed, work, places):
     world = os.path.join(root, "world")
     try:
         for structure, chunks in places.items():
-            _, side, height = SAMPLES[structure]
+            left, side, height = SAMPLES[structure]
             margin = (side, height, side)
             for at in chunks:
+                if left == 0:
+                    break
                 load(server, world, [at])
                 start = next(
                     (s for s in starts_of({at: saved_chunk(os.path.join(world, "region"), *at)}) if s["id"] == f"minecraft:{structure}"),
@@ -351,6 +365,9 @@ def take_samples(server_jar, client_jar, seed, work, places):
                 box = [min(b[i] for b in pieces) - margin[i] for i in range(3)]
                 box += [max(b[i] for b in pieces) + margin[i - 3] for i in range(3, 6)]
                 around = load(server, world, box_chunks(box))
+                if not alone(around):
+                    continue
+                left -= 1
                 # The pieces are saved again once the structure stands; only then its height is final.
                 start = next(
                     s for s in starts_of({at: saved_chunk(os.path.join(world, "region"), *at)}) if s["id"] == f"minecraft:{structure}"
