@@ -594,9 +594,86 @@ def dark(lab):
     lab.write()
     print(found)
 
+def last(lab):
+    """What was still open: single woods beside leaves, bone meal with more room, on slopes and under water."""
+    woods = ['oak_log', 'stripped_oak_log', 'oak_wood', 'crimson_stem', 'stripped_warped_hyphae', 'mangrove_roots', 'muddy_mangrove_roots',
+             'bamboo_block', 'stripped_bamboo_block', 'oak_planks', 'creaking_heart', 'mushroom_stem', 'oak_leaves[distance=1,persistent=true]']
+    t = Tile(4).layer(0, 'stone')
+    for z in range(len(woods)):
+        t.put(5, 2, z + 1, AIR).put(5, 2, z + 1, 'oak_leaves[distance=7,persistent=false]' if z % 2 == 0 else AIR)
+        t.put(11, 2, z + 1, 'oak_leaves[distance=7,persistent=false]' if z % 2 else AIR)
+    kinds = lab.add('woods', t, 1, stack=4, woods=woods)
+    box = 'dispenser[facing=east]{Items:[{Slot:0b,id:"minecraft:bone_meal",count:5}]}'
+    triggers = []
+
+    def single(name, t, x, y, z, chunks, **note):
+        t.put(x - 1, y, z, box).put(x - 1, y - 1, z, 'stone')
+        triggers.append((lab.add(name, t, chunks, **note), (x - 1, y - 1, z)))
+
+    for plant, ground in (('twisting_vines[age=0]', 'stone'), ('twisting_vines[age=23]', 'stone'), ('small_dripleaf', 'clay'),
+                          ('bamboo[age=1,leaves=large,stage=0]', 'dirt'), ('bamboo_sapling', 'dirt'),
+                          ('oak_sapling[stage=1]', 'dirt'), ('birch_sapling[stage=0]', 'dirt'), ('azalea', 'dirt'), ('brown_mushroom', 'mycelium'),
+                          ('red_mushroom', 'mycelium'), ('brown_mushroom', 'dirt'), ('crimson_fungus', 'crimson_nylium'), ('dark_oak_sapling[stage=1]', 'dirt')):
+        t = Tile(22).layer(0, 'stone').layer(1, 'stone').box(3, 1, 3, 12, 1, 12, ground).put(8, 2, 8, plant)
+        if 'dripleaf' in plant:
+            t.put(8, 2, 8, 'small_dripleaf[half=lower]').put(8, 3, 8, 'small_dripleaf[half=upper]')
+        if 'large' in plant:
+            for y in range(2, 12):
+                t.put(8, y, 8, 'bamboo[age=1,leaves=none,stage=0]')
+            t.put(8, 11, 8, plant)
+        single(f'{plant} on {ground}', t, 8, 2, 8, 12, plant=plant)
+    t = Tile(22).layer(21, 'stone').put(8, 20, 8, 'weeping_vines[age=0]')
+    single('weeping vines', t, 8, 20, 8, 12, plant='weeping_vines')
+    slope = Tile(12).layer(0, 'stone')
+    for x in range(16):
+        slope.box(x, 1, 0, x, 2 + x // 2, 15, 'grass_block')
+    single('grass on a slope', slope, 7, 5, 8, 12)
+    steep = Tile(20).layer(0, 'stone')
+    for x in range(16):
+        steep.box(x, 1, 0, x, 2 + x, 15, 'grass_block')
+    single('grass on a steep slope', steep, 7, 9, 8, 12)
+    mixed = Tile(8).layer(0, 'stone').layer(1, 'stone').layer(2, 'grass_block')
+    for x in range(16):
+        for z in range(16):
+            if (x + z) % 2:
+                mixed.put(x, 3, z, 'short_grass')
+    mixed.put(6, 3, 8, AIR).layer(7, LAMP)
+    single('grass with short grass', mixed, 7, 2, 8, 6)
+    deep = Tile(10).layer(0, 'stone').layer(1, 'dirt').walls().box(1, 2, 1, 14, 9, 14, WATER)
+    single('sea floor', deep, 7, 2, 7, 6)
+    shallow = Tile(5).layer(0, 'stone').layer(1, 'dirt').walls().box(1, 2, 1, 14, 2, 14, WATER)
+    single('shallow water', shallow, 7, 2, 7, 4)
+    coral = Tile(6).layer(0, 'stone').layer(1, 'tube_coral_block').walls().box(1, 2, 1, 14, 4, 14, WATER).put(7, 2, 7, 'sea_pickle[pickles=1,waterlogged=true]')
+    single('pickle on coral', coral, 7, 2, 7, 8)
+    time.sleep(5)
+    lab.snapshot('0', speed=0, ticks=0)
+    for i, wood in enumerate(woods):
+        lab.late(kinds, wood, ((4 if i % 2 == 0 else 10), 2, i + 1))
+    lab.step(2)
+    for e, cell in triggers:
+        lab.late(e, 'redstone_block', cell)
+    lab.sync()
+    lab.step(10)
+    lab.snapshot('1', speed=0, ticks=10)
+
+
+def crowd(lab):
+    """A vine with four others near it: does it still take a second face?"""
+    for others in (0, 4):
+        t = Tile(9).layer(0, 'stone')
+        for dy in range(-3, 1):
+            for dz in range(-3, 5):
+                t.put(3, 4 + dy, 8 + dz, 'stone')
+        t.box(3, 5, 5, 7, 5, 12, 'stone').put(4, 4, 8, 'vine[west=true]')
+        for i in range(others):
+            t.put(7, 4, 6 + i, 'vine[up=true]')
+        lab.add(f'face with {others}', t, 16, others=others)
+    run(lab, 512, (4, 4))
+
 if __name__ == '__main__':
     work, out, which = sys.argv[1], sys.argv[2], sys.argv[3]
     lab = Lab(which, work, out)
     {'rate2': rate, 'soils': soils, 'sky': sky, 'water': water, 'leaves': leaves, 'grass': grass, 'room': room,
-     'trample': trample, 'climb': climb, 'meal': meal, 'vines': vines, 'chorus': chorus, 'update': update, 'dark': dark}[which.split('-')[0]](lab)
+     'trample': trample, 'climb': climb, 'meal': meal, 'vines': vines, 'chorus': chorus, 'update': update, 'dark': dark,
+     'last': last, 'crowd': crowd}[which.split('-')[0]](lab)
     lab.close()
