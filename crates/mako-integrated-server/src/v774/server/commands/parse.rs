@@ -10,6 +10,9 @@ use mako_protocol::v774::play::{
 use mako_world_v774::BlockRegistry;
 
 use super::block::TypedBlock;
+use super::node::{
+    Node, ONE, PLAYERS, argument, count, least, leaves, message, parser, players, word,
+};
 use super::words::{Parsed, Words, full, unknown_word, wrong};
 use crate::v774::commands::Sky;
 use crate::v774::mobs::{Difficulty, MobKind};
@@ -499,66 +502,8 @@ fn teleport(words: &mut Words<'_>) -> Parsed<Command> {
     Ok(Command::Teleport(who, place, look))
 }
 
-/// One node of the tree the client completes against.
-struct Node {
-    name: &'static str,
-    parser: Option<(i32, CommandProperties)>,
-    runs: bool,
-    children: Vec<Node>,
-}
-
-fn word(name: &'static str, runs: bool, children: Vec<Node>) -> Node {
-    Node {
-        name,
-        parser: None,
-        runs,
-        children,
-    }
-}
-
-fn argument(
-    name: &'static str,
-    parser: i32,
-    properties: CommandProperties,
-    runs: bool,
-    children: Vec<Node>,
-) -> Node {
-    Node {
-        name,
-        parser: Some((parser, properties)),
-        runs,
-        children,
-    }
-}
-
-/// The parser numbers of the game's registry `command_argument_type`.
-mod parser {
-    pub const INTEGER: i32 = 3;
-    pub const ENTITY: i32 = 6;
-    pub const BLOCK_POS: i32 = 8;
-    pub const VEC3: i32 = 10;
-    pub const BLOCK_STATE: i32 = 12;
-    pub const BLOCK_PREDICATE: i32 = 13;
-    pub const ITEM_STACK: i32 = 14;
-    pub const ITEM_PREDICATE: i32 = 15;
-    pub const MESSAGE: i32 = 20;
-    pub const ROTATION: i32 = 29;
-    pub const GAME_MODE: i32 = 42;
-    pub const TIME: i32 = 43;
-    pub const RESOURCE: i32 = 46;
-}
-
-/// Flags of the entity parser: only one, only players.
-const ONE: u8 = 1;
-const PLAYERS: u8 = 2;
-
 fn words(full_rights: bool) -> Vec<Node> {
     use CommandProperties as P;
-    let players = |runs, children| {
-        let properties = P::Entity(PLAYERS);
-        argument("targets", parser::ENTITY, properties, runs, children)
-    };
-    let message = |name| argument(name, parser::MESSAGE, P::None, true, Vec::new());
     let mut list = vec![
         word("list", true, Vec::new()),
         word("me", false, vec![message("action")]),
@@ -578,17 +523,6 @@ fn words(full_rights: bool) -> Vec<Node> {
     }
     let mode = |children| argument("gamemode", parser::GAME_MODE, P::None, true, children);
     let time = |name, low| argument(name, parser::TIME, P::Time(low), true, Vec::new());
-    let leaves = |names: &[&'static str]| -> Vec<Node> {
-        names
-            .iter()
-            .map(|name| word(name, true, Vec::new()))
-            .collect()
-    };
-    let least = |low| P::Int {
-        min: Some(low),
-        max: None,
-    };
-    let count = |name, low| argument(name, parser::INTEGER, least(low), true, Vec::new());
     let amount = |properties| {
         let units = leaves(&["levels", "points"]);
         argument("amount", parser::INTEGER, properties, true, units)
