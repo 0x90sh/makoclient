@@ -89,3 +89,18 @@ Plan for step 3, as written before the first run, in this order: (a) the spread 
 each axis, which gives the degree of a polynomial without its numbers; (b) the numbers of that polynomial from
 differences over longer and longer distances, with the cut of 0 to 32 low bits as a result and not as an input;
 (c) where the axis leaves the polynomial (32 bit wrap); (d) plus, xor and or as the join of the axes.
+
+## 2027-01-01 21:16 R1, step 3: the rule (scripts hrule1 to hrule4 in `search/`)
+
+(a) Along x, y and z the second difference of h is constant up to the uncertainty of the table (spread 23 to 53), the
+    first is not: a square in every axis. (b) z: over distances up to 2^23 the square coefficient becomes a whole number
+    only with 16 (or more) low bits cut, -1361170246294304387 / 2^16; with cut 16 one line coefficient fits (1277427591), with
+    17 and 18 none. y: 88 pairs (A, B) explain all 96 blocks. Of these, one pair makes z the same square of a
+    multiplied coordinate: A = 42317861, B = 11, z times 116129781. (c) x: of all whole numbers up to 2^26 in size only
+    3129871 explains |x| < 32; beyond |x| = 686 only a signed 32 bit wrap of that product explains all 95 blocks (none: 58,
+    unsigned: 63). z has no 32 bit wrap. (d) Joins: of plus, xor, or in every order only xor explains 405 of 405.
+**Rule:** l = int32(3129871 x) xor 116129781 z xor y (64 bit); h = (42317861 l^2 + 11 l) >> 16.
+Check on every recorded block of the ten legacy worlds: 399,769,600 draws, **0 wrong**.
+This is equal to the entry under "from memory"; it was found here without using it, from the table in `r1_h48.csv`.
+Note: that table lists at most eight fitting numbers for a block; the scripts therefore test against the draws.
+Still open: bits 48 to 63 of h, and how the other generator (Xoroshiro) takes it: world r1_modern.
