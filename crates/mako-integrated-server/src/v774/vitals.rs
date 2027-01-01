@@ -99,6 +99,9 @@ pub enum Hazard {
     Cactus,
     InWall,
     Void,
+    HotFloor,
+    Campfire,
+    BerryBush,
 }
 
 impl Hazard {
@@ -106,28 +109,41 @@ impl Hazard {
     pub fn damage_type(self) -> i32 {
         match self {
             Self::Cactus => 2,
+            Self::Campfire => 3,
             Self::Drown => 6,
             Self::Fall => 10,
+            Self::HotFloor => 20,
             Self::InFire => 21,
             Self::InWall => 22,
             Self::Lava => 24,
             Self::OnFire => 31,
             Self::Void => 32,
             Self::Starve => 40,
+            Self::BerryBush => 42,
         }
     }
 
     fn exhaustion(self) -> f32 {
-        match self {
-            Self::Lava | Self::InFire | Self::Cactus => 0.1,
-            _ => 0.0,
-        }
+        if self.armoured() { 0.1 } else { 0.0 }
     }
 
     /// Whether armour takes its share.
     pub fn armoured(self) -> bool {
-        matches!(self, Self::Lava | Self::InFire | Self::Cactus)
+        matches!(
+            self,
+            Self::Lava
+                | Self::InFire
+                | Self::Cactus
+                | Self::HotFloor
+                | Self::Campfire
+                | Self::BerryBush
+        )
     }
+}
+
+/// What fire and a campfire take, and the two of souls.
+fn flame(of_souls: bool) -> f32 {
+    if of_souls { 2.0 } else { 1.0 }
 }
 
 /// What a player's body is in, as the server finds it each tick.
@@ -138,9 +154,28 @@ pub struct Surroundings {
     pub rained_on: bool,
     pub in_lava: bool,
     pub in_fire: bool,
+    /// Then `in_fire` is true as well.
+    pub in_soul_fire: bool,
+    pub on_campfire: bool,
+    pub on_soul_campfire: bool,
+    pub on_magma: bool,
+    /// In a berry bush and moving.
+    pub in_bush: bool,
     pub on_cactus: bool,
     pub in_wall: bool,
     pub below_world: bool,
+}
+
+impl Surroundings {
+    /// The body is in the cell of this block.
+    pub fn campfire(&mut self, blocks: &BlockRegistry, state: u32) {
+        let lit = || blocks.property(state, "lit") == Some("true");
+        match blocks.short_name(state) {
+            Some("campfire") => self.on_campfire |= lit(),
+            Some("soul_campfire") => self.on_soul_campfire |= lit(),
+            _ => {}
+        }
+    }
 }
 
 /// What a tick in the surroundings did.
@@ -460,6 +495,9 @@ impl Vitals {
                 self.fire = -FIRE_CONTACT_TICKS;
             }
         }
+        if around.on_magma {
+            hit(self, Hazard::HotFloor, 1.0);
+        }
         if around.in_lava {
             self.fire = self.fire.max(LAVA_FIRE_TICKS);
             hit(self, Hazard::Lava, 4.0);
@@ -469,9 +507,15 @@ impl Vitals {
         }
         if around.in_fire {
             self.touch_fire();
-            hit(self, Hazard::InFire, 1.0);
+            hit(self, Hazard::InFire, flame(around.in_soul_fire));
         } else if self.fire < 0 {
             self.fire = -FIRE_CONTACT_TICKS;
+        }
+        if around.on_campfire || around.on_soul_campfire {
+            hit(self, Hazard::Campfire, flame(around.on_soul_campfire));
+        }
+        if around.in_bush {
+            hit(self, Hazard::BerryBush, 1.0);
         }
         if around.on_cactus {
             hit(self, Hazard::Cactus, 1.0);

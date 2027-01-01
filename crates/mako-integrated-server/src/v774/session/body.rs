@@ -12,7 +12,7 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::InventoryState;
 
 use super::{Output, PlayerMode, Session, SessionError};
-use crate::v774::environment::{touches_water, water_above};
+use crate::v774::environment::{Moves, touches_water, water_above};
 use crate::v774::mobs;
 use crate::v774::world::ServerWorld;
 
@@ -119,6 +119,7 @@ pub(super) struct Body {
     /// The pose the last tick ended with: what the body is in goes by it. None for a body that has
     /// not had a tick yet.
     felt: Option<Pose>,
+    pub(super) moves: Moves,
     /// The tick of the last swing that was shown, and how many there were in it.
     swung: Option<(u64, u8)>,
     told: Shown,
@@ -132,6 +133,7 @@ impl Default for Body {
             gliding: false,
             pose: Pose::Standing,
             felt: None,
+            moves: Moves::default(),
             swung: None,
             told: Shown {
                 health: super::super::vitals::MAX_HEALTH,

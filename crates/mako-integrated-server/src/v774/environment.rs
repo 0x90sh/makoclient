@@ -1,6 +1,8 @@
-//! What a player's body is in: water, lava, fire, cactus, a wall, rain, the space under the world.
+//! What a player's body is in or on: water, lava, fire, campfires, cactus, berry bushes, magma, a
+//! wall, rain, the space under the world.
 
-use mako_physics_v774::Dimensions;
+use mako_physics_v774::collision::push_block_boxes;
+use mako_physics_v774::{BlockPhysicsTable, Dimensions};
 use mako_world_v774::{BlockRegistry, BlockState};
 
 use super::vitals::Surroundings;
@@ -14,6 +16,57 @@ const SKIN: f64 = 1.0e-5;
 const VOID_DEPTH: i32 = 64;
 /// How high the water of a source block or a flowing block stands.
 const FULL_WATER: f64 = 8.0 / 9.0;
+
+/// The block a player stands on is looked for this far below the feet, as for a landing: magma still
+/// hurts through two layers of snow (0.125), no longer through three (0.25).
+const SOLE: f64 = 0.2;
+/// A berry bush pricks who moves at least this far along x or z with one movement packet. Steps of
+/// 0.00299944 were free and steps of 0.00300639 were not (Oracle traces run 53189486472); this is the
+/// number between them with the fewest digits.
+const PRICKING_STEP: f64 = 0.003;
+
+/// How the player has moved since the last tick.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Moves {
+    /// Where the first step began.
+    from: Option<[f64; 3]>,
+    /// The last place where the player stood and did not sneak.
+    stood: Option<[f64; 3]>,
+    /// The longest way along x or z within one step, and that of the tick before: a client sends
+    /// nothing in some ticks and two steps in the next.
+    longest: f64,
+    longest_before: f64,
+}
+
+impl Moves {
+    /// One movement packet. `left` and `reached` say whether its two ends are on the ground.
+    pub fn step(&mut self, from: [f64; 3], to: [f64; 3], left: bool, reached: bool, sneaks: bool) {
+        self.from.get_or_insert(from);
+        if !sneaks && (left || reached) {
+            self.stood = Some(if reached { to } else { from });
+        }
+        let along = |axis: usize| (to[axis] - from[axis]).abs();
+        self.longest = self.longest.max(along(0)).max(along(2));
+    }
+
+    /// Ends the tick and gives what was in it.
+    pub fn take(&mut self) -> Self {
+        let next = Self {
+            longest_before: self.longest,
+            ..Self::default()
+        };
+        std::mem::replace(self, next)
+    }
+
+    /// The player is on the ground at the end of the tick, with or without a step.
+    pub fn stands(&mut self, at: [f64; 3]) {
+        self.stood = Some(at);
+    }
+
+    fn pricks(&self) -> bool {
+        self.longest.max(self.longest_before) >= PRICKING_STEP
+    }
+}
 
 fn cells(from: [f64; 3], to: [f64; 3]) -> impl Iterator<Item = [i32; 3]> {
     let low = from.map(|v| v.floor() as i32);
@@ -119,18 +172,16 @@ pub fn surroundings(
         below_world: y < f64::from(world.dimension().min_y - VOID_DEPTH),
         ..Surroundings::default()
     };
-    let from = [x - HALF_WIDTH + SKIN, y + SKIN, z - HALF_WIDTH + SKIN];
-    let to = [
-        x + HALF_WIDTH - SKIN,
-        y + height - SKIN,
-        z + HALF_WIDTH - SKIN,
-    ];
-    for cell in cells(from, to) {
+    for cell in body_cells(position, height) {
         let Some(state) = world.block(cell[0], cell[1], cell[2]) else {
             continue;
         };
         match blocks.short_name(state) {
-            Some("fire" | "soul_fire") => around.in_fire = true,
+            Some("fire") => around.in_fire = true,
+            Some("soul_fire") => {
+                around.in_fire = true;
+                around.in_soul_fire = true;
+            }
             Some("cactus") => around.on_cactus = true,
             _ => {}
         }
@@ -163,4 +214,86 @@ pub fn surroundings(
     ];
     around.rained_on = raining && world.rains_at(head[0], head[2]) && open_to_sky(world, head);
     around
+}
+
+/// The cells a body of this height at `position` is in.
+fn body_cells([x, y, z]: [f64; 3], height: f64) -> impl Iterator<Item = [i32; 3]> {
+    cells(
+        [x - HALF_WIDTH + SKIN, y + SKIN, z - HALF_WIDTH + SKIN],
+        [
+            x + HALF_WIDTH - SKIN,
+            y + height - SKIN,
+            z + HALF_WIDTH - SKIN,
+        ],
+    )
+}
+
+/// What hurts by how the player moved: magma, campfires and berry bushes.
+pub fn touched(
+    world: &mut ServerWorld,
+    blocks: &BlockRegistry,
+    table: &BlockPhysicsTable,
+    position: [f64; 3],
+    size: Dimensions,
+    moves: &Moves,
+    around: &mut Surroundings,
+) {
+    let height = f64::from(size.height);
+    // Who jumps out of a campfire was in it: the scene `campfire_jump`.
+    let begun = moves.from.into_iter();
+    for [x, y, z] in begun.flat_map(|from| body_cells(from, height)) {
+        if let Some(state) = world.block(x, y, z) {
+            around.campfire(blocks, state);
+        }
+    }
+    for [x, y, z] in body_cells(position, height) {
+        let Some(state) = world.block(x, y, z) else {
+            continue;
+        };
+        around.campfire(blocks, state);
+        around.in_bush |= moves.pricks()
+            && blocks.short_name(state) == Some("sweet_berry_bush")
+            && blocks.property(state, "age") != Some("0");
+    }
+    around.on_magma = moves
+        .stood
+        .is_some_and(|at| stands_on_magma(world, blocks, table, at));
+}
+
+/// Whether magma carries a player who stands at this place. That is the block under the middle, or
+/// when nothing there carries, the nearest one under an edge.
+fn stands_on_magma(
+    world: &mut ServerWorld,
+    blocks: &BlockRegistry,
+    table: &BlockPhysicsTable,
+    [x, y, z]: [f64; 3],
+) -> bool {
+    let (half, sole) = (HALF_WIDTH - SKIN, y - SOLE);
+    let under = || cells([x - half, sole, z - half], [x + half, sole, z + half]);
+    let is_magma = |state| blocks.short_name(state) == Some("magma_block");
+    // Nearly nobody stands near magma, and the shapes cost more than the names.
+    if !under().any(|[x, y, z]| world.block(x, y, z).is_some_and(is_magma)) {
+        return false;
+    }
+    let middle = [x, z].map(|v| v.floor() as i32);
+    let mut boxes = Vec::new();
+    let mut nearest: Option<(f64, BlockState)> = None;
+    for [cx, cy, cz] in under() {
+        let Some(state) = world.block(cx, cy, cz) else {
+            continue;
+        };
+        boxes.clear();
+        push_block_boxes(table.get(blocks, state), cx, cy, cz, &mut boxes);
+        if !boxes.iter().any(|b| (sole..=y + SKIN).contains(&b.max_y)) {
+            continue;
+        }
+        if [cx, cz] == middle {
+            return is_magma(state);
+        }
+        let away = (f64::from(cx) + 0.5 - x).powi(2) + (f64::from(cz) + 0.5 - z).powi(2);
+        if nearest.is_none_or(|(best, _)| away < best) {
+            nearest = Some((away, state));
+        }
+    }
+    nearest.is_some_and(|(_, state)| is_magma(state))
 }

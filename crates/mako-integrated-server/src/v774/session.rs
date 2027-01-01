@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mako_physics_v774::dig::{self, DigBlock, DigState};
-use mako_physics_v774::{Direction, Spot};
+use mako_physics_v774::{BlockPhysicsTable, Direction, Spot};
 
 use super::drops;
 use super::game_data::{EntityIds, GameData};
@@ -547,6 +547,9 @@ impl Session {
             Hazard::Cactus,
             Hazard::InWall,
             Hazard::Void,
+            Hazard::HotFloor,
+            Hazard::Campfire,
+            Hazard::BerryBush,
         ]
         .into_iter()
         .find(|hazard| hazard.damage_type() == cause);
@@ -564,7 +567,9 @@ impl Session {
                     Some(Hazard::Fall) => "death.attack.fall",
                     Some(Hazard::Drown) => "death.attack.drown",
                     Some(Hazard::Lava) => "death.attack.lava",
-                    Some(Hazard::InFire) => "death.attack.inFire",
+                    Some(Hazard::InFire | Hazard::Campfire) => "death.attack.inFire",
+                    Some(Hazard::HotFloor) => "death.attack.hotFloor",
+                    Some(Hazard::BerryBush) => "death.attack.sweetBerryBush",
                     Some(Hazard::OnFire) => "death.attack.onFire",
                     Some(Hazard::Starve) => "death.attack.starve",
                     Some(Hazard::Cactus) => "death.attack.cactus",
@@ -624,18 +629,24 @@ impl Session {
         out.send_all(&packet)
     }
 
-    /// Water, lava, fire, cactus, walls and the void, once a tick.
+    /// Water, lava, fire, other blocks that hurt, walls and the void, once a tick.
     pub fn environment_tick(
         &mut self,
         world: &mut ServerWorld,
+        table: &BlockPhysicsTable,
         raining: bool,
         out: &mut Output,
     ) -> Result<(), SessionError> {
+        let mut moves = self.body.moves.take();
         if !self.vulnerable() {
             return Ok(());
         }
-        let (blocks, size) = (&self.config.blocks, self.size());
-        let around = super::environment::surroundings(world, blocks, self.position, size, raining);
+        if self.on_ground && !self.sneaking {
+            moves.stands(self.position);
+        }
+        let (blocks, at, size) = (&self.config.blocks, self.position, self.size());
+        let mut around = super::environment::surroundings(world, blocks, at, size, raining);
+        super::environment::touched(world, blocks, table, at, size, &moves, &mut around);
         let (points, toughness) = self.armour();
         let tick = self.vitals.environment(around, |hazard, amount| {
             if hazard.armoured() {
@@ -1911,6 +1922,9 @@ impl Session {
         }
         if self.mode.mortal() {
             if let Some(from) = self.last_move {
+                let (left, sneaks) = (self.on_ground, self.sneaking);
+                let moves = &mut self.body.moves;
+                moves.step(from, position, left, on_ground, sneaks);
                 if self.on_ground && !on_ground && position[1] > from[1] {
                     self.vitals.jumped(self.sprinting);
                 }

@@ -1497,7 +1497,7 @@ impl State {
                     .is_err()
                 || peer
                     .session
-                    .environment_tick(&mut self.world, raining, &mut out)
+                    .environment_tick(&mut self.world, &self.physics, raining, &mut out)
                     .is_err()
                 || (!peer.session.is_guest()
                     && peer
