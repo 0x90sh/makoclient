@@ -42,9 +42,12 @@ The tables of 32 seeds were saved first (`worldgen/testdata/band_tables.txt`). E
 2. Yellow, brown, red, in this order: number of bands 0 to 12 plus up to 16, length 0 to 3 plus up to 6, length or start drawn first. Found: 6 to 15 bands; 1 to 3, 2 to 4 and 1 to 3 high; length first; cut off at the end of the table.
 3. White with light gray: 1152 orders, bits and edge rules. Found: 9 to 15 whites, 4 to 19 apart, one bit for light gray below, one for above, then the step.
 
+The rule then predicted the tables of 10 seeds that were not part of the search, all without a wrong block (run 53170672542).
+
 ## Pillars of eroded badlands
 
 - The top is an absolute height; the ground does not change it. Ground under water gets no pillar.
+- Blocks are added only above the highest ground. Gaps, caves and water below it do not matter (`SP_PILLARS_GAPS`, `SP_PILLARS_WET`, run 53170672542).
 - Without the noise `badlands_surface` or `badlands_pillar` there is no pillar; without `badlands_pillar_roof` none is higher than 88.
 - Height above 64 is the smallest of A times the surface noise squared, B times the pillar noise squared (read at 0.2 of the position, only where positive), and 24 plus the roof noise (read at 0.75, without its sign) times C, rounded up. The blocks allow only A from 170.15611 to 170.15679, B from 562.4944 to 562.5024 and C from 74.9961 to 75.0058. The code has 2.5 * 8.25^2, 2.5 * 15^2 and 75.
 
