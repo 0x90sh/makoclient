@@ -433,6 +433,12 @@ class Bot:
 
 
 class Server(oracle.Server):
+    writing = threading.Lock()
+
+    def send(self, command):
+        with self.writing:
+            super().send(command)
+
     def ask(self, *commands):
         """The console lines that the commands answer with."""
         while not self.lines.empty():
