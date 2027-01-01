@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use super::hostile_tests::{OWNER, Server, config};
 use super::*;
 
+mod deaths;
 mod two;
 
 const NOON: i64 = 6000;
