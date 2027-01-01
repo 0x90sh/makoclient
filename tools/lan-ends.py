@@ -74,13 +74,18 @@ def main():
         alice.write("act", name="waits for the end", packets=[])
     except Exception as error:
         alice.write("part_failed", error=repr(error))
-    for bot in (alice, bob):
-        bot.gone.wait(300)
-    print(f"lan ends: the world closed after {room.now()} ms", flush=True)
-    time.sleep(1)
-    room.result["requests"] = []
-    with open(args.out, "w") as out:
-        json.dump(room.result, out, indent=1)
+
+    def write():
+        room.result["requests"] = []
+        with open(args.out, "w") as out:
+            json.dump(room.result, out, indent=1)
+
+    # The game may end before the connections do.
+    while not (alice.gone.is_set() and bob.gone.is_set()):
+        write()
+        time.sleep(0.5)
+    write()
+    print(f"lan ends: the last guest is out after {room.now()} ms", flush=True)
 
 
 if __name__ == "__main__":
