@@ -1,10 +1,8 @@
 //! Attached blocks of 1.8.9 against a real server: what holds them, when they break and what they drop.
 
-mod common;
-
 use std::collections::BTreeMap;
 
-use common::{Field, MIDDLE, Pos, add, block, int, pos, record};
+use super::common::{Field, MIDDLE, Pos, add, block, int, pos, record};
 use mako_client_survival::survival::{Mode, Survival};
 use mako_world::BlockState;
 use mako_world::entities::SLOT_HELD;
