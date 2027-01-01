@@ -104,19 +104,6 @@ jobs:
           name: worldgen-golden-${{ github.run_id }}
           path: golden/
           retention-days: 7
-      - name: "Throwaway: lose data"
-        run: |
-          rm golden/amplified_0_0_8/*-S0-amplified.blocks.gz
-          rm golden/normal_-15_-6_4/mako-B0.biomes.gz golden/normal_-15_-6_4/mako-S0.blocks.gz
-          python3 - <<'PY'
-          import gzip, json
-          p = "golden/normal_12000_-9000_8/0-S0.blocks.gz"
-          with gzip.open(p) as f:
-              head = json.loads(f.readline())
-          head["chunks"] = []
-          with gzip.open(p, "wb") as f:
-              f.write((json.dumps(head) + "\n").encode())
-          PY
       - name: System libraries
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
@@ -146,8 +133,8 @@ jobs:
           {
             echo "Our generator against the real server. Times are for one thread on $(lscpu | sed -n 's/^Model name: *//p')."
             echo
-            echo "| Area (preset, center, radius) | Seed | Stage | Preset | Compared | Identical | Wrong | Exact chunks | Lowest allowed | Time per chunk |"
-            echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+            echo "| Area (preset, center, radius) | Seed | Stage | Compared | Identical | Wrong | Exact chunks | Lowest allowed (exact chunks; for biomes, identical) | Time per chunk |"
+            echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           rows=0
           for table in golden/*/blocks.md golden/*/biomes.md; do

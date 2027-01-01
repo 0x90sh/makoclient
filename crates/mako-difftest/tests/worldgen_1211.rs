@@ -406,10 +406,9 @@ fn terrain_shape_matches_vanilla() {
                 let ms = start.elapsed().as_secs_f64() * 1000.0 / timed.len() as f64;
                 let _ = writeln!(
                     summary,
-                    "| {} | {} | {} | blocks | {:.4} % | {} of {} | {exact:.2} % | {floor} % | {ms:.2} ms |",
+                    "| {} | {} | blocks | {:.4} % | {} of {} | {exact:.2} % | {floor} % | {ms:.2} ms |",
                     golden.seed_text,
                     golden.stage,
-                    golden.preset,
                     pct(st.blocks - st.wrong, st.blocks),
                     st.wrong,
                     st.blocks
@@ -949,8 +948,8 @@ fn biomes_match_vanilla() {
         let ms = fill.as_secs_f64() * 1000.0 / golden.chunks.len() as f64;
         let _ = writeln!(
             summary,
-            "| {} | {} | {} | biomes | {ok:.4} % | {wrong} of {cells} | | {floor} % | {ms:.2} ms |",
-            golden.seed_text, golden.stage, golden.preset
+            "| {} | {} | biomes | {ok:.4} % | {wrong} of {cells} | | {floor} % | {ms:.2} ms |",
+            golden.seed_text, golden.stage
         );
         let _ = writeln!(
             report,
