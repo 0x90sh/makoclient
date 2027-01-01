@@ -35,6 +35,10 @@ impl BlockEntities {
         Self { states, kinds }
     }
 
+    pub fn has(&self, state: BlockState) -> bool {
+        self.states.contains(&state)
+    }
+
     /// The block entities of a column whose lowest block is at `low`.
     pub fn of_column(&self, sections: &[Section], low: i32) -> Vec<BlockEntity> {
         let mut found = Vec::new();

@@ -39,7 +39,7 @@ mod stoves;
 mod window_tests;
 
 use self::line::{Entrance, Outlet, Queue};
-use super::chests::ChestStore;
+use super::chests::{ChestStore, Taken};
 use super::doubled;
 use super::falling::{Around, FallingBlocks, MAX_FALLING};
 use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
@@ -49,6 +49,7 @@ use super::maps::MapStore;
 use super::mob_sounds::SOUND_CATEGORY_BLOCKS;
 use super::mobs::named_sound_payload;
 use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
+use super::placed_data::handed_back;
 use super::registries::item_blocks;
 use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774, VANILLA_GENERATOR};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
@@ -757,9 +758,34 @@ impl State {
         self.apply_mob_output(out);
     }
 
-    fn apply_mob_output(&mut self, out: MobOutput) {
+    /// Gives the item that a blown up block became what the block hands back.
+    fn name_drop(&mut self, [x, y, z]: [i32; 3], drops: &mut [ItemDrop]) {
+        let chests = self.config.chests.lock();
+        let chests = chests.unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (Some(placed), Some(state)) = (chests.placed((x, y, z)), self.world.block(x, y, z))
+        else {
+            return;
+        };
+        let name = self.config.blocks.short_name(state);
+        let item = name.and_then(super::drops::harvest_drop);
+        let item = item.and_then(|(name, _)| self.config.items.index(&name));
+        let Some(item) = item.map(i32::from) else {
+            return;
+        };
+        let here = |drop: &&mut ItemDrop| drop.position.map(|at| at.floor() as i32) == [x, y, z];
+        for drop in drops.iter_mut().filter(here) {
+            if drop.stack.item_id == item {
+                drop.stack.added = handed_back(&self.config.blocks, state, placed.clone());
+            }
+        }
+    }
+
+    fn apply_mob_output(&mut self, mut out: MobOutput) {
         if !out.broadcast.is_empty() {
             self.broadcast(&out.broadcast);
+        }
+        for (cell, _) in &out.blocks {
+            self.name_drop(*cell, &mut out.drops);
         }
         self.spawn_drops(out.drops);
         for (cell, state) in out.blocks {
@@ -768,7 +794,7 @@ impl State {
                 y: cell[1],
                 z: cell[2],
             };
-            let held = self.set_block(pos, state).into_iter();
+            let held = self.set_block(pos, state).held.into_iter();
             let drops = held.map(|stack| ItemDrop {
                 stack,
                 position: [
@@ -1141,7 +1167,7 @@ impl State {
 
     /// Puts a block into the world. What the one before held is handed back when another kind of
     /// block takes its place; a chest that only turns keeps it (`1.21.11-setblock-contents`).
-    fn set_block(&mut self, pos: BlockPos, state: u32) -> Vec<Slot> {
+    fn set_block(&mut self, pos: BlockPos, state: u32) -> Taken {
         let before = self.world.block(pos.x, pos.y, pos.z);
         if self.world.set_block(pos.x, pos.y, pos.z, state)
             && let Ok(payload) = (BlockUpdate {
@@ -1156,7 +1182,7 @@ impl State {
     }
 
     /// What follows from a new block at `pos` for what was there.
-    fn block_changed(&mut self, pos: BlockPos, before: Option<u32>, state: u32) -> Vec<Slot> {
+    fn block_changed(&mut self, pos: BlockPos, before: Option<u32>, state: u32) -> Taken {
         // Half a chest without the other is a whole one again, whoever took the other away.
         for (at, single) in doubled::left_alone(&self.config.blocks, &mut self.world, pos) {
             self.set_block(at, single);
@@ -1164,7 +1190,7 @@ impl State {
         let kind =
             |state: Option<u32>| state.and_then(|state| self.config.blocks.short_name(state));
         if kind(before) == kind(Some(state)) {
-            return Vec::new();
+            return Taken::default();
         }
         self.empty(pos, before)
     }
@@ -1209,7 +1235,7 @@ impl State {
 
     /// Closes the windows of a block that goes away and hands back what it held. Of a shulker box
     /// that is the box itself.
-    fn empty(&mut self, pos: BlockPos, before: Option<u32>) -> Vec<Slot> {
+    fn empty(&mut self, pos: BlockPos, before: Option<u32>) -> Taken {
         self.close_windows(pos);
         let block = before.and_then(|state| self.config.blocks.short_name(state));
         self.config
@@ -1876,6 +1902,60 @@ mod tests {
         });
         assert!(state.config.chests.lock().unwrap().is_empty());
         assert_eq!(state.items.len(), 1);
+    }
+
+    /// Whether the block drops at all is up to the blast, but then it has its name.
+    #[test]
+    fn a_blown_up_chest_keeps_its_name() {
+        use super::super::item_data::from_saved;
+        use super::hostile_tests::{Server, config};
+        use mako_protocol::v774::nbt::Nbt;
+        use mako_protocol::v774::slot::DataComponent;
+        let mut server = Server::new(config());
+        let [x, y, z] = [2, server.y, 2];
+        let state = &mut server.state;
+        let item = |name: &str| i32::from(state.config.items.index(name).unwrap());
+        let [chest, stone] = ["minecraft:chest", "minecraft:stone"].map(item);
+        let name = DataComponent::CustomName(Nbt::String("Mine".into()));
+        let stack = |item_id: i32, added: Vec<DataComponent>| Slot {
+            count: 1,
+            item_id,
+            added,
+            removed: Vec::new(),
+        };
+        let held = DataComponent::Container(vec![stack(stone, Vec::new())]);
+        let placed = stack(
+            chest,
+            vec![name.clone(), held, DataComponent::RepairCost(3)],
+        );
+        state
+            .config
+            .chests
+            .lock()
+            .unwrap()
+            .place((x, y, z), &placed, &state.config.items);
+        let drop = |item: i32| ItemDrop {
+            stack: stack(item, Vec::new()),
+            position: [x, y, z].map(|cell| f64::from(cell) + 0.5),
+            velocity: [0.0; 3],
+            pickup_delay: 0,
+        };
+        state.apply_mob_output(MobOutput {
+            blocks: vec![([x, y, z], 0)],
+            drops: vec![drop(chest), drop(stone)],
+            ..MobOutput::default()
+        });
+        let items = &state.config.items;
+        let saved = state.items.to_saved(items);
+        let mut lying: Vec<Slot> = saved
+            .iter()
+            .map(|item| from_saved(&item.stack, items).unwrap())
+            .collect();
+        lying.sort_by_key(|stack| stack.item_id);
+        let plain = stack(stone, Vec::new());
+        let mut expected = [plain.clone(), plain, stack(chest, vec![name])];
+        expected.sort_by_key(|stack| stack.item_id);
+        assert_eq!(lying, expected);
     }
 
     #[test]

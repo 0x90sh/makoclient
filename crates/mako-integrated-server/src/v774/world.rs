@@ -926,6 +926,10 @@ impl ServerWorld {
         self.registry = Some(registry);
     }
 
+    pub fn has_block_entity(&self, state: BlockState) -> bool {
+        self.block_entities.has(state)
+    }
+
     pub fn block_data(&self, key: BlockKey) -> Option<&Nbt> {
         self.block_data.get(key)
     }

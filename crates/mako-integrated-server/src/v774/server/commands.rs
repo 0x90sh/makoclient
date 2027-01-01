@@ -500,9 +500,9 @@ impl State {
                     return Ok(Err(refuse("commands.setblock.failed", Vec::new())));
                 };
                 if instead == Instead::Destroy {
-                    let held = self.empty(pos, Some(before));
+                    let taken = self.empty(pos, Some(before));
                     if let Some(peer) = self.peers.get_mut(&id) {
-                        peer.session.break_open(before, held, pos, out)?;
+                        peer.session.break_open(before, taken, pos, out)?;
                     }
                 }
                 self.set_block(pos, state);

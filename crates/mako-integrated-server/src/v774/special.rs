@@ -17,6 +17,12 @@ pub fn is_dye_colour(colour: &str) -> bool {
         .any(|(dye, _)| dye.strip_suffix("_dye") == Some(colour))
 }
 
+/// The dye a banner's layers name by this number.
+pub fn dye_colour(index: i32) -> Option<&'static str> {
+    let (dye, _) = DYES.get(usize::try_from(index).ok()?)?;
+    dye.strip_suffix("_dye")
+}
+
 /// Dye item and the color it adds to leather (Wiki: Dye).
 const DYES: [(&str, i32); 16] = [
     ("white_dye", 0xf9fffe),

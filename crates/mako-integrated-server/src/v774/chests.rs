@@ -149,6 +149,15 @@ impl Stored {
     }
 }
 
+/// What is left of a block that is gone.
+#[derive(Debug, Default, PartialEq)]
+pub struct Taken {
+    /// The stacks that fall out. A shulker box is one of them itself.
+    pub held: Vec<Slot>,
+    /// The item it was placed from, unless it is in `held`.
+    pub placed: Option<Slot>,
+}
+
 #[derive(Debug, Default)]
 pub struct ChestStore {
     /// Without the blocks that have nothing to keep.
@@ -245,8 +254,12 @@ impl ChestStore {
         key: BlockKey,
         find: impl Fn(&DataComponent) -> Option<&T>,
     ) -> Option<&T> {
-        let placed = self.chests.get(&key)?.placed.as_ref()?;
-        placed.added.iter().find_map(find)
+        self.placed(key)?.added.iter().find_map(find)
+    }
+
+    /// The item the block at `key` was placed from, if it was more than its kind.
+    pub fn placed(&self, key: BlockKey) -> Option<&Slot> {
+        self.chests.get(&key)?.placed.as_ref()
     }
 
     /// The name the block at `key` was given on an anvil.
@@ -265,24 +278,30 @@ impl ChestStore {
         })
     }
 
-    /// `block` at `key` is gone: returns the stacks to drop. A shulker box is one of them itself;
-    /// any other block is not. `creative`: a player in Creative broke it.
+    /// `block` at `key` is gone. `creative`: a player in Creative broke it.
     pub fn take(
         &mut self,
         key: BlockKey,
         block: &str,
         creative: bool,
         items: &ItemRegistry,
-    ) -> Vec<Slot> {
+    ) -> Taken {
         self.stoves.remove(&key);
         let (mut held, placed) = self
             .remove(key)
             .map_or_else(Default::default, |stored| (stored.slots, stored.placed));
         if is_box(block) {
-            return boxes::broken(block, held, placed, creative, items);
+            return Taken {
+                held: boxes::broken(block, held, placed, creative, items),
+                placed: None,
+            };
         }
         held.retain(|slot| !slot.is_empty());
-        held
+        if block.ends_with("campfire") {
+            // What lay on it is gone (`51_campfire`, `52_campfire_silk`, `53_campfire_creative`).
+            held.clear();
+        }
+        Taken { held, placed }
     }
 
     pub(super) fn stove(&self, key: BlockKey) -> Stove {
@@ -479,8 +498,8 @@ mod tests {
         assert_eq!(restored.slots((1, 2, 3)), slots);
 
         let mut take = || store.take((1, 2, 3), "chest", false, &items);
-        assert_eq!(take().len(), 1);
-        assert!(take().is_empty());
+        assert_eq!(take().held.len(), 1);
+        assert_eq!(take(), Taken::default());
         assert!(store.is_empty());
     }
 
@@ -519,11 +538,11 @@ mod tests {
             assert_eq!(store.name(at), Some(&Nbt::String("Mine".into())));
             assert_eq!(store.len(), 1);
         }
-        assert_eq!(store.take(at, "shulker_box", false, &items), [full]);
+        assert_eq!(store.take(at, "shulker_box", false, &items).held, [full]);
         assert!(store.is_empty() && store.name(at).is_none());
         // The next box at this place has nothing of it.
         let plain = store.take(at, "shulker_box", false, &items);
-        assert_eq!(plain, [stack("minecraft:shulker_box", 1)]);
+        assert_eq!(plain.held, [stack("minecraft:shulker_box", 1)]);
     }
 
     #[test]
