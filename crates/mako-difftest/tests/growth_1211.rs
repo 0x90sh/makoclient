@@ -16,6 +16,8 @@ use mako_integrated_server::v774::{
 use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
 use mako_protocol::v774::PROTOCOL;
 use mako_protocol::v774::configuration::{clientbound as cfg_cb, serverbound as cfg_sb};
+use mako_protocol::v774::entities::serverbound::UseItemOn;
+use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
@@ -27,10 +29,12 @@ use serde_json::Value;
 mod game_blocks;
 
 const WAIT: Duration = Duration::from_secs(20);
-const PLOTS: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/traces/1.21.11-growth/plots.json"
-);
+const PLOTS: &str = "plots.json";
+const BONE_MEAL: &str = "bone_meal.json";
+/// Level Event of the sparkle that bone meal makes.
+const SPARKLE: i32 = 1505;
+const ITEMS: &[u8] = br#"{"minecraft:bone_meal": {"components": {"minecraft:item_name":
+    {"translate": "item.minecraft.bone_meal"}, "minecraft:max_stack_size": 64}}}"#;
 /// The ticks one test lets pass: many, so that one more or less is not seen.
 const TICKS: i64 = 160;
 const SECTION_BLOCKS: f64 = 4096.0;
@@ -59,6 +63,7 @@ impl World {
     fn new(blocks: &BlockRegistry) -> Self {
         let config = ServerConfig {
             blocks: Arc::new(blocks.clone()),
+            items: Arc::new(ItemRegistry::from_items_report(ITEMS).unwrap()),
             commands: true,
             one_player: true,
             view_distance: 10,
@@ -105,14 +110,25 @@ impl World {
 
     /// The answers of the server to a command: what each is, and its first number.
     fn run(&self, typed: &str) -> Vec<(String, Option<i64>)> {
+        self.run_and_look(typed).0
+    }
+
+    /// The same, and where it sparkled since the last command.
+    fn run_and_look(&self, typed: &str) -> (Vec<(String, Option<i64>)>, Vec<BlockPos>) {
         for command in [typed, "list"] {
             self.send(&play_sb::ChatCommand {
                 command: command.into(),
             });
         }
-        let mut answers = Vec::new();
+        let (mut answers, mut sparkles) = (Vec::new(), Vec::new());
         loop {
             let payload = self.player.recv_timeout(WAIT).unwrap();
+            if packet_id(&payload).unwrap() == LevelEvent::ID {
+                let event = LevelEvent::decode(&payload).unwrap();
+                if (event.event, event.data, event.global) == (SPARKLE, 15, false) {
+                    sparkles.push(event.location);
+                }
+            }
             if packet_id(&payload).unwrap() != play_cb::SystemChat::ID {
                 continue;
             }
@@ -121,7 +137,7 @@ impl World {
                 continue;
             };
             if kind == "commands.list.players" {
-                return answers;
+                return (answers, sparkles);
             }
             let number = match line.get("with") {
                 Some(Nbt::List(with)) => with.iter().find_map(number),
@@ -148,6 +164,23 @@ impl World {
         Err(format!(
             "the game rule random_tick_speed cannot be set: {answers:?}"
         ))
+    }
+
+    fn put(&self, [x, y, z]: [i32; 3], state: BlockState) {
+        self.server.set_block(BlockPos { x, y, z }, state).unwrap();
+    }
+
+    /// Uses the held item on the top of a block.
+    fn use_on(&self, [x, y, z]: [i32; 3]) {
+        self.send(&UseItemOn {
+            hand: 0,
+            location: BlockPos { x, y, z },
+            direction: 1,
+            cursor: [0.5, 1.0, 0.5],
+            inside_block: false,
+            world_border_hit: false,
+            sequence: 1,
+        });
     }
 
     /// Lets the world go on with about `picks` random ticks for each block; how many it were.
@@ -190,8 +223,13 @@ fn numbers<const N: usize>(value: &Value) -> [i32; N] {
     std::array::from_fn(|i| value[i].as_i64().unwrap() as i32)
 }
 
+fn trace(file: &str) -> Value {
+    let traces = Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-growth");
+    serde_json::from_slice(&std::fs::read(traces.join(file)).unwrap()).unwrap()
+}
+
 fn plots(blocks: &BlockRegistry, group: &str) -> Vec<Plot> {
-    let all: Value = serde_json::from_slice(&std::fs::read(PLOTS).unwrap()).unwrap();
+    let all = trace(PLOTS);
     let plots = all["groups"][group].as_array().unwrap();
     let plots = plots.iter().map(|plot| {
         let fill = plot["fill"].as_array().unwrap().iter();
@@ -420,4 +458,129 @@ fn an_old_world_keeps_its_trees_and_what_was_built_of_leaves() {
         "no log is left"
     );
     world.server.shutdown().unwrap();
+}
+
+/// P5a. What a dispenser did with one bone meal on 200 plants each; the real client got the same
+/// from its hand (`scenarios/1.21.11-bone-meal`, run 53171062776), with the sparkle at the plant
+/// whenever a bone meal was taken.
+#[test]
+fn bone_meal_does_to_plants_what_it_does_in_the_real_game() {
+    let blocks = game_blocks::game().unwrap().registry;
+    let world = World::new(&blocks);
+    // Nothing may grow by itself meanwhile; a world without random ticks is as good.
+    let _ = world.random_ticks(0);
+    world.run("gamemode survival");
+    world.run("tp 0.5 -60 0.5");
+    let places = [-2, 0, 2].map(|x| [-2, 0, 2].map(|z| [x, -60, z]));
+    let places: Vec<[i32; 3]> = places.into_iter().flatten().collect();
+    let places: Vec<[i32; 3]> = places
+        .into_iter()
+        .filter(|p| p[0] != 0 || p[2] != 0)
+        .collect();
+    let mut wrong = Vec::new();
+    for plant in trace(BONE_MEAL)["plants"].as_array().unwrap() {
+        let name = plant["plant"].as_str().unwrap();
+        let ground = state(&blocks, plant["ground"].as_str().unwrap());
+        let young = state(&blocks, name);
+        let takes = plant["takes"].as_bool().unwrap();
+        let pair = |text: &str| {
+            let (low, high) = text.split_once('|').unwrap();
+            // The recorded lamp is not part of it.
+            (state(&blocks, low), state(&blocks, high))
+        };
+        let (mut seen, mut ours) = (BTreeMap::new(), BTreeMap::new());
+        for (text, count) in plant["seen"].as_object().unwrap() {
+            *seen.entry(pair(text)).or_insert(0.0) += count.as_f64().unwrap();
+        }
+        let (mut left, mut sparkled) = (0, 0);
+        for _ in 0..15 {
+            for &[x, y, z] in &places {
+                for dy in 1..=3 {
+                    world.put([x, y + dy, z], 0);
+                }
+                world.put([x, y - 1, z], ground);
+                world.put([x, y, z], young);
+            }
+            world.run("give @s bone_meal 8");
+            places.iter().for_each(|&place| world.use_on(place));
+            let (answers, sparkles) = world.run_and_look("clear @s bone_meal");
+            left += answers.iter().find_map(|(_, n)| *n).unwrap_or(0);
+            sparkled += sparkles.len();
+            for &[x, y, z] in &places {
+                let at = |y| world.server.block(x, y, z).unwrap().unwrap();
+                *ours.entry((at(y), at(y + 1))).or_insert(0.0) += 1.0;
+            }
+        }
+        let (expected_left, expected_sparkles) = if takes { (0, 120) } else { (120, 0) };
+        if (left, sparkled) != (expected_left, expected_sparkles) {
+            wrong.push(format!(
+                "  {name}: {left} of 120 bone meal left, {sparkled} sparkles; real {expected_left} and {expected_sparkles}"
+            ));
+        }
+        let all: std::collections::BTreeSet<_> = seen.keys().chain(ours.keys()).collect();
+        for &(low, high) in all {
+            let key = (low, high);
+            let our = ours.get(&key).copied().unwrap_or_default() / 120.0;
+            let real = seen.get(&key).copied().unwrap_or_default() / 200.0;
+            let share = (our * 120.0 + real * 200.0) / 320.0;
+            let chance = (share * (1.0 - share) * (1.0 / 120.0 + 1.0 / 200.0)).sqrt();
+            if (our - real).abs() > 5.0 * chance + 0.01 {
+                wrong.push(format!(
+                    "  {name}: becomes {} under {} in {:.0} %, real {:.0} %",
+                    blocks.state_name(low).unwrap_or_default(),
+                    blocks.state_name(high).unwrap_or_default(),
+                    our * 100.0,
+                    real * 100.0
+                ));
+            }
+        }
+    }
+    world.server.shutdown().unwrap();
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// P5b. One bone meal on the grass of a plain, with a stone beside the block as in the recording.
+#[test]
+fn bone_meal_covers_grass_with_as_many_plants_as_in_the_real_game() {
+    const USES: i32 = 40;
+    let blocks = game_blocks::game().unwrap().registry;
+    let world = World::new(&blocks);
+    world.run("tp 0.5 -60 2.5");
+    let stone = state(&blocks, "stone");
+    world.put([-1, -61, 0], stone);
+    let real = &trace(BONE_MEAL)["grass_field"];
+    let uses = real["uses"].as_f64().unwrap();
+    let far = real["farthest"].as_i64().unwrap() as i32;
+    let (mut short, mut tall, mut flowers) = (0, 0, 0);
+    for _ in 0..USES {
+        world.run("give @s bone_meal 1");
+        world.use_on([0, -61, 0]);
+        world.run("clear @s bone_meal");
+        for (x, z) in (-9..=9).flat_map(|x| (-9..=9).map(move |z| (x, z))) {
+            let found = world.server.block(x, -60, z).unwrap().unwrap();
+            let name = blocks.short_name(found).unwrap();
+            match name {
+                "air" => continue,
+                "short_grass" => short += 1,
+                "tall_grass" => tall += 1,
+                _ => flowers += 1,
+            }
+            assert!(x.abs().max(z.abs()) <= far, "{name} at {x}, {z}");
+            world.put([x, -59, z], 0);
+            world.put([x, -60, z], 0);
+        }
+    }
+    world.server.shutdown().unwrap();
+    for (name, ours, slack) in [
+        ("short_grass", short, 2.0),
+        ("tall_grass", tall, 1.0),
+        ("flowers", flowers, 1.2),
+    ] {
+        let real = real[name].as_f64().unwrap() / uses;
+        let ours = f64::from(ours) / f64::from(USES);
+        assert!(
+            (ours - real).abs() < slack,
+            "{name}: {ours:.1} for each bone meal, real {real:.1}"
+        );
+    }
 }

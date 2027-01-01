@@ -1,0 +1,186 @@
+{
+ "run": 53171699874,
+ "plants": [
+  {
+   "plant": "wheat[age=0]",
+   "ground": "farmland[moisture=7]",
+   "takes": true,
+   "seen": {
+    "wheat[age=5]|air": 50,
+    "wheat[age=4]|air": 58,
+    "wheat[age=3]|air": 54,
+    "wheat[age=2]|air": 38
+   }
+  },
+  {
+   "plant": "wheat[age=3]",
+   "ground": "farmland[moisture=7]",
+   "takes": true,
+   "seen": {
+    "wheat[age=7]|air": 105,
+    "wheat[age=5]|air": 46,
+    "wheat[age=6]|air": 49
+   }
+  },
+  {
+   "plant": "wheat[age=7]",
+   "ground": "farmland[moisture=7]",
+   "takes": false,
+   "seen": {
+    "wheat[age=7]|air": 200
+   }
+  },
+  {
+   "plant": "beetroots[age=0]",
+   "ground": "farmland[moisture=7]",
+   "takes": true,
+   "seen": {
+    "beetroots[age=1]|air": 152,
+    "beetroots[age=0]|air": 48
+   }
+  },
+  {
+   "plant": "beetroots[age=2]",
+   "ground": "farmland[moisture=7]",
+   "takes": true,
+   "seen": {
+    "beetroots[age=3]|air": 154,
+    "beetroots[age=2]|air": 46
+   }
+  },
+  {
+   "plant": "carrots[age=0]",
+   "ground": "farmland[moisture=7]",
+   "takes": true,
+   "seen": {
+    "carrots[age=3]|air": 39,
+    "carrots[age=4]|air": 65,
+    "carrots[age=5]|air": 46,
+    "carrots[age=2]|air": 50
+   }
+  },
+  {
+   "plant": "torchflower_crop[age=1]",
+   "ground": "farmland[moisture=7]",
+   "takes": true,
+   "seen": {
+    "torchflower|air": 200
+   }
+  },
+  {
+   "plant": "melon_stem[age=0]",
+   "ground": "farmland[moisture=7]",
+   "takes": true,
+   "seen": {
+    "melon_stem[age=3]|air": 51,
+    "melon_stem[age=4]|air": 51,
+    "melon_stem[age=5]|air": 42,
+    "melon_stem[age=2]|air": 56
+   }
+  },
+  {
+   "plant": "melon_stem[age=7]",
+   "ground": "farmland[moisture=7]",
+   "takes": false,
+   "seen": {
+    "melon_stem[age=7]|air": 200
+   }
+  },
+  {
+   "plant": "pitcher_crop[age=2,half=lower]",
+   "ground": "farmland[moisture=7]",
+   "takes": true,
+   "seen": {
+    "pitcher_crop[age=3,half=lower]|pitcher_crop[age=3,half=upper]": 200
+   }
+  },
+  {
+   "plant": "sweet_berry_bush[age=0]",
+   "ground": "grass_block",
+   "takes": true,
+   "seen": {
+    "sweet_berry_bush[age=1]|air": 200
+   }
+  },
+  {
+   "plant": "sweet_berry_bush[age=3]",
+   "ground": "grass_block",
+   "takes": false,
+   "seen": {
+    "sweet_berry_bush[age=3]|air": 200
+   }
+  },
+  {
+   "plant": "nether_wart[age=0]",
+   "ground": "soul_sand",
+   "takes": false,
+   "seen": {
+    "nether_wart[age=0]|air": 200
+   }
+  },
+  {
+   "plant": "bamboo_sapling",
+   "ground": "dirt",
+   "takes": true,
+   "seen": {
+    "bamboo[age=0,leaves=none,stage=0]|bamboo[age=0,leaves=small,stage=0]": 200
+   }
+  },
+  {
+   "plant": "short_grass",
+   "ground": "grass_block",
+   "takes": true,
+   "seen": {
+    "tall_grass[half=lower]|tall_grass[half=upper]": 200
+   }
+  },
+  {
+   "plant": "fern",
+   "ground": "grass_block",
+   "takes": true,
+   "seen": {
+    "large_fern[half=lower]|large_fern[half=upper]": 200
+   }
+  },
+  {
+   "plant": "dead_bush",
+   "ground": "grass_block",
+   "takes": false,
+   "seen": {
+    "dead_bush|air": 200
+   }
+  },
+  {
+   "plant": "pink_petals[flower_amount=1]",
+   "ground": "grass_block",
+   "takes": true,
+   "seen": {
+    "pink_petals[facing=north,flower_amount=2]|air": 200
+   }
+  },
+  {
+   "plant": "dandelion",
+   "ground": "grass_block",
+   "takes": false,
+   "seen": {
+    "dandelion|air": 200
+   }
+  },
+  {
+   "plant": "oak_sapling[stage=0]",
+   "ground": "grass_block",
+   "takes": true,
+   "seen": {
+    "oak_sapling[stage=1]|air": 94,
+    "oak_sapling[stage=0]|air": 106
+   }
+  }
+ ],
+ "grass_field": {
+  "uses": 264,
+  "short_grass": 4091,
+  "tall_grass": 524,
+  "flowers": 652,
+  "farthest": 7
+ }
+}
