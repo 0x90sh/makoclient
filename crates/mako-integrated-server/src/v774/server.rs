@@ -44,6 +44,8 @@ mod players;
 mod power_tests;
 #[cfg(test)]
 mod repeaters_tests;
+#[cfg(test)]
+mod sensors_tests;
 mod stoves;
 #[cfg(test)]
 mod window_tests;
