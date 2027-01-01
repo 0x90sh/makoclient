@@ -30,6 +30,35 @@ const CLOCK_WRAP: i64 = 1 << 31;
 
 type Answer = Result<Vec<Nbt>, Refusal>;
 
+/// Who runs a command.
+struct Source {
+    player: u64,
+}
+
+impl Source {
+    fn here(&self, state: &State) -> [f64; 3] {
+        state
+            .peers
+            .get(&self.player)
+            .map_or([0.0; 3], |peer| peer.session.position())
+    }
+
+    /// Yaw and pitch.
+    fn look(&self, state: &State) -> (f32, f32) {
+        state.peers.get(&self.player).map_or((0.0, 0.0), |peer| {
+            (peer.session.yaw(), peer.session.pitch())
+        })
+    }
+}
+
+fn done(lines: Vec<Nbt>) -> Result<Answer, SessionError> {
+    Ok(Ok(lines))
+}
+
+fn one(line: Nbt) -> Result<Answer, SessionError> {
+    done(vec![line])
+}
+
 fn refuse(key: &str, with: Vec<Nbt>) -> Refusal {
     Refusal {
         reason: tr(key, with),
@@ -70,12 +99,22 @@ fn item_name(item: &ItemEntry) -> Nbt {
     tr(key.unwrap_or(&item.name), Vec::new())
 }
 
-fn said<'a>(sender: u64, text: &'a str, out: &Output) -> Said<'a> {
+fn said<'a>(source: &Source, text: &'a str, out: &Output) -> Said<'a> {
     Said {
-        sender,
+        sender: source.player,
         text,
         bare: out.bare_command,
     }
+}
+
+/// Whom `$who` means, or the answer that there is nobody.
+macro_rules! find {
+    ($state:expr, $source:expr, $who:expr) => {
+        match $state.found($source, $who) {
+            Ok(found) => found,
+            Err(refusal) => return Ok(Err(refusal)),
+        }
+    };
 }
 
 /// Whom a command found.
@@ -120,7 +159,7 @@ impl State {
             parse(typed, &names, allowed)
         };
         let answer = match parsed {
-            Ok(command) => self.execute(id, command, out)?,
+            Ok(command) => self.execute(&Source { player: id }, command, out)?,
             Err(refusal) => Err(refusal),
         };
         let lines = answer.unwrap_or_else(|refusal| refusal_lines(typed, &refusal));
@@ -133,7 +172,7 @@ impl State {
         Ok(())
     }
 
-    fn found(&self, id: u64, who: &Who) -> Result<Vec<Target>, Refusal> {
+    fn found(&self, source: &Source, who: &Who) -> Result<Vec<Target>, Refusal> {
         let playing = |peer: &Peer| peer.session.phase() == Phase::Play;
         let players = || {
             self.peers
@@ -142,7 +181,7 @@ impl State {
                 .map(|(id, _)| Target::Player(*id))
         };
         let (found, key): (Vec<Target>, _) = match who {
-            Who::Own => (vec![Target::Player(id)], ""),
+            Who::Own => (vec![Target::Player(source.player)], ""),
             Who::AllPlayers => (players().collect(), "argument.entity.notfound.player"),
             Who::Named(name) => {
                 let named = self.peers.iter().filter(|(_, peer)| {
@@ -187,7 +226,7 @@ impl State {
     /// the answer, the others at once.
     fn each_player(
         &mut self,
-        id: u64,
+        source: &Source,
         found: &[Target],
         out: &mut Output,
         mut act: impl FnMut(&mut Session, &mut ServerWorld, &mut Output) -> Result<bool, SessionError>,
@@ -200,7 +239,7 @@ impl State {
             let Some(peer) = self.peers.get_mut(&who) else {
                 continue;
             };
-            if who == id {
+            if who == source.player {
                 if act(&mut peer.session, &mut self.world, out)? {
                     done.push(*target);
                 }
@@ -232,23 +271,14 @@ impl State {
 
     fn execute(
         &mut self,
-        id: u64,
+        source: &Source,
         command: Command,
         out: &mut Output,
     ) -> Result<Answer, SessionError> {
-        macro_rules! find {
-            ($who:expr) => {
-                match self.found(id, $who) {
-                    Ok(found) => found,
-                    Err(refusal) => return Ok(Err(refusal)),
-                }
-            };
-        }
-        let one = |line: Nbt| Ok(Ok(vec![line]));
         match command {
             Command::GameMode(mode, who) => {
-                let found = find!(&who);
-                let changed = self.each_player(id, &found, out, |session, _, out| {
+                let found = find!(self, source, &who);
+                let changed = self.each_player(source, &found, out, |session, _, out| {
                     if session.mode() == mode {
                         return Ok(false);
                     }
@@ -256,7 +286,7 @@ impl State {
                     Ok(true)
                 })?;
                 let line = |target: &Target| {
-                    if *target == Target::Player(id) {
+                    if *target == Target::Player(source.player) {
                         tr("commands.gamemode.success.self", vec![mode_name(mode)])
                     } else {
                         let with = vec![self.name_of(*target), mode_name(mode)];
@@ -315,16 +345,16 @@ impl State {
                 one(tr(&format!("commands.weather.set.{name}"), Vec::new()))
             }
             Command::Give(who, item, count) => {
-                let found = find!(&who);
-                Ok(self.give(id, &found, &item, count, out)?)
+                let found = find!(self, source, &who);
+                Ok(self.give(source, &found, &item, count, out)?)
             }
             Command::Clear(who, item, most) => {
-                let found = find!(&who);
+                let found = find!(self, source, &who);
                 let item = item
                     .and_then(|name| self.config.items.index(&name))
                     .map(i32::from);
                 let mut taken = 0;
-                self.each_player(id, &found, out, |session, _, out| {
+                self.each_player(source, &found, out, |session, _, out| {
                     taken += session.take_items(item, most, out)?;
                     Ok(true)
                 })?;
@@ -357,8 +387,8 @@ impl State {
                 amount,
                 levels,
             } => {
-                let found = find!(&who);
-                self.each_player(id, &found, out, |session, _, out| {
+                let found = find!(self, source, &who);
+                self.each_player(source, &found, out, |session, _, out| {
                     if levels {
                         let (level, _) = session.experience();
                         session.set_level(level.saturating_add(amount), out)?;
@@ -376,8 +406,8 @@ impl State {
                 amount,
                 levels,
             } => {
-                let found = find!(&who);
-                let done = self.each_player(id, &found, out, |session, _, out| {
+                let found = find!(self, source, &who);
+                let done = self.each_player(source, &found, out, |session, _, out| {
                     if levels {
                         session.set_level(amount, out)?;
                         return Ok(true);
@@ -393,7 +423,7 @@ impl State {
                 one(self.about(&key, vec![Nbt::Int(amount)], &found))
             }
             Command::QueryExperience { who, levels } => {
-                let found = find!(&who);
+                let found = find!(self, source, &who);
                 let [target @ Target::Player(player)] = found[..] else {
                     return Ok(Err(refuse("argument.player.toomany", Vec::new())));
                 };
@@ -410,18 +440,16 @@ impl State {
                 one(tr(&format!("commands.experience.query.{unit}"), with))
             }
             Command::Teleport(who, place, look) => {
-                let found = find!(&who);
-                let position = self.resolve(id, place);
+                let found = find!(self, source, &who);
+                let position = self.resolve(source, place);
                 let look = look.map(|look| {
-                    let (yaw, pitch) = self.peers.get(&id).map_or((0.0, 0.0), |peer| {
-                        (peer.session.yaw(), peer.session.pitch())
-                    });
+                    let (yaw, pitch) = source.look(self);
                     [
                         look[0].from(f64::from(yaw)) as f32,
                         look[1].from(f64::from(pitch)) as f32,
                     ]
                 });
-                let moved = self.put(id, &found, position, look, out)?;
+                let moved = self.put(source, &found, position, look, out)?;
                 let shown = position.map(|v| Nbt::String(format!("{v:.6}")));
                 if let [target] = moved[..] {
                     let mut with = vec![self.name_of(target)];
@@ -434,8 +462,8 @@ impl State {
                 one(tr("commands.teleport.success.location.multiple", with))
             }
             Command::TeleportTo(who, to) => {
-                let found = find!(&who);
-                let goal = find!(&to);
+                let found = find!(self, source, &who);
+                let goal = find!(self, source, &to);
                 let [goal] = goal[..] else {
                     return Ok(Err(refuse("argument.entity.toomany", Vec::new())));
                 };
@@ -451,7 +479,7 @@ impl State {
                         .get(mob)
                         .map_or(([0.0; 3], None), |mob| (mob.position, None)),
                 };
-                let moved = self.put(id, &found, position, look, out)?;
+                let moved = self.put(source, &found, position, look, out)?;
                 let goal = self.name_of(goal);
                 if let [target] = moved[..] {
                     let with = vec![self.name_of(target), goal];
@@ -461,9 +489,9 @@ impl State {
                 one(tr("commands.teleport.success.entity.multiple", with))
             }
             Command::Kill(who) => {
-                let found = find!(&who);
+                let found = find!(self, source, &who);
                 let line = self.about("commands.kill.success", Vec::new(), &found);
-                self.each_player(id, &found, out, |session, _, out| {
+                self.each_player(source, &found, out, |session, _, out| {
                     session.end(out)?;
                     Ok(true)
                 })?;
@@ -476,7 +504,7 @@ impl State {
                 one(line)
             }
             Command::SetBlock(place, block, instead) => {
-                let at = self.resolve(id, place).map(|v| v.floor() as i32);
+                let at = self.resolve(source, place).map(|v| v.floor() as i32);
                 let pos = BlockPos {
                     x: at[0],
                     y: at[1],
@@ -496,7 +524,7 @@ impl State {
                 }
                 if instead == Instead::Destroy {
                     let held = self.empty(pos);
-                    if let Some(peer) = self.peers.get_mut(&id) {
+                    if let Some(peer) = self.peers.get_mut(&source.player) {
                         peer.session.break_open(before, held, pos, out)?;
                     }
                 }
@@ -504,13 +532,14 @@ impl State {
                 let with = at.map(Nbt::Int).to_vec();
                 one(tr("commands.setblock.success", with))
             }
-            Command::Fill(fill) => self.fill(id, &fill, out),
+            Command::Fill(fill) => self.fill(source, &fill, out),
             Command::Summon(kind, place) => {
                 if self.mobs.difficulty() == Difficulty::Peaceful && kind.hostile() {
                     let key = "commands.summon.failed.peaceful";
                     return Ok(Err(refuse(key, Vec::new())));
                 }
-                let place = place.map_or_else(|| self.here(id), |place| self.resolve(id, place));
+                let place =
+                    place.map_or_else(|| source.here(self), |place| self.resolve(source, place));
                 let (mob, payloads) = self.mobs.spawn(kind, place, 0.0);
                 self.broadcast(&payloads);
                 let with = vec![self.name_of(Target::Mob(mob))];
@@ -542,23 +571,23 @@ impl State {
                 one(tr("commands.seed.success", with))
             }
             Command::Say(text) => {
-                self.tell_everybody(Way::Say, &said(id, &text, out));
+                self.tell_everybody(Way::Say, &said(source, &text, out));
                 Ok(Ok(Vec::new()))
             }
             Command::Me(text) => {
-                self.tell_everybody(Way::Emote, &said(id, &text, out));
+                self.tell_everybody(Way::Emote, &said(source, &text, out));
                 Ok(Ok(Vec::new()))
             }
             Command::Whisper(who, text) => {
-                let Ok(found) = self.found(id, &who) else {
+                let Ok(found) = self.found(source, &who) else {
                     let key = "argument.entity.notfound.player";
                     return Ok(Err(refuse(key, Vec::new())));
                 };
-                let said = said(id, &text, out);
+                let said = said(source, &text, out);
                 for target in found {
                     if let Target::Player(receiver) = target {
                         let name = self.name_of(target);
-                        self.tell(id, Way::WhisperOfYours, Some(name), &said);
+                        self.tell(source.player, Way::WhisperOfYours, Some(name), &said);
                         self.tell(receiver, Way::WhisperToYou, None, &said);
                     }
                 }
@@ -602,27 +631,21 @@ impl State {
         Ok(Ok(vec![tr("commands.time.set", vec![shown])]))
     }
 
-    fn here(&self, id: u64) -> [f64; 3] {
-        self.peers
-            .get(&id)
-            .map_or([0.0; 3], |peer| peer.session.position())
-    }
-
-    fn resolve(&self, id: u64, place: Place) -> [f64; 3] {
-        let here = self.here(id);
+    fn resolve(&self, source: &Source, place: Place) -> [f64; 3] {
+        let here = source.here(self);
         std::array::from_fn(|axis| place[axis].from(here[axis]))
     }
 
     /// Moves everybody found; the mobs go there too.
     fn put(
         &mut self,
-        id: u64,
+        source: &Source,
         found: &[Target],
         position: [f64; 3],
         look: Option<[f32; 2]>,
         out: &mut Output,
     ) -> Result<Vec<Target>, SessionError> {
-        self.each_player(id, found, out, |session, world, out| {
+        self.each_player(source, found, out, |session, world, out| {
             session.put_at(position, look, world, out)?;
             Ok(true)
         })?;
@@ -636,7 +659,7 @@ impl State {
 
     fn give(
         &mut self,
-        id: u64,
+        source: &Source,
         found: &[Target],
         name: &str,
         count: i32,
@@ -666,7 +689,7 @@ impl State {
             let with = vec![Nbt::Int(most), shown];
             return Ok(Err(refuse("commands.give.failed.toomanyitems", with)));
         }
-        self.each_player(id, found, out, |session, _, out| {
+        self.each_player(source, found, out, |session, _, out| {
             let mut left = count;
             while left > 0 {
                 let part = Slot {
