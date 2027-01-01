@@ -22,7 +22,8 @@ fn read(world: &mut dyn PlacementWorld, at: BlockPos) -> Option<BlockState> {
     world.block(at.x, at.y, at.z)
 }
 
-fn signal(world: &mut dyn PlacementWorld, at: BlockPos) -> bool {
+/// Whether something around the cell powers it.
+pub(super) fn signal(world: &mut dyn PlacementWorld, at: BlockPos) -> bool {
     SIDES.into_iter().enumerate().any(|(bit, side)| {
         let there = beside(at, side);
         let Some(state) = read(world, there) else {

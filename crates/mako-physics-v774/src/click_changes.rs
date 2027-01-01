@@ -276,12 +276,12 @@ impl<'a, F: FnMut([i32; 3]) -> Option<BlockState>> Clicked<'a, F> {
     /// Wire with nothing to reach changes between a dot and a cross.
     fn on_wire(&mut self) -> Option<BlockState> {
         const SIDES: [&str; 4] = ["north", "east", "south", "west"];
-        let to = if SIDES.iter().all(|side| self.is(side, "side")) {
-            "none"
-        } else if SIDES.iter().all(|side| self.is(side, "none")) {
-            "side"
-        } else {
-            return None;
+        // Arms that go up count as well (`1.21.11-block-answers`).
+        let arms = SIDES.iter().filter(|side| !self.is(side, "none")).count();
+        let to = match arms {
+            4 => "none",
+            0 => "side",
+            _ => return None,
         };
         let block_at = &mut *self.block_at;
         wire_is_alone(self.registry, |x, y, z| block_at([x, y, z]), self.at)
