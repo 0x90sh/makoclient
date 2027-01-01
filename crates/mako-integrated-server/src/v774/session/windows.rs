@@ -55,6 +55,10 @@ impl Session {
             .map_or(0, |kind| kind.container_slots() / storage.keys().count())
     }
 
+    fn stand_window(&self) -> bool {
+        MenuKind::from_id(self.window_kind) == Some(MenuKind::BrewingStand)
+    }
+
     fn stove_window(&self) -> bool {
         matches!(
             MenuKind::from_id(self.window_kind),
@@ -82,6 +86,9 @@ impl Session {
 
     pub(super) fn prepare_window(&mut self, storage: Storage) {
         self.drag = None;
+        if self.stand_window() {
+            self.chests().wake_stand(storage.first);
+        }
         if !self.stove_window() {
             return;
         }
@@ -318,7 +325,7 @@ impl Session {
         let Some(before) = self.play_click(click, out) else {
             return Ok(());
         };
-        let stove = self.stove_window();
+        let (stove, stand) = (self.stove_window(), self.stand_window());
         let taken = stove
             && self
                 .inventory
@@ -336,6 +343,9 @@ impl Session {
             // A furnace with nothing to do is forgotten, so what is put in has to start it.
             if stove {
                 chests.wake_stove(storage.first);
+            }
+            if stand {
+                chests.wake_stand(storage.first);
             }
         }
         if taken {
@@ -433,6 +443,9 @@ impl Session {
             let progress = self.chests().stove(key).progress();
             let shown = |value: i32| value.clamp(0, i32::from(i16::MAX)) as i16;
             return progress.map(shown).to_vec();
+        }
+        if self.stand_window() {
+            return self.chests().brew(key).numbers().to_vec();
         }
         Vec::new()
     }

@@ -4,6 +4,7 @@ use mako_protocol::v774::slot::PotionContents;
 
 use mako_world_v774::menu_click::MODE_THROW;
 
+use super::shared::{everything_is_saved_when_the_world_closes, nothing_is_lost_or_doubled};
 use super::*;
 
 const STAND: u32 = 227;
@@ -405,4 +406,102 @@ fn the_kind_of_the_bottle_stays() {
         let after = after.map(|(kind, potion)| mixes.bottle(&seat, kind, potion));
         assert_eq!(seat.slots[..3], after, "{ingredient}");
     }
+}
+
+#[test]
+fn two_players_neither_lose_nor_double_anything() {
+    let items = ["glass_bottle", "potion", "nether_wart", "stone"];
+    nothing_is_lost_or_doubled(STAND, 5, &items);
+}
+
+#[test]
+fn a_closed_world_has_everything() {
+    let put_in = [(0, "glass_bottle", 1), (2, "potion", 1), (3, "sugar", 7)];
+    everything_is_saved_when_the_world_closes(STAND, HOTBAR_HERE, &put_in, ("blaze_powder", 9));
+}
+
+/// Everything falls out of a stand at work, and the next one in its place has no fuel.
+#[test]
+fn a_broken_stand_leaves_what_was_in_it() {
+    let (x, z) = AT;
+    let mixes = Mixes::recorded();
+    let mut seat = stand(&mixes, 3);
+    tick(&mut seat, 10);
+    let window = seat.window;
+    seat.told.clear();
+    seat.order("gamemode creative @s");
+    let location = BlockPos {
+        x,
+        y: seat.server.y,
+        z,
+    };
+    seat.send(&ent_sb::PlayerAction {
+        status: 0,
+        location,
+        face: 1,
+        sequence: 9,
+    });
+    assert!(seat.told.contains(&Told::Close(window)));
+    let fallen = [
+        ("blaze_powder", 1),
+        ("nether_wart", 2),
+        ("potion", 1),
+        ("potion", 1),
+        ("potion", 1),
+    ];
+    let fallen = fallen.map(|(item, count)| (format!("minecraft:{item}"), count));
+    assert_eq!(seat.on_the_ground(), fallen);
+    drop(seat.server.state.set_block(location, STAND));
+    seat.open();
+    tick(&mut seat, 2);
+    assert_eq!(numbers(&seat), (0, 0));
+}
+
+fn awake(seat: &Seat) -> usize {
+    let chests = seat.server.state.config.chests.lock().unwrap();
+    chests.awake_stands().count()
+}
+
+/// Brewing waits for somebody near, as the furnaces do, and a stand with nothing to do is not looked
+/// at.
+#[test]
+fn a_stand_far_away_waits_and_an_idle_one_sleeps() {
+    let mixes = Mixes::recorded();
+    let mut seat = stand(&mixes, 1);
+    tick(&mut seat, 10);
+    assert_eq!(numbers(&seat), (391, 19));
+    let y = seat.server.y;
+    seat.order(&format!("tp @s 2000.5 {y} 0.5"));
+    tick(&mut seat, 50);
+    assert_eq!(seat.window, 0);
+    assert_eq!(awake(&seat), 1);
+    seat.order(&format!("tp @s 0.5 {y} 0.5"));
+    seat.open();
+    assert_eq!(numbers(&seat), (391, 19));
+    tick(&mut seat, 391);
+    assert_eq!((numbers(&seat), awake(&seat)), ((0, 19), 0));
+    let water = mixes.bottle(&seat, "potion", WATER);
+    put(&mut seat, 1, water);
+    tick(&mut seat, 1);
+    assert_eq!((numbers(&seat), awake(&seat)), ((400, 18), 1));
+}
+
+/// A stand that is set anew keeps its bottles, and the block shows them again.
+#[test]
+fn a_stand_set_anew_shows_its_bottles() {
+    let (x, z) = AT;
+    let mixes = Mixes::recorded();
+    let mut seat = stand(&mixes, 3);
+    seat.click(INGREDIENT, LEFT, MODE_QUICK_MOVE);
+    tick(&mut seat, 3);
+    assert_eq!((block(&mut seat), awake(&seat)), (220, 0));
+    let location = BlockPos {
+        x,
+        y: seat.server.y,
+        z,
+    };
+    assert!(seat.server.state.set_block(location, STAND).is_empty());
+    assert_eq!(block(&mut seat), STAND);
+    tick(&mut seat, 1);
+    assert_eq!(block(&mut seat), 220);
 }

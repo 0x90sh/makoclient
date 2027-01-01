@@ -7,11 +7,12 @@ use std::collections::{BTreeSet, HashMap};
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{ItemRegistry, MenuKind};
 
+use super::brewing::{BREW_TICKS, Brew, Brewed, INGREDIENT, MOST_FUEL, STAND, STAND_SLOTS};
 use super::doubled::is_chest;
 use super::furnace::{Cooker, STOVE_SLOTS, Stove};
 use super::item_data::{Budget, from_saved, to_saved};
 use super::recipes::RecipeBook;
-use super::save::{SavedContainerV774, SavedSlotV774, SavedStoveV774};
+use super::save::{SavedBrewV774, SavedContainerV774, SavedSlotV774, SavedStoveV774};
 
 pub const CHEST_SLOTS: usize = 27;
 pub const MAX_CONTAINERS: usize = 65_536;
@@ -41,6 +42,7 @@ impl Storage {
             "furnace" => "container.furnace",
             "blast_furnace" => "container.blast_furnace",
             "smoker" => "container.smoker",
+            STAND => "container.brewing",
             _ if self.second.is_some() => "container.chestDouble",
             _ => "container.chest",
         }
@@ -49,7 +51,7 @@ impl Storage {
 
 /// Whether a click on the block opens its window.
 pub fn stores_items(block: &str) -> bool {
-    has_lid(block) || block == "hopper" || Cooker::of(block).is_some()
+    has_lid(block) || matches!(block, "hopper" | STAND) || Cooker::of(block).is_some()
 }
 
 /// Whether the block sounds and moves when it is looked into.
@@ -64,6 +66,7 @@ pub fn menu_of(block: &str, double: bool) -> i32 {
         Some(Cooker::BlastFurnace) => MenuKind::BlastFurnace,
         Some(Cooker::Smoker) => MenuKind::Smoker,
         None if block == "hopper" => MenuKind::Hopper,
+        None if block == STAND => MenuKind::BrewingStand,
         None => MenuKind::Generic {
             rows: if double { 6 } else { 3 },
         },
@@ -75,6 +78,10 @@ pub fn menu_of(block: &str, double: bool) -> i32 {
 pub struct ChestStore {
     chests: HashMap<BlockKey, Vec<Slot>>,
     stoves: HashMap<BlockKey, Stove>,
+    /// Brewing stands at work or with fuel left.
+    brews: HashMap<BlockKey, Brew>,
+    /// The stands in which the next tick may do something.
+    awake: BTreeSet<BlockKey>,
 }
 
 impl ChestStore {
@@ -105,20 +112,24 @@ impl ChestStore {
 
     /// Every block that has something to keep.
     fn keys(&self) -> BTreeSet<BlockKey> {
-        let all = self.chests.keys().chain(self.stoves.keys());
-        all.copied().collect()
+        let others = self.stoves.keys().chain(self.brews.keys());
+        self.chests.keys().chain(others).copied().collect()
     }
 
     /// Whether the block at `key` can keep something. A save takes no more than `MAX_CONTAINERS`.
     pub fn has_room(&self, key: BlockKey) -> bool {
-        let known = self.chests.contains_key(&key) || self.stoves.contains_key(&key);
-        let most = self.chests.len() + self.stoves.len();
+        let known = self.chests.contains_key(&key)
+            || self.stoves.contains_key(&key)
+            || self.brews.contains_key(&key);
+        let most = self.chests.len() + self.stoves.len() + self.brews.len();
         known || most < MAX_CONTAINERS || self.keys().len() < MAX_CONTAINERS
     }
 
     /// Empties the block at `key` (broken): returns the stacks to drop.
     pub fn take(&mut self, key: BlockKey) -> Vec<Slot> {
         self.stoves.remove(&key);
+        self.brews.remove(&key);
+        self.awake.remove(&key);
         self.chests
             .remove(&key)
             .unwrap_or_default()
@@ -172,6 +183,39 @@ impl ChestStore {
         stove.lit()
     }
 
+    pub(super) fn brew(&self, key: BlockKey) -> Brew {
+        self.brews.get(&key).copied().unwrap_or_default()
+    }
+
+    /// Lets the stand at `key` look into its slots in the next tick.
+    pub(super) fn wake_stand(&mut self, key: BlockKey) {
+        self.awake.insert(key);
+    }
+
+    pub(super) fn awake_stands(&self) -> impl Iterator<Item = BlockKey> + use<'_> {
+        self.awake.iter().copied()
+    }
+
+    pub(super) fn tick_stand(&mut self, key: BlockKey, items: &ItemRegistry) -> Brewed {
+        let mut brew = self.brew(key);
+        let mut rows = self.slots(key);
+        let mut slots: [Slot; STAND_SLOTS] = std::array::from_fn(|slot| rows[slot].clone());
+        let brewed = brew.tick(&mut slots, items);
+        if rows[..STAND_SLOTS] != slots {
+            rows[..STAND_SLOTS].clone_from_slice(&slots);
+            self.set(key, &rows);
+        }
+        if !brew.goes_on(&slots, items) {
+            self.awake.remove(&key);
+        }
+        if brew.left == 0 && brew.fuel == 0 {
+            self.brews.remove(&key);
+        } else {
+            self.brews.insert(key, brew);
+        }
+        brewed
+    }
+
     pub fn len(&self) -> usize {
         self.chests.len()
     }
@@ -214,9 +258,22 @@ impl ChestStore {
                             experience_hundredths: (f64::from(stove.experience) * 100.0).round()
                                 as i64,
                         }),
+                    brewing: (self.brews.contains_key(&key) || self.awake.contains(&key)).then(
+                        || {
+                            let brew = self.brew(key);
+                            SavedBrewV774 {
+                                left: brew.left,
+                                fuel: brew.fuel,
+                            }
+                        },
+                    ),
                 }
             })
-            .filter(|container| !container.items.is_empty() || container.furnace.is_some())
+            .filter(|container| {
+                !container.items.is_empty()
+                    || container.furnace.is_some()
+                    || container.brewing.is_some()
+            })
             .collect()
     }
 
@@ -234,6 +291,17 @@ impl ChestStore {
             }
             let [x, y, z] = container.position;
             store.set((x, y, z), &slots);
+            if let Some(brewing) = &container.brewing {
+                let brew = Brew {
+                    left: brewing.left.clamp(0, BREW_TICKS),
+                    fuel: brewing.fuel.clamp(0, MOST_FUEL),
+                    ingredient: slots[INGREDIENT].item_id,
+                };
+                if brew.left > 0 || brew.fuel > 0 {
+                    store.brews.insert((x, y, z), brew);
+                }
+                store.wake_stand((x, y, z));
+            }
             if let Some(furnace) = &container.furnace {
                 let value = |value: i32| value.clamp(0, MAX_STOVE_VALUE);
                 let experience = furnace.experience_hundredths.clamp(0, MAX_STOVE_EXPERIENCE);
@@ -379,6 +447,62 @@ mod tests {
         assert_eq!(restored.stove((4, 5, 6)), stove);
     }
 
+    #[test]
+    fn a_stand_keeps_its_work_and_sleeps_when_it_has_none() {
+        let items = ItemRegistry::from_items_report(
+            br#"{"minecraft:air": {}, "minecraft:blaze_powder": {}, "minecraft:sugar": {}}"#,
+        )
+        .unwrap();
+        let stack = |name: &str, count: i32| Slot {
+            count,
+            item_id: i32::from(items.index(name).unwrap()),
+            ..Slot::empty()
+        };
+        let at = (4, 5, 6);
+        let through_the_save = |store: &ChestStore| {
+            let text = serde_json::to_string(&store.to_saved(&items)).unwrap();
+            let saved: Vec<SavedContainerV774> = serde_json::from_str(&text).unwrap();
+            ChestStore::restore(&saved, &items)
+        };
+        let mut rows = vec![Slot::empty(); CHEST_SLOTS];
+        rows[4] = stack("minecraft:blaze_powder", 2);
+        let mut store = ChestStore::new();
+        store.set(at, &rows);
+        store.wake_stand(at);
+        // Saved before the first tick, it still takes its fuel after the load.
+        store = through_the_save(&store);
+        assert_eq!(store.awake_stands().collect::<Vec<_>>(), [at]);
+        store.tick_stand(at, &items);
+        assert_eq!(
+            (store.brew(at).fuel, store.slots(at)[4].count),
+            (MOST_FUEL, 1)
+        );
+        assert_eq!(store.awake_stands().count(), 0, "nothing to brew");
+
+        rows[3] = stack("minecraft:sugar", 1);
+        store.set(at, &rows);
+        let brew = Brew {
+            left: 77,
+            fuel: 5,
+            ingredient: rows[3].item_id,
+        };
+        store.brews.insert(at, brew);
+        assert_eq!(through_the_save(&store).brew(at), brew);
+        let mut saved = store.to_saved(&items);
+        saved[0].brewing = Some(SavedBrewV774 {
+            left: i32::MAX,
+            fuel: -3,
+        });
+        let brew = ChestStore::restore(&saved, &items).brew(at);
+        assert_eq!((brew.left, brew.fuel), (BREW_TICKS, 0));
+
+        // Fuel alone stays, and nothing of it is left for the next stand.
+        store.set(at, &[]);
+        assert_eq!(through_the_save(&store).brew(at).fuel, 5);
+        store.take(at);
+        assert!(store.to_saved(&items).is_empty());
+    }
+
     /// The reader takes no more containers than that, so there must not be more, whatever they keep.
     #[test]
     fn a_full_store_takes_nothing_new() {
@@ -389,10 +513,16 @@ mod tests {
         }];
         let mut store = ChestStore::new();
         for x in 0..MAX_CONTAINERS as i32 {
-            if x % 2 == 0 {
-                store.set((x, 0, 0), &dirt);
-            } else {
-                store.wake_stove((x, 0, 0));
+            match x % 3 {
+                0 => store.set((x, 0, 0), &dirt),
+                1 => store.wake_stove((x, 0, 0)),
+                _ => {
+                    let fuel = Brew {
+                        fuel: 1,
+                        ..Brew::default()
+                    };
+                    store.brews.insert((x, 0, 0), fuel);
+                }
             }
         }
         // More of a block that is known already.
@@ -425,6 +555,9 @@ mod tests {
         assert!(stores_items("hopper") && !has_lid("hopper"));
         assert_eq!(menu_of("hopper", false), MenuKind::Hopper.id());
         assert_eq!(MenuKind::Hopper.container_slots(), 5);
+        assert!(stores_items(STAND) && !has_lid(STAND));
+        assert_eq!(one.title(STAND), "container.brewing");
+        assert_eq!(menu_of(STAND, false), MenuKind::BrewingStand.id());
         assert!(!stores_items("crafting_table"));
     }
 }

@@ -86,14 +86,14 @@ pub struct Stove {
     pub input: i32,
 }
 
-fn name_of<'a>(items: &'a ItemRegistry, slot: &Slot) -> Option<&'a str> {
+pub(super) fn name_of<'a>(items: &'a ItemRegistry, slot: &Slot) -> Option<&'a str> {
     let id = u16::try_from(slot.item_id)
         .ok()
         .filter(|_| !slot.is_empty())?;
     items.name(id)
 }
 
-fn spend(slot: &mut Slot) {
+pub(super) fn spend(slot: &mut Slot) {
     slot.count -= 1;
     if slot.count <= 0 {
         *slot = Slot::empty();
