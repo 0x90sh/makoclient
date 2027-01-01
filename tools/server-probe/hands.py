@@ -43,6 +43,8 @@ DOWN, UP, NORTH, SOUTH, WEST, EAST = range(6)
 CURSOR = {DOWN: (0.5, 0, 0.5), UP: (0.5, 1, 0.5), NORTH: (0.5, 0.75, 0), SOUTH: (0.5, 0.75, 1), WEST: (0, 0.75, 0.5), EAST: (1, 0.75, 0.5)}
 # From three blocks away and 1.62 above the floor this looks at the middle of the floor below the clicked block.
 PITCH = 28.37
+# The same from the lower eyes of a player who sneaks.
+SNEAK_PITCH = 22.95
 QUIET = {
     0x2B, 0x6F, 0x2F, 0x2C, 0x25, 0x0B, 0x0C, 0x0D, 0x44, 0x43, 0x33, 0x34, 0x35, 0x36, 0x23, 0x51, 0x5C, 0x66, 0x65, 0x81,
     0x82, 0x4C, 0x7D, 0x7E, 0x48, 0x49, 0x4A, 0x80, 0x00, 0x21,
@@ -360,7 +362,7 @@ class Probe:
             if how in ("on", "both"):
                 a.use_on(hand, place, face, case.get("cursor", CURSOR[face]), case.get("inside", False))
             if how in ("item", "both"):
-                a.use(hand, case.get("yaw", 0.0), case.get("pitch", PITCH))
+                a.use(hand, case.get("yaw", 0.0), case.get("pitch", SNEAK_PITCH if case.get("sneak") else PITCH))
             if how == "hit":
                 a.hit(place, face)
             if how == "entity":
@@ -503,7 +505,7 @@ def answers(probe):
                 probe.click({"blocks": {"0 0 0": state, "0 1 0": "stone"}, "item": item, "face": NORTH, "keep": True, "ticks": 2})
     for state in states(probe, "bell"):
         for face in range(6):
-            for height in (0.3, 0.8, 0.82, 0.9):
+            for height in (0.3, 0.8, 0.81, 0.8124, 0.8125, 0.82, 0.9):
                 cursor = list(CURSOR[face])
                 cursor[1] = cursor[1] if face < 2 else height
                 probe.click({"blocks": {"0 0 0": state}, "item": "stone 3", "face": face, "cursor": cursor, "ticks": 2, "keep": True})
@@ -668,13 +670,14 @@ def pour(probe):
             shift = 0 if mode == "survival" else -0.5
             probe.console(f"tp Alice 0.5 99.88 {place + shift} 0 0")
             probe.click({"blocks": {"0 1 0": "stone"}, "item": "water_bucket", "how": "item", "pitch": 0.0, "mode": mode, "keep": True, "z": place + shift})
+    # Killed fish stay where they are while nothing ticks, and a lily pad does not go where somebody is.
+    probe.ask("tick unfreeze")
     probe.move("tp Alice 0.5 100 -0.5 0 0")
     for item in ("lily_pad 3", "frogspawn 3"):
         for block in ("water", "water[level=3]", "ice", "frosted_ice", "oak_slab[type=top,waterlogged=true]", "oak_slab[waterlogged=true]", "lava", "stone", "seagrass", "kelp", "bubble_column", "packed_ice"):
             for above in ("air", "short_grass", "stone", "snow", "lily_pad"):
                 for how in ("item", "on"):
                     probe.click({"blocks": {"0 0 0": block, "0 1 0": above}, "item": item, "how": how, "keep": True})
-    probe.ask("tick unfreeze")
     for item in ("water_bucket", "lava_bucket"):
         for block in ("stone", "oak_slab", "air"):
             probe.click({"blocks": {"0 0 0": block}, "item": item, "how": "item", "keep": True, "ticks": 40})
