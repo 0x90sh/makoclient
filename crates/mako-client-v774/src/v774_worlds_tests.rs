@@ -403,7 +403,8 @@ fn the_keys_walk_the_edit_screen() {
     walk(&mut screen, PLAIN, &up.map(|spot| (U, spot)));
 }
 
-/// `b6_delete`: nothing is chosen before a key is, so Enter alone deletes nothing by mistake.
+/// `b6_delete`, and `a_return` of `1.21.11-worlds-enter` (run 53174713403): Enter does nothing
+/// before a button is chosen.
 #[test]
 fn the_keys_walk_the_question_before_a_world_is_deleted() {
     use KeyCode::{ArrowDown as D, ArrowLeft as L, ArrowRight as R, ArrowUp as U, Tab as T};
@@ -411,6 +412,11 @@ fn the_keys_walk_the_question_before_a_world_is_deleted() {
     let mut screen = two_worlds(dir.path());
     click(&mut screen, Button::Delete);
     assert_eq!(screen.focused(), "none");
+    key(&mut screen, KeyCode::Enter);
+    assert_eq!(
+        (&screen.page, screen.focused().as_str()),
+        (&Page::Delete, "none")
+    );
     walk(
         &mut screen,
         PLAIN,
@@ -552,4 +558,41 @@ fn the_keyboard_leaves_out_what_is_grey() {
     let down = ["Folder", "Backup", "BackupsFolder", "Cancel", "Cancel"];
     walk(&mut screen, PLAIN, &down.map(|spot| (D, spot)));
     walk(&mut screen, PLAIN, &[(U, "BackupsFolder")]);
+}
+
+/// `a_return`.
+#[test]
+fn the_search_is_still_there_after_another_screen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = two_worlds(dir.path());
+    let field = search_rect(SIZE.0);
+    screen.press((field.x + 50.0, field.y + 5.0), SIZE);
+    screen.key(KeyCode::KeyB, Some("beta"), PLAIN, SIZE);
+    for button in [Button::Edit, Button::Recreate] {
+        click(&mut screen, button);
+        key(&mut screen, KeyCode::Escape);
+        assert_eq!(screen.typed().unwrap().0, "beta", "{button:?}");
+        assert_eq!(screen.selected_folder().as_deref(), Some("mako-beta"));
+    }
+    click(&mut screen, Button::Edit);
+    screen.key(KeyCode::KeyX, Some("x"), PLAIN, SIZE);
+    key(&mut screen, KeyCode::Enter);
+    assert_eq!(screen.typed().unwrap().0, "beta");
+    assert_eq!(screen.selected_meta().unwrap().name, "Mako Betax");
+}
+
+/// `a3_edit`, its `41_space_enter`: the list shows the folder in the place of a blank name.
+#[test]
+fn enter_saves_a_blank_name_as_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = two_worlds(dir.path());
+    click(&mut screen, Button::Edit);
+    for _ in 0.."Mako Beta".len() {
+        key(&mut screen, KeyCode::Backspace);
+    }
+    screen.key(KeyCode::Space, Some(" "), PLAIN, SIZE);
+    assert!(!screen.enabled(Button::Save));
+    key(&mut screen, KeyCode::Enter);
+    assert_eq!(screen.page, Page::List);
+    assert_eq!(screen.selected_meta().unwrap().name, "mako-beta");
 }
