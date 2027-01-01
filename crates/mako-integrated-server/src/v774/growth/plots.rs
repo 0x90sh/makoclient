@@ -148,11 +148,13 @@ impl Plot {
 }
 
 /// A small world of its own.
+#[derive(Clone)]
 pub(super) struct Map {
     height: i32,
     states: Vec<BlockState>,
     light: Vec<u8>,
     pub rain: bool,
+    pub broken: Vec<BlockState>,
 }
 
 impl Map {
@@ -163,6 +165,7 @@ impl Map {
             states: vec![AIR; cells],
             light: vec![0; cells],
             rain: false,
+            broken: Vec::new(),
         }
     }
 
@@ -228,11 +231,18 @@ impl Map {
     /// The same, for a block that may ask for fewer. How many it were.
     #[track_caller]
     pub(super) fn tick_at_most(&mut self, at: Cell, numbers: &[f64]) -> usize {
+        let asked = self.tick_with(at, numbers);
+        assert!(asked <= numbers.len(), "asked for {asked} numbers");
+        asked
+    }
+
+    /// The same; zeros follow after the last number.
+    pub(super) fn tick_with(&mut self, at: Cell, numbers: &[f64]) -> usize {
         let mut asked = 0;
         let state = self.block(at).unwrap();
         random_tick(rules(), self, at, state, &mut || {
             asked += 1;
-            numbers[asked - 1]
+            numbers.get(asked - 1).copied().unwrap_or(0.0)
         });
         asked
     }
@@ -266,6 +276,12 @@ impl Ground for Map {
         if let Some(index) = self.index(at) {
             self.states[index] = state;
         }
+    }
+
+    fn break_naturally(&mut self, at: Cell) {
+        let state = self.block(at);
+        self.broken.extend(state);
+        self.set(at, AIR);
     }
 }
 

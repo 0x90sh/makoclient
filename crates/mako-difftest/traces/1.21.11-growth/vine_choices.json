@@ -1,0 +1,122 @@
+{
+ "run": 53178696559,
+ "cases": {
+  "ns both walls": {
+   "vines": 1248,
+   "after_one_random_tick": {
+    "0 -1 0 north+south": 45,
+    "-1 0 0 north": 40,
+    "1 0 0 south": 39,
+    "0 -1 0 north": 34,
+    "0 -1 0 south": 29
+   }
+  },
+  "ns both corners": {
+   "vines": 1248,
+   "after_one_random_tick": {
+    "-1 0 -1 east": 55,
+    "0 -1 0 north+south": 51,
+    "1 0 1 west": 47,
+    "0 -1 0 north": 32,
+    "0 -1 0 south": 32
+   }
+  },
+  "ns wall at -1 and corner at 1": {
+   "vines": 1248,
+   "after_one_random_tick": {
+    "1 0 0 north": 49,
+    "-1 0 0 north": 42,
+    "0 -1 0 north+south": 42,
+    "0 -1 0 south": 34,
+    "0 -1 0 north": 25
+   }
+  },
+  "ew both walls": {
+   "vines": 1248,
+   "after_one_random_tick": {
+    "0 0 -1 east": 47,
+    "0 0 1 west": 40,
+    "0 -1 0 east+west": 34,
+    "0 -1 0 west": 33,
+    "0 -1 0 east": 27
+   }
+  },
+  "ew both corners": {
+   "vines": 1248,
+   "after_one_random_tick": {
+    "-1 0 1 north": 57,
+    "0 -1 0 east": 46,
+    "1 0 -1 south": 38,
+    "0 -1 0 west": 31,
+    "0 -1 0 east+west": 24
+   }
+  },
+  "ew wall at -1 and corner at 1": {
+   "vines": 1248,
+   "after_one_random_tick": {
+    "0 0 -1 west": 51,
+    "0 0 1 west": 50,
+    "0 -1 0 east+west": 43,
+    "0 -1 0 east": 38,
+    "0 -1 0 west": 32
+   }
+  },
+  "second side with 0": {
+   "vines": 1248,
+   "after_one_random_tick": {
+    "0 0 0 south+west": 57,
+    "0 -1 0 west": 50,
+    "-1 0 -1 south": 47
+   }
+  },
+  "second side with 4": {
+   "vines": 1248,
+   "after_one_random_tick": {
+    "0 -1 0 west": 47
+   }
+  },
+  "above air": {
+   "vines": 1872,
+   "after_one_random_tick": {
+    "0 -1 0 west": 82,
+    "-1 0 -1 south": 68,
+    "-1 0 1 north": 56,
+    "0 1 0 west": 41
+   }
+  },
+  "above vine[west=true]": {
+   "vines": 1872,
+   "after_one_random_tick": {
+    "0 -1 0 west": 108,
+    "-1 0 1 north": 84,
+    "-1 1 1 north": 78,
+    "-1 1 -1 south": 75,
+    "-1 0 -1 south": 63
+   }
+  },
+  "above short_grass": {
+   "vines": 1872,
+   "after_one_random_tick": {
+    "0 -1 0 west": 113,
+    "-1 0 1 north": 82,
+    "-1 0 -1 south": 82
+   }
+  },
+  "above oak_slab[type=top]": {
+   "vines": 1872,
+   "after_one_random_tick": {
+    "0 -1 0 west": 100,
+    "-1 0 1 north": 75,
+    "-1 0 -1 south": 74
+   }
+  },
+  "above water": {
+   "vines": 1872,
+   "after_one_random_tick": {
+    "0 -1 0 west": 112,
+    "-1 0 1 north": 88,
+    "-1 0 -1 south": 82
+   }
+  }
+ }
+}

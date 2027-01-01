@@ -32,6 +32,8 @@ pub struct Growth {
     pub changed: Vec<Cell>,
     /// Farmland that became a whole block in it: who stands there is inside the block now.
     pub raised: Vec<Cell>,
+    /// What broke in it.
+    pub broken: Vec<(Cell, BlockState)>,
 }
 
 struct Loaded<'a> {
@@ -41,6 +43,7 @@ struct Loaded<'a> {
     darkening: u8,
     changed: &'a mut Vec<Cell>,
     raised: &'a mut Vec<Cell>,
+    broken: &'a mut Vec<(Cell, BlockState)>,
 }
 
 impl Ground for Loaded<'_> {
@@ -87,6 +90,13 @@ impl Ground for Loaded<'_> {
             }
         }
     }
+
+    fn break_naturally(&mut self, at: Cell) {
+        if let Some(state) = self.block(at) {
+            self.broken.push((at, state));
+            self.set(at, AIR);
+        }
+    }
 }
 
 impl Growth {
@@ -109,6 +119,7 @@ impl Growth {
             darkening: 0,
             changed: Vec::new(),
             raised: Vec::new(),
+            broken: Vec::new(),
         }
     }
 
@@ -125,6 +136,7 @@ impl Growth {
     pub fn tick(&mut self, world: &mut ServerWorld, speed: u32, radius: i32) {
         self.changed.clear();
         self.raised.clear();
+        self.broken.clear();
         let begun = Instant::now();
         let radius = radius.max(0);
         let side = radius as usize * 2 + 1;
@@ -187,6 +199,7 @@ impl Growth {
             darkening: self.darkening,
             changed: &mut self.changed,
             raised: &mut self.raised,
+            broken: &mut self.broken,
         };
         for pick in 1..=speed {
             let cell = (self.rng.unit() * SECTION_BLOCKS) as i32;
