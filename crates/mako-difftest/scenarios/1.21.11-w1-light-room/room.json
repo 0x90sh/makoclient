@@ -7,7 +7,7 @@
  "harness_hold_player": true,
  "start": {
   "x": 0.5,
-  "y": 20.0,
+  "y": 84.0,
   "z": -4.5,
   "yaw": 0.0,
   "pitch": 22.0
@@ -16,12 +16,12 @@
   {
    "from": [
     0,
-    19,
+    83,
     -5
    ],
    "to": [
     0,
-    19,
+    83,
     -5
    ],
    "state": "minecraft:stone_bricks"
