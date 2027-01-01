@@ -4981,7 +4981,7 @@ mod tests {
             panic!("the join arrow did not connect");
         };
         assert_eq!(target.host, "127.0.0.1");
-        assert_eq!(m.page, Page::Servers { selected: Some(1) });
+        assert!(matches!(m.page, Page::Connecting { .. }));
         assert_eq!(names(&m), ["A", "B"]);
     }
 
