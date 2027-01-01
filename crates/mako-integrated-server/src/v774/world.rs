@@ -1011,6 +1011,11 @@ impl ServerWorld {
         chunk
     }
 
+    #[cfg(test)]
+    pub fn chunk_sections_for_cost(&mut self, cx: i32, cz: i32) -> Vec<Section> {
+        self.column(cx, cz).to_vec()
+    }
+
     pub fn chunk_positions(&self) -> Vec<(i32, i32)> {
         match &self.ground {
             Ground::Flat(world) => world.chunk_positions().collect(),

@@ -1,3 +1,6 @@
+#[cfg(test)]
+extern crate self as mako_integrated_server;
+
 mod archive;
 mod arena;
 mod blocks;
