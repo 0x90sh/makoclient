@@ -1139,7 +1139,7 @@ impl VersionJar {
         let sheet_side = side * 16;
         let height_px = side * rows;
         let mut rgba = vec![0u8; sheet_side * height_px * 4];
-        decode_batched(files, |(cell, frame), image| {
+        decode_batched(files.into_iter(), |(cell, frame), image| {
             let Ok(image) = image else {
                 return;
             };
