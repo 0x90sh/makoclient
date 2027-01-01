@@ -307,3 +307,22 @@ fn a_command_puts_the_state_that_the_real_one_puts() {
         });
     }
 }
+
+#[test]
+fn measure_chains() {
+    use super::block_tests::timed;
+    for scene in ["million", "weights"] {
+        for round in 0..4 {
+            let mut stage = Stage::set(ORDER, scene).with(&STAND_INS);
+            for y in 5..=100 {
+                let block = match (scene, y % 2) { ("weights", 0) => "lever[face=floor,facing=north,powered=true]", _ => "rail" };
+                stage.run(&format!("fill -32 {y} 10 31 {y} 41 {block} strict"));
+            }
+            let world = &mut stage.state.world;
+            timed(&format!("{scene} chain alone {round}"), || { world.command_sets((-32, 5, 10), AIR, &[], Instead::Replace); });
+            timed(&format!("{scene} sending {round}"), || stage.state.send_happened());
+        }
+    }
+    let mut stage = Stage::set(ORDER, "million").with(&STAND_INS);
+    timed("1000000 times nothing to send", || (0..1_000_000).for_each(|_| stage.state.send_happened()));
+}
