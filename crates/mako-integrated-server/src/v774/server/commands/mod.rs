@@ -7,13 +7,13 @@ use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::{
     COMMAND_NODE_ARGUMENT, COMMAND_NODE_LITERAL, COMMAND_NODE_ROOT, CommandNode, CommandProperties,
 };
-use mako_protocol::v774::slot::Slot;
 use mako_world_v774::AIR;
 
 mod block;
 mod fill;
 mod info;
 mod item;
+mod items;
 mod mode;
 mod node;
 mod parse;
@@ -22,23 +22,19 @@ mod time;
 mod who;
 mod words;
 
-use self::item::in_brackets;
 use self::node::Node;
 use self::parse::{Command, Instead, parse, words};
 use self::who::{Target, find};
 use self::words::{Parsed, Refusal, Words, refusal_lines};
 use super::State;
 use super::chat::{Said, Way};
-use crate::v774::commands::{text, tr};
+use crate::v774::commands::tr;
 use crate::v774::mobs::Difficulty;
 use crate::v774::session::{Output, SessionError};
 
-/// `/give` hands over at most this many full stacks (recorded: 6400 of stone).
-const MAX_GIVEN_STACKS: i32 = 100;
-
 type Answer = Result<Vec<Nbt>, Refusal>;
 
-const GROUPS: &[&[Entry]] = &[info::ENTRIES, mode::ENTRIES, time::ENTRIES];
+const GROUPS: &[&[Entry]] = &[info::ENTRIES, items::ENTRIES, mode::ENTRIES, time::ENTRIES];
 
 struct Entry {
     /// The command and its other names.
@@ -151,44 +147,6 @@ impl State {
         out: &mut Output,
     ) -> Result<Answer, SessionError> {
         match command {
-            Command::Give(who, item, count) => {
-                let found = find!(self, source, &who);
-                Ok(self.give(source, &found, &item, count, out)?)
-            }
-            Command::Clear(who, item, most) => {
-                let found = find!(self, source, &who);
-                let item = item
-                    .and_then(|name| self.config.items.index(&name))
-                    .map(i32::from);
-                let mut taken = 0;
-                self.each_player(source, &found, out, |session, _, out| {
-                    taken += session.take_items(item, most, out)?;
-                    Ok(true)
-                })?;
-                if taken == 0 {
-                    let mut with = Vec::new();
-                    let key = if let [target] = found[..] {
-                        // Only the bare name here, without hover and click (recorded).
-                        let name = match target {
-                            Target::Player(player) => self.peers.get(&player),
-                            Target::Mob(_) => None,
-                        };
-                        let name = name.map_or("", |peer| peer.session.name());
-                        with.push(Nbt::String(name.into()));
-                        "clear.failed.single"
-                    } else {
-                        with.push(Nbt::Int(found.len() as i32));
-                        "clear.failed.multiple"
-                    };
-                    return Ok(Err(refuse(key, with)));
-                }
-                let key = if most == Some(0) {
-                    "commands.clear.test"
-                } else {
-                    "commands.clear.success"
-                };
-                one(self.about(key, vec![Nbt::Int(taken)], &found))
-            }
             Command::AddExperience {
                 who,
                 amount,
@@ -399,46 +357,6 @@ impl State {
             }
         }
         Ok(found.to_vec())
-    }
-
-    fn give(
-        &mut self,
-        source: &Source,
-        found: &[Target],
-        name: &str,
-        count: i32,
-        out: &mut Output,
-    ) -> Result<Answer, SessionError> {
-        let items = self.config.items.clone();
-        let Some((index, entry)) = items.index(name).zip(items.by_name(name)) else {
-            return Ok(Err(refuse("argument.item.id.invalid", vec![text(name)])));
-        };
-        let shown = in_brackets(name, entry);
-        let stack = entry.max_stack_size.max(1);
-        let most = stack.saturating_mul(MAX_GIVEN_STACKS);
-        if count > most {
-            let with = vec![Nbt::Int(most), shown];
-            return Ok(Err(refuse("commands.give.failed.toomanyitems", with)));
-        }
-        self.each_player(source, found, out, |session, _, out| {
-            let mut left = count;
-            while left > 0 {
-                let part = Slot {
-                    count: left.min(stack),
-                    item_id: i32::from(index),
-                    added: Vec::new(),
-                    removed: Vec::new(),
-                };
-                left -= part.count;
-                let rest = session.give(part, out)?;
-                if !rest.is_empty() {
-                    session.throw(rest, out);
-                }
-            }
-            Ok(true)
-        })?;
-        let with = vec![Nbt::Int(count), shown];
-        Ok(Ok(vec![self.about("commands.give.success", with, found)]))
     }
 }
 
