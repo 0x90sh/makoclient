@@ -12,9 +12,11 @@ use mako_world_v774::{AIR, ItemEntry};
 mod block;
 mod fill;
 mod parse;
+mod words;
 
 pub(in crate::v774) use self::parse::tree;
-use self::parse::{Clock, Command, Instead, Names, Place, Refusal, Who, parse, refusal_lines};
+use self::parse::{Clock, Command, Instead, Names, Place, Who, parse};
+use self::words::{Refusal, TICKS_PER_DAY, refusal_lines};
 use super::chat::{Said, Way};
 use super::{Peer, State};
 use crate::save::GameMode;
@@ -23,7 +25,6 @@ use crate::v774::mobs::{Difficulty, Mob};
 use crate::v774::session::{Output, Phase, PlayerMode, Session, SessionError};
 use crate::v774::world::ServerWorld;
 
-const TICKS_PER_DAY: i64 = 24_000;
 /// `/give` hands over at most this many full stacks (recorded: 6400 of stone).
 const MAX_GIVEN_STACKS: i32 = 100;
 const CLOCK_WRAP: i64 = 1 << 31;
