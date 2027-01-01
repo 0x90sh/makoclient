@@ -11,7 +11,7 @@ use mako_world_v774::AIR;
 use super::super::State;
 use super::block::TypedBlock;
 use super::parse::{Fill, Instead, Shape};
-use super::{Answer, refuse};
+use super::{Answer, Source, refuse};
 use crate::v774::commands::tr;
 use crate::v774::session::{Output, Phase, SessionError};
 
@@ -35,13 +35,13 @@ impl State {
 
     pub(super) fn fill(
         &mut self,
-        id: u64,
+        source: &Source,
         fill: &Fill,
         out: &mut Output,
     ) -> Result<Answer, SessionError> {
         let corners = fill
             .corners
-            .map(|corner| self.resolve(id, corner).map(|v| v.floor() as i32));
+            .map(|corner| self.resolve(source, corner).map(|v| v.floor() as i32));
         for [x, y, z] in corners {
             if !self.is_loaded(x, z) {
                 return Ok(Err(refuse("argument.pos.unloaded", Vec::new())));
@@ -93,7 +93,7 @@ impl State {
                     let pos = BlockPos { x, y, z };
                     if fill.instead == Instead::Destroy {
                         let held = self.empty(pos);
-                        if let Some(peer) = self.peers.get_mut(&id) {
+                        if let Some(peer) = self.peers.get_mut(&source.player) {
                             peer.session.break_open(before, held, pos, out)?;
                         }
                     }
