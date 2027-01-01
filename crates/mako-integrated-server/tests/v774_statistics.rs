@@ -5,12 +5,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use mako_integrated_server::v774::{
-    BUILT_IN, DATA_DIR, EntityIds, FlatBlocks, GameData, LocalConnection, LocalServer, MobKind,
-    RecipeBook, SavesV774, ServerConfig, WorldTypeV774,
+    BUILT_IN, DATA_DIR, EntityIds, FlatBlocks, GameData, ItemPatch, LocalConnection, LocalServer,
+    MobKind, PlayerDataV774, RecipeBook, SavedItemV774, SavedSlotV774, SavesV774, ServerConfig,
+    WorldTypeV774, read_player, write_player,
 };
 use mako_integrated_server::{GameMode, now_ms};
 use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
@@ -88,6 +89,8 @@ struct Game {
     block_names: Vec<String>,
     item_names: Vec<String>,
 }
+
+static GAME: LazyLock<Game> = LazyLock::new(Game::new);
 
 impl Game {
     fn new() -> Self {
@@ -238,8 +241,7 @@ fn entity_names() -> Vec<String> {
 
 type Counts = BTreeMap<String, i64>;
 
-struct Player<'a> {
-    game: &'a Game,
+struct Player {
     connection: LocalConnection,
     entity: i32,
     position: [f64; 3],
@@ -247,14 +249,15 @@ struct Player<'a> {
     state_id: i32,
     sequence: i32,
     answer: Option<Counts>,
+    /// The age of the world, once a second.
+    age: Option<i64>,
     counted: Counts,
     next: Instant,
 }
 
-impl<'a> Player<'a> {
-    fn join(game: &'a Game, server: &LocalServer) -> Self {
+impl Player {
+    fn join(server: &LocalServer) -> Self {
         let mut player = Self {
-            game,
             connection: server.connect().unwrap(),
             entity: 0,
             position: [0.0; 3],
@@ -262,6 +265,7 @@ impl<'a> Player<'a> {
             state_id: 0,
             sequence: 0,
             answer: None,
+            age: None,
             counted: Counts::new(),
             next: Instant::now(),
         };
@@ -352,6 +356,9 @@ impl<'a> Player<'a> {
                     self.state_id = set.state_id;
                 }
             }
+            play_cb::UpdateTime::ID => {
+                self.age = Some(play_cb::UpdateTime::decode(payload).unwrap().world_age);
+            }
             Statistics::ID => {
                 let answer = Statistics::decode(payload).unwrap();
                 self.answer = Some(self.read_answer(&answer));
@@ -367,9 +374,9 @@ impl<'a> Player<'a> {
             let kind = KINDS[at(entry.category_id)];
             let what = match kind {
                 "custom" => named(&CUSTOM)[at(entry.statistic_id)].clone(),
-                "mined" => self.game.block_names[at(entry.statistic_id)].clone(),
+                "mined" => GAME.block_names[at(entry.statistic_id)].clone(),
                 "killed" | "killed_by" => entity_names()[at(entry.statistic_id)].clone(),
-                _ => self.game.item_names[at(entry.statistic_id)].clone(),
+                _ => GAME.item_names[at(entry.statistic_id)].clone(),
             };
             let name = format!("minecraft:{kind}:{what}");
             let twice = counts.insert(name.clone(), i64::from(entry.value));
@@ -396,8 +403,8 @@ impl<'a> Player<'a> {
         }
     }
 
-    /// Every statistic the server has for the player.
-    fn statistics(&mut self) -> Counts {
+    /// What the server answers to a request.
+    fn answer(&mut self) -> Option<Counts> {
         self.answer = None;
         self.send(&play_sb::ClientCommand {
             action: ASK_STATISTICS,
@@ -406,22 +413,28 @@ impl<'a> Player<'a> {
         while self.answer.is_none() && Instant::now() < end {
             self.until(Instant::now() + Duration::from_millis(5));
         }
-        self.answer
-            .take()
-            .expect("the server does not answer a request for the statistics")
+        self.answer.take()
     }
 
-    /// What was counted since the last time.
-    fn counted_since(&mut self) -> Counts {
-        let now = self.statistics();
-        let before = std::mem::replace(&mut self.counted, now.clone());
-        now.into_iter()
-            .map(|(name, value)| {
-                let value = value - before.get(&name).unwrap_or(&0);
-                (name, value)
-            })
-            .filter(|(_, value)| *value != 0)
-            .collect()
+    /// How much everything in the next answer has grown.
+    fn counted_since(&mut self) -> Option<Counts> {
+        let answer = self.answer()?;
+        let grown = answer.into_iter().map(|(name, value)| {
+            let before = self.counted.insert(name.clone(), value).unwrap_or(0);
+            (name, value - before)
+        });
+        Some(grown.filter(|(_, value)| *value != 0).collect())
+    }
+
+    /// An answer, and the age of the world at that time.
+    fn answer_with_age(&mut self) -> (Counts, i64) {
+        self.age = None;
+        let end = Instant::now() + WAIT;
+        while self.age.is_none() && Instant::now() < end {
+            self.until(Instant::now() + Duration::from_millis(2));
+        }
+        let age = self.age.expect("the time of the world");
+        (self.answer().expect("an answer to the request"), age)
     }
 
     fn step(&mut self, step: &Value) {
@@ -571,7 +584,6 @@ impl<'a> Player<'a> {
 }
 
 struct World {
-    game: Game,
     dir: tempfile::TempDir,
     folder: String,
 }
@@ -590,25 +602,284 @@ impl World {
             )
             .unwrap();
         saves.set_commands(&folder, true).unwrap();
-        Self {
-            game: Game::new(),
-            dir,
-            folder,
-        }
+        Self { dir, folder }
     }
 
     fn open(&self) -> LocalServer {
-        let (blocks, items) = (self.game.blocks.clone(), self.game.items.clone());
+        let (blocks, items) = (GAME.blocks.clone(), GAME.items.clone());
         let saves = SavesV774::new(Some(self.dir.path().to_path_buf()));
         let target = saves
             .open_locked(&self.folder, blocks.clone(), items)
             .unwrap();
         let config = ServerConfig {
-            recipes: self.game.recipes.clone(),
-            data: Some(self.game.data.clone()),
+            recipes: GAME.recipes.clone(),
+            data: Some(GAME.data.clone()),
             one_player: true,
             ..ServerConfig::default()
         };
         LocalServer::spawn_saved(config, FlatBlocks::from_registry(&blocks), target).unwrap()
     }
+}
+
+/// The general statistics this test compares. What a player walks and fights comes later.
+const COMPARED: [&str; 4] = ["jump", "drop", "deaths", "leave_game"];
+const CLOCKS: [&str; 5] = [
+    "play_time",
+    "total_world_time",
+    "time_since_death",
+    "time_since_rest",
+    "sneak_time",
+];
+
+fn general(name: &str) -> String {
+    format!("minecraft:custom:minecraft:{name}")
+}
+
+fn compared(name: &str) -> bool {
+    !name.starts_with("minecraft:custom:") || COMPARED.iter().any(|one| name == general(one))
+}
+
+fn recorded(scene: &str) -> Vec<Value> {
+    let recording = read("1.21.11-statistics/statistics.json");
+    let scenes = recording["scenes"].as_array().unwrap();
+    let scene = scenes.iter().find(|s| s["name"] == scene).unwrap();
+    scene["steps"].as_array().unwrap().clone()
+}
+
+/// Plays a scene in a new world. What differs from the recording comes back, a line for each.
+fn play(scene: &str) -> Vec<String> {
+    let world = World::new();
+    let server = world.open();
+    let mut player = Player::join(&server);
+    for command in ["tp @s 0.5 -60 0.5", "time set 1000"] {
+        player.step(&json!(["cmd", command]));
+    }
+    player.step(&json!(["ground", 1]));
+    let mut wrong = Vec::new();
+    let mut asked = 0;
+    for step in recorded(scene) {
+        match step[0].as_str().unwrap() {
+            "stats" => {
+                player.tick(3);
+                let Some(mut ours) = player.counted_since() else {
+                    return vec![format!("{scene}: no answer to the request")];
+                };
+                ours.retain(|name, _| compared(name));
+                let real: Counts = step[1]
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .filter(|(name, _)| compared(name))
+                    .map(|(name, value)| (name.clone(), value.as_i64().unwrap()))
+                    .collect();
+                // The first answer holds what came before the scene.
+                if asked > 0 && ours != real {
+                    wrong.push(format!("{scene}, answer {asked}: {ours:?}, real {real:?}"));
+                }
+                asked += 1;
+            }
+            "is" => {
+                let at = |axis: usize| i32::try_from(step[1][axis].as_i64().unwrap()).unwrap();
+                let state = server.block(at(0), at(1), at(2)).unwrap();
+                let name = GAME.blocks.short_name(state.unwrap());
+                let there = name == step[2].as_str();
+                assert_eq!(
+                    Some(there),
+                    step[3].as_bool(),
+                    "{scene}: {step} is {name:?}"
+                );
+            }
+            "have" => {}
+            _ => player.step(&step),
+        }
+    }
+    server.shutdown().unwrap();
+    wrong
+}
+
+fn play_all(scenes: &[&str]) {
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let playing: Vec<_> = scenes
+            .iter()
+            .map(|scene| scope.spawn(move || play(scene)))
+            .collect();
+        playing
+            .into_iter()
+            .flat_map(|scene| scene.join().unwrap())
+            .collect()
+    });
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+fn jump(player: &mut Player) {
+    player.step(&json!(["move", [0.5, -59.58, 0.5], false]));
+    player.step(&json!(["move", [0.5, -60.0, 0.5], true]));
+}
+
+fn joined(world: &World) -> (LocalServer, Player) {
+    let server = world.open();
+    let mut player = Player::join(&server);
+    player.step(&json!(["cmd", "tp @s 0.5 -60 0.5"]));
+    player.step(&json!(["ground", 1]));
+    (server, player)
+}
+
+/// The real server tells everything once after the player came in, and after that only what has
+/// changed since the last answer, always with the whole number.
+#[test]
+fn an_answer_holds_what_changed_since_the_last_one() {
+    let world = World::new();
+    let (server, mut player) = joined(&world);
+    jump(&mut player);
+    let first = player.answer().expect("an answer to the request");
+    assert_eq!(first.get(&general("jump")), Some(&1), "{first:?}");
+    assert!(first.values().all(|&value| value > 0), "{first:?}");
+    player.tick(3);
+    let second = player.answer().unwrap();
+    let clocks = [
+        "play_time",
+        "total_world_time",
+        "time_since_death",
+        "time_since_rest",
+    ];
+    let mut clocks = clocks.map(general);
+    clocks.sort();
+    assert_eq!(second.keys().cloned().collect::<Vec<_>>(), clocks);
+    jump(&mut player);
+    let third = player.answer().unwrap();
+    assert_eq!(third.get(&general("jump")), Some(&2), "{third:?}");
+    server.shutdown().unwrap();
+}
+
+/// How late an answer may be, in ticks, when the computer is busy.
+const LATE: i64 = 5;
+
+fn close(left: i64, right: i64) -> bool {
+    (left - right).abs() <= LATE
+}
+
+#[test]
+fn the_clocks_count_every_tick_in_every_mode() {
+    let world = World::new();
+    let (server, mut player) = joined(&world);
+    let mut sneaked_before = 0;
+    for mode in ["survival", "creative", "spectator"] {
+        player.step(&json!(["cmd", format!("gamemode {mode} @s")]));
+        let (before, began) = player.answer_with_age();
+        player.step(&json!(["input", 0x20]));
+        player.tick(60);
+        player.step(&json!(["input", 0]));
+        let (after, ended) = player.answer_with_age();
+        for clock in &CLOCKS[..4] {
+            let clock = general(clock);
+            let passed = after[&clock] - before[&clock];
+            assert!(close(passed, ended - began), "{mode}: {clock} {passed}");
+        }
+        let sneaked = after[&general("sneak_time")] - sneaked_before;
+        assert!(close(sneaked, 61), "{mode}: sneaked for {sneaked}");
+        sneaked_before += sneaked;
+    }
+    server.shutdown().unwrap();
+}
+
+#[test]
+fn a_death_starts_two_clocks_again_and_one_of_them_waits_for_the_respawn() {
+    let world = World::new();
+    let (server, mut player) = joined(&world);
+    player.tick(40);
+    let before = player.answer().expect("an answer to the request");
+    assert!(before[&general("time_since_death")] > 40);
+    player.step(&json!(["cmd", "kill @s"]));
+    let (_, died) = player.answer_with_age();
+    player.tick(40);
+    let (dead, now) = player.answer_with_age();
+    assert!(!dead.contains_key(&general("time_since_death")), "{dead:?}");
+    let rested = dead[&general("time_since_rest")];
+    assert!((now - died..now - died + 30).contains(&rested), "{rested}");
+    player.step(&json!(["respawn"]));
+    let (alive, later) = player.answer_with_age();
+    let rested = alive[&general("time_since_rest")];
+    let lived = alive[&general("time_since_death")];
+    assert!(lived < rested && lived <= later - now + LATE, "{alive:?}");
+    assert!(
+        alive[&general("play_time")] > dead[&general("play_time")],
+        "{alive:?}"
+    );
+    server.shutdown().unwrap();
+}
+
+/// The numbers go on when the world is opened again, and leaving it is counted.
+#[test]
+fn the_statistics_are_kept_with_the_world() {
+    let world = World::new();
+    let (server, mut player) = joined(&world);
+    jump(&mut player);
+    let before = player.answer().expect("an answer to the request");
+    drop(player);
+    server.shutdown().unwrap();
+    for left in 1..=2 {
+        let (server, mut player) = joined(&world);
+        let after = player.answer().unwrap();
+        assert_eq!(after.get(&general("jump")), Some(&1), "{after:?}");
+        assert_eq!(after.get(&general("leave_game")), Some(&left), "{after:?}");
+        for clock in &CLOCKS[..4] {
+            let clock = general(clock);
+            assert!(after[&clock] > before[&clock], "{clock}: {after:?}");
+        }
+        drop(player);
+        server.shutdown().unwrap();
+    }
+}
+
+fn player_with_a_stone() -> PlayerDataV774 {
+    let mut data = PlayerDataV774::new();
+    data.experience = 7;
+    data.inventory.push(SavedSlotV774 {
+        slot: 3,
+        stack: SavedItemV774 {
+            item: "minecraft:stone".into(),
+            count: 5,
+            patch: ItemPatch::default(),
+        },
+    });
+    data
+}
+
+#[test]
+fn a_world_from_before_the_statistics_starts_them_at_zero() {
+    let world = World::new();
+    let dir = world.dir.path().join(&world.folder);
+    write_player(&dir, UUID, &player_with_a_stone()).unwrap();
+    let (server, mut player) = joined(&world);
+    let first = player.answer().expect("an answer to the request");
+    assert!(first[&general("play_time")] < 200, "{first:?}");
+    assert!(first.keys().all(|name| !compared(name)), "{first:?}");
+    drop(player);
+    server.shutdown().unwrap();
+    let kept = read_player(&dir, UUID).unwrap().unwrap();
+    let before = player_with_a_stone();
+    assert_eq!(
+        (kept.inventory, kept.experience),
+        (before.inventory, before.experience)
+    );
+}
+
+/// A damaged file costs the numbers, never the world or the player.
+#[test]
+fn a_damaged_statistics_file_is_kept_aside() {
+    let world = World::new();
+    let dir = world.dir.path().join(&world.folder);
+    write_player(&dir, UUID, &player_with_a_stone()).unwrap();
+    let file = dir.join("stats").join(format!("{UUID:032x}.json"));
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, b"{\"stats\": [").unwrap();
+    let (server, mut player) = joined(&world);
+    let first = player.answer().expect("an answer to the request");
+    assert!(first[&general("play_time")] < 200, "{first:?}");
+    drop(player);
+    server.shutdown().unwrap();
+    let aside = std::fs::read(file.with_extension("json.damaged")).unwrap();
+    assert_eq!(aside, b"{\"stats\": [");
+    let kept = read_player(&dir, UUID).unwrap().unwrap();
+    assert_eq!(kept.inventory, player_with_a_stone().inventory);
 }

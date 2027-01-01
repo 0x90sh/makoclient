@@ -47,7 +47,9 @@ def block(pos):
 
 
 class Player:
-    def __init__(self, server, names):
+    def __init__(self, server, names, name=NAME):
+        self.name = name
+        self.rival = None
         self.server = server
         self.names = names
         self.counted = {}
@@ -68,7 +70,7 @@ class Player:
         self.entity = None
         self.alive = True
         self.guest.send(0x00, varint(guests.PROTOCOL) + string("localhost") + struct.pack(">H", PORT) + varint(2))
-        self.guest.send(0x00, string(NAME) + bytes(16))
+        self.guest.send(0x00, string(self.name) + bytes(16))
         end = time.monotonic() + 60
         while self.position is None:
             if time.monotonic() > end:
@@ -149,6 +151,9 @@ class Player:
 
     def tick(self, count=1):
         for _ in range(count):
+            if self.rival:
+                self.rival.guest.send(0x0C)
+                self.rival.pump(0)
             self.guest.send(0x0C)
             self.next = max(self.next + 0.05, time.monotonic())
             self.pump(self.next - time.monotonic())
@@ -190,6 +195,10 @@ class Player:
         elif word == "move":  # [x, y, z], on the ground
             self.position = list(rest[0])
             send(0x1D, struct.pack(">3db", *rest[0], int(rest[1])))
+            self.tick()
+        elif word == "turn":  # [x, y, z], yaw, on the ground: Move Player Position and Rotation
+            self.position = list(rest[0])
+            send(0x1E, struct.pack(">3d2fb", *rest[0], rest[1], 0.0, int(rest[2])))
             self.tick()
         elif word == "look":  # yaw, pitch
             send(0x1F, struct.pack(">2fb", rest[0], rest[1], 1))
@@ -247,6 +256,13 @@ class Player:
             how = varint(1) if word == "attack" else varint(0) + varint(0)
             send(0x19, varint(found[-1]) + how + b"\x00")
             self.tick()
+        elif word == "rival":  # another player comes, or goes
+            if rest[0]:
+                self.rival = Player(self.server, self.names, "Rival")
+            else:
+                self.rival.leave()
+                self.rival = None
+            self.tick(5)
         elif word == "respawn":
             send(0x0B, varint(0))
             self.tick(10)
@@ -267,15 +283,14 @@ class Player:
             self.unasked = 0
             self.counted.update(answer)
             return ["stats", dict(sorted(changed.items())), clocks]
-        elif word == "ask_twice":  # how many statistics each of two answers in a row has
-            self.pump(0)
+        elif word == "ask_at_once":  # how many statistics each answer has to requests that come together
+            self.tick(3)
             self.answers.clear()
             self.asking = True
-            send(0x0B, varint(1))
-            send(0x0B, varint(1))
+            guest.sock.sendall(b"\x03\x00\x0b\x01" * rest[0])
             self.pump(1)
             self.asking = False
-            return [word, list(self.answers)]
+            return [word, rest[0], list(self.answers)]
         elif word == "is":  # [x, y, z], block: whether it is there
             self.chat.clear()
             send(0x06, string("execute if block {} {} {} minecraft:{}".format(*rest[0], rest[1])))
@@ -370,7 +385,7 @@ def mined_with(item):
 
 SCENES = {
     # What the answer is.
-    "request": S + S + [["tick", 1]] + S + leap(JUMP) + S + S + [["ask_twice"]] + S,
+    "request": S + S + [["tick", 1]] + S + leap(JUMP) + S + S + [["ask_at_once", 6]] + S,
     # Which clocks run, and how fast.
     "clocks": S + [["tick", 200]] + S + [["input", 0x20], ["tick", 100], ["input", 0]] + S
     + [["cmd", "gamemode creative @s"]] + S + [["input", 0x20], ["tick", 60], ["input", 0]] + S
@@ -512,7 +527,7 @@ SCENES = {
     "dropped_close": give("stone", 8) + S + [["click", 36, 0, 0], ["close"]] + S
     + [["click", 36, 0, 0], ["click", 1, 1, 0], ["close"]] + S,
     "dropped_close_full": give("dirt", 8) + [["click", 36, 0, 0], ["cmd", f"give @s minecraft:stone {64 * 36}"]] + S
-    + [["close"]] + S,
+    + [["close"]] + S + [["have", "dirt"]],
     "dropped_creative": [["cmd", "gamemode creative @s"]] + give("stone", 8) + S + [["action", 4, [0, 0, 0]]] + S
     + [["creative", -1, "minecraft:dirt", 5]] + S,
     "dropped_different": [["cmd", "give @s minecraft:stone 1"], ["cmd", "give @s minecraft:stone 1"]] + S
@@ -580,6 +595,36 @@ SCENES = {
     + [["console", "summon minecraft:cow 2.5 -60 1.5"], ["interact", "minecraft:cow"], ["tick", 120]] + S,
     "saddle": [["console", "summon minecraft:pig 2.5 -60 0.5 {NoAI:1b,equipment:{saddle:{id:\"minecraft:saddle\"}}}"]] + S
     + [["interact", "minecraft:pig"], ["tick", 5]] + S + [["console", "ride Counter dismount"]],
+    "fight_player": [["rival", True], ["cmd", "tp Rival 2.5 -60 0.5"], ["console", "gamemode survival Rival"],
+                     ["console", "damage Rival 18.5 minecraft:generic"], ["tick", 30]] + S + [["attack", "minecraft:player"], ["tick", 5]] + S
+    + [["console", "damage Counter 30 minecraft:player_attack by Rival"], ["tick", 5]] + S + [["respawn"], ["rival", False]],
+    "fight_shield": [["console", "item replace entity Counter weapon.mainhand with minecraft:shield"],
+                     ["console", "summon minecraft:zombie 0.5 -60 3.5 {NoAI:1b,Silent:1b}"], ["look", 0.0, 0.0]] + S
+    + [["use", 0.0, 0.0], ["tick", 20], ["console", "damage Counter 5 minecraft:mob_attack by @e[type=minecraft:zombie,limit=1]"]] + S
+    + [["action", 5, [0, 0, 0]]],
+    "fight_resisted": [["console", "summon minecraft:cow 2.5 -60 0.5 {NoAI:1b,Silent:1b}"],
+                       ["console", "effect give @e[type=minecraft:cow] minecraft:resistance 20 1 true"], ["tick", 30]] + give("iron_sword") + [["tick", 20]] + S
+    + [["attack", "minecraft:cow"], ["tick", 30]] + S + [["console", "effect clear @e[type=minecraft:cow]"],
+       ["console", "effect give @e[type=minecraft:cow] minecraft:absorption 20 0 true"], ["attack", "minecraft:cow"]] + S,
+    "used_crossbow": give("crossbow") + give("arrow", 5) + S + [["use", 0.0, -60.0], ["tick", 30], ["action", 5, [0, 0, 0]]] + S
+    + [["use", 0.0, -60.0]] + S,
+    "used_food_creative": [["cmd", "gamemode creative @s"]] + give("apple", 3) + S + [["use", 0.0, 0.0], ["tick", 40]] + S,
+    "clean_banner": [["cmd", "setblock 1 -60 0 minecraft:water_cauldron[level=3]"],
+                     ["console", "give Counter minecraft:white_banner[banner_patterns=[{pattern:\"minecraft:cross\",color:\"red\"}]]"]] + S
+    + [["use_on", AHEAD, 4]] + S,
+    "jump_after_tp": S + [["cmd", "tp @s 0.5 -60 0.5"], ["tick", 3]] + leap(JUMP) + S,
+    "jump_with_look": S + [["turn", [0.5, -59.58, 0.5], 10.0, False], ["turn", [0.5, -60.0, 0.5], 20.0, True]] + S,
+    "fly_on_ground": [["cmd", "gamemode creative @s"], ["ground", 1]] + S + [["fly", 1]] + walk(5, 0.3) + S
+    + walk(5, 0.2, start=(2.0, FLOOR, 0.5)) + S + [["fly", 0]] + S,
+    "water_slope": [["cmd", "fill -2 -61 -2 8 -60 2 minecraft:water"], ["tick", 3]] + S
+    + walk(6, 0.3, 0.1, ground=False, start=(0.5, -60.7, 0.5)) + S + [["command", 1], ["tick", 3]]
+    + walk(6, 0.3, 0.1, ground=False, start=(2.3, -60.7, 0.5)) + S + [["command", 2]],
+    "water_sneak": [["cmd", "fill -2 -61 -2 8 -57 2 minecraft:water"], ["tick", 3], ["input", 0x20]] + S + walk(6, 0.1) + S + [["input", 0]],
+    "ladder_in_water": [["cmd", "fill 1 -60 0 1 -56 0 minecraft:stone"],
+                        ["cmd", "fill 0 -60 0 0 -56 0 minecraft:ladder[facing=west,waterlogged=true]"], ["tick", 3]] + S
+    + walk(6, 0, 0.1, ground=False) + S,
+    "ladder_side": [["cmd", "fill 1 -60 0 1 -56 0 minecraft:stone"], ["cmd", "fill 0 -60 0 0 -56 0 minecraft:ladder[facing=west]"]] + S
+    + walk(4, -0.05, 0.1, ground=False) + S,
     "fight_hand": [["console", "summon minecraft:cow 2.5 -60 0.5 {NoAI:1b,Silent:1b}"], ["tick", 30]] + S
     + [["attack", "minecraft:cow"]] + S + [["tick", 20], ["attack", "minecraft:cow"]] + S,
     "hurt_little": S + [["console", "damage Counter 0.04 minecraft:generic"]] + S + [["tick", 20],
@@ -752,13 +797,16 @@ def main():
         server.wait_for("Saved the game", 60)
         folder = os.path.join(root, "world", "stats")
         result["files"] = {}
-        for when in ("saved", "left"):
+        for when in ("saved", "left", "stopped"):
             for entry in sorted(os.listdir(folder)):
                 with open(os.path.join(folder, entry)) as file:
                     result["files"][f"{when} {entry}"] = file.read()
             if when == "saved":
                 player.leave()
                 time.sleep(2)
+            elif when == "left":
+                player.join()
+                server.stop()
     finally:
         server.stop()
         with open(args.out, "w") as out:
