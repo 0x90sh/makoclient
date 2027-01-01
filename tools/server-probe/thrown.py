@@ -760,7 +760,7 @@ def hits(world, bot):
 
 def stuck(world, bot):
     """Arrows in blocks: what they remember, how long they stay, who may take them, and when the block goes."""
-    out = {"life": [], "loose": [], "take": [], "rules": [], "crowd": None}
+    out = {"life": [], "loose": [], "crowd": None}
     settle(world, bot, (0.5, GROUND, -60.5))
     world.fill((-20, GROUND, 40), (60, GROUND + 12, 40), "stone")
     for number, more in enumerate(["pickup:0b", "pickup:1b", "pickup:2b"]):
@@ -792,50 +792,63 @@ def stuck(world, bot):
         world.clear()
         world.fill((-20, GROUND, 40), (60, GROUND + 12, 40), "stone")
 
-    def lies(at, more):
-        world.clear()
-        world("summon arrow {} {} {} {{Tags:[\"k\"],{}}}".format(*at, more))
-        time.sleep(0.13)
-        return world.count("@e[tag=k]") == 0
-
-    settle(world, bot, (0.5, GROUND + 30, 0.5))
-    lying = "NoGravity:1b,inGround:1b,pickup:1b,shake:0b"
-    for axis in range(3):
-        for sign in (-1, 1):
-            taken = []
-            for number in range(0, 260, 2):
-                offset = number / 100 * sign
-                at = [0.5, GROUND + 30.5, 0.5]
-                at[axis] = (GROUND + 30 if axis == 1 else 0.5) + offset
-                if lies(at, lying):
-                    taken.append(offset)
-                world("clear Bot arrow")
-            out["take"].append({"axis": axis, "offsets": taken})
-    near = (0.5, GROUND + 30.2, 0.5)
-    for mode in ("survival", "creative"):
-        world(f"gamemode {mode} Bot")
-        for name, more in {
-            "lies": lying, "shakes": lying.replace("shake:0b", "shake:7b"), "flies": "NoGravity:1b,pickup:1b",
-            "flies_0": "NoGravity:1b,pickup:0b", "pickup_0": lying.replace("pickup:1b", "pickup:0b"),
-            "pickup_2": lying.replace("pickup:1b", "pickup:2b"),
-            "spectral": lying + ',item:{id:"spectral_arrow",count:1}',
-            "tipped": lying + ',item:{id:"tipped_arrow",count:1,components:{potion_contents:{potion:"poison"}}}',
-        }.items():
-            world("clear Bot")
-            gone = lies(near, more)
-            out["rules"].append({"mode": mode, "case": name, "gone": gone, "inventory": world.data("Bot", "Inventory")})
-        world("clear Bot")
-        for slot in range(36):
-            world(f"item replace entity Bot container.{slot} with stone 64")
-        world("item replace entity Bot weapon.offhand with stone 64")
-        out["rules"].append({"mode": mode, "case": "full", "gone": lies(near, lying)})
-        world("clear Bot")
     world("gamemode survival Bot")
     world.clear()
     for number in range(3000):
         world("summon arrow {} {} {} {{pickup:1b}}".format(number % 50 * 0.9 - 10, GROUND + 3, 60 + number // 50 * 0.9))
     world.step(40)
     out["crowd"] = world.count("@e[type=arrow]")
+    world.clear()
+    return out
+
+
+def take(world, bot):
+    """Who may take an arrow that lies there, and from how far."""
+    out = {"reach": [], "rules": [], "places": []}
+    lying = "NoGravity:1b,inGround:1b,pickup:1b,shake:0b"
+
+    def taken(at, more):
+        world.clear()
+        world("clear Bot arrow")
+        world("summon arrow {} {} {} {{Tags:[\"k\"],{}}}".format(*at, more))
+        wait(lambda: world.count("@e[tag=k]") == 0, 0.25)
+        return world.count("@e[tag=k]") == 0
+
+    def reaches(axis, offset):
+        at = [0.5, GROUND + 0.5, 0.5]
+        at[axis] = (GROUND if axis == 1 else 0.5) + offset
+        return taken(at, lying)
+
+    settle(world, bot)
+    for axis in range(3):
+        for sign in (-1, 1):
+            near = 0.0
+            for number in range(0, 31):
+                if reaches(axis, sign * number / 10):
+                    near = number / 10
+            out["places"].append(world.data("Bot", "Pos"))
+            fine = [near + k / 100 for k in range(0, 11)]
+            out["reach"].append({"axis": axis, "sign": sign, "taken": [o for o in fine if reaches(axis, sign * o)]})
+    near = (0.5, GROUND + 0.2, 0.5)
+    for mode in ("survival", "creative"):
+        world(f"gamemode {mode} Bot")
+        for name, more in {
+            "lies": lying, "shakes": lying.replace("shake:0b", "shake:7b"), "flies": "NoGravity:1b,pickup:1b",
+            "pickup_0": lying.replace("pickup:1b", "pickup:0b"), "pickup_2": lying.replace("pickup:1b", "pickup:2b"),
+            "spectral": lying + ',item:{id:"spectral_arrow",count:1}',
+            "tipped": lying + ',item:{id:"tipped_arrow",count:1,components:{potion_contents:{potion:"poison"}}}',
+            "intangible": lying + ',item:{id:"arrow",count:1,components:{intangible_projectile:{}}}',
+        }.items():
+            world("clear Bot")
+            gone = taken(near, more)
+            out["rules"].append({"mode": mode, "case": name, "gone": gone, "inventory": world.data("Bot", "Inventory")})
+        world("clear Bot")
+        for slot in range(36):
+            world(f"item replace entity Bot container.{slot} with stone 64")
+        world("item replace entity Bot weapon.offhand with stone 64")
+        out["rules"].append({"mode": mode, "case": "full", "gone": taken(near, lying)})
+        world("clear Bot")
+    world("gamemode survival Bot")
     world.clear()
     return out
 
@@ -1372,7 +1385,7 @@ def shooter(world, bot):
 SECTIONS = {
     "start": start, "draw": draw, "crossbow": crossbow, "ammunition": ammunition, "flight": flight, "hits": hits,
     "stuck": stuck, "bursts": bursts, "pearl": pearl, "chorus": chorus, "packets": packets, "shooter": shooter,
-    "more": more, "places": places, "rest": rest,
+    "more": more, "places": places, "rest": rest, "take": take,
 }
 
 
