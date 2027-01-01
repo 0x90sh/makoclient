@@ -133,6 +133,101 @@ def breaking(scenes):
     return out
 
 
+def whole(place):
+    return [round(v, 6) for v in place]
+
+
+SIZES = {"one block": (1, 1), "two by one": (2, 1)}
+
+
+def inside(place, corner, axis, size):
+    """Whether an entity stands in the portal."""
+    w, h = size
+    high = (corner[0] + (w if axis == "x" else 1), corner[1] + h, corner[2] + (w if axis == "z" else 1))
+    return all(low - 1e-6 <= v <= top + 1e-6 for low, v, top in zip(corner, place, high))
+
+
+def came_out(case, to):
+    notes = [note for note in case.get("notes", []) if note["d"] == to]
+    return notes[0] if notes else None
+
+
+def links(cases):
+    """Which portal was taken. `portals`: corner, axis, width, height; `taken` counts them from 0."""
+    out = []
+    for case in cases:
+        to = "n" if case["to"].endswith("nether") else "o"
+        x, y, z = case["target"]
+        portals = [[x + dx, py, z + dz, axis, *SIZES.get(kind, (2, 3))] for dx, py, dz, axis, kind in case["candidates"]]
+        place = came_out(case, to)["p"]
+        taken = [i for i, p in enumerate(portals) if inside(place, p[:3], p[3], p[4:])]
+        if len(taken) > 1:
+            raise SystemExit(f"two portals at one place: {case}")
+        out.append({"to": to, "place": whole(case["placed"]), "portals": portals, "taken": taken[0] if taken else None})
+    return out
+
+
+def sites(cases):
+    """Where a new portal was built: `corner` is its lowest block, `forced` when it got a floor."""
+    out = []
+    for case in cases:
+        if case["name"].startswith(("ground ", "cover ")):
+            continue
+        x, _, z = case["target"]
+        changed = {tuple(map(int, at.split())): state for at, state in case["changed"].items()}
+        portal = [at for at, state in changed.items() if base(state) == "nether_portal"]
+        low = [min(at[i] for at in portal) for i in range(3)]
+        floor = [(low[0] + a, low[1] - 1, low[2] + d) if case["axis"] == "x" else (low[0] + d, low[1] - 1, low[2] + a) for a in (0, 1) for d in (-1, 1)]
+        made = {at for at, state in changed.items() if state == "obsidian"}
+        out.append({
+            "axis": case["axis"], "to": "n" if case["to"].endswith("nether") else "o", "place": whole(case["placed"]),
+            "boxes": [[a + x, b, c + z, d + x, e, f + z, base(state)] for a, b, c, d, e, f, state in case["boxes"]],
+            "corner": [low[0] + x, low[1], low[2] + z], "forced": made.issuperset(floor),
+        })
+    return out
+
+
+def blocks(cases):
+    """What each block is for the search: `firm` can carry a portal, `open` is taken for air."""
+    out = {}
+    for case in cases:
+        kind, _, name = case["name"].partition(" ")
+        if kind not in ("ground", "cover") or not name:
+            continue
+        portal = {at: s for at, s in case["changed"].items() if base(s) == "nether_portal"}
+        height = min(int(at.split()[1]) for at in portal)
+        if kind == "ground" and height == 61:
+            out[name] = "firm"
+        elif kind == "cover" and height == 61:
+            out[name] = "open"
+        else:
+            out.setdefault(name, "other")
+    return out
+
+
+WIDE = {"item": (0.25, 0.25), "pig": (0.9, 0.9), "ghast": (4.0, 4.0)}
+
+
+def arrivals(cases):
+    out = []
+    for case in cases:
+        if not case["name"].startswith(("offset", "edge", "turned")):
+            continue
+        note = came_out(case, "n")
+        x, y, z = case["placed"]
+        sx, sy, sz = case["source"]
+        axis, w, h = case["source_portal"]
+        # Items that stand in the obsidian are pushed away by it before they go.
+        if not note or case["kind"] == "item" and not inside((x, y, z), case["source"], axis, (w, h)):
+            continue
+        a, w2, h2 = case["target_portal"]
+        out.append({
+            "size": WIDE[case["kind"]], "place": whole(case["placed"]), "from": [*case["source"], axis, w, h],
+            "to": [*case["target"], a, w2, h2], "out": note["p"], "turned": axis != a,
+        })
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("out", nargs="+")
@@ -145,11 +240,16 @@ def main():
             if name.endswith(".json"):
                 with open(os.path.join(folder, name)) as file:
                     found[name[:-5]] = json.load(file)
-    for name, reduce in (("frames", frames), ("break", breaking)):
-        if name not in found:
+    for name, sources, reduce in (
+        ("frames", ("frames",), frames), ("break", ("break",), breaking), ("links", ("search", "search_more"), links),
+        ("sites", ("create", "create_more"), sites), ("blocks", ("create_more",), blocks), ("arrivals", ("travel",), arrivals),
+    ):
+        cases = [case for source in sources for case in found.get(source, [])]
+        if not cases:
             continue
-        small = reduce(found[name])
+        small = reduce(cases)
         lines = json.dumps(small, separators=(",", ":")).replace('{"axis"', '\n{"axis"').replace('{"name"', '\n{"name"')
+        lines = lines.replace('{"to"', '\n{"to"').replace('{"size"', '\n{"size"')
         with open(os.path.join(args.to, name + ".json"), "w", newline="\n") as file:
             file.write(lines + "\n")
         print(name, len(small["scenes"]) if name == "frames" else len(small))

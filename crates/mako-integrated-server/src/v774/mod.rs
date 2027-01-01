@@ -21,6 +21,7 @@ mod mob_sounds;
 mod mobs;
 mod placement;
 pub mod portal;
+pub mod portal_travel;
 mod powered;
 mod recipes;
 mod registries;
