@@ -1940,6 +1940,7 @@ impl Session {
                 PlayerAction::ID
                     | ContainerClick::ID
                     | play_sb::ContainerButtonClick::ID
+                    | play_sb::ContainerSlotStateChanged::ID
                     | play_sb::PlaceRecipe::ID
                     | play_sb::SignUpdate::ID
                     | EditBook::ID
@@ -2067,6 +2068,13 @@ impl Session {
                 let click = play_sb::ContainerButtonClick::decode(payload)?;
                 if !self.vitals.dead {
                     self.press_button(&click, out)?;
+                }
+                Ok(())
+            }
+            play_sb::ContainerSlotStateChanged::ID => {
+                let change = play_sb::ContainerSlotStateChanged::decode(payload)?;
+                if !self.vitals.dead {
+                    self.turn_slot(&change, out)?;
                 }
                 Ok(())
             }

@@ -406,6 +406,12 @@ pub struct SavedStoveV774 {
     pub experience_hundredths: i64,
 }
 
+/// The slots of a crafter's grid that are turned off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedCrafterV774 {
+    pub off: Vec<i64>,
+}
+
 /// The stored items of one container block.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedContainerV774 {
@@ -413,6 +419,9 @@ pub struct SavedContainerV774 {
     pub items: Vec<SavedSlotV774>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub furnace: Option<SavedStoveV774>,
+    /// An older Mako leaves it out when it saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crafter: Option<SavedCrafterV774>,
 }
 
 impl SavedContainerV774 {
@@ -2085,6 +2094,7 @@ mod tests {
                 cook_total: 200,
                 experience_hundredths: 70,
             }),
+            crafter: None,
         };
         let mut bad = chest.clone();
         bad.items[0].stack.count = 500;

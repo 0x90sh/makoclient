@@ -7,7 +7,9 @@ use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
-use mako_protocol::v774::play::serverbound::{ContainerButtonClick, PlaceRecipe};
+use mako_protocol::v774::play::serverbound::{
+    ContainerButtonClick, ContainerSlotStateChanged, PlaceRecipe,
+};
 use mako_protocol::v774::recipe_book::clientbound::PlaceGhostRecipe;
 use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::ContainerSetData;
@@ -24,6 +26,7 @@ use super::{
     Session, SessionError,
 };
 use crate::v774::chests::{BlockKey, Storage};
+use crate::v774::crafter;
 use crate::v774::furnace::{Cooker, STOVE_SLOTS};
 use crate::v774::mob_sounds::SOUND_CATEGORY_BLOCKS;
 use crate::v774::mobs::named_sound_payload;
@@ -416,15 +419,40 @@ impl Session {
     }
 
     /// The slots of the open window: those of the block, which another player may have changed, then
-    /// the player's.
+    /// the player's. A crafter shows its result behind them.
     pub(super) fn load_window(&mut self, storage: Storage) {
         let mut slots = self.stored(storage);
+        let own = slots.len();
         slots.extend_from_slice(
             &self.inventory.player_slots[CHEST_STORAGE_FIRST..CHEST_STORAGE_END],
         );
+        if self.crafter_window() {
+            slots.push(crafter::result(&slots[..own], &self.config));
+        }
         if let Some(open) = &mut self.inventory.open_container {
             open.slots = slots;
         }
+    }
+
+    fn crafter_window(&self) -> bool {
+        MenuKind::from_id(self.window_kind) == Some(MenuKind::Crafter)
+    }
+
+    /// Turns a slot of the open crafter on or off.
+    pub(super) fn turn_slot(
+        &mut self,
+        change: &ContainerSlotStateChanged,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        let Some((id, storage)) = self.chest else {
+            return Ok(());
+        };
+        if id != change.container_id || !self.crafter_window() {
+            return Ok(());
+        }
+        self.chests()
+            .turn(storage.first, change.slot_id, change.state);
+        self.sync_stove(out)
     }
 
     /// The numbers of the open window. Only a block that has some changes while nobody clicks.
@@ -434,10 +462,13 @@ impl Session {
             let shown = |value: i32| value.clamp(0, i32::from(i16::MAX)) as i16;
             return progress.map(shown).to_vec();
         }
+        if self.crafter_window() {
+            return crafter::numbers(self.chests().turned_off(key)).to_vec();
+        }
         Vec::new()
     }
 
-    /// Shows what changed in an open window with numbers since the player was last told.
+    /// Shows what changed in the open furnace or crafter since the player was last told.
     pub(crate) fn sync_stove(&mut self, out: &mut Output) -> Result<(), SessionError> {
         let Some((id, storage)) = self.chest else {
             return Ok(());

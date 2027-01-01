@@ -7,11 +7,12 @@ use std::collections::{BTreeSet, HashMap};
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{ItemRegistry, MenuKind};
 
+use super::crafter::GRID_SLOTS;
 use super::doubled::is_chest;
 use super::furnace::{Cooker, STOVE_SLOTS, Stove};
 use super::item_data::{Budget, from_saved, to_saved};
 use super::recipes::RecipeBook;
-use super::save::{SavedContainerV774, SavedSlotV774, SavedStoveV774};
+use super::save::{SavedContainerV774, SavedCrafterV774, SavedSlotV774, SavedStoveV774};
 
 pub const CHEST_SLOTS: usize = 27;
 pub const MAX_CONTAINERS: usize = 65_536;
@@ -41,6 +42,9 @@ impl Storage {
             "furnace" => "container.furnace",
             "blast_furnace" => "container.blast_furnace",
             "smoker" => "container.smoker",
+            "dispenser" => "container.dispenser",
+            "dropper" => "container.dropper",
+            "crafter" => "container.crafter",
             _ if self.second.is_some() => "container.chestDouble",
             _ => "container.chest",
         }
@@ -49,7 +53,9 @@ impl Storage {
 
 /// Whether a click on the block opens its window.
 pub fn stores_items(block: &str) -> bool {
-    has_lid(block) || block == "hopper" || Cooker::of(block).is_some()
+    has_lid(block)
+        || matches!(block, "hopper" | "dispenser" | "dropper" | "crafter")
+        || Cooker::of(block).is_some()
 }
 
 /// Whether the block sounds and moves when it is looked into.
@@ -64,6 +70,8 @@ pub fn menu_of(block: &str, double: bool) -> i32 {
         Some(Cooker::BlastFurnace) => MenuKind::BlastFurnace,
         Some(Cooker::Smoker) => MenuKind::Smoker,
         None if block == "hopper" => MenuKind::Hopper,
+        None if matches!(block, "dispenser" | "dropper") => MenuKind::Generic3x3,
+        None if block == "crafter" => MenuKind::Crafter,
         None => MenuKind::Generic {
             rows: if double { 6 } else { 3 },
         },
@@ -75,6 +83,8 @@ pub fn menu_of(block: &str, double: bool) -> i32 {
 pub struct ChestStore {
     chests: HashMap<BlockKey, Vec<Slot>>,
     stoves: HashMap<BlockKey, Stove>,
+    /// The slots that are turned off in a crafter, as bits. One with all turned on is not in here.
+    crafters: HashMap<BlockKey, u16>,
 }
 
 impl ChestStore {
@@ -105,20 +115,23 @@ impl ChestStore {
 
     /// Every block that has something to keep.
     fn keys(&self) -> BTreeSet<BlockKey> {
-        let all = self.chests.keys().chain(self.stoves.keys());
-        all.copied().collect()
+        let others = self.stoves.keys().chain(self.crafters.keys());
+        self.chests.keys().chain(others).copied().collect()
     }
 
     /// Whether the block at `key` can keep something. A save takes no more than `MAX_CONTAINERS`.
     pub fn has_room(&self, key: BlockKey) -> bool {
-        let known = self.chests.contains_key(&key) || self.stoves.contains_key(&key);
-        let most = self.chests.len() + self.stoves.len();
+        let known = self.chests.contains_key(&key)
+            || self.stoves.contains_key(&key)
+            || self.crafters.contains_key(&key);
+        let most = self.chests.len() + self.stoves.len() + self.crafters.len();
         known || most < MAX_CONTAINERS || self.keys().len() < MAX_CONTAINERS
     }
 
     /// Empties the block at `key` (broken): returns the stacks to drop.
     pub fn take(&mut self, key: BlockKey) -> Vec<Slot> {
         self.stoves.remove(&key);
+        self.crafters.remove(&key);
         self.chests
             .remove(&key)
             .unwrap_or_default()
@@ -134,6 +147,33 @@ impl ChestStore {
     pub(super) fn wake_stove(&mut self, key: BlockKey) {
         if self.has_room(key) {
             self.stoves.entry(key).or_default();
+        }
+    }
+
+    /// The slots of the crafter at `key` that are turned off, as bits.
+    pub(super) fn turned_off(&self, key: BlockKey) -> u16 {
+        self.crafters.get(&key).copied().unwrap_or_default()
+    }
+
+    /// Turns a slot of the crafter at `key` on or off. One with something in it stays as it is.
+    pub(super) fn turn(&mut self, key: BlockKey, slot: i32, on: bool) {
+        let Some(slot) = usize::try_from(slot).ok().filter(|&slot| slot < GRID_SLOTS) else {
+            return;
+        };
+        let full = self.chests.get(&key).and_then(|slots| slots.get(slot));
+        if full.is_some_and(|stack| !stack.is_empty()) || !self.has_room(key) {
+            return;
+        }
+        let bit = 1 << slot;
+        let off = self.turned_off(key);
+        self.keep_turned_off(key, if on { off & !bit } else { off | bit });
+    }
+
+    fn keep_turned_off(&mut self, key: BlockKey, off: u16) {
+        if off == 0 {
+            self.crafters.remove(&key);
+        } else {
+            self.crafters.insert(key, off);
         }
     }
 
@@ -214,9 +254,18 @@ impl ChestStore {
                             experience_hundredths: (f64::from(stove.experience) * 100.0).round()
                                 as i64,
                         }),
+                    crafter: self.crafters.get(&key).map(|off| SavedCrafterV774 {
+                        off: (0..GRID_SLOTS as i64)
+                            .filter(|slot| off & 1 << slot != 0)
+                            .collect(),
+                    }),
                 }
             })
-            .filter(|container| !container.items.is_empty() || container.furnace.is_some())
+            .filter(|container| {
+                !container.items.is_empty()
+                    || container.furnace.is_some()
+                    || container.crafter.is_some()
+            })
             .collect()
     }
 
@@ -234,6 +283,11 @@ impl ChestStore {
             }
             let [x, y, z] = container.position;
             store.set((x, y, z), &slots);
+            if let Some(crafter) = &container.crafter {
+                let known = crafter.off.iter();
+                let known = known.filter(|slot| (0..GRID_SLOTS as i64).contains(slot));
+                store.keep_turned_off((x, y, z), known.fold(0, |off, slot| off | 1 << slot));
+            }
             if let Some(furnace) = &container.furnace {
                 let value = |value: i32| value.clamp(0, MAX_STOVE_VALUE);
                 let experience = furnace.experience_hundredths.clamp(0, MAX_STOVE_EXPERIENCE);
@@ -379,6 +433,30 @@ mod tests {
         assert_eq!(restored.stove((4, 5, 6)), stove);
     }
 
+    #[test]
+    fn a_crafter_keeps_the_slots_that_are_turned_off() {
+        let items = items();
+        let at = (4, 5, 6);
+        let mut store = ChestStore::new();
+        for slot in [0, 8, 9, -1, i32::MAX] {
+            store.turn(at, slot, false);
+        }
+        assert_eq!(store.turned_off(at), 0b1_0000_0001);
+        let mut saved = store.to_saved(&items);
+        assert_eq!(saved.len(), 1, "also with nothing in it");
+        let text = serde_json::to_string(&saved).unwrap();
+        assert!(text.contains(r#""crafter":{"off":[0,8]}"#), "{text}");
+        saved[0].crafter.as_mut().unwrap().off.extend([9, 64, -1]);
+        let mut restored = ChestStore::restore(&saved, &items);
+        assert_eq!(restored.turned_off(at), 0b1_0000_0001);
+        restored.turn(at, 0, true);
+        assert_eq!(restored.turned_off(at), 0b1_0000_0000);
+        restored.turn(at, 8, true);
+        assert!(restored.to_saved(&items).is_empty());
+        store.take(at);
+        assert!(store.to_saved(&items).is_empty());
+    }
+
     /// The reader takes no more containers than that, so there must not be more, whatever they keep.
     #[test]
     fn a_full_store_takes_nothing_new() {
@@ -389,17 +467,18 @@ mod tests {
         }];
         let mut store = ChestStore::new();
         for x in 0..MAX_CONTAINERS as i32 {
-            if x % 2 == 0 {
-                store.set((x, 0, 0), &dirt);
-            } else {
-                store.wake_stove((x, 0, 0));
+            match x % 3 {
+                0 => store.set((x, 0, 0), &dirt),
+                1 => store.turn((x, 0, 0), 4, false),
+                _ => store.wake_stove((x, 0, 0)),
             }
         }
         // More of a block that is known already.
-        store.wake_stove((0, 0, 0));
+        store.turn((0, 0, 0), 4, false);
         store.set((1, 0, 0), &dirt);
         assert!(store.has_room((1, 0, 0)) && !store.has_room((1, 1, 0)));
         store.set((1, 1, 0), &dirt);
+        store.turn((1, 1, 0), 4, false);
         store.wake_stove((1, 1, 0));
         assert_eq!(store.keys().len(), MAX_CONTAINERS);
         store.take((2, 0, 0));
@@ -425,6 +504,15 @@ mod tests {
         assert!(stores_items("hopper") && !has_lid("hopper"));
         assert_eq!(menu_of("hopper", false), MenuKind::Hopper.id());
         assert_eq!(MenuKind::Hopper.container_slots(), 5);
+        for (block, title, kind) in [
+            ("dispenser", "container.dispenser", MenuKind::Generic3x3),
+            ("dropper", "container.dropper", MenuKind::Generic3x3),
+            ("crafter", "container.crafter", MenuKind::Crafter),
+        ] {
+            assert!(stores_items(block) && !has_lid(block));
+            assert_eq!(one.title(block), title);
+            assert_eq!(menu_of(block, false), kind.id());
+        }
         assert!(!stores_items("crafting_table"));
     }
 }

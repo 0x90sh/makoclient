@@ -169,34 +169,8 @@ impl Menu<'_> {
     }
 
     fn refresh_result(&mut self, recipes: &RecipeBook, changes: &mut Vec<usize>) {
-        let cells: Vec<Option<i32>> = self
-            .grid()
-            .map(|slot| {
-                let stack = self.get(slot);
-                (!stack.is_empty()).then_some(stack.item_id)
-            })
-            .collect();
         let grid: Vec<&Slot> = self.grid().map(|slot| self.get(slot)).collect();
-        let special = recipes.find_special(&grid, self.grid_width());
-        let result = match recipes.find(&cells, self.grid_width()) {
-            Some(crafted) => {
-                let kept = crafted
-                    .components_from
-                    .map(|cell| self.get(1 + cell))
-                    .map(|source| (source.added.clone(), source.removed.clone()));
-                let (mut added, removed) = kept.unwrap_or_default();
-                added.extend(crafted.added.iter().cloned());
-                Slot {
-                    count: crafted.count,
-                    item_id: crafted.item_id,
-                    added,
-                    removed,
-                }
-            }
-            None => special
-                .filter(|result| self.can_zoom(result))
-                .unwrap_or_else(Slot::empty),
-        };
+        let result = made_of(&grid, self.grid_width(), recipes, self.maps);
         if *self.get(RESULT) != result {
             *self.get_mut(RESULT) = result;
             note(changes, RESULT);
@@ -337,18 +311,6 @@ impl Menu<'_> {
             }
         }
         result
-    }
-
-    fn can_zoom(&self, result: &Slot) -> bool {
-        !zooms(result)
-            || result.added.iter().all(|c| match c {
-                DataComponent::MapId(id) => self
-                    .maps
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .can_zoom_out(*id),
-                _ => true,
-            })
     }
 
     /// Has the station take one result and work out the next.
@@ -671,6 +633,48 @@ impl Menu<'_> {
 }
 
 /// Whether a result is the preview of a map about to be zoomed out.
+/// What one crafting makes of the grid (row by row), or an empty slot.
+pub(super) fn made_of(
+    grid: &[&Slot],
+    width: usize,
+    recipes: &RecipeBook,
+    maps: &Mutex<MapStore>,
+) -> Slot {
+    let cells: Vec<Option<i32>> = grid
+        .iter()
+        .map(|stack| (!stack.is_empty()).then_some(stack.item_id))
+        .collect();
+    let Some(crafted) = recipes.find(&cells, width) else {
+        return recipes
+            .find_special(grid, width)
+            .filter(|result| can_zoom(result, maps))
+            .unwrap_or_else(Slot::empty);
+    };
+    let kept = crafted
+        .components_from
+        .and_then(|cell| grid.get(cell))
+        .map(|source| (source.added.clone(), source.removed.clone()));
+    let (mut added, removed) = kept.unwrap_or_default();
+    added.extend(crafted.added.iter().cloned());
+    Slot {
+        count: crafted.count,
+        item_id: crafted.item_id,
+        added,
+        removed,
+    }
+}
+
+fn can_zoom(result: &Slot, maps: &Mutex<MapStore>) -> bool {
+    !zooms(result)
+        || result.added.iter().all(|c| match c {
+            DataComponent::MapId(id) => maps
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .can_zoom_out(*id),
+            _ => true,
+        })
+}
+
 fn zooms(result: &Slot) -> bool {
     result
         .added
