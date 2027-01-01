@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use mako_render::{GpuFrame, PASSES, SECTIONS, TimingMode};
 use rustc_hash::FxHashMap;
+use winit::event::WindowEvent;
 
 pub use crate::framestats::PacketCounter;
 use crate::framestats::{
@@ -445,6 +446,37 @@ struct Second {
     draw_calls: u32,
 }
 
+const FOCUS_LOST: u8 = 1;
+const FOCUS_GAINED: u8 = 2;
+const RESIZED: u8 = 4;
+const MOVED: u8 = 8;
+const CURSOR_LEFT: u8 = 16;
+const SYSTEM_KEY: u8 = 32;
+const WINDOW_NAMES: [(u8, &str); 6] = [
+    (FOCUS_LOST, "focus lost"),
+    (FOCUS_GAINED, "focus gained"),
+    (RESIZED, "resized"),
+    (MOVED, "moved"),
+    (CURSOR_LEFT, "cursor left"),
+    (SYSTEM_KEY, "alt or system key"),
+];
+
+fn window_change(event: &WindowEvent) -> u8 {
+    match event {
+        WindowEvent::Focused(false) => FOCUS_LOST,
+        WindowEvent::Focused(true) => FOCUS_GAINED,
+        WindowEvent::Resized(_) => RESIZED,
+        WindowEvent::Moved(_) => MOVED,
+        WindowEvent::CursorLeft { .. } => CURSOR_LEFT,
+        WindowEvent::ModifiersChanged(modifiers)
+            if modifiers.state().alt_key() || modifiers.state().super_key() =>
+        {
+            SYSTEM_KEY
+        }
+        _ => 0,
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Spike {
     at: f32,
@@ -453,6 +485,7 @@ struct Spike {
     cause: usize,
     stages: [f32; STAGES],
     input: Option<SlowInput>,
+    window: u8,
     context: Context,
     second: Second,
     gpu_frame: u64,
@@ -528,6 +561,20 @@ impl Spike {
                 input.event, input.screen, input.ms,
             );
         }
+        if self.window != 0 {
+            out.push_str(",\"window\":[");
+            let mut first = true;
+            for (bit, name) in WINDOW_NAMES {
+                if self.window & bit != 0 {
+                    if !first {
+                        out.push(',');
+                    }
+                    first = false;
+                    let _ = write!(out, "\"{name}\"");
+                }
+            }
+            out.push(']');
+        }
         out.push_str(",\"ctx\":");
         self.context.write_json(out);
         let _ = write!(
@@ -596,6 +643,7 @@ pub struct Recorder {
     last_end: Option<Instant>,
     stages: [f32; STAGES],
     input: Option<SlowInput>,
+    window: u8,
     ring: Vec<f32>,
     scratch: Vec<f32>,
     head: usize,
@@ -650,6 +698,7 @@ impl Recorder {
             last_end: None,
             stages: [0.0; STAGES],
             input: None,
+            window: 0,
             ring: vec![0.0; RING],
             scratch: vec![0.0; RING],
             head: 0,
@@ -732,7 +781,13 @@ impl Recorder {
         }
         self.stages = [0.0; STAGES];
         self.input = None;
+        self.window = 0;
         self.gap_spent = 0.0;
+    }
+
+    /// Notes what happened to the window, so that a long frame says whether the player left it.
+    pub fn window_event(&mut self, event: &WindowEvent) {
+        self.window |= window_change(event);
     }
 
     pub fn input(&mut self, input: SlowInput) {
@@ -888,6 +943,7 @@ impl Recorder {
                     cause,
                     stages,
                     input: self.input,
+                    window: self.window,
                     context,
                     second: self.second,
                     gpu_frame: self.gpu_frame,
@@ -1072,6 +1128,7 @@ mod tests {
             cause: EVENTS,
             stages: [0.0; STAGES],
             input: recorder.input,
+            window: 0,
             context: Context::default(),
             second: Second::default(),
             gpu_frame: 0,
@@ -1168,6 +1225,7 @@ mod tests {
             cause: cause(40.0, &stages),
             stages,
             input: None,
+            window: 0,
             context: Context {
                 in_game: true,
                 entities: 120,
@@ -1319,6 +1377,48 @@ mod tests {
     }
 
     #[test]
+    fn a_spike_says_that_the_player_left_the_window_during_it() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let t0 = Instant::now();
+        let mut recorder =
+            Recorder::start(dir.path().to_path_buf(), t0, GpuInfo::default()).expect("recorder");
+        let context = Context {
+            in_game: true,
+            ..Context::default()
+        };
+        let mut at = t0;
+        let mut frame = |recorder: &mut Recorder, ms: u64, left: bool| {
+            recorder.begin(at);
+            at += Duration::from_millis(ms);
+            recorder.end(at, context, 0, None);
+            if left {
+                recorder.window_event(&WindowEvent::Focused(false));
+            }
+        };
+        for _ in 0..400 {
+            frame(&mut recorder, 8, false);
+        }
+        frame(&mut recorder, 40, true);
+        frame(&mut recorder, 40, false);
+        recorder.begin(at);
+        drop(recorder);
+        let file = std::fs::read_dir(dir.path())
+            .expect("dir")
+            .next()
+            .expect("file")
+            .expect("entry")
+            .path();
+        let text = std::fs::read_to_string(file).expect("read");
+        let spikes: Vec<_> = text
+            .lines()
+            .filter(|line| line.contains("\"kind\":\"spike\""))
+            .collect();
+        assert_eq!(spikes.len(), 2);
+        assert!(spikes[0].contains("\"window\":[\"focus lost\"]"));
+        assert!(!spikes[1].contains("\"window\""));
+    }
+
+    #[test]
     fn spike_and_minute_lines_carry_gpu_pass_times() {
         let spike = Spike {
             at: 3.0,
@@ -1327,6 +1427,7 @@ mod tests {
             cause: UNMEASURED,
             stages: [0.0; STAGES],
             input: None,
+            window: 0,
             context: Context::default(),
             second: Second::default(),
             gpu_frame: 7,

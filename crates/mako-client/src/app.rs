@@ -11586,6 +11586,9 @@ impl ApplicationHandler for App {
         window_id: WindowId,
         event: WindowEvent,
     ) {
+        if let Some(perf) = &mut self.perf {
+            perf.window_event(&event);
+        }
         if self.hosted.is_some() {
             self.window_activity.event(&event);
             if let WindowEvent::CursorMoved { position, .. } = event {
