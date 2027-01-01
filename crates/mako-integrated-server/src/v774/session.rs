@@ -3159,7 +3159,7 @@ mod tests {
                 command: "difficulty hard".into(),
             },
         );
-        // The server runs it and answers (`tests/v774_commands.rs`).
+        // The server runs it and answers (`tests/v774_commands`).
         assert_eq!(out.command.as_deref(), Some("difficulty hard"));
         // The Options page's Difficulty button sends the new level.
         let out = feed(
