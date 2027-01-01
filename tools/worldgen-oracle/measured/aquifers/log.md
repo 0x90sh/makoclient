@@ -269,3 +269,5 @@ This is with the sea level far over the surface. To do: sea level near and under
    switches the lines on? Kinds: sea level against surface + c for own, lowest, any, all columns.
 5. lm1: the limit of the level by the surface: lowest or own column, rounded down or not.
 6. cm1: climate with a low surface: which one wins? cm2, fl1: borders with a small noise.
+
+## 2027-01-01 22:15 Tables of job fine (run 53200299769): `states_run53200299769.npz`, same columns, before any fit. The seeds of job check are not looked at yet.
