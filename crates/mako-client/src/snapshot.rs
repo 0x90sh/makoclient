@@ -703,6 +703,109 @@ fn damaged_world(
     Ok(())
 }
 
+/// The ways a 1.8.9 world can be damaged, as the game finds and shows them.
+fn damaged_world_scene(
+    menu: &mut crate::menu::Menu,
+    name: &str,
+    (w, h): (f32, f32),
+    lang: &Arc<Translations>,
+) -> Result<tempfile::TempDir> {
+    use mako_integrated_server as server;
+    let guard = tempfile::tempdir().context("cannot create a scene folder")?;
+    let root = guard.path().join("singleplayer");
+    let saves = server::Saves::new(Some(root.clone()));
+    let long = name.ends_with("-long");
+    let title = if long {
+        "WWWWWWWW WWWWWWWW WWWWWWWW WWWWW"
+    } else {
+        "Hills of Home"
+    };
+    let now = server::now_ms();
+    let (folder, _) = saves.create(title, 1, server::GameMode::Survival, now)?;
+    let dir = saves.dir(&folder)?;
+    let slot = server::SavedSlot::default();
+    let player = server::PlayerData {
+        inventory: vec![slot.clone()],
+        ..Default::default()
+    };
+    let chest = server::SavedContainer {
+        slots: vec![slot],
+        ..Default::default()
+    };
+    let tiles = server::SavedTiles {
+        chests: vec![chest],
+        ..Default::default()
+    };
+    let mut store = server::ChunkStore::default();
+    let sections = Vec::new();
+    store.insert(0, 0, server::SavedChunk { sections });
+    server::write_player(&dir, &player)?;
+    server::write_tiles(&dir, &tiles)?;
+    server::write_chunks(&dir, &store)?;
+    server::copy_at_closing(&dir);
+    let (file, rubbish) = match name.trim_end_matches("-long") {
+        "worlds-older-tiles" | "worlds-missing-tiles" => ("tiles.json", "{ cut"),
+        "worlds-alone-tiles" => ("tiles.json", "{ cut"),
+        "worlds-position" | "worlds-list" => ("world.json", "{ cut"),
+        _ => ("player.json", "{ cut"),
+    };
+    let path = dir.join(file);
+    if name.starts_with("worlds-position") {
+        let text = std::fs::read_to_string(&path)?;
+        let far = r#""player": {"x": 1e9, "y": 0, "z": 0, "yaw": 0, "pitch": 0}"#;
+        std::fs::write(&path, text.replace(r#""player": null"#, far))?;
+    } else if name.starts_with("worlds-failed") {
+        let system = "Der Prozess kann nicht auf die Datei zugreifen, da sie von einem anderen Prozess verwendet wird. (os error 32)";
+        let named = crate::fitted::Fitted::from("'").may_cut(title);
+        menu.set_worlds_root(Some(root));
+        menu.show_world_error(match name.trim_end_matches("-long") {
+            "worlds-failed-quit" => named.keep("' is not saved: another program uses the player file, or the folder is write-protected. Close again to quit anyway."),
+            "worlds-failed-system" => named.keep("' could not be saved: cannot access the chunk file (").may_cut(system).keep("). Mako keeps trying."),
+            _ => named.keep("' is saved now."),
+        });
+        menu.set_cursor(0.0, 0.0);
+        return Ok(guard);
+    } else if name.starts_with("worlds-missing") {
+        std::fs::remove_file(&path)?;
+    } else {
+        std::fs::write(&path, rubbish)?;
+    }
+    if name.starts_with("worlds-alone") {
+        std::fs::remove_file(dir.join(format!("{file}.old")))?;
+    }
+    menu.set_worlds_root(Some(root));
+    menu.open_worlds();
+    menu.set_cursor(w / 2.0, 60.0);
+    menu.click((w, h), lang);
+    if file == "world.json" {
+        if name.starts_with("worlds-position") {
+            menu.set_cursor(w / 2.0 - 100.0, h - 50.0);
+            menu.click((w, h), lang);
+        }
+        menu.set_cursor(0.0, 0.0);
+        return Ok(guard);
+    }
+    let error = saves
+        .open(&folder)
+        .and_then(|_| server::read_tiles(&dir))
+        .and_then(|_| server::read_player(&dir))
+        .err()
+        .context("the world opens")?;
+    let damage = saves.damage(&folder, &error).context("no damage")?;
+    println!(
+        "{:?} {}",
+        damage.lines(|_| "DATE".into()),
+        damage.no_way_out()
+    );
+    if damage.has_a_way_out() {
+        menu.ask_about_damage(&folder, damage);
+    } else {
+        menu.show_world_error(damage.no_way_out().into());
+    }
+    menu.set_cursor(0.0, 0.0);
+    Ok(guard)
+}
+
 fn worlds_scene(
     menu: &mut crate::menu::Menu,
     name: &str,
@@ -710,6 +813,17 @@ fn worlds_scene(
     lang: &Arc<Translations>,
 ) -> Result<tempfile::TempDir> {
     use mako_integrated_server::{GameMode, Saves};
+    if !matches!(
+        name,
+        "worlds"
+            | "worlds-create"
+            | "worlds-delete"
+            | "worlds-damaged"
+            | "worlds-missing"
+            | "worlds-closed"
+    ) {
+        return damaged_world_scene(menu, name, size, lang);
+    }
     let guard = tempfile::tempdir().context("cannot create a scene folder")?;
     let root = guard.path().join("singleplayer");
     let saves = Saves::new(Some(root.clone()));
@@ -5032,6 +5146,20 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         | "worlds-damaged"
         | "worlds-missing"
         | "worlds-closed"
+        | "worlds-older"
+        | "worlds-older-long"
+        | "worlds-older-tiles"
+        | "worlds-missing-tiles"
+        | "worlds-alone"
+        | "worlds-alone-tiles"
+        | "worlds-position"
+        | "worlds-position-long"
+        | "worlds-list"
+        | "worlds-failed"
+        | "worlds-failed-quit"
+        | "worlds-failed-quit-long"
+        | "worlds-failed-system"
+        | "worlds-failed-system-long"
         | "accounts"
         | "accounts-remove"
         | "accounts-adding"
@@ -5137,10 +5265,8 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             .unwrap_or(mako_mods::DEFAULT_ACCENT);
         let opened = std::time::Instant::now();
         let lang = Arc::new(Translations::default());
-        let notice = matches!(
-            name,
-            "title-coins" | "title-unlocked" | "worlds-damaged" | "worlds-missing"
-        );
+        let notice =
+            name.starts_with("worlds-") || matches!(name, "title-coins" | "title-unlocked");
         if notice {
             // The notice starts with the first picture and has faded in one second later. The buttons
             // of a question work half a second after it was first seen.

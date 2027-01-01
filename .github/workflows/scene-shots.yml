@@ -99,16 +99,19 @@ jobs:
           set -o pipefail
           mkdir -p scene-shots
           failed=0
+          for SIZE in $SIZE; do
           for scene in $SCENES; do
             case "$scene" in
               *[!a-z0-9-]*) echo "skip bad scene name"; failed=1; continue ;;
             esac
             echo "== $scene"
-            if ! timeout 1200 target/release/mako-client --screenshot "scene-shots/$scene.png" \
-                --size "$SIZE" --scene "$scene" 2>&1 | tee "scene-shots/$scene.log" | tail -n 5; then
+            out="$scene-$SIZE"
+            if ! timeout 1200 target/release/mako-client --screenshot "scene-shots/$out.png" \
+                --size "$SIZE" --scene "$scene" 2>&1 | tee "scene-shots/$out.log" | tail -n 5; then
               failed=1
             fi
-            [ -f "scene-shots/$scene.png" ] || { echo "FAIL $scene"; failed=1; }
+            [ -f "scene-shots/$out.png" ] || { echo "FAIL $out"; failed=1; }
+          done
           done
           if grep -h "checker atlas" scene-shots/*.log >/dev/null 2>&1; then
             echo "No Minecraft 1.8.9 assets on this runner: the shots use the checker atlas."
