@@ -13,9 +13,7 @@ use mako_protocol::v774::entities::clientbound::{
     EntityEvent, MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RemoveEntities, RotateHead,
     SetEntityMotion, SpawnEntity, TeleportEntity,
 };
-use mako_protocol::v774::hud::clientbound::Sound;
 use mako_protocol::v774::hud::clientbound::{Animate, DamageEvent, TakeItemEntity};
-use mako_protocol::v774::hud::{CustomSound, SoundHolder};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::slot::Slot;
@@ -27,10 +25,12 @@ mod jockey;
 mod lightning;
 mod loot;
 mod shade;
+mod sounds;
 mod spawn_lists;
 
 pub use husbandry::{Husbandry, ItemUse};
 pub(crate) use lightning::DAMAGE_LIGHTNING;
+pub(super) use sounds::{named_sound_payload, sound_payload};
 pub use spawn_lists::SpawnLists;
 
 use super::commands::Sky;
@@ -47,6 +47,7 @@ use jockey::Jockey;
 pub use loot::ENCHANTMENT as LOOTING;
 use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::{Aabb, BlockPhysicsTable};
+use sounds::{AMBIENT_QUIET, SOURCE_HOSTILE, SOURCE_NEUTRAL, STRIDE, SoundEvent};
 
 const GRAVITY: f64 = 0.08;
 const AIR_DRAG: f64 = 0.98;
@@ -496,72 +497,6 @@ pub fn armour_applies(damage_type: i32) -> bool {
             | DAMAGE_EXPLOSION
             | DAMAGE_LIGHTNING
     )
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SoundEvent {
-    Ambient,
-    Hurt,
-    Death,
-    Step,
-}
-
-/// Sound sources of the sound packet.
-const SOURCE_HOSTILE: i32 = 5;
-const SOURCE_NEUTRAL: i32 = 6;
-/// Blocks a mob walks between two footsteps (the real zombie and cow: 1.65).
-const STRIDE: f64 = 1.65;
-const STEP_VOLUME: f32 = 0.15;
-/// Ticks of quiet an ambient sound leaves (the real mobs sounded about every 120 ticks).
-const AMBIENT_QUIET: i32 = -80;
-
-/// A sound packet at `at`.
-pub(super) fn sound_payload(
-    id: i32,
-    source: i32,
-    at: [f64; 3],
-    volume: f32,
-    pitch: f32,
-    seed: i64,
-) -> Option<Vec<u8>> {
-    holder_payload(SoundHolder::Registry(id), source, at, volume, pitch, seed)
-}
-
-pub(super) fn named_sound_payload(
-    name: &str,
-    source: i32,
-    at: [f64; 3],
-    volume: f32,
-    pitch: f32,
-    seed: i64,
-) -> Option<Vec<u8>> {
-    let sound = SoundHolder::Direct(CustomSound {
-        name: format!("minecraft:{name}"),
-        fixed_range: None,
-    });
-    holder_payload(sound, source, at, volume, pitch, seed)
-}
-
-fn holder_payload(
-    sound: SoundHolder,
-    source: i32,
-    at: [f64; 3],
-    volume: f32,
-    pitch: f32,
-    seed: i64,
-) -> Option<Vec<u8>> {
-    (Sound {
-        sound,
-        source,
-        x: (at[0] * 8.0) as i32,
-        y: (at[1] * 8.0) as i32,
-        z: (at[2] * 8.0) as i32,
-        volume,
-        pitch,
-        seed,
-    })
-    .encode()
-    .ok()
 }
 
 /// The motion packet a melee hit sends the player (recorded: `traces/1.21.11-mobs-ai3`, a zombie
@@ -1109,34 +1044,6 @@ impl Mob {
             step_distance: 0.0,
             rng,
         }
-    }
-
-    /// Plays one of this mob's sounds where it stands.
-    fn play(&mut self, event: SoundEvent, out: &mut MobOutput) {
-        let Some(id) = self.kind.sound(event) else {
-            return;
-        };
-        let (source, base) = match (event, self.kind) {
-            (SoundEvent::Step, _) => (SOURCE_HOSTILE, STEP_VOLUME),
-            (_, MobKind::Cow) => (SOURCE_NEUTRAL, 0.4),
-            _ => (SOURCE_NEUTRAL, 1.0),
-        };
-        let source = if event == SoundEvent::Step && !self.kind.hostile() {
-            SOURCE_NEUTRAL
-        } else if self.kind.hostile() {
-            SOURCE_HOSTILE
-        } else {
-            source
-        };
-        let pitch = if event == SoundEvent::Step {
-            1.0
-        } else {
-            let base = if self.farm.is_baby() { 1.5 } else { 1.0 };
-            base + (self.rng.unit() - self.rng.unit()) as f32 * 0.2
-        };
-        let seed = (self.rng.unit() * 9.0e15) as i64;
-        out.broadcast
-            .extend(sound_payload(id, source, self.position, base, pitch, seed));
     }
 
     pub fn is_dead(&self) -> bool {
