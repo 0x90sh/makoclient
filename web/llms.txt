@@ -25,3 +25,4 @@
 - [Download](https://makoclient.com/download): Windows installer and the Linux one-line installer
 - [For servers](https://makoclient.com/server-control): every feature a server can turn off, and how
 - [Privacy](https://makoclient.com/privacy): what is collected, when, and for how long
+- [Player stats](https://makoclient.com/stats): players per day and hours played, from the anonymous daily count

@@ -289,3 +289,18 @@ test("count.json has the totals", async () => {
     s.restore();
   }
 });
+
+test("the static files' temporary redirects are sent as permanent ones", async () => {
+  const env = { ASSETS: { fetch: async () => new Response(null, { status: 307, headers: { Location: "/download" } }) } };
+  const response = await worker.fetch(new Request("https://makoclient.com/download.html"), env, {});
+  assert.equal(response.status, 301);
+  assert.equal(response.headers.get("Location"), "/download");
+});
+
+test("pictures and videos are cached for a day, pages are not", async () => {
+  const env = { ASSETS: { fetch: async () => new Response("x", { headers: { "Cache-Control": "public, max-age=0" } }) } };
+  const get = async (path) => (await worker.fetch(new Request(`https://makoclient.com${path}`), env, {})).headers.get("Cache-Control");
+  assert.equal(await get("/assets/bench/lunar.png"), "public, max-age=86400");
+  assert.equal(await get("/assets/bench/mako-vs-lunar.mp4"), "public, max-age=86400");
+  assert.equal(await get("/download"), "public, max-age=0");
+});
