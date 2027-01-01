@@ -632,6 +632,14 @@ fn flowed(world: &World, golden: &Golden, miss: &Miss) -> bool {
     moving && world.blocks.is_air(miss.got)
 }
 
+/// Chunks on the edge of the recorded area get blocks from chunks outside it. What those drew
+/// depends on their own neighbours, and nothing of them is recorded.
+fn on_the_edge(world: &World, miss: &Miss) -> bool {
+    let (x, z) = ((miss.x >> 4) - world.low.0, (miss.z >> 4) - world.low.1);
+    let inner = |at: i32, side: i32| (3..side - 3).contains(&at);
+    !(inner(x, world.side.0) && inner(z, world.side.1))
+}
+
 fn print_misses(world: &World, golden: &Golden, wrong: &[Miss]) {
     let names = |miss: &Miss| {
         format!(
@@ -759,6 +767,14 @@ fn decoration_matches_vanilla() {
         }
         report_same("the recovered order", &golden, wrong.len() + moved.len());
         print_misses(&world, &golden, &wrong);
+        let (edge, wrong): (Vec<Miss>, Vec<Miss>) = wrong
+            .into_iter()
+            .partition(|miss| on_the_edge(&world, miss));
+        println!(
+            "    {} of them in inner chunks, {} in chunks on the edge",
+            wrong.len(),
+            edge.len()
+        );
         let changed = changed_blocks(&world, &golden);
         println!("    the features changed {changed} blocks");
         assert!(changed > 0, "nothing was decorated");
