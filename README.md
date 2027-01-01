@@ -5,7 +5,7 @@
 <h1 align="center">Mako Client</h1>
 
 <p align="center">
-  A free, open-source PvP client for Minecraft: Java Edition 1.8.9, written in Rust from scratch.<br>
+  A free, open-source PvP client for Minecraft: Java Edition 1.8.9 and 1.21.11, written in Rust from scratch.<br>
   <a href="https://makoclient.com">Website</a> ·
   <a href="https://github.com/makoclient/makoclient/releases">Download</a> ·
   <a href="https://discord.gg/nRaSdfs26F">Discord</a> ·
