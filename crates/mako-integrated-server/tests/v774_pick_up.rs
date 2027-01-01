@@ -11,7 +11,7 @@ use mako_protocol::v774::entities::clientbound::RemoveEntities;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::menu_index_to_player_inventory_slot;
-use own_player::{AT, HOME, HOTBAR, OFF_HAND, Place, Player, all, ground, recorded};
+use own_player::{AT, Came, HOME, HOTBAR, OFF_HAND, Place, Player, all, ground, recorded};
 use serde_json::Value;
 
 const ANSWERS: &str = "1.21.11-own-pick-up/answers.json";
@@ -80,11 +80,12 @@ fn lay_down(helper: &Player, item: &Slot) {
     std::thread::sleep(LIES);
 }
 
-fn walk_over(player: &Player) {
-    player.run("tp 0.5 -60 2.5");
+fn walk_over(player: &Player) -> Came {
+    let mut came = player.run("tp 0.5 -60 2.5");
     std::thread::sleep(Duration::from_millis(200));
-    player.rest();
-    player.run(HOME);
+    came.extend(player.rest());
+    came.extend(player.run(HOME));
+    came
 }
 
 #[test]
@@ -152,54 +153,56 @@ fn what_a_window_hands_back_goes_the_same_way() {
     }
 }
 
-/// Scene `76_pick_up_full`: the off hand takes what matches it, and is no empty place.
-#[test]
-fn a_full_player_fills_only_the_off_hand() {
-    let place = Place::new(&STATES);
-    let server = place.open();
-    let player = Player::join(&server, 1);
-    let helper = Player::join(&server, 2);
-    for slot in 9..HOTBAR + 9 {
-        player.put(slot, &place.item("dirt", 64));
+/// Walks over the recorded stacks with no empty slot, each in a world of its own, and compares what
+/// stays on the ground.
+fn with_full_rows(name: &str) {
+    let scene = scene(name);
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let number = |value: &Value| value.as_i64().unwrap() as i32;
+    for (round, step) in scene["steps"].as_array().unwrap().iter().enumerate() {
+        let place = Place::new(&STATES);
+        let server = place.open();
+        let player = Player::join(&server, 1);
+        let helper = Player::join(&server, 2);
+        let rows = place.item(&text(&scene["full_of"]), 64);
+        for slot in 9..HOTBAR + 9 {
+            player.put(slot, &rows);
+        }
+        if let Some(off_hand) = step.get("off_hand") {
+            let held = place.item(&text(&off_hand["item"]), number(&off_hand["count"]));
+            player.put(OFF_HAND, &held);
+        }
+        player.run(&format!("gamemode {}", text(&scene["mode"])));
+        let mut off_hand = player.own(OFF_HAND as usize);
+        if let Some(count) = step["slots"].get("45") {
+            off_hand.count = number(count);
+        }
+        let item = place.item(&text(&scene["item"]), number(&step["adds"]));
+        lay_down(&helper, &item);
+        let came = walk_over(&player);
+        let lies = if all::<RemoveEntities>(&came).is_empty() {
+            ground(&came).iter().map(|stack| stack.count).sum()
+        } else {
+            0
+        };
+        assert_eq!(lies, number(&step["lies"]), "{name}, step {round}");
+        assert_eq!(player.own(OFF_HAND as usize), off_hand, "{name}, {round}");
+        assert!((9..HOTBAR + 9).all(|slot| player.own(slot as usize) == rows));
+        drop((player, helper));
+        server.shutdown().unwrap();
     }
-    player.run("gamemode survival");
-    lay_down(&helper, &place.item("apple", 5));
-    walk_over(&player);
-    assert!(player.own(OFF_HAND as usize).is_empty());
-    helper.run("kill @e[type=item]");
-    player.run("gamemode creative");
-    player.put(OFF_HAND, &place.item("apple", 60));
-    player.run("gamemode survival");
-    lay_down(&helper, &place.item("apple", 9));
-    walk_over(&player);
-    assert_eq!(player.own(OFF_HAND as usize).count, 64);
-    drop((player, helper));
-    server.shutdown().unwrap();
 }
 
-/// Scene `77_pick_up_full_creative`: who has no room in Creative takes it all the same, and it is gone.
+/// The off hand takes what matches it, and is no empty place.
+#[test]
+fn a_full_player_fills_only_the_off_hand() {
+    with_full_rows("76_pick_up_full");
+}
+
+/// Who has no room in Creative takes it all the same, and it is gone.
 #[test]
 fn a_full_creative_player_makes_items_vanish() {
-    let place = Place::new(&STATES);
-    let server = place.open();
-    let player = Player::join(&server, 1);
-    let helper = Player::join(&server, 2);
-    for slot in 9..HOTBAR + 9 {
-        player.put(slot, &place.item("dirt", 64));
-    }
-    player.put(OFF_HAND, &place.item("dirt", 64));
-    lay_down(&helper, &place.item("apple", 5));
-    player.rest();
-    player.run("tp 0.5 -60 2.5");
-    std::thread::sleep(Duration::from_millis(200));
-    let gone: usize = all::<RemoveEntities>(&player.rest())
-        .iter()
-        .map(|packet| packet.entity_ids.len())
-        .sum();
-    assert_eq!(gone, 1);
-    assert!((9..HOTBAR + 9).all(|slot| player.own(slot as usize) == place.item("dirt", 64)));
-    drop((player, helper));
-    server.shutdown().unwrap();
+    with_full_rows("77_pick_up_full_creative");
 }
 
 /// Several stacks in one tick, one of them with data, for a player with hardly any room: each item is

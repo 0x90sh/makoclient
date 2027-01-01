@@ -312,6 +312,50 @@
    }
   ]
  },
+ "76_pick_up_full": {
+  "item": "stone",
+  "mode": "survival",
+  "full_of": "dirt",
+  "steps": [
+   {
+    "adds": 5,
+    "slots": {},
+    "lies": 5
+   },
+   {
+    "adds": 9,
+    "off_hand": {
+     "item": "stone",
+     "count": 60
+    },
+    "slots": {
+     "45": 64
+    },
+    "lies": 5
+   },
+   {
+    "adds": 5,
+    "off_hand": {
+     "item": "dirt",
+     "count": 64
+    },
+    "slots": {},
+    "lies": 5
+   }
+  ]
+ },
+ "77_pick_up_full_creative": {
+  "item": "stone",
+  "mode": "creative",
+  "full_of": "dirt",
+  "steps": [
+   {
+    "adds": 5,
+    "slots": {},
+    "lies": 0
+   }
+  ]
+ },
  "78_pick_up_sixteen": {
   "item": "ender_pearl",
   "selected": 4,
