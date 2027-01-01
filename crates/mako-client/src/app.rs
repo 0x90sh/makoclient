@@ -132,7 +132,7 @@ use crate::screen_effects::{
 use crate::screenshot;
 use crate::screenshot_actions::{self, ScreenshotActions};
 use crate::screenshot_panel::{Outcome, ScreenshotPanel};
-use crate::server_ui::{invisible_to_viewer, name_tag_visible};
+use crate::server_ui::{invisible_to_viewer, is_own_copy, name_tag_visible};
 use crate::settings::Settings;
 use crate::sign_editor::SignEdit;
 use crate::sim::{Mount, Phase, Sim, TICK_SECONDS, camera_pitch, camera_yaw};
@@ -8915,6 +8915,25 @@ impl App {
             .map_or(0.0, |hat| hat.rise())
     }
 
+    fn own_name_already_shown(&self) -> bool {
+        let board = &self.world.scoreboard;
+        let local = self.hud.server_ui.local_name();
+        let feet = self.own_feet().to_array();
+        self.world.entities.iter().any(|(&id, entity)| {
+            let EntityKind::Player { uuid } = entity.kind else {
+                return false;
+            };
+            let Some(info) = self.world.players.get(uuid) else {
+                return false;
+            };
+            let (x, y, z) = entity.pos.to_blocks();
+            let hidden = invisible_to_viewer(board, local, &info.name, entity.is_invisible());
+            Some(id) != self.camera_entity
+                && is_own_copy(local, &info.name, [x, y, z], feet)
+                && name_tag_visible(board, local, &info.name, hidden)
+        })
+    }
+
     fn push_own_name_tag(&self, mesh: &mut EntityMesh, axes: (Vec3, Vec3)) {
         if !self.shows_own_name_tag()
             || self.hud.hidden
@@ -8923,6 +8942,9 @@ impl App {
             || self.sleeping.is_some()
             || !self.sim.is_active()
         {
+            return;
+        }
+        if self.own_name_already_shown() {
             return;
         }
         let ui = &self.hud.server_ui;
@@ -15323,6 +15345,37 @@ mod tests {
             br#"{"v":1,"type":"disable","mods":["cosmetics"]}"#,
         );
         assert!(!own_tag_drawn(&mut app));
+    }
+
+    #[test]
+    fn a_server_copy_of_the_player_leaves_only_one_name() {
+        let mut app = own_tag_app();
+        app.perspective = Perspective::Back;
+        app.world
+            .players
+            .apply(PlayerListUpdate::Add(vec![PlayerInfo {
+                uuid: 9,
+                name: app.player_name.clone(),
+                properties: Vec::new(),
+                gamemode: 0,
+                ping: 0,
+                display_name: None,
+                textures: None,
+            }]));
+        let own = &app.sim.player;
+        let (x, y, z) = (own.x, own.y, own.z);
+        let at = |east: f64| mako_world::FixedPos {
+            x: ((x + east) * 32.0) as i32,
+            y: (y * 32.0) as i32,
+            z: (z * 32.0) as i32,
+        };
+        let copy = |east| Entity::new(EntityKind::Player { uuid: 9 }, at(east), 0, 0);
+        app.world.entities.spawn(7, copy(40.0));
+        assert!(own_tag_drawn(&mut app));
+        app.world.entities.spawn(7, copy(0.0));
+        assert!(!own_tag_drawn(&mut app));
+        app.world.entities.set_flags(7, 0x20);
+        assert!(own_tag_drawn(&mut app));
     }
 
     #[test]
