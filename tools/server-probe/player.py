@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import uuid
+import zipfile
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -390,11 +391,11 @@ class Player:
 class World:
     """A flat world of the real server."""
 
-    def __init__(self, work, operators=("Bot",), fresh=True, **more):
+    def __init__(self, work, pack=None, **more):
+        """`pack` is a data pack of ours: the contents by file name."""
         self.root = os.path.join(work, "server")
-        if fresh:
-            shutil.rmtree(self.root, ignore_errors=True)
-            os.makedirs(self.root)
+        shutil.rmtree(self.root, ignore_errors=True)
+        os.makedirs(self.root)
         self.jar, self.client = oracle.fetch_jars("1.21.11", work)
         self.work = work
         props = {
@@ -406,8 +407,20 @@ class World:
             file.write("eula=true\n")
         with open(os.path.join(self.root, "server.properties"), "w") as file:
             file.writelines(f"{key}={value}\n" for key, value in props.items())
-        self.operators = operators
+        if pack:
+            self.add(pack)
         self.start()
+
+    def add(self, pack):
+        with zipfile.ZipFile(self.client) as jar:
+            version = json.loads(jar.read("version.json"))["pack_version"]
+        number = [version["data_major"], version.get("data_minor", 0)]
+        meta = {"pack": {"description": "mako", "pack_format": number[0], "min_format": number, "max_format": number}}
+        for name, value in {"pack.mcmeta": meta, **pack}.items():
+            path = os.path.join(self.root, "world", "datapacks", "mako", name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as file:
+                json.dump(value, file)
 
     def start(self):
         self.server = oracle.Server(self.jar, self.root)

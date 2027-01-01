@@ -409,7 +409,76 @@ def seeds(world, samples, out):
     return result
 
 
-PARTS = {"survival": survival, "shelves": shelf_rules, "items": every_item, "offers": offers, "seeds": seeds}
+# Five enchantments of our own in the place of the game's. What they weigh and cost is made up, so that it may lie in
+# the repository beside what the real server makes of it. `aside` is not for the table, `axes` only comes to axes and books.
+OWN = {
+    "often": {"weight": 10, "max_level": 3, "min_cost": [1, 10], "max_cost": [15, 10], "exclusive_set": "#mako:pair"},
+    "never_with_often": {"weight": 5, "max_level": 2, "min_cost": [5, 12], "max_cost": [25, 12], "exclusive_set": "#mako:pair"},
+    "once": {"weight": 1, "max_level": 1, "min_cost": [12, 0], "max_cost": [40, 0]},
+    "steps": {"weight": 3, "max_level": 5, "min_cost": [8, 5], "max_cost": [20, 5]},
+    "axes": {"weight": 4, "max_level": 1, "min_cost": [1, 0], "max_cost": [60, 0], "primary_items": "#minecraft:axes"},
+    "aside": {"weight": 100, "max_level": 1, "min_cost": [1, 0], "max_cost": [100, 0]},
+}
+OWN_ITEMS = {"iron_sword[enchantable={value:1}]": 1, "iron_sword[enchantable={value:10}]": 10, "iron_sword[enchantable={value:23}]": 23,
+             "iron_axe[enchantable={value:40}]": 40, "book": 1}
+
+
+def own_pack():
+    line = lambda cost: {"base": cost[0], "per_level_above_first": cost[1]}
+    pack = {
+        "data/minecraft/tags/enchantment/in_enchanting_table.json": {"replace": True, "values": [f"mako:{n}" for n in OWN if n != "aside"]},
+        "data/mako/tags/enchantment/pair.json": {"values": ["mako:often", "mako:never_with_often"]},
+    }
+    for name, rule in OWN.items():
+        pack[f"data/mako/enchantment/{name}.json"] = {
+            "description": name, "slots": ["any"], "anvil_cost": 1, "supported_items": ["minecraft:iron_sword", "minecraft:iron_axe"],
+            **rule, "min_cost": line(rule["min_cost"]), "max_cost": line(rule["max_cost"]),
+        }
+    return pack
+
+
+def own(world, samples, out):
+    """The same as `offers`, with our own enchantments. A line: shelves, item, row, seed, the three prices, the three
+    clues, the enchantments that came."""
+    bot = world.join("Own")
+    bot.run("gamemode creative", "clear @s", "forceload add 0 0 200 48", "xp set @s 1000 levels")
+    # The numbers of the enchantments, by asking for one of each.
+    numbers = {}
+    build(bot, 0)
+    sit(bot, *site(0))
+    for name in OWN:
+        bot.run(f"item replace entity @s hotbar.0 with book[stored_enchantments={{'mako:{name}':1}}]")
+        bot.click(0, 0, 2)
+        bot.ask()
+        numbers[bot.answers(1, 1, 10)[0]["slots"][0]["stored"][0][0]] = name
+    bot.close()
+    rows, chance = [], random.Random(4)
+    for shelves in (0, 1, 4, 7, 10, 15):
+        build(bot, shelves)
+        sit(bot, *site(shelves))
+        bot.run("item replace entity @s hotbar.1 with lapis_lazuli 64")
+        bot.click(1, 1, 2)
+        bot.settle(2, 10)
+        for _ in range(samples // 3):
+            item, row = chance.choice(list(OWN_ITEMS)), chance.randrange(3)
+            bot.command(f"item replace entity @s hotbar.0 with {item}")
+            seed = int(bot.get("XpSeed"))
+            bot.click(0, 0, 2)
+            bot.ask()
+            bot.button(row)
+            bot.ask()
+            before, after = bot.answers(2, 2, 10)
+            data, stack = before["data"], after["slots"][0]
+            clues = [[numbers.get(data[4 + at]), data[7 + at]] for at in range(3)]
+            came = [[numbers[which], lvl] for which, lvl in stack.get("ench", stack.get("stored", []))]
+            rows.append([shelves, list(OWN_ITEMS).index(item), row, seed, data[:3], clues, came])
+        bot.close()
+        print(f"own: {shelves} shelves, {len(rows)} samples", flush=True)
+    bot.leave()
+    return {"enchantments": OWN, "items": OWN_ITEMS, "rows": rows}
+
+
+PARTS = {"survival": survival, "shelves": shelf_rules, "items": every_item, "offers": offers, "seeds": seeds, "own": own}
 
 
 def main():
@@ -423,7 +492,7 @@ def main():
     os.makedirs(args.work, exist_ok=True)
     failed = []
     for part in args.parts:
-        world = World(os.path.abspath(args.work))
+        world = World(os.path.abspath(args.work), pack=own_pack() if part == "own" else None)
         began = time.time()
         try:
             result = PARTS[part](world, args.samples, args.out)
