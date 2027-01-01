@@ -26,6 +26,8 @@ pub struct Growth {
     /// Where to begin: after the section in which the time of the last tick was over.
     begin: usize,
     pub raining: bool,
+    /// How many levels the hour and the weather take from the light of the sky.
+    pub darkening: u8,
     /// The cells that changed in the last tick, some of them more than once.
     pub changed: Vec<Cell>,
     /// Farmland that became a whole block in it: who stands there is inside the block now.
@@ -36,6 +38,7 @@ struct Loaded<'a> {
     world: &'a mut ServerWorld,
     blocks: &'a GrowthBlocks,
     raining: bool,
+    darkening: u8,
     changed: &'a mut Vec<Cell>,
     raised: &'a mut Vec<Cell>,
 }
@@ -55,6 +58,10 @@ impl Ground for Loaded<'_> {
     /// Only the sky's so far: the server does not know the light of its lamps yet.
     fn light(&mut self, at: Cell) -> u8 {
         self.world.sky_light(at.x, at.y, at.z)
+    }
+
+    fn light_now(&mut self, at: Cell) -> u8 {
+        self.light(at).saturating_sub(self.darkening)
     }
 
     fn rain_on(&mut self, Cell { x, y, z }: Cell) -> bool {
@@ -99,6 +106,7 @@ impl Growth {
             centres: Vec::new(),
             begin: 0,
             raining: false,
+            darkening: 0,
             changed: Vec::new(),
             raised: Vec::new(),
         }
@@ -176,6 +184,7 @@ impl Growth {
             world,
             blocks: &self.blocks,
             raining: self.raining,
+            darkening: self.darkening,
             changed: &mut self.changed,
             raised: &mut self.raised,
         };
@@ -302,6 +311,20 @@ mod tests {
                 world.block(8, y - 1, 5),
                 Some(state("farmland[moisture=0]"))
             );
+        }
+    }
+
+    #[test]
+    fn grass_spreads_under_the_open_sky_by_day_but_not_at_night() {
+        let mut world = field([].into_iter());
+        let y = world.surface_y();
+        world.set_block(5, y - 1, 5, state("dirt"));
+        let mut growth = growth(9);
+        growth.surround([[0.0; 3]].into_iter());
+        for (darkening, now) in [(7, "dirt"), (6, "grass_block")] {
+            growth.darkening = darkening;
+            (0..10).for_each(|_| growth.tick(&mut world, 10_000, 0));
+            assert_eq!(world.block(5, y - 1, 5), Some(state(now)));
         }
     }
 

@@ -7,16 +7,20 @@
 mod climbers;
 mod crops;
 mod farmland;
+mod grass;
 mod picks;
 #[cfg(test)]
 pub(super) mod plots;
 
 use mako_physics_v774::{BlockPhysicsTable, is_tagged, is_wet, stops_rain};
+use mako_world_v774::light::LightTable;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, RegistryLookups, Section};
 
 use crops::{Crop, Fruit, TALL_PITCHER};
 use farmland::Soil;
+use grass::Cover;
 
+pub(super) use grass::darkening;
 pub(super) use picks::Growth;
 
 /// North, east, south and west, as x and z.
@@ -60,6 +64,8 @@ pub(super) trait Ground {
     fn block(&mut self, at: Cell) -> Option<BlockState>;
     /// The brighter of sky and block light. The hour and the weather do not count.
     fn light(&mut self, at: Cell) -> u8;
+    /// The same with the sky as dark as the hour and the weather make it.
+    fn light_now(&mut self, at: Cell) -> u8;
     /// Whether rain falls into the cell right now.
     fn rain_on(&mut self, at: Cell) -> bool;
     fn set(&mut self, at: Cell, state: BlockState);
@@ -79,6 +85,9 @@ enum Rule {
     Cocoa,
     Wart,
     Farmland,
+    Grass,
+    Mycelium,
+    Nylium,
 }
 
 /// What the rules know of a block state.
@@ -88,6 +97,12 @@ struct Traits {
     air: bool,
     /// It is water or holds some.
     wet: bool,
+    /// The same with lava.
+    fluid: bool,
+    /// Snow that lies on a block.
+    snow: bool,
+    smothers_grass: bool,
+    smothers_nylium: bool,
     stops_rain: bool,
     /// In the block tag `dirt`.
     dirt: bool,
@@ -101,10 +116,12 @@ struct Traits {
 }
 
 impl Traits {
+    /// `grass` is a grass block. There is none when the light of these blocks is not known.
     fn of(
         registry: &BlockRegistry,
         physics: &BlockPhysicsTable,
         tags: Option<&RegistryLookups>,
+        grass: Option<BlockState>,
         state: BlockState,
     ) -> Self {
         let Some(name) = registry.short_name(state) else {
@@ -117,6 +134,11 @@ impl Traits {
         let block = |name: &str| registry.default_state(name);
         let (rule, next) = match name {
             "sugar_cane" => (Rule::Cane, older.or_else(|| with("age", 0))),
+            "grass_block" if grass.is_some() => (Rule::Grass, block("dirt")),
+            "mycelium" if grass.is_some() => (Rule::Mycelium, block("dirt")),
+            "crimson_nylium" | "warped_nylium" if grass.is_some() => {
+                (Rule::Nylium, block("netherrack"))
+            }
             "torchflower_crop" => (Rule::Crop, older.or_else(|| block("torchflower"))),
             "melon_stem" | "pumpkin_stem" if older.is_none() => (Rule::Fruit, Some(state)),
             "pitcher_crop" if registry.property(state, "half") != Some("lower") => {
@@ -136,11 +158,16 @@ impl Traits {
         };
         let wet = is_wet(registry, state);
         let air = registry.is_air(state);
+        let cover = grass.map_or_else(Cover::default, |grass| Cover::of(registry, grass, state));
         Self {
             // Without the state it would become, a block stays as it is.
             rule: next.map_or(Rule::None, |_| rule),
             air,
             wet,
+            fluid: wet || name == "lava",
+            snow: name == "snow",
+            smothers_grass: cover.smothers_grass,
+            smothers_nylium: cover.smothers_nylium,
             stops_rain: stops_rain(registry, physics, state),
             dirt: is_tagged(registry, tags, state, "dirt"),
             keeps_farmland: is_tagged(registry, tags, state, "maintains_farmland"),
@@ -165,6 +192,8 @@ pub(super) struct GrowthBlocks {
     pitcher_tops: [BlockState; 2],
     /// What melon and pumpkin stems make.
     fruits: [Fruit; 2],
+    /// Grass and mycelium, bare and below snow.
+    turf: [[BlockState; 2]; 2],
 }
 
 impl GrowthBlocks {
@@ -181,9 +210,12 @@ impl GrowthBlocks {
             state.unwrap_or(AIR)
         };
         let states = 0..registry.state_count() as BlockState;
+        let lit = LightTable::get().covers(registry.state_count());
+        let grass = registry.default_state("grass_block").filter(|_| lit);
+        let flag = |bit: bool| if bit { "true" } else { "false" };
         Self {
             states: states
-                .map(|id| Traits::of(registry, physics, tags, id))
+                .map(|id| Traits::of(registry, physics, tags, grass, id))
                 .collect(),
             dirt: state("dirt", &[]),
             wet_farmland: state("farmland", &[("moisture", "7")]),
@@ -198,6 +230,8 @@ impl GrowthBlocks {
                 attached: WALL_NAMES
                     .map(|side| state(&format!("attached_{fruit}_stem"), &[("facing", side)])),
             }),
+            turf: ["grass_block", "mycelium"]
+                .map(|name| [false, true].map(|snowy| state(name, &[("snowy", flag(snowy))]))),
         }
     }
 
@@ -240,5 +274,7 @@ pub(super) fn random_tick(
         Rule::Cocoa => crops::cocoa(ground, at, here, random),
         Rule::Wart => crops::wart(ground, at, here, random),
         Rule::Farmland => farmland::farmland(blocks, ground, at, here),
+        Rule::Grass | Rule::Mycelium => grass::grass(blocks, ground, at, here, random),
+        Rule::Nylium => grass::nylium(blocks, ground, at, here),
     };
 }
