@@ -1,19 +1,19 @@
 {
   "format": 3,
   "name": "vanilla",
-  "seed": 774,
+  "seed": -7489375462958107353,
   "created": 1767000000000,
-  "last_played": 1798827497827,
+  "last_played": 1798836661737,
   "game_mode": "survival",
   "world_type": "generated",
-  "time_of_day": 5017,
+  "time_of_day": 77018,
   "difficulty": 3,
   "generator": 3,
   "weather": {
     "raining": true,
-    "rain_ticks": 8983,
+    "rain_ticks": 8982,
     "thundering": false,
-    "thunder_ticks": 19983
+    "thunder_ticks": 19982
   },
   "hardcore": false,
   "commands": true,

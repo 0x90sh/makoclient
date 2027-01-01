@@ -143,7 +143,9 @@ impl Client {
 
     /// What lies in a chest or furnace, as its window shows it.
     fn window(&self, at: Pos, items: &ItemRegistry) -> Value {
-        let content = self.open_window(at);
+        let Some(content) = self.open_window(at) else {
+            return json!("no window opens");
+        };
         let container_id = content.container_id;
         self.send(&CloseContainer { container_id });
         stacks(&content.items[..content.items.len() - OWN_SLOTS], items)
@@ -151,7 +153,7 @@ impl Client {
 
     /// Opens the window at `at` and moves the stack in `slot` with shift.
     pub fn put_in(&mut self, at: Pos, slot: i16) {
-        let content = self.open_window(at);
+        let content = self.open_window(at).expect("a window");
         self.send(&ContainerClick {
             container_id: content.container_id,
             state_id: content.state_id,
@@ -164,7 +166,7 @@ impl Client {
         self.rest();
     }
 
-    fn open_window(&self, at: Pos) -> ContainerSetContent {
+    fn open_window(&self, at: Pos) -> Option<ContainerSetContent> {
         self.click(at);
         let until = Instant::now() + WAIT;
         while Instant::now() < until {
@@ -174,10 +176,10 @@ impl Client {
             }
             let content = ContainerSetContent::decode(&payload).unwrap();
             if content.container_id != 0 {
-                return content;
+                return Some(content);
             }
         }
-        panic!("no window opens at {at:?}");
+        None
     }
 }
 
@@ -264,7 +266,8 @@ pub fn look(
         .iter()
         .map(|&at| (key(at), client.window(at, items)));
     let opened: Map<String, Value> = opened.collect();
-    let health: play_cb::SetHealth = client.last().unwrap();
+    let health: Option<play_cb::SetHealth> = client.last();
+    let health = health.as_ref();
     let login: play_cb::Login = client.last().unwrap();
     let time: play_cb::UpdateTime = client.last().unwrap();
     let position: play_cb::SyncPosition = client.last().unwrap();
@@ -272,9 +275,9 @@ pub fn look(
     let inventory = client.all::<ContainerSetContent>();
     let inventory = inventory.iter().rfind(|content| content.container_id == 0);
     let mut player = json!({
-        "health": health.health,
-        "food": health.food,
-        "saturation": health.saturation,
+        "health": health.map(|told| told.health),
+        "food": health.map(|told| told.food),
+        "saturation": health.map(|told| told.saturation),
         "experience": client.last::<play_cb::SetExperience>().map(|told| told.total),
         "held": client.last::<play_cb::SetHeldSlot>().map(|told| told.slot),
         "position": position.position,
@@ -282,7 +285,7 @@ pub fn look(
         "hardcore": login.hardcore,
         "inventory": stacks(&inventory.unwrap().items, items),
     });
-    // Older versions did not say everything.
+    // Not every version says everything, nor in every game mode.
     let told = player.as_object_mut().unwrap();
     told.retain(|_, value| !value.is_null());
     json!({
