@@ -295,6 +295,13 @@ def doors(y):
         y.hand(item)
         y.act(f"{lib.ITEMS[item]} on tnt", lambda: y.bot.use_on(T), wait=0.5)
         y.server.send("kill @e[type=PrimedTnt]")
+    pitches = {259: [], 385: []}
+    for item in pitches:
+        for _ in range(40):
+            y.clear()
+            y.set(T, "stone")
+            y.hand(item)
+            pitches[item] += [round(e["pitch"] * 63) for e in y.bot.act(lambda: y.bot.use_on(T)) if e["kind"] == "sound"]
     y.hand()
     y.clear()
     y.set(T, "netherrack")
@@ -332,7 +339,7 @@ def doors(y):
         y.bot.send(0x0D, b"\1")
         y.bot.send(0x0D, b"\2")
         y.act(name + " closed", lambda: y.bot.send(0x0D, b"\3"), wait=0.8)
-    return {"cases": y.take_rows()}
+    return {"cases": y.take_rows(), "pitches of fire in 63rds": {lib.ITEMS[k]: sorted(v) for k, v in pitches.items()}}
 
 
 def heads(y):
