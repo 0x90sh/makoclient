@@ -20,6 +20,7 @@ mod mode;
 mod node;
 mod parse;
 mod place;
+mod talk;
 mod teleport;
 mod time;
 mod who;
@@ -27,10 +28,8 @@ mod words;
 
 use self::node::Node;
 use self::parse::{Command, Instead, parse, words};
-use self::who::Target;
 use self::words::{Parsed, Refusal, Words, refusal_lines};
 use super::State;
-use super::chat::{Said, Way};
 use crate::v774::commands::tr;
 use crate::v774::session::{Output, SessionError};
 
@@ -42,6 +41,7 @@ const GROUPS: &[&[Entry]] = &[
     info::ENTRIES,
     items::ENTRIES,
     mode::ENTRIES,
+    talk::ENTRIES,
     teleport::ENTRIES,
     time::ENTRIES,
 ];
@@ -92,14 +92,6 @@ fn refuse(key: &str, with: Vec<Nbt>) -> Refusal {
     Refusal {
         reason: tr(key, with),
         at: None,
-    }
-}
-
-fn said<'a>(source: &Source, text: &'a str, out: &Output) -> Said<'a> {
-    Said {
-        sender: source.player,
-        text,
-        bare: out.bare_command,
     }
 }
 
@@ -187,31 +179,6 @@ impl State {
                 one(tr("commands.setblock.success", with))
             }
             Command::Fill(fill) => self.fill(source, &fill, out),
-            Command::Say(text) => {
-                self.tell_everybody(Way::Say, &said(source, &text, out));
-                Ok(Ok(Vec::new()))
-            }
-            Command::Me(text) => {
-                self.tell_everybody(Way::Emote, &said(source, &text, out));
-                Ok(Ok(Vec::new()))
-            }
-            Command::Whisper(who, text) => {
-                let Ok(found) = self.found(source, &who) else {
-                    let key = "argument.entity.notfound.player";
-                    return Ok(Err(refuse(key, Vec::new())));
-                };
-                let said = said(source, &text, out);
-                for target in found {
-                    if let Target::Player(receiver) = target {
-                        let name = self.name_of(target);
-                        self.tell(source.player, Way::WhisperOfYours, Some(name), &said);
-                        self.tell(receiver, Way::WhisperToYou, None, &said);
-                    }
-                }
-                Ok(Ok(Vec::new()))
-            }
-            // Nobody is on a team here.
-            Command::TellTeam => Ok(Err(refuse("commands.teammsg.failed.noteam", Vec::new()))),
         }
     }
 }

@@ -6,9 +6,8 @@ use mako_protocol::v774::play::CommandProperties;
 
 use super::super::State;
 use super::block::TypedBlock;
-use super::node::{Node, argument, leaves, message, parser, players, word};
+use super::node::{Node, argument, leaves, parser, word};
 use super::place::Place;
-use super::who::Who;
 use super::words::{Parsed, Words, unknown_word, wrong};
 
 /// What `/setblock` does with the block that is there.
@@ -47,12 +46,6 @@ pub struct Fill {
 pub enum Command {
     SetBlock(Place, TypedBlock, Instead),
     Fill(Fill),
-    Say(String),
-    Me(String),
-    /// `/msg`, `/tell` and `/w`.
-    Whisper(Who, String),
-    /// `/teammsg` and `/tm`.
-    TellTeam,
 }
 
 /// Understands a typed command, without its slash. `full_rights` is false where the world does
@@ -61,17 +54,7 @@ pub fn parse(typed: &str, state: &State, full_rights: bool) -> Parsed<Command> {
     let mut words = Words::new(typed, full_rights);
     let (_, name) = words.take().unwrap_or((0, ""));
     let command = match name {
-        "me" => return Ok(Command::Me(words.rest()?.into())),
-        "msg" | "tell" | "w" => {
-            let who = words.players()?;
-            return Ok(Command::Whisper(who, words.rest()?.into()));
-        }
-        "teammsg" | "tm" => {
-            words.rest()?;
-            return Ok(Command::TellTeam);
-        }
         _ if !full_rights => return Err(wrong("command.unknown.command", Vec::new(), 0)),
-        "say" => return Ok(Command::Say(words.rest()?.into())),
         "setblock" => {
             let place = words.place(true)?;
             let block = words.block(&state.config.blocks)?;
@@ -118,19 +101,8 @@ fn fill(words: &mut Words<'_>, state: &State) -> Parsed<Fill> {
 
 pub(super) fn words(full_rights: bool) -> Vec<Node> {
     use CommandProperties as P;
-    let mut list = vec![word("me", false, vec![message("action")])];
-    for name in ["msg", "tell", "w"] {
-        list.push(word(
-            name,
-            false,
-            vec![players(false, vec![message("message")])],
-        ));
-    }
-    for name in ["teammsg", "tm"] {
-        list.push(word(name, false, vec![message("message")]));
-    }
     if !full_rights {
-        return list;
+        return Vec::new();
     }
     let corner = |name, children| argument(name, parser::BLOCK_POS, P::None, false, vec![children]);
     let fill = || {
@@ -147,7 +119,7 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
         let block = argument("block", parser::BLOCK_STATE, P::None, true, modes);
         vec![corner("from", corner("to", block))]
     };
-    list.extend([
+    vec![
         word(
             "setblock",
             false,
@@ -166,7 +138,5 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
             )],
         ),
         word("fill", false, fill()),
-        word("say", false, vec![message("message")]),
-    ]);
-    list
+    ]
 }
