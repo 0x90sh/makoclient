@@ -167,6 +167,8 @@ enum Button {
 enum Spot {
     /// The text box of the page.
     Box,
+    /// The worlds in the list, which are one stop.
+    List,
     /// The tabs of the create screen, which are one stop.
     Tabs,
     Button(Button),
@@ -186,6 +188,8 @@ pub struct WorldScreen {
     /// How far below the top of the scroll bar's thumb the mouse holds it.
     bar_held: Option<f32>,
     focus: Option<Spot>,
+    /// What opened the page, which has the keyboard again when the list is back.
+    opener: Option<Spot>,
     /// The last input was a key, so what it is on explains itself (`b1_game-01` to `-03`).
     by_key: bool,
     /// A key pressed a button, or a tab was turned to.
@@ -210,6 +214,7 @@ impl WorldScreen {
             text_held: false,
             bar_held: None,
             focus: Some(Spot::Box),
+            opener: None,
             by_key: false,
             clicked: false,
             icon_slot: None,
@@ -269,6 +274,9 @@ impl WorldScreen {
     fn focused(&self) -> String {
         match self.focus {
             Some(Spot::Box) => "box".to_owned(),
+            // The real list has it only together with a world.
+            Some(Spot::List) if self.selected.is_none() => "none".to_owned(),
+            Some(Spot::List) => "list".to_owned(),
             Some(Spot::Tabs) => "tabs".to_owned(),
             Some(Spot::Button(button)) => format!("{button:?}"),
             None => "none".to_owned(),
@@ -287,6 +295,7 @@ impl WorldScreen {
     /// real client puts it on Delete when a key opened the question, where the same key pressed
     /// twice deletes a world.
     fn open(&mut self, page: Page) {
+        self.opener = self.focus;
         self.focus = (page != Page::Delete).then_some(Spot::Box);
         self.page = page;
     }
@@ -307,7 +316,7 @@ impl WorldScreen {
         drop(shown);
         self.selected = still;
         self.page = Page::List;
-        self.focus = None;
+        self.focus = self.opener;
     }
 
     fn read_worlds(&mut self) {
@@ -504,7 +513,7 @@ impl WorldScreen {
             .last_click
             .is_some_and(|(last, at)| last == index && now.duration_since(at) <= DOUBLE_CLICK);
         self.selected = Some(index);
-        self.focus = None;
+        self.focus = Some(Spot::List);
         self.last_click = Some((index, now));
         // The arrow drawn over the picture plays at once.
         if (double || icon_rect(rect).contains(cursor))
@@ -706,13 +715,13 @@ impl WorldScreen {
         mods: Mods,
         size: (f32, f32),
     ) -> WorldAction {
-        if self.page == Page::List {
-            return self.list_key(code, text, mods, size.1);
-        }
         self.by_key = true;
         let writing = self.focus == Some(Spot::Box);
         if code == KeyCode::Escape {
-            return self.click(Button::Cancel);
+            return match self.page {
+                Page::List => WorldAction::Quit,
+                _ => self.click(Button::Cancel),
+            };
         }
         if let Some(tab) = self.tab_by_key(code, mods) {
             self.turn_to(tab);
@@ -737,35 +746,18 @@ impl WorldScreen {
             (KeyCode::Enter | KeyCode::NumpadEnter, _) => match self.page {
                 Page::Create(_) => return self.create(),
                 Page::Edit(_) => self.rename(),
-                Page::Delete | Page::List => {}
+                Page::List => {
+                    if let Some(folder) = self.selected_folder() {
+                        return WorldAction::Play(folder);
+                    }
+                }
+                Page::Delete => {}
             },
             _ => {
-                if let Some((field, _)) = self.box_in_use(size) {
-                    field.key(code, text, mods);
-                }
-            }
-        }
-        WorldAction::None
-    }
-
-    fn list_key(
-        &mut self,
-        code: KeyCode,
-        text: Option<&str>,
-        mods: Mods,
-        height: f32,
-    ) -> WorldAction {
-        match code {
-            KeyCode::Escape => return WorldAction::Quit,
-            KeyCode::ArrowUp => self.step(-1, height),
-            KeyCode::ArrowDown => self.step(1, height),
-            KeyCode::Enter | KeyCode::NumpadEnter => {
-                if let Some(folder) = self.selected_folder() {
-                    return WorldAction::Play(folder);
-                }
-            }
-            _ => {
-                if self.focus == Some(Spot::Box) && self.search.key(code, text, mods) {
+                let typed = self
+                    .box_in_use(size)
+                    .is_some_and(|(field, _)| field.key(code, text, mods));
+                if typed && self.page == Page::List {
                     self.searched();
                 }
             }
@@ -783,19 +775,26 @@ impl WorldScreen {
         }
     }
 
-    /// Everything the keyboard can go to, in the order of Tab.
+    /// Everything the keyboard can go to, in the order of Tab. It may be on a button that went grey,
+    /// such as Delete after the world is gone, and leaves from there.
     fn spots(&mut self, size: (f32, f32)) -> Vec<(Spot, Rect)> {
         let text = self.text_box(size).map(|(_, rect)| rect);
         let mut spots: Vec<_> = self
             .buttons(size)
             .into_iter()
-            .filter(|(button, _)| self.enabled(*button))
+            .filter(|(button, _)| {
+                self.enabled(*button) || self.focus == Some(Spot::Button(*button))
+            })
             .map(|(button, rect)| (Spot::Button(button), rect))
             .collect();
         let creating = match &self.page {
             Page::Create(draft) => Some(draft.tab),
             _ => None,
         };
+        if self.page == Page::List && self.shown().next().is_some() {
+            let list = Rect::new(0.0, LIST_TOP, size.0, size.1 - LIST_FOOT - LIST_TOP);
+            spots.insert(0, (Spot::List, list));
+        }
         if let Some(rect) = text {
             // The seed comes after the world's type.
             let before = usize::from(creating == Some(Tab::World));
@@ -810,6 +809,22 @@ impl WorldScreen {
     }
 
     fn walk(&mut self, way: Way, size: (f32, f32)) {
+        if self.focus == Some(Spot::List) && !way.is_tab() {
+            let by = match way {
+                Way::Up => -1,
+                Way::Down => 1,
+                _ => 0,
+            };
+            if by != 0 && self.step(by, size.1) {
+                return;
+            }
+            // An arrow that leads out of the list lets go of the world, to the left and right too,
+            // where nothing lies (`1.21.11-worlds-list`, `l1_arrows`).
+            self.selected = None;
+            if by == 0 {
+                return;
+            }
+        }
         let spots = self.spots(size);
         let creating = matches!(self.page, Page::Create(_));
         let next = match (self.focus, way) {
@@ -828,6 +843,21 @@ impl WorldScreen {
             _ => step(&spots, self.focus, way),
         };
         self.focus = next.or(self.focus);
+        if next == Some(Spot::List) {
+            self.enter_list(way == Way::Up, size.1);
+        }
+    }
+
+    /// The keyboard comes to the list: to the world that is picked, or else to the last one from
+    /// below and the first one from elsewhere.
+    fn enter_list(&mut self, from_below: bool, height: f32) {
+        let end = if from_below {
+            self.shown().last()
+        } else {
+            self.shown().next()
+        };
+        let end = end.map(|(index, _)| index);
+        self.pick(self.selected.or(end), height);
     }
 
     /// The tab that Ctrl with Tab or a number leads to.
@@ -888,20 +918,28 @@ impl WorldScreen {
         }
     }
 
-    /// The arrow keys move through the worlds the search leaves.
-    fn step(&mut self, by: isize, height: f32) {
+    /// The arrow keys move through the worlds the search leaves. False at the end of the list.
+    fn step(&mut self, by: isize, height: f32) -> bool {
+        let Some(selected) = self.selected else {
+            self.enter_list(by < 0, height);
+            return true;
+        };
         let shown: Vec<usize> = self.shown().map(|(index, _)| index).collect();
-        let Some(last) = shown.len().checked_sub(1) else {
+        let at = shown.iter().position(|index| *index == selected);
+        let next = at
+            .and_then(|at| at.checked_add_signed(by))
+            .and_then(|next| shown.get(next).copied());
+        self.pick(next, height);
+        next.is_some()
+    }
+
+    /// Picks the world and scrolls until the whole entry is in the list, going up and going down.
+    fn pick(&mut self, index: Option<usize>, height: f32) {
+        let Some(row) = self.shown().position(|(shown, _)| Some(shown) == index) else {
             return;
         };
-        let at = self
-            .selected
-            .and_then(|selected| shown.iter().position(|index| *index == selected));
-        let next = at.map_or(0, |at| at.saturating_add_signed(by).min(last));
-        self.selected = Some(shown[next]);
-        self.focus = None;
-        // The whole entry stays in the list, going up and going down.
-        let top = next as f32 * ENTRY_H;
+        self.selected = index;
+        let top = row as f32 * ENTRY_H;
         let view = height - LIST_FOOT - LIST_TOP;
         self.scroll = self
             .scroll
@@ -1181,7 +1219,11 @@ impl WorldScreen {
                 continue;
             }
             if self.selected == Some(index) {
-                let edge = if searching { GREY } else { WHITE };
+                let edge = if self.focus == Some(Spot::List) {
+                    WHITE
+                } else {
+                    GREY
+                };
                 ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(edge), 0.0);
                 ui.rect(
                     rect.x + 1.0,
@@ -1922,7 +1964,7 @@ mod tests {
             assert!(in_view(&screen), "scroll {}", screen.scroll);
         }
         assert!(screen.scroll > 0.0);
-        for _ in 0..6 {
+        for _ in 0..5 {
             screen.key(KeyCode::ArrowUp, None, Mods::default(), SIZE);
             assert!(in_view(&screen), "scroll {}", screen.scroll);
         }

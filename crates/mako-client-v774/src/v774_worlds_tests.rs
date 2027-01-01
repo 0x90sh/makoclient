@@ -704,3 +704,185 @@ fn a_held_key_presses_nothing_again_but_still_types_and_walks() {
         assert!(!screen.acts_once(code), "{code:?}");
     }
 }
+
+fn picked(screen: &WorldScreen) -> String {
+    screen.selected_folder().unwrap_or_default()
+}
+
+/// Presses every key and compares where the keyboard is and which world is picked after it.
+fn walk_list(screen: &mut WorldScreen, way: &[(KeyCode, Mods, &str, &str)]) {
+    for (at, (code, mods, focus, world)) in way.iter().enumerate() {
+        screen.key(*code, None, *mods, SIZE);
+        let ours = (screen.focused(), picked(screen));
+        assert_eq!(ours, ((*focus).into(), (*world).into()), "key {at}");
+    }
+}
+
+/// `b7_list` of `1.21.11-worlds-keys`.
+#[test]
+fn the_keys_walk_the_world_list_and_its_buttons() {
+    use KeyCode::{ArrowDown as D, ArrowLeft as L, ArrowRight as R, ArrowUp as U, Tab as T};
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = two_worlds(dir.path());
+    screen.refresh();
+    let a = "mako-alpha";
+    let way = [
+        (T, PLAIN, "list", a),
+        (T, PLAIN, "Play", a),
+        (T, PLAIN, "Create", a),
+        (T, PLAIN, "Edit", a),
+        (T, PLAIN, "Delete", a),
+        (T, PLAIN, "Recreate", a),
+        (T, SHIFT, "Delete", a),
+        (T, SHIFT, "Edit", a),
+        (T, SHIFT, "Create", a),
+        (D, PLAIN, "Recreate", a),
+        (D, PLAIN, "Recreate", a),
+        (T, PLAIN, "Quit", a),
+        (T, PLAIN, "box", a),
+        (T, PLAIN, "list", a),
+        (T, PLAIN, "Play", a),
+        (T, PLAIN, "Create", a),
+        (T, PLAIN, "Edit", a),
+        (T, PLAIN, "Delete", a),
+        (T, PLAIN, "Recreate", a),
+        (L, PLAIN, "Delete", a),
+        (U, PLAIN, "Play", a),
+        (U, PLAIN, "list", a),
+        (R, PLAIN, "none", ""),
+        (U, PLAIN, "list", "mako-beta"),
+        (D, PLAIN, "Create", ""),
+    ];
+    walk_list(&mut screen, &way);
+}
+
+fn three_worlds(dir: &Path) -> WorldScreen {
+    let worlds = serde_json::json!([
+        {"folder": "mako-alpha", "name": "Mako Alpha", "played": 1766000000000_i64, "mode": 0},
+        {"folder": "mako-beta", "name": "Mako Beta", "played": 1765913600000_i64, "mode": 1},
+        {"folder": "mako-gamma", "name": "Mako Gamma", "played": 1765827200000_i64, "mode": 1},
+    ]);
+    open(dir, &worlds)
+}
+
+/// `l1_arrows` of `1.21.11-worlds-list` (run 53207029142).
+#[test]
+fn an_arrow_that_leaves_the_worlds_lets_go_of_the_picked_one() {
+    use KeyCode::{ArrowDown as D, ArrowLeft as L, ArrowUp as U, Tab as T};
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = three_worlds(dir.path());
+    let (a, b, c) = ("mako-alpha", "mako-beta", "mako-gamma");
+    let way = [
+        (D, PLAIN, "list", a),
+        (U, PLAIN, "box", ""),
+        (U, PLAIN, "box", ""),
+        (D, PLAIN, "list", a),
+        (D, PLAIN, "list", b),
+        (T, PLAIN, "Play", b),
+        (T, SHIFT, "list", b),
+        (T, SHIFT, "box", b),
+        (T, PLAIN, "list", b),
+        (L, PLAIN, "none", ""),
+        (D, PLAIN, "list", a),
+        (D, PLAIN, "list", b),
+        (D, PLAIN, "list", c),
+        (D, PLAIN, "Create", ""),
+        (D, PLAIN, "Quit", ""),
+        (D, PLAIN, "Quit", ""),
+        (U, PLAIN, "Create", ""),
+        (U, PLAIN, "list", c),
+        (U, PLAIN, "list", b),
+    ];
+    walk_list(&mut screen, &way);
+    let row = screen.entry_rect(SIZE.0, 1);
+    screen.press((row.x + 100.0, row.y + 5.0), SIZE);
+    let way = [
+        (T, PLAIN, "Play", b),
+        (D, PLAIN, "Edit", b),
+        (U, PLAIN, "Play", b),
+        (U, PLAIN, "list", b),
+        (U, PLAIN, "list", a),
+        (U, PLAIN, "box", ""),
+        (U, PLAIN, "box", ""),
+    ];
+    walk_list(&mut screen, &way);
+}
+
+/// `l2_search`.
+#[test]
+fn the_keyboard_leaves_out_a_list_without_worlds() {
+    use KeyCode::{ArrowDown as D, ArrowUp as U, Tab as T};
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = three_worlds(dir.path());
+    screen.key(KeyCode::KeyZ, Some("zzz"), PLAIN, SIZE);
+    let way = [
+        (T, PLAIN, "Create", ""),
+        (T, PLAIN, "Quit", ""),
+        (T, PLAIN, "box", ""),
+        (D, PLAIN, "Create", ""),
+        (U, PLAIN, "box", ""),
+        (U, PLAIN, "box", ""),
+    ];
+    walk_list(&mut screen, &way);
+    for _ in 0..3 {
+        key(&mut screen, KeyCode::Backspace);
+    }
+    screen.key(KeyCode::KeyB, Some("beta"), PLAIN, SIZE);
+    let way = [
+        (D, PLAIN, "list", "mako-beta"),
+        (D, PLAIN, "Create", ""),
+        (U, PLAIN, "list", "mako-beta"),
+    ];
+    walk_list(&mut screen, &way);
+    screen.key(KeyCode::KeyQ, Some("q"), PLAIN, SIZE);
+    assert_eq!(screen.typed().unwrap().0, "beta");
+}
+
+/// `b5_edit`, `b6_delete`, `b8_back` and `a_return`.
+#[test]
+fn the_button_that_opened_a_screen_has_the_keyboard_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = two_worlds(dir.path());
+    for button in [
+        Button::Edit,
+        Button::Delete,
+        Button::Create,
+        Button::Recreate,
+    ] {
+        click(&mut screen, button);
+        key(&mut screen, KeyCode::Escape);
+        assert_eq!(screen.focused(), format!("{button:?}"));
+    }
+    click(&mut screen, Button::Edit);
+    key(&mut screen, KeyCode::Enter);
+    assert_eq!(screen.focused(), "Edit", "saved");
+    walk(&mut screen, PLAIN, &[(KeyCode::Tab, "Delete")]);
+}
+
+/// `l3_delete`. The real client has the keyboard on Delete in a question that a key opened, so there
+/// the same key twice deletes the world. In ours it takes one key more.
+#[test]
+fn a_world_is_not_deleted_by_the_key_that_asked() {
+    use KeyCode::Tab as T;
+    for asks in [KeyCode::Enter, KeyCode::Space] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut screen = two_worlds(dir.path());
+        let way = ["Play", "Create", "Edit", "Delete"];
+        walk(&mut screen, PLAIN, &way.map(|spot| (T, spot)));
+        key(&mut screen, asks);
+        assert_eq!(screen.page, Page::Delete);
+        key(&mut screen, asks);
+        key(&mut screen, asks);
+        assert_eq!(screen.page, Page::Delete);
+        assert_eq!(screen.saves.list().len(), 2);
+        walk(&mut screen, PLAIN, &[(T, "Confirm")]);
+        key(&mut screen, asks);
+        let left: Vec<String> = screen.saves.list().into_iter().map(|w| w.folder).collect();
+        assert_eq!(left, ["mako-alpha"]);
+        let on = (screen.focused(), picked(&screen));
+        assert_eq!(on, ("Delete".to_owned(), String::new()));
+        // Delete is grey now, and the keyboard goes on from there.
+        walk(&mut screen, PLAIN, &[(T, "Quit"), (T, "box")]);
+        walk(&mut screen, SHIFT, &[(T, "Quit")]);
+    }
+}
