@@ -14,6 +14,7 @@ pub mod piece;
 pub mod placement;
 pub mod portal;
 pub mod random;
+pub mod shipwreck;
 pub mod site;
 pub mod starts;
 pub mod template;

@@ -47,6 +47,20 @@ impl StructureRandom {
         Some(Self(Xoroshiro::from_seed(chunk.wrapping_add(salt) as u64)))
     }
 
+    pub fn int(&mut self, bound: u32) -> i32 {
+        let bound = i64::from(bound.max(1));
+        if bound & (bound - 1) == 0 {
+            return ((bound * self.bits(31)) >> 31) as i32;
+        }
+        loop {
+            let bits = self.bits(31);
+            let value = bits % bound;
+            if bits - value + (bound - 1) <= i64::from(i32::MAX) {
+                return value as i32;
+            }
+        }
+    }
+
     fn bits(&mut self, count: u32) -> i64 {
         (self.0.next_long() >> (64 - count)) as i64
     }
