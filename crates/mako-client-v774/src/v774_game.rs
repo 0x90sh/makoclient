@@ -78,7 +78,7 @@ use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 use crate::environment;
 use crate::framestats::{
     ENTITIES, EVENTS, Entry, FrameStats, LABELS, Lap, MOUSE_COUNTS_PER_EVENT, NETWORK,
-    RECORD_STAGES, SlowInput, StageRecord,
+    PacketCounter, RECORD_STAGES, SlowInput, StageRecord,
 };
 use crate::game_options::{Clouds, GameOptions, SmoothLighting};
 use crate::health_tag;
@@ -500,6 +500,8 @@ pub struct PerfView {
     pub gui_open: bool,
     pub entities: u32,
     pub render_distance: u8,
+    pub chunks_loaded: u32,
+    pub mesh_pending: u32,
 }
 
 /// Starts the reason of an [`Exit::Menu`] whose screen has the title of a failed transfer.
@@ -1394,6 +1396,8 @@ pub struct Game {
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
     record: StageRecord,
+    packets: PacketCounter<PlayEvent>,
+    meshed: u32,
     slow_input: Option<SlowInput>,
     listed_modes: Option<MonitorHandle>,
     first_start: Option<FirstStart>,
@@ -1418,7 +1422,6 @@ pub fn run_with(
     cosmetics: CosmeticsSync,
 ) -> Result<()> {
     let stats = stats.or_else(FrameStats::from_env);
-    mako_render::request_gpu_timing(stats.is_some());
     let early_gpu = open_early_gpu();
     let game = Game::new(start, freecam, load_assets()?, stats)?;
     play(game, early_gpu, cosmetics)
@@ -1809,6 +1812,8 @@ impl Game {
             shot_strafe: [false; 3],
             stats_live: false,
             record: StageRecord::default(),
+            packets: PacketCounter::default(),
+            meshed: 0,
             slow_input: None,
             listed_modes: None,
             first_start,
@@ -4058,6 +4063,7 @@ impl Game {
                 Ok(GameMessage::Net(message)) => Ok(message),
                 Ok(GameMessage::Chunk(chunk)) => {
                     self.debug.frames.count_rx();
+                    self.packets.count_named("Chunk");
                     self.insert_chunk(&chunk);
                     continue;
                 }
@@ -4066,6 +4072,7 @@ impl Game {
             match message {
                 Ok(NetMessage::Event(event)) => {
                     self.debug.frames.count_rx();
+                    self.packets.count(&event);
                     // The shot harness builds the oracle's world on the client only; our hosted
                     // server has air there and would take the dug block away at the first click.
                     #[cfg(feature = "dev")]
@@ -6149,10 +6156,12 @@ impl Game {
         renderer.remember_empty_sections();
         let begun = Instant::now();
         let (registry, models) = (&self.assets.registry, &self.assets.models);
+        let meshed = &mut self.meshed;
         let Some(pool) = &mut self.pool else {
             while let Some(pos) = self.dirty.pop() {
                 let mesh = self.mesher.mesh_section(&self.world, registry, models, pos);
                 renderer.update_section(pos, mesh);
+                *meshed += 1;
                 if begun.elapsed() >= MESH_BUDGET {
                     break;
                 }
@@ -6167,6 +6176,7 @@ impl Game {
                 pool.supersede(pos);
                 let mesh = self.mesher.mesh_section(&self.world, registry, models, pos);
                 renderer.update_section(pos, mesh);
+                *meshed += 1;
             }
         }
         let budget = if self.loading.is_open() {
@@ -6185,6 +6195,7 @@ impl Game {
         };
         pool.pump(&mut self.dirty, &scene, budget, &mut |pos, mesh| {
             renderer.update_section(pos, mesh);
+            *meshed += 1;
         });
     }
 
@@ -11795,7 +11806,29 @@ impl Game {
             gui_open: !self.grabbed,
             entities: u32::try_from(self.world.entities.len()).unwrap_or(u32::MAX),
             render_distance: u8::try_from(self.render_distance).unwrap_or(u8::MAX),
+            chunks_loaded: u32::try_from(self.world.column_count()).unwrap_or(u32::MAX),
+            mesh_pending: u32::try_from(
+                self.dirty.len() + self.pool.as_ref().map_or(0, MeshPool::pending),
+            )
+            .unwrap_or(u32::MAX),
         }
+    }
+
+    pub fn player_count(&self) -> u32 {
+        let players =
+            self.world.entities.iter().filter(|entity| {
+                self.world.entity_kind_name(entity.kind) == Some("minecraft:player")
+            });
+        u32::try_from(players.count()).unwrap_or(u32::MAX)
+    }
+
+    /// The sections meshed since the last call.
+    pub fn take_meshes(&mut self) -> u32 {
+        std::mem::take(&mut self.meshed)
+    }
+
+    pub fn packets_mut(&mut self) -> &mut PacketCounter<PlayEvent> {
+        &mut self.packets
     }
 
     pub fn options(&self) -> &GameOptions {
@@ -11804,6 +11837,7 @@ impl Game {
 
     pub fn set_recording(&mut self, on: bool) {
         self.record.set_on(on);
+        self.packets.set_enabled(on);
     }
 
     pub fn take_stages(&mut self) -> Option<[Duration; RECORD_STAGES]> {
