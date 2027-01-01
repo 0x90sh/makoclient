@@ -9,7 +9,7 @@ use mako_physics_v774::{Direction, Spot};
 use super::drops;
 use super::game_data::{EntityIds, GameData};
 use super::guests::{Guest, goodbye};
-use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
+use super::items::{ItemDrop, Rng, THROWN_PICKUP_DELAY};
 use super::maps::MapStore;
 use super::server::Guests;
 use mako_protocol::Error as ProtocolError;
@@ -62,6 +62,7 @@ use mako_world_v774::{
 };
 use thiserror::Error;
 
+use super::block_ticks::How;
 use super::chests::{ChestStore, Storage, menu_of, stores_items};
 use super::crafting::Crafting;
 use super::doubled;
@@ -119,7 +120,6 @@ const INPUT_SNEAK: u8 = 0x20;
 const HOTBAR_MENU_FIRST: usize = 36;
 const MAIN_HAND: i32 = 0;
 const EYE_HEIGHT: f64 = 1.62;
-const ITEM_HALF_HEIGHT: f64 = 0.125;
 const THROW_SPEED: f64 = 0.3;
 const THROW_SPREAD: f64 = 0.02;
 const THROW_DROP: f64 = 0.3;
@@ -363,8 +363,6 @@ pub struct Output {
     pub difficulty: Option<super::mobs::Difficulty>,
     /// A bed the player used; the server knows the time and the monsters.
     pub bed: Option<BlockPos>,
-    /// A block the player broke; others may have its window open.
-    pub broken: Option<BlockPos>,
     /// Something hurt a sleeping player, who has to get up.
     pub woken: bool,
 }
@@ -2521,22 +2519,12 @@ impl Session {
         &mut self,
         pos: BlockPos,
         state: u32,
+        how: How,
         world: &mut ServerWorld,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        if world.set_block(pos.x, pos.y, pos.z, state) {
-            out.send_all(&play_cb::BlockUpdate {
-                location: pos,
-                block_state: state as i32,
-            })?;
+        if world.change((pos.x, pos.y, pos.z), state, how) {
             out.send_all(&world.light_update(pos.x >> 4, pos.z >> 4))?;
-            for (at, single) in doubled::left_alone(&self.config.blocks, world, pos) {
-                world.set_block(at.x, at.y, at.z, single);
-                out.send_all(&play_cb::BlockUpdate {
-                    location: at,
-                    block_state: single as i32,
-                })?;
-            }
         }
         Ok(())
     }
@@ -2572,9 +2560,9 @@ impl Session {
         match state.flatten() {
             Some(state) if state != AIR => {
                 let other = doubled::other_half(&self.config.blocks, world, pos, state);
-                self.change_block(pos, AIR, world, out)?;
+                self.change_block(pos, AIR, How::ALL, world, out)?;
                 if let Some(other) = other {
-                    self.change_block(other, AIR, world, out)?;
+                    self.change_block(other, AIR, How::ALL, world, out)?;
                 }
                 out.send_all(&hud_cb::LevelEvent {
                     event: LEVEL_EVENT_BLOCK_BREAK,
@@ -2582,7 +2570,6 @@ impl Session {
                     data: state as i32,
                     global: false,
                 })?;
-                out.broken = Some(pos);
                 let stored = self.chests().take((pos.x, pos.y, pos.z));
                 for stack in stored {
                     self.drop_at(stack, pos, out);
@@ -2722,39 +2709,18 @@ impl Session {
         let Some(item) = self.config.items.index(&name) else {
             return;
         };
-        let position = [
-            f64::from(pos.x) + 0.5 + self.rng.spread(0.25),
-            f64::from(pos.y) + 0.5 - ITEM_HALF_HEIGHT + self.rng.spread(0.25),
-            f64::from(pos.z) + 0.5 + self.rng.spread(0.25),
-        ];
-        let velocity = [self.rng.spread(0.1), 0.2, self.rng.spread(0.1)];
-        out.drops.push(ItemDrop {
-            stack: Slot {
-                count,
-                item_id: i32::from(item),
-                added: Vec::new(),
-                removed: Vec::new(),
-            },
-            position,
-            velocity,
-            pickup_delay: BLOCK_PICKUP_DELAY,
-        });
+        let stack = Slot {
+            count,
+            item_id: i32::from(item),
+            ..Slot::empty()
+        };
+        self.drop_at(stack, pos, out);
     }
 
-    /// A stack popping out of the block at `pos`, like a broken chest's.
+    /// A stack popping out of the block at `pos`.
     fn drop_at(&mut self, stack: Slot, pos: BlockPos, out: &mut Output) {
-        let position = [
-            f64::from(pos.x) + 0.5 + self.rng.spread(0.25),
-            f64::from(pos.y) + 0.5 - ITEM_HALF_HEIGHT + self.rng.spread(0.25),
-            f64::from(pos.z) + 0.5 + self.rng.spread(0.25),
-        ];
-        let velocity = [self.rng.spread(0.1), 0.2, self.rng.spread(0.1)];
-        out.drops.push(ItemDrop {
-            stack,
-            position,
-            velocity,
-            pickup_delay: BLOCK_PICKUP_DELAY,
-        });
+        let at = (pos.x, pos.y, pos.z);
+        out.drops.push(ItemDrop::out_of(at, stack, &mut self.rng));
     }
 
     /// Puts a stack into the world in front of the player, thrown along the
@@ -3019,8 +2985,9 @@ impl Session {
                 .iter()
                 .all(|&(at, state)| !self.would_enclose_player(at, state))
         {
-            for &(at, state) in &plan.cells {
-                self.change_block(at, state, world, out)?;
+            for (index, &(at, state)) in plan.cells.iter().enumerate() {
+                let how = if index == 0 { How::PLACED } else { How::ALL };
+                self.change_block(at, state, how, world, out)?;
                 if self
                     .config
                     .blocks
@@ -3083,6 +3050,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::v774::block_ticks::shown;
     use mako_protocol::v774::chunk::ChunkData;
     use mako_world_v774::World;
     use mako_world_v774::inventory::{CLICK_LEFT, CLICK_RIGHT};
@@ -3113,6 +3081,9 @@ mod tests {
         session
             .handle(&packet.encode().unwrap(), world, None, &mut out)
             .unwrap();
+        // The server sends the changed blocks first.
+        let updates = world.take_happened().updates(world);
+        out.broadcast.splice(0..0, updates);
         out
     }
 
@@ -4128,8 +4099,7 @@ mod tests {
                 let (other, state) = cells[1 - broken];
                 let left = if both { AIR } else { state };
                 assert_eq!(world.block(other.x, other.y, other.z), Some(left), "{what}");
-                let updates = out.broadcast.iter();
-                let updates = updates.filter(|p| play_cb::BlockUpdate::decode(p).is_ok());
+                let updates = out.broadcast.iter().flat_map(|payload| shown(payload));
                 assert_eq!(updates.count(), if both { 2 } else { 1 }, "{what}");
                 world.set_block(other.x, other.y, other.z, AIR);
             }

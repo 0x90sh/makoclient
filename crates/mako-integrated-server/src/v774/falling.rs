@@ -12,10 +12,10 @@ use mako_protocol::v774::entities::clientbound::{RemoveEntities, SpawnEntity};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::play::BlockPos;
-use mako_protocol::v774::play::clientbound::BlockUpdate;
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, ItemRegistry};
 
+use super::block_ticks::How;
 use super::doubled;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop};
 use super::world::ServerWorld;
@@ -83,14 +83,8 @@ impl Around<'_> {
         (falls && below.is_none_or(|below| self.blocks.is_replaceable(below))).then_some(state)
     }
 
-    fn put(&mut self, (x, y, z): Cell, state: BlockState, out: &mut Fallen) {
-        if self.world.set_block(x, y, z, state) {
-            let update = BlockUpdate {
-                location: BlockPos { x, y, z },
-                block_state: state as i32,
-            };
-            out.payloads.extend(update.encode().ok());
-        }
+    fn put(&mut self, cell: Cell, state: BlockState) {
+        self.world.change(cell, state, How::ALL);
     }
 
     fn is_free(&mut self, (x, y, z): Cell) -> bool {
@@ -99,17 +93,17 @@ impl Around<'_> {
     }
 
     /// Puts a landed block down. A tall plant that was there loses its other half as well.
-    fn land(&mut self, cell: Cell, state: BlockState, out: &mut Fallen) {
+    fn land(&mut self, cell: Cell, state: BlockState) {
         let (x, y, z) = cell;
         let half = self.world.block(x, y, z).unwrap_or(AIR);
         let other = doubled::other_half(self.blocks, self.world, BlockPos { x, y, z }, half);
-        self.put(cell, state, out);
+        self.put(cell, state);
         if let Some(BlockPos { x, y, z }) = other {
             // Seagrass stands in water.
             let water = is_wet(self.blocks, half)
                 .then(|| self.blocks.default_state("minecraft:water"))
                 .flatten();
-            self.put((x, y, z), water.unwrap_or(AIR), out);
+            self.put((x, y, z), water.unwrap_or(AIR));
         }
     }
 
@@ -207,7 +201,7 @@ impl FallingBlocks {
 
     fn start(&mut self, cell: Cell, state: BlockState, around: &mut Around<'_>, out: &mut Fallen) {
         let (x, y, z) = cell;
-        around.put(cell, AIR, out);
+        around.put(cell, AIR);
         self.next_id += 1;
         let id = ID_BASE + self.next_id;
         let spawn = SpawnEntity {
@@ -255,7 +249,7 @@ impl FallingBlock {
             if let Some(concrete) = around.set_concrete(self.state, cell, false) {
                 // A chest or a slab can stand in the water, and what stands there stays.
                 if around.is_free(cell) {
-                    around.land(cell, concrete, out);
+                    around.land(cell, concrete);
                 } else {
                     self.break_up(around, out);
                 }
@@ -268,7 +262,7 @@ impl FallingBlock {
         let cell = (x, self.y.floor() as i32, z);
         if around.is_free(cell) {
             let concrete = around.set_concrete(self.state, cell, true);
-            around.land(cell, concrete.unwrap_or(self.state), out);
+            around.land(cell, concrete.unwrap_or(self.state));
         } else {
             self.break_up(around, out);
         }
@@ -301,6 +295,7 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+    use crate::v774::block_ticks::shown;
     use crate::v774::world::FlatBlocks;
 
     const RECORDED: [&str; 2] = [
@@ -409,7 +404,10 @@ mod tests {
                 physics: &self.physics,
                 kind: FALLING_BLOCK,
             };
-            self.falling.tick(&mut around, MAX_FALLING)
+            let mut fallen = self.falling.tick(&mut around, MAX_FALLING);
+            let updates = self.world.take_happened().updates(&self.world);
+            fallen.payloads.splice(0..0, updates);
+            fallen
         }
 
         /// What a tick showed: blocks that begin to fall, land, or become an item.
@@ -424,12 +422,11 @@ mod tests {
                     let [x, y, z] = spawn.position;
                     let name = self.blocks.block_name(spawn.data as u32).unwrap();
                     seen.push(serde_json::json!([tick, "falls", [x, y + up, z], name]));
-                } else if id == BlockUpdate::ID {
-                    let update = BlockUpdate::decode(payload).unwrap();
-                    let BlockPos { x, y, z } = update.location;
+                }
+                for (BlockPos { x, y, z }, state) in shown(payload) {
                     // Air and water are what is left when something goes.
-                    if ![0, 86].contains(&update.block_state) {
-                        let name = self.blocks.block_name(update.block_state as u32).unwrap();
+                    if ![0, 86].contains(&state) {
+                        let name = self.blocks.block_name(state).unwrap();
                         let y = y + 4 - self.surface;
                         // The real server shows the powder for a tick before it sets.
                         let tick = tick + i64::from(name == "minecraft:red_concrete");

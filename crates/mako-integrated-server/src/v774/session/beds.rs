@@ -7,6 +7,7 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
 
 use super::{Output, Session, SessionError};
+use crate::v774::block_ticks::How;
 use crate::v774::placement::state_with;
 use crate::v774::world::ServerWorld;
 
@@ -153,7 +154,7 @@ impl Session {
                 )
             });
             if let Some(state) = state {
-                self.change_block(part, state, world, out)?;
+                self.change_block(part, state, How::ALL, world, out)?;
             }
         }
         Ok(())

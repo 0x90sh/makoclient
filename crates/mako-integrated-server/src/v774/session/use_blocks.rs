@@ -4,6 +4,7 @@ use mako_protocol::v774::play::BlockPos;
 use mako_world_v774::block_sounds::use_event;
 
 use super::{Output, Session, SessionError};
+use crate::v774::block_ticks::How;
 use crate::v774::mob_sounds::SOUND_CATEGORY_BLOCKS;
 use crate::v774::mobs::named_sound_payload;
 use crate::v774::world::ServerWorld;
@@ -66,7 +67,7 @@ impl Session {
             return Ok(true);
         }
         for (at, state) in click.changes {
-            self.change_block(at, state, world, out)?;
+            self.change_block(at, state, How::ALL, world, out)?;
         }
         let seed = (self.rng.unit() * f64::from(u32::MAX)) as i64;
         let sound = named_sound_payload(

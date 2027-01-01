@@ -16,6 +16,7 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::inventory::{same_kind, stack_limit};
 use mako_world_v774::{BlockRegistry, BlockRenderClass, ItemRegistry, max_stack_size};
 
+use super::chests::BlockKey;
 use super::game_data::EntityIds;
 use super::item_data::{Budget, from_saved, to_saved};
 use super::save::SavedItemEntityV774;
@@ -94,6 +95,22 @@ pub struct ItemDrop {
     pub position: [f64; 3],
     pub velocity: [f64; 3],
     pub pickup_delay: u32,
+}
+
+impl ItemDrop {
+    /// A stack that comes out of the block in this cell.
+    pub(super) fn out_of((x, y, z): BlockKey, stack: Slot, rng: &mut Rng) -> Self {
+        Self {
+            stack,
+            position: [
+                f64::from(x) + 0.5 + rng.spread(0.25),
+                f64::from(y) + 0.5 - SIZE / 2.0 + rng.spread(0.25),
+                f64::from(z) + 0.5 + rng.spread(0.25),
+            ],
+            velocity: [rng.spread(0.1), 0.2, rng.spread(0.1)],
+            pickup_delay: BLOCK_PICKUP_DELAY,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

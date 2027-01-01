@@ -1,6 +1,10 @@
 //! Writes down what happens to the blocks of a box in the words of the recorder (`BlockLog.java`, format in
 //! `tools/oracle-1211/README.md`), so that a test can hold our lines against the recorded ones.
 
+use mako_physics_v774::Direction;
+use mako_world_v774::BlockState;
+
+use super::{Block, Cell, Ground, How};
 use crate::v774::chests::BlockKey;
 
 #[derive(Debug)]
@@ -35,6 +39,11 @@ impl Log {
         assert!(self.frames.is_empty(), "still open: {:?}", self.frames);
         self.area = None;
         std::mem::take(&mut self.lines)
+    }
+
+    /// Without a box no names are looked up for it.
+    fn is_on(&self) -> bool {
+        self.area.is_some()
     }
 
     fn inside(&self, (x, y, z): BlockKey) -> bool {
@@ -137,6 +146,47 @@ impl Log {
             self.lines.push(format!("@{}", self.tick));
         }
         self.lines.push(format!("{depth} {text}"));
+    }
+}
+
+impl Ground<'_> {
+    pub(super) fn log_set(&mut self, at: Cell, before: BlockState, state: BlockState, how: How) {
+        if !self.world.log.is_on() {
+            return;
+        }
+        let name = |state| self.registry().state_name(state).unwrap_or_default();
+        let (old, new) = (name(before), name(state));
+        self.world.log.set(at, &old, &new, how.0);
+    }
+
+    pub(super) fn log_shape(&mut self, at: Cell, side: Direction) {
+        if !self.world.log.is_on() {
+            return;
+        }
+        let side = format!("{side:?}").to_lowercase();
+        self.world.log.told("shape", at, &side);
+    }
+
+    pub(super) fn log_shaped(&mut self, state: BlockState, wanted: BlockState) {
+        if !self.world.log.is_on() {
+            return;
+        }
+        let name = self.registry().state_name(wanted);
+        let name = name.filter(|_| wanted != state);
+        self.world.log.close_with(&name.unwrap_or_default());
+    }
+
+    pub(super) fn log_update(&mut self, at: Cell, Block(from): Block) {
+        if !self.world.log.is_on() {
+            return;
+        }
+        let name = self.registry().block_name(from).unwrap_or_default();
+        let name = name.to_string();
+        self.world.log.told("update", at, &name);
+    }
+
+    pub(super) fn log_note(&mut self, kind: &str, at: Cell, rest: String) {
+        self.world.log.note(kind, at, &rest);
     }
 }
 

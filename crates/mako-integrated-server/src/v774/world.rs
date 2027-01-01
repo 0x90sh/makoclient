@@ -7,11 +7,14 @@ use mako_protocol::codec::{write_i16, write_i64, write_u8, write_var_int};
 use mako_protocol::v774::chunk::{ChunkData, LIGHT_ARRAY_BYTES, LightData, SECTION_BLOCKS};
 use mako_protocol::v774::nbt::Nbt;
 use mako_world_v774::light::LightTable;
-use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, Dimension, Section};
+use mako_world_v774::{
+    AIR, BlockRegistry, BlockRenderClass, BlockState, Dimension, ItemRegistry, Section,
+};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::block_data::{BlockDataStore, COMMAND_BLOCK, kind_of};
 use super::block_entities::BlockEntities;
+use super::block_ticks::BlockTicks;
 use super::chests::BlockKey;
 use super::registries::BIOME_NAMES;
 use super::terrain_vanilla::VanillaFiles;
@@ -169,6 +172,14 @@ impl FlatWorld {
                 .get(index)?
                 .get((x & 15) as usize, local_y, (z & 15) as usize),
         )
+    }
+
+    /// The block there, without making its chunk when that is not loaded.
+    pub(super) fn loaded_block(&self, x: i32, y: i32, z: i32) -> Option<BlockState> {
+        let index = self.section_index(y)?;
+        let local_y = (y - self.dimension.min_y) as usize & 15;
+        let section = self.chunks.get(&(x >> 4, z >> 4))?.get(index)?;
+        Some(section.get((x & 15) as usize, local_y, (z & 15) as usize))
     }
 
     pub fn set_block(&mut self, x: i32, y: i32, z: i32, state: BlockState) -> bool {
@@ -672,6 +683,7 @@ pub struct ServerWorld {
     block_data: BlockDataStore,
     registry: Option<Arc<BlockRegistry>>,
     block_entities: BlockEntities,
+    pub(super) ticks: BlockTicks,
     /// The blocks that changed since the last look at them.
     changed: Vec<BlockKey>,
     /// The world has a block data file that this version cannot read and must not replace.
@@ -693,6 +705,7 @@ impl From<Ground> for ServerWorld {
             block_data: BlockDataStore::default(),
             registry: None,
             block_entities: BlockEntities::default(),
+            ticks: BlockTicks::default(),
             changed: Vec::new(),
             foreign_block_data: false,
             #[cfg(test)]
@@ -826,6 +839,14 @@ impl ServerWorld {
         }
     }
 
+    /// `None` outside the height and for land that is not loaded.
+    pub(super) fn loaded_block(&self, (x, y, z): BlockKey) -> Option<BlockState> {
+        match &self.ground {
+            Ground::Flat(world) => world.loaded_block(x, y, z),
+            Ground::Generated(world) => world.loaded_block(x, y, z),
+        }
+    }
+
     fn column(&mut self, cx: i32, cz: i32) -> &[Section] {
         match &mut self.ground {
             Ground::Flat(world) => world.column(cx, cz),
@@ -907,9 +928,9 @@ impl ServerWorld {
         false
     }
 
+    /// The bare change, for loading, making land and tests: nobody hears of it. Everybody else uses
+    /// [`Self::change`].
     pub fn set_block(&mut self, x: i32, y: i32, z: i32, state: BlockState) -> bool {
-        #[cfg(test)]
-        self.log_set((x, y, z), state);
         let set = match &mut self.ground {
             Ground::Flat(world) => world.set_block(x, y, z, state),
             Ground::Generated(world) => world.set_block(x, y, z, state),
@@ -922,20 +943,6 @@ impl ServerWorld {
         set
     }
 
-    /// Nobody says yet why a block changes, so the flags are always those of a plain change.
-    #[cfg(test)]
-    fn log_set(&mut self, at: BlockKey, state: BlockState) {
-        let before = self.block(at.0, at.1, at.2).unwrap_or(AIR);
-        let names = self
-            .registry
-            .as_ref()
-            .and_then(|registry| Some([registry.state_name(before)?, registry.state_name(state)?]));
-        if let Some([old, new]) = names {
-            self.log.set(at, &old, &new, 3);
-            self.log.close();
-        }
-    }
-
     pub(super) fn take_changed(&mut self) -> Vec<BlockKey> {
         std::mem::take(&mut self.changed)
     }
@@ -943,7 +950,13 @@ impl ServerWorld {
     /// The names of the blocks, without which no block has or keeps data.
     pub fn set_registry(&mut self, registry: Arc<BlockRegistry>) {
         self.block_entities = BlockEntities::new(&registry);
+        self.ticks.set_registry(registry.clone());
         self.registry = Some(registry);
+    }
+
+    /// The names of the items, without which no block drops any.
+    pub(super) fn set_items(&mut self, items: Arc<ItemRegistry>) {
+        self.ticks.set_items(items);
     }
 
     pub fn block_data(&self, key: BlockKey) -> Option<&Nbt> {

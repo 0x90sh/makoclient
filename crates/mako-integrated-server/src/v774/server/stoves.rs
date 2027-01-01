@@ -48,7 +48,7 @@ impl State {
                 continue;
             }
             if let Some(turned) = self.config.blocks.with_property(state, "lit", wanted) {
-                drop(self.set_block(BlockPos { x, y, z }, turned));
+                self.set_block(BlockPos { x, y, z }, turned);
                 if let Ok(light) = self.world.light_update(x >> 4, z >> 4).encode() {
                     self.broadcast(&[light]);
                 }

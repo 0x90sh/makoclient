@@ -67,6 +67,8 @@ pub enum Instead {
     Destroy,
     /// It stays; only air is replaced.
     Keep,
+    /// Like [`Self::Replace`], but no block hears of it, and the new one is put exactly as it was typed.
+    Strict,
 }
 
 /// Which blocks of its box `/fill` sets.
@@ -617,7 +619,8 @@ pub fn parse(typed: &str, names: &Names<'_>, full_rights: bool) -> Parsed<Comman
             let place = words.place(true)?;
             let name = block(&mut words, names)?;
             let instead = match words.take() {
-                None | Some((_, "replace" | "strict")) => Instead::Replace,
+                None | Some((_, "replace")) => Instead::Replace,
+                Some((_, "strict")) => Instead::Strict,
                 Some((_, "destroy")) => Instead::Destroy,
                 Some((_, "keep")) => Instead::Keep,
                 Some((at, _)) => return unknown_word(at),
@@ -687,7 +690,8 @@ fn fill(words: &mut Words<'_>, names: &Names<'_>) -> Parsed<Fill> {
         how = words.take();
     }
     match how {
-        None | Some((_, "strict")) => {}
+        None => {}
+        Some((_, "strict")) => fill.instead = Instead::Strict,
         Some((_, "destroy")) => fill.instead = Instead::Destroy,
         Some((_, "hollow")) => fill.shape = Shape::Hollow,
         Some((_, "outline")) => fill.shape = Shape::Outline,

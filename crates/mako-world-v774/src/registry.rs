@@ -582,21 +582,24 @@ impl BlockRegistry {
         changes: &[(&str, &str)],
     ) -> Option<BlockState> {
         let info = self.state(state)?;
-        let mut name = self.block_name(state)?.to_string();
-        for (index, (name_of, old)) in info.properties.iter().enumerate() {
-            let value = changes
+        let variants = self.table.variants(usize::from(info.block))?;
+        // The variant key it would have, byte by byte: block updates ask for this all the time.
+        let wanted = || {
+            let parts = info
+                .properties
                 .iter()
-                .find(|(key, _)| *key == name_of.as_ref())
-                .map_or(old.as_ref(), |(_, value)| value);
-            name.push(if index == 0 { '[' } else { ',' });
-            name.push_str(name_of);
-            name.push('=');
-            name.push_str(value);
-        }
-        if !info.properties.is_empty() {
-            name.push(']');
-        }
-        self.state_by_name(&name)
+                .enumerate()
+                .flat_map(|(i, (key, old))| {
+                    let change = changes.iter().find(|(name, _)| *name == key.as_ref());
+                    let value = change.map_or(old.as_ref(), |(_, value)| *value);
+                    [if i == 0 { "" } else { "," }, key, "=", value]
+                });
+            parts.flat_map(str::bytes)
+        };
+        let found = variants
+            .binary_search_by(|&id| variant_key(&self.table.states, id).bytes().cmp(wanted()))
+            .ok()?;
+        variants.get(found).copied()
     }
 
     /// Whether placing `placed` replaces `current`. A plant does not replace its own kind.

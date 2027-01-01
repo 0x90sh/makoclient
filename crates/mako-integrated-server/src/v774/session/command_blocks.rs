@@ -9,6 +9,7 @@ use mako_protocol::v774::screens::serverbound::{CommandBlockMode, ProgramCommand
 
 use super::{Output, PlayerMode, Session, SessionError};
 use crate::v774::block_data::{COMMAND_BLOCK, is_command_block};
+use crate::v774::block_ticks::How;
 use crate::v774::commands::tr;
 use crate::v774::world::ServerWorld;
 
@@ -90,7 +91,7 @@ impl Session {
             return Ok(());
         };
         if state != before {
-            self.change_block(pos, state, world, out)?;
+            self.change_block(pos, state, How::ALL, world, out)?;
         }
         let data = written(&packet.command, packet.always_active, packet.track_output);
         let kept = world.set_block_data((pos.x, pos.y, pos.z), data);

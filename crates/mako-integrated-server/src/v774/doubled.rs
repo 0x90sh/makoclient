@@ -154,38 +154,32 @@ pub fn partner(
     if !is_chest(name) || !HALVES.contains(&half) {
         return None;
     }
-    let ahead = facing(registry, state)?;
-    let there = at(pos, partner_side(ahead, half));
+    let there = at(pos, partner_side(facing(registry, state)?, half));
     let other = world.block(there.x, there.y, there.z)?;
-    let other_half = registry.property(other, "type")?;
-    let fits = registry.short_name(other) == Some(name)
-        && facing(registry, other) == Some(ahead)
-        && other_half != half
-        && HALVES.contains(&other_half);
-    fits.then_some(there)
+    is_other_half(registry, state, other).then_some(there)
 }
 
-/// The halves around `pos` that lost their partner there, as single chests.
-pub fn left_alone(
+/// Whether `other` fits to the half chest `state` when it stands on the right side.
+fn is_other_half(registry: &BlockRegistry, state: BlockState, other: BlockState) -> bool {
+    let half = registry.property(other, "type");
+    half.is_some_and(|half| HALVES.contains(&half))
+        && half != registry.property(state, "type")
+        && registry.short_name(other) == registry.short_name(state)
+        && facing(registry, other) == facing(registry, state)
+}
+
+/// Whether the chest `state` is half a double one whose other half would stand on `side`, where now `beside` is.
+pub(super) fn loses_partner(
     registry: &BlockRegistry,
-    world: &mut dyn PlacementWorld,
-    pos: BlockPos,
-) -> Vec<(BlockPos, BlockState)> {
-    let alone = |side: Horizontal| {
-        let there = at(pos, side);
-        let state = world.block(there.x, there.y, there.z)?;
-        let half = registry.property(state, "type")?;
-        if !registry.short_name(state).is_some_and(is_chest)
-            || !HALVES.contains(&half)
-            || partner_side(facing(registry, state)?, half) != side.opposite()
-            || partner(registry, world, there, state).is_some()
-        {
-            return None;
-        }
-        let single = state_with(registry, state, &[("type", "single")])?;
-        Some((there, single))
-    };
-    Horizontal::ALL.into_iter().filter_map(alone).collect()
+    state: BlockState,
+    side: Direction,
+    beside: BlockState,
+) -> bool {
+    let towards = partner_of(registry, state).and_then(Horizontal::named);
+    towards.is_some_and(|towards| {
+        let (x, z) = towards.offset();
+        side.offset() == (x, 0, z) && !is_other_half(registry, state, beside)
+    })
 }
 
 /// Where the other half of a door, a bed or a tall plant is, if it is there. One item is both.
@@ -431,12 +425,18 @@ mod tests {
             ]));
             let state = half(facing, "right");
             assert_eq!(partner(&registry, &mut world, right, state), Some(left));
-            assert!(left_alone(&registry, &mut world, right).is_empty());
-            world.0.remove(&key(right));
-            assert_eq!(
-                left_alone(&registry, &mut world, right),
-                [(left, half(facing, "single"))]
-            );
+            for side in Horizontal::ALL {
+                let (x, z) = side.offset();
+                let place = (x, 0, z);
+                let mut sides = (0..6).filter_map(Direction::from_id);
+                let side = sides.find(|side| side.offset() == place).unwrap();
+                let lost = |beside| loses_partner(&registry, state, side, beside);
+                let other = half(facing, "left");
+                assert!(!lost(other));
+                let there = BlockPos { x, y: 4, z };
+                assert_eq!(lost(mako_world_v774::AIR), there == left);
+                assert_eq!(lost(half(facing, "single")), there == left);
+            }
         }
     }
 }
