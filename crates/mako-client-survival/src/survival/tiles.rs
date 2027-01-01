@@ -762,4 +762,54 @@ mod tests {
         }
         assert_eq!(world.block(1, 64, 1), BlockState::new(FURNACE, 3));
     }
+
+    #[test]
+    fn a_world_keeps_every_chest_furnace_sign_and_command_it_saved() {
+        let at = |x: i32| [x, 64, 0];
+        let item = SavedSlot {
+            slot: 0,
+            stack: saved_stack(&ItemStack::new(264, 1, 0)),
+        };
+        let saved = SavedTiles {
+            chests: (0..50_001)
+                .map(|x| SavedContainer {
+                    position: at(x),
+                    slots: vec![item.clone()],
+                })
+                .collect(),
+            furnaces: (0..50_001)
+                .map(|x| SavedFurnace {
+                    position: at(x),
+                    slots: vec![item.clone()],
+                    ..SavedFurnace::default()
+                })
+                .collect(),
+            signs: (0..50_001)
+                .map(|x| SavedSign {
+                    position: at(x),
+                    lines: vec!["a".into(); SIGN_LINES],
+                })
+                .collect(),
+            commands: (0..50_001)
+                .map(|x| SavedCommand {
+                    position: at(x),
+                    command: "a".into(),
+                    output: String::new(),
+                    track_output: true,
+                })
+                .collect(),
+            ender: Vec::new(),
+        };
+        let again = LocalTiles::restored(&saved).saved();
+        let counts = |tiles: &SavedTiles| {
+            [
+                tiles.chests.len(),
+                tiles.furnaces.len(),
+                tiles.signs.len(),
+                tiles.commands.len(),
+            ]
+        };
+        assert_eq!(counts(&again), counts(&saved));
+        assert!(again == saved);
+    }
 }

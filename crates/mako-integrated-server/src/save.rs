@@ -1807,4 +1807,141 @@ mod tests {
             Terrain::with_generator(3, GENERATOR_VERSION)
         );
     }
+
+    fn flat_chunk(sections: u8) -> SavedChunk {
+        let stone = Section::pack(&[BlockState(16); SECTION_BLOCKS]);
+        SavedChunk {
+            sections: (0..sections).map(|y| (y, stone.clone())).collect(),
+        }
+    }
+
+    fn world_of(chunks: i32, sections: u8) -> ChunkStore {
+        let mut store = ChunkStore::default();
+        for at in 0..chunks {
+            store.insert(at % 300, at / 300, flat_chunk(sections));
+        }
+        store
+    }
+
+    fn chest_of_books(x: i32) -> SavedContainer {
+        let tag = "A".repeat(40_000);
+        let book = |slot| SavedSlot {
+            slot,
+            stack: SavedStack {
+                item: 387,
+                count: 1,
+                tag: Some(tag.clone()),
+                ..SavedStack::default()
+            },
+        };
+        SavedContainer {
+            position: [x, 64, 0],
+            slots: (0..27).map(book).collect(),
+        }
+    }
+
+    fn tiles_with(chests: i32) -> SavedTiles {
+        SavedTiles {
+            chests: (0..chests).map(chest_of_books).collect(),
+            ..SavedTiles::default()
+        }
+    }
+
+    fn player_with(chests: i32) -> PlayerData {
+        PlayerData {
+            inventory: (0..chests).flat_map(|x| chest_of_books(x).slots).collect(),
+            ..PlayerData::default()
+        }
+    }
+
+    /// Whatever was written must open again. What cannot be opened must be refused, and then the
+    /// file from before stays.
+    fn opens_or_keeps_the_old<T: PartialEq>(
+        old: &T,
+        new: &T,
+        write: impl Fn(&T) -> Result<(), SaveError>,
+        read: impl Fn() -> Result<T, SaveError>,
+    ) {
+        write(old).expect("a small file");
+        let expected = if write(new).is_ok() { new } else { old };
+        let found = read().unwrap_or_else(|error| panic!("the file is lost: {error}"));
+        assert!(found == *expected, "something else was read");
+    }
+
+    #[test]
+    fn a_world_with_more_than_seventy_thousand_changed_chunks_opens_again() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let store = world_of(70_001, 1);
+        write_chunks(dir.path(), &store).expect("write");
+        let loaded = read_chunks(dir.path())
+            .unwrap_or_else(|error| panic!("the world does not open: {error}"));
+        assert!(loaded == store, "other chunks were read");
+    }
+
+    #[test]
+    fn a_chunk_file_cannot_claim_more_chunks_than_it_has_data_for() {
+        let mut claims = u32::MAX.to_le_bytes().to_vec();
+        claims.extend_from_slice(&[0; 100]);
+        assert!(ChunkStore::parse(&claims).is_err());
+        let count = 1_000_000u32;
+        let mut empty = count.to_le_bytes().to_vec();
+        for cx in 0..count {
+            empty.extend_from_slice(&cx.to_le_bytes());
+            empty.extend_from_slice(&[0; 5]);
+        }
+        assert!(
+            ChunkStore::parse(&empty).is_err(),
+            "nine bytes in the file must not become a stored chunk a million times"
+        );
+    }
+
+    #[test]
+    fn more_sections_than_the_chunk_file_can_hold_never_replace_the_good_file() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        // The size in the file has 32 bits, and this is 800 KB more than they can say.
+        let store = world_of(32_768, 16);
+        opens_or_keeps_the_old(
+            &world_of(1, 1),
+            &store,
+            |store| write_chunks(dir.path(), store),
+            || read_chunks(dir.path()),
+        );
+    }
+
+    #[test]
+    fn a_tile_file_with_many_written_books_opens_again() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let tiles = tiles_with(16);
+        write_tiles(dir.path(), &tiles).expect("write");
+        let loaded =
+            read_tiles(dir.path()).unwrap_or_else(|error| panic!("the chests are lost: {error}"));
+        assert!(loaded == tiles, "other chests were read");
+    }
+
+    #[test]
+    fn a_player_file_with_many_written_books_opens_again() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let player = player_with(16);
+        write_player(dir.path(), &player).expect("write");
+        let loaded =
+            read_player(dir.path()).unwrap_or_else(|error| panic!("the player is lost: {error}"));
+        assert!(loaded == player, "another player was read");
+    }
+
+    #[test]
+    fn a_tile_or_player_file_too_large_to_read_never_replaces_the_good_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        opens_or_keeps_the_old(
+            &tiles_with(1),
+            &tiles_with(130),
+            |tiles| write_tiles(dir.path(), tiles),
+            || read_tiles(dir.path()),
+        );
+        opens_or_keeps_the_old(
+            &player_with(1),
+            &player_with(130),
+            |player| write_player(dir.path(), player),
+            || read_player(dir.path()),
+        );
+    }
 }
