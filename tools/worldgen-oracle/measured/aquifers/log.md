@@ -104,3 +104,36 @@ Check on every recorded block of the ten legacy worlds: 399,769,600 draws, **0 w
 This is equal to the entry under "from memory"; it was found here without using it, from the table in `r1_h48.csv`.
 Note: that table lists at most eight fitting numbers for a block; the scripts therefore test against the draws.
 Still open: bits 48 to 63 of h, and how the other generator (Xoroshiro) takes it: world r1_modern.
+
+## 2027-01-01 21:31 R0 and A0, results (run 53191187000, job a0; vanilla entries, density -0.1 and -0.5, 64 chunks each)
+
+Only full chunks are saved: a forced square gives itself and two rings around it.
+- R0: glass and water, frozen, two servers: **0 of 6,291,456 blocks differ** in all four worlds; also 0 for c_flood_0.
+- Glass, frozen against running for 20 s: **0 differ**. So with the marker as fluid nothing has to be frozen.
+- Water, frozen against running: 6,240 and 12,858 differ (flowing water, obsidian), nearly all in the forced square and
+  the ring next to it, 5 and 12 in the outer ring (saved as full, never ticked).
+- Water against glass, both frozen: 69 and 173 differ: flowing water and sources made by it. Even a frozen server lets
+  water run once when a chunk is loaded.
+**Every later probe uses glass.** Blocks left out of later counts: none. No flowing lava was seen with glass.
+Also seen: under -54 every block is lava, for every setting so far (also with min_y -2032), so deep worlds only cost time.
+The server does not free chunks when frozen (job flood ran out of memory after 50 dimensions): later jobs restart it.
+
+## 2027-01-01 21:38 A1, the regions and their points (run 53191187000, job a0, world w1, y 1290..1385, 128 x 128 blocks)
+
+Sixteen worlds with a strong noise as floodedness colour each region at random: 777 different codes, 718 regions of at
+least 60 blocks. Supposed for the fit: a block belongs to the nearest of some points (plain distance); nothing about where
+the points are. Each point starts in the middle of its region and is pushed by the wrong blocks until none is left.
+- The fit ends with 19 or fewer of 1,571,355 blocks wrong, and the points of the 374 regions that lie whole in the box come out
+  0.01 to 0.02 from whole numbers, without having been asked to. Rounded: 3 of 1,146,045 blocks wrong (next to
+  regions cut by the edge, whose points are not exact). So the distance is plain, and points are whole blocks.
+- Table: `centres_w1_y1290.csv`. Remainders of x, y and z for every period from 4 to 64: the periods with the most empty
+  remainders are 16, 12 and 16 (and multiples): x only 0..9, y only 0..8, z only 0..9, every one of these about equally often,
+  one point for each box. So: **one centre in each box of 16 x 12 x 16, at 0..9, 0..8, 0..9 from its low corner.**
+
+Plan for the search of the draws (written before it): the generator of a name on main, then 0 to 2 times "two longs as a new
+seed", then the position number of the box: its index (X, Y, Z), its low corner in blocks, each also one box lower or
+higher. Draw numbers 0..5 for each of x, y and z, as a whole number below n (n = 2..64), float times n, double times n.
+Names: every key and word of the noise settings file (barrier, continents, depth, erosion, final_density, fluid_level_..., lava,
+preliminary_surface_level, ridges, temperature, vegetation, vein_..., aquifers_enabled, default_block, default_fluid,
+ore_veins_enabled, sea_level, surface_rule, spawn_target, noise, noise_router), whole and in parts, with and without a
+last "s", with "minecraft:" or nothing in front. First the second generator's way to take the position (world r1_modern).
