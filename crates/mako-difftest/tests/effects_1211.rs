@@ -555,6 +555,15 @@ fn told_alike(names: &[&str]) {
     }
 }
 
+/// The scenes and ticks in which Poison and Wither are both due. Which of them comes first is settled anew with every
+/// start of the real server: Poison in run 53169258267 (`tick_poison_wither`), Wither in run 53172094533
+/// (`resisted_poison`). Only one blow lands. Ours go by number.
+const POISON_OR_WITHER: [(&str, i32); 3] = [
+    ("resisted_poison", 0),
+    ("tick_poison_wither", 40),
+    ("tick_poison_wither", 100),
+];
+
 /// The health at the end of every tick, until the player dies.
 fn health_alike(name: &str) {
     let scene = scene(name);
@@ -584,7 +593,18 @@ fn health_alike(name: &str) {
         let blows = told.iter().filter(|(_, what)| what[0] == "damage");
         blows.cloned().collect()
     };
-    let (ours, real) = (blows(&heard.told), blows(&real));
+    let either = |blows: Vec<(i32, Value)>| -> Vec<(i32, Value)> {
+        let blows = blows.into_iter().map(|(tick, what)| {
+            if !POISON_OR_WITHER.contains(&(name, tick)) {
+                return (tick, what);
+            }
+            let kind = what[1].as_i64().unwrap() as i32;
+            assert!([damage_type("magic"), damage_type("wither")].contains(&kind));
+            (tick, json!(["damage", "magic or wither"]))
+        });
+        blows.collect()
+    };
+    let (ours, real) = (either(blows(&heard.told)), either(blows(&real)));
     let until = |blows: Vec<(i32, Value)>| -> Vec<(i32, Value)> {
         blows.into_iter().filter(|(tick, _)| *tick <= end).collect()
     };
