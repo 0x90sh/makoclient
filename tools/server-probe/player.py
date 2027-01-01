@@ -414,6 +414,8 @@ class World:
         self.server.wait_for("Done (", 600)
         for rule in ("log_admin_commands", "logAdminCommands", "advance_time", "doDaylightCycle"):
             self.server.send(f"gamerule {rule} false")
+        # Commands and clicks are answered once a tick at the latest, so short ticks mean short waits.
+        self.server.send("tick rate 5000")
 
     def join(self, name="Bot"):
         player = Player(name)
