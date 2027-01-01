@@ -12469,8 +12469,6 @@ mod tests {
     use mako_render::first_person::hand_projection;
     use mako_world::Entities;
 
-    mod ground_items;
-
     #[test]
     fn what_a_game_without_the_app_wears_is_saved_beside_the_other_settings() {
         let dir = std::env::temp_dir().join(format!("mako-worn-{}", std::process::id()));
