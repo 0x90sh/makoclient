@@ -743,6 +743,8 @@ component LeaveDialog inherits Rectangle {
         clicked => { SettingsState.studio-leaving = false; }
     }
 
+    TitleDrag { }
+
     FocusTrap {
         escape => { SettingsState.studio-leaving = false; }
 
