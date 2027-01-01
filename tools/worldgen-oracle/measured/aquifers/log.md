@@ -28,3 +28,38 @@ A rule that ends up equal to one of these is kept only if a full search leaves i
 - Surface: 13 columns around the centre, chunk steps; 8 blocks; sea level when the surface is near.
 - Deep dark: erosion under -0.225 and depth over 0.9 makes a centre empty.
 - A fluid tick is scheduled at blocks where levels differ.
+
+## 2027-01-01 19:41 Tool, and what the first run asks (written before the run)
+
+Tool: `tools/worldgen-oracle/aquifers/probe.py` (worlds in `probes.py`, workflow `aquifer-probe.yml`). One server holds
+many dimensions; each has the jar's noise settings with every router entry set to 0 except those the probe names.
+The fluid of the settings (`default_fluid`) is a marker that cannot flow (glass) except in the water probes.
+Sources read from main for it: `rng.rs` (Xoroshiro128++, world seed to generator, generator per name) and
+`noise.rs` (normal noise), both under `crates/mako-integrated-server/src/v774/worldgen/`.
+
+**R0, which blocks differ between two runs?** World w2 repeats nine dimensions of w1. Answers: none; or only flowing
+fluid (then the marker has none); or also centres or barriers (then something depends on threads).
+
+**A0, how to read chunks before fluids move?** The same dimensions with water and with glass, frozen with
+`/tick freeze` (w1), and not frozen with 20 s of waiting (w3). Answers: water and glass agree in frozen worlds; or only
+in chunks that are not full yet; or never. If glass gives exactly the water sources, every later probe uses glass.
+
+**R1, the number made from a block position.** A surface rule marks each block of solid stone with its draw in steps
+of 1/256 (a tree of `vertical_gradient` conditions with the same `random_name`). Two kinds of generator: the settings
+with `legacy_random_source` true and false. Twelve names each, 32 chunks, y -64..191.
+Search plan:
+1. At the block (0, 0, 0), all chains "world seed -> generator -> number k (long or int) -> joined by xor or plus with
+   the name's hash -> number k -> ... -> number k as a float", k = 0..3 in each place, name with and without "mako:",
+   Java's Random for legacy, the named generator of main for the other. 12 samples of 8 bits; a chance hit is 2^-96.
+   It supposes that the position (0, 0, 0) adds nothing. If no chain fits, take a constant as unknown as well.
+2. With the chain known, the number h(x, y, z) is solved for each block alone, as 48 unknown bits from 12 x 8 known
+   ones. That is a table of numbers without any formula. It is saved and committed.
+3. Only then rules for h: for each axis alone, differences of first to third order, straight lines, squares, cubes,
+   each also with the low 0 to 32 bits cut off and with 32 or 64 bit wrap; then how the axes join (plus, xor, or).
+
+**A1 to A4, a first coarse look**, density -1000 (far from any barrier), barrier entry 0, height -2032..2031:
+- `c_flood_*`, `c_lava_*`, `c_spread_*`: one entry is a strong noise, so centres differ at random. Sixteen colourings give
+  each region its own code. Answers: regions like cells around points (then the points can be found), or boxes, or smooth.
+- `flood_*`: floodedness constant at 26 values from -1.25 to 1.25, preliminary surface 2000, 0 and -2000.
+- `spread_*`: spread at 26 values, floodedness 0 and 0.5. `lava_*`: lava at 26 values.
+The result is a table: which block at which height for which value.

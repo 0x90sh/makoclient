@@ -1,0 +1,130 @@
+"""The worlds of each measuring job. Every dimension starts with all router entries at 0."""
+
+SEED = 20270101
+MARK = {"default_fluid": {"Name": "minecraft:glass"}}
+DEEP = (-2032, 4064)
+INSTRUMENTS = (
+    "harp basedrum snare hat bass flute bell guitar chime xylophone iron_xylophone cow_bell didgeridoo bit banjo pling"
+).split()
+
+
+def square(x0, z0, n):
+    return [(x, z) for z in range(z0, z0 + n) for x in range(x0, x0 + n)]
+
+
+def noise(name, factor=1.0, octave=-3, xz=1.0, y=1.0):
+    """(density function, noise parameters) for one octave of ours, times `factor`."""
+    f = {"type": "minecraft:noise", "noise": f"mako:{name}", "xz_scale": xz, "y_scale": y}
+    if factor != 1.0:
+        f = {"type": "minecraft:mul", "argument1": factor, "argument2": f}
+    return f, {name: {"firstOctave": octave, "amplitudes": [1.0]}}
+
+
+def note(j):
+    """512 block states that never change by themselves; the marker for index j."""
+    j %= 512
+    return {
+        "Name": "minecraft:note_block",
+        "Properties": {"instrument": INSTRUMENTS[j // 50], "note": str(j % 25), "powered": "true" if j // 25 % 2 else "false"},
+    }
+
+
+def gradient_tree(name, lo, hi, width=256):
+    """Marks a block with the smallest j in lo..hi whose vertical gradient (all true at j - width,
+    all false at j) is true: the draw of the block in steps of 1 / width."""
+    if lo == hi:
+        return {"type": "minecraft:block", "result_state": note(lo)}
+    mid = (lo + hi) // 2
+    return {
+        "type": "minecraft:sequence",
+        "sequence": [
+            {
+                "type": "minecraft:condition",
+                "if_true": {
+                    "type": "minecraft:vertical_gradient",
+                    "random_name": name,
+                    "true_at_and_below": {"absolute": mid - width},
+                    "false_at_and_above": {"absolute": mid},
+                },
+                "then_run": gradient_tree(name, lo, mid, width),
+            },
+            gradient_tree(name, mid + 1, hi, width),
+        ],
+    }
+
+
+R1_CHUNKS = (
+    [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (-1, -1), (1, 1), (2, 3)]
+    + [(1 << k, 0) for k in range(3, 21, 2)]
+    + [(0, 1 << k) for k in range(3, 21, 2)]
+    + [(-(1 << 12), 0), (0, -(1 << 12)), (12345, -54321), (-99999, 77777)]
+)
+
+
+def r1(name, legacy):
+    return {
+        "chunks": R1_CHUNKS,
+        "y": (-64, 256),
+        "router": {"final_density": 1.0},
+        "settings": {"aquifers_enabled": False, "legacy_random_source": legacy, "surface_rule": gradient_tree(name, -64, 447)},
+    }
+
+
+def a0(density, fluid=True):
+    """The vanilla entries with a constant density."""
+    return {
+        "chunks": square(0, 0, 4),
+        "zero": False,
+        "router": {"final_density": density},
+        "settings": {} if fluid else dict(MARK),
+    }
+
+
+def flat(chunks, sea=63, density=-1000.0, y=DEEP, noises=None, **router):
+    return {
+        "chunks": chunks,
+        "y": y,
+        "router": dict(router, final_density=density),
+        "settings": dict(MARK, sea_level=sea),
+        "noises": noises or {},
+    }
+
+
+def first():
+    sweep = [round(-1.25 + 0.1 * i, 2) for i in range(26)]
+    small, wide = square(0, 0, 2), square(0, 0, 4)
+    dims = {}
+    for i in range(12):
+        dims[f"r1_legacy_{i}"] = r1(f"mako:r{i}", True)
+    for i in range(12):
+        dims[f"r1_modern_{i}"] = r1(f"mako:r{i}", False)
+    for d in (1, 5):
+        dims[f"a0_water_{d}"] = a0(-d / 10)
+        dims[f"a0_glass_{d}"] = a0(-d / 10, False)
+    for i in range(16):
+        f, n = noise(f"c{i}", 1000.0)
+        dims[f"c_flood_{i}"] = flat(wide, sea=2031, noises=n, floodedness=f, preliminary=2000.0)
+    for i in range(8):
+        f, n = noise(f"s{i}", 20.0)
+        dims[f"c_spread_{i}"] = flat(wide, noises=n, floodedness=0.0, spread=f, preliminary=2000.0)
+    for i in range(6):
+        f, n = noise(f"l{i}", 1000.0)
+        dims[f"c_lava_{i}"] = flat(wide, sea=2031, noises=n, floodedness=10.0, lava=f, preliminary=2000.0)
+    for surface in (2000, 0, -2000):
+        for i, v in enumerate(sweep):
+            dims[f"flood_{surface + 2000}_{i}"] = flat(small, floodedness=v, preliminary=float(surface))
+    for j, flood in enumerate((0.0, 0.5)):
+        for i, v in enumerate(sweep):
+            dims[f"spread_{j}_{i}"] = flat(small, floodedness=flood, spread=v, preliminary=2000.0)
+    for i, v in enumerate(sweep):
+        dims[f"lava_{i}"] = flat(small, floodedness=0.0, lava=v, preliminary=2000.0)
+    again = ["r1_legacy_0", "r1_modern_0", "a0_water_1", "a0_glass_1", "a0_water_5", "a0_glass_5", "c_flood_0", "c_spread_0", "c_lava_0"]
+    live = ["a0_water_1", "a0_glass_1", "a0_water_5", "a0_glass_5", "c_flood_0"]
+    return {
+        "w1": {"seed": SEED, "dims": dims, "batch": 10},
+        "w2": {"seed": SEED, "dims": {k: dims[k] for k in again}, "batch": 10},
+        "w3": {"seed": SEED, "dims": {k: dims[k] for k in live}, "batch": 10, "freeze": False, "linger": 20},
+    }
+
+
+JOBS = {"first": first}
