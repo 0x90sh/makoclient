@@ -8653,13 +8653,14 @@ impl Game {
                 let panorama =
                     (!in_world && self.assets.panorama.is_some()).then(|| worlds.seconds());
                 let toast_time = self.options.modern.get(Setting::NotificationTime);
-                worlds.draw_frame(
+                let sounds = worlds.draw_frame(
                     ui,
                     cursor,
                     (self.chat.lang(), &self.assets.containers),
                     in_world || panorama.is_some(),
                     (&mut self.advancements.toasts, toast_now, toast_time),
                 );
+                sounds.play(&self.sounds);
                 gfx.renderer.set_plain_panorama(panorama);
                 gfx.renderer.set_starfield_backdrop(false);
                 gfx.renderer.set_background_blur(in_world);
@@ -9422,15 +9423,7 @@ impl Game {
                     .toasts
                     .draw(ui, toast_now, &self.assets.containers);
             }
-            for (play, event) in [
-                (sounds.appears, "minecraft:ui.toast.in"),
-                (sounds.leaves, "minecraft:ui.toast.out"),
-                (sounds.challenge, "minecraft:ui.toast.challenge_complete"),
-            ] {
-                if play {
-                    self.sounds.play_ui(event);
-                }
-            }
+            sounds.play(&self.sounds);
             if let Some(screen) = &self.pack_screen {
                 screen.draw(ui, cursor, Some(&self.assets.containers));
             }
@@ -10134,7 +10127,7 @@ impl Game {
             .get("pack.copyFailure")
             .map_or("Failed to copy packs", String::as_str)
             .to_owned();
-        self.advancements.toasts.failure(title, folder);
+        self.advancements.toasts.result(title, folder);
     }
 
     fn show_download(&mut self, (note, over): (DownloadNote, bool)) {
@@ -11261,9 +11254,13 @@ impl Game {
             for &(x, y) in &frame.clicks {
                 let (size, _) = self.gui_geometry();
                 self.cursor = (x * scale, y * scale);
-                if let Some(worlds) = &mut self.worlds {
-                    worlds.press((x, y), size);
+                let action = self.worlds.as_mut().map(|worlds| {
+                    let action = worlds.press((x, y), size);
                     worlds.release();
+                    action
+                });
+                if let Some(WorldAction::Backup(world)) = action {
+                    self.back_up_world(&world);
                 }
             }
             for (code, text, _) in &frame.keys {
@@ -11936,7 +11933,8 @@ impl Game {
         self.worlds = Some(WorldScreen::new(crate::v774_host::saves()));
     }
 
-    /// Make Backup: the toast names the file and its size, as the real one does.
+    /// Make Backup: the toast names the world's folder and the size of the file, as the real one
+    /// does.
     fn back_up_world(&mut self, world: &std::path::Path) {
         let text = |key: &str, english: &str, value: &str| {
             let pattern = self.assets.language.get(key);
@@ -11951,19 +11949,17 @@ impl Game {
             .and_then(|to| crate::v774_world_backup::make(world, &to, &time));
         match made {
             Ok(backup) => {
-                let title = text(
-                    "selectWorld.edit.backupCreated",
-                    "Backed up: %s",
-                    &backup.name,
-                );
+                log::info!("backed up a world as {}", backup.name);
+                let folder = world.file_name().unwrap_or_default().to_string_lossy();
+                let title = text("selectWorld.edit.backupCreated", "Backed up: %s", &folder);
                 let size = backup.megabytes().to_string();
                 let size = text("selectWorld.edit.backupSize", "size: %s MB", &size);
-                self.advancements.toasts.notice(title, size);
+                self.advancements.toasts.result(title, size);
             }
             Err(error) => {
                 log::warn!("cannot back up a world: {error}");
                 let title = text("selectWorld.edit.backupFailed", "Backup failed", "");
-                self.advancements.toasts.failure(title, error.to_string());
+                self.advancements.toasts.result(title, error.to_string());
             }
         }
     }

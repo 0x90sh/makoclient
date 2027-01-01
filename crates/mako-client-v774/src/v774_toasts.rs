@@ -17,6 +17,7 @@ use crate::v774_chat::{FlatSpan, wrap_spans};
 use crate::v774_containers::{ContainerTextures, Sprite, draw_item};
 use crate::v774_hud::SlotIcon;
 use crate::v774_server_hud::draw_spans;
+use crate::v774_sounds::Sounds;
 
 const WIDTH: f32 = 160.0;
 const HEIGHT: f32 = 32.0;
@@ -72,8 +73,8 @@ enum Kind {
         updated: bool,
         over: bool,
     },
-    /// Something the player asked for that did not happen.
-    Failure { title: String, message: String },
+    /// How something the player asked for went.
+    Result { title: String, message: String },
 }
 
 impl Kind {
@@ -110,6 +111,20 @@ pub struct ToastSounds {
     pub challenge: bool,
 }
 
+impl ToastSounds {
+    pub fn play(self, sounds: &Sounds) {
+        for (play, event) in [
+            (self.appears, "minecraft:ui.toast.in"),
+            (self.leaves, "minecraft:ui.toast.out"),
+            (self.challenge, "minecraft:ui.toast.challenge_complete"),
+        ] {
+            if play {
+                sounds.play_ui(event);
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Toasts {
     waiting: VecDeque<Kind>,
@@ -144,7 +159,7 @@ impl Toasts {
         kinds
             .chain(&self.waiting)
             .filter_map(|kind| match kind {
-                Kind::Notice { title, message, .. } | Kind::Failure { title, message } => {
+                Kind::Notice { title, message, .. } | Kind::Result { title, message } => {
                     Some((title.clone(), message.clone()))
                 }
                 _ => None,
@@ -202,9 +217,9 @@ impl Toasts {
         }
     }
 
-    /// A title and a line under it, in the download toast's looks, for something that failed.
-    pub fn failure(&mut self, title: String, message: String) {
-        self.queue(Kind::Failure { title, message });
+    /// A title and a line under it, in the download toast's looks: how something went.
+    pub fn result(&mut self, title: String, message: String) {
+        self.queue(Kind::Result { title, message });
     }
 
     /// Recipe Book Add: the recipes flagged for a notification join the one recipe toast.
@@ -260,7 +275,7 @@ impl Toasts {
         for kind in shown.chain(self.waiting.iter_mut()) {
             match kind {
                 Kind::Advancement { item, .. } => one(item),
-                Kind::Notice { .. } | Kind::Download { .. } | Kind::Failure { .. } => {}
+                Kind::Notice { .. } | Kind::Download { .. } | Kind::Result { .. } => {}
                 Kind::Recipes { entries, .. } => {
                     for (station, result) in entries {
                         one(station);
@@ -373,7 +388,7 @@ impl Toasts {
             }
             let system = match &shown.kind {
                 Kind::Download { title, message, .. } => Some((title, message.as_deref())),
-                Kind::Failure { title, message } => Some((title, Some(message.as_str()))),
+                Kind::Result { title, message } => Some((title, Some(message.as_str()))),
                 _ => None,
             };
             if let Some((title, message)) = system {
@@ -391,7 +406,7 @@ impl Toasts {
             }
             let seen = age.saturating_sub(SLIDE).as_secs_f32() * 1000.0;
             match &mut shown.kind {
-                Kind::Notice { .. } | Kind::Download { .. } | Kind::Failure { .. } => {}
+                Kind::Notice { .. } | Kind::Download { .. } | Kind::Result { .. } => {}
                 Kind::Advancement {
                     heading,
                     frame,

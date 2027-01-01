@@ -230,6 +230,27 @@ impl WorldScreen {
     }
 
     fn refresh(&mut self) {
+        self.read_worlds();
+        self.selected = None;
+        self.scroll = 0.0;
+        self.searching = true;
+        self.search.clear();
+    }
+
+    /// The list again as it was left, with the same world picked and the same search.
+    fn back_to_list(&mut self) {
+        let picked = self.selected.and_then(|index| self.worlds.get(index));
+        let picked = picked.map(|entry| entry.folder.clone());
+        self.read_worlds();
+        let mut shown = self.shown();
+        let still = shown.find(|(_, entry)| Some(&entry.folder) == picked.as_ref());
+        let still = still.map(|(index, _)| index);
+        drop(shown);
+        self.selected = still;
+        self.page = Page::List;
+    }
+
+    fn read_worlds(&mut self) {
         self.worlds = self.saves.list();
         self.dates = self
             .worlds
@@ -241,10 +262,6 @@ impl WorldScreen {
                     .map_or_else(|_| String::new(), |meta| date(meta.last_played))
             })
             .collect();
-        self.selected = None;
-        self.scroll = 0.0;
-        self.searching = true;
-        self.search.clear();
     }
 
     /// Gives the default world picture its slot in the icon sheet, once. `resolve` takes the name
@@ -461,10 +478,13 @@ impl WorldScreen {
                 .selected_folder()
                 .and_then(|folder| self.saves.dir(&folder).ok())
                 .map_or(WorldAction::None, WorldAction::OpenFolder),
-            (Page::Edit(_), Button::Backup) => self
-                .selected_folder()
-                .and_then(|folder| self.saves.dir(&folder).ok())
-                .map_or(WorldAction::None, WorldAction::Backup),
+            (Page::Edit(_), Button::Backup) => {
+                let world = self.selected_folder();
+                self.back_to_list();
+                world
+                    .and_then(|folder| self.saves.dir(&folder).ok())
+                    .map_or(WorldAction::None, WorldAction::Backup)
+            }
             (Page::Edit(_), Button::BackupsFolder) => self
                 .selected_folder()
                 .and_then(|folder| self.saves.dir(&folder).ok())
@@ -699,7 +719,7 @@ impl WorldScreen {
     }
 
     /// `backdrop` says the renderer draws the panorama or the blurred world underneath.
-    pub fn draw(
+    fn draw(
         &self,
         ui: &mut Ui,
         cursor: (f32, f32),
@@ -786,17 +806,19 @@ impl WorldScreen {
         self.draw_tooltip(ui, cursor, lang);
     }
 
-    /// A frame of the world screens, with what lies over them.
+    /// A frame of the world screens with the toasts over them, and what those sound like.
     pub fn draw_frame(
         &self,
         ui: &mut Ui,
         cursor: (f32, f32),
         (lang, textures): (&Lang, &ContainerTextures),
         backdrop: bool,
-        _toasts: (&mut Toasts, Instant, f32),
+        (toasts, now, time): (&mut Toasts, Instant, f32),
     ) -> ToastSounds {
         self.draw(ui, cursor, lang, textures, backdrop);
-        ToastSounds::default()
+        let sounds = toasts.update(now, time);
+        toasts.draw(ui, now, textures);
+        sounds
     }
 
     fn draw_create(&self, ui: &mut Ui, draft: &Draft, lang: &Lang, cursor: (f32, f32)) {
@@ -1389,7 +1411,7 @@ mod tests {
         };
         let (bare, _) = frame(&mut Toasts::default(), 0);
         let mut toasts = Toasts::default();
-        toasts.failure("Backed up: mako-beta".into(), "size: 1 MB".into());
+        toasts.result("Backed up: mako-beta".into(), "size: 1 MB".into());
         assert!(frame(&mut toasts, 0).1.appears, "the sound");
         assert!(frame(&mut toasts, 700).0 > bare, "the toast is drawn");
         assert!(frame(&mut toasts, 5500).0 > bare);
