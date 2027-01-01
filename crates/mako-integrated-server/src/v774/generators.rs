@@ -37,7 +37,6 @@ impl Stages {
     /// The first step that is on but has no code yet. Who writes one takes its line away.
     pub(super) fn missing(&self) -> Option<&'static str> {
         [
-            ("surface", self.surface),
             ("aquifers", self.aquifers),
             ("ores", self.ores),
             ("carvers", self.carvers),
@@ -85,7 +84,10 @@ pub const GENERATORS: [Generator; 4] = [
     },
     Generator {
         number: 4,
-        makes: Makes::Vanilla(Stages::NONE),
+        makes: Makes::Vanilla(Stages {
+            surface: 1,
+            ..Stages::NONE
+        }),
         out: false,
     },
 ];

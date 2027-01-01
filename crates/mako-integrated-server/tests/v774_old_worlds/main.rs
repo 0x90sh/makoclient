@@ -28,8 +28,8 @@ use std::path::{Path, PathBuf};
 
 use mako_integrated_server::GameMode;
 use mako_integrated_server::v774::{
-    FlatBlocks, GENERATORS, LocalServer, SavesV774, ServerConfig, TerrainWorld, WorldTypeV774,
-    read_chunks,
+    FlatBlocks, GENERATORS, LocalServer, Makes, SavesV774, ServerConfig, Stages, TerrainWorld,
+    WorldTypeV774, read_chunks,
 };
 use mako_world_v774::Dimension;
 use serde_json::{Value, json};
@@ -395,6 +395,39 @@ fn a_generator_makes_the_land_it_always_made() {
         ]
         .map(|(number, biomes, land)| (number, biomes, land.to_string()))
     );
+}
+
+/// Each stage has to show in the land of `land.rs`. If it does not, the test above cannot tell that
+/// it reached a generator that is out. A chunk is the same whichever chunks were made before it.
+#[test]
+fn a_stage_changes_the_land_and_each_chunk_stays_the_same() {
+    let blocks = game::blocks();
+    let temp = tempfile::tempdir().unwrap();
+    let files = land::files(temp.path());
+    let land = |stages: Stages, chunks: &mut dyn Iterator<Item = (i32, i32)>| {
+        let (makes, place) = (Makes::Vanilla(stages), Dimension::OVERWORLD);
+        let mut world = TerrainWorld::made_by(makes, place, &blocks, Some(&files), 774).unwrap();
+        let mut found = BTreeMap::new();
+        for (cx, cz) in chunks {
+            let mut made = HASH_START;
+            for cell in 0..384 * 256 {
+                let (x, z) = (cx * 16 + (cell & 15), cz * 16 + (cell >> 4 & 15));
+                let state = world.block(x, (cell >> 8) - 64, z).unwrap();
+                made = hash(made, &state.to_le_bytes());
+            }
+            found.insert((cx, cz), made);
+        }
+        found
+    };
+    let chunks: Vec<(i32, i32)> = (0..64).map(|i| (i % 8 * 3 - 12, i / 8 * 3 - 12)).collect();
+    let none = land(Stages::default(), &mut chunks.iter().copied());
+    let surface = Stages {
+        surface: 1,
+        ..Stages::default()
+    };
+    let made = land(surface, &mut chunks.iter().copied());
+    assert!(chunks.iter().all(|chunk| made[chunk] != none[chunk]));
+    assert_eq!(made, land(surface, &mut chunks.iter().rev().copied()));
 }
 
 /// A copy of the world with another generator in `world.json`, in the folder `world` of `root`.

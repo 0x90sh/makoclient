@@ -6,7 +6,9 @@ use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
 
 use super::generators::Stages;
 use super::registries::BIOME_NAMES;
-use super::worldgen::{BiomeSource, BiomeTable, Options, ShapeGenerator, WorldgenData, zoom_seed};
+use super::worldgen::{
+    BiomeSource, BiomeTable, Options, ShapeGenerator, Surface, WorldgenData, zoom_seed,
+};
 
 const SETTINGS: &str = "minecraft:overworld";
 const SPAWN_STEP: i32 = 4;
@@ -22,10 +24,38 @@ pub(super) struct Vanilla {
     shape: ShapeGenerator,
     biomes: BiomeSource,
     states: [BlockState; 4],
+    surface: Option<SurfaceStage>,
     biome_ids: Vec<u8>,
     hashed_seed: i64,
     spawn: OnceLock<(i32, i32, i32)>,
-    buffers: Mutex<Vec<u8>>,
+    buffers: Mutex<Buffers>,
+}
+
+struct SurfaceStage {
+    rules: Surface,
+    /// The game's blocks for the numbers that `rules` writes.
+    states: Vec<BlockState>,
+}
+
+#[derive(Default)]
+struct Buffers {
+    shape: Vec<u8>,
+    blocks: Vec<u16>,
+}
+
+fn sections<T: Copy>(column: &[T], state: impl Fn(T) -> BlockState) -> Vec<Section> {
+    let mut cells = Box::new([AIR; SECTION_BLOCKS]);
+    column
+        .as_chunks::<SECTION_BLOCKS>()
+        .0
+        .iter()
+        .map(|section| {
+            for (cell, &block) in cells.iter_mut().zip(section) {
+                *cell = state(block);
+            }
+            Section::from_states(&cells)
+        })
+        .collect()
 }
 
 fn state(registry: &BlockRegistry, name: &str) -> Result<BlockState, String> {
@@ -54,6 +84,16 @@ impl Vanilla {
         if shape.min_y != dimension.min_y || shape.height != dimension.height as i32 {
             return Err("the game's world height is not the server's".into());
         }
+        let surface = match stages.surface {
+            0 => None,
+            1 => {
+                let rules = Surface::new(&data, SETTINGS, seed, table.clone())?;
+                let states = rules.states().iter().map(|name| state(registry, name));
+                let states = states.collect::<Result<_, _>>()?;
+                Some(SurfaceStage { rules, states })
+            }
+            version => return Err(format!("the stage surface has no version {version}")),
+        };
         let biomes = BiomeSource::new(&data, SETTINGS, seed, table)?;
         let biome_ids = biomes
             .names()
@@ -76,10 +116,11 @@ impl Vanilla {
             shape,
             biomes,
             states,
+            surface,
             biome_ids,
             hashed_seed: zoom_seed(seed),
             spawn: OnceLock::new(),
-            buffers: Mutex::new(Vec::new()),
+            buffers: Mutex::default(),
         })
     }
 
@@ -88,22 +129,17 @@ impl Vanilla {
     }
 
     pub(super) fn generate(&self, cx: i32, cz: i32) -> Vec<Section> {
-        let mut blocks = self.buffers.lock().unwrap_or_else(PoisonError::into_inner);
-        blocks.resize(self.shape.column_len(), 0);
+        let mut buffers = self.buffers.lock().unwrap_or_else(PoisonError::into_inner);
+        let Buffers { shape, blocks } = &mut *buffers;
+        shape.resize(self.shape.column_len(), 0);
         let mut eval = self.shape.new_eval();
-        self.shape.generate(cx, cz, &mut eval, &mut blocks);
-        let mut cells = Box::new([AIR; SECTION_BLOCKS]);
-        blocks
-            .as_chunks::<SECTION_BLOCKS>()
-            .0
-            .iter()
-            .map(|section| {
-                for (cell, &class) in cells.iter_mut().zip(section) {
-                    *cell = self.states[usize::from(class & 3)];
-                }
-                Section::from_states(&cells)
-            })
-            .collect()
+        self.shape.generate(cx, cz, &mut eval, shape);
+        let Some(SurfaceStage { rules, states }) = &self.surface else {
+            return sections(shape, |class| self.states[usize::from(class & 3)]);
+        };
+        blocks.resize(shape.len(), 0);
+        rules.apply(&mut rules.new_eval(), cx, cz, shape, blocks);
+        sections(blocks, |block| states[usize::from(block)])
     }
 
     fn id(&self, biome: u16) -> u8 {
