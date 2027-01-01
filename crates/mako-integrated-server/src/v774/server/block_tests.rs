@@ -89,6 +89,7 @@ pub(super) fn config() -> ServerConfig {
     ServerConfig {
         game_mode: GameMode::Creative,
         commands: true,
+        one_player: true,
         item_blocks: item_blocks(&items, &blocks),
         items: Arc::new(items),
         blocks: Arc::new(blocks),
@@ -102,6 +103,7 @@ impl Stage {
         let trace = difftest().join("traces").join(folder);
         let text = read(trace.join(format!("{scene}.block-log.json")));
         let recorded = BlockLog::parse(&text).unwrap();
+        recorded.check().unwrap();
         let lines = serde_json::from_str::<Value>(&text).unwrap()["log"].clone();
         let scene = scene_file(folder, scene);
         let config = config();
@@ -208,8 +210,15 @@ impl Stage {
     }
 
     /// Where our log leaves the recorded one, with the lines before it.
-    pub(super) fn check(mut self, hands: &[(u32, Hand)]) {
-        let ours = self.play(hands);
+    pub(super) fn check(self, hands: &[(u32, Hand)]) {
+        self.check_lines(hands, |_| true);
+    }
+
+    /// The same, but only with the lines that `counts` takes.
+    pub(super) fn check_lines(mut self, hands: &[(u32, Hand)], counts: fn(&str) -> bool) {
+        let mut ours = self.play(hands);
+        ours.retain(|line| counts(line));
+        self.lines.retain(|line| counts(line));
         if ours == self.lines {
             return;
         }
