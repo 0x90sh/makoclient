@@ -13,9 +13,21 @@ impl State {
             return;
         }
         let updates = happened.updates(&self.world);
+        use crate::v774::block_ticks::fault;
         self.broadcast(&updates);
-        self.broadcast(&happened.packets);
+        if fault(53) {
+            self.broadcast(&updates);
+        }
+        if !fault(54) {
+            self.broadcast(&happened.packets);
+        }
         let mut drops = happened.drops;
+        if fault(55) {
+            drops.clear();
+        }
+        if fault(56) {
+            happened.replaced.clear();
+        }
         let mut rng = Rng::new(self.tick);
         for at @ (x, y, z) in happened.replaced {
             let held = self.empty(BlockPos { x, y, z }).into_iter();

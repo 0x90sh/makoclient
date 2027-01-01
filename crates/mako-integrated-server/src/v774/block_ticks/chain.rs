@@ -63,7 +63,9 @@ const NONE: u8 = u8::MAX;
 impl Steps {
     fn order(&self) -> &'static [Direction; 6] {
         match self.word {
+            Word::Update(_) if super::fault(14) => &SHAPES,
             Word::Update(_) => &UPDATES,
+            Word::Shape { .. } if super::fault(15) => &UPDATES,
             Word::Shape { .. } => &SHAPES,
         }
     }
@@ -72,7 +74,9 @@ impl Steps {
     /// (`weights`).
     fn weight(&self) -> u32 {
         match self.word {
+            Word::Update(_) if super::fault(8) || super::fault(9) => 6,
             Word::Update(_) => 1,
+            Word::Shape { .. } if super::fault(8) || super::fault(10) => 1,
             Word::Shape { .. } => u32::from(self.end - self.next),
         }
     }
@@ -92,7 +96,13 @@ pub(super) struct Chain {
 
 impl Chain {
     fn next(&mut self) -> Option<(Cell, Direction, Word)> {
-        self.line.extend(self.fresh.drain(..).rev());
+        if super::fault(1) {
+            self.line.splice(0..0, self.fresh.drain(..).rev());
+        } else if super::fault(2) {
+            self.line.extend(self.fresh.drain(..));
+        } else {
+            self.line.extend(self.fresh.drain(..).rev());
+        }
         let steps = self.line.last_mut()?;
         let side = steps.order()[usize::from(steps.next)];
         let (round, word) = (steps.round, steps.word);
@@ -111,11 +121,28 @@ impl Ground<'_> {
     }
 
     /// Outside a chain the steps run at once, with all that follows from them.
-    fn ask_for(&mut self, steps: Steps) {
+    fn ask_for(&mut self, mut steps: Steps) {
         let chain = self.chain();
-        chain.asked = chain.asked.saturating_add(steps.weight());
-        if chain.asked <= MOST_ASKED {
+        let room = MOST_ASKED.saturating_sub(chain.asked);
+        if super::fault(13) && room > 0 && room < steps.weight() {
+            steps.end = steps.next + room as u8;
             chain.fresh.push(steps);
+            chain.asked = MOST_ASKED;
+        }
+        chain.asked = chain.asked.saturating_add(steps.weight());
+        let most = if super::fault(6) {
+            999_000
+        } else if super::fault(7) {
+            1_001_000
+        } else if super::fault(71) {
+            999_990
+        } else {
+            MOST_ASKED
+        };
+        if chain.asked <= most {
+            chain.fresh.push(steps);
+        } else if super::fault(12) {
+            chain.line.clear();
         }
         if chain.running {
             return;
@@ -123,6 +150,7 @@ impl Ground<'_> {
         chain.running = true;
         while let Some((at, side, word)) = self.chain().next() {
             self.chain().number = match word {
+                Word::Update(_) if super::fault(5) => self.chain().number,
                 Word::Update(_) => 0,
                 Word::Shape { number, .. } => number,
             };
@@ -139,7 +167,9 @@ impl Ground<'_> {
         chain.fresh.shrink_to(KEPT);
         chain.running = false;
         chain.number = 0;
-        chain.asked = 0;
+        if !super::fault(11) {
+            chain.asked = 0;
+        }
     }
 
     /// Tells all six neighbours of `at` that `from` changed there.
@@ -160,7 +190,14 @@ impl Ground<'_> {
 
     fn ask_for_shapes(&mut self, round: Cell, beside: BlockState, how: How, next: u8, end: u8) {
         let number = self.chain().number + 1;
-        if number > MOST_SHAPES_IN_A_ROW {
+        let most = if super::fault(3) {
+            511
+        } else if super::fault(4) {
+            513
+        } else {
+            MOST_SHAPES_IN_A_ROW
+        };
+        if number > most {
             return;
         }
         self.ask_for(Steps {

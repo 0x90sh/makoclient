@@ -43,6 +43,13 @@ use super::world::ServerWorld;
 
 pub(super) type Cell = super::chests::BlockKey;
 
+/// Review only: the fault that the environment names.
+pub(super) fn fault(n: u32) -> bool {
+    static FAULT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    let read = || std::env::var("MAKO_FAULT").ok()?.parse().ok();
+    *FAULT.get_or_init(|| read().unwrap_or(0)) == n
+}
+
 /// A block without its state: the number of its default state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Block(BlockState);
@@ -128,23 +135,29 @@ impl How {
     }
 
     pub(super) fn shapes(self) -> bool {
-        self.0 & 16 == 0
+        self.0 & 16 == 0 || fault(32)
     }
 
     fn drops(self) -> bool {
-        self.0 & 32 == 0
+        self.0 & 32 == 0 || fault(24)
     }
 
     fn tells_the_old_block(self) -> bool {
-        self.0 & 256 == 0
+        self.0 & 256 == 0 || fault(30)
     }
 
     fn tells_the_new_block(self) -> bool {
-        self.0 & 512 == 0
+        self.0 & 512 == 0 || fault(31)
     }
 
     /// For the state that comes out of a shape update of this change.
     fn passed_on(self) -> Self {
+        if fault(22) {
+            return self;
+        }
+        if fault(23) {
+            return Self(2);
+        }
         Self(self.0 & !1)
     }
 }

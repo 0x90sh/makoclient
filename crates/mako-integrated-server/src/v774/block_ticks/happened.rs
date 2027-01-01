@@ -45,7 +45,7 @@ pub(in crate::v774) fn shown(payload: &[u8]) -> Vec<(BlockPos, BlockState)> {
 impl Happened {
     pub(super) fn changed(&mut self, at: Cell, replaced: bool) {
         self.cells.push(at);
-        if replaced {
+        if replaced || super::fault(75) {
             self.replaced.push(at);
         }
     }
@@ -59,10 +59,17 @@ impl Happened {
         let section = |&(x, y, z): &Cell| (x >> 4, y >> 4, z >> 4);
         self.cells
             .sort_unstable_by_key(|at| (section(at), at.1, at.2, at.0));
-        self.cells.dedup();
+        if !super::fault(51) {
+            self.cells.dedup();
+        }
+        if super::fault(74) {
+            self.cells.pop();
+        }
         let sections = self.cells.chunk_by(|a, b| section(a) == section(b));
         let payloads = sections.filter_map(|cells| {
-            if let &[at @ (x, y, z)] = cells {
+            if let &[at @ (x, y, z)] = cells
+                && !super::fault(50)
+            {
                 let update = BlockUpdate {
                     location: BlockPos { x, y, z },
                     block_state: world.loaded_block(at)? as i32,

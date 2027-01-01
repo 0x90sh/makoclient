@@ -2560,7 +2560,12 @@ impl Session {
         match state.flatten() {
             Some(state) if state != AIR => {
                 let other = doubled::other_half(&self.config.blocks, world, pos, state);
-                self.change_block(pos, AIR, How::ALL, world, out)?;
+                let by_hand = if super::block_ticks::fault(59) {
+                    How::NO_DROPS
+                } else {
+                    How::ALL
+                };
+                self.change_block(pos, AIR, by_hand, world, out)?;
                 if let Some(other) = other {
                     self.change_block(other, AIR, How::ALL, world, out)?;
                 }
@@ -2987,6 +2992,11 @@ impl Session {
         {
             for (index, &(at, state)) in plan.cells.iter().enumerate() {
                 let how = if index == 0 { How::PLACED } else { How::ALL };
+                let how = match index {
+                    0 if super::block_ticks::fault(57) => How::ALL,
+                    1 if super::block_ticks::fault(58) => How::PLACED,
+                    _ => how,
+                };
                 self.change_block(at, state, how, world, out)?;
                 if self
                     .config

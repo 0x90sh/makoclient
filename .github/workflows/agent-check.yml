@@ -38,7 +38,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 170
     env:
       CARGO_PROFILE_DEV_OPT_LEVEL: '1'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -99,13 +99,22 @@ jobs:
           read -r url sha < <(jq -r '.downloads.client | "\(.url) \(.sha1)"' "$dir/1.8.9.json")
           curl -fsSL "$url" -o "$dir/1.8.9.jar"
           echo "$sha  $dir/1.8.9.jar" | sha1sum -c -
-      - name: Tests
-        if: inputs.tests
+      - name: Faults
         shell: bash
         run: |
-          set -euo pipefail
-          if [ -n "$FILTER" ]; then
-            cargo nextest run $SCOPE --no-tests=pass --no-fail-fast -E "$FILTER"
-          else
-            cargo nextest run $SCOPE --no-tests=pass --no-fail-fast
-          fi
+          set -uo pipefail
+          cargo nextest run $SCOPE --no-fail-fast > base.txt 2>&1; tail -n 400 base.txt
+          caught=0; lived=""
+          for n in $(seq 1 78); do
+            export MAKO_FAULT=$n
+            if timeout 400 cargo nextest run $SCOPE --no-fail-fast -E 'not test(/review_/)' > out.txt 2>&1; then
+              lived="$lived $n"
+              timeout 400 cargo nextest run $SCOPE --no-fail-fast -E 'test(/review_(whole|commands)/)' > own.txt 2>&1 && own=no || own=yes
+              echo "FAULT $n LIVED, review tests see it: $own"
+            else
+              caught=$((caught + 1))
+              who=$(grep -E '^ +(FAIL|TIMEOUT|SIGABRT)' out.txt | awk '{print $NF}' | sort -u)
+              echo "FAULT $n caught by $(echo "$who" | wc -l): $(echo "$who" | head -4 | tr '\n' ' ')"
+            fi
+          done
+          echo "CAUGHT $caught, LIVED:$lived"

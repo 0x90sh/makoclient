@@ -84,7 +84,12 @@ impl Around<'_> {
     }
 
     fn put(&mut self, cell: Cell, state: BlockState) {
-        self.world.change(cell, state, How::ALL);
+        let how = if crate::v774::block_ticks::fault(76) {
+            How::SHAPES
+        } else {
+            How::ALL
+        };
+        self.world.change(cell, state, how);
     }
 
     fn is_free(&mut self, (x, y, z): Cell) -> bool {

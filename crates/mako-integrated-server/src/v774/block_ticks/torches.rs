@@ -24,7 +24,9 @@ impl Kind for Torches {
             .and_then(side_named)
             .map_or(Direction::Down, Direction::opposite);
         // Nobody knows what stands in land that is not loaded.
-        if side != held_on || ground.block(beside(at, side)).is_none() {
+        let unknown = ground.block(beside(at, side)).is_none() && !super::fault(63);
+        let side = if super::fault(62) { held_on } else { side };
+        if side != held_on || unknown {
             return supports::after_shape(ground, at, state, side);
         }
         let mut spot = Spot {

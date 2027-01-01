@@ -29,6 +29,9 @@ pub(super) type Answer = Result<Vec<Nbt>, Refusal>;
 
 /// The properties that the name of a block in a command has.
 pub(super) fn names_of_properties(block: &str) -> Vec<&str> {
+    if crate::v774::block_ticks::fault(36) {
+        return Vec::new();
+    }
     let (_, listed) = block.split_once('[').unwrap_or_default();
     let pairs = listed.split(',').filter_map(|pair| pair.split_once('='));
     pairs.map(|(name, _)| name).collect()
@@ -500,7 +503,7 @@ impl State {
                 let set = self.block_state(&name).is_some_and(|state| {
                     let (named, at) = (names_of_properties(&name), (pos.x, pos.y, pos.z));
                     let set = self.world.command_sets(at, state, &named, instead);
-                    if set && instead != Instead::Destroy {
+                    if set && instead != Instead::Destroy && !crate::v774::block_ticks::fault(65) {
                         self.forget_held(pos, before, state);
                     }
                     set

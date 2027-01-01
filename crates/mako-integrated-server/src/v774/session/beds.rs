@@ -154,7 +154,17 @@ impl Session {
                 )
             });
             if let Some(state) = state {
-                self.change_block(part, state, How::ALL, world, out)?;
+                self.change_block(
+                    part,
+                    state,
+                    if crate::v774::block_ticks::fault(60) {
+                        How::SHAPES
+                    } else {
+                        How::ALL
+                    },
+                    world,
+                    out,
+                )?;
             }
         }
         Ok(())

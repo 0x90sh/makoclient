@@ -58,23 +58,39 @@ impl Ground<'_> {
         let replaced = ticks.block_of(before) != ticks.block_of(state);
         ticks.happened.changed(at, replaced);
         let (old, new) = (ticks.kind_of(before), ticks.kind_of(state));
-        if let Some(old) = old.filter(|_| how.tells_the_old_block()) {
+        let late = super::fault(19) || super::fault(20);
+        if let Some(old) = old.filter(|_| how.tells_the_old_block() && !late) {
             old.gone(self, at, before, state, how);
         }
         if let Some(new) = new.filter(|_| how.tells_the_new_block()) {
             new.placed(self, at, state, before, how);
         }
+        if let Some(old) = old.filter(|_| how.tells_the_old_block() && super::fault(19)) {
+            old.gone(self, at, before, state, how);
+        }
         // When the block has changed its own cell again, that change has told everybody.
-        if self.block(at) == Some(state) {
+        if self.block(at) == Some(state) || super::fault(21) {
+            if how.updates() && super::fault(18) && how.shapes() {
+                self.shapes_around(at, state, how);
+            }
             if how.updates() {
-                self.update_around(at, self.world.ticks.block_of(before));
+                let from = if super::fault(16) { state } else { before };
+                self.update_around(at, self.world.ticks.block_of(from));
+            }
+            if let Some(old) = old.filter(|_| how.tells_the_old_block() && super::fault(20)) {
+                old.gone(self, at, before, state, how);
             }
             if how.shapes() {
-                if let Some(old) = old {
+                if let Some(old) = old.filter(|_| !super::fault(33) && !super::fault(34)) {
                     old.also_shapes(self, at, before, how);
                 }
-                self.shapes_around(at, state, how);
-                if let Some(new) = new {
+                if !(super::fault(18) && how.updates()) {
+                    self.shapes_around(at, state, how);
+                }
+                if let Some(old) = old.filter(|_| super::fault(33)) {
+                    old.also_shapes(self, at, before, how);
+                }
+                if let Some(new) = new.filter(|_| !super::fault(34)) {
                     new.also_shapes(self, at, state, how);
                 }
             }
@@ -89,20 +105,33 @@ impl Ground<'_> {
         let Some(state) = self.block(at).filter(|state| *state != AIR) else {
             return false;
         };
-        self.level_event(at, BLOCK_BREAKS, state as i32);
+        if !super::fault(25) && !super::fault(26) {
+            self.level_event(at, BLOCK_BREAKS, state as i32);
+        }
+        let drops = drops && !super::fault(27);
         let name = self.registry().short_name(state).filter(|_| drops);
         if let Some((item, count)) = name.and_then(harvest_drop) {
             self.drop_item(at, &item, count);
         }
+        if super::fault(25) {
+            self.level_event(at, BLOCK_BREAKS, state as i32);
+        }
         let registry = self.registry();
-        let water = is_wet(registry, state).then(|| registry.default_state("minecraft:water"));
-        self.set(at, water.flatten().unwrap_or(AIR), How::ALL)
+        let water = (is_wet(registry, state) && !super::fault(28))
+            .then(|| registry.default_state("minecraft:water"));
+        let how = if super::fault(29) {
+            How::SHAPES
+        } else {
+            How::ALL
+        };
+        self.set(at, water.flatten().unwrap_or(AIR), how)
     }
 
     /// What `state` becomes at `at` when each of its six neighbours has been asked; it is not placed.
     pub(in crate::v774) fn settled(&mut self, at: Cell, state: BlockState) -> BlockState {
         SHAPES
             .into_iter()
+            .filter(|side| !super::fault(35) || *side != Direction::Up)
             .fold(state, |state, side| match self.block(beside(at, side)) {
                 Some(there) => self.shaped(at, state, side, there),
                 None => state,

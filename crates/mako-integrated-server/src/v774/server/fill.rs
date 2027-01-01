@@ -9,6 +9,7 @@ use super::super::commands::{Fill, Instead, Shape, tr};
 use super::super::session::Phase;
 use super::State;
 use super::commands::{Answer, names_of_properties, refuse};
+use crate::v774::block_ticks::fault as f;
 
 /// What the game rule for it is in a new world.
 const MOST_BLOCKS: i64 = 32_768;
@@ -76,6 +77,13 @@ impl State {
         for z in low[2]..=high[2] {
             for y in low[1]..=high[1] {
                 for x in low[0]..=high[0] {
+                    let (y, z) = if f(44) {
+                        let (ys, zs) = (high[1] - low[1] + 1, high[2] - low[2] + 1);
+                        let n = (z - low[2]) * ys + (y - low[1]);
+                        (low[1] + n / zs, low[2] + n % zs)
+                    } else {
+                        (y, z)
+                    };
                     let at = [x, y, z];
                     let outer = (0..3).any(|axis| at[axis] == low[axis] || at[axis] == high[axis]);
                     let wanted = match fill.shape {
@@ -93,24 +101,34 @@ impl State {
                     let at = (x, y, z);
                     let (broken, put) = match fill.instead {
                         Instead::Keep if before != AIR => continue,
-                        Instead::Strict => (self.world.change(at, wanted, How::STRICT), false),
+                        Instead::Strict if !f(48) => {
+                            (self.world.change(at, wanted, How::STRICT), false)
+                        }
                         Instead::Destroy => (
                             self.world.ground().break_block(at, true),
-                            wanted != AIR && self.world.command_puts(at, wanted, &named),
+                            (wanted != AIR || f(47)) && self.world.command_puts(at, wanted, &named),
                         ),
                         _ => (false, self.world.command_puts(at, wanted, &named)),
                     };
-                    if put {
+                    if put && f(45) {
+                        self.world.command_tells(at, before);
+                    } else if put && !f(52) {
+                        let old = if f(46) { wanted } else { before };
+                        told.push((at, old));
+                    } else if broken && f(47) {
                         told.push((at, before));
                     }
                     if broken || put {
                         changed += 1;
-                        if fill.instead != Instead::Destroy {
+                        if fill.instead != Instead::Destroy && !f(65) {
                             self.forget_held(BlockPos { x, y, z }, before, wanted);
                         }
                     }
                 }
             }
+        }
+        if f(73) {
+            told.reverse();
         }
         for (at, before) in told {
             self.world.command_tells(at, before);

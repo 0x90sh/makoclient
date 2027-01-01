@@ -178,7 +178,8 @@ pub(super) fn loses_partner(
     let towards = partner_of(registry, state).and_then(Horizontal::named);
     towards.is_some_and(|towards| {
         let (x, z) = towards.offset();
-        side.offset() == (x, 0, z) && !is_other_half(registry, state, beside)
+        (side.offset() == (x, 0, z) || crate::v774::block_ticks::fault(64))
+            && !is_other_half(registry, state, beside)
     })
 }
 

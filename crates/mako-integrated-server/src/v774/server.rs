@@ -37,6 +37,8 @@ mod looks_tests;
 #[cfg(test)]
 mod pause_tests;
 mod players;
+#[cfg(test)]
+mod review_tests;
 mod stoves;
 #[cfg(test)]
 mod window_tests;
@@ -626,7 +628,9 @@ impl State {
             kind: self.config.entity_ids().falling_block,
         };
         let fallen = self.falling.tick(&mut around, most);
-        self.send_happened();
+        if !super::block_ticks::fault(66) {
+            self.send_happened();
+        }
         self.broadcast(&fallen.payloads);
         fallen.drops
     }
@@ -768,9 +772,16 @@ impl State {
         }
         self.spawn_drops(out.drops);
         for ([x, y, z], state) in out.blocks {
-            self.world.change((x, y, z), state, How::ALL);
+            let how = if super::block_ticks::fault(77) {
+                How::SHAPES
+            } else {
+                How::ALL
+            };
+            self.world.change((x, y, z), state, how);
         }
-        self.send_happened();
+        if !super::block_ticks::fault(67) {
+            self.send_happened();
+        }
         let blast_hits: Vec<(i32, [f64; 3], f64)> = out
             .hits
             .iter()
@@ -1104,7 +1115,9 @@ impl State {
                         }
                     }
                 }
-                self.send_happened();
+                if !super::block_ticks::fault(69) {
+                    self.send_happened();
+                }
                 self.broadcast(&out.broadcast);
                 self.broadcast_except(id, &out.others);
                 self.spawn_drops(std::mem::take(&mut out.drops));
@@ -1307,7 +1320,9 @@ impl State {
         }
         let mut out = Output::default();
         let woken = peer.session.wake(&mut self.world, &mut out);
-        self.send_happened();
+        if !super::block_ticks::fault(68) {
+            self.send_happened();
+        }
         if woken.is_ok() {
             self.broadcast(&out.broadcast);
         }
@@ -1479,7 +1494,9 @@ impl State {
             }
         }
         self.stream_to_guests();
-        self.send_happened();
+        if !super::block_ticks::fault(70) {
+            self.send_happened();
+        }
         self.broadcast(&broadcasts);
         for (id, payloads) in others {
             self.broadcast_except(id, &payloads);
@@ -1632,8 +1649,9 @@ impl State {
                 self.update_lids(false);
             }
             Inbound::SetBlock(pos, state) => {
-                // Makes the chunk: nobody may have been there.
-                self.world.block(pos.x, pos.y, pos.z);
+                if !super::block_ticks::fault(78) {
+                    self.world.block(pos.x, pos.y, pos.z);
+                }
                 self.set_block(pos, state);
             }
             Inbound::GetBlock(x, y, z, reply) => {

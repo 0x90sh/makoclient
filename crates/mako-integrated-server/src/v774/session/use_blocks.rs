@@ -67,7 +67,17 @@ impl Session {
             return Ok(true);
         }
         for (at, state) in click.changes {
-            self.change_block(at, state, How::ALL, world, out)?;
+            self.change_block(
+                at,
+                state,
+                if crate::v774::block_ticks::fault(61) {
+                    How::SHAPES
+                } else {
+                    How::ALL
+                },
+                world,
+                out,
+            )?;
         }
         let seed = (self.rng.unit() * f64::from(u32::MAX)) as i64;
         let sound = named_sound_payload(
