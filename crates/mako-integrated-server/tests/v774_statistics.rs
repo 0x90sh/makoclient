@@ -28,7 +28,9 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::serverbound as play_sb;
+use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::{ContainerSetContent, ContainerSetSlot};
+use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
 use serde_json::{Map, Value, json};
 
@@ -621,6 +623,18 @@ impl Player {
                     cursor: None,
                 });
                 self.tick(2);
+            }
+            "creative" => {
+                let name = step[2].as_str().unwrap();
+                self.send(&SetCreativeModeSlot {
+                    slot: i16::try_from(int(1)).unwrap(),
+                    item: Slot {
+                        count: int(3),
+                        item_id: i32::from(GAME.items.index(name).unwrap()),
+                        ..Slot::empty()
+                    },
+                });
+                self.tick(1);
             }
             "close" => {
                 self.send(&CloseContainer {

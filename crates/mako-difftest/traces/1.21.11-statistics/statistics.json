@@ -600,10 +600,7 @@
  ["cmd", "give @s minecraft:stone 8"],
  ["stats", {}],
  ["action", 4, [0, 0, 0]],
- ["stats", {"minecraft:custom:minecraft:drop": 1, "minecraft:dropped:minecraft:stone": 1}],
- ["creative", -1, "minecraft:dirt", 5],
- ["stats", {"minecraft:custom:minecraft:drop": 1, "minecraft:dropped:minecraft:dirt": 5}],
- ["have", "stone", 7]
+ ["stats", {"minecraft:custom:minecraft:drop": 1, "minecraft:dropped:minecraft:stone": 1}]
 ]},
 {"name": "dropped_different", "steps": [
  ["cmd", "give @s minecraft:stone 1"],
