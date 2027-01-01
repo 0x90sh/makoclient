@@ -627,11 +627,12 @@ pub(crate) fn change_vehicle(
     entities: &mako_world::Entities,
     current: Option<i32>,
     attached: i32,
+    flown: Option<[f64; 3]>,
     player: &mut mako_physics::Player,
 ) -> Option<i32> {
     let next = attached_vehicle(attached).filter(|id| entities.get(*id).is_some());
     if next.is_none()
-        && let Some(top) = current.and_then(|old| vehicle_top(entities, old))
+        && let Some(top) = current.and_then(|old| vehicle_top(entities, old, flown))
     {
         player.set_position(top[0], top[1], top[2]);
     }
@@ -661,7 +662,11 @@ pub(crate) fn mount_of(entities: &mako_world::Entities, id: i32) -> Option<Mount
 ///
 /// A dropped item is the exception: the real client leaves its rider at the seat, where the
 /// client-side flight of the item put him (AstralMC's join check measures that spot).
-fn vehicle_top(entities: &mako_world::Entities, vehicle: i32) -> Option<[f64; 3]> {
+fn vehicle_top(
+    entities: &mako_world::Entities,
+    vehicle: i32,
+    flown: Option<[f64; 3]>,
+) -> Option<[f64; 3]> {
     let entity = entities.get(vehicle)?;
     if matches!(
         entity.kind,
@@ -672,7 +677,7 @@ fn vehicle_top(entities: &mako_world::Entities, vehicle: i32) -> Option<[f64; 3]
     ) {
         return None;
     }
-    let (x, y, z) = entity.smoothed_position();
+    let [x, y, z] = flown.unwrap_or_else(|| entity.smoothed_position().into());
     let (_, height) = crate::debug_screen::hitbox_size(entity);
     Some([x, y + f64::from(height), z])
 }
@@ -3799,6 +3804,7 @@ impl App {
                 &self.world.entities,
                 self.vehicle,
                 vehicle,
+                self.vehicle.and_then(|id| self.projectiles.position(id)),
                 &mut self.sim.player,
             );
             if self.vehicle.is_none() && next.is_some() && !changes.respawned {
@@ -4517,7 +4523,7 @@ impl App {
             .and_then(|id| mount_of(&self.world.entities, id));
         self.sim.ride_anchor = self
             .vehicle
-            .and_then(|id| self.projectiles.dropped_position(id));
+            .and_then(|id| self.projectiles.ridden_position(id));
         self.world
             .entities
             .set_driven(self.sim.ride.filter(|m| m.boat).map(|m| m.vehicle));
@@ -12598,6 +12604,47 @@ mod tests {
         assert_eq!(vehicle_top(&entities, 8), None);
     }
 
+    #[test]
+    fn a_rider_follows_its_ender_pearl_between_the_server_updates() {
+        use mako_physics::Input;
+        const PEARL: i32 = 7;
+        let mut world = mako_world::World::new();
+        world.insert_column(
+            mako_world::ColumnPos { x: 0, z: 0 },
+            mako_world::Column::empty(),
+        );
+        let pos = mako_world::FixedPos {
+            x: 3 * 32,
+            y: 100 * 32,
+            z: 3 * 32,
+        };
+        let kind = mako_world::EntityKind::Object { kind: 65, data: 0 };
+        let mut pearl = mako_world::Entity::new(kind, pos, 0, 0);
+        pearl.velocity = [0, 4000, 8000];
+        pearl.velocity_updates = 1;
+        world.entities.spawn(PEARL, pearl);
+        let mut sim = Sim::new();
+        sim.spawn(3.0, 100.0, 3.0, 0.0, 0.0);
+        sim.ride = mount_of(&world.entities, PEARL);
+        let mut projectiles = Projectiles::default();
+        for _ in 0..5 {
+            projectiles.sync(&world.entities);
+            projectiles.advance(TICK_SECONDS as f32, &world, None, None);
+            sim.ride_anchor = projectiles.ridden_position(PEARL);
+            sim.advance(&mut world, TICK_SECONDS as f32, &Input::default(), |_| {
+                Ok(())
+            })
+            .unwrap();
+        }
+        let [x, y, z] = projectiles.position(PEARL).unwrap();
+        assert!(z > 7.0, "z {z}");
+        assert!((sim.player.x - x).abs() < 1e-9);
+        assert!((sim.player.y - (y + 0.1875 - 0.35)).abs() < 1e-9);
+        assert!((sim.player.z - z).abs() < 1e-9);
+        let top = vehicle_top(&world.entities, PEARL, Some([x, y, z])).unwrap();
+        assert_eq!(top, [x, y + 0.25, z]);
+    }
+
     /// The server packets of AstralMC's join check at 2965 ms to 4103 ms of the recording
     /// (`astralmc.cc-25565-2026-12-18_12.49.34.makorec`): a dropped item (type 2, data 1,
     /// velocity -496 1600 99) at 3 5 3, the player (entity id -100) seated on it, the item moved
@@ -12699,7 +12746,7 @@ mod tests {
         let vehicle = poll_until(&mut net, &mut world, |_, v| v.is_some()).unwrap();
         assert_eq!(vehicle, None);
         // The app's dismount: the rider stays at the seat of a dropped item.
-        assert_eq!(vehicle_top(&world.entities, ASTRAL_ITEM), None);
+        assert_eq!(vehicle_top(&world.entities, ASTRAL_ITEM, None), None);
         sim.ride = None;
         sim.ride_anchor = None;
         let first = tick(&mut sim, &mut world, &mut projectiles);

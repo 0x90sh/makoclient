@@ -290,6 +290,11 @@ impl Projectiles {
         self.drops.get(&id).map(|tracked| tracked.item.position())
     }
 
+    /// Where a rider's vehicle is when the client moves it itself.
+    pub fn ridden_position(&self, id: i32) -> Option<[f64; 3]> {
+        self.dropped_position(id).or_else(|| self.position(id))
+    }
+
     pub fn hidden(&self, id: i32) -> bool {
         self.by_id
             .get(&id)
