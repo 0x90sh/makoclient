@@ -4,8 +4,7 @@
 //
 // The tile table holds the outer texel edges of each tile here. The last entry holds, as powers of
 // two, the side of the atlas (x) and the smallest copy there is (y), then the Texture Filtering
-// option (z): 0 None, 1 RGSS, 2 to 4 Anisotropic with 2, 4 or 8 samples, and whether the atlas
-// repeats the outer texels of each tile around it (w).
+// option (z): 0 None, 1 RGSS, 2 to 4 Anisotropic with 2, 4 or 8 samples.
 //
 // Far terrain is made of tiny faces, where every value handed to the pixel shader costs more than
 // the texture reads. So the tint is part of the light, and the tile travels in two integers.
@@ -15,9 +14,8 @@ struct TerrainOutput {
     @location(0) texel: vec2<f32>,
     @location(1) light: vec3<f32>,
     @location(2) rel: vec3<f32>,
-    // The corner of the tile and on top whether the atlas has those repeats (1), then its side
-    // (14 bits), the filter (3), its smallest copy (3), the atlas side (4) and how far a new
-    // section has come out of the fog (8).
+    // The corner of the tile, then its side (14 bits), the filter (3), its smallest copy (3), the
+    // atlas side (4) and how far a new section has come out of the fog (8).
     @location(3) @interpolate(flat) tile: vec2<u32>,
 };
 
@@ -34,8 +32,7 @@ fn vs_v774(in: VertexInput) -> TerrainOutput {
     out.texel = base.uv0;
     out.light = base.shade * base.tint;
     out.rel = base.rel;
-    let corner = tile.x | (tile.y << 16u) | (info.w << 31u);
-    out.tile = vec2<u32>(corner, side | (info.z << 14u) | (last << 17u)
+    out.tile = vec2<u32>(tile.x | (tile.y << 16u), side | (info.z << 14u) | (last << 17u)
         | (info.x << 20u) | (u32(round(base.shown * 255.0)) << 24u));
     return out;
 }
@@ -88,10 +85,11 @@ fn paired_texel(tile: Tile, texel: vec2<f32>, level: f32) -> vec4<f32> {
     return mix(first_read, far_read, select(level - far + 1.0, 0.0, whole));
 }
 
-// A read of None and RGSS. With the outer texels repeated around the tile, one read at the place
-// that fits the nearer copy is enough: the farther copy finds the outer texel there too.
-fn even_texel(tile: Tile, texel: vec2<f32>, level: f32, guttered: bool) -> vec4<f32> {
-    if guttered {
+// A read of None and RGSS. `framed` is a constant in each fragment stage: with the outer texels
+// repeated around the tile, one read at the place that fits the nearer copy is enough, as the
+// farther copy finds the outer texel there too.
+fn even_texel(tile: Tile, texel: vec2<f32>, level: f32, framed: bool) -> vec4<f32> {
+    if framed {
         let near_edge = 0.25 * exp2(ceil(level));
         let at = clamp(texel, tile.first + near_edge, tile.end - near_edge);
         return textureSampleLevel(atlas, atlas_sampler, at * tile.size, level);
@@ -102,11 +100,11 @@ fn even_texel(tile: Tile, texel: vec2<f32>, level: f32, guttered: bool) -> vec4<
 // Texture Filtering "RGSS", fitted to the real client (oracle run 52304325572): four smooth reads
 // at fixed places in the texture, not on the screen, from the copy between those that the two
 // directions of the screen ask for.
-fn four_texels(tile: Tile, texel: vec2<f32>, level: f32, guttered: bool) -> vec4<f32> {
-    return 0.25 * (even_texel(tile, texel + vec2<f32>(0.125, 0.375), level, guttered)
-        + even_texel(tile, texel + vec2<f32>(-0.125, -0.375), level, guttered)
-        + even_texel(tile, texel + vec2<f32>(0.375, -0.125), level, guttered)
-        + even_texel(tile, texel + vec2<f32>(-0.375, 0.125), level, guttered));
+fn four_texels(tile: Tile, texel: vec2<f32>, level: f32, framed: bool) -> vec4<f32> {
+    return 0.25 * (even_texel(tile, texel + vec2<f32>(0.125, 0.375), level, framed)
+        + even_texel(tile, texel + vec2<f32>(-0.125, -0.375), level, framed)
+        + even_texel(tile, texel + vec2<f32>(0.375, -0.125), level, framed)
+        + even_texel(tile, texel + vec2<f32>(-0.375, 0.125), level, framed));
 }
 
 // Texture Filtering "Anisotropic": reads along the longer axis of what a pixel covers, from the
@@ -143,32 +141,8 @@ fn stretched_texel(
     return sum / count;
 }
 
-// A face too far for the texture itself. `guttered` is a constant at each call, so that no read
-// has a branch of its own.
-fn small_texel(
-    tile: Tile,
-    texel: vec2<f32>,
-    sharp: vec2<f32>,
-    level: f32,
-    middle: f32,
-    extent: f32,
-    start: f32,
-    one: bool,
-    guttered: bool,
-) -> vec4<f32> {
-    if one {
-        return even_texel(tile, sharp, level, guttered);
-    }
-    let four = four_texels(tile, texel, middle, guttered);
-    if extent >= 2.0 * start {
-        return four;
-    }
-    let near = even_texel(tile, sharp, level, guttered);
-    return mix(near, four, smoothstep(start, 2.0 * start, extent));
-}
-
-fn block_texel(texel: vec2<f32>, packed: vec2<u32>) -> vec4<f32> {
-    let first = vec2<f32>(vec2<u32>(packed.x & 0xFFFFu, (packed.x >> 16u) & 0x7FFFu));
+fn block_texel(texel: vec2<f32>, packed: vec2<u32>, framed: bool) -> vec4<f32> {
+    let first = vec2<f32>(vec2<u32>(packed.x & 0xFFFFu, packed.x >> 16u));
     let size = 1.0 / f32(1u << ((packed.y >> 20u) & 0xFu));
     let tile = Tile(first, first + f32(packed.y & 0x3FFFu), size);
     let filter_mode = (packed.y >> 14u) & 7u;
@@ -179,7 +153,7 @@ fn block_texel(texel: vec2<f32>, packed: vec2<u32>) -> vec4<f32> {
     let sharp = border + clamp((texel - border) / width, vec2<f32>(-0.5), vec2<f32>(0.5));
     let steps = vec2<f32>(dot(dx, dx), dot(dy, dy));
     let last = f32((packed.y >> 17u) & 7u);
-    if filter_mode > 1u {
+    if !framed && filter_mode > 1u {
         return stretched_texel(tile, sharp, dx, dy, f32(1u << (filter_mode - 1u)), last);
     }
     // Near faces, most of the picture, read the texture itself.
@@ -193,17 +167,21 @@ fn block_texel(texel: vec2<f32>, packed: vec2<u32>) -> vec4<f32> {
         return textureSampleLevel(atlas, atlas_sampler, at * size, 0.0);
     }
     let level = clamp(0.5 * log2(longest), 0.0, last);
-    let one = filter_mode == 0u || extent <= start;
-    let middle = clamp(0.25 * log2(max(steps.x * steps.y, 1e-12)), 0.0, last);
-    if (packed.x >> 31u) != 0u {
-        return small_texel(tile, texel, sharp, level, middle, extent, start, one, true);
+    if filter_mode == 0u || extent <= start {
+        return even_texel(tile, sharp, level, framed);
     }
-    return small_texel(tile, texel, sharp, level, middle, extent, start, one, false);
+    let middle = clamp(0.25 * log2(max(steps.x * steps.y, 1e-12)), 0.0, last);
+    let four = four_texels(tile, texel, middle, framed);
+    if extent >= 2.0 * start {
+        return four;
+    }
+    let near = even_texel(tile, sharp, level, framed);
+    return mix(near, four, smoothstep(start, 2.0 * start, extent));
 }
 
 @fragment
 fn fs_v774_opaque(in: TerrainOutput) -> @location(0) vec4<f32> {
-    let c = block_texel(in.texel, in.tile);
+    let c = block_texel(in.texel, in.tile, false);
     return vec4<f32>(apply_fog(faded(c.rgb * in.light, shown(in.tile)), in.rel), 1.0);
 }
 
@@ -213,7 +191,7 @@ const CLEAR: f32 = 0.5 / 255.0;
 // Every 1.21.11 face is one-sided: the pipeline leaves out the backs.
 @fragment
 fn fs_v774_cutout(in: TerrainOutput) -> @location(0) vec4<f32> {
-    let c = block_texel(in.texel, in.tile);
+    let c = block_texel(in.texel, in.tile, false);
     if c.a < 0.5 {
         discard;
     }
@@ -222,8 +200,32 @@ fn fs_v774_cutout(in: TerrainOutput) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_v774_translucent(in: TerrainOutput) -> @location(0) vec4<f32> {
-    let c = block_texel(in.texel, in.tile);
+    let c = block_texel(in.texel, in.tile, false);
     // Clouds and rain show through the clear pixels of glass, which must not count as in front.
+    if c.a < CLEAR {
+        discard;
+    }
+    return vec4<f32>(apply_fog(faded(c.rgb * in.light, shown(in.tile)), in.rel), c.a);
+}
+
+@fragment
+fn fs_v774_opaque_framed(in: TerrainOutput) -> @location(0) vec4<f32> {
+    let c = block_texel(in.texel, in.tile, true);
+    return vec4<f32>(apply_fog(faded(c.rgb * in.light, shown(in.tile)), in.rel), 1.0);
+}
+
+@fragment
+fn fs_v774_cutout_framed(in: TerrainOutput) -> @location(0) vec4<f32> {
+    let c = block_texel(in.texel, in.tile, true);
+    if c.a < 0.5 {
+        discard;
+    }
+    return vec4<f32>(apply_fog(faded(c.rgb * in.light, shown(in.tile)), in.rel), 1.0);
+}
+
+@fragment
+fn fs_v774_translucent_framed(in: TerrainOutput) -> @location(0) vec4<f32> {
+    let c = block_texel(in.texel, in.tile, true);
     if c.a < CLEAR {
         discard;
     }

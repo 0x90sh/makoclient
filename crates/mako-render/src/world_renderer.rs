@@ -585,7 +585,7 @@ pub struct WorldRenderer {
     queue: GatedQueue,
     pipelines: Deferred<[wgpu::RenderPipeline; 4]>,
     /// The same passes for a 1.21.11 atlas, built when one is set.
-    pipelines_v774: Option<Deferred<[wgpu::RenderPipeline; 4]>>,
+    pipelines_v774: Option<[Deferred<[wgpu::RenderPipeline; 4]>; 2]>,
     translucent_depth: std::sync::OnceLock<wgpu::RenderPipeline>,
     /// The same for the terrain of 1.21.11 (`v774::BehindGlass`).
     glass_depth: std::sync::OnceLock<wgpu::RenderPipeline>,
@@ -821,7 +821,6 @@ fn shader_tiles(
     atlas: &wgpu::Texture,
     settings: &TerrainSettings,
     filter: TextureFilter,
-    guttered: bool,
 ) -> [[f32; 4]; MAX_TILES] {
     let Some(copies) = copies else {
         return tiles;
@@ -838,7 +837,7 @@ fn shader_tiles(
         atlas.width().ilog2() as f32,
         f32::from(smallest),
         filter.number(),
-        f32::from(u8::from(guttered)),
+        0.0,
     ];
     tiles
 }
@@ -1209,21 +1208,32 @@ fn v774_pipelines(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     color_format: wgpu::TextureFormat,
-) -> Deferred<[wgpu::RenderPipeline; 4]> {
-    terrain_pipelines(
-        device,
-        layout,
-        color_format,
-        crate::v774::TERRAIN_SHADER.into(),
+) -> [Deferred<[wgpu::RenderPipeline; 4]>; 2] {
+    [
         [
             "vs_v774",
             "fs_v774_opaque",
             "fs_v774_cutout",
             "fs_v774_translucent",
         ],
-        Some(wgpu::Face::Back),
-        true,
-    )
+        [
+            "vs_v774",
+            "fs_v774_opaque_framed",
+            "fs_v774_cutout_framed",
+            "fs_v774_translucent_framed",
+        ],
+    ]
+    .map(|names| {
+        terrain_pipelines(
+            device,
+            layout,
+            color_format,
+            crate::v774::TERRAIN_SHADER.into(),
+            names,
+            Some(wgpu::Face::Back),
+            true,
+        )
+    })
 }
 
 impl WorldRenderer {
@@ -1282,7 +1292,6 @@ impl WorldRenderer {
                 &atlas_texture,
                 &terrain,
                 TextureFilter::default(),
-                atlas.gutter > 0,
             ),
         };
         let statics_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -2512,7 +2521,6 @@ impl WorldRenderer {
             &self.atlas_texture,
             &self.terrain,
             self.texture_filter,
-            self.atlas_guttered,
         );
         let statics = StaticsUniform { tiles };
         self.queue
@@ -2761,9 +2769,15 @@ impl WorldRenderer {
         let one_sided = kind == CUTOUT && self.two_sided_sections == 0;
         let kind = if one_sided { CUTOUT_ONE_SIDED } else { kind };
         match &self.pipelines_v774 {
-            Some(pipelines) if self.atlas_copies.is_some() => &pipelines[kind],
+            Some(pipelines) if self.atlas_copies.is_some() => {
+                &pipelines[usize::from(self.reads_once())][kind]
+            }
             _ => &self.pipelines[kind],
         }
+    }
+
+    fn reads_once(&self) -> bool {
+        self.atlas_guttered && !matches!(self.texture_filter, TextureFilter::Anisotropic(_))
     }
 
     fn open_pages(&self) -> usize {
@@ -3745,23 +3759,18 @@ mod tests {
         let tiles = [[0.5 / w, 0.5 / h, 15.5 / w, 15.5 / h]; MAX_TILES];
         let table = |copies, levels| {
             let filter = TextureFilter::Anisotropic(9);
-            shader_tiles(
-                tiles,
-                copies,
-                &r.atlas_texture,
-                &settings(levels),
-                filter,
-                false,
-            )
+            shader_tiles(tiles, copies, &r.atlas_texture, &settings(levels), filter)
         };
         assert_eq!(table(None, 4), tiles);
         assert_eq!(table(Some(2), 4)[0], [0.0, 0.0, 16.0, 16.0]);
         let last = |copies, levels| table(copies, levels)[MAX_TILES - 1];
         assert_eq!(last(Some(2), 4), [width.ilog2() as f32, 2.0, 4.0, 0.0]);
         assert_eq!(last(Some(2), 1)[1], 1.0);
-        let filter = TextureFilter::Rgss;
-        let guttered = shader_tiles(tiles, Some(2), &r.atlas_texture, &settings(4), filter, true);
-        assert_eq!(guttered[MAX_TILES - 1][3], 1.0);
+        assert!(!r.reads_once());
+        r.set_atlas(&BlockAtlas { gutter: 16, ..new });
+        assert!(r.reads_once());
+        r.set_texture_filter(TextureFilter::Anisotropic(1));
+        assert!(!r.reads_once());
         r.set_atlas(&old);
         assert!(!r.see_through_hides());
     }
