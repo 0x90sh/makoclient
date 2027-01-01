@@ -19,6 +19,7 @@ mod mode;
 mod node;
 mod parse;
 mod place;
+mod teleport;
 mod time;
 mod who;
 mod words;
@@ -40,6 +41,7 @@ const GROUPS: &[&[Entry]] = &[
     info::ENTRIES,
     items::ENTRIES,
     mode::ENTRIES,
+    teleport::ENTRIES,
     time::ENTRIES,
 ];
 
@@ -154,55 +156,6 @@ impl State {
         out: &mut Output,
     ) -> Result<Answer, SessionError> {
         match command {
-            Command::Teleport(who, place, look) => {
-                let found = find!(self, source, &who);
-                let position = self.resolve(source, place);
-                let look = look.map(|look| {
-                    let (yaw, pitch) = source.look(self);
-                    [
-                        look[0].from(f64::from(yaw)) as f32,
-                        look[1].from(f64::from(pitch)) as f32,
-                    ]
-                });
-                let moved = self.put(source, &found, position, look, out)?;
-                let shown = position.map(|v| Nbt::String(format!("{v:.6}")));
-                if let [target] = moved[..] {
-                    let mut with = vec![self.name_of(target)];
-                    with.extend(shown);
-                    let key = "commands.teleport.success.location.single";
-                    return one(tr(key, with));
-                }
-                let mut with = vec![Nbt::Int(moved.len() as i32)];
-                with.extend(shown);
-                one(tr("commands.teleport.success.location.multiple", with))
-            }
-            Command::TeleportTo(who, to) => {
-                let found = find!(self, source, &who);
-                let goal = find!(self, source, &to);
-                let [goal] = goal[..] else {
-                    return Ok(Err(refuse("argument.entity.toomany", Vec::new())));
-                };
-                let (position, look) = match goal {
-                    Target::Player(player) => {
-                        self.peers.get(&player).map_or(([0.0; 3], None), |peer| {
-                            let look = [peer.session.yaw(), peer.session.pitch()];
-                            (peer.session.position(), Some(look))
-                        })
-                    }
-                    Target::Mob(mob) => self
-                        .mobs
-                        .get(mob)
-                        .map_or(([0.0; 3], None), |mob| (mob.position, None)),
-                };
-                let moved = self.put(source, &found, position, look, out)?;
-                let goal = self.name_of(goal);
-                if let [target] = moved[..] {
-                    let with = vec![self.name_of(target), goal];
-                    return one(tr("commands.teleport.success.entity.single", with));
-                }
-                let with = vec![Nbt::Int(moved.len() as i32), goal];
-                one(tr("commands.teleport.success.entity.multiple", with))
-            }
             Command::Kill(who) => {
                 let found = find!(self, source, &who);
                 let line = self.about("commands.kill.success", Vec::new(), &found);
@@ -286,27 +239,6 @@ impl State {
             // Nobody is on a team here.
             Command::TellTeam => Ok(Err(refuse("commands.teammsg.failed.noteam", Vec::new()))),
         }
-    }
-
-    /// Moves everybody found; the mobs go there too.
-    fn put(
-        &mut self,
-        source: &Source,
-        found: &[Target],
-        position: [f64; 3],
-        look: Option<[f32; 2]>,
-        out: &mut Output,
-    ) -> Result<Vec<Target>, SessionError> {
-        self.each_player(source, found, out, |session, world, out| {
-            session.put_at(position, look, world, out)?;
-            Ok(true)
-        })?;
-        for target in found {
-            if let Target::Mob(mob) = target {
-                self.mobs.put(*mob, position);
-            }
-        }
-        Ok(found.to_vec())
     }
 }
 
