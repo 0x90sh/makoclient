@@ -17,12 +17,16 @@ fn x7_armour_in_fire_without_fire_damage() {
         peer.session.wear_for_trial(boots);
         server.send(OWNER, &command(&format!("setblock 0 {y} 0 fire")));
         server.send(OWNER, &command(&format!("tp 0.5 {y} 0.5")));
-        for _ in 0..100 {
+        let mut worn = Vec::new();
+        for tick in 1..=100 {
             server.state.tick();
+            if tick % 20 == 0 {
+                let boots = &server.session(OWNER).inventory().player_slots[8];
+                worn.push(format!("tick {tick}: {} x {:?}", boots.count, boots.added));
+            }
         }
         let session = server.session(OWNER);
-        let boots = session.inventory().player_slots[8].clone();
-        found.push((rule, session.vitals().health, format!("{boots:?}")));
+        found.push((rule, session.vitals().health, worn));
     }
     panic!("RESULT {found:#?}");
 }

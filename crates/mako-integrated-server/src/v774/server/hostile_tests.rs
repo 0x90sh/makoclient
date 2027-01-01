@@ -82,7 +82,7 @@ const ITEMS: &[u8] = br#"{
     "minecraft:milk_bucket": {"components": {"minecraft:max_stack_size": 1}},
     "minecraft:shears": {"components": {"minecraft:max_stack_size": 1, "minecraft:max_damage": 238}},
     "minecraft:diamond_sword": {"components": {"minecraft:max_stack_size": 1, "minecraft:max_damage": 1561}},
-    "minecraft:leather_boots": {"components": {"minecraft:max_stack_size": 1, "minecraft:max_damage": 65}},
+    "minecraft:leather_boots": {"components": {"minecraft:max_stack_size": 1, "minecraft:damage": 0, "minecraft:max_damage": 65, "minecraft:equippable": {"slot": "feet"}}},
     "minecraft:map": {"components": {"minecraft:max_stack_size": 64}},
     "minecraft:filled_map": {"components": {"minecraft:max_stack_size": 64}},
     "minecraft:raw_iron": {"components": {"minecraft:max_stack_size": 64}},
