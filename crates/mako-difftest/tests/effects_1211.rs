@@ -67,6 +67,49 @@ const ITEMS: &[u8] = br#"{
                 {"id": "minecraft:fire_resistance", "duration": 800, "show_icon": true}]}]}}}
 }"#;
 
+/// What the meals of the scenes `eat_*` did, and how long they took.
+const MEALS: &[u8] = br#"{
+    "minecraft:air": {},
+    "minecraft:potion": {"components": {"minecraft:max_stack_size": 1,
+        "minecraft:consumable": {"animation": "drink", "consume_seconds": 0.05}}},
+    "minecraft:milk_bucket": {"components": {"minecraft:max_stack_size": 1,
+        "minecraft:consumable": {"animation": "drink",
+            "on_consume_effects": [{"type": "minecraft:clear_all_effects"}]}}},
+    "minecraft:honey_bottle": {"components": {"minecraft:max_stack_size": 16,
+        "minecraft:food": {"nutrition": 6, "saturation": 1.2, "can_always_eat": true},
+        "minecraft:consumable": {"animation": "drink", "consume_seconds": 2.0, "on_consume_effects": [
+            {"type": "minecraft:remove_effects", "effects": "minecraft:poison"}]}}},
+    "minecraft:golden_apple": {"components": {"minecraft:max_stack_size": 64,
+        "minecraft:food": {"nutrition": 4, "saturation": 9.6, "can_always_eat": true},
+        "minecraft:consumable": {"on_consume_effects": [{"type": "minecraft:apply_effects", "effects": [
+            {"id": "minecraft:regeneration", "amplifier": 1, "duration": 100, "show_icon": true},
+            {"id": "minecraft:absorption", "duration": 2400, "show_icon": true}]}]}}},
+    "minecraft:enchanted_golden_apple": {"components": {"minecraft:max_stack_size": 64,
+        "minecraft:food": {"nutrition": 4, "saturation": 9.6, "can_always_eat": true},
+        "minecraft:consumable": {"on_consume_effects": [{"type": "minecraft:apply_effects", "effects": [
+            {"id": "minecraft:regeneration", "amplifier": 1, "duration": 400, "show_icon": true},
+            {"id": "minecraft:resistance", "duration": 6000, "show_icon": true},
+            {"id": "minecraft:fire_resistance", "duration": 6000, "show_icon": true},
+            {"id": "minecraft:absorption", "amplifier": 3, "duration": 2400, "show_icon": true}]}]}}},
+    "minecraft:pufferfish": {"components": {"minecraft:max_stack_size": 64,
+        "minecraft:food": {"nutrition": 1, "saturation": 0.2},
+        "minecraft:consumable": {"on_consume_effects": [{"type": "minecraft:apply_effects", "effects": [
+            {"id": "minecraft:poison", "amplifier": 1, "duration": 1200, "show_icon": true},
+            {"id": "minecraft:hunger", "amplifier": 2, "duration": 300, "show_icon": true},
+            {"id": "minecraft:nausea", "duration": 300, "show_icon": true}]}]}}},
+    "minecraft:suspicious_stew": {"components": {"minecraft:max_stack_size": 1,
+        "minecraft:food": {"nutrition": 6, "saturation": 7.2, "can_always_eat": true},
+        "minecraft:consumable": {}}},
+    "minecraft:ominous_bottle": {"components": {"minecraft:max_stack_size": 64,
+        "minecraft:ominous_bottle_amplifier": 0,
+        "minecraft:consumable": {"animation": "drink"}}},
+    "minecraft:half_the_time": {"components": {"minecraft:max_stack_size": 64,
+        "minecraft:food": {"nutrition": 0, "saturation": 0.0, "can_always_eat": true},
+        "minecraft:consumable": {"consume_seconds": 0.05, "on_consume_effects": [
+            {"type": "minecraft:apply_effects", "probability": 0.5, "effects": [
+                {"id": "minecraft:speed", "duration": 1}, {"id": "minecraft:haste", "duration": 1}]}]}}}
+}"#;
+
 static RECORDED: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(TRACE).unwrap());
 
 fn numbers(kind: &str) -> BTreeMap<i64, &'static str> {
@@ -530,6 +573,24 @@ fn field(told: &[(i32, Value)], name: &str, start: Value) -> Vec<(i32, Value)> {
     out
 }
 
+/// How every attribute changed.
+fn modifiers(told: &[(i32, Value)]) -> Vec<(i32, String)> {
+    let mut last: BTreeMap<String, String> = BTreeMap::new();
+    let mut out = Vec::new();
+    for (tick, what) in told.iter().filter(|(_, what)| what[0] == "attributes") {
+        for one in what[1].as_array().unwrap() {
+            let name = one[0].as_str().unwrap().to_owned();
+            let now = one.to_string();
+            let before = last.insert(name, now.clone());
+            let fresh = before.is_none() && one[2].as_array().unwrap().is_empty();
+            if before.as_ref() != Some(&now) && !fresh {
+                out.push((*tick, now));
+            }
+        }
+    }
+    out
+}
+
 /// Nothing heals this player but effects: the real one played with the game rule for it off.
 fn hungry() -> Option<SavedVitalsV774> {
     Some(SavedVitalsV774 {
@@ -794,6 +855,20 @@ fn golden_hearts_go_first_and_end_with_the_effect() {
     }
 }
 
+#[test]
+fn effects_change_attributes() {
+    let hidden = |name: &&str| !name.ends_with("_hidden");
+    let all = named("each_").into_iter().chain(named("stack_"));
+    for name in all.filter(hidden) {
+        if name.starts_with("each_instant") || name == "each_saturation" {
+            continue;
+        }
+        let real = recorded(scene(name));
+        let ours = Player::new(None).play(scene(name)).told;
+        assert_eq!(modifiers(&ours), modifiers(&real), "{name}");
+    }
+}
+
 /// Scenes `eat_potion_healing_hurt` and `eat_potion_strong_harming`.
 #[test]
 fn what_works_at_once_is_drunk_without_a_word() {
@@ -878,6 +953,39 @@ fn a_blow_that_reaches_the_health_makes_hungry() {
     assert_eq!((vitals.health, vitals.exhaustion), (20.0, 0.0));
 }
 
+/// Natural healing goes up to the new maximum. The last sip comes a tick before a command would, so only the steps count.
+#[test]
+fn more_health_heals_by_itself() {
+    let scene = scene("boost_heals_naturally");
+    let steps = |all: Vec<f64>| -> Vec<f64> {
+        let mut all = all;
+        all.dedup();
+        all
+    };
+    let heard = Player::new(None).play(scene);
+    let ours = steps(heard.vitals.values().map(|v| v.health.into()).collect());
+    let states = scene["state"].as_array().unwrap().iter();
+    let real = steps(states.map(|state| state[1].as_f64().unwrap()).collect());
+    assert_eq!(ours.len(), real.len(), "{ours:?}, not {real:?}");
+    for (ours, real) in ours.iter().zip(&real) {
+        assert!((ours - real).abs() < 1.0e-4, "{ours}, not {real}");
+    }
+}
+
+#[test]
+fn more_health_is_gone_with_its_effect() {
+    for name in named("health_boost_") {
+        health_alike(name);
+    }
+}
+
+#[test]
+fn effects_let_a_player_fall_deeper() {
+    for name in named("fall_") {
+        health_alike(name);
+    }
+}
+
 #[test]
 fn effects_let_a_player_breathe_under_water() {
     for name in ["water_water_breathing", "water_conduit_power"]
@@ -907,4 +1015,97 @@ fn effects_let_a_player_breathe_under_water() {
             assert_eq!(change, real - real_before, "{name}, tick {tick}");
         }
     }
+}
+
+#[test]
+fn a_totem_saves_from_everything_but_the_void() {
+    for name in [
+        "totem_main",
+        "totem_fire",
+        "totem_starve",
+        "totem_sonic_boom",
+        "totem_void",
+        "totem_kill",
+        "totem_by_wither",
+    ] {
+        health_alike(name);
+        let real = recorded(scene(name));
+        let ours = Player::new(hungry()).play(scene(name)).told;
+        let events = |told: &[(i32, Value)]| -> Vec<(i32, Value)> {
+            let events = told.iter().filter(|(_, what)| what[0] == "event");
+            events.cloned().collect()
+        };
+        assert_eq!(events(&ours), events(&real), "{name}");
+        if !["totem_void", "totem_kill"].contains(&name) {
+            assert_eq!(effects_told(&ours), effects_told(&real), "{name}");
+        }
+    }
+}
+
+#[test]
+fn food_and_bottles_give_and_take_what_they_say() {
+    for name in [
+        "eat_golden_apple",
+        "eat_enchanted_golden_apple",
+        "eat_pufferfish",
+        "eat_honey_bottle_poisoned",
+        "eat_milk_poisoned",
+        "eat_suspicious_stew_blindness",
+        "eat_suspicious_stew_two",
+        "eat_ominous_bottle_0",
+        "eat_ominous_bottle_4",
+    ] {
+        let real = effects_told(&recorded(scene(name)));
+        assert!(!real.is_empty(), "{name}");
+        let ours = Player::with(MEALS, hungry()).play(scene(name)).told;
+        assert_eq!(effects_told(&ours), real, "{name}");
+    }
+}
+
+/// The real one was at 7.2 with the last bite, too.
+#[test]
+fn saturation_fills_twice_as_much_as_it_feeds() {
+    let scene = scene("eat_suspicious_stew_two");
+    let heard = Player::with(MEALS, hungry()).play(scene);
+    for state in scene["state"].as_array().unwrap() {
+        let tick = int(&state[0]) - 1;
+        if tick < 52 {
+            continue;
+        }
+        let (ours, real) = (heard.vitals[&tick].saturation, state[3].as_f64().unwrap());
+        assert!(
+            (f64::from(ours) - real).abs() < 1.0e-4,
+            "{ours}, not {real}"
+        );
+    }
+}
+
+/// The real server, 599 meals at 0.3: both effects 170 times, never one alone.
+#[test]
+fn a_meal_is_lucky_for_all_its_effects_at_once() {
+    const STACKS: i32 = 9;
+    let mut player = Player::with(MEALS, None);
+    for _ in 0..STACKS * 64 {
+        player.take("half_the_time", Vec::new());
+    }
+    let mut lucky = 0;
+    for tick in 0..STACKS * 64 {
+        let slot = (tick / 64) as i16;
+        player.send(&SetHeldSlot { slot });
+        player.heard.told.clear();
+        player.use_item();
+        player.tick(tick, Output::default(), false);
+        let given = player
+            .heard
+            .told
+            .iter()
+            .filter(|(_, what)| what[0] == "effect");
+        match given.count() {
+            0 => {}
+            2 => lucky += 1,
+            other => panic!("{other} of two effects"),
+        }
+    }
+    // Six standard deviations of 576 rolls are 72.
+    assert!((216..=360).contains(&lucky), "{lucky} of 576");
 }
