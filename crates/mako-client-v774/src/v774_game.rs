@@ -212,7 +212,7 @@ pub mod mouse_look;
 pub(crate) mod near;
 pub(crate) mod picture;
 mod sheet;
-mod sheet_pool;
+pub(crate) mod sheet_pool;
 mod signs;
 mod skulls;
 use chunks::{ChunkDecoder, GameMessage, PendingChunk};
@@ -3460,6 +3460,7 @@ impl Game {
         if let Some(fire) = &mut self.assets.fire {
             fire.reset();
         }
+        self.hand.forget_items(self.entities.hand_sheet());
         if let Some(mask) = &self.assets.cloud_mask {
             if !renderer.set_cloud_texture(mask) {
                 log::warn!("the cloud texture is not 256x256, clouds are not drawn");
@@ -7404,8 +7405,10 @@ impl Game {
                 let files = &self.assets.files;
                 let bake = |name: &str| {
                     files.packed(|jar| match crate::v774_dynamic_icons::frame_model(name) {
-                        Some(model) => jar.held_model_v774(&model, mako_assets::ICON),
-                        None => crate::v774_special_items::held_item(jar, name, mako_assets::ICON),
+                        Some(model) => jar.held_model_v774(&model, v774_hand::HAND_FINEST),
+                        None => {
+                            crate::v774_special_items::held_item(jar, name, v774_hand::HAND_FINEST)
+                        }
                     })
                 };
                 let [main_skull, off_skull] =
@@ -7458,10 +7461,10 @@ impl Game {
                     })
                     .flatten();
                 let uploads = if let Some(id) = held_map {
-                    let (matrix, off_upload) = self.hand.fill_map(
+                    let (matrix, off_uploads) = self.hand.fill_map(
                         &scene,
                         scene.off.name.is_none(),
-                        entities::offhand_item_slot(),
+                        self.entities.hand_sheet(),
                         bake,
                         gfx.renderer.hand_v774_mut(),
                     );
@@ -7476,21 +7479,17 @@ impl Game {
                         gfx.renderer.hand_v774_mut(),
                         &mut |path| files.packed(|jar| jar.read(path).ok()),
                     );
-                    [None, off_upload]
+                    off_uploads
                 } else {
                     self.hand.fill(
                         &scene,
-                        [entities::held_item_slot(), entities::offhand_item_slot()],
+                        self.entities.hand_sheet(),
                         bake,
                         gfx.renderer.hand_v774_mut(),
                     )
                 };
-                for upload in uploads.into_iter().flatten() {
-                    if !gfx.renderer.write_entity_v774_texture(
-                        upload.slot,
-                        upload.size,
-                        &upload.rgba,
-                    ) {
+                for (at, image) in uploads {
+                    if !gfx.renderer.write_entity_v774_region(at, &image) {
                         log::warn!("held item texture rejected");
                     }
                 }
@@ -10006,7 +10005,7 @@ impl Game {
         crate::v774_item_looks::use_definitions(&self.assets.item_definitions, &self.assets.items);
         // The workers still build from the old models. The caller marks the world again.
         self.forget_meshes();
-        self.hand.forget_items();
+        self.hand.forget_items(self.entities.hand_sheet());
         self.entities.forget_hanging_pictures();
         self.entities.forget_passive_textures();
         self.entities.forget_items();
