@@ -124,37 +124,26 @@ def cases(world, samples, out):
         bot.run(f"gamemode {'creative' if creative else 'survival'}", "xp set @s 100000 levels", f"setblock {AT[0]} {AT[1]} {AT[2]} air",
                 f"setblock {AT[0]} {AT[1]} {AT[2]} anvil")
         sit(bot, *AT)
-        for start in range(0, samples, 40):
-            asked = [maker.pair() for _ in range(40)]
-            for first, second, name in asked:
-                bot.command(f"setblock {AT[0]} {AT[1]} {AT[2]} anvil")
-                bot.command(f"item replace entity @s hotbar.0 with {first}")
-                bot.command(f"item replace entity @s hotbar.1 with {second}")
-                bot.click(0, 0, 2)
-                bot.click(1, 1, 2)
-                if name is not None:
-                    bot.rename(name)
-                bot.ask()
-                bot.command("xp set @s 100000 levels")
-                bot.click(2, 2, 2)
-                bot.ask()
-                bot.command("xp query @s levels")
-                bot.command("item replace entity @s hotbar.0 with air")
-                bot.command("item replace entity @s hotbar.1 with air")
-                bot.command("item replace entity @s hotbar.2 with air")
-                bot.click(0, 0, 2)
-                bot.click(1, 1, 2)
-            found = bot.answers(2 * len(asked), 3, 1)
-            paid = []
-            while len(paid) < len(asked):
-                line = bot.told()[0]
-                if "commands.experience.query.levels" in line:
-                    paid.append(100000 - int(line[-1]))
-            for at, (first, second, name) in enumerate(asked):
-                before, after = found[2 * at], found[2 * at + 1]
-                file.write(json.dumps([first, second, name, creative, before["slots"], before["data"][0], after["slots"], after["data"][0], paid[at]],
-                                      ensure_ascii=False) + "\n")
-                done += 1
+        for _ in range(samples):
+            first, second, name = maker.pair()
+            bot.run(f"setblock {AT[0]} {AT[1]} {AT[2]} anvil", "xp set @s 100000 levels", f"item replace entity @s hotbar.0 with {first}",
+                    f"item replace entity @s hotbar.1 with {second}", "item replace entity @s hotbar.2 with air")
+            bot.click(0, 0, 2)
+            bot.click(1, 1, 2)
+            if name is not None:
+                bot.rename(name)
+            bot.ask()
+            bot.click(2, 2, 2)
+            bot.ask()
+            before, after = bot.answers(2, 3, 1)
+            bot.command("xp query @s levels")
+            paid = 100000 - int(bot.told()[0][-1])
+            file.write(json.dumps([first, second, name, creative, before["slots"], before["data"][0], after["slots"], after["data"][0], paid],
+                                  ensure_ascii=False) + "\n")
+            done += 1
+            bot.run("clear @s")
+            bot.click(0, 0, 2)
+            bot.click(1, 1, 2)
         bot.close()
     file.close()
     bot.leave()
@@ -179,32 +168,30 @@ def wear(world, samples, out):
         sit(bot, *AT)
         hit, gone, taken = 0, 0, 0
         after = {"anvil": "chipped_anvil", "chipped_anvil": "damaged_anvil", "damaged_anvil": "air"}[block]
-        # The last stage takes the window with it, so that one goes one by one.
-        count = 1 if block == "damaged_anvil" else 50
-        for start in range(0, samples if count > 1 else samples // 2, count):
-            for at in range(count):
-                bot.command(f"item replace entity @s hotbar.0 with {first}")
-                bot.command(f"item replace entity @s hotbar.1 with {second}")
-                bot.click(0, 0, 2)
-                bot.click(1, 1, 2)
-                if name:
-                    bot.rename(f"n{at}")
-                bot.click(2, 2, 2)
-                bot.command("clear @s")
-                bot.command(f"execute if block {x} {y} {z} {block}[facing=east]")
-                bot.command(f"execute if block {x} {y} {z} {after}{'' if after == 'air' else '[facing=east]'}")
-                bot.command(place + f"{block}[facing=east]")
-            answers = []
-            while len(answers) < 2 * count:
-                line = bot.told()[0]
-                if any(word.startswith("commands.execute.conditional") for word in line):
-                    answers.append("commands.execute.conditional.pass" in line)
-            taken += count
-            hit += answers[::2].count(False)
-            gone += answers[1::2].count(True)
-            if count == 1 and not answers[0]:
-                bot.sync()
-                bot.open(x, y, z)
+        for _ in range(samples):
+            bot.run(f"item replace entity @s hotbar.0 with {first}", f"item replace entity @s hotbar.1 with {second}")
+            bot.click(0, 0, 2)
+            bot.click(1, 1, 2)
+            if name:
+                bot.rename("Mine")
+            bot.click(2, 2, 2)
+            bot.sync()
+            bot.command(f"execute if block {x} {y} {z} {block}[facing=east]")
+            bot.command(f"execute if block {x} {y} {z} {after}{'' if after == 'air' else '[facing=east]'}")
+            bot.command("clear @s")
+            same, became, _ = bot.told(3)
+            taken += 1
+            if "commands.execute.conditional.pass" in same:
+                continue
+            hit += 1
+            gone += "commands.execute.conditional.pass" in became
+            bot.run(place + "air", place + f"{block}[facing=east]")
+            bot.click(0, 0, 2)
+            bot.click(1, 1, 2)
+            bot.run("clear @s")
+            if bot.window:
+                bot.close()
+            bot.open(x, y, z)
         result[f"{mode}, {kind}, {block}"] = {"taken": taken, "changed": hit, "to the next stage, same facing": gone}
         print("wear:", mode, kind, block, result[f"{mode}, {kind}, {block}"], flush=True)
         if bot.window:
@@ -215,7 +202,7 @@ def wear(world, samples, out):
     del bot.events[:]
     uses = []
     for at in range(400):
-        bot.command("item replace entity @s hotbar.0 with stick")
+        bot.run("item replace entity @s hotbar.0 with stick")
         bot.click(0, 0, 2)
         bot.rename(f"n{at}")
         bot.sync()
@@ -247,8 +234,7 @@ def rules(world, samples, out):
 
     def attempt(what, first, second="air", names=(), levels=30, points=5, mode="survival", take=(2, 2, 2), late=()):
         bot.run(f"setblock {x} {y} {z} anvil", f"gamemode {mode}", f"xp set @s {levels} levels", f"xp set @s {points} points")
-        bot.command(f"item replace entity @s hotbar.0 with {first}")
-        bot.command(f"item replace entity @s hotbar.1 with {second}")
+        bot.run(f"item replace entity @s hotbar.0 with {first}", f"item replace entity @s hotbar.1 with {second}")
         bot.click(0, 0, 2)
         bot.click(1, 1, 2)
         for name in names:
@@ -257,10 +243,10 @@ def rules(world, samples, out):
         seen = []
         for name in late:
             if name.startswith("swap "):
-                bot.command(f"item replace entity @s hotbar.0 with {name[5:]}")
+                bot.run(f"item replace entity @s hotbar.0 with {name[5:]}")
                 bot.click(0, 0, 2)
             elif name.startswith("second "):
-                bot.command(f"item replace entity @s hotbar.1 with {name[7:]}")
+                bot.run(f"item replace entity @s hotbar.1 with {name[7:]}")
                 bot.click(1, 1, 2)
             seen.append([name, bot.settle(3, 1)])
         had = level(bot)
@@ -269,7 +255,7 @@ def rules(world, samples, out):
         after = bot.settle(3, 1)
         tries.append({"case": what, "first": first, "second": second, "names": names, "mode": mode, "before": before, "late": seen,
                       "levels_before": had, "after": after, "levels_after": level(bot), "inventory": bot.get("Inventory")})
-        bot.run("item replace entity @s hotbar.0 with air", "item replace entity @s hotbar.1 with air", "item replace entity @s player.cursor with air")
+        bot.run("clear @s", "item replace entity @s player.cursor with air")
         bot.click(0, 0, 2)
         bot.click(1, 1, 2)
         bot.run("clear @s")

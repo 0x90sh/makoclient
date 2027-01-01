@@ -5,7 +5,8 @@ Edition protocol/Packets") as `mako-protocol` writes them.
 
 Every click here carries an outdated state number. The server answers such a click at once with the whole window, so
 thousands of questions fit into one tick and the answers keep their order. `ask()` is a click beside the window, whose
-answer is kept; the answers to the other clicks are dropped.
+answer is kept; the answers to the other clicks are dropped. Commands are slower: the server runs them after the clicks
+that came with them, so `run()` waits for them, and clicks belong after it.
 """
 import collections
 import json
@@ -147,6 +148,7 @@ class Player:
         self.name = name
         self.sock = socket.create_connection(("127.0.0.1", port), timeout=30)
         self.sock.settimeout(None)
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.threshold, self.state = None, "login"
         self.window, self.kind, self.sequence = 0, None, 0
         self.lock, self.wire = threading.Condition(), threading.Lock()
@@ -285,7 +287,7 @@ class Player:
     # ------------------------------------------------------------ what it does
 
     def command(self, text):
-        """Sent at once; its answer comes as a chat line."""
+        """Runs some time later than clicks sent after it; its answer comes as a chat line."""
         self.send(0x06, string(text))
 
     def told(self, count=1, seconds=60):
@@ -313,6 +315,10 @@ class Player:
         self.sync()
         self.command(f"data get entity @s {path}")
         return self.told()[0][-1]
+
+    def creative(self, slot, item, count=1):
+        """Puts a plain stack into a slot of the own inventory, as the Creative Mode screen does."""
+        self.send(0x37, struct.pack(">h", slot) + varint(count) + varint(item) + b"\0\0")
 
     def use(self, x, y, z):
         """A right click on the top of a block."""
