@@ -16,7 +16,7 @@ use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
 use mako_protocol::v774::PROTOCOL;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
-use mako_protocol::v774::entities::clientbound::{EntityEvent, SpawnEntity};
+use mako_protocol::v774::entities::clientbound::{EntityEvent, SpawnEntity, UpdateAttributes};
 use mako_protocol::v774::entities::serverbound::UseItemOn;
 use mako_protocol::v774::hud::clientbound::{DamageEvent, PlayerCombatKill, PongResponse};
 use mako_protocol::v774::hud::serverbound::PingRequest;
@@ -552,21 +552,25 @@ fn health(came: &[Vec<u8>]) -> Option<f32> {
 }
 
 #[test]
-fn hunger_heals_only_with_natural_health_regeneration() {
+fn nobody_heals_without_natural_health_regeneration() {
     for (rule, heals) in [
         ("natural_health_regeneration true", true),
         ("natural_health_regeneration false", false),
     ] {
-        with_rules(&[rule], |_, client| {
-            let hurt = health(&client.fall(10)).expect("the fall hurt nobody");
-            assert!(hurt < 20.0);
-            let later = health(&client.wait(3.0)).unwrap_or(hurt);
-            assert_eq!(later > hurt, heals, "{rule}: {hurt} {later}");
-        });
+        // Recorded in both: what Peaceful gives by itself goes by this rule too.
+        for difficulty in ["easy", "peaceful"] {
+            with_rules(&[rule], |_, client| {
+                client.run(&format!("difficulty {difficulty}"));
+                let hurt = health(&client.fall(10)).expect("the fall hurt nobody");
+                assert!(hurt < 20.0);
+                let later = health(&client.wait(3.0)).unwrap_or(hurt);
+                assert_eq!(later > hurt, heals, "{rule} {difficulty}: {hurt} {later}");
+            });
+        }
     }
 }
 
-/// Recorded: no damage, no Damage Event, no sound, for the fall, the fire, the cold and the water.
+/// Recorded for all four: no damage and no Damage Event.
 #[test]
 fn falls_hurt_only_with_fall_damage() {
     for (rule, hurts) in [("fall_damage true", true), ("fall_damage false", false)] {
@@ -602,6 +606,9 @@ fn cold_hurts_only_with_freeze_damage() {
     for (rule, hurts) in [("freeze_damage true", true), ("freeze_damage false", false)] {
         let came = stand_in(rule, "powder_snow", 10.0);
         assert_eq!(harmed(&came), hurts, "{rule}");
+        // Recorded: without the rule nobody even begins to freeze, so nobody gets slower.
+        let slowed = !all::<UpdateAttributes>(&came).is_empty();
+        assert_eq!(slowed, hurts, "{rule}");
     }
 }
 
@@ -903,7 +910,7 @@ fn mobs_come_only_as_far_as_the_rules_let_them() {
 }
 
 /// The one who typed gets the plain answer; others who may use commands get it grey and italic
-/// with the name in front, and only when something was changed.
+/// with the name in front, and only when something was changed (29 commands in run 53175092314).
 #[test]
 fn others_with_commands_hear_what_was_changed() {
     with_rules(&[], |server, client| {
@@ -912,7 +919,17 @@ fn others_with_commands_hear_what_was_changed() {
             ("gamerule pvp false", true),
             ("gamerule pvp", false),
             ("weather clear", true),
+            ("time set 1000", true),
             ("time query gametime", false),
+            ("give @s stone", true),
+            ("gamemode survival", false),
+            ("gamemode creative", true),
+            ("difficulty", false),
+            ("difficulty hard", true),
+            ("difficulty hard", false),
+            ("setblock 3 -60 3 stone", true),
+            ("setblock 3 -60 3 stone", false),
+            ("seed", false),
             ("gamerule nothing", false),
         ] {
             client.run(typed);
