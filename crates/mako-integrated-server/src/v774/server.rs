@@ -731,6 +731,7 @@ impl State {
                 entity_id: peer.session.entity_id(),
                 position: peer.session.position(),
                 targetable: peer.session.vulnerable(),
+                pushes: peer.session.can_collect(),
                 held: peer.session.held_ids(),
                 radius,
             })

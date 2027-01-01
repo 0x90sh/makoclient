@@ -246,7 +246,14 @@ mod tests {
         assert!(shade.clone().count() * 10 >= seen.len() * 9);
         let mean = f64::from(shade.clone().sum::<u32>()) / shade.count() as f64;
         assert!((50.0..95.0).contains(&mean), "in the shade after {mean}");
-        assert!(seen.iter().all(|s| !s.left), "none of them comes out again");
+        // Three under one small roof now and then push each other out of it.
+        for start in NEAR {
+            let alone = watch(MobKind::Skeleton, &[start], Sky::Clear, NOON);
+            assert!(
+                alone.iter().all(|s| !s.left),
+                "none of them comes out again"
+            );
+        }
     }
 
     /// Recorded: with the head turned as far as it goes, a strolling mob still walks where its body points

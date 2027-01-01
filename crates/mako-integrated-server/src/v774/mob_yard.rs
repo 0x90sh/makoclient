@@ -124,6 +124,7 @@ impl Yard {
             entity_id: number,
             position: [at[0], at[1] + f64::from(self.ground), at[2]],
             targetable,
+            pushes: true,
             held: [0; 2],
             radius: 8,
         });

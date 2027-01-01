@@ -323,10 +323,12 @@ fn door_run(difficulty: Difficulty, door: u32) -> Option<usize> {
     fx.world.set_block(0, ground + 1, 3, door);
     let mut mobs = quiet();
     mobs.set_difficulty(difficulty);
-    // Ten zombies: one in ten can break doors.
+    // One zombie in ten can break doors, and only whoever stands at the door does.
     for _ in 0..10 {
         mobs.spawn(MobKind::Zombie, [0.5, f64::from(ground), 0.5], 0.0);
     }
+    mobs.list.retain(|mob| mob.id.rem_euclid(10) == 0);
+    assert_eq!(mobs.len(), 1);
     alert(&mut mobs);
     let players = [player([0.5, f64::from(ground), 8.5])];
     for tick in 0..700 {

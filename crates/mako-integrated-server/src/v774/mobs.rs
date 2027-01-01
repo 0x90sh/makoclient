@@ -25,6 +25,7 @@ mod loot;
 mod movement;
 mod orbs;
 mod packets;
+mod push;
 mod shade;
 mod sounds;
 mod spawn_lists;
@@ -65,6 +66,7 @@ const EVENT_DEATH: i8 = 3;
 const EVENT_POOF: i8 = 60;
 /// `damage_type` ids in the registry order of 1.21.11 (alphabetical; `explosion` 9, `generic`
 /// 18 and `trident` 45 were read from real packets, the others sit between them).
+pub const DAMAGE_CRAMMING: i32 = 4;
 pub const DAMAGE_EXPLOSION: i32 = 9;
 pub const DAMAGE_GENERIC: i32 = 18;
 pub const DAMAGE_MOB_ATTACK: i32 = 28;
@@ -86,6 +88,8 @@ pub struct PlayerRef {
     pub position: [f64; 3],
     /// Survival and not dead: the only players mobs attack.
     pub targetable: bool,
+    /// Alive and no spectator: pushes mobs and is pushed by them.
+    pub pushes: bool,
     /// Item ids in the main and off hand, 0 for an empty one.
     pub held: [i32; 2],
     /// The loaded area around the player, in chunks.
@@ -360,6 +364,7 @@ pub struct Mobs {
     list: Vec<Mob>,
     /// The animals that nobody is near, by chunk. They wait there, and no player knows of them.
     parked: std::collections::BTreeMap<(i32, i32), Vec<Mob>>,
+    crowd: push::Crowd,
     orbs: Vec<Orb>,
     arrows: Vec<Arrow>,
     next_id: i32,

@@ -8,9 +8,9 @@ use mako_world_v774::ItemRegistry;
 
 use super::sounds::SoundEvent;
 use super::{
-    DAMAGE_EXPLOSION, DAMAGE_FALL, DAMAGE_GENERIC, DAMAGE_GENERIC_KILL, DAMAGE_LIGHTNING,
-    DAMAGE_MOB_ATTACK, DAMAGE_MOB_PROJECTILE, DAMAGE_PLAYER_ATTACK, EVENT_DEATH, Goal, Mob,
-    MobKind, MobOutput, Mobs, loot,
+    DAMAGE_CRAMMING, DAMAGE_EXPLOSION, DAMAGE_FALL, DAMAGE_GENERIC, DAMAGE_GENERIC_KILL,
+    DAMAGE_LIGHTNING, DAMAGE_MOB_ATTACK, DAMAGE_MOB_PROJECTILE, DAMAGE_PLAYER_ATTACK, EVENT_DEATH,
+    Goal, Mob, MobKind, MobOutput, Mobs, loot,
 };
 use crate::v774::items::Rng;
 
@@ -224,8 +224,8 @@ impl Mobs {
             dealt *= left;
         }
         mob.health = (mob.health - dealt).max(0.0);
-        if !mob.kind.hostile() && damage_type != DAMAGE_FALL {
-            // Hurt animals run somewhere near, whatever hurt them.
+        if !mob.kind.hostile() && !matches!(damage_type, DAMAGE_FALL | DAMAGE_CRAMMING) {
+            // Hurt animals run somewhere near, but not from a fall or a crowd.
             // Its own draw, so a hit does not shift what the mob does later.
             let mut rng = Rng::new(mob.id as u64 ^ u64::from(mob.age) << 32);
             let angle = rng.unit() * std::f64::consts::TAU;

@@ -119,6 +119,7 @@ pub(super) fn player(at: [f64; 3]) -> PlayerRef {
         entity_id: 1,
         position: at,
         targetable: true,
+        pushes: true,
         held: [0; 2],
         radius: 8,
     }

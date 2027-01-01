@@ -57,6 +57,7 @@ impl Mobs {
         if !self.no_spawning && self.ticks.is_multiple_of(SPAWN_EVERY) {
             self.spawn_cycle(ctx, players, time_of_day, out);
         }
+        self.gather(players, reach);
         let sunny = shade::sun_burns(time_of_day, self.sky);
         let mut dead_ids = Vec::new();
         let mut index = 0;
@@ -77,6 +78,9 @@ impl Mobs {
                 remove = true;
             } else if near_distance <= reach || mob.is_dead() {
                 remove = self.step_mob(&mut mob, ctx, players, time_of_day, out);
+                if !remove {
+                    self.push_others(&mut mob, index, ctx, out);
+                }
             }
             if !remove && leaves && !mob.persistent {
                 if near_distance <= DESPAWN_NEAR {
@@ -95,6 +99,7 @@ impl Mobs {
             if remove {
                 dead_ids.push(mob.id);
                 self.list.swap_remove(index);
+                self.crowd.removed(index);
                 // `swap_remove` moved the last element into `index`; it is visited next.
                 continue;
             }
@@ -104,6 +109,7 @@ impl Mobs {
             self.list[index] = mob;
             index += 1;
         }
+        self.players_push(ctx);
         self.seat_riders(out);
         if !dead_ids.is_empty()
             && let Ok(payload) = (RemoveEntities {
