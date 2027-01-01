@@ -489,7 +489,7 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         if !self.holds_powder_snow(hand) {
-            return self.consume_held(out);
+            return self.consume_held(hand, out);
         }
         let sound = "item.bucket.empty_powder_snow";
         out.others

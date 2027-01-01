@@ -102,6 +102,7 @@ const ACTION_PERFORM_RESPAWN: i32 = 0;
 const ACTION_RELEASE_USE_ITEM: i32 = 5;
 /// Player Abilities (minecraft.wiki/w/Java_Edition_protocol).
 const ABILITY_FLYING: i8 = 0x02;
+mod answers;
 mod books;
 mod buckets;
 #[cfg(test)]
@@ -341,6 +342,7 @@ mod body;
 mod mode;
 mod orders;
 mod ping;
+mod settle;
 
 pub use body::Looks;
 pub use mode::PlayerMode;
@@ -2615,6 +2617,9 @@ impl Session {
         let ack = AcknowledgeBlockChange {
             sequence: action.sequence,
         };
+        if action.status == ACTION_START_DESTROY && self.mode.mortal() && self.within_reach(pos) {
+            self.strike_note_block(pos, world, out)?;
+        }
         match (self.mode, action.status) {
             (PlayerMode::Creative, ACTION_START_DESTROY) => {
                 self.break_block(pos, action.sequence, world, out)
@@ -2880,9 +2885,6 @@ impl Session {
         if self.config.item_blocks.is_empty() {
             return (self.mode == PlayerMode::Creative).then_some(self.config.place_state);
         }
-        if hand != MAIN_HAND && !self.holds_powder_snow(hand) {
-            return None;
-        }
         let held = self.hand_slot(hand);
         if held.is_empty() || self.holds_a_pad(hand) {
             return None;
@@ -2927,12 +2929,14 @@ impl Session {
         let clicked = world.block(action.location.x, action.location.y, action.location.z);
         // With sneak, the click is one of the item in the hand, if there is one.
         let of_the_item = self.sneaking && self.held_ids() != [0, 0];
+        // For the other hand a block answers only when it needs the item.
+        let answers = action.hand == MAIN_HAND && !of_the_item;
         let storage = clicked.filter(|&state| {
             let name = self.config.blocks.short_name(state);
             name.is_some_and(stores_items)
         });
         if let Some(state) = storage
-            && !of_the_item
+            && answers
             && self.within_reach(action.location)
         {
             self.use_storage(action.location, state, world, out)?;
@@ -2941,12 +2945,14 @@ impl Session {
         if let Some(state) = clicked
             && !of_the_item
             && self.within_reach(action.location)
-            && (self.use_block(action.location, state, world, out)?
-                || self.carve(action, state, world, out)?)
+            && ((answers && self.use_block(action.location, state, world, out)?)
+                || self.carve(action, state, world, out)?
+                || self.answer(action, state, world, out)?)
         {
             return Ok(());
         }
-        if clicked.is_some_and(|state| self.is_crafting_table(state))
+        if answers
+            && clicked.is_some_and(|state| self.is_crafting_table(state))
             && self.within_reach(action.location)
         {
             self.open_crafting_table(action.location, out)?;
@@ -2974,7 +2980,7 @@ impl Session {
         let bed = clicked
             .and_then(|state| self.config.blocks.short_name(state))
             .is_some_and(|name| name.ends_with("_bed"));
-        if bed && self.within_reach(action.location) {
+        if bed && answers && self.within_reach(action.location) {
             out.bed = Some(action.location);
             return Ok(());
         }
@@ -2984,6 +2990,12 @@ impl Session {
         if let Some(state) = clicked
             && (self.use_tool(action, state, world, out)?
                 || self.light(action, state, world, out)?)
+        {
+            return Ok(());
+        }
+        if let Some(state) = clicked
+            && answers
+            && self.takes_click(state, face)
         {
             return Ok(());
         }
@@ -3052,6 +3064,7 @@ impl Session {
                 {
                     self.placed_sign(at, state, world, out)?;
                 }
+                self.settle_beside(at, state, world, out)?;
             }
             self.consume_placed(action.hand, target, out)?;
         }
@@ -3082,11 +3095,11 @@ impl Session {
             && overlaps(z - HALF_WIDTH, z + HALF_WIDTH, target.z)
     }
 
-    fn consume_held(&mut self, out: &mut Output) -> Result<(), SessionError> {
+    fn consume_held(&mut self, hand: i32, out: &mut Output) -> Result<(), SessionError> {
         if !self.mode.mortal() || self.config.item_blocks.is_empty() {
             return Ok(());
         }
-        let menu = HOTBAR_MENU_FIRST + usize::from(self.inventory.held_slot.min(8));
+        let menu = self.hand_menu_slot(hand);
         let slot = &mut self.inventory.player_slots[menu];
         if slot.is_empty() {
             return Ok(());
