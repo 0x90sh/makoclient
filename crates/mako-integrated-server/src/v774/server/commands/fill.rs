@@ -1,17 +1,89 @@
-//! `/fill`: many blocks with one command (`1.21.11-own-worlds`, `09_fill`).
+//! `/fill`: many blocks with one command (`1.21.11-own-worlds`, `09_fill`, run 52883437756).
 
 use mako_protocol::v774::nbt::Nbt;
-use mako_protocol::v774::play::BlockPos;
+use mako_protocol::v774::play::{BlockPos, CommandProperties};
 use mako_world_v774::AIR;
 
-use super::super::block_ticks::How;
-use super::super::commands::{Fill, Instead, Shape, tr};
-use super::super::session::Phase;
-use super::State;
-use super::commands::{Answer, names_of_properties, refuse};
+use super::super::State;
+use super::block::TypedBlock;
+use super::node::{Node, argument, leaves, parser, word};
+use super::place::Place;
+use super::words::{Parsed, Words, unknown_word};
+use super::{Answer, Entry, Ready, Source, refuse};
+use crate::v774::block_ticks::{How, Instead};
+use crate::v774::commands::tr;
+use crate::v774::session::Phase;
 
 /// What the game rule for it is in a new world.
 const MOST_BLOCKS: i64 = 32_768;
+
+pub(super) const ENTRIES: &[Entry] = &[Entry {
+    names: &["fill"],
+    everybody: false,
+    tree,
+    read,
+}];
+
+/// Which blocks of its box `/fill` sets.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Shape {
+    #[default]
+    Full,
+    /// The outer ones; inside is air afterwards.
+    Hollow,
+    /// The outer ones; the others stay.
+    Outline,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Fill {
+    corners: [Place; 2],
+    block: TypedBlock,
+    instead: Instead,
+    shape: Shape,
+    /// Only blocks like this one are replaced.
+    only: Option<TypedBlock>,
+}
+
+fn tree(name: &'static str) -> Node {
+    use CommandProperties as P;
+    let ways = leaves(&["destroy", "hollow", "outline", "strict"]);
+    let only = argument("filter", parser::BLOCK_PREDICATE, P::None, true, ways);
+    let mut modes = leaves(&["destroy", "hollow", "keep", "outline", "strict"]);
+    modes.push(word("replace", true, vec![only]));
+    let block = argument("block", parser::BLOCK_STATE, P::None, true, modes);
+    let corner = |name, next| argument(name, parser::BLOCK_POS, P::None, false, vec![next]);
+    word(name, false, vec![corner("from", corner("to", block))])
+}
+
+fn read(words: &mut Words<'_>, state: &State) -> Parsed<Ready> {
+    let mut fill = Fill {
+        corners: [words.place(true)?, words.place(true)?],
+        block: words.block(&state.config.blocks)?,
+        instead: Instead::Replace,
+        shape: Shape::Full,
+        only: None,
+    };
+    let mut how = words.take();
+    if let Some((_, "replace")) = how {
+        if words.peek().is_some() {
+            fill.only = Some(words.block(&state.config.blocks)?);
+        }
+        how = words.take();
+    }
+    match how {
+        None => {}
+        Some((_, "strict")) => fill.instead = Instead::Strict,
+        Some((_, "destroy")) => fill.instead = Instead::Destroy,
+        Some((_, "hollow")) => fill.shape = Shape::Hollow,
+        Some((_, "outline")) => fill.shape = Shape::Outline,
+        Some((_, "keep")) if fill.only.is_none() => fill.instead = Instead::Keep,
+        Some((at, _)) => return unknown_word(at),
+    }
+    Ok(Box::new(move |state, source, _| {
+        Ok(state.fill(source, &fill))
+    }))
+}
 
 impl State {
     /// Whether the column belongs to what the players have around them.
@@ -28,22 +100,10 @@ impl State {
         })
     }
 
-    /// Whether `state` is a block as a filter names it: of any state, or with these properties.
-    fn is_like(&self, state: u32, filter: &str) -> bool {
-        let blocks = &self.config.blocks;
-        let (name, properties) = filter.split_once('[').unwrap_or((filter, ""));
-        let has = |property: &str| {
-            let (key, value) = property.split_once('=').unwrap_or((property, ""));
-            blocks.property(state, key) == Some(value)
-        };
-        blocks.block_name(state) == Some(name)
-            && (properties.is_empty() || properties.trim_end_matches(']').split(',').all(has))
-    }
-
-    pub(super) fn fill(&mut self, id: u64, fill: &Fill) -> Answer {
+    fn fill(&mut self, source: &Source, fill: &Fill) -> Answer {
         let corners = fill
             .corners
-            .map(|corner| self.resolve(id, corner).map(|v| v.floor() as i32));
+            .map(|corner| self.resolve(source, corner).map(|v| v.floor() as i32));
         for [x, y, z] in corners {
             if !self.is_loaded(x, z) {
                 return Err(refuse("argument.pos.unloaded", Vec::new()));
@@ -67,10 +127,7 @@ impl State {
         if chunks(0).any(|x| chunks(2).any(|z| !self.is_loaded(x << 4, z << 4))) {
             return Err(refuse("argument.pos.unloaded", Vec::new()));
         }
-        let Some(state) = self.block_state(&fill.block) else {
-            return Err(refuse("commands.fill.failed", Vec::new()));
-        };
-        let named = names_of_properties(&fill.block);
+        let named = fill.block.named();
         let mut changed = 0;
         let mut told = Vec::new();
         for z in low[2]..=high[2] {
@@ -81,13 +138,14 @@ impl State {
                     let wanted = match fill.shape {
                         Shape::Outline if !outer => continue,
                         Shape::Hollow if !outer => AIR,
-                        _ => state,
+                        _ => fill.block.state,
                     };
                     let Some(before) = self.world.block(x, y, z) else {
                         continue;
                     };
-                    let filter = fill.only.as_deref();
-                    if filter.is_some_and(|filter| !self.is_like(before, filter)) {
+                    let blocks = &self.config.blocks;
+                    let other = |only: &TypedBlock| !only.is_like(blocks, before);
+                    if fill.only.as_ref().is_some_and(other) {
                         continue;
                     }
                     let at = (x, y, z);
@@ -128,7 +186,7 @@ impl State {
 mod tests {
     use std::collections::HashMap;
 
-    use super::super::hostile_tests::{OWNER, Server, command, config};
+    use super::super::super::hostile_tests::{OWNER, Server, command, config};
     use super::*;
     use crate::v774::block_ticks::shown as changed;
 

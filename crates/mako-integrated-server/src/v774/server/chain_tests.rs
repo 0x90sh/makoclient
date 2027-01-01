@@ -8,10 +8,8 @@ use mako_physics_v774::Direction;
 use mako_world_v774::AIR;
 
 use super::block_tests::{Stage, block_log::What, state_of};
-use super::commands::names_of_properties;
 use super::*;
 use crate::v774::block_ticks::{Block, Cell, Ground, Kind};
-use crate::v774::commands::Instead;
 
 const BASE: &str = "1.21.11-block-base";
 const ORDER: &str = "1.21.11-block-order";
@@ -142,11 +140,8 @@ fn what_a_step_causes_comes_before_what_waits() {
 #[test]
 fn a_row_of_shape_updates_ends_and_a_row_of_updates_does_not() {
     check(BASE, "chain");
-    check(ORDER, "snake");
-    for scene in ["one_rail", "snake_rails", "rails"] {
-        let mut stage = Stage::set(ORDER, scene).with(&STAND_INS);
-        stage.runs = run_half_named;
-        stage.check(&[]);
+    for scene in ["snake", "one_rail", "snake_rails", "rails"] {
+        check(ORDER, scene);
     }
 }
 
@@ -231,56 +226,11 @@ impl Kind for Recorded {
     }
 }
 
-/// `/setblock` and `/fill` with blocks that name only some properties, which ours cannot read yet.
-fn run_half_named(stage: &mut Stage, typed: &str) {
-    let words: Vec<&str> = typed.split(' ').collect();
-    // Drops are switched off with a game rule that ours does not have; nothing here drops an item it knows.
-    if words[0] == "gamerule" {
-        return;
-    }
-    let numbers = if words[0] == "fill" { 6 } else { 3 };
-    let corners: Vec<i32> = words[1..=numbers]
-        .iter()
-        .map(|n| n.parse().unwrap())
-        .collect();
-    let block = words[numbers + 1];
-    let state = state_of(&stage.state.config.blocks, block);
-    let named = names_of_properties(block);
-    let instead = match words.get(numbers + 2) {
-        None => Instead::Replace,
-        Some(&"strict") => Instead::Strict,
-        Some(&"destroy") => Instead::Destroy,
-        Some(&"keep") => Instead::Keep,
-        Some(other) => panic!("{other}"),
-    };
-    let world = &mut stage.state.world;
-    let (low, high) = (&corners[..3], &corners[numbers - 3..]);
-    if low == high {
-        world.command_sets((low[0], low[1], low[2]), state, &named, instead);
-        return;
-    }
-    let mut told = Vec::new();
-    for z in low[2]..=high[2] {
-        for y in low[1]..=high[1] {
-            for x in low[0]..=high[0] {
-                if instead == Instead::Strict {
-                    world.change((x, y, z), state, How::STRICT);
-                } else if world.command_puts((x, y, z), state, &named) {
-                    told.push((x, y, z));
-                }
-            }
-        }
-    }
-    for at in told {
-        world.command_tells(at, AIR);
-    }
-}
-
 /// What a command puts: the neighbours have their say, but not about what the command names.
 #[test]
 fn a_command_puts_the_state_that_the_real_one_puts() {
     for (scene, answers) in [("setblock_states", 666), ("fill_states", 834)] {
-        let mut stage = Stage::set(ORDER, scene).with(&[&Recorded]);
+        let stage = Stage::set(ORDER, scene).with(&[&Recorded]);
         let blocks = stage.state.config.blocks.clone();
         let mut wanted = Answers::new();
         for entry in &stage.recorded.entries {
@@ -294,7 +244,6 @@ fn a_command_puts_the_state_that_the_real_one_puts() {
         }
         assert_eq!(wanted.values().map(VecDeque::len).sum::<usize>(), answers);
         WANTED.set(wanted);
-        stage.runs = run_half_named;
         // Dust that is put down works out its arms and its power by itself.
         let dust = std::cell::Cell::new(false);
         stage.check_as(&[], |line| {

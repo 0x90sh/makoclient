@@ -3,8 +3,20 @@
 use mako_world_v774::{AIR, BlockState};
 
 use super::{Cell, How};
-use crate::v774::commands::Instead;
 use crate::v774::world::ServerWorld;
+
+/// What a command does with the block that is there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::v774) enum Instead {
+    /// It is gone, with what it holds.
+    Replace,
+    /// It breaks: it and what it holds drop.
+    Destroy,
+    /// It stays; only air is replaced.
+    Keep,
+    /// Like [`Self::Replace`], but no block hears of it, and the new one is put exactly as it was typed.
+    Strict,
+}
 
 impl ServerWorld {
     /// `/setblock`. `named` are the properties that the command names. False: nothing changed.

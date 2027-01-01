@@ -46,8 +46,6 @@ pub(super) struct Stage {
     scene: Value,
     pub(super) recorded: BlockLog,
     lines: Vec<String>,
-    /// Does what a command of the scene says.
-    pub(super) runs: fn(&mut Self, &str),
 }
 
 fn difftest() -> PathBuf {
@@ -158,7 +156,6 @@ impl Stage {
             scene,
             recorded,
             lines: serde_json::from_value(lines).unwrap(),
-            runs: Self::run,
         };
         stage.run("difficulty peaceful");
         stage.run("tp 0.5 4 0.5");
@@ -241,7 +238,7 @@ impl Stage {
                 for typed in action["commands"].as_array().into_iter().flatten() {
                     let typed = typed.as_str().unwrap();
                     self.state.world.log.command(typed);
-                    (self.runs)(self, typed);
+                    self.run(typed);
                     self.state.world.log.close();
                 }
             }

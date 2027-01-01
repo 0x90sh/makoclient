@@ -34,6 +34,7 @@ use mako_physics_v774::Direction;
 use mako_world_v774::{BlockRegistry, BlockState, ItemRegistry};
 use rustc_hash::FxHashMap;
 
+pub(super) use self::commands::Instead;
 pub(super) use self::ground::Ground;
 pub(super) use self::happened::Happened;
 #[cfg(test)]
