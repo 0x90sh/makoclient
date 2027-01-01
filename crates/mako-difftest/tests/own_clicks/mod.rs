@@ -558,8 +558,8 @@ fn heard(payload: &[u8]) -> Result<Option<Value>> {
     })
 }
 
-/// Whether a sound or an event is the recorded one. A pitch left to chance is written as its range.
-fn same_sound(ours: &Value, theirs: &Value) -> bool {
+/// Whether a sound, an event or a stack is the recorded one. A number left to chance is written as its range.
+fn same_entry(ours: &Value, theirs: &Value) -> bool {
     let (Some(ours), Some(theirs)) = (ours.as_array(), theirs.as_array()) else {
         return false;
     };
@@ -574,14 +574,14 @@ fn same_sound(ours: &Value, theirs: &Value) -> bool {
                     let end = |i: usize| range[i].as_f64().unwrap_or(f64::NAN);
                     ours >= end(0) - 1e-3 && ours <= end(1) + 1e-3
                 }
-                _ => ours == theirs || same_sound(ours, theirs),
+                _ => ours == theirs || same_entry(ours, theirs),
             }
         })
 }
 
-fn same_sounds(ours: &[Value], theirs: &Value) -> bool {
+fn same_lists(ours: &[Value], theirs: &Value) -> bool {
     let theirs = theirs.as_array().map_or(&[][..], Vec::as_slice);
-    ours.len() == theirs.len() && ours.iter().zip(theirs).all(|(a, b)| same_sound(a, b))
+    ours.len() == theirs.len() && ours.iter().zip(theirs).all(|(a, b)| same_entry(a, b))
 }
 
 /// Plays every recorded click of `text` and lists what an own world does in another way.
@@ -629,7 +629,7 @@ fn missed(found: &Outcome, changes: &Value, record: &Value) -> Result<Vec<String
         missed.push(format!("blocks {:?}, really {theirs:?}", found.changes));
     }
     for (who, ours) in [("own", &found.own), ("others", &found.others)] {
-        if !same_sounds(ours, &record[who]) {
+        if !same_lists(ours, &record[who]) {
             missed.push(format!("{who} {ours:?}, really {}", record[who]));
         }
     }
@@ -647,9 +647,9 @@ fn missed(found: &Outcome, changes: &Value, record: &Value) -> Result<Vec<String
         .map(|drop| (&drop.item, drop.count))
         .collect();
     drops.sort();
-    let drops = json!(drops);
-    if !(found.drops.is_empty() && record["drops"].is_null()) && drops != record["drops"] {
-        missed.push(format!("drops {drops}, really {}", record["drops"]));
+    let drops: Vec<Value> = drops.iter().map(|drop| json!(drop)).collect();
+    if !same_lists(&drops, &record["drops"]) {
+        missed.push(format!("drops {drops:?}, really {}", record["drops"]));
     }
     for (at, state) in &theirs {
         if found.told.get(at) != Some(state) {
