@@ -4679,7 +4679,6 @@ impl Game {
             PlayEvent::Reconfigured => {
                 // Every connection begins with this; a second Login alone does not forget them
                 // (`stat_kept_*`, run 53197793301).
-                self.statistics = Default::default();
                 self.hud.locator.clear();
                 self.mod_hud.leave_server();
                 self.restyle();
