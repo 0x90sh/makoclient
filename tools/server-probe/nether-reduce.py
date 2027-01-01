@@ -185,7 +185,9 @@ def sites(cases):
     """Where a new portal was built: `corner` is its lowest block, `forced` when it got a floor."""
     out = []
     for case in cases:
-        if case["name"].startswith(("ground ", "cover ")):
+        x0, y0, z0, x1, y1, z1 = case["boxes"][0][:6] if case["boxes"] else (0,) * 6
+        # The game fills at most 32,768 blocks at once, so a larger box was never there.
+        if case["name"].startswith(("ground ", "cover ")) or (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 32768:
             continue
         x, _, z = case["target"]
         changed = {tuple(map(int, at.split())): state for at, state in case["changed"].items()}
@@ -203,20 +205,20 @@ def sites(cases):
 
 def blocks(cases):
     """What each block is for the search: `firm` can carry a portal, `open` is taken for air."""
-    out = {}
+    ground, cover = {}, {}
     for case in cases:
         kind, _, name = case["name"].partition(" ")
-        if kind not in ("ground", "cover") or not name:
-            continue
         portal = {at: s for at, s in case["changed"].items() if base(s) == "nether_portal"}
-        height = min(int(at.split()[1]) for at in portal)
-        if kind == "ground" and height == 61:
-            out[name] = "firm"
-        elif kind == "cover" and height == 61:
-            out[name] = "open"
-        else:
-            out.setdefault(name, "other")
-    return out
+        if kind not in ("ground", "cover") or not portal:
+            continue
+        # Scenes of the first run have no name of a block: it is the last box.
+        name = name or base(case["boxes"][-1][6])
+        on = case["boxes"][-1][1] + (kind == "ground")
+        (ground if kind == "ground" else cover)[name] = min(int(at.split()[1]) for at in portal) == on
+    out = {name: "open" for name, free in cover.items() if free}
+    for name, carries in ground.items():
+        out.setdefault(name, "firm" if carries else "other")
+    return dict(sorted(out.items()))
 
 
 WIDE = {"item": (0.25, 0.25), "pig": (0.9, 0.9), "ghast": (4.0, 4.0)}
@@ -256,7 +258,7 @@ def main():
                     found[name[:-5]] = json.load(file)
     for name, sources, reduce in (
         ("frames", ("frames",), frames), ("break", ("break",), breaking), ("links", ("search", "search_more"), links),
-        ("sites", ("create", "create_more"), sites), ("blocks", ("create_more",), blocks), ("arrivals", ("travel",), arrivals),
+        ("sites", ("create", "create_more", "create_rest"), sites), ("blocks", ("create", "create_more", "create_rest"), blocks), ("arrivals", ("travel",), arrivals),
     ):
         cases = [case for source in sources for case in found.get(source, [])]
         if not cases:

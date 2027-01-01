@@ -900,7 +900,7 @@ def more_create_cases(probe):
         for axis in "xz":
             for state in ("stone", "lava", "bedrock"):
                 for y in (64, 90):
-                    out.append((letter, (0, 0), y, axis, [(-20, 40, -20, 20, 79, 20, state), (-20, 80, -20, 20, 125, 20, state)], "solid"))
+                    out.append((letter, (0, 0), y, axis, [(-20, low, -20, 20, low + 14, 20, state) for low in range(40, 115, 15)], "solid"))
     for y in (250, 311, 312, 313, 314, 315, 316, 317, 318, 319, -64, -63):
         out.append(("o", (0, 0), 64, "x", [(0, y, 0, 8, y, 8, "stone")], "height"))
     dice = random.Random(99)
@@ -926,11 +926,19 @@ def more_create_cases(probe):
     return out
 
 
-def create(probe, more=False):
+def rest_create_cases(probe):
+    """What the first run of `create_more` left open: solid ground, and the blocks of a batch that did nothing."""
+    return [
+        case for case in more_create_cases(probe)
+        if case[5] == "solid" or "flowering_azalea" <= case[5].partition(" ")[2] <= "jungle_fence" and " " in case[5]
+    ]
+
+
+def create(probe, more=None):
     cases = []
     stone = 'Item:{id:"minecraft:stone",count:1},NoGravity:1b'
     counts = {"n": 0, "o": 0}
-    for letter, (dx, dz), y, axis, boxes, name in more_create_cases(probe) if more else create_cases():
+    for letter, (dx, dz), y, axis, boxes, name in (more(probe) if more else create_cases()):
         number = len(cases)
         i = counts[letter]
         counts[letter] += 1
@@ -969,7 +977,7 @@ def create(probe, more=False):
                     if before.get(at, AIR) != after.get(at, AIR)
                 }
 
-    name = "create_more" if more else "create"
+    name = {None: "create", more_create_cases: "create_more", rest_create_cases: "create_rest"}[more]
     run = in_batches(probe, name, cases, 30, look)
 
     def measure():
@@ -1252,7 +1260,8 @@ PARTS = {
     "create": create,
     "player": player,
     "search_more": lambda probe: search(probe, True),
-    "create_more": lambda probe: create(probe, True),
+    "create_more": lambda probe: create(probe, more_create_cases),
+    "create_rest": lambda probe: create(probe, rest_create_cases),
 }
 
 
