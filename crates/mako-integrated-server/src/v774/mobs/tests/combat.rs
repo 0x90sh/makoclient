@@ -94,7 +94,7 @@ fn a_kill_follows_the_real_servers_packet_order_and_drops_loot_and_experience() 
         out.drops.iter().all(|drop| drop.stack.count > 0),
         "loot is real stacks"
     );
-    assert_eq!(mobs.orb_count(), 1, "one orb of experience");
+    assert_eq!(points(&mobs), 5);
     // Twenty ticks later: the poof event, then removal.
     let players = [player([0.5, ground, 20.0])];
     let mut later = MobOutput::default();

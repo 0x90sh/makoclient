@@ -106,7 +106,7 @@ fn two_fed_cows_court_and_have_a_calf_like_the_real_ones() {
     assert!((born - real).abs() <= 3, "{born} vs {real}");
     let calf = mobs.iter().find(|m| m.id != a && m.id != b).unwrap();
     assert_eq!(calf.size(), (0.45, 0.7));
-    assert_eq!(mobs.orb_count(), 1);
+    assert!((1..=7).contains(&points(&mobs)));
     assert_eq!(
         mobs.use_item(a, "minecraft:wheat", &mut MobOutput::default()),
         ItemUse::Nothing,

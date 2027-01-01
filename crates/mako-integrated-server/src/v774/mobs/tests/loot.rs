@@ -20,7 +20,7 @@ fn a_baby_zombie_is_small_fast_stays_small_and_gives_twelve_experience() {
     swing.position[1] = ground;
     let (applied, _) = mobs.player_attack(id, swing, 30.0, 1.6, &fx.items);
     assert!(applied);
-    assert_eq!(mobs.orbs[0].value, 12);
+    assert_eq!(points(&mobs), 12);
 }
 
 #[test]
@@ -53,5 +53,5 @@ fn experience_needs_a_players_hit_and_burning_cooks_the_meat() {
     assert_eq!(mobs.pending_loot[0].name, "minecraft:cooked_porkchop");
     let id = mobs.list[1].id;
     mobs.player_attack(id, attacker(100), 30.0, 1.6, &fx.items);
-    assert_eq!(mobs.orb_count(), 1);
+    assert!((1..=3).contains(&points(&mobs)));
 }
