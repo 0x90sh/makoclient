@@ -1,7 +1,8 @@
 """More questions about growth, asked like growth.py does: light, rain, water, covers, leaves, room for trees,
 falling on farmland and bone meal (out of dispensers, so no player is needed).
 
-Usage: growth_more.py <work folder> <out folder> <set>"""
+Usage: growth_more.py <work folder> <out folder> <set>   (the sets stand at the end of the file; `sky` needs the
+hour or weather behind it, as `sky-night`). Writes the same files as growth.py."""
 import sys, time
 from growth import AIR_OR, AROUND, DIAG, DRY, LAMP, ORTH, PLOTS, ROWS, SAPLINGS, WATER, WET, field, soil, spread
 from lab import AIR, Y0, Lab, Tile

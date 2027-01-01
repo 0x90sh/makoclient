@@ -411,7 +411,7 @@ fn cane_cactus_bamboo_kelp_and_vines_grow_as_in_the_real_game() {
     compare("P7 climbers");
 }
 
-/// P4. `fixtures/1.21.11-old-leaves` was saved by version 0.2.0, whose leaves all say that no log is
+/// P4. `fixtures/1.21.11-old-leaves` was saved right after version 0.2.0, whose leaves all say that no log is
 /// near and that no player put them there. Seed 33; the trunk of the birch at -17, 20 is dug out,
 /// and 21 oak leaves were put into the air by hand, as the versions up to 0.1.35 did it.
 #[test]
