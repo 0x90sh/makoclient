@@ -4521,6 +4521,7 @@ impl Game {
                 self.entities.forget_maps();
                 self.maps.clear();
                 self.map_draw.clear();
+                self.statistics = Default::default();
                 self.chat
                     .set_enforce_secure_chat(login.enforces_secure_chat);
                 let own = self.net.as_ref().map(|net| net.uuid);

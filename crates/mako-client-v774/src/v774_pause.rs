@@ -5,6 +5,8 @@
 //
 // Layout follows the vanilla game menu: 200 x 20 buttons in a centred column.
 
+use std::collections::HashMap;
+
 use mako_render::{Ui, Weight, rgb, rgba};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
@@ -138,7 +140,7 @@ pub struct Pause {
     size: (f32, f32),
     /// A key pressed a button of the main page.
     clicked: bool,
-    /// The statistics of the last Award Statistics: `None` while they are still on the way.
+    /// The lines of the General tab: `None` while the server's answer is still on the way.
     stats: Option<Vec<(String, String)>>,
     stats_scroll: f32,
     /// The Statistics tab shown: 0 General, 1 Items, 2 Mobs.
@@ -202,17 +204,29 @@ pub struct StatRow {
     pub value: i32,
 }
 
-/// The numbers the Statistics screen is made of.
+/// Most statistics kept of one server. The registries of 1.21.11 name 9,082.
+const MAX_STATISTICS: usize = 65_536;
+
+/// All the server told about the player's statistics since the join, in the order it first named
+/// them. It sends everything once and later only what changed, each time as the whole number.
 #[derive(Debug, Default)]
 pub struct KeptStatistics {
     entries: Vec<StatisticEntry>,
+    at: HashMap<(i32, i32), usize>,
 }
 
 impl KeptStatistics {
     /// The server's answer to a request for the statistics.
     pub fn take(&mut self, answer: &[StatisticEntry]) {
-        self.entries.clear();
-        self.entries.extend_from_slice(answer);
+        for entry in answer {
+            let key = (entry.category_id, entry.statistic_id);
+            if let Some(&at) = self.at.get(&key) {
+                self.entries[at].value = entry.value;
+            } else if self.entries.len() < MAX_STATISTICS {
+                self.at.insert(key, self.entries.len());
+                self.entries.push(*entry);
+            }
+        }
     }
 
     pub fn entries(&self) -> &[StatisticEntry] {
@@ -415,7 +429,7 @@ impl Pause {
         self.page != Page::Closed
     }
 
-    /// The numbers of an Award Statistics packet for the Statistics screen.
+    /// The numbers for the Statistics screen.
     pub fn set_statistics(&mut self, data: &StatsData) {
         let mut lines: Vec<(String, String)> = data
             .general
