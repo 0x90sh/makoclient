@@ -268,3 +268,6 @@ impl State {
         }
     }
 }
+
+#[cfg(test)]
+mod attribute_tests;
