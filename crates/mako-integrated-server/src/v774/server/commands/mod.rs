@@ -1,5 +1,6 @@
-//! Runs what a player typed. The answers are the ones of the real server
-//! (`1.21.11-own-commands`).
+//! What a player can type after the slash in an own world: one file for each group of commands.
+//! Which words there are, and what they may be followed by, is the game's own command report; every
+//! answer is recorded (`1.21.11-own-commands`, run 52155847355).
 
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound as play_cb;
@@ -16,24 +17,19 @@ mod item;
 mod items;
 mod mode;
 mod node;
-mod parse;
 mod place;
 mod setblock;
+mod talk;
 mod teleport;
 mod time;
 mod who;
 mod words;
 
 use self::node::Node;
-use self::parse::{Command, parse, words};
-use self::who::{Target, find};
-use self::words::{Parsed, Refusal, Words, refusal_lines};
+use self::words::{Parsed, Refusal, Words, refusal_lines, wrong};
 use super::State;
-use super::chat::{Said, Way};
-use crate::v774::commands::{text, tr};
+use crate::v774::commands::tr;
 use crate::v774::session::{Output, SessionError};
-
-type Answer = Result<Vec<Nbt>, Refusal>;
 
 const GROUPS: &[&[Entry]] = &[
     entities::ENTRIES,
@@ -43,6 +39,7 @@ const GROUPS: &[&[Entry]] = &[
     items::ENTRIES,
     mode::ENTRIES,
     setblock::ENTRIES,
+    talk::ENTRIES,
     teleport::ENTRIES,
     time::ENTRIES,
 ];
@@ -59,6 +56,8 @@ struct Entry {
 
 /// An understood command, which can run more than once.
 type Ready = Box<dyn Fn(&mut State, &Source, &mut Output) -> Result<Answer, SessionError> + Send>;
+
+type Answer = Result<Vec<Nbt>, Refusal>;
 
 /// Who runs a command.
 struct Source {
@@ -93,14 +92,6 @@ fn refuse(key: &str, with: Vec<Nbt>) -> Refusal {
     Refusal {
         reason: tr(key, with),
         at: None,
-    }
-}
-
-fn said<'a>(source: &Source, text: &'a str, out: &Output) -> Said<'a> {
-    Said {
-        sender: source.player,
-        text,
-        bare: out.bare_command,
     }
 }
 
@@ -140,50 +131,12 @@ impl State {
             .is_some_and(|peer| peer.session.may_command());
         let mut words = Words::new(typed, allowed);
         let (_, name) = words.take().unwrap_or((0, ""));
-        let Some(entry) = entries(allowed).find(|entry| entry.names.contains(&name)) else {
-            let command = parse(typed, self, allowed)?;
-            return Ok(Box::new(move |state, source, out| {
-                state.execute(source, command.clone(), out)
-            }));
-        };
+        let entry = entries(allowed)
+            .find(|entry| entry.names.contains(&name))
+            .ok_or_else(|| wrong("command.unknown.command", Vec::new(), 0))?;
         let ready = (entry.read)(&mut words, self)?;
         words.finish()?;
         Ok(ready)
-    }
-
-    fn execute(
-        &mut self,
-        source: &Source,
-        command: Command,
-        out: &mut Output,
-    ) -> Result<Answer, SessionError> {
-        match command {
-            Command::Say(text) => {
-                self.tell_everybody(Way::Say, &said(source, &text, out));
-                Ok(Ok(Vec::new()))
-            }
-            Command::Me(text) => {
-                self.tell_everybody(Way::Emote, &said(source, &text, out));
-                Ok(Ok(Vec::new()))
-            }
-            Command::Whisper(who, text) => {
-                let Ok(found) = self.found(source, &who) else {
-                    let key = "argument.entity.notfound.player";
-                    return Ok(Err(refuse(key, Vec::new())));
-                };
-                let said = said(source, &text, out);
-                for target in found {
-                    if let Target::Player(receiver) = target {
-                        let name = self.name_of(target);
-                        self.tell(source.player, Way::WhisperOfYours, Some(name), &said);
-                        self.tell(receiver, Way::WhisperToYou, None, &said);
-                    }
-                }
-                Ok(Ok(Vec::new()))
-            }
-            // Nobody is on a team here.
-            Command::TellTeam => Ok(Err(refuse("commands.teammsg.failed.noteam", Vec::new()))),
-        }
     }
 }
 
@@ -217,7 +170,6 @@ pub(in crate::v774) fn tree(full_rights: bool) -> play_cb::Commands {
     let mut nodes = Vec::new();
     let children = entries(full_rights)
         .flat_map(|entry| entry.names.iter().map(|name| (entry.tree)(name)))
-        .chain(words(full_rights))
         .map(|node| add(&mut nodes, node))
         .collect();
     nodes.push(CommandNode {
