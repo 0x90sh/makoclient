@@ -22,13 +22,17 @@ env:
 
 jobs:
   golden:
-    name: golden (${{ matrix.stage }})
+    name: golden (${{ matrix.stage }}${{ matrix.center && format(', {0}', matrix.center) || '' }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        stage: [PF, OR, OS, LK, HM, SP, IX, RF]
+        stage: [PF, OR, OS, LK, HM, SP, IX]
+        include:
+          - {stage: RF, center: '0 0', seeds: '0 mako', name: RF}
+          - {stage: RF, center: '12000 -9000', seeds: '0 1', name: RF-east}
+          - {stage: RF, center: '-310 470', seeds: 'mako 1 -1 7489375462958107353', name: RF-south}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
@@ -36,11 +40,11 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Golden worlds from the vanilla server
-        run: python3 -I tools/worldgen-oracle/decoration.py --work "$RUNNER_TEMP/wg" --out golden --stages ${{ matrix.stage }}${{ (matrix.stage == 'RF' || matrix.stage == 'IX') && ' --reports generated' || '' }}
+        run: python3 -I tools/worldgen-oracle/decoration.py --work "$RUNNER_TEMP/wg" --out golden --stages ${{ matrix.stage }} --center ${{ matrix.center || '0 0' }} --seeds ${{ matrix.seeds || '0 mako' }}${{ (matrix.stage == 'RF' || matrix.stage == 'IX') && ' --reports generated' || '' }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: features-golden-${{ matrix.stage }}
+          name: features-golden-${{ matrix.name || matrix.stage }}
           path: golden/
           retention-days: 7
       - name: System libraries
@@ -56,4 +60,5 @@ jobs:
           MAKO_WORLDGEN_JAR: ${{ runner.temp }}/wg/client-1.21.11.jar
           MAKO_WORLDGEN_FEATURES: ${{ github.workspace }}/golden
           MAKO_WORLDGEN_BIOME_PARAMS: ${{ github.workspace }}/generated/reports/biome_parameters/minecraft/overworld.json
-        run: cargo test --release -p mako-difftest --test worldgen_features_1211 -- --nocapture
+          MAKO_WORLDGEN_BLOCKS: ${{ matrix.name == 'RF-east' && format('{0}/generated/reports/blocks.json', github.workspace) || '' }}
+        run: cargo test --release -p mako-difftest --test worldgen_features_1211 --test worldgen_game_1211 -- --nocapture

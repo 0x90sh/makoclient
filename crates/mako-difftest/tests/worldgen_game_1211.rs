@@ -14,7 +14,10 @@ use mako_world_v774::{BlockRegistry, BlockState, Dimension};
 const SEED: i64 = 5;
 
 fn files() -> Option<(VanillaFiles, BlockRegistry)> {
-    let path = |name| std::env::var_os(name).map(PathBuf::from);
+    let path = |name| {
+        let value = std::env::var_os(name).filter(|value| !value.is_empty())?;
+        Some(PathBuf::from(value))
+    };
     let files = VanillaFiles {
         jar: path("MAKO_WORLDGEN_JAR")?,
         biome_parameters: path("MAKO_WORLDGEN_BIOME_PARAMS")?,
