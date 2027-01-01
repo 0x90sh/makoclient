@@ -431,24 +431,28 @@ fn a_box_too_large_for_an_item_loses_nothing() {
         raw: Nbt::String("x".repeat(1024)),
         filtered: None,
     };
-    let content = WrittenBookContent {
-        title: FilterableString {
-            raw: "Long".into(),
-            filtered: None,
-        },
-        author: "Writer".into(),
-        generation: 0,
-        pages: vec![page; 100],
-        resolved: true,
-    };
-    let book = Slot {
-        added: vec![DataComponent::WrittenBookContent(Box::new(content))],
-        ..place.item("written_book", 1)
+    // Each has its own title, because 16 of the same book are one stack.
+    let book = |number: usize| {
+        let content = WrittenBookContent {
+            title: FilterableString {
+                raw: format!("Long {number}"),
+                filtered: None,
+            },
+            author: "Writer".into(),
+            generation: 0,
+            pages: vec![page.clone(); 100],
+            resolved: true,
+        };
+        Slot {
+            added: vec![DataComponent::WrittenBookContent(Box::new(content))],
+            ..place.item("written_book", 1)
+        }
     };
     player.run("setblock 0 -60 2 red_shulker_box");
     const BOOKS: usize = 20;
-    for _ in 0..BOOKS {
-        player.put(HOTBAR, &book);
+    let library: Vec<Slot> = (0..BOOKS).map(book).collect();
+    for book in &library {
+        player.put(HOTBAR, book);
         player.click_block(AT);
         player.click(27 + 27, LEFT, SHIFT);
         player.close();
@@ -463,15 +467,15 @@ fn a_box_too_large_for_an_item_loses_nothing() {
             out.len()
         };
         assert!(bytes <= 512 * 1024, "{bytes} bytes in one item");
-        if slot.item_id == book.item_id {
-            assert!(slot == book, "a book keeps its pages");
+        if slot.item_id == library[0].item_id {
+            assert!(library.contains(&slot), "a book keeps its pages");
             books += 1;
             continue;
         }
         boxes += 1;
         for component in &slot.added {
             if let DataComponent::Container(held) = component {
-                books += held.iter().filter(|held| **held == book).count();
+                books += held.iter().filter(|held| library.contains(held)).count();
             }
         }
     }
