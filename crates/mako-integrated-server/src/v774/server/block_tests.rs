@@ -452,3 +452,38 @@ fn a_change_at_the_edge_makes_no_chunk() {
     }
     assert_eq!(state.world.loaded_chunks(), 1);
 }
+
+/// Not for the repository: times.
+pub(super) fn timed(what: &str, run: impl FnOnce()) {
+    let begun = Instant::now();
+    run();
+    println!("MEASURE {what}: {:.3} ms", begun.elapsed().as_secs_f64() * 1000.0);
+}
+
+#[test]
+fn measure_common() {
+    let mut stage = Stage::set("1.21.11-block-order", "million");
+    for round in 0..3 {
+        for block in ["stone", "air", "torch", "chest", "air"] {
+            timed(&format!("fill 32768 {block} {round}"), || stage.run(&format!("fill 0 5 0 31 36 31 {block}")));
+        }
+        timed(&format!("fill 32768 stone destroy {round}"), || stage.run("fill 0 5 0 31 36 31 stone destroy"));
+        timed(&format!("fill 32768 air {round}"), || stage.run("fill 0 5 0 31 36 31 air"));
+    }
+    timed("1000 setblocks", || for i in 0..1000 { stage.run(if i % 2 == 0 { "setblock 3 9 3 stone" } else { "setblock 3 9 3 air" }) });
+    for _ in 0..7000 { stage.state.tick(); }
+    timed("10000 ticks flat world", || (0..10000).for_each(|_| stage.state.tick()));
+    let mut config = config();
+    config.view_distance = 16;
+    let mut world = ServerWorld::generated_current(Dimension::OVERWORLD, &config.blocks, 7);
+    world.set_registry(config.blocks.clone());
+    timed("33 x 33 chunks made", || for x in -16..=16 { for z in -16..=16 { world.block(x * 16, 0, z * 16); } });
+    let mut state = state_with(config, world);
+    let (tx, _owner) = crossbeam_channel::unbounded();
+    state.handle(Inbound::Open(OWNER, Outlet::new(tx, None), None));
+    for payload in joining("Owner", 7) { state.handle(Inbound::Packet(OWNER, payload)); }
+    state.handle(Inbound::Packet(OWNER, command("difficulty peaceful").encode().unwrap()));
+    for _ in 0..2000 { state.tick(); }
+    println!("MEASURE chunks {}", state.world.loaded_chunks());
+    for _ in 0..3 { timed("2000 ticks normal world view 16", || (0..2000).for_each(|_| state.tick())); }
+}
