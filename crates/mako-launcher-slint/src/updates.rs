@@ -165,8 +165,13 @@ pub fn pill(view: &View, ctx: &Context) -> Pill {
             Pill::new(PillKind::Installing, format!("Installing {version}…"))
         }
         Phase::Failed { message } => {
-            let mut pill = Pill::new(PillKind::Failed, "Update failed".into())
-                .with_action(Act::Retry, "Retry");
+            let text = if message == update::BLOCKED_BY_WINDOWS {
+                "Windows blocked the update"
+            } else {
+                "Update failed"
+            };
+            let mut pill =
+                Pill::new(PillKind::Failed, text.into()).with_action(Act::Retry, "Retry");
             pill.title.clone_from(message);
             pill
         }
@@ -1096,6 +1101,13 @@ mod tests {
         assert_eq!(failed.text, "Update failed");
         assert_eq!(failed.title, "Could not reach the update server.");
         assert_eq!(failed.action.map(|action| action.act), Some(Act::Retry));
+        let blocked = pill(
+            &view(Phase::Failed {
+                message: update::BLOCKED_BY_WINDOWS.into(),
+            }),
+            &ctx(),
+        );
+        assert_eq!(blocked.text, "Windows blocked the update");
         let offline = pill(&view(Phase::Offline), &ctx());
         assert_eq!(offline.text, "Can't check for updates");
         assert_eq!(offline.title, "No connection to the update server.");

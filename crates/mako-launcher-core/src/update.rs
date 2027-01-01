@@ -20,6 +20,7 @@ pub const INSTALL_HANDOFF_DELAY: Duration = Duration::from_secs(2);
 pub const INSTALL_MARKER: &str = "update-target";
 const AUTO_INSTALL_DELAY: Duration = Duration::from_secs(4);
 const CHANNEL_TOKEN: &str = "{channel}";
+pub const BLOCKED_BY_WINDOWS: &str = "Windows app control, for example Smart App Control, blocked the installer because Mako is not code signed yet. You can keep playing this version.";
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -313,7 +314,10 @@ impl Staged {
                     "The update could not be installed.".to_string()
                 }),
         };
-        if result.is_err() {
+        if result
+            .as_ref()
+            .is_err_and(|message| message != BLOCKED_BY_WINDOWS)
+        {
             let _ = fs::remove_file(marker);
         }
         result
@@ -962,6 +966,26 @@ mod tests {
             Retry::FullOnly
         );
         assert_eq!(retry_plan(failed.as_deref(), "0.2.1", false), Retry::Normal);
+    }
+
+    #[test]
+    fn an_install_that_windows_blocked_is_remembered_at_the_next_start() {
+        struct Fails(&'static str);
+        impl FullInstall for Fails {
+            fn install(self: Box<Self>) -> Result<(), String> {
+                Err(self.0.into())
+            }
+        }
+        let dir = tempfile::tempdir().expect("dir");
+        let marker = dir.path().join(INSTALL_MARKER);
+        for (message, left) in [
+            ("The update could not be written to disk.", None),
+            (BLOCKED_BY_WINDOWS, Some("0.2.0")),
+        ] {
+            let staged = Staged::full("0.2.0".into(), Box::new(Fails(message)));
+            assert_eq!(staged.install(&marker, &marker), Err(message.to_string()));
+            assert_eq!(failed_install(&marker, "0.1.35").as_deref(), left);
+        }
     }
 
     #[test]

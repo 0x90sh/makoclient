@@ -634,6 +634,14 @@ fn a_signed_file_of_the_wrong_kind_is_refused() {
 }
 
 #[test]
+fn an_installer_that_windows_blocks_is_named_as_such() {
+    let blocked = installer_start_error(std::io::Error::from_raw_os_error(4551));
+    assert_eq!(blocked.friendly(), update::BLOCKED_BY_WINDOWS);
+    let other = installer_start_error(std::io::Error::from_raw_os_error(2));
+    assert!(matches!(other, FeedError::Io(_)));
+}
+
+#[test]
 fn nsis_arguments_match_the_passive_restart_form_of_the_plugin() {
     assert_eq!(nsis_arguments(&[], None), "/P /UPDATE /R /ARGS");
     let folder = Path::new(r"C:\Games\Mako Launcher");

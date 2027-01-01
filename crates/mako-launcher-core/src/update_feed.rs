@@ -30,6 +30,7 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const IO_CHUNK: usize = 64 * 1024;
 /// How often one update download continues after the connection drops.
 const MAX_RESUMES: u32 = 3;
+const ERROR_BLOCKED_BY_APP_CONTROL: i32 = 4551;
 const ELF_MAGIC: &[u8] = b"\x7fELF";
 const EXE_MAGIC: &[u8] = b"MZ";
 const GZIP_MAGIC: &[u8] = &[0x1f, 0x8b, 0x08];
@@ -62,6 +63,8 @@ pub enum FeedError {
     Format,
     #[error("this install cannot update itself")]
     Unsupported,
+    #[error("the system did not allow the installer to run")]
+    Blocked,
     #[error("disk error: {0}")]
     Io(#[from] io::Error),
 }
@@ -86,6 +89,7 @@ impl FeedError {
                 "No update is published for this system."
             }
             Self::Io(_) | Self::TooLarge(_) => "The update could not be written to disk.",
+            Self::Blocked => update::BLOCKED_BY_WINDOWS,
             _ => "The update could not be installed.",
         }
         .to_string()
@@ -608,6 +612,13 @@ pub fn replace_file(target: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
+pub fn installer_start_error(error: io::Error) -> FeedError {
+    match error.raw_os_error() {
+        Some(ERROR_BLOCKED_BY_APP_CONTROL) => FeedError::Blocked,
+        _ => error.into(),
+    }
+}
+
 #[cfg(windows)]
 fn run_installer(version: &str, bytes: &[u8]) -> Result<(), FeedError> {
     use std::os::windows::process::CommandExt;
@@ -639,7 +650,8 @@ fn run_installer(version: &str, bytes: &[u8]) -> Result<(), FeedError> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn()?;
+        .spawn()
+        .map_err(installer_start_error)?;
     Ok(())
 }
 
