@@ -60,6 +60,13 @@ The real server decorates neighbouring chunks in an order that depends on its th
 
 Before, the test tried eight fixed orders and accepted a block that matched in any of them. That was weaker, because the orders could change from block to block, and it also reported errors that were none: no fixed row by row order puts two opposite neighbours before the chunk between them.
 
+Two things are kept apart because they are not about features:
+
+- **Biomes.** Our biome stage gives other cells at some exact ties. One such cell lets a badlands gold vein start or not, and every later vein of that feature moves. The test takes the biomes that the server recorded and prints how many cells differ. `worldgen_1211.rs` checks the biomes themselves.
+- **Flowing fluid.** Features place still fluid only. In a few places the server has flowing water or lava where we have air: it flowed after the decoration. The test prints these places and does not count them as wrong.
+
+Frozen oceans cannot be compared yet: the real server puts icebergs there in the surface step, also without a surface rule, and ores ask for the height of the sea floor.
+
 ## Rules
 
 "Measured" names the stage. "cubiomes" is commit `e61f905`.
