@@ -1217,20 +1217,23 @@ fn done_button((w, h): (f32, f32)) -> Rect {
     Rect::new(x - 100.0, h - 26.0, 200.0, BUTTON_H)
 }
 
-/// A statistic's value as the General list shows it: distances in cm, m or km, times in ticks,
-/// seconds, minutes, hours or days, everything else a plain number with thousands separators.
+/// A statistic's value as the General list shows it: distances in cm, m or km, times from seconds
+/// to years, everything else a plain number with thousands separators. The next larger unit
+/// begins above half of it.
 fn format_stat(name: &str, value: i32) -> String {
     let value = f64::from(value);
     if name.starts_with("damage_") {
         return format!("{:.2}", value / 10.0);
     }
     if name.ends_with("_one_cm") {
-        return if value < 100.0 {
-            format!("{value} cm")
-        } else if value < 100_000.0 {
-            format!("{:.2} m", value / 100.0)
+        let metres = value / 100.0;
+        let kilometres = metres / 1_000.0;
+        return if kilometres > 0.5 {
+            format!("{kilometres:.2} km")
+        } else if metres > 0.5 {
+            format!("{metres:.2} m")
         } else {
-            format!("{:.2} km", value / 100_000.0)
+            format!("{value} cm")
         };
     }
     if matches!(
@@ -1238,14 +1241,27 @@ fn format_stat(name: &str, value: i32) -> String {
         "play_time" | "total_world_time" | "time_since_death" | "time_since_rest" | "sneak_time"
     ) {
         let seconds = value / 20.0;
-        return if seconds >= 86_400.0 {
-            format!("{:.2} d", seconds / 86_400.0)
-        } else if seconds >= 3_600.0 {
-            format!("{:.2} h", seconds / 3_600.0)
-        } else if seconds >= 60.0 {
-            format!("{:.2} m", seconds / 60.0)
+        let minutes = seconds / 60.0;
+        let hours = minutes / 60.0;
+        let days = hours / 24.0;
+        let years = days / 365.0;
+        return if years > 0.5 {
+            format!("{years:.2} y")
+        } else if days > 0.5 {
+            format!("{days:.2} d")
+        } else if hours > 0.5 {
+            format!("{hours:.2} h")
+        } else if minutes > 0.5 {
+            format!("{minutes:.2} min")
+        } else if seconds > -1e7 {
+            format!("{seconds:?} s")
         } else {
-            format!("{seconds:.2} s")
+            let text = format!("{seconds:E} s");
+            if text.contains('.') {
+                text
+            } else {
+                text.replace('E', ".0E")
+            }
         };
     }
     let digits = (value as i64).to_string();
