@@ -1406,6 +1406,39 @@ mod tests {
     }
 
     #[test]
+    fn a_world_that_does_not_open_can_still_be_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        let (folder, _) = saves
+            .create("Newer", 7, GameMode::Creative, WorldTypeV774::Flat, 1)
+            .unwrap();
+        let world = saves.dir(&folder).unwrap();
+        let file = world.join("world.json");
+        let text = std::fs::read_to_string(&file).unwrap();
+        let text = text.replace("\"format\": 1", "\"format\": 99");
+        std::fs::write(&file, &text).unwrap();
+        let mut screen = screen(dir.path());
+        screen.key(KeyCode::ArrowDown, None, SIZE.1);
+        assert!(screen.worlds[0].meta.is_err());
+        assert!(!screen.enabled(Button::Play) && !screen.enabled(Button::Recreate));
+        screen.press(centre_of(&screen, Button::Edit), SIZE);
+        assert_eq!(screen.page, Page::Edit(folder));
+        assert_eq!(
+            screen.press(centre_of(&screen, Button::Backup), SIZE),
+            WorldAction::Backup(world.clone())
+        );
+        assert_eq!(
+            screen.press(centre_of(&screen, Button::Folder), SIZE),
+            WorldAction::OpenFolder(world)
+        );
+        // Its name stands in a file that this version cannot read.
+        screen.key(KeyCode::KeyA, Some(" two"), SIZE.1);
+        assert!(!screen.enabled(Button::Save));
+        screen.key(KeyCode::Enter, None, SIZE.1);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    }
+
+    #[test]
     fn edit_renames_and_re_create_keeps_the_worlds_settings() {
         let dir = tempfile::tempdir().unwrap();
         let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
