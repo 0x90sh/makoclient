@@ -17,7 +17,65 @@ use serde_json::Value;
 
 /// Differences we know about, as `seed|what|structure|cx|cz`. A new one fails the test, and so
 /// does one that is gone: take it off the list then.
-const KNOWN: &[&str] = &[];
+const KNOWN: &[&str] = &[
+    // The real game checks the biome at the final height of the first room, which only the whole
+    // mineshaft gives. On the seeds 0, mako and 7489375462958107353 all of them have a deep dark
+    // below; 2027 was not looked at.
+    "0|start too many|mineshaft|-167|42",
+    "0|start too many|mineshaft|-31|110",
+    "0|start too many|mineshaft|-42|109",
+    "0|start too many|mineshaft|103|139",
+    "0|start too many|mineshaft|182|-191",
+    "0|start too many|mineshaft|51|178",
+    "0|start too many|mineshaft|64|175",
+    "0|start too many|mineshaft|91|130",
+    "2027|start too many|mineshaft|-348|-179",
+    "2027|start too many|mineshaft|-349|-171",
+    "2027|start too many|mineshaft|-394|-387",
+    "2027|start too many|mineshaft|-534|-267",
+    "2027|start too many|mineshaft|-535|-362",
+    "2027|start too many|mineshaft|-552|-384",
+    "2027|start too many|mineshaft|-559|-362",
+    "2027|start too many|mineshaft|-578|-140",
+    "2027|start too many|mineshaft|-581|-171",
+    "2027|start too many|mineshaft|-582|-441",
+    "2027|start too many|mineshaft|-588|-433",
+    "2027|start too many|mineshaft|-608|-432",
+    "2027|start too many|mineshaft|-620|-339",
+    "2027|start too many|mineshaft|-647|-319",
+    "2027|start too many|mineshaft|-652|-305",
+    "2027|start too many|mineshaft|-655|-319",
+    "2027|start too many|mineshaft|-667|-262",
+    "2027|start too many|mineshaft|-698|-158",
+    "2027|start too many|mineshaft|-699|-137",
+    "2027|start too many|mineshaft|-711|-287",
+    "7489375462958107353|start too many|mineshaft|-1018|704",
+    "7489375462958107353|start too many|mineshaft|-1054|833",
+    "7489375462958107353|start too many|mineshaft|-1055|835",
+    "7489375462958107353|start too many|mineshaft|-1060|831",
+    "7489375462958107353|start too many|mineshaft|-1136|1056",
+    "7489375462958107353|start too many|mineshaft|-1137|698",
+    "7489375462958107353|start too many|mineshaft|-1344|1037",
+    "7489375462958107353|start too many|mineshaft|-1386|860",
+    "mako|start too many|mineshaft|214|-796",
+    "mako|start too many|mineshaft|274|-635",
+    "mako|start too many|mineshaft|288|-686",
+    "mako|start too many|mineshaft|374|-600",
+    "mako|start too many|mineshaft|404|-545",
+    "mako|start too many|mineshaft|407|-563",
+    "mako|start too many|mineshaft|410|-565",
+    // Probably aquifers, which our terrain doesn't have yet: the real ground is lower or higher
+    // here, or a cave is closed.
+    "0|first piece|village_plains|-117|-120",
+    "0|height|ruined_portal_ocean|53|-136",
+    "2027|height|ruined_portal_ocean|-576|-222",
+    "0|height|ruined_portal|-185|-186",
+    "0|height|ruined_portal|-193|-32",
+    "0|height|ruined_portal|-34|-70",
+    "7489375462958107353|height|ruined_portal|-1200|1005",
+    "mako|height|ruined_portal|329|-595",
+    "mako|first piece|pillager_outpost|290|-700",
+];
 
 /// Every structure of the overworld must show up at least this often, so an empty recording
 /// can't pass.

@@ -14,9 +14,9 @@
 //! - the biome column of a mineshaft is the middle of the chunk's north edge: 1912 of 1912, one
 //!   less in the chunk's middle. The game checks it at the final height of the first room, which
 //!   only the finished shaft gives; here it is the surface, so some shafts above a deep dark are
-//!   too many;
+//!   too many (43 of 2540 on four seeds, run 53185488642);
 //! - the first jigsaw piece lies one block below the drawn or projected height, and its start
-//!   jigsaw goes on that height: 584 starts of the same run;
+//!   jigsaw goes on that height: 789 of 791 starts of that run;
 //! - the biome preference of rings: `locateBiome` (quart cells, radius 112 blocks, reservoir
 //!   choice).
 //!
