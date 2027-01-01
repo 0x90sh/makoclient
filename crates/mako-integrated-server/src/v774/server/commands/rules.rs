@@ -68,6 +68,7 @@ impl State {
             return;
         }
         let rules = self.config.rules;
+        self.mobs.set_rules(rules);
         for peer in self.peers.values_mut() {
             peer.session.set_rules(rules);
         }

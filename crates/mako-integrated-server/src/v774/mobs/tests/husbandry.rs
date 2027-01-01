@@ -1,7 +1,10 @@
 use mako_protocol::packet::Packet;
+use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 
+use super::super::husbandry::EATING_TICKS;
 use super::*;
+use crate::v774::rules::{Rule, Rules};
 
 fn husbandry_wire(name: &str, packet: &str) -> Vec<(i64, String)> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -200,4 +203,30 @@ fn dyes_colour_sheep_and_mix_in_lambs() {
     assert_eq!(Husbandry::lamb_colour(11, 14, true), 10);
     assert_eq!(Husbandry::lamb_colour(14, 0, false), 6);
     assert_eq!(Husbandry::lamb_colour(12, 5, false), 5);
+}
+
+/// Recorded: twelve shorn sheep had their wool back with the rule off, and no grass was gone.
+#[test]
+fn without_mob_griefing_sheep_get_their_wool_back_and_the_grass_stays() {
+    for griefing in [true, false] {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let mut rules = Rules::default();
+        rules.set(Rule::MobGriefing, i32::from(griefing));
+        mobs.set_rules(rules);
+        mobs.spawn(MobKind::Sheep, [0.5, ground, 0.5], 0.0);
+        mobs.list[0].farm.sheared = true;
+        mobs.list[0].farm.eating = EATING_TICKS;
+        let mut out = MobOutput::default();
+        for _ in 0..EATING_TICKS {
+            fx.tick(&mut mobs, &[player([2.5, ground, 0.5])], 6000, &mut out);
+        }
+        assert!(!mobs.list[0].farm.sheared);
+        let eaten = usize::from(griefing);
+        assert_eq!(out.blocks.len(), eaten);
+        let told = ids(&out.broadcast);
+        let told = told.iter().filter(|id| **id == LevelEvent::ID);
+        assert_eq!(told.count(), eaten);
+    }
 }

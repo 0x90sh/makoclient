@@ -13,6 +13,7 @@ use super::{
     Mobs, PendingLoot, PlayerRef, SYNC_INTERVAL, VOID_DEPTH, World, shade,
 };
 use crate::v774::items::Rng;
+use crate::v774::rules::Rule;
 
 /// Ticks a dead mob lies on its side before it is removed.
 const DEATH_TICKS: u32 = 20;
@@ -179,7 +180,8 @@ impl Mobs {
             }
         }
         let mut intent = self.think(mob, ctx, players, sunny, out);
-        if let Some(name) = mob.farm_tick(ctx, out) {
+        let griefing = self.rules.truth(Rule::MobGriefing);
+        if let Some(name) = mob.farm_tick(ctx, griefing, out) {
             self.pending_loot.push(PendingLoot {
                 name: name.to_string(),
                 count: 1,

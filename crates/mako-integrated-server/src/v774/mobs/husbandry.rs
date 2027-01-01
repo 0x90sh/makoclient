@@ -26,7 +26,7 @@ const BREED_COOLDOWN: u32 = 6_000;
 const COURTING_TICKS: u32 = 60;
 const COURTING_REACH: f64 = 3.0;
 const PARTNER_SEARCH: f64 = 8.0;
-const EATING_TICKS: u32 = 40;
+pub(super) const EATING_TICKS: u32 = 40;
 /// The plant goes 36 ticks into the 40 tick animation.
 const EATING_BITE: u32 = 4;
 const EATING_GROWTH: i32 = 1_200;
@@ -88,7 +88,7 @@ pub struct Husbandry {
     love: u32,
     cooldown: u32,
     courting: u32,
-    eating: u32,
+    pub(super) eating: u32,
     tempted: bool,
     tempt_pause: u32,
     parent: Option<i32>,
@@ -253,6 +253,7 @@ impl Mob {
     pub(super) fn farm_tick(
         &mut self,
         ctx: &mut World,
+        griefing: bool,
         out: &mut MobOutput,
     ) -> Option<&'static str> {
         if self.farm.growth > 0 && !self.kind.hostile() {
@@ -267,7 +268,7 @@ impl Mob {
         match self.kind {
             MobKind::Chicken if !self.farm.is_baby() && !self.jockey.ridden => self.lay(out),
             MobKind::Sheep => {
-                self.graze(ctx, out);
+                self.graze(ctx, griefing, out);
                 None
             }
             _ => None,
@@ -297,8 +298,9 @@ impl Mob {
         Some("minecraft:egg")
     }
 
-    /// Sheep eat short grass, or the grass block under them, and grow their wool back.
-    fn graze(&mut self, ctx: &mut World, out: &mut MobOutput) {
+    /// Sheep eat short grass, or the grass block under them, and grow their wool back. Without
+    /// `griefing` the wool comes back as well, but the grass stays (runs 53168376797, 53175092314).
+    fn graze(&mut self, ctx: &mut World, griefing: bool, out: &mut MobOutput) {
         let [x, y, z] = self.position.map(|v| v.floor() as i32);
         let edible = |ctx: &mut World| -> Option<(i32, u32, bool)> {
             let named = |ctx: &mut World, y: i32, name: &str| {
@@ -332,17 +334,19 @@ impl Mob {
             Some(mako_world_v774::AIR)
         };
         let Some(left) = left else { return };
-        out.blocks.push(([x, at, z], left));
-        out.broadcast.extend(
-            (LevelEvent {
-                event: BLOCK_BREAK_EVENT,
-                location: BlockPos { x, y: at, z },
-                data: state as i32,
-                global: false,
-            })
-            .encode()
-            .ok(),
-        );
+        if griefing {
+            out.blocks.push(([x, at, z], left));
+            out.broadcast.extend(
+                (LevelEvent {
+                    event: BLOCK_BREAK_EVENT,
+                    location: BlockPos { x, y: at, z },
+                    data: state as i32,
+                    global: false,
+                })
+                .encode()
+                .ok(),
+            );
+        }
         if self.farm.sheared {
             self.farm.sheared = false;
             out.broadcast

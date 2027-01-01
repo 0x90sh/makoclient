@@ -11,6 +11,7 @@ use super::{
 };
 use crate::v774::items::ItemDrop;
 use crate::v774::mob_sounds as snd;
+use crate::v774::rules::Rule;
 
 /// Fuse length and swell trigger distance of a creeper, from the Wiki.
 const CREEPER_FUSE: i32 = 30;
@@ -150,6 +151,18 @@ impl Mobs {
             }
         }
         let block_count = destroyed.len() as i32;
+        if !self.rules.truth(Rule::MobGriefing) {
+            destroyed.clear();
+        }
+        // Blocks drop with a chance of one in the blast radius, or all of them (run 53168376797).
+        let chance = match (
+            self.rules.truth(Rule::BlockDrops),
+            self.rules.truth(Rule::MobExplosionDropDecay),
+        ) {
+            (false, _) => 0.0,
+            (true, true) => 1.0 / power,
+            (true, false) => 1.0,
+        };
         for cell in destroyed {
             let Some(state) = ctx.world.block(cell[0], cell[1], cell[2]) else {
                 continue;
@@ -158,8 +171,7 @@ impl Mobs {
             if short == "tnt" || short == "bedrock" {
                 continue;
             }
-            // Blocks drop with a chance of one in the blast radius.
-            if self.rng().unit() < 1.0 / power
+            if self.rng().unit() < chance
                 && let Some((name, count)) = super::super::drops::harvest_drop(short)
                 && let Some(item) = ctx.items.index(&name)
             {

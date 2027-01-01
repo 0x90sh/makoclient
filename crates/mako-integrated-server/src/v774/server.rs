@@ -47,6 +47,7 @@ use super::mob_sounds::SOUND_CATEGORY_BLOCKS;
 use super::mobs::named_sound_payload;
 use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
 use super::registries::item_blocks;
+use super::rules::Rule;
 use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774, VANILLA_GENERATOR};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
 use super::session::{Output, Phase, PlayerMode, ServerConfig, Session, SleepConditions};
@@ -621,6 +622,9 @@ impl State {
         };
         let fallen = self.falling.tick(&mut around, most);
         self.broadcast(&fallen.payloads);
+        if !self.config.rules.truth(Rule::EntityDrops) {
+            return Vec::new();
+        }
         fallen.drops
     }
 
@@ -1744,6 +1748,7 @@ fn thread_main(
     };
     state.mobs.set_spawn_lists(state.config.spawns.clone());
     state.mobs.set_entity_ids(state.config.entity_ids());
+    state.mobs.set_rules(state.config.rules);
     state.items.set_entity_ids(state.config.entity_ids());
     if let Some(target) = &state.save {
         state.mobs.restore(&target.mobs, &state.config.items);

@@ -71,7 +71,7 @@ use super::mobs::SpawnLists;
 use super::placement;
 use super::recipes::{RecipeBook, UnlockEvent};
 use super::registries;
-use super::rules::Rules;
+use super::rules::{Rule, Rules};
 use super::save::SaveTarget;
 use super::vitals::{Hazard, Vitals, VitalsChange};
 use super::world::ServerWorld;
@@ -2720,6 +2720,9 @@ impl Session {
     /// A broken block's items pop out of its centre with a little random
     /// speed and a short pickup delay.
     fn drop_block_items(&mut self, state: u32, pos: BlockPos, out: &mut Output) {
+        if !self.config.rules.truth(Rule::BlockDrops) {
+            return;
+        }
         let Some(short) = self.config.blocks.short_name(state) else {
             return;
         };

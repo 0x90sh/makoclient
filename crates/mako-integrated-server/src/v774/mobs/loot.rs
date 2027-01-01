@@ -5,6 +5,7 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::ItemRegistry;
 
 use super::super::items::{ItemDrop, Rng};
+use super::super::rules::Rule;
 use super::orbs::{MAX_ORBS, Orb};
 use super::{Mob, MobKind, MobOutput, Mobs, PendingLoot, gear, jockey};
 
@@ -37,7 +38,12 @@ const PLAYER_KILL_TICKS: u32 = 100;
 const BABY_ZOMBIE_EXPERIENCE: i32 = 12;
 
 impl Mobs {
+    /// What a dead mob leaves, its equipment and experience too. Without `mob_drops` it is nothing
+    /// (run 53175092314).
     pub(super) fn drop_loot(&mut self, mob: &Mob, out: &mut MobOutput) {
+        if !self.rules.truth(Rule::MobDrops) {
+            return;
+        }
         if mob.farm.is_baby() && !mob.kind.hostile() {
             return;
         }

@@ -45,6 +45,7 @@ use super::commands::Sky;
 use super::game_data::EntityIds;
 use super::item_data::Budget;
 use super::items::{ItemDrop, Rng};
+use super::rules::Rules;
 use super::save::{MAX_SAVED_MOBS, SavedMobV774, SavedMobsV774};
 use super::server::angle_byte;
 use super::world::ServerWorld;
@@ -376,6 +377,7 @@ pub struct Mobs {
     /// The `doMobSpawning` rule turned off.
     no_spawning: bool,
     difficulty: Difficulty,
+    rules: Rules,
     entity_ids: EntityIds,
 }
 
@@ -418,6 +420,10 @@ impl Mobs {
 
     pub fn difficulty(&self) -> Difficulty {
         self.difficulty
+    }
+
+    pub(super) fn set_rules(&mut self, rules: Rules) {
+        self.rules = rules;
     }
 
     pub fn set_difficulty(&mut self, difficulty: Difficulty) {
