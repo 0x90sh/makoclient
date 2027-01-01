@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        parts: [charge, blows, sweep, reach death, waypoints, noises cracks, chest sleep shut]
+        parts: [charge, blows, sweep, reach death, edges, noises cracks, sleep shut]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5

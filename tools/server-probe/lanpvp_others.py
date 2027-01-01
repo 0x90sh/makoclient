@@ -109,7 +109,7 @@ def parts(probe):
         def walk(name, x, step, ticks, z=0.5, before=None, after=None, y=floor, **more):
             room.put(alice, x, y, z)
             room.wait(20)
-            room.note(part="walk", name=name, step=step)
+            room.note(part="walk", name=name)
             if before:
                 before()
             for number in range(ticks):
@@ -358,6 +358,25 @@ def parts(probe):
             lie(bot, 20)
         room.run("gamemode spectator Dan", wait=140)
         room.run("gamemode survival Dan")
+        night("one who just died")
+        for bot in (alice, bob):
+            lie(bot, 20)
+        room.run("kill Dan")
+        room.wait(1)
+        lie(carol, 140)
+        dan.respawn()
+        room.wait(20)
+        night("one dies while they sleep")
+        for bot in (alice, bob, carol):
+            lie(bot, 20)
+        room.run("kill Dan", wait=140)
+        dan.respawn()
+        room.wait(20)
+        night("one of them is hurt")
+        for bot in (alice, bob):
+            lie(bot, 20)
+        room.run("damage Alice 1", wait=30)
+        rise(bob)
         night("a dead one")
         room.run("kill Dan", wait=30)
         for bot in (alice, bob, carol):
@@ -410,11 +429,85 @@ def parts(probe):
 
     def shut(room):
         """What everybody gets when the server closes."""
-        three(room)
+        for bot in three(room):
+            bot.quiet = True
+        room.wait(5)
         room.note(part="closes")
         room.server.send("stop")
         for bot in list(room.bots.values()):
             bot.gone.wait(30)
 
-    waypoints.settings = {"view-distance": "12"}
-    return {"waypoints": waypoints, "noises": noises, "cracks": cracks, "chest": chest, "sleep": sleep, "shut": shut}
+    def edges(room):
+        """Where a waypoint changes its kind, how far a direction turns before it is told again, and a receiver who moves."""
+        alice, bob, carol = three(room)
+        room.put(carol, 0.5, floor, -3.5)
+
+        def put(bot, x, y, z, name, wait=8, **more):
+            room.note(part="edge", name=name, who=bot.name, at=[x, y, z], **more)
+            room.put(bot, x, y, z)
+            room.wait(wait)
+
+        put(alice, 0.5, floor, 0.5, "begin")
+        for far in (328, 330, 331, 331.5, 331.9, 332.1, 332.5, 333, 334, 336):
+            put(bob, 0.5, floor, 20.5, "near")
+            put(bob, 0.5, floor, 0.5 + far, "from near", far=far)
+            put(bob, 0.5, floor, 1000.5, "far")
+            put(bob, 0.5, floor, 0.5 + far, "from far", far=far)
+        put(bob, 0.5, floor, 1000.5, "far")
+        put(bob, 0.5, floor + 200, 0.5 + 290, "from far, higher up")
+        put(bob, 0.5, floor + 200, 0.5 + 250, "from far, higher up")
+        # A direction that turns bit by bit.
+        put(bob, 0.5, floor, 1000.5, "far")
+        for number in range(1, 60):
+            put(bob, 0.5 + number, floor, 1000.5, "turns", wait=3)
+        # A long way at once among the directions, and one chunk or two.
+        put(bob, 1000.5, floor, 0.5, "a quarter")
+        put(bob, 0.5, floor, 200.5, "chunk")
+        put(bob, 0.5, floor, 216.5, "one chunk on")
+        put(bob, 0.5, floor, 248.5, "two chunks on")
+        put(bob, 16.5, floor, 264.5, "one chunk across")
+        put(bob, 0.5, floor + 200, 264.5, "only up")
+        # Where a block becomes a chunk: the corner and the sides of what Alice sees.
+        for x, z in [(0.5, 16 * n + 8.5) for n in range(6, 14)] + [(16 * n + 8.5, 16 * n + 8.5) for n in range(4, 12)] + [(16 * 8 + 8.5, 16 * n + 8.5) for n in range(1, 9)]:
+            put(bob, 0.5, floor, 1000.5, "far")
+            put(bob, x, floor, z, "view", wait=14)
+        # Now Alice moves and Bob stands.
+        put(bob, 0.5, floor, 20.5, "near")
+        put(alice, 0.5, floor, -11.5, "receiver a little off")
+        put(alice, 0.5, floor, -180.5, "receiver off")
+        put(alice, 0.5, floor, -400.5, "receiver far off")
+        for number in range(1, 20):
+            put(alice, 0.5 + number, floor, -400.5, "receiver turns", wait=3)
+        put(alice, 0.5, floor, -180.5, "receiver comes")
+        put(alice, 0.5, floor, 0.5, "receiver is back", wait=20)
+        put(bob, 0.5, floor, 60.5, "near")
+        room.note(part="edge", name="both walk")
+        for _ in range(30):
+            alice.go(dx=0.2)
+            bob.go(dx=-0.2)
+            room.wait()
+        room.note(part="edge", name="looks")
+        alice.turn(90)
+        room.wait(5)
+        room.note(part="edge", name="jumps")
+        for dy in (0.42, 0.33, 0.25, 0.16, 0.08, 0.0, -0.08, -0.15, -0.23, -0.3, -0.48):
+            bob.go(dy=dy, ground=dy == -0.48)
+            room.wait()
+        room.wait(5)
+        # Who is hidden when the other comes.
+        room.run("item replace entity Bob armor.head with carved_pumpkin")
+        room.note(part="edge", name="comes to somebody hidden")
+        dan, = room.join("Dan")
+        room.wait(20)
+        room.note(part="edge", name="sneaks in a low place")
+        room.run("item replace entity Bob armor.head with air")
+        room.run("setblock 2 -59 30 stone_slab[type=top]")
+        bob.order(1)
+        room.wait(5)
+        bob.order(2)
+        room.run("gamemode spectator Alice", "gamemode spectator Bob", "gamemode spectator Carol", wait=10)
+        room.note(part="edge", name="all look on but Dan")
+        room.run("gamemode creative Alice", wait=10)
+
+    waypoints.settings = edges.settings = {"view-distance": "12"}
+    return {"edges": edges, "waypoints": waypoints, "noises": noises, "cracks": cracks, "chest": chest, "sleep": sleep, "shut": shut}

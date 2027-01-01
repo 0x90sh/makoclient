@@ -58,6 +58,7 @@ class Bot:
         self.id, self.entity, self.place, self.look = None, None, [0.0, 0.0, 0.0], (0.0, 0.0)
         self.tick, self.sequence, self.window, self.state = 0, 0, 0, 0
         self.heard = room.heard.setdefault(name, [])
+        self.quiet = False
         self.lock, self.stop, self.gone = threading.Lock(), False, threading.Event()
         threading.Thread(target=self.live, daemon=True).start()
         room.until(lambda: self.entity is not None and self.tick, 60)
@@ -100,7 +101,8 @@ class Bot:
             text = text.get("text", "") if isinstance(text, dict) else text
             if text.isdigit():
                 self.tick = int(text)
-                guest.send(0x0C)
+                if not self.quiet:
+                    guest.send(0x0C)
                 return self.room.ticked(self.tick)
         if packet_id == TELEPORT:
             teleport, i = lan.read_varint(body, 0)
@@ -283,7 +285,8 @@ def charge(room, full=("", "diamond_sword", "diamond_axe", "wooden_axe")):
             room.wait(4)
     arm(room, alice, "diamond_sword")
     # What else makes the charge begin again.
-    for name in ("nothing", "swing", "slot", "slot and back", "same item", "other item", "miss a stranger"):
+    for name in ("nothing", "swing", "slot", "slot and back", "same item", "other item", "miss a stranger", "another kind",
+                 "another kind by command", "empty before", "dig", "use"):
         for after in (2, 6):
             heal(room, bob, dan)
             room.run("item replace entity Alice hotbar.1 with diamond_sword", "item replace entity Alice hotbar.2 with stick")
@@ -301,7 +304,19 @@ def charge(room, full=("", "diamond_sword", "diamond_axe", "wooden_axe")):
             elif name == "other item":
                 room.server.send("item replace entity Alice weapon.mainhand with diamond_sword[damage=5]")
             elif name == "miss a stranger":
-                alice.hit(99999, name="stranger")
+                alice.act("stranger", (0x19, lan.varint(99999) + lan.varint(ATTACK) + bytes(1)))
+            elif name in ("another kind", "empty before"):
+                alice.held(2 if name == "another kind" else 5)
+                room.wait(30)
+                alice.held(0)
+            elif name == "another kind by command":
+                room.run("item replace entity Alice weapon.mainhand with stick", wait=30)
+                room.server.send("item replace entity Alice weapon.mainhand with diamond_sword")
+            elif name == "dig":
+                alice.dig(START_DIG, (0, -61, 1))
+                alice.dig(ABORT_DIG, (0, -61, 1))
+            elif name == "use":
+                alice.use()
             room.wait(after)
             alice.hit(bob)
             room.wait(6)
@@ -315,15 +330,15 @@ def blows(room):
     alice, bob, carol, dan = four(room)
     room.run("gamemode survival @a")
 
-    def case(name, before=None, after=None, rest=45, **more):
+    def case(name, before=None, then=None, rest=45, **more):
         heal(room, bob, dan, carol)
         room.wait(rest)
         room.note(part="blow", name=name, **more)
         if before:
             before()
         alice.hit(bob)
-        if after:
-            after()
+        if then:
+            then()
         room.wait(14)
 
     def jump(low=3):
@@ -366,6 +381,17 @@ def blows(room):
     # Whoever is hit in the air, moving, or again while still pushed.
     case("target in the air", lambda: (bob.go(dy=0.5, ground=False), room.wait()), lambda: bob.go(dy=-0.5))
     case("target walks", lambda: [(bob.go(dz=0.2), room.wait()) for _ in range(4)], lambda: bob.go(dz=-0.8))
+    for after in range(0, 13):
+        def leap():
+            speed = 0.42
+            for _ in range(after):
+                bob.go(dy=max(speed, FLOOR - bob.place[1]), ground=bob.place[1] + speed <= FLOOR)
+                speed = (speed - 0.08) * 0.98
+                room.wait()
+        case("target jumps", leap, lambda: (room.wait(), room.put(bob, 0.5, FLOOR, 2.5, 180)), after=after)
+    for step in (0.1, 0.2158, 0.2806):
+        for way in ("dx", "dz"):
+            case("target goes on", lambda: [(bob.go(**{way: step}), room.wait()) for _ in range(5)], lambda: (room.wait(), room.put(bob, 0.5, FLOOR, 2.5, 180)), step=step, way=way)
     case("target sneaks", lambda: (bob.keys(SNEAK), room.wait()), lambda: bob.keys(0))
     for item in ("netherite_chestplate", "iron_chestplate"):
         room.run(f"item replace entity Bob armor.chest with {item}")
@@ -429,12 +455,12 @@ def sweep(room):
     room.put(eve, 0.5, FLOOR, 14.5, 180)
     arm(room, alice, "diamond_sword")
 
-    def case(name, x, z, before=None, dy=0.0, at=(0.5, 2.5)):
+    def case(name, x, z, before=None, dy=0.0, at=(0.5, 2.5), **more):
         room.put(bob, at[0], FLOOR, at[1], 180)
         room.put(dan, x, FLOOR + dy, z, 180)
         heal(room, bob, dan, carol)
         room.wait(45)
-        room.note(part="sweep", name=name, x=x, z=z, dy=dy, bob=at)
+        room.note(part="sweep", name=name, x=x, z=z, dy=dy, bob=at, **more)
         if before:
             before()
         alice.hit(bob)
@@ -451,6 +477,12 @@ def sweep(room):
     walk = lambda step: lambda: [(alice.go(dx=step if n % 2 else -step), room.wait()) for n in range(4)]
     for step in (0.05, 0.1, 0.2, 0.24, 0.25, 0.26, 0.3, 0.4):
         case("walking", 1.2, 2.5, walk(step))
+    for step in (0.0647, 0.2, 0.2158, 0.24, 0.245, 0.25, 0.255, 0.26, 0.28, 0.3, 0.34, 0.36):
+        room.put(alice, 0.5 - 6 * step, FLOOR, 0.5)
+        case("walking on", 1.2, 2.5, lambda: [(alice.go(dx=step), room.wait()) for _ in range(6)], step=step)
+        room.put(alice, 0.5, FLOOR, 0.5)
+        case("and stopped", 1.2, 2.5, lambda: ([(alice.go(dx=step / 6), room.wait()) for _ in range(6)], room.wait(2)), step=step)
+        room.put(alice, 0.5, FLOOR, 0.5)
     case("in the air", 1.2, 2.5, lambda: (alice.go(dy=0.3, ground=False), room.wait()))
     alice.go(dy=-0.3)
     case("sprinting", 1.2, 2.5, lambda: (alice.order(START_SPRINTING), room.wait()))
@@ -539,6 +571,7 @@ def reach(room):
         room.run(f"gamemode {mode} Alice")
         lands(f"{mode} hits")
         room.run("gamemode survival Alice")
+        room.put(alice, 0.5, FLOOR, 0.5)
         room.run(f"gamemode {mode} Bob")
         lands(f"{mode} is hit")
         room.run("gamemode survival Bob")
@@ -555,11 +588,16 @@ def reach(room):
     for ticks in (1, 3, 4, 5, 6, 10):
         lands("shield", lambda: (bob.use(1), room.wait(ticks)), ticks=ticks)
         bob.dig(RELEASE)
-    for yaw in (0, 45, 80, 89, 91, 100, 180):
+    for yaw in (180, 225, 260, 269, 271, 280, 0):
         room.put(bob, 0.5, FLOOR, 2.5, yaw)
         lands("shield yaw", lambda: (bob.use(1), room.wait(10)), yaw=yaw)
         bob.dig(RELEASE)
     room.put(bob, 0.5, FLOOR, 2.5, 180)
+    for weapon in ("wooden_sword", "netherite_axe"):
+        arm(room, alice, weapon)
+        lands("shield against", lambda: (bob.use(1), room.wait(10)), weapon=weapon)
+        bob.dig(RELEASE)
+        room.wait(110)
     arm(room, alice, "iron_axe")
     lands("axe on shield", lambda: (bob.use(1), room.wait(10)))
     room.wait(10)
