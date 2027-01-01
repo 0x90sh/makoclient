@@ -471,3 +471,19 @@ Then, before any formula, one variable at a time with the others held:
 (a) Yes: every block has one border. In six scenes of 40 worlds (31.5 million blocks each time) no stone came back at a lower density, and every block that
 is not stone is what the rules of A4 say. At density -3000 nothing is stone. Blocks that are ever stone: se 354,853, sehigh 846,437, ll 669,054,
 ll0 366,052, ls 354,904, lava 575,752. Columns: x, y, z, number of worlds with stone, four squared distances, four levels (-9999 empty), four fluids.
+
+## 2027-01-02 00:02 A5, answers (b), (c), (f) from `bar1.npz` (scripts `bar_a.py`, `bar_f.py`)
+
+- Equal level and fluid of the three nearest: never stone (0 of 686,950). Nearest two equal, a third different: often stone.
+- A pair counts only while D2 - D1 is at most 24 (D = distance squared): at 24 there is stone, at 25 and more there is none when the third
+  centre is far. With nearest two equal the third counts up to D3 - D1 = 48 = 2 x 24.
+- (f): with the third centre further than 48 and equal height and levels (506,773 blocks in three scenes), nine numbers made of D1 and D2 were compared. Only
+  **D2 - D1** orders the strength without exception, and blocks with the same D2 - D1 always have the same strength step. All others have 28,538 or more out of order.
+- Different fluids, one is lava: stone is common also where the levels are equal or close.
+
+**Next probe (job bar2), before it:** the density as a known noise instead of a constant: -S |noise|, S = 0.5, 2, 8, 32, 128, 800, five noises each.
+Blocks with the same D2 - D1, height and levels are one group; each block of the group and each world gives one comparison, so the strength of a group
+is enclosed much closer than with constants. Table `bar2.npz`: group (D2 - D1, y, L1, L2, fluids) with the largest |density| that
+was stone and the smallest that was not. Questions: (g1) is the strength a product of a part from D2 - D1 and a part from height and levels? (g2) the
+first part against D2 - D1, kinds: straight, square, root, with the end at 24, 24.5, 25, ...; (g3) the second part against the height for each pair of
+levels: steps, straight pieces; does it depend on the levels only through their difference and mean? (g4) which of the two is the nearer one: any effect?

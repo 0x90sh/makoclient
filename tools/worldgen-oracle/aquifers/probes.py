@@ -401,6 +401,26 @@ def bar1():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 24, "freeze": False}}
 
 
+BAR2 = [(s, k) for s in (0.5, 2.0, 8.0, 32.0, 128.0, 800.0) for k in range(5)]
+
+
+def falling(scale, name):
+    """-scale * |noise|, and the noise."""
+    f, n = noise(name, 1.0, -1)
+    return {"type": "minecraft:mul", "argument1": -scale, "argument2": {"type": "minecraft:abs", "argument": f}}, n
+
+
+def bar2():
+    """A5, fine: the density is a known noise, so blocks of the same kind are tried at many values."""
+    dims, add = stem_builder(square(0, 0, 3))
+    for i, (s, k) in enumerate(BAR2):
+        density, n = falling(s, f"dens{k}")
+        scenes(add, f"n{i}", density)
+        for d in dims.values():
+            d["noises"].update(n)
+    return {"w1": {"seed": SEED, "dims": dims, "batch": 24, "freeze": False}}
+
+
 def order():
     """Steep surfaces around the lava level: which of two columns is asked first?"""
     dims, add = builder(square(0, 0, 14))
@@ -502,4 +522,4 @@ def r1_modern():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 4}, "check": {"seed": -987654321012345, "dims": check, "batch": 4}}
 
 
-JOBS = {"bar1": bar1, "order": order, "check3": check3, "exact2": exact2, "exact": exact, "check2": check2, "lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
+JOBS = {"bar2": bar2, "bar1": bar1, "order": order, "check3": check3, "exact2": exact2, "exact": exact, "check2": check2, "lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
