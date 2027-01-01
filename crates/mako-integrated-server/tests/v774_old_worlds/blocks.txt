@@ -69,3 +69,4 @@ furnace facing=north|south|west|east lit=false|true
 red_bed facing=north|south|west|east occupied=false|true part=foot|head
 oak_sign rotation=0|8 waterlogged=false|true
 command_block conditional=false|true facing=north|up
+brewing_stand has_bottle_0=false|true has_bottle_1=false|true has_bottle_2=false|true
