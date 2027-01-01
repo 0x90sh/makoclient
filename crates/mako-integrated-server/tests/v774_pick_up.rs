@@ -6,9 +6,11 @@ mod own_player;
 
 use std::time::Duration;
 
-use mako_integrated_server::v774::LocalServer;
+use mako_integrated_server::v774::{LocalServer, SavedItemV774, read_item_entities};
 use mako_protocol::v774::entities::clientbound::RemoveEntities;
-use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_world_v774::menu_index_to_player_inventory_slot;
 use own_player::{AT, HOME, HOTBAR, OFF_HAND, Place, Player, all, ground, recorded};
 use serde_json::Value;
 
@@ -198,4 +200,73 @@ fn a_full_creative_player_makes_items_vanish() {
     assert!((9..HOTBAR + 9).all(|slot| player.own(slot as usize) == place.item("dirt", 64)));
     drop((player, helper));
     server.shutdown().unwrap();
+}
+
+/// Several stacks in one tick, one of them with data, for a player with hardly any room: each item is
+/// in the inventory or still on the ground, and the client knows what the server saves.
+#[test]
+fn nothing_is_lost_or_doubled() {
+    let place = Place::new(&STATES);
+    let server = place.open();
+    let player = Player::join(&server, 1);
+    let helper = Player::join(&server, 2);
+    let named = Slot {
+        added: vec![DataComponent::CustomName(Nbt::String("Mine".into()))],
+        ..place.item("apple", 3)
+    };
+    for slot in 9..HOTBAR + 9 {
+        player.put(slot, &place.item("dirt", 64));
+    }
+    player.put(12, &place.item("apple", 60));
+    player.put(20, &Slot::empty());
+    player.put(OFF_HAND, &place.item("apple", 62));
+    player.run("gamemode survival");
+    helper.run("setblock 0 -60 2 chest");
+    let stacks = [
+        named.clone(),
+        place.item("apple", 9),
+        place.item("stone", 7),
+    ];
+    for (slot, stack) in (HOTBAR..).zip(&stacks) {
+        helper.put(slot, stack);
+    }
+    helper.click_block(AT);
+    for slot in 54..57 {
+        helper.click(slot, 0, 1);
+    }
+    helper.close();
+    assert_eq!(ground(&helper.break_block(AT)), stacks);
+    helper.run("tp 6.5 -60 6.5");
+    std::thread::sleep(LIES);
+    walk_over(&player);
+
+    assert_eq!(player.own(20), named);
+    assert_eq!(player.own(12), place.item("apple", 64));
+    assert_eq!(player.own(OFF_HAND as usize), place.item("apple", 64));
+    let told: Vec<(usize, Slot)> = (5..=45).map(|slot| (slot, player.own(slot))).collect();
+    // Both came in as the owner and have one file: the last to leave writes it.
+    drop((helper, player));
+    server.shutdown().unwrap();
+
+    let count = |name: &str, stacks: &[SavedItemV774]| -> i64 {
+        let of = stacks.iter().filter(|stack| stack.item == name);
+        of.map(|stack| stack.count).sum()
+    };
+    let left = read_item_entities(&place.dir()).unwrap();
+    let left: Vec<SavedItemV774> = left.into_iter().map(|item| item.stack).collect();
+    assert_eq!(count("minecraft:apple", &left), 3);
+    assert_eq!(count("minecraft:stone", &left), 7);
+    let mut saved = place.player_file(1).inventory;
+    for (menu, stack) in told.into_iter().filter(|(_, stack)| !stack.is_empty()) {
+        let slot = menu_index_to_player_inventory_slot(menu).unwrap();
+        let at = saved.iter().position(|saved| saved.slot == i64::from(slot));
+        let saved = saved.swap_remove(at.unwrap()).stack;
+        let name = place.items.name(stack.item_id as u16).unwrap();
+        assert_eq!(
+            (saved.item.as_str(), saved.count),
+            (name, stack.count.into())
+        );
+        assert_eq!(saved.patch.data.is_some(), !stack.added.is_empty());
+    }
+    assert!(saved.is_empty(), "{saved:?}");
 }
