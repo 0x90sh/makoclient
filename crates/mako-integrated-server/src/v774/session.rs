@@ -239,6 +239,8 @@ pub struct ServerConfig {
     pub motd: String,
     pub max_players: u32,
     pub game_mode: GameMode,
+    /// How many cells of each section get a random tick in every tick: 0 and nothing grows.
+    pub random_tick_speed: u32,
     /// Who dies here can only look on.
     pub hardcore: bool,
     /// The world allows commands.
@@ -274,6 +276,7 @@ impl Default for ServerConfig {
             motd: "Mako Client".into(),
             max_players: 8,
             game_mode: GameMode::Creative,
+            random_tick_speed: 3,
             hardcore: false,
             commands: false,
             one_player: false,

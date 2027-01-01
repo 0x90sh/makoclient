@@ -28,6 +28,7 @@ pub mod placement;
 pub mod player;
 pub mod pose;
 pub mod projectile;
+mod rain;
 pub mod raycast;
 pub mod shot;
 mod still_water;
@@ -74,6 +75,7 @@ pub use player::{
 };
 pub use pose::{Dimensions, Pose};
 pub use projectile::{Projectile, ProjectileKind, ProjectilePose, ServerState};
+pub use rain::stops_rain;
 pub use raycast::{
     BlockHit, Direction, raycast_block, raycast_block_in, raycast_pick_block, raycast_pick_block_in,
 };
