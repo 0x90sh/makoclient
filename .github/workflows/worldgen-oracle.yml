@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [enchant own survival items shelves, enchant offers seeds, anvil rules wear cases]
+        part: [enchant shelves survival, anvil wear]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5

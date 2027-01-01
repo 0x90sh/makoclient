@@ -154,7 +154,8 @@ def shelf_rules(world, samples, out):
         found = count(look(f"setblock {at((2, 0, 0))} bookshelf", f"setblock {at((1, 0, 0))} {name}"))
         # Some don't stay without support.
         bot.command(f"execute if block {at((1, 0, 0))} {name}")
-        between.append([name, found, bot.value("commands.execute") is not None and bot.last.endswith(".pass")])
+        bot.value("commands.execute.conditional")
+        between.append([name, found, bot.last.endswith(".pass")])
         instead.append([name, count(look(f"setblock {at((1, 0, 0))} air", f"setblock {at((2, 0, 0))} {name}"))])
         bot.command(f"setblock {at((2, 0, 0))} air")
     result["lets_through"] = [name for name, n, stays in between if n == 1 and stays]
@@ -298,6 +299,7 @@ def survival(world, samples, out):
         attempt("creative, no lapis", "creative", "diamond_sword", 0, 0, 0, row)
         attempt("creative, lapis", "creative", "diamond_sword", 10, 60, 50, row)
         attempt("creative, lapis, no levels", "creative", "diamond_sword", 10, 0, 0, row)
+        attempt("creative, one level and points", "creative", "diamond_sword", 10, 1, 4, row)
         attempt("already enchanted", "survival", "diamond_sword[enchantments={mending:1}]", 10, 60, 50, row)
         attempt("book", "survival", "book", 10, 60, 50, row)
     for number in (3, 4, 100, -1):

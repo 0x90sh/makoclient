@@ -326,9 +326,10 @@ class Player:
         """The last word of the next chat line of this kind."""
         while True:
             line = self.told()[0]
-            if line[0].startswith(start):
-                self.last = line[0]
-                return line[-1]
+            for word in line:
+                if word.startswith(start):
+                    self.last = word
+                    return line[-1]
 
     def get(self, path):
         """A value of the player's own data as text."""

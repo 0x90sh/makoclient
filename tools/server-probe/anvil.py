@@ -183,10 +183,9 @@ def wear(world, samples, out):
             bot.command(f"execute if block {x} {y} {z} {after}{'' if after == 'air' else '[facing=east]'}")
             bot.command("clear @s")
             answers = []
-            while len(answers) < 2:
-                line = bot.told()[0]
-                if line[0].startswith("commands.execute.conditional"):
-                    answers.append(line[0].endswith(".pass"))
+            for _ in range(2):
+                bot.value("commands.execute.conditional")
+                answers.append(bot.last.endswith(".pass"))
             taken += 1
             if answers[0]:
                 continue
