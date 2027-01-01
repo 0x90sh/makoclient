@@ -256,6 +256,22 @@ fn an_orb_keeps_its_value_and_its_age() {
     assert!((101..=most).contains(&age), "{age} of {most}");
 }
 
+/// While nobody plays nothing moves, so everything of it has to be there again.
+#[test]
+fn an_orb_in_the_air_flies_on_after_the_world_was_closed() {
+    let flying = json!({
+        "position": [20.5, -52.25, 0.75], "velocity": [0.125, 0.3, -0.0625], "value": 7, "age": 12,
+    });
+    let world = with_orbs(vec![flying.clone()]);
+    for _ in 0..2 {
+        world.serve().shutdown().unwrap();
+        let saved = &world.mobs()["orbs"][0];
+        for field in ["position", "velocity", "value", "age"] {
+            assert_eq!(saved[field], flying[field], "{field}");
+        }
+    }
+}
+
 /// A broken entry takes neither the others nor the mobs with it, and no number in it does harm.
 #[test]
 fn only_the_broken_orbs_of_a_file_are_left_out() {
