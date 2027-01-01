@@ -995,8 +995,10 @@ def create(probe, more=None):
 class Bot:
     """A player without a game: answers what has to be answered, says every tick where it is, keeps every packet."""
 
-    def __init__(self, name, log):
+    def __init__(self, name, log, whole=()):
         self.name, self.log = name, log
+        # The packets that are kept to the last byte.
+        self.whole = whole
         self.place, self.ground, self.told = None, False, None
         self.load_at, self.alive = None, True
         self.guest = guests.Guest(("127.0.0.1", PORT), {"events": []})
@@ -1004,7 +1006,7 @@ class Bot:
 
     def note(self, packet_id, body):
         long = packet_id in (0x2C, 0x07, 0x0D)
-        self.log.append({"ms": int(time.monotonic() * 1000), "to": self.name, "id": packet_id, "size": len(body), "body": body[: 8 if long else 400].hex()})
+        self.log.append({"ms": int(time.monotonic() * 1000), "to": self.name, "id": packet_id, "size": len(body), "body": body[: None if packet_id in self.whole else 8 if long else 400].hex()})
 
     def play(self):
         guest = self.guest
@@ -1253,6 +1255,39 @@ def player(probe):
     return measure
 
 
+def light(probe):
+    """Whole chunk packets of each dimension: a floor with a block of glowstone on it, and what placing one more sends."""
+    build = probe.groups("light_build", [
+        line for dimension in (OVER, NETHER, END) for line in (
+            f"execute in {dimension} run fill 0 70 0 15 70 15 minecraft:stone",
+            f"execute in {dimension} run setblock 4 71 4 minecraft:glowstone",
+            f"execute in {dimension} run fill 8 75 8 14 75 14 minecraft:stone",
+        )
+    ])
+    load = probe.loader("light", {dimension: around(8, 8, 24) for dimension in (OVER, NETHER, END)})
+
+    def measure():
+        load()
+        for function in build:
+            probe.call(function)
+        probe.ticks(20)
+        probe.run("setworldspawn 8 71 8")
+        log = []
+        bot = Bot("Anna", log, whole=(0x2C, 0x2F))
+        time.sleep(8)
+        for dimension in (OVER, NETHER, END):
+            probe.run(f"execute in {dimension} run tp Anna 2.5 71 2.5")
+            time.sleep(5)
+            log.append({"mark": dimension})
+            probe.run(f"execute in {dimension} run setblock 11 71 11 minecraft:glowstone")
+            time.sleep(2)
+        kept = [e for e in log if "mark" in e or e["id"] in (0x2F, 0x50) or e["id"] == 0x2C and e["body"][:16] == "0" * 16]
+        probe.write("light", kept)
+        bot.guest.sock.close()
+
+    return measure
+
+
 PARTS = {
     "frames": lambda probe: block_scenes(probe, "frames", frame_scenes(), 100),
     "break": lambda probe: block_scenes(probe, "break", break_scenes(), 50),
@@ -1261,6 +1296,7 @@ PARTS = {
     "search": search,
     "create": create,
     "player": player,
+    "light": light,
     "search_more": lambda probe: search(probe, True),
     "create_more": lambda probe: create(probe, more_create_cases),
     "create_rest": lambda probe: create(probe, rest_create_cases),
