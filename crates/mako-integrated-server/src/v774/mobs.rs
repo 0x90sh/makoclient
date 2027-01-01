@@ -10,8 +10,7 @@
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::{
-    EntityEvent, MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RemoveEntities, RotateHead,
-    SetEntityMotion, SpawnEntity, TeleportEntity,
+    EntityEvent, MoveEntityPos, RemoveEntities, SpawnEntity, TeleportEntity,
 };
 use mako_protocol::v774::hud::clientbound::{Animate, DamageEvent, TakeItemEntity};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
@@ -28,6 +27,7 @@ mod kinds;
 mod lightning;
 mod loot;
 mod movement;
+mod packets;
 mod shade;
 mod sounds;
 mod spawn_lists;
@@ -54,6 +54,7 @@ use jockey::Jockey;
 pub use loot::ENCHANTMENT as LOOTING;
 use mako_physics_v774::BlockPhysicsTable;
 use movement::{approach, yaw_to};
+use packets::CREEPER_SWELL_INDEX;
 use sounds::{AMBIENT_QUIET, SOURCE_HOSTILE, SOURCE_NEUTRAL, STRIDE, SoundEvent};
 
 const ID_BASE: i32 = 0x2000_0000;
@@ -66,19 +67,9 @@ const SYNC_INTERVAL: u64 = 3;
 const HURT_INVULNERABLE: u32 = 20;
 /// Ticks a dead mob lies on its side before it is removed.
 const DEATH_TICKS: u32 = 20;
-const HEALTH_INDEX: u8 = 9;
 const POSE_INDEX: u8 = 6;
-const FLAGS_INDEX: u8 = 0;
 const POSE_DYING: i32 = 7;
-const CREEPER_SWELL_INDEX: u8 = 16;
 const ORB_VALUE_INDEX: u8 = 8;
-const FLAG_ON_FIRE: i8 = 1;
-const LIVING_FLAGS_INDEX: u8 = 8;
-const LIVING_USING_ITEM: i8 = 1;
-const MOB_FLAGS_INDEX: u8 = 15;
-const SPIDER_FLAGS_INDEX: u8 = 16;
-const SPIDER_CLIMBING: i8 = 1;
-const MOB_AGGRESSIVE: i8 = 4;
 /// Entity event 3: the entity died. 60: the poof of its removal.
 const EVENT_DEATH: i8 = 3;
 const EVENT_POOF: i8 = 60;
@@ -494,60 +485,6 @@ impl Mob {
         !leaves && !self.is_dead() && !self.discard
     }
 
-    pub fn uuid(&self) -> u128 {
-        UUID_PREFIX | self.id as u128
-    }
-
-    fn flags(&self) -> i8 {
-        if self.burning > 0 { FLAG_ON_FIRE } else { 0 }
-    }
-
-    fn living_flags(&self) -> i8 {
-        if self.bow.drawing.is_some() {
-            LIVING_USING_ITEM
-        } else {
-            0
-        }
-    }
-
-    fn mob_flags(&self) -> i8 {
-        if self.aggressive { MOB_AGGRESSIVE } else { 0 }
-    }
-
-    fn equipment_payload(&self) -> Option<Vec<u8>> {
-        self.gear.as_ref()?.payload(self.id)
-    }
-
-    /// A spider pushing into a wall goes up it.
-    fn climbing(&self) -> i8 {
-        if self.kind == MobKind::Spider && self.blocked && !self.is_dead() {
-            SPIDER_CLIMBING
-        } else {
-            0
-        }
-    }
-
-    /// Data entries for the flags that changed since they were last sent.
-    fn changed_entries(&mut self) -> Vec<EntityDataEntry> {
-        let mut entries = Vec::new();
-        let mut note = |index, value: i8, sent: &mut i8| {
-            if value != *sent {
-                *sent = value;
-                entries.push(EntityDataEntry {
-                    index,
-                    value: EntityDataValue::Byte(value),
-                });
-            }
-        };
-        let (fire, living, mob) = (self.flags(), self.living_flags(), self.mob_flags());
-        note(FLAGS_INDEX, fire, &mut self.sent_flags);
-        note(LIVING_FLAGS_INDEX, living, &mut self.sent_living_flags);
-        note(MOB_FLAGS_INDEX, mob, &mut self.sent_mob_flags);
-        let climbing = self.climbing();
-        note(SPIDER_FLAGS_INDEX, climbing, &mut self.sent_climbing);
-        entries
-    }
-
     fn forget(&mut self) {
         self.target = None;
         self.grudge = false;
@@ -565,191 +502,6 @@ impl Mob {
         self.target = Some(player);
         self.grudge = true;
         self.unseen = 0;
-    }
-
-    fn health_entry(&self) -> EntityDataEntry {
-        EntityDataEntry {
-            index: HEALTH_INDEX,
-            value: EntityDataValue::Float(self.health),
-        }
-    }
-
-    /// The entries that differ from the defaults: what a real server sends at spawn.
-    fn spawn_entries(&self) -> Vec<EntityDataEntry> {
-        let mut entries = Vec::new();
-        if self.flags() != 0 {
-            entries.push(EntityDataEntry {
-                index: FLAGS_INDEX,
-                value: EntityDataValue::Byte(self.flags()),
-            });
-        }
-        if self.living_flags() != 0 {
-            entries.push(EntityDataEntry {
-                index: LIVING_FLAGS_INDEX,
-                value: EntityDataValue::Byte(self.living_flags()),
-            });
-        }
-        entries.push(self.health_entry());
-        self.farm_entries(&mut entries);
-        if self.mob_flags() != 0 {
-            entries.push(EntityDataEntry {
-                index: MOB_FLAGS_INDEX,
-                value: EntityDataValue::Byte(self.mob_flags()),
-            });
-        }
-        if self.climbing() != 0 {
-            entries.push(EntityDataEntry {
-                index: SPIDER_FLAGS_INDEX,
-                value: EntityDataValue::Byte(self.climbing()),
-            });
-        }
-        if self.kind == MobKind::Creeper && self.swelling {
-            entries.push(EntityDataEntry {
-                index: CREEPER_SWELL_INDEX,
-                value: EntityDataValue::Int(1),
-            });
-        }
-        entries
-    }
-
-    fn data_payload(&self, entries: Vec<EntityDataEntry>) -> Option<Vec<u8>> {
-        (SetEntityData {
-            entity_id: self.id,
-            entries,
-        })
-        .encode()
-        .ok()
-    }
-
-    /// The packets that show this mob to a client that has not seen it.
-    fn spawn_payloads(&self, ids: &EntityIds) -> Vec<Vec<u8>> {
-        let spawn = (SpawnEntity {
-            entity_id: self.id,
-            uuid: self.uuid(),
-            kind: ids.mob(self.kind),
-            // The next move counts from here, for somebody who joins as well.
-            position: self.sent_position,
-            velocity: LpVec3([0.0; 3]),
-            pitch: angle_byte(self.pitch),
-            yaw: angle_byte(self.yaw),
-            head_yaw: angle_byte(self.head_yaw),
-            data: 0,
-        })
-        .encode()
-        .ok();
-        spawn
-            .into_iter()
-            .chain(self.data_payload(self.spawn_entries()))
-            .chain(self.equipment_payload())
-            .collect()
-    }
-
-    /// Position, rotation and head packets for what changed since the last sync.
-    fn sync_payloads(&mut self) -> Vec<Vec<u8>> {
-        let before = quantized(self.sent_position);
-        let after = quantized(self.position);
-        let yaw = angle_byte(self.yaw);
-        let pitch = angle_byte(self.pitch);
-        let head = angle_byte(self.head_yaw);
-        let moved = before != after;
-        let rotated = yaw != self.sent_yaw || pitch != self.sent_pitch;
-        let mut payloads = Vec::new();
-        // The real server sends the velocity first whenever it changed since the last one it sent
-        // (traces/1.21.11-mobs-ai: on about two thirds of the move ticks of a walking mob).
-        let change: f64 = self
-            .velocity
-            .iter()
-            .zip(self.sent_velocity)
-            .map(|(a, b)| (a - b) * (a - b))
-            .sum();
-        if change > 1.0e-7 {
-            self.sent_velocity = self.velocity;
-            payloads.extend(self.motion_payload());
-        }
-        let overflow = moved
-            && after
-                .iter()
-                .zip(before)
-                .any(|(a, b)| (a - b).abs() > MAX_QUANTIZED_DELTA);
-        if overflow {
-            payloads.extend(
-                (TeleportEntity {
-                    entity_id: self.id,
-                    position: self.position,
-                    motion: self.velocity,
-                    yaw: self.yaw,
-                    pitch: self.pitch,
-                    relative: 0,
-                    on_ground: self.on_ground,
-                })
-                .encode()
-                .ok(),
-            );
-        } else {
-            let delta: Vec<i16> = after
-                .iter()
-                .zip(before)
-                .map(|(a, b)| (a - b) as i16)
-                .collect();
-            let packet = match (moved, rotated) {
-                (true, true) => (MoveEntityPosRot {
-                    entity_id: self.id,
-                    dx: delta[0],
-                    dy: delta[1],
-                    dz: delta[2],
-                    yaw,
-                    pitch,
-                    on_ground: self.on_ground,
-                })
-                .encode()
-                .ok(),
-                (true, false) => (MoveEntityPos {
-                    entity_id: self.id,
-                    dx: delta[0],
-                    dy: delta[1],
-                    dz: delta[2],
-                    on_ground: self.on_ground,
-                })
-                .encode()
-                .ok(),
-                (false, true) => (MoveEntityRot {
-                    entity_id: self.id,
-                    yaw,
-                    pitch,
-                    on_ground: self.on_ground,
-                })
-                .encode()
-                .ok(),
-                (false, false) => None,
-            };
-            payloads.extend(packet);
-        }
-        if head != self.sent_head {
-            payloads.extend(
-                (RotateHead {
-                    entity_id: self.id,
-                    head_yaw: head,
-                })
-                .encode()
-                .ok(),
-            );
-        }
-        if moved {
-            self.sent_position = self.position;
-        }
-        self.sent_yaw = yaw;
-        self.sent_pitch = pitch;
-        self.sent_head = head;
-        payloads
-    }
-
-    fn motion_payload(&self) -> Option<Vec<u8>> {
-        (SetEntityMotion {
-            entity_id: self.id,
-            velocity: LpVec3(self.velocity),
-        })
-        .encode()
-        .ok()
     }
 
     fn centre(&self) -> [f64; 3] {

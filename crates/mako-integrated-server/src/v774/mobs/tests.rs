@@ -1,13 +1,19 @@
 use std::collections::HashSet;
 
+use mako_protocol::v774::entities::clientbound::{MoveEntityPosRot, SetEntityMotion};
 use mako_protocol::v774::hud::clientbound::Sound;
 use mako_protocol::v774::slot::clientbound::SetEquipment;
 
+use super::packets::{
+    FLAG_ON_FIRE, FLAGS_INDEX, LIVING_FLAGS_INDEX, MOB_AGGRESSIVE, MOB_FLAGS_INDEX,
+    SPIDER_FLAGS_INDEX,
+};
 use super::*;
 use crate::v774::world::{FlatBlocks, ServerWorld};
 use mako_world_v774::Dimension;
 
 mod movement;
+mod packets;
 mod sounds;
 
 const BLOCKS: &[u8] = br#"{
@@ -143,29 +149,6 @@ fn every_kind_is_known_by_its_name() {
     for kind in MobKind::ALL {
         assert_eq!(MobKind::from_name(kind.name()), Some(kind));
     }
-}
-
-#[test]
-fn a_spawned_mob_sends_its_entity_and_only_its_health() {
-    let mut mobs = quiet();
-    let (id, payloads) = mobs.spawn(MobKind::Pig, [0.5, 70.0, 0.5], 90.0);
-    assert_eq!(
-        ids(&payloads),
-        vec![SpawnEntity::ID, SetEntityData::ID],
-        "an entity and its non-default data, as in the real traces"
-    );
-    // The real server's data packet for a mob with AI: its health only (here 10.0), the
-    // float serializer id 3 at index 9.
-    let mut want = Vec::new();
-    mako_protocol::codec::write_var_int(&mut want, SetEntityData::ID);
-    mako_protocol::codec::write_var_int(&mut want, id);
-    want.extend([0x09, 0x03, 0x41, 0x20, 0x00, 0x00, 0xff]);
-    assert_eq!(payloads[1], want);
-    let spawn = SpawnEntity::decode(&payloads[0]).unwrap();
-    assert_eq!(spawn.kind, EntityIds::default().mob(MobKind::Pig));
-    assert_eq!(spawn.position, [0.5, 70.0, 0.5]);
-    assert_eq!(spawn.yaw, angle_byte(90.0));
-    assert_eq!(spawn.head_yaw, angle_byte(90.0));
 }
 
 #[test]
@@ -697,20 +680,6 @@ fn an_animal_that_comes_back_stays_where_it_is_shown() {
         .find_map(|p| SpawnEntity::decode(p).ok());
     assert_eq!(spawn.unwrap().position, [0.8, 64.0, 0.5]);
     assert!(mobs.list[0].id == id && mobs.list[0].sync_payloads().is_empty());
-}
-
-/// A mob is told every few ticks, and somebody can join in between.
-#[test]
-fn who_joins_sees_a_walking_mob_where_the_others_see_it() {
-    let mut mobs = quiet();
-    mobs.spawn(MobKind::Cow, [0.5, 64.0, 0.5], 0.0);
-    mobs.list[0].position[0] += 0.5;
-    let shown = mobs.announce();
-    let shown = shown.iter().find_map(|p| SpawnEntity::decode(p).ok());
-    let told = mobs.list[0].sync_payloads();
-    let moved = told.iter().find_map(|p| MoveEntityPos::decode(p).ok());
-    let steps = f64::from(moved.unwrap().dx) / 4096.0;
-    assert_eq!(shown.unwrap().position[0] + steps, 1.0);
 }
 
 #[test]
