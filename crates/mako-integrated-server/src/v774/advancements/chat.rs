@@ -49,3 +49,40 @@ fn styled(text: &Nbt, more: Vec<(&str, Nbt)>) -> Nbt {
     fields.extend(more.into_iter().map(|(name, value)| (name.into(), value)));
     Nbt::Compound(fields)
 }
+
+#[cfg(test)]
+mod tests {
+    use mako_world_v774::ItemRegistry;
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_challenge_has_its_own_line_and_colour() {
+        let items = ItemRegistry::from_items_report(br#"{"minecraft:stone": {}}"#).unwrap();
+        let line = |more: serde_json::Value| {
+            let mut display = json!({
+                "icon": {"id": "minecraft:stone"},
+                "title": {"translate": "t"},
+                "description": {"translate": "d"}
+            });
+            let more = more.as_object().unwrap().clone();
+            display.as_object_mut().unwrap().extend(more);
+            let criteria = json!({"c": {"trigger": "minecraft:impossible"}});
+            let file = json!({"criteria": criteria, "display": display});
+            let files = [("a:b".to_owned(), file.to_string().into_bytes())];
+            let all = Advancements::read(&files, &items, &mut |_| None);
+            all.announcement("a:b", string("Somebody"))
+        };
+        let challenge = line(json!({"frame": "challenge"})).unwrap();
+        let text = |nbt: Option<&Nbt>| nbt.and_then(Nbt::as_str).map(str::to_owned);
+        let key = text(challenge.get("translate")).unwrap();
+        assert_eq!(key, "chat.type.advancement.challenge");
+        let Some(Nbt::List(with)) = challenge.get("with") else {
+            panic!("{challenge:?}");
+        };
+        assert_eq!(with[0], string("Somebody"));
+        assert_eq!(text(with[1].get("color")).unwrap(), "dark_purple");
+        assert!(line(json!({"announce_to_chat": false})).is_none());
+    }
+}

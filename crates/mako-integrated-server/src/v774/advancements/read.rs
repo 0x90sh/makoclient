@@ -266,6 +266,9 @@ fn arrives(entry: &Entry) -> bool {
 fn display(raw: RawDisplay, items: &ItemRegistry) -> Result<AdvancementDisplay, String> {
     let item = items.index(&raw.icon.id);
     let item = item.ok_or_else(|| format!("there is no item {}", raw.icon.id))?;
+    if raw.icon.count < 1 {
+        return Err("its icon is empty".into());
+    }
     let flags = [
         (raw.background.is_some(), FLAG_BACKGROUND),
         (raw.show_toast, FLAG_TOAST),
