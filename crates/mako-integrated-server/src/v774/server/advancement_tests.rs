@@ -13,13 +13,14 @@ use serde_json::json;
 use super::super::advancements::{Advancements, SavedAdvancements};
 use super::super::guests::Guest as Known;
 use super::super::save::{SavesV774, WorldTypeV774, read_player};
-use super::hostile_tests::{OWNER, Server, command, config};
+use super::hostile_tests::{Guest, OWNER, Server, command, config};
 use super::*;
 use crate::save::GameMode;
 
 const GUEST: u64 = 2;
 /// The score among the entity data of a player.
 const SCORE: u8 = 18;
+const TASK: &str = "chat.type.advancement.task";
 
 fn with_advancements() -> ServerConfig {
     let config = config();
@@ -90,7 +91,6 @@ fn heard(packets: &Receiver<Vec<u8>>) -> Vec<String> {
 
 #[test]
 fn everybody_hears_of_it_and_only_the_player_gets_it() {
-    const TASK: &str = "chat.type.advancement.task";
     let mut server = Server::new(with_advancements());
     let known = Known::new("Guest".into(), None);
     let guest = server.guest_known(known, GUEST, PlayerMode::Survival, true);
@@ -144,22 +144,76 @@ fn without_files_nothing_is_sent() {
     assert!(heard(&server.owner).is_empty());
 }
 
-/// A player file over 1 MiB would not open any more.
 #[test]
-fn strange_entries_and_a_full_inventory_fit_into_the_player_file() {
+fn what_was_reached_is_told_once_and_an_old_file_counts_what_is_there() {
+    let (_root, mut server) = saved_world();
+    let visit = |server: &mut Server| {
+        let known = Known::new("Guest".into(), None);
+        server.guest_known(known, GUEST, PlayerMode::Survival, true)
+    };
+    let told = |guest: &Guest| {
+        let mut told = heard(&guest.rx);
+        told.retain(|what| !what.ends_with("points") && !what.starts_with("Int"));
+        told
+    };
+    let all = "true a:root a:child";
+
+    let guest = visit(&mut server);
+    server.send(OWNER, &command("give Guest minecraft:stone"));
+    server.send(OWNER, &command("give Guest minecraft:stick"));
+    server.state.tick();
+    assert_eq!(told(&guest), [TASK, TASK, all]);
+    let file = server.session(GUEST).file();
+    server.state.leave(GUEST);
+
+    let guest = visit(&mut server);
+    server.state.tick();
+    assert_eq!(told(&guest), [all], "nothing is told twice");
+    server.state.leave(GUEST);
+
+    let save = server.state.save.as_ref().unwrap();
+    let mut data = save.load_player(file).unwrap().unwrap();
+    let reached = data.advancements.take().unwrap();
+    assert!(reached.keys().eq(["a:child", "a:root"]));
+    save.write_player(file, &data).unwrap();
+    let guest = visit(&mut server);
+    server.state.tick();
+    assert_eq!(told(&guest), [TASK, TASK, all], "as on the first visit");
+
+    server.send(OWNER, &command("kill Guest"));
+    for _ in 0..5 {
+        server.state.tick();
+    }
+    let session = server.session(GUEST);
+    assert!(session.vitals().dead);
+    let mut slots = session.inventory().player_slots.iter();
+    assert!(slots.all(Slot::is_empty));
+    let saved = session.saved_advancements().unwrap();
+    assert!(saved.keys().eq(["a:child", "a:root"]));
+    assert!(told(&guest).is_empty());
+}
+
+fn saved_world() -> (tempfile::TempDir, Server) {
     let root = tempfile::tempdir().unwrap();
     let saves = SavesV774::new(Some(root.path().to_owned()));
     let kind = WorldTypeV774::Flat;
     let (folder, _) = saves
-        .create("Full", 1, GameMode::Survival, kind, 1)
+        .create("World", 1, GameMode::Survival, kind, 1)
         .unwrap();
     let config = with_advancements();
     let (blocks, items) = (config.blocks.clone(), config.items.clone());
-    let stone = i32::from(items.index("minecraft:stone").unwrap());
     let target = saves.open_locked(&folder, blocks, items).unwrap();
-    let dir = target.dir().to_owned();
     let mut server = Server::new(config);
     server.state.save = Some(target);
+    (root, server)
+}
+
+/// A player file over 1 MiB would not open any more.
+#[test]
+fn strange_entries_and_a_full_inventory_fit_into_the_player_file() {
+    let (_root, mut server) = saved_world();
+    let dir = server.state.save.as_ref().unwrap().dir().to_owned();
+    let stone = server.state.config.items.index("minecraft:stone").unwrap();
     let join = |server: &mut Server| {
         let known = Known::new("Guest".into(), None);
         server.guest_known(known, GUEST, PlayerMode::Creative, true)
@@ -189,7 +243,7 @@ fn strange_entries_and_a_full_inventory_fit_into_the_player_file() {
         let name = Nbt::String("n".repeat(15_500));
         let item = Slot {
             count: 1,
-            item_id: stone,
+            item_id: i32::from(stone),
             added: vec![DataComponent::CustomName(name)],
             removed: Vec::new(),
         };
