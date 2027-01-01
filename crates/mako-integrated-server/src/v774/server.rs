@@ -34,6 +34,8 @@ mod pause_tests;
 mod players;
 mod stoves;
 #[cfg(test)]
+mod support_tests;
+#[cfg(test)]
 mod window_tests;
 
 use self::line::{Entrance, Outlet, Queue};
