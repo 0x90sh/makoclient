@@ -15,7 +15,7 @@ use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
 use mako_protocol::v774::hud::clientbound::{DamageEvent, TakeItemEntity};
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::play::BlockPos;
-use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate};
+use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::block_sounds::use_event;
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
@@ -25,6 +25,7 @@ mod block_tests;
 #[cfg(test)]
 mod chat_tests;
 mod farm;
+mod happened;
 #[cfg(test)]
 mod hostile_tests;
 mod lids;
@@ -39,8 +40,8 @@ mod stoves;
 mod window_tests;
 
 use self::line::{Entrance, Outlet, Queue};
+use super::block_ticks::How;
 use super::chests::ChestStore;
-use super::doubled;
 use super::falling::{Around, FallingBlocks, MAX_FALLING};
 use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
 use super::item_data::{Budget, to_saved};
@@ -314,6 +315,7 @@ impl LocalServer {
             world.set_light_opacity(super::world::light_opacity(&config.blocks));
             world.set_registry(config.blocks.clone());
         }
+        world.set_items(config.items.clone());
         let (inbox, rx) = crossbeam_channel::unbounded();
         let thread = std::thread::Builder::new()
             .name("mako-integrated-server-v774".into())
@@ -622,6 +624,7 @@ impl State {
             kind: self.config.entity_ids().falling_block,
         };
         let fallen = self.falling.tick(&mut around, most);
+        self.send_happened();
         self.broadcast(&fallen.payloads);
         fallen.drops
     }
@@ -762,25 +765,10 @@ impl State {
             self.broadcast(&out.broadcast);
         }
         self.spawn_drops(out.drops);
-        for (cell, state) in out.blocks {
-            let pos = BlockPos {
-                x: cell[0],
-                y: cell[1],
-                z: cell[2],
-            };
-            let held = self.set_block(pos, state).into_iter();
-            let drops = held.map(|stack| ItemDrop {
-                stack,
-                position: [
-                    f64::from(cell[0]) + 0.5,
-                    f64::from(cell[1]) + 0.25,
-                    f64::from(cell[2]) + 0.5,
-                ],
-                velocity: [0.0, 0.2, 0.0],
-                pickup_delay: super::items::BLOCK_PICKUP_DELAY,
-            });
-            self.spawn_drops(drops.collect());
+        for ([x, y, z], state) in out.blocks {
+            self.world.change((x, y, z), state, How::ALL);
         }
+        self.send_happened();
         let blast_hits: Vec<(i32, [f64; 3], f64)> = out
             .hits
             .iter()
@@ -1084,9 +1072,6 @@ impl State {
                     let key = (button.x, button.y, button.z);
                     self.pressed.entry(key).or_insert(due);
                 }
-                if let Some(broken) = out.broken.take() {
-                    self.close_windows(broken);
-                }
                 if let Some(clicked) = out.bed.take() {
                     self.use_bed(id, clicked, &mut out);
                 }
@@ -1117,6 +1102,7 @@ impl State {
                         }
                     }
                 }
+                self.send_happened();
                 self.broadcast(&out.broadcast);
                 self.broadcast_except(id, &out.others);
                 self.spawn_drops(std::mem::take(&mut out.drops));
@@ -1139,34 +1125,9 @@ impl State {
         }
     }
 
-    /// Puts a block into the world. What the one before held is handed back when another kind of
-    /// block takes its place; a chest that only turns keeps it (`1.21.11-setblock-contents`).
-    fn set_block(&mut self, pos: BlockPos, state: u32) -> Vec<Slot> {
-        let before = self.world.block(pos.x, pos.y, pos.z);
-        if self.world.set_block(pos.x, pos.y, pos.z, state)
-            && let Ok(payload) = (BlockUpdate {
-                location: pos,
-                block_state: state as i32,
-            })
-            .encode()
-        {
-            self.broadcast(&[payload]);
-        }
-        self.block_changed(pos, before, state)
-    }
-
-    /// What follows from a new block at `pos` for what was there.
-    fn block_changed(&mut self, pos: BlockPos, before: Option<u32>, state: u32) -> Vec<Slot> {
-        // Half a chest without the other is a whole one again, whoever took the other away.
-        for (at, single) in doubled::left_alone(&self.config.blocks, &mut self.world, pos) {
-            self.set_block(at, single);
-        }
-        let kind =
-            |state: Option<u32>| state.and_then(|state| self.config.blocks.short_name(state));
-        if kind(before) == kind(Some(state)) {
-            return Vec::new();
-        }
-        self.empty(pos)
+    fn set_block(&mut self, BlockPos { x, y, z }: BlockPos, state: u32) {
+        self.world.change((x, y, z), state, How::ALL);
+        self.send_happened();
     }
 
     fn release_buttons(&mut self, all: bool) {
@@ -1193,7 +1154,7 @@ impl State {
             let Some(off) = blocks.with_property(state, "powered", "false") else {
                 continue;
             };
-            drop(self.set_block(BlockPos { x, y, z }, off));
+            self.set_block(BlockPos { x, y, z }, off);
             let event = use_event(name, "button", false).replace("click_on", "click_off");
             let sound = named_sound_payload(
                 &event,
@@ -1343,7 +1304,9 @@ impl State {
             target.meta.over = true;
         }
         let mut out = Output::default();
-        if peer.session.wake(&mut self.world, &mut out).is_ok() {
+        let woken = peer.session.wake(&mut self.world, &mut out);
+        self.send_happened();
+        if woken.is_ok() {
             self.broadcast(&out.broadcast);
         }
         peer.session.put_away(&mut out);
@@ -1514,6 +1477,7 @@ impl State {
             }
         }
         self.stream_to_guests();
+        self.send_happened();
         self.broadcast(&broadcasts);
         for (id, payloads) in others {
             self.broadcast_except(id, &payloads);
@@ -1665,7 +1629,11 @@ impl State {
                 self.leave(id);
                 self.update_lids(false);
             }
-            Inbound::SetBlock(pos, state) => drop(self.set_block(pos, state)),
+            Inbound::SetBlock(pos, state) => {
+                // Makes the chunk: nobody may have been there.
+                self.world.block(pos.x, pos.y, pos.z);
+                self.set_block(pos, state);
+            }
             Inbound::GetBlock(x, y, z, reply) => {
                 let _ = reply.send(self.world.block(x, y, z));
             }
@@ -1804,7 +1772,9 @@ mod tests {
     use super::*;
     use crate::save::GameMode;
 
-    pub(super) fn state_with(config: ServerConfig, world: ServerWorld) -> State {
+    pub(super) fn state_with(config: ServerConfig, mut world: ServerWorld) -> State {
+        world.set_registry(config.blocks.clone());
+        world.set_items(config.items.clone());
         State {
             items: ItemEntities::new(),
             mobs: Mobs::new(1),

@@ -505,6 +505,7 @@ impl State {
                         peer.session.break_open(before, held, pos, out)?;
                     }
                 }
+                self.forget_held(pos, before, state);
                 self.set_block(pos, state);
                 let with = at.map(Nbt::Int).to_vec();
                 one(tr("commands.setblock.success", with))

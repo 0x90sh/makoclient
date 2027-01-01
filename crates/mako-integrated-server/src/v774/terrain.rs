@@ -787,6 +787,14 @@ impl TerrainWorld {
         )
     }
 
+    /// The block there, without making its chunk when that is not loaded.
+    pub(super) fn loaded_block(&self, x: i32, y: i32, z: i32) -> Option<BlockState> {
+        let index = self.section_index(y)?;
+        let local_y = (y - self.dimension.min_y) as usize & 15;
+        let section = self.chunks.get(&(x >> 4, z >> 4))?.get(index)?;
+        Some(section.get((x & 15) as usize, local_y, (z & 15) as usize))
+    }
+
     pub fn set_block(&mut self, x: i32, y: i32, z: i32, state: BlockState) -> bool {
         let Some(index) = self.section_index(y) else {
             return false;

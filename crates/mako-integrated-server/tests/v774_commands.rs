@@ -277,9 +277,14 @@ fn a_fill_reaches_the_client_section_by_section() {
         .filter(|p| packet_id(p).unwrap() == SectionBlocksUpdate::ID)
         .map(|p| SectionBlocksUpdate::decode(p).unwrap())
         .collect();
-    assert_eq!(sections.len(), 8);
+    // The eighth has only one block. None of the 3,050 recorded packets for a section has less than two.
+    assert_eq!(sections.len(), 7);
+    let alone = came
+        .iter()
+        .filter(|p| packet_id(p).unwrap() == play_cb::BlockUpdate::ID);
+    assert_eq!(alone.count(), 1);
     let blocks = sections.iter().map(|section| section.records.len());
-    assert_eq!(blocks.sum::<usize>(), 27);
+    assert_eq!(blocks.sum::<usize>(), 26);
     let state = |at: i32| server.block(at, at, at).unwrap().unwrap();
     assert_eq!([-1, 0, 1].map(state), [3, 0, 3]);
     server.shutdown().unwrap();

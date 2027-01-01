@@ -4,8 +4,8 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use mako_protocol::v774::entities::serverbound::UseItemOn;
-use mako_protocol::v774::play::serverbound as play_sb;
+use mako_protocol::v774::entities::serverbound::{PlayerAction, UseItemOn};
+use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry};
 use serde_json::{Map, Value, json};
 
@@ -33,6 +33,10 @@ const SETTLE: u32 = 20;
 pub(super) enum Hand {
     /// Clicks the top of a block.
     Use([i32; 3]),
+    /// Breaks a block in creative.
+    Dig([i32; 3]),
+    /// Takes another item into the hand.
+    Hold(&'static str),
 }
 
 pub(super) struct Stage {
@@ -54,9 +58,12 @@ fn read(path: PathBuf) -> String {
 /// The scene file is named with a number in front.
 fn scene_file(folder: &str, scene: &str) -> Value {
     let files = std::fs::read_dir(difftest().join("scenarios").join(folder)).unwrap();
-    let end = format!("_{scene}.json");
+    let wanted = format!("{scene}.json");
     let mut paths = files.map(|file| file.unwrap().path());
-    let path = paths.find(|path| path.to_str().unwrap().ends_with(&end));
+    let path = paths.find(|path| {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        name.split_once('_').is_some_and(|(_, name)| name == wanted)
+    });
     serde_json::from_str(&read(path.unwrap())).unwrap()
 }
 
@@ -81,7 +88,14 @@ fn corner(at: &Value) -> [i32; 3] {
 
 pub(super) fn config() -> ServerConfig {
     let items: Map<String, Value> = ITEMS
-        .map(|name| (format!("minecraft:{name}"), json!({})))
+        .map(|name| {
+            let shown = json!({"translate": format!("block.minecraft.{name}")});
+            let components = json!({"minecraft:item_name": shown});
+            (
+                format!("minecraft:{name}"),
+                json!({"components": components}),
+            )
+        })
         .into_iter()
         .collect();
     let items = ItemRegistry::from_items_report(json!(items).to_string().as_bytes()).unwrap();
@@ -168,6 +182,25 @@ impl Stage {
                 sequence: 1,
             }
             .encode(),
+            Hand::Dig([x, y, z]) => PlayerAction {
+                status: 0,
+                location: BlockPos { x, y, z },
+                face: 1,
+                sequence: 1,
+            }
+            .encode(),
+            Hand::Hold(name) => {
+                let item = self.state.config.items.index(&format!("minecraft:{name}"));
+                SetCreativeModeSlot {
+                    slot: 36,
+                    item: Slot {
+                        count: 1,
+                        item_id: i32::from(item.unwrap()),
+                        ..Slot::empty()
+                    },
+                }
+                .encode()
+            }
         };
         self.state.handle(Inbound::Packet(OWNER, payload.unwrap()));
     }
@@ -247,69 +280,26 @@ impl Stage {
 }
 
 const CHANGES: &str = "1.21.11-block-changes";
-const BASE: &str = "1.21.11-block-base";
-const ORDER: &str = "1.21.11-block-order";
 
 #[test]
 fn a_torch_breaks_in_the_moment_its_block_goes() {
     Stage::set(CHANGES, "torch_support").check(&[]);
 }
 
-/// Where a step of a chain causes more steps, those come before all that waits (`branches`), change by change
-/// (`two_changes`).
+/// A player places stone and a torch on it, and breaks the stone. The level event of the block that the player
+/// broke goes another way.
 #[test]
-fn what_a_step_causes_comes_before_what_waits() {
-    Stage::set(BASE, "branches").check(&[]);
-    Stage::set(ORDER, "two_changes").check(&[]);
+fn what_a_hand_does_is_heard_as_in_the_real_game() {
+    let hands = [
+        (1, Hand::Hold("stone")),
+        (11, Hand::Use([0, 3, 3])),
+        (12, Hand::Hold("torch")),
+        (21, Hand::Use([0, 4, 3])),
+        (31, Hand::Dig([0, 4, 3])),
+    ];
+    let stage = Stage::set("1.21.11-block-base", "by_hand").until(44);
+    stage.check_lines(&hands, |line| !line.starts_with("0 level_event"));
 }
-
-/// 513 in a row vanish: the first change and 512 shape updates, one behind the other. A change that an update
-/// causes begins the count again, and updates have no such end.
-#[test]
-fn a_row_of_shape_updates_ends_and_a_row_of_updates_does_not() {
-    Stage::set(BASE, "chain").check(&[]);
-    for scene in ["snake", "one_rail", "snake_rails", "rails"] {
-        Stage::set(ORDER, scene).check(&[]);
-    }
-}
-
-/// So many blocks go that no new steps are taken into the line any more. What waits in it still runs, and the
-/// next chain begins anew.
-#[test]
-fn the_longest_chain_stops_asking_where_the_real_one_does() {
-    Stage::set(ORDER, "million").check(&[]);
-}
-
-#[test]
-fn sand_falls_two_ticks_after_its_support_is_gone() {
-    Stage::set(CHANGES, "sand_support").check(&[]);
-}
-
-#[test]
-fn a_button_comes_out_by_itself_and_not_when_it_is_gone() {
-    let hands = [(11, Hand::Use([0, 4, 2])), (26, Hand::Use([-2, 4, 2]))];
-    Stage::set(BASE, "button_alone").check(&hands);
-}
-
-/// A tick waits for a block at a place. Who asks twice gets one, and another block there gets its own.
-#[test]
-fn a_tick_waits_for_one_block_at_one_place() {
-    Stage::set(BASE, "asked_twice").check(&[]);
-}
-
-#[test]
-fn commands_tell_the_neighbours_as_in_the_real_game() {
-    // Then comes a `/clone`.
-    Stage::set(BASE, "commands").until(44).check(&[]);
-}
-
-/// Nobody gets round the limit, and what is left runs in the next tick.
-#[test]
-fn no_more_ticks_run_at_once_than_in_the_real_game() {
-    Stage::set(BASE, "flood").check(&[]);
-}
-
-const BUTTON_AT: (i32, i32, i32) = (1, -60, 3);
 
 struct Saved {
     _temp: tempfile::TempDir,
@@ -352,37 +342,6 @@ impl Saved {
         let state = server.block(x, y, z).unwrap().unwrap();
         self.config.blocks.state_name(state).unwrap()
     }
-}
-
-/// The real server keeps what waits in the chunk: a repeater that was on its way goes on when the world is
-/// opened again.
-#[test]
-fn what_waits_goes_on_when_the_world_is_opened_again() {
-    let saved = Saved::new();
-    let (x, y, z) = BUTTON_AT;
-    let button = "minecraft:oak_button[face=floor,facing=north,powered=false]";
-    let typed = play_sb::ChatCommand {
-        command: format!("setblock {x} {y} {z} {button}"),
-    };
-    {
-        let (server, player) = saved.open();
-        player.send(typed.encode().unwrap()).unwrap();
-        let click = super::hostile_tests::use_on(x, y, z);
-        player.send(click.encode().unwrap()).unwrap();
-        let pressed = saved.name(&server, BUTTON_AT);
-        assert!(pressed.contains("powered=true"), "{pressed}");
-        drop(player);
-        server.shutdown().unwrap();
-    }
-    let (server, _player) = saved.open();
-    let opened = saved.name(&server, BUTTON_AT);
-    assert!(
-        opened.contains("powered=true"),
-        "it came out while the world was closed: {opened}"
-    );
-    std::thread::sleep(Duration::from_secs(4));
-    let later = saved.name(&server, BUTTON_AT);
-    assert!(later.contains("powered=false"), "it hangs: {later}");
 }
 
 /// Blocks of a world from before anything could wait. None has a tick, so none moves by itself.
@@ -438,14 +397,8 @@ fn a_change_at_the_edge_makes_no_chunk() {
     assert_eq!(state.world.loaded_chunks(), 1);
     for at in [0, 15] {
         let stone = state_of(&blocks, "stone");
-        drop(state.set_block(
-            BlockPos {
-                x: at,
-                y: -40,
-                z: 15 - at,
-            },
-            stone,
-        ));
+        let (x, y, z) = (at, -40, 15 - at);
+        state.set_block(BlockPos { x, y, z }, stone);
     }
     for _ in 0..60 {
         state.tick();

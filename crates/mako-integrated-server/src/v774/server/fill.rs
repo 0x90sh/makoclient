@@ -1,13 +1,10 @@
 //! `/fill`: many blocks with one command (`1.21.11-own-worlds`, `09_fill`).
 
-use std::collections::BTreeMap;
-
-use mako_protocol::Packet;
 use mako_protocol::v774::nbt::Nbt;
-use mako_protocol::v774::play::clientbound::SectionBlocksUpdate;
-use mako_protocol::v774::play::{BlockPos, SectionBlockChange, SectionPos};
+use mako_protocol::v774::play::BlockPos;
 use mako_world_v774::AIR;
 
+use super::super::block_ticks::How;
 use super::super::commands::{Fill, Instead, Shape, tr};
 use super::super::session::{Output, Phase, SessionError};
 use super::State;
@@ -79,7 +76,6 @@ impl State {
             return Ok(Err(refuse("commands.fill.failed", Vec::new())));
         };
         let mut changed = 0;
-        let mut sections: BTreeMap<[i32; 3], Vec<[i32; 3]>> = BTreeMap::new();
         for y in low[1]..=high[1] {
             for z in low[2]..=high[2] {
                 for x in low[0]..=high[0] {
@@ -109,28 +105,13 @@ impl State {
                             peer.session.break_open(before, held, pos, out)?;
                         }
                     }
-                    self.world.set_block(x, y, z, wanted);
-                    drop(self.block_changed(pos, Some(before), wanted));
-                    sections.entry(at.map(|v| v >> 4)).or_default().push(at);
+                    self.forget_held(pos, before, wanted);
+                    self.world.change((x, y, z), wanted, How::ALL);
                     changed += 1;
                 }
             }
         }
-        let updates: Vec<Vec<u8>> = sections
-            .into_iter()
-            .filter_map(|([x, y, z], cells)| {
-                let section = SectionPos { x, y, z };
-                // Half a chest can have become a whole one after it was put there.
-                let now = cells.into_iter().filter_map(|at @ [x, y, z]| {
-                    let state = self.world.block(x, y, z)?;
-                    let [x, y, z] = at.map(|v| (v & 15) as u8);
-                    Some(SectionBlockChange { x, y, z, state })
-                });
-                let records = now.collect();
-                (SectionBlocksUpdate { section, records }).encode().ok()
-            })
-            .collect();
-        self.broadcast(&updates);
+        self.send_happened();
         if changed == 0 {
             return Ok(Err(refuse("commands.fill.failed", Vec::new())));
         }
@@ -143,9 +124,9 @@ impl State {
 mod tests {
     use std::collections::HashMap;
 
-    use super::super::BlockUpdate;
     use super::super::hostile_tests::{OWNER, Server, command, config};
     use super::*;
+    use crate::v774::block_ticks::shown as changed;
 
     /// Half a chest without the other becomes a whole one while the fill goes on.
     #[test]
@@ -157,16 +138,7 @@ mod tests {
         server.send(OWNER, &command(&fill));
         let mut shown = HashMap::new();
         for payload in server.owner.try_iter() {
-            if let Ok(update) = BlockUpdate::decode(&payload) {
-                shown.insert(update.location, update.block_state as u32);
-            } else if let Ok(update) = SectionBlocksUpdate::decode(&payload) {
-                let SectionPos { x, y, z } = update.section;
-                for block in update.records {
-                    let at = |section: i32, block: u8| section * 16 + i32::from(block);
-                    let (x, y, z) = (at(x, block.x), at(y, block.y), at(z, block.z));
-                    shown.insert(BlockPos { x, y, z }, block.state);
-                }
-            }
+            shown.extend(changed(&payload));
         }
         for x in 10..14 {
             let there = server.state.world.block(x, y, 2);
