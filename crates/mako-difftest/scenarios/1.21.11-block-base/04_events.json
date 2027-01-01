@@ -1,0 +1,36 @@
+{
+ "name": "events",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-10, 3, -6], "to": [18, 9, 24], "state": "minecraft:air"},
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"},
+  {"from": [6, 3, 2], "to": [10, 3, 8], "state": "minecraft:stone"},
+  {"from": [-4, 4, 5], "to": [-4, 4, 5], "state": "minecraft:note_block"},
+  {"from": [0, 4, 5], "to": [0, 4, 5], "state": "minecraft:note_block"},
+  {"from": [4, 4, 5], "to": [4, 4, 5], "state": "minecraft:note_block"},
+  {"from": [8, 4, 5], "to": [8, 4, 5], "state": "minecraft:repeater[facing=north,delay=1]"},
+  {"from": [8, 4, 6], "to": [8, 4, 6], "state": "minecraft:note_block"}
+ ],
+ "block_log": {
+  "box": [-5, 3, 3, 9, 6, 7],
+  "ticks": 45,
+  "at": [
+   {"tick": 5, "commands": ["setblock -4 4 4 redstone_block", "setblock -4 4 4 air", "setblock -4 4 4 redstone_block"]},
+   {"tick": 15, "commands": ["setblock 0 4 4 redstone_block", "setblock 0 4 5 stone"]},
+   {"tick": 25, "commands": ["setblock 4 4 4 redstone_block", "setblock 4 4 5 air", "setblock 4 4 5 note_block"]},
+   {"tick": 35, "commands": ["setblock 8 4 4 redstone_block"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 50, "keys": ""}
+ ]
+}

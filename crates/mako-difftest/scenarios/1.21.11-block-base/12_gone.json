@@ -1,0 +1,44 @@
+{
+ "name": "gone",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-10, 3, -6], "to": [18, 9, 24], "state": "minecraft:air"},
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"},
+  {"from": [-10, 3, 2], "to": [14, 3, 12], "state": "minecraft:stone"},
+  {"from": [-9, 4, 5], "to": [-9, 4, 5], "state": "minecraft:lever[face=floor,facing=north,powered=true]"},
+  {"from": [-5, 4, 5], "to": [-5, 4, 5], "state": "minecraft:lever[face=floor,facing=north,powered=true]"},
+  {"from": [-1, 4, 5], "to": [-1, 4, 5], "state": "minecraft:lever[face=floor,facing=north,powered=true]"},
+  {"from": [3, 4, 5], "to": [3, 4, 5], "state": "minecraft:lever[face=floor,facing=north,powered=true]"},
+  {"from": [7, 4, 5], "to": [7, 4, 5], "state": "minecraft:lever[face=floor,facing=north,powered=true]"},
+  {"from": [11, 4, 5], "to": [11, 4, 5], "state": "minecraft:redstone_torch"},
+  {"from": [-9, 4, 9], "to": [-9, 4, 9], "state": "minecraft:oak_slab[waterlogged=true]"},
+  {"from": [-5, 4, 9], "to": [-5, 4, 9], "state": "minecraft:oak_fence[waterlogged=true]"}
+ ],
+ "block_log": {
+  "box": [-10, 3, 3, 13, 6, 11],
+  "ticks": 60,
+  "updates": true,
+  "at": [
+   {"tick": 5, "commands": ["setblock -9 4 5 air destroy"]},
+   {"tick": 10, "commands": ["setblock -5 4 5 stone destroy"]},
+   {"tick": 15, "commands": ["setblock -1 4 5 air strict"]},
+   {"tick": 20, "commands": ["fill 3 4 5 4 4 5 dirt"]},
+   {"tick": 25, "commands": ["fill 7 4 5 7 4 5 air destroy"]},
+   {"tick": 30, "commands": ["fill 11 4 5 11 4 5 stone destroy"]},
+   {"tick": 35, "commands": ["setblock -8 4 9 stone"]},
+   {"tick": 40, "commands": ["setblock -4 4 9 stone"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 65, "keys": ""}
+ ]
+}

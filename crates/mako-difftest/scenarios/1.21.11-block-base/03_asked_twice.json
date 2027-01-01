@@ -1,0 +1,33 @@
+{
+ "name": "asked_twice",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-10, 3, -6], "to": [18, 9, 24], "state": "minecraft:air"},
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}
+ ],
+ "block_log": {
+  "box": [-5, 3, 3, 5, 8, 7],
+  "ticks": 50,
+  "at": [
+   {"tick": 5, "commands": ["setblock -3 6 5 sand"]},
+   {"tick": 6, "commands": ["setblock -3 6 5 gravel"]},
+   {"tick": 15, "commands": ["setblock 0 6 5 sand"]},
+   {"tick": 16, "commands": ["setblock 0 6 5 air"]},
+   {"tick": 25, "commands": ["setblock 3 6 5 sand"]},
+   {"tick": 26, "commands": ["setblock 3 6 5 air", "setblock 3 6 5 sand"]},
+   {"tick": 35, "commands": ["setblock 0 6 5 sand", "setblock 0 6 5 gravel", "setblock 0 6 5 sand"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 55, "keys": ""}
+ ]
+}
