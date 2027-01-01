@@ -106,7 +106,7 @@ class Unknown(Exception):
     """A component this file cannot read."""
 
 
-NUMBERS = {1: "max_stack_size", 2: "max_damage", 3: "damage", 19: "repair_cost"}
+NUMBERS = {1: "max_stack_size", 2: "max_damage", 3: "damage", 19: "repair_cost", 31: "enchantable"}
 
 
 def read_slot(data, i):
@@ -231,7 +231,8 @@ class Player:
                 key, value = struct.unpack(">hh", body[i:i + 4])
                 self.data[key] = value
                 if self.contents and self.contents[-1]["window"] == window:
-                    self.contents[-1]["data"][key] = value
+                    # Later ones are changes that came by themselves.
+                    self.contents[-1]["data"].setdefault(key, value)
             elif packet == 0x77:
                 self.chats.append(nbt(body, 1, body[0])[0])
             elif packet == 0x2B:
@@ -311,11 +312,18 @@ class Player:
             self.command(text)
         self.sync()
 
+    def value(self, start="commands.data.entity.query"):
+        """The last word of the next chat line of this kind."""
+        while True:
+            line = self.told()[0]
+            if line[0].startswith(start):
+                return line[-1]
+
     def get(self, path):
         """A value of the player's own data as text."""
         self.sync()
         self.command(f"data get entity @s {path}")
-        return self.told()[0][-1]
+        return self.value()
 
     def creative(self, slot, item, count=1):
         """Puts a plain stack into a slot of the own inventory, as the Creative Mode screen does."""
@@ -344,7 +352,7 @@ class Player:
         self.send(0x11, varint(self.window) + varint(-1) + struct.pack(">hb", slot, button) + varint(mode) + b"\0\0")
 
     def button(self, number):
-        self.send(0x10, varint(self.window) + struct.pack(">b", number))
+        self.send(0x10, varint(self.window) + varint(number))
 
     def rename(self, text):
         self.send(0x2F, string(text))
@@ -425,7 +433,7 @@ class World:
     def start(self):
         self.server = oracle.Server(self.jar, self.root)
         self.server.wait_for("Done (", 600)
-        for rule in ("log_admin_commands", "logAdminCommands", "advance_time", "doDaylightCycle"):
+        for rule in ("log_admin_commands", "advance_time", "block_drops", "show_advancement_messages"):
             self.server.send(f"gamerule {rule} false")
         # Commands and clicks are answered once a tick at the latest, so short ticks mean short waits.
         self.server.send("tick rate 5000")

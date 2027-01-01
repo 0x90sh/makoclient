@@ -64,7 +64,6 @@ def offers(world, samples, out):
         bot.creative(37, ids["lapis_lazuli"], 64)
         bot.click(1, 1, 2)
         bot.settle(2, 10)
-        bot.chats.clear()
         seed = int(bot.get("XpSeed"))
         for _ in range(per[shelves]):
             item, row = chance.choice(ITEMS), chance.randrange(3)
@@ -75,7 +74,7 @@ def offers(world, samples, out):
             bot.ask()
             bot.command("data get entity @s XpSeed")
             before, after = bot.answers(2, 2, 10)
-            then = int(bot.told()[0][-1])
+            then = int(bot.value())
             file.write(json.dumps([shelves, item, row, seed, before["data"], after["slots"][0], then, after["data"],
                                    before["slots"][0]["id"] == ids[item], after["slots"][1]["n"]]) + "\n")
             seed, done = then, done + 1
@@ -296,12 +295,16 @@ def survival(world, samples, out):
         attempt("creative, lapis, no levels", "creative", "diamond_sword", 10, 0, 0, row)
         attempt("already enchanted", "survival", "diamond_sword[enchantments={mending:1}]", 10, 60, 50, row)
         attempt("book", "survival", "book", 10, 60, 50, row)
-    for number in (3, 4, -1, 100):
-        attempt(f"button {number}", "survival", "diamond_sword", 10, 60, 50, number)
+    for number in (3, 4, 100, -1):
+        try:
+            attempt(f"button {number}", "survival", "diamond_sword", 10, 60, 50, number)
+        except ConnectionError as error:
+            tries.append({"case": f"button {number}", "thrown_out": str(error)})
+            bot = world.join("Cost")
+            sit(bot, x, y, z)
     result["tries"] = tries
     bot.command("scoreboard players get @s n")
     result["statistic"] = bot.told()[0]
-    bot.command("advancement grant @s only minecraft:nothing")
     # Closing with something in it, with room and with a full inventory.
     bot.run("item replace entity @s hotbar.0 with diamond_sword", "item replace entity @s hotbar.1 with lapis_lazuli 5")
     bot.click(0, 0, 2)

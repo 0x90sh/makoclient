@@ -13,8 +13,7 @@ import random
 import time
 
 import enchant
-from enchant import level, sit
-from player import Y
+from enchant import Y, level, sit
 
 AT = (30, Y, 20)
 MATERIAL = {
@@ -137,7 +136,7 @@ def cases(world, samples, out):
             bot.ask()
             before, after = bot.answers(2, 3, 1)
             bot.command("xp query @s levels")
-            paid = 100000 - int(bot.told()[0][-1])
+            paid = 100000 - int(bot.value("commands.experience.query.levels"))
             file.write(json.dumps([first, second, name, creative, before["slots"], before["data"][0], after["slots"], after["data"][0], paid],
                                   ensure_ascii=False) + "\n")
             done += 1
@@ -179,12 +178,16 @@ def wear(world, samples, out):
             bot.command(f"execute if block {x} {y} {z} {block}[facing=east]")
             bot.command(f"execute if block {x} {y} {z} {after}{'' if after == 'air' else '[facing=east]'}")
             bot.command("clear @s")
-            same, became, _ = bot.told(3)
+            answers = []
+            while len(answers) < 2:
+                line = bot.told()[0]
+                if line[0].startswith("commands.execute.conditional"):
+                    answers.append(line[0].endswith(".pass"))
             taken += 1
-            if "commands.execute.conditional.pass" in same:
+            if answers[0]:
                 continue
             hit += 1
-            gone += "commands.execute.conditional.pass" in became
+            gone += answers[1]
             bot.run(place + "air", place + f"{block}[facing=east]")
             bot.click(0, 0, 2)
             bot.click(1, 1, 2)
@@ -259,6 +262,19 @@ def rules(world, samples, out):
         bot.click(0, 0, 2)
         bot.click(1, 1, 2)
         bot.run("clear @s")
+
+    plain = attempt
+
+    def attempt(what, *more, **how):
+        """The same, but the server may throw the player out for it."""
+        nonlocal bot
+        try:
+            plain(what, *more, **how)
+        except ConnectionError as error:
+            tries.append({"case": what, "names": how.get("names"), "thrown_out": str(error)})
+            bot = world.join("Rules")
+            bot.run("clear @s")
+            sit(bot, *AT)
 
     sword, book = "iron_sword[damage=200]", "enchanted_book[stored_enchantments={sharpness:5}]"
     for levels in (4, 5, 6):
