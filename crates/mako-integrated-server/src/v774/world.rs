@@ -684,8 +684,6 @@ pub struct ServerWorld {
     registry: Option<Arc<BlockRegistry>>,
     block_entities: BlockEntities,
     pub(super) ticks: BlockTicks,
-    /// The blocks that changed since the last look at them.
-    changed: Vec<BlockKey>,
     /// The world has a block data file that this version cannot read and must not replace.
     foreign_block_data: bool,
     #[cfg(test)]
@@ -706,7 +704,6 @@ impl From<Ground> for ServerWorld {
             registry: None,
             block_entities: BlockEntities::default(),
             ticks: BlockTicks::default(),
-            changed: Vec::new(),
             foreign_block_data: false,
             #[cfg(test)]
             log: Default::default(),
@@ -938,13 +935,8 @@ impl ServerWorld {
         if set {
             let block = self.registry.as_ref().and_then(|r| r.short_name(state));
             self.block_data.block_changed((x, y, z), block);
-            self.changed.push((x, y, z));
         }
         set
-    }
-
-    pub(super) fn take_changed(&mut self) -> Vec<BlockKey> {
-        std::mem::take(&mut self.changed)
     }
 
     /// The names of the blocks, without which no block has or keeps data.
@@ -1048,10 +1040,10 @@ impl ServerWorld {
         if centres.is_empty() || !evicts() {
             return;
         }
-        let block_data = &self.block_data;
+        let (block_data, ticks) = (&self.block_data, &self.ticks);
         let near = |(x, z): (i32, i32)| {
             let close = |&(cx, cz): &(i32, i32)| (x - cx).abs().max((z - cz).abs()) <= keep;
-            centres.iter().any(close) || block_data.has_chunk((x, z))
+            centres.iter().any(close) || block_data.has_chunk((x, z)) || ticks.has_chunk((x, z))
         };
         match &mut self.ground {
             Ground::Flat(world) => world.evict_unedited(&near),

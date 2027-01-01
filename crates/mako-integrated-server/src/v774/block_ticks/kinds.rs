@@ -5,7 +5,9 @@ use super::Kind;
 
 pub(super) const ALL: &[&dyn Kind] = &[
     // Base
+    &super::buttons::Buttons,
     &super::chests::Chests,
+    &super::sand::Sand,
     &super::torches::Torches,
     // Fluids
 

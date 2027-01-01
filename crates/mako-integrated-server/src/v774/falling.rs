@@ -1,7 +1,6 @@
-//! Sand, gravel and the like that lose the block below them: they fall, and land as a block or,
-//! where none fits, as an item (`1.21.11-own-worlds`, `06_falling`).
+//! Blocks in the air, such as sand that lost the block below it (`block_ticks/sand.rs`): they land as a
+//! block or, where none fits, as an item (`1.21.11-own-worlds`, `06_falling`).
 //!
-//! Only a changed block and the one above it are looked at, so blocks nobody touches cost nothing.
 //! An anvil falls as well, but hurts nobody and takes no damage.
 
 use mako_physics_v774::collision::push_block_boxes;
@@ -28,7 +27,7 @@ const HALF_WIDTH: f64 = 0.49;
 const EPSILON: f64 = 1.0e-7;
 const VOID_DEPTH: i32 = 64;
 /// More blocks wait until some of these have landed.
-pub(super) const MAX_FALLING: usize = 1024;
+const MAX_FALLING: usize = 1024;
 const START_DATA_INDEX: u8 = 8;
 const ID_BASE: i32 = 0x3000_0000;
 const UUID_PREFIX: u128 = 0x6d61_6b6f_6661_6c6c << 64;
@@ -56,33 +55,15 @@ pub struct Around<'a> {
     pub blocks: &'a BlockRegistry,
     pub items: &'a ItemRegistry,
     pub physics: &'a BlockPhysicsTable,
-    /// The number of its entity type.
-    pub kind: i32,
 }
 
 #[derive(Default)]
 pub struct FallingBlocks {
-    /// Lost their hold in the last tick and fall in the next one.
-    loose: Vec<Cell>,
     falling: Vec<FallingBlock>,
     next_id: i32,
 }
 
-fn falls(name: &str) -> bool {
-    matches!(
-        name,
-        "sand" | "red_sand" | "gravel" | "anvil" | "chipped_anvil" | "damaged_anvil" | "dragon_egg"
-    ) || name.ends_with("_concrete_powder")
-}
-
 impl Around<'_> {
-    fn falls_at(&mut self, (x, y, z): Cell) -> Option<BlockState> {
-        let state = self.world.block(x, y, z).filter(|state| *state != AIR)?;
-        let below = self.world.block(x, y - 1, z);
-        let falls = self.blocks.short_name(state).is_some_and(falls);
-        (falls && below.is_none_or(|below| self.blocks.is_replaceable(below))).then_some(state)
-    }
-
     fn put(&mut self, cell: Cell, state: BlockState) {
         self.world.change(cell, state, How::ALL);
     }
@@ -158,35 +139,25 @@ impl Around<'_> {
 }
 
 impl FallingBlocks {
-    /// Whether nothing falls and nothing is about to.
-    pub fn at_rest(&self) -> bool {
-        self.loose.is_empty() && self.falling.is_empty()
-    }
-
     /// Whether something is on its way down. The world does not hold it, and no file does.
     pub fn in_the_air(&self) -> bool {
         !self.falling.is_empty()
     }
 
-    /// No more than `most` are in the air at once; the others stay in the world and wait.
-    pub fn tick(&mut self, around: &mut Around<'_>, most: usize) -> Fallen {
+    /// How many more may be in the air.
+    pub fn room(&self) -> usize {
+        MAX_FALLING.saturating_sub(self.falling.len())
+    }
+
+    pub fn tick(&mut self, around: &mut Around<'_>) -> Fallen {
         let mut out = Fallen::default();
-        let loose = std::mem::take(&mut self.loose);
-        for (x, y, z) in around.world.take_changed() {
-            let cells = [(x, y, z), (x, y + 1, z)];
-            let new = cells.map(|cell| around.falls_at(cell).map(|_| cell));
-            self.loose.extend(new.into_iter().flatten());
-        }
-        for cell in loose {
-            if self.falling.len() >= most {
-                self.loose.push(cell);
-            } else if let Some(state) = around.falls_at(cell) {
-                self.start(cell, state, around, &mut out);
-            }
-        }
         let mut landed = Vec::new();
         self.falling.retain_mut(|block| {
+            #[cfg(test)]
+            around.world.log.part("entity falling_block");
             let falls_on = block.step(around, &mut out);
+            #[cfg(test)]
+            around.world.log.close();
             if !falls_on {
                 landed.push(block.id);
             }
@@ -199,15 +170,15 @@ impl FallingBlocks {
         out
     }
 
-    fn start(&mut self, cell: Cell, state: BlockState, around: &mut Around<'_>, out: &mut Fallen) {
+    /// A block has left its cell and begins to fall. `kind` is the type of the entity.
+    pub fn start(&mut self, cell: Cell, state: BlockState, kind: i32) -> Vec<Vec<u8>> {
         let (x, y, z) = cell;
-        around.put(cell, AIR);
         self.next_id += 1;
         let id = ID_BASE + self.next_id;
         let spawn = SpawnEntity {
             entity_id: id,
             uuid: UUID_PREFIX | id as u128,
-            kind: around.kind,
+            kind,
             position: [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5],
             velocity: LpVec3([0.0; 3]),
             pitch: 0,
@@ -222,9 +193,6 @@ impl FallingBlocks {
                 value: EntityDataValue::BlockPos(BlockPos { x, y, z }),
             }],
         };
-        // From here on the client lets it fall the same way on its own.
-        let shown = [spawn.encode(), data.encode()];
-        out.payloads.extend(shown.into_iter().flatten());
         self.falling.push(FallingBlock {
             id,
             state,
@@ -232,6 +200,9 @@ impl FallingBlocks {
             y: f64::from(y),
             speed: 0.0,
         });
+        // From here on the client lets it fall the same way on its own.
+        let shown = [spawn.encode(), data.encode()];
+        shown.into_iter().flatten().collect()
     }
 }
 
@@ -373,7 +344,9 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let blocks = BlockRegistry::from_blocks_report(BLOCKS).unwrap();
-            let world = ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::from_registry(&blocks));
+            let mut world =
+                ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::from_registry(&blocks));
+            world.set_registry(std::sync::Arc::new(blocks.clone()));
             Self {
                 surface: world.surface_y(),
                 world,
@@ -393,20 +366,27 @@ mod tests {
         fn set(&mut self, [x, y, z]: [i32; 3], name: &str) {
             let state = self.state(name);
             let y = y - 4 + self.surface;
-            assert!(self.world.set_block(x, y, z, state));
+            self.world.change((x, y, z), state, How::ALL);
         }
 
         fn tick(&mut self) -> Fallen {
+            self.world.tick_blocks(&|_| true, self.falling.room());
+            let mut happened = self.world.take_happened();
+            let mut started = happened.updates(&self.world);
+            for (cell, state) in happened.falling {
+                started.extend(self.falling.start(cell, state, FALLING_BLOCK));
+            }
             let mut around = Around {
                 world: &mut self.world,
                 blocks: &self.blocks,
                 items: &self.items,
                 physics: &self.physics,
-                kind: FALLING_BLOCK,
             };
-            let mut fallen = self.falling.tick(&mut around, MAX_FALLING);
+            let mut fallen = self.falling.tick(&mut around);
             let updates = self.world.take_happened().updates(&self.world);
-            fallen.payloads.splice(0..0, updates);
+            fallen
+                .payloads
+                .splice(0..0, started.into_iter().chain(updates));
             fallen
         }
 
@@ -483,7 +463,7 @@ mod tests {
                 one[1] != "lands" || one[3] != "minecraft:red_concrete_powder" || !sets(&one[2])
             });
             assert_eq!(sorted(seen), sorted(expected));
-            assert!(fixture.falling.at_rest());
+            assert!(!fixture.falling.in_the_air());
             for block in scene["after"].as_array().into_iter().flatten() {
                 let [x, y, z] = cell(&block[0]);
                 let left = fixture.world.block(x, y - 4 + fixture.surface, z);
@@ -504,7 +484,7 @@ mod tests {
         for _ in 0..200 {
             fallen.push(fixture.tick());
         }
-        assert!(fixture.falling.at_rest());
+        assert!(!fixture.falling.in_the_air());
         assert!(fallen.iter().all(|tick| tick.drops.is_empty()));
         let sent: Vec<i32> = fallen
             .iter()

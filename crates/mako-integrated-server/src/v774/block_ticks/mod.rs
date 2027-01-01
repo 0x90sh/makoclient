@@ -1,4 +1,4 @@
-//! What blocks do when something changes beside them. Every rule here is read off recordings of the real
+//! What blocks do when something changes beside them, and some ticks later. Every rule here is read off recordings of the real
 //! server (`1.21.11-block-changes`, `1.21.11-block-base`, `1.21.11-block-order`).
 //!
 //! A family of blocks is a [`Kind`]: a file of its own here, its `mod` line below and its line in `kinds.rs`.
@@ -13,12 +13,16 @@ mod kinds;
 #[cfg(test)]
 pub(super) mod log;
 mod supports;
+mod waiting;
 
 // Base
+pub(super) mod buttons;
 mod chests;
+mod sand;
 mod torches;
 
 // Fluids
+mod fluids;
 
 // Power
 
@@ -39,20 +43,22 @@ pub(super) use self::ground::Ground;
 pub(super) use self::happened::Happened;
 #[cfg(test)]
 pub(super) use self::happened::shown;
+use self::waiting::Waiting;
+pub(super) use self::waiting::{Fluid, Priority};
 use super::items::Rng;
 use super::world::ServerWorld;
 
 pub(super) type Cell = super::chests::BlockKey;
 
 /// A block without its state: the number of its default state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct Block(BlockState);
 
 const UNKNOWN: Block = Block(BlockState::MAX);
 
 /// What a family of blocks does when something happens. `state` is what stands at `at` now.
 ///
-/// A family has no memory: what has to last is in the state or in the block's data.
+/// A family has no memory: what has to last is in the state, in a waiting tick or in the block's data.
 #[allow(unused_variables)]
 pub(super) trait Kind: Sync {
     fn covers(&self, name: &str) -> bool;
@@ -100,6 +106,9 @@ pub(super) trait Kind: Sync {
     /// A block beside it says that something changed. `from` is the block it was before or is now: what the
     /// sender named.
     fn update(&self, ground: &mut Ground<'_>, at: Cell, state: BlockState, from: Block) {}
+
+    /// The tick it asked for, when this block still stands there.
+    fn tick(&self, ground: &mut Ground<'_>, at: Cell, state: BlockState) {}
 }
 
 /// The flags of a change, with the numbers of the recordings, so that logs can be compared whole. 4, 8 and 64
@@ -160,6 +169,12 @@ pub(super) struct BlockTicks {
     chain: chain::Chain,
     happened: Happened,
     rng: Rng,
+    /// Goes on by one with each tick, also far from every player.
+    now: i64,
+    blocks_wait: Waiting<Block>,
+    fluids_wait: Waiting<Fluid>,
+    /// So many blocks more may begin to fall.
+    room_to_fall: usize,
 }
 
 impl Default for BlockTicks {
@@ -172,6 +187,10 @@ impl Default for BlockTicks {
             chain: chain::Chain::default(),
             happened: Happened::default(),
             rng: Rng::new(0x626c_6f63_6b73),
+            now: 0,
+            blocks_wait: Waiting::default(),
+            fluids_wait: Waiting::default(),
+            room_to_fall: 0,
         }
     }
 }
@@ -213,6 +232,15 @@ impl BlockTicks {
         self.teach([families, kinds::ALL].concat());
     }
 
+    /// Whether something waits in this chunk, which then has to stay.
+    pub(super) fn has_chunk(&self, chunk: (i32, i32)) -> bool {
+        self.blocks_wait.has_chunk(chunk) || self.fluids_wait.has_chunk(chunk)
+    }
+
+    pub(super) fn anything_waits(&self) -> bool {
+        !self.blocks_wait.is_empty() || !self.fluids_wait.is_empty()
+    }
+
     fn block_of(&self, state: BlockState) -> Block {
         self.blocks
             .get(state as usize)
@@ -235,6 +263,23 @@ impl ServerWorld {
     /// nothing was changed.
     pub(super) fn change(&mut self, at: Cell, state: BlockState, how: How) -> bool {
         self.ground().set(at, state, how)
+    }
+
+    /// The part of a tick in which the waiting ticks run: the clock goes on, then the blocks, then the fluids.
+    /// What the blocks do before the fluids are taken can still change which of them run. `ticking` says which
+    /// chunks go on, and `room` how many blocks may begin to fall.
+    pub(super) fn tick_blocks(&mut self, ticking: &dyn Fn((i32, i32)) -> bool, room: usize) {
+        self.ticks.now += 1;
+        self.ticks.room_to_fall = room;
+        let now = self.ticks.now;
+        self.ticks.blocks_wait.take_due(now, ticking);
+        while let Some((at, block)) = self.ticks.blocks_wait.next() {
+            self.ground().run(at, block);
+        }
+        self.ticks.fluids_wait.take_due(now, ticking);
+        while let Some((at, fluid)) = self.ticks.fluids_wait.next() {
+            self.ground().run_fluid(at, fluid);
+        }
     }
 
     /// What happened since the last call, for the one place that sends (`State::send_happened`).

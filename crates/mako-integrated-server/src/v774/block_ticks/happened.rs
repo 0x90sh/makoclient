@@ -2,7 +2,6 @@ use mako_protocol::packet::Packet;
 use mako_protocol::v774::play::clientbound::{BlockUpdate, SectionBlocksUpdate};
 use mako_protocol::v774::play::{BlockPos, SectionBlockChange, SectionPos};
 
-#[cfg(test)]
 use mako_world_v774::BlockState;
 
 use super::Cell;
@@ -19,6 +18,8 @@ pub(in crate::v774) struct Happened {
     /// Sounds and level events.
     pub(in crate::v774) packets: Vec<Vec<u8>>,
     pub(in crate::v774) drops: Vec<ItemDrop>,
+    /// Blocks that have left their cell and come down.
+    pub(in crate::v774) falling: Vec<(Cell, BlockState)>,
 }
 
 /// The blocks that a packet of [`Happened::updates`] shows.

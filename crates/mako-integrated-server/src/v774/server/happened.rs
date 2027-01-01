@@ -15,6 +15,11 @@ impl State {
         let updates = happened.updates(&self.world);
         self.broadcast(&updates);
         self.broadcast(&happened.packets);
+        let kind = self.config.entity_ids().falling_block;
+        for (cell, state) in happened.falling {
+            let shown = self.falling.start(cell, state, kind);
+            self.broadcast(&shown);
+        }
         let mut drops = happened.drops;
         let mut rng = Rng::new(self.tick);
         for at @ (x, y, z) in happened.replaced {

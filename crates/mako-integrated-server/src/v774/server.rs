@@ -38,12 +38,14 @@ mod pause_tests;
 mod players;
 mod stoves;
 #[cfg(test)]
+mod tick_tests;
+#[cfg(test)]
 mod window_tests;
 
 use self::line::{Entrance, Outlet, Queue};
 use super::block_ticks::How;
 use super::chests::ChestStore;
-use super::falling::{Around, FallingBlocks, MAX_FALLING};
+use super::falling::{Around, FallingBlocks};
 use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
 use super::item_data::{Budget, to_saved};
 use super::items::{ItemDrop, ItemEntities};
@@ -70,8 +72,8 @@ const TIME_SYNC_TICKS: u64 = 20;
 /// (mobs and lamp searches reach a little beyond it).
 const EVICT_TICKS: u64 = 200;
 const EVICT_MARGIN: i32 = 4;
-/// How long blocks may go on falling while the world closes, so that a mountain of sand does not
-/// hold it open. The deepest fall takes about 330 ticks.
+/// How long what waits may go on while the world closes, so that a mountain of sand does not hold it open. The
+/// deepest fall takes about 330 ticks.
 const MAX_FALL_TICKS: u32 = 10_000;
 // New worlds start at sunrise + 1000 ticks, like vanilla's first morning.
 const START_TIME_OF_DAY: i64 = 1000;
@@ -465,7 +467,6 @@ struct State {
     physics: mako_physics_v774::BlockPhysicsTable,
     weather: Weather,
     lids: lids::Lids,
-    pressed: BTreeMap<(i32, i32, i32), u64>,
     falling: FallingBlocks,
 }
 
@@ -611,35 +612,53 @@ impl State {
     }
 
     fn tick_falling(&mut self) {
-        let drops = self.fall(MAX_FALLING);
+        let drops = self.fall();
         self.spawn_drops(drops);
     }
 
-    /// Lets blocks fall for a tick, `most` of them at once, and hands back what became items.
-    fn fall(&mut self, most: usize) -> Vec<ItemDrop> {
+    /// What is in the air comes down for a tick. Hands back what became items.
+    fn fall(&mut self) -> Vec<ItemDrop> {
         let mut around = Around {
             world: &mut self.world,
             blocks: &self.config.blocks,
             items: &self.config.items,
             physics: &self.physics,
-            kind: self.config.entity_ids().falling_block,
         };
-        let fallen = self.falling.tick(&mut around, most);
+        let fallen = self.falling.tick(&mut around);
         self.send_happened();
         self.broadcast(&fallen.payloads);
         fallen.drops
     }
 
-    /// Lets everything come down that would fall if the world stayed open.
+    /// The waiting ticks run one chunk farther from a player than mobs live (run 53183671378), or `everywhere`.
+    fn tick_blocks(&mut self, everywhere: bool) {
+        let reach = self.config.simulation() + 1;
+        let playing = self.peers.values().map(|peer| &peer.session);
+        let centres: Vec<(i32, i32)> = playing
+            .filter(|session| session.phase() == Phase::Play)
+            .map(|session| {
+                let [x, _, z] = session.position();
+                ((x.floor() as i32) >> 4, (z.floor() as i32) >> 4)
+            })
+            .collect();
+        let near = |(x, z): (i32, i32)| {
+            let mut centres = centres.iter();
+            everywhere || centres.any(|(cx, cz)| (cx - x).abs().max((cz - z).abs()) <= reach)
+        };
+        self.world.tick_blocks(&near, self.falling.room());
+        self.send_happened();
+    }
+
+    /// Lets everything that waits happen, such as sand that falls, before the world closes: no file knows yet
+    /// what waits.
     fn settle(&mut self) {
         let mut drops = Vec::new();
         for _ in 0..MAX_FALL_TICKS {
-            let rested = self.falling.at_rest();
-            drops.extend(self.fall(MAX_FALLING));
-            // What landed last can have taken the hold of something else.
-            if rested && self.falling.at_rest() {
+            if !self.world.ticks.anything_waits() && !self.falling.in_the_air() {
                 break;
             }
+            self.tick_blocks(true);
+            drops.extend(self.fall());
         }
         self.spawn_drops(drops);
     }
@@ -1068,11 +1087,6 @@ impl State {
                         .peers
                         .get(&id)
                         .is_some_and(|p| p.session.phase() == Phase::Play);
-                if let Some((button, ticks)) = out.pressed.take() {
-                    let due = self.tick + ticks;
-                    let key = (button.x, button.y, button.z);
-                    self.pressed.entry(key).or_insert(due);
-                }
                 if let Some(clicked) = out.bed.take() {
                     self.use_bed(id, clicked, &mut out);
                 }
@@ -1131,44 +1145,6 @@ impl State {
         self.send_happened();
     }
 
-    fn release_buttons(&mut self, all: bool) {
-        let tick = self.tick;
-        let due: Vec<(i32, i32, i32)> = self
-            .pressed
-            .iter()
-            .filter(|&(_, &at)| all || at <= tick)
-            .map(|(&key, _)| key)
-            .collect();
-        for key in due {
-            self.pressed.remove(&key);
-            let (x, y, z) = key;
-            let blocks = self.config.blocks.clone();
-            let Some(state) = self.world.block(x, y, z) else {
-                continue;
-            };
-            let Some(name) = blocks.short_name(state) else {
-                continue;
-            };
-            if !name.ends_with("_button") || blocks.property(state, "powered") != Some("true") {
-                continue;
-            }
-            let Some(off) = blocks.with_property(state, "powered", "false") else {
-                continue;
-            };
-            self.set_block(BlockPos { x, y, z }, off);
-            let event = use_event(name, "button", false).replace("click_on", "click_off");
-            let sound = named_sound_payload(
-                &event,
-                SOUND_CATEGORY_BLOCKS,
-                [f64::from(x) + 0.5, f64::from(y) + 0.5, f64::from(z) + 0.5],
-                1.0,
-                1.0,
-                tick as i64,
-            );
-            self.broadcast(&sound.into_iter().collect::<Vec<_>>());
-        }
-    }
-
     /// Closes the windows of a block that goes away and hands back what it held.
     fn empty(&mut self, pos: BlockPos) -> Vec<Slot> {
         self.close_windows(pos);
@@ -1206,7 +1182,7 @@ impl State {
         // fall are part of the world.
         let mut drops = Vec::new();
         while self.falling.in_the_air() {
-            drops.extend(self.fall(0));
+            drops.extend(self.fall());
         }
         self.spawn_drops(drops);
         self.save_error = self.save_world().err();
@@ -1385,7 +1361,7 @@ impl State {
         }
         self.tick_guests();
         self.update_lids(true);
-        self.release_buttons(false);
+        self.tick_blocks(false);
         self.tick_stoves();
         self.world_age += 1;
         self.time_of_day += 1;
@@ -1640,7 +1616,6 @@ impl State {
             }
             Inbound::Shutdown => {
                 self.shut_lids();
-                self.release_buttons(true);
                 // Nobody may stay in bed: the saved bed would count as taken for ever. And only the
                 // inventory is saved, not what is in an open window.
                 let mut out = Output::default();
@@ -1710,7 +1685,6 @@ fn thread_main(
         time_of_day: 0,
         weather: Weather::new(Default::default(), 0),
         lids: lids::Lids::new(),
-        pressed: BTreeMap::new(),
         falling: FallingBlocks::default(),
     };
     state.mobs.set_spawn_lists(state.config.spawns.clone());
@@ -1772,6 +1746,7 @@ mod tests {
     use super::super::session::bed_tests::sleeper;
     use super::*;
     use crate::save::GameMode;
+    use crate::v774::block_ticks::buttons::pressed;
 
     pub(super) fn state_with(config: ServerConfig, mut world: ServerWorld) -> State {
         world.set_registry(config.blocks.clone());
@@ -1792,7 +1767,6 @@ mod tests {
             time_of_day: 13_000,
             weather: Weather::new(Default::default(), 0),
             lids: lids::Lids::new(),
-            pressed: BTreeMap::new(),
             falling: FallingBlocks::default(),
         }
     }
@@ -1814,14 +1788,14 @@ mod tests {
         let (_, world, _, at) = sleeper();
         let mut state = state_with(config, world);
         state.world.set_block(at.x, at.y, at.z, 6);
-        state.pressed.insert((at.x, at.y, at.z), 20);
-        state.tick = 19;
-        state.release_buttons(false);
+        pressed(&mut state.world.ground(), (at.x, at.y, at.z), 6);
+        for _ in 0..19 {
+            state.tick_blocks(true);
+        }
         assert_eq!(state.world.block(at.x, at.y, at.z), Some(6));
-        state.tick = 20;
-        state.release_buttons(false);
+        state.tick_blocks(true);
         assert_eq!(state.world.block(at.x, at.y, at.z), Some(5));
-        assert!(state.pressed.is_empty());
+        assert!(!state.world.ticks.anything_waits());
     }
 
     /// The next chest at the place of a blown up one must not have the same items again.
@@ -1981,7 +1955,7 @@ mod tests {
         state.save = Some(saves.open_locked(&folder, blocks, items).unwrap());
         for i in 0..32 * 32 * 8 {
             let at = [i % 32 - 16, 200 + i / 1024, i / 32 % 32 - 16];
-            assert!(state.world.set_block(at[0], at[1], at[2], SAND));
+            state.world.change((at[0], at[1], at[2]), SAND, How::ALL);
         }
         // How much sand is saved, and the highest section with some.
         let saved = |state: &State| {
@@ -1995,12 +1969,14 @@ mod tests {
             )
         };
         for _ in 0..5 {
+            state.tick_blocks(true);
             state.tick_falling();
         }
         assert!(state.falling.in_the_air());
         state.save_all();
         assert_eq!(saved(&state).0, 8192, "while the world goes on");
         for _ in 0..5 {
+            state.tick_blocks(true);
             state.tick_falling();
         }
         state.handle(Inbound::Shutdown);

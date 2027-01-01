@@ -350,7 +350,6 @@ pub struct Output {
     pub broadcast: Vec<Vec<u8>>,
     /// What everybody but this player gets.
     pub others: Vec<Vec<u8>>,
-    pub pressed: Option<(BlockPos, u64)>,
     /// Items the player's actions put into the world.
     pub drops: Vec<ItemDrop>,
     /// What the player typed after a slash; the server runs it.

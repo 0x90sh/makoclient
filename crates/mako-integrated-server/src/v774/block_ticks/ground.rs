@@ -6,7 +6,9 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, BlockRegistry, BlockState};
 
 use super::chain::SHAPES;
-use super::{Block, Cell, How, UNKNOWN, beside, supports};
+#[cfg(test)]
+use super::log::fluid_name;
+use super::{Block, Cell, Fluid, How, Priority, UNKNOWN, beside, fluids, supports};
 use crate::v774::drops::harvest_drop;
 use crate::v774::items::ItemDrop;
 use crate::v774::mob_sounds::SOUND_CATEGORY_BLOCKS;
@@ -90,13 +92,25 @@ impl Ground<'_> {
             return false;
         };
         self.level_event(at, BLOCK_BREAKS, state as i32);
-        let name = self.registry().short_name(state).filter(|_| drops);
-        if let Some((item, count)) = name.and_then(harvest_drop) {
+        if drops && let Some((item, count)) = self.what_drops(state) {
             self.drop_item(at, &item, count);
         }
         let registry = self.registry();
         let water = is_wet(registry, state).then(|| registry.default_state("minecraft:water"));
         self.set(at, water.flatten().unwrap_or(AIR), How::ALL)
+    }
+
+    /// What a block leaves that breaks by itself: without a tool, and by nobody's hand. This is the only place in
+    /// the base that asks. Of two halves one gives the item for both: the lower one, and the head of a bed
+    /// (`1.21.11-supports`, `two_halves`).
+    fn what_drops(&self, state: BlockState) -> Option<(String, i32)> {
+        let registry = self.registry();
+        if registry.property(state, "half") == Some("upper")
+            || registry.property(state, "part") == Some("foot")
+        {
+            return None;
+        }
+        harvest_drop(registry.short_name(state)?)
     }
 
     /// What `state` becomes at `at` when each of its six neighbours has been asked; it is not placed.
@@ -156,6 +170,82 @@ impl Ground<'_> {
         self.world.log.close();
     }
 
+    /// A waiting tick is for a block: when another one stands there, nothing happens.
+    pub(super) fn run(&mut self, at: Cell, block: Block) {
+        #[cfg(test)]
+        self.log_run(at, block);
+        let there = self.block(at);
+        if let Some(state) = there.filter(|state| self.block_of(*state) == block)
+            && let Some(kind) = self.world.ticks.kind_of(state)
+        {
+            kind.tick(self, at, state);
+        }
+        #[cfg(test)]
+        self.world.log.close();
+    }
+
+    pub(super) fn run_fluid(&mut self, at: Cell, fluid: Fluid) {
+        #[cfg(test)]
+        self.world.log.run("run_fluid", at, fluid_name(fluid));
+        fluids::run(self, at, fluid);
+        #[cfg(test)]
+        self.world.log.close();
+    }
+
+    /// Asks for a tick of the block of `state` at `at`, where it need not stand yet. It comes `delay` ticks after
+    /// the present one, or after the last one between two ticks.
+    pub(in crate::v774) fn ask(
+        &mut self,
+        at: Cell,
+        state: BlockState,
+        delay: u32,
+        priority: Priority,
+    ) {
+        if self.block(at).is_none() {
+            return;
+        }
+        #[cfg(test)]
+        self.log_ask(at, state, delay, priority);
+        let block = self.block_of(state);
+        let ticks = &mut self.world.ticks;
+        let due = ticks.now + i64::from(delay);
+        ticks.blocks_wait.ask(at, block, due, priority);
+    }
+
+    /// The block leaves its cell and comes down as a falling block. When too many are in the air it stays and
+    /// tries again.
+    pub(in crate::v774) fn fall(&mut self, at: Cell, state: BlockState) {
+        let Some(room) = self.world.ticks.room_to_fall.checked_sub(1) else {
+            self.ask(at, state, 1, Priority::Normal);
+            return;
+        };
+        self.world.ticks.room_to_fall = room;
+        self.set(at, AIR, How::ALL);
+        self.world.ticks.happened.falling.push((at, state));
+        #[cfg(test)]
+        self.log_note("spawn", at, "falling_block".into());
+    }
+
+    pub(in crate::v774) fn is_below_the_world(&self, (_, y, _): Cell) -> bool {
+        y < self.world.dimension().min_y
+    }
+
+    pub(in crate::v774) fn block_of(&self, state: BlockState) -> Block {
+        self.world.ticks.block_of(state)
+    }
+
+    pub(in crate::v774) fn is(&self, state: BlockState, name: &str) -> bool {
+        self.registry().short_name(state) == Some(name)
+    }
+
+    pub(in crate::v774) fn sound(&mut self, at: Cell, event: &str, volume: f32, pitch: f32) {
+        let middle = [at.0, at.1, at.2].map(|v| f64::from(v) + 0.5);
+        let ticks = &mut self.world.ticks;
+        let seed = ticks.rng.seed();
+        let sound = named_sound_payload(event, SOUND_CATEGORY_BLOCKS, middle, volume, pitch, seed);
+        ticks.happened.packets.extend(sound);
+    }
+
     pub(in crate::v774) fn level_event(&mut self, (x, y, z): Cell, event: i32, data: i32) {
         #[cfg(test)]
         self.log_note("level_event", (x, y, z), format!("{event} {data}"));
@@ -196,8 +286,31 @@ impl Ground<'_> {
     reason = "for the families of the packages that build on this"
 )]
 impl Ground<'_> {
-    pub(in crate::v774) fn block_of(&self, state: BlockState) -> Block {
-        self.world.ticks.block_of(state)
+    /// Fluids wait apart from blocks.
+    pub(in crate::v774) fn ask_fluid(&mut self, at: Cell, fluid: Fluid, delay: u32) {
+        if self.block(at).is_none() {
+            return;
+        }
+        #[cfg(test)]
+        self.log_ask_fluid(at, fluid, delay);
+        let ticks = &mut self.world.ticks;
+        let due = ticks.now + i64::from(delay);
+        ticks.fluids_wait.ask(at, fluid, due, Priority::Normal);
+    }
+
+    /// A tick was asked for and has not been taken yet.
+    pub(in crate::v774) fn waits(&self, at: Cell, block: Block) -> bool {
+        self.world.ticks.blocks_wait.waits(at, block)
+    }
+
+    /// A tick was taken for this game tick and has not run yet.
+    pub(in crate::v774) fn runs_now(&self, at: Cell, block: Block) -> bool {
+        self.world.ticks.blocks_wait.runs_now(at, block)
+    }
+
+    /// The clock of the waiting ticks. It begins at 0 whenever a world is opened.
+    pub(in crate::v774) fn now(&self) -> i64 {
+        self.world.ticks.now
     }
 
     /// By its short name; one that the game doesn't have is like no other.
@@ -206,20 +319,8 @@ impl Ground<'_> {
         state.map_or(UNKNOWN, |state| self.block_of(state))
     }
 
-    pub(in crate::v774) fn is(&self, state: BlockState, name: &str) -> bool {
-        self.registry().short_name(state) == Some(name)
-    }
-
     /// From 0 up to 1, which it never is.
     pub(in crate::v774) fn random(&mut self) -> f64 {
         self.world.ticks.rng.unit()
-    }
-
-    pub(in crate::v774) fn sound(&mut self, at: Cell, event: &str, volume: f32, pitch: f32) {
-        let middle = [at.0, at.1, at.2].map(|v| f64::from(v) + 0.5);
-        let ticks = &mut self.world.ticks;
-        let seed = ticks.rng.seed();
-        let sound = named_sound_payload(event, SOUND_CATEGORY_BLOCKS, middle, volume, pitch, seed);
-        ticks.happened.packets.extend(sound);
     }
 }

@@ -4,7 +4,7 @@
 use mako_physics_v774::Direction;
 use mako_world_v774::BlockState;
 
-use super::{Block, Cell, Ground, How};
+use super::{Block, Cell, Fluid, Ground, How, Priority};
 use crate::v774::chests::BlockKey;
 
 #[derive(Debug)]
@@ -185,8 +185,53 @@ impl Ground<'_> {
         self.world.log.told("update", at, &name);
     }
 
+    pub(super) fn log_run(&mut self, at: Cell, Block(block): Block) {
+        if !self.world.log.is_on() {
+            return;
+        }
+        let name = self.registry().block_name(block).unwrap_or_default();
+        let name = name.to_string();
+        self.world.log.run("run", at, &name);
+    }
+
+    pub(super) fn log_ask(&mut self, at: Cell, state: BlockState, delay: u32, priority: Priority) {
+        if !self.world.log.is_on() {
+            return;
+        }
+        let name = self.registry().short_name(state).unwrap_or_default();
+        let waits = self.waits(at, self.block_of(state));
+        let rest = asked(name, delay, priority, waits);
+        self.world.log.note("ask", at, &rest);
+    }
+
+    pub(super) fn log_ask_fluid(&mut self, at: Cell, fluid: Fluid, delay: u32) {
+        let waits = self.world.ticks.fluids_wait.waits(at, fluid);
+        let rest = asked(fluid_name(fluid), delay, Priority::Normal, waits);
+        self.world.log.note("ask_fluid", at, &rest);
+    }
+
     pub(super) fn log_note(&mut self, kind: &str, at: Cell, rest: String) {
         self.world.log.note(kind, at, &rest);
+    }
+}
+
+fn asked(name: &str, delay: u32, priority: Priority, waits: bool) -> String {
+    let priority = match priority {
+        Priority::ExtremelyHigh => "extremely_high",
+        Priority::VeryHigh => "very_high",
+        Priority::High => "high",
+        Priority::Normal => "normal",
+    };
+    let waits = if waits { " waits" } else { "" };
+    format!("{name} {delay} {priority}{waits}")
+}
+
+pub(super) fn fluid_name(fluid: Fluid) -> &'static str {
+    match fluid {
+        Fluid::Water => "water",
+        Fluid::FlowingWater => "flowing_water",
+        Fluid::Lava => "lava",
+        Fluid::FlowingLava => "flowing_lava",
     }
 }
 

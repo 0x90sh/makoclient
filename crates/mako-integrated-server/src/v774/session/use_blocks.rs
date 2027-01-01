@@ -4,13 +4,11 @@ use mako_protocol::v774::play::BlockPos;
 use mako_world_v774::block_sounds::use_event;
 
 use super::{Output, Session, SessionError};
-use crate::v774::block_ticks::How;
+use crate::v774::block_ticks::{How, buttons};
 use crate::v774::mob_sounds::SOUND_CATEGORY_BLOCKS;
 use crate::v774::mobs::named_sound_payload;
 use crate::v774::world::ServerWorld;
 
-const STONE_BUTTON_TICKS: u64 = 20;
-const WOODEN_BUTTON_TICKS: u64 = 30;
 const HINGE_PITCH: f32 = 0.9;
 const LEVER_VOLUME: f32 = 0.3;
 const LEVER_ON_PITCH: f32 = 0.6;
@@ -23,7 +21,7 @@ struct Click {
     volume: f32,
     pitch: f32,
     client_plays_it: bool,
-    pressed: Option<u64>,
+    presses: bool,
 }
 
 fn looks_to(yaw: f32) -> &'static str {
@@ -40,14 +38,6 @@ fn opposite(facing: &str) -> &'static str {
     }
 }
 
-fn button_ticks(name: &str) -> u64 {
-    if matches!(name, "stone_button" | "polished_blackstone_button") {
-        STONE_BUTTON_TICKS
-    } else {
-        WOODEN_BUTTON_TICKS
-    }
-}
-
 impl Session {
     pub(super) fn use_block(
         &mut self,
@@ -60,14 +50,14 @@ impl Session {
         let Some(click) = self.clicked_block(pos, state, world, pitch) else {
             return Ok(false);
         };
-        if let Some(ticks) = click.pressed {
-            out.pressed = Some((pos, ticks));
-        }
         if click.changes.is_empty() {
             return Ok(true);
         }
         for (at, state) in click.changes {
             self.change_block(at, state, How::ALL, world, out)?;
+            if click.presses {
+                buttons::pressed(&mut world.ground(), (at.x, at.y, at.z), state);
+            }
         }
         let seed = (self.rng.unit() * f64::from(u32::MAX)) as i64;
         let sound = named_sound_payload(
@@ -109,7 +99,7 @@ impl Session {
                 volume: LEVER_VOLUME,
                 pitch: if on { LEVER_OFF_PITCH } else { LEVER_ON_PITCH },
                 client_plays_it: false,
-                pressed: None,
+                presses: false,
             });
         }
         if name.ends_with("_button") {
@@ -124,7 +114,7 @@ impl Session {
                 volume: 1.0,
                 pitch: 1.0,
                 client_plays_it: true,
-                pressed: Some(button_ticks(name)),
+                presses: true,
             });
         }
         if name.starts_with("iron_") {
@@ -166,7 +156,7 @@ impl Session {
             volume: 1.0,
             pitch: hinge_pitch,
             client_plays_it: true,
-            pressed: None,
+            presses: false,
         })
     }
 }
@@ -208,7 +198,8 @@ mod tests {
             blocks: Arc::new(BlockRegistry::from_blocks_report(BLOCKS).unwrap()),
             ..Default::default()
         });
-        let world = ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::default());
+        let mut world = ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::default());
+        world.set_registry(session.config.blocks.clone());
         (session, world)
     }
 
@@ -256,7 +247,14 @@ mod tests {
         world.set_block(1, -60, 1, 50);
         let (_, out) = click(&mut session, &mut world, -60);
         assert_eq!(world.block(1, -60, 1), Some(51));
-        assert_eq!(out.pressed, Some((BlockPos { x: 1, y: -60, z: 1 }, 30)));
+        assert_eq!(out.others.len(), 1);
+        for _ in 0..29 {
+            world.tick_blocks(&|_| true, 0);
+            assert_eq!(world.block(1, -60, 1), Some(51));
+        }
+        world.tick_blocks(&|_| true, 0);
+        assert_eq!(world.block(1, -60, 1), Some(50));
+        click(&mut session, &mut world, -60);
         assert!(click(&mut session, &mut world, -60).1.others.is_empty());
     }
 }
