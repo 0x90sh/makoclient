@@ -17,7 +17,11 @@ mod items;
 mod joined;
 mod maps;
 mod mob_path;
+#[cfg(test)]
+mod mob_push_tests;
 mod mob_sounds;
+#[cfg(test)]
+mod mob_yard;
 mod mobs;
 mod placement;
 mod powered;
