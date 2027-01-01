@@ -459,6 +459,42 @@ def wire(s):
 
 
 @part
+def telling(s):
+    """Which commands the other operators hear of."""
+    typer, operator = Player("Typer"), Player("Operator")
+    s.run("op Typer", "op Operator", "gamerule spawn_mobs false", "gamerule send_command_feedback true", "gamerule log_admin_commands true")
+    x = spot(s)
+    s.run(f"tp Typer {x}.5 -60 0.5", "difficulty normal")
+    found = {}
+    for command in (
+        "give @s stone", "clear @s stone", "gamemode creative", "gamemode survival", "gamemode survival Operator", "gamemode creative Operator",
+        "defaultgamemode survival", "difficulty", "difficulty easy", "difficulty easy", "time set 1000", "time add 5", "time query day", "weather rain",
+        "xp add @s 5", "xp set @s 1 levels", "xp query @s levels", "tp @s ~ ~ ~", "tp Operator Typer", "summon pig", "kill @e[type=pig]",
+        f"setblock {x + 2} -60 2 stone", f"setblock {x + 2} -60 2 stone", f"fill {x + 2} -60 2 {x + 3} -60 2 dirt", "seed", "list", "say hello",
+        "gamerule pvp", "gamerule pvp true",
+    ):
+        marks = len(typer.got), len(operator.got)
+        typer.command(command)
+        time.sleep(0.25)
+        found[f"{len(found)} {command}"] = {
+            "typer": [e["chat"] for e in typer.since(marks[0], keep={0x77})], "operator": [e["chat"] for e in operator.since(marks[1], keep={0x77})]}
+    # Alone in the world: what stands above the hotbar when somebody goes to bed.
+    operator.leave()
+    time.sleep(1)
+    s.run("difficulty peaceful", "gamemode survival Typer", f"setblock {x} -60 1 white_bed[part=head,facing=south]",
+          f"setblock {x} -60 0 white_bed[part=foot,facing=south]", "time set 14000", f"tp Typer {x}.5 -60 -1.5")
+    time.sleep(0.6)
+    mark = len(typer.got)
+    typer.use_on((x, -60, 0))
+    time.sleep(7)
+    found["alone in bed"] = [[e["chat"], e["bar"]] for e in typer.since(mark, keep={0x77})]
+    s.run("difficulty normal", "weather clear")
+    result["telling"] = found
+    typer.leave()
+    time.sleep(0.5)
+
+
+@part
 def joining(s):
     found = {}
     for name, commands in {
@@ -733,6 +769,7 @@ def dropping(s):
     both = ("true", "false")
     every = {"block_drops": both, "entity_drops": both, "mob_drops": both, "mob_griefing": both}
     case("setblock destroy stone", every, ["setblock {x} -60 0 stone", "setblock {x} -60 0 air destroy"])
+    case("fill destroy", {"block_drops": both}, ["fill {x} -60 0 {y} -60 0 stone", "fill {x} -60 0 {y} -60 0 air destroy"])
     case("setblock destroy chest", every, ["setblock {x} -60 0 chest{{Items:[{{Slot:0b,id:\"diamond\",count:5}}]}}", "setblock {x} -60 0 air destroy"])
     case("setblock replace chest", every, ["setblock {x} -60 0 chest{{Items:[{{Slot:0b,id:\"diamond\",count:5}}]}}", "setblock {x} -60 0 air"])
     case("torch without its wall", every, ["setblock {x} -60 0 stone", "setblock {y} -60 0 wall_torch[facing=east]", "setblock {x} -60 0 air"])
