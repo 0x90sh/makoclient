@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -15,7 +16,14 @@ use crate::{
 
 pub const ICON: u32 = 16;
 const MAX_ICON_SIZE: u32 = 128;
-const PACK_ICON_SIZE: u32 = 64;
+/// The longest side of an item icon and of any other icon, tried in order until all of them fit.
+const ICON_LIMITS: [[u32; 2]; 5] = [
+    [MAX_ICON_SIZE, MAX_ICON_SIZE],
+    [MAX_ICON_SIZE, 32],
+    [64, 32],
+    [32, 32],
+    [ICON, ICON],
+];
 const CELL: u32 = ICON + 2;
 const MAX_PARENTS: usize = 16;
 const MAX_TEXTURE_LINKS: usize = 8;
@@ -121,6 +129,9 @@ struct IconPacker {
     shelf_y: u32,
     shelf_h: u32,
     extra_bottom: u32,
+    limit: u32,
+    /// An icon got fewer texels than its limit allows, for want of room.
+    crowded: bool,
 }
 
 impl IconPacker {
@@ -135,15 +146,18 @@ impl IconPacker {
             shelf_y: GUI_ICONS_EXTRA_TOP,
             shelf_h: 0,
             extra_bottom: GUI_ICONS_EXTRA_TOP + GUI_ICONS_EXTRA_HEIGHT,
+            limit: MAX_ICON_SIZE,
+            crowded: false,
         }
     }
 
     fn place(&mut self, rgba: &mut [u8], image: &Image) -> Option<[f32; 3]> {
-        let target = image.width.min(MAX_ICON_SIZE);
-        if target > ICON
-            && let Some(placed) = self.shelve(rgba, image, target)
-        {
-            return Some(placed);
+        let target = image.width.min(self.limit);
+        if target > ICON {
+            if let Some(placed) = self.shelve(rgba, image, target) {
+                return Some(placed);
+            }
+            self.crowded = true;
         }
         if self.index >= self.cols * self.rows {
             return self.shelve(rgba, image, ICON);
@@ -199,8 +213,6 @@ pub(crate) fn place_icons_with_blocks(
             .iter()
             .any(|(dir, _)| icon_key(n, dir, "").is_some())
     });
-    let mut icons = HashMap::new();
-    let mut packer = IconPacker::new(size, top);
     let mut pending_raw: Vec<(usize, Vec<u8>)> = Vec::new();
     let mut entries: Vec<(String, Option<&Image>)> = Vec::with_capacity(sorted.len());
     let mut names: Vec<&str> = Vec::with_capacity(sorted.len());
@@ -252,6 +264,7 @@ pub(crate) fn place_icons_with_blocks(
         }
     }
 
+    let mut pictures: Vec<(String, Cow<'_, Image>)> = Vec::with_capacity(entries.len());
     let mut animated_sources: [Option<Image>; ANIMATED_ICONS.len()] = [None, None];
     for (slot, (key, cached)) in entries.iter().enumerate() {
         let img = cached.or(decoded_slots[slot].as_ref());
@@ -267,11 +280,7 @@ pub(crate) fn place_icons_with_blocks(
         {
             animated_sources[pos] = Some((*image).clone());
         }
-        let Some(placed) = packer.place(rgba, image) else {
-            log::warn!("gui atlas full, skipping icon {key}");
-            continue;
-        };
-        icons.insert(key.clone(), placed);
+        pictures.push((key.clone(), Cow::Borrowed(image)));
     }
 
     for (pos, stem) in ANIMATED_ICONS.iter().enumerate() {
@@ -303,16 +312,13 @@ pub(crate) fn place_icons_with_blocks(
                 height: image.width,
                 rgba: pixels.to_vec(),
             };
-            let Some(placed) = packer.place(rgba, &slice) else {
-                log::warn!("gui atlas full, skipping {stem} frames");
-                break;
-            };
-            icons.insert(frame_key(stem, frame), placed);
+            pictures.push((frame_key(stem, frame), Cow::Owned(slice)));
         }
     }
 
+    let known: BTreeSet<String> = pictures.iter().map(|(key, _)| key.clone()).collect();
     for texture in jar.pack_item_textures() {
-        if icons.contains_key(&texture) {
+        if known.contains(&texture) {
             continue;
         }
         let (namespace, path) = split_id(&texture);
@@ -320,19 +326,58 @@ pub(crate) fn place_icons_with_blocks(
         let image = match jar.usable_image(&path, |image| {
             icon_strip(image).map(|image| trim_icon(image, false))
         }) {
-            Ok(image) => shrink(image, PACK_ICON_SIZE),
+            Ok(image) => image,
             Err(error) => {
                 log::warn!("skipping icon {path}: {error}");
                 continue;
             }
         };
-        let Some(placed) = packer.place(rgba, &image) else {
-            log::warn!("gui atlas full, skipping icon {texture}");
-            continue;
-        };
-        icons.insert(texture, placed);
+        pictures.push((texture, Cow::Owned(image)));
     }
-    Ok(icons)
+    Ok(pack_icons(rgba, size, top, &pictures))
+}
+
+/// Places every icon as fine as all of them fit together.
+fn pack_icons(
+    rgba: &mut [u8],
+    size: u32,
+    top: u32,
+    pictures: &[(String, Cow<'_, Image>)],
+) -> HashMap<String, [f32; 3]> {
+    let mut limits = ICON_LIMITS.into_iter();
+    let mut limit = limits.next().unwrap_or([ICON; 2]);
+    loop {
+        let mut packer = IconPacker::new(size, top);
+        let mut icons = HashMap::with_capacity(pictures.len());
+        let mut left_out = 0;
+        for (key, image) in pictures {
+            let item = key.starts_with("items/") && !key.contains('#');
+            packer.limit = limit[usize::from(!item)];
+            match packer.place(rgba, image) {
+                Some(placed) => {
+                    icons.insert(key.clone(), placed);
+                }
+                None => left_out += 1,
+            }
+        }
+        if packer.crowded
+            && let Some(next) = limits.next()
+        {
+            limit = next;
+            continue;
+        }
+        if limit != ICON_LIMITS[0] {
+            log::info!(
+                "item icons of at most {} texels and others of at most {}: finer ones do not all fit",
+                limit[0],
+                limit[1]
+            );
+        }
+        if left_out > 0 {
+            log::warn!("gui atlas full, skipping {left_out} icons");
+        }
+        return icons;
+    }
 }
 
 fn is_animated(key: &str) -> bool {
@@ -369,27 +414,6 @@ fn trim_icon(image: Image, animated: bool) -> Image {
     Image {
         width: side as u32,
         height: (side * frames) as u32,
-        rgba,
-    }
-}
-
-fn shrink(image: Image, side: u32) -> Image {
-    if image.width <= side {
-        return image;
-    }
-    let width = image.width as usize;
-    let side = side as usize;
-    let mut rgba = Vec::with_capacity(side * side * 4);
-    for y in 0..side {
-        let row = (y * width / side) * width;
-        for x in 0..side {
-            let at = (row + x * width / side) * 4;
-            rgba.extend_from_slice(&image.rgba[at..at + 4]);
-        }
-    }
-    Image {
-        width: side as u32,
-        height: side as u32,
         rgba,
     }
 }
@@ -583,7 +607,12 @@ impl VersionJar {
             }
             let mut quads = Vec::new();
             for layer in &layers {
-                extrude_icon(atlas, atlas_size, layer.icon, layer.tint, &mut quads);
+                let extrude = if layer.icon[2] > 2.0 * ICON as f32 {
+                    extrude_outline
+                } else {
+                    extrude_icon
+                };
+                extrude(atlas, atlas_size, layer.icon, layer.tint, &mut quads);
             }
             // The models stay for the whole run.
             quads.shrink_to_fit();
@@ -3453,6 +3482,34 @@ mod tests {
         assert_eq!(bake(&map, "missing"), None);
         assert_eq!(bake(&map, "../chest"), None);
         assert_eq!(bake(&map, ""), None);
+    }
+
+    /// A pack's finer icons keep as many texels as all of them have room for, items before others.
+    #[test]
+    fn item_icons_of_a_fine_pack_keep_their_size_while_all_fit() {
+        let height = GUI_ICONS_EXTRA_TOP + GUI_ICONS_EXTRA_HEIGHT;
+        let mut rgba = vec![0; (1024 * height * 4) as usize];
+        for (side, items, others) in [
+            (16, 16.0, 16.0),
+            (64, 64.0, 32.0),
+            (256, 64.0, 32.0),
+            (1024, 64.0, 32.0),
+        ] {
+            let shown = side.min(MAX_ICON_SIZE);
+            let image = Image {
+                width: shown,
+                height: shown,
+                rgba: vec![255; (shown * shown * 4) as usize],
+            };
+            let names = (0..300)
+                .map(|n| format!("items/item{n}"))
+                .chain((0..350).map(|n| format!("blocks/block{n}")));
+            let pictures: Vec<_> = names.map(|name| (name, Cow::Borrowed(&image))).collect();
+            let icons = pack_icons(&mut rgba, 1024, 768, &pictures);
+            assert_eq!(icons.len(), 650);
+            assert_eq!(icons["items/item299"][2], items, "{side}");
+            assert_eq!(icons["blocks/block0"][2], others, "{side}");
+        }
     }
 
     #[test]
