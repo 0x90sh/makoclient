@@ -94,3 +94,65 @@ impl Field {
         }
     }
 }
+
+/// Plays a recorded build tick by tick and tells the first difference of each block. The tick in
+/// which a step is done counts as 0; `early` is how many ticks a change may come too soon or late.
+pub fn replay(scene: &Value, early: i32, about: impl Fn(BlockState) -> bool) -> Vec<String> {
+    let mut field = Field::new(2);
+    for part in scene["build"].as_array().unwrap() {
+        field.lay(part);
+        field.pass(8);
+    }
+    let changes: Vec<(i32, i32, Pos, BlockState)> = scene["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (int(&c[0]), int(&c[1]), pos(&c[2]), state(&c[3], &c[4])))
+        .collect();
+    let mut wrong = Vec::new();
+    for (step, parts) in scene["steps"].as_array().unwrap().iter().enumerate() {
+        let mine: Vec<_> = changes.iter().filter(|c| c.1 == step as i32).collect();
+        let Some(start) = mine.iter().map(|c| c.0).min() else {
+            continue;
+        };
+        let end = int(&scene["ends"][step]) - start;
+        field.lay(parts);
+        let mut course = vec![field_at(&field, &mine)];
+        for _ in 0..=end {
+            field.pass(1);
+            course.push(field_at(&field, &mine));
+        }
+        let mut told = Vec::new();
+        for &&(tick, _, at, wanted) in &mine {
+            let last = mine.iter().rev().find(|c| c.2 == at && c.0 == tick);
+            if last.is_some_and(|c| c.3 != wanted) || told.contains(&at) {
+                continue;
+            }
+            let after = tick - start + 1;
+            let near = (after - early).max(1)..=(after + early);
+            let seen = |t: i32| {
+                course
+                    .get(t as usize)
+                    .and_then(|all| all.iter().find(|s| s.0 == at))
+            };
+            if near.clone().any(|t| seen(t).is_some_and(|s| s.1 == wanted)) || !about(wanted) {
+                continue;
+            }
+            told.push(at);
+            let have = seen(after).map(|s| (s.1.id(), s.1.meta()));
+            wrong.push(format!(
+                "step {step}, tick {}: {at:?} is {have:?}, in the real game {:?}",
+                tick - start,
+                (wanted.id(), wanted.meta())
+            ));
+        }
+    }
+    wrong
+}
+
+fn field_at(field: &Field, changes: &[&(i32, i32, Pos, BlockState)]) -> Vec<(Pos, BlockState)> {
+    changes
+        .iter()
+        .map(|c| (c.2, field.get(add(MIDDLE, c.2))))
+        .collect()
+}
