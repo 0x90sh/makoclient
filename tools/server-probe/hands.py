@@ -706,6 +706,27 @@ def rest(probe):
 
 
 @part
+def open_questions(probe):
+    """What was left open when the clicks were built: double slabs, burning candles, bells in Adventure Mode, low blocks a liquid comes onto."""
+    for item in ("water_bucket", "lava_bucket"):
+        for sneak in (False, True):
+            for block in ("oak_slab[type=double]", "stone_slab[type=double]", "candle[lit=true]", "candle[candles=4,lit=true]", "candle_cake[lit=true]", "campfire", "sea_pickle", "sea_pickle[waterlogged=false]"):
+                probe.click({"blocks": {"0 0 0": block}, "item": item, "how": "item", "sneak": sneak, "keep": True})
+        # The look passes over these and hits the stone behind them.
+        for block in ("white_carpet", "moss_carpet", "snow", "snow[layers=2]", "rail", "redstone_wire", "stone_pressure_plate", "repeater", "comparator", "leaf_litter", "pink_petals", "resin_clump[down=true]", "glow_lichen[down=true]", "sculk_vein[down=true]", "daylight_detector", "oak_trapdoor", "lily_pad"):
+            probe.click({"blocks": {"0 0 -1": block, "0 0 0": "stone"}, "item": item, "how": "item", "keep": True, "items": True})
+    for block in ("oak_slab[type=double,waterlogged=true]", "oak_slab[waterlogged=true]"):
+        probe.click({"blocks": {"0 0 0": block}, "item": "bucket", "how": "item", "keep": True})
+    for mode in ("survival", "adventure"):
+        for item in (None, "stone 3"):
+            for face in (NORTH, EAST, UP):
+                probe.click({"blocks": {"0 0 0": "bell"}, "item": item, "mode": mode, "face": face, "cursor": [0.5, 1, 0.5] if face == UP else [0.5, 0.5, 0] if face == NORTH else [1, 0.5, 0.5], "keep": True})
+    for sneak in (False, True):
+        probe.click({"blocks": {"0 0 0": "copper_block"}, "item": "honeycomb 3", "off": "shield", "sneak": sneak, "keep": True})
+        probe.click({"blocks": {"0 0 0": "cave_vines[berries=true]"}, "item": SHEARS, "sneak": sneak, "keep": True})
+
+
+@part
 def nether(probe):
     """Water in the Nether."""
     probe.world = "minecraft:the_nether"
