@@ -101,7 +101,7 @@ impl Vanilla {
             shape,
             biomes,
             terrain_states,
-            features: Finisher::new(decorator, blocks, bounds, hashed_seed),
+            features: Finisher::new(decorator, blocks, bounds, hashed_seed).keeping(if super::worldgen::decorate::mutant() == 101 { 16384 } else { 1024 }),
             states,
             biome_ids,
             hashed_seed,

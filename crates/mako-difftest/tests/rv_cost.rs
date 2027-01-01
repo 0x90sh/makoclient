@@ -23,7 +23,7 @@ fn rv_cost() {
         println!("RV {m} seed {seed} spawn {at:?} in {} ms", t.elapsed().as_millis());
     }
     let gold = blocks.default_state("minecraft:gold_block").expect("gold");
-    for r in [8i32, 16, 32] {
+    for r in [16i32, 24, 32] {
         let mut w = open(5);
         let mut all: Vec<(i32, i32)> = (-r..=r).flat_map(|x| (-r..=r).map(move |z| (x, z))).collect();
         all.sort_by_key(|&(x, z)| x * x + z * z);

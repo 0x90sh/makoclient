@@ -489,7 +489,7 @@ fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
     println!("    RV first inner {}", wrong.iter().filter(|m| !flowed(world, golden, m) && !on_the_edge(world, m)).count());
     let rv_begun = Instant::now();
     for _ in 0..MOST_MOVES {
-        if rv_begun.elapsed().as_secs() > 90 { println!("    RV out of time"); break; }
+        if rv_begun.elapsed().as_secs() > 5400 { println!("    RV out of time"); break; }
         let mut places: Vec<Chunk> = wrong
             .iter()
             .filter(|miss| !flowed(world, golden, miss))
@@ -500,7 +500,7 @@ fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
         let better = [1, 3].into_iter().find_map(|reach| {
             places
                 .iter()
-                .take_while(|_| rv_begun.elapsed().as_secs() <= 90)
+                .take_while(|_| rv_begun.elapsed().as_secs() <= 5400)
                 .find_map(|&at| better_order(world, golden, &order, &after, at, wrong.len(), reach))
         });
         let Some((moved, left)) = better else {

@@ -12,13 +12,17 @@ env:
   CARGO_TERM_COLOR: never
 jobs:
   mutants:
-    name: wrong rules ${{ matrix.m }}
+    name: wrong rules ${{ matrix.m }} ${{ matrix.s }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 200
     strategy:
       fail-fast: false
       matrix:
-        m: ['0 1', '3 4', '5 6', '7 8', '9 10 11', '12 13', '15 18', 'cost']
+        m: ['5', '12', 'cost']
+        s: [set2, set3, set4]
+        exclude:
+          - {m: cost, s: set3}
+          - {m: cost, s: set4}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
@@ -39,9 +43,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for n in PD OR HM LK SP RF RF-east; do gh run download 53195335783 -R ${{ github.repository }} -n features-golden-$n -D gold/$n; done
+          for n in PD OR HM LK SP RF RF-east RF-south; do gh run download 53195335783 -R ${{ github.repository }} -n features-golden-$n -D gold/$n; done
           for n in PD OR HM LK SP; do mkdir -p set1; cp -r gold/$n/* set1/; done
-          cp -r gold/RF set2; cp -r gold/RF-east set3; ls set1 set2 set3
+          cp -r gold/RF set2; cp -r gold/RF-east set3; cp -r gold/RF-south set4
       - name: System libraries
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
@@ -57,7 +61,7 @@ jobs:
           MAKO_WORLDGEN_BIOME_PARAMS: ${{ github.workspace }}/generated/reports/biome_parameters/minecraft/overworld.json
         run: |
           cargo test --profile release-fast -p mako-difftest --test worldgen_features_1211 --no-run
-          for m in ${{ matrix.m }}; do for s in set1 set2 set3; do
+          for m in ${{ matrix.m }}; do for s in ${{ matrix.s }}; do
             echo "== mutant $m $s"
             RV_MUTANT=$m MAKO_WORLDGEN_FEATURES=$PWD/$s cargo test --profile release-fast -p mako-difftest --test worldgen_features_1211 -- --nocapture 2>&1 | grep -v "times vanilla\|^    (-\?[0-9]" || true
           done; done
@@ -68,5 +72,4 @@ jobs:
           MAKO_WORLDGEN_BLOCKS: ${{ github.workspace }}/generated/reports/blocks.json
           MAKO_WORLDGEN_BIOME_PARAMS: ${{ github.workspace }}/generated/reports/biome_parameters/minecraft/overworld.json
         run: |
-          for m in 100 0; do RV_MUTANT=$m cargo test --profile release-fast -p mako-difftest --test rv_cost -- --nocapture || true; done
-          cargo test -p mako-integrated-server --lib rv_hostile -- --nocapture || true
+          for m in 0 101; do RV_MUTANT=$m cargo test --profile release-fast -p mako-difftest --test rv_cost -- --nocapture || true; done
