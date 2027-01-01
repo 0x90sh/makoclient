@@ -5,6 +5,7 @@ use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 
+use crate::block_models::turn_element_point;
 use crate::item_definitions::{
     MISSING_MODEL, is_model_texture, look_parts, missing_texture, special_item,
 };
@@ -834,39 +835,6 @@ fn vec3(value: Option<&Value>) -> Option<Vec3> {
     Some([get(0)?, get(1)?, get(2)?])
 }
 
-fn element_rotation(element: &Value, p: Vec3) -> Vec3 {
-    let Some(rotation) = element.get("rotation") else {
-        return p;
-    };
-    let origin = vec3(rotation.get("origin")).unwrap_or([8.0, 8.0, 8.0]);
-    let angle = rotation.get("angle").and_then(Value::as_f64).unwrap_or(0.0) as f32;
-    let axis = rotation.get("axis").and_then(Value::as_str).unwrap_or("y");
-    let rescale = rotation
-        .get("rescale")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let d = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]];
-    let mut r = match axis {
-        "x" => rotate_x(d, angle),
-        "z" => rotate_z(d, angle),
-        _ => rotate_y(d, angle),
-    };
-    if rescale {
-        let k = 1.0 / angle.to_radians().cos();
-        let keep = match axis {
-            "x" => 0,
-            "z" => 2,
-            _ => 1,
-        };
-        for (i, v) in r.iter_mut().enumerate() {
-            if i != keep {
-                *v *= k;
-            }
-        }
-    }
-    [r[0] + origin[0], r[1] + origin[1], r[2] + origin[2]]
-}
-
 pub(crate) fn bake_element(
     element: &Value,
     textures: &HashMap<String, String>,
@@ -886,8 +854,8 @@ pub(crate) fn bake_element(
             continue;
         };
         let rotated_normal =
-            element_rotation(element, [8.0 + normal[0], 8.0 + normal[1], 8.0 + normal[2]]);
-        let pivot = element_rotation(element, [8.0, 8.0, 8.0]);
+            turn_element_point(element, [8.0 + normal[0], 8.0 + normal[1], 8.0 + normal[2]]);
+        let pivot = turn_element_point(element, [8.0, 8.0, 8.0]);
         let local = normalize([
             rotated_normal[0] - pivot[0],
             rotated_normal[1] - pivot[1],
@@ -920,7 +888,7 @@ pub(crate) fn bake_element(
         let mut tex = [[0.0; 2]; 4];
         let mut depth = 0.0;
         for (i, &(s, t)) in corners.iter().enumerate() {
-            let p = element_rotation(element, face_point(face, from, to, s, t));
+            let p = turn_element_point(element, face_point(face, from, to, s, t));
             let q = transform.point([p[0] / 16.0, p[1] / 16.0, p[2] / 16.0]);
             pos[i] = [q[0], q[1]];
             depth += q[2];
@@ -979,8 +947,9 @@ pub(crate) fn bake_held_element(
             _ => default_uv(face, from, to),
         };
         let turns = spec.get("rotation").and_then(Value::as_i64).unwrap_or(0) / 90;
-        let pivot = element_rotation(element, [8.0, 8.0, 8.0]);
-        let pushed = element_rotation(element, [8.0 + normal[0], 8.0 + normal[1], 8.0 + normal[2]]);
+        let pivot = turn_element_point(element, [8.0, 8.0, 8.0]);
+        let pushed =
+            turn_element_point(element, [8.0 + normal[0], 8.0 + normal[1], 8.0 + normal[2]]);
         let normal = normalize([
             pushed[0] - pivot[0],
             pushed[1] - pivot[1],
@@ -992,7 +961,7 @@ pub(crate) fn bake_held_element(
             .iter()
             .enumerate()
         {
-            let p = element_rotation(element, face_point(face, from, to, s, t));
+            let p = turn_element_point(element, face_point(face, from, to, s, t));
             corners[i] = p.map(|v| v / 16.0);
             let (su, tv) = match turns.rem_euclid(4) {
                 1 => (t, 1.0 - s),
@@ -2894,6 +2863,40 @@ mod tests {
         let top = bake_state_v774(&mut read, "oak_slab", &[("type", "top")], 0, ICON).unwrap();
         assert_eq!(face(bottom), (0.5, 1.0));
         assert_eq!(face(top), (0.5, -1.0));
+    }
+
+    /// 1.21.11 turns an element about x, then y, then z.
+    #[test]
+    fn an_element_of_a_look_turns_about_three_axes() {
+        let model = r##"{"textures":{"t":"shop:item/a"},"elements":[{
+            "from":[8,0,8],"to":[8,8,16],
+            "rotation":{"origin":[8,8,8],"x":90,"y":90,"z":30},
+            "faces":{"east":{"texture":"#t"}}
+        }]}"##;
+        let png = crate::encode_png(&Image {
+            width: 16,
+            height: 16,
+            rgba: vec![255; 16 * 16 * 4],
+        })
+        .unwrap();
+        let mut read = |path: &str| match path {
+            "assets/shop/models/item/a.json" => Some(model.as_bytes().to_vec()),
+            "assets/shop/textures/item/a.png" => Some(png.clone()),
+            _ => None,
+        };
+        let sprite = bake_held_v774(&mut read, "look:shop:item/a", ICON).unwrap();
+        let (sin, cos) = 30f32.to_radians().sin_cos();
+        let corners = sprite.model.quads[0].corners;
+        for want in [
+            [0.0, 0.0],
+            [-cos, -sin],
+            [sin, -cos],
+            [sin - cos, -sin - cos],
+        ] {
+            let want = [0.5 + want[0] / 2.0, 0.5 + want[1] / 2.0, 0.5];
+            let near = |p: &[f32; 3]| (0..3).all(|i| (p[i] - want[i]).abs() < 1e-4);
+            assert!(corners.iter().any(near), "{want:?} {corners:?}");
+        }
     }
 
     /// The recorded brightness of both planes of a poppy in eight turns is that of a face along z
