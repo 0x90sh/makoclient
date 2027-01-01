@@ -14,6 +14,7 @@ mod mips;
 mod mobs;
 mod pack;
 mod pack_blocks;
+mod pack_name;
 mod skin;
 mod store;
 mod tile_items;
@@ -63,7 +64,8 @@ pub use mobs::{
     GLINT_SIZE, MOB_AREA_HEIGHT, MOB_AREA_WIDTH, MOB_ORIGINS, MOB_TEXTURE_COUNT, MOB_TEXTURES,
     MobTexture, MobTextureSpec,
 };
-pub use pack::ResourcePack;
+pub use pack::{MAX_PACK_BYTES, ResourcePack};
+pub use pack_name::pack_file_name;
 pub use skin::{
     CAPE_HEIGHT, CAPE_WIDTH, LEGACY_SKIN_HEIGHT, MAX_TEXTURE_BYTES, convert_skin, player_cape,
     player_skin, player_skin_189,
@@ -1126,10 +1128,6 @@ impl VersionJar {
 
     /// Like `particle_sprite_sheet` for a sheet `rows` cells tall (16 wide).
     pub fn particle_sprite_sheet_rows(&mut self, cells: &[(usize, String)], rows: usize) -> Image {
-        const CELL: usize = 32;
-        const SIDE: usize = CELL * 16;
-        let height_px = CELL * rows;
-        let mut rgba = vec![0u8; SIDE * height_px * 4];
         let files = cells.iter().filter_map(|(cell, name)| {
             let (name, frame) = match name.split_once('#') {
                 Some((name, frame)) => (name, frame.parse::<usize>().ok()),
@@ -1138,7 +1136,12 @@ impl VersionJar {
             let path = format!("assets/minecraft/textures/particle/{name}.png");
             Some(((*cell, frame), self.read(&path).ok()?))
         });
-        decode_batched(files, |(cell, frame), image| {
+        let files: Vec<_> = files.collect();
+        let side = particle_cell(files.iter().filter_map(|(_, bytes)| png_width(bytes)));
+        let sheet_side = side * 16;
+        let height_px = side * rows;
+        let mut rgba = vec![0u8; sheet_side * height_px * 4];
+        decode_batched(files.into_iter(), |(cell, frame), image| {
             let Ok(image) = image else {
                 return;
             };
@@ -1150,21 +1153,31 @@ impl VersionJar {
             if width * (first + height) * 4 > image.rgba.len() {
                 return;
             }
-            let (left, top) = (cell % 16 * CELL, cell / 16 * CELL);
-            for y in 0..CELL {
-                for x in 0..CELL {
-                    let from = ((first + y * height / CELL) * width + x * width / CELL) * 4;
-                    let to = ((top + y) * SIDE + left + x) * 4;
+            let (left, top) = (cell % 16 * side, cell / 16 * side);
+            for y in 0..side {
+                for x in 0..side {
+                    let from = ((first + y * height / side) * width + x * width / side) * 4;
+                    let to = ((top + y) * sheet_side + left + x) * 4;
                     rgba[to..to + 4].copy_from_slice(&image.rgba[from..from + 4]);
                 }
             }
         });
         Image {
-            width: SIDE as u32,
+            width: sheet_side as u32,
             height: height_px as u32,
             rgba,
         }
     }
+}
+
+/// The side of one cell of a particle sheet: the finest of its textures, within limits.
+fn particle_cell(widths: impl Iterator<Item = u32>) -> usize {
+    widths.max().unwrap_or(0).clamp(32, 128).next_power_of_two() as usize
+}
+
+fn png_width(bytes: &[u8]) -> Option<u32> {
+    let width = bytes.get(16..20)?;
+    Some(u32::from_be_bytes(width.try_into().ok()?))
 }
 
 pub const CLOUDS_TEXTURE: &str = "assets/minecraft/textures/environment/clouds.png";
@@ -1589,6 +1602,19 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
+
+    #[test]
+    fn particle_cells_grow_only_for_textures_finer_than_the_game_has() {
+        for (widths, side) in [
+            (&[8, 16, 32][..], 32),
+            (&[8, 64], 64),
+            (&[100], 128),
+            (&[256, 1024], 128),
+            (&[], 32),
+        ] {
+            assert_eq!(particle_cell(widths.iter().copied()), side, "{widths:?}");
+        }
+    }
 
     #[test]
     fn the_fire_frame_time_comes_from_the_animation_file() {

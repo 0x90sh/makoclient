@@ -15,7 +15,7 @@ use winit::keyboard::KeyCode;
 
 use crate::v774_chat::{FlatSpan, MARK_ITALIC, wrap_spans};
 use crate::v774_containers::{ContainerTextures, Sprite};
-use crate::v774_edit::Mods;
+use crate::v774_edit::{Field, Mods};
 use crate::v774_frames::{self, Behind};
 use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, shadowed};
@@ -41,7 +41,8 @@ const SMALL_W: f32 = 71.0;
 const FULL_W: f32 = 200.0;
 /// Save and Cancel on the edit screen.
 const EDIT_W: f32 = 97.0;
-const MAX_NAME: usize = 32;
+/// What a name, a seed or a search holds at most; the real client cuts a longer paste there, too.
+const MAX_TEXT: usize = 32;
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 const WHITE: u32 = 0xffffff;
@@ -109,11 +110,11 @@ const DIFFICULTIES: [&str; 4] = ["peaceful", "easy", "normal", "hard"];
 const HARDCORE: u32 = 0xff0000;
 const UNSUPPORTED: &str = "Not supported by this client yet";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Draft {
     tab: Tab,
-    name: String,
-    seed: String,
+    name: Field,
+    seed: Field,
     /// The text goes to the seed field or the name field.
     typing: bool,
     mode: Mode,
@@ -128,7 +129,7 @@ enum Page {
     List,
     Create(Draft),
     /// The text in the name field.
-    Edit(String),
+    Edit(Field),
     Delete,
 }
 
@@ -168,7 +169,9 @@ pub struct WorldScreen {
     /// The world picked in the list, as an index into `worlds`.
     selected: Option<usize>,
     scroll: f32,
-    search: String,
+    search: Field,
+    /// The mouse was pressed in a text box and selects its letters.
+    text_held: bool,
     /// How far below the top of the scroll bar's thumb the mouse holds it.
     bar_held: Option<f32>,
     /// The search box takes the typing until a world is clicked.
@@ -189,7 +192,8 @@ impl WorldScreen {
             dates: Vec::new(),
             selected: None,
             scroll: 0.0,
-            search: String::new(),
+            search: text_box(""),
+            text_held: false,
             bar_held: None,
             searching: true,
             icon_slot: None,
@@ -208,8 +212,8 @@ impl WorldScreen {
     fn create_page() -> Page {
         Page::Create(Draft {
             tab: Tab::Game,
-            name: "New World".into(),
-            seed: String::new(),
+            name: text_box("New World"),
+            seed: text_box(""),
             typing: true,
             mode: Mode::Survival,
             difficulty: 2,
@@ -232,7 +236,7 @@ impl WorldScreen {
     /// What the text box of the page holds and where its cursor is.
     #[cfg(test)]
     fn typed(&self) -> Option<(String, usize)> {
-        let text = match &self.page {
+        let field = match &self.page {
             Page::List => &self.search,
             Page::Edit(name) => name,
             Page::Create(draft) => match draft.tab {
@@ -242,7 +246,7 @@ impl WorldScreen {
             },
             Page::Delete => return None,
         };
-        Some((text.clone(), text.chars().count()))
+        Some((field.text().to_owned(), field.cursor()))
     }
 
     /// What the keyboard is on: a button, the text box, the bar with the tabs or the list.
@@ -290,7 +294,7 @@ impl WorldScreen {
 
     /// The worlds the search box leaves, by name or folder.
     fn shown(&self) -> impl Iterator<Item = (usize, &WorldEntryV774)> + '_ {
-        let query = self.search.to_lowercase();
+        let query = self.search.text().to_lowercase();
         self.worlds.iter().enumerate().filter(move |(_, entry)| {
             query.is_empty()
                 || display_name(entry).to_lowercase().contains(&query)
@@ -377,7 +381,7 @@ impl WorldScreen {
             (Page::List, Button::Play) => self.selected_folder().is_some(),
             (Page::List, Button::Delete) => self.selected.is_some(),
             (Page::List, Button::Edit | Button::Recreate) => self.selected_folder().is_some(),
-            (Page::Edit(name), Button::Save) => !name.trim().is_empty(),
+            (Page::Edit(name), Button::Save) => !name.text().trim().is_empty(),
             (Page::Edit(_), Button::ResetIcon | Button::Optimize) => false,
             (Page::Create(draft), Button::Confirm) => draft.playable(),
             (Page::Create(draft), Button::Difficulty | Button::Commands) => {
@@ -413,14 +417,15 @@ impl WorldScreen {
         }
         if let Page::Create(draft) = &mut self.page {
             draft.press(cursor, size);
+        }
+        if self.page == Page::List && search_rect(size.0).contains(cursor) {
+            self.searching = true;
+        }
+        if self.point_at(cursor, size, false) {
+            self.text_held = true;
             return WorldAction::None;
         }
         if self.page != Page::List {
-            return WorldAction::None;
-        }
-        let search = search_rect(size.0);
-        if search.contains(cursor) {
-            self.searching = true;
             return WorldAction::None;
         }
         if let Some((track, thumb_y, thumb)) = self.bar(size)
@@ -460,6 +465,34 @@ impl WorldScreen {
         WorldAction::None
     }
 
+    /// The text box with the keyboard and where it is.
+    fn box_in_use(&mut self, size: (f32, f32)) -> Option<(&mut Field, Rect)> {
+        match &mut self.page {
+            Page::List if self.searching => Some((&mut self.search, search_rect(size.0))),
+            Page::Edit(name) => Some((name, edit_field(size))),
+            Page::Create(draft) => {
+                let rect = match draft.tab {
+                    Tab::Game => name_field(size),
+                    _ => seed_field(size),
+                };
+                Some((draft.field()?, rect))
+            }
+            Page::List | Page::Delete => None,
+        }
+    }
+
+    /// Puts the cursor of the box with the keyboard under the mouse. With `select` (shift) it
+    /// selects up to there. False beside the box.
+    pub fn point_at(&mut self, cursor: (f32, f32), size: (f32, f32), select: bool) -> bool {
+        match self.box_in_use(size) {
+            Some((field, rect)) if rect.contains(cursor) => {
+                field.point_at(cursor.0, select);
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn click(&mut self, button: Button) -> WorldAction {
         self.message = None;
         match (&mut self.page, button) {
@@ -476,7 +509,7 @@ impl WorldScreen {
             }
             (Page::List, Button::Edit) => {
                 if let Some(meta) = self.selected_meta() {
-                    self.page = Page::Edit(meta.name.clone());
+                    self.page = Page::Edit(text_box(&meta.name));
                 }
                 WorldAction::None
             }
@@ -552,12 +585,12 @@ impl WorldScreen {
         let Page::Edit(name) = &self.page else {
             return;
         };
-        if name.trim().is_empty() {
+        if name.text().trim().is_empty() {
             return;
         }
         let renamed = self
             .selected_folder()
-            .map(|folder| self.saves.rename(&folder, name));
+            .map(|folder| self.saves.rename(&folder, name.text()));
         self.refresh();
         self.page = Page::List;
         if let Some(Err(error)) = renamed {
@@ -580,8 +613,8 @@ impl WorldScreen {
         let (difficulty, hardcore) = (draft.difficulty, draft.mode == Mode::Hardcore);
         let commands = draft.allows_commands();
         let created = self.saves.create(
-            draft.name.trim(),
-            seed_of(&draft.seed),
+            draft.name.text().trim(),
+            seed_of(draft.seed.text()),
             mode,
             world_type,
             mako_integrated_server::now_ms(),
@@ -611,31 +644,25 @@ impl WorldScreen {
         &mut self,
         code: KeyCode,
         text: Option<&str>,
-        _mods: Mods,
+        mods: Mods,
         (_, height): (f32, f32),
     ) -> WorldAction {
         match &mut self.page {
             Page::Create(draft) => match code {
-                KeyCode::Backspace => {
-                    if let Some(field) = draft.field() {
-                        field.pop();
-                    }
-                }
                 KeyCode::Enter | KeyCode::NumpadEnter => return self.create(),
                 KeyCode::Escape => return self.click(Button::Cancel),
                 _ => {
                     if let Some(field) = draft.field() {
-                        type_into(field, text);
+                        field.key(code, text, mods);
                     }
                 }
             },
             Page::Edit(name) => match code {
-                KeyCode::Backspace => {
-                    name.pop();
-                }
                 KeyCode::Enter | KeyCode::NumpadEnter => self.rename(),
                 KeyCode::Escape => return self.click(Button::Cancel),
-                _ => type_into(name, text),
+                _ => {
+                    name.key(code, text, mods);
+                }
             },
             Page::Delete if code == KeyCode::Escape => return self.click(Button::Cancel),
             Page::List => match code {
@@ -647,15 +674,11 @@ impl WorldScreen {
                         return WorldAction::Play(folder);
                     }
                 }
-                KeyCode::Backspace if self.searching => {
-                    self.search.pop();
-                    self.searched();
+                _ => {
+                    if self.searching && self.search.key(code, text, mods) {
+                        self.searched();
+                    }
                 }
-                _ if self.searching && text.is_some() => {
-                    type_into(&mut self.search, text);
-                    self.searched();
-                }
-                _ => {}
             },
             Page::Delete => {}
         }
@@ -714,8 +737,13 @@ impl WorldScreen {
         Some((Rect::new(x, LIST_TOP, 6.0, track), y, thumb))
     }
 
-    /// The pointer moved with the button down on the scroll bar.
+    /// The pointer moved, perhaps with the button down on the scroll bar or in a text.
     pub fn drag(&mut self, cursor: (f32, f32), size: (f32, f32)) {
+        if self.text_held
+            && let Some((field, _)) = self.box_in_use(size)
+        {
+            field.point_at(cursor.0, true);
+        }
         if let Some(held) = self.bar_held
             && let Some((track, _, thumb)) = self.bar(size)
         {
@@ -726,6 +754,7 @@ impl WorldScreen {
 
     pub fn release(&mut self) {
         self.bar_held = None;
+        self.text_held = false;
     }
 
     /// How long the screen has been up, which turns the panorama behind it.
@@ -777,7 +806,7 @@ impl WorldScreen {
                 let label = tr(lang, "selectWorld.enterName", "World Name");
                 let y = 28.0 + edit_shift(h);
                 shadowed(ui, (w / 2.0).floor() - 100.0, y, label, DISABLED);
-                draw_field(ui, edit_field((w, h)), name, self.caret(), true);
+                draw_field(ui, edit_field((w, h)), name, true);
             }
             Page::Delete => {
                 let top = confirm_top(h);
@@ -846,8 +875,7 @@ impl WorldScreen {
                 let label = tr(lang, "selectWorld.enterName", "World Name");
                 shadowed(ui, centre - 104.0, 35.0 + shift, label, WHITE);
                 let field = name_field((w, h));
-                let caret = if draft.typing { self.caret() } else { "" };
-                draw_field(ui, field, &draft.name, caret, draft.typing);
+                draw_field(ui, field, &draft.name, draft.typing);
             }
             Tab::World => {
                 let label = tr(
@@ -857,9 +885,8 @@ impl WorldScreen {
                 );
                 shadowed(ui, centre - 155.0, 63.0 + shift, label, WHITE);
                 let field = seed_field((w, h));
-                let caret = if draft.typing { self.caret() } else { "" };
-                draw_field(ui, field, &draft.seed, caret, draft.typing);
-                if draft.seed.is_empty() && !draft.typing {
+                draw_field(ui, field, &draft.seed, draft.typing);
+                if draft.seed.text().is_empty() && !draft.typing {
                     let hint = tr(
                         lang,
                         "selectWorld.seedInfo",
@@ -911,14 +938,6 @@ impl WorldScreen {
         draw_hover_text(ui, cursor, rect, text);
     }
 
-    fn caret(&self) -> &'static str {
-        if (self.opened.elapsed().as_millis() / 300).is_multiple_of(2) {
-            "_"
-        } else {
-            ""
-        }
-    }
-
     fn draw_list(
         &self,
         ui: &mut Ui,
@@ -928,9 +947,8 @@ impl WorldScreen {
     ) {
         let (w, h) = ui.size();
         let foot = h - LIST_FOOT;
-        let caret = if self.searching { self.caret() } else { "" };
-        draw_field(ui, search_rect(w), &self.search, caret, self.searching);
-        if self.search.is_empty() && !self.searching {
+        draw_field(ui, search_rect(w), &self.search, self.searching);
+        if self.search.text().is_empty() && !self.searching {
             let hint = tr(lang, "gui.selectWorld.search", "Search...");
             draw_hint(ui, search_rect(w), hint);
         }
@@ -1127,8 +1145,8 @@ impl Draft {
             .unwrap_or(0);
         Self {
             tab: Tab::Game,
-            name: meta.name.clone(),
-            seed: meta.seed.to_string(),
+            name: text_box(&meta.name),
+            seed: text_box(&meta.seed.to_string()),
             typing: true,
             mode,
             difficulty: meta.difficulty.min(3),
@@ -1152,11 +1170,11 @@ impl Draft {
     }
 
     fn playable(&self) -> bool {
-        !self.name.trim().is_empty() && WORLD_TYPES[self.world_type].2.is_some()
+        !self.name.text().trim().is_empty() && WORLD_TYPES[self.world_type].2.is_some()
     }
 
     /// The text field of the tab being shown, while it has the keyboard.
-    fn field(&mut self) -> Option<&mut String> {
+    fn field(&mut self) -> Option<&mut Field> {
         match self.tab {
             _ if !self.typing => None,
             Tab::Game => Some(&mut self.name),
@@ -1171,7 +1189,8 @@ impl Draft {
             self.typing = self.tab == Tab::Game;
             return;
         }
-        self.typing = match self.tab {
+        // A click beside the box leaves it the keyboard.
+        self.typing |= match self.tab {
             Tab::Game => name_field(size).contains(cursor),
             Tab::World => seed_field(size).contains(cursor),
             Tab::More => false,
@@ -1301,12 +1320,13 @@ pub(crate) fn draw_hint(ui: &mut Ui, rect: Rect, text: &str) {
     draw_span(ui, x, y, &hint, Weight::Regular, rgb(HINT));
 }
 
-fn type_into(into: &mut String, text: Option<&str>) {
-    for c in text.unwrap_or("").chars() {
-        if !c.is_control() && into.chars().count() < MAX_NAME {
-            into.push(c);
-        }
-    }
+/// A box with the cursor behind its text.
+fn text_box(text: &str) -> Field {
+    let mut field = Field::new(MAX_TEXT)
+        .with_gap(1.0)
+        .with_inverted_selection();
+    field.set(text);
+    field
 }
 
 fn search_rect(width: f32) -> Rect {
@@ -1322,10 +1342,10 @@ fn confirm_top(height: f32) -> f32 {
     ((height - 70.0) / 2.0).floor().max(0.0)
 }
 
-fn draw_field(ui: &mut Ui, rect: Rect, text: &str, caret: &str, focused: bool) {
+fn draw_field(ui: &mut Ui, rect: Rect, field: &Field, focused: bool) {
     v774_frames::field(ui, rect, focused);
-    let text = format!("{text}{caret}");
-    shadowed(ui, rect.x + 4.0, rect.y + 6.0, &text, TEXT);
+    let place = (rect.x + 4.0, rect.y + 6.0, rect.w - 8.0, 11.0);
+    field.draw(ui, place, TEXT, 0, focused);
 }
 
 /// The text cut to `width` with three dots.
@@ -1456,7 +1476,7 @@ mod tests {
         assert!(!screen.enabled(Button::Edit) && !screen.enabled(Button::Recreate));
         screen.key(KeyCode::ArrowDown, None, Mods::default(), SIZE);
         screen.press(centre_of(&screen, Button::Edit), SIZE);
-        assert_eq!(screen.page, Page::Edit("Old".into()));
+        assert_eq!(screen.page, Page::Edit(text_box("Old")));
         screen.key(KeyCode::KeyA, Some(" two"), Mods::default(), SIZE);
         screen.press(centre_of(&screen, Button::Save), SIZE);
         assert_eq!(screen.page, Page::List);
@@ -1470,7 +1490,7 @@ mod tests {
             panic!("expected the create screen, got {:?}", screen.page);
         };
         assert_eq!(
-            (draft.name.as_str(), draft.seed.as_str(), draft.mode),
+            (draft.name.text(), draft.seed.text(), draft.mode),
             ("Old two", "7", Mode::Creative)
         );
         assert_eq!(WORLD_TYPES[draft.world_type].2, Some(WorldTypeV774::Flat));

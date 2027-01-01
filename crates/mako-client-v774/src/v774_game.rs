@@ -78,7 +78,7 @@ use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 use crate::environment;
 use crate::framestats::{
     ENTITIES, EVENTS, Entry, FrameStats, LABELS, Lap, MOUSE_COUNTS_PER_EVENT, NETWORK,
-    RECORD_STAGES, SlowInput, StageRecord,
+    PacketCounter, RECORD_STAGES, SlowInput, StageRecord,
 };
 use crate::game_options::{Clouds, GameOptions, SmoothLighting};
 use crate::health_tag;
@@ -212,7 +212,7 @@ pub mod mouse_look;
 pub(crate) mod near;
 pub(crate) mod picture;
 mod sheet;
-mod sheet_pool;
+pub(crate) mod sheet_pool;
 mod signs;
 mod skulls;
 use chunks::{ChunkDecoder, GameMessage, PendingChunk};
@@ -500,6 +500,8 @@ pub struct PerfView {
     pub gui_open: bool,
     pub entities: u32,
     pub render_distance: u8,
+    pub chunks_loaded: u32,
+    pub mesh_pending: u32,
 }
 
 /// Starts the reason of an [`Exit::Menu`] whose screen has the title of a failed transfer.
@@ -1394,6 +1396,8 @@ pub struct Game {
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
     record: StageRecord,
+    packets: PacketCounter<PlayEvent>,
+    meshed: u32,
     slow_input: Option<SlowInput>,
     listed_modes: Option<MonitorHandle>,
     first_start: Option<FirstStart>,
@@ -1418,7 +1422,6 @@ pub fn run_with(
     cosmetics: CosmeticsSync,
 ) -> Result<()> {
     let stats = stats.or_else(FrameStats::from_env);
-    mako_render::request_gpu_timing(stats.is_some());
     let early_gpu = open_early_gpu();
     let game = Game::new(start, freecam, load_assets()?, stats)?;
     play(game, early_gpu, cosmetics)
@@ -1809,6 +1812,8 @@ impl Game {
             shot_strafe: [false; 3],
             stats_live: false,
             record: StageRecord::default(),
+            packets: PacketCounter::default(),
+            meshed: 0,
             slow_input: None,
             listed_modes: None,
             first_start,
@@ -3455,6 +3460,7 @@ impl Game {
         if let Some(fire) = &mut self.assets.fire {
             fire.reset();
         }
+        self.hand.forget_items(self.entities.hand_sheet());
         if let Some(mask) = &self.assets.cloud_mask {
             if !renderer.set_cloud_texture(mask) {
                 log::warn!("the cloud texture is not 256x256, clouds are not drawn");
@@ -4058,6 +4064,7 @@ impl Game {
                 Ok(GameMessage::Net(message)) => Ok(message),
                 Ok(GameMessage::Chunk(chunk)) => {
                     self.debug.frames.count_rx();
+                    self.packets.count_named("Chunk");
                     self.insert_chunk(&chunk);
                     continue;
                 }
@@ -4066,6 +4073,7 @@ impl Game {
             match message {
                 Ok(NetMessage::Event(event)) => {
                     self.debug.frames.count_rx();
+                    self.packets.count(&event);
                     // The shot harness builds the oracle's world on the client only; our hosted
                     // server has air there and would take the dug block away at the first click.
                     #[cfg(feature = "dev")]
@@ -6149,10 +6157,12 @@ impl Game {
         renderer.remember_empty_sections();
         let begun = Instant::now();
         let (registry, models) = (&self.assets.registry, &self.assets.models);
+        let meshed = &mut self.meshed;
         let Some(pool) = &mut self.pool else {
             while let Some(pos) = self.dirty.pop() {
                 let mesh = self.mesher.mesh_section(&self.world, registry, models, pos);
                 renderer.update_section(pos, mesh);
+                *meshed += 1;
                 if begun.elapsed() >= MESH_BUDGET {
                     break;
                 }
@@ -6167,6 +6177,7 @@ impl Game {
                 pool.supersede(pos);
                 let mesh = self.mesher.mesh_section(&self.world, registry, models, pos);
                 renderer.update_section(pos, mesh);
+                *meshed += 1;
             }
         }
         let budget = if self.loading.is_open() {
@@ -6185,6 +6196,7 @@ impl Game {
         };
         pool.pump(&mut self.dirty, &scene, budget, &mut |pos, mesh| {
             renderer.update_section(pos, mesh);
+            *meshed += 1;
         });
     }
 
@@ -7393,8 +7405,10 @@ impl Game {
                 let files = &self.assets.files;
                 let bake = |name: &str| {
                     files.packed(|jar| match crate::v774_dynamic_icons::frame_model(name) {
-                        Some(model) => jar.held_model_v774(&model, mako_assets::ICON),
-                        None => crate::v774_special_items::held_item(jar, name, mako_assets::ICON),
+                        Some(model) => jar.held_model_v774(&model, v774_hand::HAND_FINEST),
+                        None => {
+                            crate::v774_special_items::held_item(jar, name, v774_hand::HAND_FINEST)
+                        }
                     })
                 };
                 let [main_skull, off_skull] =
@@ -7447,10 +7461,10 @@ impl Game {
                     })
                     .flatten();
                 let uploads = if let Some(id) = held_map {
-                    let (matrix, off_upload) = self.hand.fill_map(
+                    let (matrix, off_uploads) = self.hand.fill_map(
                         &scene,
                         scene.off.name.is_none(),
-                        entities::offhand_item_slot(),
+                        self.entities.hand_sheet(),
                         bake,
                         gfx.renderer.hand_v774_mut(),
                     );
@@ -7465,21 +7479,17 @@ impl Game {
                         gfx.renderer.hand_v774_mut(),
                         &mut |path| files.packed(|jar| jar.read(path).ok()),
                     );
-                    [None, off_upload]
+                    off_uploads
                 } else {
                     self.hand.fill(
                         &scene,
-                        [entities::held_item_slot(), entities::offhand_item_slot()],
+                        self.entities.hand_sheet(),
                         bake,
                         gfx.renderer.hand_v774_mut(),
                     )
                 };
-                for upload in uploads.into_iter().flatten() {
-                    if !gfx.renderer.write_entity_v774_texture(
-                        upload.slot,
-                        upload.size,
-                        &upload.rgba,
-                    ) {
+                for (at, image) in uploads {
+                    if !gfx.renderer.write_entity_v774_region(at, &image) {
                         log::warn!("held item texture rejected");
                     }
                 }
@@ -9306,20 +9316,30 @@ impl Game {
                 && self.end_roll.is_none()
                 && TabList::shows(&self.world, self.singleplayer)
             {
+                let cosmetics = &self.entities.cosmetics;
+                let badge = |uuid: u128| {
+                    let own = self.net.as_ref().is_some_and(|net| net.uuid == uuid);
+                    cosmetics.badge(uuid, own)
+                };
                 let source = TabSource {
                     world: &self.world,
                     lang: self.chat.lang(),
                     heads: &self.server_hud.heads,
                     faces: self.singleplayer
                         || (self.net.as_ref()).is_none_or(|net| net.sender.is_encrypted()),
+                    badge: &badge,
+                    badges: cosmetics.badge_key(),
                 };
-                let entities = &mut self.entities;
+                let mut faceless = Vec::new();
                 let style = self.ui_style.tab;
                 self.server_hud
                     .tab
                     .sync(ui, &source, style, &mut |uuid, properties| {
-                        entities.request_skin(uuid, properties);
+                        faceless.push((uuid, properties.to_vec()));
                     });
+                for (uuid, properties) in faceless {
+                    self.entities.request_skin(uuid, &properties);
+                }
                 self.server_hud.tab.draw(ui, style);
             }
             let cursor = (
@@ -9985,7 +10005,7 @@ impl Game {
         crate::v774_item_looks::use_definitions(&self.assets.item_definitions, &self.assets.items);
         // The workers still build from the old models. The caller marks the world again.
         self.forget_meshes();
-        self.hand.forget_items();
+        self.hand.forget_items(self.entities.hand_sheet());
         self.entities.forget_hanging_pictures();
         self.entities.forget_passive_textures();
         self.entities.forget_items();
@@ -11250,18 +11270,31 @@ impl Game {
         self.say_copy_failure();
         if self.worlds.is_some() {
             let scale = self.shot_scale();
-            for &(x, y) in &frame.clicks {
+            for (x, y) in std::mem::take(&mut frame.clicks) {
                 let (size, _) = self.gui_geometry();
                 self.cursor = (x * scale, y * scale);
                 if let Some(worlds) = &mut self.worlds {
-                    worlds.press((x, y), size);
-                    worlds.release();
+                    if !(frame.click_shift && worlds.point_at((x, y), size, true)) {
+                        worlds.press((x, y), size);
+                    }
                 }
             }
-            for (code, text, mods) in &frame.keys {
+            for drag in std::mem::take(&mut frame.drags) {
                 let (size, _) = self.gui_geometry();
                 if let Some(worlds) = &mut self.worlds {
-                    worlds.key(*code, text.as_deref(), *mods, size);
+                    match drag {
+                        Some(at) => worlds.drag(at, size),
+                        None => worlds.release(),
+                    }
+                }
+            }
+            if let Some(text) = &frame.clipboard {
+                crate::v774_edit::set_clipboard(text);
+            }
+            for (code, text, mods) in std::mem::take(&mut frame.keys) {
+                let (size, _) = self.gui_geometry();
+                if let Some(worlds) = &mut self.worlds {
+                    worlds.key(code, text.as_deref(), mods, size);
                 }
             }
         }
@@ -11785,7 +11818,29 @@ impl Game {
             gui_open: !self.grabbed,
             entities: u32::try_from(self.world.entities.len()).unwrap_or(u32::MAX),
             render_distance: u8::try_from(self.render_distance).unwrap_or(u8::MAX),
+            chunks_loaded: u32::try_from(self.world.column_count()).unwrap_or(u32::MAX),
+            mesh_pending: u32::try_from(
+                self.dirty.len() + self.pool.as_ref().map_or(0, MeshPool::pending),
+            )
+            .unwrap_or(u32::MAX),
         }
+    }
+
+    pub fn player_count(&self) -> u32 {
+        let players =
+            self.world.entities.iter().filter(|entity| {
+                self.world.entity_kind_name(entity.kind) == Some("minecraft:player")
+            });
+        u32::try_from(players.count()).unwrap_or(u32::MAX)
+    }
+
+    /// The sections meshed since the last call.
+    pub fn take_meshes(&mut self) -> u32 {
+        std::mem::take(&mut self.meshed)
+    }
+
+    pub fn packets_mut(&mut self) -> &mut PacketCounter<PlayEvent> {
+        &mut self.packets
     }
 
     pub fn options(&self) -> &GameOptions {
@@ -11794,6 +11849,7 @@ impl Game {
 
     pub fn set_recording(&mut self, on: bool) {
         self.record.set_on(on);
+        self.packets.set_enabled(on);
     }
 
     pub fn take_stages(&mut self) -> Option<[Duration; RECORD_STAGES]> {
@@ -13560,10 +13616,14 @@ impl Game {
                 if self.worlds.is_some() {
                     if pressed && button == MouseButton::Left {
                         let (size, cursor) = self.gui_geometry();
-                        let action = self
-                            .worlds
-                            .as_mut()
-                            .map_or(WorldAction::None, |worlds| worlds.press(cursor, size));
+                        let shift = self.shift;
+                        let action = self.worlds.as_mut().map_or(WorldAction::None, |worlds| {
+                            if shift && worlds.point_at(cursor, size, true) {
+                                WorldAction::None
+                            } else {
+                                worlds.press(cursor, size)
+                            }
+                        });
                         self.world_action(action, event_loop);
                     } else if button == MouseButton::Left
                         && let Some(worlds) = &mut self.worlds
