@@ -5162,6 +5162,7 @@ void main() { gl_FragColor = texture2D(colortex0, uv); }";
             .hand_entities_mut()
             .hand_arm(Mat4::from_translation(Vec3::new(0.8, -0.6, -1.5)), &arm);
         renderer.set_render_distance(Some(8));
+        renderer.world_mut().set_gpu_culling(true);
         let image = |side: u32, texel: [u8; 4]| Image {
             width: side,
             height: side,
@@ -5423,6 +5424,7 @@ void main() { gl_FragColor = texture2DLod(colortex0, uv, 6.0); }";
             renderer.world_mut().update_section(pos, mesh);
         }
         renderer.set_render_distance(Some(8));
+        renderer.world_mut().set_gpu_culling(true);
         renderer.set_sky_state(SkyState {
             time: 6000.0,
             ..SkyState::default()
