@@ -241,7 +241,11 @@ impl Session {
         self.body.flying = flying && self.mode == PlayerMode::Creative;
     }
 
-    fn flying(&self) -> bool {
+    pub(super) fn pose(&self) -> Pose {
+        self.body.pose
+    }
+
+    pub(super) fn flying(&self) -> bool {
         self.body.flying || self.is_spectator()
     }
 

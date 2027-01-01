@@ -22,7 +22,7 @@ impl Session {
         }
     }
 
-    fn hand_slot(&self, hand: i32) -> &Slot {
+    pub(super) fn hand_slot(&self, hand: i32) -> &Slot {
         &self.inventory.player_slots[self.hand_menu_slot(hand)]
     }
 
@@ -156,14 +156,21 @@ impl Session {
             added: Vec::new(),
             removed: Vec::new(),
         };
+        self.fill_held_with(hand, stack, out)
+    }
+
+    pub(super) fn fill_held_with(
+        &mut self,
+        hand: i32,
+        stack: Slot,
+        out: &mut Output,
+    ) -> Result<Option<Slot>, SessionError> {
         let menu = self.hand_menu_slot(hand);
         let creative = self.mode == PlayerMode::Creative;
         if creative
-            && self
-                .inventory
-                .player_slots
-                .iter()
-                .any(|slot| !slot.is_empty() && slot.item_id == item_id)
+            && self.inventory.player_slots.iter().any(|slot| {
+                !slot.is_empty() && slot.item_id == stack.item_id && slot.added == stack.added
+            })
         {
             return Ok(None);
         }

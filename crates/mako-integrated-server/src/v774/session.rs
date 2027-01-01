@@ -103,6 +103,7 @@ const ACTION_RELEASE_USE_ITEM: i32 = 5;
 /// Player Abilities (minecraft.wiki/w/Java_Edition_protocol).
 const ABILITY_FLYING: i8 = 0x02;
 mod books;
+mod buckets;
 #[cfg(test)]
 mod command_block_tests;
 mod command_blocks;
@@ -2110,7 +2111,10 @@ impl Session {
                 if self.vitals.dead {
                     return Ok(());
                 }
-                if self.start_eating(used.hand, out)? || self.open_book(used.hand, out)? {
+                if self.use_on_liquid(&used, world, out)?
+                    || self.start_eating(used.hand, out)?
+                    || self.open_book(used.hand, out)?
+                {
                     return Ok(());
                 }
                 self.put_on_held(&used, out)
@@ -2876,11 +2880,11 @@ impl Session {
         if self.config.item_blocks.is_empty() {
             return (self.mode == PlayerMode::Creative).then_some(self.config.place_state);
         }
-        if hand != MAIN_HAND {
+        if hand != MAIN_HAND && !self.holds_powder_snow(hand) {
             return None;
         }
-        let held = self.inventory.held_item();
-        if held.is_empty() {
+        let held = self.hand_slot(hand);
+        if held.is_empty() || self.holds_a_pad(hand) {
             return None;
         }
         self.config.item_blocks.get(&held.item_id).copied()
@@ -3049,7 +3053,7 @@ impl Session {
                     self.placed_sign(at, state, world, out)?;
                 }
             }
-            self.consume_held(out)?;
+            self.consume_placed(action.hand, target, out)?;
         }
         Ok(())
     }

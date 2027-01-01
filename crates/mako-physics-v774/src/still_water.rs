@@ -2,7 +2,7 @@
 //! against the clicked block, and buckets and bottles, which take the liquid the player looks at.
 
 use crate::aabb::Aabb;
-use crate::collision::{BlockPhysics, CollisionWorld, FluidState, WorldCollider};
+use crate::collision::{BlockPhysics, CollisionWorld, FluidState};
 use crate::raycast::{BlockHit, raycast_pick_block_in};
 use crate::support::has_still_water;
 use mako_world_v774::{BlockRegistry, BlockState};
@@ -68,7 +68,8 @@ impl<W: CollisionWorld, B: Fn([i32; 3]) -> Option<BlockState>> CollisionWorld
 /// The block or still water the player looks at.
 pub fn raycast_still_water(
     world: &impl CollisionWorld,
-    view: WorldCollider<'_>,
+    registry: &BlockRegistry,
+    block: impl Fn([i32; 3]) -> Option<BlockState>,
     origin: [f64; 3],
     direction: [f64; 3],
     max_distance: f64,
@@ -76,8 +77,8 @@ pub fn raycast_still_water(
 ) -> Option<BlockHit> {
     let world = StillLiquid {
         world,
-        registry: view.registry,
-        block: |[x, y, z]: [i32; 3]| view.world.block(x, y, z),
+        registry,
+        block,
         hits: has_still_water,
     };
     raycast_pick_block_in(&world, origin, direction, max_distance, boxes)

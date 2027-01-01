@@ -41,7 +41,7 @@ pub fn harvest_drop(short_name: &str) -> Option<(String, i32)> {
         "melon_stem" | "attached_melon_stem" => item("melon_seeds", 1),
         "short_grass" | "tall_grass" | "fern" | "large_fern" | "dead_bush" | "seagrass"
         | "tall_seagrass" | "glass" | "glass_pane" | "ice" | "packed_ice" | "blue_ice"
-        | "spawner" | "budding_amethyst" | "bedrock" | "fire" | "soul_fire" => None,
+        | "spawner" | "budding_amethyst" | "bedrock" | "fire" | "soul_fire" | "light" => None,
         name if name.starts_with("potted_") => item("flower_pot", 1),
         name if name.ends_with("_wall_sign") => item(&name.replace("_wall_sign", "_sign"), 1),
         name if name.ends_with("_wall_hanging_sign") => {

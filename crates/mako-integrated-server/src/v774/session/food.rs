@@ -49,14 +49,15 @@ impl Session {
     fn meal(&self, item_id: i32) -> Option<Meal> {
         let id = u16::try_from(item_id).ok()?;
         let components = &self.config.items.item(id)?.components;
-        let consumable = components.get("minecraft:consumable");
+        // A bucket with a fish has food values, but is no meal.
+        let consumable = components.get("minecraft:consumable")?;
         let seconds = consumable
-            .and_then(|consumable| consumable.get("consume_seconds"))
+            .get("consume_seconds")
             .and_then(Value::as_f64)
             .unwrap_or(DEFAULT_CONSUME_SECONDS);
         let ticks = ((seconds * TICKS_PER_SECOND).round() as u32).clamp(1, MAX_CONSUME_TICKS);
         let Some(food) = components.get("minecraft:food") else {
-            let effects = consumable?.get("on_consume_effects")?.as_array()?;
+            let effects = consumable.get("on_consume_effects")?.as_array()?;
             return effects
                 .iter()
                 .any(|effect| effect.get("type").and_then(Value::as_str) == Some(CLEARS_EFFECTS))

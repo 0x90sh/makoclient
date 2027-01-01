@@ -676,6 +676,7 @@ pub struct ServerWorld {
     changed: Vec<BlockKey>,
     /// The world has a block data file that this version cannot read and must not replace.
     foreign_block_data: bool,
+    dries_up: bool,
 }
 
 #[allow(clippy::large_enum_variant)] // one world per server, boxing buys nothing
@@ -693,6 +694,7 @@ impl From<Ground> for ServerWorld {
             block_entities: BlockEntities::default(),
             changed: Vec::new(),
             foreign_block_data: false,
+            dries_up: false,
         }
     }
 }
@@ -760,6 +762,15 @@ impl ServerWorld {
             Ground::Flat(world) => world.set_light_opacity(opacity),
             Ground::Generated(world) => world.set_light_opacity(opacity),
         }
+    }
+
+    /// Whether poured water is gone at once, as in the Nether.
+    pub fn dries_up(&self) -> bool {
+        self.dries_up
+    }
+
+    pub fn set_dries_up(&mut self, dries_up: bool) {
+        self.dries_up = dries_up;
     }
 
     pub fn dimension(&self) -> Dimension {

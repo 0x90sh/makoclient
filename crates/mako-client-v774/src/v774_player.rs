@@ -4673,7 +4673,8 @@ impl LocalPlayer {
         };
         let hit = raycast_still_water(
             world,
-            view,
+            view.registry,
+            |[x, y, z]| view.world.block(x, y, z),
             self.eye_array(),
             view_vector(self.player.yaw, self.player.pitch),
             self.player.attributes.block_interaction_range,

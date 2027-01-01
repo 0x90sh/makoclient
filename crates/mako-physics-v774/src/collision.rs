@@ -828,6 +828,40 @@ impl BlockPhysicsTable {
     }
 }
 
+/// What the crosshair hits of `state` in a cell, for a world that is not the client's.
+pub fn push_outline(
+    registry: &BlockRegistry,
+    state: BlockState,
+    at: [i32; 3],
+    out: &mut Vec<Aabb>,
+) {
+    let physics = || classify_block(registry, state);
+    push_shape(
+        registry,
+        state,
+        outline::of_state(registry, state),
+        physics,
+        at,
+        out,
+    );
+}
+
+fn push_shape(
+    registry: &BlockRegistry,
+    state: BlockState,
+    shape: Option<Outline>,
+    physics: impl FnOnce() -> BlockPhysics,
+    [x, y, z]: [i32; 3],
+    out: &mut Vec<Aabb>,
+) {
+    let Some(shape) = shape else {
+        push_block_boxes(physics(), x, y, z, out);
+        return;
+    };
+    let name = registry.short_name(state).unwrap_or_default();
+    outline::push(shape, outline_offset(name, x, z), [x, y, z], out);
+}
+
 pub fn push_block_boxes(physics: BlockPhysics, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
     let bx = f64::from(x);
     let by = f64::from(y);
@@ -1016,6 +1050,12 @@ pub trait CollisionWorld {
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool;
 
+    /// The name of a block whose inside the crosshair can look into, without its namespace.
+    fn block_name(&self, x: i32, y: i32, z: i32) -> Option<&str> {
+        let view = self.dig_world()?;
+        view.registry.short_name(view.world.block(x, y, z)?)
+    }
+
     /// The water in the block. Worlds that know the `level` of flowing water override this;
     /// by default every water or bubble column block is a source.
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
@@ -1088,12 +1128,14 @@ impl<'a> WorldCollider<'a> {
             Some(table) => table.outline(self.registry, state),
             None => outline::of_state(self.registry, state),
         };
-        let Some(shape) = shape else {
-            push_block_boxes(self.physics_of(state), x, y, z, out);
-            return;
-        };
-        let name = self.registry.short_name(state).unwrap_or_default();
-        outline::push(shape, outline_offset(name, x, z), [x, y, z], out);
+        push_shape(
+            self.registry,
+            state,
+            shape,
+            || self.physics_of(state),
+            [x, y, z],
+            out,
+        );
     }
 
     pub fn state_suffocates(&self, state: BlockState) -> bool {

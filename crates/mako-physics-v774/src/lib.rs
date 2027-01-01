@@ -27,6 +27,7 @@ pub mod pistons;
 pub mod placement;
 pub mod player;
 pub mod pose;
+mod pour;
 pub mod projectile;
 pub mod raycast;
 pub mod shot;
@@ -42,7 +43,7 @@ pub use clicks::{Click, click, click_on, faces_front, front_only};
 pub use collision::{
     BlockKind, BlockPhysics, BlockPhysicsTable, CollisionResult, CollisionWorld, FluidState,
     StairCorner, StairShape, WithEntityBoxes, WorldCollider, classify_block, collide_swept,
-    has_collision, push_block_boxes,
+    has_collision, push_block_boxes, push_outline,
 };
 pub use combat::{
     AttackCooldown, AttackInput, AttackOutcome, EntityHit, PickTarget, WeaponKind,
@@ -73,6 +74,7 @@ pub use player::{
     movement_flags,
 };
 pub use pose::{Dimensions, Pose};
+pub use pour::{breaks_in_liquid, holds_water};
 pub use projectile::{Projectile, ProjectileKind, ProjectilePose, ServerState};
 pub use raycast::{
     BlockHit, Direction, raycast_block, raycast_block_in, raycast_pick_block, raycast_pick_block_in,

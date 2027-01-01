@@ -204,8 +204,7 @@ fn pick_hit(ray: &Ray, b: &Aabb, face: Direction) -> [f64; 3] {
 /// outline: the whole cell of a scaffolding and the inside of a cauldron, hopper or composter
 /// (`1.21.11-block-pick-probe`).
 fn room_in(world: &impl CollisionWorld, [x, y, z]: [i32; 3]) -> Option<Aabb> {
-    let view = world.dig_world()?;
-    let (wall, floor) = match view.registry.short_name(view.world.block(x, y, z)?)? {
+    let (wall, floor) = match world.block_name(x, y, z)? {
         "scaffolding" => (0.0, 0.0),
         "cauldron" | "water_cauldron" | "lava_cauldron" | "powder_snow_cauldron" => (0.125, 0.25),
         "hopper" => (0.125, 0.6875),
