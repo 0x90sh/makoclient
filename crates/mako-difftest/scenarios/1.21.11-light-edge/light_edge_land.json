@@ -1,0 +1,828 @@
+{
+ "name": "light_edge_land",
+ "start": {
+  "x": 8.5,
+  "y": 4.0,
+  "z": 8.5,
+  "yaw": 0.0,
+  "pitch": 45.0
+ },
+ "creative": true,
+ "wire": true,
+ "received_wire": true,
+ "blocks": [
+  {
+   "from": [
+    0,
+    3,
+    0
+   ],
+   "to": [
+    16,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "light_boxes": [
+  [
+   0,
+   4,
+   8,
+   328,
+   4,
+   8
+  ],
+  [
+   168,
+   4,
+   168,
+   256,
+   4,
+   256
+  ],
+  [
+   4950,
+   4,
+   -40,
+   5060,
+   4,
+   60
+  ]
+ ],
+ "events": [
+  {
+   "tick": 20,
+   "commands": [
+    "forceload add 288 -16 335 31",
+    "forceload add 192 192 303 303",
+    "forceload add 4976 -16 5039 47"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "setblock 216 -4 -3 minecraft:stone",
+    "setblock 216 12 -3 minecraft:stone",
+    "setblock 216 20 -3 minecraft:stone",
+    "setblock 216 -4 13 minecraft:stone",
+    "setblock 216 12 13 minecraft:stone",
+    "setblock 216 20 13 minecraft:stone",
+    "setblock 216 -4 29 minecraft:stone",
+    "setblock 216 12 29 minecraft:stone",
+    "setblock 216 20 29 minecraft:stone",
+    "setblock 232 -4 -3 minecraft:stone",
+    "setblock 232 12 -3 minecraft:stone",
+    "setblock 232 20 -3 minecraft:stone",
+    "setblock 232 -4 13 minecraft:stone",
+    "setblock 232 12 13 minecraft:stone",
+    "setblock 232 20 13 minecraft:stone",
+    "setblock 232 -4 29 minecraft:stone",
+    "setblock 232 12 29 minecraft:stone",
+    "setblock 232 20 29 minecraft:stone",
+    "setblock 248 -4 -3 minecraft:stone",
+    "setblock 248 12 -3 minecraft:stone"
+   ]
+  },
+  {
+   "tick": 41,
+   "commands": [
+    "setblock 248 20 -3 minecraft:stone",
+    "setblock 248 -4 13 minecraft:stone",
+    "setblock 248 12 13 minecraft:stone",
+    "setblock 248 20 13 minecraft:stone",
+    "setblock 248 -4 29 minecraft:stone",
+    "setblock 248 12 29 minecraft:stone",
+    "setblock 248 20 29 minecraft:stone",
+    "setblock 264 -4 -3 minecraft:stone",
+    "setblock 264 12 -3 minecraft:stone",
+    "setblock 264 20 -3 minecraft:stone",
+    "setblock 264 -4 13 minecraft:stone",
+    "setblock 264 12 13 minecraft:stone",
+    "setblock 264 20 13 minecraft:stone",
+    "setblock 264 -4 29 minecraft:stone",
+    "setblock 264 12 29 minecraft:stone",
+    "setblock 264 20 29 minecraft:stone",
+    "setblock 280 -4 -3 minecraft:stone",
+    "setblock 280 12 -3 minecraft:stone",
+    "setblock 280 20 -3 minecraft:stone",
+    "setblock 280 -4 13 minecraft:stone"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "setblock 280 12 13 minecraft:stone",
+    "setblock 280 20 13 minecraft:stone",
+    "setblock 280 -4 29 minecraft:stone",
+    "setblock 280 12 29 minecraft:stone",
+    "setblock 280 20 29 minecraft:stone",
+    "setblock 296 -4 -3 minecraft:stone",
+    "setblock 296 12 -3 minecraft:stone",
+    "setblock 296 20 -3 minecraft:stone",
+    "setblock 296 -4 13 minecraft:stone",
+    "setblock 296 12 13 minecraft:stone",
+    "setblock 296 20 13 minecraft:stone",
+    "setblock 296 -4 29 minecraft:stone",
+    "setblock 296 12 29 minecraft:stone",
+    "setblock 296 20 29 minecraft:stone",
+    "setblock 312 -4 -3 minecraft:stone",
+    "setblock 312 12 -3 minecraft:stone",
+    "setblock 312 20 -3 minecraft:stone",
+    "setblock 312 -4 13 minecraft:stone",
+    "setblock 312 12 13 minecraft:stone",
+    "setblock 312 20 13 minecraft:stone"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "setblock 312 -4 29 minecraft:stone",
+    "setblock 312 12 29 minecraft:stone",
+    "setblock 312 20 29 minecraft:stone",
+    "setblock 184 -4 189 minecraft:stone",
+    "setblock 184 12 189 minecraft:stone",
+    "setblock 184 20 189 minecraft:stone",
+    "setblock 184 -4 205 minecraft:stone",
+    "setblock 184 12 205 minecraft:stone",
+    "setblock 184 20 205 minecraft:stone",
+    "setblock 184 -4 221 minecraft:stone",
+    "setblock 184 12 221 minecraft:stone",
+    "setblock 184 20 221 minecraft:stone",
+    "setblock 184 -4 237 minecraft:stone",
+    "setblock 184 12 237 minecraft:stone",
+    "setblock 184 20 237 minecraft:stone",
+    "setblock 184 -4 253 minecraft:stone",
+    "setblock 184 12 253 minecraft:stone",
+    "setblock 184 20 253 minecraft:stone",
+    "setblock 200 -4 189 minecraft:stone",
+    "setblock 200 12 189 minecraft:stone"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "setblock 200 20 189 minecraft:stone",
+    "setblock 200 -4 205 minecraft:stone",
+    "setblock 200 12 205 minecraft:stone",
+    "setblock 200 20 205 minecraft:stone",
+    "setblock 200 -4 221 minecraft:stone",
+    "setblock 200 12 221 minecraft:stone",
+    "setblock 200 20 221 minecraft:stone",
+    "setblock 200 -4 237 minecraft:stone",
+    "setblock 200 12 237 minecraft:stone",
+    "setblock 200 20 237 minecraft:stone",
+    "setblock 200 -4 253 minecraft:stone",
+    "setblock 200 12 253 minecraft:stone",
+    "setblock 200 20 253 minecraft:stone",
+    "setblock 216 -4 189 minecraft:stone",
+    "setblock 216 12 189 minecraft:stone",
+    "setblock 216 20 189 minecraft:stone",
+    "setblock 216 -4 205 minecraft:stone",
+    "setblock 216 12 205 minecraft:stone",
+    "setblock 216 20 205 minecraft:stone",
+    "setblock 216 -4 221 minecraft:stone"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "setblock 216 12 221 minecraft:stone",
+    "setblock 216 20 221 minecraft:stone",
+    "setblock 216 -4 237 minecraft:stone",
+    "setblock 216 12 237 minecraft:stone",
+    "setblock 216 20 237 minecraft:stone",
+    "setblock 216 -4 253 minecraft:stone",
+    "setblock 216 12 253 minecraft:stone",
+    "setblock 216 20 253 minecraft:stone",
+    "setblock 232 -4 189 minecraft:stone",
+    "setblock 232 12 189 minecraft:stone",
+    "setblock 232 20 189 minecraft:stone",
+    "setblock 232 -4 205 minecraft:stone",
+    "setblock 232 12 205 minecraft:stone",
+    "setblock 232 20 205 minecraft:stone",
+    "setblock 232 -4 221 minecraft:stone",
+    "setblock 232 12 221 minecraft:stone",
+    "setblock 232 20 221 minecraft:stone",
+    "setblock 232 -4 237 minecraft:stone",
+    "setblock 232 12 237 minecraft:stone",
+    "setblock 232 20 237 minecraft:stone"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "setblock 232 -4 253 minecraft:stone",
+    "setblock 232 12 253 minecraft:stone",
+    "setblock 232 20 253 minecraft:stone",
+    "setblock 248 -4 189 minecraft:stone",
+    "setblock 248 12 189 minecraft:stone",
+    "setblock 248 20 189 minecraft:stone",
+    "setblock 248 -4 205 minecraft:stone",
+    "setblock 248 12 205 minecraft:stone",
+    "setblock 248 20 205 minecraft:stone",
+    "setblock 248 -4 221 minecraft:stone",
+    "setblock 248 12 221 minecraft:stone",
+    "setblock 248 20 221 minecraft:stone",
+    "setblock 248 -4 237 minecraft:stone",
+    "setblock 248 12 237 minecraft:stone",
+    "setblock 248 20 237 minecraft:stone",
+    "setblock 248 -4 253 minecraft:stone",
+    "setblock 248 12 253 minecraft:stone",
+    "setblock 248 20 253 minecraft:stone",
+    "setblock 4984 -4 -3 minecraft:stone",
+    "setblock 4984 12 -3 minecraft:stone"
+   ]
+  },
+  {
+   "tick": 47,
+   "commands": [
+    "setblock 4984 20 -3 minecraft:stone",
+    "setblock 4984 -4 13 minecraft:stone",
+    "setblock 4984 12 13 minecraft:stone",
+    "setblock 4984 20 13 minecraft:stone",
+    "setblock 4984 -4 29 minecraft:stone",
+    "setblock 4984 12 29 minecraft:stone",
+    "setblock 4984 20 29 minecraft:stone",
+    "setblock 4984 -4 45 minecraft:stone",
+    "setblock 4984 12 45 minecraft:stone",
+    "setblock 4984 20 45 minecraft:stone",
+    "setblock 5000 -4 -3 minecraft:stone",
+    "setblock 5000 12 -3 minecraft:stone",
+    "setblock 5000 20 -3 minecraft:stone",
+    "setblock 5000 -4 13 minecraft:stone",
+    "setblock 5000 12 13 minecraft:stone",
+    "setblock 5000 20 13 minecraft:stone",
+    "setblock 5000 -4 29 minecraft:stone",
+    "setblock 5000 12 29 minecraft:stone",
+    "setblock 5000 20 29 minecraft:stone",
+    "setblock 5000 -4 45 minecraft:stone"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "setblock 5000 12 45 minecraft:stone",
+    "setblock 5000 20 45 minecraft:stone",
+    "setblock 5016 -4 -3 minecraft:stone",
+    "setblock 5016 12 -3 minecraft:stone",
+    "setblock 5016 20 -3 minecraft:stone",
+    "setblock 5016 -4 13 minecraft:stone",
+    "setblock 5016 12 13 minecraft:stone",
+    "setblock 5016 20 13 minecraft:stone",
+    "setblock 5016 -4 29 minecraft:stone",
+    "setblock 5016 12 29 minecraft:stone",
+    "setblock 5016 20 29 minecraft:stone",
+    "setblock 5016 -4 45 minecraft:stone",
+    "setblock 5016 12 45 minecraft:stone",
+    "setblock 5016 20 45 minecraft:stone",
+    "setblock 5032 -4 -3 minecraft:stone",
+    "setblock 5032 12 -3 minecraft:stone",
+    "setblock 5032 20 -3 minecraft:stone",
+    "setblock 5032 -4 13 minecraft:stone",
+    "setblock 5032 12 13 minecraft:stone",
+    "setblock 5032 20 13 minecraft:stone"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "setblock 5032 -4 29 minecraft:stone",
+    "setblock 5032 12 29 minecraft:stone",
+    "setblock 5032 20 29 minecraft:stone",
+    "setblock 5032 -4 45 minecraft:stone",
+    "setblock 5032 12 45 minecraft:stone",
+    "setblock 5032 20 45 minecraft:stone"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "setblock 216 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "setblock 216 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "setblock 232 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "setblock 232 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "setblock 248 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "setblock 248 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "setblock 264 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "setblock 264 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "setblock 280 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 190,
+   "commands": [
+    "setblock 280 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "setblock 296 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 210,
+   "commands": [
+    "setblock 296 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 220,
+   "commands": [
+    "setblock 312 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 230,
+   "commands": [
+    "setblock 312 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 240,
+   "commands": [
+    "setblock 255 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 250,
+   "commands": [
+    "setblock 255 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 260,
+   "commands": [
+    "setblock 240 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 270,
+   "commands": [
+    "setblock 240 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 280,
+   "commands": [
+    "setblock 252 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 290,
+   "commands": [
+    "setblock 252 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "setblock 271 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 310,
+   "commands": [
+    "setblock 271 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 320,
+   "commands": [
+    "setblock 256 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 330,
+   "commands": [
+    "setblock 256 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 340,
+   "commands": [
+    "setblock 268 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 350,
+   "commands": [
+    "setblock 268 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 360,
+   "commands": [
+    "setblock 200 4 200 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 370,
+   "commands": [
+    "setblock 200 4 200 minecraft:air"
+   ]
+  },
+  {
+   "tick": 380,
+   "commands": [
+    "setblock 216 4 216 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 390,
+   "commands": [
+    "setblock 216 4 216 minecraft:air"
+   ]
+  },
+  {
+   "tick": 400,
+   "commands": [
+    "setblock 232 4 232 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 410,
+   "commands": [
+    "setblock 232 4 232 minecraft:air"
+   ]
+  },
+  {
+   "tick": 420,
+   "commands": [
+    "fill 244 8 4 255 8 12 minecraft:stone"
+   ]
+  },
+  {
+   "tick": 430,
+   "commands": [
+    "fill 244 8 4 255 8 12 minecraft:air"
+   ]
+  },
+  {
+   "tick": 440,
+   "commands": [
+    "fill 260 8 4 271 8 12 minecraft:stone"
+   ]
+  },
+  {
+   "tick": 450,
+   "commands": [
+    "fill 260 8 4 271 8 12 minecraft:air"
+   ]
+  },
+  {
+   "tick": 460,
+   "commands": [
+    "fill 276 8 4 287 8 12 minecraft:stone"
+   ]
+  },
+  {
+   "tick": 470,
+   "commands": [
+    "fill 276 8 4 287 8 12 minecraft:air"
+   ]
+  },
+  {
+   "tick": 480,
+   "commands": [
+    "setblock 264 4 8 minecraft:glass"
+   ]
+  },
+  {
+   "tick": 490,
+   "commands": [
+    "setblock 264 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 500,
+   "commands": [
+    "setblock 280 4 8 minecraft:glass"
+   ]
+  },
+  {
+   "tick": 510,
+   "commands": [
+    "setblock 280 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 520,
+   "commands": [
+    "setblock 264 4 8 minecraft:torch"
+   ]
+  },
+  {
+   "tick": 530,
+   "commands": [
+    "setblock 264 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 540,
+   "commands": [
+    "setblock 280 4 8 minecraft:torch"
+   ]
+  },
+  {
+   "tick": 550,
+   "commands": [
+    "setblock 280 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 560,
+   "commands": [
+    "tp @p 5000.5 4 8.5"
+   ]
+  },
+  {
+   "tick": 561,
+   "commands": [
+    "setblock 5008 8 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 562,
+   "commands": [
+    "setblock 5008 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 563,
+   "commands": [
+    "setblock 5008 8 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 564,
+   "commands": [
+    "setblock 5008 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 565,
+   "commands": [
+    "setblock 5008 8 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 566,
+   "commands": [
+    "setblock 5008 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 567,
+   "commands": [
+    "setblock 5008 8 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 568,
+   "commands": [
+    "setblock 5008 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 569,
+   "commands": [
+    "setblock 5008 8 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 570,
+   "commands": [
+    "setblock 5008 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 571,
+   "commands": [
+    "setblock 5008 8 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 572,
+   "commands": [
+    "setblock 5008 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 573,
+   "commands": [
+    "setblock 5008 8 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 574,
+   "commands": [
+    "setblock 5008 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 575,
+   "commands": [
+    "setblock 5008 8 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 576,
+   "commands": [
+    "setblock 5008 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 577,
+   "commands": [
+    "setblock 5008 8 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 578,
+   "commands": [
+    "setblock 5008 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 579,
+   "commands": [
+    "setblock 5008 8 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 580,
+   "commands": [
+    "setblock 5008 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 581,
+   "commands": [
+    "setblock 5008 8 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 582,
+   "commands": [
+    "setblock 5008 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 583,
+   "commands": [
+    "setblock 5008 8 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 584,
+   "commands": [
+    "setblock 5008 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 585,
+   "commands": [
+    "setblock 5008 8 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 586,
+   "commands": [
+    "setblock 5008 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 587,
+   "commands": [
+    "setblock 5008 8 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 588,
+   "commands": [
+    "setblock 5008 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 589,
+   "commands": [
+    "setblock 5008 8 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 590,
+   "commands": [
+    "setblock 5008 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 591,
+   "commands": [
+    "setblock 5008 8 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 592,
+   "commands": [
+    "setblock 5008 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 593,
+   "commands": [
+    "setblock 5008 8 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 594,
+   "commands": [
+    "setblock 5008 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 595,
+   "commands": [
+    "setblock 5008 8 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 596,
+   "commands": [
+    "setblock 5008 4 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 597,
+   "commands": [
+    "setblock 5008 8 8 minecraft:glowstone"
+   ]
+  },
+  {
+   "tick": 598,
+   "commands": [
+    "setblock 5008 4 8 minecraft:air"
+   ]
+  },
+  {
+   "tick": 599,
+   "commands": [
+    "setblock 5008 8 8 minecraft:air"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 90,
+   "keys": "",
+   "screenshot": "before"
+  },
+  {
+   "ticks": 540,
+   "keys": "",
+   "screenshot": "after"
+  }
+ ]
+}
