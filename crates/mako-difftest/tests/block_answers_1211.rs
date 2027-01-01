@@ -18,7 +18,7 @@ const PICKS: usize = 300;
 #[test]
 fn blocks_answer_a_click_as_on_a_real_server() -> Result {
     let (clicks, wrong) = differences(&mut OwnWorld::new()?, CLICKS)?;
-    assert!(clicks > 500, "{clicks}");
+    assert!(clicks > 1_300, "{clicks}");
     assert!(wrong.is_empty(), "{}", report(clicks, &wrong));
     Ok(())
 }
