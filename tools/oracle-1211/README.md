@@ -300,8 +300,8 @@ runs at `@7`. Names have no `minecraft:`.
 
 After every tick the recorder compares the whole box with its log and writes `! missed` when they disagree, and
 at once when the server refuses a change that happened all the same. A change that goes past both `Level.setBlock`
-and the chunk and is undone in the same tick leaves no trace. The
-line of a change is written when the change is asked for, so what the change leads to comes after it.
+and the chunk and is undone in the same tick leaves no trace.
+The line of a change is written when the change is asked for, so what the change leads to comes after it.
 Not in the log: sounds, what block entities hold, and what a comparator reads.
 
 ## Block pick probe
