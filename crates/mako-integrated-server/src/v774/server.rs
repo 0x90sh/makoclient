@@ -34,6 +34,8 @@ mod looks_tests;
 #[cfg(test)]
 mod pause_tests;
 mod players;
+#[cfg(test)]
+mod power_tests;
 mod stoves;
 #[cfg(test)]
 mod window_tests;

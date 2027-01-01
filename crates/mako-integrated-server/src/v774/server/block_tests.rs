@@ -24,7 +24,9 @@ mod game_blocks;
 
 use block_log::BlockLog;
 
-const ITEMS: [&str; 6] = ["stone", "dirt", "sand", "gravel", "torch", "oak_door"];
+const ITEMS: [&str; 7] = [
+    "stone", "dirt", "sand", "gravel", "torch", "oak_door", "redstone",
+];
 /// The ticks that pass before the log begins, so that nothing waits any more.
 const SETTLE: u32 = 20;
 
@@ -143,7 +145,9 @@ impl Stage {
             lines: serde_json::from_value(lines).unwrap(),
         };
         stage.run("difficulty peaceful");
-        stage.run("tp 0.5 4 0.5");
+        let start = &stage.scene["start"];
+        let start = format!("tp {} {} {}", start["x"], start["y"], start["z"]);
+        stage.run(&start);
         for _ in 0..SETTLE {
             stage.state.tick();
         }
