@@ -28,8 +28,10 @@ d502d28a8b2484b4c076ef3b7c14d51cf2eb6b63b38f528f8817188287c7f845  c5-turn1.csv  
 9af74e316a0ec0550a375aacaa6453cd15fa958285d95dc30b5de5cef3befc66  c7-bands.csv  53197106028  contents
 7139b6fc1b47c778acd4c2cb44c185d764f7ffe5d2c51a0ee2162c1b7e499166  c7-skin.txt  53205849163  skin edges
 0736bf7633d28dd363c946b18d8522d6023fe12ca20370416860f4c00045251b  c7-skin2.txt  53209419131  skin2
+6eae7b3ded064b725069d18c754e1265bf90b8004f1da2121d311b9ca9b7ade9  k1-heights-seed0.csv  53212690013  cave_states-s0 cave_states-s1
 864ca0f72fac91e69ab1889da47f91e63c03c32b2546fadac41986ecc98cf87b  k1-heights-seed1.csv  53212690013  cave_states-s0 cave_states-s1
 56eb1c6915e7f20fa9268c1f1240e5182a7ddee6b3be1779077bbc342da977f9  k2-draws.csv  53212690013  cave_states-s0 cave_states-s1
-d7631e0b98c66fa3e5f5e98b4df910a2f4cac27076cc801c81926d8a388befaa  k3-starts.csv  53212690013  cave_states-s0 cave_states-s1
-141d3972be5f5bedcb13cf2820eb3fcbae9cd4c6c5572d4bafc909b1c004eb4e  sources-carvers.md
+24adbe1e015bb4fe7d2191e57835437150331d57ff1c7b2ee890d37997dd6621  k3-starts.csv  53212690013  cave_states-s0 cave_states-s1
+bc171b9f2ae0ee91652b053e5a3b46209bea45f085133f482e36956b94ea957e  k4-first-part.csv  53212690013  cave_states-s0 cave_states-s1
+fccc8117352c4e6f35dce3cedb39ab91849adc2d584af83c33ebfb42e91ae3a0  sources-carvers.md
 3dc21b313d6f2307dcfc29281fdddee00ef68c7c9ce0a7776822507f07044c8d  spec-canyon.md

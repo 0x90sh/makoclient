@@ -36,6 +36,7 @@ RUNS = {
     "k1-heights": (EIGHTH, "cave_states-s0 cave_states-s1"),
     "k2-draws": (EIGHTH, "cave_states-s0 cave_states-s1"),
     "k3-starts": (EIGHTH, "cave_states-s0 cave_states-s1"),
+    "k4-first-part": (EIGHTH, "cave_states-s0 cave_states-s1"),
 }
 
 
