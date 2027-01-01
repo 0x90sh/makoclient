@@ -5,8 +5,13 @@
 //! `MAKO_WRITE_OLD_WORLDS=v0.3.0 cargo test -p mako-integrated-server --test v774_old_worlds --
 //! worlds_of_this`.
 //! That puts its worlds into `worlds/v0.3.0-<kind>`. Copy them here and commit them: every folder
-//! in `worlds` is tested. Never change or remove one that is there. When the format learned
-//! something new, give it a place in `write.rs` first, so that it is in the folders.
+//! in `worlds` is tested. Never change or remove one that is there. Only `v0.2.0-vanilla` may be
+//! written again, as long as generator 3 is behind its switch.
+//!
+//! **The format changes on purpose?** The old folders stay as they are. A name that is another now
+//! goes into `RENAMED`, a value that old files do not have into `old_file`. What is new gets a place
+//! in `write.rs`, so that the next folders have it. A new format or generator also goes into the
+//! list at the end of `worlds_of_older_versions_stay_as_they_are`, together with its first folder.
 //!
 //! The folders hold what the version itself wrote, and `seen.json`, what it showed a player. Those
 //! of v0.1.28 and v0.1.35 come from a copy of `write.rs` without what these versions did not know.
@@ -18,6 +23,7 @@ mod land;
 mod player;
 mod write;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -25,7 +31,7 @@ use mako_integrated_server::v774::{
     FlatBlocks, LocalServer, SavesV774, ServerConfig, TerrainBlocks, TerrainWorld, read_chunks,
 };
 use mako_world_v774::Dimension;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use player::{HASH_START, Pos, VIEW, block_pos, hash, key, look, name_hashes, read_command};
 
@@ -36,8 +42,11 @@ const MOST_TICKS: i64 = 2400;
 const SEEN: &str = "seen.json";
 const ELSEWHERE: Pos = [3000, 200, -3000];
 /// v0.1.35 gave lakes, plants and snow to the first generator and left its number as it was. So the
-/// land nobody had changed in these worlds is another since then. What was built is still there.
-const OTHER_LAND: &str = "v0.1.28-generated";
+/// land nobody had changed in the first of these worlds has been that of the second since then, which
+/// is the same world after v0.1.35 had saved it. What was built is still there.
+const OTHER_LAND: (&str, &str) = ("v0.1.28-generated", "v0.1.35-older");
+/// Names in the JSON files that are others today: the old one and the new one.
+const RENAMED: [(&str, &str); 0] = [];
 
 fn open(root: &Path, folder: &str) -> LocalServer {
     let (blocks, items) = (game::blocks(), game::items());
@@ -92,54 +101,124 @@ fn mark(entry: &Value) -> Option<&Value> {
     marks.iter().find_map(|mark| entry.get(mark))
 }
 
-/// Writes down where `new` lacks something of `old`. It may have more, and what goes on while the
-/// world is open may have gone on.
-fn compare(at: &str, old: &Value, new: &Value, lost: &mut Vec<String>) {
+/// Many numbers are `f32`, and a file has them with fewer digits than an `f64` shows.
+fn same_f32(old: &Value, new: &Value) -> bool {
+    let (Some(old), Some(new)) = (old.as_f64(), new.as_f64()) else {
+        return false;
+    };
+    f64::from(new as f32) == new && old as f32 == new as f32
+}
+
+/// Writes down where `new` lacks something of `old`. It may have more, and the world may have gone on
+/// for this many `ticks`.
+fn compare(at: &str, old: &Value, new: &Value, ticks: i64, lost: &mut Vec<String>) {
     let name = at.rsplit('/').next().unwrap();
     let within = |from: i64, to: i64| {
         let (old, new) = (old.as_i64().unwrap(), new.as_i64().unwrap_or(i64::MIN));
         (old + from..=old + to).contains(&new)
     };
     let fine = match (name, old, new) {
-        ("last_played", ..) => within(0, i64::MAX / 2),
-        ("time_of_day" | "age", ..) => within(0, MOST_TICKS),
-        ("lit_left" | "rain_ticks" | "thunder_ticks" | "breed_wait" | "growth", ..) => {
-            within(-MOST_TICKS, 0)
-        }
-        ("velocity" | "exhaustion" | "food_timer", ..) => true,
-        ("yaw", ..) if at.contains("/mobs/") => true,
-        ("position", Value::Array(from), Value::Array(to)) if from[0].is_f64() => {
-            let far = |(a, b): (&Value, &Value)| a.as_f64().unwrap() - b.as_f64().unwrap();
-            from.iter().zip(to).all(|pair| far(pair).abs() < 8.0)
-        }
         (_, Value::Object(entries), Value::Object(_)) => {
             for (key, value) in entries {
-                let found = new.get(key).unwrap_or(&Value::Null);
-                compare(&format!("{at}/{key}"), value, found, lost);
+                let renamed = RENAMED.iter().find(|(old, _)| old == key);
+                let found = new.get(renamed.map_or(key.as_str(), |(_, new)| new));
+                let found = found.unwrap_or(&Value::Null);
+                compare(&format!("{at}/{key}"), value, found, ticks, lost);
             }
             true
         }
-        (_, Value::Array(entries), Value::Array(found)) if entries.iter().any(Value::is_object) => {
+        // The list may be empty, and then animals or monsters come.
+        (_, Value::Array(entries), Value::Array(found))
+            if name == "mobs" || entries.iter().any(Value::is_object) =>
+        {
             for entry in entries {
                 let mark = mark(entry).unwrap();
                 let at = format!("{at}/{mark}");
                 let same = found.iter().filter(|new| self::mark(new) == Some(mark));
                 let tries = same.map(|new| {
                     let mut lost = Vec::new();
-                    compare(&at, entry, new, &mut lost);
+                    compare(&at, entry, new, ticks, &mut lost);
                     lost
                 });
                 let nearest = tries.min_by_key(Vec::len);
                 lost.extend(nearest.unwrap_or_else(|| vec![format!("{at} is gone")]));
             }
-            // New animals may have come.
-            entries.len() == found.len() || (name == "mobs" && entries.len() < found.len())
+            let more = name == "mobs" && ticks > 0;
+            entries.len() == found.len() || (more && entries.len() < found.len())
+        }
+        _ if ticks == 0 => old == new || same_f32(old, new),
+        // In creative v0.1.35 saved none, and the player starts anew.
+        ("vitals", Value::Null, _) => true,
+        ("populated", Value::Array(chunks), Value::Array(found)) => {
+            chunks.iter().all(|chunk| found.contains(chunk))
+        }
+        ("last_played", ..) => new.as_i64().is_some_and(|time| time > 0),
+        ("time_of_day" | "age", ..) => within(0, ticks),
+        ("lit_left" | "rain_ticks" | "thunder_ticks" | "breed_wait" | "growth" | "fire", ..) => {
+            within(-ticks, 0)
+        }
+        ("air", ..) => within(0, ticks),
+        // The player stands on the ground.
+        ("fall_distance", ..) => new.as_f64() <= old.as_f64() && new.is_number(),
+        ("velocity" | "food_timer", ..) => true,
+        ("yaw", ..) if at.contains("/mobs/") => true,
+        ("position", Value::Array(from), Value::Array(to)) => {
+            let far = |(a, b): (&Value, &Value)| a.as_f64().unwrap() - b.as_f64().unwrap();
+            from.iter().zip(to).all(|pair| far(pair).abs() < 8.0)
         }
         _ => old == new,
     };
     if !fine {
         lost.push(format!("{at}: {old} became {new}"));
     }
+}
+
+/// A file of the old world, with what it means when it does not say it.
+fn old_file(world: &Path, name: &str) -> Value {
+    let mut old = read_json(&world.join(name));
+    if name == "world.json" {
+        let creative = old["game_mode"] == "creative";
+        let unsaid = json!({
+            "difficulty": 2, "generator": 1, "hardcore": false, "over": false,
+            "weather": {"raining": false, "thundering": false},
+            "commands": creative,
+        });
+        for (key, value) in unsaid.as_object().unwrap() {
+            let known = old.as_object_mut().unwrap();
+            known.entry(key).or_insert_with(|| value.clone());
+        }
+    }
+    old
+}
+
+/// What is read of each file, before the world goes on.
+fn compare_read(old: &Path, root: &Path, lost: &mut Vec<String>) {
+    let saves = SavesV774::new(Some(root.to_path_buf()));
+    let target = saves.open_locked("world", game::blocks(), game::items());
+    let target = target.unwrap();
+    let player = target.load_player(PLAYER).unwrap();
+    for (name, read) in [
+        ("world.json", json!(target.meta)),
+        ("containers.json", json!({"containers": target.containers})),
+        ("entities.json", json!({"items": target.item_entities})),
+        ("mobs.json", json!(target.mobs)),
+        (player_file().as_str(), json!(player)),
+    ] {
+        if old.join(name).is_file() {
+            let mut old = old_file(old, name);
+            // The lists come without it, and who may use commands is decided when the world opens.
+            let known = old.as_object_mut().unwrap();
+            known.retain(|name, _| {
+                let later = name == "commands" && target.meta.commands.is_none();
+                !later && (name != "format" || read.get("format").is_some())
+            });
+            compare(name, &old, &read, 0, lost);
+        }
+    }
+}
+
+fn player_file() -> String {
+    format!("players/{PLAYER:032x}.json")
 }
 
 /// Everything of the files of the old world has to be in those of the world that was open.
@@ -157,7 +236,13 @@ fn compare_files(old: &Path, new: &Path, lost: &mut Vec<String>) {
             let others = old.positions().filter(other);
             lost.extend(others.map(|at| format!("other blocks were changed in chunk {at:?}")));
         } else if name.ends_with(".json") {
-            compare(&name, &read_json(&old.join(&file)), &read_json(&now), lost);
+            compare(
+                &name,
+                &old_file(old, &name),
+                &read_json(&now),
+                MOST_TICKS,
+                lost,
+            );
         }
     }
     let damaged = files_of(new).into_iter().filter(|file| {
@@ -181,11 +266,15 @@ fn lost_in(world: &Path) -> Vec<String> {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("saves");
     copy(world, &root.join("world"));
-    let seen = read_json(&world.join(SEEN));
+    let mut seen = read_json(&world.join(SEEN));
+    if world.ends_with(OTHER_LAND.0) {
+        seen["land"] = read_json(&worlds().join(OTHER_LAND.1).join(SEEN))["land"].clone();
+    }
     let [blocks, windows, commands] =
         ["blocks", "windows", "commands"].map(|what| places(&seen[what]));
     let (registry, items) = (game::blocks(), game::items());
     let mut lost = Vec::new();
+    compare_read(world, &root, &mut lost);
     for time in ["first", "second"] {
         let server = open(&root, "world");
         let mut now = look(&server, PLAYER, &blocks, &windows, (&registry, &items));
@@ -197,7 +286,7 @@ fn lost_in(world: &Path) -> Vec<String> {
         server.set_block(block_pos(ELSEWHERE), stone).unwrap();
         server.shutdown().unwrap();
         let mut found = Vec::new();
-        compare("seen", &seen, &now, &mut found);
+        compare("seen", &seen, &now, MOST_TICKS, &mut found);
         compare_files(world, &root.join("world"), &mut found);
         lost.extend(found.iter().map(|what| format!("{time} time open: {what}")));
     }
@@ -215,12 +304,7 @@ fn worlds_of_older_versions_stay_as_they_are() {
     for entry in fs::read_dir(worlds()).unwrap() {
         let world = entry.unwrap().path();
         let name = world.file_name().unwrap().to_str().unwrap().to_string();
-        let mut found = lost_in(&world);
-        if name == OTHER_LAND {
-            let all = found.len();
-            found.retain(|what| !what.contains("seen/land: "));
-            assert_eq!(found.len() + 2, all, "{name} has its own land again");
-        }
+        let found = lost_in(&world);
         lost.extend(found.iter().map(|what| format!("{name}, {what}")));
         let meta = read_json(&world.join("world.json"));
         kinds.push((
@@ -261,28 +345,47 @@ fn worlds_of_this_version_stay_as_they_are() {
 }
 
 /// Only changed blocks are in a saved world. The rest of its land is made again every time, so the
-/// generators may never change: new land needs a new number in `world.json`. The land of generator
-/// 3 is in the worlds named `vanilla`.
+/// generators may never change: new land needs a new number in `world.json`. Two chunks of each biome
+/// within 8 km are made here: 4 biomes of the first generator, and all 25 of the second. The land of
+/// the third is in the worlds named `vanilla`.
 #[test]
 fn a_generator_makes_the_land_it_always_made() {
     let blocks = game::blocks();
     let names = name_hashes(&blocks);
-    let first = TerrainBlocks::from_registry(&blocks);
-    let first = TerrainWorld::new(Dimension::OVERWORLD, first, 774);
-    let second = TerrainWorld::current(Dimension::OVERWORLD, &blocks, 774);
-    let land = [first, second].map(|mut world| {
-        let (x, y, z) = world.spawn_block();
-        let mut land = hash(HASH_START, format!("{x} {y} {z}").as_bytes());
-        for spot in 0..16 {
-            let (cx, cz) = (spot % 4 * 61 - 90, spot / 4 * 53 - 80);
-            for cell in 0..384 * 256 {
-                let (x, y, z) = (cx * 16 + (cell & 15), cell >> 8, cz * 16 + (cell >> 4 & 15));
-                let state = world.block(x, y - 64, z).unwrap();
-                land = hash(land, &names[state as usize].to_le_bytes());
+    let made = [774, -7_489_375_462_958_107_353].map(|seed| {
+        let first = TerrainBlocks::from_registry(&blocks);
+        let first = TerrainWorld::new(Dimension::OVERWORLD, first, seed);
+        let second = TerrainWorld::current(Dimension::OVERWORLD, &blocks, seed);
+        [first, second].map(|mut world| {
+            let mut biomes: BTreeMap<u8, Vec<(i32, i32)>> = BTreeMap::new();
+            for at in 0..200 * 200 {
+                let (cx, cz) = (at % 200 * 5 - 500, at / 200 * 5 - 500);
+                let chunks = biomes.entry(world.biome_at(cx * 16, cz * 16)).or_default();
+                if chunks.len() < 2 {
+                    chunks.push((cx, cz));
+                }
             }
-            land = hash(land, &[world.biome_at(cx * 16, cz * 16)]);
-        }
-        format!("{land:016x}")
+            let (x, y, z) = world.spawn_block();
+            let mut land = hash(HASH_START, format!("{x} {y} {z} {biomes:?}").as_bytes());
+            for &(cx, cz) in biomes.values().flatten() {
+                for cell in 0..384 * 256 {
+                    let (x, z) = (cx * 16 + (cell & 15), cz * 16 + (cell >> 4 & 15));
+                    let state = world.block(x, (cell >> 8) - 64, z).unwrap();
+                    land = hash(land, &names[state as usize].to_le_bytes());
+                }
+            }
+            (biomes.len(), format!("{land:016x}"))
+        })
     });
-    assert_eq!(land, ["2e9f5011cbe4854f", "b61ee55f894d1388"]);
+    let made = made.as_flattened();
+    let known: Vec<(usize, &str)> = made.iter().map(|(n, land)| (*n, land.as_str())).collect();
+    assert_eq!(
+        known,
+        [
+            (4, "017e9bed5f88d373"),
+            (25, "adecbf74a05512d1"),
+            (4, "94c4bf9d8f28cbfd"),
+            (25, "0834b91a58dea146")
+        ]
+    );
 }

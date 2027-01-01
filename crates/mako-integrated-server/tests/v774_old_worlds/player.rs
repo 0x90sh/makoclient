@@ -244,7 +244,8 @@ pub fn look(
         .iter()
         .map(|&at| (key(at), client.window(at, items)));
     let opened: Map<String, Value> = opened.collect();
-    let health: play_cb::SetHealth = client.last().unwrap();
+    let health: Option<play_cb::SetHealth> = client.last();
+    let health = health.as_ref();
     let login: play_cb::Login = client.last().unwrap();
     let time: play_cb::UpdateTime = client.last().unwrap();
     let position: play_cb::SyncPosition = client.last().unwrap();
@@ -252,9 +253,9 @@ pub fn look(
     let inventory = client.all::<ContainerSetContent>();
     let inventory = inventory.iter().rfind(|content| content.container_id == 0);
     let mut player = json!({
-        "health": health.health,
-        "food": health.food,
-        "saturation": health.saturation,
+        "health": health.map(|told| told.health),
+        "food": health.map(|told| told.food),
+        "saturation": health.map(|told| told.saturation),
         "experience": client.last::<play_cb::SetExperience>().map(|told| told.total),
         "held": client.last::<play_cb::SetHeldSlot>().map(|told| told.slot),
         "position": position.position,
@@ -262,7 +263,7 @@ pub fn look(
         "hardcore": login.hardcore,
         "inventory": stacks(&inventory.unwrap().items, items),
     });
-    // Older versions did not say everything.
+    // Not every version says everything, nor in every game mode.
     let told = player.as_object_mut().unwrap();
     told.retain(|_, value| !value.is_null());
     json!({

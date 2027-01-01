@@ -10,8 +10,8 @@ use mako_integrated_server::GameMode;
 use mako_integrated_server::v774::{
     ItemPatch, LocalServer, PlayerDataV774, SavedContainerV774, SavedItemEntityV774, SavedItemV774,
     SavedMobV774, SavedMobsV774, SavedSlotV774, SavedStoveV774, SavedVitalsV774, SavesV774,
-    WorldTypeV774, read_meta, write_containers, write_item_entities, write_meta, write_mobs,
-    write_player,
+    WorldTypeV774, read_meta, read_player, write_containers, write_item_entities, write_meta,
+    write_mobs, write_player,
 };
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::serverbound::SignUpdate;
@@ -24,8 +24,12 @@ use super::player::{Client, Pos, block_pos, key, look, program, read_command};
 use super::{PLAYER, game, open};
 
 const CREATED: i64 = 1_767_000_000_000;
-/// Light enough that no monsters come.
-const MORNING: i64 = 5_000;
+/// The fourth day, light enough that no monsters come.
+const MORNING: i64 = 77_000;
+/// More than 32 bits, and below zero.
+const SEED: i64 = -7_489_375_462_958_107_353;
+/// Blocks side by side in one section, so many that it needs a large palette.
+const KINDS_OF_BLOCKS: u32 = 64;
 const GROUND: i32 = -60;
 const SIGN: Pos = [1, GROUND, -2];
 const COMMAND: Pos = [-2, GROUND, -2];
@@ -125,7 +129,7 @@ fn containers() -> Vec<SavedContainerV774> {
             [-1, GROUND, 3],
             vec![(0, stack("apple", 3)), (26, stack("bread", 4))],
         ),
-        container([-3, GROUND, 2], vec![(13, stack("diamond", 5))]),
+        container([-3, GROUND, 2], vec![(13, stack("diamond", 99))]),
         stove,
     ]
 }
@@ -221,6 +225,9 @@ fn player(position: [f64; 3]) -> PlayerDataV774 {
         (8, stack("bread", 9)),
         (9, stack("oak_log", 33)),
         (35, stack("iron_ingot", 64)),
+        (36, stack("iron_boots", 1)),
+        (37, stack("iron_leggings", 1)),
+        (38, stack("iron_chestplate", 1)),
         (39, stack("iron_helmet", 1)),
         (40, stack("shield", 1)),
     ]);
@@ -274,13 +281,15 @@ pub fn write(kind: &str, to: &Path) {
         WorldTypeV774::Generated
     };
     let (folder, _) = saves
-        .create(kind, 774, GameMode::Survival, world, CREATED)
+        .create(kind, SEED, GameMode::Survival, world, CREATED)
         .unwrap();
     let dir = root.join(&folder);
     let mut meta = read_meta(&dir).unwrap();
     meta.time_of_day = MORNING;
     meta.difficulty = 3;
-    meta.weather.raining = true;
+    // Without rain there is no lightning that could change the land.
+    meta.weather.raining = kind != "hardcore";
+    meta.weather.thundering = kind == "hardcore";
     meta.weather.rain_ticks = 9000;
     meta.weather.thunder_ticks = 20_000;
     if kind == "vanilla" {
@@ -295,9 +304,20 @@ pub fn write(kind: &str, to: &Path) {
     }
 
     let server = open(&root, &folder);
+    let registry = game::blocks();
+    let named = |state| {
+        registry
+            .state_name(state)
+            .unwrap()
+            .replace("minecraft:", "")
+    };
+    let palette: Vec<String> = (1..=KINDS_OF_BLOCKS).map(named).collect();
     let (blocks, windows, stand): (Vec<(Pos, &str)>, Vec<Pos>, _) = if flat {
         let stand = [0.5, f64::from(GROUND), 0.5];
-        (HOUSE.to_vec(), HOUSE_WINDOWS.to_vec(), stand)
+        let row = (0..).zip(&palette);
+        let rows = row.map(|(i, name)| ([16 + i % 16, GROUND, 16 + i / 16], name.as_str()));
+        let blocks = HOUSE.into_iter().chain(rows).collect();
+        (blocks, HOUSE_WINDOWS.to_vec(), stand)
     } else {
         let y = top(&server, 8, 8);
         let camp = vec![
@@ -343,13 +363,21 @@ pub fn write(kind: &str, to: &Path) {
 
     let server = open(&root, &folder);
     let places: Vec<Pos> = blocks.iter().map(|(at, _)| *at).collect();
-    let (registry, items) = (game::blocks(), game::items());
+    let items = game::items();
     let mut seen = look(&server, PLAYER, &places, &windows, (&registry, &items));
     if kind == "flat" {
         let command = read_command(&server, PLAYER, COMMAND);
         seen["commands"] = json!({ key(COMMAND): command });
     }
     server.shutdown().unwrap();
+    // The server brings these back to normal at once.
+    let mut last = read_player(&dir, PLAYER).unwrap().unwrap();
+    if let Some(vitals) = &mut last.vitals {
+        vitals.fall_distance = 1.5;
+        vitals.air = 250;
+        vitals.fire = -7;
+    }
+    write_player(&dir, PLAYER, &last).unwrap();
 
     fs::create_dir_all(to.join("players")).unwrap();
     for from in [dir.clone(), dir.join("players")] {
