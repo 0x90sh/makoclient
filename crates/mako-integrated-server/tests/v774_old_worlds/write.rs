@@ -8,10 +8,10 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
 use mako_integrated_server::GameMode;
 use mako_integrated_server::v774::{
-    ItemPatch, LocalServer, PlayerDataV774, SavedContainerV774, SavedItemEntityV774, SavedItemV774,
-    SavedMobV774, SavedMobsV774, SavedSlotV774, SavedStoveV774, SavedVitalsV774, SavesV774,
-    WorldTypeV774, read_meta, read_player, write_containers, write_item_entities, write_meta,
-    write_mobs, write_player,
+    ItemPatch, LocalServer, PlayerDataV774, SavedContainerV774, SavedCrafterV774,
+    SavedItemEntityV774, SavedItemV774, SavedMobV774, SavedMobsV774, SavedSlotV774, SavedStoveV774,
+    SavedVitalsV774, SavesV774, WorldTypeV774, read_meta, read_player, write_containers,
+    write_item_entities, write_meta, write_mobs, write_player,
 };
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::serverbound::SignUpdate;
@@ -34,8 +34,9 @@ const GROUND: i32 = -60;
 const SIGN: Pos = [1, GROUND, -2];
 const COMMAND: Pos = [-2, GROUND, -2];
 
-/// A chest with something in every corner of the format, a furnace at work, a sign, mobs.
-const HOUSE: [(Pos, &str); 15] = [
+/// A chest with something in every corner of the format, a furnace at work, a crafter with slots turned
+/// off, a sign, mobs.
+const HOUSE: [(Pos, &str); 17] = [
     ([3, GROUND, 2], "chest[facing=north,type=single]"),
     ([0, GROUND, 3], "chest[facing=north,type=right]"),
     ([-1, GROUND, 3], "chest[facing=north,type=left]"),
@@ -57,13 +58,20 @@ const HOUSE: [(Pos, &str); 15] = [
     ([5, 319, 5], "stone"),
     ([-1000, 100, 2000], "water[level=0]"),
     ([1_000_000, 0, -1_000_000], "gold_ore"),
+    ([1, GROUND, 3], "dispenser[facing=up,triggered=false]"),
+    (
+        [2, GROUND, 3],
+        "crafter[crafting=false,orientation=north_up,triggered=false]",
+    ),
 ];
-const HOUSE_WINDOWS: [Pos; 5] = [
+const HOUSE_WINDOWS: [Pos; 7] = [
     [3, GROUND, 2],
     [0, GROUND, 3],
     [-1, GROUND, 3],
     [-3, GROUND, 2],
     [3, GROUND, -2],
+    [1, GROUND, 3],
+    [2, GROUND, 3],
 ];
 
 fn stack(item: &str, count: i64) -> SavedItemV774 {
@@ -101,7 +109,7 @@ fn container(position: Pos, items: Vec<(i64, SavedItemV774)>) -> SavedContainerV
     SavedContainerV774 {
         position,
         items: slots(items),
-        furnace: None,
+        ..SavedContainerV774::default()
     }
 }
 
@@ -131,6 +139,11 @@ fn containers() -> Vec<SavedContainerV774> {
         ),
         container([-3, GROUND, 2], vec![(13, stack("diamond", 99))]),
         stove,
+        container([1, GROUND, 3], vec![(0, stack("stick", 7)), (8, bow())]),
+        SavedContainerV774 {
+            crafter: Some(SavedCrafterV774 { off: vec![4, 8] }),
+            ..container([2, GROUND, 3], vec![(0, stack("oak_planks", 5))])
+        },
     ]
 }
 
