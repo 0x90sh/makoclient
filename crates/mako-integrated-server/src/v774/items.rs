@@ -604,6 +604,8 @@ impl ItemEntities {
 
 #[cfg(test)]
 mod ground_tests;
+#[cfg(test)]
+mod harm_tests;
 
 #[cfg(test)]
 mod tests {

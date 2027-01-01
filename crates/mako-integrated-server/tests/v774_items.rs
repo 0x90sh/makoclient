@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mako_integrated_server::v774::{
-    FlatBlocks, ItemPatch, LocalConnection, LocalServer, PlayerDataV774, SavedItemV774,
-    SavedSlotV774, SavesV774, ServerConfig, WorldTypeV774, read_item_entities, read_player,
-    write_player,
+    FlatBlocks, ItemPatch, LocalConnection, LocalServer, PlayerDataV774, SavedItemEntityV774,
+    SavedItemV774, SavedSlotV774, SavesV774, ServerConfig, WorldTypeV774, read_item_entities,
+    read_player, write_item_entities, write_player,
 };
 use mako_integrated_server::{GameMode, now_ms};
 use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
@@ -54,6 +54,12 @@ const ITEMS_REPORT: &[u8] = br#"{
     "minecraft:writable_book": {},
     "minecraft:written_book": {}
 }"#;
+
+/// The items of the blast test. A list of its own: the numbers of the items go by their names.
+const BLAST_ITEMS: &[u8] = br##"{
+    "minecraft:dirt": {},
+    "minecraft:nether_star": {"components": {"minecraft:damage_resistant": {"types": "#minecraft:is_explosion"}}}
+}"##;
 
 #[derive(Debug)]
 enum Seen {
@@ -250,8 +256,12 @@ impl World {
     }
 
     fn serve_with(&self, config: ServerConfig) -> LocalServer {
+        self.serve_items(config, ITEMS_REPORT)
+    }
+
+    fn serve_items(&self, config: ServerConfig, report: &[u8]) -> LocalServer {
         let blocks = Arc::new(BlockRegistry::from_blocks_report(BLOCKS_REPORT).unwrap());
-        let items = Arc::new(ItemRegistry::from_items_report(ITEMS_REPORT).unwrap());
+        let items = Arc::new(ItemRegistry::from_items_report(report).unwrap());
         let target = self
             .saves
             .open_locked(&self.folder, blocks.clone(), items)
@@ -632,4 +642,103 @@ fn a_book_keeps_what_was_written_in_it() {
     let saved = read_player(&world.dir(), 7).unwrap().unwrap();
     assert_eq!(saved.inventory[0].stack.item, "minecraft:written_book");
     assert!(saved.inventory[0].stack.patch.data.is_some());
+}
+
+/// Health an item has left after a blast of `power` at `centre`, with nothing between them: on the
+/// real server 91 of 92 items in the open lost `(i² + i) / 2 * 7 * 2 * power + 1`, where `i` is 1 at the
+/// centre and 0 at `2 * power` blocks from it, and kept whole numbers only
+/// (`tools/server-probe/ground.py`, `blast`, GitHub run 53168765568).
+fn health_after_blast(centre: [f64; 3], power: f64, at: [f64; 3]) -> f64 {
+    let way = (0..3).map(|i| (at[i] - centre[i]).powi(2)).sum::<f64>();
+    let impact = 1.0 - way.sqrt() / (2.0 * power);
+    if impact < 0.0 {
+        return 5.0;
+    }
+    let harm = (impact * impact + impact) / 2.0 * 7.0 * 2.0 * power + 1.0;
+    (5.0 - harm).trunc()
+}
+
+#[test]
+fn a_creeper_destroys_the_items_around_it() {
+    let world = World::new();
+    // Whole stacks, which don't join.
+    let lying = |item: &str, x: f64, z: f64| SavedItemEntityV774 {
+        position: [x, -60.0, z],
+        velocity: [0.0; 3],
+        age: 0,
+        pickup_delay: 30_000,
+        stack: stack(item, 64),
+    };
+    let mut items: Vec<_> = (0..12)
+        .map(|n| lying("minecraft:dirt", 0.5 + 0.8 * f64::from(n), 4.5))
+        .collect();
+    items.push(SavedItemEntityV774 {
+        stack: stack("minecraft:nether_star", 64),
+        ..lying("minecraft:dirt", 1.5, 3.5)
+    });
+    write_item_entities(&world.dir(), &items).unwrap();
+    world.saves.set_commands(&world.folder, true).unwrap();
+    let server = world.serve_items(
+        ServerConfig {
+            one_player: true,
+            game_mode: GameMode::Survival,
+            commands: true,
+            ..ServerConfig::default()
+        },
+        BLAST_ITEMS,
+    );
+    let client = Client::connect(&server, 7);
+    client.send(&play_sb::ChatCommand {
+        command: "summon creeper ~ ~ ~2".into(),
+    });
+    let mut places = std::collections::BTreeMap::new();
+    let mut gone = Vec::new();
+    let mut blast = None;
+    let mut until = Instant::now() + WAIT;
+    while let Some(left) = until.checked_duration_since(Instant::now()) {
+        let Ok(payload) = client.connection.recv_timeout(left) else {
+            break;
+        };
+        match packet_id(&payload).unwrap() {
+            SpawnEntity::ID => {
+                let spawn = SpawnEntity::decode(&payload).unwrap();
+                let lay_there = items.iter().any(|item| item.position == spawn.position);
+                if spawn.kind == ITEM_KIND && lay_there {
+                    places.insert(spawn.entity_id, (spawn.position, 0));
+                }
+            }
+            SetEntityData::ID => {
+                let data = SetEntityData::decode(&payload).unwrap();
+                if data.entries[0].index == 8
+                    && let Some((_, item)) = places.get_mut(&data.entity_id)
+                {
+                    *item = stack_of(&data).0;
+                }
+            }
+            play_cb::Explosion::ID => {
+                blast = Some(play_cb::Explosion::decode(&payload).unwrap());
+                // What it destroys is gone in the same tick or the next.
+                until = Instant::now() + Duration::from_millis(500);
+            }
+            RemoveEntities::ID => gone.extend(RemoveEntities::decode(&payload).unwrap().entity_ids),
+            _ => {}
+        }
+    }
+    let blast = blast.expect("the creeper blows up");
+    assert_eq!(places.len(), items.len(), "{places:?}");
+    let (mut died, mut lived) = (0, 0);
+    for (id, (at, item)) in &places {
+        let health = health_after_blast(blast.center, f64::from(blast.radius), *at);
+        let dies = *item == DIRT && health <= 0.0;
+        assert_eq!(
+            gone.contains(id),
+            dies,
+            "{item} at {at:?}, blast at {:?}",
+            blast.center
+        );
+        died += u32::from(dies);
+        lived += u32::from(!dies && *item == DIRT);
+    }
+    assert!(died > 2 && lived > 2, "{died} died and {lived} lived");
+    server.shutdown().unwrap();
 }
