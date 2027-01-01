@@ -3,8 +3,9 @@
 somebody who opens windows and clicks. No game code is read: packets are those of the Minecraft Wiki ("Java
 Edition protocol/Packets") as `mako-protocol` writes them.
 
-`ask()` clicks beside the window with an outdated state number. The server answers such a click at once with the
-whole window, so thousands of questions fit into one tick and the answers keep their order.
+Every click here carries an outdated state number. The server answers such a click at once with the whole window, so
+thousands of questions fit into one tick and the answers keep their order. `ask()` is a click beside the window, whose
+answer is kept; the answers to the other clicks are dropped.
 """
 import collections
 import json
@@ -149,7 +150,7 @@ class Player:
         self.threshold, self.state = None, "login"
         self.window, self.kind, self.sequence = 0, None, 0
         self.lock, self.wire = threading.Condition(), threading.Lock()
-        self.contents, self.chats = collections.deque(), collections.deque()
+        self.contents, self.chats, self.wanted = collections.deque(), collections.deque(), collections.deque()
         self.events, self.data, self.xp, self.gone = [], {}, None, None
         self.in_play = threading.Event()
         self.send(0x00, varint(PROTOCOL) + string("127.0.0.1") + struct.pack(">H", port) + varint(2))
@@ -322,14 +323,18 @@ class Player:
         with self.lock:
             self.window = 0
         self.use(x, y, z)
-        self._wait(lambda: self.window, seconds)
+        self._wait(lambda: self.window and self.contents, seconds)
+        with self.lock:
+            self.contents.clear()
+            self.wanted.clear()
 
     def close(self):
         self.send(0x12, varint(self.window))
         self.window = 0
 
-    def click(self, slot, button=0, mode=0, state=0):
-        self.send(0x11, varint(self.window) + varint(state) + struct.pack(">hb", slot, button) + varint(mode) + b"\0\0")
+    def click(self, slot, button=0, mode=0, wanted=False):
+        self.wanted.append(wanted)
+        self.send(0x11, varint(self.window) + varint(-1) + struct.pack(">hb", slot, button) + varint(mode) + b"\0\0")
 
     def button(self, number):
         self.send(0x10, varint(self.window) + struct.pack(">b", number))
@@ -338,15 +343,17 @@ class Player:
         self.send(0x2F, string(text))
 
     def ask(self):
-        self.click(-999, state=0x7FFF)
+        self.click(-999, wanted=True)
 
     def answers(self, count, slots, properties):
         """What the last `count` calls of ask() gave: the first `slots` slots and the window's numbers."""
         out = []
-        for _ in range(count):
+        while len(out) < count:
             self._wait(lambda: self.contents and (len(self.contents) > 1 or len(self.contents[0]["data"]) >= properties))
             with self.lock:
-                found = self.contents.popleft()
+                found, wanted = self.contents.popleft(), self.wanted.popleft()
+            if not wanted:
+                continue
             raw, i = found["raw"], found["at"]
             total, i = read_varint(raw, i)
             stacks = []
@@ -364,6 +371,7 @@ class Player:
         self.sync()
         with self.lock:
             self.contents.clear()
+            self.wanted.clear()
         self.ask()
         return self.answers(1, slots, properties)[0]
 
