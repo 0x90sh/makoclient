@@ -449,6 +449,26 @@ fn each_known_generator_makes_its_own_land() {
     }
 }
 
+/// What everything that reads the world `world` answers, `None` when it does what it should.
+fn uses(saves: &SavesV774) -> [(&'static str, Option<String>); 7] {
+    fn error<T, E: ToString>(result: Result<T, E>) -> Option<String> {
+        result.err().map(|error| error.to_string())
+    }
+    let blocks = game::blocks();
+    [
+        ("list", error(saves.list().pop().unwrap().meta)),
+        ("read", error(saves.open("world", &blocks))),
+        (
+            "open",
+            error(saves.open_locked("world", blocks, game::items())),
+        ),
+        ("rename", error(saves.rename("world", "Other"))),
+        ("difficulty", error(saves.set_difficulty("world", 1))),
+        ("commands", error(saves.set_commands("world", true))),
+        ("hardcore", error(saves.set_hardcore("world"))),
+    ]
+}
+
 /// Opened with other land than its own, a world would be saved that way.
 #[test]
 fn an_unknown_generator_is_refused_and_the_world_stays_as_it_is() {
@@ -476,44 +496,7 @@ fn an_unknown_generator_is_refused_and_the_world_stays_as_it_is() {
         let dir = with_generator(&root, world, format, Some(number));
         let before = contents(&dir);
         let saves = SavesV774::new(Some(root));
-        let blocks = game::blocks();
-        let listed = saves.list().pop().unwrap().meta;
-        for (what, error) in [
-            ("list", listed.err()),
-            (
-                "open",
-                saves
-                    .open_locked("world", blocks.clone(), game::items())
-                    .err()
-                    .map(|error| error.to_string()),
-            ),
-            (
-                "read",
-                saves.open("world", &blocks).err().map(|e| e.to_string()),
-            ),
-            (
-                "rename",
-                saves.rename("world", "Other").err().map(|e| e.to_string()),
-            ),
-            (
-                "difficulty",
-                saves
-                    .set_difficulty("world", 1)
-                    .err()
-                    .map(|e| e.to_string()),
-            ),
-            (
-                "commands",
-                saves
-                    .set_commands("world", true)
-                    .err()
-                    .map(|e| e.to_string()),
-            ),
-            (
-                "hardcore",
-                saves.set_hardcore("world").err().map(|e| e.to_string()),
-            ),
-        ] {
+        for (what, error) in uses(&saves) {
             if !error.as_ref().is_some_and(|error| error.contains(wanted)) {
                 wrong.push(format!(
                     "{world}, format {format}, {number}, {what}: {error:?}"
@@ -560,4 +543,19 @@ fn a_write_protected_world_is_listed_as_any_other() {
         assert!(contents(&dir) == before);
         assert!(!dir.join("session.lock").exists());
     }
+}
+
+/// The land of a generator that is still being built may change until players get it.
+#[test]
+fn a_world_of_unfinished_terrain_needs_the_switch() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("saves");
+    let dir = with_generator(&root, "v0.2.0-vanilla", 4, Some("4"));
+    let before = contents(&dir);
+    for (what, error) in uses(&SavesV774::new(Some(root))) {
+        let error = error.unwrap_or_default();
+        assert!(error.contains("still being built"), "{what}: {error}");
+        assert!(!error.contains("MAKO_"), "{what}: {error}");
+    }
+    assert!(contents(&dir) == before);
 }
