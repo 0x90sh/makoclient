@@ -5,6 +5,8 @@ name: Agent check
 #   gh workflow run agent-check.yml --ref <branch> -f packages="mako-client" -f filter="test(/vehicle/)"
 
 on:
+  push:
+    branches: ['rec/w1-effects-tests']
   workflow_dispatch:
     inputs:
       packages:
@@ -43,8 +45,8 @@ jobs:
       CARGO_PROFILE_DEV_OPT_LEVEL: '1'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_INCREMENTAL: '0'
-      PACKAGES: ${{ inputs.packages }}
-      FILTER: ${{ inputs.filter }}
+      PACKAGES: ${{ inputs.packages || 'mako-integrated-server mako-difftest' }}
+      FILTER: ${{ inputs.filter || 'binary(effects_1211) | binary(v774_effects)' }}
     steps:
       - name: Validate inputs
         shell: bash
@@ -82,14 +84,14 @@ jobs:
           java-version: '17'
       - run: cargo fmt --all --check
       - name: Clippy
-        if: inputs.clippy
+        if: github.event_name == 'push' || inputs.clippy
         run: cargo clippy $SCOPE --all-targets
       - uses: taiki-e/install-action@v2
-        if: inputs.tests
+        if: github.event_name == 'push' || inputs.tests
         with:
           tool: cargo-nextest
       - name: Minecraft 1.8.9 client jar from Mojang (tests read its language file; never committed)
-        if: inputs.tests
+        if: github.event_name == 'push' || inputs.tests
         run: |
           set -euo pipefail
           dir="$HOME/.minecraft/versions/1.8.9"
@@ -100,7 +102,7 @@ jobs:
           curl -fsSL "$url" -o "$dir/1.8.9.jar"
           echo "$sha  $dir/1.8.9.jar" | sha1sum -c -
       - name: Tests
-        if: inputs.tests
+        if: github.event_name == 'push' || inputs.tests
         shell: bash
         run: |
           set -euo pipefail
