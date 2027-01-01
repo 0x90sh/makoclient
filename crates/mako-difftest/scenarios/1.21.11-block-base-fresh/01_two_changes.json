@@ -1,0 +1,76 @@
+{
+ "name": "two_changes",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -6
+   ],
+   "to": [
+    18,
+    45,
+    24
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "block_log": {
+  "box": [
+   -5,
+   3,
+   4,
+   5,
+   7,
+   10
+  ],
+  "ticks": 20,
+  "updates": true,
+  "at": [
+   {
+    "tick": 5,
+    "commands": [
+     "fill -2 4 6 2 4 8 water strict",
+     "setblock 0 4 7 sponge strict"
+    ]
+   },
+   {
+    "tick": 10,
+    "commands": [
+     "setblock 0 5 7 stone"
+    ]
+   }
+  ]
+ },
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 25,
+   "keys": ""
+  }
+ ]
+}
