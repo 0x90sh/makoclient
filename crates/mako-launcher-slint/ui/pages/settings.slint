@@ -168,6 +168,10 @@ export global SettingsState {
     /// Open Theme Studio: Rust starts the studio as its own window, or opens it here when that fails.
     callback open-studio();
     callback studio-closed();
+    /// Whether closing the studio now would lose work; takes the name field.
+    callback studio-unsaved(string) -> bool;
+    /// The studio's own window asks before it closes with unsaved work.
+    in-out property <bool> studio-leaving;
     callback editor-swatch-picked(int);
     callback editor-hex-submitted(string);
     callback editor-style-picked(int);

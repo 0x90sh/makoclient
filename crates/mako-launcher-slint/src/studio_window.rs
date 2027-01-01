@@ -172,7 +172,15 @@ pub fn run(theme: Option<PathBuf>) -> Result<()> {
         None => settings.invoke_studio_opened(),
     }
     watch_requests(folders.config.clone(), studio.clone(), app.as_weak());
-    app.window().on_close_requested(|| {
+    let window = app.as_weak();
+    app.window().on_close_requested(move || {
+        if let Some(app) = window.upgrade() {
+            let settings = app.global::<SettingsState>();
+            if settings.invoke_studio_unsaved(settings.get_editor_name()) {
+                settings.set_studio_leaving(true);
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
+        }
         let _ = slint::quit_event_loop();
         slint::CloseRequestResponse::HideWindow
     });

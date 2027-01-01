@@ -56,7 +56,8 @@ jobs:
           for state in appearance studio studio-simple studio-other studio-frame studio-window studio-window-mods \
             studio-window-packs studio-window-servers studio-window-settings studio-window-edit studio-window-light \
             studio-window-dark studio-window-contrast studio-window-game studio-window-game-edit \
-            studio-window-safe-area studio-window-layers studio-window-layers-game studio-window-compare; do
+            studio-window-safe-area studio-window-layers studio-window-layers-game studio-window-compare \
+            studio-window-leaving; do
             target/debug/mako-launcher-slint --screenshot "shots/settings-$state.png" --page settings --state "$state"
           done
           for state in studio studio-window; do
