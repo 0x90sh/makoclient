@@ -5,8 +5,8 @@ Edition protocol/Packets") as `mako-protocol` writes them.
 
 Every click here carries an outdated state number. The server answers such a click at once with the whole window, so
 thousands of questions fit into one tick and the answers keep their order. `ask()` is a click beside the window, whose
-answer is kept; the answers to the other clicks are dropped. Commands are slower: the server runs them after the clicks
-that came with them, so `run()` waits for them, and clicks belong after it.
+answer is kept; the answers to the other clicks are dropped. Commands and clicks that are under way together can
+overtake each other, so `sync()` waits for all clicks first and then for all commands.
 """
 import collections
 import json
@@ -154,7 +154,7 @@ class Player:
         self.window, self.kind, self.sequence = 0, None, 0
         self.lock, self.wire = threading.Condition(), threading.Lock()
         self.contents, self.chats, self.wanted = collections.deque(), collections.deque(), collections.deque()
-        self.events, self.data, self.xp, self.gone = [], {}, None, None
+        self.last, self.events, self.data, self.xp, self.gone = "", [], {}, None, None
         self.in_play = threading.Event()
         self.send(0x00, varint(PROTOCOL) + string("127.0.0.1") + struct.pack(">H", port) + varint(2))
         self.send(0x00, string(name) + uuid.uuid3(uuid.NAMESPACE_DNS, name).bytes)
@@ -224,13 +224,13 @@ class Player:
             if packet == 0x12:
                 window, i = read_varint(body, 0)
                 state, i = read_varint(body, i)
-                if window:
+                if window and window == self.window:
                     self.contents.append({"window": window, "raw": body, "at": i, "data": {}})
             elif packet == 0x13:
                 window, i = read_varint(body, 0)
                 key, value = struct.unpack(">hh", body[i:i + 4])
                 self.data[key] = value
-                if self.contents and self.contents[-1]["window"] == window:
+                if window == self.window and self.contents:
                     # Later ones are changes that came by themselves.
                     self.contents[-1]["data"].setdefault(key, value)
             elif packet == 0x77:
@@ -249,10 +249,14 @@ class Player:
             elif packet == 0x39:
                 self.window, i = read_varint(body, 0)
                 self.kind, i = read_varint(body, i)
+                # The window's first content comes without a click.
                 self.contents.clear()
+                self.wanted = collections.deque([False])
                 self.events.append(["open", self.kind, nbt(body, i + 1, body[i])[0]])
             elif packet == 0x11:
                 self.window = 0
+                self.contents.clear()
+                self.wanted.clear()
                 self.events.append(["close"])
             elif packet == 0x65:
                 level, i = read_varint(body, 4)
@@ -279,7 +283,7 @@ class Player:
                 self.gone = words(nbt(body, 1, body[0])[0])
             self.lock.notify_all()
 
-    def _wait(self, ready, seconds=60):
+    def _wait(self, ready, seconds=150):
         with self.lock:
             if not self.lock.wait_for(lambda: self.gone or ready(), seconds):
                 raise TimeoutError(f"{self.name}: nothing came, last events {self.events[-5:]}")
@@ -289,17 +293,22 @@ class Player:
     # ------------------------------------------------------------ what it does
 
     def command(self, text):
-        """Runs some time later than clicks sent after it; its answer comes as a chat line."""
+        """Its answer comes as a chat line."""
         self.send(0x06, string(text))
 
-    def told(self, count=1, seconds=60):
+    def told(self, count=1, seconds=150):
         """The next `count` chat lines, each as the list of its strings."""
         self._wait(lambda: len(self.chats) >= count, seconds)
         with self.lock:
             return [words(self.chats.popleft()) for _ in range(count)]
 
+    def drain(self):
+        """Waits until all clicks are answered."""
+        self._wait(lambda: len(self.contents) >= len(self.wanted))
+
     def sync(self):
         """Waits until the server did everything sent before, and forgets the chat."""
+        self.drain()
         mark = uuid.uuid4().hex
         self.command(f"data get storage mako:{mark}")
         while True:
@@ -308,6 +317,7 @@ class Player:
                 return
 
     def run(self, *commands):
+        self.drain()
         for text in commands:
             self.command(text)
         self.sync()
@@ -317,6 +327,7 @@ class Player:
         while True:
             line = self.told()[0]
             if line[0].startswith(start):
+                self.last = line[0]
                 return line[-1]
 
     def get(self, path):
@@ -335,20 +346,22 @@ class Player:
         self.send(0x3F, varint(0) + position(x, y, z) + varint(1) + struct.pack(">fff", 0.5, 1.0, 0.5) + b"\0\0" + varint(self.sequence))
 
     def open(self, x, y, z, seconds=10):
+        self.sync()
         with self.lock:
             self.window = 0
         self.use(x, y, z)
         self._wait(lambda: self.window and self.contents, seconds)
-        with self.lock:
-            self.contents.clear()
-            self.wanted.clear()
 
     def close(self):
+        self.sync()
         self.send(0x12, varint(self.window))
         self.window = 0
 
     def click(self, slot, button=0, mode=0, wanted=False):
-        self.wanted.append(wanted)
+        with self.lock:
+            if not self.window:
+                return
+            self.wanted.append(wanted)
         self.send(0x11, varint(self.window) + varint(-1) + struct.pack(">hb", slot, button) + varint(mode) + b"\0\0")
 
     def button(self, number):
@@ -384,11 +397,8 @@ class Player:
     def settle(self, slots, properties):
         """Throws away what came unasked, and gives the window as it is now."""
         self.sync()
-        with self.lock:
-            self.contents.clear()
-            self.wanted.clear()
         self.ask()
-        return self.answers(1, slots, properties)[0]
+        return self.answers(sum(self.wanted), slots, properties)[-1]
 
     def leave(self):
         self.sock.shutdown(socket.SHUT_RDWR)
@@ -436,10 +446,15 @@ class World:
         for rule in ("log_admin_commands", "advance_time", "block_drops", "show_advancement_messages"):
             self.server.send(f"gamerule {rule} false")
         # Commands and clicks are answered once a tick at the latest, so short ticks mean short waits.
-        self.server.send("tick rate 5000")
+        self.server.send("tick rate 400")
 
     def join(self, name="Bot"):
-        player = Player(name)
+        try:
+            player = Player(name)
+        except SystemExit:
+            # The first seconds of a world are slow.
+            time.sleep(20)
+            player = Player(name)
         self.server.send(f"op {name}")
         self.server.wait_for(name, 30)
         time.sleep(1)

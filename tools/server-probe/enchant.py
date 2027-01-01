@@ -72,8 +72,8 @@ def offers(world, samples, out):
             bot.ask()
             bot.button(row)
             bot.ask()
-            bot.command("data get entity @s XpSeed")
             before, after = bot.answers(2, 2, 10)
+            bot.command("data get entity @s XpSeed")
             then = int(bot.value())
             file.write(json.dumps([shelves, item, row, seed, before["data"], after["slots"][0], then, after["data"],
                                    before["slots"][0]["id"] == ids[item], after["slots"][1]["n"]]) + "\n")
@@ -151,11 +151,15 @@ def shelf_rules(world, samples, out):
     # Every block between the table and a shelf, and every block in the place of the shelf.
     between, instead = [], []
     for name in sorted(name.split(":")[1] for name in blocks):
-        between.append([name, count(look(f"setblock {at((2, 0, 0))} bookshelf", f"setblock {at((1, 0, 0))} {name}"))])
+        found = count(look(f"setblock {at((2, 0, 0))} bookshelf", f"setblock {at((1, 0, 0))} {name}"))
+        # Some don't stay without support.
+        bot.command(f"execute if block {at((1, 0, 0))} {name}")
+        between.append([name, found, bot.value("commands.execute") is not None and bot.last.endswith(".pass")])
         instead.append([name, count(look(f"setblock {at((1, 0, 0))} air", f"setblock {at((2, 0, 0))} {name}"))])
         bot.command(f"setblock {at((2, 0, 0))} air")
-    result["lets_through"] = [name for name, n in between if n == 1]
-    result["lets_through_other"] = [[name, n] for name, n in between if n not in (0, 1)]
+    result["lets_through"] = [name for name, n, stays in between if n == 1 and stays]
+    result["gone_before"] = [name for name, n, stays in between if not stays]
+    result["lets_through_other"] = [[name, n] for name, n, _ in between if n not in (0, 1)]
     result["counts_as_shelf"] = [[name, n] for name, n in instead if n != 0]
     bot.run(clear, table)
     bot.close()
@@ -288,6 +292,7 @@ def survival(world, samples, out):
         attempt("one lapis too few", "survival", "diamond_sword", row, 60, 50, row)
         # The offers stay the same while nothing is enchanted, so the price is known.
         price = tries[-1]["before"]["data"][row]
+        assert price > 0, tries[-1]
         attempt("one level too few", "survival", "diamond_sword", 10, price - 1, 3, row)
         attempt("just enough levels", "survival", "diamond_sword", 10, price, 3, row)
         attempt("creative, no lapis", "creative", "diamond_sword", 0, 0, 0, row)
@@ -464,7 +469,7 @@ def own(world, samples, out):
         bot.settle(2, 10)
         for _ in range(samples // 3):
             item, row = chance.choice(list(OWN_ITEMS)), chance.randrange(3)
-            bot.command(f"item replace entity @s hotbar.0 with {item}")
+            bot.run(f"item replace entity @s hotbar.0 with {item}")
             seed = int(bot.get("XpSeed"))
             bot.click(0, 0, 2)
             bot.ask()
