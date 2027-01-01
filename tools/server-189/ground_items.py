@@ -62,6 +62,7 @@ class Bot:
         self.play = False
         self.place = None
         self.columns = set()
+        self.spawned = []
         self.alive = True
         self.why = None
         self.send(0x00, varint(47) + text("127.0.0.1") + struct.pack(">H", PORT) + varint(2))
@@ -138,6 +139,10 @@ class Bot:
             for i in range(count):
                 x, z, _ = struct.unpack(">iiH", body[at + 10 * i : at + 10 * i + 10])
                 self.columns.add((x, z))
+        elif number in (0x0E, 0x0F, 0x11):
+            entity_id, at = take_varint(body)
+            names = {0x0E: "object", 0x0F: "mob", 0x11: "orb"}
+            self.spawned.append({"packet": names[number], "id": entity_id, "kind": None if number == 0x11 else body[at]})
         elif number == 0x07:
             self.columns.clear()
         elif number == 0x40:
@@ -315,110 +320,36 @@ def main():
         bot = Bot()
         log = Log(server)
 
-        # Who ticks: a row of items on the ground through the loaded land and past its edge.
+        # A step away: the last column that moves, before and after the player goes one column away.
         server.send(f"tp {NAME} 4008.5 4 8.5")
         time.sleep(6)
-        result["columns_sent"] = sorted(bot.columns)
-        for d in range(-104, 103, 2):
+        for d in (48, 64):
             server.send(item(4008.5 + d, 4, 8.5, "stone"))
-        for d in range(64, 84):
-            server.send(item(4008.5 + d, 4, 8.5 + d, "dirt"))
-            server.send(item(4008.5, 4, 8.5 + d, "sand"))
-        # Flies out of the land where things move, and waits at the edge until the player comes closer.
-        server.send(item(4070.5, 200, 40.5, "planks", motion=(1.0, 0.0, 0.0)))
+            server.send(item(4008.5 - d, 4, 8.5, "dirt"))
         time.sleep(1)
-        log.look("edge first")
-        time.sleep(5)
-        log.look("edge second")
-        result["columns_after"] = sorted(bot.columns)
-        log.look("edge closer", f"tp {NAME} 4056.5 4 8.5")
-        log.watch("edge moves", 4)
-        result["parts"]["edge"], log.shots = log.shots, []
+        log.look("near")
+        time.sleep(2)
+        log.look("near later")
+        log.look("step", f"tp {NAME} 3992.5 4 8.5")
+        time.sleep(2)
+        log.look("step soon")
+        time.sleep(3)
+        log.look("step later")
+        result["parts"]["step"], log.shots = log.shots, []
 
-        # Unload, wait, come back.
+        # Every entity has a number of its own.
         server.send(f"tp {NAME} 8008.5 4 8.5")
-        time.sleep(6)
-        log.look(
-            "start",
-            item(8016.5, 4, 8.5, "stone"),
-            item(8020.5, 250, 8.5, "dirt"),
-            item(8024.5, 250, 8.5, "sand", motion=(0.0, 0.0, 0.3)),
-            item(8016.5, 4, 16.5, "planks", age=5800),
-            orb(8018.5, 4, 20.5, 7),
-            orb(8028.5, 250, 8.5, 11),
-            orb(8028.5, 4, 20.5, 13, age=5800),
-            f"tp {NAME} 20008.5 4 8.5",
-        )
-        log.watch("leaving", 6)
-        server.send("save-all")
-        time.sleep(3)
-        near = {(x, z) for x in range(498, 506) for z in range(-3, 10)}
-        log.saved("file early", world, near)
-        time.sleep(20)
-        log.look("away")
-        server.send("save-all")
-        time.sleep(3)
-        log.saved("file late", world, near)
-        log.look("return", f"tp {NAME} 8008.5 4 8.5")
-        log.watch("back", 15)
-
-        # The same over a restart of the server.
-        log.look("leave again", f"tp {NAME} 20008.5 4 8.5")
         time.sleep(4)
-        log.look("before stop")
-        bot.leave()
-        time.sleep(1)
-        server.stop()
-        log.saved("file stopped", world, near)
-        server = start(jar, root)
-        log.server = server
-        bot = Bot()
-        time.sleep(5)
-        log.look("started")
-        log.look("return after stop", f"tp {NAME} 8008.5 4 8.5")
-        log.watch("back after stop", 3)
-        result["parts"]["unload"], log.shots = log.shots, []
-
-        # A death far from the spawn point.
-        server.send("kill @e[type=Item]")
-        server.send("kill @e[type=XPOrb]")
-        server.send(f"tp {NAME} 12008.5 4 8.5")
-        time.sleep(6)
-        for line in (f"gamemode 0 {NAME}", f"clear {NAME}", f"give {NAME} minecraft:iron_ingot 5", f"xp 5L {NAME}"):
-            server.send(line)
-        time.sleep(1)
-        log.look("death", f"kill {NAME}")
-        log.watch("dying", 3)
-        log.look("dead")
-        bot.respawn()
-        time.sleep(1)
-        server.send(f"gamemode 1 {NAME}")
-        log.watch("respawned", 3)
-        time.sleep(30)
-        log.look("walk back", f"tp {NAME} 12040.5 4 8.5")
-        log.watch("found", 3)
-        result["parts"]["death"], log.shots = log.shots, []
-        result["bot"] = {"alive": bot.alive, "why": bot.why}
-
-        # The smallest render distance.
-        bot.leave()
-        time.sleep(1)
-        server.stop()
-        write_properties(root, {**props, "view-distance": "2"})
-        server = start(jar, root)
-        log.server = server
-        bot = Bot()
-        server.send(f"tp {NAME} 16008.5 4 8.5")
-        time.sleep(6)
-        result["columns_view_2"] = sorted(bot.columns)
-        for d in range(-56, 55, 2):
-            server.send(item(16008.5 + d, 4, 8.5, "stone"))
-        time.sleep(1)
-        log.look("first")
+        bot.spawned.clear()
+        for round_ in range(3):
+            server.send(f"summon Cow {8010 + round_}.5 4 20.5")
+            server.send(orb(8010.5 + round_, 4, 24.5, 1))
+            server.send(item(8010.5 + round_, 4, 28.5, "stone"))
+            server.send(f"summon PrimedTnt {8010 + round_}.5 4 32.5 {{Fuse:80}}")
+            server.send(f"summon Arrow {8010 + round_}.5 9 36.5")
         time.sleep(3)
-        log.look("second")
-        result["parts"]["view 2"], log.shots = log.shots, []
-    finally:
+        result["numbers"] = list(bot.spawned)
+        print(result["numbers"], flush=True)
         server.stop()
         shutil.copy(os.path.join(root, "server.log"), os.path.join(args.out, "server.log"))
         with open(os.path.join(args.out, "ground-items.json"), "w") as f:
