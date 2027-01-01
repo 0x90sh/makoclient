@@ -1,5 +1,6 @@
 //! A stack thrown out of the creative inventory (`1.21.11-own-creative-throw`, run 53168524547; how
-//! many a guest may throw: `tools/server-probe/box-viewers.py`).
+//! many a guest may throw: runs 53170578890 and 53175521891, whose script comes in a pull request of
+//! its own).
 #![allow(clippy::unwrap_used)]
 
 mod own_player;
@@ -39,7 +40,7 @@ fn what_is_thrown_out_lies_on_the_ground() {
     for item in [
         place.item("stone", 40),
         sword(&place),
-        place.item("stone", 1),
+        place.item("gravel", 1),
     ] {
         assert_eq!(ground(&throw(&player, &item)), [sorted(&item)]);
     }
