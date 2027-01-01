@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mako_physics_v774::dig::{self, DigBlock, DigState};
-use mako_physics_v774::{Direction, Spot};
+use mako_physics_v774::{Direction, Spot, ice_leaves_water, left_in_place};
 
 use super::drops;
 use super::game_data::{EntityIds, GameData};
@@ -130,6 +130,8 @@ const FIRST_DROPPED_MENU_SLOT: usize = 5;
 const CHEST_STORAGE_FIRST: usize = 9;
 const CHEST_STORAGE_END: usize = 45;
 const MAX_EDIT_DISTANCE_SQ: f64 = 8.0 * 8.0;
+/// Silk Touch, by its number in the real client's list.
+const SILK_TOUCH: i32 = 34;
 const COMMAND_STOP_SLEEPING: i32 = 0;
 const COMMAND_START_GLIDING: i32 = 6;
 const DATA_AIR: u8 = 1;
@@ -2570,18 +2572,21 @@ impl Session {
             .within_reach(pos)
             .then(|| world.block(pos.x, pos.y, pos.z));
         match state.flatten() {
-            Some(state) if state != AIR => {
+            Some(state) if state != AIR && !self.is_fluid(state) => {
+                let left = self.left_by_digging(state, pos, world);
                 let other = doubled::other_half(&self.config.blocks, world, pos, state);
-                self.change_block(pos, AIR, world, out)?;
-                if let Some(other) = other {
-                    self.change_block(other, AIR, world, out)?;
-                }
+                let other = other.and_then(|at| Some((at, world.block(at.x, at.y, at.z)?)));
                 out.send_all(&hud_cb::LevelEvent {
                     event: LEVEL_EVENT_BLOCK_BREAK,
                     location: pos,
                     data: state as i32,
                     global: false,
                 })?;
+                self.change_block(pos, left, world, out)?;
+                if let Some((at, half)) = other {
+                    let left = left_in_place(&self.config.blocks, half);
+                    self.change_block(at, left, world, out)?;
+                }
                 out.broken = Some(pos);
                 let stored = self.chests().take((pos.x, pos.y, pos.z));
                 for stack in stored {
@@ -2597,6 +2602,28 @@ impl Session {
             _ => self.resend_block(pos, world, out)?,
         }
         out.send(&AcknowledgeBlockChange { sequence })
+    }
+
+    /// Nobody digs these, also not in Creative Mode.
+    fn is_fluid(&self, state: u32) -> bool {
+        matches!(self.config.blocks.short_name(state), Some("water" | "lava"))
+    }
+
+    /// What stays in the cell of a block this player digs (`1.21.11-left-water`).
+    fn left_by_digging(&self, state: u32, pos: BlockPos, world: &mut ServerWorld) -> u32 {
+        let blocks = &self.config.blocks;
+        let melts = matches!(blocks.short_name(state), Some("ice" | "frosted_ice"))
+            && self.mode.mortal()
+            && self.held_enchantment(SILK_TOUCH) == 0
+            // The End has the same size. What ice leaves there was not asked.
+            && world.dimension() != Dimension::NETHER
+            && world
+                .block(pos.x, pos.y - 1, pos.z)
+                .is_some_and(|below| ice_leaves_water(blocks, below));
+        if melts {
+            return blocks.default_state("minecraft:water").unwrap_or(AIR);
+        }
+        left_in_place(blocks, state)
     }
 
     fn player_action(
@@ -2658,6 +2685,9 @@ impl Session {
             return 0.0;
         };
         let block = match blocks.block_name(state) {
+            // No crosshair hits it, so the client's table has no time for it, but the real server
+            // lets it break at the first hit (`1.21.11-left-water`).
+            Some("minecraft:bubble_column") => return 1.0,
             Some(name) => DigBlock::new(name, None),
             None => DigBlock {
                 name: "",
@@ -3645,12 +3675,12 @@ mod tests {
         let out = dig(&mut session, &mut world, pos(1, -61, 0), 7);
         assert_eq!(world.block(1, -61, 0), Some(AIR));
         assert_eq!(out.broadcast.len(), 3);
-        let update = play_cb::BlockUpdate::decode(&out.broadcast[0]).unwrap();
+        let update = play_cb::BlockUpdate::decode(&out.broadcast[1]).unwrap();
         assert_eq!(update.location, pos(1, -61, 0));
         assert_eq!(update.block_state, 0);
-        let light = play_cb::UpdateLight::decode(&out.broadcast[1]).unwrap();
+        let light = play_cb::UpdateLight::decode(&out.broadcast[2]).unwrap();
         assert_eq!((light.chunk_x, light.chunk_z), (0, 0));
-        let effect = hud_cb::LevelEvent::decode(&out.broadcast[2]).unwrap();
+        let effect = hud_cb::LevelEvent::decode(&out.broadcast[0]).unwrap();
         assert_eq!(effect.event, LEVEL_EVENT_BLOCK_BREAK);
         assert_eq!(effect.location, pos(1, -61, 0));
         assert_eq!(effect.data, FlatBlocks::default().grass as i32);
@@ -5968,6 +5998,7 @@ mod tests {
         assert!(config.chests.lock().unwrap().is_empty());
     }
 
+    mod left_water;
     mod oracle_crafting;
     mod window_clicks;
 }

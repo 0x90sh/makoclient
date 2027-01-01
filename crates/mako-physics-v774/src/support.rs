@@ -3,8 +3,10 @@
 //! `placement_support_1211.rs`).
 
 use std::ops::RangeInclusive;
+use std::sync::OnceLock;
 
-use mako_world_v774::{BlockRegistry, BlockState, RegistryLookups};
+use mako_world_v774::{AIR, BlockRegistry, BlockState, RegistryLookups};
+use rustc_hash::FxHashSet;
 
 use crate::collision::classify_block;
 use crate::outline::{Ground, Support, is_ground, supports};
@@ -706,4 +708,33 @@ pub fn is_wet(registry: &BlockRegistry, state: BlockState) -> bool {
         registry.short_name(state),
         Some("water" | "bubble_column" | "seagrass" | "tall_seagrass" | "kelp" | "kelp_plant")
     ) || registry.property(state, "waterlogged") == Some("true")
+}
+
+/// What is in the cell once the block is gone: the water it stood in, else air, also for water
+/// itself (`1.21.11-left-water`).
+pub fn left_in_place(registry: &BlockRegistry, state: BlockState) -> BlockState {
+    if !is_wet(registry, state) || registry.short_name(state) == Some("water") {
+        return AIR;
+    }
+    registry.default_state("minecraft:water").unwrap_or(AIR)
+}
+
+/// The blocks above which no new source forms.
+fn open_blocks() -> &'static FxHashSet<&'static str> {
+    static OPEN: OnceLock<FxHashSet<&'static str>> = OnceLock::new();
+    OPEN.get_or_init(|| {
+        include_str!("../data/fluid-blocks.txt")
+            .lines()
+            .skip_while(|line| *line != "open")
+            .skip(1)
+            .flat_map(str::split_whitespace)
+            .collect()
+    })
+}
+
+/// Whether ice that is broken above `below` leaves water (`1.21.11-left-water`, 33 blocks). Kelp is
+/// open although it is wet, and cobweb although a source forms above it.
+pub fn ice_leaves_water(registry: &BlockRegistry, below: BlockState) -> bool {
+    let name = registry.short_name(below).unwrap_or("");
+    !(registry.is_air(below) || matches!(name, "cobweb" | "kelp") || open_blocks().contains(name))
 }

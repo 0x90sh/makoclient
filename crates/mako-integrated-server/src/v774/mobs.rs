@@ -46,7 +46,7 @@ use gear::Gear;
 use jockey::Jockey;
 pub use loot::ENCHANTMENT as LOOTING;
 use mako_physics_v774::collision::push_block_boxes;
-use mako_physics_v774::{Aabb, BlockPhysicsTable};
+use mako_physics_v774::{Aabb, BlockPhysicsTable, is_wet};
 
 const GRAVITY: f64 = 0.08;
 const AIR_DRAG: f64 = 0.98;
@@ -3016,7 +3016,12 @@ impl Mobs {
                         if let Some(state) = ctx.world.block(cell[0], cell[1], cell[2])
                             && state != AIR
                         {
-                            let resistance = blast_resistance(ctx.blocks.short_name(state));
+                            // Water shields the block it stands in (run 53186308512).
+                            let resistance = if is_wet(ctx.blocks, state) {
+                                blast_resistance(Some("water"))
+                            } else {
+                                blast_resistance(ctx.blocks.short_name(state))
+                            };
                             strength -= (resistance + 0.3) * 0.3;
                             if strength > 0.0 && !destroyed.contains(&cell) {
                                 destroyed.push(cell);
@@ -5534,6 +5539,50 @@ mod tests {
         assert_eq!(out.experience, vec![(1, 5)], "a zombie is worth 5 points");
         assert_eq!(mobs.orb_count(), 0);
         assert!(ids(&out.broadcast).contains(&TakeItemEntity::ID));
+    }
+
+    /// TNT inside each of them on the real server (run 53186308512): what stands in water stays.
+    #[test]
+    fn a_blast_leaves_alone_what_stands_in_water() {
+        const WATER: u32 = 86;
+        const KELP: u32 = 90;
+        const WET_SLAB: u32 = 20;
+        const DRY_SLAB: u32 = 21;
+        let blocks = BlockRegistry::from_blocks_report(
+            br#"{
+                "minecraft:air": {"states": [{"id": 0, "default": true}]},
+                "minecraft:bedrock": {"states": [{"id": 85, "default": true}]},
+                "minecraft:water": {"states": [{"id": 86, "default": true, "properties": {"level": "0"}}]},
+                "minecraft:kelp": {"states": [{"id": 90, "default": true, "properties": {"age": "0"}}]},
+                "minecraft:stone_slab": {"states": [
+                    {"id": 20, "properties": {"type": "bottom", "waterlogged": "true"}},
+                    {"id": 21, "default": true, "properties": {"type": "bottom", "waterlogged": "false"}}]}
+            }"#,
+        )
+        .unwrap();
+        let mut fx = Fixture {
+            physics: BlockPhysicsTable::new(&blocks),
+            blocks,
+            ..Fixture::new()
+        };
+        let ground = fx.surface();
+        let y = ground as i32;
+        let wet = [
+            ([2, y, 0], WET_SLAB),
+            ([0, y, 2], KELP),
+            ([0, y, -2], WATER),
+        ];
+        let dry = [-2, y, 0];
+        for ([x, y, z], state) in wet.into_iter().chain([(dry, DRY_SLAB)]) {
+            assert!(fx.world.set_block(x, y, z, state));
+        }
+        let creeper = Mob::new(1, MobKind::Creeper, [0.5, ground, 0.5], 0.0, 1);
+        let mut out = MobOutput::default();
+        quiet().explode(&creeper, &mut fx.ctx(), &[], &mut out);
+        assert!(out.blocks.contains(&(dry, AIR)));
+        for (cell, state) in wet {
+            assert!(out.blocks.iter().all(|(at, _)| *at != cell), "{state}");
+        }
     }
 
     #[test]
