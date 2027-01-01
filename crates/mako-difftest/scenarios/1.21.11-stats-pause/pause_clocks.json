@@ -24,13 +24,13 @@
  ],
  "events": [
   {
-   "tick": 4,
+   "tick": 42,
    "ui": {
     "open": "pause"
    }
   },
   {
-   "tick": 8,
+   "tick": 46,
    "ui": {
     "centered": true,
     "mouse": "press",
@@ -39,7 +39,34 @@
    }
   },
   {
-   "tick": 640,
+   "tick": 71,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -200.0
+   }
+  },
+  {
+   "tick": 72,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -200.0
+   }
+  },
+  {
+   "tick": 81,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": 36.0
+   }
+  },
+  {
+   "tick": 691,
    "ui": {
     "press": [
      256
@@ -50,7 +77,7 @@
    }
   },
   {
-   "tick": 650,
+   "tick": 701,
    "ui": {
     "centered": true,
     "mouse": "press",
@@ -59,7 +86,34 @@
    }
   },
   {
-   "tick": 690,
+   "tick": 726,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -200.0
+   }
+  },
+  {
+   "tick": 727,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -200.0
+   }
+  },
+  {
+   "tick": 736,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": 36.0
+   }
+  },
+  {
+   "tick": 746,
    "ui": {
     "press": [
      256
@@ -70,7 +124,7 @@
    }
   },
   {
-   "tick": 700,
+   "tick": 751,
    "ui": {
     "press": [
      256
@@ -81,48 +135,138 @@
    }
   },
   {
-   "tick": 900,
+   "tick": 957,
    "ui": {
     "open": "pause"
    }
   },
   {
-   "tick": 904,
+   "tick": 961,
    "ui": {
     "centered": true,
     "mouse": "press",
     "x": 52,
     "y": 102
+   }
+  },
+  {
+   "tick": 986,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -200.0
+   }
+  },
+  {
+   "tick": 987,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": -200.0
+   }
+  },
+  {
+   "tick": 996,
+   "ui": {
+    "centered": true,
+    "x": 0,
+    "y": 100,
+    "scroll": 36.0
    }
   }
  ],
  "steps": [
   {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "J"
+  },
+  {
    "ticks": 30,
    "keys": ""
   },
   {
-   "ticks": 5,
-   "keys": "",
-   "screenshot": "first"
+   "ticks": 30,
+   "keys": ""
   },
   {
-   "ticks": 640,
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "first_times"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "first_jumps"
+  },
+  {
+   "ticks": 600,
    "keys": ""
   },
   {
    "ticks": 5,
-   "keys": "",
-   "screenshot": "paused_30_s"
-  },
-  {
-   "ticks": 250,
    "keys": ""
   },
   {
-   "ticks": 5,
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
    "keys": "",
-   "screenshot": "played_10_s"
+   "screenshot": "paused_times"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "paused_jumps"
+  },
+  {
+   "ticks": 210,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "played_times"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "played_jumps"
   }
  ]
 }
