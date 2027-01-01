@@ -16,13 +16,14 @@ use mako_protocol::Packet;
 use mako_protocol::packet::{Handshake, NextState, packet_id};
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
 use mako_protocol::v774::entities::clientbound::{AcknowledgeBlockChange, OpenScreen};
-use mako_protocol::v774::entities::serverbound::{UseItem, UseItemOn};
+use mako_protocol::v774::entities::serverbound::{PlayerAction, UseItem, UseItemOn};
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::hud::clientbound::{BlockEvent, LevelEvent, Sound, SoundEntity};
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart};
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::serverbound as play_sb;
+use mako_protocol::v774::slot::clientbound::{ContainerSetContent, ContainerSetSlot};
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, ItemRegistry, placed_block_name};
@@ -154,6 +155,8 @@ pub struct Outcome {
     pub untold: Vec<[i32; 3]>,
     /// The answer to the click came, and nothing after it.
     pub answered_last: bool,
+    /// What the one who clicked was sent came in the order of the real server.
+    pub in_order: bool,
 }
 
 pub struct OwnWorld {
@@ -163,6 +166,7 @@ pub struct OwnWorld {
     pub items: Arc<ItemRegistry>,
     sequence: i32,
     filled: Vec<[i32; 3]>,
+    in_order: bool,
 }
 
 impl OwnWorld {
@@ -191,6 +195,7 @@ impl OwnWorld {
             items,
             sequence: 0,
             filled: Vec::new(),
+            in_order: true,
         };
         own.send(&Handshake {
             protocol_version: 774,
@@ -362,6 +367,21 @@ impl OwnWorld {
         let face = case["face"].as_i64().unwrap_or(UP) as i32;
         let how = case["how"].as_str().unwrap_or("on");
         let mut out = Output::default();
+        let at = BlockPos {
+            x: AT[0] + x,
+            y: AT[1] + y,
+            z: AT[2] + z,
+        };
+        self.in_order = true;
+        if how == "hit" {
+            self.sequence += 1;
+            return self.send(&PlayerAction {
+                status: 0,
+                location: at,
+                face: i8::try_from(face)?,
+                sequence: self.sequence,
+            });
+        }
         if how != "item" {
             let cursor = case["cursor"]
                 .as_array()
@@ -371,17 +391,14 @@ impl OwnWorld {
             self.sequence += 1;
             out = self.send(&UseItemOn {
                 hand,
-                location: BlockPos {
-                    x: AT[0] + x,
-                    y: AT[1] + y,
-                    z: AT[2] + z,
-                },
+                location: at,
                 direction: face,
                 cursor,
                 inside_block: false,
                 world_border_hit: false,
                 sequence: self.sequence,
             })?;
+            self.in_order &= in_order(&out.own)?;
         }
         if how != "on" {
             self.sequence += 1;
@@ -391,6 +408,7 @@ impl OwnWorld {
                 yaw,
                 pitch,
             })?;
+            self.in_order &= in_order(&then.own)?;
             out.own.extend(then.own);
             out.broadcast.extend(then.broadcast);
             out.others.extend(then.others);
@@ -412,7 +430,7 @@ impl OwnWorld {
     pub fn click(&mut self, case: &Value) -> Result<Outcome> {
         let out = self.answer(case)?;
         let mut found = self.outcome(&self.field(case)?, &out, self.sequence)?;
-        if case["how"] != "item" {
+        if !matches!(case["how"].as_str(), Some("item" | "hit")) {
             let [x, y, z] = clicked_cell(case);
             let face = case["face"].as_i64().unwrap_or(UP) as i32;
             let (dx, dy, dz) = Direction::from_id(face).ok_or("face")?.offset();
@@ -434,7 +452,10 @@ impl OwnWorld {
         out: &Output,
         sequence: i32,
     ) -> Result<Outcome> {
-        let mut found = Outcome::default();
+        let mut found = Outcome {
+            in_order: self.in_order,
+            ..Outcome::default()
+        };
         for x in -2..=2 {
             for y in -2..=3 {
                 for z in -4..=4 {
@@ -504,6 +525,21 @@ impl OwnWorld {
         let name = self.items.name(id).unwrap_or_default();
         name.trim_start_matches("minecraft:").to_string()
     }
+}
+
+/// A window and what is in it, then the cells, then changed slots, then the answer.
+fn in_order(own: &[Vec<u8>]) -> Result<bool> {
+    let mut steps = Vec::new();
+    for payload in own {
+        steps.extend(match packet_id(payload)? {
+            OpenScreen::ID | ContainerSetContent::ID => Some(0),
+            play_cb::BlockUpdate::ID => Some(1),
+            ContainerSetSlot::ID => Some(2),
+            AcknowledgeBlockChange::ID => Some(3),
+            _ => None,
+        });
+    }
+    Ok(steps.is_sorted())
 }
 
 fn event_name(sound: &SoundHolder) -> String {
@@ -620,7 +656,7 @@ pub fn differences(own: &mut OwnWorld, text: &str) -> Result<(usize, Vec<String>
                 .and_then(|p| p.split_once('>'))
                 .ok_or("pair")?;
             let mut case = record["case"].clone();
-            case["blocks"] = json!({ "0 0 0": from });
+            case["blocks"]["0 0 0"] = from.into();
             let mut changes = record["changes"].as_object().cloned().unwrap_or_default();
             if !to.is_empty() {
                 changes.insert("0 0 0".into(), to.into());
@@ -671,7 +707,8 @@ fn missed(found: &Outcome, changes: &Value, record: &Value) -> Result<Vec<String
         .collect();
     drops.sort();
     let drops: Vec<Value> = drops.iter().map(|drop| json!(drop)).collect();
-    if !same_lists(&drops, &record["drops"]) {
+    // What falls out of some blocks is up to the loot tables.
+    if record["drops"] != "loot" && !same_lists(&drops, &record["drops"]) {
         missed.push(format!("drops {drops:?}, really {}", record["drops"]));
     }
     for (at, state) in &theirs {
@@ -687,6 +724,9 @@ fn missed(found: &Outcome, changes: &Value, record: &Value) -> Result<Vec<String
     );
     if !found.answered_last {
         missed.push("the answer is not the last packet".into());
+    }
+    if !found.in_order {
+        missed.push("the packets come in another order".into());
     }
     Ok(missed)
 }
