@@ -52,6 +52,23 @@ const DEFAULT_ICON: &str = "";
 /// Server pictures decoded in one frame, so a long list opens without a stutter.
 const ICONS_PER_FRAME: usize = 4;
 const UNKNOWN_SERVER: &str = "assets/minecraft/textures/misc/unknown_server.png";
+const ARROW_SHEET: &str = "assets/minecraft/textures/gui/server_selection.png";
+const ARROW_SPRITES: &str = "assets/minecraft/textures/gui/sprites/server_list";
+/// In the order of `IconPart`, each plain and then highlighted.
+const ARROW_NAMES: [&str; 6] = [
+    "join",
+    "join_highlighted",
+    "move_up",
+    "move_up_highlighted",
+    "move_down",
+    "move_down_highlighted",
+];
+/// Where each of `ARROW_NAMES` lies in the 1.8.9 sheet, in cells of an eighth of its side.
+const ARROW_CELLS: [(u32, u32); 6] = [(0, 0), (0, 1), (3, 0), (3, 1), (2, 0), (2, 1)];
+const ICON_SHADE: u32 = 0x909090;
+const ICON_SHADE_ALPHA: f32 = 160.0 / 255.0;
+/// Keeps the pixel centres of a server picture off the texel edges, where they would round unevenly.
+const ICON_NUDGE: f32 = 0.125;
 const GRAY: u32 = 0xa0a0a0;
 const DARK_GRAY: u32 = 0x808080;
 const RED: u32 = 0xff5555;
@@ -463,6 +480,18 @@ struct Drag {
     active: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IconPart {
+    Join,
+    Up,
+    Down,
+}
+
+enum Arrows {
+    Reading(Receiver<Vec<Image>>),
+    Read(Vec<Image>),
+}
+
 #[derive(Default)]
 struct Icons {
     /// By the hash of the picture's data URL: the URL itself is up to 64 KB and already kept on the entry.
@@ -477,6 +506,8 @@ struct Icons {
     /// How many more pictures may be decoded in this pass, and whether one had to wait for the next pass.
     budget: usize,
     waiting: bool,
+    arrows: Option<(ProtocolVersion, Arrows)>,
+    arrow_slots: Vec<u16>,
 }
 
 impl Icons {
@@ -493,6 +524,61 @@ impl Icons {
     fn sprite(&self, path: &str) -> Option<u16> {
         let hash = self.hasher.hash_one(("sprite", path));
         self.slots.get(&hash).copied().flatten()
+    }
+
+    fn arrows_are_for(&self, version: ProtocolVersion) -> bool {
+        self.arrows.as_ref().is_some_and(|(of, _)| *of == version)
+    }
+
+    fn preload_arrows(&mut self, version: ProtocolVersion) {
+        if self.arrows_are_for(version) {
+            return;
+        }
+        let (sender, receiver) = channel();
+        let spawned = std::thread::Builder::new()
+            .name("mako-server-arrows".into())
+            .spawn(move || {
+                let _ = sender.send(load_arrows(version));
+            });
+        if spawned.is_ok() {
+            self.arrow_slots.clear();
+            self.arrows = Some((version, Arrows::Reading(receiver)));
+        }
+    }
+
+    /// Gives the arrows their slots; true while they are still being read.
+    fn add_arrows(&mut self, version: ProtocolVersion) -> bool {
+        if !self.arrows_are_for(version) {
+            self.arrow_slots.clear();
+            self.arrows = Some((version, Arrows::Read(load_arrows(version))));
+        }
+        let Some((_, arrows)) = &mut self.arrows else {
+            return false;
+        };
+        if let Arrows::Reading(receiver) = arrows {
+            match receiver.try_recv() {
+                Ok(images) => *arrows = Arrows::Read(images),
+                Err(TryRecvError::Empty) => return true,
+                Err(TryRecvError::Disconnected) => *arrows = Arrows::Read(Vec::new()),
+            }
+        }
+        if let Arrows::Read(images) = arrows
+            && self.arrow_slots.is_empty()
+            && usize::from(self.next) + images.len()
+                <= usize::from(crate::importer::PEAKSTONE_ICON_BASE)
+        {
+            for image in images {
+                self.pending.push((self.next, image.clone()));
+                self.arrow_slots.push(self.next);
+                self.next += 1;
+            }
+        }
+        false
+    }
+
+    fn arrow(&self, part: IconPart, highlighted: bool) -> Option<u16> {
+        let index = part as usize * 2 + usize::from(highlighted);
+        self.arrow_slots.get(index).copied()
     }
 
     fn begin_pass(&mut self, budget: usize, needed: usize) {
@@ -589,8 +675,61 @@ impl Icons {
     fn clear(&mut self) {
         self.slots.clear();
         self.pending.clear();
+        self.arrow_slots.clear();
         self.next = 0;
     }
+}
+
+fn load_arrows(version: ProtocolVersion) -> Vec<Image> {
+    let load = || -> mako_assets::Result<Vec<Image>> {
+        let mut jar = MinecraftDir::locate()?.version(version.game_version())?;
+        if version == ProtocolVersion::V1_8_9 {
+            let sheet = mako_assets::decode_png(&jar.read(ARROW_SHEET)?)?;
+            return Ok(arrow_cells(&sheet));
+        }
+        ARROW_NAMES
+            .iter()
+            .map(|name| {
+                let bytes = jar.read(&format!("{ARROW_SPRITES}/{name}.png"))?;
+                mako_assets::decode_png(&bytes).map(|image| favicon::resize(&image))
+            })
+            .collect()
+    };
+    load().unwrap_or_else(|error| {
+        log::warn!("cannot load the server list arrows: {error}");
+        Vec::new()
+    })
+}
+
+fn arrow_cells(sheet: &Image) -> Vec<Image> {
+    let side = sheet.width / 8;
+    if side == 0 || sheet.height < sheet.width {
+        return Vec::new();
+    }
+    ARROW_CELLS
+        .iter()
+        .map(|&(column, row)| {
+            let mut rgba = Vec::with_capacity((side * side * 4) as usize);
+            for y in row * side..(row + 1) * side {
+                let from = ((y * sheet.width + column * side) * 4) as usize;
+                rgba.extend_from_slice(&sheet.rgba[from..from + (side * 4) as usize]);
+            }
+            favicon::resize(&Image {
+                width: side,
+                height: side,
+                rgba,
+            })
+        })
+        .collect()
+}
+
+/// A 64 or 128 texel picture over `rect` on whole pixels, so that it keeps every texel it can.
+fn draw_picture(ui: &mut Ui, rect: Rect, slot: u16) {
+    let scale = ui.scale();
+    let snap = |v: f32| (v * scale).round() / scale;
+    ui.set_icon_nudge(ICON_NUDGE);
+    ui.icon(snap(rect.x), snap(rect.y), rect.w, rect.h, slot, rgb(WHITE));
+    ui.set_icon_nudge(0.0);
 }
 
 fn load_default_icon() -> Option<Image> {
@@ -938,6 +1077,7 @@ impl Menu {
     pub fn set_version(&mut self, version: ProtocolVersion) {
         self.version = version;
         self.versions_open = false;
+        self.mark_icons_dirty();
     }
 
     pub fn set_versions(&mut self, versions: Vec<Choice>) {
@@ -1288,7 +1428,8 @@ impl Menu {
         self.connected_icon = None;
         let shown = self.visible_rows(self.last_size);
         self.icons_rows = shown.clone();
-        self.icons.begin_pass(ICONS_PER_FRAME, shown.len() + 1);
+        self.icons
+            .begin_pass(ICONS_PER_FRAME, shown.len() + 1 + ARROW_NAMES.len());
         let dragged = self.drag.map(|drag| drag.row);
         for (row, (slot, entry)) in self.pings.iter_mut().zip(&self.servers).enumerate() {
             slot.icon = if shown.contains(&row) || dragged == Some(row) {
@@ -1308,7 +1449,8 @@ impl Menu {
                 }
             }
         }
-        self.icons_dirty = self.icons.waiting;
+        let reading = self.icons.add_arrows(self.version);
+        self.icons_dirty = self.icons.waiting || reading;
     }
 
     fn lan_games(&self) -> &[lan::Game] {
@@ -2016,6 +2158,7 @@ impl Menu {
         self.bar_drag = None;
         self.scroll = 0.0;
         self.icons.preload_picture();
+        self.icons.preload_arrows(self.version);
         self.refresh(lang);
     }
 
@@ -2298,13 +2441,18 @@ impl Menu {
         }
         let area = self.rows_area(size);
         if slot < self.servers.len() {
-            let icon = Self::icon_rect(area, slot);
-            if icon.contains(cursor) {
-                let up = cursor.1 < icon.y + ICON / 2.0;
-                if (up && slot > 0) || (!up && slot + 1 < self.servers.len()) {
-                    self.move_by(slot, if up { -1 } else { 1 });
+            match self.icon_part(slot, Self::icon_rect(area, slot)) {
+                Some(IconPart::Join) => {
+                    self.page = Page::Servers {
+                        selected: Some(slot),
+                    };
+                    return self.act(Action::Join, lang);
+                }
+                Some(part) => {
+                    self.move_by(slot, if part == IconPart::Up { -1 } else { 1 });
                     return None;
                 }
+                None => {}
             }
             let row = Self::row_rect(area, slot);
             self.drag = Some(Drag {
@@ -3137,43 +3285,57 @@ impl Menu {
     }
 
     fn draw_icon(&self, ui: &mut Ui, icon: Option<u16>, row: Rect) {
-        let (x, y) = (row.x + ICON_X, row.y);
+        let rect = Rect::new(row.x + ICON_X, row.y, ICON, ICON);
         match icon {
-            Some(slot) => ui.icon(x, y, ICON, ICON, slot, rgb(WHITE)),
-            None => ui.rect(x, y, ICON, ICON, rgb(0x202020), 0.0),
+            Some(slot) => draw_picture(ui, rect, slot),
+            None => ui.rect(rect.x, rect.y, rect.w, rect.h, rgb(0x202020), 0.0),
         }
     }
 
+    /// The part of a saved server's picture under the cursor that does something when clicked.
+    fn icon_part(&self, slot: usize, icon: Rect) -> Option<IconPart> {
+        if slot >= self.servers.len() || !icon.contains(self.cursor) {
+            return None;
+        }
+        if self.cursor.0 >= icon.x + icon.w / 2.0 {
+            return Some(IconPart::Join);
+        }
+        let part = if self.cursor.1 < icon.y + icon.h / 2.0 {
+            IconPart::Up
+        } else {
+            IconPart::Down
+        };
+        self.can_use(slot, part).then_some(part)
+    }
+
+    fn can_use(&self, slot: usize, part: IconPart) -> bool {
+        match part {
+            IconPart::Join => true,
+            IconPart::Up => slot > 0,
+            IconPart::Down => slot + 1 < self.servers.len(),
+        }
+    }
+
+    fn row_hovered(&self, slot: usize, row: Rect) -> bool {
+        !self.drag.is_some_and(|drag| drag.active)
+            && row.contains(self.cursor)
+            && self.slot_at(self.last_size) == Some(slot)
+    }
+
     fn draw_arrows(&self, ui: &mut Ui, slot: usize, row: Rect) {
-        if self.drag.is_some_and(|drag| drag.active) {
+        if !self.row_hovered(slot, row) {
             return;
         }
         let icon = Rect::new(row.x + ICON_X, row.y, ICON, ICON);
-        if !icon.contains(self.cursor) {
-            return;
-        }
-        let cx = icon.x + ICON / 2.0;
-        if slot > 0 {
-            ui.rect(
-                icon.x,
-                icon.y,
-                ICON,
-                ICON / 2.0,
-                mako_render::rgba(0, 0.55),
-                0.0,
-            );
-            arrow(ui, cx, icon.y + 5.0, true);
-        }
-        if slot + 1 < self.servers.len() {
-            ui.rect(
-                icon.x,
-                icon.y + ICON / 2.0,
-                ICON,
-                ICON / 2.0,
-                mako_render::rgba(0, 0.55),
-                0.0,
-            );
-            arrow(ui, cx, icon.y + ICON / 2.0 + 5.0, false);
+        let shade = rgba(ICON_SHADE, ICON_SHADE_ALPHA);
+        ui.rect(icon.x, icon.y, icon.w, icon.h, shade, 0.0);
+        let over = self.icon_part(slot, icon);
+        for part in [IconPart::Join, IconPart::Up, IconPart::Down] {
+            if self.can_use(slot, part)
+                && let Some(picture) = self.icons.arrow(part, over == Some(part))
+            {
+                draw_picture(ui, icon, picture);
+            }
         }
     }
 
@@ -3547,18 +3709,6 @@ fn motd_lines(font: &BitmapFont, motd: &[Span], width: f32) -> Vec<Vec<Span>> {
     let mut lines = wrap_spans(font, motd, width);
     lines.truncate(MOTD_LINES);
     lines
-}
-
-fn arrow(ui: &mut Ui, cx: f32, top: f32, up: bool) {
-    for step in 0..5 {
-        let width = 1.0 + step as f32 * 2.0;
-        let y = if up {
-            top + step as f32
-        } else {
-            top + 4.0 - step as f32
-        };
-        ui.rect(cx - width / 2.0, y, width, 1.0, rgb(WHITE), 0.0);
-    }
 }
 
 /// What the server or the client gave as the reason: a text component as JSON, or text with or
@@ -4800,24 +4950,83 @@ mod tests {
         let mut m = list_menu(&["A", "B", "C"]);
         let area = Menu::list_area(size);
         let icon = Menu::icon_rect(area, 1);
-        m.set_cursor(icon.x + 16.0, icon.y + 4.0);
-        m.click(size, &lang);
+        m.set_cursor(icon.x + 8.0, icon.y + 8.0);
+        assert_eq!(m.click(size, &lang), None);
         assert_eq!(names(&m), ["B", "A", "C"]);
         assert_eq!(m.page, Page::Servers { selected: Some(0) });
         let icon = Menu::icon_rect(area, 0);
-        m.set_cursor(icon.x + 16.0, icon.y + 28.0);
-        m.click(size, &lang);
+        m.set_cursor(icon.x + 8.0, icon.y + 24.0);
+        assert_eq!(m.click(size, &lang), None);
         assert_eq!(names(&m), ["A", "B", "C"]);
         let icon = Menu::icon_rect(area, 0);
-        m.set_cursor(icon.x + 16.0, icon.y + 4.0);
-        m.click(size, &lang);
+        m.set_cursor(icon.x + 8.0, icon.y + 8.0);
+        assert_eq!(m.click(size, &lang), None);
         assert_eq!(names(&m), ["A", "B", "C"]);
         assert_eq!(m.page, Page::Servers { selected: Some(0) });
         let icon = Menu::icon_rect(area, 2);
-        m.set_cursor(icon.x + 16.0, icon.y + 28.0);
-        m.click(size, &lang);
+        m.set_cursor(icon.x + 8.0, icon.y + 24.0);
+        assert_eq!(m.click(size, &lang), None);
         assert_eq!(names(&m), ["A", "B", "C"]);
         assert_eq!(m.page, Page::Servers { selected: Some(2) });
+    }
+
+    #[test]
+    fn clicking_the_join_arrow_connects_at_once() {
+        let size = (427.0, 240.0);
+        let lang = Arc::new(Translations::default());
+        let mut m = list_menu(&["A", "B"]);
+        let icon = Menu::icon_rect(Menu::list_area(size), 1);
+        m.set_cursor(icon.x + 24.0, icon.y + 16.0);
+        let Some(MenuEvent::Connect(target)) = m.click(size, &lang) else {
+            panic!("the join arrow did not connect");
+        };
+        assert_eq!(target.host, "127.0.0.1");
+        assert!(matches!(m.page, Page::Connecting { .. }));
+        assert_eq!(names(&m), ["A", "B"]);
+    }
+
+    #[test]
+    fn each_part_of_a_hovered_icon_has_its_own_arrow() {
+        let size = (427.0, 240.0);
+        let mut m = list_menu(&["A", "B", "C"]);
+        m.last_size = size;
+        let area = Menu::list_area(size);
+        let row = Menu::row_rect(area, 1);
+        let icon = Menu::icon_rect(area, 1);
+        for ((x, y), part) in [
+            ((24.0, 4.0), IconPart::Join),
+            ((24.0, 28.0), IconPart::Join),
+            ((8.0, 8.0), IconPart::Up),
+            ((8.0, 24.0), IconPart::Down),
+        ] {
+            m.set_cursor(icon.x + x, icon.y + y);
+            assert_eq!(m.icon_part(1, icon), Some(part), "{x} {y}");
+        }
+        m.set_cursor(row.x + 100.0, row.y + 10.0);
+        assert!(m.row_hovered(1, row));
+        assert!(!m.row_hovered(0, Menu::row_rect(area, 0)));
+        assert_eq!(m.icon_part(1, icon), None);
+        m.set_cursor(-1.0, -1.0);
+        assert!(!m.row_hovered(1, row));
+    }
+
+    #[test]
+    fn the_1_8_9_arrow_sheet_is_cut_into_the_six_pictures() {
+        let mut sheet = Image {
+            width: 256,
+            height: 256,
+            rgba: vec![0; 256 * 256 * 4],
+        };
+        for (index, (column, row)) in ARROW_CELLS.into_iter().enumerate() {
+            let at = ((row * 32 * 256 + column * 32) * 4) as usize;
+            sheet.rgba[at] = index as u8 + 1;
+        }
+        let cells = arrow_cells(&sheet);
+        assert_eq!(cells.len(), ARROW_NAMES.len());
+        for (index, cell) in cells.iter().enumerate() {
+            assert_eq!((cell.width, cell.height), (favicon::SIZE, favicon::SIZE));
+            assert_eq!(cell.rgba[0], index as u8 + 1);
+        }
     }
 
     #[test]
