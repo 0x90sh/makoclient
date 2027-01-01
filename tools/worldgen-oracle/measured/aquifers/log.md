@@ -306,3 +306,29 @@ P = the 13 surfaces of A8, each rounded down; own = the column of the centre; se
   block is near them.
 Next (job lava): reading point of lava with a noise that changes from box to box, on long rows of chunks; its limit at the levels -10, -9, -8
 (through the surface and through the sea level); centres at sea level; the border with a small noise, both signs.
+
+## 2027-01-01 22:26 A4, lava (run 53201060250, job lava; table `states_run53201060250.npz`)
+
+- Reading point: 638 x 638 rules, 15,228 centres (4,880 lava) on two rows of 68 x 5 chunks, y -512..127: one has 0 wrong:
+  **(floor(cx / 64), floor(cy / 40), floor(cz / 64))**, used as box numbers; the next has 58.
+- Border: |entry| between 0.2999982 and 0.3000058 (positive side), 0.299958 and 0.300043 (negative side): **lava when |entry| > 0.3**.
+- Limit: with the level set through the surface or through the sea level: lava at -10, -11, -20, marker at -9 and -8: **level <= -10**.
+  It also holds for centres at sea level (sea level -20 with a noise: 0 of 702 wrong).
+- The level rule of A3 with a fast noise: 0 of 18,751 wrong.
+
+## 2027-01-01 22:26 The rules of A1 to A4, A8, A9 and A10, fixed before the seeds of job check are opened
+
+1. One centre in each box of 16 x 12 x 16: generator "minecraft:aquifer", one fork, position number of (X, Y, Z); x + int below 10,
+   y + int below 9, z + int below 10.
+2. A block under min(-54, sea level) is lava. Otherwise it takes the state of the nearest centre among the boxes floor((x-5)/16) + 0..1,
+   floor((y+1)/12) - 1..1, floor((z-5)/16) + 0..1; at equal distance the last one in the order x, y, z (all upward).
+   It is fluid when y < level.
+3. State of a centre (cx, cy, cz), first match counts. P_i = the preliminary surface, rounded down, at the 13 columns
+   floor4(cx + a), floor4(cz + b) (A8); m = the lowest of them.
+   a. some P_i < cy + 4 and P_i + 8 < sea: level = sea level.
+   b. erosion < -0.225 and depth > 0.9 at the centre: empty.
+   c. v = floodedness at the centre; borders (0.4, 0.8), or if P_0 + 8 < sea: with u = clamp((m - cy + 8) / 64, 0, 1): (-0.8 + 1.2 u, -0.3 + 1.1 u).
+      v > second: level = sea level; v > first: level = min(m, 40 floor(cy/40) + 20 + 3 floor(spread / 0.3)); else empty.
+4. Fluid: lava when level <= -10 and |lava entry| > 0.3, else the default fluid.
+Check: script `model.py`; job check, three seeds never used, two sets of settings (sea level 63 and 150, every entry a noise), 256 chunks each.
+Blocks of stone (barriers) are left out of it and counted.
