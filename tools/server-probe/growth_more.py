@@ -694,7 +694,7 @@ def limits(lab):
         for layer in range(6):
             y = Y0 + 8 * layer + 1
             for line in lab.ask(f'fill {x + 1} {y} 1 {x + 14} {y} 14 {DRY} replace dirt'):
-                n += next((int(w) for w in line.split() if w.isdigit()), 0) if 'illed' in line else 0
+                n += next((int(w) for w in line.split() if w.isdigit()), 0) if 'Successfully filled' in line else 0
         return n
 
     for turn in range(18):
