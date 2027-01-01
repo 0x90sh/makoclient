@@ -54,7 +54,7 @@ use jockey::Jockey;
 pub use loot::ENCHANTMENT as LOOTING;
 use mako_physics_v774::BlockPhysicsTable;
 use movement::{approach, yaw_to};
-use orbs::{MAX_ORBS, Orb};
+use orbs::Orb;
 use sounds::{AMBIENT_QUIET, STRIDE, SoundEvent};
 
 const ID_BASE: i32 = 0x2000_0000;
@@ -90,13 +90,10 @@ const SPAWN_MAX_DISTANCE: f64 = 56.0;
 const DESPAWN_FAR: f64 = 128.0;
 const DESPAWN_NEAR: f64 = 32.0;
 const DESPAWN_CHANCE: f64 = 1.0 / 800.0;
-const BABY_ZOMBIE_EXPERIENCE: i32 = 12;
 const ANIMAL_LIGHT: i32 = 9;
 const HOSTILE_CAP: usize = 70;
 const PASSIVE_CAP: usize = 10;
 const IDLE_BEFORE_DESPAWN: u32 = 600;
-/// A kill counts as the player's this long after their last hit.
-const PLAYER_KILL_TICKS: u32 = 100;
 const SPAWN_EVERY: u64 = 20;
 const PACK_ATTEMPTS: usize = 4;
 /// Herds a new chunk gets at most.
@@ -1623,136 +1620,9 @@ impl Mobs {
         }
         (true, died)
     }
-
-    fn drop_loot(&mut self, mob: &Mob, out: &mut MobOutput) {
-        if mob.farm.is_baby() && !mob.kind.hostile() {
-            return;
-        }
-        let mut rng = Rng::new(mob.id as u64 ^ self.ticks.rotate_left(17));
-        let by_player = mob
-            .player_hit
-            .is_some_and(|hit| mob.age.saturating_sub(hit) <= PLAYER_KILL_TICKS);
-        let at = [mob.position[0], mob.position[1] + 0.3, mob.position[2]];
-        let mut count_of = 1;
-        let rare = match mob.kind {
-            MobKind::Zombie if by_player && rng.unit() < loot::rare_chance(mob.looting) => {
-                let pick = ((rng.unit() * 3.0) as usize).min(2);
-                Some(
-                    [
-                        "minecraft:iron_ingot",
-                        "minecraft:carrot",
-                        "minecraft:potato",
-                    ][pick],
-                )
-            }
-            MobKind::Spider if by_player => {
-                count_of = loot::count(-1, 1, mob.looting, &mut rng);
-                (count_of > 0).then_some("minecraft:spider_eye")
-            }
-            _ => None,
-        };
-        if let Some(name) = rare {
-            self.pending_loot.push(PendingLoot {
-                name: name.to_string(),
-                count: count_of,
-                position: at,
-            });
-        }
-        for (name, low, high) in mob.kind.loot() {
-            let name = match *name {
-                "minecraft:white_wool" if mob.farm.sheared => continue,
-                "minecraft:white_wool" => mob.farm.wool(),
-                "minecraft:porkchop" if mob.burning > 0 => "minecraft:cooked_porkchop",
-                "minecraft:beef" if mob.burning > 0 => "minecraft:cooked_beef",
-                "minecraft:mutton" if mob.burning > 0 => "minecraft:cooked_mutton",
-                "minecraft:chicken" if mob.burning > 0 => "minecraft:cooked_chicken",
-                other => other,
-            };
-            let looting = if low == high && mob.kind == MobKind::Sheep {
-                0
-            } else {
-                mob.looting
-            };
-            let count = loot::count(*low, *high, looting, &mut rng);
-            if count <= 0 {
-                continue;
-            }
-            self.pending_loot.push(PendingLoot {
-                name: name.to_string(),
-                count,
-                position: at,
-            });
-        }
-        if !by_player {
-            return;
-        }
-        if mob.jockey.steed.is_some() {
-            self.pending_loot.push(PendingLoot {
-                name: jockey::DISC.to_string(),
-                count: 1,
-                position: at,
-            });
-        }
-        let mut value = if mob.kind.hostile() && mob.farm.is_baby() {
-            BABY_ZOMBIE_EXPERIENCE
-        } else if mob.jockey.ridden {
-            jockey::EXPERIENCE
-        } else {
-            mob.kind.experience(&mut rng)
-        };
-        if let Some(gear) = &mob.gear {
-            let (dropped, experience) = gear.drops(mob.looting, &mut rng);
-            value += experience;
-            let dropped = dropped.into_iter().map(|piece| (piece, at));
-            self.pending_gear.extend(dropped);
-        }
-        let orb = Orb {
-            id: self.allocate(),
-            position: [mob.position[0], mob.position[1] + 0.25, mob.position[2]],
-            velocity: [rng.spread(0.05), 0.1, rng.spread(0.05)],
-            value,
-            age: 0,
-            sent: [mob.position[0], mob.position[1] + 0.25, mob.position[2]],
-        };
-        if self.orbs.len() < MAX_ORBS {
-            out.broadcast.extend(orb.spawn_payloads(&self.entity_ids));
-            self.orbs.push(orb);
-        }
-    }
 }
 
 impl Mobs {
-    fn flush_loot(&mut self, items: &ItemRegistry, out: &mut MobOutput) {
-        let pending = std::mem::take(&mut self.pending_loot);
-        for loot in pending {
-            let Some(item) = items.index(&loot.name) else {
-                continue;
-            };
-            let velocity = [self.rng().spread(0.1), 0.2, self.rng().spread(0.1)];
-            out.drops.push(ItemDrop {
-                stack: Slot {
-                    count: loot.count,
-                    item_id: i32::from(item),
-                    added: Vec::new(),
-                    removed: Vec::new(),
-                },
-                position: loot.position,
-                velocity,
-                pickup_delay: super::items::BLOCK_PICKUP_DELAY,
-            });
-        }
-        for (mut stack, position) in std::mem::take(&mut self.pending_gear) {
-            gear::wear(&mut stack, items, self.rng());
-            let velocity = [self.rng().spread(0.1), 0.2, self.rng().spread(0.1)];
-            out.drops.push(ItemDrop {
-                stack,
-                position,
-                velocity,
-                pickup_delay: super::items::BLOCK_PICKUP_DELAY,
-            });
-        }
-    }
-
     /// A player hits the mob `id`. `base` and `speed` come from [`weapon`].
     pub fn player_attack(
         &mut self,
