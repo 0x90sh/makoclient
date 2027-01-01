@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use serde_json::Value;
 
@@ -225,6 +226,11 @@ impl Blocks {
         &self.infos[usize::from(state)]
     }
 
+    /// The text of every state, in the order of their numbers.
+    pub fn texts(&self) -> impl Iterator<Item = &str> {
+        self.infos.iter().map(|info| info.text.as_str())
+    }
+
     pub fn find(&self, text: &str) -> Option<State> {
         self.index.get(text).copied()
     }
@@ -273,7 +279,10 @@ impl Blocks {
         }
         names.sort_unstable();
         names.dedup();
-        Ok(BlockSet { names })
+        Ok(BlockSet {
+            names,
+            ..BlockSet::default()
+        })
     }
 
     pub fn tag(&self, tag: &str) -> BlockSet {
@@ -281,19 +290,30 @@ impl Blocks {
         self.expand(&full_id(tag), &mut names, 0);
         names.sort_unstable();
         names.dedup();
-        BlockSet { names }
+        BlockSet {
+            names,
+            ..BlockSet::default()
+        }
     }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct BlockSet {
     names: Vec<String>,
+    /// The answer for each state that was known at the first question.
+    states: OnceLock<Vec<bool>>,
 }
 
 impl BlockSet {
     pub fn contains(&self, blocks: &Blocks, state: State) -> bool {
-        let block = &blocks.info(state).block;
-        self.names.binary_search(block).is_ok()
+        let named = |info: &BlockInfo| self.names.binary_search(&info.block).is_ok();
+        let states = self
+            .states
+            .get_or_init(|| blocks.infos.iter().map(named).collect());
+        states
+            .get(usize::from(state))
+            .copied()
+            .unwrap_or_else(|| named(blocks.info(state)))
     }
 }
 

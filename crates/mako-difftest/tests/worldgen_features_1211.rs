@@ -10,6 +10,7 @@ use std::time::Instant;
 use mako_integrated_server::v774::worldgen::decorate::Decorator;
 use mako_integrated_server::v774::worldgen::decorate::blocks::{Blocks, State};
 use mako_integrated_server::v774::worldgen::decorate::data::{FeatureData, biome_order};
+use mako_integrated_server::v774::worldgen::decorate::finish::{Finisher, turn};
 use mako_integrated_server::v774::worldgen::decorate::level::{Region, RegionChunk};
 use mako_integrated_server::v774::worldgen::{
     AIR, BiomeSource, BiomeTable, FLUID, LAVA, Options, SOLID, ShapeGenerator, WorldgenData,
@@ -93,9 +94,15 @@ impl ChunkOrder {
 
 const ORDER_NOISE: f64 = 0.005;
 
+fn millis(since: Instant) -> f64 {
+    since.elapsed().as_secs_f64() * 1000.0
+}
+
 struct World {
     blocks: Blocks,
     decorator: Decorator,
+    /// The same features as the game asks for them: chunk by chunk, in any order.
+    finisher: Finisher,
     low: (i32, i32),
     side: (i32, i32),
     bounds: (i32, i32),
@@ -131,8 +138,17 @@ impl World {
         classes[usize::from(SOLID)] = blocks.intern(&shape.default_block);
         classes[usize::from(FLUID)] = blocks.intern(&shape.default_fluid);
         classes[usize::from(LAVA)] = blocks.intern("minecraft:lava[level=0]");
-        let decorator =
-            Decorator::new(&feature_data, &mut blocks, seed, &order, &names).expect("features");
+        let started = Instant::now();
+        let build = |blocks: &mut Blocks| {
+            Decorator::new(&feature_data, blocks, seed, &order, &names).expect("features")
+        };
+        let decorator = build(&mut blocks);
+        println!("    features built in {:.0} ms", millis(started));
+        let bounds = (shape.min_y, shape.height);
+        let finisher = {
+            let mut blocks = blocks.clone();
+            Finisher::new(build(&mut blocks), blocks, bounds, zoom_seed(seed))
+        };
         let missing: Vec<&str> = decorator
             .unsupported()
             .iter()
@@ -154,11 +170,16 @@ impl World {
         let all: Vec<(i32, i32)> = (0..side.0 * side.1)
             .map(|i| (low.0 + i % side.0, low.1 + i / side.0))
             .collect();
+        let started = Instant::now();
         let shapes = Mutex::new(vec![Vec::new(); all.len()]);
         shape.generate_many(&all, |i, ours| {
             let states = ours.iter().map(|&c| classes[usize::from(c)]).collect();
             shapes.lock().expect("shapes")[i] = states;
         });
+        println!(
+            "    terrain takes {:.2} ms per chunk on all cores",
+            millis(started) / all.len() as f64
+        );
         let cells = shape.column_len() / 64;
         let mut eval = source.as_ref().map(BiomeSource::new_eval);
         let terrain = shapes
@@ -177,9 +198,10 @@ impl World {
         Self {
             blocks,
             decorator,
+            finisher,
             low,
             side,
-            bounds: (shape.min_y, shape.height),
+            bounds,
             zoom_seed: zoom_seed(seed),
             terrain,
         }
@@ -432,6 +454,57 @@ fn misses(world: &World, golden: &Golden, region: &Region) -> Vec<String> {
     found
 }
 
+fn report_same(what: &str, golden: &Golden, wrong: usize) {
+    let all = golden.blocks.len();
+    println!(
+        "    {what}: {wrong} wrong blocks, {:.4} % of all blocks are the same",
+        100.0 * (all - wrong) as f64 / all as f64
+    );
+}
+
+/// Chunks that are finished in any order, and with almost nothing kept in between, are the same
+/// as when all chunks are decorated one after the other by their turn.
+fn finished_chunks_do_not_depend_on_the_order(world: &World, in_turn: &Region) {
+    const REACH: i32 = 7;
+    let terrain = |at: Chunk| {
+        let (states, biomes) = world.base(at);
+        RegionChunk {
+            states: states.clone(),
+            biomes: biomes.clone(),
+        }
+    };
+    let mut inner: Vec<Chunk> = (0..world.side.0 * world.side.1)
+        .map(|i| (i % world.side.0, i / world.side.0))
+        .filter(|at| {
+            (REACH..world.side.0 - REACH).contains(&at.0)
+                && (REACH..world.side.1 - REACH).contains(&at.1)
+        })
+        .map(|(x, z)| (world.low.0 + x, world.low.1 + z))
+        .collect();
+    assert!(!inner.is_empty(), "the area is too small");
+    let started = Instant::now();
+    for &at in &inner {
+        let ours = world.finisher.finish(&terrain, at).expect("chunk");
+        assert!(in_turn.chunk(at.0, at.1) == Some(&ours[..]), "{at:?}");
+    }
+    println!(
+        "    {} chunks finished in {:.0} ms",
+        inner.len(),
+        millis(started)
+    );
+    inner.sort_by_key(|at| (at.0.wrapping_mul(7919) ^ at.1.wrapping_mul(104_729)) % 101);
+    world.finisher.forget();
+    for &at in &inner {
+        let ours = world.finisher.finish(&terrain, at).expect("chunk");
+        assert!(in_turn.chunk(at.0, at.1) == Some(&ours[..]), "{at:?}");
+    }
+    let at = inner[0];
+    world.finisher.forget();
+    let started = Instant::now();
+    world.finisher.finish(&terrain, at).expect("chunk");
+    println!("    one chunk alone takes {:.0} ms", millis(started));
+}
+
 struct Outcome {
     decorated: u64,
     wrong: u64,
@@ -556,10 +629,19 @@ fn decoration_matches_vanilla() {
             started.elapsed().as_secs_f64() * 1000.0 / order.len() as f64
         );
         let left = misses(&world, &golden, &region);
-        println!("    {} wrong blocks in the recovered order", left.len());
+        report_same("the recovered order", &golden, left.len());
         for line in left.iter().take(40) {
             println!("    {line}");
         }
+        let mut turns = ChunkOrder(4).chunks(world.low, world.side);
+        turns.sort_by_key(|&at| turn(at));
+        let in_turn = world.decorate(&turns);
+        report_same(
+            "our own order",
+            &golden,
+            misses(&world, &golden, &in_turn).len(),
+        );
+        finished_chunks_do_not_depend_on_the_order(&world, &in_turn);
         assert!(outcome.decorated > 0, "nothing was decorated");
         let noise = outcome.best_order as f64 / outcome.decorated as f64;
         if outcome.wrong > 0 || noise > ORDER_NOISE {

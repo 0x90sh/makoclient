@@ -1,6 +1,7 @@
 pub mod blocks;
 pub mod data;
 mod disk;
+pub mod finish;
 mod lake;
 pub mod level;
 pub mod number;
@@ -284,10 +285,14 @@ impl Decorator {
 
     pub fn decorate(&self, region: &mut Region, blocks: &Blocks, cx: i32, cz: i32) {
         region.start_chunk(blocks, cx, cz);
-        let mut nearby = HashSet::new();
+        let mut nearby: Vec<u16> = Vec::new();
         for z in cz - 1..=cz + 1 {
             for x in cx - 1..=cx + 1 {
-                nearby.extend(region.chunk_biomes(x, z).iter().copied());
+                for &biome in region.chunk_biomes(x, z) {
+                    if nearby.last() != Some(&biome) && !nearby.contains(&biome) {
+                        nearby.push(biome);
+                    }
+                }
             }
         }
         let corner = Pos::new(cx * 16, region.min_y(), cz * 16);

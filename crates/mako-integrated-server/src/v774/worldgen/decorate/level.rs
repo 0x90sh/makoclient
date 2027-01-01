@@ -96,10 +96,53 @@ pub struct RegionChunk {
     pub biomes: Vec<u16>,
 }
 
-struct Column {
-    states: Vec<State>,
-    biomes: Vec<u16>,
-    surfaces: [Vec<i32>; 6],
+#[derive(Clone)]
+pub(super) struct Column {
+    pub(super) states: Vec<State>,
+    pub(super) biomes: Vec<u16>,
+    pub(super) surfaces: [Vec<i32>; 6],
+    /// Every layer from this one up is empty.
+    pub(super) top: i32,
+}
+
+impl Column {
+    pub(super) fn new(
+        blocks: &Blocks,
+        chunk: RegionChunk,
+        (min_y, height): (i32, i32),
+    ) -> Result<Self, String> {
+        if chunk.states.len() != height as usize * 256
+            || chunk.biomes.len() != height as usize / 4 * 16
+        {
+            return Err("chunk with a wrong size".into());
+        }
+        let top = chunk
+            .states
+            .iter()
+            .rposition(|&state| state != Blocks::AIR)
+            .map_or(0, |index| index as i32 / 256 + 1);
+        let surfaces = HEIGHTMAPS.map(|(_, kind)| {
+            (0..256)
+                .map(|cell| first_free(blocks, kind, &chunk.states, cell, top) + min_y)
+                .collect()
+        });
+        Ok(Self {
+            states: chunk.states,
+            biomes: chunk.biomes,
+            surfaces,
+            top,
+        })
+    }
+}
+
+/// One block that a chunk's decoration wrote, seen from that chunk's corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Change {
+    pub(super) x: i8,
+    pub(super) z: i8,
+    pub(super) y: i16,
+    pub(super) state: State,
+    below_heightmaps: bool,
 }
 
 pub struct Region {
@@ -110,37 +153,34 @@ pub struct Region {
     zoom_seed: i64,
     columns: Vec<Column>,
     center: (i32, i32),
+    record: Option<Vec<Change>>,
 }
 
 impl Region {
     pub fn new(
         origin: (i32, i32),
         size: (i32, i32),
-        (min_y, height): (i32, i32),
+        bounds: (i32, i32),
         zoom_seed: i64,
         blocks: &Blocks,
         chunks: Vec<RegionChunk>,
     ) -> Result<Self, String> {
-        if size.0 < 1 || size.1 < 1 || chunks.len() != (size.0 * size.1) as usize {
+        let columns = chunks
+            .into_iter()
+            .map(|chunk| Column::new(blocks, chunk, bounds))
+            .collect::<Result<_, _>>()?;
+        Self::of_columns(origin, size, bounds, zoom_seed, columns)
+    }
+
+    pub(super) fn of_columns(
+        origin: (i32, i32),
+        size: (i32, i32),
+        (min_y, height): (i32, i32),
+        zoom_seed: i64,
+        columns: Vec<Column>,
+    ) -> Result<Self, String> {
+        if size.0 < 1 || size.1 < 1 || columns.len() != (size.0 * size.1) as usize {
             return Err("chunk count does not match the region".into());
-        }
-        let mut columns = Vec::with_capacity(chunks.len());
-        for chunk in chunks {
-            if chunk.states.len() != height as usize * 256
-                || chunk.biomes.len() != height as usize / 4 * 16
-            {
-                return Err("chunk with a wrong size".into());
-            }
-            let surfaces = HEIGHTMAPS.map(|(_, kind)| {
-                (0..256)
-                    .map(|cell| first_free(blocks, kind, &chunk.states, cell, height) + min_y)
-                    .collect()
-            });
-            columns.push(Column {
-                states: chunk.states,
-                biomes: chunk.biomes,
-                surfaces,
-            });
         }
         Ok(Self {
             origin,
@@ -150,7 +190,46 @@ impl Region {
             zoom_seed,
             columns,
             center: origin,
+            record: None,
         })
+    }
+
+    pub(super) fn start_record(&mut self) {
+        self.record = Some(Vec::new());
+    }
+
+    pub(super) fn take_record(&mut self) -> Vec<Change> {
+        self.record.take().unwrap_or_default()
+    }
+
+    /// Does again what the decoration of a chunk did, as far as it lies in this region.
+    pub(super) fn replay(&mut self, blocks: &Blocks, (cx, cz): (i32, i32), changes: &[Change]) {
+        self.start_chunk(blocks, cx, cz);
+        for change in changes {
+            let at = Pos::new(
+                cx * 16 + i32::from(change.x),
+                i32::from(change.y),
+                cz * 16 + i32::from(change.z),
+            );
+            if change.below_heightmaps {
+                self.set_below_heightmaps(at, change.state);
+            } else {
+                self.set(blocks, at, change.state);
+            }
+        }
+    }
+
+    fn note(&mut self, at: Pos, state: State, below_heightmaps: bool) {
+        let (cx, cz) = self.center;
+        if let Some(record) = &mut self.record {
+            record.push(Change {
+                x: (at.x - cx * 16) as i8,
+                z: (at.z - cz * 16) as i8,
+                y: at.y as i16,
+                state,
+                below_heightmaps,
+            });
+        }
     }
 
     pub fn start_chunk(&mut self, blocks: &Blocks, cx: i32, cz: i32) {
@@ -159,14 +238,17 @@ impl Region {
             return;
         };
         let Column {
-            states, surfaces, ..
+            states,
+            surfaces,
+            top: highest,
+            ..
         } = &mut self.columns[index];
         for ((_, kind), surface) in HEIGHTMAPS.iter().zip(surfaces) {
             if !kind.is_live() {
                 continue;
             }
             for (cell, top) in surface.iter_mut().enumerate() {
-                *top = first_free(blocks, *kind, states, cell, self.height) + self.min_y;
+                *top = first_free(blocks, *kind, states, cell, *highest) + self.min_y;
             }
         }
     }
@@ -232,8 +314,11 @@ impl Level for Region {
         let Some(index) = self.writable(at) else {
             return false;
         };
-        let cell = (at.y - self.min_y) as usize * 256 + Self::cell(at);
-        self.columns[index].states[cell] = state;
+        let y = at.y - self.min_y;
+        let column = &mut self.columns[index];
+        column.states[y as usize * 256 + Self::cell(at)] = state;
+        column.top = column.top.max(y + 1);
+        self.note(at, state, true);
         true
     }
 
@@ -245,6 +330,7 @@ impl Level for Region {
         let y = at.y - self.min_y;
         let column = &mut self.columns[index];
         column.states[y as usize * 256 + cell] = state;
+        column.top = column.top.max(y + 1);
         for ((_, kind), surface) in HEIGHTMAPS.iter().zip(&mut column.surfaces) {
             if !kind.is_live() {
                 continue;
@@ -255,6 +341,7 @@ impl Level for Region {
                 surface[cell] = first_free(blocks, *kind, &column.states, cell, y) + self.min_y;
             }
         }
+        self.note(at, state, false);
         true
     }
 
