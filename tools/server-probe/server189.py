@@ -74,7 +74,46 @@ class Reader:
         if item == -1:
             return None
         count, damage = self.f("bh")
-        return [item, count, damage]  # a tag may follow; nobody reads behind it
+        if self.one("b"):
+            self.i -= 1
+            self.skip_tag()
+        return [item, count, damage]
+
+    def skip_tag(self, kind=None):
+        """Passes over one NBT tag with its name, or over the content of a tag of this kind."""
+        if kind is None:
+            kind = self.one("b")
+            if kind == 0:
+                return False
+            self.take(self.one("H"))
+        if kind == 7:
+            self.take(self.one("i"))
+        elif kind == 8:
+            self.take(self.one("H"))
+        elif kind == 9:
+            inner = self.one("b")
+            for _ in range(self.one("i")):
+                self.skip_tag(inner)
+        elif kind == 10:
+            while self.skip_tag():
+                pass
+        elif kind == 11:
+            self.take(4 * self.one("i"))
+        else:
+            self.take({1: 1, 2: 2, 3: 4, 4: 8, 5: 4, 6: 8}[kind])
+        return True
+
+    def metadata(self):
+        out = {}
+        while (head := self.one("B")) != 127:
+            kind, index = head >> 5, head & 31
+            if kind == 4:
+                out[index] = self.text()
+            elif kind == 5:
+                out[index] = self.slot()
+            else:
+                out[index] = self.f({0: "b", 1: "h", 2: "i", 3: "f", 6: "iii", 7: "fff"}[kind])
+        return out
 
 
 def varint(v):
@@ -242,9 +281,9 @@ class Bot:
             self.note("teleported", r.varint(), [c / 32 for c in r.f("iii")])
         elif kind == 0x1C:
             eid = r.varint()
-            head = r.one("B")
-            if head == (5 << 5 | 10):
-                self.note("item", eid, r.slot())
+            data = r.metadata()
+            if isinstance(data.get(10), list):
+                self.note("item", eid, data[10])
         elif kind == 0x21:
             cx, cz, full, mask = r.f("ii?H")
             data = r.take(r.varint())

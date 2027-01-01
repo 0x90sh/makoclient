@@ -5,9 +5,6 @@ on:
     paths: ['.github/workflows/ticks189-probe.yml']
 permissions:
   contents: read
-concurrency:
-  group: ticks189-probe
-  cancel-in-progress: false
 jobs:
   ask:
     runs-on: ubuntu-24.04
@@ -15,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [circuits, saved]
+        part: [supports]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
@@ -29,4 +26,4 @@ jobs:
           name: ticks189-${{ matrix.part }}
           path: out/
           retention-days: 30
-# stamp 1798822975.4005125
+# stamp 1798823074.0544722
