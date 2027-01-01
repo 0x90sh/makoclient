@@ -2899,9 +2899,14 @@ impl Session {
         }
         let told = out.own.len();
         self.click_block(action, world, out)?;
-        let after = out.own.split_off(told);
+        // A window comes before the cells, a changed slot after them.
+        let (slots, windows): (Vec<_>, Vec<_>) = out
+            .own
+            .drain(told..)
+            .partition(|payload| packet_id(payload).is_ok_and(|id| id == ContainerSetSlot::ID));
+        out.own.extend(windows);
         self.tell_clicked(action, world, out)?;
-        out.own.extend(after);
+        out.own.extend(slots);
         out.send(&AcknowledgeBlockChange {
             sequence: action.sequence,
         })
