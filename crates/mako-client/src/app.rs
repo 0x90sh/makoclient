@@ -7115,9 +7115,6 @@ impl App {
         }
         self.apply_mod_menu_options();
         self.follow_mod_menu_search();
-        if outcome.save_settings {
-            self.save_settings();
-        }
         if outcome.closed && self.in_game && self.game_focused() {
             self.set_grab(true);
         }
