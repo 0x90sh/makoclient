@@ -31,6 +31,9 @@ pub struct BlockInfo {
     pub text: String,
     pub block: String,
     pub air: bool,
+    /// Counts for the heightmap `OCEAN_FLOOR`.
+    pub ground: bool,
+    /// What the block predicate `solid` says.
     pub solid: bool,
     pub leaves: bool,
     pub fluid: Option<Fluid>,
@@ -156,6 +159,7 @@ fn describe(text: &str) -> BlockInfo {
     };
     BlockInfo {
         air: matches!(short, "air" | "cave_air" | "void_air"),
+        ground: is_solid(short),
         solid: is_solid(short),
         leaves: short.ends_with("_leaves"),
         fluid,
@@ -241,13 +245,6 @@ impl Blocks {
 
     pub fn is_solid(&self, state: State) -> bool {
         self.info(state).solid
-    }
-
-    pub fn is_liquid(&self, state: State) -> bool {
-        matches!(
-            self.info(state).block.as_str(),
-            "minecraft:water" | "minecraft:lava"
-        )
     }
 
     fn expand(&self, tag: &str, out: &mut Vec<String>, depth: usize) {

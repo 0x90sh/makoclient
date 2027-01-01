@@ -66,9 +66,9 @@ impl Heightmap {
         let info = blocks.info(state);
         match self {
             Self::WorldSurfaceWg | Self::WorldSurface => !info.air,
-            Self::OceanFloorWg | Self::OceanFloor => info.solid,
-            Self::MotionBlocking => info.solid || info.fluid.is_some(),
-            Self::MotionBlockingNoLeaves => (info.solid || info.fluid.is_some()) && !info.leaves,
+            Self::OceanFloorWg | Self::OceanFloor => info.ground,
+            Self::MotionBlocking => info.ground || info.fluid.is_some(),
+            Self::MotionBlockingNoLeaves => (info.ground || info.fluid.is_some()) && !info.leaves,
         }
     }
 
