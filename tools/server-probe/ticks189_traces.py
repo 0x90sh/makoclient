@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reduces the answers of ticks189.py to the records the tests replay.
 
-Usage: ticks189_traces.py supports|circuits|growth DIR   (DIR holds the JSON files of one run; more folders add their drops)
+Usage: ticks189_traces.py supports|circuits|containers|growth DIR   (DIR holds the JSON files of one run; more folders add their drops)
 """
 
 import json
@@ -60,8 +60,19 @@ def supports(folder, *older):
 
 
 def circuits(folder):
-    for name in ("circuits", "random", "containers", "devices"):
+    for name in ("circuits", "random", "devices"):
         write(name, scenes(folder, name, name + "-builds"))
+
+
+def containers(folder):
+    """What the dust behind a comparator says about each block, after the first step has woken the comparator."""
+    builds, rows = load(folder, "containers-builds"), {}
+    for name, events in load(folder, "containers").items():
+        end = next(e[0] for e in events if e[1] == "step ends")
+        dust = [e[6] for e in events if e[1] == "block" and e[5] == 55 and e[0] <= end]
+        if "item frame" not in name and "watches" not in name and "is filled" not in name:
+            rows[name] = {"block": builds[name]["build"][1][0][1:], "power": dust[-1] if dust else 0}
+    write("containers", rows)
 
 
 def chance(run, hit, plots=None):
