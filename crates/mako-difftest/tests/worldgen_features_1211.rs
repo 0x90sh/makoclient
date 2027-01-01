@@ -1,6 +1,6 @@
 #![allow(clippy::expect_used)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -365,34 +365,21 @@ fn reaches(after: &HashMap<Chunk, Vec<Chunk>>, from: Chunk, to: Chunk) -> bool {
     false
 }
 
-fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
-    let pairs = who_came_first(world, golden);
+/// The chunks in an order that keeps `firm` and as many of the pairs as possible, the surest
+/// ones first, and the pairs that had to be left out.
+fn order_of(world: &World, firm: &[(Chunk, Chunk)], pairs: &[Before]) -> (Vec<Chunk>, usize) {
     let mut after: HashMap<Chunk, Vec<Chunk>> = HashMap::new();
     let mut waits: HashMap<Chunk, usize> = HashMap::new();
-    let (mut split, mut circular) = (Vec::new(), Vec::new());
-    for pair in &pairs {
-        if pair.against > 0 && !pair.touched_by_others {
-            split.push(format!(
-                "{:?} before {:?} ({} to {})",
-                pair.first, pair.then, pair.votes, pair.against
-            ));
-        }
-        if reaches(&after, pair.then, pair.first) {
-            circular.push(format!(
-                "{:?} before {:?} ({} to {}, others {})",
-                pair.first, pair.then, pair.votes, pair.against, pair.touched_by_others
-            ));
+    let mut left_out = 0;
+    let firm = firm.iter().copied();
+    for (first, then) in firm.chain(pairs.iter().map(|p| (p.first, p.then))) {
+        if reaches(&after, then, first) {
+            left_out += 1;
             continue;
         }
-        after.entry(pair.first).or_default().push(pair.then);
-        *waits.entry(pair.then).or_default() += 1;
+        after.entry(first).or_default().push(then);
+        *waits.entry(then).or_default() += 1;
     }
-    println!(
-        "    order recovered from {} chunk pairs, {} of them only from blocks of three chunks, with votes for both {split:?}, {} that would close a circle {circular:?}",
-        pairs.len(),
-        pairs.iter().filter(|p| p.touched_by_others).count(),
-        circular.len(),
-    );
     let all = decorated_chunks(world);
     let mut ready: Vec<Chunk> = all
         .iter()
@@ -411,7 +398,75 @@ fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
         }
     }
     assert_eq!(order.len(), all.len());
+    (order, left_out)
+}
+
+const MOST_TURNS: usize = 20;
+
+/// The order in which the server decorated its chunks. Votes can mislead where several chunks
+/// meet. So while blocks are wrong, the pairs around the first of them are turned around one
+/// at a time, and a turn that leaves fewer wrong blocks stays.
+fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
+    let pairs = who_came_first(world, golden);
+    let mut firm: Vec<(Chunk, Chunk)> = Vec::new();
+    let (mut order, left_out) = order_of(world, &firm, &pairs);
+    let mut wrong = misses(world, golden, &world.decorate(&order));
+    println!(
+        "    {} chunk pairs, {} of them only from blocks of three chunks, {left_out} contradict the others, {} wrong blocks at first",
+        pairs.len(),
+        pairs.iter().filter(|p| p.touched_by_others).count(),
+        wrong.len(),
+    );
+    let inside: HashSet<Chunk> = order.iter().copied().collect();
+    for _ in 0..MOST_TURNS {
+        let Some(Miss { x, z, .. }) = wrong.first() else {
+            break;
+        };
+        let near: Vec<Chunk> = (-1..=1)
+            .flat_map(|dz| (-1..=1).map(move |dx| ((x >> 4) + dx, (z >> 4) + dz)))
+            .filter(|at| inside.contains(at))
+            .collect();
+        let mut best = None;
+        for &first in &near {
+            for &then in near.iter().filter(|&&then| then != first) {
+                let place = |at| order.iter().position(|&other| other == at);
+                if place(first) < place(then) {
+                    continue;
+                }
+                let mut turned = vec![(first, then)];
+                turned.extend(firm.iter().filter(|&&pair| pair != (then, first)));
+                let (tried, _) = order_of(world, &turned, &pairs);
+                let left = misses(world, golden, &world.decorate(&tried));
+                if left.len()
+                    < best
+                        .as_ref()
+                        .map_or(wrong.len(), |(_, _, left): &(_, _, Vec<Miss>)| left.len())
+                {
+                    best = Some((turned, tried, left));
+                }
+            }
+        }
+        let Some(better) = best else {
+            break;
+        };
+        (firm, order, wrong) = better;
+        println!(
+            "    {:?} before {:?}: {} wrong blocks left",
+            firm[0].0,
+            firm[0].1,
+            wrong.len()
+        );
+    }
     order
+}
+
+struct Miss {
+    x: i32,
+    y: i32,
+    z: i32,
+    /// Places in the palette of the golden world and in our list of states.
+    want: u8,
+    got: State,
 }
 
 fn changed_blocks(world: &World, golden: &Golden) -> usize {
@@ -431,24 +486,49 @@ fn changed_blocks(world: &World, golden: &Golden) -> usize {
         .sum()
 }
 
-fn misses(world: &World, golden: &Golden, region: &Region) -> Vec<String> {
+fn misses(world: &World, golden: &Golden, region: &Region) -> Vec<Miss> {
     let column = world.bounds.1 as usize * 256;
+    let wanted: Vec<Option<State>> = golden
+        .palette
+        .iter()
+        .map(|entry| world.blocks.find(entry))
+        .collect();
     let mut found = Vec::new();
-    for (i, &(cx, cz)) in golden.chunks.iter().enumerate() {
+    for (&(cx, cz), theirs) in golden.chunks.iter().zip(golden.blocks.chunks(column)) {
         let ours = region.chunk(cx, cz).expect("chunk");
-        let theirs = &golden.blocks[i * column..(i + 1) * column];
-        for k in 0..column {
-            let want = golden.palette[usize::from(theirs[k])].as_str();
-            let got = world.blocks.info(ours[k]).text.as_str();
-            if want != got {
-                let x = cx * 16 + (k % 16) as i32;
-                let z = cz * 16 + (k / 16 % 16) as i32;
-                let y = world.bounds.0 + (k / 256) as i32;
-                found.push(format!("({x}, {y}, {z}) vanilla {want} ours {got}"));
+        for (k, (&want, &got)) in theirs.iter().zip(ours).enumerate() {
+            if wanted[usize::from(want)] != Some(got) {
+                found.push(Miss {
+                    x: cx * 16 + (k % 16) as i32,
+                    y: world.bounds.0 + (k / 256) as i32,
+                    z: cz * 16 + (k / 16 % 16) as i32,
+                    want,
+                    got,
+                });
             }
         }
     }
     found
+}
+
+fn print_misses(world: &World, golden: &Golden, wrong: &[Miss]) {
+    let names = |miss: &Miss| {
+        format!(
+            "vanilla {} ours {}",
+            golden.palette[usize::from(miss.want)],
+            world.blocks.info(miss.got).text
+        )
+    };
+    let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+    for miss in wrong {
+        *kinds.entry(names(miss)).or_default() += 1;
+    }
+    for (kind, count) in kinds {
+        println!("    {count} times {kind}");
+    }
+    for miss in wrong.iter().take(20) {
+        println!("    ({}, {}, {}) {}", miss.x, miss.y, miss.z, names(miss));
+    }
 }
 
 fn report_same(what: &str, golden: &Golden, wrong: usize) {
@@ -541,9 +621,7 @@ fn decoration_matches_vanilla() {
         );
         let wrong = misses(&world, &golden, &region);
         report_same("the recovered order", &golden, wrong.len());
-        for line in wrong.iter().take(40) {
-            println!("    {line}");
-        }
+        print_misses(&world, &golden, &wrong);
         let changed = changed_blocks(&world, &golden);
         println!("    the features changed {changed} blocks");
         assert!(changed > 0, "nothing was decorated");
