@@ -202,6 +202,24 @@ pub struct StatRow {
     pub value: i32,
 }
 
+/// The numbers the Statistics screen is made of.
+#[derive(Debug, Default)]
+pub struct KeptStatistics {
+    entries: Vec<StatisticEntry>,
+}
+
+impl KeptStatistics {
+    /// The server's answer to a request for the statistics.
+    pub fn take(&mut self, answer: &[StatisticEntry]) {
+        self.entries.clear();
+        self.entries.extend_from_slice(answer);
+    }
+
+    pub fn entries(&self) -> &[StatisticEntry] {
+        &self.entries
+    }
+}
+
 /// The registries an Award Statistics packet is named from.
 pub struct StatNames<'a> {
     pub types: &'a ReportNames,
@@ -1227,6 +1245,86 @@ fn format_stat(name: &str, value: i32) -> String {
 
 #[cfg(test)]
 mod tests {
+    fn entry(category_id: i32, statistic_id: i32, value: i32) -> StatisticEntry {
+        StatisticEntry {
+            category_id,
+            statistic_id,
+            value,
+        }
+    }
+
+    /// What the real server sends: everything at first, then whole numbers of what changed (runs
+    /// 53168376058, 53169844662 and 53172681441 of `tools/server-probe/stats.py`).
+    #[test]
+    fn a_later_answer_adds_to_the_statistics_before_it() {
+        let mut kept = KeptStatistics::default();
+        kept.take(&[entry(8, 23, 3), entry(0, 3, 7)]);
+        kept.take(&[entry(8, 1, 90)]);
+        let all = [entry(8, 23, 3), entry(0, 3, 7), entry(8, 1, 90)];
+        assert_eq!(kept.entries(), all);
+        kept.take(&[]);
+        assert_eq!(kept.entries(), all, "nothing changed");
+
+        kept.take(&[entry(8, 23, 4)]);
+        let all = [entry(8, 23, 4), entry(0, 3, 7), entry(8, 1, 90)];
+        assert_eq!(
+            kept.entries(),
+            all,
+            "the whole number, not what came on top"
+        );
+        kept.take(&[entry(8, 1, 0), entry(0, 3, 2)]);
+        let all = [entry(8, 23, 4), entry(0, 3, 2), entry(8, 1, 0)];
+        assert_eq!(kept.entries(), all, "numbers also fall");
+    }
+
+    #[test]
+    fn a_server_cannot_fill_the_memory_with_statistics() {
+        let mut kept = KeptStatistics::default();
+        kept.take(&[entry(8, 1, 90)]);
+        for kind in 0..3 {
+            let nonsense: Vec<_> = (0..50_000).map(|id| entry(-kind, -id, 1)).collect();
+            kept.take(&nonsense);
+        }
+        assert!(kept.entries().len() <= 65_536);
+        kept.take(&[entry(8, 1, 91)]);
+        assert_eq!(kept.entries()[0], entry(8, 1, 91), "known ones still count");
+    }
+
+    /// The real client's screen in `1.21.11-stats-pause` (run 53174429120): at the second look only
+    /// the time with the world open had changed, and the time played still stood there.
+    #[test]
+    fn a_second_look_at_the_statistics_shows_what_has_not_changed() {
+        let types = ReportNames::from_names(["minecraft:custom", "minecraft:mined"]);
+        let custom = ReportNames::from_names(["minecraft:play_time", "minecraft:total_world_time"]);
+        let stone = ReportNames::from_names(["minecraft:stone"]);
+        let none = ReportNames::default();
+        let names = StatNames {
+            types: &types,
+            custom: &custom,
+            blocks: &stone,
+            items: &stone,
+            entities: &none,
+        };
+        let mut kept = KeptStatistics::default();
+        let mut pause = Pause::default();
+        let first = [entry(0, 0, 67), entry(0, 1, 80), entry(1, 0, 5)];
+        // The last one is of a kind this version does not have.
+        let second = [entry(0, 1, 732), entry(7, 0, 1)];
+        for answer in [&first[..], &second[..]] {
+            let asked = pause.activate(Widget::Statistics, &GameOptions::default());
+            assert_eq!(asked, PauseAction::Statistics);
+            assert!(pause.stats.is_none(), "waits for the answer");
+            kept.take(answer);
+            pause.set_statistics(&stats_from_entries(kept.entries(), &names));
+            let rows = pause.stats.as_ref().unwrap();
+            assert_eq!(rows[0], ("play time".into(), "3.35 s".into()));
+            assert!(pause.stats_tab_enabled(1));
+            assert_eq!(pause.stat_items[0].cells[0], "5");
+        }
+        let data = stats_from_entries(kept.entries(), &names);
+        assert_eq!(data.general[1].value, 732);
+    }
+
     #[test]
     fn statistics_rows_follow_the_packet_order() {
         use super::{ItemStat, MobStat, StatNames, stats_from_entries};

@@ -10,9 +10,9 @@ use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::{EntityEvent, SpawnEntity};
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
-use mako_protocol::v774::hud::clientbound::Animate;
+use mako_protocol::v774::hud::clientbound::{Animate, StatisticEntry, Statistics};
 use mako_protocol::v774::login::LoginSuccess;
-use mako_protocol::v774::play::clientbound::{GameEvent, Respawn, SetHealth};
+use mako_protocol::v774::play::clientbound::{GameEvent, Login, Respawn, SetHealth};
 use mako_protocol::v774::play::{BlockPos, SpawnInfo};
 use mako_protocol::v774::screens::clientbound::{
     OpenSignEditor, ServerLink, ServerLinkLabel, ServerLinks,
@@ -421,22 +421,69 @@ fn a_respawn_closes_the_waypoint_menu() {
     game.take_mouse_if_free();
     assert!(!walks(game), "the menu is open");
     let respawn = Respawn {
-        spawn: SpawnInfo {
-            dimension_type: 0,
-            dimension: "minecraft:overworld".into(),
-            hashed_seed: 0,
-            game_mode: 0,
-            previous_game_mode: 0xff,
-            debug: false,
-            flat: true,
-            death: None,
-            portal_cooldown: 0,
-            sea_level: 63,
-        },
+        spawn: overworld(),
         copy_metadata: 0,
     };
     game.apply(PlayEvent::Respawn(Box::new(respawn)));
     assert!(game.extras.menu.is_none());
+}
+
+fn overworld() -> SpawnInfo {
+    SpawnInfo {
+        dimension_type: 0,
+        dimension: "minecraft:overworld".into(),
+        hashed_seed: 0,
+        game_mode: 0,
+        previous_game_mode: 0xff,
+        debug: false,
+        flat: true,
+        death: None,
+        portal_cooldown: 0,
+        sea_level: 63,
+    }
+}
+
+/// The real server sends after a respawn only what changed, and everything to a player who comes in
+/// (run 53172681441 of `tools/server-probe/stats.py`, scenes `death_kill` and `leave`).
+#[test]
+fn the_statistics_last_until_the_next_join() {
+    let entry = |statistic_id, value| StatisticEntry {
+        category_id: 8,
+        statistic_id,
+        value,
+    };
+    let answer = |game: &mut Game, entries: &[StatisticEntry]| {
+        let entries = entries.to_vec();
+        game.apply(PlayEvent::Statistics(Statistics { entries }));
+    };
+    let mut playing = playing(0);
+    let game = &mut playing.game;
+    answer(game, &[entry(23, 3), entry(1, 90)]);
+    game.apply(PlayEvent::Respawn(Box::new(Respawn {
+        spawn: overworld(),
+        copy_metadata: 0,
+    })));
+    answer(game, &[entry(1, 95)]);
+    assert_eq!(game.statistics.entries(), [entry(23, 3), entry(1, 95)]);
+
+    game.apply(PlayEvent::StartConfiguration);
+    game.apply(PlayEvent::Reconfigured);
+    game.apply(PlayEvent::Joined(Box::new(Login {
+        entity_id: 7,
+        hardcore: false,
+        world_names: vec!["minecraft:overworld".into()],
+        max_players: 20,
+        view_distance: 8,
+        simulation_distance: 8,
+        reduced_debug_info: false,
+        respawn_screen: true,
+        limited_crafting: false,
+        spawn: overworld(),
+        enforces_secure_chat: false,
+    })));
+    assert!(game.statistics.entries().is_empty());
+    answer(game, &[entry(1, 2)]);
+    assert_eq!(game.statistics.entries(), [entry(1, 2)]);
 }
 
 /// The menu of the place the player is in: one of another place closes at the next key.

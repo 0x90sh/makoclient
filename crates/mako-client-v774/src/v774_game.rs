@@ -1148,6 +1148,7 @@ pub struct Game {
     held_keys: Vec<KeyCode>,
     options: GameOptions,
     pause: Pause,
+    statistics: crate::v774_pause::KeptStatistics,
     loading: LoadingScreen,
     /// A resource reload under way, and whether the packs changed again since it began.
     reload: Option<(ReloadJob, bool)>,
@@ -1631,6 +1632,7 @@ impl Game {
             held_keys: Vec::new(),
             options,
             pause,
+            statistics: Default::default(),
             loading,
             reload: None,
             reload_overlay: None,
@@ -2861,11 +2863,11 @@ fn load_language(
     }
 }
 
-/// The three tabs of the Statistics screen from an Award Statistics packet: the entries of the
+/// The three tabs of the Statistics screen from what the server told: the entries of the
 /// `minecraft:custom` type for General, the item and block types for Items and the entity types
 /// for Mobs, named from the registries report. Anything the report cannot name is left out.
 fn statistics_data(
-    packet: &mako_protocol::v774::hud::clientbound::Statistics,
+    entries: &[mako_protocol::v774::hud::clientbound::StatisticEntry],
 ) -> crate::v774_pause::StatsData {
     use crate::v774_pause::StatsData;
     const REGISTRIES: [&str; 5] = [
@@ -2893,7 +2895,7 @@ fn statistics_data(
         return StatsData::default();
     };
     crate::v774_pause::stats_from_entries(
-        &packet.entries,
+        entries,
         &crate::v774_pause::StatNames {
             types,
             custom,
@@ -5234,7 +5236,8 @@ impl Game {
                 self.refresh_dialogs();
             }
             PlayEvent::Statistics(packet) => {
-                let data = statistics_data(&packet);
+                self.statistics.take(&packet.entries);
+                let data = statistics_data(self.statistics.entries());
                 self.pause.set_statistics(&data);
             }
             PlayEvent::ChangeDifficulty(packet) => {
