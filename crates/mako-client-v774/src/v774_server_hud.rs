@@ -40,6 +40,7 @@ use crate::heads;
 use crate::health_tag;
 use crate::hud_mods::element_rect;
 use crate::scoreboard_ui::{columns, draw_badge_coloured, ping_color, ping_icon, ping_text};
+use crate::server_ui::is_own_copy;
 use crate::text::{colored_glyphs, span_lines};
 use crate::tnt_timer;
 use crate::ui_style::{BoardStyle, BossStyle, TabStyle};
@@ -1995,6 +1996,7 @@ impl NameTags {
             .players
             .iter()
             .any(|p| p.name == scene.local_name && p.game_mode == GAME_MODE_SPECTATOR);
+        let mut own_shown = false;
         for entity in world.entities.iter() {
             if entity.id == scene.local_id || !entity.passengers.is_empty() {
                 continue;
@@ -2094,6 +2096,13 @@ impl NameTags {
                     continue;
                 }
             }
+            if named
+                && kind == PLAYER
+                && let Some(own) = scene.own
+                && let Some(info) = world.players.get(entity.uuid)
+            {
+                own_shown |= is_own_copy(scene.local_name, &info.name, feet.to_array(), own.feet);
+            }
             // A row is in the camera's plane, half of it to either side of the anchor. Hearts can
             // stack far above it.
             let off_screen = health.is_none()
@@ -2156,7 +2165,7 @@ impl NameTags {
                 style,
             );
         }
-        if let Some(own) = scene.own {
+        if let Some(own) = scene.own.filter(|_| !own_shown) {
             self.fill_own(scene, own, (letters, mesh), (right, up), style);
         }
         if self.tags.len() > shown * 2 + 64 {
@@ -2893,6 +2902,73 @@ mod tests {
         };
         let short = fill(&mut world, 1);
         assert!(fill(&mut world, 2) > short);
+    }
+
+    #[test]
+    fn a_server_copy_of_the_player_leaves_only_one_name() {
+        use mako_protocol::v774::entities::clientbound::{
+            PlayerInfoEntry, PlayerInfoUpdate, SpawnEntity,
+        };
+        let mut world = World::new(Dimension::OVERWORLD);
+        world
+            .registries
+            .set_names("minecraft:entity_type", &[PLAYER.into()]);
+        world.players.apply_update(&PlayerInfoUpdate {
+            actions: 0x01,
+            entries: vec![PlayerInfoEntry {
+                uuid: 2,
+                name: Some("Me".into()),
+                ..Default::default()
+            }],
+        });
+        world.entities.spawn(&SpawnEntity {
+            entity_id: 7,
+            uuid: 2,
+            kind: 0,
+            position: [0.0, 64.0, 3.0],
+            velocity: Default::default(),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let mut tags = NameTags::default();
+        let mut letters = WorldLetters::default();
+        let mut fill = |own: Option<[f64; 3]>| {
+            let mut mesh = EntityMesh::default();
+            tags.fill(
+                &TagScene {
+                    world: &world,
+                    motions: &Motions::default(),
+                    camera: &Camera::new(Vec3::new(0.0, 65.0, 0.0), std::f32::consts::PI, 0.0),
+                    fov_y: 70f32.to_radians(),
+                    aspect: 16.0 / 9.0,
+                    local_id: -1,
+                    local_name: "Me",
+                    lang: &lang(),
+                    style: LabelStyle::default(),
+                    scale_attribute: None,
+                    reach: &|_, _| 64.0,
+                    lighting: mako_render::Lighting::FULL,
+                    badge: &|_| Badge::None,
+                    own: own.map(|feet| OwnTag {
+                        uuid: 1,
+                        feet,
+                        height: 1.8,
+                        sneaking: false,
+                        hat_rise: 0.0,
+                    }),
+                    player_health: None,
+                    mob_health: None,
+                },
+                &mut letters,
+                &mut mesh,
+            );
+            mesh.quad_count()
+        };
+        let copy = fill(None);
+        assert_eq!(fill(Some([0.0, 64.0, 3.0])), copy);
+        assert!(fill(Some([0.0, 64.0, 40.0])) > copy);
     }
 
     #[test]
