@@ -15,6 +15,11 @@ pub(super) fn hurts(rules: &Rules, hazard: Hazard) -> bool {
 }
 
 impl Session {
+    #[cfg(test)]
+    pub(in crate::v774) fn wear_for_trial(&mut self, boots: mako_protocol::v774::slot::Slot) {
+        self.inventory.player_slots[8] = boots;
+    }
+
     pub(in crate::v774) fn set_rules(&mut self, rules: Rules) {
         self.config.rules = rules;
     }

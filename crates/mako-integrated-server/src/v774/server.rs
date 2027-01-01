@@ -25,6 +25,8 @@ mod farm;
 mod growth;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod k1_tests;
 mod lids;
 mod line;
 #[cfg(test)]
