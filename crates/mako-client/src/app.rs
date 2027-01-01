@@ -4999,6 +4999,7 @@ impl App {
                     }
                 }
             })?;
+        self.projectiles.set_ridden_partial(self.sim.alpha() as f32);
         if let Some(ticks) = &mut self.block_ticks {
             let dirty = &mut ticks.output().dirty;
             self.mesh_queue.push(dirty);
