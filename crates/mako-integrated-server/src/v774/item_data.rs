@@ -36,6 +36,11 @@ impl Budget {
         Self::of(5 * 1024 * 1024)
     }
 
+    /// For the ender chest of a player; the file may have 8 MiB.
+    pub fn ender_chest() -> Self {
+        Self::of(5 * 1024 * 1024)
+    }
+
     /// For the containers of a world; the file may have 128 MiB.
     pub fn containers() -> Self {
         Self::of(48 * 1024 * 1024)
@@ -145,6 +150,7 @@ mod tests {
     use mako_protocol::v774::slot::DataComponent;
 
     use super::*;
+    use crate::v774::save::{SavedSlotV774, read_ender_chest, write_ender_chest};
 
     fn items() -> ItemRegistry {
         let report = br#"{"minecraft:air": {}, "minecraft:stone": {}, "minecraft:bow": {}}"#;
@@ -223,6 +229,39 @@ mod tests {
                 .count()
         };
         assert_eq!([fitted(), fitted()], [157, 157]);
+    }
+
+    /// Otherwise the file could not be written any more, and neither could the player's. The data is
+    /// text of 64 plain characters, whatever is in the items.
+    #[test]
+    fn what_an_ender_chest_may_hold_fits_into_its_file() {
+        let name = format!("minecraft:{}", "n".repeat(246));
+        let report = format!(r#"{{"minecraft:air": {{}}, "{name}": {{}}}}"#);
+        let items = ItemRegistry::from_items_report(report.as_bytes()).unwrap();
+        let share = MAX_BLOCK_DATA / 27;
+        let full = Slot {
+            count: 99,
+            item_id: i32::from(items.index(&name).unwrap()),
+            added: vec![DataComponent::CustomData(Nbt::ByteArray(vec![
+                0xff;
+                share / 4 * 3
+                    - 30
+            ]))],
+            removed: Vec::new(),
+        };
+        let mut budget = Budget::ender_chest();
+        let slots: Vec<SavedSlotV774> = (0..27)
+            .map(|slot| SavedSlotV774 {
+                slot,
+                stack: to_saved(&full, &items, &mut budget).unwrap(),
+            })
+            .collect();
+        let data = slots.iter().map(|slot| slot.stack.patch.data.as_ref());
+        let data: usize = data.map(|data| data.unwrap().len()).sum();
+        assert!(data > MAX_BLOCK_DATA - 27 * 64, "{data}");
+        let world = tempfile::tempdir().unwrap();
+        write_ender_chest(world.path(), 1, &slots).unwrap();
+        assert!(read_ender_chest(world.path(), 1).unwrap() == slots);
     }
 
     #[test]

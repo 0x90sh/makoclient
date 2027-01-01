@@ -51,6 +51,7 @@ const BLOCKS: &[u8] = br#"{
     ]},
     "minecraft:oak_wall_sign": {"states": [{"id": 95, "default": true, "properties": {"facing": "north", "waterlogged": "false"}}]},
     "minecraft:fire": {"states": [{"id": 97, "default": true, "properties": {"age": "0"}}]},
+    "minecraft:ender_chest": {"states": [{"id": 98, "default": true, "properties": {"facing": "north", "waterlogged": "false"}}]},
     "minecraft:stone_slab": {"states": [{"id": 96, "default": true, "properties": {"type": "top", "waterlogged": "false"}}]},
     "minecraft:red_bed": {"states": [
         {"id": 100, "default": true, "properties": {"facing": "south", "occupied": "false", "part": "foot"}},

@@ -27,7 +27,9 @@ use mako_integrated_server::v774::{
 use mako_world_v774::Dimension;
 use serde_json::Value;
 
-use player::{HASH_START, Pos, VIEW, block_pos, hash, key, look, name_hashes, read_command};
+use player::{
+    Client, HASH_START, Pos, VIEW, block_pos, hash, key, look, name_hashes, read_command,
+};
 
 const PLAYER: u128 = 0x5e77_1e12;
 const KINDS: [&str; 4] = ["flat", "hardcore", "generated", "vanilla"];
@@ -242,6 +244,44 @@ fn worlds_of_older_versions_stay_as_they_are() {
         let kind = (kind.to_string(), format, generator);
         assert!(kinds.contains(&kind), "no world of {kind:?}");
     }
+}
+
+/// An old world has no file for ender chests. Its player finds an empty one, and v0.2.0, which knows
+/// nothing of the file, loses nothing of what is in it.
+#[test]
+fn an_old_world_gets_ender_chests_that_outlive_playing_in_the_old_version() {
+    const AT: Pos = [3, -60, 0];
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("saves");
+    let (old, world) = (worlds().join("v0.2.0-flat"), root.join("world"));
+    copy(&old, &world);
+    let (registry, items) = (game::blocks(), game::items());
+    let window = |server: &LocalServer| {
+        let seen = look(server, PLAYER, &[], &[AT], (&registry, &items));
+        seen["windows"][key(AT)].clone()
+    };
+    let chest = registry.default_state("minecraft:ender_chest").unwrap();
+
+    let server = open(&root, "world");
+    server.set_block(block_pos(AT), chest).unwrap();
+    assert_eq!(window(&server), serde_json::json!([]));
+    server.shutdown().unwrap();
+    assert!(!world.join("ender").exists(), "nothing was put in");
+
+    let server = open(&root, "world");
+    // The bread of the last place of the hotbar.
+    Client::join(&server, PLAYER).put_in(AT, 27 + 35);
+    server.shutdown().unwrap();
+    let server = open(&root, "world");
+    assert_eq!(window(&server), serde_json::json!(["0 minecraft:bread 9"]));
+    server.shutdown().unwrap();
+
+    // v0.2.0 writes all files it knows, and leaves the others where they are.
+    copy(&old, &world);
+    let server = open(&root, "world");
+    server.set_block(block_pos(AT), chest).unwrap();
+    assert_eq!(window(&server), serde_json::json!(["0 minecraft:bread 9"]));
+    server.shutdown().unwrap();
 }
 
 /// The same for the version of today, with all it can save. See above for the variable.

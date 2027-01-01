@@ -63,7 +63,7 @@ use mako_world_v774::{
 use thiserror::Error;
 
 use super::boxes;
-use super::chests::{ChestStore, Storage, menu_of, stores_items};
+use super::chests::{ChestStore, ENDER_CHEST, Storage, menu_of, stores_items};
 use super::crafting::Crafting;
 use super::doubled;
 use super::item_data;
@@ -108,6 +108,7 @@ mod books;
 #[cfg(test)]
 mod command_block_tests;
 mod command_blocks;
+mod ender;
 mod food;
 mod held;
 mod placed;
@@ -491,6 +492,7 @@ pub struct Session {
     inventory_signature: u64,
     chest: Option<(i32, Storage)>,
     last_chest_id: i32,
+    ender: ender::Ender,
     window_kind: i32,
     drag: Option<(i8, Vec<usize>)>,
     /// The sign whose editor the player has open.
@@ -756,6 +758,7 @@ impl Session {
             inventory_signature: 0,
             chest: None,
             last_chest_id: 0,
+            ender: Default::default(),
             sign: None,
             vitals: Vitals::new(),
             sprinting: false,
@@ -1303,6 +1306,7 @@ impl Session {
     }
 
     fn restore(&mut self, save: &SaveTarget) -> Result<(), SaveError> {
+        self.restore_ender_chest(save)?;
         let Some(data) = save.load_player(self.file())? else {
             self.vitals.dead = self.config.hardcore && save.meta.over;
             if self.vitals.dead {
@@ -2358,6 +2362,9 @@ impl Session {
     }
 
     fn stored(&self, storage: Storage) -> Vec<Slot> {
+        if self.ender.shown {
+            return self.ender.slots.clone();
+        }
         let rows = self.rows_of(storage);
         let chests = self.chests();
         storage
@@ -2390,7 +2397,8 @@ impl Session {
             let above = world.block(at.x, at.y + 1, at.z);
             above.is_some_and(|above| doubled::keeps_shut(&blocks, above))
         };
-        if doubled::is_chest(name) && std::iter::once(pos).chain(partner).any(covered) {
+        let ender = name == ENDER_CHEST;
+        if (ender || doubled::is_chest(name)) && std::iter::once(pos).chain(partner).any(covered) {
             return Ok(());
         }
         let key = |at: BlockPos| (at.x, at.y, at.z);
@@ -2409,11 +2417,13 @@ impl Session {
             self.locked_sound(pos, out);
             return Ok(());
         }
+        self.ender.shown = ender;
         let kind = menu_of(name, storage.second.is_some());
         // Of a double chest the right half names it first (scenes `54_double_*`).
         let title = {
             let chests = self.chests();
-            storage.keys().find_map(|key| chests.name(key).cloned())
+            let mut keys = storage.keys().filter(|_| !ender);
+            keys.find_map(|key| chests.name(key).cloned())
         };
         let title = title.unwrap_or_else(|| {
             let key = Nbt::String(storage.title(name).into());

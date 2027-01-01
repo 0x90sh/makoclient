@@ -1,0 +1,520 @@
+{
+ "covered": [
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "air"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "stone"
+   },
+   "opens": false
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "glass"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "stone_slab[type=bottom,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "stone_slab[type=top,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "white_carpet"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "torch"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_leaves[distance=7,persistent=false,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "snow[layers=1]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "snow[layers=2]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "snow[layers=5]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "snow[layers=8]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "water[level=0]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "cobweb"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "chest[facing=north,type=single,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "red_shulker_box[facing=up]"
+   },
+   "opens": false
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "red_shulker_box[facing=down]"
+   },
+   "opens": false
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_trapdoor[facing=north,half=bottom,open=false,powered=false,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_trapdoor[facing=north,half=top,open=false,powered=false,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_trapdoor[facing=north,half=bottom,open=true,powered=false,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_pressure_plate[powered=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "rail[shape=north_south,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "ladder[facing=south,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "lantern[hanging=false,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "farmland[moisture=0]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "soul_sand"
+   },
+   "opens": false
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "iron_bars[east=false,north=false,south=false,waterlogged=false,west=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "flower_pot"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "scaffolding[bottom=false,distance=7,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "powder_snow"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "end_rod[facing=up]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "stone_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "stone_stairs[facing=north,half=top,shape=straight,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "cactus[age=0]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "oak_sign[rotation=0,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "hopper[enabled=true,facing=down]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "enchanting_table"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "lightning_rod[facing=up,powered=false,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "candle[candles=1,lit=false,waterlogged=false]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "moving_piston[facing=north,type=normal]"
+   },
+   "opens": true
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "barrier[waterlogged=false]"
+   },
+   "opens": false
+  },
+  {
+   "block": "ender_chest[facing=north,waterlogged=false]",
+   "beside": {
+    "at": [
+     0,
+     1,
+     0
+    ],
+    "state": "light[level=15,waterlogged=false]"
+   },
+   "opens": true
+  }
+ ]
+}

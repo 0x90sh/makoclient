@@ -9,7 +9,7 @@ use mako_protocol::v774::PROTOCOL;
 use mako_protocol::v774::chunk::ChunkData;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
-use mako_protocol::v774::entities::serverbound::{CloseContainer, UseItemOn};
+use mako_protocol::v774::entities::serverbound::{CloseContainer, ContainerClick, UseItemOn};
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
@@ -143,6 +143,28 @@ impl Client {
 
     /// What lies in a chest or furnace, as its window shows it.
     fn window(&self, at: Pos, items: &ItemRegistry) -> Value {
+        let content = self.open_window(at);
+        let container_id = content.container_id;
+        self.send(&CloseContainer { container_id });
+        stacks(&content.items[..content.items.len() - OWN_SLOTS], items)
+    }
+
+    /// Opens the window at `at` and moves the stack in `slot` with shift.
+    pub fn put_in(&mut self, at: Pos, slot: i16) {
+        let content = self.open_window(at);
+        self.send(&ContainerClick {
+            container_id: content.container_id,
+            state_id: content.state_id,
+            slot,
+            button: 0,
+            mode: 1,
+            changed_slots: Vec::new(),
+            cursor: None,
+        });
+        self.rest();
+    }
+
+    fn open_window(&self, at: Pos) -> ContainerSetContent {
         self.click(at);
         let until = Instant::now() + WAIT;
         while Instant::now() < until {
@@ -152,9 +174,7 @@ impl Client {
             }
             let content = ContainerSetContent::decode(&payload).unwrap();
             if content.container_id != 0 {
-                let container_id = content.container_id;
-                self.send(&CloseContainer { container_id });
-                return stacks(&content.items[..content.items.len() - OWN_SLOTS], items);
+                return content;
             }
         }
         panic!("no window opens at {at:?}");

@@ -10,8 +10,8 @@ use mako_integrated_server::GameMode;
 use mako_integrated_server::v774::{
     ItemPatch, LocalServer, PlayerDataV774, SavedContainerV774, SavedItemEntityV774, SavedItemV774,
     SavedMobV774, SavedMobsV774, SavedSlotV774, SavedStoveV774, SavedVitalsV774, SavesV774,
-    WorldTypeV774, read_meta, write_containers, write_item_entities, write_meta, write_mobs,
-    write_player,
+    WorldTypeV774, read_meta, write_containers, write_ender_chest, write_item_entities, write_meta,
+    write_mobs, write_player,
 };
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::serverbound::SignUpdate;
@@ -21,7 +21,7 @@ use serde_json::json;
 
 use super::player::{Client, Pos, block_pos, key, look, program, read_command};
 
-use super::{PLAYER, game, open};
+use super::{PLAYER, files_of, game, open};
 
 const CREATED: i64 = 1_767_000_000_000;
 /// Light enough that no monsters come.
@@ -29,13 +29,15 @@ const MORNING: i64 = 5_000;
 const GROUND: i32 = -60;
 const SIGN: Pos = [1, GROUND, -2];
 const COMMAND: Pos = [-2, GROUND, -2];
+const ENDER_CHEST: Pos = [3, GROUND, 0];
 
 /// A chest with something in every corner of the format, a furnace at work, a sign, mobs.
-const HOUSE: [(Pos, &str); 16] = [
+const HOUSE: [(Pos, &str); 17] = [
     ([3, GROUND, 2], "chest[facing=north,type=single]"),
     ([0, GROUND, 3], "chest[facing=north,type=right]"),
     ([-1, GROUND, 3], "chest[facing=north,type=left]"),
     ([-3, GROUND, 2], "barrel[facing=up,open=false]"),
+    (ENDER_CHEST, "ender_chest[facing=north,waterlogged=false]"),
     ([3, GROUND, -2], "furnace[facing=south,lit=true]"),
     ([-3, GROUND, 0], "shulker_box[facing=up]"),
     (SIGN, "oak_sign[rotation=0,waterlogged=false]"),
@@ -55,13 +57,14 @@ const HOUSE: [(Pos, &str); 16] = [
     ([-1000, 100, 2000], "water[level=0]"),
     ([1_000_000, 0, -1_000_000], "gold_ore"),
 ];
-const HOUSE_WINDOWS: [Pos; 6] = [
+const HOUSE_WINDOWS: [Pos; 7] = [
     [3, GROUND, 2],
     [0, GROUND, 3],
     [-1, GROUND, 3],
     [-3, GROUND, 2],
     [3, GROUND, -2],
     [-3, GROUND, 0],
+    ENDER_CHEST,
 ];
 
 fn stack(item: &str, count: i64) -> SavedItemV774 {
@@ -147,6 +150,10 @@ fn containers() -> Vec<SavedContainerV774> {
         container([-3, GROUND, 2], vec![(13, stack("diamond", 5))]),
         stove,
     ]
+}
+
+fn ender_chest() -> Vec<SavedSlotV774> {
+    slots(vec![(0, bow()), (26, stack("diamond", 3))])
 }
 
 fn on_the_ground() -> Vec<SavedItemEntityV774> {
@@ -355,6 +362,7 @@ pub fn write(kind: &str, to: &Path) {
         write_containers(&dir, &containers()).unwrap();
         write_item_entities(&dir, &on_the_ground()).unwrap();
         write_mobs(&dir, &mobs()).unwrap();
+        write_ender_chest(&dir, PLAYER, &ender_chest()).unwrap();
     } else {
         write_containers(&dir, &[container(windows[0], vec![(4, stack("apple", 6))])]).unwrap();
     }
@@ -370,14 +378,11 @@ pub fn write(kind: &str, to: &Path) {
     }
     server.shutdown().unwrap();
 
-    fs::create_dir_all(to.join("players")).unwrap();
-    for from in [dir.clone(), dir.join("players")] {
-        for file in fs::read_dir(from).unwrap() {
-            let path = file.unwrap().path();
-            let name = path.strip_prefix(&dir).unwrap();
-            if path.is_file() && name != Path::new("session.lock") {
-                fs::copy(&path, to.join(name)).unwrap();
-            }
+    for name in files_of(&dir) {
+        if name != Path::new("session.lock") {
+            let to = to.join(&name);
+            fs::create_dir_all(to.parent().unwrap()).unwrap();
+            fs::copy(dir.join(&name), to).unwrap();
         }
     }
     let seen = serde_json::to_string_pretty(&seen).unwrap();

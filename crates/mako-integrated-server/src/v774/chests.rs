@@ -17,6 +17,7 @@ use super::save::{SavedContainerV774, SavedSlotV774, SavedStoveV774};
 
 pub const CHEST_SLOTS: usize = 27;
 pub const MAX_CONTAINERS: usize = 65_536;
+pub const ENDER_CHEST: &str = "ender_chest";
 
 pub type BlockKey = (i32, i32, i32);
 
@@ -39,6 +40,7 @@ impl Storage {
     pub fn title(self, block: &str) -> &'static str {
         match block {
             "barrel" => "container.barrel",
+            ENDER_CHEST => "container.enderchest",
             "hopper" => "container.hopper",
             "furnace" => "container.furnace",
             "blast_furnace" => "container.blast_furnace",
@@ -57,7 +59,7 @@ pub fn stores_items(block: &str) -> bool {
 
 /// Whether the block sounds and moves when it is looked into.
 pub fn has_lid(block: &str) -> bool {
-    block == "barrel" || is_box(block) || is_chest(block)
+    matches!(block, "barrel" | ENDER_CHEST) || is_box(block) || is_chest(block)
 }
 
 /// The `minecraft:menu` number of the window of a block.

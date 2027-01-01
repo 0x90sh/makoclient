@@ -31,6 +31,9 @@ pub const WEATHERED_COPPER_CHEST_OPEN: i32 = 381;
 pub const WEATHERED_COPPER_CHEST_CLOSE: i32 = 380;
 pub const OXIDIZED_COPPER_CHEST_OPEN: i32 = 383;
 pub const OXIDIZED_COPPER_CHEST_CLOSE: i32 = 382;
+/// From the packets of `1.21.11-own-ender-chests`.
+pub const ENDER_CHEST_OPEN: i32 = 553;
+pub const ENDER_CHEST_CLOSE: i32 = 552;
 pub const BARREL_OPEN: i32 = 141;
 pub const BARREL_CLOSE: i32 = 140;
 pub const SHULKER_BOX_OPEN: i32 = 1404;

@@ -70,3 +70,4 @@ red_bed facing=north|south|west|east occupied=false|true part=foot|head
 oak_sign rotation=0|8 waterlogged=false|true
 command_block conditional=false|true facing=north|up
 shulker_box facing=up|down|north|south|west|east
+ender_chest facing=north|south|west|east waterlogged=false|true
