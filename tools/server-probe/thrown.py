@@ -1167,7 +1167,7 @@ def main():
     server = oracle.Server(os.path.abspath(server_jar), root)
     failed = []
     try:
-        server.wait_for("Done (", 300)
+        server.wait_for("RCON running", 300)
         world = World(Rcon())
         world.root = root
         for rule in ("spawn_mobs", "advance_time", "advance_weather", "log_admin_commands", "spawn_phantoms"):
