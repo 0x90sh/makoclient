@@ -757,11 +757,39 @@ def search_cases():
     return out
 
 
-def search(probe):
+def same_distance(dice, reach, flat):
+    """Places that are equally far from the middle, in random order and far enough from each other."""
+    while True:
+        a, b, c = dice.randint(0, reach), dice.randint(0, reach), dice.randint(0, 6)
+        spots = set()
+        for dx, dz, dy in itertools.permutations((a, b, c)) if not flat else ((a, b, c), (b, a, c)):
+            for sx, sz, sy in itertools.product((1, -1), repeat=3):
+                spots.add((dx * sx, c if flat else dy * sy, dz * sz))
+        spots = sorted(spots)
+        dice.shuffle(spots)
+        out = []
+        for spot in spots:
+            if all(max(abs(p - q) for p, q in zip(spot, other)) > 8 for other in out):
+                out.append(spot)
+        if len(out) > 1:
+            return out[: dice.randint(2, 4)]
+
+
+def tie_cases():
+    dice = random.Random(77)
+    out = []
+    for number in range(260):
+        letter = "n" if number % 3 else "o"
+        spots = same_distance(dice, 12 if letter == "n" or number % 2 else 60, number % 4 != 0)
+        out.append((letter, 64, [(x, 64 + y, z, dice.choice("xz"), "one block") for x, y, z in spots], dice.randrange(16), dice.randrange(16)))
+    return out
+
+
+def search(probe, more=False):
     cases = []
     stone = 'Item:{id:"minecraft:stone",count:1},NoGravity:1b'
     counts = {"n": 0, "o": 0}
-    for letter, y, candidates in search_cases():
+    for letter, y, candidates, *shift in tie_cases() if more else search_cases():
         number = len(cases)
         near = {OVER: set(), NETHER: set()}
         i = counts[letter]
@@ -769,8 +797,11 @@ def search(probe):
         gap = 96 if letter == "n" else 56
         nx, nz = (i % 20 - 10) * gap + (0 if letter == "n" else 20000), (i // 20 - 5) * gap
         one, two = (OVER, NETHER) if letter == "n" else (NETHER, OVER)
+        if more:
+            # The middle is where the scale points to, anywhere in a chunk.
+            nx, nz = nx + shift[0], nz + shift[1]
         source = (nx * 8 + i % 8, y, nz * 8 + i // 8 % 8) if letter == "n" else (nx, y, nz)
-        target = (nx, y, nz) if letter == "n" else (nx * 8, y, nz * 8)
+        target = (nx, y, nz) if letter == "n" else (nx * 8 + 4 * more, y, nz * 8 + 4 * more)
         build = portal_commands(one, *source)
         near[one] |= around(source[0], source[2])
         for dx, cy, dz, axis, kind in candidates:
@@ -791,11 +822,12 @@ def search(probe):
             "to": two, "source": source, "placed": place, "target": target, "candidates": candidates,
             "build": build, "near": near, "go": summon(one, *place, "item", number, stone, "o" if letter == "n" else "n"),
         })
-    run = in_batches(probe, "search", cases, 100)
+    name = "search_more" if more else "search"
+    run = in_batches(probe, name, cases, 100)
 
     def measure():
         run()
-        probe.write("search", cases)
+        probe.write(name, cases)
 
     return measure
 
@@ -851,15 +883,48 @@ def create_cases():
     return out
 
 
-def create(probe):
+def more_create_cases(probe):
+    out = []
+    for letter in "no":
+        for axis in "xz":
+            for state in ("stone", "lava", "bedrock"):
+                for y in (64, 90):
+                    out.append((letter, (0, 0), y, axis, [(-20, 40, -20, 20, 79, 20, state), (-20, 80, -20, 20, 125, 20, state)], "solid"))
+    for y in (250, 311, 312, 313, 314, 315, 316, 317, 318, 319, -64, -63):
+        out.append(("o", (0, 0), 64, "x", [(0, y, 0, 8, y, 8, "stone")], "height"))
+    dice = random.Random(99)
+    for number in range(200):
+        letter, axis = "n" if number % 4 else "o", dice.choice("xz")
+        middle = 0 if letter == "n" else 4
+        boxes = []
+        for dx, dy, dz in same_distance(dice, 12, number % 4 != 1):
+            x, y, z = middle + dx, 64 + dy, middle + dz
+            a, b = (2, 1) if axis == "x" else (1, 2)
+            boxes.append((x - 1, y - 1, z - 1, x + a, y - 1, z + b, "stone"))
+        out.append((letter, (0, 0), 64, axis, boxes, "tie"))
+    # On what it can stand, and what it takes for air: every block in its first state.
+    with zipfile.ZipFile(probe.jars[1]) as jar:
+        folder = "assets/minecraft/blockstates/"
+        names = sorted(name[len(folder) : -5] for name in jar.namelist() if name.startswith(folder) and name.endswith(".json"))
+        tagged = json.loads(jar.read("data/minecraft/tags/block/replaceable.json"))["values"]
+    for name in names:
+        out.append(("n", (0, 0), 64, "x", [(-1, 60, -1, 2, 60, 1, name)], "ground " + name))
+    for name in names:
+        if "minecraft:" + name in tagged or any(part in name for part in ("air", "torch", "sapling", "carpet", "web", "button", "rail", "fungus", "roots", "void", "light", "portal")):
+            out.append(("n", (0, 0), 64, "x", [(-1, 60, -1, 2, 60, 1, "stone"), (-1, 61, -1, 2, 61, 1, name)], "cover " + name))
+    return out
+
+
+def create(probe, more=False):
     cases = []
     stone = 'Item:{id:"minecraft:stone",count:1},NoGravity:1b'
     counts = {"n": 0, "o": 0}
-    for letter, (dx, dz), y, axis, boxes, name in create_cases():
+    for letter, (dx, dz), y, axis, boxes, name in more_create_cases(probe) if more else create_cases():
         number = len(cases)
         i = counts[letter]
         counts[letter] += 1
-        nx, nz = (i % 24 - 12) * 80 + (-20000 if letter == "n" else 40000), (i // 24 - 8) * 80
+        gap = 64 if more else 80
+        nx, nz = (i % 24 - 12) * gap + (-20000 if letter == "n" else 40000), (i // 24 - 8) * gap
         one, two = (OVER, NETHER) if letter == "n" else (NETHER, OVER)
         if letter == "n":
             source, target = (nx * 8 + dx, y, nz * 8 + dz), (nx, y, nz)
@@ -893,11 +958,12 @@ def create(probe):
                     if before.get(at, AIR) != after.get(at, AIR)
                 }
 
-    run = in_batches(probe, "create", cases, 30, look)
+    name = "create_more" if more else "create"
+    run = in_batches(probe, name, cases, 30, look)
 
     def measure():
         run()
-        probe.write("create", cases)
+        probe.write(name, cases)
 
     return measure
 
@@ -1174,6 +1240,8 @@ PARTS = {
     "search": search,
     "create": create,
     "player": player,
+    "search_more": lambda probe: search(probe, True),
+    "create_more": lambda probe: create(probe, True),
 }
 
 
