@@ -1449,8 +1449,8 @@ mod tests {
                 .unwrap();
         }
         let mut screen = screen(dir.path());
-        screen.key(KeyCode::ArrowDown, None, SIZE.1);
-        screen.key(KeyCode::ArrowDown, None, SIZE.1);
+        screen.key(KeyCode::ArrowDown, None, Mods::default(), SIZE);
+        screen.key(KeyCode::ArrowDown, None, Mods::default(), SIZE);
         screen.press(centre_of(&screen, Button::Edit), SIZE);
         assert_eq!(screen.page, Page::Edit("Beta".into()));
         assert_eq!(
