@@ -23,6 +23,8 @@ use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 #[cfg(test)]
 mod block_tests;
 #[cfg(test)]
+mod chain_tests;
+#[cfg(test)]
 mod chat_tests;
 mod farm;
 mod happened;

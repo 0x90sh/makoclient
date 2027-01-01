@@ -5,7 +5,8 @@ use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, BlockRegistry, BlockState};
 
-use super::{Block, Cell, How, UNKNOWN, supports};
+use super::chain::SHAPES;
+use super::{Block, Cell, How, UNKNOWN, beside, supports};
 use crate::v774::drops::harvest_drop;
 use crate::v774::items::ItemDrop;
 use crate::v774::mob_sounds::SOUND_CATEGORY_BLOCKS;
@@ -96,6 +97,16 @@ impl Ground<'_> {
         let registry = self.registry();
         let water = is_wet(registry, state).then(|| registry.default_state("minecraft:water"));
         self.set(at, water.flatten().unwrap_or(AIR), How::ALL)
+    }
+
+    /// What `state` becomes at `at` when each of its six neighbours has been asked; it is not placed.
+    pub(in crate::v774) fn settled(&mut self, at: Cell, state: BlockState) -> BlockState {
+        SHAPES
+            .into_iter()
+            .fold(state, |state, side| match self.block(beside(at, side)) {
+                Some(there) => self.shaped(at, state, side, there),
+                None => state,
+            })
     }
 
     /// What a block wants to be after a shape update.

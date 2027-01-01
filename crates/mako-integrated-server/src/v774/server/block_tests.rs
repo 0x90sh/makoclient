@@ -14,10 +14,11 @@ use super::hostile_tests::{OWNER, command, joining};
 use super::tests::state_with;
 use super::*;
 use crate::save::GameMode;
+use crate::v774::block_ticks::Kind;
 
 #[allow(dead_code)]
 #[path = "../../../../mako-difftest/tests/block_log/mod.rs"]
-mod block_log;
+pub(super) mod block_log;
 #[allow(dead_code)]
 #[path = "../../../../mako-difftest/tests/game_blocks/mod.rs"]
 mod game_blocks;
@@ -43,8 +44,10 @@ pub(super) struct Stage {
     pub(super) state: State,
     _owner: Receiver<Vec<u8>>,
     scene: Value,
-    recorded: BlockLog,
+    pub(super) recorded: BlockLog,
     lines: Vec<String>,
+    /// Does what a command of the scene says.
+    pub(super) runs: fn(&mut Self, &str),
 }
 
 fn difftest() -> PathBuf {
@@ -155,6 +158,7 @@ impl Stage {
             scene,
             recorded,
             lines: serde_json::from_value(lines).unwrap(),
+            runs: Self::run,
         };
         stage.run("difficulty peaceful");
         stage.run("tp 0.5 4 0.5");
@@ -205,6 +209,12 @@ impl Stage {
         self.state.handle(Inbound::Packet(OWNER, payload.unwrap()));
     }
 
+    /// With families that only this test has.
+    pub(super) fn with(mut self, families: &[&'static dyn Kind]) -> Self {
+        self.state.world.ticks.learn(families);
+        self
+    }
+
     /// Only the first ticks of the scene.
     pub(super) fn until(mut self, ticks: u32) -> Self {
         let later = |line: &String| {
@@ -231,7 +241,7 @@ impl Stage {
                 for typed in action["commands"].as_array().into_iter().flatten() {
                     let typed = typed.as_str().unwrap();
                     self.state.world.log.command(typed);
-                    self.run(typed);
+                    (self.runs)(self, typed);
                     self.state.world.log.close();
                 }
             }

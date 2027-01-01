@@ -6,6 +6,7 @@
 //! from there. Everybody else changes blocks with `ServerWorld::change`.
 
 mod chain;
+mod commands;
 mod ground;
 mod happened;
 mod kinds;
@@ -203,6 +204,12 @@ impl BlockTicks {
         });
         self.blocks = blocks.collect();
         self.families = families;
+    }
+
+    /// Stand-ins for families that are not there yet.
+    #[cfg(test)]
+    pub(super) fn learn(&mut self, families: &[&'static dyn Kind]) {
+        self.teach([families, kinds::ALL].concat());
     }
 
     fn block_of(&self, state: BlockState) -> Block {

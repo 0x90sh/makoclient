@@ -17,7 +17,7 @@ const UPDATES: [Direction; 6] = [
     Direction::North,
     Direction::South,
 ];
-const SHAPES: [Direction; 6] = [
+pub(super) const SHAPES: [Direction; 6] = [
     Direction::West,
     Direction::East,
     Direction::North,

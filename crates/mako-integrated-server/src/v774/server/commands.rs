@@ -7,7 +7,7 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::slot::Slot;
-use mako_world_v774::{AIR, ItemEntry};
+use mako_world_v774::ItemEntry;
 
 use super::super::commands::{
     self, Clock, Command, Instead, Names, Place, Refusal, Sky, Who, compound, parse, string, text,
@@ -26,6 +26,13 @@ const MAX_GIVEN_STACKS: i32 = 100;
 const CLOCK_WRAP: i64 = 1 << 31;
 
 pub(super) type Answer = Result<Vec<Nbt>, Refusal>;
+
+/// The properties that the name of a block in a command has.
+pub(super) fn names_of_properties(block: &str) -> Vec<&str> {
+    let (_, listed) = block.split_once('[').unwrap_or_default();
+    let pairs = listed.split(',').filter_map(|pair| pair.split_once('='));
+    pairs.map(|(name, _)| name).collect()
+}
 
 pub(super) fn refuse(key: &str, with: Vec<Nbt>) -> Refusal {
     Refusal {
@@ -490,27 +497,22 @@ impl State {
                 let Some(before) = self.world.block(pos.x, pos.y, pos.z) else {
                     return Ok(Err(refuse("argument.pos.outofworld", Vec::new())));
                 };
-                // `destroy` breaks even the very same block and puts it there again.
-                let changes = |state: &u32| match instead {
-                    Instead::Replace => *state != before,
-                    Instead::Destroy => true,
-                    Instead::Keep => *state != before && before == AIR,
-                };
-                let Some(state) = self.block_state(&name).filter(changes) else {
-                    return Ok(Err(refuse("commands.setblock.failed", Vec::new())));
-                };
-                if instead == Instead::Destroy {
-                    let held = self.empty(pos);
-                    if let Some(peer) = self.peers.get_mut(&id) {
-                        peer.session.break_open(before, held, pos, out)?;
+                let set = self.block_state(&name).is_some_and(|state| {
+                    let (named, at) = (names_of_properties(&name), (pos.x, pos.y, pos.z));
+                    let set = self.world.command_sets(at, state, &named, instead);
+                    if set && instead != Instead::Destroy {
+                        self.forget_held(pos, before, state);
                     }
+                    set
+                });
+                self.send_happened();
+                if !set {
+                    return Ok(Err(refuse("commands.setblock.failed", Vec::new())));
                 }
-                self.forget_held(pos, before, state);
-                self.set_block(pos, state);
                 let with = at.map(Nbt::Int).to_vec();
                 one(tr("commands.setblock.success", with))
             }
-            Command::Fill(fill) => self.fill(id, &fill, out),
+            Command::Fill(fill) => Ok(self.fill(id, &fill)),
             Command::Summon(kind, place) => {
                 if self.mobs.difficulty() == Difficulty::Peaceful && kind.hostile() {
                     let key = "commands.summon.failed.peaceful";
