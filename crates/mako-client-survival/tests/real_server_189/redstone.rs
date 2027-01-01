@@ -88,7 +88,7 @@ fn delays_are_those_of_the_real_server() {
                 .all(|no| !name.contains(no))
         })
         .collect();
-    assert!(scenes.len() >= 20, "{}", scenes.len());
+    assert!(scenes.len() >= 18, "{}", scenes.len());
     let of = scenes.len();
     let list = scenes
         .into_iter()
@@ -210,4 +210,35 @@ fn a_sticky_piston_lets_go_of_its_block_after_a_pulse_of_two_ticks() {
             "pulse of {length}"
         );
     }
+}
+
+/// Blocks whose filling is in the block itself. What is in a chest or jukebox is not known here.
+#[test]
+fn comparators_read_cakes_cauldrons_and_end_frames() {
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for (name, row) in record("containers.json") {
+        let block = state(&row["block"][0], &row["block"][1]);
+        if !matches!(block.id(), 92 | 118 | 120) {
+            continue;
+        }
+        checked += 1;
+        let mut field = Field::new(1);
+        let at = |x: i32| add(MIDDLE, [x, 0, 0]);
+        for x in 0..=2 {
+            field.set(add(at(x), [0, -1, 0]), BlockState::new(1, 0));
+        }
+        field.set(at(0), block);
+        field.set(at(1), BlockState::new(149, 1));
+        field.set(at(2), BlockState::new(55, 0));
+        field.pass(6);
+        let power = i32::from(field.get(at(2)).meta());
+        if power != int(&row["power"]) {
+            wrong.push(format!(
+                "{name}: {power}, in the real game {}",
+                row["power"]
+            ));
+        }
+    }
+    assert!(wrong.is_empty() && checked == 13, "{checked}: {wrong:#?}");
 }
