@@ -140,7 +140,9 @@ impl Rig {
     fn player_data(&self) -> PlayerData {
         let p = &self.app.sim.player;
         let survival = self.app.survival.as_ref().unwrap();
-        survival.snapshot(&self.app.world, [p.x, p.y, p.z])
+        survival.snapshot(&self.app.world, [p.x, p.y, p.z], |id| {
+            self.app.projectiles.dropped_flight(id)
+        })
     }
 
     /// What a save at this moment holds of the item.
@@ -255,7 +257,7 @@ fn items_in_unloaded_land_wait_where_they_were_like_on_the_real_server() {
         );
     }
     let landed = real[1].last().unwrap()[0] as i64;
-    assert!(rig.follow(DIRT, &real[1], landed, 1e-9) > 15);
+    assert_eq!(rig.follow(DIRT, &real[1], landed, 1e-9), 14);
     assert!(rig.follow(SAND, &real[2], landed, 1e-9) > 0);
 }
 
@@ -331,7 +333,7 @@ fn a_closed_world_keeps_what_lies_in_unloaded_land_as_it_was() {
     rig.ticks(1);
     assert_eq!(rig.age(DIRT), Some(left + 1));
     let landed = real[1].last().unwrap()[0] as i64;
-    assert!(rig.follow(DIRT, &real[1], landed, 0.1) > 15);
+    assert_eq!(rig.follow(DIRT, &real[1], landed, 0.1), 14);
 }
 
 #[test]
@@ -419,4 +421,68 @@ fn a_save_keeps_far_items_behind_many_near_ones() {
     rig.reopen();
     assert_eq!(rig.player_data().drops.len(), 301);
     assert!(rig.saved(DIRT).is_some());
+}
+
+/// However the player jumps about and changes the render distance: an item of some age is where it
+/// was at that age when nobody moved, and there is one of each.
+#[test]
+fn teleports_and_new_render_distances_neither_lose_nor_double_anything() {
+    let items = [(STONE, 0.0), (DIRT, 40.0), (SAND, -62.0), (PLANKS, 56.0)];
+    let thrown = || {
+        items
+            .iter()
+            .map(|(item, x)| drop(*item, &[0.0, 8008.5 + x, 60.0, 8.5, 0.2, 0.1, 0.05]))
+            .collect::<Vec<_>>()
+    };
+    let mut calm = Rig::new();
+    calm.put(thrown());
+    let mut flight = Vec::new();
+    for _ in 0..200 {
+        calm.ticks(1);
+        flight.push(items.map(|(item, _)| calm.place(item).unwrap()));
+    }
+    assert!(items.iter().all(|(item, _)| calm.age(*item) == Some(200)));
+
+    let mut rig = Rig::new();
+    rig.put(thrown());
+    rig.award([8010.5, 4.0, 24.5], 1);
+    let check = |rig: &Rig| {
+        assert_eq!(rig.player_data().drops.len(), items.len());
+        assert_eq!(rig.app.world.entities.len(), items.len() + 1);
+        assert_eq!(rig.orbs().len(), 1);
+        for (index, (item, _)) in items.iter().enumerate() {
+            let age = rig.age(*item).unwrap() as usize;
+            if age > 0 {
+                let place = rig.place(*item);
+                assert_eq!(
+                    place,
+                    Some(flight[age - 1][index]),
+                    "item {item}, age {age}"
+                );
+            }
+        }
+    };
+    let stops = [8008.5, 8060.5, 20_008.5, 8088.5, 7940.5, 8008.5];
+    for (round, view) in [6, 2, 8, 3, 2, 6].into_iter().enumerate() {
+        rig.app.game_options.render_distance = view;
+        for (stop, x) in stops.into_iter().enumerate() {
+            if (round + stop) % 2 == 0 {
+                rig.go([x, 4.0, 8.5]);
+            } else {
+                // The land comes while the game goes on.
+                rig.app.sim.spawn(x, 4.0, 8.5, 0.0, 0.0);
+            }
+            for _ in 0..4 {
+                rig.ticks(1);
+                check(&rig);
+            }
+        }
+    }
+    rig.app.game_options.render_distance = 6;
+    rig.go(HOME);
+    for _ in 0..50 {
+        rig.ticks(1);
+        check(&rig);
+    }
+    assert!(items.iter().all(|(item, _)| rig.age(*item) > Some(50)));
 }

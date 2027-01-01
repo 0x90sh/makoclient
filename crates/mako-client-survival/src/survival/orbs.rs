@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use mako_physics::Aabb;
-use mako_world::{Entities, Entity, EntityKind, FixedPos};
+use mako_world::{Entities, Entity, EntityKind, FixedPos, World};
+
+use super::ground::Ground;
 
 const SIZES: [i32; 11] = [2477, 1237, 617, 307, 149, 73, 37, 17, 7, 3, 1];
 const FIRST_ID: i32 = 0x5800_0000;
@@ -42,6 +44,7 @@ pub struct OrbField {
 struct Orb {
     value: i32,
     age: u32,
+    waits: bool,
 }
 
 fn fixed(value: f64) -> i32 {
@@ -81,8 +84,28 @@ impl OrbField {
         }
         entities.set_velocity(id, motion.map(velocity));
         self.next += 1;
-        self.by_id.insert(id, Orb { value, age: 0 });
+        self.by_id.insert(
+            id,
+            Orb {
+                value,
+                age: 0,
+                waits: false,
+            },
+        );
         true
+    }
+
+    /// Decides which orbs wait in the next tick.
+    pub fn settle(
+        &mut self,
+        world: &World,
+        ground: &Ground,
+        place_of: impl Fn(i32) -> Option<[f64; 3]>,
+    ) {
+        for (id, orb) in &mut self.by_id {
+            let at = place_of(*id).or_else(|| entity_position(&world.entities, *id));
+            orb.waits = at.is_some_and(|at| !ground.ticks(world, at));
+        }
     }
 
     pub fn tick(
@@ -101,6 +124,9 @@ impl OrbField {
             let Some(orb) = self.by_id.get_mut(&id) else {
                 continue;
             };
+            if orb.waits {
+                continue;
+            }
             orb.age += 1;
             if orb.age >= DESPAWN_TICKS {
                 gone.push(id);

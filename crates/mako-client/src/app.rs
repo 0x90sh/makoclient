@@ -410,6 +410,8 @@ pub struct App {
     own_death: f32,
     animator: Animator,
     projectiles: Projectiles,
+    /// Where the items of an own world tick, as of the last tick of the game.
+    ground: survival::Ground,
     skins_loaded: bool,
     mobs_loaded: bool,
     glint_clock: f32,
@@ -2012,6 +2014,7 @@ impl App {
             own_death: 0.0,
             animator: Animator::default(),
             projectiles: Projectiles::default(),
+            ground: survival::Ground::default(),
             skins_loaded: false,
             mobs_loaded: false,
             glint_clock: 0.0,
@@ -3275,7 +3278,9 @@ impl App {
             .survival
             .as_ref()
             .map_or_else(PlayerData::default, |survival| {
-                survival.snapshot(&self.world, sample.position)
+                survival.snapshot(&self.world, sample.position, |id| {
+                    self.projectiles.dropped_flight(id)
+                })
             });
         data.mobs = Some(self.mobs.saved(sample.position));
         let tiles = self
@@ -3416,6 +3421,7 @@ impl App {
         self.custom_labels.clear();
         self.animator.clear();
         self.projectiles.clear();
+        self.ground = survival::Ground::default();
         self.sounds.reset();
         self.particles.clear();
         self.self_model.clear();
@@ -4510,6 +4516,11 @@ impl App {
         let block_ticks = &mut self.block_ticks;
         let local = self.sandbox.is_some();
         let projectiles = &self.projectiles;
+        let view = self.game_options.singleplayer_view();
+        let ground = &mut self.ground;
+        if !self.sim.ready(&self.world) {
+            *ground = survival::Ground::default();
+        }
         let held = self.attack_held && !camera_captured;
         let vehicle = self.vehicle;
         self.sim.ride = self
@@ -4663,6 +4674,9 @@ impl App {
                         }
                     }
                     if let Some(survival) = survival {
+                        *ground = survival::Ground::around([player.x, player.z], view);
+                        survival
+                            .settle_ground(world, ground, |id| projectiles.dropped_position(id));
                         let picked = survival.tick(world, player, |id| {
                             projectiles.sample(id).map(|sample| sample.position)
                         });
@@ -10312,7 +10326,9 @@ impl App {
             let p = &self.sim.player;
             crate::projectiles::own_hit_box(self.own_id(), [p.x, p.y, p.z], self.gamemode == 1)
         });
-        self.projectiles.advance(dt, &self.world, own_pull, own_box);
+        let ground = self.sandbox.is_some().then_some(self.ground);
+        self.projectiles
+            .advance(dt, &self.world, own_pull, own_box, ground);
         self.flights.advance(dt);
     }
 
@@ -12672,7 +12688,7 @@ mod tests {
         let mut projectiles = Projectiles::default();
         let tick = |sim: &mut Sim, world: &mut mako_world::World, projectiles: &mut Projectiles| {
             projectiles.sync(&world.entities);
-            projectiles.advance(TICK_SECONDS as f32, world, None, None);
+            projectiles.advance(TICK_SECONDS as f32, world, None, None, None);
             sim.ride_anchor = projectiles.dropped_position(ASTRAL_ITEM);
             let mut packet = None;
             sim.advance(world, TICK_SECONDS as f32, &Input::default(), |phase| {
