@@ -352,3 +352,5 @@ the server does not count it as over the border, our way to write the line gives
 Next (job exact): constants that are equal to the border in one way of writing and not in another, for the two lines (10 ways) and
 for the spread (4 ways); values exactly on 0.4, 0.8, 0.3, -0.225 and 0.9, as double and as float. Job check2: three new seeds, three settings, not
 looked at before the ways are fixed.
+
+## 2027-01-01 22:44 Table of job exact (run 53202541854): `states_run53202541854.npz`, before the comparison with the ways of writing. Job check2 not opened.
