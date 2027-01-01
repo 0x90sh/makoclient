@@ -1,0 +1,55 @@
+{
+ "name": "plates_gone",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-29, 2, -7], "to": [7, 10, 8], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-28, 3, 6], "to": [-27, 3, 6], "state": "minecraft:stone"},
+  {"from": [-28, 2, 6], "to": [-28, 2, 6], "state": "minecraft:redstone_lamp"},
+  {"from": [-27, 4, 6], "to": [-27, 4, 6], "state": "minecraft:redstone_lamp"},
+  {"from": [-28, 5, 6], "to": [-28, 5, 6], "state": "minecraft:glass"},
+  {"from": [-28, 3, 7], "to": [-28, 3, 7], "state": "minecraft:redstone_lamp"},
+  {"from": [-24, 3, 6], "to": [-23, 3, 6], "state": "minecraft:stone"},
+  {"from": [-24, 2, 6], "to": [-24, 2, 6], "state": "minecraft:redstone_lamp"},
+  {"from": [-23, 4, 6], "to": [-23, 4, 6], "state": "minecraft:redstone_lamp"},
+  {"from": [-24, 5, 6], "to": [-24, 5, 6], "state": "minecraft:glass"},
+  {"from": [-24, 3, 7], "to": [-24, 3, 7], "state": "minecraft:redstone_lamp"},
+  {"from": [-20, 3, 6], "to": [-19, 3, 6], "state": "minecraft:stone"},
+  {"from": [-20, 2, 6], "to": [-20, 2, 6], "state": "minecraft:redstone_lamp"},
+  {"from": [-19, 4, 6], "to": [-19, 4, 6], "state": "minecraft:redstone_lamp"},
+  {"from": [-20, 5, 6], "to": [-20, 5, 6], "state": "minecraft:glass"},
+  {"from": [-20, 3, 7], "to": [-20, 3, 7], "state": "minecraft:redstone_lamp"},
+  {"from": [-16, 3, 6], "to": [-15, 3, 6], "state": "minecraft:stone"},
+  {"from": [-16, 2, 6], "to": [-16, 2, 6], "state": "minecraft:redstone_lamp"},
+  {"from": [-15, 4, 6], "to": [-15, 4, 6], "state": "minecraft:redstone_lamp"},
+  {"from": [-16, 5, 6], "to": [-16, 5, 6], "state": "minecraft:glass"},
+  {"from": [-16, 3, 7], "to": [-16, 3, 7], "state": "minecraft:redstone_lamp"},
+  {"from": [-12, 3, 6], "to": [-11, 3, 6], "state": "minecraft:stone"},
+  {"from": [-12, 2, 6], "to": [-12, 2, 6], "state": "minecraft:redstone_lamp"},
+  {"from": [-11, 4, 6], "to": [-11, 4, 6], "state": "minecraft:redstone_lamp"},
+  {"from": [-12, 5, 6], "to": [-12, 5, 6], "state": "minecraft:glass"},
+  {"from": [-12, 3, 7], "to": [-12, 3, 7], "state": "minecraft:redstone_lamp"}
+ ],
+ "block_log": {
+  "box": [-29, 1, 5, -10, 6, 8],
+  "ticks": 30,
+  "updates": true,
+  "at": [
+   {"tick": 5, "commands": ["setblock -28 4 6 minecraft:stone_pressure_plate[powered=true]", "setblock -24 4 6 minecraft:stone_pressure_plate[powered=true]", "setblock -20 4 6 minecraft:light_weighted_pressure_plate[power=5]", "setblock -16 4 6 minecraft:tripwire_hook[attached=true,facing=north,powered=true]", "setblock -12 4 6 minecraft:tripwire_hook[attached=true,facing=north,powered=true]"]},
+   {"tick": 6, "commands": ["setblock -28 5 6 minecraft:tinted_glass", "setblock -24 5 6 minecraft:tinted_glass", "setblock -20 5 6 minecraft:tinted_glass", "setblock -16 5 6 minecraft:tinted_glass", "setblock -12 5 6 minecraft:tinted_glass"]},
+   {"tick": 15, "commands": ["setblock -28 4 6 minecraft:air", "setblock -24 4 6 minecraft:stone_pressure_plate", "setblock -20 4 6 minecraft:air", "setblock -16 4 6 minecraft:air", "setblock -12 4 6 minecraft:stone"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 35, "keys": ""}
+ ]
+}
