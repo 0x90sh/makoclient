@@ -28,7 +28,7 @@ pub struct BlockLog {
 
 #[derive(Debug)]
 pub struct Entry {
-    /// The server tick it happened in, or after when it is not inside a `Tick`. The first one is 1.
+    /// The server tick it happened in, or after when it is not inside a `Tick`. The first one is 1; 0 is before it.
     pub tick: u32,
     /// The entry it happened in: what caused it.
     pub inside: Option<usize>,
@@ -117,7 +117,9 @@ pub fn recording(scene: &str) -> Result<BlockLog> {
         .join("traces/1.21.11-block-changes")
         .join(format!("{scene}.block-log.json"));
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    BlockLog::parse(&text).map_err(|e| format!("{scene}: {e}").into())
+    let log = BlockLog::parse(&text).map_err(|e| format!("{scene}: {e}"))?;
+    log.check().map_err(|e| format!("{scene}: {e}"))?;
+    Ok(log)
 }
 
 impl BlockLog {
@@ -141,10 +143,30 @@ impl BlockLog {
         })
     }
 
-    /// Every change in order, with its tick.
+    /// Plays the changes from `start`: each has to find the state it replaces, and `end` has to come out.
+    pub fn check(&self) -> Result {
+        let mut now = self.start.clone();
+        for (tick, set) in self.changes() {
+            if state_at(&now, set.pos) != set.old {
+                return Err(format!("tick {tick}: {:?} was not {}", set.pos, set.old).into());
+            }
+            put(&mut now, set);
+        }
+        if now != self.end {
+            return Err("the changes do not lead to the last blocks".into());
+        }
+        Ok(())
+    }
+
+    pub fn holds(&self, pos: Pos) -> bool {
+        let [low, high] = self.area;
+        (0..3).all(|i| (low[i]..=high[i]).contains(&pos[i]))
+    }
+
+    /// Every change in the box in order, with its tick. A change outside it is only in `entries`, as a cause.
     pub fn changes(&self) -> impl Iterator<Item = (u32, &Set)> {
         self.entries.iter().filter_map(|entry| match &entry.what {
-            What::Set(set) if !set.refused => Some((entry.tick, set)),
+            What::Set(set) if !set.refused && self.holds(set.pos) => Some((entry.tick, set)),
             _ => None,
         })
     }
