@@ -42,7 +42,7 @@ SKIP = {0x2C, 0x2F, 0x25, 0x0B, 0x0C, 0x2B, 0x33, 0x34, 0x36, 0x51, 0x23, 0x63}
 class Player:
     def __init__(self, name, out):
         self.name, self.log, self.lock = name, open(os.path.join(out, f"{name}.jsonl"), "a"), threading.Lock()
-        self.entities, self.pos, self.sequence, self.open = {}, None, 0, True
+        self.entities, self.pos, self.sequence, self.open, self.view = {}, None, 0, True, (0.0, 0.0)
         self.conn = guest.Guest(("127.0.0.1", PORT), {"events": []})
         self.conn.send(0x00, guest.varint(guest.PROTOCOL) + guest.string("localhost") + struct.pack(">H", PORT) + guest.varint(2))
         self.conn.send(0x00, guest.string(name) + bytes(16))
@@ -107,9 +107,10 @@ class Player:
         self.conn.send(0x34, struct.pack(">h", slot))
 
     def use(self):
-        self.conn.send(0x40, guest.varint(0) + self.next() + struct.pack(">ff", 0.0, 0.0))
+        self.conn.send(0x40, guest.varint(0) + self.next() + struct.pack(">ff", *self.view))
 
     def look(self, yaw, pitch):
+        self.view = (yaw, pitch)
         self.conn.send(0x1F, struct.pack(">ffB", yaw, pitch, 1))
 
     def use_on(self, x, y, z, face=1):
@@ -403,9 +404,10 @@ def trees(jars, work, out):
 
 def triggers(jars, work, out):
     kinds = ("tick location slept_in_bed placed_block consume_item item_used_on_block filled_bucket player_killed_entity entity_killed_player player_hurt_entity entity_hurt_player killed_by_arrow bred_animals tame_animal player_interacted_with_entity changed_dimension effects_changed started_riding using_item recipe_crafted recipe_unlocked enter_block item_durability_changed used_totem summoned_entity fall_from_height levitation target_hit nether_travel shot_crossbow any_block_use default_block_use inventory_changed").split()
+    needs = {"recipe_crafted": {"recipe_id": "minecraft:oak_planks"}, "recipe_unlocked": {"recipe": "minecraft:piston"}}
     files, fast = {}, {"tick", "location", "enter_block", "using_item", "levitation"}
     for kind in kinds:
-        files[f"data/mako/advancement/on/{kind}.json"] = {"criteria": {"c": {"trigger": "minecraft:" + kind}}, "rewards": {"function": f"mako:on/{kind}"}}
+        files[f"data/mako/advancement/on/{kind}.json"] = {"criteria": {"c": {"trigger": "minecraft:" + kind, "conditions": needs.get(kind, {})}}, "rewards": {"function": f"mako:on/{kind}"}}
         say = f'execute store result score #t mako run time query gametime\ntellraw @s ["MK {kind} ",{{"score":{{"name":"#t","objective":"mako"}}}}]\n'
         files[f"data/mako/function/on/{kind}.mcfunction"] = say + (f"execute if score #{kind} mako matches 1 run " if kind in fast else "") + f"advancement revoke @s only mako:on/{kind}\n"
     world = World(jars, work, out, "triggers", files)
@@ -467,9 +469,17 @@ def triggers(jars, work, out):
         step("chest", "setblock 1 -60 3 chest", "item replace entity Bot hotbar.0 with air")
         act("open chest", lambda: bot.use_on(1, -60, 3))
         bot.close_window(1)
-        step("empty bucket", "setblock -2 -61 0 water", "item replace entity Bot hotbar.0 with bucket")
-        bot.pos and bot.look(90.0, 45.0)
+        step("a table in the chest", "item replace block 1 -60 3 container.0 with crafting_table")
+        act("open chest", lambda: bot.use_on(1, -60, 3))
+        act("take it by shift", lambda: bot.click(0, 0, 1, 2))
+        bot.close_window(2)
+        step("chest with a loot table", "setblock 1 -60 3 air", 'setblock 1 -60 3 chest{LootTable:"minecraft:chests/simple_dungeon"}')
+        act("open chest", lambda: bot.use_on(1, -60, 3))
+        bot.close_window(3)
+        step("empty bucket", "setblock 0 -61 1 water", "item replace entity Bot hotbar.0 with bucket")
+        bot.look(0.0, 60.0)
         act("fill", bot.use)
+        bot.look(0.0, 0.0)
         step("cows", "summon cow 2 -60 -2 {NoAI:1b,Tags:[a]}", "item replace entity Bot hotbar.0 with wheat 10")
         first = bot.entities and max(bot.entities.values())
         step("cow two", "summon cow 2 -60 -2.5 {Tags:[a]}")
@@ -490,8 +500,8 @@ def triggers(jars, work, out):
         act("look through", bot.use, wait=0.6)
         act("stop", bot.release)
         step("off", "scoreboard players set #using_item mako 0")
-        step("bed", "time set midnight", "setblock -3 -60 1 red_bed[part=foot,facing=south]", "setblock -3 -60 2 red_bed[part=head,facing=south]", "item replace entity Bot hotbar.0 with air")
-        act("sleep", lambda: bot.use_on(-3, -60, 1), wait=3)
+        step("bed", "time set midnight", "setblock -1 -60 1 red_bed[part=foot,facing=south]", "setblock -1 -60 2 red_bed[part=head,facing=south]", "item replace entity Bot hotbar.0 with air")
+        act("sleep", lambda: bot.use_on(-1, -60, 1), wait=7)
         bot.conn.send(0x29, guest.varint(0) + guest.varint(0) + guest.varint(0))
         step("awake", "time set noon", "tp Bot 0.5 -60 0.5", wait=1.5)
         step("water on", "scoreboard players set #enter_block mako 1", "advancement revoke Bot only mako:on/enter_block", "setblock 0 -60 0 water", wait=1)
@@ -511,9 +521,15 @@ def triggers(jars, work, out):
         step("bow", "kill @e[type=!player]", "fill 0 -60 4 0 -57 4 target", "item replace entity Bot hotbar.0 with bow", "item replace entity Bot hotbar.1 with arrow 5", "tp Bot 0.5 -60 0.5 0 0")
         act("draw", bot.use, wait=1.3)
         act("shoot", bot.release, wait=2)
-        step("zombie for the bow", "setblock 0 -60 4 air", "fill 0 -60 4 0 -57 4 air", "summon zombie 0.5 -60 4.5 {NoAI:1b,Silent:1b,Health:1f}")
+        step("zombie for the bow", "setblock 0 -60 4 air", "fill 0 -60 4 0 -57 4 air", "summon pig 0.5 -59 4.5 {NoAI:1b,Silent:1b,Health:1f}")
         act("draw", bot.use, wait=1.3)
         act("shoot", bot.release, wait=2)
+        step("crossbow", "summon pig 0.5 -59 4.5 {NoAI:1b,Silent:1b,Health:1f}", 'item replace entity Bot hotbar.0 with crossbow[charged_projectiles=[{id:"minecraft:arrow"}]]')
+        act("shoot", bot.use, wait=2)
+        step("levitation", "scoreboard players set #levitation mako 1", "advancement revoke Bot only mako:on/levitation", "effect give Bot levitation 1", wait=1.5)
+        step("off", "scoreboard players set #levitation mako 0")
+        for tab in ("story/root", "story/root", "adventure/root"):
+            act(f"seen {tab}", lambda: bot.seen("minecraft:" + tab), wait=0.3)
         step("height", "kill @e[type=!player]", "gamerule fall_damage false", "tp Bot 20.5 20 0.5", wait=1)
         x, y, z = bot.pos
         bot.mark("falls")
@@ -524,7 +540,9 @@ def triggers(jars, work, out):
             bot.move(x, y, z, y == -60.0)
             time.sleep(0.05)
         time.sleep(1)
-        step("nether", "execute in minecraft:the_nether run tp Bot 0 100 0", wait=2)
+        step("nether floor", "effect clear Bot", "execute in minecraft:the_nether run forceload add 0 0", wait=5)
+        step("air", "execute in minecraft:the_nether run fill -2 99 -2 2 103 2 air", "execute in minecraft:the_nether run fill -2 99 -2 2 99 2 stone")
+        step("nether", "execute in minecraft:the_nether run tp Bot 0.5 100 0.5", wait=3)
         step("back", "execute in minecraft:overworld run tp Bot 80.5 -60 0.5", wait=2)
         step("killer", "summon zombie 82 -60 2 {NoAI:1b,Silent:1b,Tags:[k]}")
         step("killed by a zombie", "damage Bot 1000 mob_attack by @e[tag=k,limit=1]", wait=1.5)
