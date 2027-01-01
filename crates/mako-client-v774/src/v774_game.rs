@@ -11270,18 +11270,31 @@ impl Game {
         self.say_copy_failure();
         if self.worlds.is_some() {
             let scale = self.shot_scale();
-            for &(x, y) in &frame.clicks {
+            for (x, y) in std::mem::take(&mut frame.clicks) {
                 let (size, _) = self.gui_geometry();
                 self.cursor = (x * scale, y * scale);
                 if let Some(worlds) = &mut self.worlds {
-                    worlds.press((x, y), size);
-                    worlds.release();
+                    if !(frame.click_shift && worlds.point_at((x, y), size, true)) {
+                        worlds.press((x, y), size);
+                    }
                 }
             }
-            for (code, text, mods) in &frame.keys {
+            for drag in std::mem::take(&mut frame.drags) {
                 let (size, _) = self.gui_geometry();
                 if let Some(worlds) = &mut self.worlds {
-                    worlds.key(*code, text.as_deref(), *mods, size);
+                    match drag {
+                        Some(at) => worlds.drag(at, size),
+                        None => worlds.release(),
+                    }
+                }
+            }
+            if let Some(text) = &frame.clipboard {
+                crate::v774_edit::set_clipboard(text);
+            }
+            for (code, text, mods) in std::mem::take(&mut frame.keys) {
+                let (size, _) = self.gui_geometry();
+                if let Some(worlds) = &mut self.worlds {
+                    worlds.key(code, text.as_deref(), mods, size);
                 }
             }
         }
@@ -13603,10 +13616,14 @@ impl Game {
                 if self.worlds.is_some() {
                     if pressed && button == MouseButton::Left {
                         let (size, cursor) = self.gui_geometry();
-                        let action = self
-                            .worlds
-                            .as_mut()
-                            .map_or(WorldAction::None, |worlds| worlds.press(cursor, size));
+                        let shift = self.shift;
+                        let action = self.worlds.as_mut().map_or(WorldAction::None, |worlds| {
+                            if shift && worlds.point_at(cursor, size, true) {
+                                WorldAction::None
+                            } else {
+                                worlds.press(cursor, size)
+                            }
+                        });
                         self.world_action(action, event_loop);
                     } else if button == MouseButton::Left
                         && let Some(worlds) = &mut self.worlds

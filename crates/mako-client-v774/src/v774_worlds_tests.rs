@@ -6,7 +6,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::*;
-use crate::v774_edit::clipboard;
+use crate::v774_edit::{clipboard, set_clipboard};
 
 const WINDOW: (u32, u32) = (854, 480);
 const SIZE: (f32, f32) = (427.0, 240.0);
@@ -71,7 +71,7 @@ fn act(screen: &mut WorldScreen, ui: &Value) {
         shift: held("shift"),
     };
     if let Some(text) = ui["clipboard"].as_str() {
-        clipboard(Some(text));
+        set_clipboard(text);
     } else if let Some(text) = ui["text"].as_str() {
         for letter in text.chars() {
             let letter = letter.to_string();
@@ -127,7 +127,7 @@ fn typed_differently(scene: &str, until: i64) -> Vec<String> {
         if let Some(text) = done["clipboard"].as_str() {
             copied = Some(text.to_owned());
         }
-        let ours = clipboard(None);
+        let ours = clipboard();
         if copied.as_ref().is_some_and(|copied| *copied != ours) {
             differences.push(format!("{tick} {done}: copied {ours:?}, real {copied:?}"));
         }
@@ -191,4 +191,55 @@ fn a_click_into_the_seed_puts_the_cursor_before_the_letter_under_it() {
     let x = field.x + 4.0 + width("on") + width("e") * 4.0 / 6.0;
     screen.press((x, y), SIZE);
     assert_eq!(screen.typed(), Some(("one two three".into(), 2)));
+}
+
+/// `a2_seed`, its `41_click_on` to `44_beside_typed`, with each spot as its letter and how far into it.
+#[test]
+fn shift_and_a_click_or_dragging_selects_like_in_the_real_client() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut screen = open(dir.path(), &Value::Array(Vec::new()));
+    click_tab(&mut screen, 1);
+    let field = seed_field(SIZE);
+    let y = field.y + 10.0;
+    screen.press((field.x + field.w / 2.0, y), SIZE);
+    screen.key(KeyCode::KeyQ, Some("one two three"), Mods::default(), SIZE);
+    let mut ui = Ui::new();
+    ui.begin(WINDOW.0, WINDOW.1, 2.0);
+    let textures = ContainerTextures::empty();
+    screen.draw(&mut ui, (0.0, 0.0), &Lang::new(), &textures, false);
+    let mut spot = |letter: usize, into: f32| {
+        let size = crate::v774_containers::TEXT_SIZE;
+        let mut width = |text: &str| ui.text_width(text, size, Weight::Regular);
+        let text = "one two three";
+        let before: f32 = text[..letter]
+            .chars()
+            .map(|c| width(c.encode_utf8(&mut [0; 4])))
+            .sum();
+        (
+            field.x + 4.0 + before + width(&text[letter..=letter]) * into,
+            y,
+        )
+    };
+    let typed = |screen: &WorldScreen, cursor| {
+        assert_eq!(screen.typed(), Some(("one two three".into(), cursor)));
+    };
+    screen.press(spot(2, 4.0 / 6.0), SIZE);
+    screen.release();
+    assert!(screen.point_at(spot(6, 2.0 / 6.0), SIZE, true));
+    typed(&screen, 6);
+    screen.press(spot(1, 0.1), SIZE);
+    typed(&screen, 1);
+    screen.drag(spot(5, 3.0 / 6.0), SIZE);
+    typed(&screen, 5);
+    screen.release();
+    screen.drag(spot(9, 0.5), SIZE);
+    typed(&screen, 5);
+    screen.press((SIZE.0 / 2.0 + 200.0, 140.0), SIZE);
+    screen.key(KeyCode::KeyQ, Some("W"), Mods::default(), SIZE);
+    assert_eq!(screen.typed(), Some(("oWwo three".into(), 2)));
+}
+
+fn click_tab(screen: &mut WorldScreen, index: usize) {
+    let rect = tab_rect(SIZE.0, index);
+    screen.press((rect.x + 5.0, rect.y + 5.0), SIZE);
 }

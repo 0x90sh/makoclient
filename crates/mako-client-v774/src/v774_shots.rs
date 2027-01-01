@@ -390,6 +390,8 @@ pub struct Frame {
     pub clicks: Vec<(f32, f32)>,
     /// A held mouse on a screen without a panel: moved to a spot, or (`None`) let go.
     pub drags: Vec<Option<(f32, f32)>>,
+    /// The oracle's `ui.clipboard`: what another program put there.
+    pub clipboard: Option<String>,
     /// Left clicks on the inventory or crafting screen at positions relative to its panel's
     /// top left corner (the oracle's `ui.x` and `ui.y` there), for scenarios with `harness_recipes`.
     pub panel_clicks: Vec<(f32, f32)>,
@@ -579,6 +581,7 @@ struct Timed {
     hover: Option<(f32, f32)>,
     /// `ui.key` (a GLFW key code) or `ui.text`.
     key: Option<(winit::keyboard::KeyCode, Option<String>, Mods)>,
+    clipboard: Option<String>,
     /// `ui.press`: keys pressed one after the other.
     presses: Vec<(winit::keyboard::KeyCode, Option<String>, Mods)>,
     /// `ui.scroll`: wheel notches for the open server screen.
@@ -1583,6 +1586,7 @@ impl Shots {
                     .and_then(glfw_key)
                     .map(|k| (k, None, mods))
             };
+            let clipboard = event["ui"]["clipboard"].as_str().map(str::to_string);
             let scroll = event["ui"]["scroll"].as_f64().map(|v| v.round() as i32);
             let inputs = game_inputs(&event["ui"]);
             let presses: Vec<_> = event["ui"]["press"]
@@ -1694,6 +1698,7 @@ impl Shots {
                 || drag.is_some()
                 || hover.is_some()
                 || key.is_some()
+                || clipboard.is_some()
                 || !presses.is_empty()
                 || !inputs.is_empty()
                 || !window_slots.is_empty()
@@ -1726,6 +1731,7 @@ impl Shots {
                     close_screens,
                     hover,
                     key,
+                    clipboard,
                     presses,
                     scroll,
                     inputs,
@@ -2462,6 +2468,9 @@ impl Shots {
                 self.panel_hover =
                     (self.recipes && !centered && !self.window_opened).then_some((x, y));
             }
+            if let Some(text) = self.events[self.next_event - 1].clipboard.take() {
+                frame.clipboard = Some(text);
+            }
             if let Some(key) = self.events[self.next_event - 1].key.take() {
                 frame.keys.push(key);
             }
@@ -2725,6 +2734,7 @@ fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
     use winit::keyboard::KeyCode;
     Some(match code {
         65 => KeyCode::KeyA,
+        67 => KeyCode::KeyC,
         256 => KeyCode::Escape,
         258 => KeyCode::Tab,
         32 => KeyCode::Space,
@@ -2743,6 +2753,8 @@ fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
         70 => KeyCode::KeyF,
         71 => KeyCode::KeyG,
         81 => KeyCode::KeyQ,
+        86 => KeyCode::KeyV,
+        88 => KeyCode::KeyX,
         266 => KeyCode::PageUp,
         267 => KeyCode::PageDown,
         262 => KeyCode::ArrowRight,
