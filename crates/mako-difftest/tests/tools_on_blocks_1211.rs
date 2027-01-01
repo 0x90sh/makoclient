@@ -1,9 +1,13 @@
 //! What hoes, axes, shovels, shears and honeycomb do to blocks in an own world, against the real
 //! 1.21.11 server (`traces/1.21.11-tools-on-blocks`, asked by `tools/server-probe/hands.py`).
 
+use mako_integrated_server::v774::Output;
 use mako_physics_v774::click;
 use mako_protocol::packet::{Packet, packet_id};
+use mako_protocol::v774::entities::serverbound::{CloseContainer, ContainerClick};
 use mako_protocol::v774::play::clientbound::BlockUpdate;
+use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::slot::clientbound::ContainerSetContent;
 use mako_world_v774::AIR;
 use serde_json::{Value, json};
 
@@ -18,7 +22,7 @@ const THROWS: usize = 200;
 #[test]
 fn tools_change_blocks_as_on_a_real_server() -> Result {
     let (clicks, wrong) = differences(&mut OwnWorld::new()?, CLICKS)?;
-    assert!(clicks > 800, "{clicks}");
+    assert!(clicks > 3_000, "{clicks}");
     assert!(wrong.is_empty(), "{}", report(clicks, &wrong));
     Ok(())
 }
@@ -198,5 +202,66 @@ fn both_halves_of_a_chest_are_waxed_at_once() -> Result {
         format!("minecraft:waxed_copper_chest[facing=north,type={half},waterlogged=false]")
     };
     assert_eq!(told, [chest("left"), chest("right")]);
+    Ok(())
+}
+
+#[test]
+fn a_chest_keeps_what_is_in_it() -> Result {
+    let mut own = OwnWorld::new()?;
+    let click = |name: &str, sneak: bool| {
+        json!({
+            "blocks": {
+                "0 0 0": format!("{name}[facing=north,type=left]"),
+                "1 0 0": format!("{name}[facing=north,type=right]"),
+            },
+            "item": "honeycomb 3",
+            "sneak": sneak,
+        })
+    };
+    let opened = own.answer(&click("copper_chest", false))?;
+    let (id, state_id, _) = contents(&opened)?;
+    // Shift and a click on the first slot of the hotbar, below 54 of the chest and 27 of the player.
+    own.send(&ContainerClick {
+        container_id: id,
+        state_id,
+        slot: 81,
+        button: 0,
+        mode: 1,
+        changed_slots: Vec::new(),
+        cursor: None,
+    })?;
+    own.send(&CloseContainer { container_id: id })?;
+    assert_eq!(own.held_item(), "air");
+    let waxed = own.click(&click("copper_chest", true))?;
+    assert_eq!(waxed.changes.len(), 2, "{waxed:?}");
+    assert!(waxed.drops.is_empty());
+    let (_, _, items) = contents(&own.answer(&click("waxed_copper_chest", false))?)?;
+    let kept: i32 = items[..54].iter().map(|stack| stack.count).sum();
+    assert_eq!(kept, 3);
+    Ok(())
+}
+
+/// The window that a click opened: its number, its state and what is in it.
+fn contents(out: &Output) -> Result<(i32, i32, Vec<Slot>)> {
+    for payload in &out.own {
+        if packet_id(payload)? == ContainerSetContent::ID {
+            let window = ContainerSetContent::decode(payload)?;
+            return Ok((window.container_id, window.state_id, window.items));
+        }
+    }
+    Err("no window".into())
+}
+
+/// Cave vines with berries answer the click themselves: shears do not stop them from growing.
+#[test]
+fn shears_do_not_cut_vines_with_berries() -> Result {
+    let mut own = OwnWorld::new()?;
+    let case = json!({ "blocks": { "0 0 0": "cave_vines[age=3,berries=true]" }, "item": "shears" });
+    let found = own.click(&case)?;
+    assert!(
+        found.changes.values().all(|state| state.contains("age=3")),
+        "{found:?}"
+    );
+    assert_eq!(found.hands[0], json!(["shears", 1, 0]));
     Ok(())
 }
