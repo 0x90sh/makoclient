@@ -89,6 +89,7 @@ pub(super) fn config() -> ServerConfig {
     ServerConfig {
         game_mode: GameMode::Creative,
         commands: true,
+        one_player: true,
         item_blocks: item_blocks(&items, &blocks),
         items: Arc::new(items),
         blocks: Arc::new(blocks),
