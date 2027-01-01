@@ -82,9 +82,6 @@ fn main() -> Result<()> {
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
     if let Some(theme) = studio_window::parse(&list)? {
-        if !studio_window::AVAILABLE {
-            bail!("the Theme Studio is not available in this build");
-        }
         select_backend()?;
         return studio_window::run(theme);
     }
