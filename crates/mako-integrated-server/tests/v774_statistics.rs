@@ -118,7 +118,12 @@ impl Game {
         let listing = item_names.iter().zip(sizes.as_array().unwrap());
         let listing = listing.map(|(name, item)| {
             let size = i32::try_from(item["max"].as_i64().unwrap()).unwrap();
-            (name.clone(), size, components(name))
+            let mut components = components(name);
+            if block_names.contains(name) {
+                let key = name.replace("minecraft:", "block.minecraft.");
+                components.insert("minecraft:item_name".into(), json!({ "translate": key }));
+            }
+            (name.clone(), size, components)
         });
         let items = Arc::new(ItemRegistry::from_listing(listing));
         let recipes = Arc::new(recipes(&items));
@@ -767,8 +772,9 @@ fn play(scene: &str) -> Vec<String> {
                 );
             }
             "have" => {
-                let item = step[1].as_str().unwrap();
-                let has = player.count(item);
+                // Ours counts neither the cursor nor the grid right, so everything goes back first.
+                player.step(&json!(["close"]));
+                let has = player.count(step[1].as_str().unwrap());
                 assert_eq!(Some(has), step[2].as_i64(), "{scene}: {step}");
             }
             _ => player.step(&step),

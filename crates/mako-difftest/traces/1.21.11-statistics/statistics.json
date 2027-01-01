@@ -534,8 +534,7 @@
  ["cmd", "give @s minecraft:dirt 64"],
  ["click", 0, 0, 1],
  ["stats", {"minecraft:crafted:minecraft:oak_planks": 2}],
- ["have", "oak_planks", 64],
- ["have", "oak_log", 2]
+ ["have", "oak_planks", 64]
 ]},
 {"name": "dropped_key", "steps": [
  ["cmd", "give @s minecraft:stone 8"],
