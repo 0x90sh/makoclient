@@ -35,6 +35,7 @@ pub use spawn_lists::SpawnLists;
 
 use super::commands::Sky;
 use super::game_data::EntityIds;
+use super::growth::Cell;
 use super::item_data::Budget;
 use super::items::{ItemDrop, Rng};
 use super::mob_path::{self as path, Shapes};
@@ -3136,6 +3137,15 @@ impl Mobs {
         if let Some(mob) = self.list.iter_mut().find(|mob| mob.id == id) {
             mob.position = position;
             mob.velocity = [0.0; 3];
+        }
+    }
+
+    /// Puts the mobs that stand in this cell on top of the block, which is a whole one now.
+    pub(super) fn lift(&mut self, cell: Cell) {
+        for mob in &mut self.list {
+            if let Some(y) = cell.lifts(mob.position, mob.kind.size().0) {
+                mob.position[1] = y;
+            }
         }
     }
 

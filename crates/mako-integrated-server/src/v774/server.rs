@@ -1727,7 +1727,7 @@ fn thread_main(
         config.maps = Arc::new(Mutex::new(MapStore::load(target.dir())));
     }
     let physics = mako_physics_v774::BlockPhysicsTable::new(&config.blocks);
-    let growth = Growth::new(&config, now_ms() as u64);
+    let growth = Growth::new(&config, &physics, now_ms() as u64);
     let mut state = State {
         config,
         world,
@@ -1809,11 +1809,12 @@ mod tests {
     use crate::save::GameMode;
 
     pub(super) fn state_with(config: ServerConfig, world: ServerWorld) -> State {
+        let physics = mako_physics_v774::BlockPhysicsTable::new(&config.blocks);
         State {
-            growth: Growth::new(&config, 1),
+            growth: Growth::new(&config, &physics, 1),
             items: ItemEntities::new(),
             mobs: Mobs::new(1),
-            physics: mako_physics_v774::BlockPhysicsTable::new(&config.blocks),
+            physics,
             config,
             world,
             peers: BTreeMap::new(),

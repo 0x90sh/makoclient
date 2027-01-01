@@ -267,7 +267,7 @@ impl Ground for Map {
 
 fn rules() -> &'static GrowthBlocks {
     static RULES: OnceLock<GrowthBlocks> = OnceLock::new();
-    RULES.get_or_init(|| GrowthBlocks::new(blocks(), None))
+    RULES.get_or_init(|| GrowthBlocks::new(blocks(), &BlockPhysicsTable::new(blocks()), None))
 }
 
 /// Lets the plots of a group grow that `wanted` names, and compares what came out.

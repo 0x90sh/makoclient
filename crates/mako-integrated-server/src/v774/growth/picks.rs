@@ -3,11 +3,13 @@
 
 use std::time::{Duration, Instant};
 
+use mako_physics_v774::BlockPhysicsTable;
 use mako_world_v774::{AIR, BlockState, RegistryLookups};
 
 use super::super::items::Rng;
 use super::super::session::ServerConfig;
 use super::super::world::ServerWorld;
+use super::farmland::Soil;
 use super::{Cell, Ground, GrowthBlocks, random_tick};
 
 const SECTION_BLOCKS: f64 = 4096.0;
@@ -26,6 +28,8 @@ pub struct Growth {
     pub raining: bool,
     /// The cells that changed in the last tick, some of them more than once.
     pub changed: Vec<Cell>,
+    /// Farmland that became a whole block in it: who stands there is inside the block now.
+    pub raised: Vec<Cell>,
 }
 
 struct Loaded<'a> {
@@ -33,6 +37,7 @@ struct Loaded<'a> {
     blocks: &'a GrowthBlocks,
     raining: bool,
     changed: &'a mut Vec<Cell>,
+    raised: &'a mut Vec<Cell>,
 }
 
 impl Ground for Loaded<'_> {
@@ -69,12 +74,16 @@ impl Ground for Loaded<'_> {
             && self.world.set_block(at.x, at.y, at.z, state)
         {
             self.changed.push(at);
+            let is_farmland = |state| self.blocks.of(state).soil != Soil::None;
+            if before.is_some_and(is_farmland) && !is_farmland(state) {
+                self.raised.push(at);
+            }
         }
     }
 }
 
 impl Growth {
-    pub fn new(config: &ServerConfig, seed: u64) -> Self {
+    pub fn new(config: &ServerConfig, physics: &BlockPhysicsTable, seed: u64) -> Self {
         let tags = config.data.as_ref().map(|data| {
             let mut lookups = RegistryLookups::default();
             for sets in &data.tags {
@@ -85,12 +94,13 @@ impl Growth {
             lookups
         });
         Self {
-            blocks: GrowthBlocks::new(&config.blocks, tags.as_ref()),
+            blocks: GrowthBlocks::new(&config.blocks, physics, tags.as_ref()),
             rng: Rng::new(seed),
             centres: Vec::new(),
             begin: 0,
             raining: false,
             changed: Vec::new(),
+            raised: Vec::new(),
         }
     }
 
@@ -106,6 +116,7 @@ impl Growth {
     /// that are loaded.
     pub fn tick(&mut self, world: &mut ServerWorld, speed: u32, radius: i32) {
         self.changed.clear();
+        self.raised.clear();
         let begun = Instant::now();
         let radius = radius.max(0);
         let side = radius as usize * 2 + 1;
@@ -166,6 +177,7 @@ impl Growth {
             blocks: &self.blocks,
             raining: self.raining,
             changed: &mut self.changed,
+            raised: &mut self.raised,
         };
         for pick in 1..=speed {
             let cell = (self.rng.unit() * SECTION_BLOCKS) as i32;
@@ -216,7 +228,7 @@ mod tests {
             blocks: Arc::new(blocks().clone()),
             ..ServerConfig::default()
         };
-        Growth::new(&config, seed)
+        Growth::new(&config, &BlockPhysicsTable::new(blocks()), seed)
     }
 
     fn square(radius: i32) -> impl Iterator<Item = (i32, i32)> {
@@ -272,11 +284,12 @@ mod tests {
     fn rain_wets_only_what_lies_under_the_open_sky() {
         let mut world = field([].into_iter());
         let y = world.surface_y();
-        for x in [2, 8] {
+        for x in [2, 8, 12] {
             world.set_block(x, y - 1, 5, state("farmland[moisture=0]"));
             world.set_block(x, y, 5, state("wheat[age=7]"));
         }
         world.set_block(8, y + 3, 5, state("glass"));
+        world.set_block(12, y + 3, 5, state("cobweb"));
         let mut growth = growth(8);
         growth.surround([[0.0; 3]].into_iter());
         for (raining, moisture) in [(false, 0), (true, 7)] {
@@ -284,6 +297,7 @@ mod tests {
             (0..10).for_each(|_| growth.tick(&mut world, 10_000, 0));
             let wet = state(&format!("farmland[moisture={moisture}]"));
             assert_eq!(world.block(2, y - 1, 5), Some(wet));
+            assert_eq!(world.block(12, y - 1, 5), Some(wet));
             assert_eq!(
                 world.block(8, y - 1, 5),
                 Some(state("farmland[moisture=0]"))
