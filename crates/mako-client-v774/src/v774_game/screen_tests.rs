@@ -486,6 +486,7 @@ fn the_statistics_on_the_screen_last_until_the_next_configuration() {
         });
         let entries = entries.collect();
         game.apply(PlayEvent::Statistics(Statistics { entries }));
+        game.show_statistics();
         let rows = game.pause.statistics_rows().unwrap();
         let values = rows.iter().map(|(_, value)| value.clone());
         values.collect::<Vec<_>>()
@@ -493,6 +494,9 @@ fn the_statistics_on_the_screen_last_until_the_next_configuration() {
     let mut playing = playing(0);
     let game = &mut playing.game;
     assert_eq!(answer(game, &[(0, 3), (1, 90)]), ["3", "90"]);
+    let names = mako_assets::MinecraftDir::locate().unwrap();
+    let names = names.registries_report_path(VERSION_ID).unwrap();
+    std::fs::remove_file(names).expect("the names are read only once");
     game.apply(PlayEvent::Respawn(Box::new(Respawn {
         spawn: overworld(),
         copy_metadata: 0,

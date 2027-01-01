@@ -229,6 +229,10 @@ impl KeptStatistics {
         }
         &self.entries
     }
+
+    pub fn entries(&self) -> &[StatisticEntry] {
+        &self.entries
+    }
 }
 
 /// The registries an Award Statistics packet is named from.
@@ -243,9 +247,9 @@ pub struct StatNames<'a> {
 /// The three tabs of the Statistics screen from the entries of an Award Statistics packet: the
 /// `minecraft:custom` entries for General, the item and block types for Items and the entity
 /// types for Mobs. Anything the registries cannot name is left out, and so is an item or a mob
-/// without a number above 0. Item and mob rows come in the
-/// order the entries first name them (the real client lists them in the order of an identity hash
-/// set, which differs from run to run). The work per entry is constant.
+/// without a number above 0. Item and mob rows come in the order the entries first name them (the
+/// real client lists them in the order of an identity hash set, which differs from run to run).
+/// The work per entry is constant.
 pub fn stats_from_entries(entries: &[StatisticEntry], names: &StatNames) -> StatsData {
     const ITEM_IDS: usize = 4096;
     let strip = |name: &str| name.strip_prefix("minecraft:").unwrap_or(name).to_string();

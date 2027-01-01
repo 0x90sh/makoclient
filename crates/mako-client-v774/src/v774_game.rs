@@ -1149,6 +1149,9 @@ pub struct Game {
     options: GameOptions,
     pause: Pause,
     statistics: crate::v774_pause::KeptStatistics,
+    /// An answer came that the screen does not show yet.
+    statistics_told: bool,
+    statistic_names: Option<Vec<mako_world_v774::ReportNames>>,
     loading: LoadingScreen,
     /// A resource reload under way, and whether the packs changed again since it began.
     reload: Option<(ReloadJob, bool)>,
@@ -1633,6 +1636,8 @@ impl Game {
             options,
             pause,
             statistics: Default::default(),
+            statistics_told: false,
+            statistic_names: None,
             loading,
             reload: None,
             reload_overlay: None,
@@ -2863,13 +2868,8 @@ fn load_language(
     }
 }
 
-/// The three tabs of the Statistics screen from what the server told: the entries of the
-/// `minecraft:custom` type for General, the item and block types for Items and the entity types
-/// for Mobs, named from the registries report. Anything the report cannot name is left out.
-fn statistics_data(
-    entries: &[mako_protocol::v774::hud::clientbound::StatisticEntry],
-) -> crate::v774_pause::StatsData {
-    use crate::v774_pause::StatsData;
+/// What the statistics are called, from the registries report.
+fn statistic_names() -> Option<Vec<mako_world_v774::ReportNames>> {
     const REGISTRIES: [&str; 5] = [
         "minecraft:stat_type",
         "minecraft:custom_stat",
@@ -2882,17 +2882,22 @@ fn statistics_data(
         .and_then(|dir| dir.registries_report_path(VERSION_ID))
     else {
         log::warn!("no registries report: the statistics stay unnamed");
-        return StatsData::default();
+        return None;
     };
-    let names = match mako_world_v774::ReportNames::from_file(&path, &REGISTRIES) {
-        Ok(names) => names,
-        Err(error) => {
-            log::warn!("cannot read the statistic names: {error}");
-            return StatsData::default();
-        }
-    };
-    let [types, custom, blocks, items, entities] = names.as_slice() else {
-        return StatsData::default();
+    mako_world_v774::ReportNames::from_file(&path, &REGISTRIES)
+        .inspect_err(|error| log::warn!("cannot read the statistic names: {error}"))
+        .ok()
+}
+
+/// The three tabs of the Statistics screen from what the server told: the entries of the
+/// `minecraft:custom` type for General, the item and block types for Items and the entity types
+/// for Mobs. Anything without a name is left out.
+fn statistics_data(
+    entries: &[mako_protocol::v774::hud::clientbound::StatisticEntry],
+    names: &[mako_world_v774::ReportNames],
+) -> crate::v774_pause::StatsData {
+    let [types, custom, blocks, items, entities] = names else {
+        return crate::v774_pause::StatsData::default();
     };
     crate::v774_pause::stats_from_entries(
         entries,
@@ -5238,8 +5243,8 @@ impl Game {
                 self.refresh_dialogs();
             }
             PlayEvent::Statistics(packet) => {
-                let data = statistics_data(self.statistics.take(&packet.entries));
-                self.pause.set_statistics(&data);
+                self.statistics.take(&packet.entries);
+                self.statistics_told = true;
             }
             PlayEvent::ChangeDifficulty(packet) => {
                 self.pause
@@ -6920,7 +6925,21 @@ impl Game {
             .is_some_and(|hosted| hosted.pause(wanted))
     }
 
+    /// Brings the Statistics screen up to date, once a frame however many answers came.
+    fn show_statistics(&mut self) {
+        if !std::mem::take(&mut self.statistics_told) {
+            return;
+        }
+        if self.statistic_names.is_none() {
+            self.statistic_names = statistic_names();
+        }
+        let names = self.statistic_names.as_deref().unwrap_or_default();
+        let data = statistics_data(self.statistics.entries(), names);
+        self.pause.set_statistics(&data);
+    }
+
     fn frame_picture(&mut self, event_loop: &ActiveEventLoop, ticked: Ticked) {
+        self.show_statistics();
         let Ticked {
             now,
             raw_dt,
