@@ -6,7 +6,7 @@ use mako_protocol::v774::entities::clientbound::{HurtAnimation, SetEntityMotion}
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::hud::clientbound::{DamageEvent, Sound};
 use mako_protocol::v774::play::clientbound::LevelParticles;
-use mako_protocol::v774::play::serverbound::MovePlayerPosRot;
+use mako_protocol::v774::play::serverbound::{MovePlayerPosRot, PlayerLoaded};
 
 use super::*;
 use crate::v774::server::hostile_tests::command;
@@ -332,4 +332,202 @@ fn check_all(beginnings: &[&str]) {
 #[test]
 fn a_sweep_takes_who_stands_beside_as_on_the_real_server() {
     check_all(&["sweep: "]);
+}
+
+#[test]
+fn a_blow_costs_what_the_charge_gives_as_on_the_real_server() {
+    check_all(&["charge: "]);
+}
+
+#[test]
+fn a_blow_pushes_and_sounds_as_on_the_real_server() {
+    check_all(&["blow: "]);
+}
+
+#[test]
+fn a_second_blow_counts_only_what_it_has_more_as_on_the_real_server() {
+    check_all(&["quiet: "]);
+}
+
+/// Alice and Bob in an empty field, both with nothing in their hands.
+struct Duel {
+    server: Server,
+    bob: Guest,
+}
+
+const ALICE_ID: u64 = 1;
+const BOB_ID: u64 = 2;
+
+impl Duel {
+    fn new(rest: usize) -> Self {
+        let mut config = config();
+        config.distances = Some(Arc::new(Distances::new(2, 2)));
+        let mut server = Server::owned_by(NAMES[0], 7, config);
+        let peaceful = super::super::super::mobs::Difficulty::Peaceful;
+        server.state.set_difficulty(peaceful);
+        let known = Known::new(NAMES[1].into(), None);
+        let bob = server.guest_known(known, BOB_ID, PlayerMode::Survival, true);
+        let mut duel = Self { server, bob };
+        duel.stand(ALICE_ID, [0.5, 0.0, 0.5]);
+        duel.stand(BOB_ID, [0.5, 0.0, 2.5]);
+        duel.tick(rest);
+        duel
+    }
+
+    fn stand(&mut self, id: u64, [x, y, z]: [f64; 3]) {
+        let y = y + f64::from(self.server.y);
+        self.server
+            .send(id, &command(&format!("tp @s {x} {y} {z}")));
+        self.server.send(id, &ConfirmTeleport { teleport_id: 1 });
+        let stands = MovePlayerPos { x, y, z, flags: 1 };
+        self.server.send(id, &stands);
+    }
+
+    fn tick(&mut self, times: usize) {
+        for _ in 0..times {
+            self.server.state.tick();
+        }
+        self.server.owner.try_iter().for_each(drop);
+        self.bob.rx.try_iter().for_each(drop);
+    }
+
+    /// What a blow of player `by` at the one numbered `target` takes from Bob.
+    fn blow(&mut self, by: u64, target: i32) -> f32 {
+        let health = |duel: &Self| duel.server.session(BOB_ID).vitals().health;
+        let before = health(self);
+        let attack = Interact {
+            target,
+            kind: InteractKind::Attack,
+            sneaking: false,
+        };
+        self.server.send(by, &attack);
+        before - health(self)
+    }
+}
+
+/// The last places that were near enough and the first that were not (part `reach`): six blocks from
+/// the eye to the nearest point of the body, eight in creative mode. A wall or the look don't matter.
+#[test]
+fn a_blow_reaches_as_far_as_on_the_real_server() {
+    for (creative, direction, near, far) in [
+        (false, [0.0, 0.0, -1.0], 6.29, 6.31),
+        (true, [0.0, 0.0, -1.0], 8.29, 8.31),
+        (false, [-1.0, 0.0, -1.0], 4.53, 4.55),
+        (false, [0.0, 1.0, 0.0], 6.16, 6.19),
+    ] {
+        for (away, lands) in [(near, true), (far, false)] {
+            let mut duel = Duel::new(70);
+            if creative {
+                duel.server.send(ALICE_ID, &command("gamemode creative"));
+            }
+            let [x, y, z] = direction.map(|way| way * away);
+            duel.stand(ALICE_ID, [0.5 + x, y, 2.5 + z]);
+            duel.tick(1);
+            let lost = duel.blow(ALICE_ID, BOB_ID as i32);
+            assert_eq!(lost > 0.0, lands, "{away} along {direction:?}, {creative}");
+        }
+    }
+    let mut duel = Duel::new(70);
+    let y = duel.server.y;
+    for (x, y) in (-2..=3).flat_map(|x| (y..y + 4).map(move |y| (x, y))) {
+        duel.server.state.set_block(BlockPos { x, y, z: 1 }, 1);
+    }
+    duel.tick(1);
+    assert_eq!(duel.blow(ALICE_ID, BOB_ID as i32), 1.0);
+}
+
+#[test]
+fn nothing_hurts_a_newcomer_until_the_game_is_loaded() {
+    for (loaded, rest, lands) in [(false, 20, false), (false, 75, true), (true, 20, true)] {
+        let mut duel = Duel::new(0);
+        if loaded {
+            duel.server.send(BOB_ID, &PlayerLoaded);
+        }
+        duel.tick(rest);
+        let lost = duel.blow(ALICE_ID, BOB_ID as i32);
+        assert_eq!(lost > 0.0, lands, "loaded {loaded}, {rest} ticks");
+    }
+}
+
+#[test]
+fn who_cannot_fight_hits_nobody_and_who_hits_oneself_has_to_go() {
+    for (who, mode, lands) in [
+        (ALICE_ID, "adventure", true),
+        (ALICE_ID, "spectator", false),
+        (BOB_ID, "adventure", true),
+        (BOB_ID, "creative", false),
+        (BOB_ID, "spectator", false),
+    ] {
+        let mut duel = Duel::new(70);
+        duel.server.send(who, &command(&format!("gamemode {mode}")));
+        duel.tick(30);
+        let lost = duel.blow(ALICE_ID, BOB_ID as i32);
+        assert_eq!(lost > 0.0, lands, "{who} in {mode}");
+    }
+    let mut duel = Duel::new(70);
+    duel.server.send(ALICE_ID, &command("kill @s"));
+    assert_eq!(duel.blow(ALICE_ID, BOB_ID as i32), 0.0);
+    assert_eq!(duel.blow(ALICE_ID, 99_999), 0.0);
+
+    let mut duel = Duel::new(70);
+    duel.blow(BOB_ID, BOB_ID as i32);
+    let goodbye = duel
+        .bob
+        .rx
+        .try_iter()
+        .find_map(|p| play_cb::Disconnect::decode(&p).ok());
+    let reason = goodbye.expect("a guest who hits itself has to go").reason;
+    let key = Nbt::String("multiplayer.disconnect.invalid_entity_attacked".into());
+    assert_eq!(reason, Nbt::Compound(vec![("translate".into(), key)]));
+    assert!(!duel.server.playing(BOB_ID));
+}
+
+/// The message names who hit, also when something else kills up to 100 ticks later.
+#[test]
+fn a_death_names_the_player_who_hit() {
+    for (falls_after, key) in [
+        (None, "death.attack.player"),
+        (Some(90), "death.attack.genericKill.player"),
+        (Some(102), "death.attack.genericKill"),
+    ] {
+        let mut duel = Duel::new(70);
+        match falls_after {
+            None => {
+                while !duel.server.session(BOB_ID).vitals().dead {
+                    duel.server.owner.try_iter().for_each(drop);
+                    duel.tick(10);
+                    assert!(duel.blow(ALICE_ID, BOB_ID as i32) > 0.0, "a blow lands");
+                }
+            }
+            Some(ticks) => {
+                assert_eq!(duel.blow(ALICE_ID, BOB_ID as i32), 1.0);
+                duel.tick(ticks);
+                duel.server.send(BOB_ID, &command("kill @s"));
+            }
+        }
+        let said = duel.server.owner.try_iter();
+        let mut said = said.filter_map(|p| play_cb::SystemChat::decode(&p).ok());
+        let line = said
+            .find_map(|line| match line.content {
+                Nbt::Compound(parts) => parts
+                    .iter()
+                    .any(|(name, part)| {
+                        name == "translate"
+                            && matches!(part, Nbt::String(key) if key.starts_with("death."))
+                    })
+                    .then_some(parts),
+                _ => None,
+            })
+            .expect("everybody hears of a death");
+        let session = |id| duel.server.session(id).chat_name();
+        let mut with = vec![session(BOB_ID)];
+        if key != "death.attack.genericKill" {
+            with.push(session(ALICE_ID));
+        }
+        let parts = [
+            ("translate".to_owned(), Nbt::String(key.into())),
+            ("with".to_owned(), Nbt::List(with)),
+        ];
+        assert_eq!(line, parts, "{falls_after:?}");
+    }
 }
