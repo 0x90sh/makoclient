@@ -193,3 +193,79 @@ Seen without a fit: for spread 0.05 to 0.25 the levels are 20 + 40 k, and from 0
 level -20, not with 20 and higher.
 Three or four centres in each world are "not flat": a few blocks nearest to them show another centre's level. To look at:
 perhaps the server does not look at all boxes around a block.
+
+## 2027-01-01 22:05 A10 first part: which boxes a block looks at (run 53191187000, sixteen colourings, y 1290..1989, 11,468,800 blocks)
+
+With "nearest of all centres", 65 blocks show another centre than the nearest. Their places in the box: x (or z) 4 with the
+nearest one box to the right, 5 with the nearest one box to the left, never others. Every window floor((p + s) / size) + lo..hi
+for s -9..9 (x and z alike) and s -6..6 (y):
+- x and z: **floor((x - 5) / 16) + 0 and + 1** has 0 of 11,273,812 blocks wrong; the next has 30.
+- y: with three boxes, floor((y + 1) / 12) + (-1, 0, 1) and floor((y + 2) / 12) + (-1, 0, 1) have 0 wrong, the others 18 or more.
+  Two are left; they differ only where y mod 12 is 10. To be separated with a probe at chosen places.
+With this window the centres that were "not flat" before are all flat (0 left in all 26 spread worlds).
+125,210 blocks (1.1 %) have two nearest centres at the same distance; they are left out of all counts until A10.
+
+## 2027-01-01 22:07 A3, the fit of the level (run 53197146344)
+
+Blocks of flowing lava (one block sideways, seen only in two centres of rl2) count as air from here on.
+- Reading point: all 638 rules for x and z with all 638 for y on three worlds: x and z index floor(x / 16), floor(z / 16) (used
+  as they are, not times 16); y index floor(y / n) with n 39 to 41, and over five worlds together only **n = 40** has no overlap
+  between two neighbouring levels (41: 0.12, 39: 0.17).
+- Level: 40 floor(cy / 40) + 20 + step, step -12 to 12 by 3; the borders lie between (largest below, smallest above):
+  -0.60058 / -0.59994, -0.30005 / -0.29984, -0.00006 / 0.00020, 0.2999896 / 0.3000024, 0.599965 / 0.600002, 0.89984 / 0.90007, 1.19976 / 1.20043.
+**Rule: level = 40 floor(cy / 40) + 20 + 3 floor(spread / 0.3)**, spread read at (floor(cx/16), floor(cy/40), floor(cz/16)). 0 of 19,626 centres
+wrong. (spread / 0.3 or spread x 10 / 3: not told apart, they differ only by rounding.) Seen at levels from -51 to 383.
+Not known yet: larger spreads, and whether the surface limits the level.
+
+## A4, first fit
+
+Of the centres at -40 to -1 (1,142 in two worlds), lava against the absolute value of the entry: index floor(x / n) for n 58 to 64 fits
+without exception, y cannot be told (36 or more). Glass up to 0.29662, lava from 0.30465. The level limit lies between -17
+(lava) and 11 (none). Next probe: min_y -192, spread with a large factor (so that every level occurs at many heights), more places.
+
+## 2027-01-01 22:08 A2, the borders of floodedness (run 53197146344)
+
+Deep (surface 2000): empty up to 0.39998, own level from 0.40047 to 0.79993, sea level from 0.80007: borders **0.4 and 0.8** (two worlds,
+9,000 centres, no exception; a centre counts as "empty" only if a block of it lies under the level it would have).
+Surface 300, sea level 2031 (cf1), by depth d = surface - cy: at d <= 0 always sea level, whatever the value; the next seen depth, 4, is not.
+For d from 4 on both borders are straight lines and no others of the kinds tried (constant; line; line with ends) fit:
+empty / own level: -0.650 + 0.01877 d (slope between 0.01855 and 0.01900); own level / sea level: -0.161 + 0.01708 d (0.01671 to 0.01729),
+up to d about 56, where they meet 0.4 and 0.8. One line for the whole range has no solution.
+Surface 100, sea level 63 (cf2), surface 200, sea level -20 (cf3): **no lines at all**, 0.4 and 0.8 at every depth. So the lines need the sea
+level over (or near) the surface. In cf3 fourteen centres at cy >= 200 have the level 200 instead of 220: the surface limits the level.
+To do: a probe along the two lines with a small noise, to fix their ends; depths 1 to 3; where the sea level switches the lines on.
+
+## 2027-01-01 22:08 A8, which columns the surface is read for (run 53197146344, ps1 and ps2: floodedness -10, sea level 2031)
+
+Each centre is at sea level or empty, never between. Probe of the map: for each offset (ox, oz) the smallest depth (surface there minus
+cy) of an empty centre; a column that counts gives a clean bound, another one a low number. Kinds tried: the column as it is, or rounded
+down to 2, 4, 8, 16 blocks with every shift; offsets -160 to 160.
+- Exactly **13 columns** have a clean bound (4.06 to 4.83), all others are under -1.8: from (cx, cz), then rounded down to a multiple of 4:
+  (0, 0), (-16, 0), (-32, 0), (-48, 0), (16, 0), and (-32, -16, 0, 16) each with z -16 and +16.
+- **A centre is at sea level when the lowest of the 13 surfaces is less than 4 over it** (min P - cy < 4): at sea level up to 3.9956, empty
+  from 4.0591; 0 of 21,367 centres wrong. Left out one at a time, each of the 13 gives 3 to 43 wrong centres, so all are needed.
+  Whether P is rounded down first cannot be told here.
+This is with the sea level far over the surface. To do: sea level near and under the surface; the order of the columns has no effect seen.
+
+## 2027-01-01 22:10 A9 (run 53197146344, cl1 and cl2), sea level, and A10 (ties)
+
+- cl1, floodedness 10 (all would be at sea level), erosion and depth as noises, read at the centre: 661 centres empty, 10,012 at sea level.
+  The empty ones fill exactly one corner: erosion up to -0.22603 (sea level from -0.22340) **and** depth from 0.90005 (sea level up to
+  0.89945). 0 exceptions. Candidates for the borders: -0.225 and 0.9. cl2: continents, ridges, temperature and vegetation from about -1.2 to 1.2: no effect on 10,685 centres.
+- se1, se2: with sea level -10 everything under -54 is lava; with sea level -60 lava starts under -60. So lava is under the lower one of -54 and the sea level.
+- **Ties:** of the 126,000 blocks with two or three nearest centres, 123,574 can tell which one is shown (1,096 with three). All 48 orders of
+  boxes: one has 0 wrong: **compare x, then y, then z of the box; the highest one is shown** (loops upward in x, y, z, where an equal
+  distance replaces). The next order has 5,017 wrong.
+
+## 2027-01-01 22:10 Questions for the next run (job fine), before it
+
+1. yw: places where floor((y+1)/12) and floor((y+2)/12) give different nearest centres (found by calculation).
+2. lv1, lv2, lv3: sea level -1000 takes the global lava away, so levels and lava can be seen at every height: where lava is read in y, up to
+   which level it goes, spread up to +-6; lava entry with centres at a sea level of -20.
+3. ln1, ln2: floodedness along the two lines with a small noise (ends of the lines: kinds as before). ln3: surface 300 +- 8 (is P rounded
+   down?), ln4: steep surface (is the depth taken from the own column, the lowest, the mean of the 13?). Kinds for depth: own column, the lowest, the
+   highest, the mean, each rounded down or not.
+4. sw1 to sw4: sea level 100 with the surface between 40 and 160, floodedness -10 and 0.35: where does the surface count, and what
+   switches the lines on? Kinds: sea level against surface + c for own, lowest, any, all columns.
+5. lm1: the limit of the level by the surface: lowest or own column, rounded down or not.
+6. cm1: climate with a low surface: which one wins? cm2, fl1: borders with a small noise.

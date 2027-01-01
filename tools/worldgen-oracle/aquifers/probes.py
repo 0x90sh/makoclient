@@ -172,6 +172,91 @@ def read():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 4, "freeze": False}}
 
 
+def slope(y0, y1, v0, v1):
+    return {"type": "minecraft:y_clamped_gradient", "from_y": y0, "to_y": y1, "from_value": v0, "to_value": v1}
+
+
+def builder(chunks):
+    dims = {}
+
+    def add(name, sea=2031, y=LOW, chunks=chunks, **router):
+        found, entries = {}, {}
+        for k, v in router.items():
+            if isinstance(v, tuple):
+                c, factor, octave, *rest = v
+                f, n = noise(f"{name}_{k}", factor, octave, *rest)
+                found.update(n)
+                v = plus(c, f) if c else f
+            entries[k] = v
+        entries.setdefault("preliminary", 2000.0)
+        dims[name] = flat(chunks, sea=sea, y=y, noises=found, **entries)
+
+    return dims, add
+
+
+def fine():
+    dims, add = builder(square(0, 0, 12))
+    deep = (-512, 640)
+    low = slope(244, 308, 0.4, -0.8)
+    high = slope(244, 308, 0.8, -0.3)
+
+    def surface(c, f, octave):
+        return (c, f, octave, 1.0, 0.0)
+
+    for i in range(4):
+        add(f"yw{i}", chunks=[(55, 58), (78, 36), (121, 22), (31, 47), (65, 54)], floodedness=(0, 1000.0, -3))
+    add("lv1", sea=-1000, y=deep, floodedness=0.6, spread=(0, 1.5, -5), lava=(0, 1.0, -5))
+    add("lv2", sea=-1000, y=deep, floodedness=0.6, spread=(0, 8.0, -5), lava=(0, 1.0, -6))
+    add("lv3", sea=-20, floodedness=10.0, lava=(0, 1.5, -5))
+    add("lv4", sea=-1000, y=deep, floodedness=0.6, spread=(0, 8.0, -5), lava=1.0)
+    add("ln1", floodedness=(low, 0.03, -4), preliminary=300.0)
+    add("ln2", floodedness=(high, 0.03, -4), preliminary=300.0)
+    add("ln3", floodedness=(low, 0.15, -4), preliminary=surface(300.0, 8.0, -5))
+    add("ln4", floodedness=(high, 0.15, -4), preliminary=surface(300.0, 8.0, -5))
+    add("ln5", floodedness=(0, 1.6, -5), preliminary=surface(300.0, 60.0, -5))
+    add("sw1", sea=100, floodedness=-10.0, preliminary=surface(100.0, 60.0, -6))
+    add("sw2", sea=100, floodedness=-10.0, preliminary=surface(100.0, 20.0, -5))
+    add("sw3", sea=100, floodedness=0.35, preliminary=surface(100.0, 60.0, -6))
+    add("sw4", sea=100, floodedness=0.35, preliminary=surface(100.0, 20.0, -5))
+    add("sw5", sea=100, floodedness=(0, 1.6, -5), preliminary=surface(100.0, 20.0, -5))
+    add("lm1", sea=-1000, floodedness=0.6, preliminary=surface(200.0, 60.0, -5))
+    add("lm2", sea=-1000, floodedness=0.6, spread=4.0, preliminary=surface(200.0, 60.0, -5))
+    add("cm1", floodedness=-10.0, preliminary=surface(150.0, 60.0, -5), erosion=(0, 1.3, -6), depth=(0.5, 1.5, -5))
+    add("cm2", floodedness=10.0, erosion=(-0.225, 0.02, -6), depth=(0.9, 0.05, -5))
+    add("fl1", floodedness=(0.4, 0.02, -5))
+    add("fl2", floodedness=(0.8, 0.02, -5))
+    return {"w1": {"seed": SEED, "dims": dims, "batch": 5, "freeze": False}}
+
+
+def check():
+    """Everything at once, on seeds that no search has used. Looked at only when the rules are written down."""
+    out = {}
+    for i, seed in enumerate((424242424242, -5, 777777777777777)):
+        dims, add = builder(square(-9, 20, 12))
+        add(
+            "ck_a",
+            sea=63,
+            floodedness=(0.3, 1.0, -5),
+            spread=(0, 2.0, -5),
+            lava=(0, 1.0, -6),
+            erosion=(0, 1.3, -6),
+            depth=(0.5, 1.5, -5),
+            preliminary=(80.0, 60.0, -6, 1.0, 0.0),
+        )
+        add(
+            "ck_b",
+            sea=150,
+            floodedness=(0.0, 1.5, -4),
+            spread=(0, 9.0, -5),
+            lava=(0, 1.0, -5),
+            erosion=(-0.2, 0.5, -5),
+            depth=(0.9, 1.5, -5),
+            preliminary=(150.0, 80.0, -5, 1.0, 0.0),
+        )
+        out[f"check{i}"] = {"seed": seed, "dims": dims, "batch": 2, "freeze": False}
+    return out
+
+
 def steps():
     """Spread and lava as constants."""
     dims = {}
@@ -204,4 +289,4 @@ def r1_modern():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 4}, "check": {"seed": -987654321012345, "dims": check, "batch": 4}}
 
 
-JOBS = {"read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
+JOBS = {"fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}

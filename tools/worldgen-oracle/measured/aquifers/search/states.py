@@ -1,6 +1,6 @@
 """states.py DIR OUT: one table per dimension: centre, highest fluid, lowest air, counts of water, lava, air."""
 import sys,glob,re
-from lev import *
+from lev2 import *
 geo={}
 def table(path,seed=SEED,lo=None,hi=None):
     v,(x0,y0,z0)=volume(path,lo,hi); k=(seed,v.shape,x0,y0,z0)
