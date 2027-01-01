@@ -192,7 +192,8 @@ Screenshots (1280x720, GUI scale 3, `mako-client --screenshot out.png --scene <n
 | `title-winter` | title screen in Winter |
 | `servers` | [vanilla server list with a favicon, the default picture and a LAN world](images/servers.png) |
 | `servers-drag` | server list with a row mid-drag and the drop indicator |
-| `servers-hover` | server list with the move-up and move-down arrows on a hovered icon |
+| `servers-hover` | server list with the join, move-up and move-down arrows on a hovered icon, move-up highlighted |
+| `servers-join` | the same with the join arrow highlighted |
 | `title-panorama` | [title screen over the spinning 1.8.9 panorama](images/title-panorama.png) |
 | `servers-panorama` | server list over the spinning 1.8.9 panorama |
 | `pause` | [vanilla pause menu](images/pause.png) |

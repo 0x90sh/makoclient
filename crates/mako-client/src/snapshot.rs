@@ -615,6 +615,7 @@ fn servers_scene(
             menu.drag_move(size);
         }
         "servers-hover" => menu.set_cursor(left + 18.0, 86.0),
+        "servers-join" => menu.set_cursor(left + 27.0, 88.0),
         _ => {}
     }
 }
@@ -4976,6 +4977,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         | "servers"
         | "servers-drag"
         | "servers-hover"
+        | "servers-join"
         | "servers-long"
         | "servers-compare"
         | "servers-compare-lan"
