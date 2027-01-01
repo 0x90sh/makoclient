@@ -7,18 +7,20 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::slot::Slot;
-use mako_world_v774::{AIR, ItemEntry};
+use mako_world_v774::AIR;
 
 mod block;
 mod fill;
+mod item;
 mod node;
 mod parse;
 mod place;
 mod who;
 mod words;
 
+use self::item::in_brackets;
 pub(in crate::v774) use self::parse::tree;
-use self::parse::{Clock, Command, Instead, Names, parse};
+use self::parse::{Clock, Command, Instead, parse};
 use self::who::{Target, find};
 use self::words::{Refusal, TICKS_PER_DAY, refusal_lines};
 use super::State;
@@ -79,15 +81,6 @@ fn difficulty_name(difficulty: Difficulty) -> Nbt {
     tr(&key, Vec::new())
 }
 
-fn item_name(item: &ItemEntry) -> Nbt {
-    let key = item
-        .components
-        .get("minecraft:item_name")
-        .and_then(|name| name.get("translate"))
-        .and_then(|key| key.as_str());
-    tr(key.unwrap_or(&item.name), Vec::new())
-}
-
 fn said<'a>(source: &Source, text: &'a str, out: &Output) -> Said<'a> {
     Said {
         sender: source.player,
@@ -120,15 +113,11 @@ impl State {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         let parsed = {
-            let names = Names {
-                item: &|name| self.config.items.index(name).is_some(),
-                blocks: &self.config.blocks,
-            };
             let allowed = self
                 .peers
                 .get(&id)
                 .is_some_and(|peer| peer.session.may_command());
-            parse(typed, &names, allowed)
+            parse(typed, self, allowed)
         };
         let answer = match parsed {
             Ok(command) => self.execute(&Source { player: id }, command, out)?,
@@ -539,20 +528,7 @@ impl State {
         let Some((index, entry)) = items.index(name).zip(items.by_name(name)) else {
             return Ok(Err(refuse("argument.item.id.invalid", vec![text(name)])));
         };
-        let shown = Nbt::Compound(vec![
-            ("text".into(), string("")),
-            ("extra".into(), Nbt::List(vec![item_name(entry)])),
-        ]);
-        let mut shown = tr("chat.square_brackets", vec![shown]);
-        if let Nbt::Compound(entries) = &mut shown {
-            entries.push(("color".into(), string("white")));
-            let hover = vec![
-                ("action".into(), string("show_item")),
-                ("id".into(), string(name)),
-                ("count".into(), Nbt::Int(1)),
-            ];
-            entries.push(("hover_event".into(), Nbt::Compound(hover)));
-        }
+        let shown = in_brackets(name, entry);
         let stack = entry.max_stack_size.max(1);
         let most = stack.saturating_mul(MAX_GIVEN_STACKS);
         if count > most {
