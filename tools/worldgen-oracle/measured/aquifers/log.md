@@ -271,3 +271,38 @@ This is with the sea level far over the surface. To do: sea level near and under
 6. cm1: climate with a low surface: which one wins? cm2, fl1: borders with a small noise.
 
 ## 2027-01-01 22:15 Tables of job fine (run 53200299769): `states_run53200299769.npz`, same columns, before any fit. The seeds of job check are not looked at yet.
+
+## 2027-01-01 22:16 Results of job fine, part 1 (run 53200299769)
+
+- yw: of 54 blocks where the two y windows differ, 40 have a barrier in one world; the other 14 all show window
+  **floor((y + 1) / 12) + (-1, 0, 1)**, none the other. The window is now fixed: 2 x 3 x 2 boxes.
+- lv1, lv2, lv4: level rule of A3 again 0 wrong of 11,167 centres, at levels from -509 to 125, steps from -30 to +12 (spread -3 to 1.5): no limit on the
+  spread seen. Lava entry 1: lava up to level -10, marker from level -7; -9 and -8 not seen (needs a probe).
+  The reading point of lava stays open: as a noise over box numbers the entry changed too little (55 lava centres). lv3 (sea
+  level -20) too: all 367 centres at level -20 are lava, and the entry was under -0.3 everywhere. So lava can also fill centres at sea level.
+- Borders near the surface (ln1 to ln5; 1,870 to 2,436 centres for each way). Ways to take the depth: own column, lowest, highest, mean of the
+  13, each rounded down or not. Only **the lowest of the 13, rounded down**, has a line without exceptions:
+  empty / own level: -0.80 (between -0.80008 and -0.79945) at d = -8 and 0.40 (0.39990 to 0.40023) at d = 56;
+  own level / sea level: -0.30 (-0.30011 to -0.29991) at d = -8 and 0.80 (0.79995 to 0.80005) at d = 56; d = floor(lowest P) - cy.
+  That is a line over 64 blocks with its ends at d + 8 = 0 and 64; from 56 on the borders stay 0.4 and 0.8.
+Kinds for the switch by the sea level (sw1 to sw5), before the fit: a column counts when P < cy + 4 (known) and P < sea - c or P <= sea - c, with c
+from -40 to 40, for the own, any, all, or the lowest column; the same for the lines.
+
+## 2027-01-01 22:17 Results of job fine, part 2: the switches near the surface (run 53200299769)
+
+P = the 13 surfaces of A8, each rounded down; own = the column of the centre; sea = sea level.
+- sw1, sw2 (sea level 100, surface 40..160 and 80..120, floodedness -10), 3,663 centres each. Searched: c from -20 to 30, and "one column does
+  both", "some column near, lowest under", "some near, own under". **Sea level because of the surface: some column has P < cy + 4 and P + 8 < sea.**
+  0 wrong; c = 7 has 5 and 41 wrong. ("Some near and the lowest under" is the same thing; "own under" is wrong.)
+- sw3, sw4, sw5 (floodedness 0.35 and noise), 10,755 centres each; which column switches the lines on (own, any, all), c from -20 to 30,
+  and depth from the lowest or the own column: only **own P + 8 < sea, depth from the lowest of the 13** has 0 wrong in all three
+  (next: 13, 2 and 1 wrong). Else the borders are 0.4 and 0.8.
+- lm1, lm2: **own level = the smaller one of the level of A3 and the lowest P** (rounded down; 0 of 10,981 wrong, 271 and 422 centres show the
+  limit). Own column, highest, rounded to nearest or up: wrong.
+- cm1: of 680 centres in the corner of A9, 419 are also at sea level because of the surface, and all 419 are wet: **the surface comes first**,
+  the climate only decides for the others. cm2: borders erosion between -0.2250006 and -0.2249979, depth between 0.899998 and 0.900002:
+  empty when erosion < -0.225 and depth > 0.9. fl1, fl2: 0.399998 to 0.400002, 0.7999975 to 0.8000007.
+- What cannot be seen: whether values equal to a border belong to one side; centres so far over the surface that no fluid
+  block is near them.
+Next (job lava): reading point of lava with a noise that changes from box to box, on long rows of chunks; its limit at the levels -10, -9, -8
+(through the surface and through the sea level); centres at sea level; the border with a small noise, both signs.

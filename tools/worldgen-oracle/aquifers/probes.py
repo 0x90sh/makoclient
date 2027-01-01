@@ -228,6 +228,24 @@ def fine():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 5, "freeze": False}}
 
 
+def lava():
+    row = [(x, 0) for x in range(-32, 32)]
+    column = [(0, z) for z in range(-32, 32)]
+    dims, add = builder(square(0, 0, 6))
+    deep = (-512, 640)
+    for name, chunks in (("la_x", row), ("la_z", column)):
+        add(name, sea=-1000, y=deep, chunks=chunks, floodedness=0.6, lava=(0, 1.0, -2))
+        add(name + "s", sea=-1000, y=deep, chunks=chunks, floodedness=0.6, spread=(0, 2.0, -2), lava=(0, 1.0, -1))
+    for sign in (1, -1):
+        add(f"la_edge{sign + 1}", sea=-1000, y=deep, chunks=row, floodedness=0.6, lava=(0.3 * sign, 0.02, -2))
+    for sea in (-20, -11, -10, -9, -8):
+        add(f"la_sea{-sea}", sea=sea, floodedness=10.0, lava=1.0)
+    add("la_sea_noise", sea=-20, chunks=row, floodedness=10.0, lava=(0, 1.0, -2))
+    for p in (-11, -10, -9, -8):
+        add(f"la_top{-p}", sea=-1000, floodedness=0.6, lava=1.0, preliminary=float(p))
+    return {"w1": {"seed": SEED, "dims": dims, "batch": 6, "freeze": False}}
+
+
 def check():
     """Everything at once, on seeds that no search has used. Looked at only when the rules are written down."""
     out = {}
@@ -289,4 +307,4 @@ def r1_modern():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 4}, "check": {"seed": -987654321012345, "dims": check, "batch": 4}}
 
 
-JOBS = {"fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
+JOBS = {"lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
