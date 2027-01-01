@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reduces the answers of ticks189.py to the records the tests replay.
 
-Usage: ticks189_traces.py supports|circuits|growth DIR   (DIR holds the JSON files of one run)
+Usage: ticks189_traces.py supports|circuits|growth DIR   (DIR holds the JSON files of one run; more folders add their drops)
 """
 
 import json
@@ -34,7 +34,7 @@ def scenes(folder, name, builds):
     return out
 
 
-def supports(folder):
+def supports(folder, *older):
     holders, out = load(folder, "supports-holders"), {}
     tried = sorted({tuple(b) for row in holders.values() for part in ("held", "broke") for b in row[part]})
     out["tried"] = [f"{i}:{m}" for i, m in tried]
@@ -45,7 +45,7 @@ def supports(folder):
     write("holders", out)
     write("support-scenes", scenes(folder, "supports-scenes", "supports-builds"))
     found = {}
-    for row in load(folder, "supports-drops"):
+    for row in [row for one in (folder, *older) for row in load(one, "supports-drops")]:
         key = f"{row['block'][0]}:{row['block'][1]}"
         counts = {}
         once = {tuple(at): item for _, item, at, _ in reversed(row["items"])}
@@ -100,4 +100,4 @@ def growth(folder):
 
 
 if __name__ == "__main__":
-    globals()[sys.argv[1]](sys.argv[2])
+    globals()[sys.argv[1]](*sys.argv[2:])

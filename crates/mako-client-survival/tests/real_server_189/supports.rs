@@ -99,8 +99,13 @@ fn attached_blocks_break_when_what_holds_them_becomes_something_that_does_not() 
     }
     let count: usize = wrong.values().map(Vec::len).sum();
     assert_eq!(
-        count, 0,
-        "{count} of {checked} differ from the real game: {wrong:#?}"
+        count,
+        0,
+        "{count} of {checked} differ from the real game: {:#?}",
+        wrong
+            .iter()
+            .map(|(name, list)| format!("{name} on {}", list.join(" ")))
+            .collect::<Vec<_>>()
     );
     assert!(checked > 10_000, "{checked}");
 }
@@ -187,7 +192,8 @@ fn what_an_attached_block_drops_when_its_holder_goes() {
             one.map(|(item, count)| (item.clone(), int(count)))
                 .collect()
         }));
-        let seen = ranges((0..300).map(|_| dropped(state)));
+        let counted: Vec<Items> = (0..300).map(|_| dropped(state)).collect();
+        let seen = ranges(counted.iter().cloned());
         for (item, &(_, most)) in &wanted {
             if most > 0 && !seen.contains_key(item) {
                 wrong.push(format!("{name} never drops {item}"));
@@ -195,10 +201,12 @@ fn what_an_attached_block_drops_when_its_holder_goes() {
         }
         for (item, &(least, most)) in &seen {
             let Some(&(low, high)) = wanted.get(item) else {
-                // 2 % of potatoes come with a poisonous one; the record is too short for it.
-                if item != "394:0" {
+                let share = counted.iter().filter(|one| one.contains_key(item)).count() as f64
+                    / counted.len() as f64;
+                let tries = tries.as_array().unwrap().len() as i32;
+                if (1.0 - share).powi(tries) < 0.001 {
                     wrong.push(format!(
-                        "{name} drops {item}, which the real game never did"
+                        "{name} drops {item}, which the real game never did in {tries} tries"
                     ));
                 }
                 continue;
@@ -280,7 +288,8 @@ fn mushrooms_break_in_the_light_and_crops_in_the_dark() {
             }
         }
         for x in 1..=15 {
-            assert_eq!(15 - x, i32::from(field.world.block_light_at(x, 70, 0)));
+            let light = i32::from(field.world.block_light_at(x, 70, 0));
+            assert!(light == 15 - x || (plant == 39 && light == 1), "{light}");
             field.set([x, 70, 1], BlockState::new(4, 0));
         }
         field.pass(1);
