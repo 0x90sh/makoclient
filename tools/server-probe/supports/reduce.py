@@ -164,16 +164,18 @@ support = {(k[1], k[2]): k[3] for k in ix['kinds'] if k[2]}
 for (side, st), m in clean.items():
     if SKIP.search(st) or 'mushroom' in st and side == 'down': continue
     full = next(v[2] for v in m.values())
-    res = collections.defaultdict(list)
-    for n in asked[side]:
+    # Some neighbours settled beside this block only; they are named with what they lead to.
+    res, more = collections.defaultdict(list), collections.defaultdict(list)
+    for n in m:
+        if POWER.match(n): continue
         now, at, s0 = m[n]; t = at[0] if at else 0
-        res['-' if now is None else str(t) + ('f' if falls(st) else '') if now == 'air' else (str(t) if t else '') + '=' + str(IDS[now])].append(IDS[n])
+        (res if n in asked[side] else more)['-' if now is None else str(t) + ('f' if falls(st) else '') if now == 'air' else (str(t) if t else '') + '=' + str(IDS[now])].append(IDS[n])
     common = max(res, key=lambda k: len(res[k]))
-    key = (side, support[side, st], common, tuple(sorted((k, ranges(v)) for k, v in res.items() if k != common)))
+    key = (side, support[side, st], common, tuple((k, ranges(v)) for k in sorted({*res, *more}) if (v := (res[k] if k != common else []) + more[k])))
     groups.setdefault(key, []).append(IDS[full])
 with open(TRACES + '/neighbours.txt', 'w', newline='\n') as f:
     f.write(f'# GitHub run {RUN}. What a block does when its neighbour on one side becomes another block, for many neighbours. Words as in sides.txt.\n'
-            '# First the neighbours that were asked: side|state ids. Then side|block there before|state ids of the blocks|what most neighbours lead to|what others lead to:their ids;...\n')
+            '# First the neighbours that were asked: side|state ids. Then side|block there before|state ids of the blocks|what most neighbours lead to|what others lead to:their ids;... Others may be neighbours that are not in the first lists.\n')
     for side, s in asked.items(): f.write(f'{side}|{ranges(IDS[n] for n in s)}\n'); print(side, len(s))
     for (side, sup, common, rest), l in groups.items(): f.write(f'{side}|{sup}|{ranges(l)}|{common}|' + ';'.join(f'{k}:{r}' for k, r in rest) + '\n')
 print(len(groups), 'groups', sum(len(l) for l in groups.values()))

@@ -355,7 +355,8 @@ fn beside(blocks: &BlockRegistry) -> Vec<Case> {
                 let upper = blocks.with_property(block, "half", "upper");
                 around.push(([0, 1, 0], upper.unwrap()));
             }
-            cases.extend(asked[row[0]].iter().map(|comes| Case {
+            let most = asked[row[0]].iter().filter(|id| !others.contains_key(id));
+            cases.extend(most.chain(others.keys()).map(|comes| Case {
                 block,
                 around: around.clone(),
                 side: at,
