@@ -5,7 +5,7 @@ Two players without a picture join a flat world: Probe digs, hits and gets hurt,
 are sent is written down packet by packet with its time, next to what was done. No game code is read: the packets are
 those of the Minecraft Wiki ("Java Edition protocol/Packets") as `mako-protocol` writes them.
 
-    python3 wear.py --work DIR --out DIR --part blocks|items|hits|armour|break|attributes [--again N]
+    python3 wear.py --work DIR --out DIR --part blocks|items|hits|armour|break|scenes|attributes [--again N]
 
 Every part writes OUT/<part>-<N>.jsonl: lines {"act"} and {"who", "id", "body"} with "ms", and lines {"found"} with a
 result. The workflow that runs it is not part of the repository.
@@ -194,7 +194,7 @@ class Player:
         time.sleep(0.07)
 
     def act(self, name, *packets, wait=None):
-        self.log.write(act=name)
+        self.log.write(act=name, packets=[[number, body.hex()] for number, body in packets])
         self.send_all(*packets)
         self.sync()
         if wait:
@@ -435,14 +435,15 @@ LIVING = ",attributes:[{id:max_health,base:1000}],Health:1000f"
 TARGETS = (
     ("cow", LIVING), ("cow", ",Invulnerable:1b"), ("cow", ",Health:1f"), ("zombie", LIVING), ("blaze", LIVING),
     ("villager", LIVING), ("bat", ""), ("armor_stand", ""), ("armor_stand", ",Invulnerable:1b"), ("armor_stand", ",Marker:1b"),
-    ("oak_boat", ""), ("minecart", ""), ("tnt_minecart", ""), ("end_crystal", ""), ("item_frame", ",Facing:1b"),
+    ("oak_boat", ""), ("minecart", ""), ("item_frame", ",Facing:1b"),
     ("interaction", ",response:1b,width:1f,height:1f"), ("shulker_bullet", ""), ("fireball", ""), ("falling_block", ",Time:1,NoGravity:1b"),
-    ("tnt", ",fuse:200s"), ("mannequin", ""), ("ender_dragon", ""), ("wither", LIVING), ("shulker", LIVING), ("enderman", LIVING),
+    ("mannequin", ""), ("ender_dragon", ""), ("wither", LIVING), ("shulker", LIVING), ("enderman", LIVING),
 )
 
 
 def hits(world, player, log, watcher):
     prepare(world, player)
+    world.order(player, "effect give Probe resistance infinite 255 true")
     for item in ("iron_sword", "iron_axe", "mace", "iron_hoe"):
         for kind, nbt in TARGETS:
             world.run("kill @e[type=!player]")
@@ -458,7 +459,9 @@ def hits(world, player, log, watcher):
             for _ in range(3):
                 player.act(f"hit {kind}{nbt} with {item}", attack(target), SWING)
                 steps.append(player.wear(36))
-            log.write(found="target", item=item, target=kind + nbt, after=steps)
+            time.sleep(0.6)
+            player.act(f"hit {kind}{nbt} with {item} later", attack(target), SWING)
+            log.write(found="target", item=item, target=kind + nbt, after=steps, later=player.wear(36))
     world.run("kill @e[type=!player]")
     cow = summon(world, player, "cow", 1.5, 1.5, LIVING)
     for item in ("iron_sword", "iron_axe"):
@@ -653,6 +656,84 @@ def sequences(world, player, log):
     player.act("come back", (0x0B, varint(0)), wait=1.0)
 
 
+# ---------------------------------------------------------------- scenes that our own server can play as well
+
+
+def scenes(world, player):
+    """Everything here is a packet of the player, commands too, so that it can be sent to another server."""
+    ids = {short(name): entry["protocol_id"] for name, entry in world.report("registries")["minecraft:item"]["entries"].items()}
+
+    def put(slot, item=None, damage=None):
+        stack = b"\0"
+        if item:
+            stack = varint(1) + varint(ids[item])
+            stack += b"\0\0" if damage is None else b"\x01\0\x03" + varint(len(varint(damage))) + varint(damage)
+        return 0x37, struct.pack(">h", slot) + stack
+
+    def command(text):
+        return 0x06, string(text)
+
+    def act(name, *packets, wait=0.45):
+        player.act(name, *packets, wait=wait)
+
+    def dig(name, state, slot, seconds=0.7):
+        act(f"{name}: the block", command(f"setblock 2 -60 0 {state}"), held(slot))
+        act(f"{name}: start", player.dig(0, (2, -60, 0)), SWING, wait=seconds)
+        act(f"{name}: stop", player.dig(2, (2, -60, 0)))
+
+    world.run("op Probe")
+    time.sleep(0.5)
+    act("scene: attributes")
+    act("creative", command("gamemode creative"))
+    act("the hotbar", put(36, "iron_sword"), put(37, "iron_axe"), put(39, "iron_sword"), put(40, "iron_sword", 5),
+        put(41, "stone"), put(42, "trident"), put(43, "netherite_hoe"))
+    act("nothing in the first slot", put(36))
+    act("the sword again", put(36, "iron_sword"))
+    act("survival", command("gamemode survival"))
+    for slot in (1, 2, 0, 3, 4, 5, 6, 7, 1):
+        act(f"hold slot {slot}", held(slot))
+    act("away and back at once", held(0), held(1))
+    act("change hands", player.dig(6, (0, 0, 0), 0))
+    act("change hands back", player.dig(6, (0, 0, 0), 0))
+    act("drop the axe", player.dig(4, (0, 0, 0), 0))
+    act("creative again", command("gamemode creative"))
+    act("a helmet", put(5, "iron_helmet"))
+    act("the rest", put(6, "diamond_chestplate"), put(7, "netherite_leggings"), put(8, "leather_boots"))
+    act("a worn helmet", put(5, "iron_helmet", 7))
+    act("no leggings", put(7))
+    act("an elytra", put(6, "elytra"))
+    act("an iron chestplate", put(6, "iron_chestplate"))
+    act("leggings in the hand", put(36, "iron_leggings"), held(0))
+    act("survival again", command("gamemode survival"))
+    act("put the leggings on", (0x40, varint(0) + varint(900) + struct.pack(">ff", 0, 0)))
+    act("sprint", player.order(1))
+    act("stop sprinting", player.order(2))
+    act("sprint, stop and sprint", player.order(1), player.order(2), player.order(1))
+    act("hold the sword while sprinting", held(3))
+    act("stop sprinting for good", player.order(2))
+    act("sneak", (0x2A, b"\x20"))
+    act("stand up", (0x2A, b"\x00"))
+    act("die", command("kill @s"), wait=1.0)
+    act("come back", (0x0B, varint(0)), wait=1.0)
+    act("scene: wear")
+    act("to the place", command("tp @s 0.5 -60 0.5"), wait=0.6)
+    act("creative once more", command("gamemode creative"))
+    act("the tools", put(36, "iron_pickaxe", 249), put(37, "iron_sword"), put(38, "iron_sword", 249), put(39, "iron_pickaxe"),
+        put(40, "golden_shovel"))
+    act("survival once more", command("gamemode survival"))
+    dig("a pickaxe on stone", "stone", 3)
+    dig("the same again", "stone", 3)
+    dig("its last use", "stone", 0)
+    dig("a sword on a cobweb", "cobweb", 1)
+    dig("the last use of a sword", "cobweb", 2)
+    dig("a pickaxe on dirt", "dirt", 3, 1.2)
+    dig("a pickaxe on grass", "short_grass", 3, 0.2)
+    dig("a shovel on snow, which breaks at once", "snow", 4, 0.2)
+    dig("no item", "dirt", 8, 1.2)
+    act("creative for the last time", command("gamemode creative"))
+    dig("a pickaxe in Creative Mode", "stone", 3, 0.2)
+
+
 # ---------------------------------------------------------------- attributes
 
 
@@ -697,7 +778,11 @@ def attributes(world, player, log, watcher):
     tell("item replace entity Probe armor.feet with iron_boots", "item replace entity Probe armor.legs with iron_leggings")
     tell("item replace entity Probe armor.head with diamond_helmet", "item replace entity Probe armor.chest with netherite_chestplate")
     tell("item replace entity Probe weapon.mainhand with diamond_axe")
+    tell("damage Probe 4 mob_attack", pause=0.8)
     act("sprint", player.order(1))
+    act("change the axe while sprinting", held(1))
+    act("back to the axe", held(0))
+    act("stop sprinting and sprint at once", player.order(2), player.order(1))
     act("stop sprinting", player.order(2))
     act("sneak", (0x2A, b"\x20"))
     act("stand up", (0x2A, b"\x00"))
@@ -719,18 +804,33 @@ def attributes(world, player, log, watcher):
     tell("gamerule keep_inventory false", "kill Probe", pause=0.6)
     act("come back with nothing", (0x0B, varint(0)), pause=1.0)
     tell("tp Probe 0.5 -60 0.5", "kill @e[type=item]")
+    stick = 'stick[equippable={{slot:"{on}"}},attribute_modifiers=[{{type:"{type}",id:"mako:{id}",amount:{amount},operation:"add_value",slot:"{slot}"}}]]'
+    places = (("weapon.mainhand", "head"), ("weapon.offhand", "head"), *((f"armor.{place}", place) for place in PIECES))
     for group in GROUPS:
-        item = f'stick[attribute_modifiers=[{{type:"luck",id:"mako:{group}",amount:1,operation:"add_value",slot:"{group}"}}]]'
-        for place in ("weapon.mainhand", "weapon.offhand", "armor.head", "armor.feet"):
+        for place, on in places:
+            item = stick.format(on=on, type="luck", id=group, amount=1, slot=group)
             tell(f"item replace entity Probe {place} with {item}", pause=0.08)
             tell(f"item replace entity Probe {place} with air", pause=0.08)
-    same = 'stick[attribute_modifiers=[{{type:"luck",id:"mako:same",amount:{},operation:"add_value",slot:"any"}}]]'
-    tell(f"item replace entity Probe weapon.mainhand with {same.format(1)}")
-    tell(f"item replace entity Probe weapon.offhand with {same.format(2)}")
+    for name in sorted(world.report("registries")["minecraft:attribute"]["entries"]):
+        item = stick.format(on="head", type=name, id="each", amount=0.01, slot="any")
+        tell(f"item replace entity Probe weapon.mainhand with {item}", pause=0.08)
+        tell("item replace entity Probe weapon.mainhand with air", pause=0.08)
+
+    def same(amount):
+        return stick.format(on="head", type="luck", id="same", amount=amount, slot="any")
+
+    tell(f"item replace entity Probe weapon.mainhand with {same(1)}")
+    tell(f"item replace entity Probe weapon.offhand with {same(2)}")
+    act("same number: swap hands", player.dig(6, (0, 0, 0), 0))
+    act("same number: swap hands back", player.dig(6, (0, 0, 0), 0))
     tell("item replace entity Probe weapon.offhand with air")
-    tell(f"item replace entity Probe armor.head with {same.format(3)}")
+    tell(f"item replace entity Probe armor.head with {same(3)}")
     tell("item replace entity Probe weapon.mainhand with air")
     tell("item replace entity Probe armor.head with air")
+    tell(f"item replace entity Probe weapon.offhand with {same(4)}")
+    act("same number: from the off hand to the empty main hand", player.dig(6, (0, 0, 0), 0))
+    act("same number: and back", player.dig(6, (0, 0, 0), 0))
+    tell("item replace entity Probe weapon.offhand with air")
     tell("item replace entity Probe weapon.mainhand with iron_sword[damage=249]")
     cow = summon(world, player, "cow", 1.5, 1.5, LIVING)
     act("break the sword", attack(cow), SWING)
@@ -768,7 +868,7 @@ def main():
         parts = {
             "blocks": lambda: blocks(world, player, log), "items": lambda: items(world, player, log),
             "hits": lambda: hits(world, player, log, watcher), "armour": lambda: armour(world, player, log),
-            "break": lambda: sequences(world, player, log), "attributes": lambda: attributes(world, player, log, watcher),
+            "scenes": lambda: scenes(world, player), "break": lambda: sequences(world, player, log), "attributes": lambda: attributes(world, player, log, watcher),
         }
         parts[args.part]()
         log.write(found="end")
