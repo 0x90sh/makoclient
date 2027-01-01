@@ -64,7 +64,7 @@ pub struct Repair {
     pub result: Slot,
     /// Levels.
     pub cost: i32,
-    /// How much of the second stack is used up; `None` for all of it.
+    /// How much of the second stack is used up; `None` for all of it. A name alone leaves it there.
     pub units: Option<i32>,
 }
 
@@ -93,13 +93,6 @@ fn set(stack: &mut Slot, id: i32, value: Option<DataComponent>) {
 fn repair_cost(stack: &Slot) -> i32 {
     match component(stack, REPAIR_COST) {
         Some(DataComponent::RepairCost(cost)) => (*cost).max(0),
-        _ => 0,
-    }
-}
-
-fn damage(stack: &Slot) -> i32 {
-    match component(stack, DAMAGE) {
-        Some(DataComponent::Damage(damage)) => *damage,
         _ => 0,
     }
 }
@@ -151,6 +144,20 @@ impl Rules<'_> {
         }
     }
 
+    /// An item is at most worn out, whatever it says.
+    fn damage(&self, stack: &Slot) -> i32 {
+        match component(stack, DAMAGE) {
+            Some(DataComponent::Damage(damage)) => (*damage).min(self.max_damage(stack)),
+            _ => 0,
+        }
+    }
+
+    /// A book for an anvil, also one with nothing in it.
+    fn is_enchanted_book(&self, stack: &Slot) -> bool {
+        component(stack, STORED_ENCHANTMENTS).is_some()
+            || self.is(stack, "minecraft:enchanted_book") && !has_lost(stack, STORED_ENCHANTMENTS)
+    }
+
     fn wears_out(&self, stack: &Slot) -> bool {
         self.max_damage(stack) > 0
             && !has_lost(stack, DAMAGE)
@@ -159,7 +166,7 @@ impl Rules<'_> {
 
     /// The damage of an item with `most` uses made of what is left of two, and `bonus` percent more.
     fn mended(&self, first: &Slot, second: &Slot, most: i32, bonus: i64) -> i32 {
-        let left = |stack: &Slot| i64::from(self.max_damage(stack)) - i64::from(damage(stack));
+        let left = |stack: &Slot| i64::from(self.max_damage(stack)) - i64::from(self.damage(stack));
         let most = i64::from(most);
         let sound = left(first) + left(second) + most * bonus / 100;
         i32::try_from((most - sound).max(0)).unwrap_or(i32::MAX)
@@ -201,9 +208,9 @@ impl Rules<'_> {
         let mut work = 0i32;
         let mut units = None;
         if !second.is_empty() {
-            let book = component(second, STORED_ENCHANTMENTS).is_some();
+            let book = self.is_enchanted_book(second);
             if self.wears_out(first) && self.mends(first, second) {
-                let (part, worn) = (self.max_damage(first) / 4, damage(first));
+                let (part, worn) = (self.max_damage(first) / 4, self.damage(first));
                 if part == 0 || worn <= 0 {
                     return Repair::default();
                 }
@@ -220,7 +227,7 @@ impl Rules<'_> {
                 }
                 if !book {
                     let left = self.mended(first, second, self.max_damage(first), 12);
-                    if left < damage(first) {
+                    if left < self.damage(first) {
                         set_damage(&mut result, left);
                         work += 2;
                     }
@@ -253,6 +260,9 @@ impl Rules<'_> {
             return Repair::default();
         }
         let only_name = work == 0;
+        if only_name {
+            units = Some(0);
+        }
         let mut cost = before
             .saturating_add(work)
             .saturating_add(i32::from(renamed));
@@ -281,8 +291,9 @@ impl Rules<'_> {
         }
     }
 
-    /// The enchantments of `second` put onto those of `first`, and the levels that takes. `None` if
-    /// none of them goes on it.
+    /// The enchantments of `second` put onto those of `first`, and the levels that takes: for more
+    /// than one item always as many as only a creative player can do. `None` if none of them goes on
+    /// it.
     fn merge(
         &self,
         first: &Slot,
@@ -290,7 +301,7 @@ impl Rules<'_> {
         second: &Slot,
         creative: bool,
     ) -> Option<(Vec<(i32, i32)>, i32)> {
-        let book = component(second, STORED_ENCHANTMENTS).is_some();
+        let book = self.is_enchanted_book(second);
         let mut all = enchantments(first, first_book);
         let mut work = 0i32;
         let (mut fitted, mut refused) = (false, false);
@@ -328,6 +339,9 @@ impl Rules<'_> {
         }
         if refused && !fitted {
             return None;
+        }
+        if fitted && first.count > 1 {
+            work = TOO_EXPENSIVE;
         }
         Some((all, work))
     }
