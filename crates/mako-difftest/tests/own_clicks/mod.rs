@@ -58,6 +58,8 @@ const CURSOR: [[f32; 3]; 6] = [
 /// Looks at the middle of the floor below the clicked block, standing and sneaking.
 const PITCH: f64 = 28.37;
 const SNEAK_PITCH: f64 = 22.95;
+/// The probe laid bedrock under everything.
+const FLOOR: i32 = -1;
 
 fn items(blocks: &BlockRegistry) -> ItemRegistry {
     let names = CLICKS.lines().next().unwrap_or_default().split(' ');
@@ -204,6 +206,13 @@ impl OwnWorld {
         own.send(&cfg_sb::ClientInformation::default())?;
         own.send(&cfg_sb::KnownPacks { packs: Vec::new() })?;
         own.send(&cfg_sb::AcknowledgeFinishConfiguration)?;
+        for x in -6..=6 {
+            for z in -8..=8 {
+                let at = [x, FLOOR, z];
+                let floor = own.empty(at)?;
+                own.set(at, floor);
+            }
+        }
         own.look(FEET, 0.0, 0.0)?;
         Ok(own)
     }
@@ -225,6 +234,15 @@ impl OwnWorld {
             flags: 1,
         })?;
         Ok(())
+    }
+
+    /// What stands in a cell of which the case says nothing.
+    fn empty(&self, [_, y, _]: [i32; 3]) -> Result<BlockState> {
+        if y == FLOOR {
+            self.state("bedrock")
+        } else {
+            Ok(AIR)
+        }
     }
 
     pub fn state(&self, name: &str) -> Result<BlockState> {
@@ -314,7 +332,8 @@ impl OwnWorld {
     /// Sends the click of `case` to the world and hands back the answer.
     pub fn answer(&mut self, case: &Value) -> Result<Output> {
         for at in std::mem::take(&mut self.filled) {
-            self.set(at, AIR);
+            let empty = self.empty(at)?;
+            self.set(at, empty);
         }
         for (at, state) in self.field(case)? {
             self.set(at, state);
@@ -421,7 +440,11 @@ impl OwnWorld {
                 for z in -4..=4 {
                     let at = [x, y, z];
                     let now = self.block(at);
-                    if now != before.get(&at).copied().unwrap_or(AIR) {
+                    let was = match before.get(&at) {
+                        Some(state) => *state,
+                        None => self.empty(at)?,
+                    };
+                    if now != was {
                         found.changes.insert(at, self.name_of(now));
                     }
                 }
