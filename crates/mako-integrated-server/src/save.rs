@@ -52,7 +52,7 @@ pub enum SaveError {
     Newer { what: &'static str, found: u32 },
     #[error("the {what} has an unknown format ({found})")]
     Unknown { what: &'static str, found: u32 },
-    #[error("made by a newer Mako, please update (terrain {found})")]
+    #[error("needs a newer Mako (terrain {found})")]
     NewerTerrain { found: u32 },
     #[error(
         "made with terrain that is still being built; this version of Mako can't open it \
