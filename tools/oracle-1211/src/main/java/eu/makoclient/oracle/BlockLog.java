@@ -37,7 +37,7 @@ public final class BlockLog {
 		int ticks;
 		/** Also the block and shape updates that changed nothing. */
 		boolean updates;
-		/** The game rule while the log runs and while the scene is set up. */
+		/** The game rule while the log runs; it is 0 while the scene is set up. */
 		@SerializedName("random_tick_speed")
 		int randomTickSpeed;
 		/** What happens right after a tick of the server, for a timing that is the same in every run. */
@@ -79,6 +79,7 @@ public final class BlockLog {
 		private final String text;
 		private int line = -1;
 		private BlockPos setAt;
+		private BlockState setFrom;
 		private BlockState setTo;
 
 		private Frame(String text) {
@@ -111,7 +112,7 @@ public final class BlockLog {
 		if (randomTickSpeedBefore == null) {
 			randomTickSpeedBefore = rules.get(GameRules.RANDOM_TICK_SPEED);
 		}
-		rules.set(GameRules.RANDOM_TICK_SPEED, wanted.randomTickSpeed, server);
+		rules.set(GameRules.RANDOM_TICK_SPEED, 0, server);
 	}
 
 	static void start(MinecraftServer server, ServerLevel world, Spec wanted) {
@@ -136,6 +137,7 @@ public final class BlockLog {
 			out.put("random_tick_speed", wanted.randomTickSpeed);
 			out.put("clock", world.getGameTime());
 			out.put("start", runs(cells));
+			server.overworld().getGameRules().set(GameRules.RANDOM_TICK_SPEED, wanted.randomTickSpeed, server);
 			level = world;
 		});
 	}
@@ -201,7 +203,7 @@ public final class BlockLog {
 		BlockState[] now = read(level);
 		for (int i = 0; i < now.length; i++) {
 			if (now[i] != cells[i]) {
-				write("! missed " + at(position(i)) + " " + name(cells[i]) + " " + name(now[i]));
+				missed(position(i), cells[i], now[i]);
 			}
 		}
 		cells = now;
@@ -255,12 +257,20 @@ public final class BlockLog {
 	}
 
 	private static int add(int depth, String text) {
+		return addLine(depth + " " + text);
+	}
+
+	private static int addLine(String line) {
 		if (writtenTick != tick) {
 			writtenTick = tick;
 			lines.add("@" + tick);
 		}
-		lines.add(depth + " " + text);
+		lines.add(line);
 		return lines.size() - 1;
+	}
+
+	private static void missed(BlockPos pos, BlockState expected, BlockState found) {
+		addLine("! missed " + at(pos) + " " + name(expected) + " " + name(found));
 	}
 
 	public static void setStarts(BlockPos pos, BlockState to, int flags) {
@@ -271,6 +281,7 @@ public final class BlockLog {
 		Frame frame = frames.get(frames.size() - 1);
 		if (changes) {
 			frame.setAt = pos.immutable();
+			frame.setFrom = from;
 			frame.setTo = to;
 			keep(pos, to);
 		}
@@ -280,7 +291,11 @@ public final class BlockLog {
 		Frame frame = frames.isEmpty() ? null : frames.get(frames.size() - 1);
 		if (!set && frame != null && frame.setTo != null) {
 			close("refused");
-			keep(frame.setAt, level.getBlockState(frame.setAt));
+			BlockState now = level.getBlockState(frame.setAt);
+			if (now != frame.setFrom && inside(frame.setAt)) {
+				missed(frame.setAt, frame.setFrom, now);
+			}
+			keep(frame.setAt, now);
 		} else {
 			close("");
 		}
