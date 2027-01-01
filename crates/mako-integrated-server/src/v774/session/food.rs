@@ -333,15 +333,22 @@ mod tests {
         assert_eq!(session.vitals.food, MAX_FOOD);
     }
 
+    /// Scene `eat_potion_plain` on the real server (run 53169258267): a potion without contents.
     #[test]
-    fn a_potion_is_not_used_up_while_effects_are_missing() {
+    fn a_plain_potion_is_drunk_and_leaves_its_bottle() {
         let mut session = eater("minecraft:potion", 1);
-        assert!(!session.start_eating(0, &mut Output::default()).unwrap());
-        ticks(&mut session, 40);
+        assert!(session.start_eating(0, &mut Output::default()).unwrap());
+        ticks(&mut session, 31);
         assert_eq!(
             session.hand_item_name(0).as_deref(),
             Some("minecraft:potion")
         );
+        ticks(&mut session, 1);
+        assert_eq!(
+            session.hand_item_name(0).as_deref(),
+            Some("minecraft:glass_bottle")
+        );
+        assert_eq!(session.vitals.food, 10);
     }
 
     #[test]
