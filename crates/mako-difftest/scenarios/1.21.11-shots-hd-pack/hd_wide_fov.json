@@ -42,7 +42,5 @@
    "screenshot": "held"
   }
  ],
- "options": {
-  "fov": 110.0
- }
+ "fov": 110
 }
