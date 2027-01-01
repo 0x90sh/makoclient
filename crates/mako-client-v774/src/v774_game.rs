@@ -9306,20 +9306,30 @@ impl Game {
                 && self.end_roll.is_none()
                 && TabList::shows(&self.world, self.singleplayer)
             {
+                let cosmetics = &self.entities.cosmetics;
+                let badge = |uuid: u128| {
+                    let own = self.net.as_ref().is_some_and(|net| net.uuid == uuid);
+                    cosmetics.badge(uuid, own)
+                };
                 let source = TabSource {
                     world: &self.world,
                     lang: self.chat.lang(),
                     heads: &self.server_hud.heads,
                     faces: self.singleplayer
                         || (self.net.as_ref()).is_none_or(|net| net.sender.is_encrypted()),
+                    badge: &badge,
+                    badges: cosmetics.badge_key(),
                 };
-                let entities = &mut self.entities;
+                let mut faceless = Vec::new();
                 let style = self.ui_style.tab;
                 self.server_hud
                     .tab
                     .sync(ui, &source, style, &mut |uuid, properties| {
-                        entities.request_skin(uuid, properties);
+                        faceless.push((uuid, properties.to_vec()));
                     });
+                for (uuid, properties) in faceless {
+                    self.entities.request_skin(uuid, &properties);
+                }
                 self.server_hud.tab.draw(ui, style);
             }
             let cursor = (
