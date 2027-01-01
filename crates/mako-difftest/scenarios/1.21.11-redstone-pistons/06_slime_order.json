@@ -1,0 +1,65 @@
+{
+ "name": "slime_order",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-22, 3, -7], "to": [10, 10, 10], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-20, 8, 8], "to": [-20, 8, 8], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 8, 8], "to": [-19, 8, 8], "state": "minecraft:stone"},
+  {"from": [-18, 8, 8], "to": [-18, 8, 8], "state": "minecraft:slime_block"},
+  {"from": [-18, 8, 9], "to": [-18, 8, 9], "state": "minecraft:stone"},
+  {"from": [-18, 9, 8], "to": [-18, 9, 8], "state": "minecraft:slime_block"},
+  {"from": [-19, 9, 8], "to": [-19, 9, 8], "state": "minecraft:slime_block"},
+  {"from": [-19, 9, 9], "to": [-19, 9, 9], "state": "minecraft:slime_block"},
+  {"from": [-19, 8, 9], "to": [-19, 8, 9], "state": "minecraft:stone"},
+  {"from": [-12, 8, 8], "to": [-12, 8, 8], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-11, 8, 8], "to": [-11, 8, 8], "state": "minecraft:stone"},
+  {"from": [-10, 8, 8], "to": [-10, 8, 8], "state": "minecraft:slime_block"},
+  {"from": [-10, 8, 9], "to": [-10, 8, 9], "state": "minecraft:stone"},
+  {"from": [-10, 9, 8], "to": [-10, 9, 8], "state": "minecraft:slime_block"},
+  {"from": [-11, 9, 8], "to": [-11, 9, 8], "state": "minecraft:slime_block"},
+  {"from": [-11, 9, 9], "to": [-11, 9, 9], "state": "minecraft:slime_block"},
+  {"from": [-11, 8, 9], "to": [-11, 8, 9], "state": "minecraft:stone"},
+  {"from": [-9, 8, 8], "to": [-9, 8, 8], "state": "minecraft:jack_o_lantern"},
+  {"from": [-9, 8, 9], "to": [-9, 8, 9], "state": "minecraft:carved_pumpkin"},
+  {"from": [-9, 9, 8], "to": [-9, 9, 8], "state": "minecraft:pumpkin"},
+  {"from": [-10, 9, 9], "to": [-10, 9, 9], "state": "minecraft:jack_o_lantern"},
+  {"from": [-4, 8, 8], "to": [-4, 8, 8], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-3, 8, 8], "to": [-3, 8, 8], "state": "minecraft:slime_block"},
+  {"from": [-3, 8, 9], "to": [-3, 8, 9], "state": "minecraft:stone"},
+  {"from": [-3, 8, 7], "to": [-3, 8, 7], "state": "minecraft:stone"},
+  {"from": [-3, 9, 8], "to": [-3, 9, 8], "state": "minecraft:stone"},
+  {"from": [-3, 7, 8], "to": [-3, 7, 8], "state": "minecraft:stone"},
+  {"from": [-2, 8, 9], "to": [-2, 8, 9], "state": "minecraft:pumpkin"},
+  {"from": [-2, 8, 7], "to": [-2, 8, 7], "state": "minecraft:carved_pumpkin"},
+  {"from": [-2, 9, 8], "to": [-2, 9, 8], "state": "minecraft:jack_o_lantern"},
+  {"from": [-2, 7, 8], "to": [-2, 7, 8], "state": "minecraft:pumpkin"},
+  {"from": [6, 8, 8], "to": [6, 8, 8], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [7, 8, 8], "to": [9, 8, 8], "state": "minecraft:slime_block"},
+  {"from": [9, 8, 9], "to": [9, 8, 9], "state": "minecraft:slime_block"},
+  {"from": [8, 8, 9], "to": [8, 8, 9], "state": "minecraft:stone"},
+  {"from": [7, 8, 9], "to": [7, 8, 9], "state": "minecraft:slime_block"},
+  {"from": [8, 9, 8], "to": [8, 9, 8], "state": "minecraft:stone"}
+ ],
+ "block_log": {
+  "box": [-22, 6, 6, 10, 10, 10],
+  "ticks": 50,
+  "updates": true,
+  "at": [
+   {"tick": 5, "commands": ["setblock -21 8 8 minecraft:redstone_block", "setblock -13 8 8 minecraft:redstone_block", "setblock -5 8 8 minecraft:redstone_block", "setblock 5 8 8 minecraft:redstone_block"]},
+   {"tick": 20, "commands": ["setblock -21 8 8 minecraft:air", "setblock -13 8 8 minecraft:air", "setblock -5 8 8 minecraft:air", "setblock 5 8 8 minecraft:air"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 55, "keys": ""}
+ ]
+}

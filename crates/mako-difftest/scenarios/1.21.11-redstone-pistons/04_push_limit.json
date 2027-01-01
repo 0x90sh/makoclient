@@ -1,0 +1,66 @@
+{
+ "name": "push_limit",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-29, 3, -7], "to": [29, 10, 51], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-28, 3, 4], "to": [28, 3, 50], "state": "minecraft:stone"},
+  {"from": [-20, 4, 5], "to": [-20, 4, 5], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 4, 5], "to": [-9, 4, 5], "state": "minecraft:stone"},
+  {"from": [-20, 4, 8], "to": [-20, 4, 8], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 4, 8], "to": [-8, 4, 8], "state": "minecraft:stone"},
+  {"from": [-20, 4, 11], "to": [-20, 4, 11], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 4, 11], "to": [-7, 4, 11], "state": "minecraft:stone"},
+  {"from": [-20, 4, 14], "to": [-20, 4, 14], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 4, 14], "to": [-15, 4, 14], "state": "minecraft:stone"},
+  {"from": [-14, 4, 14], "to": [-14, 4, 14], "state": "minecraft:obsidian"},
+  {"from": [-20, 4, 17], "to": [-20, 4, 17], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 4, 17], "to": [-8, 4, 17], "state": "minecraft:stone"},
+  {"from": [-7, 4, 17], "to": [-7, 4, 17], "state": "minecraft:torch"},
+  {"from": [-20, 4, 20], "to": [-20, 4, 20], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 4, 20], "to": [-7, 4, 20], "state": "minecraft:stone"},
+  {"from": [-6, 4, 20], "to": [-6, 4, 20], "state": "minecraft:torch"},
+  {"from": [-20, 4, 23], "to": [-20, 4, 23], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 4, 23], "to": [-17, 4, 23], "state": "minecraft:stone"},
+  {"from": [-16, 4, 23], "to": [-16, 4, 23], "state": "minecraft:barrel"},
+  {"from": [-20, 4, 26], "to": [-20, 4, 26], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 4, 26], "to": [-19, 4, 26], "state": "minecraft:bedrock"},
+  {"from": [-20, 4, 29], "to": [-20, 4, 29], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 4, 29], "to": [-16, 4, 29], "state": "minecraft:stone"},
+  {"from": [-15, 4, 29], "to": [-15, 4, 29], "state": "minecraft:piston[facing=up]"},
+  {"from": [-20, 4, 32], "to": [-20, 4, 32], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 4, 32], "to": [-19, 4, 32], "state": "minecraft:piston[facing=up,extended=true]"},
+  {"from": [-20, 4, 35], "to": [-20, 4, 35], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 4, 35], "to": [-17, 4, 35], "state": "minecraft:stone"},
+  {"from": [-16, 4, 35], "to": [-16, 4, 35], "state": "minecraft:white_glazed_terracotta"},
+  {"from": [-20, 4, 38], "to": [-20, 4, 38], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 4, 38], "to": [-18, 4, 38], "state": "minecraft:stone"},
+  {"from": [-17, 4, 38], "to": [-17, 4, 38], "state": "minecraft:anvil"},
+  {"from": [-20, 4, 41], "to": [-20, 4, 41], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 4, 41], "to": [-19, 4, 41], "state": "minecraft:chest"},
+  {"from": [-20, 4, 44], "to": [-20, 4, 44], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-19, 4, 44], "to": [-18, 4, 44], "state": "minecraft:stone"},
+  {"from": [-17, 4, 44], "to": [-17, 4, 44], "state": "minecraft:end_portal_frame"}
+ ],
+ "block_log": {
+  "box": [-29, 2, 3, 29, 5, 51],
+  "ticks": 50,
+  "at": [
+   {"tick": 5, "commands": ["setblock -21 4 5 minecraft:redstone_block", "setblock -21 4 8 minecraft:redstone_block", "setblock -21 4 11 minecraft:redstone_block", "setblock -21 4 14 minecraft:redstone_block", "setblock -21 4 17 minecraft:redstone_block", "setblock -21 4 20 minecraft:redstone_block", "setblock -21 4 23 minecraft:redstone_block", "setblock -21 4 26 minecraft:redstone_block", "setblock -21 4 29 minecraft:redstone_block", "setblock -21 4 32 minecraft:redstone_block", "setblock -21 4 35 minecraft:redstone_block", "setblock -21 4 38 minecraft:redstone_block", "setblock -21 4 41 minecraft:redstone_block", "setblock -21 4 44 minecraft:redstone_block"]},
+   {"tick": 20, "commands": ["setblock -21 4 5 minecraft:air", "setblock -21 4 8 minecraft:air", "setblock -21 4 11 minecraft:air", "setblock -21 4 14 minecraft:air", "setblock -21 4 17 minecraft:air", "setblock -21 4 20 minecraft:air", "setblock -21 4 23 minecraft:air", "setblock -21 4 26 minecraft:air", "setblock -21 4 29 minecraft:air", "setblock -21 4 32 minecraft:air", "setblock -21 4 35 minecraft:air", "setblock -21 4 38 minecraft:air", "setblock -21 4 41 minecraft:air", "setblock -21 4 44 minecraft:air"]},
+   {"tick": 30, "commands": ["setblock -21 4 5 minecraft:redstone_block", "setblock -21 4 8 minecraft:redstone_block", "setblock -21 4 11 minecraft:redstone_block", "setblock -21 4 14 minecraft:redstone_block", "setblock -21 4 17 minecraft:redstone_block", "setblock -21 4 20 minecraft:redstone_block", "setblock -21 4 23 minecraft:redstone_block", "setblock -21 4 26 minecraft:redstone_block", "setblock -21 4 29 minecraft:redstone_block", "setblock -21 4 32 minecraft:redstone_block", "setblock -21 4 35 minecraft:redstone_block", "setblock -21 4 38 minecraft:redstone_block", "setblock -21 4 41 minecraft:redstone_block", "setblock -21 4 44 minecraft:redstone_block"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 55, "keys": ""}
+ ]
+}

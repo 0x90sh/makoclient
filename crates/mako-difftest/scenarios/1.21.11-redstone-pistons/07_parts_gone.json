@@ -1,0 +1,47 @@
+{
+ "name": "parts_gone",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-29, 3, -7], "to": [29, 10, 10], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-28, 3, 4], "to": [28, 3, 9], "state": "minecraft:stone"},
+  {"from": [-26, 4, 6], "to": [-26, 4, 6], "state": "minecraft:piston[facing=east]"},
+  {"from": [-25, 4, 6], "to": [-25, 4, 6], "state": "minecraft:stone"},
+  {"from": [-18, 4, 6], "to": [-18, 4, 6], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-17, 4, 6], "to": [-17, 4, 6], "state": "minecraft:stone"},
+  {"from": [-10, 4, 6], "to": [-10, 4, 6], "state": "minecraft:piston[facing=east]"},
+  {"from": [-9, 4, 6], "to": [-9, 4, 6], "state": "minecraft:stone"},
+  {"from": [-2, 4, 6], "to": [-2, 4, 6], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-1, 4, 6], "to": [-1, 4, 6], "state": "minecraft:stone"},
+  {"from": [6, 4, 6], "to": [6, 4, 6], "state": "minecraft:piston[facing=east]"},
+  {"from": [7, 4, 6], "to": [7, 4, 6], "state": "minecraft:stone"},
+  {"from": [14, 4, 6], "to": [14, 4, 6], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [15, 4, 6], "to": [15, 4, 6], "state": "minecraft:stone"},
+  {"from": [22, 4, 6], "to": [22, 4, 6], "state": "minecraft:piston[facing=east]"},
+  {"from": [23, 4, 6], "to": [23, 4, 6], "state": "minecraft:stone"}
+ ],
+ "block_log": {
+  "box": [-29, 2, 3, 29, 5, 10],
+  "ticks": 60,
+  "updates": true,
+  "at": [
+   {"tick": 5, "commands": ["setblock -27 4 6 minecraft:redstone_block", "setblock -19 4 6 minecraft:redstone_block", "setblock -11 4 6 minecraft:redstone_block", "setblock -3 4 6 minecraft:redstone_block", "setblock 5 4 6 minecraft:redstone_block", "setblock 13 4 6 minecraft:redstone_block", "setblock 21 4 6 minecraft:redstone_block"]},
+   {"tick": 6, "commands": ["setblock -9 4 6 minecraft:air", "setblock -2 4 6 minecraft:air", "setblock 8 4 6 minecraft:air"]},
+   {"tick": 7, "commands": ["setblock 16 4 6 minecraft:stone"]},
+   {"tick": 20, "commands": ["setblock -25 4 6 minecraft:air", "setblock -18 4 6 minecraft:air", "setblock 23 4 6 minecraft:stone"]},
+   {"tick": 40, "commands": ["setblock -27 4 6 minecraft:air", "setblock -19 4 6 minecraft:air", "setblock -11 4 6 minecraft:air", "setblock -3 4 6 minecraft:air", "setblock 5 4 6 minecraft:air", "setblock 13 4 6 minecraft:air", "setblock 21 4 6 minecraft:air"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 65, "keys": ""}
+ ]
+}

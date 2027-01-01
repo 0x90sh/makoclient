@@ -1,0 +1,32 @@
+{
+ "name": "stale_pistons",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-29, 3, -7], "to": [29, 10, 10], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-28, 3, 4], "to": [28, 3, 9], "state": "minecraft:stone"}
+ ],
+ "block_log": {
+  "box": [-29, 2, 3, 29, 5, 10],
+  "ticks": 60,
+  "updates": true,
+  "at": [
+   {"tick": 3, "commands": ["setblock -27 4 6 minecraft:air strict", "setblock -26 4 6 minecraft:piston[extended=true,facing=east] strict", "setblock -25 4 6 minecraft:piston_head[facing=east,short=false,type=normal] strict", "setblock -19 4 6 minecraft:air strict", "setblock -18 4 6 minecraft:sticky_piston[extended=true,facing=east] strict", "setblock -17 4 6 minecraft:piston_head[facing=east,short=false,type=sticky] strict", "setblock -11 4 6 minecraft:air strict", "setblock -10 4 6 minecraft:piston[extended=true,facing=east] strict", "setblock -9 4 6 minecraft:air strict", "setblock -3 4 6 minecraft:redstone_block strict", "setblock -2 4 6 minecraft:piston[extended=false,facing=east] strict", "setblock -1 4 6 minecraft:stone strict", "setblock 5 4 6 minecraft:redstone_block strict", "setblock 6 4 6 minecraft:piston[extended=true,facing=east] strict", "setblock 7 4 6 minecraft:stone strict", "setblock 13 4 6 minecraft:air strict", "setblock 14 4 6 minecraft:air strict", "setblock 15 4 6 minecraft:piston_head[facing=east,short=false,type=normal] strict", "setblock 21 4 6 minecraft:air strict", "setblock 22 4 6 minecraft:piston[extended=false,facing=east] strict", "setblock 23 4 6 minecraft:moving_piston[facing=east,type=normal] strict"]},
+   {"tick": 10, "commands": ["setblock -26 4 7 minecraft:glass", "setblock -18 4 7 minecraft:glass", "setblock -10 4 7 minecraft:glass", "setblock -2 4 7 minecraft:glass", "setblock 6 4 7 minecraft:glass", "setblock 14 4 7 minecraft:glass", "setblock 22 4 7 minecraft:glass"]},
+   {"tick": 20, "commands": ["setblock -25 4 7 minecraft:glass", "setblock -17 4 7 minecraft:glass", "setblock -9 4 7 minecraft:glass", "setblock -1 4 7 minecraft:glass", "setblock 7 4 7 minecraft:glass", "setblock 15 4 7 minecraft:glass", "setblock 23 4 7 minecraft:glass"]},
+   {"tick": 35, "commands": ["setblock -27 4 6 minecraft:redstone_block", "setblock -19 4 6 minecraft:redstone_block", "setblock -11 4 6 minecraft:redstone_block", "setblock -3 4 6 minecraft:air", "setblock 5 4 6 minecraft:air", "setblock 13 4 6 minecraft:redstone_block", "setblock 21 4 6 minecraft:redstone_block"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 65, "keys": ""}
+ ]
+}

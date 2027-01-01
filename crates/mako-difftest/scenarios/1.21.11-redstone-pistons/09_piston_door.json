@@ -1,0 +1,49 @@
+{
+ "name": "piston_door",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-9, 3, -7], "to": [9, 10, 13], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-8, 3, 4], "to": [8, 3, 12], "state": "minecraft:stone"},
+  {"from": [-3, 4, 8], "to": [-3, 4, 8], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-2, 4, 8], "to": [-2, 4, 8], "state": "minecraft:stone"},
+  {"from": [3, 4, 8], "to": [3, 4, 8], "state": "minecraft:sticky_piston[facing=west]"},
+  {"from": [2, 4, 8], "to": [2, 4, 8], "state": "minecraft:stone"},
+  {"from": [-4, 4, 8], "to": [-4, 4, 8], "state": "minecraft:stone"},
+  {"from": [4, 4, 8], "to": [4, 4, 8], "state": "minecraft:stone"},
+  {"from": [-3, 5, 8], "to": [-3, 5, 8], "state": "minecraft:sticky_piston[facing=east]"},
+  {"from": [-2, 5, 8], "to": [-2, 5, 8], "state": "minecraft:stone"},
+  {"from": [3, 5, 8], "to": [3, 5, 8], "state": "minecraft:sticky_piston[facing=west]"},
+  {"from": [2, 5, 8], "to": [2, 5, 8], "state": "minecraft:stone"},
+  {"from": [-4, 5, 8], "to": [-4, 5, 8], "state": "minecraft:stone"},
+  {"from": [4, 5, 8], "to": [4, 5, 8], "state": "minecraft:stone"},
+  {"from": [-4, 6, 8], "to": [-4, 6, 8], "state": "minecraft:redstone_wire"},
+  {"from": [4, 6, 8], "to": [4, 6, 8], "state": "minecraft:redstone_wire"},
+  {"from": [-5, 3, 10], "to": [5, 3, 10], "state": "minecraft:stone"},
+  {"from": [-5, 4, 10], "to": [5, 4, 10], "state": "minecraft:redstone_wire"},
+  {"from": [-5, 4, 9], "to": [-5, 4, 9], "state": "minecraft:redstone_wire"},
+  {"from": [-5, 4, 8], "to": [-5, 4, 8], "state": "minecraft:redstone_wire"},
+  {"from": [5, 4, 9], "to": [5, 4, 9], "state": "minecraft:redstone_wire"},
+  {"from": [5, 4, 8], "to": [5, 4, 8], "state": "minecraft:redstone_wire"}
+ ],
+ "block_log": {
+  "box": [-9, 2, 3, 9, 7, 13],
+  "ticks": 70,
+  "at": [
+   {"tick": 5, "commands": ["setblock 0 4 11 minecraft:redstone_block"]},
+   {"tick": 30, "commands": ["setblock 0 4 11 minecraft:air"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 75, "keys": ""}
+ ]
+}
