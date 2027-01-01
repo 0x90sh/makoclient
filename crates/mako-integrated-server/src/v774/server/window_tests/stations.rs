@@ -1,6 +1,9 @@
-//! The windows of work stations against the real 1.21.11 server. The tests repeat what
+//! The windows of work stations against the real 1.21.11 server. Two kinds of proof: [`replay`] sends
+//! what the real client sent in recordings of `mako-difftest`, the other tests repeat what
 //! `tools/server-probe/stations.py` asked the real server.
 
+mod containers;
+mod replay;
 mod shared;
 
 use std::collections::{BTreeMap, HashMap};
@@ -429,6 +432,14 @@ impl Seat {
             mode,
             changed_slots: Vec::new(),
             cursor: None,
+        });
+    }
+
+    fn button(&mut self, button: i8) {
+        let container_id = self.window;
+        self.send(&play_sb::ContainerButtonClick {
+            container_id,
+            button,
         });
     }
 
