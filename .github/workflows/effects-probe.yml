@@ -25,7 +25,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Ask the vanilla server
-        run: python3 -u tools/server-probe/effects.py --work "$RUNNER_TEMP/probe" --out answers
+        run: python3 -u tools/server-probe/effects.py --work "$RUNNER_TEMP/probe" --out answers --only modifiers_ dead_ rejoin_h rejoin_c absorption_used absorption_then saturation_am infinite_ boost_ partly resisted_ full_ eat_potion_healing_hurt eat_potion_poison eat_milk_hidden eat_apple_over infested_many oozing_many weaving_many command
       - uses: actions/upload-artifact@v7
         if: always()
         with:

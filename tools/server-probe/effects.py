@@ -68,9 +68,10 @@ def cloud(effects):
 SCENES = []
 
 
-def scene(name, length, commands=None, acts=None, setup=(), rate=100, mobs=False):
+def scene(name, length, commands=None, acts=None, setup=(), rate=100, mobs=False, patient=False):
+    """`mobs`: say what those with the tag `probe` have. `patient`: a dead player waits for the act `respawn`."""
     SCENES.append({
-        "name": name, "length": length, "setup": list(setup), "rate": rate, "mobs": mobs,
+        "name": name, "length": length, "setup": list(setup), "rate": rate, "mobs": mobs, "patient": patient,
         "commands": {int(k): [v] if isinstance(v, str) else list(v) for k, v in (commands or {}).items()},
         "acts": {int(k): v for k, v in (acts or {}).items()},
     })  # fmt: skip
@@ -333,6 +334,39 @@ def build(effects, food, potions):
     for effect in ("instant_health", "instant_damage", "regeneration", "poison", "wither", "infested", "oozing", "weaving"):
         scene(f"mobs_{effect}", 70, {0: "damage @e[tag=probe,limit=1,type=cow] 5", 15: give(effect, 2, 0, who="@e[tag=probe]")},
               setup=summon, mobs=True)  # fmt: skip
+    # What the first scenes left open.
+    for name in effects:
+        scene(f"modifiers_{name}", 8, {0: give(name, 20, 1), 4: f"data modify storage probe:{name} a set from entity {ME} attributes",
+            5: f'tellraw @a {{"nbt":"a","storage":"probe:{name}"}}'})  # fmt: skip
+    scene("dead_waits", 120, {0: [*everything, give("poison", 60)], 20: hurt(100), 40: give("luck", 30), 50: f"effect clear {ME} haste"},
+          {80: [["respawn"]]}, rate=40, patient=True)  # fmt: skip
+    scene("dead_leaves", 300, {0: everything, 20: hurt(100)}, {40: [["leave"]], 250: [["respawn"]]}, rate=40, patient=True)
+    scene("rejoin_healthy", 300, {0: [give("health_boost", 60, 1), give("absorption", 60, 1)], 5: HEAL, 10: hurt(3)},
+          {40: [["leave"]]}, rate=40)  # fmt: skip
+    scene("rejoin_cloud", 300, {0: cloud("{id:speed,duration:900,amplifier:1b,ambient:1b},{id:haste,duration:900,show_icon:0b},"
+          "{id:luck,duration:900,show_particles:0b}")}, {40: [["leave"]]}, rate=40)  # fmt: skip
+    scene("absorption_used_up_hidden", 120, {0: give("absorption", 5), 5: give("absorption", 2, 1), 20: hurt(10), 60: hurt(1)})
+    scene("absorption_then_boost", 60, {0: give("absorption", 2, 1), 10: hurt(7), 12: give("absorption", 2)})
+    scene("saturation_amount", 60, {0: give("hunger", 1, 255), 30: give("saturation", 2), 40: give("saturation", 1, 1)})
+    scene("infinite_later", 260, {0: hurt(19, "generic_kill"), 37: give("regeneration", "infinite")})
+    scene("infinite_strong", 260, {0: give("poison", "infinite", 1)})
+    scene("infinite_wither", 260, {0: give("wither", "infinite", 1)})
+    natural = ["gamerule minecraft:natural_health_regeneration true"]
+    scene("boost_heals_naturally", 200, {0: give("health_boost", 60)}, setup=natural)
+    scene("boost_hunger_heals_naturally", 260, {0: [give("health_boost", 60), give("hunger", 1, 255)], 30: hurt(1)}, setup=natural)
+    scene("partly_absorbed", 60, {0: give("absorption", 20), 10: hurt(6, "mob_attack"), 30: hurt(2, "mob_attack")})
+    scene("resisted_poison", 120, {0: [give("resistance", 20, 1), give("poison", 20), give("wither", 20)]})
+    scene("full_resistance_dies", 60, {0: [give("resistance", 20, 4), hurt(19, "generic_kill")], 30: hurt(50)})
+    meal("potion_healing_hurt", "potion[potion_contents={potion:healing}]", {0: hurt(12, "generic_kill")})
+    meal("potion_poison_healing", "potion[potion_contents={custom_effects:[{id:instant_health,amplifier:0b,duration:1},"
+         "{id:saturation,duration:3},{id:instant_damage,duration:1}]}]", {0: hurt(12, "generic_kill")}, setup=hungry)  # fmt: skip
+    meal("milk_hidden", "milk_bucket", {0: everything})
+    meal("apple_over_stronger", "golden_apple", {0: [give("regeneration", 4, 3), give("absorption", 300, 0), hurt(3)]})
+    bites = {n: [f"kill @e[type=silverfish]", hurt(1), HEAL] for n in range(10, 6000, 12)}
+    scene("infested_many", 6010, {0: [give("infested", "infinite"), give("resistance", "infinite", 3)], **bites}, rate=200)
+    for n in range(8):
+        scene(f"oozing_many_{n}", 24, {0: give("oozing", "infinite"), 2: hurt(100)})
+        scene(f"weaving_many_{n}", 24, {0: give("weaving", "infinite"), 2: hurt(100)})
     # What /effect answers.
     asked = [
         "effect", "effect give", "effect give Probe", "effect give Probe speed", "effect give Probe speed 5", "effect give Probe speed 3",
@@ -343,7 +377,8 @@ def build(effects, food, potions):
         "effect clear Probe jump_boost", "effect clear Probe speed", "effect clear @a", "effect clear", "effect clear Probe",
         "effect clear @a", "effect clear Nobody", "effect clear Probe nothing", "effect give @s speed 2", "effect clear @s",
     ]  # fmt: skip
-    scene("command", 30 + 4 * len(asked), {0: "op Probe"}, {10 + 4 * n: [["command", c]] for n, c in enumerate(asked)}, rate=40)
+    scene("command", 30 + 4 * len(asked), {0: "gamerule minecraft:send_command_feedback true", 29 + 4 * len(asked): "gamerule minecraft:send_command_feedback false"},
+          {10 + 4 * n: [["command", c]] for n, c in enumerate(asked)}, rate=40)
 
 
 class Player(guest.Guest):
@@ -357,7 +392,7 @@ class Player(guest.Guest):
         self.at = [0.0, 0.0, 0.0]
         self.falling = None
         self.mobs = {}
-        self.stop = False
+        self.stop = self.patient = False
         self.entity = None
         self.playing = threading.Event()
         name = NAMES[who]
@@ -407,7 +442,8 @@ class Player(guest.Guest):
             self.send(0x2B)
         elif packet == 0x66 and struct.unpack(">f", body[:4])[0] <= 0:
             self.record(["p", self.who, packet, body.hex()])
-            self.send(0x0B, guest.varint(0))
+            if not self.patient:
+                self.send(0x0B, guest.varint(0))
             return
         elif packet == 0x01:
             number, i = guest.read_varint(body, 0)
@@ -507,7 +543,7 @@ class World:
             "scoreboard objectives add probe dummy", "scoreboard players set #run probe -1", "gamerule minecraft:keep_inventory true",
             "gamerule minecraft:spawn_mobs false", "gamerule minecraft:advance_time false", "gamerule minecraft:advance_weather false",
             "gamerule minecraft:send_command_feedback false", "gamerule minecraft:log_admin_commands false",
-            "setworldspawn 0 100 0", "gamerule minecraft:respawn_radius 0", "forceload add -16 -16 16 16",
+            "setworldspawn 0 100 0", "op Probe", "gamerule minecraft:respawn_radius 0", "forceload add -16 -16 16 16",
             "fill -16 99 -16 16 99 16 smooth_stone", "execute in the_nether run forceload add 0 0",
         ):  # fmt: skip
             self.server.send(line)
@@ -528,6 +564,8 @@ class World:
             player.send(0x3C, guest.varint(0))
         elif kind == "fall":
             player.falling = (act[1], 0.0)
+        elif kind == "respawn":
+            player.send(0x0B, guest.varint(0))
         elif kind == "command":
             player.send(0x06, guest.string(act[1]))
         elif kind in ("leave", "watcher leaves"):
@@ -545,7 +583,7 @@ class World:
             self.files = self.saved_files()
         old = self.players[who]
         new = Player(who)
-        new.record, new.on_tick = old.record, old.on_tick
+        new.record, new.on_tick, new.patient = old.record, old.on_tick, old.patient
         self.players[who] = new
 
     def saved_files(self):
@@ -582,6 +620,7 @@ class World:
         for who, player in enumerate(self.players):
             player.on_tick = on_tick(who)
             player.record = logs[who].append
+            player.patient = played["patient"]
         self.server.send(f"tick rate {played['rate']}")
         self.server.send(f"scoreboard players set #t probe {RESET - 1}")
         self.server.send(f"scoreboard players set #run probe {number}")
