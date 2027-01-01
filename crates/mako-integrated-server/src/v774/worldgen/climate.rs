@@ -51,6 +51,7 @@ pub struct BiomeSource {
 pub struct BiomeEval {
     eval: Eval,
     last: Option<u32>,
+    hint: Option<u32>,
     column: Vec<ClimatePoint>,
 }
 
@@ -121,6 +122,7 @@ impl BiomeSource {
         BiomeEval {
             eval: Eval::new(&self.program),
             last: None,
+            hint: None,
             column: Vec::new(),
         }
     }
@@ -165,6 +167,13 @@ impl BiomeSource {
     pub fn biome(&self, be: &mut BiomeEval, qx: i32, qy: i32, qz: i32) -> u16 {
         let p = self.climate(be, qx, qy, qz);
         self.table.search(&p, &mut be.last)
+    }
+
+    /// Like [`Self::biome`], but `None` where two biomes are equally close: there the answer
+    /// depends on the order of [`Self::fill_chunk`].
+    pub fn settled_biome(&self, be: &mut BiomeEval, qx: i32, qy: i32, qz: i32) -> Option<u16> {
+        let p = self.climate(be, qx, qy, qz);
+        self.table.search_settled(&p, &mut be.hint)
     }
 
     /// Biomes of chunk (cx, cz): `sections() * 64` values, section by section from the bottom,
