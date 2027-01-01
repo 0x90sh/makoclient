@@ -38,6 +38,8 @@ mod pause_tests;
 mod players;
 #[cfg(test)]
 mod power_tests;
+#[cfg(test)]
+mod repeaters_tests;
 mod stoves;
 #[cfg(test)]
 mod window_tests;
