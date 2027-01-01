@@ -10,6 +10,7 @@ use mako_protocol::v774::play::{
 use mako_world_v774::AIR;
 
 mod block;
+mod entities;
 mod experience;
 mod fill;
 mod info;
@@ -31,12 +32,12 @@ use self::words::{Parsed, Refusal, Words, refusal_lines};
 use super::State;
 use super::chat::{Said, Way};
 use crate::v774::commands::{text, tr};
-use crate::v774::mobs::{Difficulty, Mob};
 use crate::v774::session::{Output, SessionError};
 
 type Answer = Result<Vec<Nbt>, Refusal>;
 
 const GROUPS: &[&[Entry]] = &[
+    entities::ENTRIES,
     experience::ENTRIES,
     info::ENTRIES,
     items::ENTRIES,
@@ -156,21 +157,6 @@ impl State {
         out: &mut Output,
     ) -> Result<Answer, SessionError> {
         match command {
-            Command::Kill(who) => {
-                let found = find!(self, source, &who);
-                let line = self.about("commands.kill.success", Vec::new(), &found);
-                self.each_player(source, &found, out, |session, _, out| {
-                    session.end(out)?;
-                    Ok(true)
-                })?;
-                for target in found {
-                    if let Target::Mob(mob) = target {
-                        let ended = self.mobs.end(mob);
-                        self.apply_mob_output(ended);
-                    }
-                }
-                one(line)
-            }
             Command::SetBlock(place, block, instead) => {
                 let at = self.resolve(source, place).map(|v| v.floor() as i32);
                 let pos = BlockPos {
@@ -201,18 +187,6 @@ impl State {
                 one(tr("commands.setblock.success", with))
             }
             Command::Fill(fill) => self.fill(source, &fill, out),
-            Command::Summon(kind, place) => {
-                if self.mobs.difficulty() == Difficulty::Peaceful && kind.hostile() {
-                    let key = "commands.summon.failed.peaceful";
-                    return Ok(Err(refuse(key, Vec::new())));
-                }
-                let place =
-                    place.map_or_else(|| source.here(self), |place| self.resolve(source, place));
-                let (mob, payloads) = self.mobs.spawn(kind, place, 0.0);
-                self.broadcast(&payloads);
-                let with = vec![self.name_of(Target::Mob(mob))];
-                one(tr("commands.summon.success", with))
-            }
             Command::Say(text) => {
                 self.tell_everybody(Way::Say, &said(source, &text, out));
                 Ok(Ok(Vec::new()))
