@@ -266,7 +266,7 @@ impl NormalNoise {
 
     #[inline]
     pub fn sample(&self, x: f64, y: f64, z: f64) -> f64 {
-        const F: f64 = 337.0 / 331.1;
+        const F: f64 = 337.0 / 331.0;
         let v = self.first.sample(x, y, z) + self.second.sample(x * F, y * F, z * F);
         v * self.amplitude
     }
