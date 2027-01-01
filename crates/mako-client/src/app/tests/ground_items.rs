@@ -47,6 +47,11 @@ fn drop(item: u16, row: &Row) -> SavedDrop {
     }
 }
 
+fn remove_mobs(app: &mut App) {
+    app.mobs = Mobs::seeded(crate::survival::Rng::new(1));
+    app.mobs.set_spawning(false);
+}
+
 struct Rig {
     _root: tempfile::TempDir,
     saves: Saves,
@@ -72,7 +77,7 @@ impl Rig {
         app.game_options.far_distance = 0;
         app.menu.open_worlds();
         app.enter_world_in(&saves, &folder);
-        app.mobs.set_spawning(false);
+        remove_mobs(&mut app);
         let now = app.last_logic;
         let mut rig = Self {
             _root: root,
@@ -119,7 +124,7 @@ impl Rig {
         self.app.leave_game(Page::Title);
         self.app.menu.open_worlds();
         self.app.enter_world_in(&self.saves, &self.folder);
-        self.app.mobs.set_spawning(false);
+        remove_mobs(&mut self.app);
         self.now = self.app.last_logic;
     }
 
