@@ -2,7 +2,9 @@
 
 use mako_protocol::v774::containers::SlotDisplay;
 use mako_protocol::v774::slot::HolderSet;
+use mako_world_v774::menu_click::MODE_SWAP;
 
+use super::super::super::super::guests::Guest as Known;
 use super::replay::{TO_THE_END, plays_like_the_real_one};
 use super::*;
 
@@ -80,4 +82,59 @@ fn a_button_that_is_not_there_does_nothing() {
     seat.ask();
     assert_eq!(seat.slots[1], seat.stack("stone_slab", 2));
     assert_eq!(seat.numbers[&0], 3);
+}
+
+/// The second click was sent before the client heard what the first one did.
+#[test]
+fn a_cut_of_what_just_left_the_input_is_not_given() {
+    let mut seat = Seat::at(STONECUTTER);
+    let (stone, andesite) = (seat.stack("stone", 5), seat.stack("andesite", 3));
+    seat.give([(HOTBAR, stone.clone()), (HOTBAR + 1, andesite.clone())]);
+    seat.open();
+    seat.click(29, LEFT, MODE_QUICK_MOVE);
+    seat.button(3);
+    seat.ask();
+    assert_eq!(seat.slots[1], seat.stack("stone_slab", 2));
+    let (container_id, state_id) = (seat.window, seat.state);
+    for (slot, button, mode) in [(0, 1, MODE_SWAP), (1, LEFT, MODE_PICKUP)] {
+        seat.send(&ent_sb::ContainerClick {
+            container_id,
+            state_id,
+            slot,
+            button,
+            mode,
+            changed_slots: Vec::new(),
+            cursor: None,
+        });
+    }
+    seat.ask();
+    assert!(seat.cursor.is_empty() && seat.slots[1].is_empty());
+    assert_eq!(seat.slots[0], andesite);
+    assert_eq!(seat.slots[30], stone);
+    assert_eq!(seat.numbers[&0], -1, "the choice is gone with the stone");
+}
+
+#[test]
+fn a_cut_is_heard_once_by_everybody_and_stands_in_the_recipe_book() {
+    let mut seat = Seat::at(STONECUTTER);
+    let known = Known::new("Guest".into(), None);
+    let server = &mut seat.server;
+    let guest = server.guest_known(known, 2, PlayerMode::Survival, false);
+    let stone = seat.stack("stone", 5);
+    seat.give([(HOTBAR, stone)]);
+    seat.open();
+    seat.click(29, LEFT, MODE_QUICK_MOVE);
+    seat.button(3);
+    guest.rx.try_iter().for_each(drop);
+    seat.click(1, LEFT, MODE_QUICK_MOVE);
+    let heard = guest
+        .rx
+        .try_iter()
+        .filter(|payload| Sound::decode(payload).is_ok());
+    assert_eq!(heard.count(), 1, "for five cuts");
+
+    let recipes = &seat.server.state.config.recipes;
+    let cut = recipes.cuts_of(seat.stack("stone", 1).item_id).nth(3);
+    let name = cut.and_then(|cut| recipes.name_of(cut.recipe));
+    assert_eq!(name, Some("minecraft:stone_slab_from_stone_stonecutting"));
 }
