@@ -7,7 +7,7 @@ use mako_protocol::v774::play::CommandProperties;
 
 use super::super::State;
 use super::block::TypedBlock;
-use super::node::{Node, ONE, PLAYERS, argument, least, leaves, message, parser, players, word};
+use super::node::{Node, ONE, argument, leaves, message, parser, players, word};
 use super::place::{Coordinate, Place};
 use super::who::Who;
 use super::words::{Parsed, Words, full, unknown_word, wrong};
@@ -47,20 +47,6 @@ pub struct Fill {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    AddExperience {
-        who: Who,
-        amount: i32,
-        levels: bool,
-    },
-    SetExperience {
-        who: Who,
-        amount: i32,
-        levels: bool,
-    },
-    QueryExperience {
-        who: Who,
-        levels: bool,
-    },
     Teleport(Who, Place, Option<[Coordinate; 2]>),
     TeleportTo(Who, Who),
     Kill(Who),
@@ -94,7 +80,6 @@ pub fn parse(typed: &str, state: &State, full_rights: bool) -> Parsed<Command> {
         }
         _ if !full_rights => return Err(wrong("command.unknown.command", Vec::new(), 0)),
         "say" => return Ok(Command::Say(words.rest()?.into())),
-        "xp" | "experience" => experience(&mut words)?,
         "tp" | "teleport" => teleport(&mut words)?,
         "kill" => Command::Kill(words.who_or_self()?),
         "setblock" => {
@@ -158,46 +143,6 @@ fn fill(words: &mut Words<'_>, state: &State) -> Parsed<Fill> {
     Ok(fill)
 }
 
-fn experience(words: &mut Words<'_>) -> Parsed<Command> {
-    let unit = |words: &mut Words<'_>| match words.take() {
-        None | Some((_, "points")) => Ok(false),
-        Some((_, "levels")) => Ok(true),
-        Some((at, _)) => unknown_word(at),
-    };
-    match words.need()? {
-        (_, "add") => {
-            let who = words.players()?;
-            let amount = words.whole(i32::MIN)?;
-            let levels = unit(words)?;
-            Ok(Command::AddExperience {
-                who,
-                amount,
-                levels,
-            })
-        }
-        (_, "set") => {
-            let who = words.players()?;
-            let amount = words.whole(0)?;
-            let levels = unit(words)?;
-            Ok(Command::SetExperience {
-                who,
-                amount,
-                levels,
-            })
-        }
-        (_, "query") => {
-            let who = words.players()?;
-            let levels = match words.need()? {
-                (_, "levels") => true,
-                (_, "points") => false,
-                (at, _) => return unknown_word(at),
-            };
-            Ok(Command::QueryExperience { who, levels })
-        }
-        (at, _) => unknown_word(at),
-    }
-}
-
 fn teleport(words: &mut Words<'_>) -> Parsed<Command> {
     let place_next = |words: &Words<'_>| {
         words
@@ -239,10 +184,6 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
     if !full_rights {
         return list;
     }
-    let amount = |properties| {
-        let units = leaves(&["levels", "points"]);
-        argument("amount", parser::INTEGER, properties, true, units)
-    };
     let location = |children| argument("location", parser::VEC3, P::None, true, children);
     let rotation = || argument("rotation", parser::ROTATION, P::None, true, Vec::new());
     let one = || {
@@ -256,27 +197,6 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
     };
     let entities =
         |runs, children| argument("targets", parser::ENTITY, P::Entity(0), runs, children);
-    let xp = || {
-        let any = P::Int {
-            min: None,
-            max: None,
-        };
-        vec![
-            word("add", false, vec![players(false, vec![amount(any)])]),
-            word("set", false, vec![players(false, vec![amount(least(0))])]),
-            word(
-                "query",
-                false,
-                vec![argument(
-                    "target",
-                    parser::ENTITY,
-                    P::Entity(ONE | PLAYERS),
-                    false,
-                    leaves(&["levels", "points"]),
-                )],
-            ),
-        ]
-    };
     let tp = || {
         let targets = vec![one(), location(vec![rotation()])];
         vec![one(), location(Vec::new()), entities(false, targets)]
@@ -297,8 +217,6 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
         vec![corner("from", corner("to", block))]
     };
     list.extend([
-        word("xp", false, xp()),
-        word("experience", false, xp()),
         word("tp", false, tp()),
         word("teleport", false, tp()),
         word("kill", true, vec![entities(true, Vec::new())]),

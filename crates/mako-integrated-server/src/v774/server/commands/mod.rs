@@ -10,6 +10,7 @@ use mako_protocol::v774::play::{
 use mako_world_v774::AIR;
 
 mod block;
+mod experience;
 mod fill;
 mod info;
 mod item;
@@ -34,7 +35,13 @@ use crate::v774::session::{Output, SessionError};
 
 type Answer = Result<Vec<Nbt>, Refusal>;
 
-const GROUPS: &[&[Entry]] = &[info::ENTRIES, items::ENTRIES, mode::ENTRIES, time::ENTRIES];
+const GROUPS: &[&[Entry]] = &[
+    experience::ENTRIES,
+    info::ENTRIES,
+    items::ENTRIES,
+    mode::ENTRIES,
+    time::ENTRIES,
+];
 
 struct Entry {
     /// The command and its other names.
@@ -147,63 +154,6 @@ impl State {
         out: &mut Output,
     ) -> Result<Answer, SessionError> {
         match command {
-            Command::AddExperience {
-                who,
-                amount,
-                levels,
-            } => {
-                let found = find!(self, source, &who);
-                self.each_player(source, &found, out, |session, _, out| {
-                    if levels {
-                        let (level, _) = session.experience();
-                        session.set_level(level.saturating_add(amount), out)?;
-                    } else {
-                        session.change_points(amount, out)?;
-                    }
-                    Ok(true)
-                })?;
-                let unit = if levels { "levels" } else { "points" };
-                let key = format!("commands.experience.add.{unit}.success");
-                one(self.about(&key, vec![Nbt::Int(amount)], &found))
-            }
-            Command::SetExperience {
-                who,
-                amount,
-                levels,
-            } => {
-                let found = find!(self, source, &who);
-                let done = self.each_player(source, &found, out, |session, _, out| {
-                    if levels {
-                        session.set_level(amount, out)?;
-                        return Ok(true);
-                    }
-                    session.set_points(amount, out)
-                })?;
-                if done.is_empty() {
-                    let key = "commands.experience.set.points.invalid";
-                    return Ok(Err(refuse(key, Vec::new())));
-                }
-                let unit = if levels { "levels" } else { "points" };
-                let key = format!("commands.experience.set.{unit}.success");
-                one(self.about(&key, vec![Nbt::Int(amount)], &found))
-            }
-            Command::QueryExperience { who, levels } => {
-                let found = find!(self, source, &who);
-                let [target @ Target::Player(player)] = found[..] else {
-                    return Ok(Err(refuse("argument.player.toomany", Vec::new())));
-                };
-                let (level, points) = self
-                    .peers
-                    .get(&player)
-                    .map_or((0, 0), |peer| peer.session.experience());
-                let (unit, value) = if levels {
-                    ("levels", level)
-                } else {
-                    ("points", points)
-                };
-                let with = vec![self.name_of(target), Nbt::Int(value)];
-                one(tr(&format!("commands.experience.query.{unit}"), with))
-            }
             Command::Teleport(who, place, look) => {
                 let found = find!(self, source, &who);
                 let position = self.resolve(source, place);
