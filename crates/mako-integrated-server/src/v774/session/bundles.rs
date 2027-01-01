@@ -313,4 +313,68 @@ mod tests {
             .unwrap();
         assert_eq!(session.inventory.bundle_selected, None);
     }
+
+    fn bundle_of(held: Vec<Slot>) -> Slot {
+        Slot {
+            added: vec![DataComponent::BundleContents(held)],
+            ..stack(1)
+        }
+    }
+
+    #[test]
+    fn measure_emptying() {
+        use mako_protocol::v774::nbt::Nbt;
+        use std::time::Instant;
+        let with = |bytes: usize| Slot {
+            added: vec![DataComponent::CustomData(Nbt::ByteArray(vec![0; bytes]))],
+            ..stack(2)
+        };
+        let small: Vec<Slot> = vec![stack(2); 64];
+        for (name, held) in [
+            ("1 plain", vec![stack(2)]),
+            ("64 plain", small),
+            ("64 of 8 kB", vec![with(8_000); 64]),
+            ("2 of 250 kB", vec![with(250_000); 2]),
+        ] {
+            let mut session = session(HOTBAR_MENU_FIRST, &[]);
+            session.inventory.player_slots[HOTBAR_MENU_FIRST] = bundle_of(held.clone());
+            session.emptying = Some(Emptying {
+                hand: MAIN_HAND,
+                item_id: 1,
+                wait: u32::MAX,
+            });
+            let mut out = Output::default();
+            let began = Instant::now();
+            for _ in 0..1_000_000 {
+                std::hint::black_box(&mut session)
+                    .tick_emptying(&mut out)
+                    .unwrap();
+            }
+            let waiting = began.elapsed().as_nanos() as f64 / 1e6;
+            let (mut throwing, mut taking) = (0.0, 0.0);
+            for _ in 0..200 {
+                let full = bundle_of(held.clone());
+                let mut copy = full.clone();
+                session.inventory.player_slots[HOTBAR_MENU_FIRST] = full;
+                let mut out = Output::default();
+                let began = Instant::now();
+                session
+                    .throw_from_bundle(HOTBAR_MENU_FIRST, &mut out)
+                    .unwrap();
+                throwing += began.elapsed().as_nanos() as f64 / 200.0;
+                let began = Instant::now();
+                std::hint::black_box(mako_world_v774::bundle::take_first(&mut copy));
+                taking += began.elapsed().as_nanos() as f64 / 200.0;
+            }
+            let began = Instant::now();
+            for _ in 0..200 {
+                std::hint::black_box(session.may_make(&bundle_of(held.clone())));
+            }
+            let checking = began.elapsed().as_nanos() as f64 / 200.0;
+            println!(
+                "MEASURE {name}: waiting {waiting:.1} ns, throw {throwing:.0} ns, of it take {taking:.0} ns, check+clone {checking:.0} ns"
+            );
+        }
+        panic!("end of the measurement");
+    }
 }

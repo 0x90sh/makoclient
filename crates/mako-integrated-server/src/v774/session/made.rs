@@ -335,4 +335,72 @@ mod tests {
             assert_eq!(check.left, 0);
         }
     }
+
+    #[test]
+    fn measure_check() {
+        use std::time::Instant;
+        let guest = guest();
+        let item = |name, count| item(&guest, name, count);
+        let bundle = |held| with(&item("bundle", 1), DataComponent::BundleContents(held));
+        let chest = |held| with(&item("shulker_box", 1), DataComponent::Container(held));
+        let data = |bytes: usize| {
+            with(
+                &item("dirt", 1),
+                DataComponent::CustomData(Nbt::ByteArray(vec![1; bytes])),
+            )
+        };
+        let singles = bundle(vec![item("dirt", 1); 64]);
+        let chain = (0..16).fold(item("bundle", 1), |inner, _| bundle(vec![inner]));
+        let heavy = |name, bytes: usize| {
+            with(
+                &item(name, 1),
+                DataComponent::CustomData(Nbt::ByteArray(vec![1; bytes])),
+            )
+        };
+        let boxes = |bytes| (0..17).fold(heavy("dirt", bytes), |inner, _| chest(vec![inner]));
+        let loaded = |held| {
+            with(
+                &item("crossbow", 1),
+                DataComponent::ChargedProjectiles(held),
+            )
+        };
+        for (what, made) in [
+            ("plain stone", item("stone", 64)),
+            ("full box", chest(vec![item("stone", 64); 27])),
+            ("box of 27 full bundles", chest(vec![singles.clone(); 27])),
+            ("27 chains of bundles in a box", chest(vec![chain; 27])),
+            (
+                "512 KiB flat in a box",
+                chest(vec![heavy("dirt", 19_300); 27]),
+            ),
+            ("512 KiB in 17 boxes", boxes(523_000)),
+            (
+                "512 KiB in 4,096 entries",
+                loaded(vec![heavy("arrow", 110); 4095]),
+            ),
+            ("4,097 entries", loaded(vec![heavy("arrow", 110); 4096])),
+            ("2 MB in one item", data(2_000_000)),
+            (
+                "bundle with 520,000 entries",
+                bundle(vec![item("dirt", 1); 520_000]),
+            ),
+        ] {
+            let mut bytes = Vec::new();
+            made.write(&mut bytes).unwrap();
+            let (mut best, mut sum) = (f64::MAX, 0.0);
+            let mut ok = false;
+            for _ in 0..200 {
+                let began = Instant::now();
+                ok = std::hint::black_box(guest.may_make(std::hint::black_box(&made)));
+                let took = began.elapsed().as_nanos() as f64 / 1000.0;
+                best = best.min(took);
+                sum += took / 200.0;
+            }
+            println!(
+                "MEASURE {what}: {} bytes, passes {ok}, {sum:.1} us mean, {best:.1} us best",
+                bytes.len()
+            );
+        }
+        panic!("end of the measurement");
+    }
 }
