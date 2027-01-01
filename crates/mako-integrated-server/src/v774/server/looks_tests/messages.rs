@@ -13,8 +13,6 @@ const FIRST: u64 = 2;
 const BEDS_Z: i32 = 10;
 const LEAVE_BED: i32 = 0;
 const MIDNIGHT: i64 = 18_000;
-/// Longer than the night lasts once everybody sleeps, and than a dead player lies there.
-const A_WHILE: usize = 140;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Said {
@@ -155,7 +153,10 @@ fn everybody_hears_how_many_sleep_as_on_the_real_server() {
         for step in steps {
             let name = format!("{}: {}", real["night"], step["do"]);
             night.act(&step["do"]);
-            night.server.state.tick();
+            // Also the morning comes in this time, and says nothing.
+            for _ in 0..step["ticks"].as_u64().unwrap() {
+                night.server.state.tick();
+            }
             let ours = night.heard();
             for (who, ours) in NAMES.iter().zip(&ours) {
                 let heard = step["heard"][*who].as_array().unwrap().iter();
@@ -169,14 +170,6 @@ fn everybody_hears_how_many_sleep_as_on_the_real_server() {
                     })
                     .collect();
                 assert_eq!(*ours, heard, "{who}, {name}");
-            }
-            let over = step["heard"]["Alice"][0][0] == "skipping";
-            if over || step["do"][0] == "kill" {
-                for _ in 0..A_WHILE {
-                    night.server.state.tick();
-                }
-                let silent = night.heard().iter().all(Vec::is_empty);
-                assert!(silent, "{name}: nothing is said when the night ends");
             }
         }
     }

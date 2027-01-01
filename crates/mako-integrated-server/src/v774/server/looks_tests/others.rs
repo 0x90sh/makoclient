@@ -158,3 +158,327 @@ fn who_looks_into_the_same_chest_sees_what_the_other_takes_and_puts() {
         }
     }
 }
+
+const NOISES: &str =
+    include_str!("../../../../../mako-difftest/traces/1.21.11-lan-others/noises.json");
+const FAR_WATCHER: u64 = 4;
+const START_DIG: i32 = 0;
+const ABORT_DIG: i32 = 1;
+const STOP_DIG: i32 = 2;
+/// A place with nothing around it, where Alice stands.
+const FIELD_X: i32 = 20;
+const FIELD_Z: i32 = 20;
+const BLOCK_BROKEN: i32 = 2001;
+/// Nobody hears a step from further away.
+const EARSHOT: f64 = 16.0;
+
+/// The numbers of the sounds here in the game's registries report.
+const SOUNDS: [(i32, &str); 6] = [
+    (723, "block.grass.fall"),
+    (726, "block.grass.step"),
+    (1247, "entity.player.big_fall"),
+    (1251, "entity.player.hurt"),
+    (1257, "entity.player.small_fall"),
+    (1540, "block.stone.place"),
+];
+
+struct Field {
+    server: Server,
+    alice: Guest,
+    bob: Guest,
+    carol: Guest,
+}
+
+impl Field {
+    /// Alice stands in the middle of a field, Bob three blocks beside her, and Carol `far` blocks
+    /// behind the block in front of Alice.
+    fn new(mode: PlayerMode, far: f64) -> Self {
+        let mut server = Server::new(config());
+        let peaceful = super::super::super::mobs::Difficulty::Peaceful;
+        server.state.set_difficulty(peaceful);
+        server.send(1, &command("gamemode spectator"));
+        let y = server.y;
+        let mut join = |id, name: &str, mode, x: f64, z: f64| {
+            let known = Known::new(name.into(), None);
+            let guest = server.guest_known(known, id, mode, true);
+            server.send(id, &command(&format!("tp @s {x} {y} {z}")));
+            server.send(id, &ConfirmTeleport { teleport_id: 1 });
+            let (y, flags) = (f64::from(y), 1);
+            server.send(id, &MovePlayerPos { x, y, z, flags });
+            guest
+        };
+        let (x, z) = (f64::from(FIELD_X) + 0.5, f64::from(FIELD_Z) + 0.5);
+        let watches = PlayerMode::Creative;
+        let alice = join(ALICE, "Alice", mode, x, z);
+        let bob = join(WATCHER, "Bob", watches, x + 3.0, z);
+        let carol = join(FAR_WATCHER, "Carol", watches, x, z + 2.0 + far);
+        for _ in 0..70 {
+            server.state.tick();
+        }
+        let field = Self {
+            server,
+            alice,
+            bob,
+            carol,
+        };
+        field.quiet();
+        field
+    }
+
+    fn quiet(&self) {
+        for guest in [&self.alice, &self.bob, &self.carol] {
+            guest.rx.try_iter().for_each(drop);
+        }
+    }
+
+    fn target(&self) -> BlockPos {
+        BlockPos {
+            x: FIELD_X,
+            y: self.server.y,
+            z: FIELD_Z + 2,
+        }
+    }
+
+    fn dig(&mut self, status: i32) {
+        let location = self.target();
+        let action = PlayerAction {
+            status,
+            location,
+            direction: 1,
+            sequence: 1,
+        };
+        self.server.send(ALICE, &action);
+    }
+
+    /// Alice goes to a place beside the one where she stood at the beginning.
+    fn go(&mut self, dy: f64, dz: f64, on_ground: bool) {
+        let (x, z) = (f64::from(FIELD_X) + 0.5, f64::from(FIELD_Z) + 0.5 + dz);
+        let (y, flags) = (f64::from(self.server.y) + dy, u8::from(on_ground));
+        self.server.send(ALICE, &MovePlayerPos { x, y, z, flags });
+    }
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct Noticed {
+    /// The stages of the cracks.
+    cracks: Vec<i8>,
+    broken: usize,
+    /// Name, place, loudness and pitch.
+    sounds: Vec<(String, [f64; 3], f32, f32)>,
+}
+
+fn noticed(guest: &Guest, at: BlockPos, digger: i32) -> Noticed {
+    let mut all = Noticed::default();
+    for payload in guest.rx.try_iter() {
+        if let Ok(crack) = BlockDestruction::decode(&payload) {
+            assert_eq!((crack.entity_id, crack.location), (digger, at));
+            all.cracks.push(crack.stage);
+        } else if let Ok(event) = LevelEvent::decode(&payload) {
+            all.broken += usize::from(event.event == BLOCK_BROKEN && event.location == at);
+        } else if let Ok(sound) = Sound::decode(&payload) {
+            let name = match sound.sound {
+                SoundHolder::Registry(id) => {
+                    let known = SOUNDS.iter().find(|(known, _)| *known == id);
+                    known.map_or_else(|| id.to_string(), |(_, name)| (*name).to_owned())
+                }
+                SoundHolder::Direct(direct) => {
+                    direct.name.trim_start_matches("minecraft:").to_owned()
+                }
+            };
+            let place = [sound.x, sound.y, sound.z].map(|eighths| f64::from(eighths) / 8.0);
+            all.sounds.push((name, place, sound.volume, sound.pitch));
+        }
+    }
+    all
+}
+
+#[test]
+fn cracks_grow_for_everybody_near_but_who_digs() {
+    let trace: Value = serde_json::from_str(NOISES).unwrap();
+    for case in trace["digs"].as_array().unwrap() {
+        let name = format!("{} of {}", case["name"], case["block"]);
+        let far = case["far"].as_f64().unwrap_or(5.0);
+        let mut field = Field::new(PlayerMode::Survival, far);
+        let digger = field.server.session(ALICE).entity_id();
+        let state = match case["block"].as_str().unwrap() {
+            "stone" => 1,
+            "dirt" => 10,
+            _ => 85,
+        };
+        let at = field.target();
+        field.server.state.set_block(at, state);
+        field.quiet();
+        let ticks = case["ticks"].as_u64().unwrap();
+        let stop = if case["stop"] == true {
+            STOP_DIG
+        } else {
+            ABORT_DIG
+        };
+        let mut seen: [Vec<(u64, i64)>; 2] = Default::default();
+        let mut broken = [0; 3];
+        for tick in 1..=ticks + 20 {
+            if tick == 1 {
+                field.dig(START_DIG);
+            } else if tick == ticks + 1 {
+                field.dig(stop);
+            }
+            field.server.state.tick();
+            let own = noticed(&field.alice, at, digger);
+            assert_eq!(
+                own.cracks, [0i8; 0],
+                "{name}: who digs draws its own cracks"
+            );
+            broken[0] += own.broken;
+            for (who, guest) in [&field.bob, &field.carol].into_iter().enumerate() {
+                let now = noticed(guest, at, digger);
+                broken[who + 1] += now.broken;
+                seen[who].extend(now.cracks.iter().map(|stage| (tick, i64::from(*stage))));
+            }
+        }
+        for (who, ours) in ["bob", "carol"].into_iter().zip(&seen) {
+            let Some(real) = case[who].as_array() else {
+                continue;
+            };
+            let number = |said: &Value, part: usize| said[part].as_i64().unwrap();
+            let real: Vec<(u64, i64)> = real
+                .iter()
+                .map(|said| (number(said, 0) as u64, number(said, 1)))
+                .collect();
+            // A packet of the bots can have come a tick later than it was sent for.
+            let same = ours.len() == real.len()
+                && ours
+                    .iter()
+                    .zip(&real)
+                    .all(|(ours, real)| ours.1 == real.1 && ours.0.abs_diff(real.0) <= 1);
+            assert!(
+                same,
+                "{name}, {far} away, {who}: {ours:?} and really {real:?}"
+            );
+        }
+        let gone = usize::from(case["stop"] == true);
+        assert_eq!(
+            broken[..2],
+            [0, gone],
+            "{name}: the digger breaks it itself"
+        );
+    }
+}
+
+#[test]
+fn a_placed_block_is_heard_by_the_others_alone() {
+    let mut field = Field::new(PlayerMode::Creative, 5.0);
+    let digger = field.server.session(ALICE).entity_id();
+    let mut item = Slot::empty();
+    (item.item_id, item.count) = (number(&field.server, &"stone".into()), 1);
+    field
+        .server
+        .send(ALICE, &SetCreativeModeSlot { slot: 36, item });
+    field.quiet();
+    let at = field.target();
+    field.server.send(ALICE, &use_on(at.x, at.y - 1, at.z));
+    field.server.state.tick();
+    assert_eq!(field.server.state.world.block(at.x, at.y, at.z), Some(1));
+    let centre = [at.x, at.y, at.z].map(|cell| f64::from(cell) + 0.5);
+    let place = ("block.stone.place".to_owned(), centre, 1.0, 0.8);
+    assert_eq!(noticed(&field.bob, at, digger).sounds, [place]);
+    assert_eq!(noticed(&field.alice, at, digger).sounds, []);
+
+    field.dig(START_DIG);
+    field.server.state.tick();
+    assert_eq!(field.server.state.world.block(at.x, at.y, at.z), Some(0));
+    assert_eq!(noticed(&field.bob, at, digger).broken, 1);
+    assert_eq!(noticed(&field.alice, at, digger).broken, 0);
+}
+
+/// The real player made a step every 7 or 8 ticks at 0.2158 blocks a tick, every 6 at 0.2806, and
+/// none while it sneaked.
+#[test]
+fn steps_are_heard_by_the_others_near() {
+    for (step, sneaks, gaps) in [
+        (0.2158, false, 7..=8),
+        (0.2806, false, 6..=6),
+        (0.0647, true, 0..=0),
+    ] {
+        let mut field = Field::new(PlayerMode::Survival, 40.0);
+        let at = field.target();
+        let digger = field.server.session(ALICE).entity_id();
+        if sneaks {
+            field.server.send(ALICE, &PlayerInput { inputs: 0x20 });
+        }
+        let mut steps: Vec<u64> = Vec::new();
+        for tick in 1..=50u64 {
+            let along = tick as f64 * step;
+            field.go(0.0, along, true);
+            field.server.state.tick();
+            for (name, place, volume, pitch) in noticed(&field.bob, at, digger).sounds {
+                assert_eq!(name, "block.grass.step");
+                assert_eq!((volume, pitch), (0.15, 1.0));
+                let z = f64::from(FIELD_Z) + 0.5 + along;
+                assert!((place[2] - z).abs() <= 0.126, "{place:?} and {z}");
+                steps.push(tick);
+            }
+            assert_eq!(noticed(&field.alice, at, digger).sounds, []);
+            let away = f64::from(FIELD_Z) + 2.5 + 40.0 - f64::from(FIELD_Z) - 0.5 - along;
+            assert!(away > EARSHOT);
+            assert_eq!(noticed(&field.carol, at, digger).sounds, [], "{away} away");
+        }
+        if sneaks {
+            assert!(steps.is_empty(), "{steps:?}");
+            continue;
+        }
+        assert!(steps.len() >= 50 / *gaps.end() as usize - 1, "{steps:?}");
+        for two in steps.windows(2) {
+            assert!(gaps.contains(&(two[1] - two[0])), "{steps:?}");
+        }
+    }
+}
+
+#[test]
+fn the_others_hear_a_hard_landing() {
+    let trace: Value = serde_json::from_str(NOISES).unwrap();
+    for case in trace["falls"].as_array().unwrap() {
+        let height = case["height"].as_f64().unwrap();
+        let mut field = Field::new(PlayerMode::Survival, 5.0);
+        let (at, digger) = (field.target(), field.server.session(ALICE).entity_id());
+        // The confirmed teleport sets the fall back, as at the beginning of the recording.
+        field.server.send(
+            ALICE,
+            &command(&format!(
+                "tp @s {}.5 {} {}.5",
+                FIELD_X,
+                f64::from(field.server.y) + height,
+                FIELD_Z
+            )),
+        );
+        field
+            .server
+            .send(ALICE, &ConfirmTeleport { teleport_id: 2 });
+        field.go(height, 0.0, false);
+        field.server.state.tick();
+        field.quiet();
+        let mut heard = Vec::new();
+        let steps = (height / 0.5) as i32;
+        for left in (0..steps).rev() {
+            field.go(f64::from(left) * 0.5, 0.0, left == 0);
+            field.server.state.tick();
+            heard.extend(noticed(&field.bob, at, digger).sounds);
+            assert_eq!(noticed(&field.alice, at, digger).sounds, [], "{height}");
+        }
+        let heard: Vec<(String, f32, f32)> = heard
+            .into_iter()
+            .map(|(name, _, volume, pitch)| (name, volume, pitch))
+            .collect();
+        // The recording was made on stone, this world is grass.
+        let real: Vec<(String, f32, f32)> = case["bob"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|said| {
+                let number = |part: usize| said[part].as_f64().unwrap() as f32;
+                let name = said[0].as_str().unwrap().replace(".stone.", ".grass.");
+                (name, number(1), number(2))
+            })
+            .collect();
+        assert_eq!(heard, real, "a fall of {height}");
+    }
+}

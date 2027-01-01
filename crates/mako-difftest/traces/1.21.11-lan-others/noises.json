@@ -1,0 +1,28 @@
+{"run": 53169816187,
+ "digs": [
+  {"name": "by hand", "block": "stone", "ticks": 150, "stop": true, "bob": [[1, 0], [15, 1], [30, 2], [45, 3], [60, 4], [75, 5], [90, 6], [105, 7], [120, 8], [135, 9], [150, 10], [151, -1]]},
+  {"name": "given up", "block": "stone", "ticks": 60, "stop": false, "bob": [[1, 0], [15, 1], [30, 2], [45, 3], [60, 4], [61, -1]]},
+  {"name": "dirt", "block": "dirt", "ticks": 15, "stop": true, "bob": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [12, 8], [14, 9], [15, 10], [16, -1]]},
+  {"name": "bedrock", "block": "bedrock", "ticks": 40, "stop": false, "bob": [[1, 0], [41, -1]]},
+  {"name": "seen from", "block": "dirt", "ticks": 10, "stop": false, "bob": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [11, -1]], "far": 16, "carol": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [11, -1]]},
+  {"name": "seen from", "block": "dirt", "ticks": 10, "stop": false, "bob": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [11, -1]], "far": 24, "carol": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [11, -1]]},
+  {"name": "seen from", "block": "dirt", "ticks": 10, "stop": false, "bob": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [11, -1]], "far": 30, "carol": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [11, -1]]},
+  {"name": "seen from", "block": "dirt", "ticks": 10, "stop": false, "bob": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [11, -1]], "far": 31, "carol": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [11, -1]]},
+  {"name": "seen from", "block": "dirt", "ticks": 10, "stop": false, "bob": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [11, -1]], "far": 31.9, "carol": []},
+  {"name": "seen from", "block": "dirt", "ticks": 10, "stop": false, "bob": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [11, -1]], "far": 32.1, "carol": []},
+  {"name": "seen from", "block": "dirt", "ticks": 10, "stop": false, "bob": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [11, -1]], "far": 33, "carol": []},
+  {"name": "seen from", "block": "dirt", "ticks": 10, "stop": false, "bob": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [11, -1]], "far": 34, "carol": []},
+  {"name": "seen from", "block": "dirt", "ticks": 10, "stop": false, "bob": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [11, -1]], "far": 40, "carol": []},
+  {"name": "seen from", "block": "dirt", "ticks": 10, "stop": false, "bob": [[1, 0], [2, 1], [3, 2], [5, 3], [6, 4], [8, 5], [9, 6], [11, 7], [11, -1]], "far": 60, "carol": []}
+ ],
+ "falls": [
+  {"height": 1, "bob": []},
+  {"height": 2, "bob": []},
+  {"height": 3, "bob": []},
+  {"height": 3.5, "bob": []},
+  {"height": 4, "bob": [["entity.player.small_fall", 1.0, 1.0], ["block.stone.fall", 0.5, 0.75], ["entity.player.hurt", 1.0, 1.0]]},
+  {"height": 5, "bob": [["entity.player.small_fall", 1.0, 1.0], ["block.stone.fall", 0.5, 0.75], ["entity.player.hurt", 1.0, 1.0]]},
+  {"height": 7, "bob": [["entity.player.small_fall", 1.0, 1.0], ["block.stone.fall", 0.5, 0.75], ["entity.player.hurt", 1.0, 1.0]]},
+  {"height": 9, "bob": [["entity.player.big_fall", 1.0, 1.0], ["block.stone.fall", 0.5, 0.75], ["entity.player.hurt", 1.0, 1.0]]},
+  {"height": 14, "bob": [["entity.player.big_fall", 1.0, 1.0], ["block.stone.fall", 0.5, 0.75], ["entity.player.hurt", 1.0, 1.0]]}
+ ]}

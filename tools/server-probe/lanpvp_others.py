@@ -105,9 +105,13 @@ def parts(probe):
         room.run("fill -2 -61 2 2 -61 60 stone", "fill 10 -61 0 14 -61 60 grass_block", "fill 20 -61 0 24 -61 60 stone")
         room.run("fill 20 -60 0 24 -60 60 white_carpet", "fill 30 -64 0 34 -61 30 water", "setblock 40 -60 1 stone")
         room.run("fill 40 -60 0 40 -50 0 ladder[facing=south]", "fill 40 -60 -1 40 -50 -1 stone", "fill 40 -60 1 40 -60 1 air")
+        room.run("fill 49 -61 -2 56 -61 30 stone", "fill 49 -60 -2 56 -60 30 glass hollow", "fill 50 -60 -1 55 -60 29 water", "fill 50 -59 -1 55 -59 29 air")
+        room.run("fill 60 -60 0 64 -60 30 stone_slab", "fill 70 -61 0 74 -61 30 soul_sand", "fill 80 -61 0 84 -61 30 stone")
 
         def walk(name, x, step, ticks, z=0.5, before=None, after=None, y=floor, **more):
             room.put(alice, x, y, z)
+            # Nobody hears a step from more than 16 blocks away.
+            room.put(bob, x + 4, floor, z + 8, 90)
             room.wait(20)
             room.note(part="walk", name=name)
             if before:
@@ -126,7 +130,13 @@ def parts(probe):
         walk("carpet", 22.5, {"dz": 0.2158}, 100, y=floor + 0.0625)
         walk("ladder", 40.5, {"dy": 0.1176, "ground": False}, 60, z=0.8)
         walk("into water", 32.5, lambda n: {"dy": -0.15, "ground": False}, 12, y=floor + 0.5)
+        walk("water to the knees", 52.5, {"dz": 0.12}, 60)
+        walk("slab and stone", 62.5, {"dz": 0.2158}, 60, y=floor + 0.5)
+        walk("soul sand", 72.5, {"dz": 0.1}, 100, y=floor - 0.125)
+        walk("stairs of slabs", 82.5, lambda n: {"dz": 0.2158, "dy": 0.5 if n % 10 == 9 else 0.0}, 60)
+        walk("backwards and forwards", 0.5, lambda n: {"dz": 0.2158 if n % 20 < 10 else -0.2158}, 80, z=2.5)
         walk("swim", 32.5, {"dz": 0.196, "ground": False}, 80, y=floor - 1.5, before=lambda: alice.order(1), after=lambda: alice.order(2))
+        room.put(bob, 3.5, floor, 0.5, 90)
         room.run("effect give Alice minecraft:instant_health 1 5 true")
         # Falls of several heights onto stone.
         for height in (1, 2, 3, 3.5, 4, 5, 7, 9, 14):
