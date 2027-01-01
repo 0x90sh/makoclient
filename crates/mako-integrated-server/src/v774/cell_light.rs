@@ -2,6 +2,8 @@
 //! Worked out for a section of 16 blocks each way when somebody asks, and kept until a block
 //! changes that can matter to it.
 
+use std::collections::hash_map::Entry;
+
 use mako_protocol::v774::chunk::SECTION_BLOCKS;
 use mako_world_v774::light::{ChunkLighter, Lamps, LightTable, OpenSky};
 use mako_world_v774::{AIR, BlockState, Dimension, LightSection, Section};
@@ -217,24 +219,24 @@ impl CellLight {
     }
 
     fn heights(&mut self, land: &Land, chunk: Chunk) -> Option<&Heights> {
-        if !self.heights.contains_key(&chunk) {
-            let heights = Heights::new(self.table.get(), land.get(&chunk)?);
-            self.heights.insert(chunk, heights);
-        }
-        self.heights.get(&chunk).map(|heights| &**heights)
+        Some(match self.heights.entry(chunk) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(free) => free.insert(Heights::new(self.table.get(), land.get(&chunk)?)),
+        })
     }
 
     /// `None` when the chunk or one beside it is not loaded.
     fn lit(&mut self, land: &Land, dimension: Dimension, chunk: Chunk) -> Option<&mut Lit> {
-        if !self.lit.contains_key(&chunk) {
-            if !has_all(land, chunk) {
-                return None;
-            }
-            let unknown = || vec![None; dimension.light_sections()].into_boxed_slice();
-            let (sky, block) = (unknown(), unknown());
-            self.lit.insert(chunk, Lit { sky, block });
+        let free = match self.lit.entry(chunk) {
+            Entry::Occupied(known) => return Some(known.into_mut()),
+            Entry::Vacant(free) => free,
+        };
+        if !has_all(land, chunk) {
+            return None;
         }
-        self.lit.get_mut(&chunk)
+        let unknown = || vec![None; dimension.light_sections()].into_boxed_slice();
+        let (sky, block) = (unknown(), unknown());
+        Some(free.insert(Lit { sky, block }))
     }
 
     fn level(&mut self, land: &Land, dimension: Dimension, cell: Cell, layer: Layer) -> Option<u8> {
