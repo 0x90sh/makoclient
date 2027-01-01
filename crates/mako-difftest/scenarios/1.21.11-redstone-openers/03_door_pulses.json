@@ -1,0 +1,41 @@
+{
+ "name": "door_pulses",
+ "loose": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-21, 3, -7], "to": [21, 10, 9], "state": "minecraft:air"},
+  {"from": [-3, 3, -4], "to": [3, 3, 1], "state": "minecraft:stone"},
+  {"from": [-20, 3, 4], "to": [20, 3, 8], "state": "minecraft:stone"},
+  {"from": [-18, 4, 6], "to": [-18, 4, 6], "state": "minecraft:iron_trapdoor"},
+  {"from": [-14, 4, 6], "to": [-14, 4, 6], "state": "minecraft:oak_fence_gate"},
+  {"from": [-10, 4, 6], "to": [-10, 4, 6], "state": "minecraft:oak_trapdoor"},
+  {"from": [-6, 4, 6], "to": [-6, 4, 6], "state": "minecraft:iron_trapdoor"},
+  {"from": [-2, 4, 6], "to": [-2, 4, 6], "state": "minecraft:oak_fence_gate"},
+  {"from": [2, 4, 6], "to": [2, 4, 6], "state": "minecraft:oak_trapdoor"},
+  {"from": [6, 4, 6], "to": [6, 4, 6], "state": "minecraft:iron_trapdoor"},
+  {"from": [10, 4, 6], "to": [10, 4, 6], "state": "minecraft:oak_fence_gate"},
+  {"from": [14, 4, 6], "to": [14, 4, 6], "state": "minecraft:oak_trapdoor"}
+ ],
+ "block_log": {
+  "box": [-21, 2, 3, 21, 5, 9],
+  "ticks": 40,
+  "at": [
+   {"tick": 5, "commands": ["setblock -18 4 5 minecraft:redstone_block", "setblock -14 4 5 minecraft:redstone_block", "setblock -10 4 5 minecraft:redstone_block", "setblock -6 4 5 minecraft:redstone_block", "setblock -2 4 5 minecraft:redstone_block", "setblock 2 4 5 minecraft:redstone_block", "setblock 6 4 5 minecraft:redstone_block", "setblock 10 4 5 minecraft:redstone_block", "setblock 14 4 5 minecraft:redstone_block"]},
+   {"tick": 6, "commands": ["setblock -18 4 5 minecraft:air", "setblock -14 4 5 minecraft:air", "setblock -10 4 5 minecraft:air"]},
+   {"tick": 7, "commands": ["setblock -6 4 5 minecraft:air", "setblock -2 4 5 minecraft:air", "setblock 2 4 5 minecraft:air"]},
+   {"tick": 8, "commands": ["setblock 6 4 5 minecraft:air", "setblock 10 4 5 minecraft:air", "setblock 14 4 5 minecraft:air"]},
+   {"tick": 20, "commands": ["setblock -18 4 5 minecraft:redstone_block", "setblock -18 4 5 minecraft:air", "setblock -14 4 5 minecraft:redstone_block", "setblock -14 4 5 minecraft:air", "setblock -10 4 5 minecraft:redstone_block", "setblock -10 4 5 minecraft:air", "setblock -6 4 5 minecraft:redstone_block", "setblock -6 4 5 minecraft:air", "setblock -2 4 5 minecraft:redstone_block", "setblock -2 4 5 minecraft:air", "setblock 2 4 5 minecraft:redstone_block", "setblock 2 4 5 minecraft:air", "setblock 6 4 5 minecraft:redstone_block", "setblock 6 4 5 minecraft:air", "setblock 10 4 5 minecraft:redstone_block", "setblock 10 4 5 minecraft:air", "setblock 14 4 5 minecraft:redstone_block", "setblock 14 4 5 minecraft:air"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 45, "keys": ""}
+ ]
+}
