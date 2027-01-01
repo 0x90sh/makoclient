@@ -379,6 +379,31 @@ mod tests {
     }
 
     #[test]
+    fn the_other_chances_are_neither_higher_nor_lower() {
+        // One in five, five and ten, and one in three for the stem in a field of wet soil.
+        for (chance, plant, older) in [
+            (0.2, "sweet_berry_bush[age=1]", "sweet_berry_bush[age=2]"),
+            (0.2, "cocoa[age=1]", "cocoa[age=2]"),
+            (0.1, "nether_wart[age=2]", "nether_wart[age=3]"),
+        ] {
+            for (number, grows) in [(chance * 0.999, true), (chance * 1.001, false)] {
+                let mut map = field(["www"; 3], ["   "; 3]);
+                map.set(AT, state(plant));
+                map.tick(AT, &[number]);
+                let now = if grows { older } else { plant };
+                assert_eq!(map.block(AT), Some(state(now)), "{number}");
+            }
+        }
+        let ripe = state("melon_stem[age=7]");
+        let mut map = field(["www"; 3], ["   "; 3]);
+        map.set(AT, ripe);
+        map.tick(AT, &[0.3334]);
+        assert_eq!(map.block(AT), Some(ripe));
+        map.tick(AT, &[0.3333, 0.1]);
+        assert_eq!(map.block(AT.by(0, 0, -1)), Some(state("melon")));
+    }
+
+    #[test]
     fn crops_stems_and_bushes_grow_as_in_the_real_game() {
         compare("P2", |_| true);
     }

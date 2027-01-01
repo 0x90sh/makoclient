@@ -6,7 +6,9 @@ use mako_protocol::v774::play::{SectionBlockChange, SectionPos};
 
 use super::State;
 use crate::v774::growth::Cell;
-use crate::v774::session::Phase;
+use crate::v774::session::{Output, Phase};
+
+const PLAYER_WIDTH: f64 = 0.6;
 
 impl State {
     pub(super) fn tick_growth(&mut self) {
@@ -41,6 +43,36 @@ impl State {
             updates.extend(update.encode().ok());
         }
         self.broadcast(&updates);
+        self.lift();
+    }
+
+    /// Nobody sinks into what was farmland. The real server was recorded to do this for a player in
+    /// the tick in which a field is trampled; after a random tick it was not recorded.
+    fn lift(&mut self) {
+        let mut shown = Vec::new();
+        for &cell in &self.growth.raised {
+            self.mobs.lift(cell);
+            for peer in self.peers.values_mut() {
+                let session = &mut peer.session;
+                if session.phase() != Phase::Play || session.vitals().dead || session.is_spectator()
+                {
+                    continue;
+                }
+                let [x, y, z] = session.position();
+                let Some(top) = cell.lifts([x, y, z], PLAYER_WIDTH) else {
+                    continue;
+                };
+                let mut out = Output::default();
+                if let Err(error) = session.put_at([x, top, z], None, &mut self.world, &mut out) {
+                    log::warn!("cannot lift a player out of the ground: {error}");
+                }
+                for payload in out.own {
+                    let _ = peer.tx.send(payload);
+                }
+                shown.extend(out.broadcast);
+            }
+        }
+        self.broadcast(&shown);
     }
 }
 
@@ -49,10 +81,11 @@ mod tests {
     use std::sync::Arc;
 
     use mako_protocol::packet::packet_id;
+    use mako_protocol::v774::play::clientbound::SyncPosition;
 
-    use super::super::hostile_tests::Server;
+    use super::super::hostile_tests::{OWNER, Server};
     use super::*;
-    use crate::v774::growth::plots::{blocks, plots};
+    use crate::v774::growth::plots::{self, blocks, plots};
     use crate::v774::session::ServerConfig;
 
     fn server(random_tick_speed: u32) -> Server {
@@ -118,5 +151,68 @@ mod tests {
         let grown =
             (0..1024).filter(|cell| world.block(cell & 31, y + 20, cell >> 5) != Some(cane));
         assert_eq!(records, grown.count());
+    }
+
+    #[test]
+    fn who_stands_on_farmland_is_on_top_of_the_dirt_it_becomes() {
+        let mut server = server(20_000);
+        let (ground, top) = (server.y - 1, f64::from(server.y));
+        let dry = plots::state("farmland[moisture=0]");
+        server.state.world.set_block(0, ground, 0, dry);
+        let feet = top - 1.0 / 16.0;
+        let mobs: Vec<i32> = server.state.mobs.iter().map(|mob| mob.id).collect();
+        // The second one only reaches over the edge.
+        server.state.mobs.put(mobs[0], [0.5, feet, 0.5]);
+        server.state.mobs.put(mobs[1], [1.3, feet, 0.5]);
+        let state = &mut server.state;
+        let mut out = Output::default();
+        let peer = state.peers.get_mut(&OWNER).unwrap();
+        peer.session
+            .put_at([0.2, feet, 0.7], None, &mut state.world, &mut out)
+            .unwrap();
+        server.owner.try_iter().for_each(drop);
+        while server.state.world.block(0, ground, 0) == Some(dry) {
+            server.state.tick_growth();
+        }
+        let sent: Vec<Vec<u8>> = server.owner.try_iter().collect();
+        let sent: Vec<SyncPosition> = sent
+            .iter()
+            .filter(|payload| packet_id(payload).unwrap() == SyncPosition::ID)
+            .map(|payload| SyncPosition::decode(payload).unwrap())
+            .collect();
+        assert_eq!(sent.len(), 1, "the client hears of it once");
+        assert_eq!(sent[0].position, [0.2, top, 0.7]);
+        assert_eq!(
+            server.state.peers[&OWNER].session.position(),
+            [0.2, top, 0.7]
+        );
+        for _ in 0..60 {
+            for &mob in &mobs {
+                let y = server.state.mobs.get(mob).unwrap().position[1];
+                assert!(y >= top, "mob {mob} is in the ground: {y}, {top}");
+            }
+            server.state.tick_mobs();
+        }
+    }
+
+    #[test]
+    fn only_who_has_the_feet_in_the_cell_is_lifted() {
+        let cell = Cell {
+            x: 3,
+            y: -61,
+            z: -2,
+        };
+        for (feet, lifted) in [
+            ([3.5, -60.0625, -1.5], true),
+            ([2.8, -60.0625, -1.5], true),
+            ([3.5, -60.0625, -0.8], true),
+            ([2.7, -60.0625, -1.5], false),
+            ([3.5, -60.0625, -0.7], false),
+            ([3.5, -60.0, -1.5], false),
+            ([3.5, -61.5, -1.5], false),
+        ] {
+            let found = cell.lifts(feet, PLAYER_WIDTH);
+            assert_eq!(found, lifted.then_some(-60.0), "{feet:?}");
+        }
     }
 }

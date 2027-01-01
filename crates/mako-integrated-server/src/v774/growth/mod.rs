@@ -11,7 +11,7 @@ mod picks;
 #[cfg(test)]
 pub(super) mod plots;
 
-use mako_physics_v774::{is_solid, is_tagged, is_wet};
+use mako_physics_v774::{BlockPhysicsTable, is_tagged, is_wet, stops_rain};
 use mako_world_v774::{AIR, BlockRegistry, BlockState, RegistryLookups, Section};
 
 use crops::{Crop, Fruit, TALL_PITCHER};
@@ -41,6 +41,16 @@ impl Cell {
 
     fn up(self, by: i32) -> Self {
         self.by(0, by, 0)
+    }
+
+    /// How high a body of this width with its feet in the cell stands once the block is a whole one.
+    pub(super) fn lifts(self, [x, y, z]: [f64; 3], width: f64) -> Option<f64> {
+        let over = |v: f64, cell: i32| {
+            let from = f64::from(cell);
+            v + width / 2.0 > from && v - width / 2.0 < from + 1.0
+        };
+        let stands = y.floor() == f64::from(self.y) && over(x, self.x) && over(z, self.z);
+        stands.then(|| f64::from(self.y) + 1.0)
     }
 }
 
@@ -91,7 +101,12 @@ struct Traits {
 }
 
 impl Traits {
-    fn of(registry: &BlockRegistry, tags: Option<&RegistryLookups>, state: BlockState) -> Self {
+    fn of(
+        registry: &BlockRegistry,
+        physics: &BlockPhysicsTable,
+        tags: Option<&RegistryLookups>,
+        state: BlockState,
+    ) -> Self {
         let Some(name) = registry.short_name(state) else {
             return Self::default();
         };
@@ -126,7 +141,7 @@ impl Traits {
             rule: next.map_or(Rule::None, |_| rule),
             air,
             wet,
-            stops_rain: !air && (is_solid(registry, state) || wet || name == "lava"),
+            stops_rain: stops_rain(registry, physics, state),
             dirt: is_tagged(registry, tags, state, "dirt"),
             keeps_farmland: is_tagged(registry, tags, state, "maintains_farmland"),
             soil: match number("moisture").filter(|_| name == "farmland") {
@@ -154,7 +169,11 @@ pub(super) struct GrowthBlocks {
 
 impl GrowthBlocks {
     /// `tags` are those of the player's own game. Without them the blocks count that it ships with.
-    pub(super) fn new(registry: &BlockRegistry, tags: Option<&RegistryLookups>) -> Self {
+    pub(super) fn new(
+        registry: &BlockRegistry,
+        physics: &BlockPhysicsTable,
+        tags: Option<&RegistryLookups>,
+    ) -> Self {
         // A registry without one of these has no block whose rule asks for it.
         let state = |name: &str, properties: &[(&str, &str)]| {
             let state = registry.default_state(name);
@@ -163,7 +182,9 @@ impl GrowthBlocks {
         };
         let states = 0..registry.state_count() as BlockState;
         Self {
-            states: states.map(|id| Traits::of(registry, tags, id)).collect(),
+            states: states
+                .map(|id| Traits::of(registry, physics, tags, id))
+                .collect(),
             dirt: state("dirt", &[]),
             wet_farmland: state("farmland", &[("moisture", "7")]),
             pitcher_tops: TALL_PITCHER.map(|age| {
