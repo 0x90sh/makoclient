@@ -526,6 +526,11 @@ fn print_misses(world: &World, golden: &Golden, wrong: &[Miss]) {
     for (kind, count) in kinds {
         println!("    {count} times {kind}");
     }
+    let mut chunks: BTreeMap<Chunk, usize> = BTreeMap::new();
+    for miss in wrong {
+        *chunks.entry((miss.x >> 4, miss.z >> 4)).or_default() += 1;
+    }
+    println!("    by chunk: {chunks:?}");
     for miss in wrong.iter().take(20) {
         println!("    ({}, {}, {}) {}", miss.x, miss.y, miss.z, names(miss));
     }
