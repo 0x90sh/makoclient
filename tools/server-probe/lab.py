@@ -151,6 +151,13 @@ class Lab:
         self.sync()
         return exp
 
+    def late(self, exp, state, *cells, strict=''):
+        """Puts a block into the same cells of every tile; with updates unless `strict`."""
+        for i in range(exp['chunks']):
+            for n in range(exp['stack']):
+                for x, y, z in cells:
+                    self.server.send(f"setblock {(exp['cx'] + i) * 16 + x} {Y0 + n * exp['h'] + y} {z} {state} {strict}")
+
     def time(self):
         for line in self.ask('time query gametime'):
             if 'time is' in line.lower():
@@ -177,12 +184,16 @@ class Lab:
                 want[(e['cx'] + i, 0)] = (e['name'], i)
         found = {e['name']: np.zeros((e['chunks'], Y1 - Y0, 16, 16), np.uint16) for e in self.exps}
         lit = {e['name']: np.zeros((2, e['chunks'], Y1 - Y0, 16, 16), np.uint8) for e in self.exps} if light else {}
-        seen = 0
+        seen, left = 0, {}
         for cx, cz, nbt in oracle.region_chunks(self.region()):
             if (cx, cz) not in want:
                 continue
             seen += 1
             name, i = want[(cx, cz)]
+            for b in nbt.get('block_entities', []):
+                if b.get('id') == 'minecraft:dispenser':
+                    left.setdefault(name, []).append([i, b['x'] & 15, b['y'] - Y0, b['z'] & 15,
+                                                      sum(s.get('count', 1) for s in b.get('Items', []))])
             for s in nbt.get('sections', []):
                 at = s['Y'] * 16 - Y0
                 if not 0 <= at < Y1 - Y0:
@@ -198,6 +209,9 @@ class Lab:
             self.errors.append(f'{label}: {seen} of {len(want)} chunks')
         np.savez_compressed(os.path.join(self.out, f'{self.name}-{label}.npz'), **found,
                             **{'light ' + k: v for k, v in lit.items()})
+        if left:
+            with open(os.path.join(self.out, f'{self.name}-{label}-dispensers.json'), 'w') as f:
+                json.dump(left, f)
         self.meta['snapshots'].append({'label': label, 'gametime': self.time(), **note})
         self.write()
         print(f'{self.name} {label} {seen} chunks', flush=True)

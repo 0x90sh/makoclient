@@ -20,12 +20,8 @@ jobs:
       - run: pip install --break-system-packages numpy
       - run: |
           cd tools/server-probe
-          for s in $(cat sets.txt); do
-            python3 growth.py "$RUNNER_TEMP/work-$s" "$GITHUB_WORKSPACE/out" $s > $s.txt 2>&1 || echo "$s failed" &
-            sleep 1
-          done
-          wait
-          tail -n 15 *.txt
+          tr ' ' '\n' < sets.txt | xargs -P 3 -I{} sh -c 'f=growth_more.py; case {} in rate|wheat|crops|light|columns|ground) f=growth.py;; esac; python3 $f "$RUNNER_TEMP/work-{}" "$GITHUB_WORKSPACE/out" {} > {}.txt 2>&1 || echo "{} failed"'
+          tail -n 12 *.txt | cut -c1-600
           cp *.txt ../../out/
       - uses: actions/upload-artifact@v7
         if: always()
