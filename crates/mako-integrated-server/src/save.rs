@@ -23,9 +23,12 @@ const PLAYER_FILE: &str = "player.json";
 const TILES_FILE: &str = "tiles.json";
 pub(crate) const LOCK_FILE: &str = "session.lock";
 const MAX_META_BYTES: u64 = 64 * 1024;
-const MAX_PLAYER_BYTES: u64 = 16 * 1024 * 1024;
-const MAX_TILES_BYTES: u64 = 16 * 1024 * 1024;
-const MAX_CHUNK_COUNT: usize = 70_000;
+const MAX_PLAYER_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_TILES_BYTES: u64 = 128 * 1024 * 1024;
+const CHUNK_HEAD_BYTES: usize = 9;
+const SECTION_BYTES: usize = 1 + 2 * SECTION_BLOCKS;
+/// So many chunks may be stored without a section. Every other one pays with its own data.
+const MAX_EMPTY_CHUNKS: u64 = 70_000;
 const MAX_WORLDS: usize = 256;
 const MAX_COORD: f64 = 3.0e7;
 const MAX_FOLDER_CHARS: usize = 32;
@@ -573,13 +576,19 @@ impl ChunkStore {
         self.chunks.is_empty()
     }
 
+    fn unpacked_size(&self) -> u64 {
+        let sections: u64 = self.chunks.values().map(|c| c.sections.len() as u64).sum();
+        4 + self.chunks.len() as u64 * CHUNK_HEAD_BYTES as u64 + sections * SECTION_BYTES as u64
+    }
+
+    /// The size in the file has 32 bits. Above that it would be wrong and the world lost.
+    fn fits_the_file(&self) -> bool {
+        let size = self.unpacked_size();
+        u32::try_from(size).is_ok() && self.chunks.len() as u64 <= most_chunks(size)
+    }
+
     pub fn encode(&self) -> Vec<u8> {
-        let size: usize = self
-            .chunks
-            .values()
-            .map(|chunk| 9 + chunk.sections.len() * (1 + 2 * SECTION_BLOCKS))
-            .sum();
-        let mut raw = Vec::with_capacity(4 + size);
+        let mut raw = Vec::with_capacity(self.unpacked_size() as usize);
         raw.extend_from_slice(&(self.chunks.len() as u32).to_le_bytes());
         let mut states = [BlockState::AIR; SECTION_BLOCKS];
         for ((cx, cz), chunk) in &self.chunks {
@@ -627,8 +636,7 @@ impl ChunkStore {
         let packed = &bytes[6..];
         let claimed = u32::from_le_bytes([packed[0], packed[1], packed[2], packed[3]]) as u64;
         let limit = (packed.len() as u64).saturating_mul(255).saturating_add(64);
-        let most = 4 + MAX_CHUNK_COUNT as u64 * (9 + 16 * (1 + 2 * SECTION_BLOCKS as u64));
-        if claimed > limit || claimed > most {
+        if claimed > limit {
             return Err(SaveError::damaged(WHAT, "the size is not possible"));
         }
         let raw = lz4_flex::block::decompress_size_prepended(packed)
@@ -639,8 +647,8 @@ impl ChunkStore {
     fn parse(raw: &[u8]) -> Result<Self, SaveError> {
         const WHAT: &str = "chunk file";
         let mut cursor = Cursor { bytes: raw, at: 0 };
-        let count = cursor.u32()? as usize;
-        if count > MAX_CHUNK_COUNT {
+        let count = cursor.u32()?;
+        if u64::from(count) > most_chunks(raw.len() as u64) {
             return Err(SaveError::damaged(WHAT, "too many chunks"));
         }
         let mut store = Self::default();
@@ -678,6 +686,11 @@ impl ChunkStore {
         }
         Ok(store)
     }
+}
+
+/// How many chunks a file of this size, unpacked, may have.
+fn most_chunks(unpacked: u64) -> u64 {
+    MAX_EMPTY_CHUNKS + unpacked / (CHUNK_HEAD_BYTES + SECTION_BYTES) as u64
 }
 
 struct Cursor<'a> {
@@ -986,6 +999,7 @@ pub fn read_meta(dir: &Path) -> Result<WorldMeta, SaveError> {
 }
 
 pub fn write_meta(dir: &Path, meta: &WorldMeta) -> Result<(), SaveError> {
+    meta.validate()?;
     let text = serde_json::to_vec_pretty(meta)
         .map_err(|_| SaveError::damaged("world file", "it cannot be written"))?;
     write_atomic(&dir.join(META_FILE), &text, "world file")
@@ -1009,9 +1023,29 @@ pub fn read_player(dir: &Path) -> Result<PlayerData, SaveError> {
 }
 
 pub fn write_player(dir: &Path, player: &PlayerData) -> Result<(), SaveError> {
-    let bytes = serde_json::to_vec(player)
-        .map_err(|_| SaveError::damaged("player file", "it cannot be written"))?;
-    write_atomic(&dir.join(PLAYER_FILE), &bytes, "player file")
+    PlayerBytes::new(player)?.write(dir)
+}
+
+/// A player file that can be read again, ready to be written.
+pub struct PlayerBytes(Vec<u8>);
+
+impl PlayerBytes {
+    pub fn new(player: &PlayerData) -> Result<Self, SaveError> {
+        json_bytes(player, MAX_PLAYER_BYTES, "player file").map(Self)
+    }
+
+    pub fn write(&self, dir: &Path) -> Result<(), SaveError> {
+        write_atomic(&dir.join(PLAYER_FILE), &self.0, "player file")
+    }
+}
+
+fn json_bytes(value: &impl Serialize, most: u64, what: &'static str) -> Result<Vec<u8>, SaveError> {
+    let bytes =
+        serde_json::to_vec(value).map_err(|_| SaveError::damaged(what, "it cannot be written"))?;
+    if bytes.len() as u64 > most {
+        return Err(SaveError::damaged(what, "it would be too large"));
+    }
+    Ok(bytes)
 }
 
 pub fn read_tiles(dir: &Path) -> Result<SavedTiles, SaveError> {
@@ -1032,18 +1066,34 @@ pub fn read_tiles(dir: &Path) -> Result<SavedTiles, SaveError> {
 }
 
 pub fn write_tiles(dir: &Path, tiles: &SavedTiles) -> Result<(), SaveError> {
-    let path = dir.join(TILES_FILE);
-    if *tiles == SavedTiles::default() {
-        return match fs::remove_file(&path) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(SaveError::io("tile file")(error))
-            }
-            _ => Ok(()),
-        };
+    TileBytes::new(tiles)?.write(dir)
+}
+
+/// A tile file that can be read again, ready to be written. `None` when there is nothing to keep.
+pub struct TileBytes(Option<Vec<u8>>);
+
+impl TileBytes {
+    pub fn new(tiles: &SavedTiles) -> Result<Self, SaveError> {
+        if *tiles == SavedTiles::default() {
+            return Ok(Self(None));
+        }
+        json_bytes(tiles, MAX_TILES_BYTES, "tile file").map(|bytes| Self(Some(bytes)))
     }
-    let bytes = serde_json::to_vec(tiles)
-        .map_err(|_| SaveError::damaged("tile file", "it cannot be written"))?;
-    write_atomic(&path, &bytes, "tile file")
+
+    pub fn write(&self, dir: &Path) -> Result<(), SaveError> {
+        let path = dir.join(TILES_FILE);
+        match &self.0 {
+            Some(bytes) => write_atomic(&path, bytes, "tile file"),
+            None => remove_if_there(&path, "tile file"),
+        }
+    }
+}
+
+fn remove_if_there(path: &Path, what: &'static str) -> Result<(), SaveError> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(SaveError::io(what)(error)),
+        _ => Ok(()),
+    }
 }
 
 pub fn read_chunks(dir: &Path) -> Result<ChunkStore, SaveError> {
@@ -1058,12 +1108,10 @@ pub fn read_chunks(dir: &Path) -> Result<ChunkStore, SaveError> {
 pub fn write_chunks(dir: &Path, store: &ChunkStore) -> Result<(), SaveError> {
     let path = dir.join(CHUNK_FILE);
     if store.is_empty() {
-        return match fs::remove_file(&path) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(SaveError::io("chunk file")(error))
-            }
-            _ => Ok(()),
-        };
+        return remove_if_there(&path, "chunk file");
+    }
+    if !store.fits_the_file() {
+        return Err(SaveError::damaged("chunk file", "it would be too large"));
     }
     write_atomic(&path, &store.encode(), "chunk file")
 }
@@ -1943,5 +1991,30 @@ mod tests {
             |player| write_player(dir.path(), player),
             || read_player(dir.path()),
         );
+    }
+
+    #[test]
+    fn a_world_file_that_could_not_be_opened_never_replaces_the_good_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let good = WorldMeta::new("Far", 1, GameMode::Survival, 5).expect("meta");
+        for x in [f64::NAN, f64::INFINITY, 2.0 * MAX_COORD] {
+            let player = Some(PlayerState {
+                x,
+                y: 64.0,
+                z: 0.0,
+                yaw: 0.0,
+                pitch: 0.0,
+            });
+            let far = WorldMeta {
+                player,
+                ..good.clone()
+            };
+            opens_or_keeps_the_old(
+                &good,
+                &far,
+                |meta| write_meta(dir.path(), meta),
+                || read_meta(dir.path()),
+            );
+        }
     }
 }

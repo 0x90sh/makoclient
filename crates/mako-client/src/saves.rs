@@ -4,8 +4,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use mako_integrated_server::{
-    ChunkStore, PlayerData, PlayerState, SaveLock, SavedChunk, SavedTiles, Terrain, WorldMeta,
-    write_chunks, write_meta, write_player, write_tiles,
+    ChunkStore, PlayerBytes, PlayerData, PlayerState, SaveLock, SavedChunk, SavedTiles, Terrain,
+    TileBytes, WorldMeta, write_chunks, write_meta,
 };
 use mako_world::{Column, World};
 
@@ -89,11 +89,19 @@ impl Writer {
                 Err(error) => log::warn!("cannot save the world chunks: {error}"),
             }
         }
-        if let Err(error) = write_player(&self.dir, &job.player) {
-            log::warn!("cannot save the player file: {error}");
-        }
-        if let Err(error) = write_tiles(&self.dir, &job.tiles) {
-            log::warn!("cannot save the tile file: {error}");
+        // If one of them is refused, neither is written: an item that moved between them would be lost.
+        let files = PlayerBytes::new(&job.player)
+            .and_then(|player| Ok((player, TileBytes::new(&job.tiles)?)));
+        match files {
+            Ok((player, tiles)) => {
+                if let Err(error) = player.write(&self.dir) {
+                    log::warn!("cannot save the player file: {error}");
+                }
+                if let Err(error) = tiles.write(&self.dir) {
+                    log::warn!("cannot save the tile file: {error}");
+                }
+            }
+            Err(error) => log::warn!("cannot save the player and the tile file: {error}"),
         }
         if let Err(error) = write_meta(&self.dir, &job.meta) {
             log::warn!("cannot save the world file: {error}");
