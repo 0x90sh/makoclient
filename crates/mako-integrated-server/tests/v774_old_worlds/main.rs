@@ -430,6 +430,31 @@ fn a_stage_changes_the_land_and_each_chunk_stays_the_same() {
     assert_eq!(made, land(surface, &mut chunks.iter().rev().copied()));
 }
 
+/// Pillars of eroded badlands stand on the ground that the search for the spawn point finds.
+#[test]
+fn a_player_does_not_start_inside_a_pillar() {
+    let blocks = game::blocks();
+    let temp = tempfile::tempdir().unwrap();
+    let files = land::files_with(temp.path(), &[("eroded_badlands", [-1.0, 1.0])]);
+    let surface = Stages {
+        surface: 1,
+        ..Stages::default()
+    };
+    let mut raised = 0;
+    for seed in 0..20 {
+        let world = |stages| {
+            let (makes, place) = (Makes::Vanilla(stages), Dimension::OVERWORLD);
+            TerrainWorld::made_by(makes, place, &blocks, Some(&files), seed).unwrap()
+        };
+        let mut made = world(surface);
+        let (x, y, z) = made.spawn_block();
+        assert_eq!(made.block(x, y, z), Some(0), "seed {seed}");
+        assert_ne!(made.block(x, y - 1, z), Some(0), "seed {seed}");
+        raised += i32::from(y > world(Stages::default()).spawn_block().1);
+    }
+    assert!(raised > 0);
+}
+
 /// A copy of the world with another generator in `world.json`, in the folder `world` of `root`.
 fn with_generator(root: &Path, world: &str, format: u32, generator: Option<&str>) -> PathBuf {
     let dir = root.join("world");

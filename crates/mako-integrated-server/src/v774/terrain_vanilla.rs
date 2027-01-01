@@ -182,11 +182,27 @@ impl Vanilla {
                 let d = i * SPAWN_STEP;
                 for (cx, cz) in [(d, -r), (d, r), (-r, d), (r, d)] {
                     if let Some(found) = dry(cx, cz) {
-                        return found;
+                        return self.above_pillar(found);
                     }
                 }
             }
         }
         (8, self.shape.sea_level, 8)
+    }
+
+    /// The surface stage builds pillars that the shape does not know.
+    fn above_pillar(&self, (x, mut y, z): (i32, i32, i32)) -> (i32, i32, i32) {
+        if self.surface.is_some() {
+            let column = self.generate(x >> 4, z >> 4);
+            let solid = |y: i32| {
+                let at = (y - self.shape.min_y) as usize;
+                let section = column.get(at >> 4);
+                section.is_some_and(|s| s.get((x & 15) as usize, at & 15, (z & 15) as usize) != AIR)
+            };
+            while solid(y) {
+                y += 1;
+            }
+        }
+        (x, y, z)
     }
 }
