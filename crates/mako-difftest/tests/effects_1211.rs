@@ -14,6 +14,7 @@ use mako_integrated_server::v774::{
     FlatBlocks, Output, PlayerDataV774, SavedVitalsV774, SavesV774, ServerConfig, ServerWorld,
     Session, Vitals, WorldTypeV774,
 };
+use mako_physics_v774::attribute_value;
 use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
 use mako_protocol::v774::PROTOCOL;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
@@ -30,7 +31,7 @@ use mako_protocol::v774::play::serverbound::{ClientCommand, MovePlayerPos, SetHe
 use mako_protocol::v774::slot::{
     DataComponent, EffectDetails, PotionContents, PotionEffect, Slot, SuspiciousStewEffect,
 };
-use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry};
+use mako_world_v774::{AttributeInstance, BlockRegistry, Dimension, ItemRegistry};
 use serde_json::{Value, json};
 
 const TRACE: &str = include_str!("../traces/1.21.11-own-effects/scenes.json");
@@ -530,6 +531,24 @@ fn field(told: &[(i32, Value)], name: &str, start: Value) -> Vec<(i32, Value)> {
     out
 }
 
+/// How every attribute changed.
+fn modifiers(told: &[(i32, Value)]) -> Vec<(i32, String)> {
+    let mut last: BTreeMap<String, String> = BTreeMap::new();
+    let mut out = Vec::new();
+    for (tick, what) in told.iter().filter(|(_, what)| what[0] == "attributes") {
+        for one in what[1].as_array().unwrap() {
+            let name = one[0].as_str().unwrap().to_owned();
+            let now = one.to_string();
+            let before = last.insert(name, now.clone());
+            let fresh = before.is_none() && one[2].as_array().unwrap().is_empty();
+            if before.as_ref() != Some(&now) && !fresh {
+                out.push((*tick, now));
+            }
+        }
+    }
+    out
+}
+
 /// Nothing heals this player but effects: the real one played with the game rule for it off.
 fn hungry() -> Option<SavedVitalsV774> {
     Some(SavedVitalsV774 {
@@ -808,6 +827,80 @@ fn golden_hearts_go_first_and_end_with_the_effect() {
     }
 }
 
+/// What the real client knew when it moved under Speed and Slowness (`1.21.11-effects`). `movement_1211` plays
+/// these recordings bit for bit from there.
+#[test]
+fn a_client_moves_as_fast_as_under_the_real_server() {
+    let bits = |value: &Value| {
+        let hex = value.as_str().unwrap();
+        f64::from_bits(u64::from_str_radix(hex, 16).unwrap())
+    };
+    for trace in [
+        include_str!("../traces/1.21.11-effects/speed2_walk.json"),
+        include_str!("../traces/1.21.11-effects/speed2_sprint_jump.json"),
+        include_str!("../traces/1.21.11-effects/slowness2_walk.json"),
+        include_str!("../traces/1.21.11-effects/slowness2_sprint.json"),
+        include_str!("../traces/1.21.11-effects/speed_and_slowness.json"),
+    ] {
+        let trace: Value = serde_json::from_str(trace).unwrap();
+        let initial = &trace["ticks"][0];
+        let real = &initial["attributes"]["movement_speed"];
+        let given = initial["effects"].as_array().unwrap().iter();
+        let given = given.map(|effect| {
+            let name = effect["id"].as_str().unwrap();
+            let name = name.trim_start_matches("minecraft:");
+            let step = json!([0, name, effect["amplifier"], 1200, 6]);
+            potion_effect(step.as_array().unwrap())
+        });
+        let mut player = Player::new(None);
+        player.take("potion", vec![custom(given.collect())]);
+        player.use_item();
+        player.tick(0, Output::default(), false);
+        player.heard.told.clear();
+        player.tick(1, Output::default(), false);
+        let told = player
+            .heard
+            .told
+            .iter()
+            .find(|(_, what)| what[0] == "attributes");
+        let told = told.unwrap().1[1].as_array().unwrap();
+        let speed = told.iter().find(|one| one[0] == "movement_speed").unwrap();
+        let modifiers = speed[2].as_array().unwrap().iter().map(|m| {
+            let id = m[0].as_str().unwrap().to_owned();
+            (id, (m[1].as_f64().unwrap(), m[2].as_i64().unwrap() as i8))
+        });
+        let ours = AttributeInstance {
+            base: speed[1].as_f64().unwrap(),
+            modifiers: modifiers.collect(),
+        };
+        let theirs = real["modifiers"].as_array().unwrap().iter().map(|m| {
+            assert_eq!(m["operation"], "ADD_MULTIPLIED_TOTAL");
+            (
+                m["id"].as_str().unwrap().to_owned(),
+                (bits(&m["amount"]), 2),
+            )
+        });
+        assert_eq!(ours.base, bits(&real["base"]));
+        assert_eq!(ours.modifiers, theirs.collect::<Vec<_>>());
+        let value = attribute_value("movement_speed", &ours);
+        assert_eq!(value.to_bits(), bits(&real["value"]).to_bits());
+    }
+}
+
+#[test]
+fn effects_change_attributes() {
+    let hidden = |name: &&str| !name.ends_with("_hidden");
+    let all = named("each_").into_iter().chain(named("stack_"));
+    for name in all.filter(hidden) {
+        if name.starts_with("each_instant") || name == "each_saturation" {
+            continue;
+        }
+        let real = recorded(scene(name));
+        let ours = Player::new(None).play(scene(name)).told;
+        assert_eq!(modifiers(&ours), modifiers(&real), "{name}");
+    }
+}
+
 /// Scenes `eat_potion_healing_hurt` and `eat_potion_strong_harming`.
 #[test]
 fn what_works_at_once_is_drunk_without_a_word() {
@@ -890,6 +983,39 @@ fn a_blow_that_reaches_the_health_makes_hungry() {
         .unwrap();
     let vitals = player.session.vitals();
     assert_eq!((vitals.health, vitals.exhaustion), (20.0, 0.0));
+}
+
+/// Natural healing goes up to the new maximum. The last sip comes a tick before a command would, so only the steps count.
+#[test]
+fn more_health_heals_by_itself() {
+    let scene = scene("boost_heals_naturally");
+    let steps = |all: Vec<f64>| -> Vec<f64> {
+        let mut all = all;
+        all.dedup();
+        all
+    };
+    let heard = Player::new(None).play(scene);
+    let ours = steps(heard.vitals.values().map(|v| v.health.into()).collect());
+    let states = scene["state"].as_array().unwrap().iter();
+    let real = steps(states.map(|state| state[1].as_f64().unwrap()).collect());
+    assert_eq!(ours.len(), real.len(), "{ours:?}, not {real:?}");
+    for (ours, real) in ours.iter().zip(&real) {
+        assert!((ours - real).abs() < 1.0e-4, "{ours}, not {real}");
+    }
+}
+
+#[test]
+fn more_health_is_gone_with_its_effect() {
+    for name in named("health_boost_") {
+        health_alike(name);
+    }
+}
+
+#[test]
+fn effects_let_a_player_fall_deeper() {
+    for name in named("fall_") {
+        health_alike(name);
+    }
 }
 
 #[test]
