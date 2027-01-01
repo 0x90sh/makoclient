@@ -29,6 +29,11 @@ impl Session {
         self.sprinting = sprints;
     }
 
+    /// How many ticks the player has been in the world already.
+    pub(in crate::v774) fn age_recorded(&mut self, ticks: u64) {
+        self.ticks = ticks;
+    }
+
     /// As if the player had just joined where the scene begins.
     pub(in crate::v774) fn join_recorded(&mut self) {
         self.new_body();

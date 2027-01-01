@@ -161,14 +161,20 @@ fn registry(scenes: &[&Scene]) -> (BlockRegistry, BTreeMap<String, u32>) {
 }
 
 fn items() -> ItemRegistry {
-    let piece = json!({"components": {"minecraft:max_stack_size": 1, "minecraft:max_damage": 165}});
+    let piece = |slot: &str| {
+        json!({"components": {
+            "minecraft:max_stack_size": 1,
+            "minecraft:max_damage": 165,
+            "minecraft:equippable": {"slot": slot},
+        }})
+    };
     let report = json!({
         "minecraft:air": {},
         "minecraft:stone": {"components": {"minecraft:max_stack_size": 64}},
-        "minecraft:iron_boots": piece,
-        "minecraft:iron_leggings": piece,
-        "minecraft:iron_chestplate": piece,
-        "minecraft:iron_helmet": piece,
+        "minecraft:iron_boots": piece("feet"),
+        "minecraft:iron_leggings": piece("legs"),
+        "minecraft:iron_chestplate": piece("chest"),
+        "minecraft:iron_helmet": piece("head"),
     });
     ItemRegistry::from_items_report(&serde_json::to_vec(&report).unwrap()).unwrap()
 }
