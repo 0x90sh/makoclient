@@ -1,6 +1,8 @@
 //! The windows of work stations against the real 1.21.11 server. The tests repeat what
 //! `tools/server-probe/stations.py` asked the real server.
 
+mod anvil;
+
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Cursor;
