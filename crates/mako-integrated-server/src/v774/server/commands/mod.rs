@@ -13,10 +13,11 @@ mod block;
 mod fill;
 mod node;
 mod parse;
+mod place;
 mod words;
 
 pub(in crate::v774) use self::parse::tree;
-use self::parse::{Clock, Command, Instead, Names, Place, Who, parse};
+use self::parse::{Clock, Command, Instead, Names, Who, parse};
 use self::words::{Refusal, TICKS_PER_DAY, refusal_lines};
 use super::chat::{Said, Way};
 use super::{Peer, State};
@@ -631,11 +632,6 @@ impl State {
         self.put_clock(time);
         let shown = Nbt::Int(time.min(i64::from(i32::MAX)) as i32);
         Ok(Ok(vec![tr("commands.time.set", vec![shown])]))
-    }
-
-    fn resolve(&self, source: &Source, place: Place) -> [f64; 3] {
-        let here = source.here(self);
-        std::array::from_fn(|axis| place[axis].from(here[axis]))
     }
 
     /// Moves everybody found; the mobs go there too.
