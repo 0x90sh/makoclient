@@ -1,7 +1,7 @@
 //! Plays what `tools/server-probe/stats.py` played to the real 1.21.11 server in a world of ours and
 //! asks for the statistics at the same places. The names and numbers of the statistics are ones of
 //! this test, in an order that is not the game's.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
