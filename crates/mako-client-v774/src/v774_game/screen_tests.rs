@@ -443,31 +443,62 @@ fn overworld() -> SpawnInfo {
     }
 }
 
+/// Set in a process of its own: the names come from the game's folder, and the environment says
+/// where that is.
+const STATISTICS_TEST: &str = "MAKO_STATISTICS_TEST";
+
 /// The real server sends after a respawn only what changed, and everything to a player who comes in
-/// (run 53172681441 of `tools/server-probe/stats.py`, scenes `death_kill` and `leave`).
+/// (run 53172681441, scenes `death_kill` and `leave`).
 #[test]
-fn the_statistics_last_until_the_next_join() {
-    let entry = |statistic_id, value| StatisticEntry {
-        category_id: 8,
-        statistic_id,
-        value,
-    };
-    let answer = |game: &mut Game, entries: &[StatisticEntry]| {
-        let entries = entries.to_vec();
+fn the_statistics_on_the_screen_last_until_the_next_join() {
+    if std::env::var_os(STATISTICS_TEST).is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let reports = dir.path().join("versions").join(VERSION_ID).join("reports");
+        std::fs::create_dir_all(&reports).unwrap();
+        let names = r#"{
+            "minecraft:stat_type": {"entries": {"minecraft:custom": {"protocol_id": 0}}},
+            "minecraft:custom_stat": {"entries": {
+                "minecraft:deaths": {"protocol_id": 0},
+                "minecraft:jump": {"protocol_id": 1}}},
+            "minecraft:block": {"entries": {}},
+            "minecraft:item": {"entries": {}},
+            "minecraft:entity_type": {"entries": {}}}"#;
+        std::fs::write(reports.join("registries.json"), names).unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture"])
+            .arg("v774_game::screen_tests::the_statistics_on_the_screen_last_until_the_next_join")
+            .env(STATISTICS_TEST, "1")
+            .env("MAKO_CONFIG_DIR", dir.path())
+            .env("MAKO_MINECRAFT_DIR", dir.path())
+            .env("RUST_MIN_STACK", "67108864")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{log}");
+        assert!(log.contains("1 passed"), "{log}");
+        return;
+    }
+    let answer = |game: &mut Game, entries: &[(i32, i32)]| {
+        let entries = entries.iter().map(|&(statistic_id, value)| StatisticEntry {
+            category_id: 0,
+            statistic_id,
+            value,
+        });
+        let entries = entries.collect();
         game.apply(PlayEvent::Statistics(Statistics { entries }));
+        let rows = game.pause.statistics_rows().unwrap();
+        let values = rows.iter().map(|(_, value)| value.clone());
+        values.collect::<Vec<_>>()
     };
     let mut playing = playing(0);
     let game = &mut playing.game;
-    answer(game, &[entry(23, 3), entry(1, 90)]);
+    assert_eq!(answer(game, &[(0, 3), (1, 90)]), ["3", "90"]);
     game.apply(PlayEvent::Respawn(Box::new(Respawn {
         spawn: overworld(),
         copy_metadata: 0,
     })));
-    answer(game, &[entry(1, 95)]);
-    assert_eq!(game.statistics.entries(), [entry(23, 3), entry(1, 95)]);
+    assert_eq!(answer(game, &[(1, 95)]), ["3", "95"]);
 
-    game.apply(PlayEvent::StartConfiguration);
-    game.apply(PlayEvent::Reconfigured);
     game.apply(PlayEvent::Joined(Box::new(Login {
         entity_id: 7,
         hardcore: false,
@@ -481,9 +512,7 @@ fn the_statistics_last_until_the_next_join() {
         spawn: overworld(),
         enforces_secure_chat: false,
     })));
-    assert!(game.statistics.entries().is_empty());
-    answer(game, &[entry(1, 2)]);
-    assert_eq!(game.statistics.entries(), [entry(1, 2)]);
+    assert_eq!(answer(game, &[(1, 2)]), ["0", "2"]);
 }
 
 /// The menu of the place the player is in: one of another place closes at the next key.

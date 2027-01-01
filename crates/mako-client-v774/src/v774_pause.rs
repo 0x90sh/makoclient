@@ -216,8 +216,8 @@ pub struct KeptStatistics {
 }
 
 impl KeptStatistics {
-    /// The server's answer to a request for the statistics.
-    pub fn take(&mut self, answer: &[StatisticEntry]) {
+    /// Takes the server's answer to a request for the statistics and gives back all there are.
+    pub fn take(&mut self, answer: &[StatisticEntry]) -> &[StatisticEntry] {
         for entry in answer {
             let key = (entry.category_id, entry.statistic_id);
             if let Some(&at) = self.at.get(&key) {
@@ -227,9 +227,6 @@ impl KeptStatistics {
                 self.entries.push(*entry);
             }
         }
-    }
-
-    pub fn entries(&self) -> &[StatisticEntry] {
         &self.entries
     }
 }
@@ -427,6 +424,12 @@ impl Pause {
 
     pub fn is_open(&self) -> bool {
         self.page != Page::Closed
+    }
+
+    /// The lines of the General tab as they stand on the screen.
+    #[cfg(test)]
+    pub fn statistics_rows(&self) -> Option<&[(String, String)]> {
+        self.stats.as_deref()
     }
 
     /// The numbers for the Statistics screen.
@@ -1268,27 +1271,30 @@ mod tests {
     }
 
     /// What the real server sends: everything at first, then whole numbers of what changed (runs
-    /// 53168376058, 53169844662 and 53172681441 of `tools/server-probe/stats.py`).
+    /// 53168376058, 53169844662 and 53172681441).
     #[test]
     fn a_later_answer_adds_to_the_statistics_before_it() {
         let mut kept = KeptStatistics::default();
         kept.take(&[entry(8, 23, 3), entry(0, 3, 7)]);
-        kept.take(&[entry(8, 1, 90)]);
         let all = [entry(8, 23, 3), entry(0, 3, 7), entry(8, 1, 90)];
-        assert_eq!(kept.entries(), all);
-        kept.take(&[]);
-        assert_eq!(kept.entries(), all, "nothing changed");
+        assert_eq!(kept.take(&[entry(8, 1, 90)]), all);
+        assert_eq!(kept.take(&[]), all, "nothing changed");
 
-        kept.take(&[entry(8, 23, 4)]);
         let all = [entry(8, 23, 4), entry(0, 3, 7), entry(8, 1, 90)];
-        assert_eq!(
-            kept.entries(),
-            all,
-            "the whole number, not what came on top"
-        );
-        kept.take(&[entry(8, 1, 0), entry(0, 3, 2)]);
+        let shown = kept.take(&[entry(8, 23, 4)]);
+        assert_eq!(shown, all, "the whole number, not what came on top");
         let all = [entry(8, 23, 4), entry(0, 3, 2), entry(8, 1, 0)];
-        assert_eq!(kept.entries(), all, "numbers also fall");
+        let shown = kept.take(&[entry(8, 1, 0), entry(0, 3, 2)]);
+        assert_eq!(shown, all, "numbers also fall");
+    }
+
+    /// As many as the registries of 1.21.11 name.
+    #[test]
+    fn every_statistic_of_the_game_is_kept() {
+        let all: Vec<_> = (0..9_082).map(|at| entry(at % 9, at / 9, at)).collect();
+        let mut kept = KeptStatistics::default();
+        assert!(kept.take(&all) == all);
+        assert!(kept.take(&[]) == all);
     }
 
     #[test]
@@ -1299,13 +1305,13 @@ mod tests {
             let nonsense: Vec<_> = (0..50_000).map(|id| entry(-kind, -id, 1)).collect();
             kept.take(&nonsense);
         }
-        assert!(kept.entries().len() <= 65_536);
-        kept.take(&[entry(8, 1, 91)]);
-        assert_eq!(kept.entries()[0], entry(8, 1, 91), "known ones still count");
+        let kept = kept.take(&[entry(8, 1, 91)]);
+        assert!(kept.len() <= 65_536);
+        assert_eq!(kept[0], entry(8, 1, 91), "known ones still count");
     }
 
-    /// The real client's screen in `1.21.11-stats-pause` (run 53174429120): at the second look only
-    /// the time with the world open had changed, and the time played still stood there.
+    /// The real client's screen in run 53174429120: at the second look only the time with the world
+    /// open had changed, and the time played still stood there.
     #[test]
     fn a_second_look_at_the_statistics_shows_what_has_not_changed() {
         let types = ReportNames::from_names(["minecraft:custom", "minecraft:mined"]);
@@ -1328,14 +1334,13 @@ mod tests {
             let asked = pause.activate(Widget::Statistics, &GameOptions::default());
             assert_eq!(asked, PauseAction::Statistics);
             assert!(pause.stats.is_none(), "waits for the answer");
-            kept.take(answer);
-            pause.set_statistics(&stats_from_entries(kept.entries(), &names));
+            pause.set_statistics(&stats_from_entries(kept.take(answer), &names));
             let rows = pause.stats.as_ref().unwrap();
             assert_eq!(rows[0], ("play time".into(), "3.35 s".into()));
             assert!(pause.stats_tab_enabled(1));
             assert_eq!(pause.stat_items[0].cells[0], "5");
         }
-        let data = stats_from_entries(kept.entries(), &names);
+        let data = stats_from_entries(kept.take(&[]), &names);
         assert_eq!(data.general[1].value, 732);
     }
 
