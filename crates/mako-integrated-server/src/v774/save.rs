@@ -16,6 +16,7 @@ pub use crate::save::SaveLock;
 use crate::save::write_atomic;
 use crate::save::{GameMode, PlayerState, SaveError, clean_name, folder_name, valid_folder};
 
+use super::advancements::{SavedAdvancements, keep_within_limits};
 use super::terrain_vanilla::VanillaFiles;
 use super::world::first_use_order;
 
@@ -262,6 +263,9 @@ pub struct PlayerDataV774 {
     /// The unlocked recipes (`minecraft:stick`); `None` in worlds saved before unlocks.
     #[serde(default)]
     pub recipes: Option<Vec<String>>,
+    /// What the player has reached; `None` in worlds saved before advancements.
+    #[serde(default)]
+    pub advancements: Option<SavedAdvancements>,
 }
 
 impl Default for PlayerDataV774 {
@@ -285,6 +289,7 @@ impl PlayerDataV774 {
             score: 0,
             bed: None,
             recipes: None,
+            advancements: None,
         }
     }
 
@@ -1142,6 +1147,9 @@ pub fn read_player(dir: &Path, uuid: u128) -> Result<Option<PlayerDataV774>, Sav
             && slot.stack.is_valid()
             && slot.stack.patch.version == PLAYER_FORMAT
     });
+    if let Some(saved) = &mut data.advancements {
+        keep_within_limits(saved);
+    }
     Ok(Some(data))
 }
 
