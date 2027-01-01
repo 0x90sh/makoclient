@@ -25,6 +25,8 @@ mod game_blocks;
 use block_log::BlockLog;
 
 const ITEMS: [&str; 6] = ["stone", "dirt", "sand", "gravel", "torch", "oak_door"];
+/// A line of a log as it is compared, or nothing when it is not.
+pub(super) type Line = fn(&str) -> Option<String>;
 /// The ticks that pass before the log begins, so that nothing waits any more.
 const SETTLE: u32 = 20;
 
@@ -80,9 +82,9 @@ fn corner(at: &Value) -> [i32; 3] {
 }
 
 pub(super) fn config() -> ServerConfig {
-    let items: Map<String, Value> = ITEMS
+    let names = ITEMS.iter().chain(super::support_tests::DROPS);
+    let items: Map<String, Value> = names
         .map(|name| (format!("minecraft:{name}"), json!({})))
-        .into_iter()
         .collect();
     let items = ItemRegistry::from_items_report(json!(items).to_string().as_bytes()).unwrap();
     let blocks = game_blocks::game().unwrap().registry;
@@ -209,8 +211,15 @@ impl Stage {
     }
 
     /// Where our log leaves the recorded one, with the lines before it.
-    pub(super) fn check(mut self, hands: &[(u32, Hand)]) {
+    pub(super) fn check(self, hands: &[(u32, Hand)]) {
+        self.check_as(hands, |line| Some(line.into()));
+    }
+
+    /// The same for the lines that `line` picks, in its words: what chance decides is left out.
+    pub(super) fn check_as(mut self, hands: &[(u32, Hand)], line: Line) {
         let ours = self.play(hands);
+        let ours: Vec<String> = ours.iter().filter_map(|text| line(text)).collect();
+        self.lines = self.lines.iter().filter_map(|text| line(text)).collect();
         if ours == self.lines {
             return;
         }

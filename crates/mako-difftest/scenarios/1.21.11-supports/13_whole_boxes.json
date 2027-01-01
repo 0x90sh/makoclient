@@ -1,0 +1,44 @@
+{
+ "name": "whole_boxes",
+ "loose": true,
+ "creative": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-14, 3, -6], "to": [24, 24, 24], "state": "minecraft:air"},
+  {"from": [-14, 3, -6], "to": [24, 3, 24], "state": "minecraft:stone"},
+  {"from": [-6, 4, 5], "to": [-3, 4, 5], "state": "minecraft:stone"},
+  {"from": [-6, 5, 5], "to": [-3, 5, 5], "state": "minecraft:torch"},
+  {"from": [2, 4, 5], "to": [5, 4, 5], "state": "minecraft:oak_log"},
+  {"from": [2, 4, 6], "to": [5, 4, 6], "state": "minecraft:wall_torch[facing=south]"},
+  {"from": [-6, 4, 9], "to": [-3, 4, 9], "state": "minecraft:stone"},
+  {"from": [-6, 5, 9], "to": [-3, 5, 9], "state": "minecraft:torch"},
+  {"from": [2, 4, 9], "to": [5, 4, 9], "state": "minecraft:oak_log"},
+  {"from": [2, 4, 10], "to": [5, 4, 10], "state": "minecraft:wall_torch[facing=south]"},
+  {"from": [-6, 4, 13], "to": [-3, 4, 13], "state": "minecraft:stone"},
+  {"from": [-6, 5, 13], "to": [-3, 5, 13], "state": "minecraft:torch"},
+  {"from": [2, 4, 13], "to": [5, 4, 13], "state": "minecraft:oak_log"},
+  {"from": [2, 4, 14], "to": [5, 4, 14], "state": "minecraft:wall_torch[facing=south]"}
+ ],
+ "block_log": {
+  "box": [-8, 3, 4, 7, 7, 15],
+  "ticks": 25,
+  "updates": false,
+  "random_tick_speed": 0,
+  "at": [
+   {"tick": 5, "commands": ["fill -6 4 5 -3 5 5 air", "fill 2 4 5 5 4 6 air"]},
+   {"tick": 10, "commands": ["fill -6 4 9 -3 5 9 glass", "fill 2 4 9 5 4 10 air destroy"]},
+   {"tick": 15, "commands": ["fill -6 4 13 -3 4 13 air destroy", "fill 2 4 13 5 4 13 dirt destroy"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 30, "keys": ""}
+ ]
+}

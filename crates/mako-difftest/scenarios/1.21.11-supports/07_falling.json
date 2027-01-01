@@ -1,0 +1,70 @@
+{
+ "name": "falling",
+ "loose": true,
+ "creative": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 40,
+ "blocks": [
+  {"from": [-14, 3, -6], "to": [24, 24, 24], "state": "minecraft:air"},
+  {"from": [-14, 3, -6], "to": [24, 3, 24], "state": "minecraft:stone"},
+  {"from": [-12, 14, 5], "to": [-12, 14, 5], "state": "minecraft:stone"},
+  {"from": [-9, 14, 5], "to": [-9, 14, 5], "state": "minecraft:stone"},
+  {"from": [-6, 14, 5], "to": [-6, 14, 5], "state": "minecraft:stone"},
+  {"from": [-12, 13, 5], "to": [-12, 13, 5], "state": "minecraft:pointed_dripstone[vertical_direction=down,thickness=base]"},
+  {"from": [-12, 12, 5], "to": [-12, 12, 5], "state": "minecraft:pointed_dripstone[vertical_direction=down,thickness=middle]"},
+  {"from": [-12, 11, 5], "to": [-12, 11, 5], "state": "minecraft:pointed_dripstone[vertical_direction=down,thickness=frustum]"},
+  {"from": [-12, 10, 5], "to": [-12, 10, 5], "state": "minecraft:pointed_dripstone[vertical_direction=down,thickness=tip]"},
+  {"from": [-9, 13, 5], "to": [-9, 13, 5], "state": "minecraft:pointed_dripstone[vertical_direction=down,thickness=base]"},
+  {"from": [-9, 12, 5], "to": [-9, 12, 5], "state": "minecraft:pointed_dripstone[vertical_direction=down,thickness=middle]"},
+  {"from": [-9, 11, 5], "to": [-9, 11, 5], "state": "minecraft:pointed_dripstone[vertical_direction=down,thickness=frustum]"},
+  {"from": [-9, 10, 5], "to": [-9, 10, 5], "state": "minecraft:pointed_dripstone[vertical_direction=down,thickness=tip]"},
+  {"from": [-6, 13, 5], "to": [-6, 13, 5], "state": "minecraft:pointed_dripstone[vertical_direction=down,thickness=base]"},
+  {"from": [-6, 12, 5], "to": [-6, 12, 5], "state": "minecraft:pointed_dripstone[vertical_direction=down,thickness=middle]"},
+  {"from": [-6, 11, 5], "to": [-6, 11, 5], "state": "minecraft:pointed_dripstone[vertical_direction=down,thickness=frustum]"},
+  {"from": [-6, 10, 5], "to": [-6, 10, 5], "state": "minecraft:pointed_dripstone[vertical_direction=down,thickness=tip]"},
+  {"from": [-3, 7, 5], "to": [-3, 7, 5], "state": "minecraft:stone"},
+  {"from": [-3, 8, 5], "to": [-3, 8, 5], "state": "minecraft:suspicious_sand"},
+  {"from": [-1, 7, 5], "to": [-1, 7, 5], "state": "minecraft:stone"},
+  {"from": [-1, 8, 5], "to": [-1, 8, 5], "state": "minecraft:suspicious_gravel"},
+  {"from": [1, 7, 5], "to": [1, 7, 5], "state": "minecraft:stone"},
+  {"from": [1, 8, 5], "to": [1, 8, 5], "state": "minecraft:dragon_egg"},
+  {"from": [3, 7, 5], "to": [3, 7, 5], "state": "minecraft:stone"},
+  {"from": [3, 8, 5], "to": [3, 8, 5], "state": "minecraft:anvil[facing=north]"},
+  {"from": [5, 7, 5], "to": [5, 7, 5], "state": "minecraft:stone"},
+  {"from": [5, 8, 5], "to": [5, 8, 5], "state": "minecraft:sand"},
+  {"from": [7, 7, 5], "to": [7, 7, 5], "state": "minecraft:stone"},
+  {"from": [7, 8, 5], "to": [7, 8, 5], "state": "minecraft:white_concrete_powder"},
+  {"from": [9, 7, 5], "to": [9, 7, 5], "state": "minecraft:stone"},
+  {"from": [9, 8, 5], "to": [9, 8, 5], "state": "minecraft:suspicious_sand"},
+  {"from": [9, 4, 5], "to": [9, 4, 5], "state": "minecraft:torch"}
+ ],
+ "block_log": {
+  "box": [-14, 2, 4, 14, 15, 6],
+  "ticks": 130,
+  "updates": false,
+  "random_tick_speed": 0,
+  "at": [
+   {"tick": 5, "commands": ["setblock -12 14 5 air"]},
+   {"tick": 5, "commands": ["setblock -3 7 5 air"]},
+   {"tick": 5, "commands": ["setblock -1 7 5 air"]},
+   {"tick": 5, "commands": ["setblock 1 7 5 air"]},
+   {"tick": 5, "commands": ["setblock 3 7 5 air"]},
+   {"tick": 5, "commands": ["setblock 5 7 5 air"]},
+   {"tick": 5, "commands": ["setblock 7 7 5 air"]},
+   {"tick": 5, "commands": ["setblock 9 7 5 air"]},
+   {"tick": 40, "commands": ["setblock -9 12 5 air"]},
+   {"tick": 50, "commands": ["setblock 5 8 5 scaffolding[distance=7]"]},
+   {"tick": 80, "commands": ["setblock -6 10 5 air"]}
+  ]
+ },
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 135, "keys": ""}
+ ]
+}

@@ -3,17 +3,13 @@
 
 use std::collections::BTreeMap;
 
-use mako_world_v774::{BlockRegistry, Dimension};
+use mako_world_v774::{AIR, BlockRegistry, Dimension};
 
+use super::block_tests::{Stage, config};
 use super::hostile_tests::{OWNER, command, joining};
 use super::tests::state_with;
 use super::*;
-use crate::save::GameMode;
 use crate::v774::session::Distances;
-
-#[allow(dead_code)]
-#[path = "../../../../mako-difftest/tests/game_blocks/mod.rs"]
-mod game_blocks;
 
 const TABLE: &str = "../../../../mako-difftest/traces/1.21.11-supports";
 const SIDES: &str = include_str!("../../../../mako-difftest/traces/1.21.11-supports/sides.txt");
@@ -100,11 +96,9 @@ struct Field {
 impl Field {
     fn new(blocks: &Arc<BlockRegistry>) -> Self {
         let config = ServerConfig {
-            game_mode: GameMode::Creative,
-            commands: true,
             distances: Some(Arc::new(Distances::new(8, 8))),
             blocks: blocks.clone(),
-            ..Default::default()
+            ..config()
         };
         let mut world = ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::from_registry(blocks));
         world.set_registry(blocks.clone());
@@ -171,6 +165,7 @@ fn play(
         name.replace("minecraft:", "")
     };
     let mut wrong: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    let mut left_out = 0;
     for cases in cases.chunks(AT_ONCE) {
         let mut field = Field::new(blocks);
         for (index, case) in cases.iter().enumerate() {
@@ -180,8 +175,16 @@ fn play(
             }
             field.put(at, case.block);
         }
-        let check = |field: &mut Field, ticks, wrong: &mut BTreeMap<_, (usize, String)>| {
+        let mut asked = Vec::with_capacity(cases.len());
+        let mut bad = vec![false; cases.len()];
+        let mut check = |field: &mut Field,
+                         ticks,
+                         asked: &[bool],
+                         wrong: &mut BTreeMap<String, (usize, String)>| {
             for (index, case) in cases.iter().enumerate() {
+                if !asked[index] || bad[index] {
+                    continue;
+                }
                 let over = match case.then {
                     Outcome::Nothing => ticks == TICKS,
                     Outcome::Gone(after) | Outcome::Becomes(after, _) => ticks >= after,
@@ -203,7 +206,8 @@ fn play(
                         name(now),
                     );
                     let kind = kind.unwrap_or_default().to_string();
-                    wrong.entry(kind).or_insert((0, text)).0 += 1;
+                    bad[index] = true;
+                    wrong.entry(kind).or_insert((0_usize, text)).0 += 1;
                 }
             }
         };
@@ -220,17 +224,25 @@ fn play(
             let comes = blocks.state_name(case.comes).unwrap();
             field.run(&format!("setblock {x} {y} {z} {comes}"));
         }
-        check(&mut field, 0, &mut wrong);
+        // A command settles a block among its neighbours first. Where that gave another one than was asked
+        // for, the recording says nothing.
+        for (index, case) in cases.iter().enumerate() {
+            let beside = add(place(index), AROUND[case.side].1);
+            asked.push(field.block(beside) == case.comes);
+        }
+        check(&mut field, 0, &asked, &mut wrong);
         for ticks in 1..=TICKS {
             field.state.tick();
-            check(&mut field, ticks, &mut wrong);
+            check(&mut field, ticks, &asked, &mut wrong);
         }
+        left_out += asked.iter().filter(|asked| !**asked).count();
     }
+    assert!(left_out * 5 < cases.len(), "{left_out} cases not asked");
     let count: usize = wrong.values().map(|(count, _)| count).sum();
     let first: Vec<&str> = wrong.values().map(|(_, text)| text.as_str()).collect();
     assert!(
         wrong.is_empty(),
-        "{} kinds of blocks are not as on the real server ({count} answers, {} cases, {TABLE}):\n{}",
+        "{} kinds of blocks are not as on the real server ({count} of {} cases, {TABLE}):\n{}",
         wrong.len(),
         cases.len(),
         first[..first.len().min(40)].join("\n")
@@ -254,7 +266,7 @@ fn looks(blocks: &BlockRegistry, now: BlockState, case: &Case, over: bool) -> bo
 }
 
 fn blocks() -> Arc<BlockRegistry> {
-    Arc::new(game_blocks::game().unwrap().registry)
+    config().blocks
 }
 
 fn named(blocks: &BlockRegistry, name: &str) -> BlockState {
@@ -387,4 +399,198 @@ fn a_block_takes_its_look_from_what_is_left_beside_it() {
 fn a_block_looks_the_same_beside_every_block_as_on_the_real_server() {
     let blocks = blocks();
     play(&blocks, &beside(&blocks), looks);
+}
+
+/// What the short list of drops gives as the real game does. Chance and the game's own loot tables decide about
+/// the others; they are not compared here.
+pub(super) const DROPS: &[&str] = &[
+    "bamboo",
+    "bell",
+    "brown_mushroom",
+    "cactus",
+    "cactus_flower",
+    "comparator",
+    "ladder",
+    "lantern",
+    "lever",
+    "lily_pad",
+    "oak_button",
+    "oak_hanging_sign",
+    "oak_log",
+    "oak_pressure_plate",
+    "oak_sign",
+    "pointed_dripstone",
+    "poppy",
+    "powered_rail",
+    "rail",
+    "repeater",
+    "resin_clump",
+    "scaffolding",
+    "spore_blossom",
+    "stone_button",
+    "sugar_cane",
+    "tripwire_hook",
+    "white_banner",
+    "white_carpet",
+];
+
+/// The line without other drops than these, and with no age of a new tip.
+fn sure(line: &str) -> Option<String> {
+    let mut words = line.split(' ').skip(5);
+    if words.next() == Some("item") {
+        let item = words.next()?;
+        return (item == "torch" || DROPS.contains(&item)).then(|| line.into());
+    }
+    let Some((before, after)) = line.split_once("_plant ") else {
+        return Some(line.into());
+    };
+    let Some((tip, rest)) = after.split_once("[age=") else {
+        return Some(line.into());
+    };
+    let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+    Some(format!("{before}_plant {tip}[age=?{rest}"))
+}
+
+fn scene(name: &str) {
+    Stage::set("1.21.11-supports", name).check_as(&[], sure);
+}
+
+#[test]
+fn halves_go_together() {
+    scene("two_halves");
+}
+
+#[test]
+fn columns_break_one_block_after_the_other() {
+    scene("columns");
+}
+
+#[test]
+fn what_hangs_in_chains_breaks_from_above() {
+    scene("hanging");
+}
+
+#[test]
+fn the_end_of_a_cut_vine_is_a_new_tip() {
+    scene("new_tips");
+}
+
+#[test]
+fn a_chorus_tree_breaks_from_where_it_is_cut() {
+    scene("chorus");
+}
+
+#[test]
+fn plants_and_soil_answer_to_the_ground_above_it_and_light() {
+    scene("ground");
+}
+
+#[test]
+fn parts_on_floors_and_walls_break_with_them() {
+    scene("parts");
+}
+
+#[test]
+fn a_command_over_what_holds_and_what_is_held() {
+    scene("whole_boxes");
+}
+
+#[test]
+fn what_stands_in_the_air_wakes_up_as_in_the_real_game() {
+    scene("in_the_air");
+}
+
+#[test]
+fn what_stood_in_water_leaves_it_behind() {
+    scene("in_water");
+}
+
+#[test]
+fn scaffolding_comes_down_step_by_step() {
+    scene("scaffolding");
+}
+
+#[test]
+fn scaffolding_knows_how_far_it_is_from_the_ground() {
+    scene("scaffolding_put");
+}
+
+#[test]
+fn a_dripstone_breaks_from_below_and_changes_its_point() {
+    scene("dripstone");
+}
+
+#[test]
+fn a_dripstone_grows_thicker_with_its_length() {
+    scene("dripstone_put");
+}
+
+#[test]
+fn what_falls_falls_after_its_time() {
+    scene("falling");
+}
+
+#[test]
+fn rows_answer_to_what_is_left() {
+    scene("looks");
+}
+
+#[test]
+fn commands_look_around_before_they_put_a_block() {
+    scene("put_by_command");
+}
+
+#[test]
+fn chests_and_chorus_join_what_a_command_puts_beside_them() {
+    scene("joined_by_command");
+}
+
+/// Of coral that stands dry, none dies before 60 and all have died after 99 ticks, and the time is chance:
+/// 13,341 in the recording, each of these 40 times about equally often (296 to 369).
+#[test]
+fn coral_without_water_dies_within_five_seconds() {
+    const KINDS: [&str; 5] = ["tube", "brain", "bubble", "fire", "horn"];
+    const EACH: usize = 400;
+    let blocks = blocks();
+    let mut field = Field::new(&blocks);
+    let mut corals = Vec::new();
+    for (kind, end) in KINDS
+        .iter()
+        .flat_map(|kind| ["_coral", "_coral_block", "_coral_fan"].map(|end| (kind, end)))
+    {
+        let wet = named(&blocks, &format!("{kind}{end}"));
+        let alive = blocks.with_property(wet, "waterlogged", "false");
+        let dead = format!("dead_{kind}{end}");
+        corals.push((alive.unwrap_or(wet), dead));
+    }
+    let places: Vec<Cell> = (0..EACH * corals.len()).map(place).collect();
+    let stone = named(&blocks, "stone");
+    for (index, &at) in places.iter().enumerate() {
+        field.put(add(at, [0, -1, 0]), stone);
+        field.put(at, corals[index % corals.len()].0);
+    }
+    for &at in &places {
+        let [x, y, z] = add(at, [1, 0, 0]);
+        field.run(&format!("setblock {x} {y} {z} minecraft:cobweb"));
+    }
+    let mut dead_after = |ticks: u32, before: u32| {
+        for _ in before..ticks {
+            field.state.tick();
+        }
+        let is_dead = |(index, &at): (usize, &Cell)| {
+            let now = field.block(at);
+            blocks.short_name(now) == Some(corals[index % corals.len()].1.as_str())
+        };
+        places
+            .iter()
+            .enumerate()
+            .map(is_dead)
+            .filter(|dead| *dead)
+            .count()
+    };
+    assert_eq!(dead_after(59, 0), 0, "after 59 ticks");
+    // Half of them, give or take five standard deviations.
+    let half = dead_after(79, 59) as f64 / places.len() as f64;
+    assert!((half - 0.5).abs() < 0.033, "after 79 ticks {half}");
+    assert_eq!(dead_after(99, 79), places.len(), "after 99 ticks");
 }
