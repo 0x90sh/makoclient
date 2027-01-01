@@ -254,7 +254,7 @@ fn handshake(protocol_version: i32, next_state: NextState) -> Handshake {
 }
 
 /// What a client sends until it plays.
-fn joining(name: &str, uuid: u128) -> [Vec<u8>; 6] {
+pub(super) fn joining(name: &str, uuid: u128) -> [Vec<u8>; 6] {
     let start = LoginStart {
         name: name.into(),
         uuid,

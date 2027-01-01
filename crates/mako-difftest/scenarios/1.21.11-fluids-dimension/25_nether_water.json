@@ -1,0 +1,22 @@
+{
+ "name": "nether_water",
+ "loose": true,
+ "dimension": "minecraft:the_nether",
+ "start": {"x": 0.5, "y": 81.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 80,
+ "blocks": [
+  {"from": [-24, 80, -8], "to": [24, 90, 34], "state": "minecraft:air"},
+  {"from": [-6, 80, -6], "to": [6, 80, 11], "state": "minecraft:stone"},
+  {"from": [-22, 80, 12], "to": [22, 80, 32], "state": "minecraft:stone"}
+ ],
+ "block_log": {
+  "box": [-22, 80, 12, 22, 84, 32],
+  "ticks": 120,
+  "at": [
+   {"tick": 5, "commands": ["execute in minecraft:the_nether run setblock -12 81 22 minecraft:water", "execute in minecraft:the_nether run setblock 8 81 22 minecraft:oak_slab[type=bottom,waterlogged=true]", "execute in minecraft:the_nether run setblock 15 81 22 minecraft:ice"]},
+   {"tick": 60, "commands": ["execute in minecraft:the_nether run setblock 15 81 22 minecraft:air"]},
+   {"tick": 70, "commands": ["execute in minecraft:the_nether run setblock -12 81 22 minecraft:air"]}
+  ]
+ },
+ "steps": [{"ticks": 125, "keys": ""}]
+}

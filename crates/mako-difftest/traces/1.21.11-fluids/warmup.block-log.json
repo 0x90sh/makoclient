@@ -1,0 +1,1 @@
+{"version":"1.21.11","box":[-2,3,8,2,5,12],"ticks":20,"updates":false,"random_tick_speed":0,"clock":92,"start":{},"log":["@5","0 command setblock 0 4 10 minecraft:stone","1 set 0 4 10 air stone 258"],"end":{"stone":["0 4 10"]}}

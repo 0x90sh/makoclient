@@ -1,0 +1,22 @@
+{
+ "name": "nether_lava",
+ "loose": true,
+ "dimension": "minecraft:the_nether",
+ "start": {"x": 0.5, "y": 81.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 80,
+ "blocks": [
+  {"from": [-24, 80, -8], "to": [24, 90, 34], "state": "minecraft:air"},
+  {"from": [-6, 80, -6], "to": [6, 80, 11], "state": "minecraft:stone"},
+  {"from": [-22, 80, 12], "to": [22, 80, 32], "state": "minecraft:stone"},
+  {"from": [12, 80, 26], "to": [12, 80, 26], "state": "minecraft:air"}
+ ],
+ "block_log": {
+  "box": [-22, 80, 12, 22, 84, 32],
+  "ticks": 260,
+  "at": [
+   {"tick": 5, "commands": ["execute in minecraft:the_nether run setblock -12 81 22 minecraft:lava", "execute in minecraft:the_nether run setblock 12 81 22 minecraft:lava"]},
+   {"tick": 120, "commands": ["execute in minecraft:the_nether run setblock -12 81 22 minecraft:air"]}
+  ]
+ },
+ "steps": [{"ticks": 265, "keys": ""}]
+}

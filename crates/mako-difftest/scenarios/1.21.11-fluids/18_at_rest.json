@@ -1,0 +1,23 @@
+{
+ "name": "at_rest",
+ "loose": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 80,
+ "blocks": [
+  {"from": [-26, 3, 36], "to": [-6, 10, 52], "state": "minecraft:air"},
+  {"from": [-6, 3, -6], "to": [6, 3, 6], "state": "minecraft:stone"},
+  {"from": [-24, 3, 38], "to": [-8, 3, 50], "state": "minecraft:stone"},
+  {"from": [-20, 4, 42], "to": [-12, 6, 46], "state": "minecraft:stone"},
+  {"from": [-19, 4, 43], "to": [-13, 6, 45], "state": "minecraft:air"}
+ ],
+ "block_log": {
+  "box": [-24, 3, 38, -8, 8, 50],
+  "ticks": 130,
+  "at": [
+   {"tick": 5, "commands": ["fill -18 4 44 -16 5 44 minecraft:water strict", "setblock -14 5 44 minecraft:water[level=3] strict"]},
+   {"tick": 60, "commands": ["setblock -18 6 44 minecraft:stone"]},
+   {"tick": 61, "commands": ["setblock -18 6 44 minecraft:air"]}
+  ]
+ },
+ "steps": [{"ticks": 135, "keys": ""}]
+}

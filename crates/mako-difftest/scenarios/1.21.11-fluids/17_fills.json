@@ -1,0 +1,22 @@
+{
+ "name": "fills",
+ "loose": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 80,
+ "blocks": [
+  {"from": [-30, 3, 6], "to": [30, 10, 52], "state": "minecraft:air"},
+  {"from": [-6, 3, -6], "to": [6, 3, 6], "state": "minecraft:stone"},
+  {"from": [-28, 3, 8], "to": [28, 3, 50], "state": "minecraft:stone"},
+  {"from": [3, 4, 19], "to": [13, 7, 29], "state": "minecraft:stone"},
+  {"from": [4, 4, 20], "to": [12, 7, 28], "state": "minecraft:water"}
+ ],
+ "block_log": {
+  "box": [-28, 3, 8, 28, 8, 50],
+  "ticks": 150,
+  "at": [
+   {"tick": 5, "commands": ["fill -18 4 22 -16 4 24 minecraft:water", "fill -7 5 21 -5 6 23 minecraft:water", "fill 3 4 20 3 7 28 minecraft:air"]},
+   {"tick": 80, "commands": ["fill -18 4 18 -10 6 26 minecraft:air replace minecraft:water"]}
+  ]
+ },
+ "steps": [{"ticks": 155, "keys": ""}]
+}
