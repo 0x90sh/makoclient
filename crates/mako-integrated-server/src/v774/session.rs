@@ -108,6 +108,7 @@ mod command_block_tests;
 mod command_blocks;
 mod food;
 mod held;
+mod lighting;
 #[cfg(test)]
 mod sign_tests;
 mod signs;
@@ -2977,7 +2978,8 @@ impl Session {
             return Ok(());
         };
         if let Some(state) = clicked
-            && self.use_tool(action, state, world, out)?
+            && (self.use_tool(action, state, world, out)?
+                || self.light(action, state, world, out)?)
         {
             return Ok(());
         }

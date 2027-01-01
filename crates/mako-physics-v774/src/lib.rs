@@ -38,7 +38,7 @@ pub use aabb::Aabb;
 pub use attributes::{Abilities, PlayerAttributes, PlayerEffects, attribute_value};
 pub use border::WithBorder;
 pub use click_changes::{BlockClick, ClickChanges, HeldAfter, click_changes};
-pub use clicks::{Click, click, click_on};
+pub use clicks::{Click, click, click_on, faces_front, front_only};
 pub use collision::{
     BlockKind, BlockPhysics, BlockPhysicsTable, CollisionResult, CollisionWorld, FluidState,
     StairCorner, StairShape, WithEntityBoxes, WorldCollider, classify_block, collide_swept,

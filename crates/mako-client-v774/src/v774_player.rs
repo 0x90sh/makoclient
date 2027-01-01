@@ -19,9 +19,10 @@ use mako_physics_v774::{
     Player, Pose, Posture, Projectile, ProjectileKind, Pusher, Rear, RiderKeys, ServerState,
     SpinTarget, Spot, UseAction, UseContext, Viewer, WithBorder, WithEntityBoxes, WorldCollider,
     attack_knocks_back, attribute_value, boat_seat, clamp_to_boat, classify_block, click,
-    click_changes, entity_hit_point, floats, held_item_key, mob_seat, movement_flags,
-    passenger_attachment, pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water,
-    rider_keys, seat_offset, turn_with_boat, vehicle, view_vector, wire_is_alone, wire_state,
+    click_changes, entity_hit_point, faces_front, floats, front_only, held_item_key, mob_seat,
+    movement_flags, passenger_attachment, pick_entity, pick_in_reach, raycast_pick_block_in,
+    raycast_still_water, rider_keys, seat_offset, turn_with_boat, vehicle, view_vector,
+    wire_is_alone, wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -6254,38 +6255,6 @@ impl mako_integrated_server::v774::PlacementWorld for ClientPlacementWorld<'_, '
     fn block(&mut self, x: i32, y: i32, z: i32) -> Option<mako_world_v774::BlockState> {
         self.player.block_now(self.view, [x, y, z])
     }
-}
-
-/// Shelves and the chiseled bookshelf react on their front face only, a bell on its sides.
-fn front_only(
-    registry: &mako_world_v774::BlockRegistry,
-    state: mako_world_v774::BlockState,
-) -> bool {
-    registry
-        .short_name(state)
-        .is_some_and(|name| name.ends_with("_shelf") || name == "chiseled_bookshelf")
-}
-
-fn faces_front(
-    registry: &mako_world_v774::BlockRegistry,
-    state: mako_world_v774::BlockState,
-    face: Dir,
-) -> bool {
-    if registry.short_name(state) == Some("bell") {
-        return !matches!(face, Dir::Up | Dir::Down);
-    }
-    if !front_only(registry, state) {
-        return true;
-    }
-    let face = match face {
-        Dir::North => "north",
-        Dir::South => "south",
-        Dir::West => "west",
-        Dir::East => "east",
-        Dir::Up => "up",
-        Dir::Down => "down",
-    };
-    registry.property(state, "facing") == Some(face)
 }
 
 #[cfg(test)]

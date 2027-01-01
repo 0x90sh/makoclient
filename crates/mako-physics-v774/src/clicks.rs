@@ -8,6 +8,7 @@ use mako_world_v774::{BlockRegistry, BlockState};
 use rustc_hash::FxHashMap;
 
 use crate::outline::{Block, parse_block};
+use crate::raycast::Direction;
 
 /// How a taken click ends for the real client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,4 +93,30 @@ pub fn click_on<'a>(
         .get(map as usize)?
         .get(table.items.get(item)?)
         .copied()
+}
+
+/// Shelves and the chiseled bookshelf react on their front face only, a bell on its sides.
+pub fn front_only(registry: &BlockRegistry, state: BlockState) -> bool {
+    registry
+        .short_name(state)
+        .is_some_and(|name| name.ends_with("_shelf") || name == "chiseled_bookshelf")
+}
+
+/// Whether a block that reacts does so for a click on this face.
+pub fn faces_front(registry: &BlockRegistry, state: BlockState, face: Direction) -> bool {
+    if registry.short_name(state) == Some("bell") {
+        return !matches!(face, Direction::Up | Direction::Down);
+    }
+    if !front_only(registry, state) {
+        return true;
+    }
+    let face = match face {
+        Direction::North => "north",
+        Direction::South => "south",
+        Direction::West => "west",
+        Direction::East => "east",
+        Direction::Up => "up",
+        Direction::Down => "down",
+    };
+    registry.property(state, "facing") == Some(face)
 }
