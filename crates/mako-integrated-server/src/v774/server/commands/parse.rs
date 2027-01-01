@@ -13,6 +13,7 @@ use super::block::TypedBlock;
 use super::node::{
     Node, ONE, PLAYERS, argument, count, least, leaves, message, parser, players, word,
 };
+use super::place::{Coordinate, Place};
 use super::words::{Parsed, Words, full, unknown_word, wrong};
 use crate::v774::commands::Sky;
 use crate::v774::mobs::{Difficulty, MobKind};
@@ -27,24 +28,6 @@ pub enum Who {
     /// `@e`, of one kind or of all.
     Entities(Option<String>),
 }
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Coordinate {
-    pub value: f64,
-    pub relative: bool,
-}
-
-impl Coordinate {
-    pub fn from(self, here: f64) -> f64 {
-        if self.relative {
-            here + self.value
-        } else {
-            self.value
-        }
-    }
-}
-
-pub type Place = [Coordinate; 3];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Clock {
@@ -201,58 +184,6 @@ impl Words<'_> {
             Who::Entities(_) => Err(wrong("argument.player.entities", Vec::new(), at)),
             who => Ok(who),
         }
-    }
-
-    fn coordinate(&mut self, block: bool) -> Parsed<Coordinate> {
-        let missing = if block {
-            "argument.pos.missing.int"
-        } else {
-            "argument.pos.missing.double"
-        };
-        let (at, word) = self.need()?;
-        let relative = word.starts_with('~');
-        let number = word.strip_prefix('~').unwrap_or(word);
-        if relative && number.is_empty() {
-            return Ok(Coordinate {
-                value: 0.0,
-                relative,
-            });
-        }
-        if !number.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '.') {
-            return Err(wrong(missing, Vec::new(), at));
-        }
-        let kind = if block && !relative { "int" } else { "double" };
-        let invalid = || {
-            let with = vec![Nbt::String(number.into())];
-            wrong(&format!("parsing.{kind}.invalid"), with, at)
-        };
-        if kind == "int" && number.contains('.') {
-            return Err(invalid());
-        }
-        let value: f64 = number.parse().map_err(|_| invalid())?;
-        if !value.is_finite() || value.abs() > 30_000_000.0 {
-            return Err(wrong("argument.pos.outofbounds", Vec::new(), at));
-        }
-        Ok(Coordinate { value, relative })
-    }
-
-    /// Three coordinates. A whole number across means the middle of the block, unless `block`.
-    fn place(&mut self, block: bool) -> Parsed<Place> {
-        let mut place = [Coordinate {
-            value: 0.0,
-            relative: true,
-        }; 3];
-        for (axis, slot) in place.iter_mut().enumerate() {
-            if axis > 0 && self.peek().is_none() {
-                return Err(wrong("argument.pos3d.incomplete", Vec::new(), 0));
-            }
-            let whole = self.peek().is_some_and(|word| !word.contains('.'));
-            *slot = self.coordinate(block)?;
-            if !block && axis != 1 && whole && !slot.relative {
-                slot.value += 0.5;
-            }
-        }
-        Ok(place)
     }
 }
 
