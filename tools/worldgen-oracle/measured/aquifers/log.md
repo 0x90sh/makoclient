@@ -492,3 +492,58 @@ levels: steps, straight pieces; does it depend on the levels only through their 
 
 Six scenes, 30 worlds each: for 10.8 million blocks the largest |density| that was stone and the smallest that was not. No block contradicts itself, no stone
 at blocks with D2 - D1 > 30 and D3 - D1 > 60.
+
+## 2027-01-02 00:24 A5, the two parts of the strength (`bar_g.py`, `bar_g2.py`, `bar_h.py`)
+
+- (g1) Groups of equal D2 - D1, height and levels: no contradiction in 631,933 groups. g(u) / g(1) enclosed for u = 0 to 24 without a formula (width about 0.1 %),
+  never crossing, so the strength is a product.
+- (g2) Of 305 kinds (power 0.5 to 3 of 1 - u/E with E from 24.1 to 29.9, 1 - (u/E)^2, exponentials) only **1 - u / 25** has no wrong group; the next has 1,410.
+- (g4) Nearer and further swapped: same strength.
+- (g3) Second part, as a table over t = y - mean of the levels for each difference j (`bar_h.npz`, made from bar2). For j = 40: 0 up to t = -24,
+  2.33, 2.99, 3.66, ... 14.33, 15.00 (steps of 2/3) up to t = -1, then 26.00, 24.67, 23.33, ... 0.667 (steps of -4/3) from t = 0 to 19, 0 from 20 on. j = 49:
+  18.33 at t = -0.5, 31.33 at 0.5. The same shape for j = 10.
+  143 of 1,876 groups (j, t) contradict themselves, all with small j: some blocks there have no strength at all. To be looked at first.
+
+## 2027-01-02 00:25 A5, a pair with the third centre far (`bar_odd.py`)
+
+The 143 groups: blocks under min(-54, sea level) have no barrier at all, and a pair with equal levels (and fluids) has none. Without these:
+**strength = (1 - (D2 - D1) / 25) * h**, with s = y + 0.5 - (L1 + L2) / 2, r = |L1 - L2| / 2 - |s|:
+h = 4/3 r for s > 0 (0 when r <= 0); h = 2/3 (r + 3) for s <= 0 (0 when r <= -3). 0 of 1,518,529 blocks in five scenes stronger or weaker than that.
+Whether h goes below 0 further away cannot be seen with a barrier entry of 0. Next: empty next to fluid, different fluids, the third centre.
+
+## 2027-01-02 00:25 FROM MEMORY, not used yet (written when it came up, before the probe)
+
+"Lava next to water has a fixed strength" and "a water block right over the world's lava has no barrier" may ask for the block water. With our marker
+(glass) such a rule would never show. So everything about barriers has to be measured a second time with real water, in frozen worlds, and
+compared with the marker worlds block by block. That probe is right whatever the memory is worth.
+
+## 2027-01-02 00:26 A5, every kind of pair (`bar_mix2.py`), marker as fluid, third centre far
+
+The same h fits all pairs: 4,145,000 blocks in six scenes, none weaker or stronger. An empty centre counts as a level far below everything
+(h = 4/3 (level - y - 0.5) under the level; how low cannot be seen). Lava next to the marker has no rule of its own.
+
+## 2027-01-02 00:26 A7, the third centre: plan before the search
+
+Table: the same bar2.npz, blocks with D3 - D1 <= 48. w12, w13, w23 = 1 - (difference of the squared distances) / 25, h12, h13, h23 as above.
+First without a formula: blocks where the nearest two have the same level (then h12 = 0 and h13 = h23): strength / h13 in groups of equal (D2 - D1, D3 - D1).
+Then kinds: strength = the largest of, or the sum of, w12 h12, c13 h13, c23 h23, with c13 and c23 each one of: product of any choice of w12, w13, w23 (8 choices),
+or the smallest of two or three of them (4 choices), never below 0; 12 x 12 x 2 = 288 rules. Then the fourth centre the same way if blocks are left.
+
+## 2027-01-02 00:28 A7, results (`bar3.py`, `bar4.py`; table bar2, run 53213445661)
+
+- Nearest two equal: strength / h13 enclosed in 1,326 groups of (D2 - D1, D3 - D1), no group contradicts itself; 0 from D2 - D1 = 25 on.
+- Of 288 rules one has 0 wrong in 3,472,048 blocks: **strength = the largest of w12 h12, w12 w13 h13, w12 w23 h23** (next: 3,461 wrong). So nothing when D2 - D1 >= 25.
+- The fourth centre: 1,285,330 blocks where it is near, half of them with another level: 0 wrong without it. It does not take part.
+- Second and third nearest at the same distance: the tie order of A10 holds for them too (the third and fourth equally far: 66,654 blocks, 0 wrong).
+Together: barrier entry 0, marker as fluid: 4.76 million blocks where something can happen, 0 wrong.
+
+## 2027-01-02 00:28 A6 and real water (jobs bentry and bwater), before the run
+
+**Barrier entry.** Constant at 14 values from -4 to 10, the density a known noise (S = 1, 8, 64, two noises each), scenes ll0, ll and se; and the entry as a noise
+of ours (factor 2 and 0.5). Questions: what becomes of the strength of a pair, as a table over the h of A5, for each value of the entry? Kinds: added to h
+(with any factor), multiplied, added only for some range of h or only when h is not 0, added to the density itself. Is there stone between equal levels? What does
+h do where it was 0 (it may go on below 0; the slopes are then seen)? Where is the entry read: the block, or one of the 638 x 638 points of A2?
+**Density** 0, 0.000001 and -0.000001 as constants: on which side is 0? And under the world's lava?
+**Real water**, frozen: scenes lava, ll, ls, se with the same density noises as bar2; compared block by block with the marker worlds of the same settings.
+Blocks that flowed (water or lava with a level, obsidian) are counted and left out. Differences are collected first: fluids and levels of the centres, height, what
+is under the block.

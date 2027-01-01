@@ -421,6 +421,49 @@ def bar2():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 24, "freeze": False}}
 
 
+ENTRIES = (-4.0, -2.5, -1.5, -0.7, -0.3, -0.1, 0.1, 0.3, 0.7, 1.2, 1.9, 2.5, 4.0, 10.0)
+BENTRY = [(s, k) for s in (1.0, 8.0, 64.0) for k in range(2)]
+
+
+def bentry():
+    """A6: the barrier entry, constant and as a noise; densities on both sides of 0."""
+    dims, add = stem_builder(square(0, 0, 3))
+    for i, (s, k) in enumerate(BENTRY):
+        density, n = falling(s, f"dens{k}")
+        for j, entry in enumerate(ENTRIES):
+            scenes(add, f"e{j}n{i}", density, entry, ("ll0", "ll", "se"))
+        for name, factor in (("big", 2.0), ("small", 0.5)):
+            for scene, rest in (("ll0", {}), ("ll", {"spread": (0, 3.0, -1)})):
+                add(f"{name}n{i}_{scene}", density=density, stem=scene, floodedness=0.6, **rest)
+                f, m = noise(f"entry_{name}", factor, -2)
+                dims[f"{name}n{i}_{scene}"]["router"]["barrier"] = f
+                dims[f"{name}n{i}_{scene}"]["noises"].update(m)
+        for d in dims.values():
+            d["noises"].update(n)
+    for name, v in (("zero", 0.0), ("plus", 1e-6), ("minus", -1e-6)):
+        scenes(add, f"d{name}", v, 0.0, ("ll", "se"))
+    return {"w1": {"seed": SEED, "dims": dims, "batch": 24, "freeze": False}}
+
+
+WATER = {"Name": "minecraft:water", "Properties": {"level": "0"}}
+
+
+def bwater():
+    """The worlds of bar2 (some densities) with real water, frozen, next to the same with the marker."""
+    dims, add = stem_builder(square(0, 0, 3))
+    for i in (0, 5, 10, 15, 16, 20):
+        s, k = BAR2[i]
+        density, n = falling(s, f"dens{k}")
+        for kind in ("water", "glass"):
+            names = set(dims)
+            scenes(add, f"{kind}{i}", density, 0.0, ("lava", "ll", "ls", "se"))
+            for name in set(dims) - names:
+                dims[name]["noises"].update(n)
+                if kind == "water":
+                    dims[name]["settings"]["default_fluid"] = WATER
+    return {"w1": {"seed": SEED, "dims": dims, "batch": 8}}
+
+
 def order():
     """Steep surfaces around the lava level: which of two columns is asked first?"""
     dims, add = builder(square(0, 0, 14))
@@ -522,4 +565,4 @@ def r1_modern():
     return {"w1": {"seed": SEED, "dims": dims, "batch": 4}, "check": {"seed": -987654321012345, "dims": check, "batch": 4}}
 
 
-JOBS = {"bar2": bar2, "bar1": bar1, "order": order, "check3": check3, "exact2": exact2, "exact": exact, "check2": check2, "lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
+JOBS = {"bentry": bentry, "bwater": bwater, "bar2": bar2, "bar1": bar1, "order": order, "check3": check3, "exact2": exact2, "exact": exact, "check2": check2, "lava": lava, "fine": fine, "check": check, "read": read, "steps": steps, "r1m": r1_modern, "first": first, "r1": part("r1_"), "a0": part("a0_", "c_flood", "c_spread"), "flood": part("flood_"), "rest": part("spread_", "lava_", "c_lava")}
