@@ -168,20 +168,6 @@ fn is_other_half(registry: &BlockRegistry, state: BlockState, other: BlockState)
         && facing(registry, other) == facing(registry, state)
 }
 
-/// Whether the chest `state` is half a double one whose other half would stand on `side`, where now `beside` is.
-pub(super) fn loses_partner(
-    registry: &BlockRegistry,
-    state: BlockState,
-    side: Direction,
-    beside: BlockState,
-) -> bool {
-    let towards = partner_of(registry, state).and_then(Horizontal::named);
-    towards.is_some_and(|towards| {
-        let (x, z) = towards.offset();
-        side.offset() == (x, 0, z) && !is_other_half(registry, state, beside)
-    })
-}
-
 /// Where the other half of a door, a bed or a tall plant is, if it is there. One item is both.
 pub(super) fn other_half(
     registry: &BlockRegistry,
@@ -264,6 +250,7 @@ mod tests {
     use mako_protocol::v774::entities::serverbound::UseItemOn;
     use serde_json::Value;
 
+    use super::super::joined::chest;
     use super::super::placement::{find_target, resolve};
     use super::*;
 
@@ -430,12 +417,20 @@ mod tests {
                 let place = (x, 0, z);
                 let mut sides = (0..6).filter_map(Direction::from_id);
                 let side = sides.find(|side| side.offset() == place).unwrap();
-                let lost = |beside| loses_partner(&registry, state, side, beside);
-                let other = half(facing, "left");
-                assert!(!lost(other));
                 let there = BlockPos { x, y: 4, z };
-                assert_eq!(lost(mako_world_v774::AIR), there == left);
-                assert_eq!(lost(half(facing, "single")), there == left);
+                let single = half(facing, "single");
+                let left_over = if there == left { single } else { state };
+                let after = |beside| chest(&registry, state, beside, side);
+                assert_eq!(after(mako_world_v774::AIR), left_over);
+                // Any chest of its kind is enough, as on the real server (run 53183568107).
+                for turned in Horizontal::ALL {
+                    for other in ["single", "left", "right"] {
+                        assert_eq!(after(half(turned, other)), state);
+                    }
+                }
+                let joined = chest(&registry, single, half(facing, "left"), side);
+                let waits = there == at(right, facing.left());
+                assert_eq!(joined, if waits { state } else { single });
             }
         }
     }

@@ -2,16 +2,24 @@
 //! empty lines between them, so that two packages never touch neighbouring lines.
 
 use super::Kind;
+use crate::v774::joined::Joined;
 
 pub(super) const ALL: &[&dyn Kind] = &[
     // Base
-    &super::chests::Chests,
     // Fluids
 
     // Power
 
     // Supports
-
+    &Joined::Campfire,
+    &Joined::Chest,
+    &Joined::NetherBrickFence,
+    &Joined::NoteBlock,
+    &Joined::Pane,
+    &Joined::Snowy,
+    &Joined::String,
+    &Joined::Wall,
+    &Joined::WoodenFence,
     // Growth
 
     // Portals

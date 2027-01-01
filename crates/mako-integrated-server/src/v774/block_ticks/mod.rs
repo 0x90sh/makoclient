@@ -15,13 +15,13 @@ pub(super) mod log;
 mod supports;
 
 // Base
-mod chests;
 
 // Fluids
 
 // Power
 
 // Supports
+mod joined;
 
 // Growth
 
@@ -29,7 +29,7 @@ mod chests;
 
 use std::sync::Arc;
 
-use mako_physics_v774::Direction;
+use mako_physics_v774::{Aabb, Direction};
 use mako_world_v774::{BlockRegistry, BlockState, ItemRegistry};
 use rustc_hash::FxHashMap;
 
@@ -161,6 +161,8 @@ pub(super) struct BlockTicks {
     families: Vec<&'static dyn Kind>,
     chain: chain::Chain,
     happened: Happened,
+    /// Room for the boxes of a block that somebody looks at, kept so that looking needs no memory of its own.
+    boxes: Vec<Aabb>,
     rng: Rng,
 }
 
@@ -174,6 +176,7 @@ impl Default for BlockTicks {
             families: Vec::new(),
             chain: chain::Chain::default(),
             happened: Happened::default(),
+            boxes: Vec::new(),
             rng: Rng::new(0x626c_6f63_6b73),
         }
     }
