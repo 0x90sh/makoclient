@@ -5238,7 +5238,8 @@ impl Game {
                 self.refresh_dialogs();
             }
             PlayEvent::Statistics(packet) => {
-                let data = statistics_data(self.statistics.take(&packet.entries));
+                self.statistics.take(&packet.entries);
+                let data = statistics_data(&packet.entries);
                 self.pause.set_statistics(&data);
             }
             PlayEvent::ChangeDifficulty(packet) => {
