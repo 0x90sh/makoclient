@@ -14,20 +14,11 @@ use super::node::{
     Node, ONE, PLAYERS, argument, count, least, leaves, message, parser, players, word,
 };
 use super::place::{Coordinate, Place};
+use super::who::Who;
 use super::words::{Parsed, Words, full, unknown_word, wrong};
 use crate::v774::commands::Sky;
 use crate::v774::mobs::{Difficulty, MobKind};
 use crate::v774::session::PlayerMode;
-
-/// Whom a command is for.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Who {
-    Own,
-    AllPlayers,
-    Named(String),
-    /// `@e`, of one kind or of all.
-    Entities(Option<String>),
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Clock {
@@ -122,68 +113,6 @@ impl Words<'_> {
             let with = vec![Nbt::String(word.into())];
             wrong("argument.gamemode.invalid", with, self.end)
         })
-    }
-
-    fn who(&mut self) -> Parsed<Who> {
-        let (at, word) = self.need()?;
-        let Some(selector) = word.strip_prefix('@') else {
-            let name = word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-            return if name && word.len() <= 16 {
-                Ok(Who::Named(word.into()))
-            } else {
-                Err(wrong("argument.entity.invalid", Vec::new(), at))
-            };
-        };
-        if !self.selectors {
-            let key = "argument.entity.selector.not_allowed";
-            return Err(wrong(key, Vec::new(), at));
-        }
-        match selector {
-            "" => Err(wrong(
-                "argument.entity.selector.missing",
-                Vec::new(),
-                self.end,
-            )),
-            // One player: the nearest and a random one are the player themself.
-            "s" | "p" | "r" => Ok(Who::Own),
-            "a" => Ok(Who::AllPlayers),
-            "e" => Ok(Who::Entities(None)),
-            _ => {
-                let kind = selector
-                    .strip_prefix("e[type=")
-                    .and_then(|rest| rest.strip_suffix(']'));
-                if let Some(kind) = kind.filter(|kind| !kind.contains([',', '=', '!'])) {
-                    return Ok(Who::Entities(Some(full(kind))));
-                }
-                if let Some(options) = selector.find('[') {
-                    let name = selector[options + 1..].split(['=', ']']).next();
-                    let with = vec![Nbt::String(name.unwrap_or("").into())];
-                    return Err(wrong(
-                        "argument.entity.options.unknown",
-                        with,
-                        at + options + 2,
-                    ));
-                }
-                let with = vec![Nbt::String(word.into())];
-                Err(wrong("argument.entity.selector.unknown", with, at))
-            }
-        }
-    }
-
-    fn who_or_self(&mut self) -> Parsed<Who> {
-        if self.peek().is_some() {
-            self.who()
-        } else {
-            Ok(Who::Own)
-        }
-    }
-
-    fn players(&mut self) -> Parsed<Who> {
-        let at = self.at;
-        match self.who()? {
-            Who::Entities(_) => Err(wrong("argument.player.entities", Vec::new(), at)),
-            who => Ok(who),
-        }
     }
 }
 
