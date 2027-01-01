@@ -1481,6 +1481,53 @@ mod tests {
         assert_eq!(format_stat("jump", 12), "12");
     }
 
+    /// The real client in run 53199612683 (`stat_numbers_1` to `stat_numbers_3`).
+    #[test]
+    fn nothing_above_zero_gives_no_row() {
+        let types = ReportNames::from_names([
+            "minecraft:mined",
+            "minecraft:used",
+            "minecraft:dropped",
+            "minecraft:killed",
+            "minecraft:killed_by",
+        ]);
+        let things = ReportNames::from_names(["minecraft:stone", "minecraft:dirt"]);
+        let mobs = ReportNames::from_names(["minecraft:zombie", "minecraft:cow", "minecraft:pig"]);
+        let names = StatNames {
+            types: &types,
+            custom: &ReportNames::default(),
+            blocks: &things,
+            items: &things,
+            entities: &mobs,
+        };
+        let mut shown = vec![entry(0, 0, 0), entry(1, 0, 0), entry(2, 1, -1234)];
+        shown.extend([entry(3, 0, 0), entry(4, 1, -3)]);
+        let data = stats_from_entries(&shown, &names);
+        assert!(data.items.is_empty() && data.mobs.is_empty());
+        shown.extend([entry(0, 1, 5), entry(3, 2, 2)]);
+        let data = stats_from_entries(&shown, &names);
+        assert_eq!(data.items.len(), 1);
+        assert_eq!(data.items[0].name, "dirt");
+        assert_eq!(data.mobs.len(), 1);
+        assert_eq!(data.mobs[0].name, "pig");
+    }
+
+    /// An answer that comes while the real screen is open changes the numbers and not the place in
+    /// the list (run 53199612683, `stat_kept_respawn-open_screen`).
+    #[test]
+    fn an_answer_leaves_the_open_statistics_where_they_are() {
+        let data = StatsData::default();
+        let mut pause = Pause::default();
+        pause.activate(Widget::Statistics, &GameOptions::default());
+        pause.set_statistics(&data);
+        pause.stats_scroll = 42.0;
+        pause.set_statistics(&data);
+        assert_eq!(pause.stats_scroll, 42.0);
+        pause.activate(Widget::Statistics, &GameOptions::default());
+        pause.set_statistics(&data);
+        assert_eq!(pause.stats_scroll, 0.0, "opened again");
+    }
+
     /// Read off the real client's screen (run 53199612683 of `1.21.11-network/statistics.json`).
     #[test]
     fn statistics_values_are_written_like_the_real_ones() {
