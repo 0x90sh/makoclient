@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::OnceLock;
 
 use mako_protocol::v774::chunk::SECTION_BLOCKS;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
@@ -33,7 +33,6 @@ pub(super) struct Vanilla {
     biome_ids: Vec<u8>,
     hashed_seed: i64,
     spawn: OnceLock<(i32, i32, i32)>,
-    buffers: Mutex<Vec<u8>>,
 }
 
 /// A property that the text leaves out keeps its default value.
@@ -107,7 +106,6 @@ impl Vanilla {
             biome_ids,
             hashed_seed,
             spawn: OnceLock::new(),
-            buffers: Mutex::new(Vec::new()),
         })
     }
 
@@ -116,8 +114,7 @@ impl Vanilla {
     }
 
     fn terrain(&self, (cx, cz): Chunk) -> RegionChunk {
-        let mut blocks = self.buffers.lock().unwrap_or_else(PoisonError::into_inner);
-        blocks.resize(self.shape.column_len(), 0);
+        let mut blocks = vec![0; self.shape.column_len()];
         self.shape
             .generate(cx, cz, &mut self.shape.new_eval(), &mut blocks);
         let states = blocks

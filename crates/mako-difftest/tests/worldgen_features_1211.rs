@@ -1,6 +1,6 @@
 #![allow(clippy::expect_used)]
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -60,39 +60,6 @@ fn places_nothing(data: &FeatureData, placed: &str) -> bool {
     let feature = feature.as_str().map_or(feature, |id| &data.configured[id]);
     feature["type"] == "minecraft:no_op"
 }
-
-#[derive(Clone, Copy)]
-struct ChunkOrder(u8);
-
-impl ChunkOrder {
-    fn all() -> impl Iterator<Item = Self> {
-        (0..8).map(Self)
-    }
-
-    fn chunks(self, low: (i32, i32), side: (i32, i32)) -> Vec<(i32, i32)> {
-        let axis = |low: i32, side: i32, down: bool| -> Vec<i32> {
-            let line = low + 1..low + side - 1;
-            if down {
-                line.rev().collect()
-            } else {
-                line.collect()
-            }
-        };
-        let xs = axis(low.0, side.0, self.0 & 1 != 0);
-        let zs = axis(low.1, side.1, self.0 & 2 != 0);
-        if self.0 & 4 != 0 {
-            zs.iter()
-                .flat_map(|&z| xs.iter().map(move |&x| (x, z)))
-                .collect()
-        } else {
-            xs.iter()
-                .flat_map(|&x| zs.iter().map(move |&z| (x, z)))
-                .collect()
-        }
-    }
-}
-
-const ORDER_NOISE: f64 = 0.005;
 
 fn millis(since: Instant) -> f64 {
     since.elapsed().as_secs_f64() * 1000.0
@@ -176,9 +143,15 @@ impl World {
             let states = ours.iter().map(|&c| classes[usize::from(c)]).collect();
             shapes.lock().expect("shapes")[i] = states;
         });
+        let many = millis(started) / all.len() as f64;
+        let started = Instant::now();
+        let mut bare = vec![0; shape.column_len()];
+        for &(cx, cz) in &all[..20] {
+            shape.generate(cx, cz, &mut shape.new_eval(), &mut bare);
+        }
         println!(
-            "    terrain takes {:.2} ms per chunk on all cores",
-            millis(started) / all.len() as f64
+            "    terrain takes {many:.2} ms per chunk on all cores, {:.2} ms on one",
+            millis(started) / 20.0
         );
         let cells = shape.column_len() / 64;
         let mut eval = source.as_ref().map(BiomeSource::new_eval);
@@ -233,6 +206,13 @@ impl World {
 }
 
 type Chunk = (i32, i32);
+
+/// Every chunk whose own neighbours are all in the world.
+fn decorated_chunks(world: &World) -> Vec<Chunk> {
+    (world.low.1 + 1..world.low.1 + world.side.1 - 1)
+        .flat_map(|z| (world.low.0 + 1..world.low.0 + world.side.0 - 1).map(move |x| (x, z)))
+        .collect()
+}
 
 struct Before {
     first: Chunk,
@@ -294,7 +274,7 @@ fn who_came_first(world: &World, golden: &Golden) -> Vec<Before> {
         .map(|entry| world.blocks.find(entry))
         .collect();
     let column = world.bounds.1 as usize * 256;
-    let decorated = ChunkOrder(4).chunks(world.low, world.side);
+    let decorated = decorated_chunks(world);
     let inside: HashSet<Chunk> = decorated.iter().copied().collect();
     let writers = writers(world, &index, &decorated);
     let mut pairs = Vec::new();
@@ -413,7 +393,7 @@ fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
         pairs.iter().filter(|p| p.touched_by_others).count(),
         circular.len(),
     );
-    let all = ChunkOrder(4).chunks(world.low, world.side);
+    let all = decorated_chunks(world);
     let mut ready: Vec<Chunk> = all
         .iter()
         .copied()
@@ -432,6 +412,23 @@ fn recovered_order(world: &World, golden: &Golden) -> Vec<Chunk> {
     }
     assert_eq!(order.len(), all.len());
     order
+}
+
+fn changed_blocks(world: &World, golden: &Golden) -> usize {
+    let column = world.bounds.1 as usize * 256;
+    let text = |state: State| world.blocks.info(state).text.as_str();
+    golden
+        .chunks
+        .iter()
+        .zip(golden.blocks.chunks(column))
+        .map(|(&at, theirs)| {
+            let bare = &world.base(at).0;
+            let changed = |&(theirs, bare): &(&u8, &State)| {
+                golden.palette[usize::from(*theirs)] != text(*bare)
+            };
+            theirs.iter().zip(bare).filter(changed).count()
+        })
+        .sum()
 }
 
 fn misses(world: &World, golden: &Golden, region: &Region) -> Vec<String> {
@@ -505,92 +502,6 @@ fn finished_chunks_do_not_depend_on_the_order(world: &World, in_turn: &Region) {
     println!("    one chunk alone takes {:.0} ms", millis(started));
 }
 
-struct Outcome {
-    decorated: u64,
-    wrong: u64,
-    best_order: u64,
-}
-
-fn compare(world: &World, golden: &Golden) -> Outcome {
-    let regions: Vec<Region> = ChunkOrder::all()
-        .map(|o| world.decorate(&o.chunks(world.low, world.side)))
-        .collect();
-    let column = world.bounds.1 as usize * 256;
-    assert_eq!(golden.blocks.len(), golden.chunks.len() * column);
-    let mut decorated = 0u64;
-    let mut wrong = 0u64;
-    let mut order_dependent = 0u64;
-    let mut kinds: BTreeMap<(String, String), u64> = BTreeMap::new();
-    let mut chunks_wrong = 0;
-    let mut first = Vec::new();
-    let mut from_order = vec![0u64; regions.len()];
-    let text = |state: State| world.blocks.info(state).text.as_str();
-    for (i, &(cx, cz)) in golden.chunks.iter().enumerate() {
-        let theirs = &golden.blocks[i * column..(i + 1) * column];
-        let ours: Vec<&[State]> = regions
-            .iter()
-            .map(|r| r.chunk(cx, cz).expect("chunk"))
-            .collect();
-        let base = ((cz - world.low.1) * world.side.0 + cx - world.low.0) as usize;
-        let base = &world.terrain[base].0;
-        let palette: Vec<Option<State>> = golden
-            .palette
-            .iter()
-            .map(|entry| world.blocks.find(entry))
-            .collect();
-        let before = wrong;
-        for k in 0..column {
-            let want = palette[usize::from(theirs[k])];
-            decorated += u64::from(want != Some(base[k]) || ours[0][k] != base[k]);
-            let mut misses = 0;
-            for (states, count) in ours.iter().zip(&mut from_order) {
-                if Some(states[k]) != want {
-                    misses += 1;
-                    *count += 1;
-                }
-            }
-            if misses == 0 {
-                continue;
-            }
-            if misses < ours.len() {
-                order_dependent += 1;
-                continue;
-            }
-            wrong += 1;
-            let want = golden.palette[usize::from(theirs[k])].as_str();
-            let got = text(ours[0][k]);
-            *kinds.entry((want.to_owned(), got.to_owned())).or_default() += 1;
-            if first.len() < 20 {
-                let x = cx * 16 + (k % 16) as i32;
-                let z = cz * 16 + (k / 16 % 16) as i32;
-                let y = world.bounds.0 + (k / 256) as i32;
-                first.push(format!("({x}, {y}, {z}) vanilla {want} ours {got}"));
-            }
-        }
-        chunks_wrong += usize::from(wrong > before);
-    }
-    let best_order = from_order.iter().copied().min().unwrap_or_default();
-    println!(
-        "stage {} seed {}: {decorated} decorated blocks, {wrong} wrong in {chunks_wrong} of {} chunks, {order_dependent} depend on the chunk order (wrong in each order: {from_order:?})",
-        golden.stage,
-        golden.seed_text,
-        golden.chunks.len(),
-    );
-    let mut kinds: Vec<_> = kinds.into_iter().collect();
-    kinds.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
-    for ((want, ours), n) in kinds.iter().take(25) {
-        println!("    vanilla {want} / ours {ours}: {n}");
-    }
-    for line in first {
-        println!("    {line}");
-    }
-    Outcome {
-        decorated,
-        wrong,
-        best_order,
-    }
-}
-
 #[test]
 fn decoration_matches_vanilla() {
     let (Ok(jar), Ok(dir)) = (
@@ -618,7 +529,7 @@ fn decoration_matches_vanilla() {
         let pack = Path::new(&dir).join(format!("{}.datapack", golden.stage));
         assert!(pack.is_dir(), "no data pack for stage {}", golden.stage);
         let world = World::new(Path::new(&jar), &golden, &pack, report.as_deref());
-        let outcome = compare(&world, &golden);
+        println!("stage {} seed {}:", golden.stage, golden.seed_text);
         let started = Instant::now();
         let order = recovered_order(&world, &golden);
         println!("    found in {:.1} s", started.elapsed().as_secs_f64());
@@ -626,14 +537,17 @@ fn decoration_matches_vanilla() {
         let region = world.decorate(&order);
         println!(
             "    decoration takes {:.2} ms per chunk",
-            started.elapsed().as_secs_f64() * 1000.0 / order.len() as f64
+            millis(started) / order.len() as f64
         );
-        let left = misses(&world, &golden, &region);
-        report_same("the recovered order", &golden, left.len());
-        for line in left.iter().take(40) {
+        let wrong = misses(&world, &golden, &region);
+        report_same("the recovered order", &golden, wrong.len());
+        for line in wrong.iter().take(40) {
             println!("    {line}");
         }
-        let mut turns = ChunkOrder(4).chunks(world.low, world.side);
+        let changed = changed_blocks(&world, &golden);
+        println!("    the features changed {changed} blocks");
+        assert!(changed > 0, "nothing was decorated");
+        let mut turns = decorated_chunks(&world);
         turns.sort_by_key(|&at| turn(at));
         let in_turn = world.decorate(&turns);
         report_same(
@@ -642,12 +556,12 @@ fn decoration_matches_vanilla() {
             misses(&world, &golden, &in_turn).len(),
         );
         finished_chunks_do_not_depend_on_the_order(&world, &in_turn);
-        assert!(outcome.decorated > 0, "nothing was decorated");
-        let noise = outcome.best_order as f64 / outcome.decorated as f64;
-        if outcome.wrong > 0 || noise > ORDER_NOISE {
+        if !wrong.is_empty() {
             failed.push(format!(
-                "{} {}: {} in every order, {} in the best order",
-                golden.stage, golden.seed_text, outcome.wrong, outcome.best_order
+                "{} {}: {}",
+                golden.stage,
+                golden.seed_text,
+                wrong.len()
             ));
         }
     }

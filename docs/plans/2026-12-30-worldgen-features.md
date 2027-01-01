@@ -2,7 +2,7 @@
 
 Companion to [2026-12-10-vanilla-worldgen.md](2026-12-10-vanilla-worldgen.md). It covers the order of features, their seeds, the placement modifiers, and the first feature types: ores, disks, springs, lakes and single blocks. Code: `crates/mako-integrated-server/src/v774/worldgen/decorate/`. The code has no comments, so the sources and measurements are here.
 
-The game uses it for worlds of the vanilla generator (`MAKO_VANILLA_WORLDGEN=1`, `v774/terrain_vanilla.rs`). Today it gets the bare terrain: no surface rules and no carvers. Disks look for dirt, sand or clay, so there are none until the surface stage is there.
+The game uses it for worlds of the vanilla generator (`MAKO_VANILLA_WORLDGEN=1`, `v774/terrain_vanilla.rs`). Today it gets the bare terrain: no surface rules and no carvers. Disks look for dirt and the like, so until the surface stage is there they only show where an ore vein of dirt lies open.
 
 ## Neighbour chunks
 
@@ -55,7 +55,9 @@ A type that is not known does not stop the world. `Decorator::unsupported()` lis
 | IX | Dense vanilla biomes, one marker for each placed feature | The order index of every feature |
 | RF | Vanilla shape, biomes and lists. Only supported types place blocks | Everything together |
 
-Vanilla decorates neighbouring chunks in an order that depends on its threads: two runs of the real server with one seed differ where features of two chunks touch. The test decorates in eight orders (along x or z, up or down). A block that matches in at least one of them is counted as "depends on the chunk order" and not as wrong. So that this cannot hide a real error, the best single order may differ in at most 0.5 % of the decorated blocks. All counts are printed.
+The real server decorates neighbouring chunks in an order that depends on its threads: two runs with one seed differ where features of two chunks touch. So the test first finds the order of this run. For every two chunks that can touch the same blocks it plays both orders on the bare terrain and looks which one the server's blocks agree with, by blocks that no third chunk touches where there are any. These answers give one order for the whole area. Our decoration is played in that one order, and then every single block has to be the same.
+
+Before, the test tried eight fixed orders and accepted a block that matched in any of them. That was weaker, because the orders could change from block to block, and it also reported errors that were none: no fixed row by row order puts two opposite neighbours before the chunk between them.
 
 ## Rules
 
@@ -106,8 +108,6 @@ Newer revisions of these pages were opened first, by mistake (Placed feature 394
 
 cubiomes is MIT, see `THIRD_PARTY_NOTICES.md`. Field names and values are read at run time from the player's own jar.
 
-## State on 2026-12-30
+## State
 
-Workflow run 52829363295, seeds `0` and `mako`, 256 chunks each: PF, OR, OS, LK, HM, SP and IX have no wrong block, and RF has none for seed `0`. RF for seed `mako` has 2 wrong blocks of 1,213,124, at (-18, 35, 16) and (-17, 35, 16): granite in vanilla, diorite in ours, in all eight chunk orders. The test fails on them.
-
-Next: find out if a chunk order outside those eight explains the two blocks (only the chunks around (-2, 1) matter), or if a rule is missing.
+The two blocks of seed `mako` that matched in none of the eight orders, (-18, 35, 16) and (-17, 35, 16), were such a case and no missing rule. In the order of that run all 25,165,824 blocks are the same, for seed `0` as well (workflow run 53170848992).

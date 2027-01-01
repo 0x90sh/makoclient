@@ -78,6 +78,27 @@ fn a_vanilla_world_has_the_same_ores_in_any_order_of_visiting() {
 }
 
 #[test]
+fn the_chunks_around_a_new_player() {
+    let Some((files, blocks)) = files() else {
+        eprintln!("the game files are not set; skipping");
+        return;
+    };
+    let mut world = open(&files, &blocks);
+    let started = Instant::now();
+    for z in -8..=8 {
+        for x in -8..=8 {
+            assert!(world.block(x * 16, 0, z * 16).is_some());
+        }
+    }
+    println!("17x17 chunks in {} ms", started.elapsed().as_millis());
+    let started = Instant::now();
+    for z in -8..=8 {
+        world.block(9 * 16, 0, z * 16);
+    }
+    println!("17 more in {} ms", started.elapsed().as_millis());
+}
+
+#[test]
 fn an_edit_is_the_only_difference_of_a_chunk() {
     let Some((files, blocks)) = files() else {
         eprintln!("the game files are not set; skipping");

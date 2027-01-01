@@ -7,7 +7,8 @@
 //! that touch the same blocks. The result is one of the orders that the real server could have
 //! taken, and it is the same whichever chunk is asked for first.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::Decorator;
@@ -122,6 +123,7 @@ impl<T> Kept<T> {
             let (_, &mut oldest, _) = ages.select_nth_unstable(middle);
             self.found.retain(|_, (used, _)| *used > oldest);
         }
+        self.clock += 1;
         let value = Arc::new(value);
         self.found.insert(at, (self.clock, value.clone()));
         value
@@ -136,6 +138,9 @@ struct Cache {
 /// Enough for the chunks around a walking player; what is missing is made again.
 const KEPT_CHUNKS: usize = 1024;
 
+/// The game draws at the same time, so at most half of the cores and never more than this.
+const MOST_THREADS: usize = 8;
+
 pub struct Finisher {
     decorator: Decorator,
     blocks: Blocks,
@@ -145,7 +150,7 @@ pub struct Finisher {
 }
 
 /// Makes the terrain of one chunk: everything that comes before the features.
-pub type Terrain<'a> = &'a dyn Fn(Chunk) -> RegionChunk;
+pub type Terrain<'a> = &'a (dyn Fn(Chunk) -> RegionChunk + Sync);
 
 impl Finisher {
     pub fn new(decorator: Decorator, blocks: Blocks, bounds: (i32, i32), zoom_seed: i64) -> Self {
@@ -183,6 +188,7 @@ impl Finisher {
     /// The blocks of a chunk after every decoration that reaches it.
     pub fn finish(&self, terrain: Terrain<'_>, at: Chunk) -> Result<Vec<State>, String> {
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        self.prepare(&mut cache, terrain, at)?;
         let mut states = self.ground(&mut cache, terrain, at)?.states();
         let mut writers: Vec<Chunk> = around(at, 1).collect();
         writers.sort_by_key(|&chunk| turn(chunk));
@@ -197,6 +203,48 @@ impl Finisher {
             }
         }
         Ok(states)
+    }
+
+    /// Makes the terrain that [`Self::finish`] will ask for: for a lone chunk that is a lot, and
+    /// every chunk of it stands for itself.
+    fn prepare(&self, cache: &mut Cache, terrain: Terrain<'_>, at: Chunk) -> Result<(), String> {
+        let mut open: Vec<Chunk> = around(at, 1).collect();
+        let mut seen: HashSet<Chunk> = open.iter().copied().collect();
+        let mut needed: HashSet<Chunk> = HashSet::from([at]);
+        while let Some(chunk) = open.pop() {
+            if cache.changes.found.contains_key(&chunk) {
+                continue;
+            }
+            needed.extend(around(chunk, 1));
+            let earlier = around(chunk, 2).filter(|&other| turn(other) < turn(chunk));
+            open.extend(earlier.filter(|&other| seen.insert(other)));
+        }
+        needed.retain(|chunk| !cache.grounds.found.contains_key(chunk));
+        let missing: Vec<Chunk> = needed.into_iter().collect();
+        if missing.len() < 2 || missing.len() > cache.grounds.limit {
+            return Ok(());
+        }
+        let next = AtomicUsize::new(0);
+        let made = Mutex::new(Vec::with_capacity(missing.len()));
+        let work = || {
+            while let Some(&chunk) = missing.get(next.fetch_add(1, Ordering::Relaxed)) {
+                let column = Column::new(&self.blocks, terrain(chunk), self.bounds);
+                made.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push((chunk, column.map(Ground::pack)));
+            }
+        };
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        std::thread::scope(|scope| {
+            for _ in 1..(cores / 2).clamp(1, MOST_THREADS).min(missing.len()) {
+                scope.spawn(work);
+            }
+            work();
+        });
+        for (chunk, ground) in made.into_inner().unwrap_or_else(PoisonError::into_inner) {
+            cache.grounds.insert(chunk, ground?);
+        }
+        Ok(())
     }
 
     fn ground(
@@ -327,7 +375,7 @@ mod tests {
         (decorator, blocks, stone)
     }
 
-    fn terrain(stone: State) -> impl Fn(Chunk) -> RegionChunk {
+    fn terrain(stone: State) -> impl Fn(Chunk) -> RegionChunk + Sync {
         move |(cx, cz)| RegionChunk {
             states: (0..64 * 256)
                 .map(|i| {
