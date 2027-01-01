@@ -55,16 +55,41 @@ pub struct TemplateState {
     pub properties: Vec<(String, String)>,
 }
 
+fn mirror<'a>(key: &'a str, value: &'a str) -> (&'a str, &'a str) {
+    let swapped = |text: &'a str| match text {
+        "east" => "west",
+        "west" => "east",
+        "inner_left" => "inner_right",
+        "inner_right" => "inner_left",
+        "outer_left" => "outer_right",
+        "outer_right" => "outer_left",
+        _ => text,
+    };
+    match key {
+        "facing" | "shape" => (key, swapped(value)),
+        _ => (swapped(key), value),
+    }
+}
+
 impl TemplateState {
     pub fn rotated(&self, rotation: Rotation) -> String {
+        self.placed(false, rotation)
+    }
+
+    /// The state mirrored from east to west if asked for, then turned.
+    pub fn placed(&self, mirrored: bool, rotation: Rotation) -> String {
         let mut properties: Vec<(&str, &str)> = self
             .properties
             .iter()
-            .map(|(key, value)| match key.as_str() {
-                "facing" => (key.as_str(), rotation.side(value).unwrap_or(value)),
+            .map(|(key, value)| match (key.as_str(), value.as_str()) {
+                (key, value) if mirrored => mirror(key, value),
+                pair => pair,
+            })
+            .map(|(key, value)| match key {
+                "facing" => (key, rotation.side(value).unwrap_or(value)),
                 "axis" if rotation.quarter_turns() % 2 == 1 && value == "x" => ("axis", "z"),
                 "axis" if rotation.quarter_turns() % 2 == 1 && value == "z" => ("axis", "x"),
-                side => (rotation.side(side).unwrap_or(side), value.as_str()),
+                side => (rotation.side(side).unwrap_or(side), value),
             })
             .collect();
         if properties.is_empty() {

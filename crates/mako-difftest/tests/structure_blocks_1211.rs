@@ -14,15 +14,23 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use mako_integrated_server::v774::worldgen::seed_from_text;
 use mako_integrated_server::v774::worldgen::structure::igloo::Igloo;
+use mako_integrated_server::v774::worldgen::structure::portal::{Ground, portal_start};
+use mako_integrated_server::v774::worldgen::structure::portal_build::PortalBuild;
 use mako_integrated_server::v774::worldgen::structure::shipwreck::Shipwreck;
 use mako_integrated_server::v774::worldgen::structure::{Piece, Rotation, Site, StructureData};
 use serde_json::Value;
 
 /// Structure and how many of them must be recorded at least.
-const STRUCTURES: [(&str, u32); 3] = [
+const STRUCTURES: [(&str, u32); 9] = [
     ("minecraft:igloo", 10),
     ("minecraft:shipwreck", 30),
     ("minecraft:shipwreck_beached", 15),
+    ("minecraft:ruined_portal", 10),
+    ("minecraft:ruined_portal_desert", 10),
+    ("minecraft:ruined_portal_jungle", 10),
+    ("minecraft:ruined_portal_mountain", 10),
+    ("minecraft:ruined_portal_ocean", 10),
+    ("minecraft:ruined_portal_swamp", 10),
 ];
 
 fn int(value: &Value) -> i32 {
@@ -109,6 +117,18 @@ impl Blocks {
     }
 }
 
+struct Before<'a>(&'a Blocks);
+
+impl Ground for Before<'_> {
+    fn free(&mut self, x: i32, z: i32, water_counts: bool) -> i32 {
+        self.0.free(x, z, water_counts)
+    }
+
+    fn filled(&mut self, [x, y, z]: [i32; 3], water_counts: bool) -> bool {
+        y < self.0.free(x, z, water_counts)
+    }
+}
+
 struct Recorded {
     blocks: Blocks,
     loot: BTreeMap<[i32; 3], (String, i64)>,
@@ -160,7 +180,7 @@ fn same_pieces(ours: &[Piece], sample: &Value) -> bool {
     real.len() == ours.len()
         && real.iter().zip(ours).all(|(r, o)| {
             r["Template"].as_str() == Some(o.template.as_str())
-                && r["Rot"].as_str() == Some(rotation_name(o.rotation))
+                && r["Rot"].as_str().or(r["Rotation"].as_str()) == Some(rotation_name(o.rotation))
                 && [int(&r["TPX"]), int(&r["TPZ"])] == [o.position[0], o.position[2]]
         })
 }
@@ -216,6 +236,22 @@ fn structure_blocks_match_vanilla() {
                     let igloo = Igloo::new(seed, cx, cz, |x, z| before.free(x, z, true));
                     igloo.build(&data, &mut site).expect("igloo");
                     igloo.pieces
+                }
+                _ if id.starts_with("minecraft:ruined_portal") => {
+                    let structure = &data.structures[id];
+                    let mut ground = Before(&before);
+                    let mut start = portal_start(&data, structure, seed, (cx, cz), &mut ground)
+                        .expect("portal");
+                    // Whether the height is right is the business of structures_1211.rs.
+                    start.piece.position[1] = int(&sample["children"][0]["TPY"]);
+                    let cold = int(&sample["children"][0]["Properties"]["cold"]) == 1;
+                    PortalBuild::new(id, structure, &start, cold)
+                        .expect("portal setup")
+                        .build(&data, seed, &mut site, |x, z, water| {
+                            before.free(x, z, water)
+                        })
+                        .expect("portal");
+                    vec![start.piece]
                 }
                 _ => {
                     let beached = id.ends_with("beached");

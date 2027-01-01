@@ -61,6 +61,16 @@ impl StructureRandom {
         }
     }
 
+    pub fn float(&mut self) -> f32 {
+        self.bits(24) as f32 / (1u32 << 24) as f32
+    }
+
+    pub fn double(&mut self) -> f64 {
+        let high = self.bits(26);
+        let low = self.bits(27);
+        ((high << 27) + low) as f64 / (1u64 << 53) as f64
+    }
+
     fn bits(&mut self, count: u32) -> i64 {
         (self.0.next_long() >> (64 - count)) as i64
     }

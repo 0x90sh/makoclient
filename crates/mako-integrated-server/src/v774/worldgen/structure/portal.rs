@@ -35,6 +35,8 @@ pub enum PortalPlace {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PortalStart {
+    /// Which of the structure's setups was drawn.
+    pub setup: usize,
     pub place: PortalPlace,
     pub air_pocket: bool,
     pub piece: Piece,
@@ -47,14 +49,14 @@ pub trait Ground {
     fn filled(&mut self, at: [i32; 3], water_counts: bool) -> bool;
 }
 
-fn pick_setup<'a>(setups: &'a [Value], random: &mut JavaRandom) -> Option<&'a Value> {
+fn pick_setup<'a>(setups: &'a [Value], random: &mut JavaRandom) -> Option<(usize, &'a Value)> {
     if setups.len() < 2 {
-        return setups.first();
+        return setups.iter().enumerate().next();
     }
     let weight = |s: &Value| s.get("weight").and_then(Value::as_f64).unwrap_or(0.0) as f32;
     let total: f32 = setups.iter().map(weight).sum();
     let mut left = next_float(random);
-    setups.iter().find(|s| {
+    setups.iter().enumerate().find(|(_, s)| {
         left -= weight(s) / total;
         left < 0.0
     })
@@ -75,7 +77,7 @@ pub fn portal_start(
     ground: &mut impl Ground,
 ) -> Option<PortalStart> {
     let mut random = large_feature_random(seed, cx, cz);
-    let setup = pick_setup(structure.json.get("setups")?.as_array()?, &mut random)?;
+    let (index, setup) = pick_setup(structure.json.get("setups")?.as_array()?, &mut random)?;
     let place = match setup.get("placement")?.as_str()? {
         "on_land_surface" => PortalPlace::OnLandSurface,
         "partly_buried" => PortalPlace::PartlyBuried,
@@ -135,6 +137,7 @@ pub fn portal_start(
     }
     piece.position[1] = y;
     Some(PortalStart {
+        setup: index,
         place,
         air_pocket,
         piece,
