@@ -12,7 +12,10 @@ const STARVATION_FLOOR_EASY: f32 = 10.0;
 const STARVATION_FLOOR_NORMAL: f32 = 1.0;
 const EXHAUSTION_CAP: f32 = 4.0;
 const REGEN_EXHAUSTION: f32 = 6.0;
+/// What a block of way costs, sprinting on the ground and in water (`1.21.11-hazards/hunger.json`; the
+/// Minecraft Wiki's Hunger page has the same two numbers).
 const SPRINT_EXHAUSTION_PER_METER: f32 = 0.1;
+const WATER_EXHAUSTION_PER_METER: f32 = 0.01;
 const BREAK_EXHAUSTION: f32 = 0.005;
 const JUMP_EXHAUSTION: f32 = 0.05;
 const SPRINT_JUMP_EXHAUSTION: f32 = 0.2;
@@ -36,17 +39,25 @@ const BURN_INTERVAL: i32 = 20;
 /// a point of saturation comes with it (`1.21.11-own-worlds/peaceful.json`).
 const PEACEFUL_FOOD_TICKS: u32 = 10;
 const PEACEFUL_HEAL_TICKS: u32 = 20;
-const SPRINT_MIN_PER_PACKET: f64 = 0.24;
 
-const FALL_RESET_BLOCKS: &[&str] = &[
-    "minecraft:water",
-    "minecraft:cobweb",
-    "minecraft:powder_snow",
+/// What ends a fall when the middle of the player goes through it, and what does when any part of the
+/// body does: the game's tags `climbable` and `fall_damage_resetting`, each block also recorded
+/// (Oracle traces runs 53171237045 and 53178633340).
+const CLIMBABLE_BLOCKS: [&str; 9] = [
     "minecraft:ladder",
     "minecraft:vine",
-    "minecraft:twisting_vines",
+    "minecraft:cave_vines",
+    "minecraft:cave_vines_plant",
     "minecraft:weeping_vines",
+    "minecraft:weeping_vines_plant",
+    "minecraft:twisting_vines",
+    "minecraft:twisting_vines_plant",
     "minecraft:scaffolding",
+];
+const SOFT_BLOCKS: [&str; 3] = [
+    "minecraft:cobweb",
+    "minecraft:powder_snow",
+    "minecraft:sweet_berry_bush",
 ];
 
 /// The motion the server sends right after it hurts a player: its own delta movement for a
@@ -57,12 +68,12 @@ pub const HURT_MOTION: [f64; 3] = [0.0, -0.0784, 0.0];
 /// The same for a player standing in lava (recorded).
 pub const LAVA_HURT_MOTION: [f64; 3] = [0.0, -0.02, 0.0];
 
-/// How much of a fall a landing block lets through: slime none (the player bounces), hay
-/// bales and honey a fifth, beds a half. Measured with the real 1.21.11 client for slime, hay
-/// and honey (`1.21.11-fall`); beds are from the Minecraft Wiki's Damage page.
+/// How much of a fall a landing block lets through: slime none (the player bounces), powder snow
+/// none, hay bales and honey a fifth, beds a half. Measured with the real 1.21.11 client for slime, hay
+/// and honey (`1.21.11-fall`) and for powder snow (`1.21.11-hazards`); beds are from the Minecraft Wiki's Damage page.
 pub fn fall_damage_scale(name: &str) -> f32 {
     match name {
-        "minecraft:slime_block" => 0.0,
+        "minecraft:slime_block" | "minecraft:powder_snow" => 0.0,
         "minecraft:hay_block" | "minecraft:honey_block" => 0.2,
         _ if name.ends_with("_bed") => 0.5,
         _ => 1.0,
@@ -71,20 +82,15 @@ pub fn fall_damage_scale(name: &str) -> f32 {
 
 /// Whether the block with this name (no properties) ends a fall when the feet are in it.
 pub fn resets_fall(name: &str) -> bool {
-    FALL_RESET_BLOCKS.contains(&name)
+    name == "minecraft:water" || is_climbable(name) || is_soft(name)
 }
 
-pub fn fall_reset_states(registry: &BlockRegistry) -> Vec<u32> {
-    let mut out = Vec::new();
-    for id in 0..registry.state_count() as u32 {
-        if let Some(name) = registry.block_name(id)
-            && resets_fall(name)
-        {
-            out.push(id);
-        }
-    }
-    out.sort_unstable();
-    out
+pub fn is_climbable(name: &str) -> bool {
+    CLIMBABLE_BLOCKS.contains(&name)
+}
+
+pub fn is_soft(name: &str) -> bool {
+    SOFT_BLOCKS.contains(&name)
 }
 
 /// What hurts a player, apart from mobs.
@@ -99,6 +105,9 @@ pub enum Hazard {
     Cactus,
     InWall,
     Void,
+    HotFloor,
+    Campfire,
+    BerryBush,
 }
 
 impl Hazard {
@@ -106,28 +115,50 @@ impl Hazard {
     pub fn damage_type(self) -> i32 {
         match self {
             Self::Cactus => 2,
+            Self::Campfire => 3,
             Self::Drown => 6,
             Self::Fall => 10,
+            Self::HotFloor => 20,
             Self::InFire => 21,
             Self::InWall => 22,
             Self::Lava => 24,
             Self::OnFire => 31,
             Self::Void => 32,
             Self::Starve => 40,
+            Self::BerryBush => 42,
         }
     }
 
     fn exhaustion(self) -> f32 {
-        match self {
-            Self::Lava | Self::InFire | Self::Cactus => 0.1,
-            _ => 0.0,
-        }
+        if self.armoured() { 0.1 } else { 0.0 }
     }
 
     /// Whether armour takes its share.
     pub fn armoured(self) -> bool {
-        matches!(self, Self::Lava | Self::InFire | Self::Cactus)
+        matches!(
+            self,
+            Self::Lava
+                | Self::InFire
+                | Self::Cactus
+                | Self::HotFloor
+                | Self::Campfire
+                | Self::BerryBush
+        )
     }
+}
+
+/// What fire and a campfire take, and the two of souls.
+fn flame(of_souls: bool) -> f32 {
+    if of_souls { 2.0 } else { 1.0 }
+}
+
+/// The ways of moving that make hungry. Walking, climbing and flying through the air don't.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Travel {
+    /// However the player moves there, also up and down.
+    InWater,
+    /// On the ground.
+    Sprinting,
 }
 
 /// What a player's body is in, as the server finds it each tick.
@@ -138,9 +169,28 @@ pub struct Surroundings {
     pub rained_on: bool,
     pub in_lava: bool,
     pub in_fire: bool,
+    /// Then `in_fire` is true as well.
+    pub in_soul_fire: bool,
+    pub on_campfire: bool,
+    pub on_soul_campfire: bool,
+    pub on_magma: bool,
+    /// In a berry bush and moving.
+    pub in_bush: bool,
     pub on_cactus: bool,
     pub in_wall: bool,
     pub below_world: bool,
+}
+
+impl Surroundings {
+    /// The body is in the cell of this block.
+    pub fn campfire(&mut self, blocks: &BlockRegistry, state: u32) {
+        let lit = || blocks.property(state, "lit") == Some("true");
+        match blocks.short_name(state) {
+            Some("campfire") => self.on_campfire |= lit(),
+            Some("soul_campfire") => self.on_soul_campfire |= lit(),
+            _ => {}
+        }
+    }
 }
 
 /// What a tick in the surroundings did.
@@ -150,6 +200,8 @@ pub struct EnvironmentTick {
     pub air_changed: bool,
     /// Water or rain put a burning player out.
     pub extinguished: bool,
+    /// What armour softens, and how much of it counted before armour.
+    pub armoured: Option<(Hazard, f32)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,6 +241,8 @@ pub struct Vitals {
     /// Ticks of the hurt cooldown left, and the damage that started it.
     pub invulnerable: i32,
     pub last_damage: f32,
+    /// The same before armour, by which armour wears.
+    last_hit: f32,
     pub air: i32,
     /// Ticks left burning, or minus the contact ticks still to go before catching fire.
     pub fire: i32,
@@ -208,6 +262,7 @@ impl Vitals {
             dead: false,
             invulnerable: 0,
             last_damage: 0.0,
+            last_hit: 0.0,
             air: MAX_AIR,
             fire: -FIRE_CONTACT_TICKS,
             fire_step: false,
@@ -226,6 +281,7 @@ impl Vitals {
             dead,
             invulnerable: 0,
             last_damage: 0.0,
+            last_hit: 0.0,
             air: saved.air,
             fire: saved.fire,
             fire_step: false,
@@ -283,6 +339,21 @@ impl Vitals {
         self.exhaustion += amount;
     }
 
+    /// What counts of a hit that is this strong before armour: while the player can't be hurt again,
+    /// only what it is stronger by than the last one.
+    pub fn counted(&self, amount: f32) -> f32 {
+        if self.invulnerable > 0 {
+            (amount - self.last_hit).max(0.0)
+        } else {
+            amount
+        }
+    }
+
+    /// Armour took its share of the last hit, which had this strength before.
+    pub fn hit_before_armour(&mut self, amount: f32) {
+        self.last_hit = self.last_hit.max(amount);
+    }
+
     pub fn damage(&mut self, amount: f32) -> VitalsChange {
         if self.dead || amount <= 0.0 {
             return VitalsChange::NONE;
@@ -294,8 +365,10 @@ impl Vitals {
             amount - self.last_damage
         } else {
             self.invulnerable = HURT_COOLDOWN;
+            self.last_hit = 0.0;
             amount
         };
+        self.last_hit = self.last_hit.max(amount);
         self.last_damage = amount;
         self.health = (self.health - dealt).max(0.0);
         self.dead = self.health == 0.0;
@@ -399,13 +472,19 @@ impl Vitals {
             damage: None,
             air_changed: false,
             extinguished: false,
+            armoured: None,
         };
         if self.dead {
             return out;
         }
         let air = self.air;
         let mut hit = |vitals: &mut Self, hazard: Hazard, amount: f32| {
+            let counted = vitals.counted(amount);
             let change = vitals.hazard(hazard, armour(hazard, amount));
+            vitals.hit_before_armour(amount);
+            if hazard.armoured() && counted > 0.0 {
+                out.armoured = Some((hazard, counted));
+            }
             if change.damaged && out.damage.is_none() {
                 out.damage = Some((hazard, change));
             }
@@ -431,8 +510,12 @@ impl Vitals {
                 self.fire = -FIRE_CONTACT_TICKS;
             }
         }
+        if around.on_magma {
+            hit(self, Hazard::HotFloor, 1.0);
+        }
         if around.in_lava {
             self.fire = self.fire.max(LAVA_FIRE_TICKS);
+            self.fall_distance /= 2.0;
             hit(self, Hazard::Lava, 4.0);
         }
         if around.below_world {
@@ -440,9 +523,15 @@ impl Vitals {
         }
         if around.in_fire {
             self.touch_fire();
-            hit(self, Hazard::InFire, 1.0);
+            hit(self, Hazard::InFire, flame(around.in_soul_fire));
         } else if self.fire < 0 {
             self.fire = -FIRE_CONTACT_TICKS;
+        }
+        if around.on_campfire || around.on_soul_campfire {
+            hit(self, Hazard::Campfire, flame(around.on_soul_campfire));
+        }
+        if around.in_bush {
+            hit(self, Hazard::BerryBush, 1.0);
         }
         if around.on_cactus {
             hit(self, Hazard::Cactus, 1.0);
@@ -513,15 +602,20 @@ impl Vitals {
                 change |= self.damage(damage);
             }
         }
-        if on_ground {
-            let dx = to[0] - from[0];
-            let dz = to[2] - from[2];
-            let horizontal = (dx * dx + dz * dz).sqrt();
-            if horizontal >= SPRINT_MIN_PER_PACKET {
-                self.add_exhaustion((horizontal as f32) * SPRINT_EXHAUSTION_PER_METER);
-            }
-        }
         change
+    }
+
+    /// What the way of one movement packet costs, which counts in whole hundredths of a block.
+    pub fn travelled(&mut self, from: [f64; 3], to: [f64; 3], by: Travel) {
+        if self.dead {
+            return;
+        }
+        let [x, y, z] = [0, 1, 2].map(|axis| to[axis] - from[axis]);
+        let (way, cost) = match by {
+            Travel::InWater => ((x * x + y * y + z * z).sqrt(), WATER_EXHAUSTION_PER_METER),
+            Travel::Sprinting => ((x * x + z * z).sqrt(), SPRINT_EXHAUSTION_PER_METER),
+        };
+        self.add_exhaustion((way * 100.0).round() as f32 / 100.0 * cost);
     }
 }
 
@@ -784,11 +878,11 @@ mod tests {
     }
 
     #[test]
-    fn sprinting_drains_exhaustion_but_walking_does_not() {
+    fn sprinting_exhausts() {
         let mut v = Vitals::new();
         for _ in 0..200 {
-            v.on_move([0.0, 0.0, 0.0], [0.0, 0.0, 0.28], true, false);
-            v.on_move([0.0, 0.0, 0.28], [0.0, 0.0, 0.0], true, false);
+            v.travelled([0.0, 0.0, 0.0], [0.0, 0.0, 0.28], Travel::Sprinting);
+            v.travelled([0.0, 0.0, 0.28], [0.0, 0.0, 0.0], Travel::Sprinting);
         }
         assert!(v.exhaustion > 10.0);
         assert_eq!(v.food, 20);
@@ -796,12 +890,6 @@ mod tests {
             v.tick(2);
         }
         assert!(v.saturation < 5.0);
-        let mut v = Vitals::new();
-        for _ in 0..500 {
-            v.on_move([0.0, 0.0, 0.0], [0.0, 0.0, 0.2], true, false);
-            v.on_move([0.0, 0.0, 0.2], [0.0, 0.0, 0.0], true, false);
-        }
-        assert_eq!(v.exhaustion, 0.0, "walking does not exhaust");
     }
 
     #[test]

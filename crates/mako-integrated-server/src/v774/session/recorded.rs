@@ -2,7 +2,7 @@
 
 use mako_protocol::v774::slot::Slot;
 
-use super::{Output, Session};
+use super::{Output, PlayerMode, Session};
 use crate::v774::vitals::Vitals;
 
 /// The menu slot of the boots; the other pieces are above them.
@@ -27,6 +27,15 @@ impl Session {
     pub(in crate::v774) fn hold_recorded(&mut self, sneaks: bool, sprints: bool) {
         self.sneaking = sneaks;
         self.sprinting = sprints;
+    }
+
+    /// As if the player had just joined where the scene begins.
+    pub(in crate::v774) fn join_recorded(&mut self) {
+        self.new_body();
+    }
+
+    pub(in crate::v774) fn mode_recorded(&mut self, mode: PlayerMode) {
+        self.mode = mode;
     }
 
     /// `piece` counts from the feet.

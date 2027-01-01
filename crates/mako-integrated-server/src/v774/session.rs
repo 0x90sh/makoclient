@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mako_physics_v774::dig::{self, DigBlock, DigState};
-use mako_physics_v774::{Direction, Spot};
+use mako_physics_v774::{BlockPhysicsTable, Direction, Spot};
 
 use super::drops;
 use super::game_data::{EntityIds, GameData};
@@ -25,8 +25,7 @@ use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::{
-    AcknowledgeBlockChange, AttributeModifier, EntityAttribute, EntityEvent, OpenScreen,
-    SetEntityMotion, UpdateAttributes,
+    AcknowledgeBlockChange, EntityEvent, OpenScreen, SetEntityMotion,
 };
 use mako_protocol::v774::entities::serverbound::{
     COMMAND_START_SPRINTING, COMMAND_STOP_SPRINTING, CloseContainer, ContainerClick, PlayerAction,
@@ -65,6 +64,7 @@ use thiserror::Error;
 use super::chests::{ChestStore, Storage, menu_of, stores_items};
 use super::crafting::Crafting;
 use super::doubled;
+use super::environment::Caught;
 use super::item_data;
 use super::mob_sounds::{GENERIC_BURN as SOUND_BURN, GENERIC_EXTINGUISH as SOUND_EXTINGUISH};
 use super::mobs::SpawnLists;
@@ -72,7 +72,7 @@ use super::placement;
 use super::recipes::{RecipeBook, UnlockEvent};
 use super::registries;
 use super::save::SaveTarget;
-use super::vitals::{Hazard, Vitals, VitalsChange};
+use super::vitals::{Hazard, Travel, Vitals, VitalsChange};
 use super::world::ServerWorld;
 use crate::save::{GameMode, SaveError};
 
@@ -102,6 +102,7 @@ const ACTION_PERFORM_RESPAWN: i32 = 0;
 const ACTION_RELEASE_USE_ITEM: i32 = 5;
 /// Player Abilities (minecraft.wiki/w/Java_Edition_protocol).
 const ABILITY_FLYING: i8 = 0x02;
+mod attributes;
 mod books;
 #[cfg(test)]
 mod command_block_tests;
@@ -112,6 +113,7 @@ mod held;
 mod sign_tests;
 mod signs;
 mod use_blocks;
+mod wear;
 mod windows;
 
 /// The sneak key in Player Input (minecraft.wiki/w/Java_Edition_protocol).
@@ -150,9 +152,7 @@ const CRAFTING_TITLE: &str = "Crafting";
 const FREEZE_TICKS: i32 = 140;
 const FREEZE_DAMAGE_PERIOD: u64 = 40;
 const FROZEN_TICKS_INDEX: u8 = 7;
-/// The 1.21.11 registry ids of the `movement_speed` attribute and the `freeze` damage type, as
-/// in the real server's packets.
-const MOVEMENT_SPEED_ATTRIBUTE: i32 = 22;
+/// The 1.21.11 registry id of the `freeze` damage type, as in the real server's packets.
 const DAMAGE_FREEZE: i32 = 17;
 
 #[derive(Debug, Error)]
@@ -244,7 +244,6 @@ pub struct ServerConfig {
     pub commands: bool,
     /// Singleplayer: whoever plays goes on as the one player of the world.
     pub one_player: bool,
-    pub fall_reset_states: Arc<[u32]>,
     pub items: Arc<ItemRegistry>,
     pub blocks: Arc<BlockRegistry>,
     pub recipes: Arc<RecipeBook>,
@@ -275,7 +274,6 @@ impl Default for ServerConfig {
             hardcore: false,
             commands: false,
             one_player: false,
-            fall_reset_states: Arc::from([]),
             items: Arc::new(ItemRegistry::empty()),
             blocks: Arc::new(BlockRegistry::empty()),
             recipes: Arc::new(RecipeBook::empty()),
@@ -506,6 +504,9 @@ pub struct Session {
     ticks: u64,
     /// Ticks spent freezing in powder snow, 0 to 140 (entity data 7).
     frozen: i32,
+    attributes: attributes::Attributes,
+    /// The slots of armour that wore and that the player has not been told of.
+    worn_out: Vec<usize>,
     digging: Option<(BlockPos, u64)>,
     eating: Option<food::Eating>,
     rng: Rng,
@@ -545,6 +546,9 @@ impl Session {
             Hazard::Cactus,
             Hazard::InWall,
             Hazard::Void,
+            Hazard::HotFloor,
+            Hazard::Campfire,
+            Hazard::BerryBush,
         ]
         .into_iter()
         .find(|hazard| hazard.damage_type() == cause);
@@ -562,7 +566,9 @@ impl Session {
                     Some(Hazard::Fall) => "death.attack.fall",
                     Some(Hazard::Drown) => "death.attack.drown",
                     Some(Hazard::Lava) => "death.attack.lava",
-                    Some(Hazard::InFire) => "death.attack.inFire",
+                    Some(Hazard::InFire | Hazard::Campfire) => "death.attack.inFire",
+                    Some(Hazard::HotFloor) => "death.attack.hotFloor",
+                    Some(Hazard::BerryBush) => "death.attack.sweetBerryBush",
                     Some(Hazard::OnFire) => "death.attack.onFire",
                     Some(Hazard::Starve) => "death.attack.starve",
                     Some(Hazard::Cactus) => "death.attack.cactus",
@@ -622,18 +628,24 @@ impl Session {
         out.send_all(&packet)
     }
 
-    /// Water, lava, fire, cactus, walls and the void, once a tick.
+    /// Water, lava, fire, other blocks that hurt, walls and the void, once a tick.
     pub fn environment_tick(
         &mut self,
         world: &mut ServerWorld,
+        table: &BlockPhysicsTable,
         raining: bool,
         out: &mut Output,
     ) -> Result<(), SessionError> {
+        let mut moves = self.body.moves.take();
         if !self.vulnerable() {
             return Ok(());
         }
-        let around =
-            super::environment::surroundings(world, &self.config.blocks, self.position, raining);
+        if self.on_ground && !self.sneaking {
+            moves.stands(self.position);
+        }
+        let (blocks, at, size) = (&self.config.blocks, self.position, self.size());
+        let mut around = super::environment::surroundings(world, blocks, at, size, raining);
+        super::environment::touched(world, blocks, table, at, size, &moves, &mut around);
         let (points, toughness) = self.armour();
         let tick = self.vitals.environment(around, |hazard, amount| {
             if hazard.armoured() {
@@ -647,6 +659,9 @@ impl Session {
         }
         if tick.extinguished {
             self.play_sound(SOUND_EXTINGUISH, 0.7, 1.6, out);
+        }
+        if let Some((hazard, amount)) = tick.armoured {
+            self.wear_armour(amount, hazard.damage_type(), out)?;
         }
         let Some((hazard, change)) = tick.damage else {
             return Ok(());
@@ -767,6 +782,8 @@ impl Session {
             time_of_day: 1000,
             ticks: 0,
             frozen: 0,
+            attributes: Default::default(),
+            worn_out: Vec::new(),
             digging: None,
             eating: None,
             window_kind: 0,
@@ -901,6 +918,28 @@ impl Session {
 
     pub fn experience_total(&self) -> i32 {
         self.xp_total
+    }
+
+    /// Hurts the player as a mob or a blast does: `amount` is the damage before armour, which takes
+    /// its share and wears.
+    pub(super) fn take_hit(
+        &mut self,
+        amount: f32,
+        event: hud_cb::DamageEvent,
+        knockback: Option<[f64; 3]>,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        let damage_type = event.source_type_id;
+        if !self.vulnerable() || !super::mobs::armour_applies(damage_type) {
+            return self.take_damage(amount, Some(event), knockback, out);
+        }
+        let (points, toughness) = self.armour();
+        let left = super::mobs::armour_reduction(amount, points, toughness);
+        let counted = self.vitals.counted(amount);
+        self.wear_armour(counted, damage_type, out)?;
+        self.take_damage(left, Some(event), knockback, out)?;
+        self.vitals.hit_before_armour(amount);
+        Ok(())
     }
 
     /// Hurts the player. `event` is the damage event for everyone, `knockback` the motion the
@@ -1062,7 +1101,7 @@ impl Session {
         Ok(())
     }
 
-    fn send_frozen(&self, out: &mut Output) -> Result<(), SessionError> {
+    fn send_frozen(&mut self, out: &mut Output) -> Result<(), SessionError> {
         out.send(&SetEntityData {
             entity_id: self.entity_id,
             entries: vec![EntityDataEntry {
@@ -1070,22 +1109,7 @@ impl Session {
                 value: EntityDataValue::Int(self.frozen),
             }],
         })?;
-        let modifiers = (self.frozen > 0)
-            .then(|| AttributeModifier {
-                id: "minecraft:powder_snow".into(),
-                amount: f64::from(-0.05f32 * (self.frozen as f32 / FREEZE_TICKS as f32)),
-                operation: 0,
-            })
-            .into_iter()
-            .collect();
-        out.send(&UpdateAttributes {
-            entity_id: self.entity_id,
-            attributes: vec![EntityAttribute {
-                id: MOVEMENT_SPEED_ATTRIBUTE,
-                base: f64::from(0.1f32),
-                modifiers,
-            }],
-        })
+        self.tell_attributes(true, out)
     }
 
     fn wears_leather(&self) -> bool {
@@ -1101,12 +1125,12 @@ impl Session {
         })
     }
 
-    /// Whether the body (0.6 wide, 1.8 tall) is inside a powder snow block.
+    /// Whether the body (0.6 wide, as tall as its pose) is inside a powder snow block.
     fn touches_powder_snow(&self, world: &mut ServerWorld) -> bool {
         const EPS: f64 = 1.0e-5;
         let [x, y, z] = self.position;
         let span = |low: f64, high: f64| (low + EPS).floor() as i32..=(high - EPS).floor() as i32;
-        for by in span(y, y + 1.8) {
+        for by in span(y, y + f64::from(self.size().height)) {
             for bz in span(z - 0.3, z + 0.3) {
                 for bx in span(x - 0.3, x + 0.3) {
                     let name = world
@@ -1692,6 +1716,7 @@ impl Session {
             self.mode = PlayerMode::Spectator;
         }
         self.frozen = 0;
+        self.attributes.begin();
         self.new_body();
         self.xp_total = 0;
         self.score = 0;
@@ -1846,17 +1871,19 @@ impl Session {
         })
     }
 
-    fn resetting_block(&self, world: &mut ServerWorld, position: [f64; 3]) -> bool {
-        if self.config.fall_reset_states.is_empty() {
-            return false;
+    /// What ends the fall within this step. Who stands, walks on a level or goes up does not fall.
+    fn caught(&self, world: &mut ServerWorld, from: [f64; 3], to: [f64; 3]) -> Option<Caught> {
+        if self.vitals.fall_distance == 0.0 && to[1] >= from[1] {
+            return None;
         }
-        let x = position[0].floor() as i32;
-        let y = position[1].floor() as i32;
-        let z = position[2].floor() as i32;
-        match world.block(x, y, z) {
-            Some(state) => self.config.fall_reset_states.contains(&state),
-            None => false,
-        }
+        let height = self.size().height.into();
+        super::environment::caught(world, &self.config.blocks, from, to, height)
+    }
+
+    /// Whether the player's body touches water there.
+    fn in_water(&self, world: &mut ServerWorld, at: [f64; 3]) -> bool {
+        let height = self.size().height.into();
+        super::environment::touches_water(world, &self.config.blocks, at, height)
     }
 
     /// The fall damage scale of the block the player lands on (the one under the feet).
@@ -1896,15 +1923,30 @@ impl Session {
         }
         if self.mode.mortal() {
             if let Some(from) = self.last_move {
+                let (left, sneaks) = (self.on_ground, self.sneaking);
+                let moves = &mut self.body.moves;
+                moves.step(from, position, left, on_ground, sneaks);
                 if self.on_ground && !on_ground && position[1] > from[1] {
                     self.vitals.jumped(self.sprinting);
                 }
-                let resets_fall = self.resetting_block(world, position);
+                let caught = self.caught(world, from, position);
+                if caught == Some(Caught::ByBlock) {
+                    self.vitals.reset_fall();
+                }
+                let in_water = caught == Some(Caught::ByWater);
                 let scale = self.landing_scale(world, position);
                 let fall = self.vitals.fall_distance + (from[1] - position[1]).max(0.0);
-                let change =
-                    self.vitals
-                        .on_move_scaled(from, position, on_ground, resets_fall, scale);
+                let change = self
+                    .vitals
+                    .on_move_scaled(from, position, on_ground, in_water, scale);
+                let travel = if self.in_water(world, position) {
+                    Some(Travel::InWater)
+                } else {
+                    (on_ground && self.sprinting).then_some(Travel::Sprinting)
+                };
+                if let Some(travel) = travel {
+                    self.vitals.travelled(from, position, travel);
+                }
                 if change.damaged {
                     self.send_hurt(Hazard::Fall, change, fall, out)?;
                 }
@@ -2574,6 +2616,7 @@ impl Session {
         match state.flatten() {
             Some(state) if state != AIR => {
                 let other = doubled::other_half(&self.config.blocks, world, pos, state);
+                let dug = self.wear_by_digging(state, out)?;
                 self.change_block(pos, AIR, world, out)?;
                 if let Some(other) = other {
                     self.change_block(other, AIR, world, out)?;
@@ -2591,10 +2634,11 @@ impl Session {
                 }
                 if self.mode.mortal() {
                     self.vitals.broke_block();
-                    if self.harvests(state) {
+                    if self.harvests(&dug.tool, state) {
                         self.drop_block_items(state, pos, out);
                     }
                 }
+                self.send_slot_updates(dug.worn.as_slice(), out)?;
             }
             _ => self.resend_block(pos, world, out)?,
         }
@@ -2693,9 +2737,9 @@ impl Session {
         dig::destroy_progress(tool, &block, None, &state)
     }
 
-    /// Whether breaking `state` with the held item yields drops: blocks that
+    /// Whether breaking `state` with `held` yields drops: blocks that
     /// need a tool (stone, ores) drop nothing when dug by hand.
-    fn harvests(&self, state: u32) -> bool {
+    fn harvests(&self, held: &Slot, state: u32) -> bool {
         let Some(name) = self.config.blocks.block_name(state) else {
             return true;
         };
@@ -2703,7 +2747,6 @@ impl Session {
         if !block.hardness.requires_tool {
             return true;
         }
-        let held = self.inventory.held_item();
         let tool = (!held.is_empty())
             .then(|| u16::try_from(held.item_id).ok())
             .flatten()
@@ -3086,6 +3129,7 @@ impl Session {
 mod tests {
     use super::*;
     use mako_protocol::v774::chunk::ChunkData;
+    use mako_protocol::v774::entities::clientbound::UpdateAttributes;
     use mako_world_v774::World;
     use mako_world_v774::inventory::{CLICK_LEFT, CLICK_RIGHT};
 
@@ -4630,10 +4674,16 @@ mod tests {
     #[test]
     fn sprinting_drains_hunger_in_survival() {
         let (mut session, mut world, _) = survival();
-        for step in 0..200 {
-            let x = 0.5 + f64::from(step) * 0.28;
-            move_to(&mut session, &mut world, x, -60.0, 0.5, 1);
-        }
+        let way = |session: &mut Session, world: &mut ServerWorld, steps: std::ops::Range<i32>| {
+            for step in steps {
+                let x = 0.5 + f64::from(step) * 0.28;
+                move_to(session, world, x, -60.0, 0.5, 1);
+            }
+        };
+        way(&mut session, &mut world, 0..200);
+        assert_eq!(session.vitals().exhaustion, 0.0, "pushed, not sprinting");
+        session.sprinting = true;
+        way(&mut session, &mut world, 200..400);
         assert!(session.vitals().exhaustion > 4.0);
         let mut out = Output::default();
         session.tick(&mut out).unwrap();
