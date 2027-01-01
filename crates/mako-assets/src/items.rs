@@ -326,7 +326,7 @@ pub(crate) fn place_icons_with_blocks(
         let image = match jar.usable_image(&path, |image| {
             icon_strip(image).map(|image| trim_icon(image, false))
         }) {
-            Ok(image) => image,
+            Ok(image) => shrink(image, MAX_ICON_SIZE),
             Err(error) => {
                 log::warn!("skipping icon {path}: {error}");
                 continue;
@@ -414,6 +414,27 @@ fn trim_icon(image: Image, animated: bool) -> Image {
     Image {
         width: side as u32,
         height: (side * frames) as u32,
+        rgba,
+    }
+}
+
+fn shrink(image: Image, side: u32) -> Image {
+    if image.width <= side {
+        return image;
+    }
+    let width = image.width as usize;
+    let side = side as usize;
+    let mut rgba = Vec::with_capacity(side * side * 4);
+    for y in 0..side {
+        let row = (y * width / side) * width;
+        for x in 0..side {
+            let at = (row + x * width / side) * 4;
+            rgba.extend_from_slice(&image.rgba[at..at + 4]);
+        }
+    }
+    Image {
+        width: side as u32,
+        height: side as u32,
         rgba,
     }
 }
