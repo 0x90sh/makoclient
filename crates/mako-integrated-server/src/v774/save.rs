@@ -413,6 +413,10 @@ pub struct SavedContainerV774 {
     pub items: Vec<SavedSlotV774>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub furnace: Option<SavedStoveV774>,
+    /// What the block keeps of the item it was placed from, without what lies in it. An older Mako
+    /// leaves it out when it saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<ItemPatch>,
 }
 
 impl SavedContainerV774 {
@@ -2085,6 +2089,7 @@ mod tests {
                 cook_total: 200,
                 experience_hundredths: 70,
             }),
+            item: None,
         };
         let mut bad = chest.clone();
         bad.items[0].stack.count = 500;

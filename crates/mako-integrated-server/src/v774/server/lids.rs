@@ -1,4 +1,5 @@
-//! The lids of chests and barrels, for everybody who sees them (`1.21.11-double-chests`).
+//! The lids of chests, barrels and shulker boxes, for everybody who sees them
+//! (`1.21.11-double-chests`; boxes: run 53169135405).
 
 use std::collections::BTreeMap;
 
@@ -7,6 +8,7 @@ use mako_protocol::v774::hud::clientbound::BlockEvent;
 use mako_protocol::v774::play::BlockPos;
 
 use super::State;
+use crate::v774::boxes::is_box;
 use crate::v774::chests::{Storage, has_lid};
 use crate::v774::items::Rng;
 use crate::v774::mob_sounds as snd;
@@ -14,7 +16,7 @@ use crate::v774::mobs::sound_payload;
 
 /// The block event that says how many players hold a chest open.
 const EVENT_VIEWERS: u8 = 1;
-/// The real server repeats it this often while a chest is open.
+/// The real server repeats it this often while a chest is open, but not for a shulker box.
 const REPEAT_TICKS: u64 = 5;
 const SOURCE_BLOCKS: i32 = 4;
 const VOLUME: f32 = 0.5;
@@ -26,6 +28,7 @@ pub type Lids = BTreeMap<Storage, usize>;
 fn sounds(block: &str) -> (i32, i32) {
     match block {
         "barrel" => (snd::BARREL_OPEN, snd::BARREL_CLOSE),
+        _ if is_box(block) => (snd::SHULKER_BOX_OPEN, snd::SHULKER_BOX_CLOSE),
         _ if block.contains("weathered") => (
             snd::WEATHERED_COPPER_CHEST_OPEN,
             snd::WEATHERED_COPPER_CHEST_CLOSE,
@@ -51,12 +54,13 @@ impl State {
         let repeat = tick && self.tick.is_multiple_of(REPEAT_TICKS);
         let before = std::mem::replace(&mut self.lids, now.clone());
         for storage in before.keys().filter(|storage| !now.contains_key(storage)) {
-            self.lid_moves(*storage, 0, true);
+            self.lid_moves(*storage, 0, true, true);
         }
         for (storage, viewers) in now {
             let known = before.get(&storage).copied();
-            if known != Some(viewers) || repeat {
-                self.lid_moves(storage, viewers, known.is_none());
+            let changed = known != Some(viewers);
+            if changed || repeat {
+                self.lid_moves(storage, viewers, known.is_none(), changed);
             }
         }
     }
@@ -64,12 +68,13 @@ impl State {
     /// Before the world is saved for the last time: an open barrel would stay open.
     pub(super) fn shut_lids(&mut self) {
         for storage in std::mem::take(&mut self.lids).into_keys() {
-            self.lid_moves(storage, 0, true);
+            self.lid_moves(storage, 0, true, true);
         }
     }
 
     /// Tells everybody how many players hold the storage open. `turns`: it opens or closes now.
-    fn lid_moves(&mut self, storage: Storage, viewers: usize, turns: bool) {
+    /// `changed`: there are more or fewer than before.
+    fn lid_moves(&mut self, storage: Storage, viewers: usize, turns: bool, changed: bool) {
         let mut halves = Vec::new();
         for (x, y, z) in storage.keys() {
             let state = self.world.block(x, y, z).unwrap_or_default();
@@ -81,6 +86,9 @@ impl State {
         let Some((_, state, name)) = halves.first().cloned() else {
             return;
         };
+        if is_box(&name) && !changed {
+            return;
+        }
         let count = halves.len() as f64;
         let mut middle = [0.0; 3];
         for (at, ..) in &halves {

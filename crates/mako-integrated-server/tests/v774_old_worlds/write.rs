@@ -35,12 +35,13 @@ const SIGN: Pos = [1, GROUND, -2];
 const COMMAND: Pos = [-2, GROUND, -2];
 
 /// A chest with something in every corner of the format, a furnace at work, a sign, mobs.
-const HOUSE: [(Pos, &str); 15] = [
+const HOUSE: [(Pos, &str); 16] = [
     ([3, GROUND, 2], "chest[facing=north,type=single]"),
     ([0, GROUND, 3], "chest[facing=north,type=right]"),
     ([-1, GROUND, 3], "chest[facing=north,type=left]"),
     ([-3, GROUND, 2], "barrel[facing=up,open=false]"),
     ([3, GROUND, -2], "furnace[facing=south,lit=true]"),
+    ([-3, GROUND, 0], "shulker_box[facing=up]"),
     (SIGN, "oak_sign[rotation=0,waterlogged=false]"),
     (COMMAND, "command_block[conditional=false,facing=up]"),
     (
@@ -58,12 +59,13 @@ const HOUSE: [(Pos, &str); 15] = [
     ([-1000, 100, 2000], "water[level=0]"),
     ([1_000_000, 0, -1_000_000], "gold_ore"),
 ];
-const HOUSE_WINDOWS: [Pos; 5] = [
+const HOUSE_WINDOWS: [Pos; 6] = [
     [3, GROUND, 2],
     [0, GROUND, 3],
     [-1, GROUND, 3],
     [-3, GROUND, 2],
     [3, GROUND, -2],
+    [-3, GROUND, 0],
 ];
 
 fn stack(item: &str, count: i64) -> SavedItemV774 {
@@ -74,22 +76,30 @@ fn stack(item: &str, count: i64) -> SavedItemV774 {
     }
 }
 
-/// A used bow with a name.
-fn bow() -> SavedItemV774 {
+fn patch(added: Vec<DataComponent>) -> ItemPatch {
     let slot = Slot {
         count: 1,
         item_id: 1,
-        added: vec![
-            DataComponent::Damage(12),
-            DataComponent::CustomName(Nbt::String("Old friend".into())),
-        ],
+        added,
         removed: Vec::new(),
     };
     let mut bytes = Vec::new();
     slot.write(&mut bytes).unwrap();
-    let mut saved = stack("bow", 1);
-    saved.patch.data = Some(STANDARD_NO_PAD.encode(bytes));
-    saved
+    ItemPatch {
+        data: Some(STANDARD_NO_PAD.encode(bytes)),
+        ..ItemPatch::default()
+    }
+}
+
+/// A used bow with a name.
+fn bow() -> SavedItemV774 {
+    SavedItemV774 {
+        patch: patch(vec![
+            DataComponent::Damage(12),
+            DataComponent::CustomName(Nbt::String("Old friend".into())),
+        ]),
+        ..stack("bow", 1)
+    }
 }
 
 fn slots(stacks: Vec<(i64, SavedItemV774)>) -> Vec<SavedSlotV774> {
@@ -102,6 +112,7 @@ fn container(position: Pos, items: Vec<(i64, SavedItemV774)>) -> SavedContainerV
         position,
         items: slots(items),
         furnace: None,
+        item: None,
     }
 }
 
@@ -119,7 +130,15 @@ fn containers() -> Vec<SavedContainerV774> {
             vec![(1, stack("coal", 5)), (2, stack("iron_ingot", 2))],
         )
     };
+    // New after v0.2.0: what a block was placed from.
+    let named = SavedContainerV774 {
+        item: Some(patch(vec![DataComponent::CustomName(Nbt::String(
+            "Lunch".into(),
+        ))])),
+        ..container([-3, GROUND, 0], vec![(7, bow()), (26, stack("apple", 5))])
+    };
     vec![
+        named,
         container([3, GROUND, 2], vec![(0, stack("stone", 64)), (26, bow())]),
         container(
             [0, GROUND, 3],
