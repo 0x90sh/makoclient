@@ -9,10 +9,9 @@ use mako_physics_v774::{
 use mako_protocol::v774::entities::clientbound::{
     EntityEvent, RemoveEntities, SpawnEntity, SyncEntityPosition,
 };
-use mako_protocol::v774::hud::clientbound::SetHealth;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
-use mako_protocol::v774::play::clientbound::SyncPosition;
+use mako_protocol::v774::play::clientbound::{SetHealth, SyncPosition};
 use mako_protocol::v774::slot::clientbound::Cooldown;
 
 use crate::own_world::{ALPHA, FLOOR, SOON, STONE, TICK, WAIT, alone, read, wall};
@@ -94,7 +93,7 @@ impl CollisionWorld for Air {
 #[test]
 fn our_server_and_our_client_let_it_fly_the_same_way() {
     let (_world, server, client) = alone(&[(0, "minecraft:snowball", 16)]);
-    client.use_item(0.0, -70.0);
+    client.use_item(0.0, -40.0);
     let id = client.appears("snowball").entity_id;
     let named = || {
         let sync = client.packet(WAIT, |sync: &SyncEntityPosition| sync.entity_id == id);
