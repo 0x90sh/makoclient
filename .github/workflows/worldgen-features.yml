@@ -2,12 +2,7 @@ name: Worldgen features
 
 on:
   push:
-    branches: ['feat/worldgen-features*']
-    paths:
-      - 'crates/mako-integrated-server/src/v774/worldgen/**'
-      - 'crates/mako-difftest/tests/worldgen_features_1211.rs'
-      - 'tools/worldgen-oracle/**'
-      - '.github/workflows/worldgen-features.yml'
+    branches: ['rec/w1-features']
   workflow_dispatch:
 
 permissions:
