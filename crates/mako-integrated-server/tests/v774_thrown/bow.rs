@@ -11,7 +11,8 @@ use mako_protocol::v774::metadata::clientbound::SetEntityData;
 
 use crate::home::sticks;
 use crate::own_world::{
-    ALPHA, BETA, Carried, Client, FLOOR, SOON, STONE, TICK, WAIT, alone, read, wall, with_mode,
+    ALPHA, BETA, Carried, Client, FLOOR, SOON, STONE, TICK, WAIT, alone, read, shared, wall,
+    with_mode,
 };
 use crate::recorded;
 
@@ -160,7 +161,7 @@ fn an_arrow_hurts_a_mob_in_its_way() {
 
 #[test]
 fn an_arrow_hurts_another_player() {
-    let (_world, server, client) = alone(BOW);
+    let (_world, server, client) = shared(BOW);
     let other = Client::connect(&server, "Beta", BETA);
     other.stand([0.5, f64::from(FLOOR), 6.5]);
     client.draw(0.0, 5.0, FULL);

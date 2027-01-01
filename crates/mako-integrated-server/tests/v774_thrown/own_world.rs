@@ -69,6 +69,8 @@ pub type Carried<'a> = &'a [(i64, &'a str, i64)];
 
 pub struct World {
     _temp: tempfile::TempDir,
+    /// Nobody else plays in it. Only then commands work.
+    one_player: bool,
     saves: SavesV774,
     folder: String,
 }
@@ -83,6 +85,7 @@ impl World {
         saves.set_commands(&folder, true).unwrap();
         Self {
             _temp: temp,
+            one_player: true,
             saves,
             folder,
         }
@@ -113,6 +116,7 @@ impl World {
         let items = Arc::new(ItemRegistry::from_items_report(ITEMS).unwrap());
         let config = ServerConfig {
             view_distance: 4,
+            one_player: self.one_player,
             blocks: blocks.clone(),
             items: items.clone(),
             ..ServerConfig::default()
@@ -130,8 +134,18 @@ pub fn alone(carried: Carried<'_>) -> (World, LocalServer, Client) {
     with_mode(GameMode::Survival, carried)
 }
 
+/// The same, and others can join.
+pub fn shared(carried: Carried<'_>) -> (World, LocalServer, Client) {
+    let mut world = World::new(GameMode::Survival);
+    world.one_player = false;
+    enter(world, carried)
+}
+
 pub fn with_mode(mode: GameMode, carried: Carried<'_>) -> (World, LocalServer, Client) {
-    let world = World::new(mode);
+    enter(World::new(mode), carried)
+}
+
+fn enter(world: World, carried: Carried<'_>) -> (World, LocalServer, Client) {
     world.give(ALPHA, carried);
     let server = world.serve();
     let client = Client::connect(&server, "Alpha", ALPHA);

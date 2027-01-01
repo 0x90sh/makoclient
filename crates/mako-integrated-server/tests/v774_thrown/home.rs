@@ -7,7 +7,7 @@ use mako_protocol::v774::entities::clientbound::{RemoveEntities, SpawnEntity};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 
-use crate::own_world::{ALPHA, BETA, Client, SOON, STONE, WAIT, World, alone, read, wall};
+use crate::own_world::{ALPHA, BETA, Client, SOON, STONE, WAIT, World, read, shared, wall};
 
 const FULL: Duration = Duration::from_millis(1300);
 const IN_GROUND: u8 = 10;
@@ -24,7 +24,7 @@ pub fn sticks(data: &SetEntityData, id: i32) -> bool {
 
 #[test]
 fn everybody_sees_a_thrown_thing_and_who_threw_it() {
-    let (_world, server, alpha) = alone(&[(0, "minecraft:snowball", 16)]);
+    let (_world, server, alpha) = shared(&[(0, "minecraft:snowball", 16)]);
     let beta = Client::connect(&server, "Beta", BETA);
     alpha.use_item(0.0, 0.0);
     let (own, other) = (alpha.appears("snowball"), beta.appears("snowball"));
@@ -37,7 +37,7 @@ fn everybody_sees_a_thrown_thing_and_who_threw_it() {
 
 #[test]
 fn who_joins_later_sees_an_arrow_that_sits_in_a_wall() {
-    let (_world, server, alpha) = alone(&[(0, "minecraft:bow", 1), (1, "minecraft:arrow", 8)]);
+    let (_world, server, alpha) = shared(&[(0, "minecraft:bow", 1), (1, "minecraft:arrow", 8)]);
     wall(&server, 8, STONE);
     alpha.draw(0.0, 0.0, FULL);
     let arrow = alpha.appears("arrow");
