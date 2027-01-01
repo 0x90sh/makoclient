@@ -1,7 +1,6 @@
 //! Runs what a player typed. The answers are the ones of the real server
 //! (`1.21.11-own-commands`).
 
-use mako_protocol::Packet;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
@@ -19,17 +18,18 @@ mod mode;
 mod node;
 mod parse;
 mod place;
+mod time;
 mod who;
 mod words;
 
 use self::item::in_brackets;
 use self::node::Node;
-use self::parse::{Clock, Command, Instead, parse, words};
+use self::parse::{Command, Instead, parse, words};
 use self::who::{Target, find};
-use self::words::{Parsed, Refusal, TICKS_PER_DAY, Words, refusal_lines};
+use self::words::{Parsed, Refusal, Words, refusal_lines};
 use super::State;
 use super::chat::{Said, Way};
-use crate::v774::commands::{Sky, text, tr};
+use crate::v774::commands::{text, tr};
 use crate::v774::mobs::{Difficulty, Mob};
 use crate::v774::session::{Output, SessionError};
 
@@ -39,7 +39,7 @@ const CLOCK_WRAP: i64 = 1 << 31;
 
 type Answer = Result<Vec<Nbt>, Refusal>;
 
-const GROUPS: &[&[Entry]] = &[info::ENTRIES, mode::ENTRIES];
+const GROUPS: &[&[Entry]] = &[info::ENTRIES, mode::ENTRIES, time::ENTRIES];
 
 struct Entry {
     /// The command and its other names.
@@ -152,31 +152,6 @@ impl State {
         out: &mut Output,
     ) -> Result<Answer, SessionError> {
         match command {
-            Command::TimeSet(time) => self.new_time(time),
-            Command::TimeAdd(ticks) => {
-                self.put_clock(self.time_of_day.saturating_add(ticks));
-                // The answer is the time of the day here, not the whole time (recorded).
-                let shown = Nbt::Int((self.time_of_day % TICKS_PER_DAY) as i32);
-                one(tr("commands.time.set", vec![shown]))
-            }
-            Command::TimeQuery(clock) => {
-                let value = match clock {
-                    Clock::Day => (self.time_of_day / TICKS_PER_DAY) % CLOCK_WRAP,
-                    Clock::Daytime => self.time_of_day % TICKS_PER_DAY,
-                    Clock::Gametime => self.world_age % CLOCK_WRAP,
-                };
-                one(tr("commands.time.query", vec![Nbt::Int(value as i32)]))
-            }
-            Command::Weather(sky, ticks) => {
-                self.weather
-                    .set(sky != Sky::Clear, sky == Sky::Thunder, ticks);
-                let name = match sky {
-                    Sky::Clear => "clear",
-                    Sky::Rain => "rain",
-                    Sky::Thunder => "thunder",
-                };
-                one(tr(&format!("commands.weather.set.{name}"), Vec::new()))
-            }
             Command::Give(who, item, count) => {
                 let found = find!(self, source, &who);
                 Ok(self.give(source, &found, &item, count, out)?)
@@ -404,25 +379,6 @@ impl State {
             // Nobody is on a team here.
             Command::TellTeam => Ok(Err(refuse("commands.teammsg.failed.noteam", Vec::new()))),
         }
-    }
-
-    fn put_clock(&mut self, time: i64) {
-        self.time_of_day = time;
-        if let Ok(payload) = (play_cb::UpdateTime {
-            world_age: self.world_age,
-            time_of_day: self.time_of_day,
-            tick_day_time: true,
-        })
-        .encode()
-        {
-            self.broadcast(&[payload]);
-        }
-    }
-
-    fn new_time(&mut self, time: i64) -> Result<Answer, SessionError> {
-        self.put_clock(time);
-        let shown = Nbt::Int(time.min(i64::from(i32::MAX)) as i32);
-        Ok(Ok(vec![tr("commands.time.set", vec![shown])]))
     }
 
     /// Moves everybody found; the mobs go there too.

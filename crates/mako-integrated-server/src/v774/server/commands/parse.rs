@@ -14,15 +14,7 @@ use super::node::{
 use super::place::{Coordinate, Place};
 use super::who::Who;
 use super::words::{Parsed, Words, full, unknown_word, wrong};
-use crate::v774::commands::Sky;
 use crate::v774::mobs::MobKind;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Clock {
-    Day,
-    Daytime,
-    Gametime,
-}
 
 /// What `/setblock` does with the block that is there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,10 +50,6 @@ pub struct Fill {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    TimeSet(i64),
-    TimeAdd(i64),
-    TimeQuery(Clock),
-    Weather(Sky, Option<u32>),
     Give(Who, String, i32),
     Clear(Who, Option<String>, Option<i32>),
     AddExperience {
@@ -111,45 +99,6 @@ pub fn parse(typed: &str, state: &State, full_rights: bool) -> Parsed<Command> {
         }
         _ if !full_rights => return Err(wrong("command.unknown.command", Vec::new(), 0)),
         "say" => return Ok(Command::Say(words.rest()?.into())),
-        "time" => match words.need()? {
-            (_, "set") => {
-                let named = match words.peek() {
-                    Some("day") => Some(1000),
-                    Some("noon") => Some(6000),
-                    Some("night") => Some(13_000),
-                    Some("midnight") => Some(18_000),
-                    _ => None,
-                };
-                match named {
-                    Some(time) => {
-                        words.take();
-                        Command::TimeSet(time)
-                    }
-                    None => Command::TimeSet(words.ticks(0)?),
-                }
-            }
-            (_, "add") => Command::TimeAdd(words.ticks(0)?),
-            (_, "query") => match words.need()? {
-                (_, "day") => Command::TimeQuery(Clock::Day),
-                (_, "daytime") => Command::TimeQuery(Clock::Daytime),
-                (_, "gametime") => Command::TimeQuery(Clock::Gametime),
-                (at, _) => return unknown_word(at),
-            },
-            (at, _) => return unknown_word(at),
-        },
-        "weather" => {
-            let sky = match words.need()? {
-                (_, "clear") => Sky::Clear,
-                (_, "rain") => Sky::Rain,
-                (_, "thunder") => Sky::Thunder,
-                (at, _) => return unknown_word(at),
-            };
-            let ticks = match words.peek() {
-                Some(_) => Some(words.ticks(1)?.min(1_000_000) as u32),
-                None => None,
-            };
-            Command::Weather(sky, ticks)
-        }
         "give" => {
             let who = words.players()?;
             let item = item(&mut words, state)?;
@@ -323,7 +272,6 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
     if !full_rights {
         return list;
     }
-    let time = |name, low| argument(name, parser::TIME, P::Time(low), true, Vec::new());
     let amount = |properties| {
         let units = leaves(&["levels", "points"]);
         argument("amount", parser::INTEGER, properties, true, units)
@@ -366,7 +314,6 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
         let targets = vec![one(), location(vec![rotation()])];
         vec![one(), location(Vec::new()), entities(false, targets)]
     };
-    let sky = |name| word(name, true, vec![time("duration", 1)]);
     let corner = |name, children| argument(name, parser::BLOCK_POS, P::None, false, vec![children]);
     let fill = || {
         let ways = ["destroy", "hollow", "outline", "strict"];
@@ -382,23 +329,7 @@ pub(super) fn words(full_rights: bool) -> Vec<Node> {
         let block = argument("block", parser::BLOCK_STATE, P::None, true, modes);
         vec![corner("from", corner("to", block))]
     };
-    let mut set = leaves(&["day", "midnight", "night", "noon"]);
-    set.push(time("time", 0));
     list.extend([
-        word(
-            "time",
-            false,
-            vec![
-                word("add", false, vec![time("time", 0)]),
-                word("query", false, leaves(&["day", "daytime", "gametime"])),
-                word("set", false, set),
-            ],
-        ),
-        word(
-            "weather",
-            false,
-            vec![sky("clear"), sky("rain"), sky("thunder")],
-        ),
         word(
             "give",
             false,
