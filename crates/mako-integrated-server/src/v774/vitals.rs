@@ -12,7 +12,10 @@ const STARVATION_FLOOR_EASY: f32 = 10.0;
 const STARVATION_FLOOR_NORMAL: f32 = 1.0;
 const EXHAUSTION_CAP: f32 = 4.0;
 const REGEN_EXHAUSTION: f32 = 6.0;
+/// What a block of way costs, sprinting on the ground and in water (`1.21.11-hazards/hunger.json`; the
+/// Minecraft Wiki's Hunger page has the same two numbers).
 const SPRINT_EXHAUSTION_PER_METER: f32 = 0.1;
+const WATER_EXHAUSTION_PER_METER: f32 = 0.01;
 const BREAK_EXHAUSTION: f32 = 0.005;
 const JUMP_EXHAUSTION: f32 = 0.05;
 const SPRINT_JUMP_EXHAUSTION: f32 = 0.2;
@@ -36,7 +39,6 @@ const BURN_INTERVAL: i32 = 20;
 /// a point of saturation comes with it (`1.21.11-own-worlds/peaceful.json`).
 const PEACEFUL_FOOD_TICKS: u32 = 10;
 const PEACEFUL_HEAL_TICKS: u32 = 20;
-const SPRINT_MIN_PER_PACKET: f64 = 0.24;
 
 /// What ends a fall when the middle of the player goes through it, and what does when any part of the
 /// body does: the game's tags `climbable` and `fall_damage_resetting`, each block also recorded
@@ -148,6 +150,15 @@ impl Hazard {
 /// What fire and a campfire take, and the two of souls.
 fn flame(of_souls: bool) -> f32 {
     if of_souls { 2.0 } else { 1.0 }
+}
+
+/// The ways of moving that make hungry. Walking, climbing and flying through the air don't.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Travel {
+    /// However the player moves there, also up and down.
+    InWater,
+    /// On the ground.
+    Sprinting,
 }
 
 /// What a player's body is in, as the server finds it each tick.
@@ -591,15 +602,20 @@ impl Vitals {
                 change |= self.damage(damage);
             }
         }
-        if on_ground {
-            let dx = to[0] - from[0];
-            let dz = to[2] - from[2];
-            let horizontal = (dx * dx + dz * dz).sqrt();
-            if horizontal >= SPRINT_MIN_PER_PACKET {
-                self.add_exhaustion((horizontal as f32) * SPRINT_EXHAUSTION_PER_METER);
-            }
-        }
         change
+    }
+
+    /// What the way of one movement packet costs, which counts in whole hundredths of a block.
+    pub fn travelled(&mut self, from: [f64; 3], to: [f64; 3], by: Travel) {
+        if self.dead {
+            return;
+        }
+        let [x, y, z] = [0, 1, 2].map(|axis| to[axis] - from[axis]);
+        let (way, cost) = match by {
+            Travel::InWater => ((x * x + y * y + z * z).sqrt(), WATER_EXHAUSTION_PER_METER),
+            Travel::Sprinting => ((x * x + z * z).sqrt(), SPRINT_EXHAUSTION_PER_METER),
+        };
+        self.add_exhaustion((way * 100.0).round() as f32 / 100.0 * cost);
     }
 }
 
@@ -862,11 +878,11 @@ mod tests {
     }
 
     #[test]
-    fn sprinting_drains_exhaustion_but_walking_does_not() {
+    fn sprinting_exhausts() {
         let mut v = Vitals::new();
         for _ in 0..200 {
-            v.on_move([0.0, 0.0, 0.0], [0.0, 0.0, 0.28], true, false);
-            v.on_move([0.0, 0.0, 0.28], [0.0, 0.0, 0.0], true, false);
+            v.travelled([0.0, 0.0, 0.0], [0.0, 0.0, 0.28], Travel::Sprinting);
+            v.travelled([0.0, 0.0, 0.28], [0.0, 0.0, 0.0], Travel::Sprinting);
         }
         assert!(v.exhaustion > 10.0);
         assert_eq!(v.food, 20);
@@ -874,12 +890,6 @@ mod tests {
             v.tick(2);
         }
         assert!(v.saturation < 5.0);
-        let mut v = Vitals::new();
-        for _ in 0..500 {
-            v.on_move([0.0, 0.0, 0.0], [0.0, 0.0, 0.2], true, false);
-            v.on_move([0.0, 0.0, 0.2], [0.0, 0.0, 0.0], true, false);
-        }
-        assert_eq!(v.exhaustion, 0.0, "walking does not exhaust");
     }
 
     #[test]

@@ -72,7 +72,7 @@ use super::placement;
 use super::recipes::{RecipeBook, UnlockEvent};
 use super::registries;
 use super::save::SaveTarget;
-use super::vitals::{Hazard, Vitals, VitalsChange};
+use super::vitals::{Hazard, Travel, Vitals, VitalsChange};
 use super::world::ServerWorld;
 use crate::save::{GameMode, SaveError};
 
@@ -1880,6 +1880,12 @@ impl Session {
         super::environment::caught(world, &self.config.blocks, from, to, height)
     }
 
+    /// Whether the player's body touches water there.
+    fn in_water(&self, world: &mut ServerWorld, at: [f64; 3]) -> bool {
+        let height = self.size().height.into();
+        super::environment::touches_water(world, &self.config.blocks, at, height)
+    }
+
     /// The fall damage scale of the block the player lands on (the one under the feet).
     fn landing_scale(&self, world: &mut ServerWorld, position: [f64; 3]) -> f32 {
         let x = position[0].floor() as i32;
@@ -1933,6 +1939,14 @@ impl Session {
                 let change = self
                     .vitals
                     .on_move_scaled(from, position, on_ground, in_water, scale);
+                let travel = if self.in_water(world, position) {
+                    Some(Travel::InWater)
+                } else {
+                    (on_ground && self.sprinting).then_some(Travel::Sprinting)
+                };
+                if let Some(travel) = travel {
+                    self.vitals.travelled(from, position, travel);
+                }
                 if change.damaged {
                     self.send_hurt(Hazard::Fall, change, fall, out)?;
                 }
@@ -4660,10 +4674,16 @@ mod tests {
     #[test]
     fn sprinting_drains_hunger_in_survival() {
         let (mut session, mut world, _) = survival();
-        for step in 0..200 {
-            let x = 0.5 + f64::from(step) * 0.28;
-            move_to(&mut session, &mut world, x, -60.0, 0.5, 1);
-        }
+        let way = |session: &mut Session, world: &mut ServerWorld, steps: std::ops::Range<i32>| {
+            for step in steps {
+                let x = 0.5 + f64::from(step) * 0.28;
+                move_to(session, world, x, -60.0, 0.5, 1);
+            }
+        };
+        way(&mut session, &mut world, 0..200);
+        assert_eq!(session.vitals().exhaustion, 0.0, "pushed, not sprinting");
+        session.sprinting = true;
+        way(&mut session, &mut world, 200..400);
         assert!(session.vitals().exhaustion > 4.0);
         let mut out = Output::default();
         session.tick(&mut out).unwrap();
