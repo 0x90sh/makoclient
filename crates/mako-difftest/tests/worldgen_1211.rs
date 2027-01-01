@@ -337,7 +337,7 @@ fn terrain_shape_matches_vanilla() {
     };
     let data = WorldgenData::from_jar(Path::new(&jar)).expect("worldgen data from the jar");
     let mut report = String::new();
-    let mut table = String::new();
+    let mut summary = String::new();
     let mut failures = Vec::new();
 
     if let Ok(dir) = std::env::var("MAKO_WORLDGEN_GOLDEN") {
@@ -405,7 +405,7 @@ fn terrain_shape_matches_vanilla() {
                 }
                 let ms = start.elapsed().as_secs_f64() * 1000.0 / timed.len() as f64;
                 let _ = writeln!(
-                    table,
+                    summary,
                     "| {} | {} | {} | blocks | {:.4} % | {} of {} | {exact:.2} % | {floor} % | {ms:.2} ms |",
                     golden.seed_text,
                     golden.stage,
@@ -559,7 +559,7 @@ fn terrain_shape_matches_vanilla() {
     if let Ok(path) = std::env::var("MAKO_WORLDGEN_REPORT") {
         let _ = std::fs::write(path, &report);
     }
-    write_table("blocks.md", &table);
+    write_table("blocks.md", &summary);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
@@ -757,7 +757,7 @@ fn biomes_match_vanilla() {
     let table = biome_table().expect("MAKO_WORLDGEN_BIOME_PARAMS must be set for stage B0");
     let data = WorldgenData::from_jar(Path::new(&jar)).expect("worldgen data from the jar");
     let mut report = String::new();
-    let mut table = String::new();
+    let mut summary = String::new();
     let mut worst = 100.0f64;
     let floor = ratchet("B0");
     for file in files {
@@ -948,7 +948,7 @@ fn biomes_match_vanilla() {
         worst = worst.min(ok);
         let ms = fill.as_secs_f64() * 1000.0 / golden.chunks.len() as f64;
         let _ = writeln!(
-            table,
+            summary,
             "| {} | {} | {} | biomes | {ok:.4} % | {wrong} of {cells} | | {floor} % | {ms:.2} ms |",
             golden.seed_text, golden.stage, golden.preset
         );
@@ -966,7 +966,7 @@ fn biomes_match_vanilla() {
         let path = Path::new(&path).with_file_name("biome-report.txt");
         let _ = std::fs::write(path, &report);
     }
-    write_table("biomes.md", &table);
+    write_table("biomes.md", &summary);
     let missing = missing_worlds(&found, true);
     assert!(missing.is_empty(), "{}", missing.join("\n"));
     assert!(
