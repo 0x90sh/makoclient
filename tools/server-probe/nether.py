@@ -640,7 +640,7 @@ def summon(dimension, x, y, z, kind, number, data="", letter="o", tags=()):
     return f"execute in {dimension} run summon minecraft:{kind} {x} {y} {z} {{Tags:[{names}]{more}}}"
 
 
-def travel(probe):
+def travel(probe, more=False):
     """Source portals in the Overworld every 1024 blocks, one on the other side for each."""
     cases = []
     gap = 128
@@ -659,33 +659,56 @@ def travel(probe):
             "target": target, "target_portal": there, "placed": place,
         })
 
-    for name, kind, data in travellers():
-        add(name, kind, data)
     stone = 'Item:{id:"minecraft:stone",count:1},NoGravity:1b'
-    for kind, data in (("item", stone), ("pig", "NoGravity:1b,NoAI:1b"), ("oak_boat", "NoGravity:1b"), ("minecart", "NoGravity:1b"), ("arrow", "NoGravity:1b"), ("snowball", "NoGravity:1b")):
-        add(f"every tick {kind}", kind, data, every=True)
-        add(f"every tick back {kind}", kind, data, every=True, back=True)
-    # Where in the portal it comes out, by where it went in.
-    shapes = (("x", 2, 3), ("z", 2, 3), ("x", 4, 5), ("z", 3, 4))
-    for here, there in itertools.product(shapes, shapes):
-        for a, y, b in ((0.3, 0.0, 0.5), (0.5, 0.5, 0.3), (1.0, 1.2, 0.7), (1.7, 2.6, 0.45), (1.9, 0.1, 0.5)):
-            offset = (a, y, b) if here[0] == "x" else (b, y, a)
-            for kind, data in (("item", stone), ("pig", "NoGravity:1b,NoAI:1b")):
-                add(f"offset {kind}", kind, data, offset, here, there)
-    for kind, data in (("item", stone), ("pig", "NoGravity:1b,NoAI:1b"), ("ghast", "NoGravity:1b,NoAI:1b")):
-        for a, y, b in ((-0.1, 0.0, 0.5), (2.1, 0.0, 0.5), (1.0, 0.0, 0.0), (1.0, 0.0, 1.0), (1.0, 2.9, 0.5), (1.0, -0.1, 0.5)):
-            add(f"edge {kind}", kind, data, (a, y, b))
-    for yaw in (0, 90, 135, -60):
-        for there in (("x", 2, 3), ("z", 2, 3)):
-            add(f"turned {yaw}", "pig", f"NoGravity:1b,NoAI:1b,Rotation:[{yaw}f,20f]", there=there)
-            add(f"moving {yaw}", "item", f"{stone},Motion:[0.01,0.002,0.004],Rotation:[{yaw}f,20f]", there=there, every=True)
-    run = in_batches(probe, "travel", cases, 1000)
+    if more:
+        still = "NoGravity:1b,NoAI:1b"
+        # Who keeps how far before or behind the middle it was, by size and kind.
+        for kind, data in (
+            ("item", stone), ("silverfish", still), ("endermite", still), ("allay", still), ("chicken", still),
+            ("bat", still), ("slime", still + ",Size:0"), ("rabbit", still), ("pig", still), ("iron_golem", still),
+            ("arrow", "NoGravity:1b"), ("snowball", "NoGravity:1b"), ("ender_pearl", "NoGravity:1b"),
+            ("experience_orb", "NoGravity:1b,Value:5"), ("tnt", "NoGravity:1b,fuse:900"), ("minecart", "NoGravity:1b"),
+            ("oak_boat", "NoGravity:1b"), ("end_crystal", ""), ("falling_block", 'NoGravity:1b,BlockState:{Name:"minecraft:sand"},Time:1'),
+            ("fireball", "NoGravity:1b"), ("baby pig", still + ",Age:-24000"), ("villager", still),
+        ):
+            for b in (0.2, 0.35, 0.8):
+                add(f"front {kind}", kind.removeprefix("baby "), data, (1.0, 0.4, b))
+        for here, there in itertools.product(("x", "z"), ("x", "z")):
+            for kind, data in (("item", stone), ("arrow", "NoGravity:1b"), ("oak_boat", "NoGravity:1b")):
+                add(f"motion {here}{there} {kind}", kind, f"{data},Motion:[0.01,0.002,0.004]",
+                    (1.0, 0.0, 0.5) if here == "x" else (0.5, 0.0, 1.0), here=(here, 2, 3), there=(there, 2, 3), every=True)
+        # The pause outside of a portal, and inside of one.
+        add("pause outside", "pig", f"{still},PortalCooldown:50", (1.0, 0.0, 3.5), every=True)
+        add("pause inside", "pig", f"{still},PortalCooldown:50", every=True)
+        add("pause outside item", "item", f"{stone},PortalCooldown:50", (1.0, 0.0, 3.5), every=True)
+    else:
+        for name, kind, data in travellers():
+            add(name, kind, data)
+        for kind, data in (("item", stone), ("pig", "NoGravity:1b,NoAI:1b"), ("oak_boat", "NoGravity:1b"), ("minecart", "NoGravity:1b"), ("arrow", "NoGravity:1b"), ("snowball", "NoGravity:1b")):
+            add(f"every tick {kind}", kind, data, every=True)
+            add(f"every tick back {kind}", kind, data, every=True, back=True)
+        # Where in the portal it comes out, by where it went in.
+        shapes = (("x", 2, 3), ("z", 2, 3), ("x", 4, 5), ("z", 3, 4))
+        for here, there in itertools.product(shapes, shapes):
+            for a, y, b in ((0.3, 0.0, 0.5), (0.5, 0.5, 0.3), (1.0, 1.2, 0.7), (1.7, 2.6, 0.45), (1.9, 0.1, 0.5)):
+                offset = (a, y, b) if here[0] == "x" else (b, y, a)
+                for kind, data in (("item", stone), ("pig", "NoGravity:1b,NoAI:1b")):
+                    add(f"offset {kind}", kind, data, offset, here, there)
+        for kind, data in (("item", stone), ("pig", "NoGravity:1b,NoAI:1b"), ("ghast", "NoGravity:1b,NoAI:1b")):
+            for a, y, b in ((-0.1, 0.0, 0.5), (2.1, 0.0, 0.5), (1.0, 0.0, 0.0), (1.0, 0.0, 1.0), (1.0, 2.9, 0.5), (1.0, -0.1, 0.5)):
+                add(f"edge {kind}", kind, data, (a, y, b))
+        for yaw in (0, 90, 135, -60):
+            for there in (("x", 2, 3), ("z", 2, 3)):
+                add(f"turned {yaw}", "pig", f"NoGravity:1b,NoAI:1b,Rotation:[{yaw}f,20f]", there=there)
+                add(f"moving {yaw}", "item", f"{stone},Motion:[0.01,0.002,0.004],Rotation:[{yaw}f,20f]", there=there, every=True)
+    name = "travel_more" if more else "travel"
+    run = in_batches(probe, name, cases, 200 if more else 1000)
 
     def measure():
         rest = run()
-        for number in (901, 902, 903):
+        for number in () if more else (901, 902, 903):
             cases.append({"name": f"passenger {number}", "notes": rest.get(number, [])})
-        probe.write("travel", cases)
+        probe.write(name, cases)
 
     return measure
 
@@ -1147,6 +1170,7 @@ PARTS = {
     "frames": lambda probe: block_scenes(probe, "frames", frame_scenes(), 100),
     "break": lambda probe: block_scenes(probe, "break", break_scenes(), 50),
     "travel": travel,
+    "travel_more": lambda probe: travel(probe, True),
     "search": search,
     "create": create,
     "player": player,
