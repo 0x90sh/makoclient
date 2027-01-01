@@ -71,6 +71,7 @@ use super::mobs::SpawnLists;
 use super::placement;
 use super::recipes::{RecipeBook, UnlockEvent};
 use super::registries;
+use super::rules::Rules;
 use super::save::SaveTarget;
 use super::vitals::{Hazard, Vitals, VitalsChange};
 use super::world::ServerWorld;
@@ -244,6 +245,7 @@ pub struct ServerConfig {
     pub commands: bool,
     /// Singleplayer: whoever plays goes on as the one player of the world.
     pub one_player: bool,
+    pub rules: Rules,
     pub fall_reset_states: Arc<[u32]>,
     pub items: Arc<ItemRegistry>,
     pub blocks: Arc<BlockRegistry>,
@@ -275,6 +277,7 @@ impl Default for ServerConfig {
             hardcore: false,
             commands: false,
             one_player: false,
+            rules: Rules::default(),
             fall_reset_states: Arc::from([]),
             items: Arc::new(ItemRegistry::empty()),
             blocks: Arc::new(BlockRegistry::empty()),
@@ -658,6 +661,10 @@ impl Session {
 
     pub fn set_difficulty(&mut self, difficulty: u8) {
         self.difficulty = difficulty.min(3);
+    }
+
+    pub(super) fn set_rules(&mut self, rules: Rules) {
+        self.config.rules = rules;
     }
 
     /// Somebody who joined the open world of another player.

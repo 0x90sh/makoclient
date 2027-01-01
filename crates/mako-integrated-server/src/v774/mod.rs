@@ -23,6 +23,7 @@ mod placement;
 mod powered;
 mod recipes;
 mod registries;
+mod rules;
 mod save;
 mod server;
 mod session;
@@ -48,6 +49,7 @@ pub use placement::{
 };
 pub use recipes::{Crafted, RecipeBook, UnlockEvent};
 pub use registries::{BIOME_NAMES, OVERWORLD, item_blocks, overworld_dimension_type};
+pub use rules::{Heading, Kind as RuleKind, Rule, Rules, SavedRules};
 pub use save::{
     ChunkStoreV774, FORMAT_VERSION as SAVE_FORMAT_VERSION, ItemPatch, PlayerDataV774, SaveLock,
     SaveTarget, SavedChunkV774, SavedContainerV774, SavedItemEntityV774, SavedItemV774,

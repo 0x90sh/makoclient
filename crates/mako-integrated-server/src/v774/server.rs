@@ -256,6 +256,7 @@ impl LocalServer {
     ) -> Result<Self, ServerError> {
         config.game_mode = target.meta.game_mode;
         config.hardcore = target.meta.hardcore;
+        config.rules = target.meta.rules.rules;
         // Kept on its own from now on: the game mode of the world can change.
         target.meta.commands = Some(target.meta.allows_commands());
         config.commands = config.one_player && target.meta.allows_commands();

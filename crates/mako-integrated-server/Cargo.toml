@@ -19,7 +19,7 @@ mako-world-v774.workspace = true
 rkyv = { version = "0.8", features = ["bytecheck"] }
 rustc-hash.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = "0.11"
 thiserror.workspace = true
 zip.workspace = true

@@ -16,6 +16,7 @@ pub use crate::save::SaveLock;
 use crate::save::write_atomic;
 use crate::save::{GameMode, PlayerState, SaveError, clean_name, folder_name, valid_folder};
 
+use super::rules::{Rules, SavedRules};
 use super::terrain_vanilla::VanillaFiles;
 use super::world::first_use_order;
 
@@ -99,6 +100,8 @@ pub struct WorldMetaV774 {
     /// Whose player file the world goes on with, whatever account plays it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player: Option<String>,
+    #[serde(default, skip_serializing_if = "SavedRules::is_empty")]
+    pub rules: SavedRules,
 }
 
 fn first_generator() -> u32 {
@@ -140,6 +143,7 @@ impl WorldMetaV774 {
             commands: None,
             over: false,
             player: None,
+            rules: SavedRules::default(),
         })
     }
 
@@ -980,6 +984,13 @@ impl SavesV774 {
         let dir = self.dir(folder)?;
         let mut meta = read_meta(&dir)?;
         meta.commands = Some(commands);
+        write_meta(&dir, &meta)
+    }
+
+    pub fn set_rules(&self, folder: &str, rules: &Rules) -> Result<(), SaveError> {
+        let dir = self.dir(folder)?;
+        let mut meta = read_meta(&dir)?;
+        meta.rules.rules = *rules;
         write_meta(&dir, &meta)
     }
 
