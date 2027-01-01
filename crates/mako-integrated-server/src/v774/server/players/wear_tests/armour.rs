@@ -129,7 +129,7 @@ fn armour_wears_only_by_what_it_protects_from() {
 }
 
 /// Each time the fire under the player hurts, every piece loses a point, but netherite none. To
-/// burn on afterwards costs nothing.
+/// burn on afterwards costs nothing. The watcher stands in the same fire and is hurt too.
 #[test]
 fn fire_wears_all_armour_but_netherite() {
     for (material, cost) in [("iron", 1), ("netherite", 0)] {
@@ -145,7 +145,9 @@ fn fire_wears_all_armour_but_netherite() {
             }
             let [own, _] = scene.sent();
             let hurt = own.iter().filter_map(|p| DamageEvent::decode(p).ok());
-            burnt += hurt.filter(|hurt| hurt.source_type_id == IN_FIRE).count();
+            let burns =
+                |hurt: &DamageEvent| hurt.entity_id == scene.who && hurt.source_type_id == IN_FIRE;
+            burnt += hurt.filter(burns).count();
         }
         assert!(burnt > 0);
         let real = [Some(i32::try_from(burnt).unwrap() * cost); 4];
